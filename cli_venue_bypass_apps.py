@@ -30,6 +30,9 @@ PUBLIC_APPS = {
     "listen.newlevel.media":
         "owner 27.11.2026, issue 1403 comment 'ROZHODNUTÉ ... PUBLIC, no "
         "Cloudflare Access app' (answer 'ano'); presenter guest page, port 8099",
+    "listen-pp.newlevel.media":
+        "owner 28.11.2026, issue 1407 comment 'ROZHODNUTÉ ... public, no "
+        "Access, same as SNV' (answer '1'); PP presenter guest page, port 8099",
 }
 
 # The venue egress IPs come from presenter's own bypass policies, kept fresh

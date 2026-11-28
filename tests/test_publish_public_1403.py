@@ -24,8 +24,11 @@ HOST = "listen.newlevel.media"
 class TestPublicTable(unittest.TestCase):
 
     def test_listen_is_the_only_public_app_with_a_confirmation(self):
-        self.assertEqual(sorted(table.PUBLIC_APPS), [HOST])
+        # each public host cites the owner's confirmation (SNV 1403, PP 1407)
+        self.assertEqual(sorted(table.PUBLIC_APPS),
+                         sorted([HOST, "listen-pp.newlevel.media"]))
         self.assertIn("1403", table.PUBLIC_APPS[HOST])
+        self.assertIn("1407", table.PUBLIC_APPS["listen-pp.newlevel.media"])
 
     def test_no_host_is_both_public_and_venue_bypass(self):
         self.assertFalse(set(table.PUBLIC_APPS) & set(table.VENUE_BYPASS_APPS))
