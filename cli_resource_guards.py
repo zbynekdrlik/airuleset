@@ -125,6 +125,7 @@ from cli_resource_guards_quota import (  # noqa: E402, F401
 )
 
 from cli_resource_guards_conflicts import render_stale_fairness_removal  # noqa: E402 (#1321)
+import cli_claudeai_connectors  # noqa: E402 (#1405)
 # #1387: read-only fleetbackup access to ~/uploads + ~/.claude/work-products
 from cli_resource_guards_fleetbackup import (  # noqa: E402
     FLEETBACKUP_ACL_SCRIPT_PATH, FLEETBACKUP_DEFERRED_EXIT, FLEETBACKUP_RRSYNC_WRAPPER_PATH,
@@ -264,6 +265,8 @@ def guard_files():
         # and the forced-command wrapper in front of rrsync
         (FLEETBACKUP_ACL_SCRIPT_PATH, render_fleetbackup_acl_script()),
         (FLEETBACKUP_RRSYNC_WRAPPER_PATH, render_fleetbackup_rrsync_wrapper()),
+        # #1405: no claude.ai account connector in any stream session
+        (cli_claudeai_connectors.POLICY_PATH, cli_claudeai_connectors.render_policy()),
     ]
 
 
