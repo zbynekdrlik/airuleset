@@ -258,6 +258,14 @@
         [
           "dcontroller",
           "iemmixer"
+        ],
+        [
+          "dcontroller",
+          "fohmixer"
+        ],
+        [
+          "mikrotik-nlm",
+          "presenter"
         ]
       ],
       "topics": {
@@ -309,7 +317,7 @@
         "camera-box|restreamer": "the E2E YouTube leg: camera-box measures the stream end to end; restreamer owns its av-gate session and the egress to YouTube",
         "presenter|songplayer": "SongPlayer playback and the Presenter screens at SNV: what plays and what is shown, and the cues between them",
         "airuleset|presenter": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "dasio|presenter":"Dante audio sources for presenter's listen/translation: which dasio device and channels carry the preacher mics at SNV and PP (presenter#1004); dasio owns its devices, presenter owns its capture",
+        "dasio|presenter": "Dante audio sources for presenter's listen/translation: which dasio device and channels carry the preacher mics at SNV and PP (presenter#1004); dasio owns its devices, presenter owns its capture",
         "dstack|presenter": "the Dante side of presenter's PC (SNV, presenter.lan): its audio in by dlink instead of VBAN (the preacher's audio for translation), and SNV's network (one NIC, Dante as VLAN 70)",
         "dstack|mikrotik-nlm": "one NIC per production PC (dstack #155): Dante VLAN 70 plus a LAN VLAN, CRS310 port tagging, .lan records to LAN addresses; dstack coordinates, mikrotik-nlm owns switch and router config",
         "camera-box|fohmixer": "the FOH mix and the camera-box rig: the FOH audio that reaches the stream and OBS, and tests or windows on the SNV show rig that touch the FOH mixer; a Dante question still goes to dstack",
@@ -324,7 +332,9 @@
         "wall-bridge|wall-songs": "sibling LED-wall projects at SNV: wall-bridge owns the bridge PC's Spout-to-wall path, wall-songs the songs PC's song visuals; coordinate wall output, never each other's code",
         "camera-box|mikrotik-nlm": "the SNV network: camera-box needs read-only switch/router data (port counters, drops/pause on the stream port, netcfg drift); mikrotik-nlm owns the devices and their credentials",
         "airuleset|bazos": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "dcontroller|iemmixer": "how dcontroller reads and shows iem-mixer's RX latency per subscription, and the values iemmixer reports (iemmixer#142 playout_override 0.67 ms vs dcontroller's 1 ms)"
+        "dcontroller|iemmixer": "how dcontroller reads and shows iem-mixer's RX latency per subscription, and the values iemmixer reports (iemmixer#142 playout_override 0.67 ms vs dcontroller's 1 ms)",
+        "dcontroller|fohmixer": "rig-wide naming: the same source and channel names in fohmixer Tuner devices, mbc, Dante and video, agreed between the two (owner 28.11.2026, dcontroller#164, fohmixer#287)",
+        "mikrotik-nlm|presenter": "PP router: Tailscale NAT-PMP from linux-pp to the PP MikroTik (port 5351) and the network admin's questions; mikrotik-nlm owns the router, presenter owns linux-pp"
       }
     },
     "subdev": {
