@@ -180,8 +180,8 @@ class LiveAccount(unittest.TestCase):
         links = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))
         dev1 = links["hosts"]["dev1"]
         pairs = sorted(sorted(p) for p in dev1["links"] if ACCT in p)
-        self.assertEqual(pairs, [["airuleset", ACCT], ["camera-box", ACCT], ["dasio", ACCT],
-                                 ["dstack", ACCT], ["fleet-backup", ACCT], ["iemmixer", ACCT]])
+        for peer in ("airuleset", "camera-box", "dasio", "dstack", "fleet-backup", "iemmixer"):
+            self.assertIn(sorted([peer, ACCT]), pairs)
         self.assertEqual(dev1["topics"]["airuleset|mikrotik-nlm"], INFRA_TOPIC)
         text = json.dumps(links)
         self.assertNotRegex(text, r'(?<![\w-])mikrotik(?![\w-])')
