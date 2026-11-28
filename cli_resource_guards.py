@@ -467,6 +467,7 @@ def build_apply_script() -> str:
             % (shlex.quote(path), _HEREDOC_MARK, content.rstrip("\n") + "\n",
                _HEREDOC_MARK)
         )
+    parts.append(cli_claudeai_connectors.render_readback())  # #1405
     parts.append("")
     # daemon-reload MUST precede any set-property (systemd must re-read the
     # template drop-in first). sysctl is best-effort LOUD.

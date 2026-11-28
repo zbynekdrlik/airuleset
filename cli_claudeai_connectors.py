@@ -17,3 +17,13 @@ POLICY_PATH = "/etc/claude-code/managed-settings.d/40-airuleset-no-claudeai-conn
 
 def render_policy() -> str:
     return json.dumps({"disableClaudeAiConnectors": True}, indent=2) + "\n"
+
+
+def render_readback() -> str:
+    """Bash for the apply script: the installed drop-in must still say true,
+    else exit 4 (the loud-verify convention of the resource-guard leg)."""
+    return (
+        "grep -q '\"disableClaudeAiConnectors\": true' %s || "
+        "{ echo '  resource-guards: claude.ai connector policy NOT in place (#1405)' >&2; exit 4; }"
+        % POLICY_PATH
+    )
