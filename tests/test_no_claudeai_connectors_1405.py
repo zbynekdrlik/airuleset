@@ -26,11 +26,21 @@ class TestNoClaudeAiConnectors(unittest.TestCase):
         self.assertIs(body.get("disableClaudeAiConnectors"), True)
         self.assertEqual(set(body), {"disableClaudeAiConnectors"})
 
-    def test_the_policy_is_a_managed_dropin_not_user_settings(self):
-        self.assertTrue(PATH.startswith("/etc/claude-code/managed-settings.d/"))
+    def test_the_apply_script_installs_the_body_with_the_atomic_installer(self):
+        script = g.build_apply_script()
+        block = "_install %s <<'%s'\n" % (PATH, g._HEREDOC_MARK)
+        self.assertIn(block, script)
+        body = script.split(block, 1)[1].split(g._HEREDOC_MARK, 1)[0]
+        self.assertIs(json.loads(body).get("disableClaudeAiConnectors"), True)
+        self.assertIn('chmod 0644 "$tmp"', script)
 
-    def test_the_apply_script_writes_it(self):
-        self.assertIn(PATH, g.build_apply_script())
+    def test_the_apply_script_reads_the_policy_back_loudly(self):
+        script = g.build_apply_script()
+        line = next(ln for ln in script.splitlines()
+                    if "grep -q" in ln and "disableClaudeAiConnectors" in ln)
+        self.assertIn(PATH, line)
+        self.assertIn("exit 4", line)
+        self.assertGreater(script.index(line), script.index("_install %s" % PATH))
 
 
 if __name__ == "__main__":
