@@ -239,46 +239,13 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=()):
             raw = f.read()
     except OSError:
         return None
-    machine_prefixes = (watchdog._MACHINE_PROMPT_PREFIXES if not extra_human_prefixes
-                        else tuple(p for p in watchdog._MACHINE_PROMPT_PREFIXES
-                                  if p not in extra_human_prefixes))
     best = None
     for ln in raw.splitlines():
         try:
             e = json.loads(ln)
         except Exception:
             continue
-        if not isinstance(e, dict) or e.get("isMeta"):
-            continue
-        att = e.get("attachment") if e.get("type") == "attachment" else None
-        if isinstance(att, dict):
-            # #1410: a prompt typed while a turn runs is a queued_command
-            # attachment, never a `user` record; only a human origin counts
-            # (task notifications and peer messages are queued too).
-            origin = att.get("origin")
-            if (att.get("type") != "queued_command"
-                    or not isinstance(origin, dict)
-                    or origin.get("kind") != "human"):
-                continue
-            c = att.get("prompt")
-        elif e.get("type") != "user" or e.get("isCompactSummary"):
-            continue
-        else:
-            c = (e.get("message") or {}).get("content")
-        if isinstance(c, str):
-            text = c
-        elif isinstance(c, list):
-            if any(isinstance(b, dict) and b.get("type") == "tool_result"
-                   for b in c):
-                continue
-            text = " ".join(b.get("text", "") for b in c
-                            if isinstance(b, dict) and b.get("type") == "text")
-        else:
-            continue
-        t = text.strip()
-        if (not t or t in watchdog._MACHINE_PROMPT_EXACT
-                or any(t.startswith(p) for p in machine_prefixes)
-                or t.startswith(watchdog._COMPACT_CONTINUATION_PREFIX)):
+        if not _is_genuine_human_prompt(e, extra_human_prefixes):
             continue
         try:
             ep = datetime.fromisoformat(
@@ -315,11 +282,22 @@ def _is_genuine_human_prompt(entry, extra_human_prefixes=_DISCORD_ANSWER_PREFIXE
     as HUMAN for THIS call -- default the two Discord-answer prefixes (a phone
     answer breaks a repoke streak just as a typed one does), exactly the choice
     `_compact_recent_human_activity` makes."""
-    if not isinstance(entry, dict) or entry.get("type") != "user" or entry.get("isMeta"):
+    if not isinstance(entry, dict) or entry.get("isMeta"):
         return False
-    if entry.get("isCompactSummary"):
+    att = entry.get("attachment") if entry.get("type") == "attachment" else None
+    if isinstance(att, dict):
+        # #1410: a prompt typed while a turn runs is a queued_command
+        # attachment, never a `user` record; only a human origin counts
+        # (task notifications and peer messages are queued too).
+        origin = att.get("origin")
+        if (att.get("type") != "queued_command" or not isinstance(origin, dict)
+                or origin.get("kind") != "human"):
+            return False
+        c = att.get("prompt")
+    elif entry.get("type") != "user" or entry.get("isCompactSummary"):
         return False
-    c = (entry.get("message") or {}).get("content")
+    else:
+        c = (entry.get("message") or {}).get("content")
     if isinstance(c, str):
         text = c
     elif isinstance(c, list):

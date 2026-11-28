@@ -70,6 +70,8 @@ class QueuedAnswerPrunes(unittest.TestCase):
             _queued(self.qts + 700, '<channel source="plugin:peer:peer">hi',
                     "channel"),
             _queued(self.qts + 800, "stuck-check: re-check", "human"),
+            _queued(self.qts + 900, "<task-notification>\n<task-id>y</task-id>",
+                    "human"),
         ])
         self.assertEqual(logs, [])
         self.assertIn("888410", notify.load_questions(self.qpath))
@@ -77,6 +79,27 @@ class QueuedAnswerPrunes(unittest.TestCase):
     def test_queued_human_answer_before_the_ping_keeps_it(self):
         self.assertEqual(self._run([_queued(self.qts - 600, "1", "human")]), [])
         self.assertIn("888410", notify.load_questions(self.qpath))
+
+
+class SiblingPredicateAgrees(unittest.TestCase):
+    """The per-entry `_is_genuine_human_prompt` (streak breaks, own-queue
+    arrival) reads a queued answer exactly like `_last_human_prompt_ts`."""
+
+    def test_queued_human_answer_is_genuine(self):
+        self.assertTrue(wd._is_genuine_human_prompt(_queued(0, "1", "human")))
+
+    def test_queued_list_prompt_is_genuine(self):
+        e = _queued(0, [{"type": "text", "text": "áno, sprav to"}], "human")
+        self.assertTrue(wd._is_genuine_human_prompt(e))
+
+    def test_queued_non_human_origin_is_not(self):
+        self.assertFalse(wd._is_genuine_human_prompt(
+            _queued(0, "1", "task-notification")))
+
+    def test_other_attachment_types_are_not(self):
+        e = {"type": "attachment", "attachment": {
+            "type": "prompt_snapshot", "prompt": "x", "origin": {"kind": "human"}}}
+        self.assertFalse(wd._is_genuine_human_prompt(e))
 
 
 if __name__ == "__main__":

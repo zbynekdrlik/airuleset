@@ -712,7 +712,7 @@
     "watchdog/pane_text.py": 260,
     "watchdog/parked_wake.py": 256,
     "watchdog/priority_policy.py": 567,
-    "watchdog/questions.py": 591,
+    "watchdog/questions.py": 569,
     "watchdog/queue_arrival_recheck.py": 990,
     "watchdog/reaper.py": 561,
     "watchdog/release_gap.py": 858,
