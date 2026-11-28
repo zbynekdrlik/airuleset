@@ -248,11 +248,23 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=()):
             e = json.loads(ln)
         except Exception:
             continue
-        if not isinstance(e, dict) or e.get("type") != "user" or e.get("isMeta"):
+        if not isinstance(e, dict) or e.get("isMeta"):
             continue
-        if e.get("isCompactSummary"):
+        att = e.get("attachment") if e.get("type") == "attachment" else None
+        if isinstance(att, dict):
+            # #1410: a prompt typed while a turn runs is a queued_command
+            # attachment, never a `user` record; only a human origin counts
+            # (task notifications and peer messages are queued too).
+            origin = att.get("origin")
+            if (att.get("type") != "queued_command"
+                    or not isinstance(origin, dict)
+                    or origin.get("kind") != "human"):
+                continue
+            c = att.get("prompt")
+        elif e.get("type") != "user" or e.get("isCompactSummary"):
             continue
-        c = (e.get("message") or {}).get("content")
+        else:
+            c = (e.get("message") or {}).get("content")
         if isinstance(c, str):
             text = c
         elif isinstance(c, list):
