@@ -39,7 +39,7 @@
     "cli_owner_keys.py": 233,
     "cli_owner_vps.py": 168,
     "cli_playwright_mcp.py": 973,
-    "cli_privileges.py": 963,
+    "cli_privileges.py": 976,
     "cli_push_gate.py": 218,
     "cli_quals.py": 3429,
     "cli_quals_cmd.py": 1598,

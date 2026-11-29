@@ -264,6 +264,21 @@ PRIVILEGES: List[Privilege] = [
         used_by=("cli_tunnel_remote_config.py (TOKEN_FILE)",),
     ),
     Privilege(
+        name="cloudflare-presenter-acme",
+        kind=KIND_API_TOKEN,
+        local_path="~/.secrets/cloudflare-presenter-acme",
+        reach="Cloudflare newlevel.media account token `presenter-acme · claude`: "
+              "DNS Write + Zone Read on the newlevel.media zone only. presenter's "
+              "DNS-01 certificate renewal for prsnv/prpp (issue 1412, owner 29.11.2026). "
+              "The controller keeps the recovery copy; the product reads the GitHub "
+              "Actions secret PRESENTER_ACME_DNS_TOKEN of zbynekdrlik/presenter.",
+        rotation="Re-mint from the account-tokens token with the same two "
+                 "permissions, then gh secret set PRESENTER_ACME_DNS_TOKEN "
+                 "-R zbynekdrlik/presenter from the file on stdin.",
+        must_move=False,
+        used_by=("zbynekdrlik/presenter Actions secret PRESENTER_ACME_DNS_TOKEN",),
+    ),
+    Privilege(
         name="webterm_credential",
         kind=KIND_API_TOKEN,
         local_path="~/.secrets/webterm_credential",
