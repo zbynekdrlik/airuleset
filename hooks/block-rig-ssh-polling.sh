@@ -21,7 +21,7 @@ set -euo pipefail
 INPUT=$(cat)
 # Cheap pre-filters: no ssh-shaped word, or no registry on this host -> nothing to do.
 case "$INPUT" in
-    *ssh*|*scp*|*rsync*) ;;
+    *ssh*|*scp*|*rsync*|*sftp*) ;;
     *) exit 0 ;;
 esac
 [ -d "${AIRULESET_MEASURE_ROOT:-/var/lib/airuleset/measure}" ] || exit 0

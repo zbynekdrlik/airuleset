@@ -1,6 +1,6 @@
 ---
 paths:
-  - "**/*measur*"
+  - "**/*measurement*"
   - "**/*meran*"
   - "**/*load-test*"
   - "**/*loadtest*"
@@ -10,14 +10,14 @@ paths:
 
 **Owner 30.11.2026:** "kazdy vymysli nejake meranie potom par hodin mera a potom povie ze chyby sposobil sam!!!" Our own watchdogs and loops kept ruining measurements. The gate is `python3 ~/devel/airuleset/airuleset.py measure …`, shared by every project on the host.
 
-**What is a measurement:** recording data over time (more than one sample, or longer than 60 s) on or against a rig / broadcast box, to decide something. NOT gated: a one-off read (one command, no loop), and a product's own normal counters and logs. Both still obey the hook: no ssh/scp/rsync loop against a rig box, and no touching a box another project holds a window on.
+**What is a measurement:** recording data over time (more than one sample, or longer than 60 s) on or against a rig / broadcast box, to decide something. NOT gated: a one-off read (one command, no loop), and a product's own normal counters and logs. Both still obey the hook: no ssh/scp/rsync polling of a rig box (a loop, `watch`, a remote loop, 3+ calls with sleeps; a deploy chain passes), and no touching a box another project holds a window on.
 
 **Before any data, in this order:**
 1. `measure boxes list`: the box must be declared (`measure boxes declare <box> --address A [--address B] --owner <project>`, by the project that owns or maintains it).
 2. `measure burned list <box>`: read the methods that already ruined a measurement.
-3. Your standing jobs that touch the box are listed in your `jobs.json` (`{"jobs": [{"name", "box", "every", "in_window": "skip" | "passive" | "keep: <what it protects>"}]}`), and each runs `airuleset.py measure check <box> || exit 0` before it touches the box. Nothing that protects real use is silently turned off.
-4. `measure preflight <box> --seconds 60`: a passive `ss` count on this host (no login on the box) plus every project's jobs, windows and burned methods. Exit 3 = background: find and stop it, or record why it stays with `--accept "<why>"`.
-5. `measure window open <box> --until HH:MM --decision "<which decision the result changes>" --max-attempts N --stop-rules-checked "<…>" (--tool-memory <cap> | --no-box-tool)`. No decision, no measurement.
+3. Your standing jobs that touch the box are declared in your `jobs.json` (`measure jobs declare <name> --box <box> --every 60s --in-window skip|passive|"keep: <what it protects>"`), and each runs `airuleset.py measure check <box> || exit 0` before it touches the box. Nothing that protects real use is silently turned off.
+4. `measure preflight <box> --seconds 60`: a passive count on this host, no login on the box (`ss -tan` connections incl. finished logins, and every account's ssh/scp/rsync processes naming the box), plus every project's jobs, windows and burned methods. Exit 3 = background: find and stop it, or record why it stays with `--accept "<why>"`.
+5. `measure window open <box> --until HH:MM --decision "<which decision the result changes>" --max-attempts N --stop-rules-checked "<…>" (--tool-memory <cap> | --no-box-tool)`. Only a project that declared the box opens a window. No decision, no measurement; the attempts are counted per decision.
 6. `measure window close <box> --verdict clean|self-disturbed|external`. Self-disturbed records `--burned-method/--found/--instead`, and your next window needs `--method-fixed "<evidence>"`: fix and prove the method, never start another variant.
 
 **Limits:** check BEFORE any data whether the measured effect can trigger a stop or invalid rule; if it can, the run ends without a verdict but is reported in full. A tool on the box has a memory bound. Prefer a passive read on this host over a login loop on the box. A write to a live device (`ethtool -C`, a sysctl) is a change, not a measurement.
