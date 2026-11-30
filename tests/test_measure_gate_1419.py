@@ -265,7 +265,9 @@ class TestWindow(_Registry):
         self.write(OTHER, "windows/strih.json", {
             "box": "strih", "account": OTHER, "state": "open", "until": NOW + 600,
             "decision": "Sunday service", "opened_at": NOW - 60})
-        self.clean_preflight()
+        self.ss_stub([])
+        rc, out = self.run_cli("preflight", "strih", "--seconds", "1")
+        self.assertEqual(rc, 3, out)          # another project's window is background
         rc, out = self.run_cli(*self.open_args("--accept", "x"))
         self.assertEqual(rc, 2, out)
         self.assertIn(OTHER, out)
