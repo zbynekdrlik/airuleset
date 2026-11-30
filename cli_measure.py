@@ -45,6 +45,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import measure_ssh_argv as ssh_argv
+
 DEFAULT_ROOT = "/var/lib/airuleset/measure"
 ROOT_ENV = "AIRULESET_MEASURE_ROOT"
 PREFLIGHT_MAX_AGE_S = 15 * 60
@@ -76,6 +78,13 @@ def caller_account():
 
 def own_dir():
     return measure_root() / caller_account()
+
+
+def clean(text, limit=200):
+    """Another account's text for display: printable, one line, capped."""
+    text = re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", str(text))
+    text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", " ", text)
+    return text[:limit] + ("…" if len(text) > limit else "")
 
 
 def _warn(msg):
@@ -182,11 +191,20 @@ def _is_ip(addr):
 def _norm(addr):
     """Lower-case; an IP literal in its canonical form."""
     addr = addr.strip("[]").lower()
-    return str(ipaddress.ip_address(addr)) if _is_ip(addr) else addr
+    return str(ipaddress.ip_address(addr)) if _is_ip(addr) else addr.rstrip(".")
 
 
 def _address_ok(addr):
-    return isinstance(addr, str) and (_is_ip(addr) or bool(HOST_RE.match(addr)))
+    """An IP or hostname that can be a remote box: never this host itself
+    (loopback, localhost), an unspecified, link-local or multicast address."""
+    if not isinstance(addr, str):
+        return False
+    if _is_ip(addr):
+        ip = ipaddress.ip_address(addr)
+        return not (ip.is_loopback or ip.is_unspecified or ip.is_link_local
+                    or ip.is_multicast)
+    return bool(HOST_RE.match(addr)) and addr.lower().rstrip(".") not in (
+        "localhost", "localhost.localdomain")
 
 
 def validate_boxes(obj):
@@ -286,9 +304,10 @@ def _hm(ts):
     return time.strftime("%H:%M", time.localtime(ts))
 
 
-def _describe(win):
-    return "%s holds %s until %s — decision: %s" % (
-        win["account"], win.get("box", "?"), _hm(win["until"]), win.get("decision", "?"))
+def describe(win):
+    return "%s holds %s until %s — decision (written by %s): %s" % (
+        win["account"], win.get("box", "?"), _hm(win["until"]), win["account"],
+        clean(win.get("decision", "?")))
 
 
 def _deadline(hhmm, now):
@@ -394,22 +413,12 @@ def _resolve(addresses):
     return out
 
 
-SSH_TOOLS = {"ssh", "scp", "rsync", "sftp", "autossh", "sshpass"}
-
-
-def _token_host(tok):
-    host = tok.rsplit("@", 1)[-1]
-    if host.startswith("["):
-        return host[1:host.find("]")] if "]" in host else host
-    return host if _is_ip(host) else host.split(":", 1)[0]
-
-
 def box_processes(names):
     """``{pid: "user: argv"}`` of local ssh-family processes naming ``names``
     (box names / addresses) -- passive, every account (``/proc`` cmdline)."""
     found = {}
     try:
-        pids = [p for p in os.listdir("/proc") if p.isdigit() and int(p) != os.getpid()]
+        pids = [p for p in os.listdir("/proc") if p.isdigit()]
     except OSError as exc:
         _warn("cannot list /proc: %s" % exc)
         return found
@@ -420,15 +429,23 @@ def box_processes(names):
             uid = os.stat("/proc/%s" % pid).st_uid
         except OSError:
             continue                           # the process ended meanwhile
-        if os.path.basename(argv[0]) not in SSH_TOOLS:
+        argv = [a for a in argv if a]
+        if not argv or os.path.basename(argv[0]) not in ssh_argv.SSH_TOOLS:
             continue
-        if any(_norm(_token_host(t)) in names for t in argv[1:] if t):
+        if any(_norm(h) in names for h in ssh_argv.call_hosts(argv)[0]):
             try:
                 user = pwd.getpwuid(uid).pw_name
             except KeyError:
                 user = str(uid)
-            found[int(pid)] = "%s: %s" % (user, " ".join(a for a in argv if a)[:200])
+            found[int(pid)] = "%s: %s" % (user, clean(ssh_argv.shown(argv)))
     return found
+
+
+def proc_hidden():
+    """True when /proc hides other users' processes (``hidepid``)."""
+    text = _read_text("/proc/self/mountinfo") or ""
+    return any(" /proc " in ln and "hidepid=" in ln and "hidepid=0" not in ln
+               for ln in text.splitlines())
 
 
 def sample_ss():
@@ -452,15 +469,21 @@ def cmd_preflight(args):
     addrs = _resolve(boxes[args.box]["addresses"])
     seen, procs = set(), {}
     names = set(addrs) | {_norm(a) for a in boxes[args.box]["addresses"]} | {args.box}
+    if proc_hidden():
+        print("WARNING: /proc is mounted hidepid: other accounts' processes are invisible")
     for i in range(seconds):
         if i:
             _sleep(1)
-        seen |= parse_ss(sample_ss(), addrs)
+        try:
+            seen |= parse_ss(sample_ss(), addrs)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            print("REFUSED: the ss sample failed (%s) — no preflight recorded" % exc)
+            return 2
         procs.update(box_processes(names))
     me = caller_account()
     others = [w for w in open_windows(args.box) if w["account"] != me]
     jobs, burns = jobs_for(args.box), burned(args.box)
-    clean = not seen and not others and not procs
+    is_clean = not seen and not others and not procs
     print("preflight %s: %d s, %d ssh connection(s) from this host" % (
         args.box, seconds, len(seen)))
     for local, peer in sorted(seen):
@@ -471,21 +494,22 @@ def cmd_preflight(args):
     print("declared jobs touching %s: %d" % (args.box, len(jobs)))
     for job in jobs:
         print("  %s: %s every %s, in window: %s" % (
-            job["account"], job.get("name", "?"), job.get("every", "?"),
-            job.get("in_window", "UNDECLARED")))
+            job["account"], clean(job.get("name", "?"), 80), clean(job.get("every", "?"), 40),
+            clean(job.get("in_window", "UNDECLARED"))))
         if job["invalid"]:
             print("    INVALID: %s" % job["invalid"])
     for win in others:
-        print("open window: " + _describe(win))
+        print("open window: " + describe(win))
     print("burned methods for %s: %d" % (args.box, len(burns)))
     for row in burns:
-        print("  %s: %s — found: %s — instead: %s" % (
-            row["account"], row.get("method"), row.get("found"), row.get("instead")))
+        print("  (written by %s) %s — found: %s — instead: %s" % (
+            row["account"], clean(row.get("method")), clean(row.get("found")),
+            clean(row.get("instead"))))
     _write_json(own_dir() / "preflight" / ("%s.json" % args.box), {
         "at": _now(), "box": args.box, "seconds": seconds,
         "connections": len(seen), "processes": len(procs),
-        "other_windows": len(others), "clean": clean})
-    if clean:
+        "other_windows": len(others), "clean": is_clean})
+    if is_clean:
         print("CLEAN")
         return 0
     print("BACKGROUND SEEN — a window opens only with --accept \"<why>\"")
@@ -510,17 +534,22 @@ def _open_refusal(args, now):
     me = caller_account()
     for win in open_windows(args.box, now):
         return ("your window is already open" if win["account"] == me
-                else "box held: " + _describe(win))
+                else "box held: " + describe(win))
     prev = _read_json(_window_path(me, args.box))
     if isinstance(prev, dict) and prev.get("state") == "open":
         return ("your last window on %s expired without a verdict — first: measure window "
                 "close %s --verdict clean|self-disturbed|external" % (args.box, args.box))
     att = _read_json(own_dir() / "attempts" / ("%s.json" % args.box))
-    if (isinstance(att, dict) and att.get("decision") == args.decision.strip()
-            and isinstance(att.get("count"), int) and isinstance(att.get("max"), int)
-            and att["count"] >= att["max"]):
-        return ("attempt %d of %d for this decision — fix and prove the method, or take "
-                "a new decision with the owner (--decision)" % (att["count"] + 1, att["max"]))
+    if isinstance(att, dict) and isinstance(att.get("count"), int) \
+            and isinstance(att.get("max"), int):
+        if att.get("decision") != args.decision.strip():
+            if not args.new_decision.strip():
+                return ("your last measurement on %s served another decision — record why "
+                        "this one is new: --new-decision \"<why>\"" % args.box)
+        elif att["count"] >= att["max"]:
+            return ("attempt %d of %d for this decision — fix and prove the method, or "
+                    "record a new decision: --new-decision \"<why>\" with another --decision"
+                    % (att["count"] + 1, att["max"]))
     pre = _read_json(own_dir() / "preflight" / ("%s.json" % args.box))
     if not isinstance(pre, dict) or not isinstance(pre.get("at"), (int, float)):
         return "no preflight — run: measure preflight %s" % args.box
@@ -548,8 +577,15 @@ def _window_open(args, now, me):
            "max_attempts": args.max_attempts,
            "stop_rules_checked": args.stop_rules_checked.strip(),
            "accept": args.accept.strip(), "tool_memory": args.tool_memory,
-           "no_box_tool": bool(args.no_box_tool), "method_fixed": args.method_fixed.strip()}
+           "no_box_tool": bool(args.no_box_tool), "method_fixed": args.method_fixed.strip(),
+           "new_decision": args.new_decision.strip()}
     _write_json(_window_path(me, args.box), win)
+    rivals = [w for w in open_windows(args.box, now) if w["account"] != me]
+    if rivals:          # another account opened in the same instant: it keeps the box
+        win.update(state="closed", verdict="race-lost", closed_at=now)
+        _write_json(_window_path(me, args.box), win)
+        print("REFUSED: box held: " + describe(rivals[0]))
+        return 2
     att_path = own_dir() / "attempts" / ("%s.json" % args.box)
     att = _read_json(att_path)
     same = isinstance(att, dict) and att.get("decision") == win["decision"]
@@ -583,7 +619,7 @@ def cmd_window(args):
     if args.w_action == "list":
         rows = all_open_windows(now)
         for win in rows:
-            print(_describe(win))
+            print(describe(win))
         if not rows:
             print("no open window")
         return 0
@@ -611,7 +647,7 @@ def cmd_window(args):
 def cmd_check(args):
     held = open_windows(args.box)
     for win in held:
-        print("HELD: " + _describe(win))
+        print("HELD: " + describe(win))
     return 3 if held else 0
 
 
@@ -687,9 +723,9 @@ def cmd_burned(args):
     if args.u_action == "list":
         rows = burned(args.box)
         for row in rows:
-            print("%s  %s: %s — found: %s — instead: %s" % (
-                row.get("box"), row["account"], row.get("method"), row.get("found"),
-                row.get("instead")))
+            print("%s  (written by %s) %s — found: %s — instead: %s" % (
+                clean(row.get("box"), 64), row["account"], clean(row.get("method")),
+                clean(row.get("found")), clean(row.get("instead"))))
         if not rows:
             print("no burned method")
         return 0
@@ -730,6 +766,7 @@ def _add_arguments(p):
                  "--accept", "--method-fixed", "--burned-method", "--found", "--instead"):
         w.add_argument(flag, default="")
     w.add_argument("--max-attempts", type=int, default=0)
+    w.add_argument("--new-decision", default="", help="why this window serves a new decision")
     w.add_argument("--no-box-tool", action="store_true")
     w.add_argument("--verdict", choices=VERDICTS)
     j = sp.add_parser("jobs", help="declare / list standing jobs that touch a box")

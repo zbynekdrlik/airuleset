@@ -6,28 +6,32 @@ Two shapes are refused for a Bash command, against the DECLARED rig boxes
 
   (a) ssh / scp / rsync / sftp / autossh to a rig box that POLLS it:
       inside a ``while`` / ``until`` / ``select`` loop; inside a ``for`` loop
-      whose body sleeps or whose word list is generated (``$(…)``, ``{1..N}``,
-      a variable, more than 10 words); under ``watch``; a remote command that
-      itself loops (a loop head or ``watch`` on the box, also a heredoc fed to
-      ``ssh``); or an unrolled poll (3+ calls to rig boxes with 2+ ``sleep``s);
+      that sleeps, holds another loop, or reads the box over a generated word
+      list (``$(…)``, ``{1..N}``, a variable, more than 10 words); under
+      ``watch``, ``xargs`` or ``parallel``; a remote command that itself polls
+      (the same rules, also a heredoc fed to ``ssh``); or an unrolled poll
+      (the same call 3+ times with 2+ ``sleep``s);
   (b) ANY of them to a box that ANOTHER project holds an open measurement
       window on (``cli_measure.open_windows``, local files only).
 
-A one-off read and a deploy chain (``scp … && ssh 'restart; sleep 5; status'
-&& sleep 3 && ssh … is-active``, a ``for`` over two config files) pass, unless
-(b). The camera-box 1.11. / 30.11.2026 measurements were ruined by exactly (a)
-(10 watchdogs reading a 78 MB log over ssh, 565 logins in 23 min).
+A one-off read, a deploy chain (restart, sleep, status, logs), a ``for`` that
+PUSHES files to the box, and one login running a finite loop on the box pass,
+unless (b). The camera-box 1.11. / 30.11.2026 measurements were ruined by
+exactly (a) (10 watchdogs reading a 78 MB log over ssh, 565 logins in 23 min).
 
 Parsing is the shared shell layer: ``vault_guard_shell.split_segments`` and
-``guard_shell_cmd`` (prefix strip, ``bash -c`` recursion, heredoc split). A
-heredoc body is documentation unless the opener feeds it to a shell or ssh.
+``guard_shell_cmd`` (prefix strip, ``bash -c`` recursion, heredoc split); the
+hosts of an ssh-family argv come from ``measure_ssh_argv`` (shared with
+``measure preflight``). Accepted residuals: a shell function or alias wrapping
+ssh, an ssh_config alias nobody declared, a script file or ``python -c`` that
+runs ssh, a nested ``ssh hop 'ssh box …'``.
 
-Bypass (logged with its reason): ``# airuleset:rig-ssh-ok <reason>`` in the
-command, outside a heredoc body. ``main()`` exits 2 with the message on
-STDOUT (the bash wrapper routes it to stderr), 0 otherwise; ANY internal error
-FAILS OPEN (exit 0) and is logged, so a bug never blocks every Bash call.
+Bypass (logged with its reason): ``# airuleset:rig-ssh-ok <reason>`` as a shell
+comment (never inside quotes or a heredoc body). ``main()`` exits 2 with the
+message on STDOUT (the bash wrapper routes it to stderr), 0 otherwise; ANY
+internal error FAILS OPEN (exit 0) and is logged, so a bug never blocks every
+Bash call.
 """
-import ipaddress
 import json
 import os
 import re
@@ -47,20 +51,12 @@ except Exception as exc:  # noqa: BLE001
 
 LOOP_HEADS = {"while", "until", "for", "select"}
 LEAD_WORDS = {"{", "!", "then", "do", "else", "elif", "if", "time"}
-SSH_LIKE = {"ssh", "autossh"}
-SSH_VALUE_FLAGS = set("bcDEeFIiJLlmOopQRSWwBM")
-SCP_VALUE_FLAGS = set("cDFiJloPSX")
-SFTP_VALUE_FLAGS = set("BbcDFiJloPRSs")
-RSYNC_VALUE_OPTS = {"-e", "--rsh", "--exclude", "--include", "--filter", "-f",
-                    "--files-from", "--password-file", "--log-file", "--port", "-T",
-                    "--temp-dir", "--partial-dir", "--chmod", "--chown", "-M",
-                    "--remote-option", "--backup-dir", "--suffix", "--compare-dest",
-                    "--copy-dest", "--link-dest", "--exclude-from", "--include-from"}
-SSHPASS_VALUE_FLAGS = {"-p", "-f", "-d", "-P"}
+FANOUT = {"xargs", "parallel"}
 WATCH_VALUE_FLAGS = {"-n", "--interval"}
 FOR_MAX_WORDS = 10
 BRACE_RANGE = re.compile(r"\{[^{}]*\.\.[^{}]*\}")
 BYPASS_RE = re.compile(r"#[ \t]*airuleset:rig-ssh-ok(?:[ \t]+(\S[^\n]{2,}))?")
+QUOTED_RE = re.compile(r"'[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"")
 LOG_NAME = "airuleset-rig-ssh-%d.log"
 
 
@@ -72,101 +68,17 @@ class Scan:
         self.polled = []         # rig boxes hit by a polling shape
 
 
-def _flag_args(args, value_flags):
-    """Index of the first positional of an ssh/scp-style argv whose
-    single-letter flags in ``value_flags`` take a value."""
-    i = 0
-    while i < len(args):
-        t = args[i]
-        if t == "--":
-            return i + 1
-        if not t.startswith("-") or t == "-":
-            return i
-        letters = t[1:]
-        for k, ch in enumerate(letters):
-            if ch in value_flags:
-                if k == len(letters) - 1:
-                    i += 1                     # the value is the next token
-                break
-        i += 1
-    return i
+class _Frame:
+    """One open loop: its kind, word list, sleeps and the rig calls in it."""
 
+    def __init__(self, kind, generated):
+        self.kind, self.generated = kind, generated
+        self.sleeps, self.nested, self.hits, self.pulls = 0, False, [], 0
 
-def _is_ip(text):
-    try:
-        ipaddress.ip_address(text)
-    except ValueError:
-        return False
-    return True
-
-
-def _host_of(spec):
-    """``user@host`` / ``ssh://user@host:port`` / ``[v6]`` / bare v6 -> host."""
-    spec = re.sub(r"^[a-z]+://", "", spec).rsplit("@", 1)[-1]
-    if spec.startswith("["):
-        return spec[1:spec.find("]")] if "]" in spec else spec
-    if _is_ip(spec):
-        return spec
-    return spec.split("/", 1)[0].split(":", 1)[0]
-
-
-def _remote_spec_host(tok):
-    """The host of an scp/rsync/sftp operand naming a remote (``host:path``,
-    ``user@host::mod``, ``rsync://host/``, ``[v6]:path``), else None."""
-    if re.match(r"^(rsync|scp|sftp)://", tok):
-        return _host_of(tok)
-    if tok.startswith(("/", "./", "../", "~")):
-        return None
-    if "[" in tok and "]:" in tok:
-        return tok[tok.index("[") + 1:tok.index("]")]
-    if ":" not in tok:
-        return None
-    return tok.split(":", 1)[0].rsplit("@", 1)[-1]
-
-
-def _ssh_parts(args):
-    """``(host, remote command text)`` of an ssh argv (after ``ssh``)."""
-    i = _flag_args(args, SSH_VALUE_FLAGS)
-    if i >= len(args):
-        return None, ""
-    return _host_of(args[i]), " ".join(args[i + 1:])
-
-
-def _rsync_hosts(args):
-    hosts, i = [], 0
-    while i < len(args):
-        t = args[i]
-        if t in RSYNC_VALUE_OPTS:
-            i += 2
-            continue
-        if not t.startswith("-"):
-            h = _remote_spec_host(t)
-            if h:
-                hosts.append(h)
-        i += 1
-    return hosts
-
-
-def _sftp_hosts(args):
-    i = _flag_args(args, SFTP_VALUE_FLAGS)
-    if i >= len(args):
-        return []
-    return [_remote_spec_host(args[i]) or _host_of(args[i])]
-
-
-def _strip_sshpass(tk):
-    i = 1
-    while i < len(tk) and tk[i].startswith("-"):
-        i += 2 if tk[i] in SSHPASS_VALUE_FLAGS else 1
-    return tk[i:]
-
-
-def _watch_command(args):
-    i = 0
-    while i < len(args) and args[i].startswith("-"):
-        i += 2 if args[i] in WATCH_VALUE_FLAGS else 1
-    rest = args[i:]
-    return rest[0] if len(rest) == 1 else " ".join(rest)
+    def polls(self):
+        if self.kind != "for":
+            return True
+        return self.sleeps > 0 or self.nested or (self.generated and self.pulls > 0)
 
 
 def _head(raw):
@@ -175,20 +87,6 @@ def _head(raw):
     while i < len(raw) and raw[i] in LEAD_WORDS:
         i += 1
     return raw[i] if i < len(raw) else ""
-
-
-def _loops(text):
-    """True when ``text`` (a remote command) itself polls: a loop head or a
-    ``watch`` anywhere in it. A lone ``sleep`` (restart; sleep; status) is no
-    poll: it runs once in one login."""
-    for seg, _term in split_segments(text):
-        raw = tokens(seg)
-        if _head(raw) in LOOP_HEADS:
-            return True
-        tk = strip_prefix(raw)
-        if tk and os.path.basename(tk[0]) == "watch":
-            return True
-    return False
 
 
 def _for_generated(raw):
@@ -202,36 +100,38 @@ def _for_generated(raw):
         w == SUBST_PLACEHOLDER or "$" in w or BRACE_RANGE.search(w) for w in words))
 
 
-def _call_boxes(tk, boxes, box_for_host):
-    """``(box names hit, remote command text)`` of one stripped command."""
-    base = os.path.basename(tk[0])
-    if base in SSH_LIKE:
-        host, remote = _ssh_parts(tk[1:])
-        names, text = [box_for_host(host, boxes) if host else None], remote
-    elif base == "scp":
-        i = _flag_args(tk[1:], SCP_VALUE_FLAGS)
-        names = [box_for_host(h, boxes) for h in
-                 filter(None, map(_remote_spec_host, tk[1 + i:]))]
-        text = ""
-    elif base == "rsync":
-        names, text = [box_for_host(h, boxes) for h in _rsync_hosts(tk[1:])], ""
-    elif base == "sftp":
-        names, text = [box_for_host(h, boxes) for h in _sftp_hosts(tk[1:]) if h], ""
-    else:
-        return [], ""
-    return [n for n in names if n], text
+def _watch_command(args):
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in WATCH_VALUE_FLAGS else 1
+    rest = args[i:]
+    return rest[0] if len(rest) == 1 else " ".join(rest)
 
 
-class _Frame:
-    def __init__(self, kind, generated):
-        self.kind, self.generated, self.sleeps, self.hits = kind, generated, 0, []
+def _remote_polls(text, depth):
+    """True when a remote command polls ON the box (a loop by the same rules,
+    or ``watch``): ``scan`` with every word a hit of a pseudo box."""
+    probe = scan(text, None, None, depth=depth + 1, remote=True)
+    return bool(probe.polled)
 
-    def polls(self):
-        return self.kind != "for" or self.generated or self.sleeps > 0
+
+def _hits(tk, boxes, measure, depth, remote):
+    """``(names, pull, key, polls_remotely)`` of one stripped command."""
+    if remote:                       # inside a remote command every command counts
+        base = os.path.basename(tk[0])
+        return (["*"], True, (base,), False) if base not in ("sleep", "true", ":") \
+            else ([], False, None, False)
+    hosts, rtext, push = measure.ssh_argv.call_hosts(tk)
+    names = [n for n in (measure.box_for_host(h, boxes) for h in hosts if h) if n]
+    if not names:
+        return [], False, None, False
+    key = (os.path.basename(tk[0]), tuple(sorted(set(names))), rtext)
+    return names, not push, key, bool(rtext) and _remote_polls(rtext, depth)
 
 
-def scan(script, boxes, box_for_host, out=None, looped=False, depth=0):
-    """Fill a ``Scan`` for ``script``; ``looped`` = the caller is a loop."""
+def scan(script, boxes, measure, out=None, looped=False, depth=0, remote=False):
+    """Fill a ``Scan`` for ``script``; ``looped`` = the caller is a loop;
+    ``remote`` = the script runs ON the box (every command is a hit)."""
     out = out or Scan()
     if depth > 4:
         return out
@@ -243,12 +143,12 @@ def scan(script, boxes, box_for_host, out=None, looped=False, depth=0):
             continue
         base = os.path.basename(tk[0])
         if base in SHELLS and shell_script(tk) is None:
-            scan(body, boxes, box_for_host, out, looped, depth + 1)
-        elif base in SSH_LIKE:
-            names, _ = _call_boxes(tk, boxes, box_for_host)
-            if names and _loops(body):
+            scan(body, boxes, measure, out, looped, depth + 1, remote)
+        elif not remote and base in measure.ssh_argv.SSH_LIKE:
+            names = _hits(tk, boxes, measure, depth, remote)[0]
+            if names and _remote_polls(body, depth):
                 out.polled += names
-    frames, sleeps, top_hits = [], 0, []
+    frames, sleeps, calls = [], 0, []
     for seg, _term in split_segments(text):
         raw = tokens(seg)
         if not raw:
@@ -262,14 +162,12 @@ def scan(script, boxes, box_for_host, out=None, looped=False, depth=0):
                 out.polled += frame.hits
             elif frames:
                 frames[-1].hits += frame.hits
+                frames[-1].pulls += frame.pulls
+                frames[-1].nested = frames[-1].nested or bool(frame.hits)
             continue
         tk = strip_prefix(raw)
         if not tk:
             continue
-        if os.path.basename(tk[0]) == "sshpass":
-            tk = _strip_sshpass(tk)
-            if not tk:
-                continue
         base = os.path.basename(tk[0])
         if base == "sleep":
             if frames:
@@ -278,26 +176,41 @@ def scan(script, boxes, box_for_host, out=None, looped=False, depth=0):
                 sleeps += 1
             continue
         if base == "watch":
-            scan(_watch_command(tk[1:]), boxes, box_for_host, out, True, depth + 1)
+            scan(_watch_command(tk[1:]), boxes, measure, out, True, depth + 1, remote)
+            continue
+        if base in FANOUT and not remote:
+            k = next((j for j, t in enumerate(tk) if os.path.basename(t)
+                      in measure.ssh_argv.SSH_TOOLS), None)
+            if k is not None:
+                scan(" ".join(tk[k:]), boxes, measure, out, True, depth + 1, remote)
             continue
         inner = shell_script(tk)
         if inner is not None:
-            sub = scan(inner, boxes, box_for_host, Scan(), looped, depth + 1)
+            sub = scan(inner, boxes, measure, Scan(), looped, depth + 1, remote)
             out.polled += sub.polled
             out.targets += sub.targets
-            (frames[-1].hits if frames else top_hits).extend(sub.targets)
+            if frames:
+                frames[-1].hits += sub.targets
+                frames[-1].pulls += len(sub.targets)
             continue
-        names, remote = _call_boxes(tk, boxes, box_for_host)
+        names, pull, key, polls_remotely = _hits(tk, boxes, measure, depth, remote)
         if not names:
             continue
         out.targets += names
-        if looped or (remote and _loops(remote)):
+        if looped or polls_remotely:
             out.polled += names
-        (frames[-1].hits if frames else top_hits).extend(names)
+        if frames:
+            frames[-1].hits += names
+            frames[-1].pulls += int(pull)
+        else:
+            calls.append((key, names))
     for frame in frames:                       # an unclosed loop is a loop
         out.polled += frame.hits
-    if len(top_hits) >= 3 and sleeps >= 2:     # an unrolled poll
-        out.polled += top_hits
+    if sleeps >= 2:                            # an unrolled poll: the same call 3+ times
+        for key in {k for k, _n in calls}:
+            same = [n for k, n in calls if k == key]
+            if len(same) >= 3:
+                out.polled += [x for n in same for x in n]
     return out
 
 
@@ -346,29 +259,26 @@ def verdict(cmd, measure):
     boxes = measure.load_boxes()
     if not boxes:
         return "", ""
-    result = scan(cmd, boxes, measure.box_for_host)
+    result = scan(cmd, boxes, measure)
     if not result.targets and not result.polled:
         return "", ""
     me = measure.caller_account()
     what = ""
     if result.polled:
-        what = "ssh/scp/rsync polling of rig box %s: a loop, watch, a remote loop, " \
-               "or repeated calls with sleep." % "; ".join(
+        what = "ssh/scp/rsync polling of rig box %s: a loop, watch/xargs, a remote loop, " \
+               "or the same call repeated with sleeps." % "; ".join(
                    _declared(b, boxes) for b in sorted(set(result.polled)))
     else:
         for box in sorted(set(result.targets)):
             held = [w for w in measure.open_windows(box) if w["account"] != me]
             if held:
-                w = held[0]
-                what = "%s holds a measurement window on %s until %s — decision: %s. " \
-                       "Do not touch the box until it closes (measure check %s)." % (
-                           w["account"], _declared(box, boxes), time.strftime(
-                               "%H:%M", time.localtime(w["until"])),
-                           w.get("decision", "?"), box)
+                what = "%s. Box %s. Do not touch it until the window closes " \
+                       "(measure check %s)." % (measure.describe(held[0]),
+                                                _declared(box, boxes), box)
                 break
     if not what:
         return "", ""
-    m = BYPASS_RE.search(split_heredocs(cmd)[0])
+    m = BYPASS_RE.search(QUOTED_RE.sub(" ", split_heredocs(cmd)[0]))
     if m and m.group(1):
         return "", m.group(1).strip()
     return MESSAGE.format(what=what), ""

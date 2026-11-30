@@ -77,7 +77,7 @@ def split_heredocs(text):
     documentation (a ticket comment or commit message quoting a banned shape)
     — unless the opener feeds it to a SHELL, which runs it (``classify``)."""
     lines, out, docs, i = text.split("\n"), [], [], 0
-    rx = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
+    rx = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)(\w+)\1")  # #1419: never a <<< here-string
     while i < len(lines):
         line = lines[i]
         out.append(line)
