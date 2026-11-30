@@ -60,7 +60,8 @@ class _World:
         self.knobs = {"VISIBILITY": "PUBLIC", "DEFAULT_COMMAND": "", "RUFF_RC": "0",
                       "RUFF_VER": "0.16.2", "FMT_RC": "0", "CLIPPY_RC": "0",
                       "SHELL_RC": "0", "RUSTUP_HOME_OUT": "/opt/rust/rustup",
-                      "NPX_MODE": "ok", "FILEDROP": "active"}
+                      "NPX_MODE": "ok", "FILEDROP": "active",
+                      "AIRULESET_CGROUP_ROOT": str(self.tmp / "sys" / "cgroup")}   # 1416
         self.email = _NOREPLY
         self.browsers_path = str(self.pw)
         self.drop_local_bin = False
@@ -75,6 +76,11 @@ class _World:
 
     def _make(self):
         s = self.sysbin
+        # 1416: the login's user slice carries the default 40 % cap of this box's RAM
+        kb = int(next(ln.split()[1] for ln in open("/proc/meminfo") if ln.startswith("MemTotal:")))
+        mem = self.tmp / "sys" / "cgroup" / "user.slice" / ("user-%d.slice" % os.getuid())
+        mem.mkdir(parents=True)
+        (mem / "memory.max").write_text("%d\n" % (kb * 1024 * 40 // 100))
         _stub(s / "tmux", 'case "$1" in\n'
               '  has-session) exit 0 ;;\n'
               '  show-options) echo "$DEFAULT_COMMAND" ;;\n'
