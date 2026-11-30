@@ -157,7 +157,7 @@ class TestNeverTheOwner(unittest.TestCase):
         calls, fake = self._gh([])
         self.assertEqual(hp.https_ticket_send("🛑 x HTTPS", dedup_key="healthz:presenter-snv:https:down:1",
                                               run=fake), "sent")
-        create = [c for c in calls if "create" in c]
+        create = [c for c in calls if "issue" in c and "create" in c]
         self.assertEqual(len(create), 1)
         self.assertIn("zbynekdrlik/presenter", create[0])
 
