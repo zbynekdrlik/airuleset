@@ -266,6 +266,10 @@
         [
           "mikrotik-nlm",
           "presenter"
+        ],
+        [
+          "dcontroller",
+          "presenter"
         ]
       ],
       "topics": {
@@ -334,7 +338,8 @@
         "airuleset|bazos": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "dcontroller|iemmixer": "how dcontroller reads and shows iem-mixer's RX latency per subscription, and the values iemmixer reports (iemmixer#142 playout_override 0.67 ms vs dcontroller's 1 ms)",
         "dcontroller|fohmixer": "rig-wide naming: the same source and channel names in fohmixer Tuner devices, mbc, Dante and video, agreed between the two (owner 28.11.2026, dcontroller#164, fohmixer#287)",
-        "mikrotik-nlm|presenter": "church routers: PP NAT-PMP for linux-pp (port 5351) and one split-horizon CNAME per church for presenter's HTTPS name (SNV first, airuleset issue 1412); mikrotik-nlm owns the routers"
+        "mikrotik-nlm|presenter": "church routers: PP NAT-PMP for linux-pp (port 5351) and one split-horizon CNAME per church for presenter's HTTPS name (SNV first, airuleset issue 1412); mikrotik-nlm owns the routers",
+        "dcontroller|presenter": "presenter's Dante listening devices at SNV and PP: names, patching and what depends on them (dcontroller#169, presenter#1017); dcontroller owns the names, presenter its site deploy"
       }
     },
     "subdev": {
