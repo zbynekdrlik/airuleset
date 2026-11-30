@@ -39,6 +39,7 @@ or box held.
 import argparse
 import ipaddress
 import json
+import math
 import os
 import pwd
 import re
@@ -137,7 +138,7 @@ def _read_json(path):
         return None
     try:
         return json.loads(text)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:   # review: deep nesting raises RecursionError
         _warn("%s is not valid JSON (%s), ignored" % (path, exc))
         return None
 
@@ -466,6 +467,10 @@ def sample_ss():
     return r.stdout
 
 
+def _finite(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
 def mcp_calls(box, now=None):
     """remoteos-mcp#151: the gateway's per-box MCP call count, summed over every
     account's fresh ``mcp-calls.json``; None = unknown (no fresh file names the
@@ -477,10 +482,9 @@ def mcp_calls(box, now=None):
         if not isinstance(obj, dict):
             continue
         upd, period, boxes = obj.get("updated"), obj.get("period_s"), obj.get("boxes")
-        if (not isinstance(upd, (int, float)) or isinstance(upd, bool)
-                or not isinstance(period, (int, float)) or period <= 0
-                or not isinstance(boxes, dict) or now - upd > 2 * period):
-            continue
+        if (not _finite(upd) or not _finite(period) or period <= 0
+                or not isinstance(boxes, dict) or not 0 <= now - upd <= 2 * period):
+            continue                           # stale, future, NaN/inf, bool or malformed
         n = boxes.get(box)
         if isinstance(n, int) and not isinstance(n, bool) and n >= 0:
             total, known = total + n, True
@@ -733,8 +737,8 @@ def cmd_jobs(args):
     current = _read_json(path)
     jobs = current.get("jobs") if isinstance(current, dict) else None
     jobs = [j for j in (jobs if isinstance(jobs, list) else [])
-            if isinstance(j, dict)
-            and (j.get("name"), j.get("box")) != (job["name"], job["box"])]
+            if isinstance(j, dict) and not (
+                j.get("name") == job["name"] and j.get("box") in (job["box"], None))]
     _write_json(path, {"jobs": jobs + [job]})
     print("job %s on %s: %s" % (job["name"], job["box"], job["in_window"]))
     return 0
