@@ -61,7 +61,7 @@ class _Registry(unittest.TestCase):
         gw = Path(self.root, "gateway-fixture")
         gw.mkdir()
         (gw / "mcp-calls.json").write_text(json.dumps(
-            {"updated": NOW, "period_s": 60, "boxes": {"strih": 0}}))
+            {"updated": NOW, "period_s": 86400, "boxes": {"strih": 0}}))   # fresh across clock jumps
 
     def run_cli(self, *argv):
         out, err = io.StringIO(), io.StringIO()
