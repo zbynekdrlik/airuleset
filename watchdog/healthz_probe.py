@@ -38,6 +38,7 @@ stamp (``_sweep_due`` on ``state["healthz_probe_last_ts"]``); this function owns
 only the per-probe dedup state.
 """
 import json
+import subprocess
 import time
 
 import notify
@@ -129,6 +130,50 @@ def compose_https_recovery(host):
     return "✅ **presenter %s** — lokálne HTTPS opäť funguje" % (_one_line(host) or "?")
 
 
+PRESENTER_REPO = "zbynekdrlik/presenter"
+HTTPS_LABEL = "https-alert"
+
+
+def https_ticket_send(body, owner=None, dedup_key=None, dry_run=False, run=None):
+    """#1414 (owner 1.12.2026: never his work): deliver an https alert as ONE open
+    ``https-alert`` issue in presenter's repo -- create it, comment a new problem,
+    close it on recovery. Returns a notify-like status; the default ``run`` is
+    refused under pytest so no test reaches GitHub."""
+    if dry_run:
+        return "dry-run"
+    if run is None:
+        from watchdog.disk_guard_escalation import running_under_pytest
+        if running_under_pytest():
+            return "error"
+        run = subprocess.run
+    gh = ["gh", "-R", PRESENTER_REPO]
+    try:
+        r = run(gh[:1] + ["issue", "list"] + gh[1:] + ["--label", HTTPS_LABEL, "--state",
+                "open", "--json", "number"], capture_output=True, text=True, timeout=30)
+        nums = [i["number"] for i in json.loads(r.stdout or "[]")] if r.returncode == 0 else None
+        if nums is None:
+            return "error"
+        if ":recovery:" in (dedup_key or ""):
+            for n in nums:
+                run(gh[:1] + ["issue", "close", str(n)] + gh[1:] + ["--comment", body],
+                    capture_output=True, text=True, timeout=30)
+            return "sent"
+        if nums:
+            r = run(gh[:1] + ["issue", "comment", str(nums[0])] + gh[1:] + ["--body", body],
+                    capture_output=True, text=True, timeout=30)
+        else:
+            run(gh[:1] + ["label", "create", HTTPS_LABEL, "--force"] + gh[1:],
+                capture_output=True, text=True, timeout=30)
+            r = run(gh[:1] + ["issue", "create"] + gh[1:] + [
+                "--label", HTTPS_LABEL, "--title", "Local HTTPS failing (airuleset job 47)",
+                "--body", body + "\n\nFrom airuleset watchdog job 47 (airuleset#1414). "
+                "It closes itself when /healthz https.ok reads true again."],
+                capture_output=True, text=True, timeout=30)
+        return "sent" if r.returncode == 0 else "error"
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return "error"
+
+
 def _https_verdict(data):
     """#1414: a declared-on probe's ``https`` object. Missing = a problem (the
     site said it serves HTTPS); a non-bool ``ok`` = unmeasurable."""
@@ -151,7 +196,7 @@ def _fmt_since(epoch):
 
 
 def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
-                      persist=None):
+                      persist=None, https_send=https_ticket_send):
     """Poll each declared /healthz probe and alert the owner on an outage.
 
     See the module docstring for the full contract. Returns a list of
@@ -177,7 +222,8 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
                            _https_verdict(data) if got else ("unmeasurable", why)))
         for key, what, alert, recovery, (verdict, detail) in checks:
             logs.append(_track(now, state, key, name, what, verdict, detail, alert, recovery,
-                               probe.get("owner") or None, send_fn, dry_run, persist))
+                               probe.get("owner") or None,
+                               https_send if what == "https" else send_fn, dry_run, persist))
     return logs
 
 
