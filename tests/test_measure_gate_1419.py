@@ -751,7 +751,8 @@ class TestRuleAndTrigger(unittest.TestCase):
                     "git push origin dev", "python3 -m pytest -q tests/test_measure_gate_1419.py",
                     "rsync -a dist/ web:/srv/app/",
                     "python3 -c 'import asyncio; asyncio.create_task(x)'",
-                    "curl -s https://example.com/latency"):
+                    "curl -s https://example.com/latency",
+                    "ssh strih 'grep error /var/log/latency.log'"):
             self.assertFalse(TOPIC in self.inject(cmd), cmd)
 
     def test_wins_over_cofiring_deploy_rows(self):
