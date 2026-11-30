@@ -158,7 +158,7 @@ def scan(script, boxes, measure, out=None, looped=False, depth=0, remote=False):
             frames.append(_Frame(head, head == "for" and _for_generated(raw)))
         elif raw[0] == "done" and frames:
             frame = frames.pop()
-            if looped or frame.polls():
+            if frame.polls():          # a looped caller already polled each hit
                 out.polled += frame.hits
             elif frames:
                 frames[-1].hits += frame.hits
