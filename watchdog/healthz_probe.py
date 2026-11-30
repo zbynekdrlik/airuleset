@@ -88,17 +88,18 @@ def _navigate(data, path):
 
 
 def _fetch_json(fetch, url):
-    """One GET + parse: ``(data, None)`` or ``(None, reason)``. Never raises."""
+    """One GET + parse: ``(True, data, None)`` or ``(False, None, reason)``; a
+    JSON ``null`` body is data, not a failure. Never raises."""
     try:
         status, body = fetch(url, timeout=_FETCH_TIMEOUT_S)
     except Exception as e:                       # network / timeout / DNS
-        return None, "fetch failed: %s" % (e.__class__.__name__,)
+        return False, None, "fetch failed: %s" % (e.__class__.__name__,)
     if status != 200:
-        return None, "HTTP %s" % (status,)
+        return False, None, "HTTP %s" % (status,)
     try:
-        return json.loads(body), None
+        return True, json.loads(body), None
     except Exception:                            # non-JSON / bad body
-        return None, "non-JSON body"
+        return False, None, "non-JSON body"
 
 
 def _ai_verdict(data, path):
@@ -163,14 +164,17 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
     logs = []
     for probe in probes:
         name = probe.get("name") or "?"
-        data, why = _fetch_json(fetch, probe.get("url"))
+        got, data, why = _fetch_json(fetch, probe.get("url"))
         checks = [(name, "AI", notify.compose_healthz_alert, notify.compose_healthz_recovery,
-                   _ai_verdict(data, probe.get("path")) if data is not None
-                   else ("unmeasurable", why))]
-        if probe.get("https") is True:              # #1414: same body, no second GET
+                   _ai_verdict(data, probe.get("path")) if got else ("unmeasurable", why))]
+        flag = probe.get("https", False)
+        if not isinstance(flag, bool):              # a typo must not silently disarm it
+            logs.append("healthz-probe %s -> https flag %r is not a bool: not watched"
+                        % (name, flag))
+        elif flag:                                  # #1414: same body, no second GET
             checks.append(("%s:https" % name, "https", compose_https_alert,
                            compose_https_recovery,
-                           _https_verdict(data) if data is not None else ("unmeasurable", why)))
+                           _https_verdict(data) if got else ("unmeasurable", why)))
         for key, what, alert, recovery, (verdict, detail) in checks:
             logs.append(_track(now, state, key, name, what, verdict, detail, alert, recovery,
                                probe.get("owner") or None, send_fn, dry_run, persist))
