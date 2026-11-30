@@ -56,6 +56,12 @@ class _Registry(unittest.TestCase):
         s = mock.patch.object(cli_measure, "_sleep", lambda _s: None)
         s.start()
         self.addCleanup(s.stop)
+        # remoteos-mcp#151 gateway counter: strih measured at 0 MCP calls, so a clean
+        # preflight stays reachable (an unknown count is not clean since 30.11.)
+        gw = Path(self.root, "gateway-fixture")
+        gw.mkdir()
+        (gw / "mcp-calls.json").write_text(json.dumps(
+            {"updated": NOW, "period_s": 60, "boxes": {"strih": 0}}))
 
     def run_cli(self, *argv):
         out, err = io.StringIO(), io.StringIO()

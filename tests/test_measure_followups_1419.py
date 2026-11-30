@@ -15,7 +15,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_measure_gate_1419 import NOW, OTHER, _Registry  # noqa: E402
+from test_measure_gate_1419 import NOW, OTHER  # noqa: E402
+from test_measure_gate_1419 import _Registry as _BaseRegistry  # noqa: E402
+
+
+class _Registry(_BaseRegistry):
+    """These tests own the gateway counter: drop the base fixture's one."""
+
+    def setUp(self):
+        super().setUp()
+        import shutil
+        shutil.rmtree(Path(self.root, "gateway-fixture"))
 
 
 class TestJobsPerBox(_Registry):
@@ -81,17 +91,19 @@ class TestMcpCounter(_Registry):
         self.assertIn("0 MCP call(s)", out)
 
     def test_box_missing_is_unknown_not_zero(self):
+        # remoteos review 30.11.: unknown is not clean; a window needs --accept
         self.declare_strih()
         self.counter({"pp": 2})
         rc, out = self.preflight()
-        self.assertEqual(rc, 0, out)
+        self.assertEqual(rc, 3, out)
         self.assertIn("MCP calls: unknown", out)
+        self.assertIn("--accept", out)
 
     def test_stale_counter_is_unknown(self):
         self.declare_strih()
         self.counter({"strih": 9}, updated=NOW - 121, period=60)
         rc, out = self.preflight()
-        self.assertEqual(rc, 0, out)
+        self.assertEqual(rc, 3, out)
         self.assertIn("MCP calls: unknown", out)
 
     def test_no_counter_is_unknown(self):

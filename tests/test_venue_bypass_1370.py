@@ -262,7 +262,7 @@ class TestCli(unittest.TestCase):
             svc = (Path(d) / vb.SERVICE_UNIT).read_text()
             tmr = (Path(d) / vb.TIMER_UNIT).read_text()
         self.assertIn("venue-bypass-sync --apply", svc)
-        self.assertIn("OnCalendar=*:20", tmr)
+        self.assertIn("OnCalendar=*:0/3", tmr)   # presenter 30.11.: a moved site waited up to an hour
         self.assertIn(["enable", "--now", vb.TIMER_UNIT], calls)
 
 
