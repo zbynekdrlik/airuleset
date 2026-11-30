@@ -417,5 +417,120 @@ class TestBootstrapStep(unittest.TestCase):
             self.assertLess(text.index("# 3d-meas."), text.index("# 3d-ns."))
 
 
+HOOK = ROOT / "hooks" / "block-rig-ssh-polling.sh"
+
+
+class TestRigSshHook(unittest.TestCase):
+    """The REAL hook script, on a temp registry and a temp log dir."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rig-hook-1419-")
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, True))
+        self.root = Path(self.tmp, "measure")
+        self.logs = Path(self.tmp, "logs")
+        self.logs.mkdir()
+        for acct, name, addr, owner in ((ME, "strih", "192.0.2.10", "camera-box"),
+                                        (OTHER, "pp", "198.51.100.8", "dstack")):
+            Path(self.root, acct).mkdir(parents=True)
+            Path(self.root, acct, "boxes.json").write_text(json.dumps(
+                {"boxes": {name: {"addresses": [addr], "owner": owner}}}))
+        self.home = Path(self.tmp, "home")
+        self.home.mkdir()
+
+    def hook(self, command, hook=HOOK, root=None):
+        import subprocess
+        env = dict(os.environ, HOME=str(self.home),
+                   AIRULESET_MEASURE_ROOT=str(root or self.root),
+                   AIRULESET_RIG_SSH_LOG_DIR=str(self.logs))
+        payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
+        return subprocess.run(["bash", str(hook)], input=payload, capture_output=True,
+                              text=True, env=env)
+
+    def window(self, acct, box):
+        Path(self.root, acct, "windows").mkdir(exist_ok=True)
+        Path(self.root, acct, "windows", "%s.json" % box).write_text(json.dumps({
+            "box": box, "account": acct, "state": "open", "until": time.time() + 600,
+            "decision": "Sunday service", "opened_at": time.time() - 60}))
+
+    def test_polling_loops_against_a_rig_box_are_blocked(self):
+        for cmd in (
+            "while true; do ssh strih uptime; sleep 5; done",
+            "while :; do ssh admin@192.0.2.10 'cat /proc/loadavg'; sleep 1; done",
+            "until ssh strih test -f /tmp/x; do sleep 2; done",
+            "for i in $(seq 100); do scp strih:/var/log/obs.log /tmp/; done",
+            "watch -n 1 ssh strih uptime",
+            "ssh strih uptime; sleep 2; ssh strih uptime",
+            "bash -c 'while true; do ssh strih uptime; sleep 1; done'",
+            "ssh strih 'while true; do cat /proc/loadavg; sleep 1; done'",
+            "timeout 60 sshpass -p x ssh -o BatchMode=yes strih 'watch -n1 uptime'",
+            "for i in 1 2 3\ndo\n  rsync -a pp:/var/log/x /tmp/\ndone",
+        ):
+            r = self.hook(cmd)
+            self.assertEqual(r.returncode, 2, cmd)
+            self.assertIn("airuleset.py measure", r.stderr, cmd)
+            self.assertIn("airuleset:rig-ssh-ok", r.stderr, cmd)
+
+    def test_one_off_reads_and_other_hosts_pass(self):
+        for cmd in (
+            "ssh strih uptime",
+            "rsync -a strih:/var/log/obs.log /tmp/",
+            "scp /tmp/x 192.0.2.10:/tmp/",
+            "while true; do ssh 203.0.113.5 uptime; sleep 1; done",
+            "for f in a b; do cat $f; done; ssh strih uptime",
+            "ssh-keygen -t ed25519 -f /tmp/k",
+            "gh issue comment 1 --body-file - <<'EOF'\nwhile true; do ssh strih x; sleep 1; done\nEOF",
+            "git commit -m 'while true; do ssh strih x; done'",
+        ):
+            r = self.hook(cmd)
+            self.assertEqual(r.returncode, 0, "%s\n%s" % (cmd, r.stderr))
+
+    def test_no_registry_allows_everything(self):
+        r = self.hook("while true; do ssh strih uptime; sleep 1; done",
+                      root=Path(self.tmp, "absent"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_another_projects_window_blocks_even_one_read(self):
+        self.window(OTHER, "strih")
+        r = self.hook("ssh 192.0.2.10 uptime")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn(OTHER, r.stderr)
+        self.assertIn("Sunday service", r.stderr)
+
+    def test_own_window_does_not_block_a_one_off(self):
+        self.window(ME, "strih")
+        self.assertEqual(self.hook("ssh strih uptime").returncode, 0)
+
+    def test_bypass_marker_is_logged(self):
+        r = self.hook("while true; do ssh strih uptime; sleep 5; done"
+                      "  # airuleset:rig-ssh-ok owner asked for a 2 min live check")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        logs = "".join(p.read_text() for p in self.logs.iterdir())
+        self.assertIn("owner asked for a 2 min live check", logs)
+
+    def test_bare_bypass_marker_does_not_count(self):
+        r = self.hook("while true; do ssh strih uptime; sleep 5; done  # airuleset:rig-ssh-ok")
+        self.assertEqual(r.returncode, 2, r.stderr)
+
+    def test_internal_error_fails_open_and_is_logged(self):
+        import shutil
+        fake = Path(self.tmp, "repo")
+        Path(fake, "hooks").mkdir(parents=True)
+        for name in ("block-rig-ssh-polling.sh", "rig_ssh_guard.py", "vault_guard_shell.py",
+                     "project_account_install_guard.py"):
+            shutil.copy(ROOT / "hooks" / name, Path(fake, "hooks", name))
+        Path(fake, "cli_measure.py").write_text("raise RuntimeError('broken on purpose')\n")
+        r = self.hook("while true; do ssh strih uptime; sleep 1; done",
+                      hook=Path(fake, "hooks", "block-rig-ssh-polling.sh"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        logs = "".join(p.read_text() for p in self.logs.iterdir())
+        self.assertIn("broken on purpose", logs)
+
+    def test_wired_under_pretooluse_bash(self):
+        settings = json.loads((ROOT / "settings" / "hooks.json").read_text())
+        commands = [h["command"] for block in settings["hooks"]["PreToolUse"]
+                    if block.get("matcher") == "Bash" for h in block["hooks"]]
+        self.assertIn("bash ~/devel/airuleset/hooks/block-rig-ssh-polling.sh", commands)
+
+
 if __name__ == "__main__":
     unittest.main()
