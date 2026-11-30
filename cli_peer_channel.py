@@ -505,6 +505,8 @@ def _far_end_script(accounts, links_doc):
                           shlex.quote(os.path.join(FAR_MARKER_DIR, acct)), acct, acct))
             script += _heredoc(os.path.join(home, ".ssh", "authorized_keys"), line)
             script += _heredoc(code, Path(peer_channel.__file__).read_text(encoding="utf-8"))
+            script += _heredoc(os.path.join(SNAPSHOT_DIR, "peer_policy.py"),  # #1415: its import
+                               Path(peer_channel.__file__).with_name("peer_policy.py").read_text(encoding="utf-8"))
     return script
 
 

@@ -67,7 +67,7 @@ that file nears the ~50 KB cap, move its oldest lessons into the archive.
 
 ## Before closing a ticket
 
-Name every project the change touches and tell its session: `python3 cli_peer_channel.py tell --to <project> --file <text>`. A ticket comment reaches no running session (owner 31.10.2026, #1272).
+Name every project the change touches. Tell a session only when it must act or its own behaviour changes: `python3 cli_peer_channel.py tell --to <project> --file <text>`, one message with the ask and the ticket link. A ticket comment reaches no running session (owner 31.10.2026, #1272); a tell it does not need costs it a turn (owner 30.11.2026, #1415).
 
 ## Rule intake gate — before ADDING any new always-on module
 
