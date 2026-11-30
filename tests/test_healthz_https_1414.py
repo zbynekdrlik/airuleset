@@ -37,9 +37,11 @@ def body(https="ok", problem=None, ai=True):
     return json.dumps(doc)
 
 
-def run(state, probes, text, send, now=NOW):
+def run(state, probes, text, send, now=NOW, owner_send=None):
+    # owner 1.12.2026: an HTTPS problem is presenter's to fix, never the owner's
+    # Discord; the https check delivers through its own channel (`https_send`)
     return hp.healthz_probe_job(now, state, probes, fetch=fetch_returning(200, text),
-                                send_fn=send)
+                                send_fn=owner_send or send, https_send=send)
 
 
 def https_calls(send):
@@ -125,6 +127,50 @@ class TestReviewEdges(unittest.TestCase):
         logs = hp.healthz_probe_job(NOW, {}, [dict(PP, https="true")],
                                     fetch=fetch_returning(200, body("ok")), send_fn=Recorder())
         self.assertTrue(any("https flag" in ln and "not a bool" in ln for ln in logs), logs)
+
+
+class TestNeverTheOwner(unittest.TestCase):
+    """Owner 1.12.2026: "kam mi akoze niekto posle spravu a co ja s nou? chces mi
+    pridavat robotu?!" The https alert goes to presenter (a ticket in its repo),
+    never through the owner-routed Discord send."""
+
+    def test_https_alert_never_uses_the_owner_send(self):
+        state, owner, presenter = {}, Recorder(), Recorder()
+        for i in range(2):
+            run(state, [SNV], body("bad", "expired"), presenter, NOW + i * FIVE_MIN, owner_send=owner)
+        self.assertEqual(https_calls(owner), [])
+        self.assertEqual(len(https_calls(presenter)), 1)
+
+    def _gh(self, open_issues):
+        calls = []
+
+        def run(argv, **kw):
+            calls.append(argv)
+            out = json.dumps(open_issues) if "list" in argv else ""
+
+            class R:
+                returncode, stdout, stderr = 0, out, ""
+            return R()
+        return calls, run
+
+    def test_ticket_created_when_none_open(self):
+        calls, fake = self._gh([])
+        self.assertEqual(hp.https_ticket_send("🛑 x HTTPS", dedup_key="healthz:presenter-snv:https:down:1",
+                                              run=fake), "sent")
+        create = [c for c in calls if "create" in c]
+        self.assertEqual(len(create), 1)
+        self.assertIn("zbynekdrlik/presenter", create[0])
+
+    def test_comment_when_one_is_open_and_close_on_recovery(self):
+        calls, fake = self._gh([{"number": 7}])
+        hp.https_ticket_send("🛑 y HTTPS", dedup_key="healthz:presenter-snv:https:down:2", run=fake)
+        self.assertTrue(any("comment" in c and "7" in c for c in calls), calls)
+        calls2, fake2 = self._gh([{"number": 7}])
+        hp.https_ticket_send("✅ HTTPS back", dedup_key="healthz:presenter-snv:https:recovery:3", run=fake2)
+        self.assertTrue(any("close" in c and "7" in c for c in calls2), calls2)
+
+    def test_default_delivery_refuses_under_pytest(self):
+        self.assertEqual(hp.https_ticket_send("x", dedup_key="healthz:a:https:down:1"), "error")
 
 
 class TestDeclaration(unittest.TestCase):
