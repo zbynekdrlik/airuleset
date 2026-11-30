@@ -82,6 +82,7 @@ APPARMOR_DIR = "/etc/apparmor.d"
 UNSHARE_SRC = "/usr/bin/unshare"
 NM_DISPATCHER_DIR = "/etc/NetworkManager/dispatcher.d"
 SLICE_DROPIN_ROOT = "/etc/systemd/system"   # #1416: user-<uid>.slice.d/ lives here
+MEASURE_BASE = "/var/lib/airuleset"         # #1419: <base>/measure/<account>/
 MEMORY_DROPIN = "50-airuleset-memory.conf"
 
 
@@ -352,6 +353,21 @@ def render_memory_step(account, spec):
         systemctl daemon-reload   # every run: a reload that failed after the write is retried
         echo "  memory: $(grep '^MemoryMax=' "$MEM_DIR/{name}") of RAM for $ACCOUNT"
     """).format(root=SLICE_DROPIN_ROOT, name=MEMORY_DROPIN, text=shlex.quote(text))
+
+
+def render_measure_step():
+    """Step 3d-meas (#1419): the shared measurement registry. ``measure`` is
+    root 0755 (projects can neither rename nor squat a sibling's dir); each
+    account owns its own 0755 subdir (it writes there, everyone reads).
+    ``/var/lib/airuleset`` is created only when missing: the controller's
+    fleet feed (#971) already lives there with its own mode."""
+    return textwrap.dedent("""
+        # 3d-meas. Shared measurement registry dir (#1419)
+        [ -d {base} ] || install -d -o root -g root -m 0755 {base}
+        install -d -o root -g root -m 0755 {root}
+        install -d -o "$ACCOUNT" -g "$ACCOUNT" -m 0755 "{root}/$ACCOUNT"
+        echo "  measure: {root}/$ACCOUNT"
+    """).format(base=MEASURE_BASE, root=MEASURE_BASE + "/measure")
 
 
 def userns_profile(account):

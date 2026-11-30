@@ -39,20 +39,16 @@ internal error FAILS OPEN (exit 0), like every sibling classifier.
 import json
 import os
 import re
-import shlex
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vault_guard_shell import ASSIGN_RE, split_segments  # noqa: E402
+from guard_shell_cmd import (  # noqa: E402  #1419: the shared command parser
+    SHELLS, split_heredocs)
+from guard_shell_cmd import shell_script as _shell_script  # noqa: E402
+from guard_shell_cmd import strip_prefix as _strip_prefix  # noqa: E402
+from guard_shell_cmd import tokens as _tokens  # noqa: E402
 
-WRAP_NOARG = {"sudo", "env", "nohup", "command", "builtin", "time", "exec"}
-WRAP_OPTS = {"timeout", "nice", "ionice", "stdbuf"}
-SHELLS = {"bash", "sh", "zsh", "dash"}
-KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "}"}
-# The flags of a prefix wrapper that take a VALUE (`sudo -u x`, `env -u VAR`).
-WRAP_VALUE_FLAGS = {"-u", "-g", "-U", "-C", "-D", "-h", "-p", "-r", "-t",
-                    "--unset", "--chdir", "--user", "--group"}
-_DASH_C = re.compile(r"^-[A-Za-z]*c$")
 _PIP_RE = re.compile(r"^pip(3(\.\d+)?)?$")
 _PY_RE = re.compile(r"^python(3(\.\d+)?)?$")
 _PW_PKG = re.compile(r"^(@playwright/(test|mcp)|playwright(-core)?)(@.*)?$")
@@ -65,37 +61,6 @@ _RUSTUP_SUB = {"toolchain": {"install", "add", "uninstall", "remove", "link",
                "component": {"add", "remove"}, "target": {"add", "remove"},
                "override": {"set", "unset", "add", "remove"}}
 _RUSTUP_URLS = ("sh.rustup.rs", "rustup-init", "static.rust-lang.org/rustup")
-
-
-def _tokens(segment):
-    try:
-        return shlex.split(segment, comments=True)
-    except ValueError:
-        return segment.split()
-
-
-def _strip_prefix(tk):
-    """Drop assignments, keywords and wrappers (with their own flags) in front
-    of the real command."""
-    i, in_wrap = 0, False
-    while i < len(tk):
-        t = tk[i]
-        if ASSIGN_RE.match(t) or t in KEYWORDS:
-            i += 1
-        elif t in WRAP_NOARG:
-            i, in_wrap = i + 1, True
-        elif in_wrap and t.startswith("-"):
-            # `sudo -E`; `sudo -u x` / `env -u VAR` also skip the flag's value
-            i += 2 if t in WRAP_VALUE_FLAGS else 1
-        elif t in WRAP_OPTS:
-            i += 1
-            while i < len(tk) and tk[i].startswith("-"):
-                i += 1
-            if t in ("timeout", "nice") and i < len(tk) and re.match(r"^\d", tk[i]):
-                i += 1
-        else:
-            break
-    return tk[i:]
 
 
 def _positionals(args):
@@ -193,39 +158,6 @@ def command_reason(tk, env_user=False):
         return ("cargo " + pos[0] if pos[:1] and pos[0] in ("install", "binstall")
                 and not listing else "")
     return ""
-
-
-def _shell_script(tk):
-    if not tk or os.path.basename(tk[0]) not in SHELLS:
-        return None
-    for j in range(1, len(tk)):
-        if tk[j] == "-c" or _DASH_C.match(tk[j]):
-            return tk[j + 1] if j + 1 < len(tk) else None
-    return None
-
-
-def split_heredocs(text):
-    """``(text without heredoc bodies, [(opener line, body)])``. A body is
-    documentation (a ticket comment or commit message quoting a banned shape)
-    — unless the opener feeds it to a SHELL, which runs it (``classify``)."""
-    lines, out, docs, i = text.split("\n"), [], [], 0
-    rx = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
-    while i < len(lines):
-        line = lines[i]
-        out.append(line)
-        i += 1
-        m = rx.search(line)
-        if not m:
-            continue
-        body = []
-        while i < len(lines):
-            cur = lines[i].lstrip("\t") if "<<-" in line else lines[i]
-            i += 1
-            if cur == m.group(2):
-                break
-            body.append(cur)
-        docs.append((line[:m.start()], "\n".join(body)))
-    return "\n".join(out), docs
 
 
 def _env_user(tk):

@@ -9301,12 +9301,12 @@ from cli_stream_priority import (  # noqa: E402, F401
     register_parser as _register_stream_priority_parser,
 )
 
-# --- #1171: shared erp-test box FIFO queue + lease CLI leaf ---
-from cli_box_queue import (  # noqa: E402, F401
+from cli_box_queue import (  # noqa: E402, F401  #1171: shared erp-test box FIFO queue + lease CLI leaf
     cmd_box_queue as cmd_box_queue,
     register_parser as _register_box_queue_parser,
 )
 from cli_decisions import cmd_decisions, register_parser as _register_decisions_parser  # noqa: E402, F401  #1396
+from cli_measure import cmd_measure, register_parser as _register_measure_parser  # noqa: E402, F401  #1419
 
 # --- #1184: per-project account policy (legacy inventory + onboarding gate) ---
 from cli_accounts import (  # noqa: E402, F401
@@ -9340,7 +9340,7 @@ def _register_leaf_parsers(sub):
     for register in (_register_stream_priority_parser, _register_box_queue_parser,
                      _register_accounts_parser, _register_project_gh_token_parser,
                      _register_question_block_parser, _register_venue_bypass_parser, _register_publish_app_parser,
-                     _register_session_shrink_parser, _register_decisions_parser):
+                     _register_session_shrink_parser, _register_decisions_parser, _register_measure_parser):
         register(sub)
 
 # --- #1062 L1: managed LiteLLM model gateway CLI leaf ---
@@ -11103,7 +11103,7 @@ SUBCOMMANDS = {
     "gk-watch": cmd_gk_watch,
     "handoff": cmd_handoff,
     "autopilot-lock": cmd_autopilot_lock,
-    "box-queue": cmd_box_queue,
+    "box-queue": cmd_box_queue, "measure": cmd_measure,  # #1419
     "onboard-project": cmd_onboard_project,
     "goal-inventory": cmd_goal_inventory,
     "gh-rate": cmd_gh_rate,
