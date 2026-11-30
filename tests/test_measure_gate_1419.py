@@ -574,13 +574,17 @@ class TestReviewRegistry(_Registry):
         self.assertIn("1 ssh connection", out)
 
     def test_local_process_naming_the_box_is_listed(self):
+        # its own box + address: a real process is visible to every parallel
+        # test worker, and 192.0.2.10 (strih) would make their preflights unclean
         import subprocess
+        self.write(ME, "boxes.json",
+                   {"boxes": {"proc-box": {"addresses": ["192.0.2.77"], "owner": "camera-box"}}})
         self.counting_ss([[]])
         proc = subprocess.Popen(["bash", "-c", 'exec -a ssh python3 -c "import time; '
-                                 'time.sleep(30)" -o BatchMode=yes 192.0.2.10 uptime'])
-        self.addCleanup(proc.kill)
+                                 'time.sleep(30)" -o BatchMode=yes 192.0.2.77 uptime'])
+        self.addCleanup(lambda: (proc.kill(), proc.wait()))
         time.sleep(0.5)
-        rc, out = self.run_cli("preflight", "strih", "--seconds", "1")
+        rc, out = self.run_cli("preflight", "proc-box", "--seconds", "1")
         self.assertEqual(rc, 3, out)
         self.assertIn("process", out)
         self.assertIn(str(proc.pid), out)
