@@ -19,6 +19,12 @@ accounts. Reading is a local file read: zero load on any broadcast box. The
 repository never carries box addresses (it is public): each project declares
 its own with ``measure boxes declare``.
 
+Trust model: the accounts are cooperating project sessions; the registry is a
+coordination aid, not a security boundary. Any account may declare a box
+(loopback / localhost refused) and only a declaring account opens a window
+on it; every reader shows who declared and who wrote each line, and another
+account's text is capped and stripped of control characters (``clean``).
+
 ``jobs.json`` is written by the project itself:
 ``{"jobs": [{"name": "...", "box": "<box>", "every": "60s",
 "in_window": "skip" | "passive" | "keep: <what it protects>"}]}``.
