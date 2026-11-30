@@ -532,5 +532,79 @@ class TestRigSshHook(unittest.TestCase):
         self.assertIn("bash ~/devel/airuleset/hooks/block-rig-ssh-polling.sh", commands)
 
 
+INJECTOR = ROOT / "hooks" / "inject-situational-rule.sh"
+RULE = ROOT / "rules" / "measurement-gate.md"
+TOPIC = 'source="airuleset:measurement-gate"'
+
+
+class TestRuleAndTrigger(unittest.TestCase):
+    """rules/measurement-gate.md reaches the session on the ACTION (a measure
+    command, or measurement words next to ssh/scp/rsync), never always-on."""
+
+    def inject(self, command):
+        import subprocess
+        import uuid
+        tmp = tempfile.mkdtemp(prefix="inject-1419-")
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, True))
+        env = dict(os.environ, HOME=tmp, TMPDIR=tmp)
+        payload = json.dumps({"session_id": "s1419-" + uuid.uuid4().hex,
+                              "tool_name": "Bash", "tool_input": {"command": command}})
+        r = subprocess.run(["bash", str(INJECTOR)], input=payload, capture_output=True,
+                           text=True, env=env)
+        return r.stdout
+
+    def test_rule_content(self):
+        text = RULE.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("---\npaths:"))
+        for token in ("measure preflight", "measure window open", "--decision",
+                      "--stop-rules-checked", "--tool-memory", "measure burned list",
+                      "measure check", "--method-fixed", "one-off read",
+                      "more than one sample", "jobs.json"):
+            self.assertIn(token, text, token)
+        for case in ("1.11.", "29.11.", "565 ssh logins", "12 GB in 14 h", "ethtool -C",
+                     "loss cap", "nobody listed", "what each would change"):
+            self.assertIn(case, text, case)
+
+    def test_not_always_on(self):
+        profile = (ROOT / "profiles" / "universal.profile").read_text()
+        self.assertNotIn("measurement-gate", profile)
+
+    def test_fires_on_the_action(self):
+        for cmd in ("python3 ~/devel/airuleset/airuleset.py measure preflight strih",
+                    "ssh strih 'sudo tcpdump -i eth0 -c 1000 -w /tmp/x.pcap'",
+                    'ssh strih "vmstat 1 60"',
+                    "ssh strih uptime  # meranie záťaže počas služby",
+                    "for i in 1 2 3; do ssh 192.0.2.10 cat /proc/net/dev; done  # load test"):
+            self.assertIn(TOPIC, self.inject(cmd), cmd)
+
+    def test_silent_on_everyday_commands(self):
+        for cmd in ("ssh strih uptime", "ssh-keygen -t ed25519 -f /tmp/k",
+                    "git push origin dev", "python3 -m pytest -q tests/test_measure_gate_1419.py",
+                    "rsync -a dist/ web:/srv/app/",
+                    "python3 -c 'import asyncio; asyncio.create_task(x)'",
+                    "curl -s https://example.com/latency"):
+            self.assertNotIn(TOPIC, self.inject(cmd), cmd)
+
+    def test_wins_over_cofiring_deploy_rows(self):
+        """An rsync that measures fires deploy-ssh + post-deploy-verification too;
+        the measurement rule is ordered first so it is never the deferred one."""
+        out = self.inject("rsync -a strih:/var/log/latency-trace.log /tmp/")
+        self.assertIn(TOPIC, out)
+        self.assertIn('source="airuleset:deploy-ssh"', out)
+
+    def test_pattern_is_linear(self):
+        conf = (ROOT / "hooks" / "situational-triggers.conf").read_text(encoding="utf-8")
+        rows = [ln.split("\t") for ln in conf.splitlines()
+                if ln.startswith("measurement-gate\t")]
+        self.assertTrue(rows)
+        import re
+        for row in rows:
+            rx = re.compile(row[2])
+            for hay in ("meran" * 4000, "ssh " * 4000, "measur ssh" * 2000, "ssh" + "x" * 50000):
+                t0 = time.monotonic()
+                rx.search(hay)
+                self.assertLess(time.monotonic() - t0, 1.0)
+
+
 if __name__ == "__main__":
     unittest.main()
