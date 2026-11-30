@@ -106,6 +106,48 @@ class TestMcpCounter(_Registry):
         self.assertIn("MCP calls: unknown", out)
 
 
+class TestReviewEdges(_Registry):
+
+    def counter_text(self, text):
+        self.write(OTHER, "mcp-calls.json", text)
+
+    def preflight(self):
+        self.ss_stub([])
+        return self.run_cli("preflight", "strih", "--seconds", "1")
+
+    def test_deep_nesting_does_not_crash(self):
+        self.declare_strih()
+        self.counter_text("[" * 200000)
+        rc, out = self.preflight()
+        self.assertIn("MCP calls: unknown", out)
+
+    def test_bool_period_is_rejected(self):
+        self.declare_strih()
+        self.counter_text(json.dumps({"updated": NOW, "period_s": True, "boxes": {"strih": 3}}))
+        rc, out = self.preflight()
+        self.assertIn("MCP calls: unknown", out)
+
+    def test_nan_or_infinite_times_are_unknown(self):
+        self.declare_strih()
+        for body in ('{"updated": NaN, "period_s": 60, "boxes": {"strih": 3}}',
+                     '{"updated": %s, "period_s": Infinity, "boxes": {"strih": 3}}' % (NOW - 9999)):
+            self.counter_text(body)
+            rc, out = self.preflight()
+            self.assertIn("MCP calls: unknown", out, body)
+
+    def test_future_update_is_unknown(self):
+        self.declare_strih()
+        self.counter_text(json.dumps({"updated": NOW + 3600, "period_s": 60, "boxes": {"strih": 3}}))
+        rc, out = self.preflight()
+        self.assertIn("MCP calls: unknown", out)
+
+    def test_redeclare_replaces_a_boxless_legacy_entry(self):
+        self.write(cli_me(), "jobs.json", {"jobs": [{"name": "w", "every": "60s", "in_window": "skip"}]})
+        self.run_cli("jobs", "declare", "w", "--box", "strih", "--every", "60s", "--in-window", "skip")
+        jobs = json.loads(Path(self.root, cli_me(), "jobs.json").read_text())["jobs"]
+        self.assertEqual([j.get("box") for j in jobs], ["strih"])
+
+
 def cli_me():
     import cli_measure
     return cli_measure.caller_account()
