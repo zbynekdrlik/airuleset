@@ -113,6 +113,20 @@ class TestHttpsWatch(unittest.TestCase):
         self.assertEqual(https_calls(send), [])
 
 
+class TestReviewEdges(unittest.TestCase):
+
+    def test_json_null_body_is_a_body_not_a_fetch_failure(self):
+        state, send = {}, Recorder()
+        logs = run(state, [SNV], "null", send)
+        self.assertIn("missing/!bool .ai.connected", logs[0])
+        self.assertIn("arming", logs[1])            # https object missing = down
+
+    def test_a_non_bool_https_flag_is_journaled_loudly(self):
+        logs = hp.healthz_probe_job(NOW, {}, [dict(PP, https="true")],
+                                    fetch=fetch_returning(200, body("ok")), send_fn=Recorder())
+        self.assertTrue(any("https flag" in ln and "not a bool" in ln for ln in logs), logs)
+
+
 class TestDeclaration(unittest.TestCase):
 
     def test_https_flag_must_be_bool(self):
