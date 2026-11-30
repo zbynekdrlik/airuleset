@@ -17,7 +17,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import cli_fleet                         # noqa: E402
-import notify                            # noqa: E402
 import watchdog.healthz_probe as hp      # noqa: E402
 from test_healthz_probe import NOW, FIVE_MIN, Recorder, fetch_returning  # noqa: E402
 
@@ -71,7 +70,7 @@ class TestHttpsWatch(unittest.TestCase):
         run(state, [SNV], body("ok"), send, NOW + 3 * FIVE_MIN)
         calls = https_calls(send)
         self.assertEqual(len(calls), 3)
-        self.assertEqual(calls[-1]["body"], notify.compose_healthz_https_recovery("presenter-snv"))
+        self.assertEqual(calls[-1]["body"], hp.compose_https_recovery("presenter-snv"))
 
     def test_missing_https_object_is_a_problem_when_declared(self):
         state, send = {}, Recorder()
@@ -127,10 +126,10 @@ class TestDeclaration(unittest.TestCase):
         self.assertEqual(flags, {"presenter-snv": True, "presenter-pp": False})
 
     def test_composers_are_one_slovak_line(self):
-        a = notify.compose_healthz_https_alert("presenter-snv", "line1\nline2", "2026-11-30 21:00")
+        a = hp.compose_https_alert("presenter-snv", "line1\nline2", "2026-11-30 21:00")
         self.assertNotIn("\n", a)
         self.assertIn("HTTPS", a)
-        self.assertIn("HTTPS", notify.compose_healthz_https_recovery("presenter-snv"))
+        self.assertIn("HTTPS", hp.compose_https_recovery("presenter-snv"))
 
 
 if __name__ == "__main__":
