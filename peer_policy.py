@@ -39,18 +39,24 @@ ACK_MAX_CHARS = 300     # a longer message that opens with "thanks" usually carr
 _PREFIX = r"^\s*(?:[A-Za-z0-9][A-Za-z0-9_-]{0,63}[:,]\s*)?"
 _ACK_RE = re.compile(_PREFIX + r"(?:thanks|thank you|understood|noted|got it|ok|okay|great|"
                      r"agreed|acknowledged|received|confirmed|perfect|good)\b", re.I)
-_FYI_RE = re.compile(_PREFIX + r"(?:fyi|for (?:your )?information|info)\b", re.I)
+_FYI_RE = re.compile(_PREFIX + r"(?:fyi|for (?:your )?information)\b", re.I)
+# an ask inside an ack or FYI keeps it: a question, or a request the receiver must act on
+# (verbs that are also nouns, "run C", "the CRC check", would let an ack through)
+_ASK_RE = re.compile(r"\?|\b(?:please|can you|could you|would you|need you|go ahead|"
+                     r"restart|merge|deploy)\b", re.I)
 REFUSED = ("not sent: %s wakes the other session for nothing. Send only what it must do or "
            "answer now; put status and results on the ticket.")
 
 
 def send_refusal(text):
-    """The reason a message must not be sent, or None. Self-declared FYI at any length; an
-    acknowledgement when it is short and asks nothing."""
+    """The reason a message must not be sent, or None. Only a message that asks nothing is
+    refused: a self-declared FYI at any length, a short acknowledgement."""
     if not isinstance(text, str):
+        return None
+    if _ASK_RE.search(text):
         return None
     if _FYI_RE.match(text):
         return REFUSED % "an FYI"
-    if len(text.strip()) <= ACK_MAX_CHARS and "?" not in text and _ACK_RE.match(text):
+    if len(text.strip()) <= ACK_MAX_CHARS and _ACK_RE.match(text):
         return REFUSED % "a thanks or acknowledgement"
     return None

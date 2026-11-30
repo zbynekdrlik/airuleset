@@ -10,6 +10,7 @@ the rule at start.
 import io
 import json
 import os
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -43,6 +44,10 @@ ASKS = [
     "fohmixer: OK, I'll follow your trace plan. Which port do you want for the dump?",
     "Please send the 09:36:11 counters to dstack; it waits on them for run C (camera-box#1553).",
     "dstack: thanks for the counters. " + "Run C needs one more input from you: " + "z" * 300,
+    "Thanks. Restart the dev1 bridge now.",
+    "Confirmed. Go ahead and merge camera-box#1553.",
+    "FYI: the dev1 bridge is down, please restart it and report back.",
+    "Info: the dev1 bridge is down.",
 ]
 
 
@@ -124,8 +129,22 @@ class TestLimitsAndDoctrine(unittest.TestCase):
         far = {"account": "far", "ssh": "far@10.0.0.1", "path": "/etc/airuleset/peer",
                "identity": "~/.ssh/x", "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA x"}
         script = cpc._far_end_script(["far"], {"bridges": {"x": {"hosts": {"h": far}}}})
-        self.assertIn("/etc/airuleset/peer/peer_policy.py", script)
         self.assertIn("def send_refusal", script)
+        # the import target lands before the code that imports it (an interrupted root leg)
+        self.assertLess(script.index("_install /etc/airuleset/peer/peer_policy.py"),
+                        script.index("_install /etc/airuleset/peer/peer_channel.py"))
+
+    def test_the_copied_pair_starts_under_isolated_mode(self):
+        d = _scratch(self, "psi")
+        for name in ("peer_channel.py", "peer_policy.py"):
+            Path(d, name).write_text((REPO / name).read_text())
+        r = subprocess.run([sys.executable, "-I", os.path.join(d, "peer_channel.py"), "--help"],
+                           cwd="/", capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        os.unlink(os.path.join(d, "peer_policy.py"))
+        r = subprocess.run([sys.executable, "-I", os.path.join(d, "peer_channel.py"), "--help"],
+                           cwd="/", capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(r.returncode, 0)
 
 
 if __name__ == "__main__":
