@@ -758,7 +758,7 @@ class TestRuleAndTrigger(unittest.TestCase):
     def test_wins_over_cofiring_deploy_rows(self):
         """An rsync that measures fires deploy-ssh + post-deploy-verification too;
         the measurement rule is ordered first so it is never the deferred one."""
-        out = self.inject("rsync -a strih:/var/log/latency-trace.log /tmp/")
+        out = self.inject("rsync -a strih:/var/log/load-test-samples.csv /tmp/")
         self.assertTrue(TOPIC in out, "measurement rule deferred")
         self.assertIn('source="airuleset:deploy-ssh"', out)
 
