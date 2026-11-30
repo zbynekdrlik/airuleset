@@ -166,7 +166,7 @@ echo @@rtprio
 echo "hard=$(ulimit -Hr)"
 echo @@memory
 echo "max=$(cat "${AIRULESET_CGROUP_ROOT:-/sys/fs/cgroup}/user.slice/user-$(id -u).slice/memory.max" 2>/dev/null)"
-echo "total=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)"
+echo "total=$(awk '/^MemTotal:/{print $2}' "${AIRULESET_MEMINFO:-/proc/meminfo}")"
 echo @@userns
 if [ -e __USERNS__ ]; then echo present=yes; else echo present=no; fi
 if cmp -s /usr/bin/unshare __USERNS__/unshare; then echo same=yes; else echo same=no; fi
@@ -651,8 +651,9 @@ def _check_memory(spec, s):
     got, total = _one(s, "memory", "max"), _one(s, "memory", "total")
     if not got.isdigit() or not total.isdigit():
         return False, "slice memory.max is %r, want %d%% of RAM (re-run the bootstrap)" % (got or "?", pct)
+    # systemd's base is physical pages, a hair above MemTotal (0.003 % on dev1)
     share = 100.0 * int(got) / (int(total) * 1024)
-    return abs(share - pct) <= 1.0, "slice memory.max %.1f%% of RAM, declared %d%%" % (share, pct)
+    return abs(share - pct) <= 0.2, "slice memory.max %.2f%% of RAM, declared %d%%" % (share, pct)
 
 
 def _check_userns(spec, s):

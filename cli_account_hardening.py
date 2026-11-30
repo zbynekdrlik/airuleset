@@ -318,6 +318,11 @@ def render_rtprio_step(account, spec):
                 path="%s/90-%s-rtprio.conf" % (LIMITS_DIR, account))
 
 
+def _mem_gap():
+    from cli_account_policy import MEMORY_HIGH_GAP_PCT
+    return MEMORY_HIGH_GAP_PCT
+
+
 def memory_marker(account):
     """#1416: the first line of our slice drop-in; the retired sweep keys on it."""
     return "# airuleset memory cap (#1416) for %s. Do not edit." % account
@@ -334,7 +339,7 @@ def memory_dropin(account, spec):
 def render_memory_step(account, spec):
     """Step 3d-mem (#1416): bound the account's systemd user slice, so one project
     can never fill the host's RAM + swap (dev1 froze 30.11.2026 on one account's
-    tests). Every project account gets it; a reload only when the file changed."""
+    tests). Every project account gets it; the reload runs every time."""
     text = memory_dropin(account, spec)
     return textwrap.dedent("""
         # 3d-mem. Memory cap of the account's user slice (#1416)
@@ -342,12 +347,9 @@ def render_memory_step(account, spec):
         mkdir -p "$MEM_DIR"
         MEM_NEW=$(mktemp)
         printf '%s' {text} > "$MEM_NEW"
-        if cmp -s "$MEM_NEW" "$MEM_DIR/{name}"; then
-            rm -f "$MEM_NEW"
-        else
-            install -m 0644 "$MEM_NEW" "$MEM_DIR/{name}"; rm -f "$MEM_NEW"
-            systemctl daemon-reload
-        fi
+        cmp -s "$MEM_NEW" "$MEM_DIR/{name}" || install -m 0644 "$MEM_NEW" "$MEM_DIR/{name}"
+        rm -f "$MEM_NEW"
+        systemctl daemon-reload   # every run: a reload that failed after the write is retried
         echo "  memory: $(grep '^MemoryMax=' "$MEM_DIR/{name}") of RAM for $ACCOUNT"
     """).format(root=SLICE_DROPIN_ROOT, name=MEMORY_DROPIN, text=shlex.quote(text))
 
@@ -538,7 +540,8 @@ for f in "@SLICE@"/user-*.slice.d/@MEMFILE@; do
   [ -f "$f" ] && [ ! -L "$f" ] || continue
   a=$(sed -n '1s/^@MEM_HEAD@\(.*\)@MEM_TAIL@$/\1/p' "$f")
   rg_retired "$a" || continue
-  if [ "$(wc -l < "$f")" != 5 ] || [ "$(sed -n 2p "$f")" != "[Slice]" ] || grep -qvE '^(#.*|\[Slice\]|Memory(High|Max)=[0-9]+%|MemorySwapMax=2G)$' "$f"; then rg_kept "$f"; continue; fi
+  n=$(sed -n 's/^MemoryMax=\([1-9][0-9]\)%$/\1/p' "$f")
+  if [ -z "$n" ] || ! printf '%s\n[Slice]\nMemoryHigh=%s%%\nMemoryMax=%s%%\nMemorySwapMax=2G\n' "$(head -n 1 "$f")" "$((n - @GAP@))" "$n" | cmp -s - "$f"; then rg_kept "$f"; continue; fi
   rm -f "$f"; rmdir "${f%/*}" 2>/dev/null || true; RG_MEM=1
   echo "  retired-grants: removed memory cap of $a"; RG_N=$((RG_N + 1))
 done
@@ -569,7 +572,7 @@ def render_retired_grants_step(declared):
                        ("@APPARMOR@", APPARMOR_DIR), ("@USERNS@", USERNS_DIR),
                        ("@LIMITS@", LIMITS_DIR), ("@UDEV@", UDEV_RULES_DIR),
                        ("@NM@", NM_DISPATCHER_DIR), ("@NOQUEUE@", _noqueue_teardown("$f")),
-                       ("@SLICE@", SLICE_DROPIN_ROOT), ("@MEMFILE@", MEMORY_DROPIN),
+                       ("@SLICE@", SLICE_DROPIN_ROOT), ("@MEMFILE@", MEMORY_DROPIN), ("@GAP@", "%d" % _mem_gap()),
                        ("@MEM_HEAD@", memory_marker("@A@").split("@A@")[0].replace("(", "[(]").replace(")", "[)]")),
                        ("@MEM_TAIL@", memory_marker("@A@").split("@A@")[1].replace(".", "[.]"))):
         sh = sh.replace(key, value)

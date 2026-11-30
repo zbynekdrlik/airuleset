@@ -73,14 +73,23 @@ class TestRender(unittest.TestCase):
         self.assertIn("MemoryMax=60%\n", text)
         self.assertIn("MemoryHigh=55%\n", text)
 
-    def test_unchanged_file_needs_no_reload(self):
+    def test_rerun_reloads_again(self):
+        # review: a reload that failed after the write must be retried by the next run
         step = hardening.render_memory_step("vstack", {})
         with tempfile.TemporaryDirectory() as tmp:
             _run_step(step, "vstack", tmp)
             Path(tmp, "calls.log").unlink()
             r, calls = _run_step(step, "vstack", tmp)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertNotIn("daemon-reload", calls)
+            self.assertIn("daemon-reload", calls)
+
+    def test_changed_declaration_rewrites(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _run_step(hardening.render_memory_step("dstack", {}), "dstack", tmp)
+            r, _ = _run_step(hardening.render_memory_step("dstack", {"memory_max_pct": 60}), "dstack", tmp)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            f = Path(tmp, "systemd", "user-1234.slice.d", "50-airuleset-memory.conf")
+            self.assertIn("MemoryMax=60%\n", f.read_text())
 
     def test_a_string_never_reaches_the_script(self):
         with self.assertRaises(TypeError):
@@ -128,11 +137,21 @@ class TestRetiredSweep(unittest.TestCase):
             self.assertIn("daemon-reload", Path(tmp, "calls.log").read_text())
 
     def test_edited_dropin_is_kept(self):
+        for edit in (lambda t: t + "CPUQuota=50%\n",
+                     lambda t: t.replace("MemoryMax=40%", "MemoryMax=95%"),
+                     lambda t: t.replace("MemoryHigh=35%", "MemoryHigh=20%")):
+            with tempfile.TemporaryDirectory() as tmp:
+                f = self._dropin(tmp, 2001, edit(hardening.memory_dropin("oldproj", {})))
+                r = self._sweep(tmp, ["vstack"])
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertTrue(f.exists(), f.read_text())
+
+    def test_declared_share_of_a_retired_account_is_removed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            f = self._dropin(tmp, 2001, hardening.memory_dropin("oldproj", {}) + "CPUQuota=50%\n")
+            f = self._dropin(tmp, 2001, hardening.memory_dropin("oldproj", {"memory_max_pct": 60}))
             r = self._sweep(tmp, ["vstack"])
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertTrue(f.exists())
+            self.assertFalse(f.exists())
 
 
 class TestVerify(unittest.TestCase):
@@ -152,6 +171,10 @@ class TestVerify(unittest.TestCase):
     def test_wrong_share_fails(self):
         ok, _ = verify._check_memory({"memory_max_pct": 60}, self._s("13425459200"))
         self.assertFalse(ok)
+        total = 32776192 * 1024
+        for pct in (39, 41):
+            ok, msg = verify._check_memory({}, self._s(str(total * pct // 100)))
+            self.assertFalse(ok, msg)
 
     def test_check_is_listed(self):
         self.assertIn("memory", verify.CHECKS)

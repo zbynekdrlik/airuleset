@@ -61,7 +61,8 @@ class _World:
                       "RUFF_VER": "0.16.2", "FMT_RC": "0", "CLIPPY_RC": "0",
                       "SHELL_RC": "0", "RUSTUP_HOME_OUT": "/opt/rust/rustup",
                       "NPX_MODE": "ok", "FILEDROP": "active",
-                      "AIRULESET_CGROUP_ROOT": str(self.tmp / "sys" / "cgroup")}   # 1416
+                      "AIRULESET_CGROUP_ROOT": str(self.tmp / "sys" / "cgroup"),   # 1416
+                      "AIRULESET_MEMINFO": str(self.tmp / "sys" / "meminfo")}
         self.email = _NOREPLY
         self.browsers_path = str(self.pw)
         self.drop_local_bin = False
@@ -76,11 +77,11 @@ class _World:
 
     def _make(self):
         s = self.sysbin
-        # 1416: the login's user slice carries the default 40 % cap of this box's RAM
-        kb = int(next(ln.split()[1] for ln in open("/proc/meminfo") if ln.startswith("MemTotal:")))
+        # 1416: dev1's live values (30.11.): MemTotal and the 40 % slice cap systemd set
         mem = self.tmp / "sys" / "cgroup" / "user.slice" / ("user-%d.slice" % os.getuid())
         mem.mkdir(parents=True)
-        (mem / "memory.max").write_text("%d\n" % (kb * 1024 * 40 // 100))
+        (mem / "memory.max").write_text("13425459200\n")
+        (self.tmp / "sys" / "meminfo").write_text("MemTotal:       32776192 kB\n")
         _stub(s / "tmux", 'case "$1" in\n'
               '  has-session) exit 0 ;;\n'
               '  show-options) echo "$DEFAULT_COMMAND" ;;\n'
