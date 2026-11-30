@@ -1,4 +1,4 @@
-"""#1370 — keep every OWNER-CONFIRMED venue-LAN bypass fresh (controller, hourly).
+"""#1370 — keep every OWNER-CONFIRMED venue-LAN bypass fresh (controller, every 3 min).
 
 The venue egress IPs (SNV, PP) are already kept fresh by presenter#977: its
 `egress_sync` asks what-is-my-IP from a box ON each venue's LAN every hour and
@@ -23,7 +23,7 @@ Contract:
 
 CLI `airuleset.py venue-bypass-sync [--apply]` (dry-run default). The timer
 (`venue-bypass-sync.timer`, controller `airuleset` account only) runs
-`--apply` hourly; `--apply` from a git worktree is refused (#1115).
+`--apply` every 3 min; `--apply` from a git worktree is refused (#1115).
 
 Stdlib leaf; the HTTP layer is `cli_webterm_access.AccessClient` (injectable
 transport, so tests run with no network).
@@ -286,14 +286,14 @@ TimeoutStartSec=120
 
 _TIMER = """\
 # airuleset venue-bypass-sync — systemd --user timer (managed by airuleset,
-# #1370). presenter#977 refreshes the venue IPs hourly; follow it hourly.
+# #1370). presenter#977 checks the venue IPs every 3 min (30.11.); follow it.
 
 [Unit]
-Description=Copy venue egress IPs into owner-confirmed Access bypasses hourly
+Description=Copy venue egress IPs into owner-confirmed Access bypasses every 3 min
 
 [Timer]
 OnBootSec=5min
-OnCalendar=*:20
+OnCalendar=*:0/3
 AccuracySec=1min
 Persistent=true
 Unit={service}
@@ -333,7 +333,7 @@ def setup_timer(*, box_class_fn=None, user=None, systemctl=None, unit_dir=None):
             print("  venue-bypass-sync timer: systemctl %s FAILED (rc=%d): %s"
                   % (" ".join(argv), rc, (err or "").strip()), file=sys.stderr)
             return False
-    print("  venue-bypass-sync timer active (hourly, #1370)")
+    print("  venue-bypass-sync timer active (every 3 min, #1370)")
     return True
 
 

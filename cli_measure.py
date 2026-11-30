@@ -515,7 +515,7 @@ def cmd_preflight(args):
     others = [w for w in open_windows(args.box) if w["account"] != me]
     jobs, burns = jobs_for(args.box), burned(args.box)
     mcp = mcp_calls(args.box)
-    is_clean = not seen and not others and not procs and not mcp
+    is_clean = not seen and not others and not procs and mcp == 0   # unknown is not clean
     print("preflight %s: %d s, %d ssh connection(s) from this host" % (
         args.box, seconds, len(seen)))
     for local, peer in sorted(seen):
@@ -523,7 +523,8 @@ def cmd_preflight(args):
     print("%d local ssh/scp/rsync process(es) naming %s" % (len(procs), args.box))
     for pid, desc in sorted(procs.items()):
         print("  process %d %s" % (pid, desc))
-    print("MCP calls: unknown (no fresh gateway counter for %s)" % args.box if mcp is None
+    print("MCP calls: unknown (no fresh gateway counter for %s) -- not clean, "
+          "a window needs --accept" % args.box if mcp is None
           else "%d MCP call(s) to %s through the gateway" % (mcp, args.box))
     print("declared jobs touching %s: %d" % (args.box, len(jobs)))
     for job in jobs:
