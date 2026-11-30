@@ -355,5 +355,67 @@ class TestBurned(_Registry):
         self.assertFalse(Path(self.root, ME, "burned.jsonl").exists())
 
 
+class TestWiring(unittest.TestCase):
+
+    def test_airuleset_measure_subcommand(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, AIRULESET_MEASURE_ROOT=str(Path(tmp, "measure")))
+            r = subprocess.run([sys.executable, str(ROOT / "airuleset.py"), "measure",
+                                "boxes", "list"], capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("no box declared", r.stdout)
+            r = subprocess.run([sys.executable, str(ROOT / "airuleset.py"), "measure",
+                                "check", "strih"], capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+
+class TestBootstrapStep(unittest.TestCase):
+    """Step 3d-meas: the root bootstrap creates the shared registry dir and the
+    account's own subdir, after the memory cap (#1416)."""
+
+    def _run(self, tmp, account="dstack"):
+        import subprocess
+        import cli_account_hardening as hardening
+        bindir = Path(tmp, "bin")
+        bindir.mkdir()
+        log = Path(tmp, "install.log")
+        Path(bindir, "install").write_text(
+            '#!/bin/sh\necho "install $*" >> "%s"\nfor a; do last=$a; done\nmkdir -p "$last"\n'
+            % log)
+        Path(bindir, "install").chmod(0o755)
+        step = hardening.render_measure_step().replace("/var/lib/airuleset", str(Path(tmp, "lib")))
+        script = "set -euo pipefail\nACCOUNT=%s\n%s" % (account, step)
+        env = dict(os.environ, PATH="%s:%s" % (bindir, os.environ["PATH"]))
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
+        return r, (log.read_text() if log.exists() else "")
+
+    def test_creates_root_and_account_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r, log = self._run(tmp)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            lib = str(Path(tmp, "lib"))
+            self.assertIn("install -d -o root -g root -m 0755 %s\n" % lib, log)
+            self.assertIn("install -d -o root -g root -m 0755 %s/measure\n" % lib, log)
+            self.assertIn('install -d -o dstack -g dstack -m 0755 %s/measure/dstack\n' % lib, log)
+
+    def test_existing_parent_is_not_remoded(self):
+        """/var/lib/airuleset already holds the controller's fleet feed (#971)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "lib").mkdir()
+            r, log = self._run(tmp)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("0755 %s\n" % Path(tmp, "lib"), log)
+            self.assertIn("/measure/dstack", log)
+
+    def test_wired_after_the_memory_cap(self):
+        import cli_account_bootstrap as bootstrap
+        for account in ("vstack", "dstack", "fohmixer"):
+            text = bootstrap.render_root_bootstrap(account)
+            self.assertIn("# 3d-meas.", text, account)
+            self.assertLess(text.index("# 3d-mem."), text.index("# 3d-meas."))
+            self.assertLess(text.index("# 3d-meas."), text.index("# 3d-ns."))
+
+
 if __name__ == "__main__":
     unittest.main()
