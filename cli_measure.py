@@ -466,6 +466,27 @@ def sample_ss():
     return r.stdout
 
 
+def mcp_calls(box, now=None):
+    """remoteos-mcp#151: the gateway's per-box MCP call count, summed over every
+    account's fresh ``mcp-calls.json``; None = unknown (no fresh file names the
+    box, or a file is malformed). Stale = older than twice its period."""
+    now = _now() if now is None else now
+    total, known = 0, False
+    for acct in accounts():
+        obj = _read_json(measure_root() / acct / "mcp-calls.json")
+        if not isinstance(obj, dict):
+            continue
+        upd, period, boxes = obj.get("updated"), obj.get("period_s"), obj.get("boxes")
+        if (not isinstance(upd, (int, float)) or isinstance(upd, bool)
+                or not isinstance(period, (int, float)) or period <= 0
+                or not isinstance(boxes, dict) or now - upd > 2 * period):
+            continue
+        n = boxes.get(box)
+        if isinstance(n, int) and not isinstance(n, bool) and n >= 0:
+            total, known = total + n, True
+    return total if known else None
+
+
 def cmd_preflight(args):
     boxes = load_boxes()
     if args.box not in boxes:
@@ -489,7 +510,8 @@ def cmd_preflight(args):
     me = caller_account()
     others = [w for w in open_windows(args.box) if w["account"] != me]
     jobs, burns = jobs_for(args.box), burned(args.box)
-    is_clean = not seen and not others and not procs
+    mcp = mcp_calls(args.box)
+    is_clean = not seen and not others and not procs and not mcp
     print("preflight %s: %d s, %d ssh connection(s) from this host" % (
         args.box, seconds, len(seen)))
     for local, peer in sorted(seen):
@@ -497,6 +519,8 @@ def cmd_preflight(args):
     print("%d local ssh/scp/rsync process(es) naming %s" % (len(procs), args.box))
     for pid, desc in sorted(procs.items()):
         print("  process %d %s" % (pid, desc))
+    print("MCP calls: unknown (no fresh gateway counter for %s)" % args.box if mcp is None
+          else "%d MCP call(s) to %s through the gateway" % (mcp, args.box))
     print("declared jobs touching %s: %d" % (args.box, len(jobs)))
     for job in jobs:
         print("  %s: %s every %s, in window: %s" % (
@@ -514,7 +538,7 @@ def cmd_preflight(args):
     _write_json(own_dir() / "preflight" / ("%s.json" % args.box), {
         "at": _now(), "box": args.box, "seconds": seconds,
         "connections": len(seen), "processes": len(procs),
-        "other_windows": len(others), "clean": is_clean})
+        "other_windows": len(others), "mcp_calls": mcp, "clean": is_clean})
     if is_clean:
         print("CLEAN")
         return 0
@@ -675,7 +699,8 @@ def cmd_boxes(args):
     if current is None or validate_boxes(current):
         current = {"boxes": {}}
     spec = current["boxes"].get(args.name, {"addresses": [], "owner": args.owner})
-    spec = {"addresses": sorted(set(spec["addresses"]) | set(args.address)),
+    keep = set() if args.replace else set(spec["addresses"])   # --replace: exactly these
+    spec = {"addresses": sorted(keep | set(args.address)),
             "owner": args.owner}
     candidate = {"boxes": dict(current["boxes"], **{args.name: spec})}
     errors = validate_boxes(candidate)
@@ -708,7 +733,8 @@ def cmd_jobs(args):
     current = _read_json(path)
     jobs = current.get("jobs") if isinstance(current, dict) else None
     jobs = [j for j in (jobs if isinstance(jobs, list) else [])
-            if isinstance(j, dict) and j.get("name") != job["name"]]
+            if isinstance(j, dict)
+            and (j.get("name"), j.get("box")) != (job["name"], job["box"])]
     _write_json(path, {"jobs": jobs + [job]})
     print("job %s on %s: %s" % (job["name"], job["box"], job["in_window"]))
     return 0
@@ -761,6 +787,8 @@ def _add_arguments(p):
     b.add_argument("name", nargs="?", type=_box_arg)
     b.add_argument("--address", action="append", default=[])
     b.add_argument("--owner", default="")
+    b.add_argument("--replace", action="store_true",
+                   help="set the address list to exactly the given --address values")
     pf = sp.add_parser("preflight", help="passive ssh count from this host + jobs, "
                                          "windows and burned methods of the box")
     pf.add_argument("box", type=_box_arg)
