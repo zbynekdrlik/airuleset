@@ -208,6 +208,21 @@ def validate_rtprio(spec):
     return []
 
 
+MEMORY_MAX_PCT_DEFAULT = 40    # #1416: share of the host's RAM one project account may hold
+MEMORY_HIGH_GAP_PCT = 5        # MemoryHigh (reclaim pressure) starts this far below MemoryMax
+
+
+def validate_memory(spec):
+    """#1416: an optional ``memory_max_pct`` (integer 10..90) overrides the default
+    cap of the account's systemd user slice."""
+    if "memory_max_pct" not in spec:
+        return []
+    value = spec["memory_max_pct"]
+    if type(value) is not int or not 10 <= value <= 90:
+        return ["memory_max_pct must be an integer from 10 to 90, got %r" % (value,)]
+    return []
+
+
 def validate_userns(spec):
     """#1337: ``userns`` grants this ONE account unprivileged user namespaces
     (an AppArmor profile on a group-gated ``unshare`` copy). Only a bool."""

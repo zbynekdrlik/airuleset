@@ -81,6 +81,8 @@ USERNS_DIR = "/usr/local/lib/airuleset/userns"
 APPARMOR_DIR = "/etc/apparmor.d"
 UNSHARE_SRC = "/usr/bin/unshare"
 NM_DISPATCHER_DIR = "/etc/NetworkManager/dispatcher.d"
+SLICE_DROPIN_ROOT = "/etc/systemd/system"   # #1416: user-<uid>.slice.d/ lives here
+MEMORY_DROPIN = "50-airuleset-memory.conf"
 
 
 def sudo_command_problem(cmd):
@@ -316,6 +318,40 @@ def render_rtprio_step(account, spec):
                 path="%s/90-%s-rtprio.conf" % (LIMITS_DIR, account))
 
 
+def memory_marker(account):
+    """#1416: the first line of our slice drop-in; the retired sweep keys on it."""
+    return "# airuleset memory cap (#1416) for %s. Do not edit." % account
+
+
+def memory_dropin(account, spec):
+    """#1416: the slice drop-in text. ``%d``: only an integer reaches it."""
+    from cli_account_policy import MEMORY_HIGH_GAP_PCT, MEMORY_MAX_PCT_DEFAULT
+    top = spec.get("memory_max_pct", MEMORY_MAX_PCT_DEFAULT)
+    return ("%s\n[Slice]\nMemoryHigh=%d%%\nMemoryMax=%d%%\nMemorySwapMax=2G\n"
+            % (memory_marker(account), top - MEMORY_HIGH_GAP_PCT, top))
+
+
+def render_memory_step(account, spec):
+    """Step 3d-mem (#1416): bound the account's systemd user slice, so one project
+    can never fill the host's RAM + swap (dev1 froze 30.11.2026 on one account's
+    tests). Every project account gets it; a reload only when the file changed."""
+    text = memory_dropin(account, spec)
+    return textwrap.dedent("""
+        # 3d-mem. Memory cap of the account's user slice (#1416)
+        MEM_DIR="{root}/user-$(id -u "$ACCOUNT").slice.d"
+        mkdir -p "$MEM_DIR"
+        MEM_NEW=$(mktemp)
+        printf '%s' {text} > "$MEM_NEW"
+        if cmp -s "$MEM_NEW" "$MEM_DIR/{name}"; then
+            rm -f "$MEM_NEW"
+        else
+            install -m 0644 "$MEM_NEW" "$MEM_DIR/{name}"; rm -f "$MEM_NEW"
+            systemctl daemon-reload
+        fi
+        echo "  memory: $(grep '^MemoryMax=' "$MEM_DIR/{name}") of RAM for $ACCOUNT"
+    """).format(root=SLICE_DROPIN_ROOT, name=MEMORY_DROPIN, text=shlex.quote(text))
+
+
 def userns_profile(account):
     """#1337: the AppArmor profile text, the shape of Ubuntu's own
     ``/etc/apparmor.d/chrome``: unconfined except that it may create a user
@@ -497,6 +533,16 @@ for f in "@NM@"/90-*-noqueue; do
   if ! grep -qxF '# airuleset-managed (#1282). Do not edit.' "$f"; then rg_kept "$f"; continue; fi
 @NOQUEUE@  echo "  retired-grants: removed NIC dispatcher of $a"; RG_N=$((RG_N + 1))
 done
+RG_MEM=0
+for f in "@SLICE@"/user-*.slice.d/@MEMFILE@; do
+  [ -f "$f" ] && [ ! -L "$f" ] || continue
+  a=$(sed -n '1s/^@MEM_HEAD@\(.*\)@MEM_TAIL@$/\1/p' "$f")
+  rg_retired "$a" || continue
+  if [ "$(wc -l < "$f")" != 5 ] || [ "$(sed -n 2p "$f")" != "[Slice]" ] || grep -qvE '^(#.*|\[Slice\]|Memory(High|Max)=[0-9]+%|MemorySwapMax=2G)$' "$f"; then rg_kept "$f"; continue; fi
+  rm -f "$f"; rmdir "${f%/*}" 2>/dev/null || true; RG_MEM=1
+  echo "  retired-grants: removed memory cap of $a"; RG_N=$((RG_N + 1))
+done
+if [ "$RG_MEM" = 1 ]; then systemctl daemon-reload; fi
 if [ "$RG_N" = 0 ]; then echo "  retired-grants: none"; fi
 """
 
@@ -522,7 +568,10 @@ def render_retired_grants_step(declared):
                        ("@MARKER_HEAD@", head), ("@MARKER_TAIL@", tail),
                        ("@APPARMOR@", APPARMOR_DIR), ("@USERNS@", USERNS_DIR),
                        ("@LIMITS@", LIMITS_DIR), ("@UDEV@", UDEV_RULES_DIR),
-                       ("@NM@", NM_DISPATCHER_DIR), ("@NOQUEUE@", _noqueue_teardown("$f"))):
+                       ("@NM@", NM_DISPATCHER_DIR), ("@NOQUEUE@", _noqueue_teardown("$f")),
+                       ("@SLICE@", SLICE_DROPIN_ROOT), ("@MEMFILE@", MEMORY_DROPIN),
+                       ("@MEM_HEAD@", memory_marker("@A@").split("@A@")[0].replace("(", "[(]").replace(")", "[)]")),
+                       ("@MEM_TAIL@", memory_marker("@A@").split("@A@")[1].replace(".", "[.]"))):
         sh = sh.replace(key, value)
     return sh
 

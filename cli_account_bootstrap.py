@@ -70,7 +70,7 @@ _NEVER_PROJECT_ACCOUNTS = frozenset({"newlevel", "root", "airuleset",
 _ALLOWED_KEYS = frozenset({
     "host", "sudo", "sudo_reason", "sudo_commands",
     "secrets", "webterm_sessions", "system_packages", "repo",
-    "project_dir", "tmux_session", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less",
+    "project_dir", "tmux_session", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less", "memory_max_pct",
 })
 
 # The defaults every declaration inherits. They are the SAFE direction: no
@@ -612,7 +612,7 @@ def validate_account(account, raw):
     if spec["host"] not in boxes:
         errs.append("host %r is not a fleet box (known: %s)"
                     % (spec["host"], ", ".join(sorted(boxes))))
-    errs += policy.validate_sudo(spec, account, declared=SERVICE_ACCOUNTS) + policy.validate_rtprio(spec) + policy.validate_host_grants(spec) + policy.validate_build_budget(spec) + policy.validate_userns(spec) + policy.validate_builtin_plugins_off(spec) + policy.validate_repo_less(spec)
+    errs += policy.validate_sudo(spec, account, declared=SERVICE_ACCOUNTS) + policy.validate_rtprio(spec) + policy.validate_memory(spec) + policy.validate_host_grants(spec) + policy.validate_build_budget(spec) + policy.validate_userns(spec) + policy.validate_builtin_plugins_off(spec) + policy.validate_repo_less(spec)
     secrets = spec["secrets"]
     if not isinstance(secrets, (list, tuple)):
         errs.append("secrets must be a list")
@@ -826,7 +826,7 @@ def render_root_bootstrap(account):
     script += hardening.render_sudo_step(account, spec)
     script += hardening.render_reach_teardown_step(account)
     script += hardening.render_lockout_step()
-    script += hardening.render_isolation_check_step() + hardening.render_retired_grants_step(a for a in SERVICE_ACCOUNTS if account_spec(a)["host"] == host) + hardening.render_rtprio_step(account, spec) + hardening.render_userns_step(account, spec) + hardening.render_host_grants_step(account, spec)
+    script += hardening.render_isolation_check_step() + hardening.render_retired_grants_step(a for a in SERVICE_ACCOUNTS if account_spec(a)["host"] == host) + hardening.render_rtprio_step(account, spec) + hardening.render_memory_step(account, spec) + hardening.render_userns_step(account, spec) + hardening.render_host_grants_step(account, spec)
     # 4-7: keys + dirs (4 space-indented template → dedent)
     script += "\n" + textwrap.dedent(_KEYS_TEMPLATE).format(ak_content=ak_content)
     # 8. System packages — only when the account declares them (#973)

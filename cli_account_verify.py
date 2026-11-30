@@ -57,7 +57,7 @@ import sys
 
 CHECKS = ("tmux", "gh-token", "secret-sync", "ruff", "rust", "playwright",
           "home-duplicates", "git-identity", "webterm", "session", "drop",
-          "login", "handover", "rtprio", "host-grants", "userns", "old-checkout")
+          "login", "handover", "rtprio", "memory", "host-grants", "userns", "old-checkout")
 CLAUDY_CONFIG_DIR = "/home/claudy/.config/claudy"
 NOREPLY_SUFFIX = "@users.noreply.github.com"
 PROBE_TIMEOUT_S = 180
@@ -164,6 +164,9 @@ except Exception:
     pass' 2>/dev/null)"
 echo @@rtprio
 echo "hard=$(ulimit -Hr)"
+echo @@memory
+echo "max=$(cat "${AIRULESET_CGROUP_ROOT:-/sys/fs/cgroup}/user.slice/user-$(id -u).slice/memory.max" 2>/dev/null)"
+echo "total=$(awk '/^MemTotal:/{print $2}' /proc/meminfo)"
 echo @@userns
 if [ -e __USERNS__ ]; then echo present=yes; else echo present=no; fi
 if cmp -s /usr/bin/unshare __USERNS__/unshare; then echo same=yes; else echo same=no; fi
@@ -641,6 +644,17 @@ def _check_rtprio(spec, s):
     return got == str(want), "declared %s, login has %s" % (want, got or "?")
 
 
+def _check_memory(spec, s):
+    """#1416: the login's own user slice carries the declared share of RAM."""
+    from cli_account_policy import MEMORY_MAX_PCT_DEFAULT
+    pct = spec.get("memory_max_pct", MEMORY_MAX_PCT_DEFAULT)
+    got, total = _one(s, "memory", "max"), _one(s, "memory", "total")
+    if not got.isdigit() or not total.isdigit():
+        return False, "slice memory.max is %r, want %d%% of RAM (re-run the bootstrap)" % (got or "?", pct)
+    share = 100.0 * int(got) / (int(total) * 1024)
+    return abs(share - pct) <= 1.0, "slice memory.max %.1f%% of RAM, declared %d%%" % (share, pct)
+
+
 def _check_userns(spec, s):
     """#1337: a declared account can enter a user+net namespace through its
     copy; an undeclared one has no copy dir left behind."""
@@ -714,6 +728,7 @@ def evaluate(account, spec, sections, *, gh_rc, no_transfer=False,
         "login": _check_login(account, spec, s, claudy_read or read_claudy_file),
         "handover": _check_handover(spec, s),
         "rtprio": _check_rtprio(spec, s),
+        "memory": _check_memory(spec, s),
         "host-grants": _check_host_grants(spec, s),
         "userns": _check_userns(spec, s),
         "old-checkout": old_checkout,
@@ -794,7 +809,7 @@ def verify_account(account, *, run=None, gh_verify=None, no_transfer=False,
     results = evaluate(account, spec, sections, gh_rc=gh_rc, no_transfer=no_transfer,
                        claudy_read=claudy_read, old_checkout=old)
     remote = {"tmux", "ruff", "rust", "playwright", "home-duplicates",
-              "git-identity", "webterm", "session", "drop", "login", "handover", "rtprio", "host-grants", "userns"}
+              "git-identity", "webterm", "session", "drop", "login", "handover", "rtprio", "memory", "host-grants", "userns"}
     failed = 0
     for name, ok, detail in results:
         if err and name in remote:
