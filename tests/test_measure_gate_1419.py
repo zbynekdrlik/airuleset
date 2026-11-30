@@ -459,11 +459,11 @@ class TestRigSshHook(unittest.TestCase):
             "until ssh strih test -f /tmp/x; do sleep 2; done",
             "for i in $(seq 100); do scp strih:/var/log/obs.log /tmp/; done",
             "watch -n 1 ssh strih uptime",
-            "ssh strih uptime; sleep 2; ssh strih uptime",
+            "ssh strih uptime; sleep 2; ssh strih uptime; sleep 2; ssh strih uptime",
             "bash -c 'while true; do ssh strih uptime; sleep 1; done'",
             "ssh strih 'while true; do cat /proc/loadavg; sleep 1; done'",
             "timeout 60 sshpass -p x ssh -o BatchMode=yes strih 'watch -n1 uptime'",
-            "for i in 1 2 3\ndo\n  rsync -a pp:/var/log/x /tmp/\ndone",
+            "for i in 1 2 3\ndo\n  rsync -a pp:/var/log/x /tmp/\n  sleep 1\ndone",
         ):
             r = self.hook(cmd)
             self.assertEqual(r.returncode, 2, cmd)
@@ -530,6 +530,173 @@ class TestRigSshHook(unittest.TestCase):
         commands = [h["command"] for block in settings["hooks"]["PreToolUse"]
                     if block.get("matcher") == "Bash" for h in block["hooks"]]
         self.assertIn("bash ~/devel/airuleset/hooks/block-rig-ssh-polling.sh", commands)
+
+
+class TestReviewRegistry(_Registry):
+    """Review round 1: short logins, hostile files, attempts, jobs, ownership."""
+
+    def setUp(self):
+        super().setUp()
+        self.declare_strih()
+
+    def counting_ss(self, lines_by_call):
+        """A fake ``ss`` that prints ``lines_by_call[n]`` on its n-th call, and
+        (like the real one) shows TIME-WAIT rows only with ``-a``."""
+        bindir = Path(self.tmp, "bin2")
+        bindir.mkdir(exist_ok=True)
+        count = Path(self.tmp, "ss.count")
+        count.write_text("0")
+        script = ["#!/bin/sh", 'n=$(cat "%s"); echo $((n+1)) > "%s"' % (count, count),
+                  'case "$*" in *a*) all=1;; *) all=0;; esac']
+        for i, lines in enumerate(lines_by_call):
+            script.append('if [ "$n" = %d ]; then :' % i)
+            for ln in lines:
+                if ln.startswith("TIME-WAIT"):
+                    script.append('  [ $all = 1 ] && echo "%s"' % ln)
+                else:
+                    script.append('  echo "%s"' % ln)
+            script.append("fi")
+        Path(bindir, "ss").write_text("\n".join(script) + "\nexit 0\n")
+        Path(bindir, "ss").chmod(0o755)
+        p = mock.patch.dict(os.environ, {"PATH": "%s:%s" % (bindir, os.environ["PATH"])})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_time_wait_logins_are_counted(self):
+        self.counting_ss([["TIME-WAIT 0 0 10.0.0.5:51000 192.0.2.10:22"]])
+        rc, out = self.run_cli("preflight", "strih", "--seconds", "1")
+        self.assertEqual(rc, 3, out)
+
+    def test_every_sample_counts(self):
+        self.counting_ss([[], [], ["ESTAB 0 0 10.0.0.5:51009 192.0.2.10:22"]])
+        rc, out = self.run_cli("preflight", "strih", "--seconds", "3")
+        self.assertEqual(rc, 3, out)
+        self.assertIn("1 ssh connection", out)
+
+    def test_local_process_naming_the_box_is_listed(self):
+        import subprocess
+        self.counting_ss([[]])
+        proc = subprocess.Popen(["bash", "-c", 'exec -a ssh python3 -c "import time; '
+                                 'time.sleep(30)" -o BatchMode=yes 192.0.2.10 uptime'])
+        self.addCleanup(proc.kill)
+        time.sleep(0.5)
+        rc, out = self.run_cli("preflight", "strih", "--seconds", "1")
+        self.assertEqual(rc, 3, out)
+        self.assertIn("process", out)
+        self.assertIn(str(proc.pid), out)
+
+    def test_fifo_and_symlink_are_never_read(self):
+        import subprocess
+        os.mkfifo(Path(self.root, OTHER, "boxes.json"))
+        os.symlink(Path(self.root, ME, "boxes.json"), Path(self.root, OTHER, "jobs.json"))
+        code = ("import cli_measure, json; b = cli_measure.load_boxes(); "
+                "print(json.dumps(b)); print(cli_measure.jobs_for('strih'))")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                           timeout=20, cwd=str(ROOT),
+                           env=dict(os.environ, AIRULESET_MEASURE_ROOT=str(self.root)))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("strih", r.stdout)
+
+    def test_attempts_are_limited_per_decision(self):
+        for attempt in (1, 2):
+            self.clean_preflight()
+            rc, out = self.run_cli(*self.open_args())
+            self.assertEqual(rc, 0, "attempt %d: %s" % (attempt, out))
+            self.run_cli("window", "close", "strih", "--verdict", "external")
+        self.clean_preflight()
+        rc, out = self.run_cli(*self.open_args())
+        self.assertEqual(rc, 2, out)
+        self.assertIn("attempt", out)
+
+    def test_expired_unclosed_window_must_be_closed_first(self):
+        self.clean_preflight()
+        self.assertEqual(self.run_cli(*self.open_args())[0], 0)
+        self.now += 2 * 3600
+        self.clean_preflight()
+        rc, out = self.run_cli(*self.open_args())
+        self.assertEqual(rc, 2, out)
+        self.assertIn("window close", out)
+
+    def test_only_a_declaring_project_opens_a_window(self):
+        self.write(OTHER, "boxes.json", {"boxes": {
+            "pp": {"addresses": ["198.51.100.8"], "owner": "dstack"}}})
+        self.counting_ss([[]])
+        self.run_cli("preflight", "pp", "--seconds", "1")
+        argv = list(self.open_args())
+        argv[2] = "pp"
+        rc, out = self.run_cli(*argv)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("boxes declare", out)
+
+    def test_jobs_declare_list_and_validation(self):
+        rc, out = self.run_cli("jobs", "declare", "obs-log-watchdog", "--box", "strih",
+                               "--every", "60s", "--in-window", "skip")
+        self.assertEqual(rc, 0, out)
+        rc, out = self.run_cli("jobs", "declare", "x", "--box", "strih", "--every", "60s",
+                               "--in-window", "maybe")
+        self.assertEqual(rc, 2, out)
+        rc, out = self.run_cli("jobs", "list", "strih")
+        self.assertIn("obs-log-watchdog", out)
+        self.write(OTHER, "jobs.json", {"jobs": [
+            {"name": "bad", "box": "strih", "every": "1s", "in_window": "whatever"}]})
+        self.counting_ss([[]])
+        rc, out = self.run_cli("preflight", "strih", "--seconds", "1")
+        self.assertIn("INVALID", out)
+
+    def test_unprovisioned_dir_is_a_clear_refusal(self):
+        own = Path(self.root, ME)
+        for f in own.iterdir():
+            f.unlink()
+        own.chmod(0o555)
+        self.addCleanup(own.chmod, 0o755)
+        rc, out = self.run_cli("burned", "add", "strih", "--method", "a", "--found", "b",
+                               "--instead", "c")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("bootstrap", out)
+
+
+class TestReviewClassifier(TestRigSshHook):
+    """Review round 1: classifier false negatives and false positives."""
+
+    def setUp(self):
+        super().setUp()
+        Path(self.root, ME, "boxes.json").write_text(json.dumps({"boxes": {
+            "strih": {"addresses": ["192.0.2.10", "2001:db8::10"], "owner": "camera-box"}}}))
+
+    def test_more_polling_shapes_are_blocked(self):
+        for cmd in (
+            "while true; do ssh 2001:db8::10 uptime; sleep 1; done",
+            "while true; do ssh admin@2001:db8:0::10 uptime; sleep 1; done",
+            "{ while true; do ssh strih uptime; sleep 1; done; } | tee log",
+            "if true; then while true; do ssh strih uptime; sleep 1; done; fi",
+            "watch -d -n 1 ssh strih uptime",
+            "ssh strih bash -s <<'EOF'\nwhile true; do cat /proc/loadavg; sleep 1; done\nEOF",
+            "while true; do timeout -s KILL 5 ssh strih uptime; sleep 1; done",
+            "while true; do ionice -c 3 ssh strih uptime; sleep 1; done",
+            "while true; do sftp strih:/tmp/x /tmp/; sleep 1; done",
+            "while true; do autossh -M 0 strih uptime; sleep 1; done",
+            "for i in 1 2 3; do ssh strih cat /proc/net/dev; sleep 1; done",
+            "for i in {1..500}; do ssh strih uptime; done",
+        ):
+            r = self.hook(cmd)
+            self.assertEqual(r.returncode, 2, cmd)
+
+    def test_deploy_shapes_pass(self):
+        for cmd in (
+            "ssh strih 'sudo systemctl restart obs; sleep 5; systemctl is-active obs'",
+            "scp bin strih:/tmp/ && ssh strih 'sudo systemctl restart x' && sleep 3 && "
+            "ssh strih systemctl is-active x",
+            "for f in a.conf b.conf; do scp $f strih:/etc/x/; done",
+        ):
+            r = self.hook(cmd)
+            self.assertEqual(r.returncode, 0, "%s\n%s" % (cmd, r.stderr))
+
+    def test_block_names_who_declared_the_box(self):
+        r = self.hook("while true; do ssh strih uptime; sleep 1; done")
+        self.assertIn("declared by %s" % ME, r.stderr)
+
+    def test_hook_is_executable(self):
+        self.assertTrue(HOOK.stat().st_mode & 0o111)
 
 
 INJECTOR = ROOT / "hooks" / "inject-situational-rule.sh"
