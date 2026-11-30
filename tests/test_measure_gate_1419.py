@@ -551,7 +551,9 @@ class TestRuleAndTrigger(unittest.TestCase):
                               "tool_name": "Bash", "tool_input": {"command": command}})
         r = subprocess.run(["bash", str(INJECTOR)], input=payload, capture_output=True,
                            text=True, env=env)
-        return r.stdout
+        if not r.stdout.strip():
+            return ""
+        return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
 
     def test_rule_content(self):
         text = RULE.read_text(encoding="utf-8")
@@ -575,7 +577,7 @@ class TestRuleAndTrigger(unittest.TestCase):
                     'ssh strih "vmstat 1 60"',
                     "ssh strih uptime  # meranie záťaže počas služby",
                     "for i in 1 2 3; do ssh 192.0.2.10 cat /proc/net/dev; done  # load test"):
-            self.assertIn(TOPIC, self.inject(cmd), cmd)
+            self.assertTrue(TOPIC in self.inject(cmd), cmd)
 
     def test_silent_on_everyday_commands(self):
         for cmd in ("ssh strih uptime", "ssh-keygen -t ed25519 -f /tmp/k",
@@ -583,13 +585,13 @@ class TestRuleAndTrigger(unittest.TestCase):
                     "rsync -a dist/ web:/srv/app/",
                     "python3 -c 'import asyncio; asyncio.create_task(x)'",
                     "curl -s https://example.com/latency"):
-            self.assertNotIn(TOPIC, self.inject(cmd), cmd)
+            self.assertFalse(TOPIC in self.inject(cmd), cmd)
 
     def test_wins_over_cofiring_deploy_rows(self):
         """An rsync that measures fires deploy-ssh + post-deploy-verification too;
         the measurement rule is ordered first so it is never the deferred one."""
         out = self.inject("rsync -a strih:/var/log/latency-trace.log /tmp/")
-        self.assertIn(TOPIC, out)
+        self.assertTrue(TOPIC in out, "measurement rule deferred")
         self.assertIn('source="airuleset:deploy-ssh"', out)
 
     def test_pattern_is_linear(self):
