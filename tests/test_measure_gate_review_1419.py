@@ -49,6 +49,17 @@ class TestRound2Registry(_Registry):
         win = json.loads(Path(self.root, ME, "windows", "strih.json").read_text())
         self.assertEqual(win["new_decision"], "owner: test 1-pass instead")
 
+    def test_raising_max_attempts_midway_does_not_extend_the_limit(self):
+        self.clean_preflight()
+        self.assertEqual(self.run_cli(*self.open_args())[0], 0)           # max 2
+        self.run_cli("window", "close", "strih", "--verdict", "external")
+        self.clean_preflight()
+        self.assertEqual(self.run_cli(*self.open_args("--max-attempts", "99"))[0], 0)
+        self.run_cli("window", "close", "strih", "--verdict", "external")
+        self.clean_preflight()
+        rc, out = self.run_cli(*self.open_args("--max-attempts", "99"))
+        self.assertEqual(rc, 2, out)
+
     def test_fifo_with_a_writer_and_symlinked_jobs_are_ignored(self):
         fifo = Path(self.root, OTHER, "boxes.json")
         os.mkfifo(fifo)
