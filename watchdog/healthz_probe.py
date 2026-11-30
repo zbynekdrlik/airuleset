@@ -87,22 +87,21 @@ def _navigate(data, path):
     return node, True
 
 
-def _read_ai(fetch, url, path):
-    """Fetch + parse one probe. Returns exactly one of:
-        ("up", None)              — connected is True
-        ("down", error_text)      — connected is False (error may be None)
-        ("unmeasurable", reason)  — could not honestly read connected
-    Never raises: every failure mode collapses to an unmeasurable verdict."""
+def _fetch_json(fetch, url):
+    """One GET + parse: ``(data, None)`` or ``(None, reason)``. Never raises."""
     try:
         status, body = fetch(url, timeout=_FETCH_TIMEOUT_S)
     except Exception as e:                       # network / timeout / DNS
-        return "unmeasurable", "fetch failed: %s" % (e.__class__.__name__,)
+        return None, "fetch failed: %s" % (e.__class__.__name__,)
     if status != 200:
-        return "unmeasurable", "HTTP %s" % (status,)
+        return None, "HTTP %s" % (status,)
     try:
-        data = json.loads(body)
+        return json.loads(body), None
     except Exception:                            # non-JSON / bad body
-        return "unmeasurable", "non-JSON body"
+        return None, "non-JSON body"
+
+
+def _ai_verdict(data, path):
     node, found = _navigate(data, path)
     if (not found or not isinstance(node, dict)
             or not isinstance(node.get("connected"), bool)):
@@ -110,6 +109,36 @@ def _read_ai(fetch, url, path):
     if node["connected"]:
         return "up", None
     return "down", node.get("error")
+
+
+def _one_line(text):
+    return " ".join(str(text).split()) if text else ""
+
+
+def compose_https_alert(host, problem, since_text):
+    """#1414: the local-HTTPS alert (Slovak, one line). Kept here, not in the
+    3400-line notify module: job 47 is its only sender."""
+    return ("🛑 **presenter %s** — lokálne HTTPS nefunguje (od %s): %s"
+            % (_one_line(host) or "?", _one_line(since_text) or "?",
+               _one_line(problem) or "(bez detailu)"))
+
+
+def compose_https_recovery(host):
+    """#1414: one line when an alerted HTTPS check reads ok again."""
+    return "✅ **presenter %s** — lokálne HTTPS opäť funguje" % (_one_line(host) or "?")
+
+
+def _https_verdict(data):
+    """#1414: a declared-on probe's ``https`` object. Missing = a problem (the
+    site said it serves HTTPS); a non-bool ``ok`` = unmeasurable."""
+    node = data.get("https") if isinstance(data, dict) else None
+    if not isinstance(node, dict):
+        return "down", "https object missing while declared on"
+    if not isinstance(node.get("ok"), bool):
+        return "unmeasurable", "missing/!bool .https.ok"
+    if node["ok"]:
+        return "up", None
+    return "down", node.get("problem")
 
 
 def _fmt_since(epoch):
@@ -134,76 +163,69 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
     logs = []
     for probe in probes:
         name = probe.get("name") or "?"
-        verdict, detail = _read_ai(fetch, probe.get("url"), probe.get("path"))
-        if verdict == "unmeasurable":
-            # fail-safe: unmeasurable != down — journal only, streak untouched.
-            logs.append("healthz-probe %s -> unmeasurable (%s)" % (name, detail))
-            continue
-        if dry_run:
-            # touch NO persistent alert state and send NOTHING (run_once's final
-            # save_state is unconditional, so a dry-run must not mutate state).
-            logs.append("healthz-probe %s -> %s (dry-run)" % (name, verdict))
-            continue
-        owner = probe.get("owner") or None
-        store = state.setdefault("healthz_probes", {})
-        st = store.setdefault(name, {"consec_down": 0, "alerted": False,
-                                     "last_error": None, "down_since": None})
-        if verdict == "up":
-            if st["alerted"]:
-                st.update(consec_down=0, alerted=False, last_error=None,
-                          down_since=None)
-                if persist:
-                    persist()
-                send_fn(notify.compose_healthz_recovery(name), owner=owner,
-                        dedup_key="healthz:%s:recovery:%d" % (name, int(now)),
-                        dry_run=dry_run)
-                logs.append("healthz-probe %s -> recovered connected=true "
-                            "(alerted)" % name)
-            else:
-                st.update(consec_down=0, down_since=None)
-                logs.append("healthz-probe %s -> ok connected=true" % name)
-            continue
-        # verdict == "down"
-        st["consec_down"] += 1
-        if st["down_since"] is None:
-            st["down_since"] = now
-        error = detail
-        since = _fmt_since(st["down_since"])
-        if not st["alerted"] and st["consec_down"] >= 2:
-            # Send FIRST, latch only on delivery (see _ALERT_NEEDS_RETRY): a
-            # failed send must NOT latch, or the state dedup below would suppress
-            # every re-fire and the ONE outage alert is lost.
-            status = send_fn(
-                notify.compose_healthz_alert(name, error, since),
-                owner=owner, dedup_key="healthz:%s:down:%d" % (name, int(now)),
-                dry_run=dry_run)
-            if _delivered(status):
-                st["alerted"] = True
-                st["last_error"] = error
-                if persist:
-                    persist()
-                logs.append("healthz-probe %s -> down %d/2 (alerted)"
-                            % (name, st["consec_down"]))
-            else:
-                logs.append("healthz-probe %s -> down %d/2 (send %s — will retry)"
-                            % (name, st["consec_down"], status))
-        elif st["alerted"] and error != st["last_error"]:
-            status = send_fn(
-                notify.compose_healthz_alert(name, error, since),
-                owner=owner, dedup_key="healthz:%s:down:%d" % (name, int(now)),
-                dry_run=dry_run)
-            if _delivered(status):
-                st["last_error"] = error
-                if persist:
-                    persist()
-                logs.append("healthz-probe %s -> down (new error, re-alerted)"
-                            % name)
-            else:
-                logs.append("healthz-probe %s -> down (new error, send %s — "
-                            "will retry)" % (name, status))
-        elif st["alerted"]:
-            logs.append("healthz-probe %s -> down (already alerted)" % name)
-        else:
-            logs.append("healthz-probe %s -> down %d/2 (arming)"
-                        % (name, st["consec_down"]))
+        data, why = _fetch_json(fetch, probe.get("url"))
+        checks = [(name, "AI", notify.compose_healthz_alert, notify.compose_healthz_recovery,
+                   _ai_verdict(data, probe.get("path")) if data is not None
+                   else ("unmeasurable", why))]
+        if probe.get("https") is True:              # #1414: same body, no second GET
+            checks.append(("%s:https" % name, "https", compose_https_alert,
+                           compose_https_recovery,
+                           _https_verdict(data) if data is not None else ("unmeasurable", why)))
+        for key, what, alert, recovery, (verdict, detail) in checks:
+            logs.append(_track(now, state, key, name, what, verdict, detail, alert, recovery,
+                               probe.get("owner") or None, send_fn, dry_run, persist))
     return logs
+
+
+def _track(now, state, key, name, what, verdict, detail, alert, recovery, owner,
+           send_fn, dry_run, persist):
+    """One check's state machine (#1005, shared by #1414's https check): alert
+    once after 2 down samples, re-alert on a new error, one recovery line;
+    unmeasurable never alerts and leaves the streak untouched. Returns the
+    journal line."""
+    label = name if what == "AI" else "%s %s" % (name, what)
+    if verdict == "unmeasurable":
+        return "healthz-probe %s -> unmeasurable (%s)" % (label, detail)
+    if dry_run:
+        return "healthz-probe %s -> %s (dry-run)" % (label, verdict)
+    store = state.setdefault("healthz_probes", {})
+    st = store.setdefault(key, {"consec_down": 0, "alerted": False,
+                                "last_error": None, "down_since": None})
+    ok_word = "connected=true" if what == "AI" else "ok=true"
+    if verdict == "up":
+        if st["alerted"]:
+            st.update(consec_down=0, alerted=False, last_error=None, down_since=None)
+            if persist:
+                persist()
+            send_fn(recovery(name), owner=owner,
+                    dedup_key="healthz:%s:recovery:%d" % (key, int(now)), dry_run=dry_run)
+            return "healthz-probe %s -> recovered %s (alerted)" % (label, ok_word)
+        st.update(consec_down=0, down_since=None)
+        return "healthz-probe %s -> ok %s" % (label, ok_word)
+    st["consec_down"] += 1
+    if st["down_since"] is None:
+        st["down_since"] = now
+    error, since = detail, _fmt_since(st["down_since"])
+    if not st["alerted"] and st["consec_down"] >= 2:
+        # Send FIRST, latch only on delivery (see _ALERT_NEEDS_RETRY).
+        status = send_fn(alert(name, error, since), owner=owner,
+                         dedup_key="healthz:%s:down:%d" % (key, int(now)), dry_run=dry_run)
+        if _delivered(status):
+            st["alerted"], st["last_error"] = True, error
+            if persist:
+                persist()
+            return "healthz-probe %s -> down %d/2 (alerted)" % (label, st["consec_down"])
+        return "healthz-probe %s -> down %d/2 (send %s — will retry)" % (
+            label, st["consec_down"], status)
+    if st["alerted"] and error != st["last_error"]:
+        status = send_fn(alert(name, error, since), owner=owner,
+                         dedup_key="healthz:%s:down:%d" % (key, int(now)), dry_run=dry_run)
+        if _delivered(status):
+            st["last_error"] = error
+            if persist:
+                persist()
+            return "healthz-probe %s -> down (new error, re-alerted)" % label
+        return "healthz-probe %s -> down (new error, send %s — will retry)" % (label, status)
+    if st["alerted"]:
+        return "healthz-probe %s -> down (already alerted)" % label
+    return "healthz-probe %s -> down %d/2 (arming)" % (label, st["consec_down"])
