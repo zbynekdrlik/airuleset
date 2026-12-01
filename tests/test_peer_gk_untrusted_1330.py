@@ -125,7 +125,7 @@ class TestCommitted(unittest.TestCase):
         sub = self.doc["hosts"]["subdev"]
         self.assertIn(["david3", "gatekeeper"], sub["links"])
         self.assertEqual(pc.linked_to(pc.host_links(self.doc, "subdev"), "gatekeeper"),
-                         ["david3"])
+                         ["david3", "devbridge"])   # + devbridge, owner 1.12.2026
         # #1365: on the gk box itself gk talks only to gk-infra, and no stream lives there
         self.assertEqual(pc.linked_to(pc.host_links(self.doc, "gatekeeper"), "gatekeeper"),
                          ["gk-infra"])
