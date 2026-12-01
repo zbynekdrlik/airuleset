@@ -148,6 +148,67 @@ class TestStop(_Base):
         self.assertEqual(rc, 0)
 
 
+class TestReviewFindings(_Base):
+    """Fresh-context review of c3e3d8bd (1.12.2026)."""
+
+    def test_command_output_on_a_reachable_machine_is_not_a_failure(self):
+        for out in ("curl: (7) Failed to connect: Connection refused", "503 x.log",
+                    "Traceback ... httpx.ConnectError"):
+            d = {"hook_event_name": "PostToolUse", "session_id": "s1",
+                 "tool_name": "mcp__fleet__Shell",
+                 "tool_input": {"machine": "win-dsg", "command": "x"},
+                 "tool_response": [{"type": "text", "text": out}]}
+            rc, _ = run("record", d, self.dir)
+            self.assertEqual(rc, 0, out)
+        self.assertEqual(self.state(), {})
+
+    def test_only_machine_servers_count(self):
+        rc, _ = run("record", fail_call(tool="mcp__github__create_issue",
+                                        error="GitHub API 503"), self.dir)
+        self.assertEqual(rc, 0)
+        for tool in ("mcp__fleet__Shell", "mcp__linux-cam1__Shell", "mcp__win-dsg__Snapshot"):
+            rc, _ = run("record", fail_call(tool=tool), self.dir)
+            self.assertEqual(rc, 2, tool)
+
+    def test_parallel_failures_are_all_kept(self):
+        import concurrent.futures as cf
+        tools = ["mcp__win-m%d__Shell" % i for i in range(8)]
+        with cf.ThreadPoolExecutor(8) as ex:
+            list(ex.map(lambda t: run("record", fail_call(tool=t), self.dir), tools))
+        self.assertEqual(len(self.state()), 8)
+
+    def test_corrupt_state_is_treated_as_empty(self):
+        Path(self.dir, "s1.json").write_text("{half")
+        rc, _ = run("record", fail_call(), self.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("win-dsg", self.state())
+
+    def test_timeouts_count(self):
+        for err in ("MCP error -32001: Request timed out", "connect ETIMEDOUT 10.0.0.1:8092",
+                    "getaddrinfo ENOTFOUND cam1.lan", "connect EHOSTUNREACH", "TypeError: fetch failed"):
+            rc, _ = run("record", fail_call(sid="t" + str(abs(hash(err))), error=err), self.dir)
+            self.assertEqual(rc, 2, err)
+
+    def test_blocks_once_per_failure_then_lets_go(self):
+        run("record", fail_call(), self.dir)
+        rc, _ = run("stop", stop("✅ DONE: x"), self.dir)
+        self.assertEqual(rc, 2)
+        rc, _ = run("stop", stop("✅ DONE: y"), self.dir)
+        self.assertEqual(rc, 0)
+
+    def test_a_different_failure_does_not_clear(self):
+        run("record", fail_call(), self.dir)
+        run("record", fail_call(error="Exit code 1: no such file"), self.dir)
+        self.assertIn("win-dsg", self.state())
+
+    def test_missing_session_id_records_nothing(self):
+        d = fail_call()
+        del d["session_id"]
+        rc, _ = run("record", d, self.dir)
+        self.assertEqual(rc, 0)
+        self.assertEqual(list(Path(self.dir).glob("*.json")), [])
+
+
 class TestWiring(unittest.TestCase):
     def test_hooks_are_wired_on_mcp_tools_and_stop(self):
         h = json.loads((ROOT / "settings/hooks.json").read_text())["hooks"]
