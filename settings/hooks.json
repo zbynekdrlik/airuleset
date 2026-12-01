@@ -526,6 +526,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/devel/airuleset/hooks/mcp-access-record.sh",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PostToolUseFailure": [
@@ -536,6 +546,16 @@
             "type": "command",
             "command": "bash ~/devel/airuleset/hooks/check-frontend-framework-state.sh",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/devel/airuleset/hooks/mcp-access-record.sh",
+            "timeout": 5
           }
         ]
       }
@@ -597,6 +617,11 @@
           {
             "type": "command",
             "command": "bash ~/devel/airuleset/hooks/stop-check-owner-language.sh",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "bash ~/devel/airuleset/hooks/stop-check-mcp-access.sh",
             "timeout": 5
           },
           {
