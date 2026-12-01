@@ -14,34 +14,40 @@ paths:
 `re` predicate; tests call the pure functions directly (no hook I/O). NEW gate lessons land here
 until the ratchet cap, then the oldest move to `.claude/rules-reference/internals-archive.md`.
 
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1422 cap, 2026-12-01 — grep "#1077 — `gates.agenteval`" there]** guide-source change tied to a recorded agent eval (both-paths composer wiring, `\S+` ReDoS, trailing-group parse, `paths:` superset, profile line bumps module_count).
-- **#1064 — the `Design-by:` stamp records the CONFIGURED (launch) model, the API-SERVED model
-  is an optional ` (served: <id>)` audit suffix.** The stamp is the ONE token the design check
-  (`gates.designdispatch.check_issue`), the anti-spoof gate (`gates.designbypost`) and the float
-  audit (`cli_model_audit`) read. It USED to record the served model, so a Fable-LAUNCHED main
-  served another model for a turn (a FLOAT) stamped the wrong id and the gate refused the main's
-  OWN design — forcing an `airuleset:design-by-ok` bypass that also hid the class the gate exists
-  for. Now `cli_authorship.configured_model(cwd)` resolves the LAUNCH id: implementer env alias
-  (`AIRULESET_ROLE`+`ANTHROPIC_MODEL`) → pane argv `--model` (`_pane_configured_model`, a
-  READ-ONLY reuse of `watchdog._pane_claude_pid` + `/proc/<pid>/cmdline`) → `MANAGED_MODEL` →
-  `unknown`. `stamp_line` appends the suffix ONLY when the served model is known AND differs
-  (normalised compare, so a `[1m]` tag never triggers a spurious suffix); byte-identical
-  otherwise. `_DESIGN_BY_RE` tolerates + captures the optional suffix; `newest_design_by` stays a
-  `(role, model)` 2-tuple (served is surfaced in `check_issue`'s refusal reason via
-  `_newest_design_by_match`); the accepted set is unchanged (only the Fable id). The design-record
-  `unknown` refusal now fires ONLY when NEITHER configured NOR served resolves.
-  - **Dependency-light discipline (why the imports are lazy):** the design check never imports
-    `cli_authorship`, and the anti-spoof gate calls ONLY `authorship_role` (never
-    `configured_model`) — so `cli_authorship`'s `watchdog`/`airuleset` imports MUST stay lazy
-    (inside `configured_model`/`_managed_model`/`_pane_configured_model`), else the two light gate
-    hot paths would drag the whole import graph in. `_pane_configured_model` is best-effort/None on
-    every failure (no tmux, cross-user `/proc` denial, malformed cmdline).
-  - **WORKFLOW GOTCHA — `hooks/block-design-by-spoof.sh` blocks the literal `Design-by:`+`main`
-    token inside ANY `gh issue comment` / `gh api …/comments` Bash command (incl. its `-F` body
-    file) from a worktree/implementer cwd.** So a lane worker's `Anchors-confirmed:` / `Reviewed:`
-    comment that QUOTES the token is blocked — reword to "main-role stamp". And write a TEST file
-    that contains the token via the **Write tool**, never a Bash heredoc (`cat > f <<EOF … gh issue
-    comment … Design-by: main … EOF` trips the hook on the heredoc's command text).
+- **#1077 — `gates.agenteval` ties a guide-SOURCE change to a recorded agent eval.** A changed
+  path matching the four globs (`docs/<tenant>/navody/**`, `docs/**/build-*-guide.py`,
+  `docs/**/navody_*_sections.py`, `docs/**/*-qa.json`) makes the `airuleset.py handoff` composer
+  pre-flight (`_handoff_agent_eval_preflight`, right after the `_handoff_guide_preflight` block in
+  `cmd_handoff`) demand an `AI-eval: <fixture>-qa.json → <tally> (<report>)` line whose fixture AND
+  report exist under `cwd`, OR `AI-eval: n/a — <why>`. The per-tenant fact `agent_eval: NONE — <why>`
+  in `.claude/streams/<stream>.md` (read via the shared `gates.navody._read_stream_file`, same
+  rename-alias resolution as `navody_url`) makes a bare `n/a` sufficient yet STILL mandatory. The
+  RUNNER stays the project's (`services/agent/scripts/eval_navody.py` in odoo-erp — copy-target
+  fail-closed, persona enrollment, effect verify+revert); airuleset defines the RULE, never a second
+  runner. FAIL-OPEN when the diff is undeterminable (the sibling pre-flights' never-false-accuse
+  convention). Rule text + `paths:` injection: `rules/guide-agent-eval.md` (+ profile line + a
+  `situational-triggers.conf` row so it also lands at the hand-off action). Owner ruling 18.9.2026.
+  **Five reusable gotchas (both fresh-context reviews):** (1) **a NEW composer pre-flight MUST be
+  wired into BOTH `cmd_handoff` AND `_cmd_handoff_post_body_file`** — `cmd_handoff` early-returns to
+  the pass-through for `--body-file` (~5407), the path the odoo-erp guide streams hand off through,
+  and there is NO Stop-hook backstop, so a compose-only call site is a SILENT no-op for the target
+  streams (the #1073/#1106 both-paths convention); lock BOTH with an `inspect.getsource` wiring test.
+  (2) **a `\S+<literal>` regex under `.search` is O(n²)** on a long non-matching line (the fixture
+  token: measured 36 s @ 80 KB) — extract by whitespace tokenisation, and a ReDoS test must feed a
+  long NON-whitespace token (a whitespace-broken input never reaches it). (3) **parse the TRAILING
+  `(...)` group for a report**, never the first — a natural tally `16/18 (2 skipped) (report)`
+  false-blocks otherwise (fail-closed false-accuse). (4) **a rule's `paths:` frontmatter must be a
+  SUPERSET of the gate's own source globs** or an operator edits a guide source without ever seeing
+  the advisory rule on Read (dual-definition drift, #1073/#1099); when two frontmatter globs both
+  cover a case a content-lock loses teeth for one, so lock each glob with a case ONLY it covers
+  (mutation-verify catches this). (5) **`context-baseline --check` counts EVERY
+  `profiles/universal.profile` line, incl. path-scoped `rules/*.md`** (`cli_context_baseline.
+  _measure_repo_ceilings` reads the raw profile, not `categorize_entries`), so adding a `rules/` line
+  — required to install a path-scoped rule to `~/.claude/rules/` — ALWAYS bumps `module_count` even
+  though a path-scoped rule adds ZERO genuinely-always-on bytes, and `context-baseline --check`
+  cannot stay "unchanged"; downstream `nudge-module-context-cost.sh` then exits 1 (2
+  `test_context_diet_tier3` fails). The honest fix measures only `categorize_entries`'s modules half.
+- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1422 cap, 2026-12-01 — grep "#1064 — the `Design-by:` stamp" there]** configured vs served model in the design stamp; lazy imports; the spoof hook blocks the literal stamp in comments.
 
 - **#1073/#1099 — the guide-maintenance gate (`gates/navody.py`) has TWO halves that must AGREE
   on where a guide file may live; change one, check the other.**
