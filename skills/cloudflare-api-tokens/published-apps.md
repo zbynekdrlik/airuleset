@@ -1,22 +1,17 @@
-# Published apps — tunnel + Cloudflare Access, venue-LAN bypass only by owner confirmation (#1370)
+# Our web UIs — fohmixer's standard (#1414, #1370)
 
-Owner rulings 18.-19.11.2026 (airuleset issue 1370): "všade chcem mať rovnaký režim na našich appkách" and "ci sa dana app moze pristupovat bez cloudflare lokalne musi byt vzdy potvrdene".
+Owner 1.12.2026 (issue 1414): "cloudflare a lokalny pristup mame na fohmixeri, iemmixeri ... to je nas standard a ma to byt airuleset pravidlo"; things must not need someone to keep fixing them.
 
-**The standard for EVERY app we publish:**
+**Every web UI we build** (reference: fohmixer#17/#26):
+1. One name `<app>.newlevel.media` on the LAN and the internet.
+2. Internet: a Cloudflare tunnel on the app's box (token in a file) behind a Cloudflare Access app (Access app FIRST, then ingress, then DNS).
+3. Church LAN: ONE router entry, a CNAME to a local-only name (`<app>-lan.lan.`), never a plain A record, never public DNS to a private IP. mikrotik / mikrotik-nlm adds it after the owner confirms that app.
+4. The app serves TLS on :443 with a Let's Encrypt cert by DNS-01, renewed in-process (12 h check, renew under 30 days, old cert keeps serving). Port fohmixer's modules. After every deploy: `check_lan_dns.py`.
+5. Plain `http://<IP>:<port>` stays as the emergency path. Cert state in the app's own status endpoint. No external probe, no alert, no ticket: nobody watches it.
+6. ACME token `<app>-acme · claude` (DNS Write + Zone Read, newlevel.media), sealed on the box; airuleset mints and declares it.
 
-- **A published app = its box's Cloudflare tunnel + a Cloudflare Access app.** From the internet it always opens behind the Cloudflare e-mail login (owner + marek, 730h). One hostname works everywhere.
-- **Never a router change.** No port forward, no DNS rewrite, no static LAN record. A public DNS record pointing at a private IP (`10.x`) is wrong: the app then works only on that LAN.
-  Owner exceptions to this ban: fohmixer's FOH name (fohmixer#17) and presenter's prsnv/prpp (airuleset issue 1412) get ONE CNAME on the church router (LAN only, never public DNS) to the app PC's local name, set by mikrotik-nlm. No others by analogy.
-- **The venue-LAN bypass (no login on the church networks SNV / PP) is an opt-in PER APP, and only the OWNER confirms it, for THAT app.** Default = Access only. An app gets the bypass only when it is listed in `VENUE_BYPASS_APPS` (`cli_venue_bypass_apps.py` in airuleset) with the owner's confirmation cited. Never infer it ("it's an internal tool", "the other app has it").
-- **The venue IPs are never typed by hand.** presenter's egress sync (presenter issue 977) keeps them fresh hourly; airuleset's controller timer `venue-bypass-sync` copies them into every listed app and fails loud when the source is missing.
+**Apps without own TLS (shading):** tunnel + Access + the venue-LAN bypass, an opt-in PER APP that only the OWNER confirms; Default = Access only; listed in `VENUE_BYPASS_APPS`; IPs synced by `venue-bypass-sync` every 3 min. New apps use the standard.
 
-**The ONE tool (airuleset, controller only):**
+**Tool:** `python3 airuleset.py publish-app <host>.newlevel.media --tunnel <uuid> --origin https://127.0.0.1:443 [--venue-bypass] [--apply]` (controller; dry run by default).
 
-```
-python3 airuleset.py publish-app <host>.newlevel.media --tunnel <tunnel-uuid> \
-    --origin https://127.0.0.1:443 [--origin-server-name <host>] [--venue-bypass] [--apply]
-```
-
-Order: Access app FIRST, then the tunnel ingress (remotely managed tunnel, inserted before the catch-all), then the proxied CNAME. Dry run by default. `--venue-bypass` is refused for a host not in the table. `venue-bypass-sync [--apply]` re-checks every listed app.
-
-**A project session never builds this itself and never asks the owner how.** It asks airuleset: `gh issue create -R zbynekdrlik/airuleset` (or a peer message to airuleset) naming the host, the box's tunnel and the origin. If the app should open without login on the church LAN, airuleset asks the OWNER to confirm that one app (a `❓` question), records the answer in the table, then publishes.
+**A project never builds the Cloudflare side itself and never asks the owner how:** it asks airuleset (`gh issue create -R zbynekdrlik/airuleset` or peer) for the tunnel + Access, the token and the router entry; airuleset asks the owner only to confirm that app.
