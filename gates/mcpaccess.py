@@ -10,38 +10,49 @@ session asks the owner a ``❓`` question, tells remoteos-mcp, and never hides i
 TWO MODES (stdin = the hook payload):
 
 ``record`` -- PostToolUse + PostToolUseFailure, matcher ``mcp__.*``
-(``hooks/mcp-access-record.sh``). A call to a MACHINE server (every ``mcp__``
-server except ``NON_MACHINE_PREFIXES``) FAILED when its error/response text
-matches ``FAIL_RE`` AND either the call is flagged (PostToolUseFailure, or an
-``isError`` response) or it names one machine (``tool_input.machine``). A
-listing such as ``ListMachines`` names no machine and is not flagged, so its
-per-machine status lines never count. A failure is stored under ``<server>``
-or ``<server>:<machine>`` in ``<state dir>/<session_id>.json`` and the rule is
-printed to stderr with exit 2 (Claude Code shows it to the model). A later
-success on the same target removes the entry.
+(``hooks/mcp-access-record.sh``). Only MACHINE servers count (``MACHINE_RE``:
+``fleet``, ``remoteos*``, ``win-*``, ``linux-*``). A call FAILED when it is a
+PostToolUseFailure whose error matches ``FAIL_RE`` (connection, timeout, DNS),
+or when a successful call names one machine (``tool_input.machine``) and its
+response carries the GATEWAY's own error shape (``GATEWAY_RE``): command output
+from a reachable machine ("Connection refused" from curl) never counts, and a
+listing such as ``ListMachines`` names no machine. A failure is stored under
+``<server>`` or ``<server>:<machine>`` in ``<state dir>/<session_id>.json``
+(flock + unique temp file; a corrupt file reads as empty) and the rule is
+printed to stderr with exit 2 (Claude Code shows it to the model). Only a later
+SUCCESS (PostToolUse) on the same target removes the entry. No session_id →
+nothing is recorded.
 
 ``stop`` -- Stop (``hooks/stop-check-mcp-access.sh``). ``stop_hook_active`` →
 allow (never wedges). Entries younger than ``MAX_AGE_S`` and not yet reported:
 a final message with ``❓ NEEDS YOU`` or ``❓ ASKED`` marks them reported and
-passes; any other message is refused (exit 2) with the targets and errors.
+passes; any other message is refused (exit 2) ONCE per entry (``blocked``), so
+an owner who says "carry on" is not nagged for a day.
+
+NOT COVERED: a server that failed to connect at session start offers no tools,
+so no call and no hook fires; the rule text covers that case. Subagents share
+the parent's session_id; only the parent's Stop is checked.
 
 State dir: ``$AIRULESET_MCP_ACCESS_DIR`` or ``~/.claude/mcp-access``.
 FAIL-OPEN: bad payload, unreadable state, any exception → a stderr note + exit 0.
 STDLIB ONLY.
 """
+import fcntl
 import json
 import os
 import re
 import sys
+import tempfile
 import time
 
-NON_MACHINE_PREFIXES = ("mcp__plugin_", "mcp__claude_ai_", "mcp__playwright__",
-                        "mcp__easel__", "mcp__ide__")
+MACHINE_RE = re.compile(r"^(?:fleet|remoteos[\w-]*|win-[\w.-]+|linux-[\w.-]+)$", re.IGNORECASE)
 FAIL_RE = re.compile(
     r"ConnectError|ConnectTimeout|ConnectionRefused|Connection refused|ECONNREFUSED"
-    r"|unreachable through the gateway|upstream_unreachable|\b503\b"
+    r"|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|fetch failed|timed out"
+    r"|unreachable through the gateway|upstream_unreachable|\b50[234]\b"
     r"|No such tool available: mcp__|MCP server .{0,40}(?:failed|not connected)",
     re.IGNORECASE)
+GATEWAY_RE = re.compile(r"unreachable through the gateway|upstream_unreachable", re.IGNORECASE)
 QUESTION_RE = re.compile(r"❓\s*(?:NEEDS YOU|ASKED)\b")
 MAX_AGE_S = 86400
 ERR_MAX = 200
@@ -69,21 +80,42 @@ def load(sid):
     if not os.path.exists(p):
         return {}
     with open(p) as f:
-        d = json.load(f)
+        raw = f.read()
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        sys.stdout.write("mcpaccess: corrupt state %s read as empty\n" % p)
+        return {}
     return d if isinstance(d, dict) else {}
 
 
 def save(sid, state):
-    os.makedirs(state_dir(), exist_ok=True)
     p = _path(sid)
     if not state:
         if os.path.exists(p):
             os.remove(p)
         return
-    tmp = p + ".tmp"
-    with open(tmp, "w") as f:
+    fd, tmp = tempfile.mkstemp(dir=state_dir(), prefix=".mcpaccess-", suffix=".tmp")
+    with os.fdopen(fd, "w") as f:
         json.dump(state, f)
     os.replace(tmp, p)
+
+
+class _Lock:
+    """One flock per session file, so parallel MCP calls never lose an entry."""
+
+    def __init__(self, sid):
+        os.makedirs(state_dir(), exist_ok=True)
+        self.path = _path(sid) + ".lock"
+
+    def __enter__(self):
+        self.fh = open(self.path, "a")
+        fcntl.flock(self.fh, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *exc):
+        fcntl.flock(self.fh, fcntl.LOCK_UN)
+        self.fh.close()
 
 
 def _text(v):
@@ -94,9 +126,11 @@ def _text(v):
 
 def target_of(payload):
     tool = payload.get("tool_name") or ""
-    if not tool.startswith("mcp__") or tool.startswith(NON_MACHINE_PREFIXES):
+    if not tool.startswith("mcp__") or tool.count("__") < 2:
         return None, None
-    server = tool.split("__")[1] if tool.count("__") >= 2 else tool[5:]
+    server = tool.split("__")[1]
+    if not MACHINE_RE.match(server):
+        return None, None
     ti = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     machine = ti.get("machine")
     if isinstance(machine, str) and machine:
@@ -104,12 +138,20 @@ def target_of(payload):
     return server, False
 
 
+def is_failure_event(payload):
+    return payload.get("hook_event_name") == "PostToolUseFailure"
+
+
 def failure_text(payload, names_machine):
-    resp = payload.get("tool_response")
-    flagged = (payload.get("hook_event_name") == "PostToolUseFailure"
-               or (isinstance(resp, dict) and resp.get("isError") is True))
-    text = _text(payload.get("error") or "") + " " + _text(resp if resp is not None else "")
-    if (flagged or names_machine) and FAIL_RE.search(text):
+    if is_failure_event(payload):
+        text = _text(payload.get("error") or "") + " " + _text(payload.get("tool_response") or "")
+        rx = FAIL_RE
+    elif names_machine:
+        text = _text(payload.get("tool_response") or "")
+        rx = GATEWAY_RE
+    else:
+        return None
+    if rx.search(text):
         return " ".join(text.split())[:ERR_MAX]
     return None
 
@@ -118,16 +160,19 @@ def record(payload):
     target, names_machine = target_of(payload)
     if not target:
         return 0
-    sid = str(payload.get("session_id") or "unknown")
-    state = load(sid)
-    err = failure_text(payload, names_machine)
-    if err is None:
-        if target in state:
-            del state[target]
-            save(sid, state)
+    sid = str(payload.get("session_id") or "")
+    if not sid:
         return 0
-    state[target] = {"error": err, "ts": time.time(), "reported": False}
-    save(sid, state)
+    err = failure_text(payload, names_machine)
+    with _Lock(sid):
+        state = load(sid)
+        if err is None:
+            if target in state and not is_failure_event(payload):
+                del state[target]
+                save(sid, state)
+            return 0
+        state[target] = {"error": err, "ts": time.time(), "reported": False}
+        save(sid, state)
     sys.stderr.write(RULE.format(targets=target, errors=err) + "\n")
     return 2
 
@@ -135,20 +180,22 @@ def record(payload):
 def stop(payload):
     if payload.get("stop_hook_active"):
         return 0
-    sid = str(payload.get("session_id") or "unknown")
-    state = load(sid)
-    now = time.time()
-    fresh = {k: v for k, v in state.items()
-             if isinstance(v, dict) and now - float(v.get("ts", 0)) < MAX_AGE_S}
-    open_ = {k: v for k, v in fresh.items() if not v.get("reported")}
-    if fresh != state:
-        save(sid, fresh)
-    if not open_:
+    sid = str(payload.get("session_id") or "")
+    if not sid:
         return 0
-    if QUESTION_RE.search(payload.get("last_assistant_message") or ""):
+    asked = bool(QUESTION_RE.search(payload.get("last_assistant_message") or ""))
+    with _Lock(sid):
+        state = load(sid)
+        now = time.time()
+        fresh = {k: v for k, v in state.items()
+                 if isinstance(v, dict) and now - float(v.get("ts", 0)) < MAX_AGE_S}
+        open_ = {k: v for k, v in fresh.items()
+                 if not v.get("reported") and not v.get("blocked")}
         for v in open_.values():
-            v["reported"] = True
-        save(sid, fresh)
+            v["reported" if asked else "blocked"] = True
+        if fresh != state or open_:
+            save(sid, fresh)
+    if not open_ or asked:
         return 0
     sys.stderr.write("BLOCKED (#1422): " + RULE.format(
         targets=", ".join(sorted(open_)),
