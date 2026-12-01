@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run(mode, payload, state_dir):
-    env = dict(os.environ, PYTHONPATH=str(ROOT), AIRULESET_MCP_ACCESS_DIR=state_dir)
+    # own tmp HOME: the gate never reads the box's real ~/.claude (#1046 lock)
+    env = dict(os.environ, PYTHONPATH=str(ROOT), AIRULESET_MCP_ACCESS_DIR=state_dir, HOME=state_dir)
     p = subprocess.run([sys.executable, "-P", "-m", "gates.mcpaccess", mode],
                        input=payload if isinstance(payload, str) else json.dumps(payload),
                        capture_output=True, text=True, env=env, cwd=str(ROOT), timeout=30)
