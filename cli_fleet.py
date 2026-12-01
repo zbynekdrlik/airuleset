@@ -72,7 +72,7 @@ REMOTE_HOSTS = [
         # silently never run. See #1005 followup on hardening that invariant.
         "health_probes": [
             {"name": "presenter-snv", "url": "http://10.77.9.205/healthz",
-             "path": ".ai", "owner": "zbynek", "https": True},  # #1414 real cert since 30.11.
+             "path": ".ai", "owner": "zbynek"},
             {"name": "presenter-pp", "url": "http://100.101.72.101/healthz",
              "path": ".ai", "owner": "zbynek"},
         ],
@@ -817,8 +817,6 @@ def validate_health_probes(probes):
         owner = p.get("owner")
         if owner is not None and (not isinstance(owner, str) or not _window_name_ok(owner)):
             errs.append("health_probe[%d] owner %r is not token-safe" % (i, owner))
-        if "https" in p and not isinstance(p["https"], bool):   # #1414
-            errs.append("health_probe[%d] https %r is not a bool" % (i, p["https"]))
     return errs
 
 
