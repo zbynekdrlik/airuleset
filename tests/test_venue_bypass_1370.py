@@ -412,16 +412,20 @@ class TestGlobalRule(unittest.TestCase):
         t = (ROOT / "modules" / "core" / "deliver-files-as-urls.md").read_text()
         line = [ln for ln in t.splitlines() if "publish-app" in ln]
         self.assertEqual(len(line), 1)
-        for tok in ("tunnel", "Cloudflare Access", "OWNER confirms",
-                    "never a router change", "ask airuleset, not the owner"):
+        # owner 1.12.2026 (#1414): fohmixer's pattern IS the standard, not an exception
+        for tok in ("tunnel", "Cloudflare Access", "OWNER confirms", "router CNAME",
+                    "renews itself", "ask airuleset, not the owner"):
             self.assertIn(tok, line[0])
 
     def test_companion_states_the_rule(self):
         body = " ".join(self.COMPANION.read_text().split())
-        for phrase in ("Never a router change", "opt-in PER APP", "only the OWNER confirms",
+        for phrase in ("CNAME to a local-only name", "never a plain A record",
+                       "renewed in-process", "No external probe, no alert", "check_lan_dns",
+                       "opt-in PER APP", "only the OWNER confirms",
                        "Default = Access only", "VENUE_BYPASS_APPS", "never asks the owner how",
                        "gh issue create -R zbynekdrlik/airuleset", "Access app FIRST"):
             self.assertIn(phrase, body)
+        self.assertNotIn("Never a router change", body)
 
     def test_publish_command_injects_the_companion(self):
         ctx = self._hook({"session_id": "s1370a", "tool_name": "Bash", "tool_input": {
