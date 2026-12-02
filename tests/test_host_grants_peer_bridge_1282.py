@@ -360,7 +360,7 @@ class TestManagedSide(unittest.TestCase):
         run = mock.Mock(return_value=mock.Mock(returncode=1, stdout="", stderr="no sudo"))
         with mock.patch.object(cpc, "this_host", return_value=cpc.CONTROLLER_HOME):
             self.assertEqual(cpc.apply_home_policy(run, doc), [("home", "rc=1")])
-        self.assertIn(cpc.POLICY_PATH, run.call_args[0][0][-1])
+        self.assertIn(cpc.POLICY_PATH, run.call_args[1]["input"])     # #1406: on stdin
 
     FAR = {"account": "far", "ssh": "far@10.0.0.1", "identity": "~/k",
            "path": "/etc/airuleset/peer", "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGkRnAroNZk"

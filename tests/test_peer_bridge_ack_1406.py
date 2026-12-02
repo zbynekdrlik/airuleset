@@ -86,6 +86,20 @@ class TestDeliveryAck(_Bridge):
         self.assertEqual(seen, [("request", {"from": "alpha"})])
 
 
+class TestHomeCrash(_Bridge):
+    def test_a_crash_in_the_home_refuses_and_keeps_the_bridge(self):
+        home, seen = self.start_home()
+        good = Path(self.home_cfg, pc.LINKS_FILE).read_text()
+        Path(self.home_cfg, pc.LINKS_FILE).write_text("{not json")
+        ok, text = self.peer("alpha").send("home", "first")
+        self.assertFalse(ok, text)
+        self.assertIn("refused by home", text)
+        Path(self.home_cfg, pc.LINKS_FILE).write_text(good)
+        ok, text = self.peer("alpha").send("home", "second")
+        self.assertTrue(ok, text)
+        self.assertEqual([t for t, _ in seen], ["second"])
+
+
 class TestFarEndAgainstARawHome(_Env):
     """The far end alone, its home simulated by raw pipes."""
     LINKS = [["alpha", "home"]]
@@ -96,7 +110,7 @@ class TestFarEndAgainstARawHome(_Env):
         doc["bridges"] = {"home": SPEC}       # the far end resolves "home" from it
         Path(self.cfg, pc.LINKS_FILE).write_text(json.dumps(doc))
 
-    def far_end(self, hello, ack_s=0.3):
+    def far_end(self, hello, ack_s=0.3, hello_s=0.2, hello_after=None):
         far = pc.Peer(HOST, ME, os.getuid(), "/", self.home, project_arg="home",
                       sock_dir=self.sock, config_dir=self.cfg, log=_Recorder(), armed=True)
         self.addCleanup(far.close)
@@ -106,6 +120,9 @@ class TestFarEndAgainstARawHome(_Env):
         self.addCleanup(home_w.close)
         if hello:
             home_w.write(json.dumps({"op": "hello", "ack": 1}) + "\n")
+        if hello_after is not None:      # a hello that lands after the listener is up
+            threading.Timer(hello_after, lambda: home_w.write(
+                json.dumps({"op": "hello", "ack": 1}) + "\n")).start()
         out = os.fdopen(w_out, "w", buffering=1)
         lines = []
 
@@ -116,12 +133,13 @@ class TestFarEndAgainstARawHome(_Env):
         threading.Thread(target=drain, daemon=True).start()
         threading.Thread(target=pc.run_bridge, args=(far,),
                          kwargs={"inp": os.fdopen(r_in), "out": out, "abort": lambda: None,
-                                 "ack_s": ack_s}, daemon=True).start()
+                                 "ack_s": ack_s, "hello_s": hello_s}, daemon=True).start()
         self.assertTrue(_wait(lambda: far.listener is not None))
         return far, lines
 
     def test_an_old_home_without_hello_is_not_kept_waiting(self):
         _, lines = self.far_end(hello=False)
+        time.sleep(0.25)       # past the far end's hello grace (review round 1)
         began = time.monotonic()
         ok, text = self.peer("alpha").send("home", "x")
         self.assertTrue(ok, text)
@@ -134,9 +152,33 @@ class TestFarEndAgainstARawHome(_Env):
         ok, text = self.peer("alpha").send("home", "x")
         self.assertFalse(ok, text)
         self.assertIn("home did not confirm", text)
+        self.assertIn("outcome unknown", text)     # a timeout is no refusal (review)
+
+    def test_a_hello_after_the_listener_still_gates_the_first_message(self):
+        # review round 1: the listener is up before the stdin loop reads the hello
+        self.far_end(hello=False, hello_s=1.0, hello_after=0.1)
+        ok, text = self.peer("alpha").send("home", "x")
+        self.assertFalse(ok, text)
+        self.assertIn("home did not confirm", text)
 
 
 class TestHomeScriptSnapshot(_Env):
+    def test_the_controller_self_apply_sends_the_script_on_stdin(self):
+        # review: one argv string is capped at 128 KiB; the root leg moved to stdin in #1334
+        doc = {"bridges": {"x": {"account": ME, "home": cpc.CONTROLLER_HOME}}}
+        run = mock.Mock(return_value=mock.Mock(returncode=0, stdout="peer-channel-home: ok", stderr=""))
+        with mock.patch.object(cpc, "this_host", return_value=cpc.CONTROLLER_HOME):
+            cpc.apply_home_policy(run, doc)
+        self.assertEqual(run.call_args[0][0], ["sudo", "-n", "bash", "-s"])
+        self.assertIn(cpc.SNAPSHOT_LINKS, run.call_args[1]["input"])
+
+    def test_a_corrupt_snapshot_reads_as_differing(self):
+        d = _scratch(self, "pcn")
+        for f in (pc.LINKS_FILE, pc.REGISTRY_FILE):
+            Path(d, f).write_text("{not json")
+        with mock.patch.object(cpc, "SNAPSHOT_DIR", d):
+            self.assertTrue(cpc._snapshot_differs(cpc.load_links(), cpc.load_registry()))
+
     def test_the_home_script_writes_the_links_snapshot(self):
         doc = cpc.load_links()
         reg = cpc.load_registry()
