@@ -36,6 +36,7 @@ size matches before proceeding.
 """
 import os
 import sys
+import tempfile
 import threading
 import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -89,6 +90,13 @@ _KEEP_PUNCT = " ._-()"
 # ext4 caps a NAME at 255 BYTES and the upload is streamed to `<name>.part`
 # before the rename, so the clip counts BYTES and leaves room for that suffix
 # (400 Slovak characters are 800 bytes — clipping on characters would not do).
+# mkstemp creates 0600; uploads keep the umask mode open() gave them before
+# #1383 (an ACL reader such as the fleet backup, #1387, needs the group mask).
+# Read once at start: os.umask is process-wide, never safe per request thread.
+_UMASK = os.umask(0)
+os.umask(_UMASK)
+_FILE_MODE = 0o666 & ~_UMASK
+
 _MAX_NAME_BYTES = 200
 _MAX_EXT_BYTES = 20
 
@@ -253,10 +261,16 @@ class H(BaseHTTPRequestHandler):
         # directory pointing somewhere else.
         if os.path.dirname(os.path.realpath(dest)) != os.path.realpath(DEST):
             return self._txt(400, "unsafe filename")
-        part = dest + ".part"   # stream to .part, rename only when complete (atomic)
+        # #1383: a unique staging file per upload, so two concurrent uploads
+        # with the same name never stream into one shared `.part`.
+        try:
+            fd, part = tempfile.mkstemp(dir=DEST, prefix=".upload-", suffix=".part")
+        except OSError as e:
+            return self._txt(500, "write failed: %s" % e)
         got = 0
         try:
-            with open(part, "wb") as out:
+            with os.fdopen(fd, "wb") as out:
+                os.fchmod(out.fileno(), _FILE_MODE)
                 while got < length:
                     chunk = self.rfile.read(min(1 << 20, length - got))
                     if not chunk:
@@ -269,9 +283,39 @@ class H(BaseHTTPRequestHandler):
         if got != length:   # disconnect / short read -> never masquerade as success
             self._rm(part)
             return self._txt(400, "incomplete upload: got %d of %d bytes" % (got, length))
-        os.replace(part, dest)
+        dest = self._publish(part, name)
+        if dest is None:
+            return self._txt(400, "unsafe filename")
         sys.stderr.write("upload SAVED %s (%d bytes)\n" % (dest, got))
         self._txt(200, "saved %s (%d bytes)" % (dest, got))
+
+    @staticmethod
+    def _publish(part, name):
+        """Move the finished staging file to a FREE name; never overwrite (#1383).
+
+        `os.link` fails with FileExistsError when the name is taken, so the
+        free-name check and the publish are one atomic step: two concurrent
+        same-name uploads cannot both win `name`. A taken name becomes
+        `<stem> (2)<ext>`, `<stem> (3)<ext>`, ... Returns the saved path, or
+        None (staging file removed) when a candidate would leave DEST.
+        """
+        stem, dot, ext = name.rpartition(".")
+        if not dot or not stem:
+            stem, dot, ext = name, "", ""
+        n = 1
+        try:
+            while True:
+                cand = name if n == 1 else "%s (%d)%s%s" % (stem, n, dot, ext)
+                path = os.path.join(DEST, cand)
+                if os.path.dirname(os.path.realpath(path)) != os.path.realpath(DEST):
+                    return None
+                try:
+                    os.link(part, path)
+                    return path
+                except FileExistsError:
+                    n += 1
+        finally:
+            H._rm(part)
 
     @staticmethod
     def _rm(path):
