@@ -26,6 +26,7 @@ sys.path.insert(0, str(REPO / "tests"))
 
 import cli_peer_channel as cpc  # noqa: E402
 import peer_channel as pc  # noqa: E402
+import peer_home as ph  # noqa: E402
 from test_peer_channel_1266 import HOST, ME  # noqa: E402
 from test_peer_gk_untrusted_1330 import FAR, GK_HOSTNAME, REG, _doc, _StreamEnv  # noqa: E402
 
@@ -196,10 +197,10 @@ class TestPlaceholderBridgeEnablesNothing(unittest.TestCase):
 class TestBridgeHomeLocalStream(_StreamEnv):
     def test_a_home_with_a_local_stream_link_gets_the_line(self):
         with mock.patch.object(pc, "active_config_dir", return_value=self.cfg):
-            home = pc.BridgeHome("alpha", {"hosts": {}}, self.home, True,
+            home = ph.BridgeHome("alpha", {"hosts": {}}, self.home, True,
                                  log=lambda *a, **k: None, local=self.peer("alpha"))
             self.assertIn('trust="untrusted"', home.instructions())
-            home = pc.BridgeHome("beta", {"hosts": {}}, self.home, True,
+            home = ph.BridgeHome("beta", {"hosts": {}}, self.home, True,
                                  log=lambda *a, **k: None, local=self.peer("beta"))
             self.assertNotIn('trust="untrusted"', home.instructions())
 

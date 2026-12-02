@@ -20,6 +20,7 @@ import cli_account_policy as policy  # noqa: E402
 import cli_account_verify as verify  # noqa: E402
 import cli_peer_channel as cpc  # noqa: E402
 import peer_channel as pc  # noqa: E402
+import peer_home as ph  # noqa: E402
 from test_peer_channel_1266 import HOST, ME, _Env, _Recorder  # noqa: E402
 
 
@@ -176,7 +177,7 @@ class TestBridge(_Env):
 
     def start_home(self, armed=True):
         rec, seen = _Recorder(), []
-        home = pc.BridgeHome("home", self.SPEC, self.home, armed, log=rec,
+        home = ph.BridgeHome("home", self.SPEC, self.home, armed, log=rec,
                              spawn=lambda *a, **k: _Child(self.far), retry_s=60)
         home.notify = lambda text, meta: seen.append((text, meta))
         home.start_listener()
@@ -218,8 +219,8 @@ class TestBridge(_Env):
         self.assertIn("no live session", text)
 
     def test_an_unarmed_session_opens_no_bridge(self):
-        with mock.patch.object(pc.subprocess, "Popen") as popen:
-            home = pc.BridgeHome("home", self.SPEC, self.home, False, log=_Recorder())
+        with mock.patch.object(ph.subprocess, "Popen") as popen:
+            home = ph.BridgeHome("home", self.SPEC, self.home, False, log=_Recorder())
             home.start_listener()
             ok, text = home.send("alpha", "x")
         popen.assert_not_called()
@@ -245,7 +246,7 @@ class TestBridge(_Env):
         self.assertIn("down", text)
 
     def test_the_ssh_call_is_a_fixed_command(self):
-        home = pc.BridgeHome("home", self.SPEC, self.home, True, log=_Recorder())
+        home = ph.BridgeHome("home", self.SPEC, self.home, True, log=_Recorder())
         argv = home._argv(self.SPEC["hosts"][HOST])
         self.assertEqual(argv[0], "ssh")
         self.assertIn("BatchMode=yes", argv)
@@ -262,7 +263,7 @@ class TestBridge(_Env):
             return _Child(self.far)
 
         rec = _Recorder()
-        home = pc.BridgeHome("home", self.SPEC, self.home, True, log=rec, spawn=spawn, retry_s=0.01)
+        home = ph.BridgeHome("home", self.SPEC, self.home, True, log=rec, spawn=spawn, retry_s=0.01)
         self.addCleanup(home.close)
         home.start_listener()
         for _ in range(300):
@@ -273,7 +274,7 @@ class TestBridge(_Env):
         self.assertIn("bridge-failed", rec.names())
 
     def test_a_bad_line_does_not_end_the_bridge(self):
-        home = pc.BridgeHome("home", self.SPEC, self.home, True, log=_Recorder())
+        home = ph.BridgeHome("home", self.SPEC, self.home, True, log=_Recorder())
         seen = []
         home.notify = lambda text, meta: seen.append(text)
         good = {"t": "msg", "text": "after", "meta": {"from": "alpha", "x": "owner"}}
@@ -283,7 +284,7 @@ class TestBridge(_Env):
         self.assertEqual(seen, [("after", {"from": "alpha"})])
 
     def test_an_unlinked_sender_from_the_far_end_is_dropped(self):
-        home = pc.BridgeHome("home", self.SPEC, self.home, True, log=_Recorder())
+        home = ph.BridgeHome("home", self.SPEC, self.home, True, log=_Recorder())
         seen = []
         home.notify = lambda text, meta: seen.append(text)
         for meta in ({"from": "owner"}, {"from": "beta"}, None):
@@ -292,7 +293,7 @@ class TestBridge(_Env):
         self.assertEqual(seen, [])
 
     def test_a_dropped_bridge_wakes_a_waiting_call(self):
-        home = pc.BridgeHome("home", self.SPEC, self.home, True, log=_Recorder())
+        home = ph.BridgeHome("home", self.SPEC, self.home, True, log=_Recorder())
         home.children[HOST] = mock.Mock()
         result = []
         t = threading.Thread(target=lambda: result.append(home._call(HOST, {"op": "peers"})))
@@ -324,7 +325,7 @@ class TestBridge(_Env):
 
     def test_the_session_starts_knowing_its_links(self):
         with mock.patch.object(pc, "active_config_dir", return_value=self.cfg):
-            text = pc.BridgeHome("home", self.SPEC, self.home, True, log=_Recorder()).instructions()
+            text = ph.BridgeHome("home", self.SPEC, self.home, True, log=_Recorder()).instructions()
         self.assertIn("alpha (%s)" % HOST, text)
         self.assertIn("Do not send one project's work to another.", text)
         # mikrotik 2.11.2026: a link added later was absent here, so it never tried to answer.

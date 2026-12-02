@@ -19,6 +19,7 @@ sys.path.insert(0, str(REPO / "tests"))
 
 import cli_peer_channel as cpc  # noqa: E402
 import peer_channel as pc  # noqa: E402
+import peer_home as ph  # noqa: E402
 from test_host_grants_peer_bridge_1282 import _Child  # noqa: E402
 from test_peer_channel_1266 import HOST, ME, _Env, _Recorder, _scratch  # noqa: E402
 
@@ -306,7 +307,7 @@ class TestCompositeHome(_Env):
 
     def start(self):
         seen = []
-        home = pc.home_peer(("home", self.SPEC), self.local_peer("home"), True, self.home,
+        home = ph.home_peer(("home", self.SPEC), self.local_peer("home"), True, self.home,
                             spawn=lambda *a, **k: _Child(self.far), retry_s=60, log=_Recorder())
         home.notify = lambda text, meta: seen.append((text, meta))
         home.start_listener()
@@ -364,15 +365,15 @@ class TestCompositeHome(_Env):
 
     def test_a_home_without_local_links_stays_a_plain_bridge(self):
         other = self.local_peer("loc")
-        home = pc.home_peer(("home", self.SPEC), other, True, self.home, log=_Recorder())
+        home = ph.home_peer(("home", self.SPEC), other, True, self.home, log=_Recorder())
         self.assertIsNone(home.local)                    # a different project
         bare = pc.Peer("nolinks", ME, os.getuid(), "/", self.home, project_arg=None,
                        sock_dir=self.lsock, config_dir=self.cfg, log=_Recorder())
-        self.assertIsNone(pc.home_peer(("home", self.SPEC), bare, True, self.home,
+        self.assertIsNone(ph.home_peer(("home", self.SPEC), bare, True, self.home,
                                        log=_Recorder()).local)
 
     def test_an_unarmed_home_still_lists_its_local_links(self):
-        home = pc.home_peer(("home", self.SPEC), self.local_peer("home"), False, self.home,
+        home = ph.home_peer(("home", self.SPEC), self.local_peer("home"), False, self.home,
                             log=_Recorder())
         ok, text = home.list_peers()
         self.assertTrue(ok, text)

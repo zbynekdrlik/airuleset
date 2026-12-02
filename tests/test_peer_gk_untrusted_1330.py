@@ -23,6 +23,7 @@ sys.path.insert(0, str(REPO / "tests"))
 
 import cli_peer_channel as cpc  # noqa: E402
 import peer_channel as pc  # noqa: E402
+import peer_home as ph  # noqa: E402
 from test_host_grants_peer_bridge_1282 import _Child  # noqa: E402
 from test_peer_channel_1266 import HOST, ME, _Env, _Recorder, _scratch  # noqa: E402
 
@@ -247,7 +248,7 @@ class TestBridgedDelivery(_StreamEnv):
                            sock_dir=self.sock, config_dir=self.cfg, log=_Recorder(), armed=True)
         self.addCleanup(self.far.close)
         self.log = _Recorder()
-        self.home_end = pc.BridgeHome("gk", self.SPEC, self.home, True, log=self.log,
+        self.home_end = ph.BridgeHome("gk", self.SPEC, self.home, True, log=self.log,
                                       spawn=lambda *a, **k: _Child(self.far), retry_s=60)
         self.seen = []
         self.home_end.notify = lambda text, meta: self.seen.append((text, meta))

@@ -29,7 +29,6 @@ import signal
 import socket
 import stat
 import struct
-import subprocess
 import sys
 import threading
 import time
@@ -55,6 +54,7 @@ BRIDGE_RETRY_S = 15.0               # #1266: first ssh reconnect pause, doubles 
 BRIDGE_RETRY_MAX_S = 300.0          # a refused key must not trip fail2ban on the box
 BRIDGE_STABLE_S = 60.0              # a bridge that lived this long resets the pause
 BRIDGE_BEAT_S = 30.0                # sshd sees a dead client only after hours
+BRIDGE_ACK_S = 3.0                  # #1406: the far end waits this long for the home's verdict
 BRIDGE_SILENCE_S = 90.0             # the far end exits after this much stdin silence
 MAX_CONNS = 8
 PENDING_MAX = 50                    # #1269: messages held before the MCP handshake ends
@@ -269,7 +269,7 @@ def clean_text(text):
 # #1330 review: the reasons a listener may report; its own words never reach this session
 _REASONS = ("no project", "unsupported request", "unknown uid", "bad sender name", "sender",
             "wrong target", "no link", "unknown op", "empty text", "text over", "rate limit",
-            "bad request")
+            "bad request", "refused by home", "home did not confirm")
 
 
 def remote_reason(err):
@@ -516,7 +516,9 @@ class Peer:
         if limited:
             return refuse("rate limit (%d per %ds)" % (RATE_MAX, RATE_WINDOW_S), sender=sender)
         text, meta = clean_text(text), inbound_meta(links, self.host, sender)
-        self.notify(text, meta)
+        verdict = self.notify(text, meta)     # a bridge far end answers the home's verdict (#1406)
+        if verdict not in (None, True):
+            return refuse(verdict if isinstance(verdict, str) else "refused by home", sender=sender)
         self.log("deliver", project=self.project, sender=sender, sender_user=sender_user,
                  chars=len(text), trust=meta.get("trust", "linked"), preview=text[:200])
         return {"ok": True}
@@ -631,12 +633,13 @@ class Peer:
 
 
 # -- Bridge (#1266): a session on one box <-> an ordinary Peer on another, over ssh --
-def run_bridge(peer, inp=None, out=None, silence_s=BRIDGE_SILENCE_S, abort=None):
+def run_bridge(peer, inp=None, out=None, silence_s=BRIDGE_SILENCE_S, abort=None, ack_s=BRIDGE_ACK_S):
     """The far end: ``msg``/``reply`` lines out, ``send``/``peers``/``hb`` lines in. Stdin EOF
     (session ended) or silence (home or network died, no EOF) closes the socket, or a
-    sender would read "delivered" for a lost message. Rc 1 = cannot listen, home retries."""
-    out, lock = out or sys.stdout, threading.Lock()
-    seen, done = [time.monotonic()], threading.Event()
+    sender would read "delivered" for a lost message. Rc 1 = cannot listen, home retries.
+    #1406: after the home's ``hello`` a ``msg`` is delivered only once its ``ack`` says so."""
+    out, lock, alock = out or sys.stdout, threading.Lock(), threading.Lock()
+    seen, done, acks, state = [time.monotonic()], threading.Event(), {}, {"hello": False, "n": 0}
 
     def stop_on_silence():
         while not done.wait(min(silence_s / 4, 5.0)):
@@ -651,7 +654,21 @@ def run_bridge(peer, inp=None, out=None, silence_s=BRIDGE_SILENCE_S, abort=None)
             out.write(json.dumps(obj) + "\n")
             out.flush()
 
-    peer.notify = lambda text, meta: emit({"t": "msg", "text": text, "meta": meta})
+    def notify(text, meta):
+        with alock:
+            state["n"] += 1
+            n, slot = state["n"], ([threading.Event(), None] if state["hello"] else None)
+            if slot:
+                acks[n] = slot
+        emit({"t": "msg", "id": n, "text": text, "meta": meta})
+        if slot is None:      # an old home sends no ack: today's behaviour
+            return None
+        try:
+            return slot[1] if slot[0].wait(ack_s) and slot[1] is not None else "home did not confirm"
+        finally:
+            acks.pop(n, None)
+
+    peer.notify = notify
     if not peer.start_listener():
         peer.log("bridge-refused", project=peer.project, reason=peer.problem)
         return 1
@@ -666,6 +683,15 @@ def run_bridge(peer, inp=None, out=None, silence_s=BRIDGE_SILENCE_S, abort=None)
                 continue
             if not isinstance(req, dict) or req.get("op") == "hb":
                 continue
+            if req.get("op") == "hello":
+                state["hello"] = req.get("ack") == 1
+                continue
+            if req.get("op") == "ack":
+                slot = acks.get(req.get("id")) if isinstance(req.get("id"), int) else None
+                if slot:
+                    slot[1] = req.get("ok") is True
+                    slot[0].set()
+                continue
             ok, text = (peer.send(req.get("to"), req.get("text")) if req.get("op") == "send"
                         else peer.list_peers())
             emit({"t": "reply", "id": req.get("id"), "ok": ok, "text": text})
@@ -674,195 +700,6 @@ def run_bridge(peer, inp=None, out=None, silence_s=BRIDGE_SILENCE_S, abort=None)
     return 0
 
 
-class BridgeHome:
-    """The home end: ``Peer``'s surface for ``McpServer``, one ssh child per box; unarmed, no
-    bridge (Claude Code would drop the events, a sender would read "delivered"). #1320: a
-    home that is also a local project keeps its local ``Peer`` in ``local``."""
-
-    def __init__(self, project, spec, home, armed, log=None, spawn=subprocess.Popen,
-                 retry_s=BRIDGE_RETRY_S, beat_s=BRIDGE_BEAT_S, local=None):
-        self.project, self.armed, self.hosts = project, armed, spec.get("hosts") or {}
-        self.log = log or Log(os.path.join(home, ".claude", "logs", "peer-channel.log"))
-        self.notify, self.local = (lambda text, meta: None), local
-        if local is not None:
-            local.notify = lambda text, meta: self.notify(text, meta)
-        self.spawn, self.retry_s, self.beat_s = spawn, retry_s, beat_s
-        self.lock, self.write_lock, self.stop = threading.Lock(), threading.Lock(), threading.Event()
-        self.children, self.waiting, self.next_id, self.closed = {}, {}, 0, False
-        self.log("start", project=project, armed=armed, bridge=sorted(self.hosts))
-
-    def instructions(self):
-        """Who may write here, per box, so the session starts knowing its links."""
-        try:
-            links = load_json(os.path.join(active_config_dir(), LINKS_FILE))
-        except (OSError, ValueError):
-            return INSTRUCTIONS
-        lines = []
-        if self.local is not None:
-            topics = self.local._topics()
-            lines += ["%s (%s): %s" % (o, self.local.host, topics.get(frozenset((self.project, o)), "-"))
-                      for o in linked_to(self.local._pairs(), self.project)]
-        streams = self.local is not None and bool(set(linked_to(self.local._pairs(), self.project))
-                                                   & set(stream_rows(self.local._links(), self.local.host)))
-        for host in sorted(self.hosts):
-            topics, others = host_link_topics(links, host), linked_to(host_links(links, host), self.project)
-            lines += ["%s (%s): %s" % (o, host, topics.get(frozenset((self.project, o)), "-")) for o in others]
-            streams = streams or bool(set(others) & set(stream_rows(links, host)))
-        return INSTRUCTIONS + (" " + SEND_RULE if lines else "") + ("\nLinked projects at session start; call peers for the current list:\n" + "\n".join(lines) + "\nDo not send "
-                               "one project's work to another." if lines else "") + ("\n" + UNTRUSTED if streams else "")
-
-    def start_listener(self):
-        if self.local is not None:
-            self.local.start_listener()
-        if not self.armed:
-            self.log("listen-skipped", project=self.project, reason="not armed")
-            return False
-        for host in self.hosts:
-            threading.Thread(target=self._run, args=(host,), daemon=True).start()
-        threading.Thread(target=self._beat, daemon=True).start()
-        return True
-
-    def _beat(self):
-        while not self.stop.wait(self.beat_s):
-            with self.lock:
-                children = list(self.children.values())
-            for child in children:
-                self._write(child, {"op": "hb"})
-
-    def _write(self, child, obj):
-        try:
-            with self.write_lock:
-                child.stdin.write(json.dumps(obj) + "\n")
-                child.stdin.flush()
-            return True
-        except (OSError, ValueError):
-            return False
-
-    def _argv(self, far):
-        script = "%s/peer_channel.py" % far["path"].replace("~", "$HOME", 1)
-        return ["ssh", "-i", os.path.expanduser(far["identity"]), "-T",
-                "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
-                "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3",
-                far["ssh"], 'exec python3 -I "%s" bridge --project %s' % (script, self.project)]
-
-    def _run(self, host):
-        pause = self.retry_s
-        while not self.closed:
-            began = time.monotonic()
-            try:
-                self._session(host)
-            except Exception as e:     # noqa: BLE001 -- a bad line never ends the reconnects
-                self.log("bridge-failed", host=host, error=repr(e))
-            self._drop_waiters()
-            if time.monotonic() - began >= BRIDGE_STABLE_S:
-                pause = self.retry_s
-            if self.stop.wait(pause):
-                return
-            pause = min(pause * 2, BRIDGE_RETRY_MAX_S)
-
-    def _session(self, host):
-        child = self.spawn(self._argv(self.hosts[host]), stdin=subprocess.PIPE,
-                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                           text=True, encoding="utf-8", errors="replace", bufsize=1)
-        with self.lock:
-            self.children[host] = child
-        self.log("bridge-up", host=host)
-        try:
-            self._read(child, host)
-        finally:
-            with self.lock:
-                self.children.pop(host, None)
-            child.terminate()
-            child.wait()
-            self.log("bridge-down", host=host, rc=child.returncode)
-
-    def _drop_waiters(self):
-        for slot in list(self.waiting.values()):
-            slot[1] = {"ok": False, "text": "bridge dropped, outcome unknown"}
-            slot[0].set()
-
-    def _deliver(self, host, msg):
-        """The far end is a root-owned copy, still only ``from`` of a linked project
-        and a capped text reach the session that holds fleet authority."""
-        sender = (msg.get("meta") or {}).get("from") if isinstance(msg.get("meta"), dict) else None
-        text, links = msg.get("text"), load_json(os.path.join(active_config_dir(), LINKS_FILE))
-        linked = linked_to(host_links(links, host), self.project)
-        if sender not in linked or not isinstance(text, str) or len(text) > MAX_TEXT:
-            self.log("refuse", project=self.project, host=host, reason="bad bridge message")
-            return
-        meta = inbound_meta(links, host, sender)     # #1330: never the far end's own meta
-        self.notify(clean_text(text), meta)
-        self.log("deliver", project=self.project, host=host, sender=sender, chars=len(text),
-                 trust=meta.get("trust", "linked"))
-
-    def _read(self, child, host):
-        for line in child.stdout:
-            try:
-                msg = json.loads(line)
-            except (ValueError, RecursionError):
-                self.log("bad-bridge-line", chars=len(line))
-                continue
-            if not isinstance(msg, dict):
-                continue
-            if msg.get("t") == "msg":
-                self._deliver(host, msg)
-            elif msg.get("t") == "reply":
-                slot = self.waiting.get(msg.get("id")) if isinstance(msg.get("id"), int) else None
-                if slot:
-                    slot[1] = msg
-                    slot[0].set()
-
-    def _call(self, host, req):
-        with self.lock:
-            child = self.children.get(host)
-            self.next_id += 1
-            req = dict(req, id=self.next_id)
-        if child is None:
-            return False, "bridge to %s is down" % host
-        slot = [threading.Event(), None]
-        self.waiting[req["id"]] = slot
-        try:
-            if not self._write(child, req):
-                return False, "bridge to %s failed" % host
-            if not slot[0].wait(SEND_BUDGET_S + IO_TIMEOUT_S):
-                return False, "no answer from %s, outcome unknown" % host
-            return bool(slot[1].get("ok")), str(slot[1].get("text"))
-        finally:
-            self.waiting.pop(req["id"], None)
-
-    def send(self, to, text):
-        if self.local is not None and to in linked_to(self.local._pairs(), self.project):
-            return self.local.send(to, text)
-        if not self.armed:
-            return False, NOT_ARMED
-        results = [self._call(h, {"op": "send", "to": to, "text": text}) for h in sorted(self.hosts)]
-        return next((r for r in results if r[0]), results[-1] if results else (False, "no bridge"))
-
-    def list_peers(self):
-        mine = [(self.local.host, self.local.list_peers())] if self.local is not None else []
-        if not self.armed:
-            return mine[0][1] if mine else (False, NOT_ARMED)
-        results = mine + [(h, self._call(h, {"op": "peers"})) for h in sorted(self.hosts)]
-        return (any(r[0] for _, r in results), "\n".join("%s:\n%s" % (h, r[1]) for h, r in results))
-
-    def close(self):
-        if self.local is not None:
-            self.local.close()
-        self.closed = True
-        self.stop.set()
-        with self.lock:
-            children = list(self.children.values())
-        for child in children:
-            child.terminate()
-
-
-def home_peer(home_end, local, armed, home, **kw):
-    """#1320: the bridge home end, keeping the session's own linked local ``Peer`` (devbridge)."""
-    keep = local.project == home_end[0] and linked_to(local._pairs(), local.project)
-    return BridgeHome(home_end[0], home_end[1], home, armed, local=local if keep else None, **kw)
-
-
-# -- MCP stdio server (JSON-RPC 2.0, one message per line) --
 class McpServer:
     def __init__(self, peer, out=None):
         self.peer = peer
@@ -965,6 +802,7 @@ def main(argv=None):
         except (OSError, ValueError) as e:
             sys.stderr.write("peer-channel: links unreadable: %s\n" % e)
     if home_end:
+        from peer_home import home_peer     # home sessions only; the far end has no such file
         peer = home_peer(home_end, Peer(FLEET_HOST.get(host, host), pw.pw_name, os.getuid(), os.getcwd(), pw.pw_dir,
                                         armed=channel_armed()), channel_armed(), pw.pw_dir)
     else:

@@ -612,14 +612,19 @@ def render_root_script(accounts, links_doc=None, registry=None, host=None):
     ])
 
 
-def render_home_script(official, links_doc=None, host=None):
+def render_home_script(official, links_doc=None, host=None, registry=None):
     """#1266/#1293: a bridge home box needs only the managed channel allowlist; its
     sockets live on the far end. Idempotent, with a read-back. A shared root host
     keeps Anthropic's official channels too, as the full leg does. #1323: it also
-    sweeps retired far ends."""
+    sweeps retired far ends. #1406: it writes the links snapshot too, so the home reads
+    the config its far end reads and a root-apply reaches both sides."""
     links_doc = load_links() if links_doc is None else links_doc
+    registry = load_registry() if registry is None else registry
     return ("set -euo pipefail\ncd /\numask 022\nCHANGED=''\n" + _INSTALL_FN
             + _heredoc(POLICY_PATH, render_policy(official))
+            + _heredoc(SNAPSHOT_LINKS, json.dumps(links_doc, ensure_ascii=False, indent=2) + "\n")
+            + _heredoc(SNAPSHOT_REGISTRY, json.dumps(snapshot_registry(registry, links_doc),
+                                                     ensure_ascii=False, indent=2) + "\n")
             + "python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' %s\n" % POLICY_PATH
             + _far_end_sweep(links_doc, host) + _far_end_failed()
             + "echo \"peer-channel-home: ok changed=[${CHANGED# }]\"\n")

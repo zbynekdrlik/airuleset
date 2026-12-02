@@ -19,6 +19,7 @@ sys.path.insert(0, str(REPO / "tests"))
 
 import cli_peer_channel as cpc  # noqa: E402
 import peer_channel as pc  # noqa: E402
+import peer_home as ph  # noqa: E402
 from test_host_grants_peer_bridge_1282 import _Child  # noqa: E402
 from test_peer_channel_1266 import HOST, ME, _Env, _Recorder, _scratch  # noqa: E402
 
@@ -60,7 +61,7 @@ class _Bridge(_Env):
 
     def start_home(self):
         seen = []
-        home = pc.BridgeHome("home", SPEC, self.home, True, log=_Recorder(),
+        home = ph.BridgeHome("home", SPEC, self.home, True, log=_Recorder(),
                              spawn=lambda *a, **k: _Child(self.far), retry_s=60)
         home.notify = lambda text, meta: seen.append((text, meta))
         home.start_listener()
@@ -88,6 +89,12 @@ class TestDeliveryAck(_Bridge):
 class TestFarEndAgainstARawHome(_Env):
     """The far end alone, its home simulated by raw pipes."""
     LINKS = [["alpha", "home"]]
+
+    def setUp(self):
+        super().setUp()
+        doc = json.loads(Path(self.cfg, pc.LINKS_FILE).read_text())
+        doc["bridges"] = {"home": SPEC}       # the far end resolves "home" from it
+        Path(self.cfg, pc.LINKS_FILE).write_text(json.dumps(doc))
 
     def far_end(self, hello, ack_s=0.3):
         far = pc.Peer(HOST, ME, os.getuid(), "/", self.home, project_arg="home",
