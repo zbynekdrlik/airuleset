@@ -75,6 +75,24 @@ _REPLACE_FAILS = [sys.executable, "-c",
                   str(SERVER)]
 
 
+# Same as _REPLACE_FAILS, with a slow unlink: a reply sent before the
+# staging cleanup then reaches the client while the `.part` file still exists.
+_SLOW_CLEANUP = [sys.executable, "-c",
+                 "import errno,os,runpy,sys,time\n"
+                 "def _no(*a, **k):\n"
+                 "    raise OSError(errno.EPERM, 'Operation not permitted')\n"
+                 "_unlink = os.unlink\n"
+                 "def _slow(p, *a, **k):\n"
+                 "    time.sleep(0.5)\n"
+                 "    return _unlink(p, *a, **k)\n"
+                 "os.link = _no\n"
+                 "os.replace = _no\n"
+                 "os.unlink = _slow\n"
+                 "sys.argv = sys.argv[1:]\n"
+                 "runpy.run_path(sys.argv[0], run_name='__main__')",
+                 str(SERVER)]
+
+
 class ReviewRound2(TestCase):
     def _dest(self):
         dest = Path(tempfile.mkdtemp())
@@ -119,3 +137,12 @@ class ReviewRound2(TestCase):
         r.read()
         self.assertEqual(r.status, 400)
         self.assertEqual(r.getheader("Connection"), "close")
+
+    def test_staging_file_is_gone_before_the_error_reply(self):
+        # push gate 2.12.2026: the 500 went out before `finally` removed `.part`
+        dest = self._dest()
+        _, port = _serve(self, "tokSlow1383", dest, ttl=30, launcher=_SLOW_CLEANUP)
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            _put(port, "tokSlow1383", "x.pdf", b"data")
+        self.assertEqual(cm.exception.code, 500)
+        self.assertEqual(list(dest.iterdir()), [])
