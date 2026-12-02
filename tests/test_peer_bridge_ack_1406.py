@@ -1,0 +1,139 @@
+"""#1406: a bridged message reads "delivered" only after the HOME accepted it,
+and a root-host bridge home gets the links snapshot from the root leg.
+
+Incident 28.11.2026: dasio -> presenter said "delivered" twice while the
+presenter home on dev2 refused both messages (its config lacked the new link).
+"""
+import json
+import os
+import shutil
+import sys
+import threading
+import time
+from pathlib import Path
+from unittest import mock
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "tests"))
+
+import cli_peer_channel as cpc  # noqa: E402
+import peer_channel as pc  # noqa: E402
+from test_host_grants_peer_bridge_1282 import _Child  # noqa: E402
+from test_peer_channel_1266 import HOST, ME, _Env, _Recorder, _scratch  # noqa: E402
+
+SPEC = {"account": ME, "home": "dev2", "path": "~/devel/home",
+        "hosts": {HOST: {"account": ME, "ssh": "u@h", "identity": "~/k", "path": "~/x"}}}
+
+
+def _wait(cond, n=300):
+    for _ in range(n):
+        if cond():
+            return True
+        time.sleep(0.01)
+    return cond()
+
+
+class _Bridge(_Env):
+    LINKS = [["alpha", "beta"], ["alpha", "home"]]
+
+    def setUp(self):
+        super().setUp()
+        doc = json.loads(Path(self.cfg, pc.LINKS_FILE).read_text())
+        doc["bridges"] = {"home": SPEC}
+        Path(self.cfg, pc.LINKS_FILE).write_text(json.dumps(doc))
+        # The HOME reads its own config dir, as on dev2 (#1406 root cause).
+        self.home_cfg = _scratch(self, "pch")
+        for f in (pc.LINKS_FILE, pc.REGISTRY_FILE):
+            shutil.copy(os.path.join(self.cfg, f), self.home_cfg)
+        p = mock.patch.object(pc, "active_config_dir", return_value=self.home_cfg)
+        p.start()
+        self.addCleanup(p.stop)
+        self.far = pc.Peer(HOST, ME, os.getuid(), "/", self.home, project_arg="home",
+                           sock_dir=self.sock, config_dir=self.cfg, log=_Recorder(), armed=True)
+        self.addCleanup(self.far.close)
+
+    def drop_home_link(self):
+        doc = json.loads(Path(self.home_cfg, pc.LINKS_FILE).read_text())
+        doc["hosts"][HOST]["links"] = [["alpha", "beta"]]
+        Path(self.home_cfg, pc.LINKS_FILE).write_text(json.dumps(doc))
+
+    def start_home(self):
+        seen = []
+        home = pc.BridgeHome("home", SPEC, self.home, True, log=_Recorder(),
+                             spawn=lambda *a, **k: _Child(self.far), retry_s=60)
+        home.notify = lambda text, meta: seen.append((text, meta))
+        home.start_listener()
+        self.addCleanup(home.close)
+        self.assertTrue(_wait(lambda: self.far.listener is not None and home.children))
+        return home, seen
+
+
+class TestDeliveryAck(_Bridge):
+    def test_a_home_refusal_reaches_the_sender(self):
+        self.drop_home_link()
+        _, seen = self.start_home()
+        ok, text = self.peer("alpha").send("home", "request")
+        self.assertFalse(ok, text)
+        self.assertIn("refused by home", text)
+        self.assertEqual(seen, [])
+
+    def test_an_accepted_message_reads_delivered(self):
+        _, seen = self.start_home()
+        ok, text = self.peer("alpha").send("home", "request")
+        self.assertTrue(ok, text)
+        self.assertEqual(seen, [("request", {"from": "alpha"})])
+
+
+class TestFarEndAgainstARawHome(_Env):
+    """The far end alone, its home simulated by raw pipes."""
+    LINKS = [["alpha", "home"]]
+
+    def far_end(self, hello, ack_s=0.3):
+        far = pc.Peer(HOST, ME, os.getuid(), "/", self.home, project_arg="home",
+                      sock_dir=self.sock, config_dir=self.cfg, log=_Recorder(), armed=True)
+        self.addCleanup(far.close)
+        r_in, w_in = os.pipe()
+        r_out, w_out = os.pipe()
+        home_w = os.fdopen(w_in, "w", buffering=1)
+        self.addCleanup(home_w.close)
+        if hello:
+            home_w.write(json.dumps({"op": "hello", "ack": 1}) + "\n")
+        out = os.fdopen(w_out, "w", buffering=1)
+        lines = []
+
+        def drain():
+            with os.fdopen(r_out) as f:
+                for line in f:
+                    lines.append(json.loads(line))
+        threading.Thread(target=drain, daemon=True).start()
+        threading.Thread(target=pc.run_bridge, args=(far,),
+                         kwargs={"inp": os.fdopen(r_in), "out": out, "abort": lambda: None,
+                                 "ack_s": ack_s}, daemon=True).start()
+        self.assertTrue(_wait(lambda: far.listener is not None))
+        return far, lines
+
+    def test_an_old_home_without_hello_is_not_kept_waiting(self):
+        _, lines = self.far_end(hello=False)
+        began = time.monotonic()
+        ok, text = self.peer("alpha").send("home", "x")
+        self.assertTrue(ok, text)
+        self.assertLess(time.monotonic() - began, 0.25)
+        self.assertTrue(_wait(lambda: any(m.get("t") == "msg" for m in lines)))
+
+    def test_a_new_home_that_never_acks_is_not_delivered(self):
+        _, lines = self.far_end(hello=True)
+        time.sleep(0.05)       # the hello line is read before the send
+        ok, text = self.peer("alpha").send("home", "x")
+        self.assertFalse(ok, text)
+        self.assertIn("home did not confirm", text)
+
+
+class TestHomeScriptSnapshot(_Env):
+    def test_the_home_script_writes_the_links_snapshot(self):
+        doc = cpc.load_links()
+        reg = cpc.load_registry()
+        script = cpc.render_home_script((), doc, registry=reg)
+        self.assertIn(cpc.SNAPSHOT_LINKS, script)
+        self.assertIn(cpc.SNAPSHOT_REGISTRY, script)
+        self.assertIn(json.dumps(doc, ensure_ascii=False, indent=2), script)
