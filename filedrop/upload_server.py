@@ -212,8 +212,9 @@ function uploadOne(files,idx){
  // one file's failure must never stop the rest -- uploadOne(idx+1) always
  // runs from BOTH onload and onerror, regardless of this file's outcome.
  xhr.onload=()=>{const sv=xhr.status===200?savedName(xhr.responseText):'';
+   const ren=xhr.getResponseHeader('X-Upload-Renamed')==='1';
    if(row)row.textContent=(xhr.status===200
-   ?'✅ '+file.name+(sv&&sv!==file.name?' — uložené ako „'+sv+'“ (meno už existovalo)':' — hotovo')
+   ?'✅ '+file.name+(sv&&sv!==file.name?' — uložené ako „'+sv+'“'+(ren?' (meno už existovalo)':''):' — hotovo')
    :'❌ '+file.name+' — chyba '+xhr.status+': '+xhr.responseText);
    if(row)row.className=(xhr.status===200?'ok':'err');
    uploadOne(files,idx+1)};
@@ -293,7 +294,9 @@ class H(BaseHTTPRequestHandler):
         if dest is None:
             return self._txt(400, "unsafe filename")
         sys.stderr.write("upload SAVED %s (%d bytes)\n" % (dest, got))
-        self._txt(200, "saved %s (%d bytes)" % (dest, got))
+        renamed = os.path.basename(dest) != name    # a real collision only
+        self._txt(200, "saved %s (%d bytes)" % (dest, got),
+                  {"X-Upload-Renamed": "1"} if renamed else None)
 
     @staticmethod
     def _publish(part, name):
@@ -331,7 +334,11 @@ class H(BaseHTTPRequestHandler):
             except FileExistsError:
                 n += 1
                 continue
-            os.replace(part, path)          # onto our own claimed empty file
+            try:
+                os.replace(part, path)      # onto our own claimed empty file
+            except BaseException:
+                H._rm(path)                 # never leave an empty claim behind
+                raise
             return path
 
     @staticmethod
@@ -341,9 +348,17 @@ class H(BaseHTTPRequestHandler):
         except OSError:
             pass
 
-    def _txt(self, code, msg):
+    def _txt(self, code, msg, headers=None):
         b = msg.encode()
+        if code >= 400:
+            # An error may leave the request body unread; keep-alive would
+            # parse its bytes as the next request (#1383 review).
+            self.close_connection = True
         self.send_response(code)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        if code >= 400:
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()

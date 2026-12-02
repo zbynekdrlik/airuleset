@@ -82,7 +82,7 @@
     "filedrop/server.py": 247,
     "filedrop/share.py": 103,
     "filedrop/show_server.py": 511,
-    "filedrop/upload_server.py": 373,
+    "filedrop/upload_server.py": 388,
     "filedrop/vault.py": 1071,
     "filedrop/vault_server.py": 585,
     "gates/__init__.py": 109,
