@@ -85,6 +85,75 @@ class Allows(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
 
+class ReviewRound1(unittest.TestCase):
+    """Findings of the two adversarial reviews (3.12.2026)."""
+    BLOCKS = [
+        # value options netaudio has that the closed list missed
+        "netaudio --interface eth0 device name NEW",
+        "netaudio --context x channel name tx:1 NEW",
+        "netaudio --log-level INFO subscription add --tx a@B --rx 1@C",
+        "netaudio --lock-state-timeout 2 preset load p",
+        # wipes of names and patching, flow patching
+        "netaudio device factory-reset",
+        "netaudio device clear-configuration --mode all --confirm PP",
+        "netaudio flow subscribe-external --rx 1@X",
+        "netaudio flow apply x",
+        "netaudio flow delete x",
+        # a new name that starts with a dash
+        "netaudio channel name tx:1 -- -neg",
+        # option between the command words
+        "netaudio channel --name dsg name tx:5 X",
+        # ssh shapes
+        "ssh dev1 -o BatchMode=yes 'netaudio device name foo'",
+        "ssh dev1 -t 'netaudio device name foo'",
+        "ssh dev1 -- netaudio device name foo",
+        "sshpass -p x ssh dev1 'netaudio device name foo'",
+        # user switches and runners
+        "sudo -iu dasio netaudio device name foo",
+        "su - dasio -c 'netaudio device name foo'",
+        "runuser -u dasio -- netaudio device name foo",
+        "doas netaudio device name foo",
+        "setsid netaudio device name foo",
+        "uvx netaudio device name foo",
+        "uv run netaudio device name foo",
+        "pipx run netaudio device name foo",
+        "xargs -I{} netaudio -n {} device name foo < list",
+        "find . -name x -exec netaudio device name foo \\;",
+        "watch -n1 netaudio device name foo",
+        "eval 'netaudio device name foo'",
+        # a marker elsewhere in the command does not cover a change
+        "echo airuleset:dante-ok dcontroller#1 >/dev/null; netaudio preset load x",
+        "netaudio device name NEW && echo '# airuleset:dante-ok dcontroller#5'",
+        "netaudio device name A # x\nnetaudio device name B  # airuleset:dante-ok dcontroller#5",
+    ]
+    ALLOWS = [
+        "netaudio channel name tx:5 2>&1",
+        "netaudio channel name tx:5 2>&1 | head",
+        "netaudio device name 2>&1 | tail -5",
+        "netaudio device name > current.txt",
+        "netaudio device name >out.txt",
+        "netaudio device name 2>/dev/null",
+        "netaudio channel name -n dsg tx:5",
+        "netaudio subscription add --help",
+        "netaudio preset load --dry-run p.xml",
+        "ssh dev1 cat <<'EOF'\nnetaudio device name foo\nEOF",
+        "echo netaudio device name foo",
+        "netaudio subscription list; netaudio device name NEW  # airuleset:dante-ok dcontroller#5",
+    ]
+
+    def test_review_bypasses_are_blocked(self):
+        for cmd in self.BLOCKS:
+            with self.subTest(cmd=cmd):
+                r = _run(cmd)
+                self.assertEqual(r.returncode, 2, (cmd, r.stderr))
+
+    def test_review_false_blocks_pass(self):
+        for cmd in self.ALLOWS:
+            with self.subTest(cmd=cmd):
+                r = _run(cmd)
+                self.assertEqual(r.returncode, 0, (cmd, r.stderr))
+
+
 class Registered(unittest.TestCase):
     def test_hook_is_in_the_pretooluse_bash_chain(self):
         doc = json.loads((REPO / "settings" / "hooks.json").read_text())
