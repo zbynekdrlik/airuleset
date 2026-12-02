@@ -274,8 +274,8 @@ class H(BaseHTTPRequestHandler):
             fd, part = tempfile.mkstemp(dir=DEST, prefix=name + ".", suffix=".part")
         except OSError as e:
             return self._txt(500, "write failed: %s" % e)
-        got = 0
-        try:            # the finally removes the staging file on EVERY path
+        got, err, dest = 0, None, None
+        try:            # the finally removes the staging file on EVERY path, BEFORE any reply
             with os.fdopen(fd, "wb") as out:
                 os.fchmod(out.fileno(), _FILE_MODE)
                 while got < length:
@@ -285,12 +285,15 @@ class H(BaseHTTPRequestHandler):
                     out.write(chunk)
                     got += len(chunk)
             if got != length:   # disconnect / short read -> never masquerade as success
-                return self._txt(400, "incomplete upload: got %d of %d bytes" % (got, length))
-            dest = self._publish(part, name)
+                err = (400, "incomplete upload: got %d of %d bytes" % (got, length))
+            else:
+                dest = self._publish(part, name)
         except OSError as e:
-            return self._txt(500, "write failed: %s" % e)
+            err = (500, "write failed: %s" % e)
         finally:
             self._rm(part)
+        if err:
+            return self._txt(*err)
         if dest is None:
             return self._txt(400, "unsafe filename")
         sys.stderr.write("upload SAVED %s (%d bytes)\n" % (dest, got))
