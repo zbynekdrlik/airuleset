@@ -21,7 +21,7 @@ def _run(cmd, user="dasio"):
         stub = Path(d, "id")
         stub.write_text("#!/bin/sh\necho %s\n" % user)
         stub.chmod(0o755)
-        env = dict(os.environ, PATH="%s:%s" % (d, os.environ.get("PATH", "")))
+        env = dict(os.environ, HOME=d, PATH="%s:%s" % (d, os.environ.get("PATH", "")))
         payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}})
         return subprocess.run(["bash", str(HOOK)], input=payload, env=env,
                               capture_output=True, text=True, timeout=20)
