@@ -197,6 +197,9 @@ function sendAll(fileList){
    d.textContent='⏳ '+fl.name+' ('+fmt(fl.size)+') — čaká…';results.appendChild(d)});
  uploadOne(files,0);
 }
+// The 200 body is `saved <path> (<n> bytes)`; #1383 may save under `<stem> (2)<ext>`.
+function savedName(t){const i=t.lastIndexOf(' (');
+ return t.indexOf('saved ')===0&&i>6?t.slice(6,i).split('/').pop():''}
 function uploadOne(files,idx){
  if(idx>=files.length){st.className='ok';st.textContent='Hotovo — '+files.length+' súbor(ov) spracovaných. Môžeš zavrieť okno.';return}
  const file=files[idx],row=document.getElementById('r-'+file.name.replace(/[^A-Za-z0-9._-]/g,'_'));
@@ -208,8 +211,10 @@ function uploadOne(files,idx){
    if(row)row.textContent='⏳ '+file.name+'  '+(per*100).toFixed(1)+'%  ('+fmt(e.loaded)+' / '+fmt(file.size)+')'}};
  // one file's failure must never stop the rest -- uploadOne(idx+1) always
  // runs from BOTH onload and onerror, regardless of this file's outcome.
- xhr.onload=()=>{if(row)row.textContent=(xhr.status===200
-   ?'✅ '+file.name+' — hotovo':'❌ '+file.name+' — chyba '+xhr.status+': '+xhr.responseText);
+ xhr.onload=()=>{const sv=xhr.status===200?savedName(xhr.responseText):'';
+   if(row)row.textContent=(xhr.status===200
+   ?'✅ '+file.name+(sv&&sv!==file.name?' — uložené ako „'+sv+'“ (meno už existovalo)':' — hotovo')
+   :'❌ '+file.name+' — chyba '+xhr.status+': '+xhr.responseText);
    if(row)row.className=(xhr.status===200?'ok':'err');
    uploadOne(files,idx+1)};
  xhr.onerror=()=>{if(row){row.textContent='❌ '+file.name+' — sieťová chyba';row.className='err'}
@@ -262,13 +267,14 @@ class H(BaseHTTPRequestHandler):
         if os.path.dirname(os.path.realpath(dest)) != os.path.realpath(DEST):
             return self._txt(400, "unsafe filename")
         # #1383: a unique staging file per upload, so two concurrent uploads
-        # with the same name never stream into one shared `.part`.
+        # with the same name never stream into one shared `.part`. It stays
+        # visibly named `<name>.<random>.part`, like the pre-#1383 `.part`.
         try:
-            fd, part = tempfile.mkstemp(dir=DEST, prefix=".upload-", suffix=".part")
+            fd, part = tempfile.mkstemp(dir=DEST, prefix=name + ".", suffix=".part")
         except OSError as e:
             return self._txt(500, "write failed: %s" % e)
         got = 0
-        try:
+        try:            # the finally removes the staging file on EVERY path
             with os.fdopen(fd, "wb") as out:
                 os.fchmod(out.fileno(), _FILE_MODE)
                 while got < length:
@@ -277,13 +283,13 @@ class H(BaseHTTPRequestHandler):
                         break
                     out.write(chunk)
                     got += len(chunk)
+            if got != length:   # disconnect / short read -> never masquerade as success
+                return self._txt(400, "incomplete upload: got %d of %d bytes" % (got, length))
+            dest = self._publish(part, name)
         except OSError as e:
-            self._rm(part)
             return self._txt(500, "write failed: %s" % e)
-        if got != length:   # disconnect / short read -> never masquerade as success
+        finally:
             self._rm(part)
-            return self._txt(400, "incomplete upload: got %d of %d bytes" % (got, length))
-        dest = self._publish(part, name)
         if dest is None:
             return self._txt(400, "unsafe filename")
         sys.stderr.write("upload SAVED %s (%d bytes)\n" % (dest, got))
@@ -295,27 +301,38 @@ class H(BaseHTTPRequestHandler):
 
         `os.link` fails with FileExistsError when the name is taken, so the
         free-name check and the publish are one atomic step: two concurrent
-        same-name uploads cannot both win `name`. A taken name becomes
-        `<stem> (2)<ext>`, `<stem> (3)<ext>`, ... Returns the saved path, or
-        None (staging file removed) when a candidate would leave DEST.
+        same-name uploads cannot both win `name`. A filesystem without hard
+        links (vfat/exFAT, some FUSE/SMB mounts) claims the name with an
+        O_EXCL create instead and moves the data onto that claim. A taken
+        name becomes `<stem> (2)<ext>`, `<stem> (3)<ext>`, ... Returns the
+        saved path, or None when a candidate would leave DEST. The caller
+        removes the staging file.
         """
         stem, dot, ext = name.rpartition(".")
         if not dot or not stem:
             stem, dot, ext = name, "", ""
         n = 1
-        try:
-            while True:
-                cand = name if n == 1 else "%s (%d)%s%s" % (stem, n, dot, ext)
-                path = os.path.join(DEST, cand)
-                if os.path.dirname(os.path.realpath(path)) != os.path.realpath(DEST):
-                    return None
-                try:
-                    os.link(part, path)
-                    return path
-                except FileExistsError:
-                    n += 1
-        finally:
-            H._rm(part)
+        while True:
+            cand = name if n == 1 else "%s (%d)%s%s" % (stem, n, dot, ext)
+            path = os.path.join(DEST, cand)
+            if os.path.dirname(os.path.realpath(path)) != os.path.realpath(DEST):
+                return None
+            try:
+                os.link(part, path)
+                return path
+            except FileExistsError:
+                n += 1
+                continue
+            except OSError:                 # no hard links on this filesystem
+                pass
+            try:
+                os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY
+                                 | getattr(os, "O_NOFOLLOW", 0), _FILE_MODE))
+            except FileExistsError:
+                n += 1
+                continue
+            os.replace(part, path)          # onto our own claimed empty file
+            return path
 
     @staticmethod
     def _rm(path):
