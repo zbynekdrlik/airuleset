@@ -658,7 +658,8 @@ def apply_home_policy(run=subprocess.run, links_doc=None):
         return []      # a root-host home gets its policy from the root leg (#1293)
     script = render_home_script((), links_doc)    # the controller: peer only (#1266)
     try:
-        r = run(["sudo", "-n", "bash", "-c", script], capture_output=True, text=True, timeout=60)
+        r = run(["sudo", "-n", "bash", "-s"], input=script,     # stdin: argv caps one string (#1334)
+                capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
         print("  ⚠ PEER-CHANNEL-HOME FAILED: %r" % (e,), file=sys.stderr)
         return [("home", repr(e))]
@@ -756,8 +757,10 @@ def _snapshot_differs(links_doc, registry):
         return (load_links(os.path.join(SNAPSHOT_DIR, peer_channel.LINKS_FILE)) != links_doc
                 or load_registry(os.path.join(SNAPSHOT_DIR, peer_channel.REGISTRY_FILE))
                 != snapshot_registry(registry, links_doc))
-    except (OSError, ValueError):
+    except OSError:
         return False
+    except ValueError:     # a corrupt snapshot still wins in active_config_dir (#1406)
+        return True
 
 
 def uncommitted_config():

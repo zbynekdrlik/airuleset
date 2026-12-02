@@ -55,6 +55,7 @@ BRIDGE_RETRY_MAX_S = 300.0          # a refused key must not trip fail2ban on th
 BRIDGE_STABLE_S = 60.0              # a bridge that lived this long resets the pause
 BRIDGE_BEAT_S = 30.0                # sshd sees a dead client only after hours
 BRIDGE_ACK_S = 3.0                  # #1406: the far end waits this long for the home's verdict
+BRIDGE_HELLO_S = 1.0                # #1406: a message this early waits for the home's hello
 BRIDGE_SILENCE_S = 90.0             # the far end exits after this much stdin silence
 MAX_CONNS = 8
 PENDING_MAX = 50                    # #1269: messages held before the MCP handshake ends
@@ -269,7 +270,7 @@ def clean_text(text):
 # #1330 review: the reasons a listener may report; its own words never reach this session
 _REASONS = ("no project", "unsupported request", "unknown uid", "bad sender name", "sender",
             "wrong target", "no link", "unknown op", "empty text", "text over", "rate limit",
-            "bad request", "refused by home", "home did not confirm")
+            "bad request", "refused by home", "home did not confirm, outcome unknown")
 
 
 def remote_reason(err):
@@ -633,13 +634,15 @@ class Peer:
 
 
 # -- Bridge (#1266): a session on one box <-> an ordinary Peer on another, over ssh --
-def run_bridge(peer, inp=None, out=None, silence_s=BRIDGE_SILENCE_S, abort=None, ack_s=BRIDGE_ACK_S):
+def run_bridge(peer, inp=None, out=None, silence_s=BRIDGE_SILENCE_S, abort=None, ack_s=BRIDGE_ACK_S,
+               hello_s=BRIDGE_HELLO_S):
     """The far end: ``msg``/``reply`` lines out, ``send``/``peers``/``hb`` lines in. Stdin EOF
     (session ended) or silence (home or network died, no EOF) closes the socket, or a
     sender would read "delivered" for a lost message. Rc 1 = cannot listen, home retries.
     #1406: after the home's ``hello`` a ``msg`` is delivered only once its ``ack`` says so."""
     out, lock, alock = out or sys.stdout, threading.Lock(), threading.Lock()
-    seen, done, acks, state = [time.monotonic()], threading.Event(), {}, {"hello": False, "n": 0}
+    seen, done, acks, state = [time.monotonic()], threading.Event(), {}, {"n": 0}
+    hello = threading.Event()     # the listener runs before stdin is read: early msgs wait for it
 
     def stop_on_silence():
         while not done.wait(min(silence_s / 4, 5.0)):
@@ -655,20 +658,23 @@ def run_bridge(peer, inp=None, out=None, silence_s=BRIDGE_SILENCE_S, abort=None,
             out.flush()
 
     def notify(text, meta):
+        hello.wait(max(0.0, seen[1] + hello_s - time.monotonic()))
         with alock:
             state["n"] += 1
-            n, slot = state["n"], ([threading.Event(), None] if state["hello"] else None)
+            n, slot = state["n"], ([threading.Event(), None] if hello.is_set() else None)
             if slot:
                 acks[n] = slot
         emit({"t": "msg", "id": n, "text": text, "meta": meta})
         if slot is None:      # an old home sends no ack: today's behaviour
             return None
         try:
-            return slot[1] if slot[0].wait(ack_s) and slot[1] is not None else "home did not confirm"
+            ok = slot[0].wait(ack_s) and slot[1] is not None
+            return slot[1] if ok else "home did not confirm, outcome unknown"
         finally:
             acks.pop(n, None)
 
     peer.notify = notify
+    seen.append(time.monotonic())     # seen[1]: when the listener opened
     if not peer.start_listener():
         peer.log("bridge-refused", project=peer.project, reason=peer.problem)
         return 1
@@ -684,7 +690,8 @@ def run_bridge(peer, inp=None, out=None, silence_s=BRIDGE_SILENCE_S, abort=None,
             if not isinstance(req, dict) or req.get("op") == "hb":
                 continue
             if req.get("op") == "hello":
-                state["hello"] = req.get("ack") == 1
+                if req.get("ack") == 1:
+                    hello.set()
                 continue
             if req.get("op") == "ack":
                 slot = acks.get(req.get("id")) if isinstance(req.get("id"), int) else None

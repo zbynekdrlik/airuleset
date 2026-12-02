@@ -146,9 +146,14 @@ class BridgeHome:
             if not isinstance(msg, dict):
                 continue
             if msg.get("t") == "msg":
-                ok = self._deliver(host, msg)
-                if isinstance(msg.get("id"), int):
-                    self._write(child, {"op": "ack", "id": msg["id"], "ok": ok})
+                try:
+                    ok = self._deliver(host, msg)
+                except Exception as e:     # noqa: BLE001 -- one bad message never ends the bridge
+                    self.log("deliver-failed", project=self.project, host=host, error=repr(e))
+                    ok = False
+                if isinstance(msg.get("id"), int):    # a writer thread: the reader never blocks
+                    threading.Thread(target=self._write, daemon=True,
+                                     args=(child, {"op": "ack", "id": msg["id"], "ok": ok})).start()
             elif msg.get("t") == "reply":
                 slot = self.waiting.get(msg.get("id")) if isinstance(msg.get("id"), int) else None
                 if slot:
