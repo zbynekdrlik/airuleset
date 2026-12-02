@@ -262,7 +262,12 @@ class TestUploadCli(TestCase):
         and lands as `<stem> (2)<ext>`, reported in the SAVED line."""
         dest = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, dest, True)
-        proc, port = _serve(self, "tok1383", dest, ttl=30)
+        # umask 022 so a 0600 staging-file mode cannot pass as the umask mode.
+        launcher = [sys.executable, "-c",
+                    "import os,runpy,sys; os.umask(0o022); sys.argv=sys.argv[1:];"
+                    " runpy.run_path(sys.argv[0], run_name='__main__')",
+                    str(SERVER)]
+        proc, port = _serve(self, "tok1383", dest, ttl=30, launcher=launcher)
         bodies = [b"first-revision", b"second-revision!", b"third-rev"]
         for body in bodies:
             req = urllib.request.Request(
@@ -280,6 +285,10 @@ class TestUploadCli(TestCase):
         err = proc.stderr.read()
         self.assertIn("upload SAVED %s (%d bytes)"
                       % (dest / "Worldline doc (2).pdf", len(bodies[1])), err)
+        # The unique staging file (mkstemp, 0600) must not leak its mode:
+        # an ACL reader (fleet backup, #1387) needs the umask mode.
+        for name in expected:
+            self.assertEqual((dest / name).stat().st_mode & 0o777, 0o644, name)
 
 
 class TestReceiveFilesModule(TestCase):
