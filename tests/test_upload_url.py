@@ -257,6 +257,30 @@ class TestUploadCli(TestCase):
         except urllib.error.HTTPError as e:
             self.assertEqual(e.code, 404)
 
+    def test_same_name_upload_never_overwrites_an_existing_file(self):
+        """#1383: a second upload with an existing name keeps the first file
+        and lands as `<stem> (2)<ext>`, reported in the SAVED line."""
+        dest = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, dest, True)
+        proc, port = _serve(self, "tok1383", dest, ttl=30)
+        bodies = [b"first-revision", b"second-revision!", b"third-rev"]
+        for body in bodies:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{port}/tok1383/Worldline%20doc.pdf",
+                data=body, method="PUT")
+            self.assertEqual(urllib.request.urlopen(req, timeout=5).status, 200)
+        expected = {"Worldline doc.pdf": bodies[0],
+                    "Worldline doc (2).pdf": bodies[1],
+                    "Worldline doc (3).pdf": bodies[2]}
+        for name, body in expected.items():
+            self.assertEqual((dest / name).read_bytes(), body, name)
+        self.assertEqual(sorted(p.name for p in dest.iterdir()),
+                         sorted(expected))     # no .part leftovers
+        proc.terminate()
+        err = proc.stderr.read()
+        self.assertIn("upload SAVED %s (%d bytes)"
+                      % (dest / "Worldline doc (2).pdf", len(bodies[1])), err)
+
 
 class TestReceiveFilesModule(TestCase):
     MOD = "modules/core/receive-files-via-upload-url.md"
