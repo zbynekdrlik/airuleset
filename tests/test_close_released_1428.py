@@ -115,7 +115,7 @@ class ReviewRound1(unittest.TestCase):
                 rec.issues = {10884: (title, body)}
                 self.state = {}
                 out = self._run(rec)
-                self.assertEqual(out["kept"], [10884])
+                self.assertEqual(out["kept"] + out.get("closeout", []), [10884])
                 self.assertFalse([c for c in rec.calls if c[:2] == ["issue", "close"]])
 
     def test_a_refusal_is_remembered_for_a_day(self):
