@@ -24,6 +24,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -187,9 +188,30 @@ def hermetic_hook_env(testcase, **extra):
     home = tempfile.mkdtemp(prefix="hermetic-hook-home-")
     testcase.addCleanup(shutil.rmtree, home, True)
     env = dict(os.environ)
+    # #1424: keep the caller's global git trust. CI marks the runner-owned
+    # workspace safe in root's ~/.gitconfig; a fresh HOME dropped it, so git
+    # refused the checkout ("dubious ownership") and hooks read it as an
+    # unregistered repo. Command-scope config is honoured for safe.directory.
+    safe = _global_safe_directories()
+    if safe:
+        n = int(env.get("GIT_CONFIG_COUNT") or 0)
+        for i, path in enumerate(safe, n):
+            env["GIT_CONFIG_KEY_%d" % i] = "safe.directory"
+            env["GIT_CONFIG_VALUE_%d" % i] = path
+        env["GIT_CONFIG_COUNT"] = str(n + len(safe))
     env["HOME"] = home
     env.update(extra)
     return env
+
+
+def _global_safe_directories():
+    """The caller's global ``safe.directory`` entries ([] on any error)."""
+    try:
+        r = subprocess.run(["git", "config", "--global", "--get-all", "safe.directory"],
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return r.stdout.split("\n")[:-1] if r.returncode == 0 else []
 
 
 # #1046: a process-lived empty HOME for MODULE-LEVEL hook runners that spawn a
