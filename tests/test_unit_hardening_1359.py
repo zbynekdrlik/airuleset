@@ -35,5 +35,25 @@ class NoNewPrivileges(unittest.TestCase):
         self.assertIn("NoNewPrivileges=yes", _service_section(tmpl))
 
 
+class LaneTtyd(unittest.TestCase):
+    """A ttyd lane whose tabs are all ssh never needs sudo; a lane with the local
+    `ar` tab may start the airuleset tmux server, whose sessions need it."""
+
+    def _unit(self, mod_name):
+        import importlib
+        import cli_webterm_lane as lane
+        return lane.render_ttyd_unit(importlib.import_module(mod_name)._spec())
+
+    def test_remote_only_lanes_carry_it(self):
+        for mod in ("cli_webterm_david", "cli_webterm_dominika", "cli_webterm_timo"):
+            with self.subTest(mod=mod):
+                self.assertIn("NoNewPrivileges=yes", _service_section(self._unit(mod)))
+
+    def test_lanes_with_the_local_tab_do_not(self):
+        for mod in ("cli_webterm_marek", "cli_webterm_zbynek"):
+            with self.subTest(mod=mod):
+                self.assertNotIn("NoNewPrivileges", self._unit(mod))
+
+
 if __name__ == "__main__":
     unittest.main()
