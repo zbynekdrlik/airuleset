@@ -41,20 +41,47 @@ def commit_identity_args(path, host=None, run=None):
     return ["-c", "user.name=%s" % name, "-c", "user.email=%s" % email]
 
 
-def create_account_remote(path, name, host, run=None):
-    """Create the private repo with this box's gh, give the account `origin`,
-    then push from the account. Returns `(status, detail)`."""
-    target = "%s/%s" % (GITHUB_OWNER, name)
+def declared_repo(account, name):
+    """`owner/repo` the account declares, else `owner/<name>`."""
+    import cli_account_bootstrap as boot
+    repo = boot.SERVICE_ACCOUNTS.get(account, {}).get("repo") if account else None
+    return repo or "%s/%s" % (GITHUB_OWNER, name)
+
+
+def create_account_remote(path, name, host, run=None, account=None):
+    """Create the private repo with this box's gh (an existing one is reused)
+    and give the account `origin`; `step_push` pushes later. `(status, detail)`."""
+    target = declared_repo(account, name)
     r = _gh(["repo", "create", target, "--private"], run=run)
-    if r.returncode != 0:
+    if r.returncode != 0 and "already exists" not in (r.stderr or ""):
         return "skipped", "gh repo create %s: %s" % (target, (r.stderr or "").strip())
     url = "https://github.com/%s.git" % target
     a = _git(path, ["remote", "add", "origin", url], host=host, run=run)
     if a.returncode != 0:
-        return "skipped", "created %s; origin not set: %s" % (target, (a.stderr or "").strip())
-    p = _git(path, ["push", "-u", "origin", "--all"], host=host, run=run)
+        return "skipped", "%s; origin not set: %s" % (target, (a.stderr or "").strip())
+    return "applied", "%s %s, origin set" % (
+        "reused" if r.returncode else "created", target)
+
+
+def step_push(path, host, run=None, dry_run=False):
+    """Push every local branch `origin` lacks, as the account (its App token).
+    Runs after the branch step, so a fresh `dev` goes up too, and a re-run
+    retries a push that failed before."""
+    heads = _git(path, ["ls-remote", "--heads", "origin"], host=host, run=run)
+    local = _git(path, ["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+                 host=host, run=run)
+    if heads.returncode != 0 or local.returncode != 0:
+        return {"step": "push", "status": "skipped",
+                "detail": "cannot read branches: " + (heads.stderr or local.stderr or "").strip()}
+    remote = {ln.rsplit("refs/heads/", 1)[-1] for ln in heads.stdout.splitlines() if ln.strip()}
+    missing = [b for b in local.stdout.split() if b not in remote]
+    if not missing:
+        return {"step": "push", "status": "satisfied", "detail": "origin has every branch"}
+    if dry_run:
+        return {"step": "push", "status": "would-apply", "detail": "would push " + ", ".join(missing)}
+    p = _git(path, ["push", "-u", "origin", *missing], host=host, run=run)
     if p.returncode != 0:
-        return ("applied-unpushed",
-                "created %s, origin set; push pending (declare the repo on the account "
-                "and re-mint its token): %s" % (target, (p.stderr or "").strip()))
-    return "applied", "created %s, origin set, pushed from the account" % target
+        return {"step": "push", "status": "applied-unpushed",
+                "detail": "push of %s failed (declare the repo on the account and re-mint "
+                          "its token): %s" % (", ".join(missing), (p.stderr or "").strip())}
+    return {"step": "push", "status": "applied", "detail": "pushed " + ", ".join(missing)}

@@ -559,7 +559,7 @@ def step_remote(path, name, host=None, run=None, dry_run=False, account=None):
     if dry_run:
         return _step("remote", "would-apply", "would create private repo " + target)
     if _acct.is_account_host(host, account):   # #1425: create here, push as the account
-        return _step("remote", *_acct.create_account_remote(path, name, host, run))
+        return _step("remote", *_acct.create_account_remote(path, name, host, run, account))
     r = _exec(["gh", "repo", "create", target, "--private", "--source",
                str(path), "--push"], host=host, run=run)
     ok = r.returncode == 0
@@ -597,7 +597,7 @@ def step_foundation_tickets(path, name, host=None, run=None, dry_run=False,
         gaps.append(tray)
     if not gaps:
         return _step("foundation_tickets", "satisfied", "no foundation gaps")
-    filed, already = [], []
+    filed, already, failed = [], [], []
     for gap_id, title, body in gaps:
         if _issue_exists(name, title, run=run):
             already.append(gap_id)
@@ -607,9 +607,12 @@ def step_foundation_tickets(path, name, host=None, run=None, dry_run=False,
             continue
         r = _file_issue(name, title, body, run=run)
         if r.returncode != 0:   # #1425: never report a ticket gh did not create
-            return _step("foundation_tickets", "skipped", "filing %s failed: %s"
-                         % (gap_id, (r.stderr or "").strip()))
+            failed.append("%s (%s)" % (gap_id, (r.stderr or "").strip()))
+            continue
         filed.append(gap_id)
+    if failed:
+        return _step("foundation_tickets", "skipped", "filing failed: " + "; ".join(failed)
+                     + ("; filed: " + ", ".join(filed) if filed else ""))
     if not filed:
         return _step("foundation_tickets", "satisfied",
                      "gap tickets already filed: " + ", ".join(already))
@@ -822,7 +825,8 @@ def onboard_project(path, host=None, name=None, overrides=None,
         step_foundation_tickets(target_path, name, host, run, dry_run,
                                 stack=stack),
         cli_git_identity.onboard_step(target_path, host, run, dry_run),
-    ]
+    ] + ([_acct.step_push(target_path, host, run, dry_run)]
+         if _acct.is_account_host(host, account) else [])
     entry = build_registry_entry(orig_path, target_path, host, name,
                                  eff_overrides, existing,
                                  onboarded_date=onboarded_date, run=run,
@@ -933,7 +937,7 @@ def _print_result(result):
     print("onboard-project: %s (stack %s)" % (result["name"], result["stack"]))
     for s in result["steps"]:
         icon = {"satisfied": "✓", "applied": "＋", "would-apply": "…",
-                "skipped": "⤼"}.get(s["status"], "?")
+                "skipped": "⤼", "applied-unpushed": "!"}.get(s["status"], "?")
         print("  %s %-20s %-11s %s" % (icon, s["step"], s["status"], s["detail"]))
 
 
