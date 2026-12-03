@@ -119,12 +119,11 @@ class TestWiring3ControllerDispatch(unittest.TestCase):
              mock.patch("cli_webterm.profiles") as prof_mock:
             prof_mock.LANE_HOST = {
                 "zbynek": "dev1", "david": "subdev",
-                "marek": "subdev", "dominika": "subdev",
+                "marek": "subdev",
             }
             prof_mock.OWNER = "owner"
             prof_mock.DAVID = "david"
             prof_mock.MAREK = "marek"
-            prof_mock.DOMINIKA = "dominika"
             w.maybe_setup_webterm()
 
         # The shared tunnel must have been provisioned
@@ -161,12 +160,11 @@ class TestWiring3ControllerDispatch(unittest.TestCase):
              mock.patch("cli_webterm.profiles") as prof_mock:
             prof_mock.LANE_HOST = {
                 "zbynek": "controller", "david": "subdev",
-                "marek": "subdev", "dominika": "subdev",
+                "marek": "subdev",
             }
             prof_mock.OWNER = "owner"
             prof_mock.DAVID = "david"
             prof_mock.MAREK = "marek"
-            prof_mock.DOMINIKA = "dominika"
             w.maybe_setup_webterm()
 
         # zbynek's lane setup must have been called
@@ -248,12 +246,12 @@ class TestWiring4ZbynekSpec(unittest.TestCase):
 
 
 class TestWiring4RuleOfN(unittest.TestCase):
-    """Rule-of-N=5 lock: LANE_HOST has exactly 5 humans (#1183 added timo;
-    the #1205 palo lane was removed on the owner's order, 3.11.2026)."""
+    """Rule-of-N=3 lock: LANE_HOST has exactly 3 humans (palo removed
+    3.11.2026; dominika + timo retired on the owner's order 3.12.2026, #1426)."""
 
     def test_lane_host_count(self):
         import cli_webterm_profiles as profiles
-        self.assertEqual(len(profiles.LANE_HOST), 5)
+        self.assertEqual(len(profiles.LANE_HOST), 3)
 
     def test_all_lane_host_keys_have_spec_factories(self):
         """Every human in LANE_HOST must have a corresponding thin module
@@ -263,8 +261,6 @@ class TestWiring4RuleOfN(unittest.TestCase):
             "zbynek": "cli_webterm_zbynek",
             "david": "cli_webterm_david",
             "marek": "cli_webterm_marek",
-            "dominika": "cli_webterm_dominika",
-            "timo": "cli_webterm_timo",
         }
         for human in profiles.LANE_HOST:
             mod_name = _HUMAN_TO_MODULE.get(human)
@@ -309,17 +305,6 @@ class TestWiring6Privileges(unittest.TestCase):
         import cli_privileges as p
         names = {priv.name for priv in p.PRIVILEGES}
         self.assertIn("webterm_marek_ed25519", names)
-
-    def test_webterm_dominika_key_entry(self):
-        import cli_privileges as p
-        names = {priv.name for priv in p.PRIVILEGES}
-        self.assertIn("webterm_dominika_ed25519", names)
-
-    def test_webterm_timo_key_entry(self):
-        # #1183: the timo LANE key lives on the controller (never Timo's own).
-        import cli_privileges as p
-        names = {priv.name for priv in p.PRIVILEGES}
-        self.assertIn("webterm_timo_ed25519", names)
 
     def test_webterm_palo_lane_is_gone(self):
         # owner order 3.11.2026: the palo lane and its key are removed.

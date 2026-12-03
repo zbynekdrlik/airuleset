@@ -1,6 +1,6 @@
 """Tests for #974 fix-forward — cmd_status lane-profile enumeration (MEDIUM-4).
 
-The controller hosts 4 lane profiles (zbynek, david, marek, dominika) x 2 unit
+The controller hosts 3 lane profiles (zbynek, david, marek) x 2 unit
 types (ttyd, gateway) = 8 webterm units.  ``enumerate_status_units()`` must
 return all 8 rendered-paths entries on a controller box (where
 ``is_webterm_gateway()`` is False), so ``cmd_status`` can print them.
@@ -39,8 +39,9 @@ class TestEnumerateStatusUnits(unittest.TestCase):
         with patch("cli_webterm_reconcile._box_class", return_value="controller"):
             rendered = rec.enumerate_status_units()
 
-        # All 5 profiles (#1183 timo; palo removed 3.11.2026) — ttyd + gateway
-        expected_profiles = {"zbynek", "david", "marek", "dominika", "timo"}
+        # All 3 profiles (palo removed 3.11.2026; dominika + timo retired
+        # 3.12.2026, #1426) — ttyd + gateway
+        expected_profiles = {"zbynek", "david", "marek"}
         found_profiles = set()
         for unit_name in rendered:
             for profile in expected_profiles:
@@ -49,9 +50,9 @@ class TestEnumerateStatusUnits(unittest.TestCase):
                     break
 
         self.assertEqual(found_profiles, expected_profiles,
-                         "Must enumerate all 5 profiles")
-        self.assertEqual(len(rendered), 10,
-                         "Must have 10 entries (5 profiles x 2 unit types)")
+                         "Must enumerate all 3 profiles")
+        self.assertEqual(len(rendered), 6,
+                         "Must have 6 entries (3 profiles x 2 unit types)")
 
         # Each ttyd entry should point to a launch script (.sh)
         for unit_name, path in rendered.items():
@@ -94,7 +95,7 @@ class TestEnumerateStatusUnits(unittest.TestCase):
 
         # Check exact unit names from the _spec() derivation
         expected_units = set()
-        for profile in ["zbynek", "david", "marek", "dominika", "timo"]:
+        for profile in ["zbynek", "david", "marek"]:
             expected_units.add("webterm-%s-ttyd.service" % profile)
             expected_units.add("webterm-%s-gateway.service" % profile)
 

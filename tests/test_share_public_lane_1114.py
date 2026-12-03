@@ -158,9 +158,6 @@ class TestDropLaneFiledropPort(unittest.TestCase):
             lane = dg.DROP_LANES[("subdev", user)]
             self.assertEqual(lane.filedrop_port, port, user)
 
-    def test_dominika_measured(self):
-        self.assertEqual(dg.DROP_LANES[("subdev", "dominika")].filedrop_port, 8804)
-
     def test_marek_none(self):
         self.assertIsNone(dg.DROP_LANES[("subdev", "marek")].filedrop_port)
 
@@ -344,11 +341,11 @@ class TestCmdSharePublicFirst(unittest.TestCase):
         self.assertIn("no public lane on this box", err)
 
     def test_dead_origin_refuses_even_when_edge_302(self):
-        # A LOCAL lane whose loopback origin isn't served (dominika): the Access
+        # A LOCAL lane whose loopback origin isn't served: the Access
         # edge answers 302, but the origin liveness probe fails -> must NOT
         # advertise the public URL (#1114 review MAJOR) — and, since #1192, no
         # private URL either.
-        lane = ("drop-subdev-dominika.newlevel.media", 8875, "127.0.0.1")
+        lane = ("drop-example.newlevel.media", 8875, "127.0.0.1")
         out, err = self._run(lane, 302, origin_live=False)
         self.assertEqual(self.exit_code, 1)
         self.assertNotIn("://", out)

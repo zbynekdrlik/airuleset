@@ -58,11 +58,9 @@ class TestAllLanesOnController(_BoxClassPinned):
                 "LANE_HOST[%r] = %r, expected 'controller'" % (human, host))
 
     def test_lane_host_has_exactly_four_humans(self):
-        """The expected set: zbynek, david, marek, dominika, timo (#1183);
-        palo removed 3.11.2026."""
-        self.assertEqual(
-            set(p.LANE_HOST.keys()),
-            {"zbynek", "david", "marek", "dominika", "timo"})
+        """The expected set: zbynek, david, marek (palo removed 3.11.2026,
+        dominika and timo retired 3.12.2026, #1426)."""
+        self.assertEqual(set(p.LANE_HOST.keys()), {"zbynek", "david", "marek"})
 
 
 # ── subdev and dev1 webterm install is a no-op ─────────────────────────
@@ -79,11 +77,11 @@ class TestSubdevIsWebetermNoOp(_BoxClassPinned):
             p.profile_for_host("subdev", p.MAREK_GATEWAY_USER))
 
     def test_profile_for_host_subdev_dominika(self):
-        self.assertIsNone(
-            p.profile_for_host("subdev", p.DOMINIKA_GATEWAY_USER))
+        # her lane is retired (#1426); her account installs no webterm
+        self.assertIsNone(p.profile_for_host("subdev", "dominika"))
 
     def test_profile_for_host_subdev_default(self):
-        """Default account (non-marek, non-dominika) on subdev."""
+        """Default account (non-marek) on subdev."""
         self.assertIsNone(p.profile_for_host("subdev"))
 
 
@@ -100,7 +98,7 @@ class TestControllerGetsAllLanes(_BoxClassPinned):
 
     def test_profile_for_host_set_controller(self):
         result = p.profile_for_host_set("controller")
-        expected = frozenset({p.OWNER, p.DAVID, p.MAREK, p.DOMINIKA, p.TIMO})
+        expected = frozenset({p.OWNER, p.DAVID, p.MAREK})
         self.assertEqual(result, expected)
 
 

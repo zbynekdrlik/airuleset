@@ -2,9 +2,10 @@
 
 The shared render + setup skeleton is consolidated here into a single engine
 driven by a per-lane :class:`LaneSpec`. (The rule-of-three was reached with david +
-marek + dominika; marek was decommissioned #882, 2026-09-05.)
+marek + dominika; marek was decommissioned #882, 2026-09-05, dominika and
+timo retired #1426.)
 
-``cli_webterm_david.py`` and ``cli_webterm_dominika.py`` are THIN: each keeps its
+``cli_webterm_david.py`` and ``cli_webterm_marek.py`` are THIN: each keeps its
 per-user module-level constants (the source of truth existing tests patch) + a
 ``_spec()`` factory that reads them fresh + public-API wrappers that delegate to the
 functions here. A future developer is a ``LaneSpec`` + a tiny thin module — a
@@ -104,7 +105,7 @@ class LaneSpec:
     prerequisite gate — either a local-attach lane (marek's own subdev tab, no ssh
     key at all) OR an ssh-only lane that deliberately declines the gate so its
     gateway/tunnel/dashboard come up immediately and its ssh tabs degrade to a
-    VISIBLE failure until the key lands (dominika, #867 — the #684 parity choice;
+    VISIBLE failure until the key lands (the #684 parity choice, #867;
     prefer this for a NEW lane over david's day-1 key-gate). A non-None
     ``identity_key`` (david) DOES gate provisioning on that key.
     ``retire_credential_path=None`` means the lane never had a legacy password
@@ -157,56 +158,6 @@ class LaneSpec:
     # setup_service to skip setup_tunnel when this is True. Default False =
     # each lane provisions its own tunnel (unchanged until F4a-live).
     shared_tunnel: bool = False
-
-
-# #1205: the ONE shape of a lane BORN on the controller for a single external
-# human (timo #1183). The shared controller tunnel fronts it
-# (dummy per-lane tunnel fields), no key gates it, its tab list is the
-# human's own policy entry, and every path/unit name derives from the lane
-# name. The roots are fixed at import, like the thin modules' constants were.
-_USER_UNIT_DIR = Path.home() / ".config" / "systemd" / "user"
-_CLOUDFLARED_DIR = Path.home() / ".cloudflared"
-_USER_CLOUDFLARED_BIN = str(Path.home() / ".local" / "bin" / "cloudflared")
-_DUMMY_TUNNEL_UUID = "00000000-0000-0000-0000-000000000000"
-
-
-def controller_lane_spec(name, *, profile, gateway_user, ttyd_port, gateway_port,
-                         scoped_inventory, go_live):
-    """The LaneSpec of a controller-born single-human lane. Only the ports, the
-    scoped-inventory unit-note text and the go-live checklist differ per lane;
-    the hostname is ``<name>.newlevel.media`` (its Access app + CNAME carry the
-    same name, drift-locked by each lane's tests)."""
-    hostname = "%s.newlevel.media" % name
-    dash_dir = w.CLAUDE_DIR / ("webterm-%s-dash" % name)
-    return LaneSpec(
-        name=name, gateway_user=gateway_user, profile=profile, bind="127.0.0.1",
-        ttyd_port=ttyd_port, gateway_port=gateway_port,
-        gateway_sock_basename="webterm-%s-gateway.sock" % name,
-        ttyd_sock_basename="webterm-%s-ttyd.sock" % name,
-        inventory_path=w.CLAUDE_DIR / ("webterm-%s-inventory.json" % name),
-        dash_dir=dash_dir, dash_index=dash_dir / "index.html",
-        launch_path=w.CLAUDE_DIR / ("airuleset-webterm-%s-ttyd.sh" % name),
-        ttyd_service_dest=_USER_UNIT_DIR / ("webterm-%s-ttyd.service" % name),
-        gateway_service_dest=_USER_UNIT_DIR / ("webterm-%s-gateway.service" % name),
-        ttyd_service_name="webterm-%s-ttyd.service" % name,
-        gateway_service_name="webterm-%s-gateway.service" % name,
-        # DUMMY: shared_tunnel=True, so setup_service never provisions these.
-        tunnel_uuid=_DUMMY_TUNNEL_UUID,
-        tunnel_creds=_CLOUDFLARED_DIR / ("dummy-%s.json" % name),
-        tunnel_config=_CLOUDFLARED_DIR / ("dummy-%s.yml" % name),
-        tunnel_service_dest=_USER_UNIT_DIR / ("dummy-%s-tunnel.service" % name),
-        tunnel_service_name="dummy-%s-tunnel.service" % name,
-        tunnel_hostname=hostname, cloudflared_bin=_USER_CLOUDFLARED_BIN,
-        creds_absent_hint="",
-        unit_note=render_lane_unit_note(
-            name_upper=name.upper(), name_lower=name,
-            account_suffix=" (airuleset account, controller)",
-            runtime_owner="airuleset's", tunnel_adjective="the SHARED controller",
-            hostname=hostname, scoped_inventory=scoped_inventory),
-        go_live=go_live, label="(controller %s)" % name,
-        log_prefix="webterm(%s)" % name,
-        identity_key=None, retire_credential_path=None,
-        dashboard_human=gateway_user, shared_tunnel=True)
 
 
 def render_ttyd_unit(spec):
@@ -372,7 +323,7 @@ def prerequisites_ready(spec):
     """(ok, reason) — True only when this box may actually provision: running as the
     lane's gateway account with ttyd installed (and, ONLY when the spec sets a
     non-None ``identity_key``, that key present — david; a lane with
-    ``identity_key=None``, incl. the ssh-only dominika lane, is NOT gated on a key,
+    ``identity_key=None`` is NOT gated on a key,
     its ssh tabs degrade visibly until the key lands, #867). Every False is a SAFE
     no-op reason, never a failure.
 

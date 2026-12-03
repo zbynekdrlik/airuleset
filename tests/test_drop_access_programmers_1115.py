@@ -31,8 +31,7 @@ class TestDropAccessMatchesWebterm1115(unittest.TestCase):
                       "drop-subdev-david2.newlevel.media",
                       "drop-subdev-david3.newlevel.media",
                       "drop-subdev-david4.newlevel.media"],
-            "dominika": ["drop-subdev-dominika.newlevel.media"],
-        }
+        }  # the dominika lane was retired (#1426)
         for profile, hosts in lanes.items():
             need = set(w.WEBTERM_ACCESS_APPS[profile]["allowed_emails"])
             for host in hosts:

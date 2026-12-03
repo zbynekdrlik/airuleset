@@ -167,13 +167,12 @@ REMOTE_HOSTS = [
         "identity": "~/.secrets/gatekeeper_access_ed25519",
     },
     {
-        # dominika -- webterm OBSERVER account (airuleset#867, 2026-09-04, owner
-        # request). NOT a dev stream: she runs ONLY the dominika webterm gateway
-        # (cli_webterm_dominika) and watches two OTHER streams (montalu5 + miva1)
-        # over loopback ssh; she works no tickets, has no Discord persona, no
-        # notify routing. Registered here so `push` reaches her account and runs
-        # `maybe_setup_webterm` (same subdev VPS, same operator gatekeeper_access
-        # identity — byte-copied authorized_keys is the go-live owner step).
+        # dominika -- former webterm OBSERVER account (airuleset#867). Her webterm
+        # lane was RETIRED (#1426, owner 3.12.2026: never used); the OS account
+        # stays until the owner approves deleting it. Kept here so `push` keeps
+        # managing its authorized_keys (webterm-only: push + owner keys, no lane
+        # key) and the observer exclusions keep it inert (no tmux/Claude, no
+        # soniox, no stream sweeps, no generated drop lane; filedrop installs).
         # Classified reduced `fork-no-merge` (the LEAST-privilege profile) in
         # AUTHORITY_BY_USER below, NEVER full: an observe-only account must never
         # merge/deploy/close (see that row).
@@ -182,6 +181,7 @@ REMOTE_HOSTS = [
         "user": "dominika",
         "repo_path": "~/devel/airuleset",
         "identity": "~/.secrets/gatekeeper_access_ed25519",
+        "drop": {"disabled": "#1426: webterm lane retired, no Claude runs here"},
     },
     {
         # miva1 -- 5th sub-dev stream, phase-1 isolated, on the same subdev
@@ -1013,12 +1013,12 @@ WEBTERM_OBSERVER_USERS = frozenset({"dominika", "marek"})
 
 
 # Webterm-ONLY accounts (#869, owner directive 2026-09-04): these users access
-# their streams EXCLUSIVELY via the webterm gateway (david.newlevel.media,
-# dominika.newlevel.media) — no personal SSH key, no password login.  Direct
+# their streams EXCLUSIVELY via the webterm gateway (david.newlevel.media;
+# dominika's lane was retired, #1426) — no personal SSH key, no password login.  Direct
 # SSH is a fallback for the owner (zbynek) ONLY (#882: marek decommissioned).
 #
 # DISTINCT from WEBTERM_OBSERVER_USERS: observer = provisioning PROFILE
-# (gateway-only, no Claude stream — dominika); webterm-only = SSH ACCESS POLICY
+# (no Claude stream — dominika, her lane retired #1426); webterm-only = SSH ACCESS POLICY
 # (no personal key / password — david1-4 are full streams yet webterm-only;
 # dominika is in both).
 #

@@ -57,8 +57,7 @@ class TestOwnerTabs(unittest.TestCase):
             if human not in ("zbynek", "marek"):
                 for acct in NEW:
                     self.assertNotIn(acct, tabs, human)
-        for inv in (profiles.david_inventory,
-                    profiles.dominika_inventory, profiles.timo_inventory):
+        for inv in (profiles.david_inventory,):  # dominika/timo retired (#1426)
             for acct in NEW:
                 self.assertEqual(_tab(inv(), acct), [], inv.__name__)
 

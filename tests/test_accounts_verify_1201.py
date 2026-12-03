@@ -31,9 +31,7 @@ import cli_accounts as accounts  # noqa: E402
 import cli_playwright_mcp as pw  # noqa: E402
 import cli_webterm  # noqa: E402
 import cli_webterm_profiles as profiles  # noqa: E402
-import cli_webterm_only as wo  # noqa: E402
 
-_FAKE_TIMO = "ssh-ed25519 " + "AAAA" + "X" * 64 + " webterm-timo-controller"
 _NOREPLY = "12345+zbynekdrlik@users.noreply.github.com"
 LAUNCHER_LINE = 'claude() { "$HOME/.claude/airuleset-claude-launch.sh" default "$@"; }'
 
@@ -138,8 +136,7 @@ class _World:
         subprocess.run(["git", "init", "-q", str(self.project)], check=True)
         ssh = self.home / ".ssh"
         ssh.mkdir()
-        with mock.patch.dict(wo.WEBTERM_CONTROLLER_LANE_PUBKEYS, {"timo": _FAKE_TIMO}):
-            lines = bootstrap.desired_keys_for_service_account("fohmixer")
+        lines = bootstrap.desired_keys_for_service_account("fohmixer")
         (ssh / "authorized_keys").write_text("".join(ln + "\n" for ln in lines))
 
     def idle_pane_cmd(self):
@@ -208,8 +205,7 @@ class _Base(unittest.TestCase):
 
     def verify(self, **kw):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.dict(wo.WEBTERM_CONTROLLER_LANE_PUBKEYS, {"timo": _FAKE_TIMO}), \
-                mock.patch("cli_drop_golive.read_golive_live_hosts",
+        with mock.patch("cli_drop_golive.read_golive_live_hosts",
                            lambda path=None: dict(self.golive)), \
                 mock.patch("cli_drop_lanes.read_drop_lanes_cache",
                            lambda path=None: dict(self.fd_ports)), \
@@ -408,12 +404,12 @@ class TestFailures(_Base):
     def test_a_missing_forced_command_line_fails(self):
         ak = self.w.home / ".ssh" / "authorized_keys"
         ak.write_text("".join(ln + "\n" for ln in ak.read_text().splitlines()
-                              if "webterm-timo" not in ln))
-        self.assertFails("webterm", "webterm-timo-controller")
+                              if "webterm-marek" not in ln))
+        self.assertFails("webterm", "webterm-marek-controller")
 
     def test_a_human_without_the_tab_fails(self):
-        with mock.patch.object(profiles, "timo_inventory", return_value=[]):
-            self.assertFails("webterm", "timo has no tab to fohmixer@dev1")
+        with mock.patch.object(profiles, "marek_inventory", return_value=[]):
+            self.assertFails("webterm", "marek has no tab to fohmixer@dev1")
 
     def test_a_dashboard_list_without_the_tab_fails(self):
         tabs = dict(cli_webterm.WEBTERM_DASHBOARD_TABS)

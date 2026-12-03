@@ -48,8 +48,6 @@ airuleset modul — leaf ako ``cli_aliases.py``, drží connect cestu ľahkú.
 OWNER = "owner"
 DAVID = "david"
 MAREK = "marek"
-DOMINIKA = "dominika"
-TIMO = "timo"
 
 # --------------------------------------------------------------------------- #
 # Box -> profile mapping (provisioning selects the profile by hostname + the
@@ -59,15 +57,14 @@ TIMO = "timo"
 # --------------------------------------------------------------------------- #
 
 # #870 F4a D2: which box HOSTS each human's lane. Flipped one human at a time
-# during F4c migration (dominika -> marek -> david -> zbynek LAST). A post-F4
+# during F4c migration (dominika -> marek -> david -> zbynek LAST; the dominika
+# and timo lanes were retired by the owner, #1426). A post-F4
 # push reads this table on BOTH the controller AND dev1, so a retired lane is
 # never re-installed. Values: "controller" or "subdev" (or "dev1" pre-cutover).
 LANE_HOST = {
     "zbynek": "controller",     # F4c step 4: flipped from "dev1" (LAST)
     "david": "controller",      # F4c step 3: flipped from "subdev"
     "marek": "controller",      # F4c step 2: flipped from "subdev"
-    "dominika": "controller",   # F4c step 1: flipped from "subdev"
-    "timo": "controller",       # #1183: born on the controller (never subdev)
 }
 
 
@@ -100,11 +97,7 @@ def profile_for_host(nodename, account=None):
             if LANE_HOST.get("marek") != "subdev":
                 return None
             return MAREK
-        if account == DOMINIKA_GATEWAY_USER:
-            if LANE_HOST.get("dominika") != "subdev":
-                return None
-            return DOMINIKA
-        # david is the default for non-marek/non-dominika accounts
+        # david is the default for non-marek accounts
         if LANE_HOST.get("david") != "subdev":
             return None
         return DAVID
@@ -125,8 +118,7 @@ def profile_for_host_set(box_class, account=None):
     that flips a human from subdev to controller cannot re-install a retired
     lane on the old host."""
     _HUMAN_TO_PROFILE = {
-        "zbynek": OWNER, "david": DAVID, "marek": MAREK, "dominika": DOMINIKA,
-        "timo": TIMO,
+        "zbynek": OWNER, "david": DAVID, "marek": MAREK,
     }
     if box_class == "controller":
         return frozenset(_HUMAN_TO_PROFILE.values())
@@ -141,10 +133,8 @@ def profile_for_host_set(box_class, account=None):
                 if nodename == "subdev":
                     if human == "marek" and account != MAREK_GATEWAY_USER:
                         continue
-                    if human == "dominika" and account != DOMINIKA_GATEWAY_USER:
-                        continue
                     if human == "david" and account not in (None, DAVID_GATEWAY_USER):
-                        # david is the default for non-marek/non-dominika accounts
+                        # david is the default for non-marek accounts
                         continue
                 hosted.add(profile)
     return frozenset(hosted)
@@ -484,66 +474,11 @@ def marek_inventory():
 
 
 # --------------------------------------------------------------------------- #
-# dominika profile — session set (#867 scope-add 2026-09-04, owner request:
-# "pridat noveho webterm uzivatela dominika … aby mala pristup k m5, miva").
-# --------------------------------------------------------------------------- #
-
-# dominika's gateway runs AS this account on subdev. Unlike marek she has NO
-# local attach — she is a PURE OBSERVER of another stream, so her tab is
-# loopback ssh (miva1@subdev; montalu5 left with #1306), always via the
-# dedicated dominika key.
-DOMINIKA_GATEWAY_USER = "dominika"
-
-# Dedicated key for the dominika lane's ssh tabs — the WEBTERM_DAVID_IDENTITY /
-# WEBTERM_MAREK_IDENTITY shape: authorized ONLY on the target below
-# (miva1@subdev over loopback), NEVER the fleet gatekeeper key
-# (`~/.secrets/gatekeeper_access_ed25519`, which reaches every stream — a
-# cross-stream escalation). The key + its authorized_keys distribution is a
-# provisioning step (owner-action, see _DOMINIKA_GO_LIVE in
-# cli_webterm_dominika.py); until it lands BOTH ssh tabs fail VISIBLY (dominika
-# has NO keyless local tab to fall back to, unlike marek's own subdev attach).
-WEBTERM_DOMINIKA_IDENTITY = "~/.secrets/webterm_dominika_ed25519"
-
-
-def dominika_inventory():
-    """dominika's SCOPED session set (#867, owner request 2026-09-04) — ONE
-    entry (WEBTERM_DASHBOARD_TABS["dominika"]); her montalu5 observe tab left
-    with the deleted montalu5 account (#1306, owner 16.11.2026):
-
-      1. miva1-subdev — an OBSERVE tab: a SEPARATE external sub-dev stream
-         (cli_fleet "5th sub-dev stream", notify-routed to the OWNER), ssh over
-         loopback with the dedicated key. Also CROSS-TENANT (NO u_tenant).
-
-    This — and ONLY this — is what dominika's ttyd is launched against, so it is
-    her full connect allowlist: no other stream's id, no david/marek id, no
-    owner-realm box, and no other person's account can ever be present. Every ssh
-    entry carries WEBTERM_DOMINIKA_IDENTITY explicitly, so the connect child never
-    takes the sshpass shared-password branch and never touches the gatekeeper key.
-    The entry is not `u_tenant` (cross-tenant OBSERVE), so
-    ``u_tenant_entries("dominika")`` is empty — her lane collector reads nothing."""
-    host = _subdev_target_host("dominika")
-    return [
-        {
-            "id": "miva1-subdev",
-            "label": "miva1@subdev",
-            "kind": "stream",
-            "local": False,
-            "host": host,
-            "user": "miva1",
-            "identity": WEBTERM_DOMINIKA_IDENTITY,
-            "preferred": "miva1",
-            # #867: OBSERVE-only, CROSS-TENANT — NO u_tenant (miva1 is a separate
-            # external stream notify-routed to the OWNER, never dominika's tenant).
-        },
-    ]
-
-
-# --------------------------------------------------------------------------- #
-# #1183 fohmixer@dev1 project account (#1184 policy) + the timo lane.
+# #1183 fohmixer@dev1 project account (#1184 policy).
 # --------------------------------------------------------------------------- #
 
 # dev1's tailscale IP, DUPLICATED from cli_fleet's `dev1` REMOTE_HOSTS entry
-# (zero-import leaf); drift-locked by tests/test_webterm_timo_1183.py.
+# (zero-import leaf); drift-locked by tests/test_webterm_fohmixer_tabs_1183.py.
 FOHMIXER_HOST = "100.104.8.125"
 
 
@@ -591,26 +526,8 @@ def varos_entry(identity, kind="stream"):
                                  "devel/varos/uctovnictvo", identity, kind)
 
 
-# The timo lane runs on the CONTROLLER under the `airuleset` account (the #870
-# F4c topology) — Timo himself has NO unix account, NO ssh key and NO password
-# anywhere (webterm-only, #869): his whole authorization is the Cloudflare
-# Access allow-list. `TIMO_GATEWAY_USER` is the lane/policy key only.
-TIMO_GATEWAY_USER = "timo"
-
-# The LANE's dedicated key on the controller (never Timo's, never a fleet key),
-# authorized ONLY as a forced-command line in fohmixer@dev1's authorized_keys
-# (rendered by `account-bootstrap --render fohmixer`). Minted at go-live
-# (cli_webterm_timo._TIMO_GO_LIVE).
-WEBTERM_TIMO_IDENTITY = "~/.secrets/webterm_timo_ed25519"
-
-
-def timo_inventory():
-    """Timo's SCOPED session set (#1183, owner request 2026-09-29: "nech ma len
-    z dev1 pristup na fohmixer tmux projekt") — exactly ONE entry, the
-    fohmixer@dev1 project account. This — and ONLY this — is his connect
-    allowlist: no owner-realm box, no stream, no other person's account."""
-    return [fohmixer_entry(WEBTERM_TIMO_IDENTITY)]
-
+# #1426 the dominika and timo lanes were REMOVED on the owner's order
+# (3.12.2026: never used). Never re-add one without a new owner request.
 
 # #1205 the palo lane (montalu6 only) was REMOVED on the owner's order
 # (3.11.2026): access revoked, key line deleted on montalu6, Access apps
@@ -835,10 +752,6 @@ def profile_inventory(profile, fleet_inventory):
         return david_inventory()
     if profile == MAREK:
         return marek_inventory()
-    if profile == DOMINIKA:
-        return dominika_inventory()
-    if profile == TIMO:
-        return timo_inventory()
     if profile == OWNER:
         return zbynek_inventory()
     return list(fleet_inventory)

@@ -117,9 +117,9 @@ SERVICE_ACCOUNTS = {
             "fonts-liberation", "fontconfig",
         ],
     },
-    # #1183: the first project account built on the #1184 policy. The owner,
-    # Marek and Timo each get a tab to the SAME account and share ONE project
-    # tmux session (owner ROZHODNUTÉ 2026-09-29: the account is per PROJECT and
+    # #1183: the first project account built on the #1184 policy. The owner
+    # and Marek (the timo tab left with its lane, #1426) share ONE project tmux
+    # session (owner ROZHODNUTÉ 2026-09-29: the account is per PROJECT and
     # people share the project's session — never a per-person account).
     "fohmixer": {
         "host": "dev1",
@@ -140,7 +140,7 @@ SERVICE_ACCOUNTS = {
         "tmux_session": "fohmixer",
         "webterm_sessions": {
             human: {"preferred": "fohmixer", "start_dir_chain": ["devel/fohmixer"]}
-            for human in ("zbynek", "marek", "timo")
+            for human in ("zbynek", "marek")
         },
     },
     # #1186: the first project with LAN hardware (the stream rig). Its sudo is

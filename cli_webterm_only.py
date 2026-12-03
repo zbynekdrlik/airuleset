@@ -85,22 +85,13 @@ WEBTERM_CONTROLLER_LANE_PUBKEYS = {
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICML2bKom1DPnvjHSArpISPVXDeP"
         "s9HxQglfm7CaHSoz webterm-marek-controller"
     ),
-    "dominika": (
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDlZU9FysGrJT5FF9LwP69gEoLc+"
-        "Mtt+EwyBl0iv9+Lp webterm-dominika-controller"
-    ),
-    # #1183 go-live 2026-09-29: minted on the controller
-    # (~/.secrets/webterm_timo_ed25519); his only tab is fohmixer@dev1.
-    "timo": (
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGkDFpFljP1a7eMt9mZa/iWXxKNq"
-        "3b8ZBAeR8DlYjoEz webterm-timo-controller"
-    ),
+    # The dominika and timo lane keys left with their lanes (#1426).
 }
 
 # #870 incident 2 fix: which webterm-only user accounts each human's
 # controller connects to.  Derived from WEBTERM_DASHBOARD_TABS — zbynek's
 # dashboard has david1-8 tabs (#934, #1341); david's has david1-8; marek
-# has david3 + david5-8 (owner 11.11. / 16.11.2026); dominika has none.  Test-locked against
+# has david3 + david5-8 (owner 11.11. / 16.11.2026).  Test-locked against
 # WEBTERM_DASHBOARD_TABS drift.
 _CONTROLLER_LANE_WEBTERM_ONLY_TARGETS = {
     "zbynek": frozenset({"david1", "david2", "david3", "david4",
@@ -109,7 +100,6 @@ _CONTROLLER_LANE_WEBTERM_ONLY_TARGETS = {
                         "david5", "david6", "david7", "david8"}),  # #1341
     # david3: owner 11.11.2026; david5-8: owner 16.11.2026 (#1341)
     "marek": frozenset({"david3", "david5", "david6", "david7", "david8"}),
-    "dominika": frozenset(),
 }
 
 # ---------------------------------------------------------------------------
@@ -191,11 +181,10 @@ def _fingerprint(line, run=None):
 
 def _webterm_only_user_to_human(user):
     """Map a webterm-only account name to its human's lane key.
-    david1-8 -> "david", dominika -> "dominika", else None."""
+    david1-8 -> "david", else None (the dominika lane was retired, #1426: her
+    account keeps only the fleet push + owner keys)."""
     if user.startswith("david") and user[5:].isdigit():
         return "david"
-    if user == "dominika":
-        return "dominika"
     return None
 
 
@@ -234,7 +223,7 @@ def desired_keys_for_user(user):
 
     # Controller lane keys with forced-command options (#870 F4b + incident 2
     # fix): a user gets its own human's controller key (baseline — e.g.
-    # dominika gets the dominika controller key) AND keys from any OTHER
+    # david1 gets the david controller key) AND keys from any OTHER
     # human whose dashboard connects to this user (e.g. david1 also gets the
     # zbynek controller key, because zbynek's dashboard has a david1 tab).
     humans_for_user = set()

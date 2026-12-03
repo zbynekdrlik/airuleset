@@ -192,36 +192,12 @@ PRIVILEGES: List[Privilege] = [
         used_by=("cli_webterm_profiles.py:189 (WEBTERM_MAREK_IDENTITY)",),
     ),
     Privilege(
-        name="webterm_dominika_ed25519",
-        kind=KIND_SSH_KEY,
-        local_path="~/.secrets/webterm_dominika_ed25519",
-        reach="dedicated webterm ssh key for dominika's OBSERVE lane tabs on "
-              "the controller (miva1 loopback — never the fleet "
-              "gatekeeper key)",
-        rotation="F4b DONE: generated on the controller (2026-09-06), "
-                 "distributed for miva1@subdev (montalu5 left, #1306).",
-        must_move=True,
-        used_by=("cli_webterm_profiles.py:397 (WEBTERM_DOMINIKA_IDENTITY)",),
-    ),
-    Privilege(
-        name="webterm_timo_ed25519",
-        kind=KIND_SSH_KEY,
-        local_path="~/.secrets/webterm_timo_ed25519",
-        reach="dedicated webterm LANE key for the timo lane's single tab — a "
-              "forced-command line on fohmixer@dev1 ONLY (#1183; Timo himself "
-              "holds no key)",
-        rotation="#1183 go-live: minted on the controller, pubkey into "
-                 "WEBTERM_CONTROLLER_LANE_PUBKEYS, re-render fohmixer bootstrap.",
-        must_move=True,
-        used_by=("cli_webterm_profiles.py (WEBTERM_TIMO_IDENTITY)",),
-    ),
-    Privilege(
         name="controller_tunnel_creds",
         kind=KIND_STORE,
         local_path="~/.cloudflared/controller-webterm.json",
         reach="controller's SINGLE cloudflared tunnel credentials JSON — the "
-              "sole on-box secret for the multi-ingress tunnel fronting all 4 "
-              "webterm lanes (zbynek/david/marek/dominika hostnames)",
+              "sole on-box secret for the multi-ingress tunnel fronting the "
+              "webterm lanes (zbynek/david/marek hostnames)",
         rotation="F4a DONE: controller tunnel created (2026-09-06), creds "
                  "on the controller box.",
         must_move=True,

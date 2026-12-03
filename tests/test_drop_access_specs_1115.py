@@ -4,7 +4,7 @@ The slice-B controller reconcile leaves every `access=True` lane with no
 `DROP_ACCESS_APPS` spec PENDING go-live (fail-closed: no DNS, no marker). Slice D
 adds one owner-only spec per generated access lane, derived by ONE helper from the
 generated lane list — never hand-typed per account (decision 5787094428). The
-hand-authored specs (gk, david1, david2-4, dominika) stay authoritative and
+hand-authored specs (gk, david1, david2-4) stay authoritative and
 byte-identical.
 
 All offline: enumerates the real registry + a faked controller reconcile
@@ -49,12 +49,6 @@ _HAND_AUTHORED = {
         "hostname": "drop-subdev-david4.newlevel.media",
         "name": "drop — david4",
         "allowed_emails": ["david@grena.sk", OWNER],
-        "session_duration": "720h",
-    },
-    "drop-subdev-dominika.newlevel.media": {
-        "hostname": "drop-subdev-dominika.newlevel.media",
-        "name": "drop — dominika",
-        "allowed_emails": ["nika.sarikova@gmail.com", "dominika@grena.sk", OWNER],
         "session_duration": "720h",
     },
     "drop-gk.newlevel.media": {

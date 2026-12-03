@@ -26,7 +26,7 @@ class TestFinancesAccount(unittest.TestCase):
         self.assertEqual(set(self.spec["webterm_sessions"]), {"zbynek", "marek"})
         for human in ("zbynek", "marek"):
             self.assertIn("nlch-finances", w.WEBTERM_DASHBOARD_TABS[human])
-        for human in ("david", "dominika", "timo"):
+        for human in sorted(set(w.WEBTERM_DASHBOARD_TABS) - {"zbynek", "marek"}):
             self.assertNotIn("nlch-finances", w.WEBTERM_DASHBOARD_TABS[human])
         ids = [e["id"] for e in profiles.marek_inventory()]
         self.assertIn("nlch-finances", ids)

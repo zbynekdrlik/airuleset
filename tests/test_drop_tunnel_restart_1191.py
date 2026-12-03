@@ -31,7 +31,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import cli_drop_gateway as dg  # noqa: E402
 import cli_tunnel_apply as ta  # noqa: E402
 
-DOMINIKA_UUID = "7792f710-16fb-41da-b46d-1d7b1cd0f8a6"
 MAREK_UUID = "1e9555d1-4d19-4e86-8064-361506fbc2cd"
 SPINBIKE_UUID = "4093c494-b31d-4eb7-8fcb-6c5948f5d4b2"
 
@@ -152,11 +151,13 @@ class _LaneCase(unittest.TestCase):
 
 
 class TestUserLaneReassertOverlaps(_LaneCase):
-    KEY = ("subdev", "dominika")
+    # The dominika lane (the first fixture here) was retired (#1426); marek is
+    # the remaining `--user` lane on subdev.
+    KEY = ("subdev", "marek")
 
     def setUp(self):
         super().setUp()
-        self.cfg.write_text(_config(DOMINIKA_UUID, "dominika.newlevel.media"))
+        self.cfg.write_text(_config(MAREK_UUID, "marek.newlevel.media"))
         dg.write_drop_marker(self.lane.host, self.lane.port, path=self.marker)
 
     def test_edited_ingress_restarts_via_the_overlap(self):
@@ -490,8 +491,8 @@ class TestSystemLane(_LaneCase):
 
 
 class TestLaneConfigMatchesTheRenderedUnit(unittest.TestCase):
-    """The #1191 review claim: the dominika unit runs `webterm-dominika.yml` while
-    drop-gateway edits `config.yml`. REAL in code (the #889 copy-paste) — the
+    """The #1191 review claim: the (retired #1426) dominika unit ran
+    `webterm-dominika.yml` while drop-gateway edits `config.yml`. REAL in code (the #889 copy-paste) — the
     drop lane must edit the config its rendered unit runs, and that unit must
     carry the pidfile the overlap restart waits on."""
 
@@ -507,9 +508,6 @@ class TestLaneConfigMatchesTheRenderedUnit(unittest.TestCase):
         self.assertIn("--config %s run" % lane.tunnel_config, unit_text)
         self.assertIn("Environment=TUNNEL_PIDFILE=%s"
                       % ta.tunnel_pidfile(lane.tunnel_config), unit_text)
-
-    def test_dominika_lane_edits_the_config_its_unit_runs(self):
-        self._check(("subdev", "dominika"), "cli_webterm_dominika", "DOMINIKA")
 
     def test_marek_lane_edits_the_config_its_unit_runs(self):
         self._check(("subdev", "marek"), "cli_webterm_marek", "MAREK")
@@ -536,7 +534,8 @@ class TestSingleWriterOfTheLaneConfig(unittest.TestCase):
                                 "%s@%s: its webterm lane renders %s on this box "
                                 "— make that render carry the drop ingress first"
                                 % (user, node, name))
-        self.assertEqual(checked, 2, "marek + dominika are the webterm-config lanes")
+        self.assertEqual(checked, 1, "marek is the webterm-config lane (dominika "
+                                     "retired, #1426)")
 
 
 class TestOverlapUnitUser(unittest.TestCase):
