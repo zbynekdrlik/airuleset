@@ -108,14 +108,15 @@ def close_owed(owed, facts, slug, *, apply=False, gh_fn=None, guard_fn=None,
     """Close each `(number, title)` in `owed`, at most MAX_PER_RUN per call.
     `state` maps a refused number to its refusal time (not re-asked for a day).
     Returns `{"closed", "refused", "failed", "would", "no_evidence", "kept",
-    "skipped"}` number lists."""
+    "closeout", "skipped"}` number lists; `closeout` = live fix with open
+    checklist lines, the stream's own close-out work."""
     now = time.time() if now is None else now
     gh_fn = gh_fn or _default_gh
     guard_fn = guard_fn or _default_guard
     issue_fn = issue_fn or (lambda n: _default_issue(n, slug))
     state = {} if state is None else state
     out = {k: [] for k in ("closed", "refused", "failed", "would", "no_evidence",
-                           "kept", "skipped")}
+                           "kept", "closeout", "skipped")}
     body = evidence(facts, now)
     for number, _title in owed:
         if body is None or not slug:
@@ -131,7 +132,11 @@ def close_owed(owed, facts, slug, *, apply=False, gh_fn=None, guard_fn=None,
             out["skipped"].append(number)
             continue
         meta = issue_fn(number)
-        if meta is None or keep_reason(*meta):
+        why = "unreadable" if meta is None else keep_reason(*meta)
+        if why == "open checklist line":   # live fix, unticked close-out steps: stream work
+            out["closeout"].append(number)
+            continue
+        if why:
             out["kept"].append(number)
             continue
         if guard_fn("gh issue close %d -R %s -c \"evidence\"" % (number, slug)) != 0:
@@ -203,7 +208,9 @@ def run_for(root, apply):
                       ("refused", "close guard refused (not re-asked for 24 h)"),
                       ("failed", "gh close failed"),
                       ("no_evidence", "kept (no fresh PROD evidence)"),
-                      ("kept", "kept (epic or open checklist line)"),
+                      ("kept", "kept (epic, or the ticket could not be read)"),
+                      ("closeout", "CLOSE-OUT OWED: the fix is live but checklist lines are open "
+                                   "— do or verify each, tick it with evidence, then close"),
                       ("skipped", "left for the next run")):
         for n in res.get(key, []):
             lines.append("#%d %s — %s" % (n, verb, titles.get(n, "")))

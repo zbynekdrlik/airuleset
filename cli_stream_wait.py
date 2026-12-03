@@ -280,13 +280,16 @@ def _refuse(dispatchable, bounces):
 
 
 def close_owed_rows(root):
-    """#1428: close the owed C rows (fix on main and live) before idling; never
-    raises (a failure only leaves them for the next run)."""
+    """#1428: close the owed C rows (fix on main and live) before idling ->
+    `([(number, title)] close-out rows the stream must finish, report lines)`.
+    Never raises (a failure only leaves them for the next run)."""
     try:
         import cli_close_released
-        return cli_close_released.run_for(root or os.getcwd(), apply=True)[1]
+        res, lines = cli_close_released.run_for(root or os.getcwd(), apply=True)
+        titles = {int(ln.split()[0][1:]): ln for ln in lines if ln.startswith("#")}
+        return [(n, titles.get(n, "")) for n in res.get("closeout", [])], lines
     except Exception as exc:   # noqa: BLE001  # airuleset:script-ok logged, retried next run
-        return ["close-released failed: %r" % (exc,)]
+        return [], ["close-released failed: %r" % (exc,)]
 
 
 def run(args):
@@ -298,8 +301,11 @@ def run(args):
     try:
         root = check_stream_box()
         _check_bounds(interval, max_s)
-        for line in close_owed_rows(root):   # #1428: pay owed C off first
+        closeout, lines = close_owed_rows(root)   # #1428: pay owed C off first
+        for line in lines:
             print("stream-wait: " + line)
+        if closeout:   # live fixes whose close-out steps are the stream's work
+            return _refuse(["%d\tclose-out owed" % n for n, _l in closeout], [])
         dispatchable, bounces = idle_gate(root)
         if dispatchable or bounces:
             return _refuse(dispatchable, bounces)
