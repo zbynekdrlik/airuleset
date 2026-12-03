@@ -134,6 +134,33 @@ class ReviewRound1(unittest.TestCase):
         self.assertEqual(len(out["closed"]), cr.MAX_PER_RUN)
 
 
+class CloseOutOwed(unittest.TestCase):
+    """Live 3.12.: 24 of david3's 25 C rows carry open checklist lines (the fix is
+    live, the close-out steps were never ticked). Those are the stream's work:
+    stream-wait must refuse to idle and list them; epics never block it."""
+
+    def test_open_checklist_rows_are_reported_apart_from_epics(self):
+        import cli_close_released as cr
+        rec = Recorder()
+        rec.issues = {1: ("Epic: big", "x"), 2: ("Fix", "- [ ] read back")}
+        out = cr.close_owed([(1, "e"), (2, "f")], FACTS, "a/b", apply=True, gh_fn=rec.gh,
+                            guard_fn=rec.guard, issue_fn=rec.issue, state={})
+        self.assertEqual(out["kept"], [1])
+        self.assertEqual(out["closeout"], [2])
+
+    def test_stream_wait_refuses_while_close_out_is_owed(self):
+        import cli_stream_wait as sw
+        args = mock.Mock(interval=60, max=120)
+        with mock.patch.object(sw, "check_stream_box", return_value="/r"), \
+                mock.patch.object(sw, "close_owed_rows",
+                                  return_value=([(2, "Fix")], ["#2 close-out owed"])), \
+                mock.patch.object(sw, "idle_gate", return_value=(0, [])), \
+                mock.patch.object(sw, "wait_for_change") as waited:
+            rc = sw.run(args)
+        self.assertEqual(rc, 3)
+        waited.assert_not_called()
+
+
 class ParseOwed(unittest.TestCase):
     def test_list_owed_lines_parse(self):
         import cli_close_released as cr
@@ -147,7 +174,7 @@ class StreamWaitPaysOffFirst(unittest.TestCase):
         order = []
         args = mock.Mock(interval=60, max=120)
         with mock.patch.object(sw, "check_stream_box", return_value="/r"), \
-                mock.patch.object(sw, "close_owed_rows", side_effect=lambda root: order.append("close") or []), \
+                mock.patch.object(sw, "close_owed_rows", side_effect=lambda root: order.append("close") or ([], [])), \
                 mock.patch.object(sw, "idle_gate", side_effect=lambda root: order.append("gate") or (1, [])), \
                 mock.patch.object(sw, "_refuse", return_value=3):
             sw.run(args)
