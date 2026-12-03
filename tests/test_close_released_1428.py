@@ -161,6 +161,14 @@ class CloseOutOwed(unittest.TestCase):
         waited.assert_not_called()
 
 
+class InstanceName(unittest.TestCase):
+    def test_the_deploy_row_key_instance_names_the_instance(self):
+        import cli_close_released as cr
+        facts = {"ts": _time.time(), "deploy": {"ts": _time.time(), "decl": {"instances": [
+            {"instance": "slovnormal", "prod_version": "2.696.0", "main_version": "2.699.0"}]}}}
+        self.assertIn("slovnormal: PROD 2.696.0", cr.evidence(facts))
+
+
 class ParseOwed(unittest.TestCase):
     def test_list_owed_lines_parse(self):
         import cli_close_released as cr
