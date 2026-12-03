@@ -296,6 +296,12 @@ def write_artifacts(spec):
     for a lane that carries a legacy password (`retire_credential_path`) — retire it.
     Pure filesystem writes (no systemd), so the render/write path is unit-testable
     without the enable/restart plumbing."""
+    # #1359: a setup test whose gate passes on the controller wrote the REAL lane
+    # artifacts; refuse a real-home write under pytest before any byte (#1195 rule).
+    import cli_reclaim_guard
+    cli_reclaim_guard.refuse_real_paths_under_pytest(
+        "lane.write_artifacts", False, inventory=spec.inventory_path,
+        launcher=spec.launch_path)
     w.CLAUDE_DIR.mkdir(parents=True, exist_ok=True)
     spec.dash_dir.mkdir(parents=True, exist_ok=True)
     inv = w.webterm_inventory(profile=spec.profile)
