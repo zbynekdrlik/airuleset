@@ -4,6 +4,7 @@ close them (david3 C 25, owner 3.12.2026).
 """
 import subprocess
 import sys
+import time as _time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -11,7 +12,6 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import time as _time
 # The shape cli_ticket_facts.refresh() really writes (review 🔴1): deploy.decl.instances.
 FACTS = {"ts": _time.time(), "deploy": {"ts": _time.time(), "decl": {"instances": [
     {"name": "slovnormal", "configured": True, "prod_version": "19.0.2.231",
