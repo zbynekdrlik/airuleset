@@ -176,6 +176,11 @@ class FakeConnector:
 
 def _apply(fake_cf, conn, rules, provision=None, cfg=None):
     clock = _Clock()
+    if cfg is None:
+        # #1424: a per-call temp path; a shared absolute default let a stamp
+        # one test wrote (as root in CI) prove a later test's apply.
+        tmp = tempfile.mkdtemp()
+        cfg = Path(tmp, "controller-webterm.yml")
     put_hook = fake_cf.__call__
 
     def transport(method, path, body):
@@ -196,7 +201,7 @@ def _apply(fake_cf, conn, rules, provision=None, cfg=None):
         ok = rc.apply_remote_tunnel(
             _client(transport), TID, rc.remote_ingress(rules),
             provision=provision or _provision, service_name=SVC,
-            config_path=cfg or Path("/nonexistent/controller-webterm.yml"),
+            config_path=cfg,
             systemctl=conn.systemctl, sleep=clock.sleep, clock=clock.now)
     return ok, calls, err.getvalue()
 
