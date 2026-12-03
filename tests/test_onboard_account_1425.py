@@ -169,5 +169,18 @@ class ReviewRound1(unittest.TestCase):
         self.assertNotIn("?", buf.getvalue().split("remote")[0].splitlines()[-1])
 
 
+class NoGitOverride(unittest.TestCase):
+    def test_a_declared_repo_less_project_is_no_missing_repo_drift(self):
+        with TemporaryDirectory() as d:
+            drift = ob.audit_project({"name": "bazos", "path": d, "overrides": ["no-git"]},
+                                     run=Fake())
+        self.assertNotIn("missing-repo", [x["kind"] for x in drift])
+
+    def test_without_the_override_it_still_is(self):
+        with TemporaryDirectory() as d:
+            drift = ob.audit_project({"name": "x", "path": d, "overrides": []}, run=Fake())
+        self.assertIn("missing-repo", [x["kind"] for x in drift])
+
+
 if __name__ == "__main__":
     unittest.main()
