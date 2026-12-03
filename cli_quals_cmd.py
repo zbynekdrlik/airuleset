@@ -192,8 +192,8 @@ def _print_issue_rows(rows, own_stream=None, reason_fn=None, flag_numbers=None,
     for n in sorted(rows, key=lambda k: _row_sort_key(rows, k)):
         row = rows[n]
         # #1009: a merged+released row reads `released` in the action column —
-        # DONE for the stream (release/close are the gk's), surfaced so a stream
-        # misroute is visible; it is NEVER in the workable/dispatchable set (it
+        # owed C once live (#1141); the stream closes it (close-released, run by
+        # stream-wait, #1428); it is NEVER in the workable/dispatchable set (it
         # left `unhandled` via the truthy `handed=="released"`), so the picker,
         # which gates on `--count-dispatchable` (workable ∧ ¬dep-wait), can never
         # select it. Consistent with the action-column convention core-quals uses
