@@ -25,6 +25,20 @@
     "stack": "python-service"
   },
   {
+    "name": "bazos",
+    "host": "dev1",
+    "path": "/home/bazos/devel/bazos",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [
+      "no-git"
+    ],
+    "onboarded": "2026-11-23",
+    "account": "bazos",
+    "stack": "python-tooling"
+  },
+  {
     "name": "camera-box",
     "host": "dev1",
     "path": "~/devel/camera-box",
@@ -37,18 +51,64 @@
     "stack": "house"
   },
   {
-    "name": "mikrotik-nlm",
+    "name": "companion-updater",
     "host": "dev1",
-    "path": "/home/mikrotik-nlm/devel/mikrotik",
+    "path": "/home/companion-updater/devel/companion-updater",
     "branch_model": "2-branch",
     "default_branch": "main",
     "work_branch": "dev",
-    "overrides": [
-      "no-git"
-    ],
-    "onboarded": "2026-03-20",
-    "account": "mikrotik-nlm",
-    "stack": "config"
+    "overrides": [],
+    "onboarded": "2026-11-18",
+    "account": "companion-updater",
+    "stack": "house"
+  },
+  {
+    "name": "dasio",
+    "host": "dev1",
+    "path": "/home/dasio/devel/dasio",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": null,
+    "account": "dasio",
+    "stack": "house"
+  },
+  {
+    "name": "dcontroller",
+    "host": "dev1",
+    "path": "/home/dcontroller/devel/dcontroller",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-10-31",
+    "account": "dcontroller",
+    "stack": "house"
+  },
+  {
+    "name": "devbridge",
+    "host": "dev1",
+    "path": "/home/devbridge/devel/devbridge",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": null,
+    "account": "devbridge",
+    "stack": "house"
+  },
+  {
+    "name": "dstack",
+    "host": "dev1",
+    "path": "/home/dstack/devel/dstack",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": null,
+    "account": "dstack",
+    "stack": "house"
   },
   {
     "name": "dsync",
@@ -63,16 +123,16 @@
     "stack": "house"
   },
   {
-    "name": "devbridge",
+    "name": "fleet-backup",
     "host": "dev1",
-    "path": "/home/devbridge/devel/devbridge",
+    "path": "/home/fleet-backup/devel/fleet-backup",
     "branch_model": "2-branch",
     "default_branch": "main",
     "work_branch": "dev",
     "overrides": [],
     "onboarded": null,
-    "account": "devbridge",
-    "stack": "house"
+    "account": "fleet-backup",
+    "stack": "python-tooling"
   },
   {
     "name": "fohmixer",
@@ -97,6 +157,54 @@
     "onboarded": "2026-09-24",
     "account": "iemmixer",
     "stack": "house"
+  },
+  {
+    "name": "intercom",
+    "host": "dev1",
+    "path": "/home/intercom/devel/intercom",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-11-01",
+    "account": "intercom",
+    "stack": "house"
+  },
+  {
+    "name": "mikrotik-pz",
+    "host": "dev1",
+    "path": "/home/mikrotik-pz/devel/mikrotik-pz",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-11-12",
+    "account": "mikrotik-pz",
+    "stack": "config"
+  },
+  {
+    "name": "nlch-finances",
+    "host": "dev1",
+    "path": "/home/nlch-finances/devel/nlch-finances",
+    "branch_model": "2-branch",
+    "default_branch": "master",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-11-10",
+    "account": "nlch-finances",
+    "stack": "python-service"
+  },
+  {
+    "name": "obs",
+    "host": "dev1",
+    "path": "/home/obs/devel/obs",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-11-02",
+    "account": "obs",
+    "stack": "obs"
   },
   {
     "name": "obsytplayer",
@@ -173,6 +281,18 @@
     "stack": "house"
   },
   {
+    "name": "shading",
+    "host": "dev1",
+    "path": "/home/shading/devel/shading",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-11-02",
+    "account": "shading",
+    "stack": "house"
+  },
+  {
     "name": "songplayer",
     "host": "dev1",
     "path": "/home/songplayer/devel/songplayer",
@@ -185,28 +305,16 @@
     "stack": "house"
   },
   {
-    "name": "wall-bridge",
+    "name": "tuke",
     "host": "dev1",
-    "path": "/home/wall-bridge/devel/wall-bridge",
+    "path": "/home/tuke/devel/tuke",
     "branch_model": "2-branch",
     "default_branch": "main",
     "work_branch": "dev",
     "overrides": [],
-    "onboarded": null,
-    "account": "wall-bridge",
-    "stack": "house"
-  },
-  {
-    "name": "spinbike",
-    "host": "spinbike-vps",
-    "path": "~/devel/spinbike",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": null,
-    "account": "newlevel",
-    "stack": "house"
+    "onboarded": "2026-11-10",
+    "account": "tuke",
+    "stack": "python-tooling"
   },
   {
     "name": "tv-manager",
@@ -231,6 +339,42 @@
     "onboarded": "2026-06-03",
     "account": "newlevel",
     "stack": "python-service"
+  },
+  {
+    "name": "vstack",
+    "host": "dev1",
+    "path": "/home/vstack/devel/vstack",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-11-02",
+    "account": "vstack",
+    "stack": "house"
+  },
+  {
+    "name": "wall-bridge",
+    "host": "dev1",
+    "path": "/home/wall-bridge/devel/wall-bridge",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": null,
+    "account": "wall-bridge",
+    "stack": "house"
+  },
+  {
+    "name": "wall-songs",
+    "host": "dev1",
+    "path": "/home/wall-songs/devel/wall-songs",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-11-21",
+    "account": "wall-songs",
+    "stack": "house"
   },
   {
     "name": "automatizacie-montalu",
@@ -386,173 +530,29 @@
     "stack": "odoo"
   },
   {
-    "name": "dstack",
-    "host": "dev1",
-    "path": "/home/dstack/devel/dstack",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": null,
-    "account": "dstack",
-    "stack": "house"
-  },
-  {
-    "name": "dasio",
-    "host": "dev1",
-    "path": "/home/dasio/devel/dasio",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": null,
-    "account": "dasio",
-    "stack": "house"
-  },
-  {
-    "name": "dcontroller",
-    "host": "dev1",
-    "path": "/home/dcontroller/devel/dcontroller",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": "2026-10-31",
-    "account": "dcontroller",
-    "stack": "house"
-  },
-  {
-    "name": "intercom",
-    "host": "dev1",
-    "path": "/home/intercom/devel/intercom",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": "2026-11-01",
-    "account": "intercom",
-    "stack": "house"
-  },
-  {
-    "name": "obs",
-    "host": "dev1",
-    "path": "/home/obs/devel/obs",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": "2026-11-02",
-    "account": "obs",
-    "stack": "obs"
-  },
-  {
-    "name": "shading",
-    "host": "dev1",
-    "path": "/home/shading/devel/shading",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": "2026-11-02",
-    "account": "shading",
-    "stack": "house"
-  },
-  {
-    "name": "vstack",
-    "host": "dev1",
-    "path": "/home/vstack/devel/vstack",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": "2026-11-02",
-    "account": "vstack",
-    "stack": "house"
-  },
-  {
-    "name": "nlch-finances",
-    "host": "dev1",
-    "path": "/home/nlch-finances/devel/nlch-finances",
-    "branch_model": "2-branch",
-    "default_branch": "master",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": "2026-11-10",
-    "account": "nlch-finances",
-    "stack": "python-service"
-  },
-  {
-    "name": "tuke",
-    "host": "dev1",
-    "path": "/home/tuke/devel/tuke",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": "2026-11-10",
-    "account": "tuke",
-    "stack": "python-tooling"
-  },
-  {
-    "name": "mikrotik-pz",
-    "host": "dev1",
-    "path": "/home/mikrotik-pz/devel/mikrotik-pz",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": "2026-11-12",
-    "account": "mikrotik-pz",
-    "stack": "config"
-  },
-  {
-    "name": "fleet-backup",
-    "host": "dev1",
-    "path": "/home/fleet-backup/devel/fleet-backup",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": null,
-    "account": "fleet-backup",
-    "stack": "python-tooling"
-  },
-  {
-    "name": "companion-updater",
-    "host": "dev1",
-    "path": "/home/companion-updater/devel/companion-updater",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": "2026-11-18",
-    "account": "companion-updater",
-    "stack": "house"
-  },
-  {
-    "name": "wall-songs",
-    "host": "dev1",
-    "path": "/home/wall-songs/devel/wall-songs",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": "2026-11-21",
-    "account": "wall-songs",
-    "stack": "house"
-  },
-  {
-    "name": "bazos",
-    "host": "dev1",
-    "path": "/home/bazos/devel/bazos",
+    "name": "mikrotik-nlm",
+    "host": "mikrotik-nlm@dev1",
+    "path": "/home/mikrotik-nlm/devel/mikrotik",
     "branch_model": "2-branch",
     "default_branch": "main",
     "work_branch": "dev",
     "overrides": [
       "no-git"
     ],
-    "onboarded": "2026-11-23",
-    "account": "bazos",
-    "stack": "python-tooling"
+    "onboarded": "2026-03-20",
+    "account": "mikrotik-nlm",
+    "stack": "config"
+  },
+  {
+    "name": "spinbike",
+    "host": "spinbike-vps",
+    "path": "~/devel/spinbike",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": null,
+    "account": "newlevel",
+    "stack": "house"
   }
 ]
