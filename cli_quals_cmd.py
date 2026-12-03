@@ -868,6 +868,7 @@ def cmd_slice_quals(args):
     want_unhandled = getattr(args, "unhandled", False) is True   # #1066
     want_dep_wait = getattr(args, "dep_wait", False)   # #993 item 7
     want_count_dispatchable = getattr(args, "count_dispatchable", False)  # #993 item 3
+    want_list_owed = getattr(args, "list_owed", False) is True  # #1428
     want_list_dispatchable = getattr(args, "list_dispatchable", False) is True  # #1078 item 1 (#1036 Mock-truthy guard)
     want_snapshot = getattr(args, "snapshot_json", False) is True  # #1067 1d (#1036 Mock-truthy guard)
     want_conflicts = getattr(args, "conflicts", False) is True  # #1141 slice 4 (#1036)
@@ -875,7 +876,7 @@ def cmd_slice_quals(args):
     if not (want_count or want_list or want_waiting or want_ops_wait
             or want_audit or want_bounces or want_dep_wait
             or want_count_dispatchable or want_list_dispatchable
-            or want_snapshot or want_explain):
+            or want_snapshot or want_explain or want_list_owed):
         for q in quals:
             print(q)
         return
@@ -988,6 +989,10 @@ def cmd_slice_quals(args):
         return
     if want_count:
         print(__import__("cli_ticket_route").count(_b))   # I + C (ruling 2)
+        return
+    if want_list_owed:   # #1428: the owed C rows close-released closes
+        for n in sorted(_b["C"]):
+            print("%s\t%s" % (n, _b["C"][n].get("title") or ""))
         return
     if want_count_dispatchable:
         # #993 item 3: the dispatchable-candidate count (NOT --count: dep-wait

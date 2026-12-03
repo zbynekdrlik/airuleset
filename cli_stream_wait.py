@@ -279,6 +279,16 @@ def _refuse(dispatchable, bounces):
     return 3
 
 
+def close_owed_rows(root):
+    """#1428: close the owed C rows (fix on main and live) before idling; never
+    raises (a failure only leaves them for the next run)."""
+    try:
+        import cli_close_released
+        return cli_close_released.run_for(root or os.getcwd(), apply=True)[1]
+    except Exception as exc:   # noqa: BLE001  # airuleset:script-ok logged, retried next run
+        return ["close-released failed: %r" % (exc,)]
+
+
 def run(args):
     """The `stream-wait` command body -> exit code (0 changed/heartbeat,
     2 refused: a full-authority box or invalid bounds, 3 refused: work is
@@ -288,6 +298,8 @@ def run(args):
     try:
         root = check_stream_box()
         _check_bounds(interval, max_s)
+        for line in close_owed_rows(root):   # #1428: pay owed C off first
+            print("stream-wait: " + line)
         dispatchable, bounces = idle_gate(root)
         if dispatchable or bounces:
             return _refuse(dispatchable, bounces)

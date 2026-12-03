@@ -9307,6 +9307,7 @@ from cli_box_queue import (  # noqa: E402, F401  #1171: shared erp-test box FIFO
 )
 from cli_decisions import cmd_decisions, register_parser as _register_decisions_parser  # noqa: E402, F401  #1396
 from cli_measure import cmd_measure, register_parser as _register_measure_parser  # noqa: E402, F401  #1419
+from cli_close_released import cmd_close_released, register_parser as _register_close_released_parser  # noqa: E402, F401  #1428
 
 # --- #1184: per-project account policy (legacy inventory + onboarding gate) ---
 from cli_accounts import (  # noqa: E402, F401
@@ -9340,7 +9341,8 @@ def _register_leaf_parsers(sub):
     for register in (_register_stream_priority_parser, _register_box_queue_parser,
                      _register_accounts_parser, _register_project_gh_token_parser,
                      _register_question_block_parser, _register_venue_bypass_parser, _register_publish_app_parser,
-                     _register_session_shrink_parser, _register_decisions_parser, _register_measure_parser):
+                     _register_session_shrink_parser, _register_decisions_parser, _register_measure_parser,
+                     _register_close_released_parser):
         register(sub)
 
 # --- #1062 L1: managed LiteLLM model gateway CLI leaf ---
@@ -9413,6 +9415,10 @@ def _add_dispatch_flags(parser):
         help="Print the dispatchable members as `number<TAB>title` lines, OLDEST "
              "first (the SAME dispatchable_numbers set --count-dispatchable "
              "counts, #1078 item 1)")
+    parser.add_argument(
+        "--list-owed", action="store_true",
+        help="Print the owed C rows (fix on main and live: close them, #1428) as "
+             "`number<TAB>title` lines")
     parser.add_argument(
         "--snapshot-json", action="store_true",
         help="Print ONE JSON object: open_count, i_members and "
@@ -11104,6 +11110,7 @@ SUBCOMMANDS = {
     "handoff": cmd_handoff,
     "autopilot-lock": cmd_autopilot_lock,
     "box-queue": cmd_box_queue, "measure": cmd_measure,  # #1419
+    "close-released": cmd_close_released,  # #1428
     "onboard-project": cmd_onboard_project,
     "goal-inventory": cmd_goal_inventory,
     "gh-rate": cmd_gh_rate,
