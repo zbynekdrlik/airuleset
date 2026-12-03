@@ -167,13 +167,12 @@ REMOTE_HOSTS = [
         "identity": "~/.secrets/gatekeeper_access_ed25519",
     },
     {
-        # dominika -- webterm OBSERVER account (airuleset#867, 2026-09-04, owner
-        # request). NOT a dev stream: she runs ONLY the dominika webterm gateway
-        # (cli_webterm_dominika) and watches two OTHER streams (montalu5 + miva1)
-        # over loopback ssh; she works no tickets, has no Discord persona, no
-        # notify routing. Registered here so `push` reaches her account and runs
-        # `maybe_setup_webterm` (same subdev VPS, same operator gatekeeper_access
-        # identity — byte-copied authorized_keys is the go-live owner step).
+        # dominika -- former webterm OBSERVER account (airuleset#867). Her webterm
+        # lane was RETIRED (#1426, owner 3.12.2026: never used); the OS account
+        # stays until the owner approves deleting it. Kept here so `push` keeps
+        # managing its authorized_keys (webterm-only: push + owner keys, no lane
+        # key) and the observer exclusions keep it inert (no tmux/Claude, no
+        # soniox, no stream sweeps). No drop lane: nothing runs there.
         # Classified reduced `fork-no-merge` (the LEAST-privilege profile) in
         # AUTHORITY_BY_USER below, NEVER full: an observe-only account must never
         # merge/deploy/close (see that row).
@@ -182,6 +181,7 @@ REMOTE_HOSTS = [
         "user": "dominika",
         "repo_path": "~/devel/airuleset",
         "identity": "~/.secrets/gatekeeper_access_ed25519",
+        "drop": {"disabled": "#1426: webterm lane retired, no Claude runs here"},
     },
     {
         # miva1 -- 5th sub-dev stream, phase-1 isolated, on the same subdev

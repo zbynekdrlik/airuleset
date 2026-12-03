@@ -198,45 +198,5 @@ class TestMarekRenderedInventory(unittest.TestCase):
             self.assertEqual(inv, expected)
 
 
-class TestDominikaRenderedInventory(unittest.TestCase):
-    """The dominika lane artifact must be dominika_inventory()."""
-
-    def _isolate(self, stack, tmp):
-        base = Path(tmp)
-        claude = base / ".claude"
-        import cli_webterm_dominika as dn
-        stack.enter_context(m.patch.object(w, "CLAUDE_DIR", claude))
-        stack.enter_context(m.patch.object(
-            dn, "WEBTERM_DOMINIKA_INVENTORY_PATH",
-            claude / "webterm-dominika-inventory.json"))
-        stack.enter_context(m.patch.object(
-            dn, "WEBTERM_DOMINIKA_DASH_DIR",
-            claude / "webterm-dominika-dash"))
-        stack.enter_context(m.patch.object(
-            dn, "WEBTERM_DOMINIKA_DASH_INDEX",
-            claude / "webterm-dominika-dash" / "index.html"))
-        stack.enter_context(m.patch.object(
-            dn, "WEBTERM_DOMINIKA_LAUNCH_PATH",
-            claude / "airuleset-webterm-dominika-ttyd.sh"))
-        stack.enter_context(m.patch.object(
-            dn, "WEBTERM_DOMINIKA_SERVICE_DEST",
-            base / "systemd" / "webterm-dominika-ttyd.service"))
-        stack.enter_context(m.patch.object(
-            dn, "WEBTERM_DOMINIKA_GATEWAY_SERVICE_DEST",
-            base / "systemd" / "webterm-dominika-gateway.service"))
-        return claude
-
-    def test_rendered_inventory_matches_dominika_inventory(self):
-        import cli_webterm_dominika as dn
-        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as st:
-            claude = self._isolate(st, tmp)
-            dn._write_dominika_artifacts()
-            inv = json.loads(
-                (claude / "webterm-dominika-inventory.json")
-                .read_text(encoding="utf-8"))
-            expected = p.dominika_inventory()
-            self.assertEqual(inv, expected)
-
-
 if __name__ == "__main__":
     unittest.main()

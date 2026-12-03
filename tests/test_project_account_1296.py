@@ -30,7 +30,7 @@ class TestTukeAccount(unittest.TestCase):
             sess = self.spec["webterm_sessions"][human]
             self.assertEqual(sess["start_dir_chain"], ["devel/tuke"])
             self.assertIn("tuke", w.WEBTERM_DASHBOARD_TABS[human])
-        for human in ("david", "dominika", "timo"):
+        for human in sorted(set(w.WEBTERM_DASHBOARD_TABS) - {"zbynek", "marek"}):
             self.assertNotIn("tuke", w.WEBTERM_DASHBOARD_TABS[human])
         for inv in (profiles.marek_inventory(), profiles.zbynek_inventory()):
             self.assertIn("tuke", [e["id"] for e in inv])

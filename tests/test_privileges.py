@@ -625,8 +625,8 @@ class TestControllerWebtermPrivileges870(unittest.TestCase):
     def test_webterm_zbynek_registered(self):
         self.assertIn("webterm_zbynek_ed25519", self.names)
 
-    def test_webterm_dominika_registered(self):
-        self.assertIn("webterm_dominika_ed25519", self.names)
+    def test_webterm_dominika_retired(self):  # #1426
+        self.assertNotIn("webterm_dominika_ed25519", self.names)
 
     def test_webterm_marek_registered(self):
         self.assertIn("webterm_marek_ed25519", self.names)

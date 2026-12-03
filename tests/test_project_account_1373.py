@@ -120,7 +120,7 @@ class TestRestreamerAccount(unittest.TestCase):
                              ["devel/restreamer"])
             tabs = w.WEBTERM_DASHBOARD_TABS[human]
             self.assertEqual(tabs.index(ACCT), tabs.index("companion-updater") + 1)
-        for human in ("david", "dominika", "timo"):
+        for human in sorted(set(w.WEBTERM_DASHBOARD_TABS) - {"zbynek", "marek"}):
             self.assertNotIn(ACCT, w.WEBTERM_DASHBOARD_TABS[human])
         for inv in (profiles.marek_inventory(), profiles.zbynek_inventory()):
             (entry,) = [e for e in inv if e["id"] == ACCT]

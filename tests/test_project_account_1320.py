@@ -93,7 +93,7 @@ class TestDevbridgeAccount(unittest.TestCase):
             sess = self.spec["webterm_sessions"][human]
             self.assertEqual(sess["start_dir_chain"], ["devel/devbridge"])
             self.assertIn(ACCT, w.WEBTERM_DASHBOARD_TABS[human])
-        for human in ("david", "dominika", "timo"):
+        for human in sorted(set(w.WEBTERM_DASHBOARD_TABS) - {"zbynek", "marek"}):
             self.assertNotIn(ACCT, w.WEBTERM_DASHBOARD_TABS[human])
         for inv in (profiles.marek_inventory(), profiles.zbynek_inventory()):
             (entry,) = [e for e in inv if e["id"] == ACCT]

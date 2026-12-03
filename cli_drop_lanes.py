@@ -385,7 +385,7 @@ def generated_access_specs(lanes, existing_specs, owner_emails,
     ``allowed_emails`` = the owner-only include (decision 5787094428). The name is
     ``"drop — <stem>"``, the host with its ``drop-`` prefix and ``.newlevel.media``
     suffix stripped. A lane already covered by ``existing_specs`` is SKIPPED, so
-    the hand-authored specs (gk, david1, david2-4, dominika) stay authoritative
+    the hand-authored specs (gk, david1, david2-4) stay authoritative
     and byte-identical — the caller merges this dict UNDER them.
 
     Each spec owns a fresh ``allowed_emails`` list (never a shared reference).

@@ -158,9 +158,6 @@ class TestDropLaneFiledropPort(unittest.TestCase):
             lane = dg.DROP_LANES[("subdev", user)]
             self.assertEqual(lane.filedrop_port, port, user)
 
-    def test_dominika_measured(self):
-        self.assertEqual(dg.DROP_LANES[("subdev", "dominika")].filedrop_port, 8804)
-
     def test_marek_none(self):
         self.assertIsNone(dg.DROP_LANES[("subdev", "marek")].filedrop_port)
 

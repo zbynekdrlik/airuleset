@@ -97,6 +97,20 @@ class TestRetiredLanesStayGone(unittest.TestCase):
                 self.assertNotIn(gone, app["allowed_emails"], app["hostname"])
 
 
+class TestRemainingLanesConsistent(unittest.TestCase):
+    """The generic invariants the deleted test_webterm_f4c_dominika_flip.py
+    carried, kept for the lanes that remain."""
+
+    def test_every_lane_has_access_app_module_and_valid_host(self):
+        human_to_access = {"zbynek": "owner"}
+        for human, host in p.LANE_HOST.items():
+            self.assertIn(human_to_access.get(human, human),
+                          access.WEBTERM_ACCESS_APPS, human)
+            self.assertIn(human, w._HUMAN_TO_MODULE, human)
+            self.assertIn(host, {"controller", "subdev", "dev1"}, human)
+        self.assertEqual(set(p.LANE_HOST), {"zbynek", "david", "marek"})
+
+
 class TestDominikaAccountStaysInert(unittest.TestCase):
     """The account is out of scope: declared, least-privilege, no lane key."""
 

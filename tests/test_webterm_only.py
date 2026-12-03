@@ -597,16 +597,6 @@ class TestGoLiveGrepGate(unittest.TestCase):
         # Should not instruct adding personal keys like grena@
         self.assertNotIn("grena@", content)
 
-    def test_dominika_go_live_no_personal_key(self):
-        path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "cli_webterm_dominika.py",
-        )
-        if not os.path.exists(path):
-            self.skipTest("cli_webterm_dominika.py not found")
-        with open(path) as f:
-            content = f.read()
-        self.assertNotIn("grena@", content)
 
 
 # ---------------------------------------------------------------------------
@@ -867,7 +857,8 @@ class TestOptionsAwareParser870(unittest.TestCase):
 class TestControllerLanePubkeys(unittest.TestCase):
     """#870 F4b: the WEBTERM_CONTROLLER_LANE_PUBKEYS table is filled."""
 
-    EXPECTED_HUMANS = {"zbynek", "david", "marek", "dominika", "timo"}
+    # dominika + timo lane keys left with their lanes (#1426)
+    EXPECTED_HUMANS = {"zbynek", "david", "marek"}
 
     def test_all_four_humans_present(self):
         self.assertEqual(
@@ -907,18 +898,6 @@ class TestControllerLanePubkeys(unittest.TestCase):
         key = cli_webterm_only.WEBTERM_CONTROLLER_LANE_PUBKEYS["marek"]
         expected_fp = "SHA256:sGQ59MJvk+nKDHV6JmMnh/zVKrSYls/tqTOiG+UpgRE"
         self._check_fingerprint(key, expected_fp, "marek")
-
-    def test_dominika_fingerprint(self):
-        """Drift-lock: the dominika key blob fingerprint."""
-        key = cli_webterm_only.WEBTERM_CONTROLLER_LANE_PUBKEYS["dominika"]
-        expected_fp = "SHA256:elzSSqiSK4GOpeI0ifLkYLRL6Ou56F8TCHe/sA4yWdU"
-        self._check_fingerprint(key, expected_fp, "dominika")
-
-    def test_timo_fingerprint(self):
-        """Drift-lock: the timo key blob fingerprint (#1183)."""
-        key = cli_webterm_only.WEBTERM_CONTROLLER_LANE_PUBKEYS["timo"]
-        expected_fp = "SHA256:FRyNQAyHQGJXCCVtBftSfpGX89gxgjE9pFKLmxeRvCg"
-        self._check_fingerprint(key, expected_fp, "timo")
 
     def _check_fingerprint(self, key, expected_fp, human):
         try:
@@ -971,12 +950,10 @@ class TestControllerLaneKeyDesiredSet(unittest.TestCase):
         blobs = {cli_webterm_only._key_blob(k) for k in keys}
         self.assertIn(david_ctrl_blob, blobs)
 
-    def test_dominika_gets_controller_lane_key(self):
+    def test_dominika_gets_no_controller_lane_key(self):
+        # her lane is retired (#1426): no forced-command line at all
         keys = cli_webterm_only.desired_keys_for_user("dominika")
-        dom_ctrl_blob = cli_webterm_only._key_blob(
-            cli_webterm_only.WEBTERM_CONTROLLER_LANE_PUBKEYS["dominika"])
-        blobs = {cli_webterm_only._key_blob(k) for k in keys}
-        self.assertIn(dom_ctrl_blob, blobs)
+        self.assertFalse([k for k in keys if "command=" in k])
 
     def test_controller_key_has_restrict_pty_command(self):
         """The controller lane key line must carry restrict,pty,command=..."""
@@ -1023,12 +1000,11 @@ class TestControllerLaneKeyDesiredSet(unittest.TestCase):
         self.assertEqual(len(keys), expected)
 
     def test_dominika_total_key_count(self):
-        """dominika gets fleet(2) + owner(2) + controller(1) = 5."""
+        """dominika gets fleet + owner keys only (her lane retired, #1426)."""
         keys = cli_webterm_only.desired_keys_for_user("dominika")
         from cli_owner_keys import OWNER_PUBKEYS
         expected = (len(cli_webterm_only.FLEET_PUSH_PUBKEYS)
-                    + len(OWNER_PUBKEYS)
-                    + 1)  # controller dominika lane key
+                    + len(OWNER_PUBKEYS))
         self.assertEqual(len(keys), expected)
 
     def test_dominika_does_not_get_david_controller_key(self):
@@ -1056,7 +1032,7 @@ class TestControllerLaneKeyDesiredSet(unittest.TestCase):
         """_webterm_only_user_to_human maps correctly."""
         self.assertEqual(cli_webterm_only._webterm_only_user_to_human("david1"), "david")
         self.assertEqual(cli_webterm_only._webterm_only_user_to_human("david4"), "david")
-        self.assertEqual(cli_webterm_only._webterm_only_user_to_human("dominika"), "dominika")
+        self.assertIsNone(cli_webterm_only._webterm_only_user_to_human("dominika"))
         self.assertIsNone(cli_webterm_only._webterm_only_user_to_human("montalu1"))
         self.assertIsNone(cli_webterm_only._webterm_only_user_to_human("zbynek"))
 

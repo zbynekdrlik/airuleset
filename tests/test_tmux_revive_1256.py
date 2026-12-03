@@ -266,8 +266,7 @@ class HumanSessionRegistry(unittest.TestCase):
                                     prof.CODEX_PREFERRED}))
 
     def test_every_preferred_is_an_account_or_a_registered_human(self):
-        profiles = [prof.OWNER, prof.DAVID, prof.MAREK, prof.DOMINIKA,
-                    prof.TIMO]
+        profiles = [prof.OWNER, prof.DAVID, prof.MAREK]   # #1426 retired two
         for profile in profiles:
             for e in prof.profile_inventory(profile, []):
                 pref = e.get("preferred")

@@ -240,19 +240,19 @@ class TestControllerRenderShape(_TempCache):
     first, then the drop lanes, the service routes, claudy, the catch-all."""
 
     def test_the_render_keeps_every_rule_family_in_order(self):
-        import cli_webterm_timo as timo
+        import cli_webterm_zbynek as zbynek   # timo retired (#1426)
         configs = []
 
         def capture(*a, **k):
             configs.append(a[3])
             return True
 
-        with mock.patch.object(w.profiles, "LANE_HOST", {"timo": "controller"}), \
+        with mock.patch.object(w.profiles, "LANE_HOST", {"zbynek": "controller"}), \
                 mock.patch.object(tun, "_provision_managed_tunnel", side_effect=capture):
             _ct().apply_tunnel(_ct().hosted_lanes())
         cfg = configs[0]
         # whole `hostname:` lines: drop-dev1-fleet-backup contains backup.newlevel.media
-        order = ["hostname: " + h for h in (timo._spec().tunnel_hostname, "drop-gk.newlevel.media",
+        order = ["hostname: " + h for h in (zbynek._spec().tunnel_hostname, "drop-gk.newlevel.media",
                  "backup.newlevel.media", "claudy.newlevel.media")] + ["service: http_status:404"]
         idx = [cfg.index(x) for x in order]
         self.assertEqual(idx, sorted(idx), cfg)

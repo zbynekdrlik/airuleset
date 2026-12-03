@@ -26,7 +26,6 @@ import cli_drop_lanes  # noqa: E402
 import cli_quals  # noqa: E402
 import cli_webterm  # noqa: E402
 import cli_webterm_only  # noqa: E402
-import cli_webterm_profiles  # noqa: E402
 import notify  # noqa: E402
 
 MONTALU = re.compile(r"^montalu\d*$")
@@ -64,10 +63,10 @@ class TestAccountRowsGone(unittest.TestCase):
         self.assertFalse([k for k in cli_drop_lanes._GENERATED_DROP_PORTS
                           if MONTALU.match(k[1])])
 
-    def test_no_dominika_montalu5_tab(self):
-        ids = [e["id"] for e in cli_webterm_profiles.dominika_inventory()]
-        self.assertNotIn("montalu5-subdev", ids)
-        self.assertEqual(cli_webterm.WEBTERM_DASHBOARD_TABS["dominika"], ["miva1-subdev"])
+    def test_no_montalu5_tab_anywhere(self):
+        # dominika's montalu5 observe tab left first; her whole lane followed (#1426)
+        for human, tabs in cli_webterm.WEBTERM_DASHBOARD_TABS.items():
+            self.assertNotIn("montalu5-subdev", tabs, human)
 
     def test_no_stream_priority_row(self):
         data = json.loads((ROOT / "stream-priority.json").read_text(encoding="utf-8"))

@@ -54,28 +54,6 @@ class TestControllerHostedInventoryNoLoopback(_BoxClassPinned):
         return [e for e in inventory
                 if e["id"].endswith("-subdev") and not e.get("local")]
 
-    def test_dominika_controller_no_loopback(self):
-        """dominika is LIVE on controller — no entry should have 127.0.0.1."""
-        self.assertEqual(p.LANE_HOST["dominika"], "controller")
-        inv = p.dominika_inventory()
-        subdev = self._subdev_entries(inv)
-        self.assertTrue(len(subdev) > 0, "no subdev entries in dominika inv")
-        for entry in subdev:
-            self.assertNotEqual(
-                entry["host"], p.SUBDEV_LOCAL,
-                "dominika entry %r still uses loopback on controller"
-                % entry["id"])
-
-    def test_dominika_entries_use_tailscale_ip(self):
-        """dominika's subdev entries must carry the subdev tailscale IP."""
-        inv = p.dominika_inventory()
-        subdev = self._subdev_entries(inv)
-        for entry in subdev:
-            self.assertEqual(
-                entry["host"], p.SUBDEV_TAILSCALE_HOST,
-                "dominika entry %r host is %r, expected %r"
-                % (entry["id"], entry["host"], p.SUBDEV_TAILSCALE_HOST))
-
     def test_david_controller_no_loopback(self):
         """david's loopback entries must use tailscale IP when on controller."""
         with m.patch.dict(p.LANE_HOST, {"david": "controller"}):

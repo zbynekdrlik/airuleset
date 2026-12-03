@@ -45,7 +45,7 @@ class LaneTtyd(unittest.TestCase):
         return lane.render_ttyd_unit(importlib.import_module(mod_name)._spec())
 
     def test_remote_only_lanes_carry_it(self):
-        for mod in ("cli_webterm_david", "cli_webterm_dominika", "cli_webterm_timo"):
+        for mod in ("cli_webterm_david",):   # dominika + timo retired, #1426
             with self.subTest(mod=mod):
                 self.assertIn("NoNewPrivileges=yes", _service_section(self._unit(mod)))
 

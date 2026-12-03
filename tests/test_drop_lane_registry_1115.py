@@ -57,10 +57,6 @@ _SEED_SNAPSHOT = {
         host="drop-subdev-marek.newlevel.media", port=8874, access=False,
         topology="local", origin_host=None, filedrop_port=None,
         tunnel_system_unit=False, gateway_account="marek"),
-    ("subdev", "dominika"): dict(
-        host="drop-subdev-dominika.newlevel.media", port=8875, access=True,
-        topology="local", origin_host=None, filedrop_port=8804,
-        tunnel_system_unit=False, gateway_account="dominika"),
     ("odoo-gatekeeper", "gatekeeper"): dict(
         host="drop-gk.newlevel.media", port=8876, access=True,
         topology="controller", origin_host="100.90.94.41", filedrop_port=8788,

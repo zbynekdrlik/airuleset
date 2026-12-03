@@ -107,27 +107,8 @@ WEBTERM_ACCESS_APPS = {
         "allowed_emails": ["drlik.marek@gmail.com"],
         "session_duration": "720h",
     },
-    # dominika.newlevel.media — the FOURTH webterm gateway (#867 scope-add
-    # 2026-09-04, owner request: "pridat noveho webterm uzivatela dominika, email
-    # nika.sarikova@gmail.com"). The e-mail is owner-PROVIDED verbatim in the
-    # ticket; deny-by-default: this list IS the whole authorization, so a wrong
-    # address only locks dominika out (the safe direction). Adding another person
-    # is one more e-mail + `webterm-access --apply`.
-    "dominika": {
-        "hostname": "dominika.newlevel.media",
-        "name": "webterm — dominika",
-        "allowed_emails": ["nika.sarikova@gmail.com"],   # owner-provided, #867
-        "session_duration": "720h",
-    },
-    # timo.newlevel.media — the FIFTH webterm gateway (#1183, owner request
-    # 2026-09-29, e-mail owner-provided verbatim). Timo is webterm-only: this
-    # allow-list IS his whole authorization (one tab: fohmixer@dev1).
-    "timo": {
-        "hostname": "timo.newlevel.media",
-        "name": "webterm — timo",
-        "allowed_emails": ["timotej.kam@gmail.com"],   # owner-provided, #1183
-        "session_duration": "720h",
-    },
+    # dominika.newlevel.media and timo.newlevel.media were RETIRED (#1426, owner
+    # 3.12.2026: never used); their Access apps are deleted live, not by a reconcile.
     # claudy.newlevel.media — the claudy dashboard public hostname (#983,
     # owner request 2026-09-10: "pristup na web claudy ... chraneny cloudflare
     # prihlasenim cez email ... marek a zbynek"). Origin is the controller's

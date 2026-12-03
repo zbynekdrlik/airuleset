@@ -16,8 +16,7 @@ import cli_fleet
 import cli_webterm_access as wa
 import cli_webterm_profiles as wp
 
-PROFILES = {"david": wp.david_inventory, "marek": wp.marek_inventory,
-            "dominika": wp.dominika_inventory}
+PROFILES = {"david": wp.david_inventory, "marek": wp.marek_inventory}
 
 
 def _lane_host_for(user, host):

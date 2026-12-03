@@ -3,8 +3,8 @@
 The public per-developer gateway for `david.newlevel.media`, provisioned on the
 subdev VPS as the `david1` account. #665: this module is now THIN — the render +
 setup skeleton lives in the shared parameterized provisioner `cli_webterm_lane`
-(one engine for david + dominika + any future developer; marek decommissioned
-#882); here only david's per-user
+(one engine for david + marek + any future developer; dominika retired #1426,
+marek stream decommissioned #882); here only david's per-user
 constants (the source of truth tests patch) + a `_spec()` factory + public-API
 wrappers delegating to that engine.
 

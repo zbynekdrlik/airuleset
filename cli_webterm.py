@@ -238,8 +238,6 @@ def webterm_inventory(profile=profiles.OWNER):
     missing or frozen account (the leaves never read REMOTE_HOSTS)."""
     leaves = {profiles.DAVID: profiles.david_inventory,
               profiles.MAREK: profiles.marek_inventory,
-              profiles.DOMINIKA: profiles.dominika_inventory,
-              profiles.TIMO: profiles.timo_inventory,
               profiles.OWNER: profiles.zbynek_inventory}
     if profile in leaves:
         return without_unreachable(leaves[profile]())
@@ -745,17 +743,6 @@ WEBTERM_DASHBOARD_TABS = {
     # for "david" would filter to -- exercised by the tests).
     "david": ["david1-subdev", "david2-subdev", "david3-subdev", "david4-subdev",
               "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev"],  # #1341
-    # dominika.newlevel.media -- dominika's OBSERVE set (owner request 2026-09-04,
-    # #867): ONE tab, miva1 (miva); her montalu5 tab left with the deleted
-    # account (#1306). The id is the DOMINIKA LANE inventory id
-    # (cli_webterm_profiles.dominika_inventory), which her lane render consumes via
-    # LaneSpec.dashboard_human="dominika" (order + exclusivity). It is an OBSERVE
-    # tab (loopback ssh into miva1's own tmux group via the dedicated dominika
-    # key) — no local attach, no other stream, no owner-realm box.
-    "dominika": ["miva1-subdev"],
-    # timo.newlevel.media -- #1183 (owner 2026-09-29): ONE tab, the fohmixer@dev1
-    # project account; fohmixer is also on the owner's and marek's lists (#1184).
-    "timo": ["fohmixer"],
 }
 
 
@@ -1772,8 +1759,6 @@ _HUMAN_TO_MODULE = {
     "zbynek": "cli_webterm_zbynek",
     "david": "cli_webterm_david",
     "marek": "cli_webterm_marek",
-    "dominika": "cli_webterm_dominika",
-    "timo": "cli_webterm_timo",
 }
 
 
@@ -1821,10 +1806,10 @@ def maybe_setup_webterm():
     """Install-time entry point (cmd_install). Dispatches by box profile AND the
     install account: controller (as airuleset) -> per-lane provisioning + shared
     tunnel; dev1 -> owner gateway (unchanged); subdev + the `marek` account ->
-    the marek developer gateway; subdev + the `dominika` account -> the dominika
-    observer gateway (#867); subdev (its own account david1, or the default) ->
-    the david developer gateway. subdev is a MULTI-developer box (#612 marek
-    scope-add, #867 dominika) — david, marek and dominika each run their OWN
+    the marek developer gateway; subdev (its own account david1, or the default) ->
+    the david developer gateway (the #867 dominika observer gateway was retired,
+    #1426). subdev is a MULTI-developer box (#612 marek
+    scope-add) — david and marek each run their OWN
     gateway as their OWN account, so the install-as-account selects which one
     this run provisions. Each provisioner is ALSO prerequisite-gated on its own
     account (a safe no-op otherwise), so a non-matching account never touches
@@ -1845,9 +1830,6 @@ def maybe_setup_webterm():
     if prof == profiles.MAREK:
         import cli_webterm_marek
         return cli_webterm_marek.setup_webterm_marek_service()
-    if prof == profiles.DOMINIKA:
-        import cli_webterm_dominika
-        return cli_webterm_dominika.setup_webterm_dominika_service()
     return False
 
 

@@ -9,7 +9,7 @@ Covers the design acceptance (a)-(d):
   (a) the declaration validator (unknown host / sudo without a reason / reach
       outside the fleet all FAIL; the shipped table is clean);
   (b) the rendered fohmixer bootstrap: user creation, NO sudoers, the repo
-      clone, the tmux session, forced-command lines for zbynek/marek/timo, and
+      clone, the tmux session, forced-command lines for zbynek/marek, and
       nothing but the fleet push + owner keys unrestricted;
   (c) onboard-project REFUSES a newlevel-owned target unless --legacy-ok;
   (d) every registry row carries `account`; `accounts status` lists the legacy
@@ -37,16 +37,6 @@ import cli_webterm_only as wo  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 REGISTRY = ROOT / "projects-registry.json"
-
-# A syntactically valid, obviously-fake ed25519 pubkey used ONLY to exercise the
-# timo forced-command line before the real key is minted at go-live.
-_FAKE_TIMO_PUBKEY = "ssh-ed25519 " + "AAAA" + "X" * 64 + " webterm-timo-controller"
-
-
-def _with_timo_key():
-    return mock.patch.dict(wo.WEBTERM_CONTROLLER_LANE_PUBKEYS,
-                           {"timo": _FAKE_TIMO_PUBKEY})
-
 
 def _valid_spec(**over):
     spec = {
@@ -193,7 +183,7 @@ class TestDeclarationValidator(unittest.TestCase):
             "cloudflare-fohmixer-access-audit", "cloudflared-fohmixer-token",
             "cloudflare-fohmixer-acme-dns", "cloudflare-fohmixer-setup"])
         self.assertEqual(set(spec["webterm_sessions"]),
-                         {"zbynek", "marek", "timo"})
+                         {"zbynek", "marek"})   # the timo lane retired, #1426
         for human, sess in spec["webterm_sessions"].items():
             # ONE shared project session (owner: people share the project's
             # session, never a per-person account/session)
@@ -210,9 +200,8 @@ class TestDeclarationValidator(unittest.TestCase):
 class TestFohmixerRender(unittest.TestCase):
 
     def setUp(self):
-        with _with_timo_key():
-            self.script = bootstrap.render_root_bootstrap("fohmixer")
-            self.keys = bootstrap.desired_keys_for_service_account("fohmixer")
+        self.script = bootstrap.render_root_bootstrap("fohmixer")
+        self.keys = bootstrap.desired_keys_for_service_account("fohmixer")
 
     def test_valid_bash(self):
         r = subprocess.run(["bash", "-n"], input=self.script,
@@ -282,8 +271,7 @@ class TestFohmixerRender(unittest.TestCase):
         lanes = [k for k in self.keys if k.startswith("restrict,pty,command=")]
         comments = {k.split()[-1] for k in lanes}
         self.assertEqual(comments, {"webterm-zbynek-controller",
-                                    "webterm-marek-controller",
-                                    "webterm-timo-controller"})
+                                    "webterm-marek-controller"})
 
     def test_forced_command_only_attaches_the_project_tmux_session(self):
         from cli_webterm import _remote_command
@@ -305,14 +293,14 @@ class TestFohmixerRender(unittest.TestCase):
 
     def test_render_refuses_a_declared_human_without_a_key(self):
         # a declared human whose controller key is missing makes the render
-        # FAIL LOUD instead of silently dropping his tab (timo's key was
-        # minted at the #1183 go-live, so remove it for this check)
+        # FAIL LOUD instead of silently dropping his tab (marek's key is
+        # removed for this check)
         keys = dict(wo.WEBTERM_CONTROLLER_LANE_PUBKEYS)
-        keys.pop("timo", None)
+        keys.pop("marek", None)
         with mock.patch.dict(wo.WEBTERM_CONTROLLER_LANE_PUBKEYS, keys, clear=True), \
                 self.assertRaises(ValueError) as cm:
             bootstrap.render_root_bootstrap("fohmixer")
-        self.assertIn("timo", str(cm.exception))
+        self.assertIn("marek", str(cm.exception))
 
 
 class TestSudoRender(unittest.TestCase):

@@ -97,7 +97,7 @@ class DropLane:
     config path + restart unit), and whether Cloudflare Access fronts it.
 
     `access=True` = double protection Access+token (external-dev accounts:
-    david, dominika); `access=False` = token-only TLS (owner/trusted accounts).
+    david); `access=False` = token-only TLS (owner/trusted accounts).
     EXCEPTION (#1111): the owner's own gk secret-pickup box deliberately runs
     `access=True` (owner identity as the sole Access include) — defense-in-depth
     for a credential-delivery/intake box is strictly stricter than token-only,
@@ -157,9 +157,9 @@ class DropLane:
 #
 # TUNNEL TOPOLOGY on subdev: david1-4 ride the CONTROLLER tunnel (f85ea304,
 # #931 — the old per-box david tunnel 1564fe31 was RETIRED in #870's
-# controller consolidation), marek rides the marek tunnel (1e9555d1),
-# dominika rides the dominika tunnel (7792f710). montalu1-8 and miva1 ride
-# the controller tunnel (provisioned at go-live). The controller tunnel is
+# controller consolidation), marek rides the marek tunnel (1e9555d1). The
+# dominika lane and its tunnel (7792f710) were retired (#1426); her account
+# carries `drop.disabled`. miva1 rides the controller tunnel. The controller tunnel is
 # managed on the controller box (airuleset@100.101.214.103).
 #
 # The controller tunnel UUID is duplicated here (vs cli_webterm.py's
@@ -174,7 +174,7 @@ _GK_TAILSCALE = "100.90.94.41"
 
 # #1115: the HAND-AUTHORED seed lanes. These carry the irregular, grandfathered
 # facts a pure derivation cannot reproduce (`drop-david`/`drop-spinbike`/`drop-gk`
-# hostnames, the marek/dominika/spinbike local tunnels, the measured filedrop
+# hostnames, the marek/spinbike local tunnels, the measured filedrop
 # ports), so `build_drop_lanes()` preserves every one of them BYTE-FOR-BYTE and
 # only GENERATES the fleet accounts that have no seed. The public `DROP_LANES`
 # below is `build_drop_lanes(cli_fleet.REMOTE_HOSTS)`.
@@ -232,16 +232,6 @@ _SEED_DROP_LANES = {
         tunnel_service="webterm-marek-tunnel.service",
         tunnel_system_unit=False, access=False,
         gateway_account="marek"),
-
-    # --- subdev / dominika tunnel (config = the one its unit runs, #1191) ---
-    ("subdev", "dominika"): DropLane(
-        host="drop-subdev-dominika.newlevel.media", port=8875,
-        tunnel_uuid="7792f710-16fb-41da-b46d-1d7b1cd0f8a6",
-        tunnel_config=_CFDIR / "webterm-dominika.yml",
-        tunnel_service="webterm-dominika-tunnel.service",
-        tunnel_system_unit=False, access=True,
-        gateway_account="dominika",
-        filedrop_port=8804),  # measured 22.9.2026 (uid-derived, no drift)
 
     # --- gatekeeper box (controller-ingress topology, #1111) ---
     # The owner's daily secret-pickup box joins the controller multi-ingress
@@ -304,13 +294,6 @@ DROP_ACCESS_APPS = {
         "allowed_emails": ["david@grena.sk", "drlik.zbynek@gmail.com"],
         "session_duration": DROP_ACCESS_SESSION,
     },
-    "drop-subdev-dominika.newlevel.media": {
-        "hostname": "drop-subdev-dominika.newlevel.media",
-        "name": "drop — dominika",
-        "allowed_emails": ["nika.sarikova@gmail.com", "dominika@grena.sk",
-                           "drlik.zbynek@gmail.com"],
-        "session_duration": DROP_ACCESS_SESSION,
-    },
     # #1111: gk is the owner's own box — the Access include is the owner
     # identity ALONE (the same owner email the owner-facing lanes carry).
     DROP_HOST_GK: {
@@ -342,9 +325,7 @@ def _webterm_readers():
     import cli_webterm_profiles as _wp
     return [(_wa.WEBTERM_ACCESS_APPS[name]["allowed_emails"], inv())
             for name, inv in (("david", _wp.david_inventory),
-                              ("marek", _wp.marek_inventory),
-                              ("dominika", _wp.dominika_inventory),
-                              ("timo", _wp.timo_inventory))
+                              ("marek", _wp.marek_inventory))
             if name in _wo.WEBTERM_CONTROLLER_LANE_PUBKEYS]
 
 
@@ -723,7 +704,7 @@ def cmd_drop_gateway(args):
     every existing entry), reconcile Access apps, restart the tunnel, then write
     the go-live marker. DNS (flat CNAMEs) is a manual runbook step.
 
-    On subdev, three different tunnels exist (david/marek/dominika), so each
+    On subdev, more than one tunnel can exist (marek's local one), so each
     gateway account runs `--apply` for its OWN tunnel only.
 
     Injectable for offline tests: `run` (systemctl), `marker_path`, `nodename`.
