@@ -59,7 +59,7 @@ class Declaration(unittest.TestCase):
             self.assertEqual(self.spec[key], value, key)
 
     def test_repo_secrets_and_project(self):
-        self.assertEqual(self.spec["repo"], "zbynekdrlik/network")
+        self.assertEqual(self.spec["repo"], "zbynekdrlik/mikrotik-nlm")   # #1425: own private repo
         self.assertIs(self.spec["github_app"], True)
         self.assertEqual(self.spec["repo_secrets"], [])
         self.assertEqual(self.spec["secrets"], ["pp-mikrotik-ro"])
