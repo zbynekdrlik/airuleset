@@ -565,7 +565,8 @@ class TestPollWiring(unittest.TestCase):
             return (ok, "started" if ok else "systemd-run absent")
         with mock.patch("watchdog.disk_guard_cargo_sweep._snapshot", return_value=IDLE), \
                 mock.patch.object(tc, "cap_bytes", return_value=1), \
-                mock.patch.object(tc, "_launch", side_effect=launch):
+                mock.patch.object(tc, "_launch", side_effect=launch), \
+                mock.patch.object(tc.os, "geteuid", return_value=1000):   # #1424: CI runs as root
             return dg.run_disk_guard(
                 now=now, home=home, dry_run=False,
                 statvfs_fn=lambda _m: types.SimpleNamespace(
@@ -691,7 +692,8 @@ class TestPollWiring(unittest.TestCase):
             with mock.patch("watchdog.disk_guard_cargo_sweep._snapshot", return_value=IDLE), \
                     mock.patch.object(tc, "cap_bytes", return_value=1), \
                     mock.patch.object(tc, "_cargo_targets", return_value=[str(a), str(b)]), \
-                    mock.patch.object(tc, "enforce_target", side_effect=killed_on_second):
+                    mock.patch.object(tc, "enforce_target", side_effect=killed_on_second), \
+                    mock.patch.object(tc.os, "geteuid", return_value=1000):   # #1424: CI runs as root
                 with self.assertRaises(RuntimeError):
                     tc.run_detached(home, NOW)
             journal = "".join(f.read_text() for f in (Path(home) / ".claude/disk-guard").glob("*.log"))

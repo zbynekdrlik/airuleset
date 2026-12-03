@@ -53,12 +53,10 @@ tests/test_trailing_semicolon_1319.py::TestRealTmux::test_chunk_ending_in_semico
 # #1318: builds a real crate with Cargo (the python:3.12 container has no cargo)
 tests/test_target_cap_cargo_1318.py
 #
-# #1424: root ignores file modes (chmod-0o555 refusals) or the drain refuses to run as root
+# #1424: root ignores file modes (chmod-0o555 refusals)
 tests/test_disk_guard_cargo_sweep_1318.py::TestSweep::test_a_unit_half_removed_loses_its_fingerprint
 tests/test_disk_guard_cargo_sweep_1318.py::TestSweep::test_a_unit_whose_files_cannot_go_keeps_its_fingerprint_for_the_next_pass
 tests/test_disk_guard_cargo_sweep_1318.py::TestIncremental::test_one_failed_crate_dir_does_not_stop_the_next
 tests/test_measure_gate_1419.py::TestReviewRegistry::test_unprovisioned_dir_is_a_clear_refusal
-tests/test_target_cap_1318.py::TestPollWiring::test_a_poll_with_no_disk_pressure_launches_the_detached_run
-tests/test_target_cap_1318.py::TestPollWiring::test_the_journal_is_written_after_every_target
 # #1424: a real tmux server (the python:3.12 image has no tmux)
 tests/test_pane_respawn_1310.py::TestRealTmux
