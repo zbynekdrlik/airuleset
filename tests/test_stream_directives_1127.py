@@ -582,8 +582,9 @@ class TestReviewRound2(_RepoFixture):
         self.assertEqual(self.fetch_count(), 1)
 
     def test_private_fetch_never_recurses_into_submodules(self):
-        allow = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow",
-                 "GIT_CONFIG_VALUE_0": "always"}
+        n = int(self.env.get("GIT_CONFIG_COUNT") or 0)   # #1424: keep forwarded entries
+        allow = {"GIT_CONFIG_COUNT": str(n + 1), "GIT_CONFIG_KEY_%d" % n: "protocol.file.allow",
+                 "GIT_CONFIG_VALUE_%d" % n: "always"}
         self.env.update(allow)
         sub_bare = self.make_remote("sub")
         subseed = self.make_clone(sub_bare, "subseed")

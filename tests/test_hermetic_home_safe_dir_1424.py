@@ -37,6 +37,7 @@ class SafeDirectoryForwarded(unittest.TestCase):
     def test_no_global_entries_adds_nothing(self):
         with tempfile.TemporaryDirectory() as caller:
             with mock.patch.dict(os.environ, {"HOME": caller}):
+                os.environ.pop("GIT_CONFIG_COUNT", None)   # restored by patch.dict
                 env = hermetic_hook_env(self)
             self.assertEqual(_git_safe_dirs(env), [])
             self.assertNotIn("GIT_CONFIG_COUNT", env)
