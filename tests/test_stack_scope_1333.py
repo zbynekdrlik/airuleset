@@ -45,7 +45,7 @@ class TestRegistryStacks(unittest.TestCase):
         for name, stack in (("odoo-erp", "odoo"), ("odoo-slovnormal", "odoo"),
                             ("fohmixer", "house"), ("wall-bridge", "house"),
                             ("songplayer", "house"), ("wall-songs", "house"),
-                            ("montalu-n8n", "n8n"), ("mikrotik-pz", "config")):
+                            ("mikrotik-pz", "config")):   # #1306: montalu-n8n retired
             self.assertEqual(by[name], stack, name)
 
     def test_the_platform_ids_of_the_decision_exist(self):

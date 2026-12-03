@@ -98,7 +98,7 @@ class Json2Source(unittest.TestCase):
         row = next(r for r in rows if r.get("name") == "odoo-erp")
         insts = row["deploy_state"]["instances"]
         self.assertEqual(sorted(i["name"] for i in insts),
-                         ["miva", "montalu", "slovnormal"])
+                         ["miva", "slovnormal"])   # #1306: montalu retired
         for i in insts:
             vs = i["version_source"]
             self.assertEqual(vs["type"], "odoo_json2")

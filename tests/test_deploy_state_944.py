@@ -412,10 +412,9 @@ class TestRegistryOdooErp(unittest.TestCase):
         self.assertIsInstance(ds, dict)
         instances = ds.get("instances")
         self.assertIsInstance(instances, list)
-        self.assertGreaterEqual(len(instances), 3,
-                                "expected montalu + slovnormal + miva")
+        self.assertGreaterEqual(len(instances), 2,
+                                "expected slovnormal + miva (montalu retired, #1306)")
         names = [i["name"] for i in instances]
-        self.assertIn("montalu", names)
         self.assertIn("slovnormal", names)
         self.assertIn("miva", names)
 
