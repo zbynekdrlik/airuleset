@@ -55,5 +55,19 @@ class LaneTtyd(unittest.TestCase):
                 self.assertNotIn("NoNewPrivileges", self._unit(mod))
 
 
+class DecisionFollowsTheInventory(unittest.TestCase):
+    def test_a_local_tab_added_to_a_remote_lane_drops_the_hardening(self):
+        import cli_webterm_david as d
+        import cli_webterm_lane as lane
+        from unittest import mock
+        real = cli_webterm.webterm_inventory
+
+        def with_local(profile=None, **k):
+            return real(profile=profile, **k) + [{"id": "ar", "local": True}]
+        with mock.patch.object(cli_webterm, "webterm_inventory", with_local):
+            unit = lane.render_ttyd_unit(d._spec())
+        self.assertNotIn("NoNewPrivileges", unit)
+
+
 if __name__ == "__main__":
     unittest.main()
