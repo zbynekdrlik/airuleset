@@ -37,6 +37,8 @@ Type=simple
 ExecStart=/usr/bin/env python3 {{GATEWAY_MODULE}} --bind {{BIND_IP}} --port {{GATEWAY_PORT}} --dash-index {{DASH_INDEX}} --cred {{CRED_PATH}} --ttyd-host 127.0.0.1 --ttyd-port {{TTYD_PORT}} --base-path {{TTYD_BASE}}
 Restart=on-failure
 RestartSec=5
+# #1359: the gateway proxies and spawns the ssh-only U collector; it never needs sudo.
+NoNewPrivileges=yes
 MemoryMax=192M
 TasksMax=64
 

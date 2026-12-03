@@ -112,6 +112,7 @@ def render_cloudflared_tunnel_unit(description, config_path, cloudflared_bin,
         "Type=simple\n"
         "Environment=TUNNEL_PIDFILE=%s\n"
         "ExecStart=%s tunnel --no-autoupdate --config %s run\n"
+        "NoNewPrivileges=yes\n"   # #1359: never sudo from the internet-facing proxy
         "Restart=always\n"
         "RestartSec=5\n"
         "\n"

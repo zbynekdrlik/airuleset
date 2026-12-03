@@ -113,6 +113,7 @@ def render_overlap_unit(description, config_path, cloudflared_bin, user=None) ->
         "Environment=TUNNEL_PIDFILE=%s\n"
         "Environment=TUNNEL_GRACE_PERIOD=%s\n"
         "ExecStart=%s tunnel --no-autoupdate --config %s run\n"
+        "NoNewPrivileges=yes\n"   # #1359: as the main tunnel unit
         "Restart=no\n"
         % (description, "User=%s\n" % user if user else "",
            overlap_pidfile(config_path), OVERLAP_GRACE, cloudflared_bin, config_path))
