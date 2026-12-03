@@ -56,7 +56,7 @@ def evidence(facts, now=None):
             if isinstance(i, dict) and i.get("configured", True)]
     if not rows or not all(i.get("prod_version") for i in rows):
         return None
-    parts = ["%s: PROD %s (main %s)" % (i.get("name") or "?", i["prod_version"],
+    parts = ["%s: PROD %s (main %s)" % (i.get("instance") or i.get("name") or "?", i["prod_version"],
                                          i.get("main_version") or "?") for i in rows]
     return ("Released and live — closed by the stream box (airuleset #1428, odoo-erp #756): "
             "the fix is on main and every declared instance runs a release that contains it. "
