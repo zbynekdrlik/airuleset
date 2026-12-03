@@ -131,7 +131,7 @@ WEBTERM_ACCESS_APPS = {
     # claudy.newlevel.media — the claudy dashboard public hostname (#983,
     # owner request 2026-09-10: "pristup na web claudy ... chraneny cloudflare
     # prihlasenim cez email ... marek a zbynek"). Origin is the controller's
-    # claudy.service (100.101.214.103:8791) fronted by the shared controller
+    # claudy.service (127.0.0.1:8791, #1357) fronted by the shared controller
     # tunnel; this Access app gates the public hostname with email OTP.
     "claudy": {
         "hostname": "claudy.newlevel.media",

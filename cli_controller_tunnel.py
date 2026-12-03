@@ -20,7 +20,7 @@ import os
 import sys
 from pathlib import Path
 
-CLAUDY_INGRESS = ("claudy.newlevel.media", "http://100.101.214.103:8791")  # #983
+CLAUDY_INGRESS = ("claudy.newlevel.media", "http://127.0.0.1:8791")  # #983; loopback since claudy#319 (#1357)
 
 
 def is_controller_account():
