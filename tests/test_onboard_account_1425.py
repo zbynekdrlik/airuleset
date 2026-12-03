@@ -108,5 +108,66 @@ class CommitIdentity(unittest.TestCase):
         self.assertTrue(log.stdout.strip().endswith("@users.noreply.github.com"), log.stdout)
 
 
+class ReviewRound1(unittest.TestCase):
+    def test_an_existing_repo_still_gets_origin(self):
+        def gh(argv):
+            return subprocess.CompletedProcess(argv, 1, "", "GraphQL: Name already exists on this account")
+        run = Fake(gh)
+        ob.step_remote("/home/mikrotik-nlm/devel/mikrotik", "mikrotik-nlm",
+                       host=ACCT_HOST, run=run, account="mikrotik-nlm")
+        self.assertTrue(any("remote add origin" in s for s in run.ssh_text()), run.ssh_text())
+
+    def test_the_target_is_the_declared_repo_not_the_path_name(self):
+        run = Fake()
+        ob.step_remote("/home/mikrotik-nlm/devel/mikrotik", "mikrotik",
+                       host=ACCT_HOST, run=run, account="mikrotik-nlm")
+        gh = [c for c in run.calls if c[0] == "gh"]
+        self.assertTrue(any("zbynekdrlik/mikrotik-nlm" in c for c in gh), gh)
+
+    def test_push_step_pushes_branches_origin_lacks(self):
+        import cli_onboard_account as acct
+
+        class R(Fake):
+            def __call__(self, argv, **kw):
+                self.calls.append(list(argv))
+                text = " ".join(argv)
+                if "ls-remote" in text:
+                    return subprocess.CompletedProcess(argv, 0, "abc\trefs/heads/main\n", "")
+                if "for-each-ref" in text:
+                    return subprocess.CompletedProcess(argv, 0, "main\ndev\n", "")
+                return subprocess.CompletedProcess(argv, 0, "", "")
+        run = R()
+        st = acct.step_push("/p", ACCT_HOST, run=run)
+        pushes = [s for s in run.ssh_text() if " push " in s]
+        self.assertTrue(pushes and "dev" in pushes[0] and "main" not in pushes[0].split("origin", 1)[1],
+                        pushes)
+        self.assertEqual(st["status"], "applied", st)
+
+    def test_one_failed_gap_does_not_stop_the_others(self):
+        filed = []
+
+        def gh(argv):
+            if "list" in argv:
+                return subprocess.CompletedProcess(argv, 0, "[]", "")
+            filed.append(argv)
+            return subprocess.CompletedProcess(argv, 1, "", "boom")
+        with TemporaryDirectory() as d:
+            _repo(d)
+            Path(d, "package.json").write_text("{}")
+            st = ob.step_foundation_tickets(d, "nope", run=Fake(gh), stack="node")
+        self.assertEqual(len(filed), 2, "ci AND version-label were both attempted")
+        self.assertNotEqual(st["status"], "applied")
+
+    def test_applied_unpushed_has_an_icon(self):
+        import io
+        from contextlib import redirect_stdout
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            ob._print_result({"name": "x", "stack": None, "error": None, "entry": None,
+                              "steps": [{"step": "remote", "status": "applied-unpushed",
+                                         "detail": "d"}]})
+        self.assertNotIn("?", buf.getvalue().split("remote")[0].splitlines()[-1])
+
+
 if __name__ == "__main__":
     unittest.main()
