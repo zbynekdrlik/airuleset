@@ -11,9 +11,11 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-FACTS = {"ts": 1796300000, "deploy": {"instances": [
+import time as _time
+# The shape cli_ticket_facts.refresh() really writes (review 🔴1): deploy.decl.instances.
+FACTS = {"ts": _time.time(), "deploy": {"ts": _time.time(), "decl": {"instances": [
     {"name": "slovnormal", "configured": True, "prod_version": "19.0.2.231",
-     "main_version": "19.0.2.231"}]}}
+     "main_version": "19.0.2.231"}], "version_file": "x"}}}
 
 
 class Recorder:
@@ -29,12 +31,21 @@ class Recorder:
         self.calls.append(["GUARD", command])
         return self.guard_rc
 
+    issues = {}
+
+    def issue(self, number):
+        return self.issues.get(number, ("Fix", "done\n- [x] step"))
+
 
 class CloseOwed(unittest.TestCase):
     def _run(self, rec, apply=True, facts=FACTS, owed=((10884, "eKasa"), (10843, "kasa"))):
         import cli_close_released as cr
         return cr.close_owed(list(owed), facts, "zbynekdrlik/odoo-erp", apply=apply,
-                             gh_fn=rec.gh, guard_fn=rec.guard)
+                             gh_fn=rec.gh, guard_fn=rec.guard, issue_fn=rec.issue,
+                             state=self.state)
+
+    def setUp(self):
+        self.state = {}
 
     def test_each_owed_row_is_closed_with_evidence(self):
         rec = Recorder()
@@ -56,8 +67,11 @@ class CloseOwed(unittest.TestCase):
 
     def test_no_readable_evidence_closes_nothing(self):
         rec = Recorder()
-        for facts in ({}, {"deploy": None}, {"deploy": {"instances": []}},
-                      {"deploy": {"instances": [{"name": "x", "prod_version": None}]}}):
+        now = _time.time()
+        for facts in ({}, {"deploy": None}, {"deploy": {"ts": now, "decl": {"instances": []}}},
+                      {"deploy": {"ts": now, "decl": {"instances": [{"name": "x", "prod_version": None}]}}},
+                      {"ts": now - 7200, "deploy": FACTS["deploy"]},   # stale facts
+                      {"deploy": {"instances": FACTS["deploy"]["decl"]["instances"]}}):   # old flat shape
             with self.subTest(facts=facts):
                 out = self._run(rec, facts=facts)
                 self.assertEqual(out["closed"], [])
@@ -68,6 +82,56 @@ class CloseOwed(unittest.TestCase):
         out = self._run(rec, apply=False)
         self.assertFalse([c for c in rec.calls if c[:2] == ["issue", "close"]])
         self.assertEqual(sorted(out["would"]), [10843, 10884])
+
+
+class ReviewRound1(unittest.TestCase):
+    def setUp(self):
+        self.state = {}
+
+    def _run(self, rec, owed=((10884, "eKasa"),)):
+        import cli_close_released as cr
+        return cr.close_owed(list(owed), FACTS, "zbynekdrlik/odoo-erp", apply=True,
+                             gh_fn=rec.gh, guard_fn=rec.guard, issue_fn=rec.issue,
+                             state=self.state)
+
+    def test_any_guard_exit_but_zero_refuses(self):
+        for rc in (1, 2, 126, 127):
+            with self.subTest(rc=rc):
+                rec = Recorder(guard_rc=rc)
+                self.state = {}
+                self.assertEqual(self._run(rec)["refused"], [10884])
+                self.assertFalse([c for c in rec.calls if c[:2] == ["issue", "close"]])
+
+    def test_a_missing_jq_is_a_refusal(self):
+        import cli_close_released as cr
+        with mock.patch.object(cr.shutil, "which", return_value=None):
+            self.assertNotEqual(cr._default_guard("gh issue close 1 -R a/b -c x"), 0)
+
+    def test_an_epic_or_an_open_checklist_is_kept(self):
+        for title, body in (("Epic: Granč ERP — Pokladňa", "x"),
+                            ("Fix", "plan\n- [x] a\n- [ ] b")):
+            with self.subTest(title=title):
+                rec = Recorder()
+                rec.issues = {10884: (title, body)}
+                self.state = {}
+                out = self._run(rec)
+                self.assertEqual(out["kept"], [10884])
+                self.assertFalse([c for c in rec.calls if c[:2] == ["issue", "close"]])
+
+    def test_a_refusal_is_remembered_for_a_day(self):
+        rec = Recorder(guard_rc=2)
+        self._run(rec)
+        rec2 = Recorder(guard_rc=0)
+        out = self._run(rec2)
+        self.assertFalse([c for c in rec2.calls if c[0] == "GUARD"])
+        self.assertEqual(out["skipped"], [10884])
+
+    def test_one_run_closes_at_most_the_cap(self):
+        import cli_close_released as cr
+        rec = Recorder()
+        owed = [(n, "t") for n in range(1, cr.MAX_PER_RUN + 6)]
+        out = self._run(rec, owed=owed)
+        self.assertEqual(len(out["closed"]), cr.MAX_PER_RUN)
 
 
 class ParseOwed(unittest.TestCase):
