@@ -14,12 +14,19 @@ refusal = no close, reported. `stream-wait` calls it before its idle gate.
 """
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
 GUARD = REPO / "hooks" / "block-fork-no-merge-issue-close.sh"
+MAX_PER_RUN = 10              # bounds one stream-wait launch (review 🟡4)
+REFUSAL_TTL_S = 24 * 3600     # a guard refusal is not re-asked for a day
+FACTS_MAX_AGE_S = 3600        # evidence must be as fresh as the C decision's facts
+_OPEN_BOX = re.compile(r"^\s*[-*] \[ \]", re.M)
 
 
 def parse_owed(text):
@@ -32,11 +39,20 @@ def parse_owed(text):
     return out
 
 
-def evidence(facts):
-    """The evidence sentence from a ticket-facts cache dict, or None when no
-    configured instance has a readable PROD version (no proof = no close)."""
-    deploy = facts.get("deploy") if isinstance(facts, dict) else None
-    rows = [i for i in (deploy or {}).get("instances") or []
+def evidence(facts, now=None):
+    """The evidence sentence from a ticket-facts cache dict (the shape
+    `cli_ticket_facts.refresh` writes: `deploy.decl.instances`), or None when
+    the facts are stale or no configured instance has a readable PROD version
+    (no proof = no close)."""
+    now = time.time() if now is None else now
+    if not isinstance(facts, dict):
+        return None
+    deploy = facts.get("deploy")
+    decl = deploy.get("decl") if isinstance(deploy, dict) else None
+    for stamp in (facts.get("ts"), (deploy or {}).get("ts") if isinstance(deploy, dict) else None):
+        if not isinstance(stamp, (int, float)) or not -60 <= now - stamp <= FACTS_MAX_AGE_S:
+            return None
+    rows = [i for i in (decl or {}).get("instances") or []
             if isinstance(i, dict) and i.get("configured", True)]
     if not rows or not all(i.get("prod_version") for i in rows):
         return None
@@ -47,13 +63,26 @@ def evidence(facts):
             + "; ".join(parts) + ".")
 
 
+def keep_reason(title, body):
+    """Why an owed row must stay open despite C, or None (review 🔴3): an epic
+    reads C after its first slice ships, and an open checklist line is work."""
+    if (title or "").lstrip().lower().startswith("epic"):
+        return "epic"
+    if _OPEN_BOX.search(body or ""):
+        return "open checklist line"
+    return None
+
+
 def _default_gh(argv):
     return subprocess.run(["gh", *argv], capture_output=True, text=True, timeout=60)
 
 
 def _default_guard(command):
-    """Exit code of the close guard for `command` (2 = refused). An unrunnable
-    guard counts as a refusal: never close past an unknown authority check."""
+    """Exit code of the close guard for `command`; only 0 allows. The hook
+    exits 0 when jq is missing (fail-open for a PreToolUse hook), so a box
+    without jq or gh refuses here (review 🔴2)."""
+    if not (shutil.which("jq") and shutil.which("gh")):
+        return 2
     payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
     try:
         r = subprocess.run(["bash", str(GUARD)], input=payload, capture_output=True,
@@ -63,22 +92,51 @@ def _default_guard(command):
     return r.returncode
 
 
-def close_owed(owed, facts, slug, *, apply=False, gh_fn=None, guard_fn=None):
-    """Close each `(number, title)` in `owed`. Returns
-    `{"closed", "refused", "failed", "would", "no_evidence"}` number lists."""
+def _default_issue(number, slug):
+    r = _default_gh(["issue", "view", str(number), "-R", slug, "--json", "title,body"])
+    if r.returncode != 0:
+        return None
+    try:
+        d = json.loads(r.stdout)
+    except ValueError:
+        return None
+    return d.get("title") or "", d.get("body") or ""
+
+
+def close_owed(owed, facts, slug, *, apply=False, gh_fn=None, guard_fn=None,
+               issue_fn=None, state=None, now=None):
+    """Close each `(number, title)` in `owed`, at most MAX_PER_RUN per call.
+    `state` maps a refused number to its refusal time (not re-asked for a day).
+    Returns `{"closed", "refused", "failed", "would", "no_evidence", "kept",
+    "skipped"}` number lists."""
+    now = time.time() if now is None else now
     gh_fn = gh_fn or _default_gh
     guard_fn = guard_fn or _default_guard
-    out = {"closed": [], "refused": [], "failed": [], "would": [], "no_evidence": []}
-    body = evidence(facts)
+    issue_fn = issue_fn or (lambda n: _default_issue(n, slug))
+    state = {} if state is None else state
+    out = {k: [] for k in ("closed", "refused", "failed", "would", "no_evidence",
+                           "kept", "skipped")}
+    body = evidence(facts, now)
     for number, _title in owed:
         if body is None or not slug:
             out["no_evidence"].append(number)
             continue
+        if now - state.get(str(number), -REFUSAL_TTL_S - 1) < REFUSAL_TTL_S:
+            out["skipped"].append(number)
+            continue
         if not apply:
             out["would"].append(number)
             continue
-        if guard_fn("gh issue close %d -R %s -c \"evidence\"" % (number, slug)) == 2:
+        if len(out["closed"]) >= MAX_PER_RUN:
+            out["skipped"].append(number)
+            continue
+        meta = issue_fn(number)
+        if meta is None or keep_reason(*meta):
+            out["kept"].append(number)
+            continue
+        if guard_fn("gh issue close %d -R %s -c \"evidence\"" % (number, slug)) != 0:
             out["refused"].append(number)
+            state[str(number)] = now
             continue
         r = gh_fn(["issue", "close", str(number), "-R", slug, "-c", body])
         (out["closed"] if r.returncode == 0 else out["failed"]).append(number)
@@ -106,25 +164,55 @@ def _slug(root):
     return ghread.canonical_slug(root)
 
 
+def _state_path(root):
+    import statusbar
+    return Path.home() / ".claude" / "close-released" / ("%s.json" % statusbar.cwd_key(root))
+
+
+def _load_state(path):
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_state(path, state):
+    try:   # airuleset:script-ok best-effort: a lost state only re-asks the guard
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
 def run_for(root, apply):
     """List + close for the repo at `root` -> (result dict, report lines)."""
     owed = owed_rows(root)
     if not owed:
-        return {"closed": [], "refused": [], "failed": [], "would": [],
-                "no_evidence": []}, []
-    res = close_owed(owed, _facts(root), _slug(root), apply=apply)
+        return {}, []
+    path = _state_path(root)
+    state = _load_state(path)
+    res = close_owed(owed, _facts(root), _slug(root), apply=apply, state=state)
+    if apply:
+        _save_state(path, state)
     titles = dict(owed)
     lines = []
     for key, verb in (("closed", "closed"), ("would", "would close"),
-                      ("refused", "close guard refused"), ("failed", "gh close failed"),
-                      ("no_evidence", "kept (no readable PROD evidence)")):
-        for n in res[key]:
+                      ("refused", "close guard refused (not re-asked for 24 h)"),
+                      ("failed", "gh close failed"),
+                      ("no_evidence", "kept (no fresh PROD evidence)"),
+                      ("kept", "kept (epic or open checklist line)"),
+                      ("skipped", "left for the next run")):
+        for n in res.get(key, []):
             lines.append("#%d %s — %s" % (n, verb, titles.get(n, "")))
     return res, lines
 
 
 def cmd_close_released(args):
-    root = os.getcwd()
+    import airuleset
+    root = airuleset._repo_root() or os.getcwd()
     _res, lines = run_for(root, apply=getattr(args, "apply", False) is True)
     print("\n".join(lines) if lines else "close-released: no owed (C) rows")
     return 0
