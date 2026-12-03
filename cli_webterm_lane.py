@@ -210,10 +210,15 @@ def controller_lane_spec(name, *, profile, gateway_user, ttyd_port, gateway_port
 
 
 def render_ttyd_unit(spec):
+    """#1359: a lane whose every tab is ssh never needs sudo, so its ttyd runs
+    with NoNewPrivileges; a lane holding a LOCAL tab (`ar`) may start the
+    account's tmux server under ttyd, and those sessions need sudo."""
     tmpl = w.WEBTERM_SERVICE_TEMPLATE.read_text(encoding="utf-8")
+    local = any(e.get("local") for e in w.webterm_inventory(profile=spec.profile))
+    service = TTYD_PATH_ENV + ("" if local else "NoNewPrivileges=yes\n")
     return spec.unit_note + (
         tmpl.replace("{{LAUNCH_SCRIPT}}", str(spec.launch_path))
-        .replace("[Service]\n", "[Service]\n" + TTYD_PATH_ENV)
+        .replace("[Service]\n", "[Service]\n" + service)
         .replace("(dev1-only)", spec.label))
 
 
