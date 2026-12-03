@@ -28,14 +28,14 @@ from typing import Any
 
 SEG_GAP_S = 0.9                       # a silence gap this long starts a new segment
 
-# Slovak ERP vocabulary (Money/Odoo, montalu) shared by every adapter's biasing
+# Slovak ERP vocabulary (Money/Odoo) shared by every adapter's biasing
 # feature: Soniox `context.terms`, ElevenLabs `keyterms`, Gemini
 # `custom_vocabulary`. NOT the voiceagent bakery context (see SKILL.md).
 ERP_TERMS: list[str] = [
-    "Odoo", "Money", "montalu", "ponuka", "cenová ponuka", "objednávka",
+    "Odoo", "Money", "ponuka", "cenová ponuka", "objednávka",
     "faktúra", "zálohová faktúra", "dobropis", "materiál", "dodávateľ",
     "sklad", "výroba", "artikel", "artikl", "stredisko", "cenník",
-    "DPH", "platca DPH", "eKasa", "kalkulácia", "pergola", "žalúzia",
+    "DPH", "platca DPH", "eKasa", "kalkulácia",
 ]
 
 

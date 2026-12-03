@@ -46,7 +46,7 @@ user-invocable: true
    (Soniox/AssemblyAI/Gemini) they want YOU to pick the best (Soniox), not to ask. **Verify the
    newest async model** at `GET https://api.soniox.com/v1/models` (Bearer key); as of 2026-07 it
    is `stt-async-v5`. **Never reuse the voiceagent BAKERY Soniox context** for a non-bakery
-   meeting — it biases toward bread terms; the montalu/ERP context ships in `transcribe_soniox.py`.
+   meeting — it biases toward bread terms; the generic ERP context ships in `transcribe_soniox.py`.
 6. **Diarization is native, not caption-derived.** Soniox stt-async-v5 labels speakers itself
    (`speaker_turns.json` comes straight out of `transcribe_soniox.py`) — no caption/subtitle
    track required. The caption track is only a fallback speaker source for the local-whisper
@@ -139,7 +139,7 @@ one step produces both `transcript.txt` and `speaker_turns.json`.
 SKILL=$HOME/devel/airuleset/skills/meeting-analysis
 WORK=$HOME/uploads/acme-call/work
 # key sources, first hit wins: env already set → per-user local secret (isolated boxes,
-# e.g. montalu — provisioned outside git, delivered by `airuleset.py push` to
+# e.g. a sub-dev box — provisioned outside git, delivered by `airuleset.py push` to
 # ~/.soniox.env, NEVER the vault-guarded ~/.claude/secrets/ — that path collides
 # with block-vault-store-read.sh's own guard and refuses this exact grep) →
 # the maintainer box's voiceagent .env
@@ -324,9 +324,9 @@ bank it:
 2. Turn each lesson into an **edit of this SKILL.md and/or its scripts** (tighten a threshold, add
    a preflight, fix a fragile command, add an anti-pattern), then **commit**
    (`cd ~/devel/airuleset && git add skills/meeting-analysis && git commit -m "..."`). On an
-   isolated sub-dev box that can't push (e.g. montalu), do NOT commit — put the lesson in the
+   isolated sub-dev box that can't push, do NOT commit — put the lesson in the
    report's `🔧 Self-improve:` line for the maintainer.
-3. A project-state lesson (a montalu-specific gotcha) → session memory instead, cross-linked.
+3. A project-state lesson (a client-specific gotcha) → session memory instead, cross-linked.
 4. The report MUST end with a one-line `🔧 Self-improve:` note (or "method held up — no change
    needed" with the reason).
 

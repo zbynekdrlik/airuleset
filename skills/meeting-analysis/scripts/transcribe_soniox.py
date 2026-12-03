@@ -11,7 +11,7 @@ with NO dev2 GPU contention. This is the same vendor the voiceagent already uses
 It is dependency-light (urllib only) so it runs anywhere python3 does.
 
 IMPORTANT — do NOT reuse the voiceagent bakery Soniox context here. That context locks the
-vocabulary to CENTRUM bread terms and would BIAS a montalu/ERP meeting transcript toward
+vocabulary to CENTRUM bread terms and would BIAS an ERP meeting transcript toward
 bakery words. This script ships its own optional Slovak-ERP context (Money/Odoo domain).
 
 Usage:
@@ -52,7 +52,7 @@ ERP_CONTEXT: dict[str, Any] = {
     ],
     "terms": ERP_TERMS,
     "text": (
-        "Pracovná porada o obchodnom oddelení firmy montalu. Hovorí sa o prenose dát "
+        "Pracovná porada o obchodnom oddelení firmy. Hovorí sa o prenose dát "
         "z programu Money do Odoo: ponuky, objednávky, faktúry, zálohové faktúry, "
         "materiál, dodávatelia a výroba. Zachovaj slovenské odborné výrazy presne."
     ),

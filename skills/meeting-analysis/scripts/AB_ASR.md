@@ -11,7 +11,7 @@ transcript, because every adapter writes the same files (`asr_contract.py`):
 | `transcribe_gemini.py` | Google `gemini-3.5-transcribe`, sk-SK | `GEMINI_API_KEY` |
 
 Each adapter takes `<audio.wav> <out_dir> [lang=sk] [context=erp|none|<terms file>]`.
-The context is the biasing vocabulary: `erp` is the built-in montalu/Money/Odoo
+The context is the biasing vocabulary: `erp` is the built-in Money/Odoo
 list, and a terms file (the same format as the scorer's, `#` comments and `re:`
 lines skipped) lets any other client bring its own. The Gemini adapter takes a
 fifth argument, `[mode=diarize|vocab]`. Each writes
@@ -47,8 +47,7 @@ fifth argument, `[mode=diarize|vocab]`. Each writes
 
 ## Live run (needs the owner's keys; nothing below runs without them)
 
-The run happens on the box that holds the meeting (montalu1 for
-`mdq-bvtq-aku`). `$WORK` is that meeting's work dir, which already holds
+The run happens on the box that holds the meeting. `$WORK` is that meeting's work dir, which already holds
 `audio.wav` from `extract.sh` (SKILL.md Phase 1).
 
 ```bash
