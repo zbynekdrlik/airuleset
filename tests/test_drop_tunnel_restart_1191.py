@@ -491,8 +491,8 @@ class TestSystemLane(_LaneCase):
 
 
 class TestLaneConfigMatchesTheRenderedUnit(unittest.TestCase):
-    """The #1191 review claim: the dominika unit runs `webterm-dominika.yml` while
-    drop-gateway edits `config.yml`. REAL in code (the #889 copy-paste) — the
+    """The #1191 review claim: the (retired #1426) dominika unit ran
+    `webterm-dominika.yml` while drop-gateway edits `config.yml`. REAL in code (the #889 copy-paste) — the
     drop lane must edit the config its rendered unit runs, and that unit must
     carry the pidfile the overlap restart waits on."""
 

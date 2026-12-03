@@ -860,7 +860,7 @@ class TestControllerLanePubkeys(unittest.TestCase):
     # dominika + timo lane keys left with their lanes (#1426)
     EXPECTED_HUMANS = {"zbynek", "david", "marek"}
 
-    def test_all_four_humans_present(self):
+    def test_all_lane_humans_present(self):
         self.assertEqual(
             set(cli_webterm_only.WEBTERM_CONTROLLER_LANE_PUBKEYS.keys()),
             self.EXPECTED_HUMANS,

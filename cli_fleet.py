@@ -172,7 +172,7 @@ REMOTE_HOSTS = [
         # stays until the owner approves deleting it. Kept here so `push` keeps
         # managing its authorized_keys (webterm-only: push + owner keys, no lane
         # key) and the observer exclusions keep it inert (no tmux/Claude, no
-        # soniox, no stream sweeps). No drop lane: nothing runs there.
+        # soniox, no stream sweeps, no generated drop lane; filedrop installs).
         # Classified reduced `fork-no-merge` (the LEAST-privilege profile) in
         # AUTHORITY_BY_USER below, NEVER full: an observe-only account must never
         # merge/deploy/close (see that row).
@@ -1013,12 +1013,12 @@ WEBTERM_OBSERVER_USERS = frozenset({"dominika", "marek"})
 
 
 # Webterm-ONLY accounts (#869, owner directive 2026-09-04): these users access
-# their streams EXCLUSIVELY via the webterm gateway (david.newlevel.media,
-# dominika.newlevel.media) — no personal SSH key, no password login.  Direct
+# their streams EXCLUSIVELY via the webterm gateway (david.newlevel.media;
+# dominika's lane was retired, #1426) — no personal SSH key, no password login.  Direct
 # SSH is a fallback for the owner (zbynek) ONLY (#882: marek decommissioned).
 #
 # DISTINCT from WEBTERM_OBSERVER_USERS: observer = provisioning PROFILE
-# (gateway-only, no Claude stream — dominika); webterm-only = SSH ACCESS POLICY
+# (no Claude stream — dominika, her lane retired #1426); webterm-only = SSH ACCESS POLICY
 # (no personal key / password — david1-4 are full streams yet webterm-only;
 # dominika is in both).
 #

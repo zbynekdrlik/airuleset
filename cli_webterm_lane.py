@@ -105,7 +105,7 @@ class LaneSpec:
     prerequisite gate — either a local-attach lane (marek's own subdev tab, no ssh
     key at all) OR an ssh-only lane that deliberately declines the gate so its
     gateway/tunnel/dashboard come up immediately and its ssh tabs degrade to a
-    VISIBLE failure until the key lands (the #867 choice — the #684 parity choice;
+    VISIBLE failure until the key lands (the #684 parity choice, #867;
     prefer this for a NEW lane over david's day-1 key-gate). A non-None
     ``identity_key`` (david) DOES gate provisioning on that key.
     ``retire_credential_path=None`` means the lane never had a legacy password

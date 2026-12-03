@@ -2,7 +2,7 @@
 (#870 F4a-live).
 
 The owner's webterm lane on the controller box, mirroring the david/marek/
-dominika thin-module shape. Unlike the subdev lanes, the owner lane:
+(retired, #1426) dominika thin-module shape. Unlike the subdev lanes, the owner lane:
 
   * ``shared_tunnel=True`` — uses the controller's single shared cloudflared
     tunnel (no per-lane tunnel_uuid/creds/config/service). setup_service
@@ -10,7 +10,7 @@ dominika thin-module shape. Unlike the subdev lanes, the owner lane:
   * ``collector_mode="--u-collect"`` — the owner is the cross-tenant fleet
     collector, not a per-tenant lane.
   * ``identity_key=None`` — not gated on key presence (same reasoning as
-    dominika: gateway/tunnel/dashboard come up immediately).
+    the retired dominika lane: gateway/tunnel/dashboard come up immediately).
 
 Session set: today the owner profile still uses the fleet-derived
 ``webterm_inventory()``; F4c wires ``profile_inventory`` to route the
@@ -18,7 +18,7 @@ OWNER profile to ``profiles.zbynek_inventory()`` (the DECLARATIVE owner
 inventory, never derived from ``_deployable_hosts()``) when
 ``LANE_HOST["zbynek"]`` flips to ``"controller"``.
 
-Port pair: 7686/8084 (next after dominika's 7685/8083).
+Port pair: 7686/8084 (next after the retired dominika lane's 7685/8083).
 
 Imports cli_webterm for shared render/template helpers + cli_webterm_lane for
 the shared provisioner; the dispatch in cli_webterm.maybe_setup_webterm imports
@@ -33,7 +33,7 @@ import cli_webterm_lane as lane
 # The gateway runs as the airuleset control account on the controller.
 ZBYNEK_GATEWAY_USER = "airuleset"
 
-# Port pair — next after dominika (7685/8083). #663 the gateway + ttyd bind
+# Port pair — next after the retired dominika lane (7685/8083). #663 the gateway + ttyd bind
 # UNIX sockets in the account runtime dir (NOT these TCP ports) and the
 # SHARED controller tunnel fronts the gateway socket.
 WEBTERM_ZBYNEK_TTYD_PORT = 7686

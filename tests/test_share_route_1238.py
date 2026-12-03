@@ -340,7 +340,7 @@ class TestShareProbeRule(unittest.TestCase):
 class TestLocalLaneProbeRule(unittest.TestCase):
     """A LOCAL lane's `--apply` renders the probe with its `/s/` pair; the
     install heal path (no filedrop port) still never rewrites a share config."""
-    HOST = "drop-subdev-dominika.newlevel.media"
+    HOST = "drop-example.newlevel.media"
     BASE = ("tunnel: u\ningress:\n"
             "  - hostname: other.example\n    service: http://127.0.0.1:1\n"
             "  - service: http_status:404\n")
