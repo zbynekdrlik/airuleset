@@ -115,7 +115,7 @@
     "statusbar.py": 1097,
     "subagent_statusline.py": 300,
     "tests/_goal_arm_helpers.py": 369,
-    "tests/_hook_state_cleanup.py": 207,
+    "tests/_hook_state_cleanup.py": 229,
     "tests/_tmux_reaper.py": 124,
     "tests/authority_testlib.py": 226,
     "tests/conftest.py": 289,
