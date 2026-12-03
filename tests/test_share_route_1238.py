@@ -258,7 +258,7 @@ class TestControllerRenderShape(_TempCache):
         self.assertEqual(idx, sorted(idx), cfg)
         self.assertTrue(cfg.rstrip("\n").endswith("service: http_status:404"))
         self.assertIn("  - hostname: claudy.newlevel.media\n"
-                      "    service: http://100.101.214.103:8791\n", cfg)
+                      "    service: http://127.0.0.1:8791\n", cfg)   # #1357 loopback
 
 
 class TestOneRenderForInstallAndPush(_TempCache):
