@@ -43,9 +43,7 @@
     "branch_model": "2-branch",
     "default_branch": "main",
     "work_branch": "dev",
-    "overrides": [
-      "no-git"
-    ],
+    "overrides": [],
     "onboarded": "2026-03-20",
     "account": "mikrotik-nlm",
     "stack": "config"

@@ -864,6 +864,8 @@ def audit_project(entry, host=None, run=None):
             return [{"kind": "missing-repo",
                      "detail": "%s absent on host %r" % (path, host)}]
     drift = []
+    if "no-git" in (entry.get("overrides") or ()):   # #1425: declared repo-less (#1394)
+        return drift
     if not has_git_repo(path, host=host, run=run):
         drift.append({"kind": "missing-repo", "detail": path or "(no path)"})
         return drift
