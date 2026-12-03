@@ -86,6 +86,7 @@ import cli_onboard_stack as _stack  # noqa: E402  (#1333 house-stack pin)
 FOUNDATION_TRAY_TITLE = _tray.FOUNDATION_TRAY_TITLE
 import cli_accounts  # noqa: E402  (#1184 per-project account gate)
 import cli_git_identity  # noqa: E402  (#1196 public repo → noreply identity)
+import cli_onboard_account as _acct  # noqa: E402  (#1425 project-account host)
 
 
 # --------------------------------------------------------------------------- #
@@ -372,7 +373,7 @@ def build_registry_entry(orig_path, target_path, host, name, overrides,
     onboarded = (existing or {}).get("onboarded") or onboarded_date or _today()
     return {
         "name": name,
-        "host": host or (existing or {}).get("host") or "dev1",
+        "host": _acct.account_box(host, account) or (existing or {}).get("host") or "dev1",
         "path": _registry_display_path(orig_path, target_path, host),
         "branch_model": model["branch_model"],
         "default_branch": model["default_branch"],
@@ -471,8 +472,8 @@ def _commit_paths(path, message, paths, host=None, run=None):
     """Scoped commit — ONLY the given pathspecs, never `git add -A`, so a
     project session's other in-progress files are left untouched. Returns the
     CompletedProcess so the caller can check returncode (#569 review m4)."""
-    return _git(path, ["commit", "-q", "-m", message, "--", *paths],
-                host=host, run=run)
+    return _git(path, [*_acct.commit_identity_args(path, host, run), "commit", "-q",
+                       "-m", message, "--", *paths], host=host, run=run)
 
 
 def _staged_paths(path, host=None, run=None):
@@ -513,7 +514,7 @@ def step_gitignore(path, stack, host=None, run=None, dry_run=False):
     if arts:
         for a in arts:
             _git(path, ["rm", "--cached", "-q", "--", a], host=host, run=run)
-        cr = _git(path, ["commit", "-q", "-m",
+        cr = _git(path, [*_acct.commit_identity_args(path, host, run), "commit", "-q", "-m",
                          "chore: onboard — .gitignore hygiene + untrack "
                          "artifacts (#569)"], host=host, run=run)
     else:
@@ -550,13 +551,15 @@ def step_claude_md(path, name, host=None, run=None, dry_run=False, stack="unknow
     return _step("claude_md", "applied", "created CLAUDE.md skeleton + Playbook router")
 
 
-def step_remote(path, name, host=None, run=None, dry_run=False):
+def step_remote(path, name, host=None, run=None, dry_run=False, account=None):
     url = remote_url(path, host=host, run=run)
     if url:
         return _step("remote", "satisfied", "origin: " + url)
     target = "%s/%s" % (GITHUB_OWNER, name)
     if dry_run:
         return _step("remote", "would-apply", "would create private repo " + target)
+    if _acct.is_account_host(host, account):   # #1425: create here, push as the account
+        return _step("remote", *_acct.create_account_remote(path, name, host, run))
     r = _exec(["gh", "repo", "create", target, "--private", "--source",
                str(path), "--push"], host=host, run=run)
     ok = r.returncode == 0
@@ -602,7 +605,10 @@ def step_foundation_tickets(path, name, host=None, run=None, dry_run=False,
         if dry_run:
             filed.append(gap_id)
             continue
-        _file_issue(name, title, body, run=run)
+        r = _file_issue(name, title, body, run=run)
+        if r.returncode != 0:   # #1425: never report a ticket gh did not create
+            return _step("foundation_tickets", "skipped", "filing %s failed: %s"
+                         % (gap_id, (r.stderr or "").strip()))
         filed.append(gap_id)
     if not filed:
         return _step("foundation_tickets", "satisfied",
@@ -811,7 +817,7 @@ def onboard_project(path, host=None, name=None, overrides=None,
         step_gitignore(target_path, stack, host, run, dry_run),
         step_claude_md(target_path, name, host, run, dry_run,
                        (existing or {}).get("stack") or stack),
-        step_remote(target_path, name, host, run, dry_run),
+        step_remote(target_path, name, host, run, dry_run, account),
         step_branches(target_path, eff_overrides, host, run, dry_run),
         step_foundation_tickets(target_path, name, host, run, dry_run,
                                 stack=stack),
