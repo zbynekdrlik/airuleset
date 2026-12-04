@@ -70,7 +70,7 @@ _NEVER_PROJECT_ACCOUNTS = frozenset({"newlevel", "root", "airuleset",
 _ALLOWED_KEYS = frozenset({
     "host", "sudo", "sudo_reason", "sudo_commands",
     "secrets", "webterm_sessions", "system_packages", "repo",
-    "project_dir", "tmux_session", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less", "memory_max_pct", "migrated_from",
+    "project_dir", "tmux_session", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less", "memory_max_pct", "migrated_from", "toolchain",
 })
 
 # The defaults every declaration inherits. They are the SAFE direction: no
@@ -467,11 +467,13 @@ SERVICE_ACCOUNTS = {
     # Owner 4.12.: on subdev, never dev1 (the owner's private dev server).
     "pz-server": {
         "host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True,
+        "toolchain": False,   # #1432: no rust/Playwright/ruff under /opt on subdev
         "project_dir": "devel/pz-server", "tmux_session": "pz-server",
         "webterm_sessions": {h: {"preferred": "pz-server", "start_dir_chain": ["devel/pz-server"]} for h in ("zbynek", "marek")},
     },
     "pz-forecast": {
         "host": "subdev", "sudo": False, "secrets": [],
+        "toolchain": False,   # #1432: no rust/Playwright/ruff under /opt on subdev
         "repo": "zbynekdrlik/pz_forecast", "github_app": True, "repo_secrets": [],
         "migrated_from": "dev1",   # the old checkout is in newlevel@dev1 (accounts verify old-checkout)
         "project_dir": "devel/pz_forecast", "tmux_session": "pz-forecast",
@@ -480,9 +482,9 @@ SERVICE_ACCOUNTS = {
     # #1432 (owner 4.12.): Slovnormal store manager / CEO. Claude works in Odoo through the
     # Slovnormal Odoo MCP under the person's own Odoo user. No repo, sudo or secrets; the App
     # tokens are issues-only. Tabs (patrik lane, david lane, owner) ride the pending->live flip.
-    "sn-patrik": {"host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True,
+    "sn-patrik": {"host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True, "toolchain": False,
                   "project_dir": "devel/sn-patrik", "tmux_session": "sn-patrik"},
-    "sn-david": {"host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True,
+    "sn-david": {"host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True, "toolchain": False,
                  "project_dir": "devel/sn-david", "tmux_session": "sn-david"},
     "iemmixer": {
         "host": "dev1",
@@ -634,7 +636,7 @@ def validate_account(account, raw):
     if spec["host"] not in boxes:
         errs.append("host %r is not a fleet box (known: %s)"
                     % (spec["host"], ", ".join(sorted(boxes))))
-    errs += policy.validate_sudo(spec, account, declared=SERVICE_ACCOUNTS) + policy.validate_rtprio(spec) + policy.validate_memory(spec) + policy.validate_host_grants(spec) + policy.validate_build_budget(spec) + policy.validate_userns(spec) + policy.validate_builtin_plugins_off(spec) + policy.validate_repo_less(spec) + policy.validate_migrated_from(spec)
+    errs += policy.validate_sudo(spec, account, declared=SERVICE_ACCOUNTS) + policy.validate_rtprio(spec) + policy.validate_memory(spec) + policy.validate_host_grants(spec) + policy.validate_build_budget(spec) + policy.validate_userns(spec) + policy.validate_builtin_plugins_off(spec) + policy.validate_repo_less(spec) + policy.validate_migrated_from(spec) + policy.validate_toolchain(spec)
     secrets = spec["secrets"]
     if not isinstance(secrets, (list, tuple)):
         errs.append("secrets must be a list")

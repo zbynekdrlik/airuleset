@@ -714,13 +714,15 @@ def evaluate(account, spec, sections, *, gh_rc, no_transfer=False,
     else:
         gh = ((gh_rc == 0), "project-gh-token verify %s" % (
             "OK" if gh_rc == 0 else "FAILED (rc=%s, its own lines above)" % gh_rc))
+    skip = (True, "skipped — toolchain: False declared (#1432)")
+    no_tc = spec.get("toolchain") is False
     results = {
         "tmux": _check_tmux(account, spec, s, home),
         "gh-token": gh,
         "secret-sync": _check_secret_sync(spec),
-        "ruff": _check_ruff(s, home, ruff_pin),
-        "rust": _check_rust(s, home),
-        "playwright": _check_playwright(s, home, sorted(pw_pins)),
+        "ruff": skip if no_tc else _check_ruff(s, home, ruff_pin),
+        "rust": skip if no_tc else _check_rust(s, home),
+        "playwright": skip if no_tc else _check_playwright(s, home, sorted(pw_pins)),
         "home-duplicates": _check_dups(s),
         "git-identity": _check_git(spec, s),
         "webterm": _check_webterm(account, spec, s),

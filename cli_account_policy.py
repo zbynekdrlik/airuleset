@@ -378,3 +378,16 @@ def validate_migrated_from(spec):
                for h in cli_fleet.REMOTE_HOSTS):
         return ["migrated_from %r is not a fleet box with a newlevel account" % (box,)]
     return []
+
+
+def validate_toolchain(spec):
+    """#1432 (decided by main): ``toolchain: False`` skips root bootstrap step 12
+    (the shared rust / Playwright / ruff under /opt). A bool; absent = installed.
+    An opted-out account cannot also declare ``tools`` (they ride step 12)."""
+    if "toolchain" not in spec:
+        return []
+    if not isinstance(spec["toolchain"], bool):
+        return ["toolchain must be True or False (#1432)"]
+    if spec["toolchain"] is False and spec.get("tools"):
+        return ["toolchain: False cannot declare tools (they install in the skipped step 12)"]
+    return []
