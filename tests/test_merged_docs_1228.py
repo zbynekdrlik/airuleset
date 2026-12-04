@@ -422,7 +422,7 @@ class ReviewRound3(unittest.TestCase):
             import time
             path.write_text(json.dumps({
                 "ts": time.time(), "root": root, "pipeline": [], "open_pr": [],
-                "on_main": {"7644": ts.DEPLOYED}, "reopened": []}))
+                "on_main": {"7644": ts.DEPLOYED}, "reopened": [], "open_work": {}}))
             merged = cli_commit_kind.MergedUnreleased((), docs={7644})
             real_load = cli_ticket_facts.load
             with mock.patch.object(rs, "merged_unreleased_issues",
