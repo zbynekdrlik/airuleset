@@ -767,7 +767,8 @@ class TestGoalLaneSweep(unittest.TestCase):
         self.assertEqual(reg[self.CWD]["authority"], "branch-merge")
         self.assertEqual(reg[self.CWD]["armed_ts"], now)
 
-    def test_kill_switch_disables_lane_sweep(self):
+    def test_flag_no_longer_stops_lane_sweep_1435(self):
+        # #1435 (owner 5.12.): watchdog-disable-goal = no automatic goal; Job 20 runs.
         with m.patch.object(wd, "_owner_disabled", return_value=True):
             logs = goal.goal_lane_sweep(1000, run=lambda *a, **k: "",
                                         backlog_fetch=lambda cwd: 5)
