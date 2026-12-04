@@ -91,6 +91,7 @@ ALLOWED = [
     "npm run dev",
     "npm start",
     "pnpm -w --version",
+    'gh issue comment 5 --body "ran \\`npm ci\\` on dev2"',
     "git status",
     "npx jest  # airuleset:heavy-build-ok one test file, owner asked",
     "echo 'npx jest is blocked here'",

@@ -379,7 +379,7 @@ class TestHookIndirectLaunches(unittest.TestCase):
                          "npm test should pass\nstderr=%s" % r.stderr)
 
     def test_allows_npx_playwright_test(self):
-        r = self._run_hook("npx playwright test")
+        r = self._run_hook("npx playwright test", box_class="workstation")  # #1429: blocked on shared-stream
         self.assertEqual(r.returncode, 0,
                          "npx playwright test should pass\nstderr=%s" % r.stderr)
 
