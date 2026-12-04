@@ -26,19 +26,23 @@ MARKER = "<!-- airuleset-managed role (#1432): edit roles/<account>.md in airule
 
 
 def role_for(user):
-    """The declared role file (repo-relative) of ``user``, else None."""
-    try:
-        import cli_account_bootstrap as bootstrap
-        raw = bootstrap.SERVICE_ACCOUNTS.get(user) or {}
-    except Exception:  # noqa: BLE001 — no declaration table = no role
-        return None
-    role = raw.get("role")
+    """The declared role file (repo-relative) of ``user``, else None. A broken
+    declaration table RAISES: falling back to "no role" would hand a work
+    account the developer profile, the leak #1432 closes."""
+    import cli_account_bootstrap as bootstrap
+    role = (bootstrap.SERVICE_ACCOUNTS.get(user) or {}).get("role")
     return role if isinstance(role, str) else None
 
 
 def _current_user():
     import pwd
     return pwd.getpwuid(os.getuid()).pw_name
+
+
+def _home():
+    """The account's passwd home — never ``$HOME`` (identity comes from pwd)."""
+    import pwd
+    return pwd.getpwuid(os.getuid()).pw_dir
 
 
 def profile_entries(user, universal):
@@ -56,19 +60,29 @@ def filter_skills(user, names):
 
 def install_role(user=None, home=None):
     """Write the role to ``<home>/<project_dir>/CLAUDE.md``. True = the file now
-    holds the role; False = no role declared, or a foreign file was kept."""
+    holds the role; False = no role (a managed leftover is removed), a refused
+    declaration, or a foreign file was kept."""
     user = user or _current_user()
+    import cli_account_bootstrap as bootstrap
+    import cli_account_policy as policy
+    if user not in bootstrap.SERVICE_ACCOUNTS:
+        return False
+    spec = bootstrap.account_spec(user)
+    project_dir = spec.get("project_dir")
+    if not project_dir:
+        return False
+    target = Path(home or _home()) / project_dir / "CLAUDE.md"
     role = role_for(user)
     if not role:
+        if target.is_file() and MARKER in target.read_text(encoding="utf-8", errors="replace"):
+            target.unlink()
+            print("  role: removed %s (no role declared any more)" % target)
         return False
-    import cli_account_bootstrap as bootstrap
-    project_dir = bootstrap.account_spec(user).get("project_dir")
-    if not project_dir:
-        print("  role: %s declares a role but no project_dir — skipped" % user, file=sys.stderr)
+    errs = policy.validate_role(spec)
+    if errs:
+        print("  role: %s refused — %s" % (user, "; ".join(errs)), file=sys.stderr)
         return False
-    body = (REPO_DIR / role).read_text(encoding="utf-8")
-    want = MARKER + "\n\n" + body
-    target = Path(home or os.path.expanduser("~")) / project_dir / "CLAUDE.md"
+    want = MARKER + "\n\n" + (REPO_DIR / role).read_text(encoding="utf-8")
     if target.exists():
         have = target.read_text(encoding="utf-8", errors="replace")
         if MARKER not in have:
@@ -79,11 +93,25 @@ def install_role(user=None, home=None):
             print("  role: %s unchanged" % target)
             return True
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(".CLAUDE.md.tmp-1432")
-    tmp.write_text(want, encoding="utf-8")
-    os.replace(tmp, target)
+    _atomic_write(target, want)
     print("  role: wrote %s from %s" % (target, role))
     return True
+
+
+def _atomic_write(target, text):
+    import tempfile
+    fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".CLAUDE.md.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, target)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def maybe_install_role():

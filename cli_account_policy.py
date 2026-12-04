@@ -433,5 +433,7 @@ def validate_role(spec):
     if (not isinstance(role, str) or not re.fullmatch(r"roles/[a-z0-9][a-z0-9-]*\.md", role)
             or not os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), role))):
         return ["role %r must be an existing roles/<name>.md file in airuleset" % (role,)]
+    if spec.get("repo_less") is not True or spec.get("sudo"):
+        return ["role is for a repo-less work account without sudo (repo_less: True, sudo: False)"]
     return []
 
