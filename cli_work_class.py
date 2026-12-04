@@ -556,13 +556,13 @@ def _sorted_row_keys(rows):
     (mirrors `cli_quals_cmd._row_sort_key`), so `dep_wait_map`'s cap keeps the
     earliest rows, incl. the #1138 high-stream rank. Insertion order if no createdAt."""
     from cli_stream_priority import row_priority_rank
+    from cli_ticket_rot import sort_rank   # #1435: rot rows first, like the picker
 
     def key(k):
         row = rows.get(k) if isinstance(rows, dict) else None
-        labels = row.get("labels") if isinstance(row, dict) else None
-        names = {(lb or {}).get("name") for lb in (labels or []) if isinstance(lb, dict)}
+        names = {(lb or {}).get("name") for lb in ((row if isinstance(row, dict) else {}).get("labels") or []) if isinstance(lb, dict)}
         created = row.get("createdAt") if isinstance(row, dict) else ""
-        return (0 if ARCHITECTURE_REWORK_LABEL in names else 1, row_priority_rank(row), created or "")
+        return (sort_rank(row), 0 if ARCHITECTURE_REWORK_LABEL in names else 1, row_priority_rank(row), created or "")
     return sorted(rows, key=key)
 
 

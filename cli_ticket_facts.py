@@ -37,9 +37,10 @@ Facts no label can give (#1141 slice 3), read into a
   GraphQL call reads `stateReason` on every refresh (never reused); REOPENED
   keeps C open, and an unreadable answer is unknown (no C). The quals path
   sees a reopen at the next footer refresh (its cache is at most 10 min old).
-- `rot` (#1435 reopened): for the live rows with open work, the last activity
-  and the open-line kinds (`cli_ticket_rot.read_detail`: one activity call +
-  one ref-state call); a row idle > 2 days with an actionable line ROTS.
+- `rot` (#1435 reopened): for the live rows with open work, when the
+  open-line set last changed (`cli_ticket_rot.read_detail` + `carry`: one
+  edit-time call + one ref-state call, the `since` carried in this cache); a
+  live row unchanged > 2 days with an actionable line ROTS.
 
 The #1067 lesson: no blocking gh call on the watchdog / footer render /
 `--count` path. Only `refresh()` reads the facts, and only the detached footer
@@ -408,8 +409,9 @@ def _facts(merged, handed, prs, on_main, reopened=frozenset(), wait=None,
     be proven done: a live (DEPLOYED/RELEASED) state is dropped and the
     ticket keeps its label bucket (review round 2, ruling 1). `open_work`
     None = unknown too (a gh error, or a cache written before #1435).
-    `rot_detail` (#1435 reopened): the per-row activity + open-line counts;
-    ROT is judged against `now` here, so a cached detail ages on load."""
+    `rot_detail` (#1435 reopened): the per-row open-line clock + counts; ROT
+    is judged against `now` here (a cached detail ages on load), only for the
+    rows whose live state survived the vetoes above, never a reopened one."""
     if prs is None or reopened is None or open_work is None:
         on_main = {n: s for n, s in (on_main or {}).items() if s == ts.PENDING}
     prs = prs or {}
@@ -424,7 +426,10 @@ def _facts(merged, handed, prs, on_main, reopened=frozenset(), wait=None,
                           wait_unbacked=dict(wait or {}),
                           open_work=dict(open_work or {}),
                           rot=cli_ticket_rot.rot_of(
-                              rot_detail, open_work, time.time() if now is None else now))
+                              rot_detail, open_work, time.time() if now is None else now,
+                              live={n for n, s in (on_main or {}).items()
+                                    if s in (ts.DEPLOYED, ts.RELEASED)},
+                              reopened=reopened or ()))
 
 
 def _fresh(stamp, now, ttl):
@@ -478,7 +483,8 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
                       if st in (ts.DEPLOYED, ts.RELEASED, ts.PENDING)],
         body_numbers=[n for n, st in states.items() if st in (ts.DEPLOYED, ts.RELEASED)],
         bodies_out=bodies)
-    rot_detail = cli_ticket_rot.read_detail(slug, gh_fn, bodies) if open_work else {}
+    rot_detail = cli_ticket_rot.carry(prev.get("rot_detail"), cli_ticket_rot.read_detail(
+        slug, gh_fn, bodies)) if open_work else {}
     wait_entry, unbacked = _wait_facts(
         prev, {int(n) for n in (wait or ()) if str(n).isdecimal()}, now,
         root, own_stream, wait_fn)

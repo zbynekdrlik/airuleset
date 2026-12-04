@@ -59,8 +59,8 @@ def _row_sort_key(rows, k):
     """(rot, label-rank, stream-priority, createdAt) -- ROT rows first, oldest idle first (#1435: finish before
     start), then architecture-rework (#993), a `high` stream family (#1138), oldest-first. Every listing."""
     from cli_stream_priority import row_priority_rank
-    rot = rows[k].get("_rot") if isinstance(rows[k].get("_rot"), dict) else None
-    return ((0, rot["rank"]) if rot else (1, 0), _row_label_rank(rows[k]), row_priority_rank(rows[k]),
+    from cli_ticket_rot import sort_rank
+    return (sort_rank(rows[k]), _row_label_rank(rows[k]), row_priority_rank(rows[k]),
             rows[k].get("createdAt") or "")
 
 
@@ -209,7 +209,7 @@ def _print_issue_rows(rows, own_stream=None, reason_fn=None, flag_numbers=None,
         else:
             action = _row_action(row, own_stream)
         rot = row.get("_rot") if isinstance(row.get("_rot"), dict) else None   # #1435
-        title = ("ROT %dd " % rot.get("days", 0) if rot else "") + (row.get("title") or "")
+        title = (row.get("title") or "") + (" [ROT %dd]" % rot.get("days", 0) if rot else "")
         if reason_fn is None:
             print("%s\t%s\t%s\t%s" % (n, row.get("createdAt") or "", action, title))
         else:
