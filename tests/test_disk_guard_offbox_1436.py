@@ -207,13 +207,17 @@ class TestExecution(unittest.TestCase):
         self.assertIn(ob.CLS, sb.GUARDED_CLASSES)
 
     def test_the_executor_deletes_an_old_entry_and_reports_its_bytes(self):
-        self.assertEqual(self.act(), 1002)
+        blocks = sum(os.lstat(os.path.join(r, n)).st_blocks * 512
+                     for r, _d, fs in os.walk(self.dir) for n in fs)
+        self.assertEqual(self.act(), blocks)
         self.assertFalse(self.dir.exists())
 
     def test_a_file_entry_is_deleted_too(self):
         f = _file(self.home, "david3-10030-dist-head.tgz", size=700)
         self.action["path"] = str(f)
-        self.assertEqual(self.act(), 700)
+        blocks = os.lstat(f).st_blocks * 512
+        self.assertGreater(blocks, 0)
+        self.assertEqual(self.act(), blocks)
         self.assertFalse(f.exists())
 
     def test_a_deep_file_written_since_the_plan_refuses(self):
