@@ -11,6 +11,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from watchdog import disk_guard_stale_build as sb
 from watchdog import disk_guard_target_cap as tc
@@ -103,6 +104,26 @@ class TestUntaggedTarget(unittest.TestCase):
         d = _untagged(Path(self.home) / "devel" / "p")
         state = {"targets": {}, "listed": 0, "list": None}
         self.assertEqual(tc._targets(self.home, NOW, state, True), [str(d)])
+
+    def test_a_deeply_nested_rustc_info_never_breaks_discovery(self):
+        _untagged(Path(self.home) / "app", info="[" * 200000 + "]" * 200000)
+        d = _untagged(Path(self.home) / "other")
+        self.assertEqual(self.found(), [str(d)])
+
+    def test_an_unreadable_sibling_never_hides_the_profile_lock(self):
+        d = _untagged(Path(self.home) / "app", profile="z-triple/release")
+        locked = d / "a-unreadable"
+        locked.mkdir()
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o755)
+        real = sb._subdirs
+        with mock.patch.object(sb, "_subdirs", side_effect=lambda p: sorted(real(p))):
+            self.assertEqual(self.found(), [str(d)])
+
+    def test_a_deeply_nested_fingerprint_json_gives_no_source_id(self):
+        fp = Path(self.home) / "lib-x.json"
+        fp.write_text("[" * 200000 + "]" * 200000)
+        self.assertIsNone(tc._source_id(str(fp)))
 
     def test_the_proof_read_never_bumps_the_atime(self):
         d = _untagged(Path(self.home) / "app")
