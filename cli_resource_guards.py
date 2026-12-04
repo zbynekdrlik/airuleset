@@ -98,7 +98,7 @@ TASKS_MAX = 2048   # #1321: david3 peaked at 501 tasks (512 was never live: 50-f
 # any stream user under contention. Under no contention, streams use any
 # idle CPU. The root-exempt drop-in restores CPUWeight=100 for uid 0.
 CPU_WEIGHT = 30
-# #922: CPUQuota hard-caps each stream at 600% since #1321 (was 300%). Was
+# #922: CPUQuota hard-caps each stream (300 %, 600 % since #1321, 400 % since #1429). Was
 # DELIBERATELY absent in #775 (the collapse was memory thrash, not CPU),
 # but the owner's live incident (david3 test at 98% CPU, owner can't
 # scroll) showed the CPU gap is real.

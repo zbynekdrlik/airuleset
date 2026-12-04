@@ -274,8 +274,13 @@ NPM_BUILD_SCRIPTS = {"test", "build", "lint", "typecheck", "type-check", "tsc",
 NPX_SKIP_VALUE = {"-p", "--package", "-c", "--call"}
 # Package-manager options that take a VALUE before the subcommand / script
 # (`npm --prefix frontline ci`, `pnpm --filter web build`, `yarn --cwd x test`).
-PM_VALUE_FLAGS = {"--prefix", "-C", "--workspace", "--filter", "-F",
-                  "--cwd", "--dir", "--userconfig"}
+# Per manager: `-w` is npm's --workspace but pnpm's value-less --workspace-root.
+_COMMON_VALUE = {"--registry", "--loglevel", "--userconfig", "--cache"}
+PM_VALUE_FLAGS = {
+    "npm": _COMMON_VALUE | {"--prefix", "-C", "--workspace", "-w"},
+    "pnpm": _COMMON_VALUE | {"-C", "--dir", "--filter", "-F"},
+    "yarn": _COMMON_VALUE | {"--cwd"},
+}
 VERSION_FLAGS = {"-v", "--version", "-h", "--help"}
 
 
@@ -304,8 +309,28 @@ def _tool_name(tok):
     return os.path.basename(tok.split("@", 1)[0])
 
 
+def _script_is_build(name):
+    """`build`, `test:e2e`, `build:web`, `lint:fix` -> True (the part before ':')."""
+    return name in NPM_BUILD_SCRIPTS or name.split(":", 1)[0] in NPM_BUILD_SCRIPTS
+
+
+def _unwrap(tk):
+    """Drop subshell / substitution / `if` wrappers: `(cd x && npm ci)`,
+    `$(npm test)`, `if npm test; then`."""
+    tk = [t.rstrip(")`") for t in tk]
+    while tk and tk[0] in ("if", "while", "until", "!", "{"):
+        tk = tk[1:]
+    if tk:
+        first = tk[0]
+        if "$(" in first:
+            first = first.split("$(", 1)[1]
+        tk = [first.lstrip("(`")] + tk[1:]
+    return [t for t in tk if t]
+
+
 def _is_stream_build(tk):
     """True if tk runs the JS/TS build/test toolchain or a local odoo test run."""
+    tk = _unwrap(tk)
     if not tk:
         return False
     base = os.path.basename(tk[0])
@@ -322,11 +347,15 @@ def _is_stream_build(tk):
         tool = _tool_name(pos[0])
         if tool in JS_TOOLS:
             return True
+        if tool == "playwright":
+            return len(pos) > 1 and pos[1] == "test"
         return tool == "expo" and len(pos) > 1 and pos[1] == "export"
     if base in ("npm", "pnpm", "yarn"):
-        if "-g" in rest or "--global" in rest or "--location=global" in rest:
+        opts = rest[:rest.index("--")] if "--" in rest else rest
+        if any(t in ("-g", "--global", "--location=global") or t.startswith("--global=")
+               for t in opts):
             return False
-        pos = _positionals(rest, PM_VALUE_FLAGS)
+        pos = _positionals(rest, PM_VALUE_FLAGS[base])
         if not pos:
             # bare `yarn` installs; `yarn --version` / `--help` do not
             return base == "yarn" and not any(t in VERSION_FLAGS for t in rest)
@@ -334,14 +363,14 @@ def _is_stream_build(tk):
         if sub in NPM_BUILD_SUBS:
             return True
         if sub in ("run", "run-script"):
-            return len(pos) > 1 and pos[1] in NPM_BUILD_SCRIPTS
+            return len(pos) > 1 and _script_is_build(pos[1])
         if sub in ("exec", "x", "dlx"):
             return len(pos) > 1 and _tool_name(pos[1]) in JS_TOOLS
         if base == "yarn" and sub == "workspace":
-            return len(pos) > 2 and (pos[2] in NPM_BUILD_SCRIPTS or pos[2] in NPM_BUILD_SUBS
+            return len(pos) > 2 and (_script_is_build(pos[2]) or pos[2] in NPM_BUILD_SUBS
                                      or (pos[2] == "run" and len(pos) > 3
-                                         and pos[3] in NPM_BUILD_SCRIPTS))
-        if base in ("yarn", "pnpm") and sub in NPM_BUILD_SCRIPTS:
+                                         and _script_is_build(pos[3])))
+        if base in ("yarn", "pnpm") and _script_is_build(sub):
             return True
     return False
 
@@ -383,6 +412,12 @@ def classify(script):
     for seg in _split_segments(script):
         if _bypassed(seg):
             continue
+        # #1429: a command substitution `$(...)` runs its own command. Backticks
+        # are left out: prose in a --body "..." quotes commands in backticks.
+        for inner_sub in re.findall(r"\$\(([^()]*)\)", seg):
+            sub_reason = classify(inner_sub)
+            if sub_reason:
+                return sub_reason
         tk = strip_prefix(tokens_of(seg))
         inner = shell_dash_c_script(tk)
         if inner is not None:
