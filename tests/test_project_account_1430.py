@@ -130,13 +130,15 @@ class TestAkcieAccount(unittest.TestCase):
         # the project's own web port stays its own
         self.assertNotEqual(drop._GENERATED_DROP_PORTS[("dev1", ACCT)], 8790)
 
-    def test_registry_row_stays_newlevel_until_cutover(self):
+    def test_registry_row_moved_to_the_account(self):
+        # cutover 4.12.: checkout, units and session moved to the akcie account
         (row,) = [r for r in _json("projects-registry.json") if r["name"] == ACCT]
         self.assertEqual((row["account"], row["path"], row["host"]),
-                         ("newlevel", "~/devel/akcie", "dev1"))
+                         ("akcie", "/home/akcie/devel/akcie", "dev1"))
 
     def test_peer_links_still_validate(self):
-        # no link names akcie yet; its registry row is still newlevel's
+        # the cutover adds the airuleset|akcie link; links + registry must agree
+        self.assertIn(["airuleset", "akcie"], _json("peer-links.json")["hosts"]["dev1"]["links"])
         self.assertEqual(cpc.validate_links(_json("peer-links.json"),
                                             _json("projects-registry.json")), [])
 

@@ -15,13 +15,13 @@
   {
     "name": "akcie",
     "host": "dev1",
-    "path": "~/devel/akcie",
+    "path": "/home/akcie/devel/akcie",
     "branch_model": "2-branch",
     "default_branch": "master",
     "work_branch": "dev",
     "overrides": [],
     "onboarded": "2026-09-29",
-    "account": "newlevel",
+    "account": "akcie",
     "stack": "python-service"
   },
   {
