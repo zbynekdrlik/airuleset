@@ -36,10 +36,14 @@ import time
 ROT_IDLE_S = 2 * 86400          # "no stream action for > 2 days" (owner, #1435)
 ROW_MAX = 100                   # one batched edit-time call
 REF_MAX = 150                   # one batched ref-state call; more = unknown
+REF_CALLS_MAX = 12              # bisection budget when one bad `#N` fails a call
+CLOCK_KEEP_S = 7 * 86400        # a clock entry unseen this long is pruned
+MISSING = "MISSING"             # a `#N` GraphQL cannot resolve (typo, Odoo id): no link
 INT_MAX = 2 ** 31 - 1           # a bigger `#N` is a GraphQL Int error, never a ref
 FOOTER_MAX_AGE_S = 3600         # a footer entry the worksheet still trusts
 _REF = re.compile(r"(?<![\w/.#-])#(\d+)\b")
-_NOT_REF_BEFORE = re.compile(r"(task|úloh\w*|krok\w*|step|bod\w*)\W{0,3}$", re.I)
+_NOT_REF_BEFORE = re.compile(
+    r"\b(task\w*|úloh\w*|krok\w*|step\w*|bod(?:u|e|om|och)?|odoo)(\s+č\.)?\W{0,3}$", re.I)
 _LINK = re.compile(r"^[ \t>]*[-*] \[ \]\s*#(\d+)\b")
 _DONE_STATES = ("CLOSED", "MERGED")
 DISPOSITIONS = (
@@ -78,9 +82,9 @@ def line_kind(line, states, own=None):
     link = _LINK.match(line or "")
     target = int(link.group(1)) if link else None
     if link and target != own:
-        if states is None:
+        if states is None or target not in states:
             return "unknown"
-        if states.get(target) == "OPEN":
+        if states[target] == "OPEN":
             return "linked"
     refs = [r for r in line_refs(line) if r != own]
     if states and refs and all(states.get(r) in _DONE_STATES for r in refs):
@@ -100,7 +104,9 @@ def line_counts(body, states, own=None):
 
 
 def lines_hash(body):
-    text = "\n".join(" ".join(line.split()) for line in open_lines(body))
+    """The open-line SET (whitespace-normalised, order-free): only a tick, a
+    new / removed / rewritten line moves the clock."""
+    text = "\n".join(sorted(" ".join(line.split()) for line in open_lines(body)))
     return hashlib.sha1(text.encode()).hexdigest()[:16]
 
 
@@ -134,22 +140,46 @@ def _query(gh_fn, slug, fields, label):
     return repo if isinstance(repo, dict) else None
 
 
+def _ref_chunk(slug, gh_fn, refs, budget):
+    """States of `refs`, bisecting a failed call (one NOT_FOUND `#N` fails the
+    whole call: the footer's gh_fn returns "" on a non-zero exit) until the bad
+    ref is alone (-> MISSING) or the call budget is spent (-> absent)."""
+    if budget[0] <= 0:
+        return {}
+    budget[0] -= 1
+    repo = _query(gh_fn, slug, ["r%d:issueOrPullRequest(number:%d){__typename "
+                                "... on Issue{state} ... on PullRequest{state}}" % (r, r)
+                                for r in refs], "ticket-facts-rot-refs")
+    if repo is not None:
+        return {r: repo["r%d" % r]["state"] if isinstance(repo.get("r%d" % r), dict)
+                and isinstance(repo["r%d" % r].get("state"), str) else MISSING for r in refs}
+    if len(refs) == 1:
+        return {refs[0]: MISSING}
+    half = len(refs) // 2
+    return {**_ref_chunk(slug, gh_fn, refs[:half], budget),
+            **_ref_chunk(slug, gh_fn, refs[half:], budget)}
+
+
 def read_ref_states(slug, gh_fn, refs):
-    """{ref: STATE} for the cited refs (one call), {} when none is cited,
-    None when unknown (a failed call: one NOT_FOUND ref fails the whole call,
-    since the footer's gh_fn returns "" on a non-zero exit, or too many refs)."""
+    """{ref: STATE or MISSING} for the cited refs, {} when none is cited, None
+    when unknown (every ref failed: a gh / network error, or too many refs).
+    A ref left out (bisection budget spent) is unknown for its line."""
     refs = sorted({int(r) for r in refs})
     if not refs:
         return {}
     if len(refs) > REF_MAX:
         return None
-    repo = _query(gh_fn, slug, ["r%d:issueOrPullRequest(number:%d){__typename "
-                                "... on Issue{state} ... on PullRequest{state}}" % (r, r)
-                                for r in refs], "ticket-facts-rot-refs")
-    if repo is None:
+    import sys
+    states = _ref_chunk(slug, gh_fn, refs, [REF_CALLS_MAX])
+    if not states or all(v == MISSING for v in states.values()):
+        sys.stderr.write("ticket-rot: ref states unreadable (%d cited #N): link rows "
+                         "claim no rot\n" % len(refs))
         return None
-    return {r: repo["r%d" % r]["state"] for r in refs if isinstance(repo.get("r%d" % r), dict)
-            and isinstance(repo["r%d" % r].get("state"), str)}
+    bad = sorted(r for r, v in states.items() if v == MISSING) + sorted(set(refs) - set(states))
+    if bad:
+        sys.stderr.write("ticket-rot: %d cited #N unreadable or missing: %s\n" % (
+            len(bad), " ".join("#%d" % r for r in bad[:10])))
+    return states
 
 
 def read_detail(slug, gh_fn, bodies):
@@ -178,19 +208,35 @@ def read_detail(slug, gh_fn, bodies):
     return out
 
 
-def carry(prev, detail):
+def carry(clock_map, detail):
     """`detail` with `since` = when its open-line set last changed: the
-    previous cached `since` while the hash is the same, else the body's last
-    edit (a changed set was changed by an edit, at the latest that one)."""
+    clock's `since` while the hash is the same, else the body's last edit (a
+    changed set was changed by an edit, at the latest that one)."""
     if detail is None:
         return None
-    prev = prev if isinstance(prev, dict) else {}
+    clock_map = clock_map if isinstance(clock_map, dict) else {}
     out = {}
     for n, entry in detail.items():
-        old = prev.get(str(n)) or prev.get(n)
+        old = clock_map.get(str(n)) or clock_map.get(n)
+        since = old.get("since") if isinstance(old, dict) else None
         keep = (isinstance(old, dict) and old.get("hash") == entry.get("hash")
-                and isinstance(old.get("since"), (int, float)))
-        out[n] = dict(entry, since=old["since"] if keep else entry["edited"])
+                and isinstance(since, (int, float)) and not isinstance(since, bool))
+        out[n] = dict(entry, since=since if keep else entry["edited"])
+    return out
+
+
+def clock(clock_map, detail, now):
+    """The next `rot_clock` cache map {"n": {hash, since, seen}}: rows read in
+    `detail` (already `carry`-ed) are updated, every other entry is KEPT (a
+    failed or empty refresh must not restart the clock), pruned only once
+    unseen for CLOCK_KEEP_S."""
+    out = {}
+    for key, entry in (clock_map if isinstance(clock_map, dict) else {}).items():
+        seen = entry.get("seen") if isinstance(entry, dict) else None
+        if isinstance(seen, (int, float)) and now - seen <= CLOCK_KEEP_S:
+            out[str(key)] = entry
+    for n, entry in (detail or {}).items():
+        out[str(n)] = {"hash": entry.get("hash"), "since": entry.get("since"), "seen": now}
     return out
 
 
@@ -253,7 +299,7 @@ def rot_numbers_for(root, home=None):
     every fresh footer entry whose `root` is it (the footer cache is keyed by
     the SESSION cwd, which can be a parent or a subdir of the repo)."""
     import statusbar
-    seen = []
+    seen, found = [], False
     for path in sorted(statusbar.cache_dir(home).glob("*.json")):
         entry = statusbar._load(path)
         if not isinstance(entry, dict) or entry.get("root") != str(root):
@@ -261,22 +307,29 @@ def rot_numbers_for(root, home=None):
         stamp = entry.get("ts")
         if not isinstance(stamp, (int, float)) or time.time() - stamp > FOOTER_MAX_AGE_S:
             continue
+        found = True
         seen += [x for x in entry.get("rot_numbers") or [] if isinstance(x, int) and x not in seen]
-    return seen
+    return seen if found else None   # None: no fresh footer entry for this root
 
 
 def worksheet(root, slug, gh_fn):
     """Read the repo's rot rows + their bodies (on demand) -> worksheet lines."""
     import cli_ticket_facts
     facts = cli_ticket_facts.load(root)
-    numbers = rot_numbers_for(root) or sorted(facts.rot, key=lambda n: facts.rot[n]["since"])
+    numbers, head = rot_numbers_for(root), []
+    if numbers is None:   # no fresh footer entry: every live rot row, any bucket
+        numbers = sorted(facts.rot, key=lambda n: facts.rot[n]["since"])
+        head = ["# no fresh footer entry for this repo: listing every live rot row "
+                "(also U / W / gk ones); `tickets-status --refresh` gives the I set"]
     if not numbers:
-        return ["close-released --rot: no rot rows (the footer cache refreshes "
-                "every few minutes; `tickets-status --refresh` forces it)"]
+        return head + ["close-released --rot: no rot rows"]
     repo = _query(gh_fn, slug, ["i%d:issue(number:%d){title body}" % (n, n)
-                                for n in numbers[:ROW_MAX]], "ticket-rot-worksheet") or {}
+                                for n in numbers[:ROW_MAX]], "ticket-rot-worksheet")
+    if repo is None:
+        return head + ["# the ticket bodies could not be read (gh): rows " +
+                       " ".join("#%d" % n for n in numbers)]
     bodies = {n: (repo.get("i%d" % n) or {}).get("body") or "" for n in numbers}
     titles = {n: (repo.get("i%d" % n) or {}).get("title") or "" for n in numbers}
     refs = {r for n in numbers for line in open_lines(bodies[n]) for r in line_refs(line) if r != n}
-    return worksheet_lines(numbers, facts.rot, bodies, titles,
-                           read_ref_states(slug, gh_fn, refs))
+    return head + worksheet_lines(numbers, facts.rot, bodies, titles,
+                                  read_ref_states(slug, gh_fn, refs))

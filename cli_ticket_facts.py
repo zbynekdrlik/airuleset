@@ -106,8 +106,13 @@ def cache_path(root, home=None):
 def forget(root, home=None):
     """Drop the cached facts (a failed refresh): the quals commands then read
     "unknown" instead of facts that no longer match the footer."""
+    path = cache_path(root, home)
+    keep = _read(path).get("rot_clock")   # #1435: the rot clock outlives a failure
     try:
-        cache_path(root, home).unlink()
+        if isinstance(keep, dict) and keep:
+            _write(path, {"rot_clock": keep})
+        else:
+            path.unlink()
     except OSError:
         pass   # already gone / unwritable: load() ages it out anyway
 
@@ -483,7 +488,7 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
                       if st in (ts.DEPLOYED, ts.RELEASED, ts.PENDING)],
         body_numbers=[n for n, st in states.items() if st in (ts.DEPLOYED, ts.RELEASED)],
         bodies_out=bodies)
-    rot_detail = cli_ticket_rot.carry(prev.get("rot_detail"), cli_ticket_rot.read_detail(
+    rot_detail = cli_ticket_rot.carry(prev.get("rot_clock"), cli_ticket_rot.read_detail(
         slug, gh_fn, bodies)) if open_work else {}
     wait_entry, unbacked = _wait_facts(
         prev, {int(n) for n in (wait or ()) if str(n).isdecimal()}, now,
@@ -499,6 +504,7 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
             str(n): w for n, w in sorted(open_work.items())},
         "rot_detail": None if rot_detail is None else {
             str(n): d for n, d in sorted(rot_detail.items())},
+        "rot_clock": cli_ticket_rot.clock(prev.get("rot_clock"), rot_detail, now),
         "deploy": deploy if isinstance(deploy, dict) else None,
         "wait": wait_entry})
     return _facts(merged, handed, None if prs is None else {
