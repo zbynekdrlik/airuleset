@@ -9,19 +9,22 @@ On a `shared-stream` box only, per project checkout whose footer facts cache
 (`~/.claude/tickets-status/facts-*.json`, written by `cli_ticket_facts.refresh`)
 is as fresh as the footer trusts it (FRESH_S), at most once per INTERVAL_S and
 one checkout per sweep: spawn ONE detached `airuleset.py close-released --apply`
-in that checkout, output appended to `~/.claude/close-released/watchdog.log`. The
+in that checkout as the transient user unit UNIT_NAME (`watchdog/user_unit.py`,
+the one detached launcher: a plain Popen child stays in the oneshot's cgroup
+and dies with the sweep; its log is the unit's journal). The
 closer itself is the judge (its own guard, evidence, epic / open-checklist
 keep, refusal TTL and per-run cap); this leaf only schedules it, so a sweep
 never waits on gh. A dry run spawns nothing.
 """
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 STATE_KEY = "close_released"
 INTERVAL_S = 3600        # one closer run per checkout per hour
+UNIT_NAME = "airuleset-close-released"   # fixed name = single-flight
+UNIT_MAX_S = 900         # slice-quals (<= 180 s) + up to 10 closes
 FRESH_S = 600            # the footer trusts facts this long (cli_ticket_facts FACTS_MAX_AGE_S)
 REPO = Path(__file__).resolve().parent.parent
 
@@ -44,13 +47,15 @@ def fresh_roots(now, home=None):
     return roots
 
 
-def _spawn(root, home=None):
-    log_dir = Path(home or os.path.expanduser("~")) / ".claude" / "close-released"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    with open(log_dir / "watchdog.log", "a") as log:
-        subprocess.Popen([sys.executable, str(REPO / "airuleset.py"), "close-released",
-                          "--apply"], cwd=root, stdout=log, stderr=subprocess.STDOUT,
-                         stdin=subprocess.DEVNULL, start_new_session=True)
+def _spawn(root):
+    """Start the closer for `root` in its own transient unit. `(ok, why)`."""
+    from watchdog import user_unit
+    from watchdog.disk_guard_escalation import running_under_pytest
+    if running_under_pytest():      # a test must never start a real closer
+        return False, "systemd-run not used under test"
+    return user_unit.launch(UNIT_NAME, root,
+                            [sys.executable, str(REPO / "airuleset.py"),
+                             "close-released", "--apply"], UNIT_MAX_S)
 
 
 def _box_class(home=None):
@@ -69,20 +74,21 @@ def run_job(now, state, home=None, spawn=None, dry_run=False):
     spawned (a dry run returns those it would spawn, spawning none)."""
     if _box_class(home) != "shared-stream":
         return []
-    spawn = spawn or (lambda root: _spawn(root, home))
-    last = state.setdefault(STATE_KEY, {})
+    spawn = spawn or _spawn
+    roots = fresh_roots(now, home)
+    last = {r: t for r, t in (state.get(STATE_KEY) or {}).items() if r in roots}
+    state[STATE_KEY] = last      # a checkout no longer fresh drops out (bounded state)
     due = []
-    for root in fresh_roots(now, home):
+    for root in roots:
         stamp = last.get(root)
         if isinstance(stamp, (int, float)) and now - stamp < INTERVAL_S:
             continue
         due.append(root)
         if dry_run:
             break
-        try:
-            spawn(root)
-        except OSError as exc:   # a missing checkout: logged, retried next hour
-            print("close-released job: %s: %s" % (root, exc))
+        ok, why = spawn(root)
+        if not ok:   # no systemd-run / a bus error: logged, retried next hour
+            print("close-released job: %s: not started (%s)" % (root, why))
         last[root] = now
         break
     return due

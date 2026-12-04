@@ -103,12 +103,12 @@ class Closer(unittest.TestCase):
             self._facts_file(home, "/r/old", now - 2 * 3600)
             spawned = []
             state = {}
-            self.j.run_job(now, state, home=home, spawn=lambda root: spawned.append(root))
+            self.j.run_job(now, state, home=home, spawn=lambda root: (spawned.append(root), (True, 'started'))[1])
             self.assertEqual(spawned, ["/r/a"])
-            self.j.run_job(now + 600, state, home=home, spawn=lambda root: spawned.append(root))
+            self.j.run_job(now + 600, state, home=home, spawn=lambda root: (spawned.append(root), (True, 'started'))[1])
             self.assertEqual(spawned, ["/r/a"])
             self._facts_file(home, "/r/a", now + 3600)   # the footer refreshed the facts
-            self.j.run_job(now + 3700, state, home=home, spawn=lambda root: spawned.append(root))
+            self.j.run_job(now + 3700, state, home=home, spawn=lambda root: (spawned.append(root), (True, 'started'))[1])
             self.assertEqual(spawned, ["/r/a", "/r/a"])
 
     def test_dry_run_spawns_nothing(self):
@@ -116,7 +116,7 @@ class Closer(unittest.TestCase):
         with TemporaryDirectory() as home:
             self._facts_file(home, "/r/a", now - 60)
             spawned = []
-            self.j.run_job(now, {}, home=home, spawn=spawned.append, dry_run=True)
+            self.j.run_job(now, {}, home=home, spawn=lambda r: (spawned.append(r), (True, 'started'))[1], dry_run=True)
             self.assertEqual(spawned, [])
 
 
@@ -173,16 +173,16 @@ class CloserGate(unittest.TestCase):
         for cls in ("controller", "gk", "workstation", None):
             with TemporaryDirectory() as home:
                 self._home(home, cls, ["/r/a"], now)
-                self.assertEqual(self.j.run_job(now, {}, home=home, spawn=lambda r: None), [], cls)
+                self.assertEqual(self.j.run_job(now, {}, home=home, spawn=lambda r: (True, 'started')), [], cls)
 
     def test_one_spawn_per_sweep(self):
         now = time.time()
         with TemporaryDirectory() as home:
             self._home(home, "shared-stream", ["/r/a", "/r/b"], now)
             state, spawned = {}, []
-            self.j.run_job(now, state, home=home, spawn=spawned.append)
+            self.j.run_job(now, state, home=home, spawn=lambda r: (spawned.append(r), (True, 'started'))[1])
             self.assertEqual(len(spawned), 1)
-            self.j.run_job(now + 60, state, home=home, spawn=spawned.append)
+            self.j.run_job(now + 60, state, home=home, spawn=lambda r: (spawned.append(r), (True, 'started'))[1])
             self.assertEqual(sorted(spawned), ["/r/a", "/r/b"])
 
 
