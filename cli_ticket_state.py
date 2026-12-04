@@ -131,6 +131,7 @@ class Facts:
     reopened: bool = False
     merged_docs: bool = False
     wait_unbacked: str = ""
+    open_work: str = ""   # #1435: an epic / an open `- [ ]` line keeps C open
 
 
 @dataclass(frozen=True)
@@ -152,6 +153,7 @@ class TicketFacts:
     m_note: str = ""
     merged_docs: frozenset = frozenset()   # #1228
     wait_unbacked: dict = field(default_factory=dict)   # #1298
+    open_work: dict = field(default_factory=dict)   # #1435 {number: why}
 
     def of(self, number):
         """The `Facts` of ticket `number` (a non-numeric key has none)."""
@@ -165,6 +167,7 @@ class TicketFacts:
                      on_main=self.on_main.get(n, ""),
                      open_pr=n in self.open_pr,
                      reopened=n in self.reopened,
+                     open_work=self.open_work.get(n, ""),
                      merged_docs=n in self.merged_docs,
                      wait_unbacked=self.wait_unbacked.get(n, ""))
 
@@ -421,6 +424,9 @@ def _c_veto(labels, names, facts):
     for label in _C_VETO:
         if label in names:
             return label
+    if facts.open_work:
+        return ("work remains: %s (the C set is only what close-released "
+                "can close, #1435)" % facts.open_work)
     if facts.reopened:
         return ("stateReason REOPENED (the ticket was reopened; GitHub keeps "
                 "that flag while it is open)")

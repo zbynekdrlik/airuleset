@@ -20,7 +20,7 @@ class PendingReopened(unittest.TestCase):
     def test_reopened_is_read_for_pending_candidates(self):
         import inspect
         src = inspect.getsource(tf.refresh)
-        call = src[src.index("reopened = read_reopened("):][:250]
+        call = src[src.index("reopened, open_work = read_live("):][:250]   # #1435: one call reads reopen + open work
         self.assertIn("ts.PENDING", call, "a PENDING ticket's reopen must be read")
 
 
