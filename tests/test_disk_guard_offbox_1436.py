@@ -190,6 +190,24 @@ class TestDiscovery(unittest.TestCase):
         d = _build_dir(self.home, ".offbox-reclaim-david3-1-ex", days=0)
         self.assertEqual(self.candidates(), [str(d)])
 
+    def test_a_siblings_unlink_never_makes_a_hard_linked_file_young(self):
+        """Unlinking one link bumps the shared inode's ctime (review r2): a file with
+        other links is aged by mtime; a fresh cp -al copy still shows in its dirs."""
+        old = NOW - 30 * DAY
+        shared = os.stat_result((0o100644, 1, 1, 2, 0, 0, 10, old, old, NOW))
+        alone = os.stat_result((0o100644, 1, 1, 1, 0, 0, 10, old, old, NOW))
+        folder = os.stat_result((0o040755, 1, 1, 2, 0, 0, 10, old, old, NOW))
+        self.assertEqual(ob._age(shared), old)
+        self.assertEqual(ob._age(alone), NOW)
+        self.assertEqual(ob._age(folder), NOW)
+
+    def test_a_commented_out_key_declares_no_tenant(self):
+        (self.home / ".ssh" / "authorized_keys").write_text(
+            "# frontline-access david3 #4253\n# ssh-ed25519 AAAAkey d3\n"
+            "# frontline-access montalu2 #4253\n"
+            'command="cd /x && run",restrict ssh-ed25519 AAAAkey m2\n')
+        self.assertEqual(ob.tenants(str(self.home)), {"montalu2"})
+
 
 class TestExecution(unittest.TestCase):
     def setUp(self):
@@ -290,6 +308,24 @@ class TestExecution(unittest.TestCase):
                                side_effect=lambda p, m: p != locked and real(p, m)):
             self.assertEqual(self.act(), -1)
         self.assertTrue(self.dir.exists())
+
+    def test_an_rm_that_fails_after_the_rename_is_finished_by_the_next_act(self):
+        def broken(_p):
+            raise OSError("rm failed")
+        with mock.patch("cli_target_purge._target_in_live_use", return_value=False):
+            with self.assertRaises(OSError):
+                ob.reclaim(str(self.dir), NOW, broken)
+            left = self.home / "tmp" / (ob.RECLAIM_PREFIX + self.dir.name)
+            self.assertTrue(left.is_dir())
+            rows = ob.discover(str(self.home), NOW, live_fn=lambda p: False)
+            self.assertEqual([r["path"] for r in rows], [str(left)])
+            removed = []
+            self.assertGreater(ob.reclaim(str(left), NOW, lambda p: removed.append(p)), 0)
+        self.assertEqual(removed, [str(left)])
+
+    def test_the_row_says_when_the_entry_last_changed(self):
+        rows = ob.discover(str(self.home), NOW, live_fn=lambda p: False)
+        self.assertRegex(rows[0]["why"], r"last change \d{4}-\d{2}-\d{2}")
 
 
 class TestLadder(unittest.TestCase):
