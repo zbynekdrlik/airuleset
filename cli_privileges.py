@@ -192,6 +192,19 @@ PRIVILEGES: List[Privilege] = [
         used_by=("cli_webterm_profiles.py:189 (WEBTERM_MAREK_IDENTITY)",),
     ),
     Privilege(
+        name="webterm_patrik_ed25519",
+        kind=KIND_SSH_KEY,
+        local_path="~/.secrets/webterm_patrik_ed25519",
+        reach="dedicated webterm LANE key for the patrik lane's single tab — a "
+              "forced-command line on sn-patrik@subdev ONLY (#1432; Patrik "
+              "himself holds no key)",
+        rotation="#1432 go-live: mint on the controller, pubkey into "
+                 "WEBTERM_CONTROLLER_LANE_PUBKEYS, add patrik to sn-patrik's "
+                 "webterm_sessions, re-apply the sn-patrik bootstrap.",
+        must_move=True,
+        used_by=("cli_webterm_profiles.py (WEBTERM_PATRIK_IDENTITY)",),
+    ),
+    Privilege(
         name="controller_tunnel_creds",
         kind=KIND_STORE,
         local_path="~/.cloudflared/controller-webterm.json",

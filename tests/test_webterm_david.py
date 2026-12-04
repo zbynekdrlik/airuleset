@@ -217,7 +217,7 @@ class TestDavidArtifactsWrite(unittest.TestCase):
                              .read_text(encoding="utf-8"))
             ids = [e["id"] for e in inv]
             self.assertEqual(ids, ["david1", "david2", "david3", "david4", "david5", "david6", "david7", "david8",
-                                   "codex-bridge"])
+                                   "sn-david", "sn-patrik", "codex-bridge"])   # #1432
             # The scoped inventory carries NO owner-fleet id.
             self.assertNotIn("dev1", ids)
             launcher = (claude / "airuleset-webterm-david-ttyd.sh").read_text(

@@ -106,7 +106,7 @@ class TestMarekInventory(unittest.TestCase):
         inv = p.marek_inventory()
         self.assertEqual([e["id"] for e in inv],
                          ["miva1-subdev", "david3-subdev", "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev", "ar", "claudy", "fohmixer", "varos", "wall-bridge", "songplayer", "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "dev1", "dev2",
-                          "gatekeeper", "forestshop"])
+                          "gatekeeper", "forestshop", "pz-server", "pz-forecast"])   # #1348
 
     def test_no_montalu_entry_after_1302(self):
         # #1302 (owner 11.11.2026): the montalu client is gone; marek keeps no
@@ -338,7 +338,7 @@ class TestMarekConnectAllowlistScoped(unittest.TestCase):
         # #1302: montalu1/2/4 REMOVED (the montalu client is gone).
         self.assertEqual(marek_ids, {"miva1-subdev", "david3-subdev", "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",
                                      "ar", "claudy", "fohmixer", "varos", "wall-bridge", "songplayer", "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "dev1",
-                                     "dev2", "gatekeeper", "forestshop"})
+                                     "dev2", "gatekeeper", "forestshop", "pz-server", "pz-forecast"})   # #1348
         for foreign in ("gk", "montalu-subdev", "montalu1-subdev",
                         "montalu2-subdev", "montalu4-subdev", "david1",
                         "codex-bridge", "stepan-forestshop-dev",
@@ -498,7 +498,7 @@ class TestMarekArtifactsWrite(unittest.TestCase):
             # #960: claudy tab added before dev1.
             self.assertEqual([e["id"] for e in inv],
                              ["miva1-subdev", "david3-subdev", "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev", "ar", "claudy", "fohmixer", "varos", "wall-bridge", "songplayer", "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "dev1", "dev2",
-                              "gatekeeper", "forestshop"])
+                              "gatekeeper", "forestshop", "pz-server", "pz-forecast"])   # #1348
             launcher = (claude / "airuleset-webterm-marek-ttyd.sh").read_text(
                 encoding="utf-8")
             self.assertIn("export WEBTERM_INVENTORY=", launcher)

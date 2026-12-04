@@ -246,12 +246,13 @@ class TestWiring4ZbynekSpec(unittest.TestCase):
 
 
 class TestWiring4RuleOfN(unittest.TestCase):
-    """Rule-of-N=3 lock: LANE_HOST has exactly 3 humans (palo removed
-    3.11.2026; dominika + timo retired on the owner's order 3.12.2026, #1426)."""
+    """Rule-of-N=4 lock: LANE_HOST has exactly 4 humans (palo removed
+    3.11.2026; dominika + timo retired on the owner's order 3.12.2026, #1426;
+    patrik added on the owner's order 4.12.2026, #1432)."""
 
     def test_lane_host_count(self):
         import cli_webterm_profiles as profiles
-        self.assertEqual(len(profiles.LANE_HOST), 3)
+        self.assertEqual(len(profiles.LANE_HOST), 4)
 
     def test_all_lane_host_keys_have_spec_factories(self):
         """Every human in LANE_HOST must have a corresponding thin module
@@ -261,6 +262,7 @@ class TestWiring4RuleOfN(unittest.TestCase):
             "zbynek": "cli_webterm_zbynek",
             "david": "cli_webterm_david",
             "marek": "cli_webterm_marek",
+            "patrik": "cli_webterm_patrik",   # #1432
         }
         for human in profiles.LANE_HOST:
             mod_name = _HUMAN_TO_MODULE.get(human)

@@ -34,6 +34,7 @@ ZBYNEK_ORDER = [
     "varos",   # #1220 varos@dev2 project account
     "wall-bridge", "songplayer", "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm",   # #1267, #1270, #1295, #1310, #1320, #1339, #1363, #1373, #1390, #1394 dev1 project accounts
     "dev1", "dev2", "gatekeeper",   # #1302: montalu1-6 removed (client gone)
+    "pz-server", "pz-forecast", "sn-patrik", "sn-david",   # #1348, #1432 subdev project accounts
     "david1-subdev", "david2-subdev", "david3-subdev", "david4-subdev",
     "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",   # #1341
     "miva1-subdev", "spinbike-vps",
@@ -50,6 +51,7 @@ ZBYNEK_EXCLUDED = [
 ZBYNEK_ALIAS_ORDER = [
     "ar", "claudy", "fohmixer", "varos", "wall-bri", "songplay", "dstack", "dasio", "iemmixer", "dcontrol", "dsync", "intercom", "obs", "shading", "vstack", "nlch-fin", "tuke", "mt-pz", "devbridg", "fleet-ba", "comp", "restream", "wsongs", "bazos", "mt-nlm",   # 8-char cut (#1363 comp, #1390 wsongs)
     "dev1", "dev2", "gk",
+    "pz-srv", "pz-fc", "sn-pat", "sn-david",   # #1348, #1432
     "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "miva", "sb",
 ]
 
@@ -119,7 +121,8 @@ class TestExclusiveTabListMechanism(unittest.TestCase):
         inv = _owner_inv()
         got = {e["id"] for e in w.entries_for_tab_list(inv, w.WEBTERM_DASHBOARD_TABS["david"])}
         self.assertEqual(got, {"david1-subdev", "david2-subdev", "david3-subdev", "david4-subdev",
-                               "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev"})
+                               "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",
+                               "sn-david", "sn-patrik"})   # #1432: also on the owner's dashboard
 
     def test_marek_lane_render_alias_order_882(self):
         # #882 scope correction: marek's OBSERVER set. marek-subdev REMOVED;
@@ -131,6 +134,7 @@ class TestExclusiveTabListMechanism(unittest.TestCase):
             "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",   # #1341
             "ar", "claudy", "fohmixer", "varos", "wall-bridge", "songplayer",  # #1267
             "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "dev1", "dev2", "gatekeeper", "forestshop",
+            "pz-server", "pz-forecast",   # #1348
         ])
         html = w.render_dashboard_html(
             profiles.marek_inventory(), ttyd_base="/t", human="marek",
@@ -140,7 +144,7 @@ class TestExclusiveTabListMechanism(unittest.TestCase):
         # SINGLE #592 cli_aliases source.
         self.assertEqual(aliases, ["miva", "d3", "d5", "d6", "d7", "d8", "ar", "claudy",
                                    "fohmixer", "varos", "wall-bri", "songplay",
-                                   "dstack", "dasio", "iemmixer", "dcontrol", "dsync", "intercom", "obs", "shading", "vstack", "nlch-fin", "tuke", "mt-pz", "devbridg", "fleet-ba", "comp", "restream", "wsongs", "bazos", "mt-nlm", "dev1", "dev2", "gk", "fs"])
+                                   "dstack", "dasio", "iemmixer", "dcontrol", "dsync", "intercom", "obs", "shading", "vstack", "nlch-fin", "tuke", "mt-pz", "devbridg", "fleet-ba", "comp", "restream", "wsongs", "bazos", "mt-nlm", "dev1", "dev2", "gk", "fs", "pz-srv", "pz-fc"])
         # No marek-subdev (dead stream) on the dashboard.
         self.assertNotIn('title="marek@subdev"', html)
 

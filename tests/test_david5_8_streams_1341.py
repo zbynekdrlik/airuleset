@@ -101,7 +101,7 @@ class TestDashboards(unittest.TestCase):
             self.assertNotIn("u_tenant", e)   # David's stream, not marek's realm
 
     def test_david_tabs(self):
-        self.assertEqual(cli_webterm.WEBTERM_DASHBOARD_TABS["david"][4:],
+        self.assertEqual(cli_webterm.WEBTERM_DASHBOARD_TABS["david"][4:8],   # #1432 sn-* follow
                          ["%s-subdev" % u for u in NEW])
         inv = self._ids(p.david_inventory())
         for u in NEW:

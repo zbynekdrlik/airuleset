@@ -21,6 +21,15 @@ import cli_fleet  # noqa: E402
 import cli_webterm_only  # noqa: E402
 
 SUBDEV_ACCOUNTS = ("pz-server", "pz-forecast", "sn-patrik", "sn-david")
+
+
+def _pending():
+    """REMOTE_HOSTS with the four subdev accounts pending again (the state
+    before their root bootstrap, 4.12.), so the skip paths keep their coverage."""
+    from unittest import mock
+    return mock.patch.object(cli_fleet, "REMOTE_HOSTS", [
+        dict(h, pending=True) if h.get("user") in SUBDEV_ACCOUNTS else h
+        for h in cli_fleet.REMOTE_HOSTS])
 SUBDEV_IP = "100.118.174.27"
 
 
@@ -39,9 +48,12 @@ class TestDeclaredOnSubdev(unittest.TestCase):
                           if h.get("user") in SUBDEV_ACCOUNTS
                           and not h["name"].endswith("@subdev")])
 
-    def test_all_four_are_still_pending(self):
-        for acct in SUBDEV_ACCOUNTS:
-            self.assertTrue(bootstrap.is_pending(acct), acct)
+    def test_the_pending_patch_marks_all_four(self):
+        # live since 4.12. (tests/test_subdev_flip_1432.py); the pending-path
+        # tests below keep their coverage through this REMOTE_HOSTS patch
+        with _pending():
+            for acct in SUBDEV_ACCOUNTS:
+                self.assertTrue(bootstrap.is_pending(acct), acct)
 
     def test_the_declarations_validate(self):
         for acct in SUBDEV_ACCOUNTS:
@@ -55,8 +67,6 @@ class TestDeclaredOnSubdev(unittest.TestCase):
             self.assertIs(spec["sudo"], False)
             self.assertEqual(list(spec["secrets"]), [])
             self.assertNotIn("repo", spec)
-            # the tabs ride the pending->live flip, never the declaration
-            self.assertEqual(spec["webterm_sessions"], {})
 
 
 class TestBootstrapRenders(unittest.TestCase):
@@ -92,9 +102,9 @@ class TestPendingSkippedByUnattendedPaths(unittest.TestCase):
                      "path": "/home/%s/devel/%s" % (a, a)} for a in SUBDEV_ACCOUNTS]
         links = {"hosts": {"subdev": {"links": [["sn-patrik", "sn-david"]]}}}
         with mock.patch.object(cli_peer_channel, "idle_users", return_value=set()):
-            got = cli_peer_channel.accounts_for_host("subdev", links_doc=links, registry=registry)
-            with mock.patch.object(bootstrap, "is_pending", return_value=False):
-                live = cli_peer_channel.accounts_for_host("subdev", links_doc=links, registry=registry)
+            with _pending():
+                got = cli_peer_channel.accounts_for_host("subdev", links_doc=links, registry=registry)
+            live = cli_peer_channel.accounts_for_host("subdev", links_doc=links, registry=registry)
         self.assertEqual(got, [])
         self.assertEqual(live, ["sn-david", "sn-patrik"])   # the fixture really links them
 
@@ -108,7 +118,7 @@ class TestPendingSkippedByUnattendedPaths(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.object(pgt, "mint_account", return_value=0) as m, \
                 mock.patch.object(ci_sync, "run_after_mint", return_value=0), \
-                redirect_stdout(out):
+                _pending(), redirect_stdout(out):
             pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None, all=True,
                                                dry_run=False, key=None))
         minted = {c.args[0] for c in m.call_args_list}
