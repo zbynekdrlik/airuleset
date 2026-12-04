@@ -30,11 +30,14 @@ SRC = "import os; open(os.environ['MARK'], 'w').write('ran')"
 ME = pwd.getpwuid(os.getuid()).pw_name
 
 # A fake fileops: records argv + stdin, so a test sees exactly what ran.
-FAKE_FILEOPS = '''import json, os, sys
+FAKE_FILEOPS = '''import json, os, resource, sys
 data = sys.stdin.buffer.read()
 with open(os.environ["RECORD"], "w") as f:
-    json.dump({"argv": sys.argv[1:], "stdin": len(data), "isolated": sys.flags.isolated}, f)
+    json.dump({"argv": sys.argv[1:], "stdin": len(data), "isolated": sys.flags.isolated,
+               "as": resource.getrlimit(resource.RLIMIT_AS)[0],
+               "fsize": resource.getrlimit(resource.RLIMIT_FSIZE)[0]}, f)
 '''
+LIMITS = {"as": 256 << 20, "fsize": 1 << 20}   # review round 2: what fileops may buffer / write
 
 
 class _Wrapper:
@@ -95,14 +98,15 @@ class TestWrapperAccepts(unittest.TestCase):
         w = _Wrapper(self)
         r = w.run(_cmd("read", PATH))
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(w.ran(), {"argv": ["read", PATH], "stdin": 0, "isolated": 1})
+        self.assertEqual(w.ran(), {"argv": ["read", PATH], "stdin": 0, "isolated": 1, **LIMITS})
         self.assertFalse(os.path.exists(w.mark), "the source sent over ssh ran")
 
     def test_write_passes_stdin_through(self):
         w = _Wrapper(self)
         r = w.run(_cmd("write", PATH, "2026-12-04", "5"), stdin=b"hello")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(w.ran(), {"argv": ["write", PATH, "2026-12-04", "5"], "stdin": 5, "isolated": 1})
+        self.assertEqual(w.ran(), {"argv": ["write", PATH, "2026-12-04", "5"], "stdin": 5, "isolated": 1,
+                                   **LIMITS})
         self.assertFalse(os.path.exists(w.mark))
 
 
@@ -350,8 +354,7 @@ class TestRootStep(unittest.TestCase):
         import cli_account_root_apply as apply
         route = {"identity": "~/.ssh/x", "user": "root", "host": "h", "sudo": True}
         for a in bootstrap.SERVICE_ACCOUNTS:
-            if bootstrap.validate_account(a, bootstrap.SERVICE_ACCOUNTS[a]):
-                continue
+            self.assertEqual(bootstrap.validate_account(a, bootstrap.SERVICE_ACCOUNTS[a]), [], a)
             remote = apply._ssh_argv(route, bootstrap.render_root_bootstrap(a))[-1]
             self.assertLess(len(remote.encode()), 131072, a)
 
