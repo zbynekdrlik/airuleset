@@ -424,9 +424,9 @@ class TestOwnerKillSwitchGates(unittest.TestCase):
         # compact disable flag is gone (machine compacts removed in code), so the
         # slot always runs and just journals the removed line. Only the goal jobs
         # remain kill-switch-gated.
+        # #1435 (owner 5.12.): goal_lane_sweep (Job 20) left the flag's set.
         suppressed = {"goal_sweep",
-                      "goal_dark_watch", "goal_question_repoke_watch",
-                      "goal_lane_sweep"}
+                      "goal_dark_watch", "goal_question_repoke_watch"}
         # Drive with both "goal" and "compact" reporting owner-disabled.
         labels, _, logs = _drive(
             _all_open_kwargs(),

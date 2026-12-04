@@ -461,9 +461,8 @@ def fetch_rows(root, w_numbers, i_numbers, runner=None, budget_left=None):
 def _armed(state, projects_dir, cwd, goal_off=False):
     """True / False / None for the pane at `cwd`: Job 20's persisted goal_mark
     first (it survives past the 4 MB transcript tail), the transcript scan as
-    the fallback (`one_glance.resolve_goal_armed`). On a box whose goal jobs
-    are off (`~/.claude/watchdog-disable-goal`) Job 20 never runs, so no pane
-    is left to it: False."""
+    the fallback (`one_glance.resolve_goal_armed`). ``goal_off`` forces False
+    (kept for callers; since #1435 Job 20 runs under the goal flag too)."""
     if goal_off:
         return False
     import watchdog
@@ -505,11 +504,10 @@ def run_job(now, state, panes, *, run, sleep_fn, projects_dir, dry_run=False, ha
         import cli_quals
         return cli_quals._stream_self_login()
 
-    goal_off = bool(watchdog._owner_disabled("goal"))
     refresh = None if dry_run else (lambda path: kick_refresh(state, path, now, None))
     return triage_job(
         now, state, panes, scope=lambda cwd: cache_of(cwd, now=now, refresh=refresh),
-        ready=ready, armed=lambda cwd: False if goal_off else _armed(state, projects_dir, cwd),
+        ready=ready, armed=lambda cwd: _armed(state, projects_dir, cwd),   # #1435: Job 20 runs under the goal flag
         held=held,
         fetch=lambda root, w, i: fetch_rows(root, w, i, budget_left=budget_left),
         self_login=self_login, deliver=deliver, mark_sent=mark_sent,

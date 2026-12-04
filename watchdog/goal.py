@@ -3397,8 +3397,8 @@ def goal_lane_sweep(now, run=None, dry_run=False, projects_dir=None,
     # session-status dir is env-isolated in BOTH test runners, so it never
     # touches a real developer home.
     logs += _session_status.reap_stale_status(now=now)
-    if watchdog._owner_disabled("goal"):
-        return logs
+    # #1435 (owner 5.12.): the goal flag no longer stops Job 20 (it nudges an
+    # owner-armed loop; it never arms one).
     if backlog_fetch is None:
         return logs
     run = run or watchdog._default_run

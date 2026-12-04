@@ -5216,7 +5216,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
             except Exception as _e:  # noqa: BLE001 — hygiene never sinks the sweep
                 logs = list(logs or []) + ["worktree-prune error: %r" % _e]
         return logs
-    _add("goal_lane_sweep", lambda: goal_jobs_enabled and not _goal_jobs_disabled,
+    _add("goal_lane_sweep", lambda: goal_jobs_enabled,   # #1435: the owner flag = no auto goal only
          _job_goal_lane_sweep, "goal-lane-sweep error")
 
     # Job 21 — LONG-TURN WATCH (#84): only when `long_turn_enabled` is truthy
