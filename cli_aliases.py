@@ -24,10 +24,10 @@ import re
 # stdlib-only / import-light contract for the webterm connect path.
 _OWNER_ALIAS_USERS = frozenset({"newlevel", "airuleset"})
 # Project accounts whose 8-char cut reads badly or clashes: "mikrotik" is the
-# SNV project (#1310, #1401), "companio" (#1363), "wall-son" (#1390), "pz-serve"/"pz-forec" (#1348), "sn-patri" (#1432).
+# SNV project (#1310, #1401), "companio" (#1363), "wall-son" (#1390), "pz-serve" (#1348), "sn-patri" (#1432).
 _NAMED_ALIASES = {"mikrotik-pz": "mt-pz", "mikrotik-nlm": "mt-nlm",
                   "companion-updater": "comp", "wall-songs": "wsongs",
-                  "pz-server": "pz-srv", "pz-forecast": "pz-fc", "sn-patrik": "sn-pat"}
+                  "pz-server": "pz-srv", "sn-patrik": "sn-pat"}
 
 
 def short_target_alias(user, box_name):

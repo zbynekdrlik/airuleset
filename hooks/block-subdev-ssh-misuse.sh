@@ -166,7 +166,7 @@ _SUBDEV_ACCOUNTS_HARDCODED = {
     "simap1": "gatekeeper_access_ed25519",
     "miva1": "gatekeeper_access_ed25519",
     # #1348/#1432: project accounts on subdev use the push key their root bootstrap installs
-    "pz-server": "airuleset_push_ed25519", "pz-forecast": "airuleset_push_ed25519",
+    "pz-server": "airuleset_push_ed25519",
     "sn-patrik": "airuleset_push_ed25519", "sn-david": "airuleset_push_ed25519",
 }
 if not _SUBDEV_ACCOUNTS:
@@ -497,7 +497,7 @@ if [ "$RC" -eq 2 ]; then
     echo "    david[1-8]@subdev  -i ~/.secrets/gatekeeper_access_ed25519" >&2
     echo "    simap1@subdev  -i ~/.secrets/gatekeeper_access_ed25519" >&2
     echo "    miva1@subdev  -i ~/.secrets/gatekeeper_access_ed25519" >&2
-    echo "    pz-server|pz-forecast|sn-patrik|sn-david@subdev  -i ~/.secrets/airuleset_push_ed25519" >&2
+    echo "    pz-server|sn-patrik|sn-david@subdev  -i ~/.secrets/airuleset_push_ed25519" >&2
     echo "                  (project accounts, #1432; root bootstrap: account-bootstrap --apply)" >&2
     echo "    root@subdev   -i ~/.ssh/subdev_admin (gatekeeper VPS only," >&2
     echo "                  explicit or via its own ~/.ssh/config Host subdev)" >&2

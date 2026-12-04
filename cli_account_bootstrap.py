@@ -70,7 +70,7 @@ _NEVER_PROJECT_ACCOUNTS = frozenset({"newlevel", "root", "airuleset",
 _ALLOWED_KEYS = frozenset({
     "host", "sudo", "sudo_reason", "sudo_commands",
     "secrets", "webterm_sessions", "system_packages", "repo",
-    "project_dir", "tmux_session", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less", "memory_max_pct", "migrated_from", "toolchain",
+    "project_dir", "tmux_session", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less", "memory_max_pct", "toolchain",
 })
 
 # The defaults every declaration inherits. They are the SAFE direction: no
@@ -462,22 +462,14 @@ SERVICE_ACCOUNTS = {
         "project_dir": "devel/bazos", "tmux_session": "bazos",
         "webterm_sessions": {h: {"preferred": "bazos", "start_dir_chain": ["devel/bazos"]} for h in ("zbynek", "marek")},
     },
-    # #1348 (owner 17.11., remoteos-mcp#105): the Slovnormal projects leave `newlevel`. pz-server
-    # is notes + PC setup scripts that may carry credentials: repo-less, App token issues-only.
-    # Owner 4.12.: on subdev, never dev1 (the owner's private dev server).
+    # #1348 (owner 17.11.): pz-server leaves `newlevel`. Notes + PC setup scripts that may carry
+    # credentials: repo-less, App token issues-only. Owner 4.12.: on subdev, never dev1 (the
+    # owner's private dev server). pz_forecast stays in newlevel@dev1 (owner 4.12., not separated).
     "pz-server": {
         "host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True,
         "toolchain": False,   # #1432: skip root step 12 (shared rust/Playwright/ruff)
         "project_dir": "devel/pz-server", "tmux_session": "pz-server",
         "webterm_sessions": {h: {"preferred": "pz-server", "start_dir_chain": ["devel/pz-server"]} for h in ("zbynek", "marek")},
-    },
-    "pz-forecast": {
-        "host": "subdev", "sudo": False, "secrets": [],
-        "toolchain": False,   # #1432: skip root step 12 (shared rust/Playwright/ruff)
-        "repo": "zbynekdrlik/pz_forecast", "github_app": True, "repo_secrets": [],
-        "migrated_from": "dev1",   # the old checkout is in newlevel@dev1 (accounts verify old-checkout)
-        "project_dir": "devel/pz_forecast", "tmux_session": "pz-forecast",
-        "webterm_sessions": {h: {"preferred": "pz-forecast", "start_dir_chain": ["devel/pz_forecast"]} for h in ("zbynek", "marek")},
     },
     # #1432 (owner 4.12.): Slovnormal store manager / CEO. Claude works in Odoo through the
     # Slovnormal Odoo MCP under the person's own Odoo user. No repo, sudo or secrets; the App
@@ -638,7 +630,7 @@ def validate_account(account, raw):
     if spec["host"] not in boxes:
         errs.append("host %r is not a fleet box (known: %s)"
                     % (spec["host"], ", ".join(sorted(boxes))))
-    errs += policy.validate_sudo(spec, account, declared=SERVICE_ACCOUNTS) + policy.validate_rtprio(spec) + policy.validate_memory(spec) + policy.validate_host_grants(spec) + policy.validate_build_budget(spec) + policy.validate_userns(spec) + policy.validate_builtin_plugins_off(spec) + policy.validate_repo_less(spec) + policy.validate_migrated_from(spec) + policy.validate_toolchain(spec)
+    errs += policy.validate_sudo(spec, account, declared=SERVICE_ACCOUNTS) + policy.validate_rtprio(spec) + policy.validate_memory(spec) + policy.validate_host_grants(spec) + policy.validate_build_budget(spec) + policy.validate_userns(spec) + policy.validate_builtin_plugins_off(spec) + policy.validate_repo_less(spec) + policy.validate_toolchain(spec)
     secrets = spec["secrets"]
     if not isinstance(secrets, (list, tuple)):
         errs.append("secrets must be a list")

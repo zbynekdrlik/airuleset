@@ -474,7 +474,7 @@ def marek_inventory():
             # host-key pin (cli_webterm._ssh_read_prefix).
             "u_tenant": True,
         },
-        *(subdev_project_entry(a, WEBTERM_MAREK_IDENTITY) for a in ("pz-server", "pz-forecast")),   # #1348
+        subdev_project_entry("pz-server", WEBTERM_MAREK_IDENTITY),   # #1348
     ]
 
 
@@ -534,7 +534,7 @@ def varos_entry(identity, kind="stream"):
 # #1348/#1432: the Slovnormal project accounts on subdev. Their project dirs are
 # DUPLICATED from cli_account_bootstrap.SERVICE_ACCOUNTS (zero-import leaf);
 # drift-locked by tests/test_subdev_flip_1432.py.
-SUBDEV_PROJECT_DIRS = {"pz-server": "devel/pz-server", "pz-forecast": "devel/pz_forecast",
+SUBDEV_PROJECT_DIRS = {"pz-server": "devel/pz-server",
                        "sn-patrik": "devel/sn-patrik", "sn-david": "devel/sn-david"}
 
 
@@ -659,7 +659,7 @@ def zbynek_inventory():
         dev1_project_entry("bazos", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1394
         dev1_project_entry("mikrotik-nlm", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1401
         *(subdev_project_entry(a, WEBTERM_ZBYNEK_IDENTITY, "owner")   # #1348, #1432 owner 4.12.
-          for a in ("pz-server", "pz-forecast", "sn-patrik", "sn-david")),
+          for a in ("pz-server", "sn-patrik", "sn-david")),
         {
             "id": "dev1",
             "label": "dev1",
