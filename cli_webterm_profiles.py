@@ -48,6 +48,7 @@ airuleset modul — leaf ako ``cli_aliases.py``, drží connect cestu ľahkú.
 OWNER = "owner"
 DAVID = "david"
 MAREK = "marek"
+PATRIK = "patrik"   # #1432
 
 # --------------------------------------------------------------------------- #
 # Box -> profile mapping (provisioning selects the profile by hostname + the
@@ -65,6 +66,7 @@ LANE_HOST = {
     "zbynek": "controller",     # F4c step 4: flipped from "dev1" (LAST)
     "david": "controller",      # F4c step 3: flipped from "subdev"
     "marek": "controller",      # F4c step 2: flipped from "subdev"
+    "patrik": "controller",     # #1432: born on the controller (never subdev)
 }
 
 
@@ -118,7 +120,7 @@ def profile_for_host_set(box_class, account=None):
     that flips a human from subdev to controller cannot re-install a retired
     lane on the old host."""
     _HUMAN_TO_PROFILE = {
-        "zbynek": OWNER, "david": DAVID, "marek": MAREK,
+        "zbynek": OWNER, "david": DAVID, "marek": MAREK, "patrik": PATRIK,
     }
     if box_class == "controller":
         return frozenset(_HUMAN_TO_PROFILE.values())
@@ -218,6 +220,8 @@ def david_inventory():
             # (u_tenant_entries below).
             "u_tenant": True,
         })
+    # #1432 (owner 4.12.): the Slovnormal business users' accounts on subdev
+    entries += [subdev_project_entry(a, WEBTERM_DAVID_IDENTITY) for a in ("sn-david", "sn-patrik")]
     entries.append({
         "id": CODEX_ID,
         "label": "codex-bridge (dev2)",
@@ -470,6 +474,7 @@ def marek_inventory():
             # host-key pin (cli_webterm._ssh_read_prefix).
             "u_tenant": True,
         },
+        *(subdev_project_entry(a, WEBTERM_MAREK_IDENTITY) for a in ("pz-server", "pz-forecast")),   # #1348
     ]
 
 
@@ -524,6 +529,33 @@ def varos_entry(identity, kind="stream"):
     East accounting), on the owner's and marek's dashboards."""
     return project_account_entry("varos", VAROS_HOST, "dev2",
                                  "devel/varos/uctovnictvo", identity, kind)
+
+
+# #1348/#1432: the Slovnormal project accounts on subdev. Their project dirs are
+# DUPLICATED from cli_account_bootstrap.SERVICE_ACCOUNTS (zero-import leaf);
+# drift-locked by tests/test_subdev_flip_1432.py.
+SUBDEV_PROJECT_DIRS = {"pz-server": "devel/pz-server", "pz-forecast": "devel/pz_forecast",
+                       "sn-patrik": "devel/sn-patrik", "sn-david": "devel/sn-david"}
+
+
+def subdev_project_entry(account, identity, kind="stream"):
+    """#1348/#1432: a subdev project account tab, reached over the tailnet."""
+    return project_account_entry(account, SUBDEV_TAILSCALE_HOST, "subdev",
+                                 SUBDEV_PROJECT_DIRS[account], identity, kind)
+
+
+# #1432 (owner 4.12.2026): the patrik lane on the CONTROLLER (patrik.newlevel.media,
+# the shared controller tunnel). Patrik has NO unix account, key or password:
+# his whole authorization is the Access allow-list. `PATRIK_GATEWAY_USER` is
+# the lane/policy key only; the LANE key lives on the controller and is
+# authorized on sn-patrik as a forced-command line by its bootstrap.
+PATRIK_GATEWAY_USER = "patrik"
+WEBTERM_PATRIK_IDENTITY = "~/.secrets/webterm_patrik_ed25519"
+
+
+def patrik_inventory():
+    """Patrik's SCOPED session set: ONE tab, his own sn-patrik account."""
+    return [subdev_project_entry("sn-patrik", WEBTERM_PATRIK_IDENTITY)]
 
 
 # #1426 the dominika and timo lanes were REMOVED on the owner's order
@@ -626,6 +658,8 @@ def zbynek_inventory():
         dev1_project_entry("wall-songs", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1390
         dev1_project_entry("bazos", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1394
         dev1_project_entry("mikrotik-nlm", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1401
+        *(subdev_project_entry(a, WEBTERM_ZBYNEK_IDENTITY, "owner")   # #1348, #1432 owner 4.12.
+          for a in ("pz-server", "pz-forecast", "sn-patrik", "sn-david")),
         {
             "id": "dev1",
             "label": "dev1",
@@ -752,6 +786,8 @@ def profile_inventory(profile, fleet_inventory):
         return david_inventory()
     if profile == MAREK:
         return marek_inventory()
+    if profile == PATRIK:
+        return patrik_inventory()
     if profile == OWNER:
         return zbynek_inventory()
     return list(fleet_inventory)

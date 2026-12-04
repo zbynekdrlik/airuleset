@@ -507,5 +507,31 @@
     "onboarded": "2026-11-23",
     "account": "bazos",
     "stack": "python-tooling"
+  },
+  {
+    "name": "pz-server",
+    "host": "subdev",
+    "path": "/home/pz-server/devel/pz-server",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [
+      "no-git"
+    ],
+    "onboarded": "2026-12-04",
+    "account": "pz-server",
+    "stack": "config"
+  },
+  {
+    "name": "pz_forecast",
+    "host": "subdev",
+    "path": "/home/pz-forecast/devel/pz_forecast",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-12-04",
+    "account": "pz-forecast",
+    "stack": "python-tooling"
   }
 ]

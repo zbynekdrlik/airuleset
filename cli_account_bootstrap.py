@@ -483,9 +483,11 @@ SERVICE_ACCOUNTS = {
     # Slovnormal Odoo MCP under the person's own Odoo user. No repo, sudo or secrets; the App
     # tokens are issues-only. Tabs (patrik lane, david lane, owner) ride the pending->live flip.
     "sn-patrik": {"host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True, "toolchain": False,
-                  "project_dir": "devel/sn-patrik", "tmux_session": "sn-patrik"},
+                  "project_dir": "devel/sn-patrik", "tmux_session": "sn-patrik",
+                  "webterm_sessions": {h: {"preferred": "sn-patrik", "start_dir_chain": ["devel/sn-patrik"]} for h in ("zbynek", "david")}},
     "sn-david": {"host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True, "toolchain": False,
-                 "project_dir": "devel/sn-david", "tmux_session": "sn-david"},
+                 "project_dir": "devel/sn-david", "tmux_session": "sn-david",
+                 "webterm_sessions": {h: {"preferred": "sn-david", "start_dir_chain": ["devel/sn-david"]} for h in ("zbynek", "david")}},
     "iemmixer": {
         "host": "dev1",
         "sudo": False,

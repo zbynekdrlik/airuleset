@@ -68,7 +68,7 @@ class TestDavidInventory(unittest.TestCase):
         inv = p.david_inventory()
         ids = [e["id"] for e in inv]
         self.assertEqual(ids, ["david1", "david2", "david3", "david4", "david5", "david6", "david7", "david8",
-                               "codex-bridge"])
+                               "sn-david", "sn-patrik", "codex-bridge"])   # #1432
 
     def test_david_accounts_use_dedicated_identity(self):
         # #870 F4c-david: after the flip, david's subdev-targeted entries use
@@ -117,7 +117,8 @@ class TestProfileInventoryScoping(unittest.TestCase):
         fleet = _fleet_inventory()
         david_ids = p.allowed_ids(p.DAVID, fleet)
         self.assertEqual(david_ids,
-                         {"david1", "david2", "david3", "david4", "david5", "david6", "david7", "david8", "codex-bridge"})
+                         {"david1", "david2", "david3", "david4", "david5", "david6", "david7", "david8",
+                          "sn-david", "sn-patrik", "codex-bridge"})   # #1432
         # The security invariant: NONE of the owner fleet ids leak in.
         for owner_id in ("dev1", "dev2", "gatekeeper", "montalu-subdev"):
             self.assertNotIn(owner_id, david_ids)
@@ -133,7 +134,8 @@ class TestWebtermInventoryProfileArg(unittest.TestCase):
     def test_david_profile_returns_david_set(self):
         inv = w.webterm_inventory(profile=p.DAVID)
         self.assertEqual([e["id"] for e in inv],
-                         ["david1", "david2", "david3", "david4", "david5", "david6", "david7", "david8", "codex-bridge"])
+                         ["david1", "david2", "david3", "david4", "david5", "david6", "david7", "david8",
+                          "sn-david", "sn-patrik", "codex-bridge"])   # #1432
 
 
 def _david_inv_file():
@@ -270,8 +272,9 @@ class TestProfileForHostReturnSet870(unittest.TestCase):
         profile_for_host returns the full set of all human lanes."""
         result = p.profile_for_host_set("controller", "airuleset")
         self.assertIsInstance(result, (set, frozenset))
-        # palo removed 3.11.2026; dominika + timo retired 3.12.2026 (#1426)
-        self.assertEqual(result, {p.OWNER, p.DAVID, p.MAREK})
+        # palo removed 3.11.2026; dominika + timo retired 3.12.2026 (#1426);
+        # patrik added 4.12.2026 (#1432)
+        self.assertEqual(result, {p.OWNER, p.DAVID, p.MAREK, p.PATRIK})
 
     def test_dev1_returns_empty_after_zbynek_flip(self):
         # #870 F4c-zbynek: zbynek moved to controller -- dev1 no longer hosts

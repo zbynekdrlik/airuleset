@@ -107,6 +107,15 @@ WEBTERM_ACCESS_APPS = {
         "allowed_emails": ["drlik.marek@gmail.com"],
         "session_duration": "720h",
     },
+    # patrik.newlevel.media — the Slovnormal store manager's lane (#1432, owner
+    # 4.12.2026, e-mail owner-given in the session). Patrik is webterm-only: this
+    # allow-list IS his whole authorization (one tab: sn-patrik@subdev).
+    "patrik": {
+        "hostname": "patrik.newlevel.media",
+        "name": "webterm — patrik",
+        "allowed_emails": ["patrik.ondus@gmail.com"],   # owner-provided, #1432
+        "session_duration": "720h",
+    },
     # dominika.newlevel.media and timo.newlevel.media were RETIRED (#1426, owner
     # 3.12.2026: never used); their Access apps are deleted live, not by a reconcile.
     # claudy.newlevel.media — the claudy dashboard public hostname (#983,
