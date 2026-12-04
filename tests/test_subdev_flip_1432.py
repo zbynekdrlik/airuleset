@@ -76,7 +76,7 @@ class TestTabs(unittest.TestCase):
 
     def test_declared_tab_humans(self):
         want = {"pz-server": {"zbynek", "marek"}, "pz-forecast": {"zbynek", "marek"},
-                "sn-patrik": {"zbynek", "david"}, "sn-david": {"zbynek", "david"}}
+                "sn-patrik": {"zbynek", "david", "patrik"}, "sn-david": {"zbynek", "david"}}
         for a, humans in want.items():
             self.assertEqual(set(bootstrap.account_spec(a)["webterm_sessions"]), humans, a)
 
@@ -105,6 +105,27 @@ class TestVerifyWebterm(unittest.TestCase):
 
 
 class TestPatrikLane(unittest.TestCase):
+
+    def test_the_lane_key_is_the_minted_controller_key(self):
+        # minted on the controller 4.12. (~/.secrets/webterm_patrik_ed25519)
+        import cli_webterm_only as wo
+        key = wo.WEBTERM_CONTROLLER_LANE_PUBKEYS["patrik"]
+        self.assertEqual(key.split()[0], "ssh-ed25519")
+        self.assertTrue(key.split()[1].endswith("LvLglFMzeX1LYsaG"))
+        self.assertEqual(key.split()[2], "webterm-patrik-controller")
+        keys = bootstrap.desired_keys_for_service_account("sn-patrik")
+        self.assertTrue(any(key.split()[1] in k and 'command="' in k for k in keys))
+        # only sn-patrik carries it
+        for a in ("pz-server", "pz-forecast", "sn-david"):
+            self.assertFalse(any(key.split()[1] in k
+                                 for k in bootstrap.desired_keys_for_service_account(a)), a)
+
+    def test_patrik_reads_the_sn_patrik_drop_lane_only(self):
+        import cli_drop_gateway as g
+        for (_box, acct), lane in g.DROP_LANES.items():
+            spec = g.DROP_ACCESS_APPS.get(lane.host) or {}
+            has = "patrik.ondus@gmail.com" in (spec.get("allowed_emails") or [])
+            self.assertEqual(has, acct == "sn-patrik", acct)
 
     def test_the_pwa_has_its_own_name(self):
         import cli_webterm_pwa as pwa
