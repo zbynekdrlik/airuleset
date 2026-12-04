@@ -117,6 +117,27 @@ def is_project_account(user, marker_dir=None):
         marker_dir or cli_account_hardening.MARKER_DIR, user))
 
 
+def _current_user():
+    import os
+    import pwd
+    return pwd.getpwuid(os.getuid()).pw_name
+
+
+TOOLCHAIN_OFF_NOTE = ("    project account declares toolchain: False (#1432): no shared Playwright "
+                      "for it and no per-account copy — airuleset adds one if a ticket needs it")
+
+
+def runs_without_toolchain():
+    """#1432: this process runs as an account that declares ``toolchain: False``
+    (root bootstrap step 12 skipped). An unreadable identity is False."""
+    try:
+        import cli_account_bootstrap
+        raw = cli_account_bootstrap.SERVICE_ACCOUNTS.get(_current_user()) or {}
+        return raw.get("toolchain") is False
+    except Exception:   # noqa: BLE001 — never raise from an identity probe
+        return False
+
+
 def runs_as_project_account():
     """True when this process runs as a live project account
     (``is_project_account``); an unreadable identity is False."""
@@ -569,6 +590,9 @@ def render_system_step(spec, *, rust_root=RUST_ROOT, pipx_home=PIPX_HOME,
     account's tools system-wide (idempotent) and make them read-only for
     everyone. The keyword arguments exist for the tests (a fake root); the
     bootstrap always renders the defaults."""
+    if spec.get("toolchain") is False:   # #1432: declared opt-out
+        return ("\n# 12. Shared project toolchain: skipped (declared toolchain: False, #1432)\n"
+                "echo \"  toolchain: skipped by declaration\"\n")
     p = plan(spec)
     cargo_home = rust_root + "/cargo"
     pipx = (_PIPX_HEAD.format(pipx_home=shlex.quote(pipx_home),

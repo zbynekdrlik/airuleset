@@ -123,11 +123,10 @@ cmd = sys.argv[1]
 SUBDEV_ADDRS = {"subdev", "subdev.newlevel.media",
                 "100.118.174.27", "116.203.108.177"}
 SSH_LIKE = {"ssh", "scp", "rsync", "sftp"}
-GATEKEEPER_KEY_BASENAME = "gatekeeper_access_ed25519"
 # The gatekeeper VPS's OWN sanctioned admin identity for reaching subdev as
 # root (#68) — its deployed ~/.ssh/config carries `Host subdev { User root;
 # IdentityFile ~/.ssh/subdev_admin; IdentitiesOnly yes }`, the normal path
-# `process-subdev`'s bounce-nudge uses. Distinct from GATEKEEPER_KEY_BASENAME
+# `process-subdev`'s bounce-nudge uses. Distinct from gatekeeper_access_ed25519
 # (the marek/david1-family operator identity) — root@subdev uses its OWN key,
 # never that one.
 SUBDEV_ADMIN_KEY_BASENAME = "subdev_admin"
@@ -166,24 +165,19 @@ _SUBDEV_ACCOUNTS_HARDCODED = {
     "dominika": "gatekeeper_access_ed25519",
     "simap1": "gatekeeper_access_ed25519",
     "miva1": "gatekeeper_access_ed25519",
+    # #1348/#1432: project accounts on subdev use the push key their root bootstrap installs
+    "pz-server": "airuleset_push_ed25519", "pz-forecast": "airuleset_push_ed25519",
+    "sn-patrik": "airuleset_push_ed25519", "sn-david": "airuleset_push_ed25519",
 }
 if not _SUBDEV_ACCOUNTS:
     _SUBDEV_ACCOUNTS = dict(_SUBDEV_ACCOUNTS_HARDCODED)
 else:
     # INTERSECT with hardcoded: conf can only match/narrow, never widen.
-    # A conf user NOT in hardcoded is dropped. A conf key_req weaker than
-    # hardcoded (default < gatekeeper) is overridden to the hardcoded req.
-    _safe = {}
-    for _u, _k in _SUBDEV_ACCOUNTS.items():
-        if _u not in _SUBDEV_ACCOUNTS_HARDCODED:
-            continue  # conf cannot ADD users
-        _hk = _SUBDEV_ACCOUNTS_HARDCODED[_u]
-        # "default" is weaker than any named key — take the STRONGER
-        if _k == "default" and _hk != "default":
-            _safe[_u] = _hk  # override conf's weak "default"
-        else:
-            _safe[_u] = _k
-    _SUBDEV_ACCOUNTS = _safe
+    # A conf user NOT in hardcoded is dropped, and the KEY always comes from
+    # the hardcoded table (#1432: since the key is checked per account, a conf
+    # naming another key would swap a stream onto the push key).
+    _SUBDEV_ACCOUNTS = {_u: _SUBDEV_ACCOUNTS_HARDCODED[_u] for _u in _SUBDEV_ACCOUNTS
+                        if _u in _SUBDEV_ACCOUNTS_HARDCODED}
 
 ASSIGN_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*=')
 
@@ -290,10 +284,6 @@ def has_identity(tokens, basename):
         if os.path.basename(v) == basename:
             return True
     return False
-
-
-def has_gatekeeper_key(tokens):
-    return has_identity(tokens, GATEKEEPER_KEY_BASENAME)
 
 
 def _ssh_config_path():
@@ -424,12 +414,14 @@ def check_target(user, host, tokens, label):
     # #869: derive the allow-list from the conf (or hardcoded fallback)
     if user not in _SUBDEV_ACCOUNTS:
         return "%s as unauthorized user '%s'@subdev" % (label, user)
-    # Every subdev account requires the gatekeeper key (marek/david1-8/
-    # dominika/simap1/miva1); the default-key montalu family left with #1306.
-    if has_gatekeeper_key(tokens):
+    # #1432: each account needs ITS key from the table: the streams (marek/
+    # david1-8/dominika/simap1/miva1) the gatekeeper key, a project account the
+    # push key. The default-key montalu family left with #1306.
+    need = _SUBDEV_ACCOUNTS[user]
+    if need != "default" and has_identity(tokens, need):
         return None
     return ("%s as %s@subdev without -i .../%s"
-            % (label, user, GATEKEEPER_KEY_BASENAME))
+            % (label, user, need))
 
 
 def check_segment(segment):
@@ -505,6 +497,8 @@ if [ "$RC" -eq 2 ]; then
     echo "    david[1-8]@subdev  -i ~/.secrets/gatekeeper_access_ed25519" >&2
     echo "    simap1@subdev  -i ~/.secrets/gatekeeper_access_ed25519" >&2
     echo "    miva1@subdev  -i ~/.secrets/gatekeeper_access_ed25519" >&2
+    echo "    pz-server|pz-forecast|sn-patrik|sn-david@subdev  -i ~/.secrets/airuleset_push_ed25519" >&2
+    echo "                  (project accounts, #1432; root bootstrap: account-bootstrap --apply)" >&2
     echo "    root@subdev   -i ~/.ssh/subdev_admin (gatekeeper VPS only," >&2
     echo "                  explicit or via its own ~/.ssh/config Host subdev)" >&2
     echo "" >&2

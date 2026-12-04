@@ -153,6 +153,29 @@ def _safe_read(usage_fn):
         return None
 
 
+# #1432: root caps a live #1184 project account on the shared-stream box by its
+# root-owned adoption marker (cli_resource_guards_quota); the account side must
+# read that quota too. Duplicated from cli_account_hardening.MARKER_DIR (this
+# leaf imports no cli_* module at load; drift-locked by a test).
+PROJECT_ACCOUNT_MARKER_DIR = "/etc/airuleset/project-accounts"
+
+
+def project_account_on_shared_box(user=None, nodename=None, marker_dir=None):
+    """True for a live project account (a regular, non-symlink adoption marker)
+    on a box in ``cli_fleet.SHARED_STREAM_GUARD_HOSTS``. Never raises."""
+    try:
+        import pwd
+        import cli_fleet
+        user = user or pwd.getpwuid(os.getuid()).pw_name
+        nodename = nodename or os.uname().nodename
+        if nodename not in {h.get("name") for h in cli_fleet.SHARED_STREAM_GUARD_HOSTS}:
+            return False
+        marker = os.path.join(marker_dir or PROJECT_ACCOUNT_MARKER_DIR, user)
+        return os.path.isfile(marker) and not os.path.islink(marker)
+    except Exception:   # noqa: BLE001 — an identity probe never breaks the guard
+        return False
+
+
 def quota_state(status, home, now, active, usage_fn=None):
     """One quota reading for this poll. ``active`` is the caller's gate
     (shared-stream box AND not root); inactive → no read at all. Sets

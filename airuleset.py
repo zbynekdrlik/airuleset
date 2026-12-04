@@ -6612,8 +6612,8 @@ from cli_disk_guard_root import (  # noqa: E402, F401
     cmd_disk_guard_root as cmd_disk_guard_root,
 )
 
-# --- #960: service account bootstrap renderer (controller-local accounts)
-from cli_account_bootstrap import (  # noqa: E402, F401
+# --- #960: service account bootstrap renderer; #1432: --apply over the root route
+from cli_account_root_apply import (  # noqa: E402, F401
     cmd_account_bootstrap as cmd_account_bootstrap,
 )
 
@@ -10459,6 +10459,7 @@ def main():
         help="Render idempotent root bootstrap script for a service account")
     p_ab.add_argument("--render", metavar="ACCOUNT",
                       help="Account name to render bootstrap for")
+    p_ab.add_argument("--apply", metavar="ACCOUNT", help="Render it and run it as root on its host (#1432, the DISK_GUARD_ROOT_HOSTS route)")
 
     # --- #1053: gk state-machine label-ensure ---
     p_lbl = sub.add_parser(

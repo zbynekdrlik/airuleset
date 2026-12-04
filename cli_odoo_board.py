@@ -12,7 +12,8 @@ Job 49 task-hygiene overseer were removed with the montalu client (#1306).
 import os
 
 NO_BOARD_USERS = frozenset({"david1", "david2", "david3", "david4",
-                            "david5", "david6", "david7", "david8"})  # #1341
+                            "david5", "david6", "david7", "david8",  # #1341
+                            "pz-server", "pz-forecast", "sn-patrik", "sn-david"})  # #1432: Slovnormal
 BOARD_MARKER = "airuleset-client-board"
 
 
