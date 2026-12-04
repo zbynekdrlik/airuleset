@@ -26,7 +26,9 @@ GUARD = REPO / "hooks" / "block-fork-no-merge-issue-close.sh"
 MAX_PER_RUN = 10              # bounds one stream-wait launch (review 🟡4)
 REFUSAL_TTL_S = 24 * 3600     # a guard refusal is not re-asked for a day
 FACTS_MAX_AGE_S = 3600        # evidence must be as fresh as the C decision's facts
-_OPEN_BOX = re.compile(r"^\s*[-*] \[ \]", re.M)
+_OPEN_BOX = re.compile(r"^[ \t]*[-*] \[ \]", re.M)
+_FENCE = re.compile(r"^[ \t]*```.*?^[ \t]*```", re.M | re.S)   # a code block quotes, never lists
+_EPIC = re.compile(r"\s*epic\b", re.I)
 
 
 def parse_owed(text):
@@ -66,9 +68,9 @@ def evidence(facts, now=None):
 def keep_reason(title, body):
     """Why an owed row must stay open despite C, or None (review 🔴3): an epic
     reads C after its first slice ships, and an open checklist line is work."""
-    if (title or "").lstrip().lower().startswith("epic"):
+    if _EPIC.match(title or ""):
         return "epic"
-    if _OPEN_BOX.search(body or ""):
+    if _OPEN_BOX.search(_FENCE.sub("", body or "")):
         return "open checklist line"
     return None
 
@@ -185,8 +187,10 @@ def _load_state(path):
 def _save_state(path, state):
     try:   # airuleset:script-ok best-effort: a lost state only re-asks the guard
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state))
+        import tempfile   # a unique tmp: stream-wait and Job 56 may both save (#1435)
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
+        with os.fdopen(fd, "w") as fh:
+            fh.write(json.dumps(state))
         os.replace(tmp, path)
     except OSError:
         pass

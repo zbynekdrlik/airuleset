@@ -218,22 +218,25 @@ def _read_prs(slug, gh_fn, now, query):
 REOPENED_MAX = 100   # one batched stateReason call; more candidates = unknown
 
 
-def read_live(slug, gh_fn, numbers):
+def read_live(slug, gh_fn, numbers, body_numbers=None):
     """ONE batched GraphQL call (`iN:issue(number:N){stateReason title body}`
     aliases, ruling 1) over the live candidates: `(reopened, open_work)` =
     the REOPENED subset and `{number: why}` for an epic or a body with an
     open `- [ ]` line (#1435: work remains, so never C). `(None, None)`
     (unknown) on a bad slug, more than REOPENED_MAX numbers, any gh error or
-    a missing issue."""
+    a missing issue. `body_numbers` (default: all) limits the title/body read
+    to the rows that can be C (DEPLOYED/RELEASED); the rest read stateReason."""
     owner, _, name = (slug or "").partition("/")
     numbers = sorted({int(n) for n in numbers or ()})
+    bodies = set(numbers) if body_numbers is None else {int(n) for n in body_numbers}
     if not numbers:
         return frozenset(), {}
     if not owner or not name or len(numbers) > REOPENED_MAX:
         return None, None
     query = ("query($owner:String!,$name:String!){repository(owner:$owner,"
              "name:$name){%s} rateLimit{cost remaining}}" % " ".join(
-                 "i%d:issue(number:%d){stateReason title body}" % (n, n)
+                 "i%d:issue(number:%d){stateReason%s}" % (
+                     n, n, " title body" if n in bodies else "")
                  for n in numbers))
     raw = gh_fn(["api", "graphql", "-f", "query=" + query,
                  "-f", "owner=" + owner, "-f", "name=" + name])
@@ -252,6 +255,8 @@ def read_live(slug, gh_fn, numbers):
                          if node.get("stateReason") == "REOPENED")
     open_work = {}
     for n, node in zip(numbers, nodes):
+        if n not in bodies:
+            continue
         why = keep_reason(node.get("title") or "", node.get("body") or "")
         if why:
             open_work[n] = why
@@ -390,11 +395,12 @@ def _wait_from_cache(data, now):
 
 
 def _facts(merged, handed, prs, on_main, reopened=frozenset(), wait=None,
-           open_work=None):
+           open_work=()):
     """The TicketFacts. `prs` or `reopened` None = UNKNOWN, so no ticket can
     be proven done: a live (DEPLOYED/RELEASED) state is dropped and the
-    ticket keeps its label bucket (review round 2, ruling 1)."""
-    if prs is None or reopened is None:
+    ticket keeps its label bucket (review round 2, ruling 1). `open_work`
+    None = unknown too (a gh error, or a cache written before #1435)."""
+    if prs is None or reopened is None or open_work is None:
         on_main = {n: s for n, s in (on_main or {}).items() if s == ts.PENDING}
     prs = prs or {}
     return ts.TicketFacts(merged=frozenset(int(n) for n in (merged or ())),
@@ -456,7 +462,8 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
     # only when a live (C) candidate exists.
     reopened, open_work = read_live(
         slug, gh_fn, [n for n, st in states.items()
-                      if st in (ts.DEPLOYED, ts.RELEASED, ts.PENDING)])
+                      if st in (ts.DEPLOYED, ts.RELEASED, ts.PENDING)],
+        body_numbers=[n for n, st in states.items() if st in (ts.DEPLOYED, ts.RELEASED)])
     wait_entry, unbacked = _wait_facts(
         prev, {int(n) for n in (wait or ()) if str(n).isdecimal()}, now,
         root, own_stream, wait_fn)
@@ -499,9 +506,9 @@ def load(root, *, merged=(), handed=None, home=None, now=None):
             except ValueError:
                 continue
     reopened = data.get("reopened")
-    raw_work = data.get("open_work")
-    open_work = {int(k): v for k, v in (raw_work.items() if isinstance(raw_work, dict)
-                                        else ()) if str(k).isdecimal() and isinstance(v, str)}
+    raw_work = data.get("open_work")   # missing (a pre-#1435 cache) = unknown
+    open_work = {int(k): v for k, v in raw_work.items() if str(k).isdecimal()
+                 and isinstance(v, str)} if isinstance(raw_work, dict) else None
     return _facts(merged, handed, prs, on_main, frozenset(_ints(reopened))
                   if isinstance(reopened, list) else None,
                   wait=_wait_from_cache(data, now), open_work=open_work)
