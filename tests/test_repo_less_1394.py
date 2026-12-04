@@ -79,9 +79,10 @@ class FakeGitHub(base.FakeGitHub):
 
 class TestDeclaration(unittest.TestCase):
 
-    def test_bazos_is_the_only_repo_less_account(self):
+    def test_the_repo_less_accounts_are_exactly_bazos_and_pz_server(self):
+        # #1348: pz-server's notes may carry PC credentials, so it stays off GitHub too.
         self.assertEqual({a for a, raw in bootstrap.SERVICE_ACCOUNTS.items()
-                          if raw.get("repo_less")}, {ACCT})
+                          if raw.get("repo_less")}, {ACCT, "pz-server"})
 
     def test_bazos_declares_repo_less_with_its_airuleset_token(self):
         raw = bootstrap.SERVICE_ACCOUNTS[ACCT]

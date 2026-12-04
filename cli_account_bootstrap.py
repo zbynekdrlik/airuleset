@@ -462,6 +462,19 @@ SERVICE_ACCOUNTS = {
         "project_dir": "devel/bazos", "tmux_session": "bazos",
         "webterm_sessions": {h: {"preferred": "bazos", "start_dir_chain": ["devel/bazos"]} for h in ("zbynek", "marek")},
     },
+    # #1348 (owner 17.11., remoteos-mcp#105): the Slovnormal projects leave `newlevel`. pz-server
+    # is notes + PC setup scripts that may carry credentials: repo-less, App token issues-only.
+    "pz-server": {
+        "host": "dev1", "sudo": False, "secrets": [], "repo_less": True, "github_app": True,
+        "project_dir": "devel/pz-server", "tmux_session": "pz-server",
+        "webterm_sessions": {h: {"preferred": "pz-server", "start_dir_chain": ["devel/pz-server"]} for h in ("zbynek", "marek")},
+    },
+    "pz-forecast": {
+        "host": "dev1", "sudo": False, "secrets": [],
+        "repo": "zbynekdrlik/pz_forecast", "github_app": True, "repo_secrets": [],
+        "project_dir": "devel/pz_forecast", "tmux_session": "pz-forecast",
+        "webterm_sessions": {h: {"preferred": "pz-forecast", "start_dir_chain": ["devel/pz_forecast"]} for h in ("zbynek", "marek")},
+    },
     "iemmixer": {
         "host": "dev1",
         "sudo": False,
