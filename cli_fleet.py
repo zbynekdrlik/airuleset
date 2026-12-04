@@ -527,6 +527,7 @@ REMOTE_HOSTS += [
         ("bazos", "dev1", "100.104.8.125", False),  # #1394, live 23.11.
         ("mikrotik-nlm", "dev1", "100.104.8.125", False),  # #1401, live 27.11.
         ("akcie", "dev1", "100.104.8.125", False),  # #1430, live 4.12.
+        ("remoteos-mcp", "dev1", "100.104.8.125", True),  # #1431, pending
         # #1348/#1432 (owner 4.12.: dev1 is private): the Slovnormal accounts live on subdev.
         ("pz-server", "subdev", "100.118.174.27", False),  # #1348, live 4.12.
         ("sn-patrik", "subdev", "100.118.174.27", False),  # #1432, live 4.12.
@@ -995,7 +996,7 @@ AUTHORITY_BY_USER = {
 FULL_AUTHORITY_USERS = frozenset(
     {"newlevel", "gatekeeper", "admin", "stepan", "airuleset", "claudy",
      "fohmixer", "varos", "wall-bridge", "songplayer",
-     "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "pz-server", "sn-patrik", "sn-david", "akcie"})
+     "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "pz-server", "sn-patrik", "sn-david", "akcie", "remoteos-mcp"})
 
 
 # Webterm OBSERVER accounts (airuleset#867). An account that exists ONLY to run a
