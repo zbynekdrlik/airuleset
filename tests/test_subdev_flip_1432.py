@@ -89,7 +89,26 @@ class TestTabs(unittest.TestCase):
                 self.assertTrue(any(blob in k and 'command="' in k for k in keys), (a, human))
 
 
+class TestVerifyWebterm(unittest.TestCase):
+    """Review 🔴: `accounts verify` reads WEBTERM_DASHBOARD_TABS[human] for every
+    declared tab human, so the go-live gate must pass once the forced-command
+    lines are on the account."""
+
+    def test_the_webterm_check_passes_for_all_four(self):
+        import cli_account_verify as verify
+        for a in ACCTS:
+            spec = bootstrap.account_spec(a)
+            forced = [k for k in bootstrap.desired_keys_for_service_account(a)
+                      if k.startswith("restrict,")]
+            ok, detail = verify._check_webterm(a, spec, {"keys": {"key": forced}})
+            self.assertTrue(ok, (a, detail))
+
+
 class TestPatrikLane(unittest.TestCase):
+
+    def test_the_pwa_has_its_own_name(self):
+        import cli_webterm_pwa as pwa
+        self.assertEqual(pwa.APP_NAMES[p.PATRIK], ("Webterm patrik", "patrik"))
 
     def test_the_lane_is_born_on_the_controller(self):
         import cli_webterm_patrik as lane
