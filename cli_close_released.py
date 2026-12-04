@@ -173,9 +173,15 @@ def close_owed(owed, facts, slug, *, apply=False, gh_fn=None, guard_fn=None,
 
 
 def owed_rows(root):
-    """The C rows of this box's slice, via the `slice-quals --list-owed` CLI."""
-    r = subprocess.run([sys.executable, str(REPO / "airuleset.py"), "slice-quals",
-                        "--list-owed"], cwd=root, capture_output=True, text=True, timeout=180)
+    """The C rows this box owes, via `--list-owed`: `core-quals` on a
+    full-authority box (gk, #1435: the slice listing is empty there),
+    `slice-quals` on a stream box."""
+    cli = [sys.executable, str(REPO / "airuleset.py")]
+    auth = subprocess.run(cli + ["authority"], cwd=root, capture_output=True, text=True,
+                          timeout=60)
+    quals = "core-quals" if (auth.stdout or "").strip() == "full" else "slice-quals"
+    r = subprocess.run(cli + [quals, "--list-owed"], cwd=root, capture_output=True,
+                       text=True, timeout=180)
     return parse_owed(r.stdout) if r.returncode == 0 else []
 
 

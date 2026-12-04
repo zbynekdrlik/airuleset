@@ -5,7 +5,7 @@ with an armed /goal. A stream the owner runs without the loop (david3, owner
 flag 25.10.) kept its released tickets open for days (owner 4.12.: "david3 ma
 c29"). This job closes them on the watchdog cadence instead.
 
-On a `shared-stream` box only, per project checkout whose footer facts cache
+On a stream box (`shared-stream`) or the gatekeeper box (`gk`), per project checkout whose footer facts cache
 (`~/.claude/tickets-status/facts-*.json`, written by `cli_ticket_facts.refresh`)
 is as fresh as the footer trusts it (FRESH_S), at most once per INTERVAL_S and
 one checkout per sweep: spawn ONE detached `airuleset.py close-released --apply`
@@ -68,11 +68,12 @@ def _box_class(home=None):
 
 def run_job(now, state, home=None, spawn=None, dry_run=False):
     """Schedule the closer for ONE fresh checkout due again (one spawn per
-    sweep, so several checkouts never fire in the same minute), only on a
-    stream box (`shared-stream`): a full-authority box's C set also holds
-    other streams' hand-offs, which their own boxes close. Returns the roots
+    sweep, so several checkouts never fire in the same minute), on a stream
+    box (`shared-stream`) and on the gatekeeper box (`gk`, owner 4.12.: its
+    released C rows sat for weeks; gk is the box that closes tickets). Not on
+    the controller or a workstation. Returns the roots
     spawned (a dry run returns those it would spawn, spawning none)."""
-    if _box_class(home) != "shared-stream":
+    if _box_class(home) not in ("shared-stream", "gk"):
         return []
     spawn = spawn or _spawn
     roots = fresh_roots(now, home)
