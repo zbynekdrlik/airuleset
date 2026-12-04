@@ -12,7 +12,10 @@ Who builds here is the account's own declaration: a ``# frontline-access <user> 
 line followed by that user's key in ``~/.ssh/authorized_keys`` (odoo-erp #4253); the
 account itself is never a tenant. A candidate is a direct child of ``~/tmp`` named
 ``<tenant>-…``, a regular file or a real dir. Age is ``max(mtime, ctime)``: ``cp -a``,
-``cp -al``, ``tar -x`` and ``mv`` keep old mtimes, but any of them sets ctime to now.
+``cp -al``, ``tar -x`` and ``mv`` keep old mtimes, but any of them sets ctime to now. A
+file with more links is aged by mtime alone: its ctime is shared by every link and moves
+whenever a sibling link goes (the recipes ``cp -al`` one install into many dirs), and a
+fresh ``cp -al`` copy still shows in its own new dirs.
 The poll reads only the entry and its first two levels (a full walk of the 14.5 M files
 took 7 min): nothing younger than MIN_AGE_DAYS, no ``.git``, no process inside. The act
 holds the entry's own ``.lock`` (the one ``frontline-offbox-check.sh`` takes with flock),
@@ -22,6 +25,8 @@ to ``.offbox-reclaim-<name>`` (a run starting now makes a fresh dir) and removes
 interrupted removal is a candidate again. The journal gets the bytes that really go:
 allocated blocks, a hard-linked inode only once its last link is inside the entry.
 Logs are run output: evidence belongs on the ticket (odoo-erp's own "paste those lines").
+Accepted race: a run already WAITING on the lock when the act renames the entry wakes on
+the old inode and fails its ``cd`` loudly; a rerun builds afresh (once per 7 idle days).
 Drain level only: a reused ``<user>-fl`` install costs an ``npm ci`` to rebuild, so it
 goes only under pressure, like ``stale-target-artifacts`` (#1318). Stdlib only at module
 level.
@@ -31,6 +36,7 @@ import os
 import pwd
 import re
 import stat
+import time
 
 CLS = "offbox-build"
 MIN_AGE_DAYS = 7
@@ -39,7 +45,7 @@ MARKER = "frontline-access"
 RECLAIM_PREFIX = ".offbox-reclaim-"
 MAX_WALK_ENTRIES = 400_000         # ~6x the largest entry seen; past it the act refuses
 _USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
-_KEY = re.compile(r"(?:\S+\s+)?(?:ssh-|ecdsa-|sk-)\S+\s+\S+")
+_KEY = re.compile(r"(?:^|\s)(?:ssh-[a-z0-9-]+|ecdsa-sha2-\S+|sk-\S+)\s+[A-Za-z0-9+/=]{4,}")
 
 
 def _marker_user(line):
@@ -66,12 +72,15 @@ def tenants(home):
     for i, line in enumerate(lines):
         user = _marker_user(line)
         nxt = lines[i + 1].strip() if i + 1 < len(lines) else ""
-        if user and _USER.fullmatch(user) and user != me and _KEY.match(nxt):
+        if (user and _USER.fullmatch(user) and user != me
+                and not nxt.startswith("#") and _KEY.search(nxt)):
             out.add(user)
     return out
 
 
 def _age(st):
+    if st.st_nlink > 1 and not stat.S_ISDIR(st.st_mode):
+        return st.st_mtime          # a shared ctime moves with every sibling link
     return max(st.st_mtime, st.st_ctime)
 
 
@@ -137,8 +146,15 @@ def discover(home, now, live_fn=None):
         if reason is None and live_fn(e.path):
             reason = "in live use"
         rows.append({"cls": CLS, "path": e.path, "bytes": 0, "reason": reason,
-                     "why": "off-box build leftover, unused %d d" % MIN_AGE_DAYS})
+                     "why": "off-box build leftover, last change %s" % _changed(e.path)})
     return rows
+
+
+def _changed(path):
+    try:
+        return time.strftime("%Y-%m-%d", time.gmtime(_age(os.lstat(path))))
+    except OSError:
+        return "unknown"
 
 
 def plan(home, now, level, norm_action):
