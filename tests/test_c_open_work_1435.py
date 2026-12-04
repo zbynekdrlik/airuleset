@@ -170,7 +170,7 @@ class CloserGate(unittest.TestCase):
 
     def test_only_on_a_shared_stream_box(self):
         now = time.time()
-        for cls in ("controller", "gk", "workstation", None):
+        for cls in ("controller", "workstation", None):
             with TemporaryDirectory() as home:
                 self._home(home, cls, ["/r/a"], now)
                 self.assertEqual(self.j.run_job(now, {}, home=home, spawn=lambda r: (True, 'started')), [], cls)
@@ -221,3 +221,16 @@ class ReviewRound2(unittest.TestCase):
             state = {j.STATE_KEY: {"/gone": now - 10}}
             j.run_job(now, state, home=home, spawn=lambda r: (True, "started"))
             self.assertEqual(set(state[j.STATE_KEY]), {"/r/a"})
+
+
+class GkCloses(unittest.TestCase):
+    """#1435 (owner 4.12.: "aj gk-infra ma C-11 ktore sa uz dlho nehybu"): the
+    gatekeeper box closes its own C rows too; it is the box that closes tickets."""
+
+    def test_the_gk_box_runs_the_closer(self):
+        from watchdog import close_released_job as j
+        now = time.time()
+        with TemporaryDirectory() as home:
+            CloserGate()._home(home, "gk", ["/r/odoo-erp"], now)
+            self.assertEqual(j.run_job(now, {}, home=home, spawn=lambda r: (True, "started")),
+                             ["/r/odoo-erp"])
