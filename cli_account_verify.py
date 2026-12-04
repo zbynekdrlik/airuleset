@@ -92,6 +92,7 @@ if [ -n __SESS__ ] && tmux has-session -t =__SESS__ 2>/dev/null; then
     lb=0; case ":$(sed -n 's/^PATH=//p' <<<"$e"):" in *":$HOME/.local/bin:"*) lb=1;; esac
     echo "paneenv=$p $src $(sed -n 's/^RUSTUP_HOME=//p' <<<"$e"):$lb"
     [ -z "$c" ] || echo "panechild=$p $(tr '\0\n' '  ' < /proc/$c/cmdline 2>/dev/null)"
+    echo "panecwd=$p $(readlink /proc/$q/cwd 2>/dev/null)"
   done
   echo "profile_age=$(( $(date +%s) - $(stat -c %Y "$HOME/.profile" 2>/dev/null || date +%s) ))"
   la="$HOME/.claude/"__SINCE__; [ -e "$la" ] || la="$HOME/.bashrc"
@@ -343,6 +344,24 @@ def _pane_problems(s, respawn):
     return out
 
 
+def _cwd_problems(s, home, project_dir, respawn):
+    """#1348: the launcher's ``claude -c`` continues the conversation of its
+    cwd, so a pane (or its running child) outside the project dir starts a
+    fresh one (pz-server's pre-declaration session sat in ``~``)."""
+    if not project_dir or not home:
+        return []
+    want = "%s/%s" % (home.rstrip("/"), project_dir.strip("/"))
+    out = []
+    for line in s.get("tmux", {}).get("panecwd") or []:
+        pid, cwd = (line.split(" ", 1) + [""])[:2]
+        cwd = cwd.strip()
+        if cwd != want and not cwd.startswith(want + "/"):
+            out.append("pane %s runs in %s, outside the project dir %s, so "
+                       "`claude -c` finds no conversation — %s"
+                       % (pid, cwd or "?", want, respawn))
+    return out
+
+
 class _Home:
     def __init__(self, home):
         self.home = home.rstrip("/")
@@ -374,6 +393,7 @@ def _check_tmux(account, spec, s, home):
     respawn = "respawn: `tmux respawn-pane -k -t %s -c %s \"exec bash -l\"`" % (
         spec["tmux_session"], cwd.rstrip("/"))
     bad += _pane_problems(s, respawn)
+    bad += _cwd_problems(s, home.home, spec.get("project_dir"), respawn)
     if not panes:
         bad.append("no pane")
     local_bin = home.home + "/.local/bin"
