@@ -23,53 +23,11 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import cli_ticket_facts as f  # noqa: E402
 import cli_ticket_rot as rot  # noqa: E402
-from ticket_facts_testlib import _graphql, _row  # noqa: E402
+from rot_testlib import DAY, NOW, Fake, _refresh  # noqa: E402, F401
+from ticket_facts_testlib import _row  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
-NOW = 1796389790.0
-DAY = 86400.0
-
-
-def _iso(epoch):
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
-
-
-class Fake:
-    """gh_fn for refresh: bodies, edit times, ref states, configurable."""
-
-    def __init__(self, bodies, edited, refs=None, fail_refs=False, reopened=()):
-        self.bodies, self.edited, self.refs = bodies, edited, refs or {}
-        self.fail_refs, self.reopened = fail_refs, set(reopened)
-
-    def __call__(self, args):
-        q = " ".join(args)
-        if "stateReason" in q:
-            return json.dumps({"data": {"repository": {
-                "i%d" % n: {"stateReason": "REOPENED" if n in self.reopened else None,
-                            "title": "t", "body": b} for n, b in self.bodies.items()}}})
-        if "issueOrPullRequest" in q:
-            return "" if self.fail_refs else json.dumps({"data": {"repository": {
-                "r%d" % n: {"__typename": "Issue", "state": s} for n, s in self.refs.items()}}})
-        if "lastEditedAt" in q:
-            return json.dumps({"data": {"repository": {
-                "i%d" % n: {"createdAt": _iso(self.edited[n] - 30 * DAY),
-                            "lastEditedAt": _iso(self.edited[n]),
-                            "comments": {"nodes": [{"createdAt": _iso(NOW - 3600)}]}}
-                for n in self.bodies}}})
-        return json.dumps(_graphql())
-
-
-def _refresh(home, fake, now=NOW, prs_ok=True):
-    gh = fake if prs_ok else (lambda a: fake(a) if "stateReason" in " ".join(a)
-                              or "lastEditedAt" in " ".join(a)
-                              or "issueOrPullRequest" in " ".join(a) else "")
-    return f.refresh("/repo", "o/r", set(fake.bodies), home=home, gh_fn=gh, now=now,
-                     deploy_fn=lambda r, s: None,
-                     released_fn=lambda *a: {n: ["abc%d" % n] for n in fake.bodies})
-
-
 class Clock(unittest.TestCase):
     def test_a_fresh_comment_does_not_reset_rot(self):
         with TemporaryDirectory() as home:
@@ -121,7 +79,7 @@ class Refs(unittest.TestCase):
         st = {9: "OPEN", 900: "MERGED"}
         self.assertEqual(rot.line_kind("- [ ] #9 itself", st, own=9), "open")
         self.assertEqual(rot.line_kind("- [ ] ship in #900", st), "ref-closed")
-        self.assertNotIn("tick it", rot.describe({"days": 3, "open": 1, "done": 1}))
+        self.assertNotIn("tick it", rot.describe({"days": 3, "open": 1, "ref_closed": 1}))
 
 
 class Worksheet(unittest.TestCase):
