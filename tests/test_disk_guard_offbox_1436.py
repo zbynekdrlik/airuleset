@@ -208,6 +208,20 @@ class TestDiscovery(unittest.TestCase):
             'command="cd /x && run",restrict ssh-ed25519 AAAAkey m2\n')
         self.assertEqual(ob.tenants(str(self.home)), {"montalu2"})
 
+    def test_a_top_level_file_linked_elsewhere_is_never_a_candidate(self):
+        src = self.home / "kept.tgz"
+        src.write_bytes(b"k" * 500)
+        os.utime(src, (NOW - 30 * DAY,) * 2)
+        os.link(src, self.home / "tmp" / "david3-9.tgz")
+        self.assertEqual(self.candidates(), [])
+        self.assertIsNone(ob.reclaimable_bytes(str(self.home / "tmp" / "david3-9.tgz"), NOW))
+
+    def test_a_certificate_key_under_a_marker_declares_its_tenant(self):
+        (self.home / ".ssh" / "authorized_keys").write_text(
+            "# frontline-access david3 #4253\n"
+            "ssh-ed25519-cert-v01@openssh.com AAAAcert d3\n")
+        self.assertEqual(ob.tenants(str(self.home)), {"david3"})
+
 
 class TestExecution(unittest.TestCase):
     def setUp(self):
@@ -326,6 +340,16 @@ class TestExecution(unittest.TestCase):
     def test_the_row_says_when_the_entry_last_changed(self):
         rows = ob.discover(str(self.home), NOW, live_fn=lambda p: False)
         self.assertRegex(rows[0]["why"], r"last change \d{4}-\d{2}-\d{2}")
+
+    def test_a_copy_into_a_deep_dir_since_the_plan_refuses(self):
+        """The poll reads two levels; a fresh cp -al three levels down is the act's."""
+        rows = ob.discover(str(self.home), NOW, live_fn=lambda p: False)
+        self.assertEqual([r["path"] for r in rows], [str(self.dir)])
+        real_now = time.time()
+        deep = self.dir / "frontline" / "node_modules" / "pkg"
+        os.link(deep / "lib" / "index.js", deep / "copy.js")
+        with mock.patch("cli_target_purge._target_in_live_use", return_value=False):
+            self.assertEqual(ob.reclaim(str(self.dir), real_now, lambda p: None), -1)
 
 
 class TestLadder(unittest.TestCase):
