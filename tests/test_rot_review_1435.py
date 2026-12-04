@@ -91,7 +91,7 @@ class Worksheet(unittest.TestCase):
                 {"ts": int(time.time()), "root": "/repo", "rot": 1, "rot_numbers": [6]}))
             with mock.patch.dict("os.environ", {"HOME": home}):
                 self.assertEqual(rot.rot_numbers_for("/repo", home=home), [6])
-                self.assertEqual(rot.rot_numbers_for("/other", home=home), [])
+                self.assertIsNone(rot.rot_numbers_for("/other", home=home))   # no entry
 
 
 class Order(unittest.TestCase):
