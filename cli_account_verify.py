@@ -50,6 +50,7 @@ Stdlib only; every airuleset module is imported lazily. ``run`` (the ssh
 call), ``gh_verify`` and ``claudy_read`` are injectable for the tests.
 """
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -80,6 +81,7 @@ _SHELLS = ("bash", "sh", "zsh", "dash")
 _PROBE = r"""cd "$HOME" || exit 3
 echo @@env
 echo "home=$HOME"
+echo "realhome=$(readlink -f "$HOME" 2>/dev/null)"
 echo "path=$PATH"
 echo @@tmux
 if [ -n __SESS__ ] && tmux has-session -t =__SESS__ 2>/dev/null; then
@@ -347,18 +349,24 @@ def _pane_problems(s, respawn):
 def _cwd_problems(s, home, project_dir, respawn):
     """#1348: the launcher's ``claude -c`` continues the conversation of its
     cwd, so a pane (or its running child) outside the project dir starts a
-    fresh one (pz-server's pre-declaration session sat in ``~``)."""
+    fresh one (pz-server's pre-declaration session sat in ``~``). ``/proc``
+    gives the RESOLVED cwd, so the home is matched both as given and resolved;
+    an unreadable cwd (a root child, a child that just exited) is no verdict."""
     if not project_dir or not home:
         return []
-    want = "%s/%s" % (home.rstrip("/"), project_dir.strip("/"))
+    wants = {os.path.normpath(os.path.join(h, project_dir))
+             for h in (home, _one(s, "env", "realhome")) if h}
     out = []
     for line in s.get("tmux", {}).get("panecwd") or []:
         pid, cwd = (line.split(" ", 1) + [""])[:2]
         cwd = cwd.strip()
-        if cwd != want and not cwd.startswith(want + "/"):
+        if not cwd:
+            continue
+        gone = cwd.endswith(" (deleted)")
+        if gone or not any(cwd == w or cwd.startswith(w + "/") for w in wants):
             out.append("pane %s runs in %s, outside the project dir %s, so "
                        "`claude -c` finds no conversation — %s"
-                       % (pid, cwd or "?", want, respawn))
+                       % (pid, cwd, sorted(wants)[0], respawn))
     return out
 
 

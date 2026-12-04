@@ -763,6 +763,10 @@ def _render_project_step(spec):
                  % (dest, shlex.quote(url), dest, dest, spec["repo"]))
         out += ("\n# 9. Project checkout (idempotent, as the account) — #1184\n"
                 "runuser -l \"$ACCOUNT\" -c %s\n" % shlex.quote(clone))
+    elif spec.get("project_dir"):   # #1348: tmux -c on a missing dir falls back to ~
+        mk = 'mkdir -p "$HOME/%s"' % spec["project_dir"]
+        out += ("\n# 9. Project dir (repo-less, as the account) — #1348\n"
+                "runuser -l \"$ACCOUNT\" -c %s\n" % shlex.quote(mk))
     if spec.get("tmux_session"):
         sess = spec["tmux_session"]
         start = "$HOME/" + spec["project_dir"] if spec.get("project_dir") else "$HOME"
