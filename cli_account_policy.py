@@ -421,3 +421,17 @@ def validate_remote_writers(spec):
             errs.append("remote_writers path %r is not ~/.claude/mcp-configs/<name>.mcp.json"
                         % (w["path"],))
     return errs
+
+
+def validate_role(spec):
+    """#1432: ``role`` = ``roles/<name>.md`` in this repo, and the file exists
+    (cli_office_profile renders the office profile and the role from it)."""
+    role = spec.get("role")
+    if role is None:
+        return []
+    import os
+    if (not isinstance(role, str) or not re.fullmatch(r"roles/[a-z0-9][a-z0-9-]*\.md", role)
+            or not os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), role))):
+        return ["role %r must be an existing roles/<name>.md file in airuleset" % (role,)]
+    return []
+

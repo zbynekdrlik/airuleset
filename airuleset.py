@@ -1527,7 +1527,7 @@ def cmd_install(args):
     _verify_claudy_feed_migration()
 
     # --- 1. Generate ~/.claude/CLAUDE.md ---
-    modules, global_rules = categorize_entries(parse_profile(UNIVERSAL_PROFILE))
+    modules, global_rules = categorize_entries(__import__("cli_office_profile").profile_entries(None, UNIVERSAL_PROFILE))  # #1432
     new_claude_md = generate_claude_md(modules)
 
     if CLAUDE_MD.exists():
@@ -1547,6 +1547,7 @@ def cmd_install(args):
         CLAUDE_MD.write_text(new_claude_md, encoding="utf-8")
         print(f"  Created:   {CLAUDE_MD}")
 
+    __import__("cli_office_profile").maybe_install_role()  # 1a. #1432 role CLAUDE.md of a work account
     # --- 1b. Record the conformance baseline ({md5, HEAD}) for job 34 (#535) ---
     _record_conformance_baseline_step(new_claude_md)
 

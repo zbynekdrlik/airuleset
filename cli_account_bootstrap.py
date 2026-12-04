@@ -71,7 +71,7 @@ _NEVER_PROJECT_ACCOUNTS = frozenset({"newlevel", "root", "airuleset",
 _ALLOWED_KEYS = frozenset({
     "host", "sudo", "sudo_reason", "sudo_commands",
     "secrets", "webterm_sessions", "system_packages", "repo",
-    "project_dir", "tmux_session", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less", "memory_max_pct", "toolchain", "remote_writers",
+    "project_dir", "tmux_session", "role", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less", "memory_max_pct", "toolchain", "remote_writers",
 })
 
 # The defaults every declaration inherits. They are the SAFE direction: no
@@ -486,10 +486,10 @@ SERVICE_ACCOUNTS = {
     # #1432 (owner 4.12.): Slovnormal store manager / CEO. Claude works in Odoo through the
     # Slovnormal Odoo MCP under the person's own Odoo user. No repo, sudo or secrets; the App
     # tokens are issues-only. Tabs (patrik lane, david lane, owner) ride the pending->live flip.
-    "sn-patrik": {"host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True, "toolchain": False,
+    "sn-patrik": {"host": "subdev", "role": "roles/sn-patrik.md", "sudo": False, "secrets": [], "repo_less": True, "github_app": True, "toolchain": False,
                   "project_dir": "devel/sn-patrik", "tmux_session": "sn-patrik",
                   "webterm_sessions": {h: {"preferred": "sn-patrik", "start_dir_chain": ["devel/sn-patrik"]} for h in ("zbynek", "david", "patrik")}},
-    "sn-david": {"host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True, "toolchain": False,
+    "sn-david": {"host": "subdev", "role": "roles/sn-david.md", "sudo": False, "secrets": [], "repo_less": True, "github_app": True, "toolchain": False,
                  "project_dir": "devel/sn-david", "tmux_session": "sn-david",
                  "webterm_sessions": {h: {"preferred": "sn-david", "start_dir_chain": ["devel/sn-david"]} for h in ("zbynek", "david")}},
     "iemmixer": {
@@ -642,7 +642,7 @@ def validate_account(account, raw):
     if spec["host"] not in boxes:
         errs.append("host %r is not a fleet box (known: %s)"
                     % (spec["host"], ", ".join(sorted(boxes))))
-    errs += policy.validate_sudo(spec, account, declared=SERVICE_ACCOUNTS) + policy.validate_rtprio(spec) + policy.validate_memory(spec) + policy.validate_host_grants(spec) + policy.validate_build_budget(spec) + policy.validate_userns(spec) + policy.validate_builtin_plugins_off(spec) + policy.validate_repo_less(spec) + policy.validate_toolchain(spec) + policy.validate_remote_writers(spec)
+    errs += policy.validate_sudo(spec, account, declared=SERVICE_ACCOUNTS) + policy.validate_rtprio(spec) + policy.validate_memory(spec) + policy.validate_host_grants(spec) + policy.validate_build_budget(spec) + policy.validate_userns(spec) + policy.validate_builtin_plugins_off(spec) + policy.validate_repo_less(spec) + policy.validate_toolchain(spec) + policy.validate_remote_writers(spec) + policy.validate_role(spec)
     secrets = spec["secrets"]
     if not isinstance(secrets, (list, tuple)):
         errs.append("secrets must be a list")

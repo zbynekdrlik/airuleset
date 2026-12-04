@@ -732,7 +732,7 @@ def cmd_validate(args):
 def cmd_diff(args):
     """Show what install would change (unified diff)."""
     import airuleset
-    modules, global_rules = categorize_entries(parse_profile(airuleset.UNIVERSAL_PROFILE))
+    modules, global_rules = categorize_entries(__import__("cli_office_profile").profile_entries(None, airuleset.UNIVERSAL_PROFILE))  # #1432
     new_claude_md = generate_claude_md(modules)
     old_claude_md = read_file_safe(airuleset.CLAUDE_MD)
 

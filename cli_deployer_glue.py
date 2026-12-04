@@ -83,7 +83,7 @@ def skill_names_for_user(user=None):
     # is the part that matters here; do not "fix" the asymmetry with the resolver.
     if user not in airuleset.FULL_AUTHORITY_USERS:
         names = [n for n in names if n not in airuleset.SKILLS_FULL_AUTHORITY_ONLY or n in extra]
-    return names
+    return __import__("cli_office_profile").filter_skills(user, names)  # #1432
 
 
 CAVEMAN_MARKETPLACE_REPO = "JuliusBrussee/caveman"
