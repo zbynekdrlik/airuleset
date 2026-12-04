@@ -111,7 +111,7 @@ class TestPatrikLane(unittest.TestCase):
         import cli_webterm_only as wo
         key = wo.WEBTERM_CONTROLLER_LANE_PUBKEYS["patrik"]
         self.assertEqual(key.split()[0], "ssh-ed25519")
-        self.assertTrue(key.split()[1].endswith("LvLglFMzeX1LYsaG"))
+        self.assertTrue(key.split()[1].endswith("vlLglFMzeX1LYsaG"))
         self.assertEqual(key.split()[2], "webterm-patrik-controller")
         keys = bootstrap.desired_keys_for_service_account("sn-patrik")
         self.assertTrue(any(key.split()[1] in k and 'command="' in k for k in keys))
