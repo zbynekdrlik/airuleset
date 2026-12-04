@@ -454,6 +454,14 @@ SERVICE_ACCOUNTS = {
         "project_dir": "devel/akcie", "tmux_session": "akcie",
         "webterm_sessions": {h: {"preferred": "akcie", "start_dir_chain": ["devel/akcie"]} for h in ("zbynek", "marek")},
     },
+    # #1431: the remoteos-mcp MCP gateway leaves `newlevel`. CI on GitHub runners; its gateway state
+    # (registry, machines, enroll, masters) is copied as data at cutover, never declared secrets.
+    "remoteos-mcp": {
+        "host": "dev1", "sudo": False, "repo": "zbynekdrlik/remoteos-mcp",   # public
+        "github_app": True, "repo_secrets": [], "tools": [], "secrets": [],
+        "project_dir": "devel/remoteos-mcp", "tmux_session": "remoteos-mcp",
+        "webterm_sessions": {"zbynek": {"preferred": "remoteos-mcp", "start_dir_chain": ["devel/remoteos-mcp"]}},
+    },
     # #1390 (owner 21.11.): wall-songs replaces Resolume on the SNV songs PC (LED-wall visuals for
     # the live band during songs). A new repo that pins nothing yet: the baseline toolchain only.
     "wall-songs": {
