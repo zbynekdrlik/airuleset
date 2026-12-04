@@ -91,6 +91,7 @@ class Closer(unittest.TestCase):
     def _facts_file(self, home, root, ts_):
         d = Path(home) / ".claude" / "tickets-status"
         d.mkdir(parents=True, exist_ok=True)
+        (Path(home) / ".claude" / "airuleset-box-class").write_text("shared-stream\n")
         (d / ("facts-%s.json" % abs(hash(root)))).write_text(
             json.dumps({"ts": ts_, "root": root}))
 
@@ -98,7 +99,7 @@ class Closer(unittest.TestCase):
         now = time.time()
         with TemporaryDirectory() as home:
             self._facts_file(home, "/r/a", now - 60)
-            self._facts_file(home, "/r/old", now - 2 * 86400)
+            self._facts_file(home, "/r/old", now - 2 * 3600)
             spawned = []
             state = {}
             self.j.run_job(now, state, home=home, spawn=lambda root: spawned.append(root))
@@ -120,3 +121,65 @@ class Closer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewRound1(unittest.TestCase):
+    def test_unknown_open_work_never_gives_c(self):
+        facts = f._facts((), {}, {}, {5: ts.DEPLOYED}, reopened=frozenset(), open_work=None)
+        self.assertNotEqual(ts.classify(_row(5, "bug"), facts.of(5), ts.Box())[0], "C")
+
+    def test_an_old_cache_without_open_work_is_unknown(self):
+        with TemporaryDirectory() as home:
+            OpenWorkIsNotC()._refresh(home, [])
+            path = f.cache_path("/repo", home=home)
+            data = json.loads(Path(path).read_text())
+            data.pop("open_work")
+            Path(path).write_text(json.dumps(data))
+            loaded = f.load("/repo", home=home)
+            self.assertNotEqual(ts.classify(_row(6, "bug"), loaded.of(6), ts.Box())[0], "C")
+
+    def test_body_is_read_only_for_live_candidates(self):
+        seen = []
+        f.read_live("o/r", lambda a: (seen.append(" ".join(a)), json.dumps(_answer(BODIES)))[1],
+                    [5, 6, 7], body_numbers={5})
+        self.assertIn("i5:issue(number:5){stateReason title body}", seen[0])
+        self.assertIn("i6:issue(number:6){stateReason}", seen[0])
+
+    def test_checklist_and_epic_parsing(self):
+        from cli_close_released import keep_reason
+        self.assertIsNone(keep_reason("Epicentre map", "done"))
+        self.assertEqual(keep_reason("EPIC: x", ""), "epic")
+        self.assertIsNone(keep_reason("t", "```\n- [ ] example in a code block\n```\n- [x] done"))
+        self.assertEqual(keep_reason("t", "intro\n  - [ ] real"), "open checklist line")
+        self.assertIsNone(keep_reason("t", "\n\n\n- [x] a\n"))
+
+
+class CloserGate(unittest.TestCase):
+    def setUp(self):
+        from watchdog import close_released_job
+        self.j = close_released_job
+
+    def _home(self, home, cls, roots, now):
+        c = Path(home) / ".claude"
+        (c / "tickets-status").mkdir(parents=True)
+        if cls:
+            (c / "airuleset-box-class").write_text(cls + "\n")
+        for i, r in enumerate(roots):
+            (c / "tickets-status" / ("facts-%d.json" % i)).write_text(json.dumps({"ts": now, "root": r}))
+
+    def test_only_on_a_shared_stream_box(self):
+        now = time.time()
+        for cls in ("controller", "gk", "workstation", None):
+            with TemporaryDirectory() as home:
+                self._home(home, cls, ["/r/a"], now)
+                self.assertEqual(self.j.run_job(now, {}, home=home, spawn=lambda r: None), [], cls)
+
+    def test_one_spawn_per_sweep(self):
+        now = time.time()
+        with TemporaryDirectory() as home:
+            self._home(home, "shared-stream", ["/r/a", "/r/b"], now)
+            state, spawned = {}, []
+            self.j.run_job(now, state, home=home, spawn=spawned.append)
+            self.assertEqual(len(spawned), 1)
+            self.j.run_job(now + 60, state, home=home, spawn=spawned.append)
+            self.assertEqual(sorted(spawned), ["/r/a", "/r/b"])
