@@ -272,9 +272,17 @@ NPM_BUILD_SUBS = {"ci", "install", "i", "add", "test", "t", "tst"}
 NPM_BUILD_SCRIPTS = {"test", "build", "lint", "typecheck", "type-check", "tsc",
                      "test:ci", "test:unit", "e2e", "check"}
 NPX_SKIP_VALUE = {"-p", "--package", "-c", "--call"}
+# Package-manager options that take a VALUE before the subcommand / script
+# (`npm --prefix frontline ci`, `pnpm --filter web build`, `yarn --cwd x test`).
+PM_VALUE_FLAGS = {"--prefix", "-C", "--workspace", "--filter", "-F",
+                  "--cwd", "--dir", "--userconfig"}
+VERSION_FLAGS = {"-v", "--version", "-h", "--help"}
 
 
-def _first_positional(rest, skip_value=frozenset()):
+def _positionals(rest, skip_value):
+    """The non-option tokens of rest, skipping `--` and every option in
+    skip_value together with its value."""
+    out = []
     i = 0
     while i < len(rest):
         t = rest[i]
@@ -284,8 +292,16 @@ def _first_positional(rest, skip_value=frozenset()):
         if t.startswith("-"):
             i += 1
             continue
-        return i, t
-    return None, None
+        out.append(t)
+        i += 1
+    return out
+
+
+def _tool_name(tok):
+    """`jest@29` -> jest, `node_modules/.bin/tsc` -> tsc; scoped packages kept."""
+    if tok.startswith("@"):
+        return tok
+    return os.path.basename(tok.split("@", 1)[0])
 
 
 def _is_stream_build(tk):
@@ -296,32 +312,38 @@ def _is_stream_build(tk):
     rest = tk[1:]
     if base in STREAM_BUILD_BASENAMES:
         return True
+    if base in ("node", "python", "python3"):
+        pos = _positionals(rest, set())
+        return bool(pos) and _tool_name(pos[0]) in STREAM_BUILD_BASENAMES
     if base in ("npx", "bunx"):
-        i, tool = _first_positional(rest, NPX_SKIP_VALUE)
-        if tool is None:
+        pos = _positionals(rest, NPX_SKIP_VALUE)
+        if not pos:
             return False
-        tool = tool.split("@", 1)[0] if not tool.startswith("@") else tool
+        tool = _tool_name(pos[0])
         if tool in JS_TOOLS:
             return True
-        return tool == "expo" and i + 1 < len(rest) and rest[i + 1] == "export"
+        return tool == "expo" and len(pos) > 1 and pos[1] == "export"
     if base in ("npm", "pnpm", "yarn"):
         if "-g" in rest or "--global" in rest or "--location=global" in rest:
             return False
-        i, sub = _first_positional(rest)
-        if sub is None:
-            return base == "yarn"   # bare `yarn` installs
+        pos = _positionals(rest, PM_VALUE_FLAGS)
+        if not pos:
+            # bare `yarn` installs; `yarn --version` / `--help` do not
+            return base == "yarn" and not any(t in VERSION_FLAGS for t in rest)
+        sub = pos[0]
         if sub in NPM_BUILD_SUBS:
             return True
         if sub in ("run", "run-script"):
-            _, script = _first_positional(rest[i + 1:])
-            return script in NPM_BUILD_SCRIPTS
+            return len(pos) > 1 and pos[1] in NPM_BUILD_SCRIPTS
+        if sub in ("exec", "x", "dlx"):
+            return len(pos) > 1 and _tool_name(pos[1]) in JS_TOOLS
+        if base == "yarn" and sub == "workspace":
+            return len(pos) > 2 and (pos[2] in NPM_BUILD_SCRIPTS or pos[2] in NPM_BUILD_SUBS
+                                     or (pos[2] == "run" and len(pos) > 3
+                                         and pos[3] in NPM_BUILD_SCRIPTS))
         if base in ("yarn", "pnpm") and sub in NPM_BUILD_SCRIPTS:
             return True
-        if base == "pnpm" and sub == "exec":
-            _, tool = _first_positional(rest[i + 1:])
-            return tool in JS_TOOLS
     return False
-
 
 def cmd_is_heavy_build(tk):
     """tk is one command's tokens (prefix already stripped). Return a REASON
