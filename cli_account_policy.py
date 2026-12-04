@@ -364,3 +364,17 @@ def validate_repo_less(spec):
         errs.append("repo_less: True needs github_app: True (its airuleset issues "
                     "token, #1199)")
     return errs
+
+
+def validate_migrated_from(spec):
+    """#1348: ``migrated_from`` names the fleet box whose ``newlevel`` held the
+    project before (``accounts verify`` old-checkout reads it there). Absent =
+    the declared host. A box without a ``newlevel`` entry is an error."""
+    if "migrated_from" not in spec:
+        return []
+    import cli_fleet
+    box = spec["migrated_from"]
+    if not any(h.get("name") == box and h.get("user") == "newlevel"
+               for h in cli_fleet.REMOTE_HOSTS):
+        return ["migrated_from %r is not a fleet box with a newlevel account" % (box,)]
+    return []

@@ -70,7 +70,7 @@ _NEVER_PROJECT_ACCOUNTS = frozenset({"newlevel", "root", "airuleset",
 _ALLOWED_KEYS = frozenset({
     "host", "sudo", "sudo_reason", "sudo_commands",
     "secrets", "webterm_sessions", "system_packages", "repo",
-    "project_dir", "tmux_session", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less", "memory_max_pct",
+    "project_dir", "tmux_session", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less", "memory_max_pct", "migrated_from",
 })
 
 # The defaults every declaration inherits. They are the SAFE direction: no
@@ -473,6 +473,7 @@ SERVICE_ACCOUNTS = {
     "pz-forecast": {
         "host": "subdev", "sudo": False, "secrets": [],
         "repo": "zbynekdrlik/pz_forecast", "github_app": True, "repo_secrets": [],
+        "migrated_from": "dev1",   # the old checkout is in newlevel@dev1 (accounts verify old-checkout)
         "project_dir": "devel/pz_forecast", "tmux_session": "pz-forecast",
         "webterm_sessions": {h: {"preferred": "pz-forecast", "start_dir_chain": ["devel/pz_forecast"]} for h in ("zbynek", "marek")},
     },
@@ -633,7 +634,7 @@ def validate_account(account, raw):
     if spec["host"] not in boxes:
         errs.append("host %r is not a fleet box (known: %s)"
                     % (spec["host"], ", ".join(sorted(boxes))))
-    errs += policy.validate_sudo(spec, account, declared=SERVICE_ACCOUNTS) + policy.validate_rtprio(spec) + policy.validate_memory(spec) + policy.validate_host_grants(spec) + policy.validate_build_budget(spec) + policy.validate_userns(spec) + policy.validate_builtin_plugins_off(spec) + policy.validate_repo_less(spec)
+    errs += policy.validate_sudo(spec, account, declared=SERVICE_ACCOUNTS) + policy.validate_rtprio(spec) + policy.validate_memory(spec) + policy.validate_host_grants(spec) + policy.validate_build_budget(spec) + policy.validate_userns(spec) + policy.validate_builtin_plugins_off(spec) + policy.validate_repo_less(spec) + policy.validate_migrated_from(spec)
     secrets = spec["secrets"]
     if not isinstance(secrets, (list, tuple)):
         errs.append("secrets must be a list")

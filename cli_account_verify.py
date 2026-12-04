@@ -766,10 +766,11 @@ def check_old_checkout(account, spec, run):
     clone from GitHub carries no local branch, stash or ignored file."""
     import cli_fleet
     import cli_remote
+    box = spec.get("migrated_from", spec["host"])   # #1348: the box the project left
     entry = next((h for h in cli_fleet.REMOTE_HOSTS
-                  if h["name"] == spec["host"] and h.get("user") == "newlevel"), None)
+                  if h["name"] == box and h.get("user") == "newlevel"), None)
     if entry is None:
-        return True, "no newlevel account on %s" % spec["host"]
+        return True, "no newlevel account on %s" % box
     prefix, _why = cli_remote._ssh_prefix(entry, False)     # dev2 logs in by password
     repos = [spec["repo"]] + list(spec.get("extra_repos") or [])
     names = " ".join(shlex.quote(r.split("/", 1)[1]) for r in repos)
