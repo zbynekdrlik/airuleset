@@ -6,6 +6,7 @@ Also: the watchdog closer leaf spawns `close-released --apply` hourly per
 fresh facts root, without a /goal loop."""
 
 import json
+from unittest import mock
 import sys
 import time
 import unittest
@@ -183,3 +184,40 @@ class CloserGate(unittest.TestCase):
             self.assertEqual(len(spawned), 1)
             self.j.run_job(now + 60, state, home=home, spawn=spawned.append)
             self.assertEqual(sorted(spawned), ["/r/a", "/r/b"])
+
+
+class ReviewRound2(unittest.TestCase):
+    def test_fences_comments_and_quotes(self):
+        from cli_close_released import keep_reason as k
+        self.assertIsNone(k("t", "~~~\n- [ ] in a tilde fence\n~~~"))
+        self.assertEqual(k("t", "```x```\n- [ ] real after a one-line fence"), "open checklist line")
+        self.assertEqual(k("t", "````\n```\n- [ ] inside\n````\n- [ ] real"), "open checklist line")
+        self.assertIsNone(k("t", "<!-- template\n- [ ] hidden\n-->\n- [x] done"))
+        self.assertEqual(k("t", "> - [ ] quoted task"), "open checklist line")
+
+    def test_the_closer_runs_in_its_own_unit(self):
+        from watchdog import close_released_job as j
+        calls = []
+        with mock.patch("watchdog.disk_guard_escalation.running_under_pytest", return_value=False), \
+                mock.patch("watchdog.user_unit.launch",
+                           side_effect=lambda *a, **kw: (calls.append((a, kw)), (True, "started"))[1]):
+            self.assertEqual(j._spawn("/r/a"), (True, "started"))
+        (unit, workdir, argv, max_s), _kw = calls[0]
+        self.assertEqual(unit, j.UNIT_NAME)
+        self.assertEqual(workdir, "/r/a")
+        self.assertEqual(argv[-2:], ["close-released", "--apply"])
+
+    def test_never_a_real_unit_under_pytest(self):
+        from watchdog import close_released_job as j
+        with mock.patch("watchdog.user_unit.launch") as launch:
+            self.assertFalse(j._spawn("/r/a")[0])
+        launch.assert_not_called()
+
+    def test_state_keeps_only_current_roots(self):
+        now = time.time()
+        from watchdog import close_released_job as j
+        with TemporaryDirectory() as home:
+            CloserGate()._home(home, "shared-stream", ["/r/a"], now)
+            state = {j.STATE_KEY: {"/gone": now - 10}}
+            j.run_job(now, state, home=home, spawn=lambda r: (True, "started"))
+            self.assertEqual(set(state[j.STATE_KEY]), {"/r/a"})
