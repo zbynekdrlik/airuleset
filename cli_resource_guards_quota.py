@@ -352,6 +352,22 @@ def _render_is_stream_test(path_expr: str) -> str:
             % (path_expr, path_expr, path_expr))
 
 
+# #1432 (decided by main): a #1184 project account on the shared-stream box is
+# capped like a stream. It is recognised by the ROOT-owned adoption marker its
+# bootstrap writes (cli_account_hardening.MARKER_DIR, duplicated here so this
+# renderer leaf stays import-free; drift-locked), never by a file the account
+# owns, and it stays out of AUTHORITY_BY_USER.
+PROJECT_ACCOUNT_MARKER_DIR = "/etc/airuleset/project-accounts"
+
+
+def _render_is_quota_home_test(bcf_expr: str, user_expr: str) -> str:
+    """The bash test "this home gets a quota": a shared-stream box-class marker
+    OR the root-owned project-account marker of ``user_expr`` (#1432)."""
+    marker = '"%s/"%s' % (PROJECT_ACCOUNT_MARKER_DIR, user_expr)
+    return "{ %s || { [ -f %s ] && [ ! -L %s ]; }; }" % (
+        _render_is_stream_test(bcf_expr), marker, marker)
+
+
 def _render_quota_limits_block() -> str:
     """#950 fix-forward D3+D4: usage-aware per-user quota application.
 
@@ -513,8 +529,9 @@ def _render_quota_limits_block() -> str:
            QUOTA_FS_AVAIL_BOUND_PCT,
            QUOTA_GRACE_S)
     ).replace("@@ROOM_FLOOR@@", room).replace(
-        "@@IS_STREAM_HOME@@", _render_is_stream_test('"$home/.claude/airuleset-box-class"')
-    ).replace("@@IS_STREAM_BCF@@", _render_is_stream_test('"$bcf"'))
+        "@@IS_STREAM_HOME@@", _render_is_quota_home_test('"$home/.claude/airuleset-box-class"',
+                                                         '"${home##*/}"')
+    ).replace("@@IS_STREAM_BCF@@", _render_is_quota_home_test('"$bcf"', '"$u"'))
 
 
 def _render_quota_timer_enable_block(timer: str, label: str) -> str:

@@ -102,6 +102,10 @@ class TestProjectAccountQuota(unittest.TestCase):
             _r, lim = _run(td, [], [], ["sn-david"])
         self.assertNotIn("sn-david", lim)
 
+    def test_the_marker_dir_matches_the_bootstrap(self):
+        import cli_resource_guards_quota as q
+        self.assertEqual(q.PROJECT_ACCOUNT_MARKER_DIR, cli_account_hardening.MARKER_DIR)
+
     def test_project_accounts_stay_out_of_the_stream_table(self):
         for acct in ("pz-server", "pz-forecast", "sn-patrik", "sn-david"):
             self.assertNotIn(acct, cli_fleet.AUTHORITY_BY_USER)
