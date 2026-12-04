@@ -257,3 +257,13 @@ class FullBoxOwed(unittest.TestCase):
         import cli_quals_cmd
         src = inspect.getsource(cli_quals_cmd.cmd_core_quals)
         self.assertIn("want_list_owed", src)
+
+
+class OwedRowsFailures(unittest.TestCase):
+    def test_a_failed_or_slow_authority_read_owes_nothing(self):
+        import subprocess as sp
+        import cli_close_released as cr
+        for effect in (sp.TimeoutExpired("x", 60),
+                       lambda argv, **kw: mock.Mock(returncode=1, stdout="", stderr="boom")):
+            with mock.patch.object(cr.subprocess, "run", side_effect=effect):
+                self.assertEqual(cr.owed_rows("/r"), [])
