@@ -19,7 +19,7 @@ from watchdog import disk_guard_offbox as ob
 from watchdog import disk_guard_stale_build as sb
 
 DAY = 86400
-NOW = 1_800_000_000.0
+NOW = time.time() + 30 * DAY     # real ctimes sit ~30 d before NOW, whatever the date
 KEYS = ("# frontline-access david3 #4253\n"
         "ssh-ed25519 AAAAkey david3@subdev-frontline\n"
         "# frontline-access montalu2 #4253\n"
