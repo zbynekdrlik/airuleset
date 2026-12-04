@@ -63,6 +63,17 @@ BLOCKED = [
     "npm x tsc",
     "node node_modules/.bin/jest",
     "python3 odoo-bin -d test --test-enable",
+    # review round 2
+    "npm -w web run build",
+    "npm --registry https://registry.npmjs.org ci",
+    "npm --loglevel silent ci",
+    "npm run test:e2e",
+    "npm run build:web",
+    "(cd frontline && npm ci)",
+    "x=$(npm test)",
+    "if npm test; then echo ok; fi",
+    "npx playwright test",
+    "npm test -- -g pattern",
 ]
 
 ALLOWED = [
@@ -76,6 +87,10 @@ ALLOWED = [
     "pnpm --version",
     "npm --version",
     "node server.js",
+    "npm i --global=true some-cli",
+    "npm run dev",
+    "npm start",
+    "pnpm -w --version",
     "git status",
     "npx jest  # airuleset:heavy-build-ok one test file, owner asked",
     "echo 'npx jest is blocked here'",
