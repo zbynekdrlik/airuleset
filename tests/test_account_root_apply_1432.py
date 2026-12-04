@@ -43,18 +43,29 @@ def _quiet(fn, *a, **kw):
 
 class TestApplyRoute(unittest.TestCase):
 
-    def test_subdev_goes_to_root_with_the_pinned_key_and_the_script_on_stdin(self):
+    def test_subdev_goes_to_root_with_the_pinned_key_only(self):
         run = _Run()
         rc, _out, err = _quiet(_apply_mod().apply_bootstrap, "sn-patrik", run=run)
         self.assertEqual(rc, 0, err)
         self.assertEqual(len(run.calls), 1)
-        argv, kw = run.calls[0]
+        argv, _kw = run.calls[0]
         self.assertEqual(argv[0], "ssh")
         self.assertIn("root@100.118.174.27", argv)
         self.assertIn(os.path.expanduser("~/.secrets/gatekeeper_access_ed25519"), argv)
         self.assertIn("BatchMode=yes", argv)
-        self.assertEqual(argv[-1], "bash -s")
-        self.assertEqual(kw["input"], bootstrap.render_root_bootstrap("sn-patrik"))
+        self.assertIn("IdentitiesOnly=yes", argv)   # no agent/default key strikes fail2ban
+
+    def test_the_script_is_the_remote_command_and_stdin_is_closed(self):
+        # review 🟡: with `bash -s` a step that reads stdin (runuser, apt via
+        # npx --with-deps) eats the rest of the script and bash exits 0
+        import shlex
+        import subprocess
+        run = _Run()
+        _quiet(_apply_mod().apply_bootstrap, "sn-patrik", run=run)
+        argv, kw = run.calls[0]
+        self.assertEqual(argv[-1], "bash -c " + shlex.quote(bootstrap.render_root_bootstrap("sn-patrik")))
+        self.assertNotIn("input", kw)
+        self.assertIs(kw.get("stdin"), subprocess.DEVNULL)
 
     def test_a_sudo_workstation_goes_through_sudo(self):
         run = _Run()
@@ -62,7 +73,7 @@ class TestApplyRoute(unittest.TestCase):
         self.assertEqual(rc, 0)
         argv, _kw = run.calls[0]
         self.assertIn("newlevel@100.104.8.125", argv)
-        self.assertEqual(argv[-1], "sudo -n bash -s")
+        self.assertTrue(argv[-1].startswith("sudo -n bash -c "), argv[-1][:40])
 
     def test_a_failed_remote_run_is_its_rc(self):
         rc, _out, err = _quiet(_apply_mod().apply_bootstrap, "sn-david", run=_Run(rc=3))
@@ -92,8 +103,12 @@ class TestApplyRoute(unittest.TestCase):
         self.assertEqual(run.calls, [])
 
     def test_the_default_runner_is_refused_under_a_test(self):
-        with self.assertRaises(RuntimeError):
-            _apply_mod().apply_bootstrap("sn-patrik")
+        # never a real ssh, also under a plain unittest run (review 🟡)
+        with mock.patch.dict(os.environ, {"PYTEST_CURRENT_TEST": "x"}), \
+                mock.patch("subprocess.run", side_effect=AssertionError("real ssh")) as real:
+            with self.assertRaises(RuntimeError):
+                _apply_mod().apply_bootstrap("sn-patrik")
+        real.assert_not_called()
 
 
 class TestCli(unittest.TestCase):
