@@ -45,7 +45,7 @@ class TestPerAccountKey(unittest.TestCase):
         return run_hook(cmd, self.home, conf).returncode
 
     def test_project_account_with_push_key_is_allowed(self):
-        for acct in ("sn-patrik", "sn-david", "pz-server", "pz-forecast"):
+        for acct in ("sn-patrik", "sn-david", "pz-server"):
             self.assertEqual(self._rc("ssh -i %s %s@100.118.174.27 true" % (PUSH, acct)), 0, acct)
 
     def test_project_account_allowed_with_rendered_conf_too(self):

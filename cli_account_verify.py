@@ -768,7 +768,7 @@ def check_old_checkout(account, spec, run):
     clone from GitHub carries no local branch, stash or ignored file."""
     import cli_fleet
     import cli_remote
-    box = spec.get("migrated_from", spec["host"])   # #1348: the box the project left
+    box = spec["host"]
     entry = next((h for h in cli_fleet.REMOTE_HOSTS
                   if h["name"] == box and h.get("user") == "newlevel"), None)
     if entry is None:

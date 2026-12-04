@@ -1,7 +1,7 @@
 """#1348 / #1432 (owner 4.12.2026): project accounts on subdev.
 
 dev1 is the owner's private dev server, so the Slovnormal accounts (pz-server,
-pz-forecast, sn-patrik, sn-david) are declared on subdev, the shared stream box.
+sn-patrik, sn-david; pz-forecast was reverted 4.12.) are declared on subdev, the shared stream box.
 These locks prove such an account renders a root bootstrap, stays out of every
 unattended path while pending, and is never classified as a stream (which would
 bring stream provisioning, the per-user quota and the stream slice caps).
@@ -20,7 +20,7 @@ import cli_box_class  # noqa: E402
 import cli_fleet  # noqa: E402
 import cli_webterm_only  # noqa: E402
 
-SUBDEV_ACCOUNTS = ("pz-server", "pz-forecast", "sn-patrik", "sn-david")
+SUBDEV_ACCOUNTS = ("pz-server", "sn-patrik", "sn-david")
 
 
 def _pending():
@@ -174,7 +174,7 @@ class TestDropLanes(unittest.TestCase):
 
     def test_fixed_ports_on_subdev(self):
         import cli_drop_gateway
-        want = {"pz-server": 8920, "pz-forecast": 8921, "sn-patrik": 8922, "sn-david": 8923}
+        want = {"pz-server": 8920, "sn-patrik": 8922, "sn-david": 8923}
         for acct, port in want.items():
             lane = cli_drop_gateway.DROP_LANES[("subdev", acct)]
             self.assertEqual(lane.port, port)

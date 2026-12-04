@@ -285,22 +285,27 @@ def render_sudo_file_checks(commands):
     Empty for rules without it (the golden renders stay byte-identical)."""
     files = sorted({w[-1] for w in (c.split(" ") for c in commands)
                     if w[0] == "/usr/sbin/nft" and len(w) >= 3 and w[-2] == "-f"})
-    if not files:
-        return ""
+    return render_root_path_check(files, "read by sudo -f") if files else ""
+
+
+def render_root_path_check(paths, label):
+    """Each absolute path and every ancestor up to ``/`` root-owned, not
+    group/other-writable, never a symlink, else exit 1 naming ``label``
+    (#1308; also the #1348 remote writer)."""
     return (
         "for P in %s; do\n"
         '    D="$P"\n'
-        '    case "$P" in /*) ;; *) echo "ERROR: $P (read by sudo -f) is not absolute" >&2; exit 1 ;; esac\n'
+        '    case "$P" in /*) ;; *) echo "ERROR: $P (%s) is not absolute" >&2; exit 1 ;; esac\n'
         "    while :; do\n"
-        '        if [ -L "$D" ]; then echo "ERROR: $D (read by sudo -f) is a symlink" >&2; exit 1; fi\n'
+        '        if [ -L "$D" ]; then echo "ERROR: $D (%s) is a symlink" >&2; exit 1; fi\n'
         '        case "$(stat -L -c \'%%U %%A\' "$D")" in\n'
         '            "root "?????-??-?) ;;\n'
-        '            *) echo "ERROR: $D (read by sudo -f) is not root-owned + non-group/other-writable" >&2; exit 1 ;;\n'
+        '            *) echo "ERROR: $D (%s) is not root-owned + non-group/other-writable" >&2; exit 1 ;;\n'
         "        esac\n"
         '        [ "$D" = / ] && break\n'
         '        D=$(dirname "$D")\n'
         "    done\n"
-        "done\n" % " ".join(files))
+        "done\n" % (" ".join(paths), label, label, label))
 
 
 def render_rtprio_step(account, spec):

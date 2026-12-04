@@ -115,7 +115,7 @@ class TestProjectAccountQuota(unittest.TestCase):
         self.assertEqual(q.PROJECT_ACCOUNT_MARKER_DIR, cli_account_hardening.MARKER_DIR)
 
     def test_project_accounts_stay_out_of_the_stream_table(self):
-        for acct in ("pz-server", "pz-forecast", "sn-patrik", "sn-david"):
+        for acct in ("pz-server", "sn-patrik", "sn-david"):
             self.assertNotIn(acct, cli_fleet.AUTHORITY_BY_USER)
 
 

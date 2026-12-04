@@ -16,7 +16,7 @@ sys.path.insert(0, REPO)
 import cli_account_bootstrap as bootstrap  # noqa: E402
 import cli_account_verify as verify  # noqa: E402
 
-SUBDEV = ("pz-server", "pz-forecast", "sn-patrik", "sn-david")
+SUBDEV = ("pz-server", "sn-patrik", "sn-david")
 STEP12 = ("rustup toolchain install", "pipx install ruff", "npx -y playwright@",
           "airuleset-rust-stable-update.timer")
 

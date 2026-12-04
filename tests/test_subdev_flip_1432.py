@@ -4,7 +4,7 @@ Live 4.12.2026 ~14:10 CET: `account-bootstrap --apply` rc 0 for each, then
 `airuleset.py install` as each. This flip makes them reachable (push, mint,
 peer), gives them their dashboard tabs and adds the patrik webterm lane:
 
-* pz-server, pz-forecast: tabs for zbynek and marek (as declared);
+* pz-server: tabs for zbynek and marek (as declared);
 * sn-patrik: zbynek, david and the NEW patrik lane (patrik.newlevel.media,
   Access = Patrik's own e-mail, owner-given 4.12.);
 * sn-david: zbynek and david (owner 4.12.: "sn-patrik a sn-david potrebujem
@@ -22,7 +22,7 @@ import cli_account_bootstrap as bootstrap  # noqa: E402
 import cli_webterm as w  # noqa: E402
 import cli_webterm_profiles as p  # noqa: E402
 
-ACCTS = ("pz-server", "pz-forecast", "sn-patrik", "sn-david")
+ACCTS = ("pz-server", "sn-patrik", "sn-david")
 SUBDEV = "100.118.174.27"
 
 
@@ -55,7 +55,7 @@ class TestTabs(unittest.TestCase):
 
     def test_marek_sees_the_pz_accounts_only(self):
         ids = _by_id(p.marek_inventory())
-        for a in ("pz-server", "pz-forecast"):
+        for a in ("pz-server",):
             self._tab(p.marek_inventory(), a, p.WEBTERM_MAREK_IDENTITY)
             self.assertIn(a, w.WEBTERM_DASHBOARD_TABS["marek"])
         for a in ("sn-patrik", "sn-david"):
@@ -75,7 +75,7 @@ class TestTabs(unittest.TestCase):
         self.assertEqual(p.allowed_ids(p.PATRIK, []), {"sn-patrik"})
 
     def test_declared_tab_humans(self):
-        want = {"pz-server": {"zbynek", "marek"}, "pz-forecast": {"zbynek", "marek"},
+        want = {"pz-server": {"zbynek", "marek"},
                 "sn-patrik": {"zbynek", "david", "patrik"}, "sn-david": {"zbynek", "david"}}
         for a, humans in want.items():
             self.assertEqual(set(bootstrap.account_spec(a)["webterm_sessions"]), humans, a)
@@ -116,7 +116,7 @@ class TestPatrikLane(unittest.TestCase):
         keys = bootstrap.desired_keys_for_service_account("sn-patrik")
         self.assertTrue(any(key.split()[1] in k and 'command="' in k for k in keys))
         # only sn-patrik carries it
-        for a in ("pz-server", "pz-forecast", "sn-david"):
+        for a in ("pz-server", "sn-david"):
             self.assertFalse(any(key.split()[1] in k
                                  for k in bootstrap.desired_keys_for_service_account(a)), a)
 
@@ -174,13 +174,13 @@ class TestRegistry(unittest.TestCase):
                           rows["pz-server"]["path"]),
                          ("pz-server", "subdev", "/home/pz-server/devel/pz-server"))
         self.assertIn("no-git", rows["pz-server"]["overrides"])
-        self.assertEqual((rows["pz_forecast"]["account"], rows["pz_forecast"]["host"],
-                          rows["pz_forecast"]["path"]),
-                         ("pz-forecast", "subdev", "/home/pz-forecast/devel/pz_forecast"))
+        # owner 4.12.: pz_forecast was NOT to be separated; it stays in newlevel@dev1,
+        # which never had a registry row (617dd37e added the first one).
+        self.assertNotIn("pz_forecast", rows)
 
     def test_no_row_is_left_in_newlevel(self):
         rows = self._rows()
-        for name in ("pz-server", "pz_forecast"):
+        for name in ("pz-server",):
             self.assertNotEqual(rows[name].get("account"), "newlevel")
 
 

@@ -601,7 +601,7 @@ SUBDEV_ACCOUNTS_FALLBACK = {
     "simap1": "gatekeeper_access_ed25519",
     "miva1": "gatekeeper_access_ed25519",
     # #1348/#1432: project accounts on subdev use the push key their root bootstrap installs
-    "pz-server": "airuleset_push_ed25519", "pz-forecast": "airuleset_push_ed25519",
+    "pz-server": "airuleset_push_ed25519",
     "sn-patrik": "airuleset_push_ed25519", "sn-david": "airuleset_push_ed25519",
 }
 

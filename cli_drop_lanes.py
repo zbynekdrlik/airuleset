@@ -105,7 +105,7 @@ _GENERATED_DROP_PORTS = {
     ("subdev", "david7"): 8913, ("subdev", "david8"): 8914,
     # #1348/#1432: the next fixed ports, held by no lane here; NOT measured on subdev
     # (no ss from the controller) -- run `ss -ltn` there before the flip.
-    ("subdev", "pz-server"): 8920, ("subdev", "pz-forecast"): 8921,
+    ("subdev", "pz-server"): 8920,   # 8921 was pz-forecast (#1348, reverted 4.12.)
     ("subdev", "sn-patrik"): 8922, ("subdev", "sn-david"): 8923,
 }
 
