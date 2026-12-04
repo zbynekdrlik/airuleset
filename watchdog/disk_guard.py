@@ -3474,7 +3474,7 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
     cadence_due = _drain_due(home, now, effective_interval)
     # #1140: per-account quota (shared-stream only) — read BEFORE the decision
     with timer.step("quota-read", logs):
-        q = _dgq.quota_state(status, home, now, _is_shared and not is_root,
+        q = _dgq.quota_state(status, home, now, (_is_shared or _dgq.project_account_on_shared_box()) and not is_root,
                              usage_fn=quota_usage_fn)
     fs_pressure = status["level"] not in ("ok", "notice")
     will_drain = ((not is_root) and (fs_pressure or q.pressure)

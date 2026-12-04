@@ -991,7 +991,7 @@ AUTHORITY_BY_USER = {
 # that authors and gates every push post-cutover — the same maintainer class as
 # `gatekeeper`, deliberately NOT in AUTHORITY_BY_USER (a stream-registry row
 # would misclassify the controller as a sub-dev stream downstream).
-# #1432: sn-patrik/sn-david are FULL, not streams: a project account may not be a stream key (stream provisioning, quota class).
+# #1432: sn-patrik/sn-david are FULL, not streams: a project account may not be a stream key (stream provisioning).
 FULL_AUTHORITY_USERS = frozenset(
     {"newlevel", "gatekeeper", "admin", "stepan", "airuleset", "claudy",
      "fohmixer", "varos", "wall-bridge", "songplayer",

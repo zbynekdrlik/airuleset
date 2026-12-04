@@ -34,6 +34,7 @@ from cli_binary_installers import _claude_cli_env
 from cli_target_purge import _target_in_live_use
 # #1201: a project account never gets a per-user chromium (stdlib-only leaf)
 from cli_project_toolchain import runs_as_project_account as _is_project_account
+from cli_project_toolchain import TOOLCHAIN_OFF_NOTE as _TOOLCHAIN_OFF_NOTE, runs_without_toolchain as _runs_without_toolchain
 
 
 # Retained ONLY for the export contract + as the disabled-list reference value
@@ -647,7 +648,7 @@ def _heal_system_libs(browsers_path, env, *, sudo_ok, probe_rc):
 
 def ensure_playwright_browsers(cache_dir: Path = None, box_class: str = None, *,
                                sleep=None, sudo_ok=None, probe_rc=None,
-                               project_account=None):
+                               project_account=None, toolchain_off=None):
     """Best-effort, time-boxed, non-fatal install of the PINNED chromium
     (#158/#1048): enabling a browser MCP alone does NOT pull the browser
     binaries — measured live, fleet accounts had node + the server but an EMPTY
@@ -686,6 +687,8 @@ def ensure_playwright_browsers(cache_dir: Path = None, box_class: str = None, *,
     browsers_path = cache_dir or resolved_browsers_path(box_class)
     if _is_per_user_cache(browsers_path) and (
             _is_project_account() if project_account is None else project_account):
+        if _runs_without_toolchain() if toolchain_off is None else toolchain_off:
+            return print(_TOOLCHAIN_OFF_NOTE, file=sys.stderr)
         print("    ⚠ project account: %s lacks the pinned chromium build %s — re-run "
               "the root account bootstrap (#1201); no per-account copy is installed"
               % (OPT_MS_PLAYWRIGHT, PLAYWRIGHT_CHROMIUM_BUILD), file=sys.stderr)

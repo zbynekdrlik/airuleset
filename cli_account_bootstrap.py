@@ -467,13 +467,13 @@ SERVICE_ACCOUNTS = {
     # Owner 4.12.: on subdev, never dev1 (the owner's private dev server).
     "pz-server": {
         "host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True,
-        "toolchain": False,   # #1432: no rust/Playwright/ruff under /opt on subdev
+        "toolchain": False,   # #1432: skip root step 12 (shared rust/Playwright/ruff)
         "project_dir": "devel/pz-server", "tmux_session": "pz-server",
         "webterm_sessions": {h: {"preferred": "pz-server", "start_dir_chain": ["devel/pz-server"]} for h in ("zbynek", "marek")},
     },
     "pz-forecast": {
         "host": "subdev", "sudo": False, "secrets": [],
-        "toolchain": False,   # #1432: no rust/Playwright/ruff under /opt on subdev
+        "toolchain": False,   # #1432: skip root step 12 (shared rust/Playwright/ruff)
         "repo": "zbynekdrlik/pz_forecast", "github_app": True, "repo_secrets": [],
         "migrated_from": "dev1",   # the old checkout is in newlevel@dev1 (accounts verify old-checkout)
         "project_dir": "devel/pz_forecast", "tmux_session": "pz-forecast",
