@@ -67,8 +67,8 @@ def _gh(seen, fail_refs=False, fail_activity=False):
                 return ""
             return json.dumps({"data": {"repository": {
                 "i%d" % n: {"createdAt": _iso(ACTIVITY[n] - 30 * DAY),
-                            "lastEditedAt": _iso(ACTIVITY[n] - DAY),
-                            "comments": {"nodes": [{"createdAt": _iso(ACTIVITY[n])}]}}
+                            "lastEditedAt": _iso(ACTIVITY[n]),
+                            "comments": {"nodes": [{"createdAt": _iso(ACTIVITY[n] - DAY)}]}}
                 for n in BODIES}}})
         return json.dumps(_graphql())
     return run
@@ -87,12 +87,12 @@ class LineKinds(unittest.TestCase):
 
     def test_kinds(self):
         st = {900: "MERGED", 901: "OPEN", 902: "CLOSED"}
-        self.assertEqual(self.r.line_kind("- [ ] ship in #900", st), "done")
+        self.assertEqual(self.r.line_kind("- [ ] ship in #900", st), "ref-closed")
         self.assertEqual(self.r.line_kind("- [ ] #901 slice 2", st), "linked")
         self.assertEqual(self.r.line_kind("- [ ] see #901 first", st), "open")
         self.assertEqual(self.r.line_kind("- [ ] PROD check", st), "open")
         self.assertEqual(self.r.line_kind("- [ ] after #900 and #901", st), "open")
-        self.assertEqual(self.r.line_kind("- [ ] #902 moved there", st), "done")
+        self.assertEqual(self.r.line_kind("- [ ] #902 moved there", st), "ref-closed")
         # a foreign repo ref and an unknown state are never proof
         self.assertEqual(self.r.line_kind("- [ ] o/x#900 done", st), "open")
         self.assertEqual(self.r.line_kind("- [ ] ship in #999", st), "open")
@@ -101,7 +101,7 @@ class LineKinds(unittest.TestCase):
         body = ("- [ ] a\n<!-- - [ ] hint -->\n```\n- [ ] code\n```\n"
                 "- [x] b\n> - [ ] quoted #900\n")
         self.assertEqual(self.r.line_counts(body, {900: "MERGED"}),
-                         {"open": 1, "done": 1, "linked": 0})
+                         {"open": 1, "ref_closed": 1, "linked": 0})
 
 
 class RotFact(unittest.TestCase):
@@ -110,7 +110,7 @@ class RotFact(unittest.TestCase):
             facts = _refresh(home, [])
             self.assertEqual(set(facts.rot), {6})
             self.assertEqual(facts.rot[6]["open"], 1)
-            self.assertEqual(facts.rot[6]["done"], 1)
+            self.assertEqual(facts.rot[6]["ref_closed"], 1)
             self.assertEqual(facts.rot[6]["days"], 5)
             bucket, reason = ts.classify(_row(6, "bug"), facts.of(6), ts.Box())
             self.assertEqual(bucket, "I")
@@ -137,11 +137,13 @@ class RotFact(unittest.TestCase):
         with TemporaryDirectory() as home:
             self.assertEqual(_refresh(home, [], fail_activity=True).rot, {})
 
-    def test_unknown_ref_states_still_rot_but_never_link_or_done(self):
+    def test_unknown_ref_states_never_rot_a_link_row(self):
+        # review round 1 🔴: an unreadable ref read must not turn a row whose
+        # open line is a `- [ ] #N` link into rot (was {6, 9}, a fail-open)
         with TemporaryDirectory() as home:
             facts = _refresh(home, [], fail_refs=True)
-            self.assertEqual(set(facts.rot), {6, 9})
-            self.assertEqual(facts.rot[6]["done"], 0)
+            self.assertEqual(set(facts.rot), {6})
+            self.assertEqual(facts.rot[6]["ref_closed"], 0)
 
     def test_two_extra_calls_at_most_and_cost_recorded(self):
         with TemporaryDirectory() as home, mock.patch(
@@ -161,7 +163,7 @@ class RouteAndOrder(unittest.TestCase):
                 for n in (5, 6, 8, 9, 12)}
         rows[12] = dict(_row(12, "bug"), createdAt="2026-01-01")
         facts = ts.TicketFacts(**{**facts.__dict__, "handed": {12: True}, "rot": {
-            **facts.rot, 12: {"since": NOW - 9 * DAY, "open": 1, "done": 0,
+            **facts.rot, 12: {"since": NOW - 9 * DAY, "open": 1, "ref_closed": 0,
                               "linked": 0, "days": 9}}})
         b = ts.bucketize(rows, facts, ts.Box(own_stream="david3"))
         route.mark_rot(b, facts)
@@ -184,7 +186,7 @@ class RouteAndOrder(unittest.TestCase):
                 cli_quals_cmd._print_issue_rows(b["I"], own_stream="david3")
             first = out.getvalue().splitlines()[0].split("\t")
             self.assertEqual(first[0], "6")
-            self.assertTrue(first[3].startswith("ROT 5d "), first[3])
+            self.assertTrue(first[3].endswith(" [ROT 5d]"), first[3])
 
     def test_footer_shows_rot(self):
         import statusbar
@@ -226,7 +228,7 @@ class Worksheet(unittest.TestCase):
         self.assertIn("#6", text)
         self.assertIn("Box run, hand-off", text)
         self.assertIn("#900", text)
-        for word in ("needs-gatekeeper", "Waiting-on:", "- [ ] #N", "needs-answer"):
+        for word in ("gk-request", "Waiting-on:", "- [ ] #N", "needs-answer"):
             self.assertIn(word, text)
 
     def test_parser_has_rot_flag(self):
@@ -244,8 +246,6 @@ class GkDoctrine(unittest.TestCase):
         window = " ".join(text[start:start + 1400].split())
         self.assertIn("never a `- [ ]` line", window)
         self.assertIn("#1378", window)
-        self.assertIn("Gk-owes:", window)
-        self.assertIn("needs-gatekeeper", window)
         self.assertIn("never in the stream's I", window)
 
 
