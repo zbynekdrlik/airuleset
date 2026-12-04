@@ -269,6 +269,16 @@ repo's own CLAUDE.md / playbook is what names the command.
      check-off list is odoo-erp-side; this repo owns the `Prod-transfer-status:` shape +
      the pending→label decision — `gates.prod_transfer.status_lines` / `pending_items` /
      `label_for_pending`.)
+  6. **Open lines at ACCEPT (#1435)** — a shipped ticket must not rot in the
+     stream's footer on lines nobody there can finish. A review 🔵 is fixed in the
+     PR or dropped with one line in the verdict (#1378), never a `- [ ]` line added
+     to the ticket. A PROD write / check / cron switch YOU still owe after the
+     deploy: do it before the hand-back; if it must wait (a window, N days), open it
+     as your own `stream:core` ticket and replace the stream's line with
+     `- [ ] #N` to it, so it counts in YOUR I, never in the stream's I — the hand-back
+     below stays the normal `verify-on-copy` swap (no review label kept). Owner
+     consent → a U label; client reply → `needs-acceptance` / `ops-wait` +
+     `Waiting-on:`, never a plain line. Tick every line your own review proved done.
      THEN post the review verdict + merge evidence, DROP whichever hand-off label was
      applied (`ready-for-review` and/or `needs-gatekeeper` — a carve-out stream's
      hand-off carries `needs-gatekeeper`, not `ready-for-review`) by SWAPPING it for

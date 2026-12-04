@@ -132,6 +132,7 @@ class Facts:
     merged_docs: bool = False
     wait_unbacked: str = ""
     open_work: str = ""   # #1435: an epic / an open `- [ ]` line keeps C open
+    rot: str = ""         # #1435 reopened: why this live row ROTS ("" = it does not)
 
 
 @dataclass(frozen=True)
@@ -154,6 +155,7 @@ class TicketFacts:
     merged_docs: frozenset = frozenset()   # #1228
     wait_unbacked: dict = field(default_factory=dict)   # #1298
     open_work: dict = field(default_factory=dict)   # #1435 {number: why}
+    rot: dict = field(default_factory=dict)   # #1435 reopened {number: entry}
 
     def of(self, number):
         """The `Facts` of ticket `number` (a non-numeric key has none)."""
@@ -168,8 +170,31 @@ class TicketFacts:
                      open_pr=n in self.open_pr,
                      reopened=n in self.reopened,
                      open_work=self.open_work.get(n, ""),
+                     rot=_rot_reason(self.rot.get(n)),
                      merged_docs=n in self.merged_docs,
                      wait_unbacked=self.wait_unbacked.get(n, ""))
+
+
+def _rot_reason(entry):
+    if not entry:
+        return ""
+    import cli_ticket_rot
+    return cli_ticket_rot.describe(entry)
+
+
+def rot_order(buckets, facts):
+    """The I rows that ROT, oldest idle first (#1435 reopened): the footer
+    `· N rot` count, the `--list` rank and the Job 20 nudge's names."""
+    rot = getattr(facts, "rot", None) or {}
+    hits = [n for n in buckets.get("I", {}) if rot.get(_num(n))]
+    return sorted(hits, key=lambda n: (rot[_num(n)].get("since", 0), _num(n)))
+
+
+def _num(n):
+    try:
+        return int(n)
+    except (TypeError, ValueError):
+        return None
 
 
 def _names(labels):
@@ -503,6 +528,8 @@ def classify(row, facts=None, box=None, number=None):
         if facts.handed == "released":
             return "gk", "released: done for the stream, counted in gk (#1009)"
         return "gk", "handed off to the gatekeeper: waiting on its review (#391)"
+    if bucket == "I" and facts.rot:
+        reason += "; ROT: %s" % facts.rot
     return bucket, reason
 
 
