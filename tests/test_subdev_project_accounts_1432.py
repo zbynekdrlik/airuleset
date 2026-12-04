@@ -126,9 +126,10 @@ class TestNeverAStream(unittest.TestCase):
             self.assertNotIn(acct, cli_fleet.WEBTERM_OBSERVER_USERS)
             self.assertIn(acct, cli_fleet.FULL_AUTHORITY_USERS)
 
-    def test_box_class_is_workstation_so_no_quota_and_no_stream_slice(self):
-        # the quota limits loop, the swap policy and the stream env all key on
-        # the `shared-stream` box-class marker this classifier writes
+    def test_box_class_is_workstation_not_a_stream(self):
+        # the stream env and the swap policy key on the `shared-stream` marker
+        # this classifier writes; the quota reaches project accounts through the
+        # root-owned adoption marker instead (tests/test_quota_project_accounts_1432.py)
         for acct in SUBDEV_ACCOUNTS:
             self.assertEqual(cli_box_class.box_class_for_user(acct, cli_fleet.AUTHORITY_BY_USER),
                              "workstation", acct)
