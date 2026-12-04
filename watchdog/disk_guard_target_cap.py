@@ -40,12 +40,12 @@ fresh with ``out/`` gone. State lives in ``~/.claude/disk-guard/target-cap.json`
 import json
 import os
 import pwd
-import stat
 import sys
 import time
 
 from watchdog import disk_guard_cargo_sweep as cs
-from watchdog.disk_guard_stale_build import _cargo_targets, _hold_build_locks, profile_children
+from watchdog.disk_guard_stale_build import (_cargo_targets, _hold_build_locks, profile_children,
+                                             read_small_json)
 
 CLS = "target-cap"
 DEFAULT_CAP_GB = 40
@@ -152,25 +152,13 @@ def _kinds(fp_dir):
 
 def _source_id(json_path):
     """The package's source id (the fingerprint JSON's ``path`` hash): ``syn`` 1.x
-    and 2.x share name and kinds but not this. Read with O_NOATIME, so reading never
-    makes a stale unit look used; None when that is impossible (not the owner)."""
+    and 2.x share name and kinds but not this. Read with O_NOATIME
+    (``read_small_json``), so reading never makes a stale unit look used; None when
+    that is impossible (not the owner)."""
     if json_path is None:
         return None
-    try:            # O_NONBLOCK: a FIFO named *.json must never hang the poll
-        fd = os.open(json_path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
-                     | getattr(os, "O_NOATIME", 0))
-    except OSError:
-        return None
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_size > (1 << 20):
-            return None
-        data = json.loads(os.read(fd, st.st_size + 1).decode("utf-8", "replace"))
-        return str(data.get("path")) if isinstance(data, dict) else None
-    except (OSError, ValueError):
-        return None
-    finally:
-        os.close(fd)
+    data = read_small_json(json_path)
+    return str(data.get("path")) if isinstance(data, dict) else None
 
 
 def _group(profile, pkg, fp_dir):

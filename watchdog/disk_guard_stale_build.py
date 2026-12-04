@@ -17,13 +17,16 @@ Stdlib only at module level; shared helpers are deferred imports.
 import contextlib
 import fcntl
 import glob
+import json
 import os
+import stat
 
 CLS = "stale-build"
 INCREMENTAL_CLS = "build-incremental"
 SWEEP_CLS = "stale-target-artifacts"      # #1318, watchdog/disk_guard_cargo_sweep.py
 # Classes whose act re-checks a build or test run before it removes anything.
-GUARDED_CLASSES = frozenset({CLS, INCREMENTAL_CLS, "tmp-test", SWEEP_CLS})
+OFFBOX_CLS = "offbox-build"                # #1436, watchdog/disk_guard_offbox.py
+GUARDED_CLASSES = frozenset({CLS, INCREMENTAL_CLS, "tmp-test", SWEEP_CLS, OFFBOX_CLS})
 MIN_AGE_DAYS = 14
 INCREMENTAL_MIN_IDLE_S = 3600      # a session between two builds keeps its cache
 MAX_DEPTH = 5                      # ~/copy/src-tauri/target, ~/devel/app/plugins/x/ffi/target
@@ -32,14 +35,75 @@ _TAG_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55"
 
 
 def _is_cargo_target(path):
-    """CACHEDIR.TAG is a generic convention, so Cargo's own marker must sit beside it."""
+    """CACHEDIR.TAG is a generic convention, so Cargo's own marker must sit beside it.
+    Cargo writes the tag only when IT creates the root, so a root a script made first
+    (``mkdir -p target/release``, dev2 presenter, #1436: 62 G no rung saw) carries
+    none: there Cargo's rustc cache plus a profile's own ``.cargo-lock`` prove it."""
     if os.path.basename(path) != "target":
         return False
     if not os.path.isfile(os.path.join(path, ".rustc_info.json")):
         return False
+    return _has_cargo_tag(path) or (_rustc_info_is_cargos(path) and _has_profile_lock(path))
+
+
+def _has_cargo_tag(target):
+    """An unreadable or missing tag is simply no tag: the other proof decides."""
     try:
-        with open(os.path.join(path, "CACHEDIR.TAG"), encoding="utf-8", errors="replace") as f:
+        with open(os.path.join(target, "CACHEDIR.TAG"), encoding="utf-8", errors="replace") as f:
             return f.readline().strip() == _TAG_SIGNATURE
+    except OSError:
+        return False
+
+
+def read_small_json(path):
+    """The JSON value of a small regular file, or None. Read with O_NOATIME (reading
+    never makes a stale Cargo unit look used; a file this account does not own gives
+    EPERM, so None), never through a symlink, never blocking on a FIFO, <= 1 MiB."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+                     | getattr(os, "O_NOATIME", 0))
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > (1 << 20):
+            return None
+        return json.loads(os.read(fd, st.st_size + 1).decode("utf-8", "replace"))
+    except (OSError, ValueError, RecursionError):      # RecursionError: nested JSON
+        return None
+    finally:
+        os.close(fd)
+
+
+def _rustc_info_is_cargos(target):
+    """``.rustc_info.json`` is Cargo's rustc cache: a JSON object with an integer
+    ``rustc_fingerprint``. An unreadable or unowned file is no proof."""
+    data = read_small_json(os.path.join(target, ".rustc_info.json"))
+    return isinstance(data, dict) and type(data.get("rustc_fingerprint")) is int
+
+
+def _has_profile_lock(target):
+    """A regular ``<profile>/.cargo-lock`` or ``<triple>/<profile>/.cargo-lock``: Cargo's
+    own lock beside its output (``_is_profile_dir``). An unreadable dir is skipped, so
+    the answer never depends on the listing order; an unreadable target is no proof."""
+    try:
+        firsts = _subdirs(target)
+    except OSError:
+        return False
+    for first in firsts:
+        if _is_profile_dir(first):
+            return True
+        try:
+            if any(_is_profile_dir(p) for p in _subdirs(first)):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _is_profile_dir(parent):
+    try:
+        return stat.S_ISREG(os.lstat(os.path.join(parent, ".cargo-lock")).st_mode)
     except OSError:
         return False
 
@@ -123,8 +187,7 @@ def profile_children(target, name):
     for first in _subdirs(target):
         for parent in [first] + _subdirs(first):
             path = os.path.join(parent, name)
-            if (os.path.isdir(path) and not os.path.islink(path)
-                    and os.path.isfile(os.path.join(parent, ".cargo-lock"))):
+            if os.path.isdir(path) and not os.path.islink(path) and _is_profile_dir(parent):
                 found.append(path)
     return sorted(found)
 
@@ -192,6 +255,9 @@ def reclaim(a, path, now, nbytes, rm):
     if a.get("cls") == SWEEP_CLS:
         from watchdog.disk_guard_cargo_sweep import sweep_profile
         return sweep_profile(path, now)
+    if a.get("cls") == OFFBOX_CLS:
+        from watchdog.disk_guard_offbox import reclaim as reclaim_offbox
+        return reclaim_offbox(path, now, rm)
     with reclaim_guard(a["cls"], path, now) as allowed:
         if not allowed:
             return -1
@@ -249,6 +315,12 @@ def discover_idle_incremental(home=None, now=None, live_fn=None):
         rows += [{"cls": INCREMENTAL_CLS, "path": d, "bytes": size, "reason": None}
                  for d, size in largest]
     return rows
+
+
+def plan_offbox(home, now, level, norm_action):
+    """#1436 — off-box build leftovers in ``~/tmp`` (leaf ``disk_guard_offbox``)."""
+    from watchdog.disk_guard_offbox import plan
+    return plan(home, now, level, norm_action)
 
 
 def plan_idle_incremental(home, now, level, norm_action):
