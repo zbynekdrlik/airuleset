@@ -85,6 +85,12 @@ WEBTERM_CONTROLLER_LANE_PUBKEYS = {
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICML2bKom1DPnvjHSArpISPVXDeP"
         "s9HxQglfm7CaHSoz webterm-marek-controller"
     ),
+    # #1432: minted on the controller 4.12.2026 (~/.secrets/webterm_patrik_ed25519);
+    # his only tab is sn-patrik@subdev.
+    "patrik": (
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9hnHHvveciRNU8vFtF2rmlniH6"
+        "vlLglFMzeX1LYsaG webterm-patrik-controller"
+    ),
     # The dominika and timo lane keys left with their lanes (#1426).
 }
 
