@@ -133,6 +133,12 @@ class TestNeverAStream(unittest.TestCase):
             self.assertEqual(cli_box_class.box_class_for_user(acct, cli_fleet.AUTHORITY_BY_USER),
                              "workstation", acct)
 
+    def test_slovnormal_has_no_client_board(self):
+        # #1258: the Slovnormal client uses no Odoo project board
+        import cli_odoo_board
+        for acct in SUBDEV_ACCOUNTS:
+            self.assertFalse(cli_odoo_board.board_enabled(acct), acct)
+
     def test_a_stream_name_is_refused_as_a_project_account(self):
         self.assertTrue(bootstrap._fleet_account_conflict("david3", "subdev"))
 

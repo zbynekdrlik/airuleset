@@ -497,6 +497,8 @@ if [ "$RC" -eq 2 ]; then
     echo "    david[1-8]@subdev  -i ~/.secrets/gatekeeper_access_ed25519" >&2
     echo "    simap1@subdev  -i ~/.secrets/gatekeeper_access_ed25519" >&2
     echo "    miva1@subdev  -i ~/.secrets/gatekeeper_access_ed25519" >&2
+    echo "    pz-server|pz-forecast|sn-patrik|sn-david@subdev  -i ~/.secrets/airuleset_push_ed25519" >&2
+    echo "                  (project accounts, #1432; root bootstrap: account-bootstrap --apply)" >&2
     echo "    root@subdev   -i ~/.ssh/subdev_admin (gatekeeper VPS only," >&2
     echo "                  explicit or via its own ~/.ssh/config Host subdev)" >&2
     echo "" >&2
