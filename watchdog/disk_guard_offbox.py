@@ -4,20 +4,31 @@ dev2 (4.12.2026): ``newlevel@dev2:~/tmp`` held 151 G, 976 ``david3-*`` entries. 
 subdev streams may not build on their own box, so they ship a commit over ssh to the
 build account and build there: ``scripts/frontline-offbox-check.sh`` keeps one reused
 ``~/tmp/<user>-fl/``, and the hand recipes (odoo-erp ``frontline-offbox-verification.md``
-#9469 export, the Android harness) make ``~/tmp/<user>-<ticket>…-{ex,dist,fl,npmcache}``,
-``*.tgz`` and ``*.log`` per ticket and never remove them. No other rung covers ``~/tmp``.
+#9469 export, #10960 mutants, the Android harness) make
+``~/tmp/<user>-<ticket>…-{ex,dist,fl,npmcache}``, ``*.tgz`` and ``*.log`` per ticket and
+never remove them. No other rung covers ``~/tmp``.
 
 Who builds here is the account's own declaration: a ``# frontline-access <user> #N``
-line in ``~/.ssh/authorized_keys`` (odoo-erp #4253). A candidate is a direct child of
-``~/tmp`` named ``<tenant>-…`` (never a symlink). The poll only reads the entry and its
-first two levels (a full walk of the tree took > 3 min): nothing newer than
-MIN_AGE_DAYS, no ``.git``, no process inside. The act re-checks the WHOLE entry in one
-walk (any newer file or dir, any ``.git``, any unreadable dir refuses), then asks
-``/proc`` again; the walk's byte count is what the journal records. Drain level only: a
-reused ``<user>-fl`` install costs an ``npm ci`` to rebuild, so it goes only under
-pressure, like ``stale-target-artifacts`` (#1318). Stdlib only at module level.
+line followed by that user's key in ``~/.ssh/authorized_keys`` (odoo-erp #4253); the
+account itself is never a tenant. A candidate is a direct child of ``~/tmp`` named
+``<tenant>-…``, a regular file or a real dir. Age is ``max(mtime, ctime)``: ``cp -a``,
+``cp -al``, ``tar -x`` and ``mv`` keep old mtimes, but any of them sets ctime to now.
+The poll reads only the entry and its first two levels (a full walk of the 14.5 M files
+took 7 min): nothing younger than MIN_AGE_DAYS, no ``.git``, no process inside. The act
+holds the entry's own ``.lock`` (the one ``frontline-offbox-check.sh`` takes with flock),
+re-walks the WHOLE entry (any young or special file, ``.git``, an unreadable or
+unwritable dir, or more than MAX_WALK_ENTRIES refuses), asks ``/proc`` again, renames it
+to ``.offbox-reclaim-<name>`` (a run starting now makes a fresh dir) and removes that; an
+interrupted removal is a candidate again. The journal gets the bytes that really go:
+allocated blocks, a hard-linked inode only once its last link is inside the entry.
+Logs are run output: evidence belongs on the ticket (odoo-erp's own "paste those lines").
+Drain level only: a reused ``<user>-fl`` install costs an ``npm ci`` to rebuild, so it
+goes only under pressure, like ``stale-target-artifacts`` (#1318). Stdlib only at module
+level.
 """
+import fcntl
 import os
+import pwd
 import re
 import stat
 
@@ -25,32 +36,51 @@ CLS = "offbox-build"
 MIN_AGE_DAYS = 7
 DAY = 86400
 MARKER = "frontline-access"
+RECLAIM_PREFIX = ".offbox-reclaim-"
+MAX_WALK_ENTRIES = 400_000         # ~6x the largest entry seen; past it the act refuses
 _USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+_KEY = re.compile(r"(?:\S+\s+)?(?:ssh-|ecdsa-|sk-)\S+\s+\S+")
+
+
+def _marker_user(line):
+    words = line.strip().split()
+    if len(words) >= 3 and words[0] == "#" and words[1] == MARKER:
+        return words[2]
+    if len(words) >= 2 and words[0] == "#" + MARKER:
+        return words[1]
+    return None
 
 
 def tenants(home):
-    """Users the account declares as off-box builders. No file = none; any other
-    read error propagates (the planner turns it into a skip row)."""
+    """Users the account declares as off-box builders: a marker line whose NEXT line is
+    a key (a marker left behind by a removed key declares nothing). The account itself is
+    never a tenant. No file = none; any other read error propagates (a skip row)."""
     try:
         with open(os.path.join(home, ".ssh", "authorized_keys"),
                   encoding="utf-8", errors="replace") as f:
             lines = f.read().splitlines()
     except FileNotFoundError:
         return set()
+    me = pwd.getpwuid(os.getuid()).pw_name
     out = set()
-    for line in lines:
-        words = line.strip().split()
-        if len(words) >= 3 and words[0] == "#" and words[1] == MARKER and _USER.fullmatch(words[2]):
-            out.add(words[2])
-        elif len(words) >= 2 and words[0] == "#" + MARKER and _USER.fullmatch(words[1]):
-            out.add(words[1])
+    for i, line in enumerate(lines):
+        user = _marker_user(line)
+        nxt = lines[i + 1].strip() if i + 1 < len(lines) else ""
+        if user and _USER.fullmatch(user) and user != me and _KEY.match(nxt):
+            out.add(user)
     return out
 
 
-def _shallow_keep(path, limit):
+def _age(st):
+    return max(st.st_mtime, st.st_ctime)
+
+
+def _shallow_keep(path, limit, aged=True):
     """Why the poll keeps an entry from its first two levels, or None. lstat only."""
     st = os.lstat(path)
-    if st.st_mtime > limit:
+    if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+        return "special"
+    if aged and _age(st) > limit:
         return "young"
     if not stat.S_ISDIR(st.st_mode):
         return None
@@ -63,12 +93,20 @@ def _shallow_keep(path, limit):
                     if e.name == ".git":
                         return "holds a git checkout"
                     est = e.stat(follow_symlinks=False)
-                    if est.st_mtime > limit:
+                    if aged and _age(est) > limit:
                         return "young"
                     if stat.S_ISDIR(est.st_mode):
                         nxt.append(e.path)
         frontier = nxt
     return None
+
+
+def _owned(name, names):
+    """``(is a candidate name, is an interrupted reclaim of ours)``."""
+    if name.startswith(RECLAIM_PREFIX):
+        rest = name[len(RECLAIM_PREFIX):]
+        return any(rest.startswith(t + "-") for t in names), True
+    return any(name.startswith(t + "-") for t in names), False
 
 
 def discover(home, now, live_fn=None):
@@ -87,13 +125,14 @@ def discover(home, now, live_fn=None):
     with os.scandir(root) as it:
         entries = sorted(it, key=lambda e: e.name)
     for e in entries:
-        if not any(e.name.startswith(t + "-") for t in names) or e.is_symlink():
+        ours, interrupted = _owned(e.name, names)
+        if not ours or e.is_symlink():
             continue
         try:
-            reason = _shallow_keep(e.path, limit)
+            reason = _shallow_keep(e.path, limit, aged=not interrupted)
         except OSError as err:
             reason = "unreadable: %s" % err
-        if reason == "young":
+        if reason in ("young", "special"):
             continue
         if reason is None and live_fn(e.path):
             reason = "in live use"
@@ -113,41 +152,99 @@ def plan(home, now, level, norm_action):
                  "reason": "offbox-build discovery error: %r" % e}]
 
 
-def reclaimable_bytes(path, now):
-    """The act-time check: the entry's bytes when NOTHING in it is newer than the age
-    floor, it holds no ``.git`` and every dir was readable; else None. Never follows a
-    symlink (a symlinked entry is None)."""
+class _Walk:
+    """Bytes that go with an entry: allocated blocks, each inode once, and a
+    hard-linked inode only when all its links are inside the entry."""
+
+    def __init__(self):
+        self.links, self.total = {}, 0
+
+    def add(self, st):
+        key = (st.st_dev, st.st_ino)
+        seen = self.links.get(key, 0) + 1
+        self.links[key] = seen
+        if seen == st.st_nlink:
+            self.total += st.st_blocks * 512
+
+
+def reclaimable_bytes(path, now, aged=True):
+    """The act-time check: the bytes the entry's removal frees when NOTHING in it is
+    younger than the age floor, it holds no ``.git``, no socket, FIFO or device, every
+    dir is readable and writable here and it has at most MAX_WALK_ENTRIES; else None.
+    Never follows a symlink (a symlinked entry is None)."""
     limit = now - MIN_AGE_DAYS * DAY
     try:
         st = os.lstat(path)
     except OSError:
         return None
-    if stat.S_ISLNK(st.st_mode) or st.st_mtime > limit:
+    if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
         return None
-    if not stat.S_ISDIR(st.st_mode):
-        return st.st_size
-    unreadable, seen, total = [], set(), 0
+    if aged and _age(st) > limit:
+        return None
+    walk = _Walk()
+    if stat.S_ISREG(st.st_mode):
+        walk.add(st)
+        return walk.total
+    unreadable, count = [], 0
     for dirpath, dirnames, filenames in os.walk(path, onerror=unreadable.append):
-        if ".git" in dirnames or ".git" in filenames:
+        if ".git" in dirnames or ".git" in filenames or not os.access(dirpath, os.W_OK | os.X_OK):
             return None
         for name in dirnames + filenames:
+            count += 1
+            if count > MAX_WALK_ENTRIES:
+                return None
             try:
                 est = os.lstat(os.path.join(dirpath, name))
             except OSError:
                 return None
-            if est.st_mtime > limit:
+            mode = est.st_mode
+            if (aged and _age(est) > limit) or not (
+                    stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
                 return None
-            if not stat.S_ISDIR(est.st_mode) and (est.st_dev, est.st_ino) not in seen:
-                seen.add((est.st_dev, est.st_ino))
-                total += est.st_size
-    return None if unreadable else total
+            if not stat.S_ISDIR(mode):
+                walk.add(est)
+    return None if unreadable else walk.total
+
+
+def _hold_lock(path):
+    """The entry's own ``.lock`` held exclusively (``frontline-offbox-check.sh`` flocks
+    it for a whole run): ``(True, fd or None)``, or ``(False, None)`` when it is busy."""
+    lock = os.path.join(path, ".lock")
+    try:
+        fd = os.open(lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return True, None
+    except OSError:
+        return False, None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return False, None
+    return True, fd
 
 
 def reclaim(path, now, rm):
-    """Freed bytes, or -1 when the entry was used, changed or entered since the plan."""
+    """Freed bytes, or -1 when the entry was used, changed, locked or entered since the
+    plan. Under its lock the entry is renamed away first, so a run that starts during
+    the removal builds in a fresh dir instead of the one being removed."""
     from cli_target_purge import _target_in_live_use
-    size = reclaimable_bytes(path, now)
-    if size is None or _target_in_live_use(path):
+    name = os.path.basename(path)
+    interrupted = name.startswith(RECLAIM_PREFIX)
+    is_dir = os.path.isdir(path) and not os.path.islink(path)
+    free, fd = _hold_lock(path) if is_dir else (True, None)
+    if not free:
         return -1
-    rm(path)
-    return size
+    try:
+        size = reclaimable_bytes(path, now, aged=not interrupted)
+        if size is None or _target_in_live_use(path):
+            return -1
+        gone = path
+        if is_dir and not interrupted:
+            gone = os.path.join(os.path.dirname(path), RECLAIM_PREFIX + name)
+            os.rename(path, gone)
+        rm(gone)
+        return size
+    finally:
+        if fd is not None:
+            os.close(fd)
