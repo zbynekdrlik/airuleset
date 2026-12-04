@@ -716,7 +716,7 @@ WEBTERM_DASHBOARD_TABS = {
     # REMOVED, the montalu client is gone.
     "zbynek": [
         "ar", "claudy", "fohmixer", "varos", "wall-bridge", "songplayer",  # #1220, #1267
-        "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "dev1", "dev2", "gatekeeper",  # #1270, #1295, #1296, #1310, #1320, #1339, #1363, #1373, #1390, #1394, #1401
+        "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "akcie", "dev1", "dev2", "gatekeeper",  # #1270, #1295, #1296, #1310, #1320, #1339, #1363, #1373, #1390, #1394, #1401, #1430
         "pz-server", "sn-patrik", "sn-david",  # #1348, #1432 (owner 4.12.)
         "david1-subdev", "david2-subdev", "david3-subdev", "david4-subdev",
         "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",  # #1341
@@ -736,7 +736,7 @@ WEBTERM_DASHBOARD_TABS = {
         "miva1-subdev", "david3-subdev",  # david3: owner 11.11.2026
         "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",  # #1341, owner 16.11.2026
         "ar", "claudy", "fohmixer", "varos", "wall-bridge", "songplayer",  # #1267
-        "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "dev1", "dev2", "gatekeeper", "forestshop",  # #1270, #1295, #1296, #1310, #1320, #1339, #1363, #1373, #1390, #1394, #1401
+        "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "akcie", "dev1", "dev2", "gatekeeper", "forestshop",  # #1270, #1295, #1296, #1310, #1320, #1339, #1363, #1373, #1390, #1394, #1401, #1430
         "pz-server",  # #1348
     ],
     # david.newlevel.media -- David's working accounts. The david GATEWAY renders

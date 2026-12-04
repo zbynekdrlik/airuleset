@@ -413,19 +413,19 @@ class TestMintAccount(_Base):
                                                     key=None))
         self.assertEqual(rc, 0)
         self.assertEqual([c.args[0] for c in m.call_args_list],
-                         ["bazos", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tuke", "varos", "vstack",
+                         ["akcie", "bazos", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tuke", "varos", "vstack",
                           "wall-bridge", "wall-songs"])
 
     def test_mint_all_fails_when_any_account_fails(self):
         with mock.patch.dict(bootstrap.SERVICE_ACCOUNTS["camera-box"],
                              {"github_app": True}), \
                 mock.patch.object(pgt, "mint_account",
-                                  side_effect=[1] + [0] * 26) as m:   # #1432 + #1348: 27 mints
+                                  side_effect=[1] + [0] * 27) as m:   # #1432 + #1348 + #1430: 28 mints
             rc = pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None,
                                                     all=True, dry_run=False,
                                                     key=None))
         self.assertEqual(rc, 1)
-        self.assertEqual(m.call_count, 27)   # one failure never skips the rest (#1432: +4, #1348: -1)
+        self.assertEqual(m.call_count, 28)   # one failure never skips the rest (#1432: +4, #1348: -1, #1430: +1)
 
     def test_cli_usage(self):
         for ns in (mock.Mock(action="mint", account=None, all=False),
