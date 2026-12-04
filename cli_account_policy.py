@@ -31,6 +31,11 @@ SECRET_NAME_RE = re.compile(r"[A-Z_][A-Z0-9_]*")
 # Declared grants (data). Kept here because cli_account_bootstrap sits at its
 # size-ratchet ceiling.
 
+# #1348 (owner 4.12.2026, answer "1"): remoteos-mcp's gateway key in newlevel@dev1,
+# SHA256:h02ufst0/ZEJGiLqbpsqz9poUx0ALnHtK+N3nMBujhM; a forced remote writer only.
+REMOTEOS_GATEWAY_DEV1_KEY = ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB/akQWI95uekn0/"
+                             "CRfQA2I8vu1a/kU9sx6SmUdA3lOf remoteos-gateway-newlevel@dev1")
+
 # Owner 10.11.2026 (#1281 comment): dstack #155 moves dev1's Dante from the USB
 # NIC (dante-net) to VLAN 70 on enp38s0 (dante-vlan). Exact nmcli lines only.
 DSTACK_NMCLI_SUDO = {
@@ -377,3 +382,42 @@ def validate_toolchain(spec):
     if spec["toolchain"] is False and spec.get("tools"):
         return ["toolchain: False cannot declare tools (they install in the skipped step 12)"]
     return []
+
+
+_ED25519_RE = re.compile(r"ssh-ed25519 (AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]{48})( [A-Za-z0-9@._:+-]+)*")
+
+
+def validate_remote_writers(spec):
+    """#1348: ``remote_writers`` = ``[{"key": "<ssh-ed25519 line>", "path":
+    "~/.claude/mcp-configs/<name>.mcp.json"}]``. Each key reads/writes only its
+    path through the forced command (cli_account_remote_writer). The key must
+    be a plain ed25519 key (no options, a safe comment) that no other line of
+    the account carries: sshd uses the FIRST matching line, so an unrestricted
+    copy would shadow the forced command (or the reverse)."""
+    if "remote_writers" not in spec:
+        return []
+    import cli_account_remote_writer as rw
+    from cli_owner_keys import OWNER_PUBKEYS
+    from cli_webterm_only import FLEET_PUSH_PUBKEYS, WEBTERM_CONTROLLER_LANE_PUBKEYS
+    writers = spec["remote_writers"]
+    if not isinstance(writers, list) or not writers:
+        return ["remote_writers must be a non-empty list (leave it out otherwise)"]
+    taken = {k.split()[1] for k in list(FLEET_PUSH_PUBKEYS) + list(OWNER_PUBKEYS)
+             + list(WEBTERM_CONTROLLER_LANE_PUBKEYS.values()) if len(k.split()) > 1}
+    errs, seen = [], set()
+    for w in writers:
+        if not isinstance(w, dict) or set(w) != {"key", "path"}:
+            errs.append("remote_writers entry %r must have exactly key and path" % (w,))
+            continue
+        m = _ED25519_RE.fullmatch(str(w["key"]))
+        if not m:
+            errs.append("remote_writers key %r is not a plain ssh-ed25519 public key" % (w["key"],))
+        elif m.group(1) in taken or m.group(1) in seen:
+            errs.append("remote_writers key ...%s is already on the account (sshd "
+                        "uses the first matching line)" % m.group(1)[-12:])
+        else:
+            seen.add(m.group(1))
+        if not rw.PATH_RE.fullmatch(str(w["path"])):
+            errs.append("remote_writers path %r is not ~/.claude/mcp-configs/<name>.mcp.json"
+                        % (w["path"],))
+    return errs
