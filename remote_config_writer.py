@@ -24,6 +24,7 @@ Stdlib only; installed as a standalone file, so it imports nothing of ours.
 import os
 import pwd
 import re
+import resource
 import shlex
 import stat
 import sys
@@ -37,6 +38,10 @@ EXIT_REFUSED = 2
 _DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _LENGTH_RE = re.compile(r"[0-9]{1,7}")
 MAX_LENGTH = 1 << 20   # an MCP config is a few KiB; fileops keeps a backup per write
+# fileops reads ALL of stdin before it compares it with the declared length, so
+# the declared cap alone bounds nothing: these limits do (review round 2). A
+# stream past them ends fileops (MemoryError / SIGXFSZ) before anything is written.
+MAX_MEMORY = 256 << 20
 
 
 class Refused(Exception):
@@ -109,6 +114,8 @@ def main(argv, env):
         op = parse(env.get("SSH_ORIGINAL_COMMAND"))
         check_path(op[1], allowed_paths(account), home_of_current_user())
         _log(syslog.LOG_INFO, "allowed: %s" % " ".join(op))
+        resource.setrlimit(resource.RLIMIT_AS, (MAX_MEMORY, MAX_MEMORY))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_LENGTH, MAX_LENGTH))
         os.execv(PYTHON, [PYTHON, "-I", FILEOPS, *op])
     except (Refused, OSError, ValueError, KeyError) as exc:
         # Refused is the contract; the others (an unreadable conf, a missing
