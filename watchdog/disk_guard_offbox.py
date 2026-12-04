@@ -45,7 +45,7 @@ MARKER = "frontline-access"
 RECLAIM_PREFIX = ".offbox-reclaim-"
 MAX_WALK_ENTRIES = 400_000         # ~6x the largest entry seen; past it the act refuses
 _USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
-_KEY = re.compile(r"(?:^|\s)(?:ssh-[a-z0-9-]+|ecdsa-sha2-\S+|sk-\S+)\s+[A-Za-z0-9+/=]{4,}")
+_KEY = re.compile(r"(?:^|\s)(?:ssh-[a-z0-9@.-]+|ecdsa-sha2-\S+|sk-\S+)\s+[A-Za-z0-9+/=]{4,}")
 
 
 def _marker_user(line):
@@ -78,6 +78,12 @@ def tenants(home):
     return out
 
 
+def _linked_file(st):
+    """A top-level file with another link frees nothing and its age is unknowable
+    (its parent is ``~/tmp`` itself): never a candidate."""
+    return stat.S_ISREG(st.st_mode) and st.st_nlink > 1
+
+
 def _age(st):
     if st.st_nlink > 1 and not stat.S_ISDIR(st.st_mode):
         return st.st_mtime          # a shared ctime moves with every sibling link
@@ -87,7 +93,7 @@ def _age(st):
 def _shallow_keep(path, limit, aged=True):
     """Why the poll keeps an entry from its first two levels, or None. lstat only."""
     st = os.lstat(path)
-    if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+    if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)) or _linked_file(st):
         return "special"
     if aged and _age(st) > limit:
         return "young"
@@ -193,7 +199,7 @@ def reclaimable_bytes(path, now, aged=True):
         st = os.lstat(path)
     except OSError:
         return None
-    if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+    if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)) or _linked_file(st):
         return None
     if aged and _age(st) > limit:
         return None
