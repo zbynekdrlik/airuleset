@@ -50,6 +50,19 @@ BLOCKED = [
     "timeout 600 npx jest",
     "bash -c 'npx tsc --noEmit'",
     "odoo-bin -d test --test-enable --stop-after-init",
+    # review round 1: option-before-subcommand, exec forms, direct node runs
+    "npm --prefix frontline ci",
+    "npm -C frontline test",
+    "npm --workspace app test",
+    "npm run --prefix frontline build",
+    "pnpm --filter web build",
+    "yarn --cwd frontline test",
+    "yarn workspace web build",
+    "npm exec jest",
+    "npm exec -- jest",
+    "npm x tsc",
+    "node node_modules/.bin/jest",
+    "python3 odoo-bin -d test --test-enable",
 ]
 
 ALLOWED = [
@@ -58,6 +71,11 @@ ALLOWED = [
     "npx playwright install chromium",
     "npm view react version",
     "npm ls --depth=0",
+    "yarn --version",
+    "yarn -v",
+    "pnpm --version",
+    "npm --version",
+    "node server.js",
     "git status",
     "npx jest  # airuleset:heavy-build-ok one test file, owner asked",
     "echo 'npx jest is blocked here'",
