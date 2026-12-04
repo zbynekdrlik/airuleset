@@ -23,7 +23,7 @@ import cli_resource_guards as crg  # noqa: E402
 G = 1024 * 1024  # 1 GiB in KiB
 
 
-def _run(td, streams, projects, plain, used_kib=G, avail_kib=1024 * G):
+def _run(td, streams, projects, plain, used_kib=G, avail_kib=1024 * G, symlinked=()):
     log = os.path.join(td, "calls.log")
     state = os.path.join(td, "limits")
     bindir = os.path.join(td, "bin")
@@ -36,6 +36,10 @@ def _run(td, streams, projects, plain, used_kib=G, avail_kib=1024 * G):
     for u in streams:
         with open(os.path.join(td, "home", u, ".claude", "airuleset-box-class"), "w") as f:
             f.write("shared-stream\n")
+    for u in symlinked:   # a marker that is a symlink (to a regular file) never counts
+        decoy = os.path.join(td, "decoy-" + u)
+        open(decoy, "w").close()
+        os.symlink(decoy, os.path.join(markers, u))
     for u in projects:
         with open(os.path.join(td, "home", u, ".claude", "airuleset-box-class"), "w") as f:
             f.write("workstation\n")
@@ -96,11 +100,15 @@ class TestProjectAccountQuota(unittest.TestCase):
         self.assertLess(two["david3"][1], one["david3"][1])
 
     def test_a_marker_the_account_could_write_never_counts(self):
-        # only the root-owned adoption marker counts: a workstation-class home
-        # without it stays uncapped
+        # only the root-owned adoption marker counts: an account-owned decoy in
+        # its own home, or a symlinked marker, leaves the home uncapped
         with tempfile.TemporaryDirectory() as td:
-            _r, lim = _run(td, [], [], ["sn-david"])
+            os.makedirs(os.path.join(td, "home", "sn-david", ".claude"))
+            open(os.path.join(td, "home", "sn-david", ".claude", "project-account"), "w").close()
+            _r, lim = _run(td, ["david3"], [], ["sn-patrik"], symlinked=["sn-patrik"])
+        self.assertIn("david3", lim)
         self.assertNotIn("sn-david", lim)
+        self.assertNotIn("sn-patrik", lim)
 
     def test_the_marker_dir_matches_the_bootstrap(self):
         import cli_resource_guards_quota as q
