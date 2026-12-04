@@ -10,12 +10,17 @@ with that key is refused by `hooks/block-subdev-ssh-misuse.sh` (root there must
 use the gk-side key), so this command is the sanctioned path.
 
 The script is rendered (and validated) BEFORE any ssh, so a refused
-declaration contacts no box. It goes to the remote `bash -s` on stdin, never
-argv (it is ~600 lines). A host with no root route (the controller, whose
-accounts bootstrap locally) is refused with the `--render | sudo bash` recipe.
+declaration contacts no box. It is the remote command itself (`bash -c
+<quoted>`, like the disk-guard leg; ~27 KB, far under the 128 KiB argument
+limit) and stdin is closed: with `bash -s` a step that reads stdin (`runuser
+-l`, apt under `npx … --with-deps`) would eat the rest of the script and bash
+could exit 0 with the read-back never run. A host with no root route (the
+controller, whose accounts bootstrap locally) is refused with the
+`--render | sudo bash` recipe.
 Stdlib only; the `cli_fleet` table is read lazily.
 """
 import os
+import shlex
 import subprocess
 import sys
 
@@ -30,11 +35,11 @@ def root_route(host, hosts=None):
     return next((h for h in hosts if h.get("name") == host), None)
 
 
-def _ssh_argv(route):
-    remote = ("sudo -n " if route.get("sudo") else "") + "bash -s"
+def _ssh_argv(route, script):
+    remote = ("sudo -n " if route.get("sudo") else "") + "bash -c " + shlex.quote(script)
     return ["ssh", "-i", os.path.expanduser(route["identity"]),
-            "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
-            "-o", "ConnectTimeout=15",
+            "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+            "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=15",
             "%s@%s" % (route.get("admin_user", "root"), route["host"]), remote]
 
 
@@ -60,10 +65,10 @@ def apply_bootstrap(account, *, run=None, hosts=None):
               "airuleset.py account-bootstrap --render %s | sudo bash" % (host, account),
               file=sys.stderr)
         return 2
-    argv = _ssh_argv(route)
+    argv = _ssh_argv(route, script)
     print("account-bootstrap --apply: %s on %s via %s" % (account, host, argv[-2]))
     try:
-        r = run(argv, input=script, text=True, timeout=APPLY_TIMEOUT_S)
+        r = run(argv, stdin=subprocess.DEVNULL, text=True, timeout=APPLY_TIMEOUT_S)
     except (OSError, subprocess.SubprocessError) as e:
         print("account-bootstrap --apply: FAILED (%s on %s): %r" % (account, host, e),
               file=sys.stderr)
