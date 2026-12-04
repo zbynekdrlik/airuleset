@@ -991,9 +991,7 @@ def cmd_slice_quals(args):
         print(__import__("cli_ticket_route").count(_b))   # I + C (ruling 2)
         return
     if want_list_owed:   # #1428: the owed C rows close-released closes
-        for n in sorted(_b["C"]):
-            print("%s\t%s" % (n, _b["C"][n].get("title") or ""))
-        return
+        return print("\n".join("%s\t%s" % (n, _b["C"][n].get("title") or "") for n in sorted(_b["C"])))
     if want_count_dispatchable:
         # #993 item 3: the dispatchable-candidate count (NOT --count: dep-wait
         # rows STAY in --count/I, only their dispatchability differs). The lane
@@ -1417,9 +1415,10 @@ def cmd_core_quals(args):
     want_snapshot = getattr(args, "snapshot_json", False) is True  # #1067 1d (#1036 Mock-truthy guard)
     want_conflicts = getattr(args, "conflicts", False) is True  # #1141 slice 4 (#1036)
     want_explain = getattr(args, "explain", False) is True or want_conflicts  # #1141 (#1036 Mock-truthy guard)
+    want_list_owed = getattr(args, "list_owed", False) is True  # #1435: gk closes its C rows too
     if not (want_count or want_list or want_waiting or want_ops_wait or want_audit
             or want_dep_wait or want_count_dispatchable or want_list_dispatchable
-            or want_snapshot or want_explain):
+            or want_snapshot or want_explain or want_list_owed):
         for q in quals:
             print(q)
         return
@@ -1524,6 +1523,8 @@ def cmd_core_quals(args):
                 "Refusing (#181 round 4)." % (health, detail),
                 file=sys.stderr)
             sys.exit(1)
+    if want_list_owed:   # #1435: the owed C rows close-released closes on gk
+        return print("\n".join("%s\t%s" % (n, _b["C"][n].get("title") or "") for n in sorted(_b["C"])))
     if want_explain:   # #1141: the SAME buckets --count uses (__import__: size budget)
         return __import__("cli_ticket_explain").explain_core(extra, _b, _facts, want_conflicts,
                                                              root=root, rows=seen)

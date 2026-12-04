@@ -170,7 +170,7 @@ class CloserGate(unittest.TestCase):
 
     def test_only_on_a_shared_stream_box(self):
         now = time.time()
-        for cls in ("controller", "gk", "workstation", None):
+        for cls in ("controller", "workstation", None):
             with TemporaryDirectory() as home:
                 self._home(home, cls, ["/r/a"], now)
                 self.assertEqual(self.j.run_job(now, {}, home=home, spawn=lambda r: (True, 'started')), [], cls)
@@ -221,3 +221,49 @@ class ReviewRound2(unittest.TestCase):
             state = {j.STATE_KEY: {"/gone": now - 10}}
             j.run_job(now, state, home=home, spawn=lambda r: (True, "started"))
             self.assertEqual(set(state[j.STATE_KEY]), {"/r/a"})
+
+
+class GkCloses(unittest.TestCase):
+    """#1435 (owner 4.12.: "aj gk-infra ma C-11 ktore sa uz dlho nehybu"): the
+    gatekeeper box closes its own C rows too; it is the box that closes tickets."""
+
+    def test_the_gk_box_runs_the_closer(self):
+        from watchdog import close_released_job as j
+        now = time.time()
+        with TemporaryDirectory() as home:
+            CloserGate()._home(home, "gk", ["/r/odoo-erp"], now)
+            self.assertEqual(j.run_job(now, {}, home=home, spawn=lambda r: (True, "started")),
+                             ["/r/odoo-erp"])
+
+
+class FullBoxOwed(unittest.TestCase):
+    """On a full-authority box (gk) the owed C rows come from core-quals; the
+    slice listing is empty there (live gk 4.12.: 'no owed (C) rows' with C=9)."""
+
+    def test_owed_rows_ask_core_quals_on_a_full_box(self):
+        import cli_close_released as cr
+        calls = []
+
+        def fake_run(argv, **kw):
+            calls.append(argv)
+            out = "full\n" if "authority" in argv else "6108\tci costs\n"
+            return mock.Mock(returncode=0, stdout=out, stderr="")
+        with mock.patch.object(cr.subprocess, "run", side_effect=fake_run):
+            self.assertEqual(cr.owed_rows("/r"), [(6108, "ci costs")])
+        self.assertIn("core-quals", calls[-1])
+
+    def test_core_quals_accepts_list_owed(self):
+        import inspect
+        import cli_quals_cmd
+        src = inspect.getsource(cli_quals_cmd.cmd_core_quals)
+        self.assertIn("want_list_owed", src)
+
+
+class OwedRowsFailures(unittest.TestCase):
+    def test_a_failed_or_slow_authority_read_owes_nothing(self):
+        import subprocess as sp
+        import cli_close_released as cr
+        for effect in (sp.TimeoutExpired("x", 60),
+                       lambda argv, **kw: mock.Mock(returncode=1, stdout="", stderr="boom")):
+            with mock.patch.object(cr.subprocess, "run", side_effect=effect):
+                self.assertEqual(cr.owed_rows("/r"), [])
