@@ -374,7 +374,7 @@ class TestHookIndirectLaunches(unittest.TestCase):
                          "should block: eas build --local\nstderr=%s" % r.stderr)
 
     def test_allows_npm_test(self):
-        r = self._run_hook("npm test")
+        r = self._run_hook("npm test", box_class="workstation")  # #1429: blocked on shared-stream
         self.assertEqual(r.returncode, 0,
                          "npm test should pass\nstderr=%s" % r.stderr)
 
@@ -384,17 +384,17 @@ class TestHookIndirectLaunches(unittest.TestCase):
                          "npx playwright test should pass\nstderr=%s" % r.stderr)
 
     def test_allows_npm_install(self):
-        r = self._run_hook("npm install")
+        r = self._run_hook("npm install", box_class="workstation")  # #1429: blocked on shared-stream
         self.assertEqual(r.returncode, 0,
                          "npm install should pass\nstderr=%s" % r.stderr)
 
     def test_allows_npm_run_test(self):
-        r = self._run_hook("npm run test")
+        r = self._run_hook("npm run test", box_class="workstation")  # #1429: blocked on shared-stream
         self.assertEqual(r.returncode, 0,
                          "npm run test should pass\nstderr=%s" % r.stderr)
 
     def test_allows_npx_jest(self):
-        r = self._run_hook("npx jest --runInBand")
+        r = self._run_hook("npx jest --runInBand", box_class="workstation")  # #1429: blocked on shared-stream
         self.assertEqual(r.returncode, 0,
                          "npx jest should pass\nstderr=%s" % r.stderr)
 
