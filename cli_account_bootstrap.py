@@ -444,6 +444,15 @@ SERVICE_ACCOUNTS = {
         "project_dir": "devel/restreamer", "tmux_session": "restreamer",
         "webterm_sessions": {h: {"preferred": "restreamer", "start_dir_chain": ["devel/restreamer"]} for h in ("zbynek", "marek")},
     },
+    # #1430 (owner 4.12.): akcie (WORSHIP events web :8790 + Discord bot) leaves `newlevel`. CI runs on
+    # dev2's own runner; the pins are its CI ruff and pip playwright 1.62.0 (bazos's build).
+    "akcie": {
+        "host": "dev1", "sudo": False, "repo": "zbynekdrlik/akcie",   # private
+        "github_app": True, "repo_secrets": [], "tools": ["pipx:ruff==0.16.2", "playwright:1.62.0/chromium"],
+        "secrets": ["discord-worship-bot", "cloudflared-akcie-token"],   # worship-bot, cloudflared-akcie
+        "project_dir": "devel/akcie", "tmux_session": "akcie",
+        "webterm_sessions": {h: {"preferred": "akcie", "start_dir_chain": ["devel/akcie"]} for h in ("zbynek", "marek")},
+    },
     # #1390 (owner 21.11.): wall-songs replaces Resolume on the SNV songs PC (LED-wall visuals for
     # the live band during songs). A new repo that pins nothing yet: the baseline toolchain only.
     "wall-songs": {
