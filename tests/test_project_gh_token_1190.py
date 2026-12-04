@@ -405,7 +405,7 @@ class TestMintAccount(_Base):
         # since 21.11.; #1394 bazos (repo-less) since 23.11.; #1401
         # mikrotik-nlm since 27.11.
         self.assertEqual(pgt.github_app_accounts(),
-                         ["bazos", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tuke", "varos", "vstack",
+                         ["akcie", "bazos", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tuke", "varos", "vstack",
                           "wall-bridge", "wall-songs"])
         with mock.patch.object(pgt, "mint_account", return_value=0) as m:
             rc = pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None,

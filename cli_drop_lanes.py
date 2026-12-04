@@ -100,6 +100,7 @@ _GENERATED_DROP_PORTS = {
     ("dev1", "wall-songs"): 8917,   # #1390 (ss -ltn on dev1: free)
     ("dev1", "bazos"): 8918,   # #1394 (ss -Hltn on dev1: free)
     ("dev1", "mikrotik-nlm"): 8919,   # #1401 (next fixed port, no other lane holds it)
+    ("dev1", "akcie"): 8924,   # #1430 (ss -Hltn on dev1 4.12.: free)
     ("subdev", "david5"): 8911, ("subdev", "david6"): 8912,   # #1341 (ss -ltn: free)
     ("subdev", "david7"): 8913, ("subdev", "david8"): 8914,
     # #1348/#1432: the next fixed ports, held by no lane here; NOT measured on subdev
