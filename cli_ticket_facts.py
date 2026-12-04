@@ -218,33 +218,54 @@ def _read_prs(slug, gh_fn, now, query):
 REOPENED_MAX = 100   # one batched stateReason call; more candidates = unknown
 
 
-def read_reopened(slug, gh_fn, numbers):
-    """ONE batched GraphQL call (`iN:issue(number:N){stateReason}` aliases,
-    ruling 1): the REOPENED subset of `numbers`. None (unknown) on a bad
-    slug, more than REOPENED_MAX numbers, any gh error or a missing issue."""
+def read_live(slug, gh_fn, numbers, body_numbers=None):
+    """ONE batched GraphQL call (`iN:issue(number:N){stateReason title body}`
+    aliases, ruling 1) over the live candidates: `(reopened, open_work)` =
+    the REOPENED subset and `{number: why}` for an epic or a body with an
+    open `- [ ]` line (#1435: work remains, so never C). `(None, None)`
+    (unknown) on a bad slug, more than REOPENED_MAX numbers, any gh error or
+    a missing issue. `body_numbers` (default: all) limits the title/body read
+    to the rows that can be C (DEPLOYED/RELEASED); the rest read stateReason."""
     owner, _, name = (slug or "").partition("/")
     numbers = sorted({int(n) for n in numbers or ()})
+    bodies = set(numbers) if body_numbers is None else {int(n) for n in body_numbers}
     if not numbers:
-        return frozenset()
+        return frozenset(), {}
     if not owner or not name or len(numbers) > REOPENED_MAX:
-        return None
+        return None, None
     query = ("query($owner:String!,$name:String!){repository(owner:$owner,"
              "name:$name){%s} rateLimit{cost remaining}}" % " ".join(
-                 "i%d:issue(number:%d){stateReason}" % (n, n) for n in numbers))
+                 "i%d:issue(number:%d){stateReason%s}" % (
+                     n, n, " title body" if n in bodies else "")
+                 for n in numbers))
     raw = gh_fn(["api", "graphql", "-f", "query=" + query,
                  "-f", "owner=" + owner, "-f", "name=" + name])
     try:
         payload = json.loads(raw)
     except (TypeError, ValueError):
-        return None
+        return None, None
     import cli_gh_rate_cost
     cli_gh_rate_cost.record_query_cost("ticket-facts-reopened", payload)
     repo = _dig(payload, "data", "repository")
     nodes = [_dig(repo, "i%d" % n) for n in numbers]
     if not all(isinstance(node, dict) for node in nodes):
-        return None
-    return frozenset(n for n, node in zip(numbers, nodes)
-                     if node.get("stateReason") == "REOPENED")
+        return None, None
+    from cli_close_released import keep_reason
+    reopened = frozenset(n for n, node in zip(numbers, nodes)
+                         if node.get("stateReason") == "REOPENED")
+    open_work = {}
+    for n, node in zip(numbers, nodes):
+        if n not in bodies:
+            continue
+        why = keep_reason(node.get("title") or "", node.get("body") or "")
+        if why:
+            open_work[n] = why
+    return reopened, open_work
+
+
+def read_reopened(slug, gh_fn, numbers):
+    """The REOPENED subset of `numbers` (None = unknown), via `read_live`."""
+    return read_live(slug, gh_fn, numbers)[0]
 
 
 def on_main_states(oids, instances, version_at):
@@ -373,11 +394,13 @@ def _wait_from_cache(data, now):
             if str(k).isdecimal() and isinstance(v, str) and v}
 
 
-def _facts(merged, handed, prs, on_main, reopened=frozenset(), wait=None):
+def _facts(merged, handed, prs, on_main, reopened=frozenset(), wait=None,
+           open_work=()):
     """The TicketFacts. `prs` or `reopened` None = UNKNOWN, so no ticket can
     be proven done: a live (DEPLOYED/RELEASED) state is dropped and the
-    ticket keeps its label bucket (review round 2, ruling 1)."""
-    if prs is None or reopened is None:
+    ticket keeps its label bucket (review round 2, ruling 1). `open_work`
+    None = unknown too (a gh error, or a cache written before #1435)."""
+    if prs is None or reopened is None or open_work is None:
         on_main = {n: s for n, s in (on_main or {}).items() if s == ts.PENDING}
     prs = prs or {}
     return ts.TicketFacts(merged=frozenset(int(n) for n in (merged or ())),
@@ -388,7 +411,8 @@ def _facts(merged, handed, prs, on_main, reopened=frozenset(), wait=None):
                           on_main=dict(on_main or {}),
                           open_pr=frozenset(prs),
                           reopened=frozenset(reopened or ()),
-                          wait_unbacked=dict(wait or {}))
+                          wait_unbacked=dict(wait or {}),
+                          open_work=dict(open_work or {}))
 
 
 def _fresh(stamp, now, ttl):
@@ -436,9 +460,10 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
     # Read every refresh, never reused: a close+reopen by the self-close guard
     # inside any reuse window would read C again (delta re-review). It runs
     # only when a live (C) candidate exists.
-    reopened = read_reopened(
+    reopened, open_work = read_live(
         slug, gh_fn, [n for n, st in states.items()
-                      if st in (ts.DEPLOYED, ts.RELEASED, ts.PENDING)])
+                      if st in (ts.DEPLOYED, ts.RELEASED, ts.PENDING)],
+        body_numbers=[n for n, st in states.items() if st in (ts.DEPLOYED, ts.RELEASED)])
     wait_entry, unbacked = _wait_facts(
         prev, {int(n) for n in (wait or ()) if str(n).isdecimal()}, now,
         root, own_stream, wait_fn)
@@ -449,11 +474,13 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
         "open_pr": None if prs is None else sorted(prs),
         "on_main": {str(n): s for n, s in sorted(states.items())},
         "reopened": None if reopened is None else sorted(reopened),
+        "open_work": None if open_work is None else {
+            str(n): w for n, w in sorted(open_work.items())},
         "deploy": deploy if isinstance(deploy, dict) else None,
         "wait": wait_entry})
     return _facts(merged, handed, None if prs is None else {
         n: c for n, c in prs.items() if n in numbers}, states, reopened,
-        wait=unbacked)
+        wait=unbacked, open_work=open_work)
 
 
 def load(root, *, merged=(), handed=None, home=None, now=None):
@@ -479,9 +506,12 @@ def load(root, *, merged=(), handed=None, home=None, now=None):
             except ValueError:
                 continue
     reopened = data.get("reopened")
+    raw_work = data.get("open_work")   # missing (a pre-#1435 cache) = unknown
+    open_work = {int(k): v for k, v in raw_work.items() if str(k).isdecimal()
+                 and isinstance(v, str)} if isinstance(raw_work, dict) else None
     return _facts(merged, handed, prs, on_main, frozenset(_ints(reopened))
                   if isinstance(reopened, list) else None,
-                  wait=_wait_from_cache(data, now))
+                  wait=_wait_from_cache(data, now), open_work=open_work)
 
 
 def _default_released(root, numbers, slug):

@@ -131,7 +131,7 @@ class Rulings(unittest.TestCase):
             cache = self.f.cache_path(root, home)
             cache.parent.mkdir(parents=True, exist_ok=True)
             cache.write_text(json.dumps({"ts": time.time(), "open_pr": [],
-                                         "pipeline": [], "reopened": [],
+                                         "pipeline": [], "reopened": [], "open_work": {},
                                          "on_main": {"1": "released"}}))
             after = subprocess.run(argv, capture_output=True, text=True,
                                    cwd=repo, env=env)

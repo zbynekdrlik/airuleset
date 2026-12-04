@@ -26,7 +26,10 @@ GUARD = REPO / "hooks" / "block-fork-no-merge-issue-close.sh"
 MAX_PER_RUN = 10              # bounds one stream-wait launch (review 🟡4)
 REFUSAL_TTL_S = 24 * 3600     # a guard refusal is not re-asked for a day
 FACTS_MAX_AGE_S = 3600        # evidence must be as fresh as the C decision's facts
-_OPEN_BOX = re.compile(r"^\s*[-*] \[ \]", re.M)
+_OPEN_BOX = re.compile(r"^[ \t>]*[-*] \[ \]")   # a task line, also inside a > quote
+_FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_COMMENT = re.compile(r"<!--.*?-->", re.S)   # issue-template hints
+_EPIC = re.compile(r"\s*epic\b", re.I)
 
 
 def parse_owed(text):
@@ -63,12 +66,33 @@ def evidence(facts, now=None):
             + "; ".join(parts) + ".")
 
 
+def _has_open_box(body):
+    """An open `- [ ]` line outside HTML comments and fenced code blocks
+    (CommonMark fences: ``` or ~~~, closed by the same char, at least as long,
+    no info string; a backtick opener with a backtick in its info string is
+    inline code, not a fence)."""
+    fence = None
+    for line in _COMMENT.sub("", body).splitlines():
+        if fence:
+            stripped = line.strip()
+            if stripped and set(stripped) == {fence[0]} and len(stripped) >= len(fence):
+                fence = None
+            continue
+        m = _FENCE_OPEN.match(line)
+        if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            fence = m.group(1)
+            continue
+        if _OPEN_BOX.match(line):
+            return True
+    return False
+
+
 def keep_reason(title, body):
     """Why an owed row must stay open despite C, or None (review 🔴3): an epic
     reads C after its first slice ships, and an open checklist line is work."""
-    if (title or "").lstrip().lower().startswith("epic"):
+    if _EPIC.match(title or ""):
         return "epic"
-    if _OPEN_BOX.search(body or ""):
+    if _has_open_box(body or ""):
         return "open checklist line"
     return None
 
@@ -185,9 +209,15 @@ def _load_state(path):
 def _save_state(path, state):
     try:   # airuleset:script-ok best-effort: a lost state only re-asks the guard
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state))
-        os.replace(tmp, path)
+        import tempfile   # a unique tmp: stream-wait and Job 56 may both save (#1435)
+        fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as fh:
+                fh.write(json.dumps(state))
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
     except OSError:
         pass
 
