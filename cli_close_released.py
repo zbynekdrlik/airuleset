@@ -67,10 +67,15 @@ def evidence(facts, now=None):
 
 
 def _has_open_box(body):
-    """An open `- [ ]` line outside HTML comments and fenced code blocks
+    """An open `- [ ]` line outside HTML comments and fenced code blocks."""
+    return any(True for _ in open_box_lines(body))
+
+
+def open_box_lines(body):
+    """Each open `- [ ]` line outside HTML comments and fenced code blocks
     (CommonMark fences: ``` or ~~~, closed by the same char, at least as long,
     no info string; a backtick opener with a backtick in its info string is
-    inline code, not a fence)."""
+    inline code, not a fence). The #1435 rot worksheet reads the same lines."""
     fence = None
     for line in _COMMENT.sub("", body).splitlines():
         if fence:
@@ -83,8 +88,7 @@ def _has_open_box(body):
             fence = m.group(1)
             continue
         if _OPEN_BOX.match(line):
-            return True
-    return False
+            yield line
 
 
 def keep_reason(title, body):
@@ -250,6 +254,11 @@ def run_for(root, apply):
 def cmd_close_released(args):
     import airuleset
     root = airuleset._repo_root() or os.getcwd()
+    if getattr(args, "rot", False) is True:   # #1435: the rot worksheet, read-only
+        import cli_ticket_rot
+        print("\n".join(cli_ticket_rot.worksheet(
+            root, _slug(root), lambda a: _default_gh(a).stdout)))
+        return 0
     _res, lines = run_for(root, apply=getattr(args, "apply", False) is True)
     print("\n".join(lines) if lines else "close-released: no owed (C) rows")
     return 0
@@ -261,3 +270,6 @@ def register_parser(sub):
         help="#1428: close this stream box's owed C rows (fix on main and live) "
              "with an evidence comment, after the close guard; dry run unless --apply")
     p.add_argument("--apply", action="store_true", help="really close (default: list)")
+    p.add_argument("--rot", action="store_true",
+                   help="#1435: list the ROT rows (live fix, open lines idle > 2 days) "
+                        "with every open line and its disposition hint; read-only")

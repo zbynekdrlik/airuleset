@@ -56,10 +56,12 @@ def _row_label_rank(row):
 
 
 def _row_sort_key(rows, k):
-    """(label-rank, stream-priority, createdAt) -- architecture-rework first (#993), then a `high` stream
-    family's rows (#1138, `stream-priority.json`), then oldest-first. Shared by every seed/audit listing."""
+    """(rot, label-rank, stream-priority, createdAt) -- ROT rows first, oldest idle first (#1435: finish before
+    start), then architecture-rework (#993), a `high` stream family (#1138), oldest-first. Every listing."""
     from cli_stream_priority import row_priority_rank
-    return (_row_label_rank(rows[k]), row_priority_rank(rows[k]), rows[k].get("createdAt") or "")
+    rot = rows[k].get("_rot") if isinstance(rows[k].get("_rot"), dict) else None
+    return ((0, rot["rank"]) if rot else (1, 0), _row_label_rank(rows[k]), row_priority_rank(rows[k]),
+            rows[k].get("createdAt") or "")
 
 
 def _row_action(row, own_stream=None):
@@ -206,9 +208,10 @@ def _print_issue_rows(rows, own_stream=None, reason_fn=None, flag_numbers=None,
             action = "dep-wait:" + ",".join(dep_wait_map[n])
         else:
             action = _row_action(row, own_stream)
+        rot = row.get("_rot") if isinstance(row.get("_rot"), dict) else None   # #1435
+        title = ("ROT %dd " % rot.get("days", 0) if rot else "") + (row.get("title") or "")
         if reason_fn is None:
-            print("%s\t%s\t%s\t%s" % (n, row.get("createdAt") or "",
-                                      action, row.get("title") or ""))
+            print("%s\t%s\t%s\t%s" % (n, row.get("createdAt") or "", action, title))
         else:
             reason = reason_fn(row.get("labels"))
             if reason == "acceptance" and n in queued_numbers:
@@ -249,9 +252,7 @@ def _print_issue_rows(rows, own_stream=None, reason_fn=None, flag_numbers=None,
             # #944: deploy-target tag.
             if n in deploy_target_numbers:
                 reason = (reason + " deploy-target!").strip()
-            print("%s\t%s\t%s\t%s\t%s" % (n, row.get("createdAt") or "",
-                                          action, reason,
-                                          row.get("title") or ""))
+            print("%s\t%s\t%s\t%s\t%s" % (n, row.get("createdAt") or "", action, reason, title))
 
 
 def _ops_wait_summary_line(ops_wait, stale_numbers, recheck_numbers,
@@ -1314,11 +1315,8 @@ def _emit_list_dispatchable(rows, root):
         return
     dispatchable_set, _reason = airuleset.dispatchable_numbers(rows, slug, dep_map)
 
-    def _key(n):
-        row = rows.get(n) or {}
-        return (row.get("createdAt") or "", n)
-
-    for n in sorted(dispatchable_set, key=_key):
+    for n in sorted(dispatchable_set, key=lambda n: (_row_sort_key(rows, n)[0], (rows.get(n) or {})
+                                                     .get("createdAt") or "", n)):   # #1435 rot first
         row = rows.get(n) or {}
         title = row.get("title", "") if isinstance(row, dict) else ""
         print("%d\t%s" % (n, title))

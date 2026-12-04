@@ -986,24 +986,23 @@ def _flag_items(w_members, release_landed, stagnation_count=0,
 
 
 def _spec_missing_signal(cwd):
-    """#1106 — (spec_missing_count, spec_open_numbers) from the per-cwd
-    tickets-status cache (written by cmd_tickets_status --refresh, no gh on this
-    watchdog path). Any absence / unreadable cache / bad shape -> (0, []), the
-    fail-safe no-clause direction. Never raises."""
+    """#1106 — (spec_missing_count, spec_open_numbers, rot_clause) from the
+    per-cwd tickets-status cache (written by cmd_tickets_status --refresh, no gh
+    here); #1435 adds the ROT clause (`cli_ticket_rot.nudge_clause`). Any
+    absence / bad shape -> (0, [], None), the no-clause direction. Never raises."""
     try:
         import statusbar
+        import cli_ticket_rot
         cache = statusbar._load(
             statusbar.cache_dir() / (statusbar.cwd_key(cwd) + ".json"))
         if not isinstance(cache, dict):
-            return 0, []
-        n = cache.get("spec_missing")
-        opens = cache.get("spec_open")
+            return 0, [], None
+        n, opens = cache.get("spec_missing"), cache.get("spec_open")
         n = n if isinstance(n, int) and not isinstance(n, bool) else 0
-        opens = [x for x in opens if isinstance(x, int)] \
-            if isinstance(opens, list) else []
-        return n, opens
+        opens = [x for x in opens if isinstance(x, int)] if isinstance(opens, list) else []
+        return n, opens, cli_ticket_rot.nudge_clause(cache)
     except Exception:
-        return 0, []
+        return 0, [], None
 
 
 def _discuss_audit_scope(cwd):
@@ -1052,7 +1051,7 @@ _UNPARK_AUDIT_TRIGGER = (
 def _nudge_text(i_count, w_members, now=None, w_seen=None, *,
                 release_landed=None, discuss_audit=False, unpark_audit_n=0,
                 stagnation_count=0, deploy_window=None, deploy_miss=None,
-                spec_missing_n=0, spec_open=None):
+                spec_missing_n=0, spec_open=None, rot_clause=None):
     """The compact partition-audit TRIGGER keystroke (#714 -- replaced the
     per-member enumeration + full-doctrine wall that parked orphaned in the
     incident). Carries the `stuck-check: ` prefix (janitor own-payload
@@ -1078,7 +1077,7 @@ def _nudge_text(i_count, w_members, now=None, w_seen=None, *,
     trigger. `unpark_audit_n` (#753 (b)): a POSITIVE count appends the
     odoo-erp-scoped UNPARK-AUDIT trigger (re-read the acceptance-parked members'
     cited Discuss threads for a newer client reply/reaction); 0/non-int → no
-    clause (byte-identical to the pre-#753 nudge)."""
+    clause. `rot_clause` (#1435): the ROT rows, FIRST optional item."""
     i_pos = isinstance(i_count, int) and i_count > 0
     w_list = w_members if isinstance(w_members, list) else []
     w_count = len(_member_numbers(w_list))
@@ -1090,7 +1089,7 @@ def _nudge_text(i_count, w_members, now=None, w_seen=None, *,
     core_body = " ".join(core)
     # optional detail (self-contained flag/audit sentences), appended greedily
     # while under the cap -- the members stay in the command output, not here.
-    optional = []
+    optional = [rot_clause] if isinstance(rot_clause, str) and rot_clause else []
     if w_count:
         optional.extend(_flag_items(w_list, release_landed,
                                     stagnation_count=stagnation_count,
@@ -1423,7 +1422,7 @@ def goal_ops_wait_recheck(now, run, wrecs, sid, cwd, pid, tpath, loc,
     # no `Spec:` ref while a `spec` ticket is open. Read from the per-cwd
     # tickets-status cache (written by cmd_tickets_status --refresh, no gh here);
     # any absence -> (0, []) -> no clause.
-    _spec_missing_n, _spec_open = _spec_missing_signal(cwd)
+    _spec_missing_n, _spec_open, _rot_clause = _spec_missing_signal(cwd)
     text = _nudge_text(i_count, members, now, release_landed=landed,
                        discuss_audit=_dscope,
                        unpark_audit_n=(len(_acceptance_numbers(members))
@@ -1431,7 +1430,7 @@ def goal_ops_wait_recheck(now, run, wrecs, sid, cwd, pid, tpath, loc,
                        stagnation_count=stag_count,
                        deploy_window=deploy_window_nums,
                        deploy_miss=deploy_miss_nums,
-                       spec_missing_n=_spec_missing_n, spec_open=_spec_open)
+                       spec_missing_n=_spec_missing_n, spec_open=_spec_open, rot_clause=_rot_clause)
     # #923 BATCH COLLECT: contribute text, defer delivery+state to caller.
     if batch_collect is not None:
         def _on_deliver(_nr=new_rec, _w=wrecs, _s=sid, _n=now, _h=handled,

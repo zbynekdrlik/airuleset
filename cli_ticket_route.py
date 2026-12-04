@@ -49,7 +49,9 @@ def footer(rows, root, slug, merged, own_stream=None, *, handed=None,
                  asked=asked_refs(root, question_cover(rows, own_stream)))
     if role_filter is not None:
         rows = role_filter(rows)
-    return ts.bucketize(rows, facts, box), facts
+    buckets = ts.bucketize(rows, facts, box)
+    mark_rot(buckets, facts)
+    return buckets, facts
 
 
 def question_cover(rows, own_stream=None):
@@ -125,7 +127,18 @@ def quals(rows, root, box, *, extra=None, role=None, slug=None, handed=None):
     except Exception as e:  # noqa: BLE001 — a display note, never a count
         note = "unknown (%s)" % type(e).__name__
     facts = dataclasses.replace(facts, m_note=note)
-    return ts.bucketize(rows, facts, box), facts
+    buckets = ts.bucketize(rows, facts, box)
+    mark_rot(buckets, facts)
+    return buckets, facts
+
+
+def mark_rot(buckets, facts):
+    """Tag each ROT row of I with its rank + idle days (`_rot`, #1435
+    reopened): `slice-quals --list` prints them first, `record` counts them."""
+    for rank, n in enumerate(ts.rot_order(buckets, facts)):
+        row = buckets["I"][n]
+        if isinstance(row, dict):
+            row["_rot"] = {"rank": rank, "days": facts.rot[int(n)].get("days", 0)}
 
 
 count = ts.stop_count   # the `--count` / `/goal` stop-proof number (I + C)
@@ -135,10 +148,14 @@ def record(entry, buckets):
     """The footer cache fields of the fact buckets: `merged_unreleased` (M,
     #1083), `pipeline` (P) and `done` (C), each with its `_numbers` list,
     `open_numbers` (I, #1342: the loop-question Stop gate tells the asked
-    ticket from other work), `ops_wait_numbers` (W, #1404: the triage notice
+    ticket from other work), `rot` + `rot_numbers` (the ROT rows of I,
+    oldest idle first, #1435), `ops_wait_numbers` (W, #1404: the triage notice
     reads its scope from here) and `conflicts` + `conflicts_numbers`."""
     entry["open_numbers"] = sorted(int(n) for n in buckets["I"])
     entry["ops_wait_numbers"] = sorted(int(n) for n in buckets["W"])
+    rot = sorted((r["_rot"]["rank"], int(n)) for n, r in buckets["I"].items()
+                 if isinstance(r, dict) and isinstance(r.get("_rot"), dict))
+    entry["rot"], entry["rot_numbers"] = len(rot), [n for _, n in rot]   # #1435
     for key, bucket in (("merged_unreleased", "M"), ("pipeline", "P"),
                         ("done", "C")):
         entry[key] = len(buckets[bucket])

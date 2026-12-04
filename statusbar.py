@@ -241,7 +241,7 @@ def sweep_stale_cache(home=None, now=None, max_age_s=STALE_CACHE_MAX_AGE_S):
 _CARRY_FORWARD_KEYS = (
     "open", "gk", "bounce", "merged_unreleased", "user_waiting", "ops_wait",
     "skipped", "wdrain_over", "created_today", "closed_today", "name",
-    "pipeline", "done",       # #1141 slice 3
+    "pipeline", "done", "rot", "rot_numbers",       # #1141 slice 3, #1435
     "question_cover_numbers", "question_cover_rows",   # #1218
 )
 
@@ -380,9 +380,8 @@ def _ops_wait_sfx(cache):
     red (196) with a trailing `!` — the breach-only footer signal that the
     W-drain gate is blocking implementation dispatches.
 
-    Schema-compatible: a stale/legacy cache written before #510 carries no
-    `ops_wait` key, so `.get(...)` is None → hidden (never a crash, never W 0).
-    A legacy cache without `wdrain_over` renders grey (never a crash)."""
+    A legacy cache without `ops_wait` (pre-#510) → hidden, never a crash or
+    W 0; one without `wdrain_over` renders grey."""
     w = cache.get("ops_wait")
     if isinstance(w, int) and w > 0:
         if cache.get("wdrain_over") is True:
@@ -395,15 +394,16 @@ def _fact_sfx(cache):
     """The machine-fact suffixes right after `I N`, in lifecycle order (#1141
     slice 3): `· P N` (`pipeline`: a linked PR in CI), `· M N`
     (`merged_unreleased`, #1083: merged, not yet released / on PROD) and
-    `· C N` (`done`: the fix is live, close it). All three have LEFT `I N`, on
-    BOTH scopes, hidden at 0 (a legacy cache without the key too). P, M wait on
-    a machine (gk colour 245); C is an action someone must take (green 114)."""
+    `· C N` (`done`: the fix is live, close it), all three OUT of `I N`; first
+    `· N rot` (#1435: the ROT rows INSIDE `I`, live fixes idle > 2 d, red 196).
+    Both scopes, hidden at 0 (a legacy cache too). P, M grey 245; C green 114."""
     out = ""
-    for key, tag, colour in (("pipeline", "P", 245), ("merged_unreleased", "M",
-                             245), ("done", "C", 114)):
+    for key, tag, colour in (("rot", "rot", 196), ("pipeline", "P", 245),
+                             ("merged_unreleased", "M", 245), ("done", "C", 114)):
         n = cache.get(key)
         if isinstance(n, int) and not isinstance(n, bool) and n > 0:
-            out += " \033[38;5;%dm· %s %d\033[0m" % (colour, tag, n)
+            out += " \033[38;5;%dm· %s\033[0m" % (
+                colour, ("%d rot" % n) if key == "rot" else "%s %d" % (tag, n))
     return out
 
 
