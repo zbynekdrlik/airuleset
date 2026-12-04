@@ -4,8 +4,12 @@ dev2 (4.12.2026): 151 G in ``newlevel@dev2:~/tmp``, 976 ``david3-*`` entries (``
 ``-ex``, ``-fl``, ``-npmcache``, ``*.tgz``, ``*.log``) left by subdev streams' off-box
 builds (``# frontline-access <user> #4253`` keys); no rung covered ``~/tmp``.
 """
+import fcntl
 import os
+import shutil
+import socket
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -147,6 +151,45 @@ class TestDiscovery(unittest.TestCase):
             rows = ob.plan(str(self.home), NOW, "critical", dg._norm_action)
         self.assertEqual([r["kind"] for r in rows], ["skip"])
 
+    def test_a_fresh_copy_of_an_old_entry_is_never_a_candidate(self):
+        """cp -a / cp -al keep the old mtimes; the copy's ctime is now (review r1)."""
+        real_now = time.time()
+        old = self.home / "tmp" / "david3-1-ex"
+        (old / "frontline").mkdir(parents=True)
+        (old / "frontline" / "a.js").write_bytes(b"x" * 100)
+        t = real_now - 30 * DAY
+        for q in (old / "frontline" / "a.js", old / "frontline", old):
+            os.utime(q, (t, t))
+        shutil.copytree(old, self.home / "tmp" / "david3-2-ex", copy_function=shutil.copy2)
+        linked = self.home / "tmp" / "david3-3-ex"
+        shutil.copytree(old, linked, copy_function=os.link)
+        for q in (linked / "frontline", linked):
+            os.utime(q, (t, t))
+        rows = ob.discover(str(self.home), real_now, live_fn=lambda p: False)
+        self.assertEqual([r["path"] for r in rows], [])
+        self.assertIsNone(ob.reclaimable_bytes(str(linked), real_now))
+
+    def test_a_marker_for_the_account_itself_or_without_a_key_is_no_tenant(self):
+        import pwd
+        me = pwd.getpwuid(os.getuid()).pw_name
+        (self.home / ".ssh" / "authorized_keys").write_text(
+            "# frontline-access %s #1\nssh-ed25519 AAAAkey x\n"
+            "# frontline-access david #4253\n"
+            "# frontline-access david3 #4253\nssh-ed25519 AAAAkey d3\n" % me)
+        self.assertEqual(ob.tenants(str(self.home)), {"david3"})
+
+    def test_a_socket_entry_is_never_a_candidate(self):
+        path = str(self.home / "tmp" / "david3-sock")
+        srv = socket.socket(socket.AF_UNIX)
+        self.addCleanup(srv.close)
+        srv.bind(path)
+        os.utime(path, (NOW - 30 * DAY,) * 2)
+        self.assertEqual(self.candidates(), [])
+
+    def test_an_interrupted_reclaim_is_picked_up_again(self):
+        d = _build_dir(self.home, ".offbox-reclaim-david3-1-ex", days=0)
+        self.assertEqual(self.candidates(), [str(d)])
+
 
 class TestExecution(unittest.TestCase):
     def setUp(self):
@@ -205,6 +248,44 @@ class TestExecution(unittest.TestCase):
         self.action["path"] = str(link)
         self.assertEqual(self.act(), -1)
         self.assertTrue(os.path.isdir(outside.name))
+
+    def test_a_held_build_lock_refuses(self):
+        lock = self.dir / ".lock"
+        lock.write_bytes(b"")
+        _age(str(self.dir), 30)
+        fd = os.open(lock, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        self.assertEqual(self.act(), -1)
+        self.assertTrue(self.dir.exists())
+
+    def test_a_free_build_lock_is_taken_and_the_entry_goes(self):
+        (self.dir / ".lock").write_bytes(b"")
+        _age(str(self.dir), 30)
+        self.assertGreater(self.act(), 0)
+        self.assertFalse(self.dir.exists())
+        self.assertEqual(sorted(os.listdir(self.home / "tmp")), [])
+
+    def test_hard_linked_bytes_count_only_when_the_last_link_goes(self):
+        twin = self.home / "tmp" / "david3-10030-ex2"
+        shutil.copytree(self.dir, twin, copy_function=os.link)
+        _age(str(twin), 30)
+        self.assertEqual(self.act(), 0)
+        self.action["path"] = str(twin)
+        self.assertGreater(self.act(), 0)
+
+    def test_an_entry_past_the_walk_cap_refuses(self):
+        with mock.patch.object(ob, "MAX_WALK_ENTRIES", 3):
+            self.assertEqual(self.act(), -1)
+        self.assertTrue(self.dir.exists())
+
+    def test_a_dir_this_account_cannot_write_refuses(self):
+        real = os.access
+        locked = str(self.dir / "frontline" / "node_modules")
+        with mock.patch.object(ob.os, "access",
+                               side_effect=lambda p, m: p != locked and real(p, m)):
+            self.assertEqual(self.act(), -1)
+        self.assertTrue(self.dir.exists())
 
 
 class TestLadder(unittest.TestCase):
