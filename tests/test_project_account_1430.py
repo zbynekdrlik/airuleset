@@ -73,7 +73,8 @@ class TestAkcieAccountPending(unittest.TestCase):
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", ACCT)], 8924)
         self.assertEqual(list(drop._GENERATED_DROP_PORTS.values()).count(8924), 1)
         self.assertNotIn(8924, drop._RESERVED_PORTS)
-        self.assertNotEqual(8924, 8790)   # the project's own web port stays its own
+        # the project's own web port stays its own
+        self.assertNotEqual(drop._GENERATED_DROP_PORTS[("dev1", ACCT)], 8790)
 
     def test_registry_row_stays_newlevel_until_cutover(self):
         (row,) = [r for r in _json("projects-registry.json") if r["name"] == ACCT]
