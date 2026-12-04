@@ -745,7 +745,8 @@ WEBTERM_DASHBOARD_TABS = {
     # the same per-domain policy declaratively (and is what a full-fleet render
     # for "david" would filter to -- exercised by the tests).
     "david": ["david1-subdev", "david2-subdev", "david3-subdev", "david4-subdev",
-              "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev"],  # #1341
+              "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",  # #1341
+              "sn-david", "sn-patrik"],  # #1432: read by accounts verify (_check_webterm)
     # patrik.newlevel.media -- #1432 (owner 4.12.2026): ONE tab, his sn-patrik account.
     "patrik": ["sn-patrik"],
 }

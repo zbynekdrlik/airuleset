@@ -121,7 +121,8 @@ class TestExclusiveTabListMechanism(unittest.TestCase):
         inv = _owner_inv()
         got = {e["id"] for e in w.entries_for_tab_list(inv, w.WEBTERM_DASHBOARD_TABS["david"])}
         self.assertEqual(got, {"david1-subdev", "david2-subdev", "david3-subdev", "david4-subdev",
-                               "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev"})
+                               "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",
+                               "sn-david", "sn-patrik"})   # #1432: also on the owner's dashboard
 
     def test_marek_lane_render_alias_order_882(self):
         # #882 scope correction: marek's OBSERVER set. marek-subdev REMOVED;
