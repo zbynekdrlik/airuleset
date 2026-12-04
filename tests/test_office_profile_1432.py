@@ -110,5 +110,52 @@ class TestRoleFile(unittest.TestCase):
                 self.assertIn(token, text, (acct, token))
 
 
+class TestReviewRound1(unittest.TestCase):
+    """Review round 1 (#1432)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="office-1432r-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+
+    def test_a_role_outside_roles_is_refused_at_use(self):
+        from unittest import mock
+        with mock.patch.dict(bootstrap.SERVICE_ACCOUNTS["sn-david"], {"role": "/etc/hostname"}):
+            self.assertFalse(office.install_role("sn-david", home=self.tmp))
+        self.assertFalse((self.tmp / "devel").exists())
+
+    def test_the_default_home_is_the_passwd_home_not_env(self):
+        import os
+        import pwd
+        self.assertEqual(office._home(), pwd.getpwuid(os.getuid()).pw_dir)
+
+    def test_a_dropped_role_removes_its_managed_file(self):
+        from unittest import mock
+        office.install_role("sn-david", home=self.tmp)
+        t = self.tmp / "devel" / "sn-david" / "CLAUDE.md"
+        self.assertTrue(t.exists())
+        decl = {k: v for k, v in bootstrap.SERVICE_ACCOUNTS["sn-david"].items() if k != "role"}
+        with mock.patch.dict(bootstrap.SERVICE_ACCOUNTS, {"sn-david": decl}):
+            self.assertFalse(office.install_role("sn-david", home=self.tmp))
+        self.assertFalse(t.exists())
+
+    def test_no_temp_file_is_left(self):
+        office.install_role("sn-david", home=self.tmp)
+        left = [p.name for p in (self.tmp / "devel" / "sn-david").iterdir()]
+        self.assertEqual(left, ["CLAUDE.md"])
+
+    def test_role_only_on_a_repo_less_account_without_sudo(self):
+        self.assertTrue(policy.validate_role({"role": "roles/sn-david.md", "repo_less": True,
+                                              "sudo": True}))
+        self.assertTrue(policy.validate_role({"role": "roles/sn-david.md"}))
+        self.assertEqual(policy.validate_role({"role": "roles/sn-david.md", "repo_less": True,
+                                               "sudo": False}), [])
+
+    def test_a_broken_declaration_table_fails_loud(self):
+        from unittest import mock
+        with mock.patch.dict(sys.modules, {"cli_account_bootstrap": None}):
+            with self.assertRaises(ImportError):
+                office.role_for("sn-david")
+
+
 if __name__ == "__main__":
     unittest.main()
