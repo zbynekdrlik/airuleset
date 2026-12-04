@@ -127,7 +127,7 @@ RECLAIMABLE_CLASSES = frozenset({
     # #980 — dead-session /tmp/claude-<uid>/ scratchpad dirs:
     "session-scratch",
     # #1286 — Cargo output outside an agent worktree:
-    "stale-build", "build-incremental", "stale-target-artifacts",  # + #1318
+    "stale-build", "build-incremental", "stale-target-artifacts", "offbox-build",  # #1318, #1436
 })
 
 # #854 — the ROOT-owned cache classes: their deletes go through `sudo -n` when
@@ -2230,8 +2230,7 @@ def _plan_stale_build(home, now):
 
 
 def _plan_idle_incremental(home, now, level=None):
-    from watchdog.disk_guard_stale_build import plan_idle_incremental
-    return plan_idle_incremental(home, now, level, _norm_action)
+    return _dsb.plan_idle_incremental(home, now, level, _norm_action)
 
 
 def _plan_scratch_worktrees(home, now):
@@ -2331,6 +2330,7 @@ def _default_planners(home, now, scratch_rows=None, wt_cache=False, level=None):
         ("stale-build", lambda: _plan_stale_build(home, now)),
         ("stale-target-artifacts", lambda: _dcs.plan_stale_units(home, now, level, _norm_action)),
         ("build-incremental", lambda: _plan_idle_incremental(home, now, level=level)),
+        ("offbox-build", lambda: _dsb.plan_offbox(home, now, level, _norm_action)),
         ("journal", lambda: _plan_journal(home, now)),
         ("docker-image", lambda: _plan_docker(home, now)),
         ("runner-checkout", lambda: _plan_runner_checkouts(home, now)),

@@ -25,7 +25,8 @@ CLS = "stale-build"
 INCREMENTAL_CLS = "build-incremental"
 SWEEP_CLS = "stale-target-artifacts"      # #1318, watchdog/disk_guard_cargo_sweep.py
 # Classes whose act re-checks a build or test run before it removes anything.
-GUARDED_CLASSES = frozenset({CLS, INCREMENTAL_CLS, "tmp-test", SWEEP_CLS})
+OFFBOX_CLS = "offbox-build"                # #1436, watchdog/disk_guard_offbox.py
+GUARDED_CLASSES = frozenset({CLS, INCREMENTAL_CLS, "tmp-test", SWEEP_CLS, OFFBOX_CLS})
 MIN_AGE_DAYS = 14
 INCREMENTAL_MIN_IDLE_S = 3600      # a session between two builds keeps its cache
 MAX_DEPTH = 5                      # ~/copy/src-tauri/target, ~/devel/app/plugins/x/ffi/target
@@ -254,6 +255,9 @@ def reclaim(a, path, now, nbytes, rm):
     if a.get("cls") == SWEEP_CLS:
         from watchdog.disk_guard_cargo_sweep import sweep_profile
         return sweep_profile(path, now)
+    if a.get("cls") == OFFBOX_CLS:
+        from watchdog.disk_guard_offbox import reclaim as reclaim_offbox
+        return reclaim_offbox(path, now, rm)
     with reclaim_guard(a["cls"], path, now) as allowed:
         if not allowed:
             return -1
@@ -311,6 +315,12 @@ def discover_idle_incremental(home=None, now=None, live_fn=None):
         rows += [{"cls": INCREMENTAL_CLS, "path": d, "bytes": size, "reason": None}
                  for d, size in largest]
     return rows
+
+
+def plan_offbox(home, now, level, norm_action):
+    """#1436 — off-box build leftovers in ``~/tmp`` (leaf ``disk_guard_offbox``)."""
+    from watchdog.disk_guard_offbox import plan
+    return plan(home, now, level, norm_action)
 
 
 def plan_idle_incremental(home, now, level, norm_action):
