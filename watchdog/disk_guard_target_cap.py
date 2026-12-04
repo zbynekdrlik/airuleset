@@ -167,7 +167,7 @@ def _source_id(json_path):
             return None
         data = json.loads(os.read(fd, st.st_size + 1).decode("utf-8", "replace"))
         return str(data.get("path")) if isinstance(data, dict) else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):      # RecursionError: nested JSON
         return None
     finally:
         os.close(fd)

@@ -68,7 +68,7 @@ def _rustc_info_is_cargos(target):
         if not stat.S_ISREG(st.st_mode) or st.st_size > (1 << 20):
             return False
         data = json.loads(os.read(fd, st.st_size + 1).decode("utf-8", "replace"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):      # RecursionError: nested JSON
         return False
     finally:
         os.close(fd)
@@ -78,16 +78,26 @@ def _rustc_info_is_cargos(target):
 
 def _has_profile_lock(target):
     """A regular ``<profile>/.cargo-lock`` or ``<triple>/<profile>/.cargo-lock``: Cargo's
-    own lock beside its output, the proof ``profile_children`` uses too."""
+    own lock beside its output (``_is_profile_dir``). An unreadable dir is skipped, so
+    the answer never depends on the listing order; an unreadable target is no proof."""
     try:
-        for first in _subdirs(target):
-            for parent in [first] + _subdirs(first):
-                lock = os.path.join(parent, ".cargo-lock")
-                if os.path.isfile(lock) and not os.path.islink(lock):
-                    return True
+        firsts = _subdirs(target)
     except OSError:
         return False
+    for first in firsts:
+        if _is_profile_dir(first):
+            return True
+        try:
+            if any(_is_profile_dir(p) for p in _subdirs(first)):
+                return True
+        except OSError:
+            continue
     return False
+
+
+def _is_profile_dir(parent):
+    lock = os.path.join(parent, ".cargo-lock")
+    return os.path.isfile(lock) and not os.path.islink(lock)
 
 
 def _cargo_targets(home):
@@ -169,8 +179,7 @@ def profile_children(target, name):
     for first in _subdirs(target):
         for parent in [first] + _subdirs(first):
             path = os.path.join(parent, name)
-            if (os.path.isdir(path) and not os.path.islink(path)
-                    and os.path.isfile(os.path.join(parent, ".cargo-lock"))):
+            if os.path.isdir(path) and not os.path.islink(path) and _is_profile_dir(parent):
                 found.append(path)
     return sorted(found)
 
