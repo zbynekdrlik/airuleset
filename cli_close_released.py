@@ -177,11 +177,20 @@ def owed_rows(root):
     full-authority box (gk, #1435: the slice listing is empty there),
     `slice-quals` on a stream box."""
     cli = [sys.executable, str(REPO / "airuleset.py")]
-    auth = subprocess.run(cli + ["authority"], cwd=root, capture_output=True, text=True,
-                          timeout=60)
-    quals = "core-quals" if (auth.stdout or "").strip() == "full" else "slice-quals"
-    r = subprocess.run(cli + [quals, "--list-owed"], cwd=root, capture_output=True,
-                       text=True, timeout=180)
+    try:
+        auth = subprocess.run(cli + ["authority"], cwd=root, capture_output=True,
+                              text=True, timeout=60)
+        level = (auth.stdout or "").strip() if auth.returncode == 0 else ""
+        if not level:   # never guess the listing: a wrong one owes the wrong rows
+            print("close-released: authority unreadable (rc %s), nothing owed"
+                  % auth.returncode, file=sys.stderr)
+            return []
+        quals = "core-quals" if level == "full" else "slice-quals"
+        r = subprocess.run(cli + [quals, "--list-owed"], cwd=root, capture_output=True,
+                           text=True, timeout=180)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print("close-released: owed listing failed: %s" % type(exc).__name__, file=sys.stderr)
+        return []
     return parse_owed(r.stdout) if r.returncode == 0 else []
 
 
