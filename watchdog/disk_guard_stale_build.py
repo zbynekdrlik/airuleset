@@ -54,26 +54,31 @@ def _has_cargo_tag(target):
         return False
 
 
-def _rustc_info_is_cargos(target):
-    """``.rustc_info.json`` is Cargo's rustc cache: a regular file holding a JSON object
-    with an integer ``rustc_fingerprint``. Read with O_NOATIME, never through a symlink
-    and never blocking on a FIFO."""
+def read_small_json(path):
+    """The JSON value of a small regular file, or None. Read with O_NOATIME (reading
+    never makes a stale Cargo unit look used; a file this account does not own gives
+    EPERM, so None), never through a symlink, never blocking on a FIFO, <= 1 MiB."""
     try:
-        fd = os.open(os.path.join(target, ".rustc_info.json"),
-                     os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | getattr(os, "O_NOATIME", 0))
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+                     | getattr(os, "O_NOATIME", 0))
     except OSError:
-        return False
+        return None
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_size > (1 << 20):
-            return False
-        data = json.loads(os.read(fd, st.st_size + 1).decode("utf-8", "replace"))
+            return None
+        return json.loads(os.read(fd, st.st_size + 1).decode("utf-8", "replace"))
     except (OSError, ValueError, RecursionError):      # RecursionError: nested JSON
-        return False
+        return None
     finally:
         os.close(fd)
-    fp = data.get("rustc_fingerprint") if isinstance(data, dict) else None
-    return type(fp) is int
+
+
+def _rustc_info_is_cargos(target):
+    """``.rustc_info.json`` is Cargo's rustc cache: a JSON object with an integer
+    ``rustc_fingerprint``. An unreadable or unowned file is no proof."""
+    data = read_small_json(os.path.join(target, ".rustc_info.json"))
+    return isinstance(data, dict) and type(data.get("rustc_fingerprint")) is int
 
 
 def _has_profile_lock(target):
@@ -96,8 +101,10 @@ def _has_profile_lock(target):
 
 
 def _is_profile_dir(parent):
-    lock = os.path.join(parent, ".cargo-lock")
-    return os.path.isfile(lock) and not os.path.islink(lock)
+    try:
+        return stat.S_ISREG(os.lstat(os.path.join(parent, ".cargo-lock")).st_mode)
+    except OSError:
+        return False
 
 
 def _cargo_targets(home):

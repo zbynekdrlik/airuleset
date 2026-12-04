@@ -114,11 +114,26 @@ class TestUntaggedTarget(unittest.TestCase):
         d = _untagged(Path(self.home) / "app", profile="z-triple/release")
         locked = d / "a-unreadable"
         locked.mkdir()
-        locked.chmod(0)
-        self.addCleanup(locked.chmod, 0o755)
         real = sb._subdirs
-        with mock.patch.object(sb, "_subdirs", side_effect=lambda p: sorted(real(p))):
+
+        def listing(p):     # listed first, and unreadable whatever the uid
+            if p == str(locked):
+                raise PermissionError(13, "denied", p)
+            return sorted(real(p))
+        with mock.patch.object(sb, "_subdirs", side_effect=listing):
             self.assertEqual(self.found(), [str(d)])
+
+    def test_a_symlinked_profile_lock_proves_no_profile_child(self):
+        d = _untagged(Path(self.home) / "app", lock=False)
+        (d / "debug" / "incremental").mkdir()
+        other = Path(self.home) / "lockfile"
+        other.write_bytes(b"")
+        os.symlink(other, d / "debug" / ".cargo-lock")
+        self.assertEqual(sb.profile_children(str(d), "incremental"), [])
+        os.unlink(d / "debug" / ".cargo-lock")
+        (d / "debug" / ".cargo-lock").write_bytes(b"")
+        self.assertEqual(sb.profile_children(str(d), "incremental"),
+                         [str(d / "debug" / "incremental")])
 
     def test_a_deeply_nested_fingerprint_json_gives_no_source_id(self):
         fp = Path(self.home) / "lib-x.json"
