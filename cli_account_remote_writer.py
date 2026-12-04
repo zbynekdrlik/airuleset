@@ -1,7 +1,9 @@
 """Declared remote config writers of a project account (#1348, owner 4.12.2026).
 
 ``SERVICE_ACCOUNTS[acct]["remote_writers"]`` lets ONE outside ssh key read and
-write ONE declared file of the account, through a forced command (validated in
+write ONE declared file of the account and run nothing else, through a forced
+command (what the file says is the key holder's: an MCP config can name a
+stdio server the account's Claude starts) (validated in
 ``cli_account_policy.validate_remote_writers``). First user: remoteos-mcp's
 ``sync-configs`` (newlevel@dev1) writes ``~/.claude/mcp-configs/pz-server.mcp.json``
 on pz-server@subdev.
@@ -27,6 +29,8 @@ refuses it even if an old key line survived. Stdlib only.
 import hashlib
 import os
 import re
+
+import cli_account_hardening as hardening
 
 REPO_DIR = os.path.dirname(os.path.abspath(__file__))
 WRAPPER_SOURCE = os.path.join(REPO_DIR, "remote_config_writer.py")
@@ -62,24 +66,6 @@ def key_lines(account, spec):
     """The forced-command authorized_keys line of every declared writer."""
     return ['restrict,command="%s %s" %s' % (WRAPPER_PATH, account, w["key"])
             for w in spec.get("remote_writers") or []]
-
-
-def _file_check(paths):
-    """#1308 shape: each path and every ancestor root-owned, not
-    group/other-writable, never a symlink."""
-    return (
-        "for P in %s; do\n"
-        '    D="$P"\n'
-        "    while :; do\n"
-        '        if [ -L "$D" ]; then echo "ERROR: $D (remote writer) is a symlink" >&2; exit 1; fi\n'
-        "        case \"$(stat -L -c '%%U %%A' \"$D\")\" in\n"
-        '            "root "?????-??-?) ;;\n'
-        '            *) echo "ERROR: $D (remote writer) is not root-owned + non-group/other-writable" >&2; exit 1 ;;\n'
-        "        esac\n"
-        '        [ "$D" = / ] && break\n'
-        '        D=$(dirname "$D")\n'
-        "    done\n"
-        "done\n" % " ".join(paths))
 
 
 def _install_file(text, dest, mode, digest):
@@ -121,10 +107,11 @@ def render_step(account, spec, writer_accounts, root=""):
             '    [ -d "$D" ] || install -d -m 0755 "$D"\n'
             '    chown root:root "$D"\n'
             "done\n" % (lib, conf_dir))
+    out += hardening.render_root_path_check([lib, conf_dir], "remote writer")   # before any install
     out += _install_file(fileops_source(), targets[1], "0644", FILEOPS_SHA256)
     out += _install_file(wrapper, targets[0], "0755",
                          hashlib.sha256(wrapper.encode("utf-8")).hexdigest())
     out += _install_file(conf, targets[2], "0644",
                          hashlib.sha256(conf.encode("utf-8")).hexdigest())
-    out += _file_check(targets)
+    out += hardening.render_root_path_check(targets, "remote writer")
     return out + 'echo "  remote writer: %d key(s) for %s"\n' % (len(writers), ", ".join(paths))

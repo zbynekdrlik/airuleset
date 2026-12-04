@@ -1,9 +1,12 @@
 #!/usr/bin/python3 -I
 """Forced command of a declared remote config writer (#1348).
 
-A project account may let ONE outside key read and write ONE declared file,
-nothing else (``SERVICE_ACCOUNTS[acct]["remote_writers"]``, owner 4.12.2026:
-remoteos-mcp may sync pz-server's MCP config). The root bootstrap installs
+A project account may let ONE outside key read and write ONE declared file
+and run nothing else (``SERVICE_ACCOUNTS[acct]["remote_writers"]``, owner
+4.12.2026: remoteos-mcp may sync pz-server's MCP config). What the file holds
+is the key holder's: an MCP config can name a stdio server the account's
+Claude then starts, so a write is as strong as the key holder's say over that
+config, and a read returns every token in it (#1348 review round 1). The root bootstrap installs
 this file root-owned at ``/usr/local/lib/airuleset/remote-config-writer`` and
 renders the key as ``restrict,command="<this> <account>"``; the allowed paths
 are in the root-owned ``/etc/airuleset/remote-writers/<account>``.
@@ -32,7 +35,8 @@ PYTHON = "/usr/bin/python3"
 EXIT_REFUSED = 2
 
 _DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-_LENGTH_RE = re.compile(r"[0-9]{1,10}")
+_LENGTH_RE = re.compile(r"[0-9]{1,7}")
+MAX_LENGTH = 1 << 20   # an MCP config is a few KiB; fileops keeps a backup per write
 
 
 class Refused(Exception):
@@ -79,10 +83,10 @@ def parse(command):
         if len(op) == 2 and op[0] == "read":
             return op
         if (len(op) == 4 and op[0] == "write" and _DATE_RE.fullmatch(op[2])
-                and _LENGTH_RE.fullmatch(op[3])):
+                and _LENGTH_RE.fullmatch(op[3]) and int(op[3]) <= MAX_LENGTH):
             return op
-    raise Refused("only `read <path>` and `write <path> <YYYY-MM-DD> <length>` "
-                  "of the declared file are allowed")
+    raise Refused("only `read <path>` and `write <path> <YYYY-MM-DD> <length <= %d>` "
+                  "of the declared file are allowed" % MAX_LENGTH)
 
 
 def check_path(path, allowed, home):
@@ -104,12 +108,15 @@ def main(argv, env):
             raise Refused("runs as %s, declared for %s" % (current_user(), account))
         op = parse(env.get("SSH_ORIGINAL_COMMAND"))
         check_path(op[1], allowed_paths(account), home_of_current_user())
-    except Refused as exc:
-        _log(syslog.LOG_WARNING, "refused: %s" % exc)
-        sys.stderr.write("remote-config-writer: refused: %s\n" % exc)
+        _log(syslog.LOG_INFO, "allowed: %s" % " ".join(op))
+        os.execv(PYTHON, [PYTHON, "-I", FILEOPS, *op])
+    except (Refused, OSError, ValueError, KeyError) as exc:
+        # Refused is the contract; the others (an unreadable conf, a missing
+        # passwd entry, a missing fileops) fail the same way, never a traceback
+        why = str(exc) if isinstance(exc, Refused) else "%s: %s" % (type(exc).__name__, exc)
+        _log(syslog.LOG_WARNING, "refused: %s" % why)
+        sys.stderr.write("remote-config-writer: refused: %s\n" % why)
         return EXIT_REFUSED
-    _log(syslog.LOG_INFO, "allowed: %s" % " ".join(op))
-    os.execv(PYTHON, [PYTHON, "-I", FILEOPS, *op])
     return EXIT_REFUSED   # not reached: execv replaces the process or raises
 
 

@@ -11,8 +11,8 @@ use the gk-side key), so this command is the sanctioned path.
 
 The script is rendered (and validated) BEFORE any ssh, so a refused
 declaration contacts no box. It is the remote command itself (`bash -c
-<quoted>`, like the disk-guard leg; ~27 KB, far under the 128 KiB argument
-limit) and stdin is closed: with `bash -s` a step that reads stdin (`runuser
+<quoted>`, like the disk-guard leg; ~42 KB quoted with the #1348 remote
+writer, test-locked under the 128 KiB argument limit) and stdin is closed: with `bash -s` a step that reads stdin (`runuser
 -l`, apt under `npx … --with-deps`) would eat the rest of the script and bash
 could exit 0 with the read-back never run. A host with no root route (the
 controller, whose accounts bootstrap locally) is refused with the
