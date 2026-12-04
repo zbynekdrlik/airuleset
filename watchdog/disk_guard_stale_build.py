@@ -17,7 +17,9 @@ Stdlib only at module level; shared helpers are deferred imports.
 import contextlib
 import fcntl
 import glob
+import json
 import os
+import stat
 
 CLS = "stale-build"
 INCREMENTAL_CLS = "build-incremental"
@@ -32,16 +34,60 @@ _TAG_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55"
 
 
 def _is_cargo_target(path):
-    """CACHEDIR.TAG is a generic convention, so Cargo's own marker must sit beside it."""
+    """CACHEDIR.TAG is a generic convention, so Cargo's own marker must sit beside it.
+    Cargo writes the tag only when IT creates the root, so a root a script made first
+    (``mkdir -p target/release``, dev2 presenter, #1436: 62 G no rung saw) carries
+    none: there Cargo's rustc cache plus a profile's own ``.cargo-lock`` prove it."""
     if os.path.basename(path) != "target":
         return False
     if not os.path.isfile(os.path.join(path, ".rustc_info.json")):
         return False
+    return _has_cargo_tag(path) or (_rustc_info_is_cargos(path) and _has_profile_lock(path))
+
+
+def _has_cargo_tag(target):
+    """An unreadable or missing tag is simply no tag: the other proof decides."""
     try:
-        with open(os.path.join(path, "CACHEDIR.TAG"), encoding="utf-8", errors="replace") as f:
+        with open(os.path.join(target, "CACHEDIR.TAG"), encoding="utf-8", errors="replace") as f:
             return f.readline().strip() == _TAG_SIGNATURE
     except OSError:
         return False
+
+
+def _rustc_info_is_cargos(target):
+    """``.rustc_info.json`` is Cargo's rustc cache: a regular file holding a JSON object
+    with an integer ``rustc_fingerprint``. Read with O_NOATIME, never through a symlink
+    and never blocking on a FIFO."""
+    try:
+        fd = os.open(os.path.join(target, ".rustc_info.json"),
+                     os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | getattr(os, "O_NOATIME", 0))
+    except OSError:
+        return False
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > (1 << 20):
+            return False
+        data = json.loads(os.read(fd, st.st_size + 1).decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        return False
+    finally:
+        os.close(fd)
+    fp = data.get("rustc_fingerprint") if isinstance(data, dict) else None
+    return type(fp) is int
+
+
+def _has_profile_lock(target):
+    """A regular ``<profile>/.cargo-lock`` or ``<triple>/<profile>/.cargo-lock``: Cargo's
+    own lock beside its output, the proof ``profile_children`` uses too."""
+    try:
+        for first in _subdirs(target):
+            for parent in [first] + _subdirs(first):
+                lock = os.path.join(parent, ".cargo-lock")
+                if os.path.isfile(lock) and not os.path.islink(lock):
+                    return True
+    except OSError:
+        return False
+    return False
 
 
 def _cargo_targets(home):
