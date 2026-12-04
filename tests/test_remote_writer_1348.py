@@ -315,6 +315,9 @@ class TestRootStep(unittest.TestCase):
                                  'chmod 0777 "%(root)s/usr/local/lib/airuleset"\n')
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("not root-owned", r.stderr)
+        # the directories are checked BEFORE anything is installed in them
+        self.assertFalse(os.path.exists(_root + rw.FILEOPS_PATH))
+        self.assertFalse(os.path.exists(_root + rw.WRAPPER_PATH))
 
     def test_a_symlinked_file_fails(self):
         def swap(step, root):
