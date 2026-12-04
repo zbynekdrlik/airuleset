@@ -11776,15 +11776,20 @@ class TestRemoteHosts(TestCase):
     def test_every_subdev_account_pins_the_gatekeeper_identity(self):
         # #1306 (replaces the montalu1..8 default-key shape locks): the
         # montalu family was the ONLY default-key subdev shape; with it
-        # deleted, every subdev target must pin gatekeeper_access, so no
-        # default-key push can land a fail2ban strike.
+        # deleted, every subdev target must pin an identity, so no
+        # default-key push can land a fail2ban strike. Streams pin
+        # gatekeeper_access; a #1348/#1432 project account pins the push
+        # key its root bootstrap installs (like every project account).
+        import cli_account_bootstrap
         subdev = [r for r in airuleset.REMOTE_HOSTS
                   if r["host"] == "100.118.174.27"]
         self.assertTrue(subdev)
         for r in subdev:
             self.assertFalse(r["user"].startswith("montalu"), r["name"])
-            self.assertEqual(r.get("identity"),
-                             "~/.secrets/gatekeeper_access_ed25519", r["name"])
+            want = ("~/.secrets/airuleset_push_ed25519"
+                    if r["user"] in cli_account_bootstrap.SERVICE_ACCOUNTS
+                    else "~/.secrets/gatekeeper_access_ed25519")
+            self.assertEqual(r.get("identity"), want, r["name"])
 
     def test_simap_subdev_target_shape(self):
         # simap1 (was simap, airuleset#143; renamed in-place #537, live

@@ -464,17 +464,25 @@ SERVICE_ACCOUNTS = {
     },
     # #1348 (owner 17.11., remoteos-mcp#105): the Slovnormal projects leave `newlevel`. pz-server
     # is notes + PC setup scripts that may carry credentials: repo-less, App token issues-only.
+    # Owner 4.12.: on subdev, never dev1 (the owner's private dev server).
     "pz-server": {
-        "host": "dev1", "sudo": False, "secrets": [], "repo_less": True, "github_app": True,
+        "host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True,
         "project_dir": "devel/pz-server", "tmux_session": "pz-server",
         "webterm_sessions": {h: {"preferred": "pz-server", "start_dir_chain": ["devel/pz-server"]} for h in ("zbynek", "marek")},
     },
     "pz-forecast": {
-        "host": "dev1", "sudo": False, "secrets": [],
+        "host": "subdev", "sudo": False, "secrets": [],
         "repo": "zbynekdrlik/pz_forecast", "github_app": True, "repo_secrets": [],
         "project_dir": "devel/pz_forecast", "tmux_session": "pz-forecast",
         "webterm_sessions": {h: {"preferred": "pz-forecast", "start_dir_chain": ["devel/pz_forecast"]} for h in ("zbynek", "marek")},
     },
+    # #1432 (owner 4.12.): Slovnormal store manager / CEO. Claude works in Odoo through the
+    # Slovnormal Odoo MCP under the person's own Odoo user. No repo, sudo or secrets; the App
+    # tokens are issues-only. Tabs (patrik lane, david lane, owner) ride the pending->live flip.
+    "sn-patrik": {"host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True,
+                  "project_dir": "devel/sn-patrik", "tmux_session": "sn-patrik"},
+    "sn-david": {"host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True,
+                 "project_dir": "devel/sn-david", "tmux_session": "sn-david"},
     "iemmixer": {
         "host": "dev1",
         "sudo": False,
