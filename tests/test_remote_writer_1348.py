@@ -33,7 +33,7 @@ ME = pwd.getpwuid(os.getuid()).pw_name
 FAKE_FILEOPS = '''import json, os, sys
 data = sys.stdin.buffer.read()
 with open(os.environ["RECORD"], "w") as f:
-    json.dump({"argv": sys.argv[1:], "stdin": len(data)}, f)
+    json.dump({"argv": sys.argv[1:], "stdin": len(data), "isolated": sys.flags.isolated}, f)
 '''
 
 
@@ -71,11 +71,11 @@ class _Wrapper:
         self.record = os.path.join(self.dir, "record.json")
         self.mark = os.path.join(self.dir, "sent-source-ran")
 
-    def run(self, command, account=ME, stdin=b""):
+    def run(self, command, account=ME, stdin=b"", extra=()):
         env = {"PATH": os.environ["PATH"], "RECORD": self.record, "MARK": self.mark}
         if command is not None:
             env["SSH_ORIGINAL_COMMAND"] = command
-        return subprocess.run([sys.executable, "-I", self.path, account], input=stdin,
+        return subprocess.run([sys.executable, "-I", self.path, account, *extra], input=stdin,
                               env=env, capture_output=True, timeout=30)
 
     def ran(self):
@@ -95,14 +95,14 @@ class TestWrapperAccepts(unittest.TestCase):
         w = _Wrapper(self)
         r = w.run(_cmd("read", PATH))
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(w.ran(), {"argv": ["read", PATH], "stdin": 0})
+        self.assertEqual(w.ran(), {"argv": ["read", PATH], "stdin": 0, "isolated": 1})
         self.assertFalse(os.path.exists(w.mark), "the source sent over ssh ran")
 
     def test_write_passes_stdin_through(self):
         w = _Wrapper(self)
         r = w.run(_cmd("write", PATH, "2026-12-04", "5"), stdin=b"hello")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(w.ran(), {"argv": ["write", PATH, "2026-12-04", "5"], "stdin": 5})
+        self.assertEqual(w.ran(), {"argv": ["write", PATH, "2026-12-04", "5"], "stdin": 5, "isolated": 1})
         self.assertFalse(os.path.exists(w.mark))
 
 
@@ -136,7 +136,8 @@ class TestWrapperRefuses(unittest.TestCase):
     def test_bad_tag_or_length(self):
         for tag, n in (("2026-1-04", "1"), ("2026-12-04x", "1"), ("../x", "1"),
                        ("٢٠٢٦-12-04", "1"), ("2026-12-04", "-1"),
-                       ("2026-12-04", "1e3"), ("2026-12-04", "12345678901"), ("2026-12-04", "")):
+                       ("2026-12-04", "1e3"), ("2026-12-04", "12345678901"), ("2026-12-04", ""),
+                       ("2026-12-04", str((1 << 20) + 1))):   # review round 1: the size cap
             self._refused(_cmd("write", PATH, tag, n))
 
     def test_other_interpreters_ops_and_shells(self):
@@ -162,7 +163,33 @@ class TestWrapperRefuses(unittest.TestCase):
 
     def test_conf_writable_by_others_or_not_root(self):
         self._refused(_cmd("read", PATH), conf_mode=0o666)
+        self._refused(_cmd("read", PATH), conf_mode=0o664)   # group-writable alone
         self._refused(_cmd("read", PATH), conf_owner_root=False)
+
+    def test_an_extra_wrapper_arg(self):
+        w = _Wrapper(self)
+        r = w.run(_cmd("read", PATH), extra=("x",))
+        self.assertEqual(r.returncode, 2)
+        self.assertIsNone(w.ran())
+
+    def test_failures_exit_2_without_a_traceback(self):
+        # review round 1: a missing fileops (OSError from execv) and an
+        # unreadable conf are refusals too, never a traceback to the client
+        w2 = _Wrapper(self)
+        with open(w2.path) as f:
+            src = f.read()
+        with open(w2.path, "w") as f:
+            f.write(src.replace("PYTHON = %r" % sys.executable, "PYTHON = %r" % os.path.join(w2.dir, "nope")))
+        r = w2.run(_cmd("read", PATH))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn(b"refused: FileNotFoundError", r.stderr)
+        self.assertNotIn(b"Traceback", r.stderr)
+        conf = os.path.join(w2.dir, "conf", ME)
+        with open(conf, "wb") as f:
+            f.write(b"\xff\xfe\n")
+        r = w2.run(_cmd("read", PATH))
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertNotIn(b"Traceback", r.stderr)
 
     def test_symlink_on_the_way(self):
         w = _Wrapper(self)
@@ -292,8 +319,8 @@ class TestRootStep(unittest.TestCase):
     def test_a_symlinked_file_fails(self):
         def swap(step, root):
             w = root + rw.WRAPPER_PATH
-            return step.replace("for P in ", 'mv "%s" "%s.real"; ln -s "%s.real" "%s"\nfor P in '
-                                % (w, w, w, w), 1)
+            head, tail = step.rsplit("for P in ", 1)   # the post-install file check
+            return head + 'mv "%s" "%s.real"; ln -s "%s.real" "%s"\nfor P in ' % (w, w, w, w) + tail
         _root, r = self._run(tamper=swap)
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("is a symlink", r.stderr)
@@ -307,6 +334,23 @@ class TestRootStep(unittest.TestCase):
         self.assertIn("none declared", r.stdout)
         self.assertFalse(os.path.exists(root + rw.CONF_DIR + "/pz-forecast"))
         self.assertFalse(os.path.exists(root + rw.WRAPPER_PATH))
+
+    def test_a_symlink_in_the_conf_dir_is_kept(self):
+        pre = ('mkdir -p "%(root)s/etc/airuleset/remote-writers"; echo x > "%(root)s/target"; '
+               'ln -s "%(root)s/target" "%(root)s/etc/airuleset/remote-writers/other"\n')
+        root, r = self._run(account="sn-david", pre=pre)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.islink(root + rw.CONF_DIR + "/other"))
+
+    def test_every_root_script_fits_one_ssh_argument(self):
+        # review round 1: --apply sends `bash -c <quoted>` as ONE argument
+        import cli_account_root_apply as apply
+        route = {"identity": "~/.ssh/x", "user": "root", "host": "h", "sudo": True}
+        for a in bootstrap.SERVICE_ACCOUNTS:
+            if bootstrap.validate_account(a, bootstrap.SERVICE_ACCOUNTS[a]):
+                continue
+            remote = apply._ssh_argv(route, bootstrap.render_root_bootstrap(a))[-1]
+            self.assertLess(len(remote.encode()), 131072, a)
 
     def test_the_bootstrap_carries_the_step_before_the_keys(self):
         s = bootstrap.render_root_bootstrap("pz-server")
