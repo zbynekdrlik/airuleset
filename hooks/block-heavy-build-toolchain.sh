@@ -53,13 +53,14 @@ CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null ||
 [ -z "$CMD" ] && exit 0
 
 RC=0
-REASON=$(python3 - "$CMD" 2>/dev/null <<'PYEOF'
+REASON=$(python3 - "$CMD" "$CLASS" 2>/dev/null <<'PYEOF'
 import os
 import re
 import shlex
 import sys
 
 text = sys.argv[1]
+BOX_CLASS = sys.argv[2] if len(sys.argv) > 2 else ""
 
 BYPASS = "airuleset:heavy-build-ok"
 
@@ -263,6 +264,65 @@ def _is_docker_odoo(tk):
     return False
 
 
+# #1429: the JS/TS build + test toolchain and local odoo test runs, blocked ONLY
+# on a shared-stream box (subdev runs Claude sessions, not builds; owner 3.12.).
+JS_TOOLS = {"jest", "tsc", "eslint", "vitest"}
+STREAM_BUILD_BASENAMES = JS_TOOLS | {"odoo-bin"}
+NPM_BUILD_SUBS = {"ci", "install", "i", "add", "test", "t", "tst"}
+NPM_BUILD_SCRIPTS = {"test", "build", "lint", "typecheck", "type-check", "tsc",
+                     "test:ci", "test:unit", "e2e", "check"}
+NPX_SKIP_VALUE = {"-p", "--package", "-c", "--call"}
+
+
+def _first_positional(rest, skip_value=frozenset()):
+    i = 0
+    while i < len(rest):
+        t = rest[i]
+        if t in skip_value:
+            i += 2
+            continue
+        if t.startswith("-"):
+            i += 1
+            continue
+        return i, t
+    return None, None
+
+
+def _is_stream_build(tk):
+    """True if tk runs the JS/TS build/test toolchain or a local odoo test run."""
+    if not tk:
+        return False
+    base = os.path.basename(tk[0])
+    rest = tk[1:]
+    if base in STREAM_BUILD_BASENAMES:
+        return True
+    if base in ("npx", "bunx"):
+        i, tool = _first_positional(rest, NPX_SKIP_VALUE)
+        if tool is None:
+            return False
+        tool = tool.split("@", 1)[0] if not tool.startswith("@") else tool
+        if tool in JS_TOOLS:
+            return True
+        return tool == "expo" and i + 1 < len(rest) and rest[i + 1] == "export"
+    if base in ("npm", "pnpm", "yarn"):
+        if "-g" in rest or "--global" in rest or "--location=global" in rest:
+            return False
+        i, sub = _first_positional(rest)
+        if sub is None:
+            return base == "yarn"   # bare `yarn` installs
+        if sub in NPM_BUILD_SUBS:
+            return True
+        if sub in ("run", "run-script"):
+            _, script = _first_positional(rest[i + 1:])
+            return script in NPM_BUILD_SCRIPTS
+        if base in ("yarn", "pnpm") and sub in NPM_BUILD_SCRIPTS:
+            return True
+        if base == "pnpm" and sub == "exec":
+            _, tool = _first_positional(rest[i + 1:])
+            return tool in JS_TOOLS
+    return False
+
+
 def cmd_is_heavy_build(tk):
     """tk is one command's tokens (prefix already stripped). Return a REASON
     string ("" = allow, "heavy-build" = a JVM/Android/VM toolchain, "docker-odoo"
@@ -282,6 +342,8 @@ def cmd_is_heavy_build(tk):
         return "heavy-build"
     if _is_docker_odoo(tk):
         return "docker-odoo"
+    if BOX_CLASS == "shared-stream" and _is_stream_build(tk):
+        return "stream-build"
     return ""
 
 
@@ -344,6 +406,25 @@ PYEOF
 ) || RC=$?
 
 [ "$RC" -eq 2 ] || exit 0
+
+if printf '%s' "$REASON" | grep -q "stream-build"; then
+    cat >&2 <<'MSG'
+BLOCKED: a JS/TS build or test run (jest / tsc / eslint / vitest / npm ci /
+npm install / npm test / npm run build|lint|typecheck / expo export) or a local
+odoo test run on the SHARED-STREAM box (#1429). subdev runs Claude sessions,
+not builds: one stream's jest + tsc took 1.5 cores for 22 days and stalled every
+other session (owner 3.12.: "subdevs su na beh claude a nie na buildovanie").
+
+Do this instead:
+
+  • Run it on dev2 (the build lane), or let CI run it on the PR.
+  • odoo-erp frontline: `.claude/rules/frontline-offbox-verification.md`.
+
+Genuine one-off exception: append `# airuleset:heavy-build-ok <reason>` to the
+offending command as a trailing COMMENT.
+MSG
+    exit 2
+fi
 
 if printf '%s' "$REASON" | grep -q "docker-odoo"; then
     cat >&2 <<'MSG'

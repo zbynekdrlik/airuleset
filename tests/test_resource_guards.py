@@ -55,7 +55,7 @@ class TestDropInRendering(unittest.TestCase):
         # DELIBERATELY absent in #775 (the collapse was memory thrash, not CPU),
         # but the owner's live incident (david3 test at 98% CPU, owner can't
         # scroll) showed the CPU gap is real.
-        self.assertIn("CPUQuota=600%", d)   # #1321: 6 of 8 cores
+        self.assertIn("CPUQuota=400%", d)   # #1429: 4 of 8 cores
         # percentages, never absolute bytes (survive a box resize).
         self.assertNotIn("MemoryMax=18G", d)
 
@@ -145,15 +145,15 @@ class TestApplyScript(unittest.TestCase):
         # #922: the live-apply loop must set CPUWeight + CPUQuota alongside
         # the existing MemoryHigh/MemoryMax/TasksMax.
         self.assertIn("CPUWeight=30", self.s)
-        self.assertIn("CPUQuota=600%", self.s)
+        self.assertIn("CPUQuota=400%", self.s)
 
     def test_read_back_verify_checks_cpu_weight_and_quota(self):
         # #922: the read-back verify must check CPUWeight AND CPUQuotaPerSecUSec.
         self.assertIn("-p CPUWeight", self.s)
         self.assertIn("-p CPUQuotaPerSecUSec", self.s)
-        # The verify checks CPUWeight == 30 and CPUQuotaPerSecUSec == 6s (#1321).
+        # The verify checks CPUWeight == 30 and CPUQuotaPerSecUSec == 4s (#1429).
         self.assertIn('cpuw" != "30"', self.s)
-        self.assertIn('cpuq" != "6s"', self.s)
+        self.assertIn('cpuq" != "4s"', self.s)
 
     def test_swap_verify_only_on_non_shared_stream(self):
         """#925-C: non-shared-stream path retains verify-only swap check."""

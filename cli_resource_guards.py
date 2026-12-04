@@ -102,7 +102,7 @@ CPU_WEIGHT = 30
 # DELIBERATELY absent in #775 (the collapse was memory thrash, not CPU),
 # but the owner's live incident (david3 test at 98% CPU, owner can't
 # scroll) showed the CPU gap is real.
-CPU_QUOTA_PCT = 600   # #1321: 6 of 8 cores (300 % throttled david3 for days)
+CPU_QUOTA_PCT = 400   # #1429: 4 of 8 cores once builds are blocked (#1321 had 600; 300 % throttled david3)
 OOM_SCORE_ADJUST = -900
 MEMORY_MIN = "128M"
 VM_SWAPPINESS = 10
