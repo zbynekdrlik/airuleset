@@ -55,6 +55,7 @@ class _World:
         self.project = self.home / "devel" / "fohmixer"
         self.project.mkdir(parents=True)
         self.pane_cmd = ["bash", "-l", "-c", "sleep 60; :"]  # `; :` keeps bash (no exec)
+        self.pane_cwd = None         # 1348: None = the project dir (set in run)
         self.knobs = {"VISIBILITY": "PUBLIC", "DEFAULT_COMMAND": "", "RUFF_RC": "0",
                       "RUFF_VER": "0.16.2", "FMT_RC": "0", "CLIPPY_RC": "0",
                       "SHELL_RC": "0", "RUSTUP_HOME_OUT": "/opt/rust/rustup",
@@ -162,8 +163,9 @@ class _World:
         pane_env = {k: v for k, v in os.environ.items() if k != "RUSTUP_HOME"}
         pane_env["HOME"] = str(self.home)        # never the runner's real ~/.profile
         pane_env["FAKE_PANE_PATH"] = self.pane_env.get("PATH", "")
+        cwd = self.pane_cwd or (self.project if self.project.is_dir() else self.home)
         pane = subprocess.Popen(self.pane_cmd, env=dict(pane_env, **self.pane_env),
-                                start_new_session=True)
+                                start_new_session=True, cwd=str(cwd))
         deadline = time.monotonic() + 10         # the probe reads the pane's child
         while (self.pane_has_child and time.monotonic() < deadline
                and not Path("/proc/%d/task/%d/children" % (pane.pid, pane.pid))
