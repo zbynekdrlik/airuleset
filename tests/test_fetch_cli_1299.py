@@ -192,3 +192,30 @@ class TestDoctrinePointer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReviewRound1(Base):
+    """Main-session review of #1299 (5.12.)."""
+
+    def test_the_token_segment_is_a_plain_token(self):
+        for bad in ("https://drop-dev1.newlevel.media/s/../x.zip",
+                    "https://drop-dev1.newlevel.media/s/a%2F..%2Fb/x.zip",
+                    "https://drop-dev1.newlevel.media/s/a.b/x.zip"):
+            with self.assertRaises(cf.FetchError, msg=bad):
+                cf.validate_share_url(bad)
+
+    def test_a_download_without_length_is_capped(self):
+        with mock.patch.object(cf, "MAX_BYTES", 10):
+            with self.assertRaises(cf.FetchError):
+                self.fetch(urlopen=self.opener(FakeResp(b"x" * 50, length=None)))
+        self.assertFalse((self.uploads / "report v2.zip").exists())
+
+    def test_an_os_error_is_a_fetch_error(self):
+        with self.assertRaises(cf.FetchError):
+            self.fetch(dest=str(self.tmp / "missing-dir" / "x"),
+                       urlopen=self.opener(FakeResp(b"abc")))
+
+    def test_a_loose_token_file_is_refused(self):
+        os.chmod(self.creds, 0o644)
+        with self.assertRaises(cf.FetchError):
+            cf.load_fetch_credentials(self.creds)
