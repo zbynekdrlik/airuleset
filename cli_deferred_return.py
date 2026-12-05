@@ -18,7 +18,7 @@ import json
 import re
 import subprocess
 
-LINE_RX = re.compile(r"^\s*Deferred-until:\s*(\d{4}-\d{2}-\d{2})\b", re.M)
+LINE_RX = re.compile(r"\bDeferred-until:\s*`?(\d{4}-\d{2}-\d{2})\b")   # anywhere in a line (live shape)
 SKIP, BACK = "autopilot-skip", "needs-decision"
 
 
