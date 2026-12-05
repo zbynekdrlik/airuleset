@@ -86,7 +86,7 @@ class TestDriftLocks(unittest.TestCase):
         blob = WEBTERM_CONTROLLER_LANE_PUBKEYS["zbynek"].split()[1]
         for acct in NEW:
             forced = [k for k in bootstrap.desired_keys_for_service_account(acct)
-                      if k.startswith("restrict,")]
+                      if k.startswith("restrict,pty,")]   # #1431: the writer line is not a tab
             self.assertEqual(len(forced), 2, acct)          # + marek (owner 30.10.)
             self.assertTrue(any(blob in k for k in forced), acct)
 

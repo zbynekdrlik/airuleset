@@ -35,6 +35,11 @@ import cli_accounts as accounts  # noqa: E402
 import cli_onboard as ob  # noqa: E402
 import cli_webterm_only as wo  # noqa: E402
 
+# #1431: plus exactly remoteos-mcp@dev1's forced config writer
+_WRITER = ('restrict,command="/usr/local/lib/airuleset/remote-config-writer fohmixer" '
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGqmyWPMI9Ie0qX54VTPz73KoZZ7cNTPwQr7ulIHZHCD "
+           "remoteos-gateway-remoteos-mcp@dev1")
+
 ROOT = Path(__file__).resolve().parent.parent
 REGISTRY = ROOT / "projects-registry.json"
 
@@ -277,8 +282,9 @@ class TestFohmixerRender(unittest.TestCase):
         from cli_webterm import _remote_command
         want = _remote_command("fohmixer", start_dir_chain=["devel/fohmixer"])
         want_escaped = want.replace("\\", "\\\\").replace('"', '\\"')
+        self.assertEqual([k for k in self.keys if "remote-config-writer" in k], [_WRITER])
         for k in self.keys:
-            if not k.startswith("restrict"):
+            if not k.startswith("restrict") or k == _WRITER:
                 continue
             m = re.match(r'^restrict,pty,command="(.*)" ssh-ed25519 ', k)
             self.assertIsNotNone(m, k)
@@ -289,7 +295,7 @@ class TestFohmixerRender(unittest.TestCase):
         allowed_plain = set(wo.FLEET_PUSH_PUBKEYS) | set(OWNER_PUBKEYS)
         for k in self.keys:
             self.assertTrue(k.startswith("restrict,pty,command=")
-                            or k in allowed_plain, k)
+                            or k in allowed_plain or k == _WRITER, k)
 
     def test_render_refuses_a_declared_human_without_a_key(self):
         # a declared human whose controller key is missing makes the render
