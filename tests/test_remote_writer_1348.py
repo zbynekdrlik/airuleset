@@ -65,9 +65,11 @@ class _Wrapper:
                          ("return pwd.getpwuid(os.getuid()).pw_dir", "return %r" % self.home)):
             tc.assertEqual(src.count(old), 1, old)
             src = src.replace(old, new)
-        if conf_owner_root:   # a non-root test cannot chown: accept our own uid as "root"
-            tc.assertEqual(src.count("st.st_uid != 0"), 1)
-            src = src.replace("st.st_uid != 0", "st.st_uid != %d" % os.getuid())
+        # a test cannot chown: model "root" as our own uid, and "not root" as any
+        # other uid (CI runs this suite AS root, where the real `!= 0` passes)
+        tc.assertEqual(src.count("st.st_uid != 0"), 1)
+        root_uid = os.getuid() if conf_owner_root else os.getuid() + 1
+        src = src.replace("st.st_uid != 0", "st.st_uid != %d" % root_uid)
         self.path = os.path.join(self.dir, "wrapper.py")
         with open(self.path, "w") as f:
             f.write(src)
