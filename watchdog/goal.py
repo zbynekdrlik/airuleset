@@ -2104,6 +2104,9 @@ def _prune_goal_mark_orphans(off_state, visited_sids, now,
         off_state.pop(sid, None)
 
 
+from watchdog.goal_mark_refresh import refresh_goal_mark as _refresh_goal_mark, lane_goal_mark as _lane_goal_mark  # noqa: E402  #1435
+
+
 def _seed_or_scan_marker(tpath, off, loc, sid):
     """#517 -- resolve a session's newest `/goal` marker for dark_watch. FIRST
     SIGHT (`off is None`: state loss / fresh install / >tail-downtime) uses the
@@ -2524,42 +2527,15 @@ def goal_dark_watch(now, run=None, state=None, send_fn=None, dry_run=False,
         if _cleared:
             continue
 
-        rec = off_state.get(sid)
-        off = rec.get("off") if isinstance(rec, dict) else None
-        prior_mark = rec.get("mark") if isinstance(rec, dict) else None
-        # #675 -- DEPLOYED-BUT-INERT guard: a PRE-fix sweep advanced `off` PAST an
-        # auth-clear line the old pre-filter skipped, so the stored `mark` would
-        # stay a stale "set" forever (one_glance armed=yes — exactly the sessions
-        # #675 targets). When the persisted entry predates
-        # the current marker-parser version, force a first-sight RESEED (reverse-
-        # scan from EOF via `_seed_or_scan_marker(off=None)`) so the NEW recognizer
-        # re-reads the whole tail once. Self-healing, no operator action (#618 class).
-        if not (isinstance(rec, dict)
-                and rec.get("pv") == _GOAL_MARK_PARSER_VERSION):
-            off = None
-            prior_mark = None
         # #524 -- the transcript mtime from the PRIOR sweep. An advance is a
         # structured LIVENESS proof (the session wrote a turn) -> VETO a
         # death-confirmation run: never report a loop that is alive as lost.
+        # #675 / #1435 -- the marker read+persist is the shared helper.
+        rec, _seedlog = _refresh_goal_mark(off_state, sid, tpath, tmtime, loc)
         prior_tmtime = rec.get("tmtime") if isinstance(rec, dict) else None
-        new_off, new_mark, _seedlog = _seed_or_scan_marker(tpath, off, loc, sid)
         if _seedlog:
             logs.append(_seedlog)   # #517 -- deduped-per-sid unknown-past-cap
-        # `scan_goal_markers`'s incremental contract means a sweep that
-        # produced no NEW appended lines legitimately returns `None` even
-        # when the transcript's real newest marker is still the one an
-        # EARLIER sweep already found -- CC writes a `Goal set:` marker
-        # ONCE, at arm time, never again while the loop keeps (silently)
-        # dying, so a caller re-deriving "still armed per transcript" on
-        # every sweep from ONLY the incremental delta would see the marker
-        # exactly once and then lose it forever. Persist the last KNOWN
-        # marker across sweeps and fall back to it whenever this sweep's
-        # own delta is empty -- the offset still only ever advances, so the
-        # cost stays the same one-small-read-per-sweep this function's own
-        # docstring promises.
-        mark = new_mark if new_mark is not None else prior_mark
-        off_state[sid] = {"off": new_off, "mark": mark, "tmtime": tmtime,
-                          "pv": _GOAL_MARK_PARSER_VERSION}   # #675 reseed stamp
+        mark = off_state[sid]["mark"]
         if _dark_watch_window_skip(logs, sid, cwd, loc, seen_state, pinged_state, confirm_state):
             continue   # #1163 steer=watch: a dark goal is that window's normal state
 
@@ -3436,6 +3412,7 @@ def goal_lane_sweep(now, run=None, dry_run=False, projects_dir=None,
     # BEFORE this job in the same run_once, sharing `state`) is the authoritative
     # structured armed signal. Read-only here: dark_watch owns its lifecycle.
     gmarks = state.get("goal_mark", {})
+    goal_flag = bool(watchdog._owner_disabled("goal"))   # #1435
     visited_sids = set()   # #531 -- live candidate sids kept by the orphan prune below
     stuck_seen = set()     # #662 -- sids the stuck-alert decider ran on THIS sweep
     #                         (two panes sharing one cwd resolve the SAME sid, #645
@@ -3471,6 +3448,8 @@ def goal_lane_sweep(now, run=None, dry_run=False, projects_dir=None,
         tpath, _tmtime = tinfo
         sid = tpath.stem
         visited_sids.add(sid)   # #531 -- live this sweep -> never orphan-reaped
+        if goal_flag and not dry_run:   # #1435: dark_watch is off, keep the mark here
+            gmarks = _lane_goal_mark(state, sid, tpath, _tmtime, pid)
         captured = run(["tmux", "capture-pane", "-p", "-t", pid]) or ""
         loc = watchdog._pane_location(pid, run) or pid
         # #486 G6 -- the ARMED action gate is the STRUCTURED one-glance verdict,

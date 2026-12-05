@@ -21,7 +21,7 @@ class TestJob20KeepsTheMarkUnderTheFlag(unittest.TestCase):
     def test_lane_sweep_refreshes_the_mark_when_the_flag_is_set(self):
         src = inspect.getsource(goal.goal_lane_sweep)
         self.assertIn('_owner_disabled("goal")', src)
-        self.assertIn("_refresh_goal_mark(", src)
+        self.assertIn("_lane_goal_mark(", src)   # -> goal_mark_refresh.refresh_goal_mark
 
     def test_the_refresher_persists_a_mark_record(self):
         import json

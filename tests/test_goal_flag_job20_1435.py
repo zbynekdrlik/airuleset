@@ -29,7 +29,8 @@ class TestJob20RunsUnderTheFlag(unittest.TestCase):
             goal.goal_lane_sweep(1000, run=lambda *a, **k: "", backlog_fetch=backlog_fetch,
                                  state={})
         src = inspect.getsource(goal.goal_lane_sweep)
-        self.assertNotIn('_owner_disabled("goal")', src)
+        # round 2: the flag is read to KEEP the mark, never to return early
+        self.assertNotIn('if watchdog._owner_disabled("goal"):\n        return logs', src)
 
     def test_the_registry_does_not_gate_job20_on_the_flag(self):
         src = inspect.getsource(wd.run_once)
