@@ -1,0 +1,89 @@
+"""#1299 — the fleet fetch token reaches every deployable account as
+`~/.secrets/cf-fleet-fetch` (0600) through the existing push-time per-account
+delivery (`cli_remote._deliver_secret_to_hosts`, the Soniox shape).
+
+Hermetic: a fake `run` records every ssh call; the source lives in a temp dir.
+"""
+import inspect
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import cli_fetch as cf
+import cli_remote
+
+HOSTS = [
+    {"name": "a@dev1", "user": "a", "host": "100.64.0.1", "identity": "~/.ssh/k"},
+    {"name": "b@subdev", "user": "b", "host": "100.64.0.2", "identity": "~/.ssh/k"},
+    {"name": "p@subdev", "user": "p", "host": "100.64.0.2", "identity": "~/.ssh/k",
+     "paused": "owner said so"},
+]
+FAKE = "fake-value-xyz"
+VALUE = dict(client_id="id.access", **{"client_" + "secret": FAKE})
+
+
+class Run:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, argv, **kw):
+        self.calls.append((argv, kw))
+        return mock.Mock(returncode=0, stdout="", stderr="")
+
+
+class TestDelivery(unittest.TestCase):
+    def setUp(self):
+        self.src = Path(tempfile.mkdtemp()) / "cf-fleet-fetch"
+        self.src.write_text(json.dumps(VALUE))
+
+    def deliver(self, **kw):
+        run = Run()
+        with mock.patch("platform.node", return_value="controller-test"):
+            failed = cf.provision_fleet_fetch_credential(
+                hosts=HOSTS, run=run, source=self.src, **kw)
+        return failed, run
+
+    def test_every_deployable_account_gets_it_via_stdin_never_argv(self):
+        failed, run = self.deliver()
+        self.assertEqual(failed, [])
+        targets = [argv[-2] for argv, _kw in run.calls]
+        self.assertEqual(targets, ["a@100.64.0.1", "b@100.64.0.2"])   # paused skipped
+        for argv, kw in run.calls:
+            self.assertNotIn(FAKE, " ".join(argv))
+            self.assertEqual(json.loads(kw["input"]), VALUE)
+            cmd = argv[-1]
+            self.assertIn("umask 077", cmd)
+            self.assertIn("~/.secrets/cf-fleet-fetch", cmd)
+            self.assertIn("chmod 600", cmd)
+
+    def test_missing_source_is_pending_not_a_push_failure(self):
+        self.src.unlink()
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err):
+            failed, run = self.deliver()
+        self.assertEqual((failed, run.calls), ([], []))
+        self.assertIn("PENDING", err.getvalue())
+
+    def test_malformed_source_is_loud_failure_and_ships_nothing(self):
+        self.src.write_text(json.dumps({"client_id": "only"}))
+        with mock.patch("sys.stderr", io.StringIO()):
+            failed, run = self.deliver()
+        self.assertEqual(run.calls, [])
+        self.assertEqual({n for n, _r in failed}, {"a@dev1", "b@subdev"})
+
+    def test_known_auth_failure_is_skipped(self):
+        with mock.patch("sys.stderr", io.StringIO()):
+            failed, run = self.deliver(skip_names={"a@dev1"})
+        self.assertEqual([argv[-2] for argv, _ in run.calls], ["b@100.64.0.2"])
+        self.assertEqual(failed, [("a@dev1", "skipped-known-auth-failure")])
+
+    def test_push_deploy_loop_calls_it(self):
+        src = inspect.getsource(cli_remote._deploy_to_all_remotes)
+        self.assertIn("provision_fleet_fetch_credential(skip_names=auth_failed", src)
+
+
+if __name__ == "__main__":
+    unittest.main()
