@@ -79,8 +79,18 @@ class TestLoadability(base._Box):
     def test_an_answer_that_only_contains_loaded_is_refused(self):
         self._broken("notloaded")
 
-    def test_a_probe_that_writes_into_the_original_is_refused(self):
-        self._broken("touch")
+    def test_a_noise_line_before_the_json_result_still_passes(self):
+        p = self.write(base._session(self.cwd))
+        self.assertEqual(self.shrink(p, mode="noisy")["action"], "shrunk")
+        self.assertEqual(sorted(n for n in os.listdir(self.proj) if n.endswith(".jsonl")),
+                         [os.path.basename(p)])
+
+    def test_a_session_changed_during_the_probe_is_never_restored(self):
+        p = self.write(base._session(self.cwd))
+        with self.assertRaises(ss.Refused) as cm:
+            self.shrink(p, mode="touch")
+        self.assertIn("not restored", str(cm.exception))
+        self.assertIn('"uuid":"p"', open(p).read())     # the new turn survives
 
     def test_a_result_naming_an_existing_session_never_deletes_it(self):
         p = self.write(base._session(self.cwd))
