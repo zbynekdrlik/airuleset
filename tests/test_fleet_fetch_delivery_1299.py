@@ -48,6 +48,7 @@ class TestDelivery(unittest.TestCase):
     def setUp(self):
         self.src = Path(tempfile.mkdtemp()) / "cf-fleet-fetch"
         self.src.write_text(json.dumps(VALUE))
+        self.src.chmod(0o600)   # the real source is 0600; a loose one is refused (review r1)
 
     def deliver(self, **kw):
         run = Run()
