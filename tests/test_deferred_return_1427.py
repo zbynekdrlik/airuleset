@@ -37,6 +37,11 @@ class TestDue(unittest.TestCase):
         self.assertEqual([n for n, _d, _t in dr.due(rows, "2026-12-17")], [1, 3])
         self.assertEqual([n for n, _d, _t in dr.due(rows, "2026-12-04")], [])
 
+    def test_the_line_may_sit_inside_a_sentence(self):
+        # live odoo-erp #10384: "... moved to autopilot-skip. Deferred-until: 2026-12-17 (then back to U)"
+        rows = [_issue(9, ["Owner deferred it; parked with Deferred-until: 2026-12-17 (then back to U)."])]
+        self.assertEqual([n for n, _d, _t in dr.due(rows, "2026-12-17")], [9])
+
     def test_a_skip_without_a_date_is_never_touched(self):
         self.assertEqual(dr.due([_issue(5, ["plain skip"])], "2099-01-01"), [])
 
