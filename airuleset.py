@@ -9331,10 +9331,8 @@ from cli_question_block import (  # noqa: E402, F401
     cmd_question_block as cmd_question_block,
     register_parser as _register_question_block_parser,
 )
-from cli_session_shrink import (  # noqa: E402, F401  #1395
-    cmd_session_shrink as cmd_session_shrink,
-    register_parser as _register_session_shrink_parser,
-)
+from cli_session_shrink import cmd_session_shrink, register_parser as _register_session_shrink_parser  # noqa: E402, F401  #1395
+from cli_fetch import cmd_fetch, register_parser as _register_fetch_parser  # noqa: E402, F401  #1299
 
 
 def _register_leaf_parsers(sub):
@@ -9343,7 +9341,7 @@ def _register_leaf_parsers(sub):
                      _register_accounts_parser, _register_project_gh_token_parser,
                      _register_question_block_parser, _register_venue_bypass_parser, _register_publish_app_parser,
                      _register_session_shrink_parser, _register_decisions_parser, _register_measure_parser,
-                     _register_close_released_parser):
+                     _register_close_released_parser, _register_fetch_parser):
         register(sub)
 
 # --- #1062 L1: managed LiteLLM model gateway CLI leaf ---
@@ -11112,7 +11110,7 @@ SUBCOMMANDS = {
     "handoff": cmd_handoff,
     "autopilot-lock": cmd_autopilot_lock,
     "box-queue": cmd_box_queue, "measure": cmd_measure,  # #1419
-    "close-released": cmd_close_released,  # #1428
+    "close-released": cmd_close_released, "fetch": cmd_fetch,  # #1428 #1299
     "onboard-project": cmd_onboard_project,
     "goal-inventory": cmd_goal_inventory,
     "gh-rate": cmd_gh_rate,

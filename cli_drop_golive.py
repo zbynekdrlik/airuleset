@@ -176,8 +176,78 @@ def reconcile_access_for_lane(lane, dry_run=True, access_client=None,
                                             access_client=client)
     if not ok:
         return ok, action, msg
-    return ok, action, "%s; %s" % (msg, apply_healthz_bypass(client, lane.host,
-                                                             dry_run=dry_run))
+    return ok, action, "%s; %s; %s" % (
+        msg, apply_healthz_bypass(client, lane.host, dry_run=dry_run),
+        apply_share_fetch_app(client, spec, dry_run=dry_run))
+
+
+# #1299: the ONE fleet Cloudflare Access service token ("fleet-fetch · claude")
+# that lets a session on any box download another session's `share` URL
+# (`airuleset.py fetch`). Its Cloudflare id (a uuid, not a secret) is set here by
+# the owner AFTER creating the token in the dashboard; code never mints it.
+# None = the per-lane `<host>/s/` apps are PENDING (no API call, loud line).
+FLEET_FETCH_SERVICE_TOKEN_ID = None
+SHARE_FETCH_POLICY = "fleet-fetch service token (#1299)"
+_TOKEN_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def share_fetch_app_payload(host, spec, token_id):
+    """The path-scoped Access app `<host>/s/` (#1299): the host app's OWN human
+    Allow policy (same include, so the owner still opens share links in a
+    browser) plus ONE `non_identity` policy for the fleet service token. Only the
+    `/s/` share route: upload, secret and the rest of the host stay human-only,
+    and a share URL still needs its random token. Refuses anything that would
+    widen it (a non-bare host, an empty include, a malformed token id)."""
+    if not _BARE_HOSTNAME.fullmatch(host or ""):
+        raise ValueError("share-fetch app needs a bare hostname, got %r" % host)
+    if not spec.get("allowed_emails"):
+        raise ValueError("share-fetch app for %s: empty human include" % host)
+    if not isinstance(token_id, str) or not _TOKEN_ID.fullmatch(token_id):
+        raise ValueError("share-fetch app: malformed service token id")
+    import cli_webterm_access as acc
+    return {
+        "name": "drop share fetch — %s" % host,
+        "domain": "%s/s/" % host,
+        "type": "self_hosted",
+        "session_duration": spec.get("session_duration", "24h"),
+        "auto_redirect_to_identity": False,
+        "allowed_idps": [],
+        "app_launcher_visible": False,
+        "policies": [acc.build_policy_payload(spec, precedence=1),
+                     {"name": SHARE_FETCH_POLICY, "decision": "non_identity",
+                      "precedence": 2,
+                      "include": [{"service_token": {"token_id": token_id}}]}],
+    }
+
+
+def apply_share_fetch_app(client, spec, dry_run=True, token_id=None):
+    """Create-or-update (never delete) the `<host>/s/` app, by exact domain.
+    Returns a one-line summary. With no fleet token id it is PENDING and makes
+    no API call. A failure is LOUD (stderr + the summary) but never un-lives
+    the lane: the host app already protects `/s/`, only machine fetch waits."""
+    import cli_webterm_access as acc
+    host = spec.get("hostname")
+    token_id = token_id if token_id is not None else FLEET_FETCH_SERVICE_TOKEN_ID
+    if token_id is None:
+        return "share-fetch app PENDING (no fleet service token id yet)"
+    try:
+        payload = share_fetch_app_payload(host, spec, token_id)
+        app, (st, body) = client.find_app_by_domain(payload["domain"])
+        verb = "create" if app is None else "update"
+        if st != 200:
+            msg = "cannot read Access apps (HTTP %s): %s" % (st, acc._first_err(body))
+        elif dry_run:
+            return "share-fetch (dry-run): would %s %s" % (verb, payload["domain"])
+        else:
+            st, body = (client.create_app(payload) if app is None
+                        else client.update_app(app["id"], payload))
+            if acc._ok(st, body):
+                return "share-fetch %sd %s" % (verb, payload["domain"])
+            msg = "%s failed (HTTP %s): %s" % (verb, st, acc._first_err(body))
+    except Exception as e:           # loud, never un-lives the lane (below)
+        msg = "%s: %s" % (type(e).__name__, e)
+    print("drop-lanes: %s share-fetch app FAILED: %s" % (host, msg), file=sys.stderr)
+    return "!!! share-fetch app FAILED: %s" % msg
 
 
 HEALTHZ_BYPASS_POLICY = "drop healthz probe bypass (#1192)"
@@ -419,6 +489,11 @@ def reconcile_drop_lanes(dry_run=True, drop_lanes=None, access_specs=None,
                   % (lane.host, type(e).__name__, e), file=out)
         results.append(row)
 
+    if FLEET_FETCH_SERVICE_TOKEN_ID is None and any(
+            r["access_action"] not in (None, "none", "pending-no-spec") for r in results):
+        print("  drop-lanes: share-fetch /s/ apps PENDING — set cli_drop_golive."
+              "FLEET_FETCH_SERVICE_TOKEN_ID to the fleet-fetch service token id "
+              "(#1299)", file=out)
     if pending:
         print("  drop-lanes: %d lane(s) PENDING go-live (no DROP_ACCESS_APPS "
               "spec yet, no DNS/marker): %s"

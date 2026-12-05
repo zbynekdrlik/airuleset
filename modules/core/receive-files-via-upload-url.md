@@ -7,6 +7,8 @@
 
 **BANNED (all rewordings and semantic equivalents):** asking the user to `scp` / `sftp` / `rsync` a file to the box, offering them scp command lines, asking for their SSH key so THEY can push a file, "pošli mi to cez scp / nahraj to na server cez terminál". The user provides files through a browser URL — never through a terminal transfer they must compose themselves. **A credential is NOT a file** — see below, `upload` is the wrong tool for it.
 
+**Box-to-box: never ask the owner to carry a file (#1299)** — `share` it, send the URL (peer/ticket); the receiver runs `airuleset.py fetch <url>`.
+
 **NEVER hand-write ssh -L / PowerShell tunnel instructions (#664).** Go-live per box/account is a one-time `airuleset.py drop-gateway --apply` (+ a DNS CNAME); `secret request`/`secret show` follow the same public-only rule.
 
 #### Receiving CREDENTIALS FROM the User — `secret request`/`secret exec`, NEVER `upload` or chat

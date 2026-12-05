@@ -80,6 +80,12 @@ class TestDelivery(unittest.TestCase):
         self.assertEqual([argv[-2] for argv, _ in run.calls], ["b@100.64.0.2"])
         self.assertEqual(failed, [("a@dev1", "skipped-known-auth-failure")])
 
+    def test_inert_under_a_test_run_with_real_seams(self):
+        with mock.patch.dict("os.environ", {"PYTEST_CURRENT_TEST": "x"}), \
+                mock.patch.object(cf, "load_fetch_credentials",
+                                  side_effect=AssertionError("real token read")):
+            self.assertEqual(cf.provision_fleet_fetch_credential(hosts=HOSTS), [])
+
     def test_push_deploy_loop_calls_it(self):
         src = inspect.getsource(cli_remote._deploy_to_all_remotes)
         self.assertIn("provision_fleet_fetch_credential(skip_names=auth_failed", src)

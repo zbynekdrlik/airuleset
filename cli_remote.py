@@ -1638,6 +1638,7 @@ def _deploy_to_all_remotes(failed, auth_failed):
         print("Delivering Soniox key to subdev stream accounts...")
         failed.extend(provision_subdev_soniox_key(skip_names=auth_failed,
                                                     control_opts=control_opts))
+        failed.extend(__import__("cli_fetch").provision_fleet_fetch_credential(skip_names=auth_failed, control_opts=control_opts))  # #1299: fleet fetch token to every account
 
         # 3b-bis. #1062 L2: ship the per-box model-backend marker + gateway
         # master key to every target in the controller-side registry. A TRUE
