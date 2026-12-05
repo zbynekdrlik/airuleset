@@ -422,6 +422,7 @@ def _newest_marker(body):
         # (a `user` paste beginning with the clear sentence is content).
         is_system = isinstance(entry, dict) and entry.get("type") == "system"
         mark = (_gsm.goal_status_end_marker(entry)
+                or _gsm.goal_status_active_marker(entry)   # #1435
                 or _parse_goal_marker(_goal_marker_content(entry), is_system=is_system))
         if mark is None:
             continue

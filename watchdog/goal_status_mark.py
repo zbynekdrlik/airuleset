@@ -45,6 +45,25 @@ def goal_status_end_marker(entry):
             "payload": cond if isinstance(cond, str) and cond else None}
 
 
+def goal_status_active_marker(entry):
+    """#1435: `{"state": "set", "payload": cond}` for a main-thread
+    `goal_status` that is NOT an end (`met: false`, no `failed`). CC writes one
+    after every not-met evaluation and only while a goal is active, so it is a
+    fresh structural arm proof when the arm sentence lies past the scan cap
+    (david3: 344 MB transcript)."""
+    if not isinstance(entry, dict) or entry.get("type") != "attachment":
+        return None
+    if entry.get("isSidechain") is True:
+        return None
+    att = entry.get("attachment")
+    if not isinstance(att, dict) or att.get("type") != "goal_status":
+        return None
+    if att.get("met") is not False or att.get("failed") is True:
+        return None
+    cond = att.get("condition")
+    return {"state": "set", "payload": cond if isinstance(cond, str) and cond else None}
+
+
 # clear_kind -> the dark-watch journal word, for every end CC made ITSELF.
 _CC_END_WORDS = {"auth": "auth-clear", "failed": "failed"}
 
