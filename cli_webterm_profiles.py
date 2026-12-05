@@ -659,6 +659,7 @@ def zbynek_inventory():
         dev1_project_entry("bazos", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1394
         dev1_project_entry("mikrotik-nlm", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1401
         dev1_project_entry("akcie", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1430
+        dev1_project_entry("remoteos-mcp", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1431
         *(subdev_project_entry(a, WEBTERM_ZBYNEK_IDENTITY, "owner")   # #1348, #1432 owner 4.12.
           for a in ("pz-server", "sn-patrik", "sn-david")),
         {

@@ -527,7 +527,7 @@ REMOTE_HOSTS += [
         ("bazos", "dev1", "100.104.8.125", False),  # #1394, live 23.11.
         ("mikrotik-nlm", "dev1", "100.104.8.125", False),  # #1401, live 27.11.
         ("akcie", "dev1", "100.104.8.125", False),  # #1430, live 4.12.
-        ("remoteos-mcp", "dev1", "100.104.8.125", True),  # #1431, pending
+        ("remoteos-mcp", "dev1", "100.104.8.125", False),  # #1431, live 5.12.
         # #1348/#1432 (owner 4.12.: dev1 is private): the Slovnormal accounts live on subdev.
         ("pz-server", "subdev", "100.118.174.27", False),  # #1348, live 4.12.
         ("sn-patrik", "subdev", "100.118.174.27", False),  # #1432, live 4.12.

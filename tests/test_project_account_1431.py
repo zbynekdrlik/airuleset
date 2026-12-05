@@ -46,21 +46,22 @@ class TestRemoteosMcpAccountPending(unittest.TestCase):
     def test_no_declared_secrets_the_gateway_state_moves_as_data(self):
         self.assertEqual(self.spec["secrets"], [])
 
-    def test_fleet_entry_is_pending_full_authority(self):
+    def test_fleet_entry_is_live_full_authority(self):
+        # 5.12.: root bootstrap ran (rc 0), so the flip; the gateway cutover is later
         (entry,) = [h for h in cli_fleet.REMOTE_HOSTS if h.get("user") == ACCT]
         self.assertEqual(entry["name"], "remoteos-mcp@dev1")
         self.assertEqual(entry["host"], "100.104.8.125")
-        self.assertIs(entry["pending"], True)
-        self.assertTrue(bootstrap.is_pending(ACCT))
+        self.assertIs(entry["pending"], False)
+        self.assertFalse(bootstrap.is_pending(ACCT))
         self.assertIn(ACCT, cli_fleet.FULL_AUTHORITY_USERS)
         self.assertIn(ACCT, pgt.github_app_accounts())
 
-    def test_owner_webterm_session_declared_but_no_tab_before_the_flip(self):
+    def test_only_the_owner_gets_a_tab_after_the_flip(self):
         self.assertEqual(set(self.spec["webterm_sessions"]), {"zbynek"})
         self.assertEqual(self.spec["webterm_sessions"]["zbynek"]["start_dir_chain"],
                          ["devel/remoteos-mcp"])
         for human, tabs in w.WEBTERM_DASHBOARD_TABS.items():
-            self.assertNotIn(ACCT, tabs, human)
+            (self.assertIn if human == "zbynek" else self.assertNotIn)(ACCT, tabs, human)
 
     def test_drop_port_is_fixed_and_unique(self):
         # 8925: the next fixed port, held by no lane here; NOT measured on dev1
@@ -75,7 +76,7 @@ class TestRemoteosMcpAccountPending(unittest.TestCase):
         self.assertEqual((row["account"], row["path"], row["host"]),
                          ("newlevel", "~/devel/remoteos-mcp", "dev1"))
 
-    def test_the_pending_account_is_left_out_of_the_peer_root_leg(self):
+    def test_the_account_stays_out_of_the_peer_root_leg_until_cutover(self):
         self.assertEqual(cpc.validate_links(_json("peer-links.json"),
                                             _json("projects-registry.json")), [])
         self.assertNotIn(ACCT, cpc.accounts_for_host("dev1"))
