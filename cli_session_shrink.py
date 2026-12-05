@@ -341,13 +341,59 @@ def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
     elif lost:
         problem = "kept-forever types are gone: %s" % ", ".join(lost)
     else:
-        problem = ""
+        problem = unloadable(path)
     if problem:
-        raise Refused("%s: after the native compactor %s; backup kept at %s"
-                      % (path, problem, _mark_failed(res["backup"])))
+        _restore(path, res["backup"], st)   # #1434: never leave a dead session behind
+        raise Refused("%s: after the native compactor %s; the original is restored, backup "
+                      "kept at %s" % (path, problem, _mark_failed(res["backup"])))
     prune_backups(path, keep=res["backup"])
     res.update(after=after, action="shrunk")
     return res
+
+
+def unloadable(path):
+    """#1434: '' when Claude Code can load ``path``, else why not. CC 2.1.337's
+    compactor wrote conversation rows without a ``uuid`` and a leading
+    ``data-flow-incomplete`` row; ``-c``/``--resume`` then found no conversation."""
+    no_uuid = incomplete = 0
+    with open(path, "rb") as fh:
+        for raw in fh:
+            if b'"data-flow-incomplete"' in raw or b'"user"' in raw or b'"assistant"' in raw:
+                try:
+                    rec = json.loads(raw)
+                except ValueError:
+                    continue
+                if rec.get("type") == "data-flow-incomplete":
+                    incomplete += 1
+                elif rec.get("type") in ("user", "assistant") and not rec.get("uuid"):
+                    no_uuid += 1
+    if no_uuid or incomplete:
+        return ("the rewrite is unloadable: %d conversation row(s) without a uuid, %d "
+                "data-flow-incomplete row(s)" % (no_uuid, incomplete))
+    return ""
+
+
+def _restore(path, backup_path, st):
+    """Put the backup's bytes back at ``path``: dot-temp, fsync, ns times, rename."""
+    d = os.path.dirname(path) or "."
+    tmp = os.path.join(d, ".%s.restore-%s.tmp" % (os.path.basename(path), secrets.token_hex(6)))
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as out, gzip.open(backup_path, "rb") as src:
+            while True:
+                chunk = src.read(MIB)
+                if not chunk:
+                    break
+                out.write(chunk)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(tmp, st.st_mode & 0o7777)
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.rename(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def _siblings(path, infix):

@@ -10,7 +10,6 @@ no `data-flow-incomplete` row exists — and on ANY verify failure the original
 is restored from the backup automatically (the backup is still marked failed).
 """
 import gzip
-import json
 import os
 import sys
 import unittest
