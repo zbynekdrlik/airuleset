@@ -235,26 +235,24 @@ class TestRealFileops(unittest.TestCase):
 
 class TestDeclaration(unittest.TestCase):
 
-    def test_pz_server_declares_exactly_the_remoteos_key(self):
+    def test_pz_server_declares_the_remoteos_key(self):
+        # #1431: the gateway's new key joins it (tests/test_remoteos_gateway_writers_1431.py)
         spec = bootstrap.account_spec("pz-server")
-        self.assertEqual(spec["remote_writers"], [{"key": policy.REMOTEOS_GATEWAY_DEV1_KEY, "path": PATH}])
+        self.assertEqual(spec["remote_writers"][0], {"key": policy.REMOTEOS_GATEWAY_DEV1_KEY, "path": PATH})
         fp = subprocess.run(["ssh-keygen", "-lf", "-"], input=policy.REMOTEOS_GATEWAY_DEV1_KEY.encode(),
                             capture_output=True, timeout=30)
         self.assertIn(b"SHA256:h02ufst0/ZEJGiLqbpsqz9poUx0ALnHtK+N3nMBujhM", fp.stdout, fp.stderr)
 
-    def test_only_pz_server_has_a_writer(self):
-        self.assertEqual([a for a, s in bootstrap.SERVICE_ACCOUNTS.items() if s.get("remote_writers")],
-                         ["pz-server"])
+    def test_only_pz_server_has_the_old_key(self):   # #1431: every gateway consumer has a writer
+        self.assertEqual([a for a, s in bootstrap.SERVICE_ACCOUNTS.items() if policy.REMOTEOS_GATEWAY_DEV1_KEY
+                          in [w["key"] for w in s.get("remote_writers") or []]], ["pz-server"])
 
     def test_the_key_line_is_restricted_without_pty(self):
         lines = [k for k in bootstrap.desired_keys_for_service_account("pz-server")
                  if policy.REMOTEOS_GATEWAY_DEV1_KEY.split()[1] in k]
         self.assertEqual(lines, ['restrict,command="/usr/local/lib/airuleset/remote-config-writer pz-server" '
                                  + policy.REMOTEOS_GATEWAY_DEV1_KEY])
-        for a in bootstrap.SERVICE_ACCOUNTS:
-            if a != "pz-server" and bootstrap.account_spec(a)["host"] != "controller":
-                self.assertFalse([k for k in bootstrap.desired_keys_for_service_account(a)
-                                  if "remote-config-writer" in k], a)
+        # #1431: the other accounts' writer lines: test_remoteos_gateway_writers_1431
 
     def _errs(self, writers):
         return policy.validate_remote_writers({"remote_writers": writers})

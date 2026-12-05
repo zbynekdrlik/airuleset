@@ -60,7 +60,7 @@ class TestMarekProjectTabs(unittest.TestCase):
     def test_authorized_keys_carry_both_lane_keys(self):
         for acct in ACCOUNTS:
             forced = [k for k in bootstrap.desired_keys_for_service_account(acct)
-                      if k.startswith("restrict,")]
+                      if k.startswith("restrict,pty,")]   # #1431: the writer line is not a tab
             self.assertEqual(len(forced), 2, acct)
             for human in ("zbynek", "marek"):
                 blob = WEBTERM_CONTROLLER_LANE_PUBKEYS[human].split()[1]
