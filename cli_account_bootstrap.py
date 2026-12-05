@@ -95,7 +95,7 @@ _DEFAULTS = {
 SERVICE_ACCOUNTS = {
     "claudy": {
         "host": "controller",
-        "sudo": False,
+        "sudo": False, "memory_max_pct": 80,   # #1316: peak 2.58 GB = 66 % of 3.8 GB (5.12.); the 40 % default throttles it
         "secrets": ["claudy-vault"],   # the credential vault it manages (vault.py)
         # #1207: the repo venv's playwright 1.62.0 (chromium 1234), in /opt
         "tools": ["playwright:1.62.0/chromium"],
