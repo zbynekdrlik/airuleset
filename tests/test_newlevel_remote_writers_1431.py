@@ -196,6 +196,31 @@ class TestAuthorizedKeys(unittest.TestCase):
         with open(target) as f:
             self.assertEqual(f.read(), "secret\n")
 
+    def test_correct_content_with_a_loose_mode_is_tightened(self):
+        # review round 1: the unchanged branch must still enforce 600 (sshd StrictModes)
+        root = _scratch(self)
+        with open(self._ak(root), "w") as f:
+            f.write(LINE + "\n")
+        os.chmod(self._ak(root), 0o666)
+        r = _bash(root, nw.render_script("dev1", root=root))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(oct(os.stat(self._ak(root)).st_mode & 0o777), "0o600")
+
+    def test_no_temp_file_is_left_even_when_install_fails(self):
+        # review round 1: a trap removes the mktemp copy and the .airuleset-new file
+        for fail in (False, True):
+            root = _scratch(self)
+            tmp = root + "/tmp"
+            os.makedirs(tmp)
+            shim = _shim(root) + ('install() { return 1; }\n' if fail else "")
+            r = subprocess.run(["bash", "-c", shim + nw.render_script("dev1", root=root)],
+                               capture_output=True, text=True, timeout=60,
+                               env=dict(os.environ, TMPDIR=tmp))
+            self.assertEqual(r.returncode != 0, fail, r.stderr)
+            self.assertEqual(os.listdir(tmp), [], fail)
+            self.assertNotIn("authorized_keys.airuleset-new",
+                             os.listdir(root + "/home/newlevel/.ssh"), fail)
+
     def test_unknown_host_has_no_script(self):
         with self.assertRaises(KeyError):
             nw.render_script("subdev")
