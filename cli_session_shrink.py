@@ -75,6 +75,9 @@ COMPACT_MODEL = "claude-sonnet-5-5"
 ISOLATION_ARGS = ["--settings", '{"disableAllHooks":true}', "--strict-mcp-config",
                   "--mcp-config", '{"mcpServers":{}}', "--tools", "", "--model", COMPACT_MODEL]
 COMPACT_NEEDLE = b'"compact_boundary"'
+PROBE_PROMPT = "Reply with exactly: LOADED"
+PROBE_TIMEOUT_S = 600
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 # rows Claude Code's own compactor legitimately reclaims (probe 23.11.2026: the
 # api-request* replay rows went, every other metadata type stayed)
 RECLAIMABLE_META = frozenset({"api-request", "api-request-blob", "api-request-shape",
@@ -341,7 +344,7 @@ def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
     elif lost:
         problem = "kept-forever types are gone: %s" % ", ".join(lost)
     else:
-        problem = unloadable(path)
+        problem = unloadable(path) or load_probe(path, cwd, claude_bin=claude_bin, env=env)
     if problem:
         _restore(path, res["backup"], st)   # #1434: never leave a dead session behind
         raise Refused("%s: after the native compactor %s; the original is restored, backup "
@@ -352,24 +355,57 @@ def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
 
 
 def unloadable(path):
-    """#1434: '' when Claude Code can load ``path``, else why not. CC 2.1.337's
-    compactor wrote conversation rows without a ``uuid`` and a leading
-    ``data-flow-incomplete`` row; ``-c``/``--resume`` then found no conversation."""
-    no_uuid = incomplete = 0
+    """#1434: why the rewrite has a known-broken shape, else ''. CC 2.1.337's
+    compactor once wrote david3's conversation rows without a ``uuid`` and
+    ``-c``/``--resume`` then found no conversation. A ``data-flow-incomplete``
+    row is NOT such a shape: a healthy compacted data-flow session starts with
+    one and loads (live repro 5.12., CC 2.1.332 and 2.1.337)."""
+    no_uuid = 0
     with open(path, "rb") as fh:
         for raw in fh:
-            if b'"data-flow-incomplete"' in raw or b'"user"' in raw or b'"assistant"' in raw:
+            if b'"user"' in raw or b'"assistant"' in raw:
                 try:
                     rec = json.loads(raw)
                 except ValueError:
                     continue
-                if rec.get("type") == "data-flow-incomplete":
-                    incomplete += 1
-                elif rec.get("type") in ("user", "assistant") and not rec.get("uuid"):
+                if rec.get("type") in ("user", "assistant") and not rec.get("uuid"):
                     no_uuid += 1
-    if no_uuid or incomplete:
-        return ("the rewrite is unloadable: %d conversation row(s) without a uuid, %d "
-                "data-flow-incomplete row(s)" % (no_uuid, incomplete))
+    if no_uuid:
+        return "the rewrite is unloadable: %d conversation row(s) without a uuid" % no_uuid
+    return ""
+
+
+def load_probe(path, cwd, claude_bin="claude", env=None, timeout=PROBE_TIMEOUT_S):
+    """#1434: '' when Claude Code really resumes the rewrite, else why not.
+
+    ``claude --resume <id> --fork-session -p`` with the isolation args: the probe
+    turn goes into a NEW fork session, so the owner's session gets no extra turn.
+    The fork file is then removed by the session_id the JSON result names (never
+    by listing the dir: another session's new file there is not ours)."""
+    e = {k: v for k, v in (os.environ if env is None else env).items()
+         if not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR"}
+    argv = [claude_bin, "--resume", session_id(path), "--fork-session", "-p", PROBE_PROMPT,
+            "--output-format", "json"] + ISOLATION_ARGS
+    try:
+        r = subprocess.run(argv, cwd=cwd, env=e, stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return "the rewrite is unloadable: the load probe did not run: %s" % exc
+    try:
+        res = json.loads(r.stdout or "")
+    except ValueError:
+        res = {}
+    fork = res.get("session_id") if isinstance(res, dict) else None
+    if isinstance(fork, str) and _UUID.match(fork) and fork != session_id(path):
+        try:
+            os.unlink(os.path.join(os.path.dirname(path), fork + ".jsonl"))
+        except FileNotFoundError:
+            pass
+    if r.returncode != 0:
+        return "the rewrite is unloadable: the load probe failed (exit %s): %s" % (
+            r.returncode, (r.stderr or r.stdout or "").strip()[-300:])
+    if not isinstance(res, dict) or res.get("is_error") or "LOADED" not in str(res.get("result")):
+        return "the rewrite is unloadable: the load probe did not answer LOADED: %s" % (r.stdout or "").strip()[-300:]
     return ""
 
 
