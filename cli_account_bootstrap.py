@@ -328,7 +328,8 @@ SERVICE_ACCOUNTS = {
     "shading": {
         "host": "dev1",
         "sudo": False,
-        "repo": "zbynekdrlik/shading",   # public: camera-box pins it keyless
+        "secrets": ["cloudflare-shading-acme"],   # #1439: DNS-01 for its own :443
+        "repo":"zbynekdrlik/shading",   # public: camera-box pins it keyless
         "github_app": True, "repo_secrets": [],
         "tools": ["rust-toolchain:1.98.1", "playwright:pinned/webkit"],   # #1369 (Safari review)
         "project_dir": "devel/shading",
@@ -345,7 +346,9 @@ SERVICE_ACCOUNTS = {
         "sudo": False,
         "repo": "zbynekdrlik/vstack",   # public: obs and camera-box pin its tags keyless
         "github_app": True, "repo_secrets": [],
-        "tools": ["rust-toolchain:1.98.1"],
+        # #1440: CI's toolchain + its coverage gate (cargo llvm-cov nextest) run locally
+        "tools": ["rust-toolchain:1.99.1", "rust-component:llvm-tools-preview",
+                  "cargo:cargo-llvm-cov@0.9.3", "cargo:cargo-nextest@0.9.150"],
         "project_dir": "devel/vstack",
         "tmux_session": "vstack",
         "handover": "docs/HANDOVER.md",

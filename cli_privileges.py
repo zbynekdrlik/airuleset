@@ -268,6 +268,19 @@ PRIVILEGES: List[Privilege] = [
         used_by=("zbynekdrlik/presenter Actions secret PRESENTER_ACME_DNS_TOKEN",),
     ),
     Privilege(
+        name="cloudflare-shading-acme",
+        kind=KIND_API_TOKEN,
+        local_path="~/.secrets/cloudflare-shading-acme",
+        reach="Cloudflare newlevel.media account token `shading-acme · claude`: "
+              "DNS Write + Zone Read on the newlevel.media zone only. shading's "
+              "DNS-01 certificate renewal on the strih boxes (issue 1439). The "
+              "controller keeps the recovery copy; shading@dev1 holds the working one.",
+        rotation="Re-mint from the account-tokens token with the same two "
+                 "permissions, then replace the file on shading@dev1 (mode 600).",
+        must_move=False,
+        used_by=("shading@dev1 (same path, its own account)",),
+    ),
+    Privilege(
         name="webterm_credential",
         kind=KIND_API_TOKEN,
         local_path="~/.secrets/webterm_credential",
