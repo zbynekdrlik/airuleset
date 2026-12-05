@@ -89,7 +89,7 @@ class TestReconcileLane(unittest.TestCase):
         ok, _action, msg = self.reconcile(t)
         self.assertTrue(ok, msg)
         by_domain = {a["domain"]: a for a in t.apps}
-        self.assertEqual(set(by_domain), {HOST, HOST + "/healthz"})
+        self.assertEqual(set(by_domain), {HOST, HOST + "/healthz", HOST + "/s/"})   # #1299 share-fetch app
         # the main app keeps its Allow policy, byte-identical to the builder
         self.assertEqual({k: v for k, v in by_domain[HOST].items() if k != "id"},
                          acc.build_app_payload(SPEC))
@@ -135,7 +135,7 @@ class TestReconcileLane(unittest.TestCase):
             access_specs={HOST: SPEC})
         self.assertTrue(ok, msg)                    # Access itself is in place
         self.assertIn("healthz bypass FAILED", msg)
-        self.assertEqual([a["domain"] for a in t.apps], [HOST])
+        self.assertEqual([a["domain"] for a in t.apps], [HOST, HOST + "/s/"])   # #1299: the /s/ app is independent of the bypass
 
 
 class TestGatewayUsesTheOneReconcile(unittest.TestCase):
