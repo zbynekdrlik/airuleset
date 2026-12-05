@@ -535,6 +535,7 @@ SERVICE_ACCOUNTS = {
         },
     },
 }
+policy.add_remoteos_gateway_writers(SERVICE_ACCOUNTS)   # #1431: remoteos-mcp@dev1's forced writer per consumer
 
 
 def _fleet_account_conflict(account, host):

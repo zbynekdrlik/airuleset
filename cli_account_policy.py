@@ -36,6 +36,28 @@ SECRET_NAME_RE = re.compile(r"[A-Z_][A-Z0-9_]*")
 REMOTEOS_GATEWAY_DEV1_KEY = ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB/akQWI95uekn0/"
                              "CRfQA2I8vu1a/kU9sx6SmUdA3lOf remoteos-gateway-newlevel@dev1")
 
+# #1431 step 1 (5.12.2026): the gateway's own key in remoteos-mcp@dev1,
+# SHA256:T3fzE/we8HwDNROos1JyW2mmJFlSHaIW4oS0uy7zlyk, live on every consumer BEFORE
+# the gateway leaves newlevel. Account -> the one MCP config its `sync-configs`
+# writes there (remoteos-mcp projects.toml, 5.12.); pz-server keeps the old key too.
+REMOTEOS_GATEWAY_KEY = ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGqmyWPMI9Ie0qX54VTPz73KoZZ7cNTPwQr7ulIHZHCD "
+                        "remoteos-gateway-remoteos-mcp@dev1")
+REMOTEOS_GATEWAY_TARGETS = {a: "~/.claude/mcp-configs/%s.mcp.json" % a for a in (
+    "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fohmixer",
+    "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "obs", "restreamer", "shading",
+    "songplayer", "wall-bridge", "wall-songs", "tuke", "pz-server")}
+REMOTEOS_GATEWAY_TARGETS["fleet-backup"] = "~/.claude/mcp-configs/backup.mcp.json"
+
+
+def add_remoteos_gateway_writers(declared):
+    """Append the gateway writer to each target's ``remote_writers`` in
+    ``declared`` (SERVICE_ACCOUNTS, once at load). A target that is not
+    declared is a KeyError: a renamed account must fail loud, not lose its writer."""
+    for account, path in REMOTEOS_GATEWAY_TARGETS.items():
+        spec = declared[account]
+        spec["remote_writers"] = spec.get("remote_writers", []) + [
+            {"key": REMOTEOS_GATEWAY_KEY, "path": path}]
+
 # Owner 10.11.2026 (#1281 comment): dstack #155 moves dev1's Dante from the USB
 # NIC (dante-net) to VLAN 70 on enp38s0 (dante-vlan). Exact nmcli lines only.
 DSTACK_NMCLI_SUDO = {
