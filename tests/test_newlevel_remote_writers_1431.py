@@ -78,6 +78,13 @@ class TestTable(unittest.TestCase):
         for host, writers in policy.NEWLEVEL_REMOTE_WRITERS.items():
             self.assertEqual(policy.validate_remote_writers({"remote_writers": writers}), [], host)
 
+    def test_one_key_several_paths_but_never_a_second_key_text(self):
+        a, b = ("~/.claude/mcp-configs/%s.mcp.json" % n for n in ("a", "b"))
+        self.assertEqual(policy.validate_remote_writers({"remote_writers": [
+            {"key": KEY, "path": a}, {"key": KEY, "path": b}]}), [])
+        self.assertTrue(policy.validate_remote_writers({"remote_writers": [
+            {"key": KEY, "path": a}, {"key": KEY.rsplit(" ", 1)[0] + " other", "path": b}]}))
+
     def test_underscore_name_is_a_valid_path(self):
         self.assertTrue(rw.PATH_RE.fullmatch("~/.claude/mcp-configs/pz_forecast.mcp.json"))
 

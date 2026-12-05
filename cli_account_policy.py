@@ -47,6 +47,13 @@ REMOTEOS_GATEWAY_TARGETS = {a: "~/.claude/mcp-configs/%s.mcp.json" % a for a in 
     "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "obs", "restreamer", "shading",
     "songplayer", "wall-bridge", "wall-songs", "tuke", "pz-server")}
 REMOTEOS_GATEWAY_TARGETS["fleet-backup"] = "~/.claude/mcp-configs/backup.mcp.json"
+# #1431 Part B: newlevel is no declaration; host -> the gateway writer on newlevel
+# there, applied by the push root leg cli_newlevel_writer (validated like a declaration).
+NEWLEVEL_REMOTE_WRITERS = {host: [{"key": REMOTEOS_GATEWAY_KEY,
+                                   "path": "~/.claude/mcp-configs/%s.mcp.json" % n} for n in names]
+                           for host, names in (
+    ("dev1", ("camera-box", "pz_forecast", "voiceagent", "davinci-resolve")),
+    ("dev2", ("codex-bridge", "presenter", "tuke", "newlevelmedia-resolume")))}
 
 
 def add_remoteos_gateway_writers(declared):
@@ -426,7 +433,7 @@ def validate_remote_writers(spec):
         return ["remote_writers must be a non-empty list (leave it out otherwise)"]
     taken = {k.split()[1] for k in list(FLEET_PUSH_PUBKEYS) + list(OWNER_PUBKEYS)
              + list(WEBTERM_CONTROLLER_LANE_PUBKEYS.values()) if len(k.split()) > 1}
-    errs, seen = [], set()
+    errs, seen = [], {}
     for w in writers:
         if not isinstance(w, dict) or set(w) != {"key", "path"}:
             errs.append("remote_writers entry %r must have exactly key and path" % (w,))
@@ -434,11 +441,13 @@ def validate_remote_writers(spec):
         m = _ED25519_RE.fullmatch(str(w["key"]))
         if not m:
             errs.append("remote_writers key %r is not a plain ssh-ed25519 public key" % (w["key"],))
-        elif m.group(1) in taken or m.group(1) in seen:
+        elif m.group(1) in taken or seen.get(m.group(1), w["key"]) != w["key"] \
+                or (m.group(1), w["path"]) in seen:
             errs.append("remote_writers key ...%s is already on the account (sshd "
                         "uses the first matching line)" % m.group(1)[-12:])
-        else:
-            seen.add(m.group(1))
+        else:   # #1431: one key may write several paths (one line, key_lines dedupes)
+            seen[m.group(1)] = w["key"]
+            seen[(m.group(1), w["path"])] = True
         if not rw.PATH_RE.fullmatch(str(w["path"])):
             errs.append("remote_writers path %r is not ~/.claude/mcp-configs/<name>.mcp.json"
                         % (w["path"],))
