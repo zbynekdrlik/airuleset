@@ -276,6 +276,7 @@ def cmd_close_released(args):
         return 0
     _res, lines = run_for(root, apply=getattr(args, "apply", False) is True)
     print("\n".join(lines) if lines else "close-released: no owed (C) rows")
+    print("\n".join(__import__("cli_deferred_return").run(_slug(root), apply=getattr(args, "apply", False) is True)) or "deferred-return: nothing due")   # #1427
     return 0
 
 
