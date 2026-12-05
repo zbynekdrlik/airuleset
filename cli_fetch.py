@@ -191,6 +191,18 @@ _REMOTE_WRITE = ("umask 077; mkdir -p ~/.secrets && chmod 700 ~/.secrets && "
                  "mv -f ~/.secrets/cf-fleet-fetch.new ~/.secrets/cf-fleet-fetch")
 
 
+def _owner_account(h):
+    """The token opens every /s/ share link past Access, so only the owner's own
+    accounts get it: full authority, not a forestshop account (Marek's realm) and
+    not a non-developer work account (a declared `role`, #1432)."""
+    import cli_fleet
+    import cli_office_profile
+    user = h.get("user")
+    return (user in cli_fleet.FULL_AUTHORITY_USERS
+            and not str(h.get("name", "")).endswith("@forestshop-dev")
+            and not cli_office_profile.role_for(user))
+
+
 def provision_fleet_fetch_credential(hosts=None, run=None, source=None,
                                      skip_names=None, control_opts=None):
     """Deliver the controller's `~/.secrets/cf-fleet-fetch` to every deployable
@@ -206,7 +218,7 @@ def provision_fleet_fetch_credential(hosts=None, run=None, source=None,
         return []    # #1196 shape: a push test with patched ssh never reads the real token
     run = run or subprocess.run
     targets = [h for h in cli_remote._deployable_hosts(hosts)
-               if not cli_fleet.is_webterm_observer(h.get("user"))]
+               if not cli_fleet.is_webterm_observer(h.get("user")) and _owner_account(h)]
     if not targets:
         return []
     src = Path(source) if source is not None else FETCH_CREDS_PATH
