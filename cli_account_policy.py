@@ -442,12 +442,12 @@ def validate_remote_writers(spec):
         if not m:
             errs.append("remote_writers key %r is not a plain ssh-ed25519 public key" % (w["key"],))
         elif m.group(1) in taken or seen.get(m.group(1), w["key"]) != w["key"] \
-                or (m.group(1), w["path"]) in seen:
+                or (m.group(1), str(w["path"])) in seen:
             errs.append("remote_writers key ...%s is already on the account (sshd "
                         "uses the first matching line)" % m.group(1)[-12:])
         else:   # #1431: one key may write several paths (one line, key_lines dedupes)
             seen[m.group(1)] = w["key"]
-            seen[(m.group(1), w["path"])] = True
+            seen[(m.group(1), str(w["path"]))] = True
         if not rw.PATH_RE.fullmatch(str(w["path"])):
             errs.append("remote_writers path %r is not ~/.claude/mcp-configs/<name>.mcp.json"
                         % (w["path"],))

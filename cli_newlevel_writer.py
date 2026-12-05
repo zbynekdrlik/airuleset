@@ -62,6 +62,7 @@ def _render_authorized_keys(lines, root):
            "fi\n"
            'NL_GROUP=$(id -gn %s)\n'
            "NL_NEW=$(mktemp)\n"
+           "trap 'rm -f \"$NL_NEW\" \"$NL_AK.airuleset-new\"' EXIT\n"
            'if [ -f "$NL_AK" ]; then\n'
            '    while IFS= read -r L || [ -n "$L" ]; do\n'
            '        case "$L" in\n'
@@ -75,12 +76,13 @@ def _render_authorized_keys(lines, root):
         out += ("grep -qxF -- %s \"$NL_NEW\" || printf '%%s\\n' %s >> \"$NL_NEW\"\n"
                 % (q(ln), q(ln)))
     out += ('if [ -f "$NL_AK" ] && cmp -s "$NL_AK" "$NL_NEW"; then\n'
+            '    chmod 600 "$NL_AK"; chown %s:"$NL_GROUP" "$NL_AK"   # StrictModes (review r1)\n'
             '    rm -f "$NL_NEW"; echo "  newlevel writer: authorized_keys unchanged"\n'
             "else\n"
             '    install -m 600 -o %s -g "$NL_GROUP" "$NL_NEW" "$NL_AK.airuleset-new"\n'
             '    mv -f "$NL_AK.airuleset-new" "$NL_AK"\n'
             '    rm -f "$NL_NEW"; echo "  newlevel writer: authorized_keys updated"\n'
-            "fi\n" % ACCOUNT)
+            "fi\n" % (ACCOUNT, ACCOUNT))
     for b in blobs:   # read-back: exactly the restricted line(s) carry the blob
         want = sum(1 for ln in lines if blob_of[ln] == b)
         out += ('if [ "$(grep -cF -- %s "$NL_AK")" != "%d" ]; then\n'
