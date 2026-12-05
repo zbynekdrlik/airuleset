@@ -36,6 +36,9 @@ _CHUNK = 1 << 20
 _TIMEOUT = 60
 
 
+MAX_BYTES = 8 * 1024 ** 3   # review r1: a lane without Content-Length cannot fill the disk
+
+
 class FetchError(Exception):
     """A refused or failed fetch; the message never carries the token."""
 
@@ -51,8 +54,8 @@ def validate_share_url(url):
         raise FetchError("refusing %r: only https://drop-*.newlevel.media/s/... "
                          "share URLs are fetched" % url)
     parts = p.path.split("/")
-    if len(parts) < 4 or parts[0] != "" or parts[1] != "s" or not parts[2] \
-            or not parts[-1]:
+    if len(parts) < 4 or parts[0] != "" or parts[1] != "s" \
+            or not re.fullmatch(r"[A-Za-z0-9_-]+", parts[2]) or not parts[-1]:
         raise FetchError("refusing %r: not a /s/<token>/<name> share URL" % url)
     name = urllib.parse.unquote(parts[-1])
     if name in (".", "..") or "/" in name or "\\" in name or "\x00" in name:
@@ -64,6 +67,8 @@ def load_fetch_credentials(path=None):
     """`(client_id, client_secret)` from the fleet token file, or FetchError."""
     path = Path(path) if path is not None else FETCH_CREDS_PATH
     try:
+        if os.stat(path).st_mode & 0o077:
+            raise FetchError("fleet fetch token %s is readable by others — chmod 600" % path)
         data = json.loads(path.read_text())
     except OSError as e:
         raise FetchError("fleet fetch token %s unreadable (%s) — push delivers it "
@@ -139,6 +144,8 @@ def fetch(url, dest=None, *, creds_path=None, uploads_dir=None, urlopen=None):
                          0o600)
         except FileExistsError:
             raise FetchError("%s exists — refusing to overwrite" % out) from None
+        except OSError as e:
+            raise FetchError("cannot write %s (%s)" % (out, type(e).__name__)) from None
         got = 0
         try:
             with os.fdopen(fd, "wb") as f:
@@ -146,11 +153,16 @@ def fetch(url, dest=None, *, creds_path=None, uploads_dir=None, urlopen=None):
                     chunk = resp.read(_CHUNK)
                     if not chunk:
                         break
-                    f.write(chunk)
                     got += len(chunk)
+                    if got > MAX_BYTES:
+                        raise FetchError("over the %d-byte cap — aborted" % MAX_BYTES)
+                    f.write(chunk)
             if want is not None and int(want) != got:
                 raise FetchError("size mismatch: got %d bytes, Content-Length %s"
                                  % (got, want))
+        except OSError as err:
+            os.unlink(out)
+            raise FetchError("download failed (%s)" % type(err).__name__) from None
         except BaseException:
             os.unlink(out)
             raise
