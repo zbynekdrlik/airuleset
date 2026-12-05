@@ -21,6 +21,9 @@ _ROOTS = {
     hardening.LIMITS_DIR: "limits.d",
     hardening.UDEV_RULES_DIR: "rules.d",
     hardening.NM_DISPATCHER_DIR: "dispatcher.d",
+    # #1316: the slice drop-ins too, or the sweep reads (and as root would delete)
+    # the REAL /etc/systemd/system caps of the box running the suite
+    hardening.SLICE_DROPIN_ROOT: "slice",
 }
 _TOOLS = ("apparmor_parser", "setfacl", "udevadm", "tc", "nmcli")
 
