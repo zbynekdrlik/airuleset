@@ -186,7 +186,7 @@ def reconcile_access_for_lane(lane, dry_run=True, access_client=None,
 # (`airuleset.py fetch`). Its Cloudflare id (a uuid, not a secret) is set here by
 # the owner AFTER creating the token in the dashboard; code never mints it.
 # None = the per-lane `<host>/s/` apps are PENDING (no API call, loud line).
-FLEET_FETCH_SERVICE_TOKEN_ID = None
+FLEET_FETCH_SERVICE_TOKEN_ID = "56d31584-1303-4829-bfb8-3d99a45b4eb1"   # "fleet-fetch · claude", created 5.12.2026, expires 5.12.2027
 SHARE_FETCH_POLICY = "fleet-fetch service token (#1299)"
 _TOKEN_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 

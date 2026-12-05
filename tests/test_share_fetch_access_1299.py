@@ -87,9 +87,9 @@ class TestPayload(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gl.share_fetch_app_payload(HOST, SPEC, bad)
 
-    def test_token_id_constant_ships_unset(self):
-        # the id is set by the owner after creating the token — never minted here
-        self.assertIsNone(gl.FLEET_FETCH_SERVICE_TOKEN_ID)
+    def test_token_id_is_the_live_fleet_fetch_token(self):
+        # created 5.12.2026 (Cloudflare "fleet-fetch · claude", 1 year); a uuid, never a secret
+        self.assertEqual(gl.FLEET_FETCH_SERVICE_TOKEN_ID, "56d31584-1303-4829-bfb8-3d99a45b4eb1")
 
 
 class TestReconcile(unittest.TestCase):
