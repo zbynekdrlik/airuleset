@@ -16,10 +16,20 @@ import cli_fetch as cf
 import cli_remote
 
 HOSTS = [
-    {"name": "a@dev1", "user": "a", "host": "100.64.0.1", "identity": "~/.ssh/k"},
-    {"name": "b@subdev", "user": "b", "host": "100.64.0.2", "identity": "~/.ssh/k"},
-    {"name": "p@subdev", "user": "p", "host": "100.64.0.2", "identity": "~/.ssh/k",
+    {"name": "newlevel@dev1", "user": "newlevel", "host": "100.64.0.1", "identity": "~/.ssh/k"},
+    {"name": "devbridge@dev1", "user": "devbridge", "host": "100.64.0.2", "identity": "~/.ssh/k"},
+    {"name": "fohmixer@dev1", "user": "fohmixer", "host": "100.64.0.2", "identity": "~/.ssh/k",
      "paused": "owner said so"},
+]
+# review (main session): the token opens every /s/ share link that bypasses Access, so
+# it goes only to the owner's own accounts: never an external developer's stream
+# (david*/miva1, reduced authority), a forestshop account (Marek's realm, Stepan) or
+# a non-developer work account (sn-*)
+NOT_OWNERS = [
+    {"name": "david3@subdev", "user": "david3", "host": "100.64.0.3", "identity": "~/.ssh/k"},
+    {"name": "stepan@forestshop-dev", "user": "stepan", "host": "100.64.0.4", "identity": "~/.ssh/k"},
+    {"name": "admin@forestshop-dev", "user": "admin", "host": "100.64.0.4", "identity": "~/.ssh/k"},
+    {"name": "sn-david@subdev", "user": "sn-david", "host": "100.64.0.3", "identity": "~/.ssh/k"},
 ]
 FAKE = "fake-value-xyz"
 VALUE = dict(client_id="id.access", **{"client_" + "secret": FAKE})
@@ -50,7 +60,7 @@ class TestDelivery(unittest.TestCase):
         failed, run = self.deliver()
         self.assertEqual(failed, [])
         targets = [argv[-2] for argv, _kw in run.calls]
-        self.assertEqual(targets, ["a@100.64.0.1", "b@100.64.0.2"])   # paused skipped
+        self.assertEqual(targets, ["newlevel@100.64.0.1", "devbridge@100.64.0.2"])   # paused skipped
         for argv, kw in run.calls:
             self.assertNotIn(FAKE, " ".join(argv))
             self.assertEqual(json.loads(kw["input"]), VALUE)
@@ -58,6 +68,13 @@ class TestDelivery(unittest.TestCase):
             self.assertIn("umask 077", cmd)
             self.assertIn("~/.secrets/cf-fleet-fetch", cmd)
             self.assertIn("chmod 600", cmd)
+
+    def test_only_the_owners_accounts_get_it(self):
+        run = Run()
+        with mock.patch("platform.node", return_value="controller-test"):
+            cf.provision_fleet_fetch_credential(hosts=HOSTS + NOT_OWNERS, run=run, source=self.src)
+        targets = [argv[-2] for argv, _kw in run.calls]
+        self.assertEqual(targets, ["newlevel@100.64.0.1", "devbridge@100.64.0.2"])
 
     def test_missing_source_is_pending_not_a_push_failure(self):
         self.src.unlink()
@@ -72,13 +89,13 @@ class TestDelivery(unittest.TestCase):
         with mock.patch("sys.stderr", io.StringIO()):
             failed, run = self.deliver()
         self.assertEqual(run.calls, [])
-        self.assertEqual({n for n, _r in failed}, {"a@dev1", "b@subdev"})
+        self.assertEqual({n for n, _r in failed}, {"newlevel@dev1", "devbridge@dev1"})
 
     def test_known_auth_failure_is_skipped(self):
         with mock.patch("sys.stderr", io.StringIO()):
-            failed, run = self.deliver(skip_names={"a@dev1"})
-        self.assertEqual([argv[-2] for argv, _ in run.calls], ["b@100.64.0.2"])
-        self.assertEqual(failed, [("a@dev1", "skipped-known-auth-failure")])
+            failed, run = self.deliver(skip_names={"newlevel@dev1"})
+        self.assertEqual([argv[-2] for argv, _ in run.calls], ["devbridge@100.64.0.2"])
+        self.assertEqual(failed, [("newlevel@dev1", "skipped-known-auth-failure")])
 
     def test_inert_under_a_test_run_with_real_seams(self):
         with mock.patch.dict("os.environ", {"PYTEST_CURRENT_TEST": "x"}), \
