@@ -1,0 +1,79 @@
+"""#1434 — `session-shrink --apply` on david3 (4.12., CC 2.1.337) produced a file
+Claude Code could not load (`No conversation found to continue`): the native
+compactor rewrote a data-flow session into conversation rows WITHOUT a `uuid`
+(only `rowSource`) and put a `data-flow-incomplete` row first. The verify step
+accepted it (new boundary, smaller file, metadata kept) and left the broken file
+in place; the owner restored the backup by hand.
+
+Now the verify also checks LOADABILITY — every user/assistant row has a uuid and
+no `data-flow-incomplete` row exists — and on ANY verify failure the original
+is restored from the backup automatically (the backup is still marked failed).
+"""
+import gzip
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import cli_session_shrink as ss                           # noqa: E402
+import test_session_shrink_1395 as base                    # noqa: E402
+
+BREAK = r'''
+if mode in ("nouuid", "incomplete"):
+    with open(path) as fh:
+        rows = [json.loads(x) for x in fh if x.strip()]
+    if mode == "nouuid":
+        for r in rows:
+            if r.get("type") in ("user", "assistant"):
+                r.pop("uuid", None)
+                r["rowSource"] = "dfr"
+    else:
+        rows.insert(0, {"type": "data-flow-incomplete", "sessionId": "x", "codes": [1]})
+    with open(path, "w") as fh:
+        fh.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in rows)
+'''
+
+
+class TestLoadability(base._Box):
+
+    def setUp(self):
+        super().setUp()
+        with open(self.bin, "a") as fh:
+            fh.write(BREAK)
+
+    def _broken(self, mode):
+        p = self.write(base._session(self.cwd))
+        original = open(p, "rb").read()
+        with self.assertRaises(ss.Refused) as cm:
+            self.shrink(p, mode=mode)
+        self.assertIn("unloadable", str(cm.exception))
+        self.assertEqual(open(p, "rb").read(), original)          # restored
+        failed = [n for n in os.listdir(self.proj) if n.endswith(".failed.gz")]
+        self.assertEqual(len(failed), 1)
+        with gzip.open(os.path.join(self.proj, failed[0]), "rb") as fh:
+            self.assertEqual(fh.read(), original)
+
+    def test_rows_without_uuid_are_refused_and_the_original_restored(self):
+        self._broken("nouuid")
+
+    def test_a_data_flow_incomplete_row_is_refused_and_the_original_restored(self):
+        self._broken("incomplete")
+
+    def test_a_healthy_compaction_still_passes(self):
+        p = self.write(base._session(self.cwd))
+        self.assertEqual(self.shrink(p)["action"], "shrunk")
+
+    def test_other_verify_failures_also_restore(self):
+        p = self.write(base._session(self.cwd))
+        original = open(p, "rb").read()
+        with self.assertRaises(ss.Refused):
+            self.shrink(p, mode="bigger")
+        self.assertEqual(open(p, "rb").read(), original)
+
+
+if __name__ == "__main__":
+    unittest.main()
