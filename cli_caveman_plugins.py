@@ -654,8 +654,8 @@ def _reconcile_settings_file():
     except json.JSONDecodeError:
         return "invalid"
     import cli_builtin_plugins   # #1394: the account's declared built-in plugin switches
-    new_str = json.dumps(cli_builtin_plugins.apply_for_this_account(
-        reconcile_managed_plugins(settings)), indent=2) + "\n"
+    new_str = json.dumps(__import__("cli_office_profile").synced_plugins_off(cli_builtin_plugins.apply_for_this_account(
+        reconcile_managed_plugins(settings))), indent=2) + "\n"   # #1432 synced off for work accounts
     if new_str.strip() != raw.strip():
         if airuleset.SETTINGS_JSON.exists():
             shutil.copy2(airuleset.SETTINGS_JSON, airuleset.SETTINGS_JSON.with_suffix(".json.bak"))

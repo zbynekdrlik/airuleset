@@ -121,3 +121,30 @@ def maybe_install_role():
     except Exception as e:  # noqa: BLE001 — install must go on, but loudly
         print("  role install error (non-fatal): %s" % e, file=sys.stderr)
         return False
+
+
+def synced_plugins_off(settings, user=None, home=None):
+    """#1432 (owner 5.12.: "100 skills loaded" on sn-david): for a role account,
+    every claude.ai-synced plugin (`~/.claude/plugins/synced/<org>/<name>/`, sales,
+    legal, marketing ...) gets `"<name>@synced": false` in `enabledPlugins`, at every
+    install, so a plugin synced later goes off too. Pure on `settings` (a copy is
+    returned); never raises: on any failure the settings go on unchanged."""
+    try:
+        user = user or _current_user()
+        if not role_for(user):
+            return settings
+        base = Path(home or _home()) / ".claude" / "plugins" / "synced"
+        names = sorted({p.name for org in (base.iterdir() if base.is_dir() else ())
+                        if org.is_dir() for p in org.iterdir() if p.is_dir()})
+        if not names:
+            return settings
+        enabled = dict(settings.get("enabledPlugins") or {})
+        for n in names:
+            enabled[n + "@synced"] = False
+        print("    settings.json: %d claude.ai-synced plugin(s) off for work account %s (#1432)"
+              % (len(names), user))
+        return dict(settings, enabledPlugins=enabled)
+    except Exception as e:  # noqa: BLE001 — never abort the settings reconcile
+        print("    synced-plugins: not switched (non-fatal): %s: %s" % (type(e).__name__, e),
+              file=sys.stderr)
+        return settings
