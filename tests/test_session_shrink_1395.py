@@ -37,6 +37,18 @@ FAKE = r'''#!/usr/bin/env python3
 """fake claude: log the call, then compact like the native GC does."""
 import json, os, sys
 log, mode = os.environ["FAKE_LOG"], os.environ.get("FAKE_MODE", "gc")
+if "--fork-session" in sys.argv:          # #1434 load probe: answer, never compact
+    with open(log + ".probe", "w") as fh:
+        json.dump({"argv": sys.argv[1:], "cwd": os.getcwd()}, fh)
+    if mode == "noload":
+        print("No conversation found with session ID", file=sys.stderr)
+        sys.exit(1)
+    fork = "f0f0f0f0-0000-4000-8000-000000000001"
+    open(os.path.join(os.path.dirname(os.environ["FAKE_TRANSCRIPT"]), fork + ".jsonl"),
+         "w").write("{}\n")
+    print(json.dumps({"is_error": False, "session_id": fork,
+                      "result": "LOADED" if mode != "wronganswer" else "hmm"}))
+    sys.exit(0)
 with open(log, "w") as fh:
     json.dump({"argv": sys.argv[1:], "cwd": os.getcwd(),
                "env": {k: v for k, v in os.environ.items() if k.startswith("CLAUDE")}}, fh)

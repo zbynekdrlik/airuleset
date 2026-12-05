@@ -5,11 +5,18 @@ compactor rewrote a data-flow session into conversation rows WITHOUT a `uuid`
 accepted it (new boundary, smaller file, metadata kept) and left the broken file
 in place; the owner restored the backup by hand.
 
-Now the verify also checks LOADABILITY — every user/assistant row has a uuid and
-no `data-flow-incomplete` row exists — and on ANY verify failure the original
-is restored from the backup automatically (the backup is still marked failed).
+Now the verify also checks LOADABILITY — every user/assistant row has a uuid, and
+a real `claude --resume <id> --fork-session -p` probe loads the rewrite — and on
+ANY verify failure the original is restored from the backup automatically (the
+backup is still marked failed).
+
+5.12.: a `data-flow-incomplete` row is NOT a broken shape. A live repro (1.1 GB
+data-flow session, CC 2.1.332 and 2.1.337) compacted to 4.35 MB with that row
+first and resumed fine; the original already carried 4 of them. Refusing it
+refused every data-flow session.
 """
 import gzip
+import json
 import os
 import sys
 import unittest
@@ -59,8 +66,27 @@ class TestLoadability(base._Box):
     def test_rows_without_uuid_are_refused_and_the_original_restored(self):
         self._broken("nouuid")
 
-    def test_a_data_flow_incomplete_row_is_refused_and_the_original_restored(self):
-        self._broken("incomplete")
+    def test_a_data_flow_incomplete_row_that_loads_is_kept(self):
+        p = self.write(base._session(self.cwd))
+        self.assertEqual(self.shrink(p, mode="incomplete")["action"], "shrunk")
+
+    def test_a_rewrite_the_probe_cannot_load_is_refused_and_restored(self):
+        self._broken("noload")
+
+    def test_a_probe_without_the_loaded_answer_is_refused(self):
+        self._broken("wronganswer")
+
+    def test_the_probe_forks_and_removes_only_its_own_fork(self):
+        p = self.write(base._session(self.cwd))
+        other = self.write(base._session(self.cwd), name=base.OTHER)
+        self.shrink(p)
+        with open(self.log + ".probe") as fh:
+            argv = json.load(fh)["argv"]
+        self.assertEqual(argv[:3], ["--resume", base.SID, "--fork-session"])
+        self.assertIn("--output-format", argv)
+        self.assertEqual(argv[argv.index("--model") + 1], "claude-sonnet-5-5")
+        left = sorted(n for n in os.listdir(self.proj) if n.endswith(".jsonl"))
+        self.assertEqual(left, sorted([os.path.basename(p), os.path.basename(other)]))
 
     def test_a_healthy_compaction_still_passes(self):
         p = self.write(base._session(self.cwd))
