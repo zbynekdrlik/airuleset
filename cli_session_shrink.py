@@ -386,25 +386,37 @@ def load_probe(path, cwd, claude_bin="claude", env=None, timeout=PROBE_TIMEOUT_S
          if not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR"}
     argv = [claude_bin, "--resume", session_id(path), "--fork-session", "-p", PROBE_PROMPT,
             "--output-format", "json"] + ISOLATION_ARGS
+    d = os.path.dirname(path)
+    existed = set(os.listdir(d))
+    st = os.stat(path)
     try:
         r = subprocess.run(argv, cwd=cwd, env=e, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return "the rewrite is unloadable: the load probe did not run: %s" % exc
+        # no result names the fork, so it is not deleted (a new file here may be
+        # another session's); it is named for the person who looks at the failure
+        new = sorted(n for n in set(os.listdir(d)) - existed if n.endswith(".jsonl"))
+        return "the rewrite is unloadable: the load probe did not run: %s%s" % (
+            exc, "; new session file(s) left in place: %s" % ", ".join(new) if new else "")
     try:
         res = json.loads(r.stdout or "")
     except ValueError:
         res = {}
     fork = res.get("session_id") if isinstance(res, dict) else None
-    if isinstance(fork, str) and _UUID.match(fork) and fork != session_id(path):
+    # only a file the probe itself created: never one that existed before it ran
+    if (isinstance(fork, str) and _UUID.match(fork) and fork != session_id(path)
+            and fork + ".jsonl" not in existed):
         try:
-            os.unlink(os.path.join(os.path.dirname(path), fork + ".jsonl"))
+            os.unlink(os.path.join(d, fork + ".jsonl"))
         except FileNotFoundError:
             pass
+    now = os.stat(path)
+    if (now.st_size, now.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
+        return "the rewrite is unloadable: the load probe changed the session file itself"
     if r.returncode != 0:
         return "the rewrite is unloadable: the load probe failed (exit %s): %s" % (
             r.returncode, (r.stderr or r.stdout or "").strip()[-300:])
-    if not isinstance(res, dict) or res.get("is_error") or "LOADED" not in str(res.get("result")):
+    if not isinstance(res, dict) or res.get("is_error") or str(res.get("result")).strip() != "LOADED":
         return "the rewrite is unloadable: the load probe did not answer LOADED: %s" % (r.stdout or "").strip()[-300:]
     return ""
 
