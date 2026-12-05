@@ -76,6 +76,18 @@ class TestLoadability(base._Box):
     def test_a_probe_without_the_loaded_answer_is_refused(self):
         self._broken("wronganswer")
 
+    def test_an_answer_that_only_contains_loaded_is_refused(self):
+        self._broken("notloaded")
+
+    def test_a_probe_that_writes_into_the_original_is_refused(self):
+        self._broken("touch")
+
+    def test_a_result_naming_an_existing_session_never_deletes_it(self):
+        p = self.write(base._session(self.cwd))
+        other = self.write(base._session(self.cwd), name=base.OTHER)
+        self.shrink(p, mode="otherid")
+        self.assertTrue(os.path.exists(other))
+
     def test_the_probe_forks_and_removes_only_its_own_fork(self):
         p = self.write(base._session(self.cwd))
         other = self.write(base._session(self.cwd), name=base.OTHER)

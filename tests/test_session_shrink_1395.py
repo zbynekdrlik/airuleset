@@ -44,10 +44,15 @@ if "--fork-session" in sys.argv:          # #1434 load probe: answer, never comp
         print("No conversation found with session ID", file=sys.stderr)
         sys.exit(1)
     fork = "f0f0f0f0-0000-4000-8000-000000000001"
-    open(os.path.join(os.path.dirname(os.environ["FAKE_TRANSCRIPT"]), fork + ".jsonl"),
-         "w").write("{}\n")
-    print(json.dumps({"is_error": False, "session_id": fork,
-                      "result": "LOADED" if mode != "wronganswer" else "hmm"}))
+    if mode == "otherid":                 # names an EXISTING session, makes no fork
+        fork = "11111111-1111-4111-8111-111111111111"
+    else:
+        open(os.path.join(os.path.dirname(os.environ["FAKE_TRANSCRIPT"]), fork + ".jsonl"),
+             "w").write("{}\n")
+    if mode == "touch":                   # a claude that ignores --fork-session
+        open(os.environ["FAKE_TRANSCRIPT"], "a").write('{"type":"user","uuid":"p"}\n')
+    answer = {"wronganswer": "hmm", "notloaded": "NOT LOADED"}.get(mode, "LOADED")
+    print(json.dumps({"is_error": False, "session_id": fork, "result": answer}))
     sys.exit(0)
 with open(log, "w") as fh:
     json.dump({"argv": sys.argv[1:], "cwd": os.getcwd(),
