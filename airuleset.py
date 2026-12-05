@@ -6779,7 +6779,7 @@ def _watchdog_shared_git_fetch(root, base, run=None):
         try:
             (run or run_counted)(
                 ["git", "-C", root, "fetch", "--quiet", "--no-tags",
-                 remote or "origin", branch or "main"],
+                 "--no-write-fetch-head", remote or "origin", branch or "main"],
                 label="git", capture_output=True, timeout=15)
         except Exception as e:
             return {"fetch_error": repr(e)}
@@ -7837,7 +7837,7 @@ def _watchdog_git_fetch(root):
     #1055 P2 (a): counted in the per-sweep subprocess budget (label `git`)."""
     from watchdog.subprocess_budget import run_counted
     run_counted(["git", "-C", root, "fetch", "--quiet", "--no-tags",
-                 "origin"], label="git", capture_output=True, timeout=15,
+                 "--no-write-fetch-head", "origin"], label="git", capture_output=True, timeout=15,
                 check=True)
 
 

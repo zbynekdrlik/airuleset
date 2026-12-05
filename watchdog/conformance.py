@@ -409,7 +409,7 @@ def run_conformance_check(now, state, dry_run=False,
     # already persisted above so a systemd TimeoutStartSec kill mid-fetch can never
     # re-run it (no loop), and CONF_GIT_TIMEOUT_S=15 bounds a single hung fetch —
     # so at worst it defers other jobs to the next sweep, never a livelock.
-    rc_fetch, _ = git_run(["fetch", "--quiet", "--no-tags", "origin", "main"], repo_root)
+    rc_fetch, _ = git_run(["fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin", "main"], repo_root)
     if rc_fetch == 0:
         rc_o, out_o = git_run(["rev-parse", "origin/main"], repo_root)
         origin = (out_o or "").strip() if rc_o == 0 else None

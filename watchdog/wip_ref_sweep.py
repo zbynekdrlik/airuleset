@@ -259,7 +259,7 @@ def discover_orphaned_wip_refs(root, now, git_run=None, git_fetch=None,
             # FETCH_HEAD). Budgeted so a heavily-leaked repo can't exhaust the
             # sweep's time budget; a moved remote tip that the fetch didn't
             # bring still reads not-local → age None → KEEP (fail-safe).
-            frc, _ = git_run(["fetch", "origin", ref], root)
+            frc, _ = git_run(["fetch", "--no-write-fetch-head", "origin", ref], root)
             if frc == 0:
                 fetches_left -= 1
                 age = _local_commit_age_s(root, sha, now, git_run)
