@@ -91,6 +91,11 @@ class Refused(Exception):
     """The session must not be shrunk (or the shrink failed); says why."""
 
 
+class _ChangedDuringProbe(Exception):
+    """The session file changed while the load probe ran: someone may have
+    resumed it, so restoring the backup could discard their turns."""
+
+
 def session_id(path):
     base = os.path.basename(path)
     return base[:-len(".jsonl")] if base.endswith(".jsonl") else base
@@ -344,7 +349,12 @@ def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
     elif lost:
         problem = "kept-forever types are gone: %s" % ", ".join(lost)
     else:
-        problem = unloadable(path) or load_probe(path, cwd, claude_bin=claude_bin, env=env)
+        try:
+            problem = unloadable(path) or load_probe(path, cwd, claude_bin=claude_bin, env=env)
+        except _ChangedDuringProbe:
+            raise Refused("%s: the session file changed while the load probe ran (resumed in the "
+                          "meantime?); it is not restored, so no new turn is lost; check that it "
+                          "loads; backup kept at %s" % (path, _mark_failed(res["backup"])))
     if problem:
         _restore(path, res["backup"], st)   # #1434: never leave a dead session behind
         raise Refused("%s: after the native compactor %s; the original is restored, backup "
@@ -398,11 +408,16 @@ def load_probe(path, cwd, claude_bin="claude", env=None, timeout=PROBE_TIMEOUT_S
         new = sorted(n for n in set(os.listdir(d)) - existed if n.endswith(".jsonl"))
         return "the rewrite is unloadable: the load probe did not run: %s%s" % (
             exc, "; new session file(s) left in place: %s" % ", ".join(new) if new else "")
-    try:
-        res = json.loads(r.stdout or "")
-    except ValueError:
-        res = {}
-    fork = res.get("session_id") if isinstance(res, dict) else None
+    res = {}
+    for line in reversed((r.stdout or "").splitlines()):   # the result is the last JSON line
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            res = obj
+            break
+    fork = res.get("session_id")
     # only a file the probe itself created: never one that existed before it ran
     if (isinstance(fork, str) and _UUID.match(fork) and fork != session_id(path)
             and fork + ".jsonl" not in existed):
@@ -412,11 +427,11 @@ def load_probe(path, cwd, claude_bin="claude", env=None, timeout=PROBE_TIMEOUT_S
             pass
     now = os.stat(path)
     if (now.st_size, now.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
-        return "the rewrite is unloadable: the load probe changed the session file itself"
+        raise _ChangedDuringProbe()
     if r.returncode != 0:
         return "the rewrite is unloadable: the load probe failed (exit %s): %s" % (
             r.returncode, (r.stderr or r.stdout or "").strip()[-300:])
-    if not isinstance(res, dict) or res.get("is_error") or str(res.get("result")).strip() != "LOADED":
+    if res.get("is_error") or str(res.get("result")).strip() != "LOADED":
         return "the rewrite is unloadable: the load probe did not answer LOADED: %s" % (r.stdout or "").strip()[-300:]
     return ""
 
