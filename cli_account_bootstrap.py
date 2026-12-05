@@ -870,7 +870,7 @@ def render_root_bootstrap(account):
     script += hardening.render_reach_teardown_step(account)
     script += hardening.render_lockout_step()
     script += hardening.render_isolation_check_step() + hardening.render_retired_grants_step(a for a in SERVICE_ACCOUNTS if account_spec(a)["host"] == host) + hardening.render_rtprio_step(account, spec) + hardening.render_memory_step(account, spec) + hardening.render_measure_step() + hardening.render_userns_step(account, spec) + hardening.render_host_grants_step(account, spec)
-    script += remote_writer.render_step(account, spec, (a for a in SERVICE_ACCOUNTS if account_spec(a)["host"] == host and account_spec(a).get("remote_writers")))   # 3d-rw: #1348
+    script += remote_writer.render_step(account, spec, remote_writer.keep_accounts(host, (a for a in SERVICE_ACCOUNTS if account_spec(a)["host"] == host and account_spec(a).get("remote_writers"))))   # 3d-rw: #1348, #1431 newlevel
     # 4-7: keys + dirs (4 space-indented template → dedent)
     script += "\n" + textwrap.dedent(_KEYS_TEMPLATE).format(ak_content=ak_content)
     # 8. System packages — only when the account declares them (#973)

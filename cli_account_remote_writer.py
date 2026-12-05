@@ -64,8 +64,20 @@ def fileops_source():
 
 def key_lines(account, spec):
     """The forced-command authorized_keys line of every declared writer."""
-    return ['restrict,command="%s %s" %s' % (WRAPPER_PATH, account, w["key"])
-            for w in spec.get("remote_writers") or []]
+    lines = ['restrict,command="%s %s" %s' % (WRAPPER_PATH, account, w["key"])
+             for w in spec.get("remote_writers") or []]
+    return list(dict.fromkeys(lines))   # #1431: one key for several paths = one line
+
+
+def keep_accounts(host, declared_writers):
+    """The 3d-rw keep-list of ``host``: its declared writer accounts plus
+    ``newlevel`` where ``NEWLEVEL_REMOTE_WRITERS`` names the host (#1431), so a
+    project bootstrap never removes newlevel's file (nor the reverse)."""
+    import cli_account_policy as policy
+    keep = set(declared_writers)
+    if host in policy.NEWLEVEL_REMOTE_WRITERS:
+        keep.add("newlevel")
+    return sorted(keep)
 
 
 def _install_file(text, dest, mode, digest):

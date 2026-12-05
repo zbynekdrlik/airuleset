@@ -2071,16 +2071,10 @@ def cmd_push(args):
 
     _deploy_to_all_remotes(failed, auth_failed)
 
-    # 4. Shared-stream resource guardrails (#775) — apply per-user systemd cgroup
-    # ceilings on the shared-stream boxes (subdev) over `ssh root@<host>`, so a
-    # single runaway stream can never OOM-collapse the whole box. This is a
-    # SEPARATE root connection from the per-user deploy loop above (stream
-    # accounts are sudo-less). NON-FATAL + LOUD by construction: until the
-    # dev1→root@subdev operator key is authorized (a one-time GATEKEEPER-ACTION)
-    # it is a fail-loud no-op, and the `watchdog.resource_guard` verify job is
-    # the standing backstop. `_deploy_to_all_remotes` already `sys.exit(1)`s on a
-    # failed deploy, so this runs on a clean deploy; a guard failure never fails
-    # the push (best-effort like `provision_owner_sudo`, #659).
+    # 4. Shared-stream resource guardrails (#775): per-user systemd cgroup ceilings
+    # on the shared-stream boxes (subdev) over `ssh root@<host>`, a SEPARATE root
+    # connection (stream accounts are sudo-less). NON-FATAL + LOUD: a guard failure
+    # never fails the push (#659); `watchdog.resource_guard` is the backstop.
     print(f"\n{'=' * 50}")
     print("Applying shared-stream resource guardrails (#775)...")
     try:
@@ -2092,7 +2086,8 @@ def cmd_push(args):
     # 5. Root/system legs, NON-FATAL + LOUD like step 4 (`⚠ … FAILED (<name>)`, never
     # fails the push): the #841 disk guard (log ROTATION + report-only reporter; root
     # ssh on subdev/gk, `sudo -n` on dev1/dev2, #1223) and the #1266 peer channel
-    # (shared dir + ACL + managed channel allowlist on every peer-links.json host).
+    # (shared dir + ACL + managed channel allowlist on every peer-links.json host)
+    # and the #1431 newlevel remote writer (cli_newlevel_writer, dev1/dev2 only).
     print(f"\n{'=' * 50}")
     print("Applying disk-guard root/system legs (#841)...")
     try:
@@ -2105,6 +2100,11 @@ def cmd_push(args):
         __import__("cli_peer_channel").provision_peer_channel_root()
     except Exception as e:  # noqa: BLE001 — best-effort, never break the push
         print("  ⚠ PEER-CHANNEL-ROOT step error (non-fatal): %r" % e, file=sys.stderr)
+    print("Applying newlevel remote-writer root legs (#1431)...")
+    try:
+        __import__("cli_newlevel_writer").provision_root()
+    except Exception as e:  # noqa: BLE001 — best-effort, never break the push
+        print("  ⚠ NEWLEVEL-WRITER-ROOT step error (non-fatal): %r" % e, file=sys.stderr)
 
     # 6. Context-baseline push summary (#857) — a read-only call, never blocks
     try:
