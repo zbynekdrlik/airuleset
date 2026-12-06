@@ -22,8 +22,9 @@ listing such as ``ListMachines`` names no machine. A failure is stored under
 printed to stderr with exit 2 (Claude Code shows it to the model). Only a later
 SUCCESS (PostToolUse) on the same target removes the entry. No session_id →
 nothing is recorded.
-#1443: a failure whose gateway text carries ``[offline]`` (remoteos-mcp#158: the
-machine gives no answer, switched off) is a stderr note + exit 0, never stored.
+#1443: a failure that is ONLY the target switched off (``only_offline``: an
+``[offline]`` sentence of remoteos-mcp#158 names it, and the text outside the
+offline sentences shows no fault) is a stderr note + exit 0, never stored.
 
 ``stop`` -- Stop (``hooks/stop-check-mcp-access.sh``). ``stop_hook_active`` →
 allow (never wedges). Entries younger than ``MAX_AGE_S`` and not yet reported:
@@ -55,8 +56,13 @@ FAIL_RE = re.compile(
     r"|No such tool available: mcp__|MCP server .{0,40}(?:failed|not connected)",
     re.IGNORECASE)
 GATEWAY_RE = re.compile(r"unreachable through the gateway|upstream_unreachable", re.IGNORECASE)
-# #1443: remoteos-mcp#158 tags a machine that gives no answer (switched off) [offline]
-OFFLINE_RE = re.compile(r"unreachable through the gateway \([^)]*\) \[offline\]", re.IGNORECASE)
+# #1443: remoteos-mcp#158 tags a machine that gives no answer (switched off) [offline].
+# One sentence per machine; it ends where the next "Machine '" begins (fleet replies).
+OFFLINE_RE = re.compile(
+    r"Machine '(?P<m>[^'\n]+)' is unreachable through the gateway[^\[\n]{0,60}\[offline\]"
+    r"(?:(?!Machine ')[^\n\"])*", re.IGNORECASE)
+# what is left after the offline sentences are cut out must show no fault at all
+FAULT_REST_RE = re.compile(FAIL_RE.pattern.replace(r"|\b50[234]\b", ""), re.IGNORECASE)
 OFFLINE_NOTE = ("MCP: {target} is switched off (gateway: [offline]). Not a blocker and not "
                 "an owner question (#1443): say it in your reply; never reach it another way.")
 QUESTION_RE = re.compile(r"❓\s*(?:NEEDS YOU|ASKED)\b")
@@ -162,6 +168,16 @@ def failure_text(payload, names_machine):
     return None
 
 
+def only_offline(text, target):
+    """True when the failure is ONLY the target machine switched off: an [offline]
+    sentence names it, and nothing outside the offline sentences reads as a fault."""
+    machine = target.split(":", 1)[-1].lower()
+    hits = list(OFFLINE_RE.finditer(text))
+    if not any(h.group("m").lower() == machine for h in hits):
+        return False
+    return not FAULT_REST_RE.search(OFFLINE_RE.sub(" ", text))
+
+
 def record(payload):
     target, names_machine = target_of(payload)
     if not target:
@@ -170,7 +186,7 @@ def record(payload):
     if not sid:
         return 0
     err = failure_text(payload, names_machine)
-    if err is not None and OFFLINE_RE.search(err):
+    if err is not None and only_offline(err, target):
         sys.stderr.write(OFFLINE_NOTE.format(target=target) + "\n")
         return 0
     err = err[:ERR_MAX] if err is not None else None
