@@ -71,15 +71,15 @@ class TestRemoteosMcpAccountPending(unittest.TestCase):
         self.assertNotIn(8925, drop._RESERVED_PORTS)
         self.assertNotIn(8925, (8796, 8817))   # the gateway's own binds stay its own
 
-    def test_registry_row_stays_newlevel_until_cutover(self):
+    def test_registry_row_moved_at_cutover(self):   # session transferred 6.12.2026
         (row,) = [r for r in _json("projects-registry.json") if r["name"] == ACCT]
         self.assertEqual((row["account"], row["path"], row["host"]),
-                         ("newlevel", "~/devel/remoteos-mcp", "dev1"))
+                         (ACCT, "/home/remoteos-mcp/devel/remoteos-mcp", "dev1"))
 
-    def test_the_account_stays_out_of_the_peer_root_leg_until_cutover(self):
+    def test_the_account_joins_the_peer_root_leg_after_cutover(self):
         self.assertEqual(cpc.validate_links(_json("peer-links.json"),
                                             _json("projects-registry.json")), [])
-        self.assertNotIn(ACCT, cpc.accounts_for_host("dev1"))
+        self.assertIn(ACCT, cpc.accounts_for_host("dev1"))
 
 
 if __name__ == "__main__":

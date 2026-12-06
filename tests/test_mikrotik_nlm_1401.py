@@ -173,7 +173,7 @@ class LiveAccount(unittest.TestCase):
         self.assertFalse(cli_accounts.is_legacy_account(ACCT))
         self.assertNotIn(ACCT, [r["name"] for r in cli_accounts.legacy_inventory(reg)])
         self.assertEqual(len(cli_accounts.legacy_inventory(reg)), cli_accounts.LEGACY_CEILING)
-        self.assertEqual(cli_accounts.LEGACY_CEILING, 14)   # #1306: 3 montalu rows retired; #1430: akcie moved
+        self.assertEqual(cli_accounts.LEGACY_CEILING, 13)   # #1306: 3 montalu rows retired; #1430: akcie; #1431: remoteos-mcp
 
     def test_peer_links_renamed_with_their_topics(self):
         import json

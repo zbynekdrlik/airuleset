@@ -149,13 +149,13 @@
   {
     "name": "remoteos-mcp",
     "host": "dev1",
-    "path": "~/devel/remoteos-mcp",
+    "path": "/home/remoteos-mcp/devel/remoteos-mcp",
     "branch_model": "2-branch",
     "default_branch": "main",
     "work_branch": "dev",
     "overrides": [],
     "onboarded": null,
-    "account": "newlevel",
+    "account": "remoteos-mcp",
     "stack": "python-tooling"
   },
   {
