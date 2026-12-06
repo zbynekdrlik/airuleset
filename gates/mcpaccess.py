@@ -57,12 +57,11 @@ FAIL_RE = re.compile(
     re.IGNORECASE)
 GATEWAY_RE = re.compile(r"unreachable through the gateway|upstream_unreachable", re.IGNORECASE)
 # #1443: remoteos-mcp#158 tags a machine that gives no answer (switched off) [offline].
-# One sentence per machine; it ends where the next "Machine '" begins (fleet replies).
+# Only the sentence HEAD is cut out; its wording after the tag holds no fault word,
+# so any fault anywhere else in the text (same line, tool response, a 50x) remains.
 OFFLINE_RE = re.compile(
-    r"Machine '(?P<m>[^'\n]+)' is unreachable through the gateway[^\[\n]{0,60}\[offline\]"
-    r"(?:(?!Machine ')[^\n\"])*", re.IGNORECASE)
-# what is left after the offline sentences are cut out must show no fault at all
-FAULT_REST_RE = re.compile(FAIL_RE.pattern.replace(r"|\b50[234]\b", ""), re.IGNORECASE)
+    r"Machine '(?P<m>[^'\n]+)' is unreachable through the gateway[^\[\n]{0,60}\[offline\]",
+    re.IGNORECASE)
 OFFLINE_NOTE = ("MCP: {target} is switched off (gateway: [offline]). Not a blocker and not "
                 "an owner question (#1443): say it in your reply; never reach it another way.")
 QUESTION_RE = re.compile(r"❓\s*(?:NEEDS YOU|ASKED)\b")
@@ -156,7 +155,7 @@ def is_failure_event(payload):
 
 def failure_text(payload, names_machine):
     if is_failure_event(payload):
-        text = _text(payload.get("error") or "") + " " + _text(payload.get("tool_response") or "")
+        text = _text(payload.get("error") or "") + "\n" + _text(payload.get("tool_response") or "")
         rx = FAIL_RE
     elif names_machine:
         text = _text(payload.get("tool_response") or "")
@@ -175,7 +174,7 @@ def only_offline(text, target):
     hits = list(OFFLINE_RE.finditer(text))
     if not any(h.group("m").lower() == machine for h in hits):
         return False
-    return not FAULT_REST_RE.search(OFFLINE_RE.sub(" ", text))
+    return not FAIL_RE.search(OFFLINE_RE.sub(" ", text))
 
 
 def record(payload):
