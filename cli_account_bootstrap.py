@@ -444,7 +444,8 @@ SERVICE_ACCOUNTS = {
         "github_app": True, "repo_secrets": [],   # its 20 CI secrets are set already
         "tools": ["rust-target:wasm32-unknown-unknown", "cargo:trunk", "cargo:cargo-mutants@27.1.0",
                   "cargo:cargo-audit", "binaryen:version_131", "playwright:1.58.2/chromium"],
-        "secrets": ["stream-lan.env", "manager-server.env"],   # in ~/.restreamer-secrets/
+        "secrets": ["stream-lan.env", "manager-server.env",   # in ~/.restreamer-secrets/
+                    "cloudflare-restreamer-acme"],   # #1444, the vault dir: DNS-01 for its :443
         "project_dir": "devel/restreamer", "tmux_session": "restreamer",
         "webterm_sessions": {h: {"preferred": "restreamer", "start_dir_chain": ["devel/restreamer"]} for h in ("zbynek", "marek")},
     },

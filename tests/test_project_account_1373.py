@@ -72,7 +72,7 @@ class TestRestreamerAccount(unittest.TestCase):
 
     def test_secret_inventory_names_the_restreamer_secrets_files(self):
         # ~/.restreamer-secrets/{stream-lan,manager-server}.env, copied at cutover.
-        self.assertEqual(self.spec["secrets"], ["stream-lan.env", "manager-server.env"])
+        self.assertEqual(self.spec["secrets"], ["stream-lan.env", "manager-server.env", "cloudflare-restreamer-acme"])
 
     def test_live_full_authority_fleet_entry_on_dev1(self):
         (entry,) = [h for h in cli_fleet.REMOTE_HOSTS if h.get("user") == ACCT]

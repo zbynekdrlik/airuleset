@@ -281,6 +281,19 @@ PRIVILEGES: List[Privilege] = [
         used_by=("shading@dev1 (same path, its own account)",),
     ),
     Privilege(
+        name="cloudflare-restreamer-acme",
+        kind=KIND_API_TOKEN,
+        local_path="~/.secrets/cloudflare-restreamer-acme",
+        reach="Cloudflare newlevel.media account token `restreamer-acme · claude`: "
+              "DNS Write + Zone Read on the newlevel.media zone only. restreamer's "
+              "DNS-01 certificate renewal on stream-snv/stream-pp (issue 1444). The "
+              "controller keeps the recovery copy; restreamer@dev1 holds the working one.",
+        rotation="Re-mint from the account-tokens token with the same two "
+                 "permissions, then replace the file on restreamer@dev1 (mode 600).",
+        must_move=False,
+        used_by=("restreamer@dev1 (same path, its own account)",),
+    ),
+    Privilege(
         name="webterm_credential",
         kind=KIND_API_TOKEN,
         local_path="~/.secrets/webterm_credential",
