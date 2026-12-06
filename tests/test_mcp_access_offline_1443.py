@@ -51,9 +51,10 @@ class OfflineIsNotAnOwnerQuestion(unittest.TestCase):
         self.assertEqual(run("stop", stop("done"), self.dir)[0], 0)
 
     def test_offline_tag_beyond_the_stored_error_length_still_counts(self):
-        long = OFFLINE.replace("Machine 'linux-strih-snv'", "Machine '" + "x" * 190 + "'")
+        long = "x" * 190 + " " + OFFLINE.replace("linux-strih-snv", "win-dsg")
         rc, _ = run("record", fail_call(error=long), self.dir)
         self.assertEqual(rc, 0)
+        self.assertEqual(self.state(), {})
 
     def test_real_fault_tags_stay_blockers(self):
         for tag in ("[agent-down]", "[dns]", "[no-reply]"):
@@ -68,6 +69,30 @@ class OfflineIsNotAnOwnerQuestion(unittest.TestCase):
         run("record", fleet_reply(OFFLINE.replace("[offline]", "[agent-down]")), self.dir)
         run("record", fleet_reply(OFFLINE), self.dir)
         self.assertIn("fleet:linux-strih-snv", self.state())
+
+    def test_offline_for_another_machine_does_not_hide_a_fault(self):
+        text = (OFFLINE.replace("linux-strih-snv", "linux-stream-pp") + "\n"
+                + OFFLINE.replace("[offline]", "[agent-down]"))
+        rc, _ = run("record", fleet_reply(text), self.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("fleet:linux-strih-snv", self.state())
+
+    def test_offline_quote_beside_a_real_connect_error_stays_a_blocker(self):
+        d = fail_call(error='ConnectError: connection refused',
+                      tool_response=OFFLINE.replace("linux-strih-snv", "win-dsg"))
+        rc, _ = run("record", d, self.dir)
+        self.assertEqual(rc, 2)
+
+    def test_offline_naming_another_machine_only_stays_a_blocker(self):
+        rc, _ = run("record", fleet_reply(OFFLINE.replace("linux-strih-snv", "linux-x")), self.dir)
+        self.assertEqual(rc, 2)
+
+    def test_offline_wrapped_in_a_503_json_error_is_a_note(self):
+        err = ('Error POSTing to endpoint: 503 {"jsonrpc":"2.0","id":8,"error":{"code":-32000,'
+               '"message":"' + OFFLINE.replace("linux-strih-snv", "win-dsg") + '"}}')
+        rc, _ = run("record", fail_call(error=err), self.dir)
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.state(), {})
 
     def test_untagged_gateway_error_stays_a_blocker(self):
         rc, _ = run("record", fail_call(), self.dir)
