@@ -38,7 +38,7 @@ class OfflineIsNotAnOwnerQuestion(unittest.TestCase):
         return json.loads(p.read_text()) if p.exists() else {}
 
     def test_offline_failure_event_is_a_note_not_a_blocker(self):
-        rc, err = run("record", fail_call(error=OFFLINE), self.dir)
+        rc, err = run("record", fail_call(error=OFFLINE.replace("linux-strih-snv", "win-dsg")), self.dir)
         self.assertEqual(rc, 0)
         self.assertEqual(self.state(), {})
         self.assertIn("switched off", err)
