@@ -22,6 +22,8 @@ listing such as ``ListMachines`` names no machine. A failure is stored under
 printed to stderr with exit 2 (Claude Code shows it to the model). Only a later
 SUCCESS (PostToolUse) on the same target removes the entry. No session_id →
 nothing is recorded.
+#1443: a failure whose gateway text carries ``[offline]`` (remoteos-mcp#158: the
+machine gives no answer, switched off) is a stderr note + exit 0, never stored.
 
 ``stop`` -- Stop (``hooks/stop-check-mcp-access.sh``). ``stop_hook_active`` →
 allow (never wedges). Entries younger than ``MAX_AGE_S`` and not yet reported:
@@ -53,6 +55,10 @@ FAIL_RE = re.compile(
     r"|No such tool available: mcp__|MCP server .{0,40}(?:failed|not connected)",
     re.IGNORECASE)
 GATEWAY_RE = re.compile(r"unreachable through the gateway|upstream_unreachable", re.IGNORECASE)
+# #1443: remoteos-mcp#158 tags a machine that gives no answer (switched off) [offline]
+OFFLINE_RE = re.compile(r"unreachable through the gateway \([^)]*\) \[offline\]", re.IGNORECASE)
+OFFLINE_NOTE = ("MCP: {target} is switched off (gateway: [offline]). Not a blocker and not "
+                "an owner question (#1443): say it in your reply; never reach it another way.")
 QUESTION_RE = re.compile(r"❓\s*(?:NEEDS YOU|ASKED)\b")
 MAX_AGE_S = 86400
 ERR_MAX = 200
@@ -152,7 +158,7 @@ def failure_text(payload, names_machine):
     else:
         return None
     if rx.search(text):
-        return " ".join(text.split())[:ERR_MAX]
+        return " ".join(text.split())
     return None
 
 
@@ -164,6 +170,10 @@ def record(payload):
     if not sid:
         return 0
     err = failure_text(payload, names_machine)
+    if err is not None and OFFLINE_RE.search(err):
+        sys.stderr.write(OFFLINE_NOTE.format(target=target) + "\n")
+        return 0
+    err = err[:ERR_MAX] if err is not None else None
     with _Lock(sid):
         state = load(sid)
         if err is None:
