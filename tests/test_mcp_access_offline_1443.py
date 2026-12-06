@@ -87,12 +87,30 @@ class OfflineIsNotAnOwnerQuestion(unittest.TestCase):
         rc, _ = run("record", fleet_reply(OFFLINE.replace("linux-strih-snv", "linux-x")), self.dir)
         self.assertEqual(rc, 2)
 
-    def test_offline_wrapped_in_a_503_json_error_is_a_note(self):
-        err = ('Error POSTing to endpoint: 503 {"jsonrpc":"2.0","id":8,"error":{"code":-32000,'
+    def test_offline_wrapped_in_the_gateway_json_error_is_a_note(self):
+        err = ('Error POSTing to endpoint: {"jsonrpc":"2.0","id":8,"error":{"code":-32000,'
                '"message":"' + OFFLINE.replace("linux-strih-snv", "win-dsg") + '"}}')
         rc, _ = run("record", fail_call(error=err), self.dir)
         self.assertEqual(rc, 0)
         self.assertEqual(self.state(), {})
+
+    def test_a_fault_after_the_offline_sentence_on_one_line_stays_a_blocker(self):
+        own = OFFLINE.replace("linux-strih-snv", "win-dsg")
+        for tail in ("; ConnectError: connection refused on win-dsg agent", ". DNS ENOTFOUND for win-dsg"):
+            with self.subTest(tail=tail):
+                rc, _ = run("record", fail_call(error=own + tail), self.dir)
+                self.assertEqual(rc, 2)
+
+    def test_offline_error_with_a_faulty_tool_response_stays_a_blocker(self):
+        d = fail_call(error=OFFLINE.replace("linux-strih-snv", "win-dsg"),
+                      tool_response="ConnectError: connection refused")
+        rc, _ = run("record", d, self.dir)
+        self.assertEqual(rc, 2)
+
+    def test_a_bare_50x_beside_an_offline_sentence_stays_a_blocker(self):
+        err = "Error POSTing: 503 for linux-x. " + OFFLINE.replace("linux-strih-snv", "win-dsg")
+        rc, _ = run("record", fail_call(error=err), self.dir)
+        self.assertEqual(rc, 2)
 
     def test_untagged_gateway_error_stays_a_blocker(self):
         rc, _ = run("record", fail_call(), self.dir)
