@@ -42,7 +42,8 @@ class TestDcontroller(unittest.TestCase):
         # (dcontroller#164, fohmixer#287); 30.11.2026 presenter's Dante listen
         # device names (dcontroller#169, presenter#1017); 6.12.2026 songplayer's
         # Dante rename to songplayer-snv (songplayer#356); 7.12.2026 vstack services
-        # driven from dcontroller (vstack#51 vdisplay)
+        # driven from dcontroller (vstack#51 vdisplay); 7.12.2026 the intercom
+        # on dcontroller's map (intercom#69, airuleset 1449)
         doc = cpc.load_links()
         self.assertEqual(cpc.validate_links(doc, cpc.load_registry()), [])
         pairs = [p for p in doc["hosts"]["dev1"]["links"] if "dcontroller" in p]
@@ -50,7 +51,7 @@ class TestDcontroller(unittest.TestCase):
                                  ["dasio", "dcontroller"], ["camera-box", "dcontroller"],
                                  ["dcontroller", "iemmixer"], ["dcontroller", "fohmixer"],
                                  ["dcontroller", "presenter"], ["dcontroller", "songplayer"],
-                                 ["dcontroller", "vstack"]])
+                                 ["dcontroller", "vstack"], ["dcontroller", "intercom"]])
         topics = doc["hosts"]["dev1"]["topics"]
         self.assertIn("dstack", topics["dcontroller|dstack"])
         self.assertIn("dasio asks", topics["dasio|dcontroller"])

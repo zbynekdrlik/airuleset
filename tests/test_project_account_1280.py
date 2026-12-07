@@ -31,7 +31,7 @@ class TestDsyncAccount(unittest.TestCase):
         hosts = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))["hosts"]
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "intercom" in p)
         self.assertEqual(pairs, [["airuleset", "intercom"], ["camera-box", "intercom"],
-                                 ["dstack", "intercom"]])
+                                 ["dcontroller", "intercom"], ["dstack", "intercom"]])
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "intercom")], 8902)
         self.assertEqual(bootstrap.validate_account("intercom", bootstrap.account_spec("intercom")), [])
 
