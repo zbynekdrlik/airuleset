@@ -174,10 +174,7 @@ STREAM_NOTIFY_OWNER = {
 }
 
 
-# cli_account_hardening.MARKER_DIR, written by the project-account root render
-# (#1446; a copy, so notify stays import-light; a test locks the two equal).
-PROJECT_ACCOUNT_MARKER_DIR = "/etc/airuleset/project-accounts"
-
+PROJECT_ACCOUNT_MARKER_DIR = "/etc/airuleset/project-accounts"  # = cli_account_hardening.MARKER_DIR (#1446)
 
 def _current_user():
     try:
@@ -295,10 +292,7 @@ def resolve_owner():
     mapped = STREAM_NOTIFY_OWNER.get(user)
     if mapped:
         return mapped
-    # #1446: a LIVE #1184 project account (the root render's marker) names its
-    # tmux session after itself (`dstack`), which is no Discord owner, so the
-    # #1137 policy never applied and a run-card failed `no-config`. The owner of
-    # every project account is zbynek.
+    # #1446: a live project account's tmux session (`dstack`) is no owner; zbynek is.
     if user and os.path.isfile(os.path.join(PROJECT_ACCOUNT_MARKER_DIR, user)):
         return "zbynek"
     if not os.environ.get("TMUX"):
