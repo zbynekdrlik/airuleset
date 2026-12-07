@@ -87,6 +87,66 @@ class TestLinkScope(_Tree):
         self.assertEqual(len(lines), 1, lines)
 
 
+class TestReviewFixes(_Tree):
+    def test_two_rows_on_one_checkout_rig_wins_and_never_flips(self):
+        co = self.checkout("devel/obs")
+        reg = [_row("obs", "obs", "~/devel/obs", True),
+               _row("obs-alias", "obs", str(co), False)]
+        for order in (reg, list(reversed(reg))):
+            self.sync(order, user="obs")
+            self.assertTrue(self.link(co).is_symlink())
+
+    def test_symlinked_rules_dir_is_refused(self):
+        co = self.checkout("devel/obs")
+        outside = self.tmp / "outside-rules"
+        outside.mkdir()
+        (co / ".claude").mkdir()
+        (co / ".claude" / "rules").symlink_to(outside)
+        lines = self.sync([_row("obs", "obs", "~/devel/obs", True)], user="obs")
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertTrue(any("is a symlink" in ln for ln in lines), lines)
+        self.assertFalse((co / ".git" / "info" / "exclude").exists())
+
+    def test_lane_worktrees_get_no_link(self):
+        co = self.checkout("devel/obs")
+        lane = co / ".claude" / "worktrees" / "agent-1"
+        lane.mkdir(parents=True)
+        (lane / ".git").write_text("gitdir: %s\n" % (co / ".git"), encoding="utf-8")
+        self.sync([_row("obs", "obs", "~/devel/obs", True)], user="obs")
+        self.assertFalse(os.path.lexists(self.link(lane)))
+
+    def test_another_accounts_airuleset_link_counts_for_governance_only(self):
+        co = self.checkout("devel/obs")
+        self.link(co).parent.mkdir(parents=True)
+        self.link(co).symlink_to("/home/other/devel/airuleset/rules/" + rr.RULE_NAME)
+        self.assertTrue(rr.is_install_link(self.link(co), self.repo))
+        self.assertFalse(rr.is_managed_link(self.link(co), self.repo))
+        self.sync([_row("obs", "obs", "~/devel/obs", False)], user="obs")
+        self.assertTrue(os.path.lexists(self.link(co)))  # install never removes it
+
+    def test_real_host_keys_split_newlevel_on_dev1_and_dev2(self):
+        reg_rows = [_row("camera-box", "newlevel", "~/devel/camera-box", True),
+                    _row("odoo-slovnormal", "newlevel", "~/devel/odoo/odoo-slovnormal", False),
+                    _row("presenter", "newlevel", "~/devel/presenter", True, host="dev2")]
+        reg = self.tmp / "r.json"
+        reg.write_text(json.dumps(reg_rows), encoding="utf-8")
+        cam = self.checkout("devel/camera-box")
+        odoo = self.checkout("devel/odoo/odoo-slovnormal")
+        pres = self.checkout("devel/presenter")
+        import watchdog.checkout_freshness as cf
+        with mock.patch.object(cf.socket, "gethostname", return_value="dev1.lan"):
+            rr.maybe_link_rig_rules(user="newlevel", home=str(self.home),
+                                    registry_path=reg, repo_dir=self.repo)
+        self.assertTrue(self.link(cam).is_symlink())
+        self.assertFalse(os.path.lexists(self.link(odoo)))
+        self.assertFalse(os.path.lexists(self.link(pres)))
+        with mock.patch.object(cf.socket, "gethostname", return_value="dev2"):
+            rr.maybe_link_rig_rules(user="newlevel", home=str(self.home),
+                                    registry_path=reg, repo_dir=self.repo)
+        self.assertTrue(self.link(pres).is_symlink())
+        self.assertFalse(os.path.lexists(self.link(odoo)))
+
+
 class TestExclude(_Tree):
     def test_exclude_line_added_once_and_kept_with_existing_text(self):
         co = self.checkout("devel/camera-box")

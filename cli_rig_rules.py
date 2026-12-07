@@ -55,10 +55,32 @@ def _checkout(row, home):
     return Path(p) if os.path.isabs(p) else Path(home) / p
 
 
+def is_install_link(link, repo_dir=REPO_DIR):
+    """The governance view: a managed link of THIS checkout, or one an
+    airuleset checkout of another account made (``.../airuleset/rules/<rule>``).
+    Install itself only ever replaces or removes ``is_managed_link``."""
+    link = Path(link)
+    if is_managed_link(link, repo_dir):
+        return True
+    try:
+        raw = os.readlink(link) if link.is_symlink() else ""
+    except OSError:
+        return False
+    return raw.endswith(os.sep + os.path.join("airuleset", "rules", RULE_NAME))
+
+
 def own_checkouts(user, host_keys, home, registry):
     """``[(row, checkout, is_rig)]`` for every row of ``user`` on this box
-    whose checkout is a git checkout under this account."""
-    out = []
+    whose checkout is a git checkout under this account. One real path
+    appears once; a rig row wins a clash, so two rows naming one checkout
+    never flip the link on alternate installs.
+
+    Lane worktrees (``<co>/.claude/worktrees/*``) get no link on purpose:
+    Claude Code 2.1.332 skips the main checkout's ``.claude/rules`` for a
+    nested worktree session, but an excluded file in a lane reads as
+    non-regenerable ignored data to the disk-guard reclaim gate (#1380) and
+    would pin every rig lane forever."""
+    by_path = {}
     for row in registry or []:
         if not isinstance(row, dict) or row.get("account") != user:
             continue
@@ -67,8 +89,11 @@ def own_checkouts(user, host_keys, home, registry):
         co = _checkout(row, home)
         if co is None or not (co / ".git").exists():
             continue
-        out.append((row, co, row.get("domain") == DOMAIN))
-    return out
+        is_rig = row.get("domain") == DOMAIN
+        key = os.path.realpath(str(co))
+        if key not in by_path or (is_rig and not by_path[key][2]):
+            by_path[key] = (row, co, is_rig)
+    return list(by_path.values())
 
 
 def _info_dir(checkout):
@@ -109,6 +134,9 @@ def link_one(checkout, repo_dir=REPO_DIR):
     """Link the rule into one rig checkout. Returns a report line."""
     src = rule_source(repo_dir)
     link = Path(checkout) / ".claude" / "rules" / RULE_NAME
+    for d in (link.parent.parent, link.parent):
+        if d.is_symlink():  # the link would land outside the checkout, past its exclude
+            return "  WARN: rig rule: %s is a symlink, rule not linked there" % d
     if link.is_symlink() and not is_managed_link(link, repo_dir):
         return "  WARN: rig rule: %s is a foreign symlink -> %s, left as is" % (
             link, os.readlink(link))
