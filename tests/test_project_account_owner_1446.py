@@ -61,6 +61,11 @@ class TestProjectAccountOwner(unittest.TestCase):
         with self._tmux_says("dstack"):
             self.assertEqual(notify.resolve_owner(), "dstack")
 
+    def test_stream_map_still_wins_over_a_marker(self):
+        (self.markers / "dstack").write_text("")
+        with m.patch.dict(notify.STREAM_NOTIFY_OWNER, {"dstack": "david"}):
+            self.assertEqual(notify.resolve_owner(), "david")
+
     def test_forced_owner_still_wins(self):
         (self.markers / "dstack").write_text("")
         with m.patch.dict(os.environ, {"AIRULESET_NOTIFY_OWNER": "david"}):
