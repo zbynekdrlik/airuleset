@@ -277,7 +277,9 @@ class TestRegistryAndRule(unittest.TestCase):
     def test_rule_states_the_contract(self):
         text = rr.rule_source(ROOT).read_text(encoding="utf-8")
         self.assertTrue(text.startswith("---\npaths:"))
-        for token in ("#1448", "GET status", "GET config", "PUT config", "If-Match", "409",
+        # the contract pinned with dcontroller after the owner's dcontroller#197 ruling
+        for token in ("#1448", "GET /api/status", "GET /api/config", "PUT /api/config",
+                      "If-Match", "412", "GET /api/schema", "GET /api/sources", "FLOOR",
                       "rules/dante-naming.md", "who, before, after"):
             self.assertIn(token, text)
         self.assertLess(len(text.encode("utf-8")), 2200)
