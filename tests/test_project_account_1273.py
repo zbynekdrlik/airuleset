@@ -41,14 +41,16 @@ class TestDcontroller(unittest.TestCase):
         # owner 28.11.2026 ruled the rig-wide names are agreed with fohmixer
         # (dcontroller#164, fohmixer#287); 30.11.2026 presenter's Dante listen
         # device names (dcontroller#169, presenter#1017); 6.12.2026 songplayer's
-        # Dante rename to songplayer-snv (songplayer#356)
+        # Dante rename to songplayer-snv (songplayer#356); 7.12.2026 vstack services
+        # driven from dcontroller (vstack#51 vdisplay)
         doc = cpc.load_links()
         self.assertEqual(cpc.validate_links(doc, cpc.load_registry()), [])
         pairs = [p for p in doc["hosts"]["dev1"]["links"] if "dcontroller" in p]
         self.assertEqual(pairs, [["dcontroller", "dstack"], ["airuleset", "dcontroller"],
                                  ["dasio", "dcontroller"], ["camera-box", "dcontroller"],
                                  ["dcontroller", "iemmixer"], ["dcontroller", "fohmixer"],
-                                 ["dcontroller", "presenter"], ["dcontroller", "songplayer"]])
+                                 ["dcontroller", "presenter"], ["dcontroller", "songplayer"],
+                                 ["dcontroller", "vstack"]])
         topics = doc["hosts"]["dev1"]["topics"]
         self.assertIn("dstack", topics["dcontroller|dstack"])
         self.assertIn("dasio asks", topics["dasio|dcontroller"])
