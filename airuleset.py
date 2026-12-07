@@ -2119,6 +2119,7 @@ def cmd_install(args):
     maybe_setup_venue_bypass_timer()       # #1370: controller-only, never raises
     maybe_refresh_project_gh_app_shim()    # #1199: project accounts only, never raises
     maybe_respawn_stale_project_panes()    # #1310: a pane older than claude() gets it
+    __import__("cli_rig_rules").maybe_link_rig_rules()  # #1448: av-rig rule into rig checkouts only, never raises
 
     # --- 5b. web terminal gateway (#555/#612): dispatch by (nodename, account) —
     # dev1->owner, subdev+marek->marek, subdev(david1/default)->david; else no-op. ---

@@ -346,6 +346,7 @@ def target_governance(project_dir, git_fn=None):
     rdir = claude / "rules"
     if rdir.is_dir():
         for f in sorted(rdir.glob("*.md")):
+            if __import__("cli_rig_rules").is_install_link(f): continue  # noqa: E701 — #1448 install-linked, not the project's
             classes = []
             has_paths = cli_context_baseline._has_paths_frontmatter(f)
             if _bad_frontmatter(f):

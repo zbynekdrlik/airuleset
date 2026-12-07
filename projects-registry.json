@@ -34,7 +34,8 @@
     "overrides": [],
     "onboarded": "2026-06-08",
     "account": "newlevel",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "mikrotik-nlm",
@@ -58,7 +59,8 @@
     "overrides": [],
     "onboarded": null,
     "account": "dsync",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "devbridge",
@@ -82,7 +84,8 @@
     "overrides": [],
     "onboarded": "2026-09-27",
     "account": "fohmixer",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "iemmixer",
@@ -94,7 +97,8 @@
     "overrides": [],
     "onboarded": "2026-09-24",
     "account": "iemmixer",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "obsytplayer",
@@ -144,7 +148,8 @@
     "overrides": [],
     "onboarded": null,
     "account": "iemmixer",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "remoteos-mcp",
@@ -168,7 +173,8 @@
     "overrides": [],
     "onboarded": null,
     "account": "restreamer",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "songplayer",
@@ -180,7 +186,8 @@
     "overrides": [],
     "onboarded": null,
     "account": "songplayer",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "wall-bridge",
@@ -192,7 +199,8 @@
     "overrides": [],
     "onboarded": null,
     "account": "wall-bridge",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "spinbike",
@@ -288,7 +296,8 @@
     "overrides": [],
     "onboarded": null,
     "account": "newlevel",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "odoo-erp",
@@ -348,7 +357,8 @@
     "overrides": [],
     "onboarded": null,
     "account": "dstack",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "dasio",
@@ -360,7 +370,8 @@
     "overrides": [],
     "onboarded": null,
     "account": "dasio",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "dcontroller",
@@ -372,7 +383,8 @@
     "overrides": [],
     "onboarded": "2026-10-31",
     "account": "dcontroller",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "intercom",
@@ -384,7 +396,8 @@
     "overrides": [],
     "onboarded": "2026-11-01",
     "account": "intercom",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "obs",
@@ -396,7 +409,8 @@
     "overrides": [],
     "onboarded": "2026-11-02",
     "account": "obs",
-    "stack": "obs"
+    "stack": "obs",
+    "domain": "av-rig"
   },
   {
     "name": "shading",
@@ -408,7 +422,8 @@
     "overrides": [],
     "onboarded": "2026-11-02",
     "account": "shading",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "vstack",
@@ -420,7 +435,8 @@
     "overrides": [],
     "onboarded": "2026-11-02",
     "account": "vstack",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "nlch-finances",
@@ -480,7 +496,8 @@
     "overrides": [],
     "onboarded": "2026-11-18",
     "account": "companion-updater",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "wall-songs",
@@ -492,7 +509,8 @@
     "overrides": [],
     "onboarded": "2026-11-21",
     "account": "wall-songs",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "bazos",
