@@ -23,6 +23,11 @@ import cli_account_hardening  # noqa: E402
 import notify  # noqa: E402
 
 
+class TestMarkerDir(unittest.TestCase):
+    def test_marker_dir_matches_the_root_render(self):
+        self.assertEqual(notify.PROJECT_ACCOUNT_MARKER_DIR, cli_account_hardening.MARKER_DIR)
+
+
 class TestProjectAccountOwner(unittest.TestCase):
     def setUp(self):
         self.markers = Path(tempfile.mkdtemp(prefix="airuleset-1446-"))
@@ -46,9 +51,6 @@ class TestProjectAccountOwner(unittest.TestCase):
     def _tmux_says(self, name):
         done = m.Mock(stdout=name + "\n", returncode=0)
         return m.patch.object(notify.subprocess, "run", return_value=done)
-
-    def test_marker_dir_matches_the_root_render(self):
-        self.assertEqual(notify.PROJECT_ACCOUNT_MARKER_DIR, cli_account_hardening.MARKER_DIR)
 
     def test_live_project_account_resolves_to_zbynek(self):
         (self.markers / "dstack").write_text("")
