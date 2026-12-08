@@ -68,14 +68,19 @@ class TestNewProjectAccountsPending(unittest.TestCase):
                 (entry,) = [h for h in cli_fleet.REMOTE_HOSTS if h.get("user") == acct]
                 self.assertEqual(entry["name"], "%s@dev1" % acct)
                 self.assertEqual(entry["host"], "100.104.8.125")
-                self.assertIs(entry["pending"], True)   # no root bootstrap yet
-                self.assertTrue(bootstrap.is_pending(acct))
+                self.assertIs(entry["pending"], False)   # live 8.12.2026 (root bootstrap rc 0)
+                self.assertFalse(bootstrap.is_pending(acct))
                 self.assertIn(acct, cli_fleet.FULL_AUTHORITY_USERS)
                 self.assertNotIn(acct, cli_fleet.AUTHORITY_BY_USER)
                 self.assertIn(acct, pgt.github_app_accounts())
-                self.assertIn((acct, "100.104.8.125"), cli_fleet.unreachable_accounts())
+                self.assertNotIn((acct, "100.104.8.125"), cli_fleet.unreachable_accounts())
 
     def test_unattended_paths_skip_them_while_pending(self):
+        # live since 8.12.; the pending path stays covered by re-marking them pending
+        pend = [dict(h, pending=True) if h.get("user") in ACCTS else h for h in cli_fleet.REMOTE_HOSTS]
+        patcher = mock.patch.object(cli_fleet, "REMOTE_HOSTS", pend)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         out = io.StringIO()
         with mock.patch.object(pgt, "mint_account", return_value=0) as m, \
                 mock.patch.object(ci_sync, "run_after_mint", return_value=0), \
@@ -148,9 +153,9 @@ class TestNewProjectAccountsPending(unittest.TestCase):
                 self.assertEqual(entry["start_dir_chain"], ["devel/%s" % acct])
                 for human in sorted(set(w.WEBTERM_DASHBOARD_TABS) - {"zbynek", "marek"}):
                     self.assertNotIn(acct, w.WEBTERM_DASHBOARD_TABS[human])
-        for profile in (profiles.OWNER, profiles.MAREK):   # the pending filter, #1341
+        for profile in (profiles.OWNER, profiles.MAREK):   # live since 8.12.2026
             shown = {e["id"] for e in w.webterm_inventory(profile)}
-            self.assertFalse(set(ACCTS) & shown, profile)
+            self.assertEqual(set(ACCTS) & shown, set(ACCTS), profile)
 
     def test_the_tab_shows_once_the_account_is_live(self):
         live = [dict(h, pending=False) if h.get("user") in ACCTS else h

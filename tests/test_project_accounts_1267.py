@@ -199,14 +199,14 @@ class TestMinterSkipsPending(unittest.TestCase):
                 mock.patch.object(ci_sync, "run_after_mint", return_value=0):
             rc, minted, out = self._mint_all()
         self.assertEqual(rc, 0)
-        self.assertEqual(minted, ["akcie", "bazos", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "tuke", "varos", "vstack", "wall-songs"])
+        self.assertEqual(minted, ["akcie", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "rig", "shading", "sn-david", "sn-patrik", "tuke", "varos", "vstack", "wall-songs"])
         for acct in NEW:
             self.assertIn("project-gh-token: %s: SKIPPED — pending" % acct, out)
 
     def test_a_live_account_is_minted_again(self):
         with mock.patch.object(ci_sync, "run_after_mint", return_value=0):
             rc, minted, out = self._mint_all()
-        self.assertEqual(minted, ["akcie", "bazos", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tuke", "varos", "vstack",
+        self.assertEqual(minted, ["akcie", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "rig", "shading", "sn-david", "sn-patrik", "songplayer", "tuke", "varos", "vstack",
                           "wall-bridge", "wall-songs"])
         self.assertNotIn("wall-bridge: SKIPPED", out)
 
@@ -241,13 +241,13 @@ class TestPeerLinks(unittest.TestCase):
         # wall-bridge never reaches the root script's `account missing` exit 3
         with _pending():
             accts = cpc.accounts_for_host("dev1")
-        self.assertEqual(accts, ["airuleset-peer", "akcie", "bazos", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "newlevel", "nlch-finances", "obs", "presenter-peer", "remoteos-mcp", "restreamer", "shading", "tuke", "vstack", "wall-songs"])
+        self.assertEqual(accts, ["airuleset-peer", "akcie", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "newlevel", "nlch-finances", "obs", "presenter-peer", "remoteos-mcp", "restreamer", "rig", "shading", "tuke", "vstack", "wall-songs"])
         self.assertNotIn("wall-bridge", cpc.render_tmpfiles(accts))
 
     def test_wall_bridge_joins_once_live(self):
         self.assertEqual(cpc.accounts_for_host("dev1"),
-                         ["airuleset-peer", "akcie", "bazos", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz",
-                          "newlevel", "nlch-finances", "obs", "presenter-peer", "remoteos-mcp", "restreamer", "shading", "songplayer", "tuke", "vstack", "wall-bridge", "wall-songs"])
+                         ["airuleset-peer", "akcie", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz",
+                          "newlevel", "nlch-finances", "obs", "presenter-peer", "remoteos-mcp", "restreamer", "rig", "shading", "songplayer", "tuke", "vstack", "wall-bridge", "wall-songs"])
 
 
 if __name__ == "__main__":

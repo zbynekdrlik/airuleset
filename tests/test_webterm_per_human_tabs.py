@@ -92,7 +92,7 @@ class TestExclusiveTabListMechanism(unittest.TestCase):
     def test_zbynek_list_resolves_to_exact_order(self):
         inv = _owner_inv()
         got = [e["id"] for e in w.entries_for_tab_list(inv, w.WEBTERM_DASHBOARD_TABS["zbynek"])]
-        self.assertEqual(got, [i for i in ZBYNEK_ORDER if i not in {"rig", "blinderkitten"}])   # #1411/#1458 pending: hidden until the flip (#1341)
+        self.assertEqual(got, ZBYNEK_ORDER)   # #1411/#1458 live 8.12.
 
     def test_zbynek_excludes_unlisted_fleet_targets(self):
         inv = _owner_inv()
@@ -162,7 +162,7 @@ class TestOwnerDashboardRender(unittest.TestCase):
     def test_owner_dashboard_tab_alias_order_is_owner_defined(self):
         html = _render_owner()
         aliases = re.findall(r'<span class="al">([^<]+)</span>', html)
-        self.assertEqual(aliases, [a for a in ZBYNEK_ALIAS_ORDER if a not in {"rig", "blinderk"}])   # #1411/#1458 pending
+        self.assertEqual(aliases, ZBYNEK_ALIAS_ORDER)   # #1411/#1458 live 8.12.
 
     def test_render_without_human_is_unfiltered(self):
         # The david gateway path renders its scoped inventory with no human
