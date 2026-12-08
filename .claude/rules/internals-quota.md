@@ -6,6 +6,7 @@ paths:
   - "hooks/block-own-transcript-read.sh"
   - "cli_question_block.py"
   - "cli_disk_guard_root.py"
+  - "cli_disk_guard_tmp_scratch.py"
   - "cli_controller_journal.py"
   - "cli_scratch_children.py"
   - "cli_logrotate_owner.py"
@@ -71,3 +72,10 @@ paths:
 - **Never `setfacl --restore` a tree.** It rewrites the WHOLE ACL from the dump and follows a symlink swapped in after the dump (`-P` does not cover it). Grant files with `find -exec setfacl -P -n -m u:x:r--`: a `---` entry (a file born under the closed home default) becomes `r--` under the file's OWN mask, so the owner's `chmod g+r` / `g-r` decides; report such files once. `chmod g+r` never opens a named `---` entry, so never advise it for one.
 - **Tests:** a non-root test cannot probe as another uid. Run real setfacl with `nobody`/`daemon` as stand-ins and owner-permission proxies for the checker; under root (the CI container), hand the probed files to `nobody` and probe through `runuser`. SAVE every record stream the read-back receives (round-1 mutants survived because the stub discarded them). CI's Debian awk is mawk; run the behavioural suites with the script's `awk -v`/`-F` calls forced to mawk. A mutation driver must set `PYTHONPYCACHEPREFIX` to a fresh dir: two equal-size mutants written in the same second reuse a stale `.pyc` and "survive".
 - **#1434 — verify a shrunk transcript by LOADING it, not by row shape.** A `data-flow-incomplete` row in the rewrite is normal; the real broken shape is user/assistant rows without `uuid`. Probe with `claude --resume <id> --fork-session -p "Reply with exactly: LOADED" --output-format json` (isolated): the fork writes the probe turn to a NEW file, the original stays byte-identical; delete only a fork file the probe created, and refuse WITHOUT restore if the original changed during the probe.
+
+### disk-guard root — /tmp scratch rung on the workstations (#1456)
+
+- **A root rung that deletes another account's files proves each removal four ways and deletes AS THE OWNER.** `cli_disk_guard_tmp_scratch` (hosts flagged `tmp_scratch`, dev1/dev2; the #895 drain stays off there) removes only a `SCRATCH_SHAPES` directory directly in `/tmp`, owned by a declared account of THAT host (`SERVICE_ACCOUNTS[*].host`), with no write in its tree for `IDLE_HOURS`, and no cwd/root/exe/fd/maps holder. The rm is `runuser -u <owner> -- rm -rf --one-file-system`, so a symlink or rename race can only delete what the account could delete itself. A /proc with no pid skips the run.
+- **Scan /proc once, without a fork per fd.** One `find <every pid's cwd root exe fd> -maxdepth 1 -lname "$tmp_root/*" -printf '%l\n'` plus one `cat` of every `maps`, reduced to top-level names by awk. List candidates FIRST and exit before the scan when there are none: the timer is hourly.
+- **Test a root script with real files, a fake /proc and a `runuser` stub.** Replace the `tmp_root=`/`proc=` assignment lines (assert each occurs once), build `<pid>/{cwd,root,exe,fd/N}` as symlinks and `maps` as text, age the tree with `os.utime` bottom-up. A non-root DRY probe on dev1 against a private `mktemp -d` dir with the REAL /proc (a `sleep` subshell parked in one candidate) proved the holder scan on the box before any root apply.
+- **A shared renderer moved out of a ratchet-capped file must stay byte-identical.** The drain's `_log` line and its service/timer now come from the leaf (`JOURNAL_FN`, `render_oneshot_service`, `render_timer`); compare every rendered output (drain script, units, both apply variants) before/after in a scratch script. `cli_disk_guard_root.py` went DOWN 9 lines with the wiring.
