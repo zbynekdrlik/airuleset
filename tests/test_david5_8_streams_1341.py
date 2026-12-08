@@ -91,7 +91,7 @@ class TestDashboards(unittest.TestCase):
 
     def test_marek_observe_tabs(self):
         tabs = cli_webterm.WEBTERM_DASHBOARD_TABS["marek"]
-        i = tabs.index("david3-subdev")
+        i = tabs.index("david4-subdev")   # #1457: the owner's order
         self.assertEqual(tabs[i + 1:i + 5], ["%s-subdev" % u for u in NEW])
         inv = self._ids(p.marek_inventory())
         for u in NEW:

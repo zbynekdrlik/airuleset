@@ -53,13 +53,11 @@ class TestTabs(unittest.TestCase):
             self._tab(inv, a, p.WEBTERM_ZBYNEK_IDENTITY)
             self.assertIn(a, w.WEBTERM_DASHBOARD_TABS["zbynek"])
 
-    def test_marek_sees_the_pz_accounts_only(self):
-        ids = _by_id(p.marek_inventory())
-        for a in ("pz-server",):
+    def test_marek_sees_all_three(self):
+        # #1457 (owner 8.12.2026): Marek has every owner tab, the sn-* too.
+        for a in ACCTS:
             self._tab(p.marek_inventory(), a, p.WEBTERM_MAREK_IDENTITY)
             self.assertIn(a, w.WEBTERM_DASHBOARD_TABS["marek"])
-        for a in ("sn-patrik", "sn-david"):
-            self.assertNotIn(a, ids)
 
     def test_david_sees_both_sn_accounts(self):
         inv = p.david_inventory()
@@ -76,7 +74,8 @@ class TestTabs(unittest.TestCase):
 
     def test_declared_tab_humans(self):
         want = {"pz-server": {"zbynek", "marek"},
-                "sn-patrik": {"zbynek", "david", "patrik"}, "sn-david": {"zbynek", "david"}}
+                "sn-patrik": {"zbynek", "marek", "david", "patrik"},   # #1457: marek follows the owner
+                "sn-david": {"zbynek", "marek", "david"}}
         for a, humans in want.items():
             self.assertEqual(set(bootstrap.account_spec(a)["webterm_sessions"]), humans, a)
 

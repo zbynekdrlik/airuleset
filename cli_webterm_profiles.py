@@ -12,11 +12,10 @@ profily. Doména sa mapuje na (session set + auth realm):
   * ``david`` — subdev, VEREJNÝ HTTPS front (david.newlevel.media, Cloudflare),
     session set = david1..8 (subdev) + codex-bridge (dev2), login ``david``.
   * ``marek`` — subdev (marek účet), VEREJNÝ HTTPS front (marek.newlevel.media,
-    Cloudflare). Session set (#661 rework, owner ruling 2026-08-25; #787
-    doplnenie 2026-08-31; owner request 2026-09-03) = marek lokálny attach +
-    montalu2 + miva1 + montalu4 (loopback ssh) + jeho `marek` tmux sessions na
-    dev1/dev2 + gatekeeper (gk, OBSERVE tab) + jeho forestshop VPS
-    (admin@forestshop-dev) — ssh entries VŽDY cez dedikovaný
+    Cloudflare). Session set (#1457, owner 8.12.2026) = ODVODENÝ z ownerovho
+    (``DASHBOARD_DERIVED_FROM``): všetky ownerove taby (dev1/dev2 v jeho
+    `marek` tmux skupine) + jeho forestshop VPS (admin@forestshop-dev) — ssh
+    entries VŽDY cez dedikovaný
     ``WEBTERM_MAREK_IDENTITY`` kľúč, nikdy gatekeeper kľúč, nikdy sshpass vetva.
 
 Bezpečnostné invarianty (celé v tomto leaf + connect allowliste v cli_webterm):
@@ -44,6 +43,7 @@ Bezpečnostné invarianty (celé v tomto leaf + connect allowliste v cli_webterm
 Deliberately stdlib-only (``re``/``os``), zero ``import airuleset`` / žiadny iný
 airuleset modul — leaf ako ``cli_aliases.py``, drží connect cestu ľahkú.
 """
+import copy
 
 OWNER = "owner"
 DAVID = "david"
@@ -248,8 +248,9 @@ def david_inventory():
 # marek FOUR MORE tabs (montalu4, his dev1/dev2 tmux sessions, his forestshop
 # VPS); #787 added a FIFTH (montalu2, mirroring montalu4); the owner request
 # 2026-09-03 added two OBSERVE tabs (miva1 loopback + gatekeeper tailscale) — so
-# the lane is no longer "zero ssh capability", its ssh reach is exactly the
-# SEVEN ssh entries below, always via the DEDICATED marek key.
+# the lane is no longer "zero ssh capability". #1457: its ssh reach is every
+# ssh tab of the owner's dashboard plus forestshop (marek_inventory below),
+# always via the DEDICATED marek key.
 MAREK_GATEWAY_USER = "marek"
 
 # marek's own scoped session id — first member of the owner-defined #661 tab
@@ -312,170 +313,68 @@ MAREK_FORESTSHOP_HOST_KEYS = [
 ]
 
 
+# #1457 (owner ROZHODNUTÉ 8.12.2026, answer "1"): a human whose dashboard is
+# DERIVED from another's -- the same tabs in the same order, plus the human's
+# own extras. THE one statement of that decision: cli_webterm's tab policy,
+# cli_webterm_only's webterm-only targets and the project accounts'
+# webterm_sessions (cli_account_policy) all read this map, so a project added
+# for the owner lands on Marek's dashboard with no second edit.
+DASHBOARD_DERIVED_FROM = {"marek": "zbynek"}
+
+# Marek's own tabs beyond the owner's set, appended after the owner's order.
+MAREK_EXTRA_TAB_IDS = (MAREK_FORESTSHOP_ID,)
+
+# Owner entries Marek opens in HIS OWN tmux session group (his dev-box work),
+# not the owner's: the dev1/dev2 boxes (#661). Every other derived tab attaches
+# the same session the owner's tab does (project accounts share one session;
+# gk/spinbike are OBSERVE tabs of the owner's group).
+_MAREK_OWN_GROUP_IDS = ("dev1", "dev2")
+
+
+def _marek_entry(owner_entry):
+    """The owner's tab as Marek's: HIS dedicated key on every ssh entry (never
+    the owner key, never None -- None takes the sshpass branch), no U
+    collection (the owner's david/miva tenants are not Marek's, #703; the push
+    collect key is the owner's), the pin and the session otherwise unchanged."""
+    e = copy.deepcopy(owner_entry)   # never share host_keys/start_dir_chain
+    e["kind"] = "stream"
+    e.pop("u_tenant", None)
+    e.pop("collect_identity", None)
+    if not e.get("local"):
+        e["identity"] = WEBTERM_MAREK_IDENTITY
+        if e.get("host") == _subdev_target_host("zbynek"):
+            e["host"] = _subdev_target_host("marek")
+    if e["id"] in _MAREK_OWN_GROUP_IDS:
+        e["label"] = "%s (marek sessions)" % e["id"]
+        e["preferred"] = MAREK_GATEWAY_USER
+    return e
+
+
 def marek_inventory():
-    """marek's SCOPED OBSERVER session set (#882 scope correction 2026-09-05:
-    DEV STREAM cancelled but webterm dashboard survives; owner "potrebujem aby
-    marek mal prístup aj k m1"), in the owner-defined tab order
-    (WEBTERM_DASHBOARD_TABS["marek"]). #1302 (owner 11.11.2026): the montalu
-    client is gone, so the montalu1/2/4 tabs (m1/m2/m4) were REMOVED.
+    """marek's SCOPED OBSERVER session set (#882: the dev stream was cancelled,
+    the dashboard stays). #1457: DERIVED from the owner's -- every
+    ``zbynek_inventory()`` entry mapped by ``_marek_entry``, then his extras
+    (forestshop). Never hand-copy an owner tab here.
 
-      1. miva1-subdev — an OBSERVE tab (owner request 2026-09-03): the miva1
-         subdev stream, ssh over loopback with the dedicated key. CROSS-TENANT
-         (NO u_tenant): miva1 is a SEPARATE external sub-dev stream;
-      2. ar, claudy and the project accounts (#1183 onward);
-      3. dev1/dev2 — his `marek` tmux session group on the owner dev boxes,
-         ssh newlevel@<tailscale IP> with the dedicated key;
-      4. gatekeeper — an OBSERVE tab (owner request 2026-09-03): the gk box,
-         ssh gatekeeper@<gk tailscale IP> with the dedicated key;
-      5. forestshop — his VPS's principal account admin@forestshop-dev with the
-         dedicated key + the #679 strict host-key pin.
-
-    marek-subdev LOCAL tab REMOVED (#882: his cancelled dev stream session).
-
-    This — and ONLY this — is what marek's ttyd is launched against, so it is
-    his full connect allowlist: no other stream's id, no david id except david3 (owner
-    11.11.2026) and david5-8 (owner 16.11.2026, #1341), and no other person's account can ever be present. Every ssh entry carries
-    WEBTERM_MAREK_IDENTITY explicitly, so the connect child never takes the
-    sshpass shared-password branch and never touches the gatekeeper key."""
-    subdev_host = _subdev_target_host("marek")
-    return [
-        {
-            "id": "miva1-subdev",
-            "label": "miva1@subdev",
-            "kind": "stream",
-            "local": False,
-            "host": subdev_host,
-            "user": "miva1",
-            "identity": WEBTERM_MAREK_IDENTITY,
-            "preferred": "miva1",
-            # owner request 2026-09-03 ("aby videl subdev miva"): an OBSERVE tab.
-            # NO u_tenant — miva1 is a SEPARATE external sub-dev stream (cli_fleet
-            # "5th sub-dev stream", peer to david/simap), notify-routed to the
-            # OWNER `zbynek` (notify/__init__.py "miva1": "zbynek"), NOT marek's
-            # realm; reading its tickets-status would be a CROSS-TENANT read, the
-            # same boundary dev1/dev2 keep by omitting the field.
-        },
-        {
-            # owner 11.11.2026 ("daj pristup vo webterme marekovi na david3"):
-            # an OBSERVE tab on david3's webterm-only account. NO u_tenant —
-            # david3 is David's stream, not marek's realm. The marek lane key
-            # is authorized there through _CONTROLLER_LANE_WEBTERM_ONLY_TARGETS.
-            "id": "david3-subdev",
-            "label": "david3@subdev",
-            "kind": "stream",
-            "local": False,
-            "host": subdev_host,
-            "user": "david3",
-            "identity": WEBTERM_MAREK_IDENTITY,
-            "preferred": "david3",
-        },
-        # owner 16.11.2026 (#1341): OBSERVE tabs on david5-david8, the david3
-        # shape (no u_tenant, marek lane key via _CONTROLLER_LANE_WEBTERM_ONLY_TARGETS).
-        *({
-            "id": "%s-subdev" % u,
-            "label": "%s@subdev" % u,
-            "kind": "stream",
-            "local": False,
-            "host": subdev_host,
-            "user": u,
-            "identity": WEBTERM_MAREK_IDENTITY,
-            "preferred": u,
-        } for u in DAVID_STREAMS_5_8),
-        {
-            # owner request 2026-09-29 ("pridaj ar marekovi do webtermu"): marek's
-            # gateway runs AS airuleset on the controller, so `ar` is a LOCAL
-            # attach of the owner's airuleset session group — the owner's own ar
-            # tab shape. NO u_tenant — owner-realm account (#703 boundary).
-            "id": "ar",
-            "label": "airuleset (controller)",
-            "kind": "stream",
-            "local": True,
-            "host": None,
-            "user": None,
-            "identity": None,
-            "preferred": "zbynek",
-            "start_dir_chain": ["devel/airuleset"],
-        },
-        {
-            # #960: claudy project — SSH to the `claudy` account on the
-            # controller. #1316: joins the ONE shared `claudy` session.
-            # NO u_tenant — owner-realm account (#703 boundary).
-            "id": "claudy",
-            "label": "claudy (controller)",
-            "kind": "stream",
-            "local": False,
-            "host": ZBYNEK_CLAUDY_HOST,
-            "user": "claudy",
-            "identity": WEBTERM_MAREK_IDENTITY,
-            "preferred": "claudy",
-            # #961: claudy tab opens in devel/claudy, not the default
-            # STREAM_DEV_CWD_CHAIN.
-            "start_dir_chain": ["devel/claudy"],
-        },
-        fohmixer_entry(WEBTERM_MAREK_IDENTITY),   # #1183 project account
-        varos_entry(WEBTERM_MAREK_IDENTITY),      # #1220 project account
-        *(dev1_project_entry(a, WEBTERM_MAREK_IDENTITY)            # #1267, #1270 owner 30.10.
-          for a in ("wall-bridge", "songplayer", "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "akcie", "remoteos-mcp")),
-        {
-            "id": "dev1",
-            "label": "dev1 (marek sessions)",
-            "kind": "stream",
-            "local": False,
-            "host": MAREK_DEV1_HOST,
-            "user": "newlevel",
-            "identity": WEBTERM_MAREK_IDENTITY,
-            "preferred": MAREK_GATEWAY_USER,   # his session group on dev1
-            # #703: NO u_tenant — newlevel@dev1 is the OWNER's account; its
-            # per-cwd tickets-status caches aggregate the OWNER's sessions
-            # (cross-tenant). The forced-command key couldn't run the reader
-            # anyway, but the boundary is the OPT-IN, not that accident.
-        },
-        {
-            "id": "dev2",
-            "label": "dev2 (marek sessions)",
-            "kind": "stream",
-            "local": False,
-            "host": MAREK_DEV2_HOST,
-            "user": "newlevel",
-            "identity": WEBTERM_MAREK_IDENTITY,
-            "preferred": MAREK_GATEWAY_USER,   # his session group on dev2
-            # #703: NO u_tenant — owner account, same as dev1 above.
-        },
-        {
-            "id": "gatekeeper",
-            "label": "gk (gatekeeper@gk)",
-            "kind": "stream",
-            "local": False,
-            "host": MAREK_GK_HOST,
-            "user": "gatekeeper",
-            "identity": WEBTERM_MAREK_IDENTITY,
-            # owner request 2026-09-03 ("aby videl ... gk"): an OBSERVE tab.
-            # preferred = the OWNER fleet inventory's gatekeeper group
-            # (cli_webterm.OWNER_GROUP == "zbynek"; gatekeeper is NOT a stream in
-            # AUTHORITY_BY_USER, so the owner inventory renders it with
-            # OWNER_GROUP) — so marek attaches the OWNER's gk session group, not
-            # a new `marek` group on gk. NO u_tenant — the gatekeeper account is
-            # owner-realm (same cross-tenant reasoning as dev1/dev2, #703); no
-            # #680 host-key pin (tailscale IP, like dev1/dev2).
-            "preferred": "zbynek",
-        },
-        {
-            "id": MAREK_FORESTSHOP_ID,
-            "label": "forestshop (admin@forestshop-dev)",
-            "kind": "stream",
-            "local": False,
-            "host": MAREK_FORESTSHOP_HOST,
-            "user": MAREK_FORESTSHOP_USER,
-            "identity": WEBTERM_MAREK_IDENTITY,
-            "host_keys": MAREK_FORESTSHOP_HOST_KEYS,   # #680 strict pin
-            "preferred": MAREK_GATEWAY_USER,
-            # #703: marek's realm box (notify #572 routes it to his realm),
-            # principal account — within-tenant; the U read honors the #680
-            # host-key pin (cli_webterm._ssh_read_prefix).
-            "u_tenant": True,
-        },
-        subdev_project_entry("pz-server", WEBTERM_MAREK_IDENTITY),   # #1348
-    ]
+    This -- and ONLY this -- is what marek's ttyd is launched against, so it is
+    his full connect allowlist. Every ssh entry carries WEBTERM_MAREK_IDENTITY
+    explicitly, so the connect child never takes the sshpass shared-password
+    branch and never touches the owner or gatekeeper key."""
+    return [_marek_entry(e) for e in zbynek_inventory()] + [{
+        "id": MAREK_FORESTSHOP_ID,
+        "label": "forestshop (admin@forestshop-dev)",
+        "kind": "stream",
+        "local": False,
+        "host": MAREK_FORESTSHOP_HOST,
+        "user": MAREK_FORESTSHOP_USER,
+        "identity": WEBTERM_MAREK_IDENTITY,
+        "host_keys": MAREK_FORESTSHOP_HOST_KEYS,   # #680 strict pin
+        "preferred": MAREK_GATEWAY_USER,
+        # #703: marek's realm box (notify #572 routes it to his realm),
+        # principal account -- within-tenant; the U read honors the #680
+        # host-key pin (cli_webterm._ssh_read_prefix).
+        "u_tenant": True,
+    }]
 
 
 # --------------------------------------------------------------------------- #

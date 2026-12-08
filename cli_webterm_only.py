@@ -32,6 +32,7 @@ import subprocess
 import sys
 import time
 from collections import namedtuple
+import cli_webterm_profiles as _profiles   # #1457: a stdlib-only leaf
 
 
 # ---------------------------------------------------------------------------
@@ -96,17 +97,16 @@ WEBTERM_CONTROLLER_LANE_PUBKEYS = {
 
 # #870 incident 2 fix: which webterm-only user accounts each human's
 # controller connects to.  Derived from WEBTERM_DASHBOARD_TABS — zbynek's
-# dashboard has david1-8 tabs (#934, #1341); david's has david1-8; marek
-# has david3 + david5-8 (owner 11.11. / 16.11.2026).  Test-locked against
-# WEBTERM_DASHBOARD_TABS drift.
+# dashboard has david1-8 tabs (#934, #1341); david's has david1-8; a DERIVED
+# dashboard (#1457: marek) has its base human's.  Test-locked against drift.
 _CONTROLLER_LANE_WEBTERM_ONLY_TARGETS = {
     "zbynek": frozenset({"david1", "david2", "david3", "david4",
                          "david5", "david6", "david7", "david8"}),  # #1341
     "david": frozenset({"david1", "david2", "david3", "david4",
                         "david5", "david6", "david7", "david8"}),  # #1341
-    # david3: owner 11.11.2026; david5-8: owner 16.11.2026 (#1341)
-    "marek": frozenset({"david3", "david5", "david6", "david7", "david8"}),
 }
+_CONTROLLER_LANE_WEBTERM_ONLY_TARGETS.update((h, _CONTROLLER_LANE_WEBTERM_ONLY_TARGETS[b])
+                                             for h, b in _profiles.DASHBOARD_DERIVED_FROM.items())
 
 # ---------------------------------------------------------------------------
 # Options-aware authorized_keys parser (#870 F4a D5)

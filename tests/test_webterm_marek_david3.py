@@ -19,13 +19,12 @@ class TestMarekDavid3Tab(unittest.TestCase):
         self.assertNotIn("u_tenant", e)
         self.assertIn("david3-subdev", cli_webterm.WEBTERM_DASHBOARD_TABS["marek"])
 
-    def test_marek_lane_key_is_authorized_on_david3_only(self):
+    def test_marek_lane_key_is_authorized_on_every_owner_david_tab(self):
+        # #1457 (owner 8.12.2026): Marek has every owner tab, david1-8 included.
         blob = cli_webterm_only.WEBTERM_CONTROLLER_LANE_PUBKEYS["marek"].split()[1]
-        self.assertTrue(any(blob in str(k)
-                            for k in cli_webterm_only.desired_keys_for_user("david3")))
-        for other in ("david1", "david2", "david4"):
-            self.assertFalse(any(blob in str(k) for k in
-                                 cli_webterm_only.desired_keys_for_user(other)), other)
+        for u in ("david1", "david2", "david3", "david4"):
+            self.assertTrue(any(blob in str(k) for k in
+                                cli_webterm_only.desired_keys_for_user(u)), u)
 
 
 if __name__ == "__main__":
