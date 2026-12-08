@@ -280,7 +280,7 @@ class TestRegistryAndRule(unittest.TestCase):
         # the contract pinned with dcontroller after the owner's dcontroller#197 ruling
         for token in ("#1448", "GET /api/status", "GET /api/config", "PUT /api/config",
                       "If-Match", "412", "GET /api/schema", "GET /api/sources", "FLOOR",
-                      "rules/dante-naming.md", "who, before, after"):
+                      "rules/dante-naming.md", "who, before, after", "latency_ms"):
             self.assertIn(token, text)
         self.assertLess(len(text.encode("utf-8")), 2200)
 
