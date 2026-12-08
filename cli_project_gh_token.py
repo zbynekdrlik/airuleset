@@ -711,20 +711,20 @@ def setup_timer(*, box_class_fn=None, user=None, systemctl=None, unit_dir=None):
         return None     # a test driving cmd_install never writes the real units
     if systemctl is None:
         from cli_filedrop_watchdog import _run_systemctl as systemctl
-    unit_dir = Path(unit_dir or Path.home() / ".config" / "systemd" / "user")
+    unit_dir, retry = Path(unit_dir or Path.home() / ".config" / "systemd" / "user"), __import__("cli_project_gh_token_retry")
     unit_dir.mkdir(parents=True, exist_ok=True)
     for name, text in ((SERVICE_UNIT, _SERVICE.format(repo_dir=REPO_DIR)),
-                       (TIMER_UNIT, _TIMER.format(service=SERVICE_UNIT))):
+                       (TIMER_UNIT, _TIMER.format(service=SERVICE_UNIT))) + retry.units(REPO_DIR):
         tmp = unit_dir / (".%s.%d" % (name, os.getpid()))
         tmp.write_text(text)
         os.replace(tmp, unit_dir / name)      # never a half-written unit
-    for args in (["daemon-reload"], ["enable", "--now", TIMER_UNIT]):
+    for args in (["daemon-reload"], ["enable", "--now", TIMER_UNIT], ["enable", "--now", retry.TIMER_UNIT]):
         rc, _out, err = systemctl(args)
         if rc != 0:
             print("  project-gh-token timer: systemctl %s FAILED (rc=%d): %s"
                   % (" ".join(args), rc, (err or "").strip()), file=sys.stderr)
             return False
-    print("  project-gh-token timer active (mints every 30 min, #1190)")
+    print("  project-gh-token timers active (mint every 30 min #1190, retry due every 5 min #1452)")
     return True
 
 
