@@ -80,6 +80,17 @@ class RearmLeavesI(unittest.TestCase):
                     wait_fn=wait_fn, stamp_fn=lambda *_a: {5: "s1"})
         self.assertEqual(calls, [[5]])
 
+    def test_refresh_hands_root_slug_and_members_to_the_stamp_reader(self):
+        seen = []
+        with tempfile.TemporaryDirectory() as home:
+            cli_ticket_facts.refresh(
+                "/repo", "o/r", {5}, home=home, now=_NOW,
+                gh_fn=lambda _a: json.dumps(_graphql()),
+                released_fn=lambda *_a: {}, wait=[5], own_stream=None,
+                wait_fn=lambda *_a: {5: {"waiting_on": None}}.get,
+                stamp_fn=lambda *a: seen.append(a) or {5: "s1"})
+        self.assertEqual(seen, [("/repo", "o/r", {5})])
+
     def test_a_member_without_a_stamp_is_re_read(self):
         calls = []
 
