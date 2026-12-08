@@ -2894,3 +2894,14 @@ Moved from internals-hooks.md at the #1429 cap (2026-12-04):
 - **A service project's migration (#1339 fleet-backup): the code's own credentials and remote enrolments move too.** `accounts transfer-session` reads the old home, so run it ON the host (`--render | sudo bash` there); on the controller it refuses "missing". Copy every `~/.secrets/<name>` the project's config and `src` reference (grep the names from a root script, never print values), and enrol the new account key on every target its code logs into, including a Hetzner Storage Box (`install-ssh-key` on port 23 with the old key). The first `check` as the new account is the proof: it failed on 2 missing secrets and a Storage Box auth error until both were done.
 - **#1351 — a non-project login (sudo ALL, owner-granted) is a controller-only leaf `cli_controller_fleetbackup.py`, never `SERVICE_ACCOUNTS`.** authorized_keys reconciled on blob with options compared (append-only loses `from=`), written AS the user, `test -e` not cat error text.
 - **Tool kinds and the weekly stable update (#1328).** A version the distro is behind on (binaryen 108 vs trunk's version_131) gets a pinned-digest kind (`binaryen:version_<N>`, `BINARYEN_SHA256`, one per host), never the sidecar `.sha256` (same origin). `/opt/rust` stable moves via `airuleset-rust-stable-update.timer` (step 12, last part): it waits while a `stable-*/bin/{cargo,rustc,rustdoc,clippy-driver}` runs (strip ` (deleted)`), re-checks with the lock held. A root lock never lives in `/run/lock` (world-writable: pre-create or `flock` DoS); use `/run/<name>` under `umask 077`.
+
+- **#1036 — a NEW `store_true` flag on `cmd_slice_quals`/`cmd_core_quals` read
+  via `getattr(args, "flag", False)` (truthy) BREAKS every existing quals test.**
+  Those tests build args as `m.Mock(**flags)`, whose UNSET attributes are
+  auto-created TRUTHY Mock objects — so a plain truthy `getattr` fires the new
+  flag's branch for every test that omits it (62 failures in one sweep when
+  `--task-hygiene` was added). Fix = guard with `is True` (argparse `store_true`
+  always yields a real bool, and a Mock attr is never `is True`), NOT a test-wide
+  churn adding `flag=False` to dozens of `Mock(**flags)` dicts. Same class as the
+  disk_guard getattr trap. (The `--task-hygiene` flag itself was removed with
+  the montalu board machinery, #1306.)

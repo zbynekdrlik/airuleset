@@ -30,9 +30,10 @@ Facts no label can give (#1141 slice 3), read into a
   the SAME batched W comment prefetch the `--ops-wait` stale tags use
   (`cli_quals._ops_wait_prefetch_comments`, O(quals) GraphQL pages, no
   per-row call); a row missing from it (>100 comments, a failed page) is
-  unknown and keeps W. Reused for WAIT_REUSE_S while the W set is unchanged,
-  so a line posted on an already-read row moves it back to W within that
-  window (the label-time gate checked it when the label went on).
+  unknown and keeps W. Reused for WAIT_REUSE_S only while the W set AND every
+  W issue's `updatedAt` (ETag-cached REST snapshot, 304 = free) are
+  unchanged, so a re-arm comment moves the row back to W on the next refresh
+  (#1441; unreadable stamps keep the old time-only reuse).
 - `reopened` (ruling 1): for the live (C) candidates only, ONE batched
   GraphQL call reads `stateReason` on every refresh (never reused); REOPENED
   keeps C open, and an unreadable answer is unknown (no C). The quals path
@@ -373,19 +374,61 @@ def _default_wait_ages(root, own_stream, numbers):
                       if n in prefetch else None)
 
 
-def _wait_facts(prev, numbers, now, root, own_stream, wait_fn):
-    """`(cache entry, {ticket: reason})`: the previous read when it is fresh
-    and covers every W number now, else a new read. A failed read is logged
-    and unknown (an empty map, not cached)."""
+def _default_wait_stamps(root, slug, numbers):
+    """#1441: `{ticket: updatedAt}` of the W `numbers` from the ETag-cached
+    REST open-issue snapshot (`gates.ghread.list_open_issues_cached`, the
+    one `_union_open_issues` just read in this refresh: a 304 re-poll is
+    budget-free). A new comment bumps an issue's `updatedAt`, so a changed
+    stamp means the cached W verdict may be stale. None = unknown (no slug,
+    the `AIRULESET_QUALS_NO_SNAPSHOT=1` kill-switch, a snapshot error)."""
+    if not slug or os.environ.get("AIRULESET_QUALS_NO_SNAPSHOT") == "1":
+        return None
+    from gates import ghread
+    try:
+        rows, err = ghread.list_open_issues_cached(slug, cwd=root, timeout=20)
+    except Exception as e:  # noqa: BLE001 — unknown, never break the refresh
+        import sys
+        sys.stderr.write("tickets-status: W stamp read skipped (%s)\n" % e)
+        return None
+    if err or not isinstance(rows, list):
+        return None
+    return {r["number"]: r["updatedAt"] for r in rows
+            if isinstance(r, dict) and r.get("number") in numbers
+            and isinstance(r.get("updatedAt"), str)}
+
+
+def _stamps_match(entry, stamps, numbers):
+    """True when the cached W read may be reused against the current
+    `stamps` (#1441): unknown stamps (None) keep the time-only reuse; known
+    stamps must name every W number with the value the cached read saw."""
+    if stamps is None:
+        return True
+    seen = entry.get("stamps")
+    if not isinstance(seen, dict):
+        return False
+    return all(stamps.get(n) is not None and seen.get(str(n)) == stamps.get(n)
+               for n in numbers)
+
+
+def _wait_facts(prev, numbers, now, root, own_stream, wait_fn, slug=None,
+                stamp_fn=None):
+    """`(cache entry, {ticket: reason})`: the previous read when it is fresh,
+    covers every W number now and no W issue changed since (#1441: its
+    `updatedAt` stamp, so a re-arm comment is seen on the next refresh), else
+    a new read. A failed read is logged and unknown (an empty map, not
+    cached). The stamps are read BEFORE the comments: a comment landing in
+    between leaves an older stamp, so the next refresh re-reads."""
+    if not numbers:
+        return {"ts": now, "members": [], "unbacked": {}}, {}
+    stamps = (stamp_fn or _default_wait_stamps)(root, slug, numbers)
     entry = prev.get("wait")
     if (isinstance(entry, dict) and _fresh(entry.get("ts"), now, WAIT_REUSE_S)
-            and numbers <= set(_ints(entry.get("members")))):
+            and numbers <= set(_ints(entry.get("members")))
+            and _stamps_match(entry, stamps, numbers)):
         raw = entry.get("unbacked")
         raw = raw if isinstance(raw, dict) else {}
         return entry, {int(k): v for k, v in raw.items() if str(k).isdecimal()
                        and int(k) in numbers and isinstance(v, str) and v}
-    if not numbers:
-        return {"ts": now, "members": [], "unbacked": {}}, {}
     try:
         unbacked = read_wait(numbers, (wait_fn or _default_wait_ages)(
             root, own_stream, numbers), now)
@@ -394,7 +437,9 @@ def _wait_facts(prev, numbers, now, root, own_stream, wait_fn):
         sys.stderr.write("tickets-status: W comment read skipped (%s)\n" % e)
         return None, {}
     return ({"ts": now, "members": sorted(numbers),
-             "unbacked": {str(n): r for n, r in unbacked.items()}}, unbacked)
+             "unbacked": {str(n): r for n, r in unbacked.items()},
+             "stamps": None if stamps is None else {
+                 str(n): s for n, s in sorted(stamps.items())}}, unbacked)
 
 
 def _wait_from_cache(data, now):
@@ -444,7 +489,7 @@ def _fresh(stamp, now, ttl):
 
 def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
             now=None, released_fn=None, deploy_fn=None, version_at_fn=None,
-            wait=(), own_stream=None, wait_fn=None):
+            wait=(), own_stream=None, wait_fn=None, stamp_fn=None):
     """Read the facts for the open `numbers` of the repo at `root`, cache them
     for the quals commands, and return the `TicketFacts` (with the given
     `merged` numbers and `handed` map). Seams: `gh_fn(args) -> stdout`,
@@ -454,7 +499,8 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
     PR_REUSE_S; the deploy read (HTTP to PROD) runs only when a released
     ticket exists and is reused for DEPLOY_TTL_S. `wait` = the plain
     ops-wait numbers (#1298), `wait_fn(root, own_stream, numbers) -> ages_of`
-    the comment seam."""
+    the comment seam, `stamp_fn(root, slug, numbers) -> {n: updatedAt} | None`
+    the W change-stamp seam (#1441)."""
     now = time.time() if now is None else now
     numbers = {int(n) for n in (numbers or ())}
     path = cache_path(root, home)
@@ -492,7 +538,7 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
         slug, gh_fn, bodies)) if open_work else {}
     wait_entry, unbacked = _wait_facts(
         prev, {int(n) for n in (wait or ()) if str(n).isdecimal()}, now,
-        root, own_stream, wait_fn)
+        root, own_stream, wait_fn, slug=slug, stamp_fn=stamp_fn)
     _write(path, {
         "ts": now, "root": str(root), "pr_ts": pr_ts,
         "pipeline": None if prs is None else sorted(n for n, c in prs.items()
