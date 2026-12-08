@@ -103,10 +103,12 @@ class TestMarekInventory(unittest.TestCase):
         # montalu1-subdev ADDED (owner: "potrebujem aby marek mal prístup aj k m1").
         # #960: claudy tab added before dev1. #1302 (owner 11.11.2026): the
         # montalu1/2/4 tabs REMOVED, the montalu client is gone.
+        # #1457: no hand copy -- the owner's entries in the owner's inventory
+        # order, then Marek's own extras (forestshop).
         inv = p.marek_inventory()
         self.assertEqual([e["id"] for e in inv],
-                         ["miva1-subdev", "david3-subdev", "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev", "ar", "claudy", "fohmixer", "varos", "wall-bridge", "songplayer", "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "akcie", "remoteos-mcp", "dev1", "dev2",
-                          "gatekeeper", "forestshop", "pz-server"])   # #1348
+                         [e["id"] for e in p.zbynek_inventory()]
+                         + list(p.MAREK_EXTRA_TAB_IDS))
 
     def test_no_montalu_entry_after_1302(self):
         # #1302 (owner 11.11.2026): the montalu client is gone; marek keeps no
@@ -264,7 +266,7 @@ class TestMarekConnectAllowlistScoped(unittest.TestCase):
         # inventory id) stays refused, as do the other streams/persons.
         for foreign in ("gk", "montalu-subdev", "montalu3-subdev",
                         "montalu5-subdev", "miva-subdev", "simap1-subdev",
-                        "spinbike-vps", "stepan-forestshop-dev",
+                        "stepan-forestshop-dev",   # #1457: spinbike-vps is his now
                         "admin-forestshop-dev",
                         "david1", "david2", "david3", "david4", "codex-bridge"):
             with m.patch.dict(os.environ, {"WEBTERM_INVENTORY": str(f)}), \
@@ -336,9 +338,9 @@ class TestMarekConnectAllowlistScoped(unittest.TestCase):
         # #882 scope correction: marek-subdev REMOVED, montalu1-subdev ADDED.
         # #960: claudy tab added.
         # #1302: montalu1/2/4 REMOVED (the montalu client is gone).
-        self.assertEqual(marek_ids, {"miva1-subdev", "david3-subdev", "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",
-                                     "ar", "claudy", "fohmixer", "varos", "wall-bridge", "songplayer", "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "akcie", "remoteos-mcp", "dev1",
-                                     "dev2", "gatekeeper", "forestshop", "pz-server"})   # #1348
+        # #1457: exactly the owner's ids plus his extras (derived, no copy).
+        self.assertEqual(marek_ids, p.allowed_ids(p.OWNER, fleet)
+                         | set(p.MAREK_EXTRA_TAB_IDS))
         for foreign in ("gk", "montalu-subdev", "montalu1-subdev",
                         "montalu2-subdev", "montalu4-subdev", "david1",
                         "codex-bridge", "stepan-forestshop-dev",
@@ -496,9 +498,8 @@ class TestMarekArtifactsWrite(unittest.TestCase):
             # and gatekeeper added).
             # #882 scope correction: montalu1-subdev replaces marek-subdev.
             # #960: claudy tab added before dev1.
-            self.assertEqual([e["id"] for e in inv],
-                             ["miva1-subdev", "david3-subdev", "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev", "ar", "claudy", "fohmixer", "varos", "wall-bridge", "songplayer", "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "akcie", "remoteos-mcp", "dev1", "dev2",
-                              "gatekeeper", "forestshop", "pz-server"])   # #1348
+            self.assertEqual([e["id"] for e in inv],   # #1457: derived
+                             [e["id"] for e in p.marek_inventory()])
             launcher = (claude / "airuleset-webterm-marek-ttyd.sh").read_text(
                 encoding="utf-8")
             self.assertIn("export WEBTERM_INVENTORY=", launcher)
