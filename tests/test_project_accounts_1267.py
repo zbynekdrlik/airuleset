@@ -193,7 +193,7 @@ class TestMinterSkipsPending(unittest.TestCase):
 
     def test_mint_all_skips_pending_accounts_loudly(self):
         self.assertEqual(pgt.github_app_accounts(),
-                         ["akcie", "bazos", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tuke", "varos", "vstack",
+                         ["akcie", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "rig", "shading", "sn-david", "sn-patrik", "songplayer", "tuke", "varos", "vstack",
                           "wall-bridge", "wall-songs"])
         with _pending(), \
                 mock.patch.object(ci_sync, "run_after_mint", return_value=0):
@@ -224,7 +224,7 @@ class TestMinterSkipsPending(unittest.TestCase):
                                   side_effect=lambda a: a == "varos"):
             ci_sync.sync_all(run=lambda *a, **k: None)
         self.assertEqual([c.args[0] for c in s.call_args_list],
-                         ["akcie", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "remoteos-mcp", "restreamer", "shading", "songplayer", "tuke", "vstack",
+                         ["akcie", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "remoteos-mcp", "restreamer", "rig", "shading", "songplayer", "tuke", "vstack",
                           "wall-bridge", "wall-songs"])
 
 

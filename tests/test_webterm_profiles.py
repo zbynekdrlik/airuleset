@@ -129,7 +129,7 @@ class TestWebtermInventoryProfileArg(unittest.TestCase):
         # #870 fix: webterm_inventory(OWNER) now routes to zbynek_inventory()
         # (the declarative owner leaf), not the fleet-derived inventory.
         inv = w.webterm_inventory()
-        self.assertEqual(inv, p.zbynek_inventory())
+        self.assertEqual(inv, w.without_unreachable(p.zbynek_inventory()))   # #1341 pending filter
 
     def test_david_profile_returns_david_set(self):
         inv = w.webterm_inventory(profile=p.DAVID)

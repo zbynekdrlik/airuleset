@@ -64,7 +64,7 @@ class TestZbynekRenderedInventory(unittest.TestCase):
             inv = json.loads(
                 (claude / "webterm-zbynek-inventory.json")
                 .read_text(encoding="utf-8"))
-            expected = p.zbynek_inventory()
+            expected = w.without_unreachable(p.zbynek_inventory())   # #1341 pending filter
             self.assertEqual(inv, expected,
                              "rendered artifact != zbynek_inventory()")
 
