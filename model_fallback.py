@@ -96,6 +96,42 @@ def same_model(a, b):
     return bool(na) and na == nb
 
 
+def matches_choice(model, chosen):
+    """#1454: True when `model` is what a typed `/model <chosen>` picked: the
+    same model, or (a bare family alias like `sonnet`) a model of that family."""
+    if not chosen or not model:
+        return False
+    if same_model(model, chosen):
+        return True
+    fam = short_name(chosen)
+    return fam in FAMILIES and short_name(model).startswith(fam)
+
+
+CHOICE_SUFFIX = ".airuleset-model-choice"   # #1454: beside the main transcript
+
+
+def _recorded_choice(path, chosen):
+    """Persist the owner's `/model` choice beside the transcript when the tail
+    shows one, else read the recorded one, so it outlives the bounded tail.
+    Every I/O error is silent: the guard then works from the tail alone."""
+    side = path + CHOICE_SUFFIX
+    try:
+        if chosen:
+            try:
+                with open(side, encoding="utf-8") as fh:
+                    if fh.read().strip() == chosen:
+                        return chosen
+            except OSError:
+                pass
+            with open(side, "w", encoding="utf-8") as fh:
+                fh.write(chosen + "\n")
+            return chosen
+        with open(side, encoding="utf-8") as fh:
+            return fh.read().strip()[:80] or None
+    except OSError:
+        return chosen
+
+
 def _read_tail(path, max_bytes):
     """The last `max_bytes` of `path`, decoded, minus a partial first line.
     Raises OSError (the caller decides whether that fails open)."""
@@ -202,6 +238,7 @@ def tail_state(path, max_bytes=TAIL_BYTES, sidechain=False):
     last = None
     marker = None
     model_cmd = None
+    chosen = None
     for line in text.splitlines():
         if '"assistant"' not in line and "/model" not in line:
             continue
@@ -222,6 +259,8 @@ def tail_state(path, max_bytes=TAIL_BYTES, sidechain=False):
         model = msg.get("model")
         if not isinstance(model, str) or not model or model == SYNTHETIC_MODEL:
             continue
+        if model_cmd is not None:
+            chosen, marker = model_cmd, None   # #1454: the owner chose; older markers are moot
         fb = _fallback_block(msg.get("content"))
         if fb is not None:
             marker = dict(fb, uuid=e.get("uuid"), timestamp=e.get("timestamp"))
@@ -234,6 +273,7 @@ def tail_state(path, max_bytes=TAIL_BYTES, sidechain=False):
         return None
     last["marker"] = marker
     last["model_cmd"] = model_cmd
+    last["chosen"] = chosen if sidechain else _recorded_choice(path, chosen)
     return last
 
 
@@ -297,6 +337,8 @@ def verdict(state, managed, allowed=()):
     if state.get("fallback"):
         kind = "marker"
     elif not any(same_model(model, m) for m in ok):
+        if state.get("marker") is None and matches_choice(model, state.get("chosen")):
+            return None    # #1454: the owner picked this model with /model
         kind = "model"
     else:
         return None
