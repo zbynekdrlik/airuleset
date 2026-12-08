@@ -243,7 +243,7 @@ class TestInventory(unittest.TestCase):
         # #870: webterm_inventory(OWNER) routes to zbynek_inventory().
         import cli_webterm_profiles as p
         inv = w.webterm_inventory()
-        self.assertEqual(inv, w.without_unreachable(p.zbynek_inventory()))   # #1341 pending filter
+        self.assertEqual(inv, [e for e in p.zbynek_inventory() if e["id"] not in {"rig", "blinderkitten"}])   # #1411/#1458 pending
 
     def test_ids_unique_and_url_safe(self):
         inv = w.webterm_inventory()

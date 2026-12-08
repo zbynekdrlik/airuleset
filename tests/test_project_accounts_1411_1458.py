@@ -95,9 +95,9 @@ class TestNewProjectAccountsPending(unittest.TestCase):
                 self.assertNotIn(acct, synced)
                 self.assertNotIn(acct, root_leg)
 
-    def test_drop_ports_are_fixed_unique_and_free(self):
-        # 8926/8927: the next two after remoteos-mcp's 8925 in 8870-8929; ss -Hltn
-        # on dev1 8.12.2026 showed no listener on either.
+    def test_drop_ports_are_fixed_unique_and_not_reserved(self):
+        # 8926/8927: the next two after remoteos-mcp's 8925 in 8870-8929. That they
+        # are FREE on dev1 is a live fact (ss -Hltn 8.12.2026), not tested here.
         for acct, port in ACCTS.items():
             with self.subTest(acct=acct):
                 self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", acct)], port)
@@ -132,30 +132,33 @@ class TestNewProjectAccountsPending(unittest.TestCase):
         self.assertEqual(cpc.validate_links(links, _json("projects-registry.json")), [])
 
     def test_owner_tab_declared_and_hidden_while_pending(self):
+        # Only the owner's session is declared; Marek's is derived from it (#1457).
         tabs = w.WEBTERM_DASHBOARD_TABS["zbynek"]
         raw = {e["id"]: e for e in profiles.zbynek_inventory()}
-        shown = {e["id"] for e in w.webterm_inventory(profiles.OWNER)}
         for acct in ACCTS:
             with self.subTest(acct=acct):
-                spec = bootstrap.account_spec(acct)
-                self.assertEqual(spec["webterm_sessions"], {"zbynek": {
-                    "preferred": acct, "start_dir_chain": ["devel/%s" % acct]}})
+                session = {"preferred": acct, "start_dir_chain": ["devel/%s" % acct]}
+                self.assertEqual(bootstrap.account_spec(acct)["webterm_sessions"],
+                                 {"zbynek": session, "marek": session})
+                self.assertIn(acct, w.WEBTERM_DASHBOARD_TABS["marek"])
                 self.assertLess(tabs.index(acct), tabs.index("dev1"))
                 entry = raw[acct]
                 self.assertEqual((entry["user"], entry["host"], entry["kind"]),
                                  (acct, "100.104.8.125", "owner"))
                 self.assertEqual(entry["start_dir_chain"], ["devel/%s" % acct])
-                self.assertNotIn(acct, shown)   # the pending filter, #1341
                 for human in sorted(set(w.WEBTERM_DASHBOARD_TABS) - {"zbynek", "marek"}):
                     self.assertNotIn(acct, w.WEBTERM_DASHBOARD_TABS[human])
+        for profile in (profiles.OWNER, profiles.MAREK):   # the pending filter, #1341
+            shown = {e["id"] for e in w.webterm_inventory(profile)}
+            self.assertFalse(set(ACCTS) & shown, profile)
 
     def test_the_tab_shows_once_the_account_is_live(self):
         live = [dict(h, pending=False) if h.get("user") in ACCTS else h
                 for h in cli_fleet.REMOTE_HOSTS]
         with mock.patch.object(cli_fleet, "REMOTE_HOSTS", live):
-            shown = {e["id"] for e in w.webterm_inventory(profiles.OWNER)}
-        for acct in ACCTS:
-            self.assertIn(acct, shown)
+            for profile in (profiles.OWNER, profiles.MAREK):
+                shown = {e["id"] for e in w.webterm_inventory(profile)}
+                self.assertEqual(set(ACCTS) & shown, set(ACCTS), profile)
 
 
 if __name__ == "__main__":

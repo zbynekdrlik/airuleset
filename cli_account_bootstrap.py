@@ -466,8 +466,7 @@ SERVICE_ACCOUNTS = {
         "project_dir": "devel/remoteos-mcp", "tmux_session": "remoteos-mcp",
         "webterm_sessions": {h: {"preferred": "remoteos-mcp", "start_dir_chain": ["devel/remoteos-mcp"]} for h in ("zbynek", "marek")},
     },
-    # #1411/#1458 (owner 8.12.): two NEW projects with empty private repos: the baseline toolchain only.
-    # rig = SNV + PP rig orchestration split out of camera-box; blinderkitten = the owner's new project.
+    # #1411 rig (SNV + PP rig orchestration, out of camera-box), #1458 blinderkitten: new empty repos, baseline tools.
     "rig": {
         "host": "dev1", "sudo": False, "repo": "zbynekdrlik/rig",   # private
         "github_app": True, "repo_secrets": [], "tools": [], "secrets": [],
