@@ -102,6 +102,7 @@ _GENERATED_DROP_PORTS = {
     ("dev1", "mikrotik-nlm"): 8919,   # #1401 (next fixed port, no other lane holds it)
     ("dev1", "akcie"): 8924,   # #1430 (ss -Hltn on dev1 4.12.: free)
     ("dev1", "remoteos-mcp"): 8925,   # #1431 (next fixed port, no lane holds it; NOT measured, ss before the flip)
+    ("dev1", "rig"): 8926, ("dev1", "blinderkitten"): 8927,   # #1411/#1458 (ss -Hltn on dev1 8.12.: free)
     ("subdev", "david5"): 8911, ("subdev", "david6"): 8912,   # #1341 (ss -ltn: free)
     ("subdev", "david7"): 8913, ("subdev", "david8"): 8914,
     # #1348/#1432: the next fixed ports, held by no lane here; NOT measured on subdev
