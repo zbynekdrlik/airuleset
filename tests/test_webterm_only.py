@@ -150,9 +150,9 @@ class TestDesiredKeysForUser(unittest.TestCase):
         for ok in OWNER_PUBKEYS:
             self.assertIn(cli_webterm_only._key_blob(ok), blobs)
         # total = fleet(2 during F1 rotation) + owner(2) + subdev-lane(1)
-        #         + controller-david(1) + controller-zbynek(1) = 7
+        #         + controller-david(1) + controller-zbynek(1) + marek(1, #1457) = 8
         self.assertEqual(len(keys), len(cli_webterm_only.FLEET_PUSH_PUBKEYS)
-                         + len(OWNER_PUBKEYS) + 3)
+                         + len(OWNER_PUBKEYS) + 4)
         # sorted by blob
         key_blobs = [cli_webterm_only._key_blob(k) for k in keys]
         self.assertEqual(key_blobs, sorted(key_blobs))
@@ -996,7 +996,7 @@ class TestControllerLaneKeyDesiredSet(unittest.TestCase):
         expected = (len(cli_webterm_only.FLEET_PUSH_PUBKEYS)
                     + len(OWNER_PUBKEYS)
                     + 1   # subdev david lane key
-                    + 2)  # controller david + zbynek lane keys
+                    + 3)  # controller david + zbynek + marek (#1457) lane keys
         self.assertEqual(len(keys), expected)
 
     def test_dominika_total_key_count(self):
@@ -1159,13 +1159,13 @@ class TestMultiHumanControllerKeys870(unittest.TestCase):
 
     def test_david1_total_key_count_with_multi_human(self):
         """david1 gets fleet(2) + owner(2) + subdev-lane(1) + controller-david(1)
-        + controller-zbynek(1) = 7."""
+        + controller-zbynek(1) + controller-marek(1, #1457) = 8."""
         keys = cli_webterm_only.desired_keys_for_user("david1")
         from cli_owner_keys import OWNER_PUBKEYS
         expected = (len(cli_webterm_only.FLEET_PUSH_PUBKEYS)
                     + len(OWNER_PUBKEYS)
                     + 1   # subdev david lane key
-                    + 2)  # controller david + zbynek lane keys
+                    + 3)  # controller david + zbynek + marek (#1457) lane keys
         self.assertEqual(len(keys), expected)
 
 

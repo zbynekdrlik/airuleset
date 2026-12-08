@@ -267,7 +267,7 @@ class TestCameraBoxDeclaration(unittest.TestCase):
             "av-soak.env", "dantesync-fleet.env", "netcfg-drift.env",
             "obs-ws-pass", "obs-burn-reconcile-watchdog.conf",
             "fleet-ssh-password", "gh-token"})
-        self.assertEqual(set(spec["webterm_sessions"]), {"zbynek"})
+        self.assertEqual(set(spec["webterm_sessions"]), {"zbynek", "marek"})   # #1457
         self.assertEqual(spec["webterm_sessions"]["zbynek"]["preferred"],
                          "camera-box")
         self.assertEqual(spec["repo"], "zbynekdrlik/camera-box")
