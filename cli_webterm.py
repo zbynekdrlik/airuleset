@@ -722,23 +722,6 @@ WEBTERM_DASHBOARD_TABS = {
         "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",  # #1341
         "miva1-subdev", "spinbike-vps",
     ],
-    # marek.newlevel.media -- Marek's OBSERVER set (#882 scope correction
-    # 2026-09-05: DEV STREAM cancelled but webterm dashboard survives; owner
-    # "potrebujem aby marek mal prístup aj k m1"). marek-subdev LOCAL tab
-    # REMOVED (his cancelled stream session); montalu1-subdev ADDED per owner
-    # request. #1302 (owner 11.11.2026): montalu1/2/4 REMOVED, the montalu
-    # client is gone. Remaining: miva1, dev1/dev2, gatekeeper, forestshop.
-    # #960: claudy tab added before dev1 (his claudy work is reached today via
-    # dev1; the controller claudy tab replaces that path after migration).
-    # #1220 (owner 2026-10-09): the varos@dev2 project account after fohmixer
-    # (its Claude ran in newlevel@dev2's marek group before the migration).
-    "marek": [
-        "miva1-subdev", "david3-subdev",  # david3: owner 11.11.2026
-        "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",  # #1341, owner 16.11.2026
-        "ar", "claudy", "fohmixer", "varos", "wall-bridge", "songplayer",  # #1267
-        "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "akcie", "remoteos-mcp", "dev1", "dev2", "gatekeeper", "forestshop",  # #1270, #1295, #1296, #1310, #1320, #1339, #1363, #1373, #1390, #1394, #1401, #1430, #1431
-        "pz-server",  # #1348
-    ],
     # david.newlevel.media -- David's working accounts. The david GATEWAY renders
     # its own physically-scoped inventory (cli_webterm_profiles.david_inventory,
     # ids david1..8 + codex-bridge) and does NOT consume this list; this records
@@ -750,6 +733,11 @@ WEBTERM_DASHBOARD_TABS = {
     # patrik.newlevel.media -- #1432 (owner 4.12.2026): ONE tab, his sn-patrik account.
     "patrik": ["sn-patrik"],
 }
+# marek.newlevel.media -- #1457 (owner 8.12.2026, answer "1"): DERIVED from the
+# owner's list (same tabs, same order) plus his own extras; never a hand copy.
+WEBTERM_DASHBOARD_TABS["marek"] = (
+    WEBTERM_DASHBOARD_TABS[profiles.DASHBOARD_DERIVED_FROM["marek"]]
+    + list(profiles.MAREK_EXTRA_TAB_IDS))
 
 
 def _dashboard_tab_list(human):
@@ -1114,7 +1102,7 @@ def render_dashboard_html(inventory, ttyd_base=None, term_grid=None, human=None,
     # bound a mis-wired full-fleet render under human="marek" -- that list
     # deliberately reuses fleet id spellings (dev1/dev2/montalu4-subdev) for
     # MAREK-LANE entries, so such a render would show the OWNER's entries under
-    # those ids (see the WEBTERM_DASHBOARD_TABS["marek"] id-namespace note).
+    # those ids (#1457: Marek's ids ARE the owner's, cli_webterm_profiles._marek_entry).
     # No prod path renders the fleet inventory with human="marek".
     if human is None:
         tabs = _tab_sessions(inventory)

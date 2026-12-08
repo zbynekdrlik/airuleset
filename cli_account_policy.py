@@ -14,6 +14,7 @@ Plus the small read helper the renderer and ``accounts status`` share
 declaration module stays a declaration + renderer. Stdlib only, plus the
 pure-render sibling ``cli_account_hardening``; ``cli_fleet`` is imported lazily.
 """
+import copy
 import re
 
 import cli_account_hardening as hardening
@@ -64,6 +65,20 @@ def add_remoteos_gateway_writers(declared):
         spec = declared[account]
         spec["remote_writers"] = spec.get("remote_writers", []) + [
             {"key": REMOTEOS_GATEWAY_KEY, "path": path}]
+
+
+def add_derived_webterm_sessions(declared):
+    """#1457 (owner 8.12.2026): a human whose dashboard is DERIVED from another's
+    (``cli_webterm_profiles.DASHBOARD_DERIVED_FROM``, marek <- zbynek) gets the
+    base human's session wherever the base human is listed in ``declared``
+    (SERVICE_ACCOUNTS, once at load), so a new project account declared for the
+    owner gets Marek's forced-command line too. An explicit entry is kept."""
+    from cli_webterm_profiles import DASHBOARD_DERIVED_FROM
+    for spec in declared.values():
+        sessions = spec.get("webterm_sessions") or {}
+        for human, base in DASHBOARD_DERIVED_FROM.items():
+            if base in sessions and human not in sessions:
+                sessions[human] = copy.deepcopy(sessions[base])
 
 # Owner 10.11.2026 (#1281 comment): dstack #155 moves dev1's Dante from the USB
 # NIC (dante-net) to VLAN 70 on enp38s0 (dante-vlan). Exact nmcli lines only.

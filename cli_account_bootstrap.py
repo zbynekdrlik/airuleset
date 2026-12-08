@@ -540,6 +540,7 @@ SERVICE_ACCOUNTS = {
     },
 }
 policy.add_remoteos_gateway_writers(SERVICE_ACCOUNTS)   # #1431: remoteos-mcp@dev1's forced writer per consumer
+policy.add_derived_webterm_sessions(SERVICE_ACCOUNTS)   # #1457: marek gets every owner tab
 
 
 def _fleet_account_conflict(account, host):
