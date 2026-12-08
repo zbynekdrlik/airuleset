@@ -133,7 +133,7 @@ class TestExclusiveTabListMechanism(unittest.TestCase):
             "miva1-subdev", "david3-subdev",
             "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",   # #1341
             "ar", "claudy", "fohmixer", "varos", "wall-bridge", "songplayer",  # #1267
-            "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "akcie", "dev1", "dev2", "gatekeeper", "forestshop",
+            "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "akcie", "remoteos-mcp", "dev1", "dev2", "gatekeeper", "forestshop",
             "pz-server",   # #1348
         ])
         html = w.render_dashboard_html(
@@ -144,7 +144,7 @@ class TestExclusiveTabListMechanism(unittest.TestCase):
         # SINGLE #592 cli_aliases source.
         self.assertEqual(aliases, ["miva", "d3", "d5", "d6", "d7", "d8", "ar", "claudy",
                                    "fohmixer", "varos", "wall-bri", "songplay",
-                                   "dstack", "dasio", "iemmixer", "dcontrol", "dsync", "intercom", "obs", "shading", "vstack", "nlch-fin", "tuke", "mt-pz", "devbridg", "fleet-ba", "comp", "restream", "wsongs", "bazos", "mt-nlm", "akcie", "dev1", "dev2", "gk", "fs", "pz-srv"])
+                                   "dstack", "dasio", "iemmixer", "dcontrol", "dsync", "intercom", "obs", "shading", "vstack", "nlch-fin", "tuke", "mt-pz", "devbridg", "fleet-ba", "comp", "restream", "wsongs", "bazos", "mt-nlm", "akcie", "remoteos", "dev1", "dev2", "gk", "fs", "pz-srv"])
         # No marek-subdev (dead stream) on the dashboard.
         self.assertNotIn('title="marek@subdev"', html)
 

@@ -464,7 +464,7 @@ SERVICE_ACCOUNTS = {
         "host": "dev1", "sudo": False, "repo": "zbynekdrlik/remoteos-mcp",   # public
         "github_app": True, "repo_secrets": [], "tools": [], "secrets": [],
         "project_dir": "devel/remoteos-mcp", "tmux_session": "remoteos-mcp",
-        "webterm_sessions": {"zbynek": {"preferred": "remoteos-mcp", "start_dir_chain": ["devel/remoteos-mcp"]}},
+        "webterm_sessions": {h: {"preferred": "remoteos-mcp", "start_dir_chain": ["devel/remoteos-mcp"]} for h in ("zbynek", "marek")},
     },
     # #1390 (owner 21.11.): wall-songs replaces Resolume on the SNV songs PC (LED-wall visuals for
     # the live band during songs). A new repo that pins nothing yet: the baseline toolchain only.
