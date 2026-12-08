@@ -539,5 +539,30 @@
     "onboarded": "2026-12-04",
     "account": "pz-server",
     "stack": "config"
+  },
+  {
+    "name": "rig",
+    "host": "dev1",
+    "path": "/home/rig/devel/rig",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": null,
+    "account": "rig",
+    "stack": "house",
+    "domain": "av-rig"
+  },
+  {
+    "name": "blinderkitten",
+    "host": "dev1",
+    "path": "/home/blinderkitten/devel/blinderkitten",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": null,
+    "account": "blinderkitten",
+    "stack": "house"
   }
 ]

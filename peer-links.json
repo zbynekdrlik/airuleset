@@ -298,6 +298,14 @@
         [
           "dcontroller",
           "intercom"
+        ],
+        [
+          "airuleset",
+          "rig"
+        ],
+        [
+          "airuleset",
+          "blinderkitten"
         ]
       ],
       "topics": {
@@ -374,7 +382,9 @@
         "camera-box|presenter": "presenter on the SNV/PP rig: deploy state, versions, Dante device presenter-listen-snv; camera-box reports and asks presenter to deploy or fix its own app, never deploys it",
         "dcontroller|songplayer": "songplayer's Dante devices: names (rename to songplayer-snv, songplayer#356) and receiver subscriptions; dcontroller owns names and patching, songplayer its app",
         "dcontroller|vstack": "vstack services dcontroller drives by API (vdisplay, vstack#51): settings, state, patching from dcontroller's map (owner 7.12.2026); dcontroller owns control, vstack its service",
-        "dcontroller|intercom": "the intercom on dcontroller's map (status, settings) and its Dante names per rules/dante-naming.md (intercom#69, dcontroller#198); dcontroller owns names and control"
+        "dcontroller|intercom": "the intercom on dcontroller's map (status, settings) and its Dante names per rules/dante-naming.md (intercom#69, dcontroller#198); dcontroller owns names and control",
+        "airuleset|rig": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "airuleset|blinderkitten": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session"
       }
     },
     "subdev": {
