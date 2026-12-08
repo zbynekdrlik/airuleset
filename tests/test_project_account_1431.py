@@ -56,12 +56,16 @@ class TestRemoteosMcpAccountPending(unittest.TestCase):
         self.assertIn(ACCT, cli_fleet.FULL_AUTHORITY_USERS)
         self.assertIn(ACCT, pgt.github_app_accounts())
 
-    def test_only_the_owner_gets_a_tab_after_the_flip(self):
-        self.assertEqual(set(self.spec["webterm_sessions"]), {"zbynek"})
-        self.assertEqual(self.spec["webterm_sessions"]["zbynek"]["start_dir_chain"],
-                         ["devel/remoteos-mcp"])
+    def test_owner_and_marek_get_a_tab(self):
+        # owner ROZHODNUTÉ 8.12.2026 on #1431 (answer 1): Marek's webterm too
+        self.assertEqual(set(self.spec["webterm_sessions"]), {"zbynek", "marek"})
+        for human in ("zbynek", "marek"):
+            self.assertEqual(self.spec["webterm_sessions"][human]["start_dir_chain"],
+                             ["devel/remoteos-mcp"])
+        import cli_webterm_profiles as profiles
+        self.assertIn(ACCT, [e["id"] for e in profiles.marek_inventory()])
         for human, tabs in w.WEBTERM_DASHBOARD_TABS.items():
-            (self.assertIn if human == "zbynek" else self.assertNotIn)(ACCT, tabs, human)
+            (self.assertIn if human in ("zbynek", "marek") else self.assertNotIn)(ACCT, tabs, human)
 
     def test_drop_port_is_fixed_and_unique(self):
         # 8925: the next fixed port, held by no lane here; NOT measured on dev1
