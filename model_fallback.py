@@ -206,12 +206,22 @@ def _main_reply_model(line, model):
     return same_model(msg.get("model"), model)
 
 
+_MODEL_SET_RE = re.compile(r"<local-command-stdout>\s*Set model to `([^`]{1,80})`")
+
+
 def _model_cmd_args(content):
-    """The args of a typed `/model <args>` local command, or None."""
+    """The args of a typed `/model <args>` local command, or None. The `/model`
+    MENU writes empty args and then `Set model to `<Name>`` as the command's
+    stdout (#1454, tuke 8.12.): that name is returned too."""
     if isinstance(content, list):
         content = " ".join(b.get("text", "") for b in content
                            if isinstance(b, dict) and isinstance(b.get("text"), str))
-    if not isinstance(content, str) or "/model" not in content:
+    if not isinstance(content, str):
+        return None
+    hit = _MODEL_SET_RE.search(content)
+    if hit:
+        return hit.group(1).strip()
+    if "/model" not in content:
         return None
     hit = _MODEL_CMD_RE.search(content)
     return hit.group(1).strip() if hit else None
@@ -240,7 +250,7 @@ def tail_state(path, max_bytes=TAIL_BYTES, sidechain=False):
     model_cmd = None
     chosen = None
     for line in text.splitlines():
-        if '"assistant"' not in line and "/model" not in line:
+        if '"assistant"' not in line and "/model" not in line and "Set model to" not in line:
             continue
         try:
             e = json.loads(line)
@@ -251,7 +261,7 @@ def tail_state(path, max_bytes=TAIL_BYTES, sidechain=False):
         msg = e.get("message") if isinstance(e.get("message"), dict) else {}
         if e.get("type") == "user":
             args = _model_cmd_args(msg.get("content"))
-            if args is not None:
+            if args:                       # empty args = the menu; its stdout follows
                 model_cmd = args
             continue
         if e.get("type") != "assistant":
