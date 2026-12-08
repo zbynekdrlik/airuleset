@@ -62,6 +62,7 @@ from cli_fail2ban import (  # noqa: F401
     build_fail2ban_step, render_fail2ban_hardening, render_fail2ban_ignoreip_local)
 from cli_sshd_maxstartups import (  # noqa: F401 — #1349 sshd MaxStartups leaf
     build_sshd_maxstartups_readback, build_sshd_maxstartups_step, render_sshd_maxstartups_conf)
+import cli_disk_guard_common as dg_common  # shared drain journal line + unit shapes
 import cli_disk_guard_tmp_scratch as tmp_scratch_rung  # #1456 /tmp scratch rung leaf
 
 
@@ -445,7 +446,7 @@ def render_drain_script():
         "\n"
         "_log \"DRAIN COMPLETE\"\n"
         % (shlex.quote(DRAIN_LOG_PATH),
-           paused_list, tmp_scratch_rung.JOURNAL_FN,
+           paused_list, dg_common.JOURNAL_FN,
            shlex.quote(RUN_DIR),
            TMP_MAX_AGE_DAYS, TMP_MAX_AGE_DAYS, TMP_MAX_AGE_DAYS,
            CACHE_MAX_AGE_DAYS,
@@ -455,7 +456,7 @@ def render_drain_script():
 
 def render_drain_service():
     """The oneshot service the drain timer triggers (#895)."""
-    return tmp_scratch_rung.render_oneshot_service(
+    return dg_common.render_oneshot_service(
         ("Managed by airuleset (#895) — root-side drain ladder.",
          "Removes clearly-reclaimable cross-user/root candidates."),
         "airuleset disk-guard root drain (#895)", DRAIN_SCRIPT_PATH)
@@ -463,7 +464,7 @@ def render_drain_service():
 
 def render_drain_timer():
     """The 4-hourly drain timer (#895); ``Persistent=true`` catches missed runs."""
-    return tmp_scratch_rung.render_timer(
+    return dg_common.render_timer(
         ("Managed by airuleset (#895) — root-side drain ladder timer.",),
         "airuleset disk-guard root drain timer (#895)",
         ("OnBootSec=30min", "OnUnitActiveSec=4h"), "airuleset-disk-guard-root-drain.service")
