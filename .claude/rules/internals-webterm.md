@@ -57,14 +57,15 @@ which auto-load when you read `cli_webterm.py`):
 
 Reusable shape for growing ANY lane's session set (the next "add X to <human>'s dashboard"):
 
-- **Current Marek set = EIGHT members, in owner tab order:** `marek-subdev,
-  montalu2-subdev, miva1-subdev, montalu4-subdev, dev1, dev2, gatekeeper, forestshop`. #661
-  seeded five; **#787** (2026-08-31) added `montalu2-subdev` (loopback, mirroring montalu4);
-  the **2026-09-03 owner request** ("aby videl subdev miva a gk") added two OBSERVE tabs —
-  `miva1-subdev` (loopback, like montalu2) and `gatekeeper` (tailscale `MAREK_GK_HOST`, like
-  dev1/dev2). Add the entry in `marek_inventory()` AND the same-order id in
-  `WEBTERM_DASHBOARD_TABS["marek"]`; both are asserted equal, and the render alias comes from
-  the SINGLE #592 `cli_aliases` source (`miva1`→`miva`, `gatekeeper`→`gk`). **u_tenant is
+- **#1457 (owner 8.12.2026): Marek's set is DERIVED, never hand-edited.**
+  `cli_webterm_profiles.DASHBOARD_DERIVED_FROM = {"marek": "zbynek"}` drives four places:
+  `marek_inventory()` (every owner entry through `_marek_entry`: his key, no `u_tenant`/
+  `collect_identity`, dev1/dev2 in his `marek` group) + `MAREK_EXTRA_TAB_IDS` (forestshop),
+  `WEBTERM_DASHBOARD_TABS["marek"]`, `_CONTROLLER_LANE_WEBTERM_ONLY_TARGETS["marek"]` and
+  `cli_account_policy.add_derived_webterm_sessions`. A new owner tab needs NO Marek edit; a
+  Marek-only tab goes in `MAREK_EXTRA_TAB_IDS`. Live per new target: bootstrap re-render
+  (project account) or a hand `append_controller_lane_pubkey_command` (dev1/dev2/gk/
+  spinbike). Aliases come from the SINGLE #592 `cli_aliases` source. **u_tenant is
   decided by TENANT, not by "it's a tab":** an entry marked `u_tenant:True` only when the
   target ACCOUNT is within the lane's tenant (marek's own montalu streams — montalu2/4);
   `miva1` (a SEPARATE developer's stream, notify-routed to the OWNER) and `gatekeeper`/`dev1`/

@@ -1100,9 +1100,9 @@ def render_dashboard_html(inventory, ttyd_base=None, term_grid=None, human=None,
     # (owner), "marek" (his lane, LaneSpec.dashboard_human) or None (david).
     # The fail-closed bound holds for an UNCONFIGURED human; NB it does NOT
     # bound a mis-wired full-fleet render under human="marek" -- that list
-    # deliberately reuses fleet id spellings (dev1/dev2/montalu4-subdev) for
-    # MAREK-LANE entries, so such a render would show the OWNER's entries under
-    # those ids (#1457: Marek's ids ARE the owner's, cli_webterm_profiles._marek_entry).
+    # is the owner's ids (#1457) naming MAREK-LANE entries (his key; dev1/dev2 in
+    # his group), so such a render would show the OWNER's entries under them
+    # (cli_webterm_profiles._marek_entry).
     # No prod path renders the fleet inventory with human="marek".
     if human is None:
         tabs = _tab_sessions(inventory)

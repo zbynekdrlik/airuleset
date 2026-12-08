@@ -70,14 +70,17 @@ def add_remoteos_gateway_writers(declared):
 def add_derived_webterm_sessions(declared):
     """#1457 (owner 8.12.2026): a human whose dashboard is DERIVED from another's
     (``cli_webterm_profiles.DASHBOARD_DERIVED_FROM``, marek <- zbynek) gets the
-    base human's session wherever the base human is listed in ``declared``
-    (SERVICE_ACCOUNTS, once at load), so a new project account declared for the
-    owner gets Marek's forced-command line too. An explicit entry is kept."""
-    from cli_webterm_profiles import DASHBOARD_DERIVED_FROM
-    for spec in declared.values():
-        sessions = spec.get("webterm_sessions") or {}
-        for human, base in DASHBOARD_DERIVED_FROM.items():
-            if base in sessions and human not in sessions:
+    base human's session in ``declared`` (SERVICE_ACCOUNTS, once at load) for
+    every account the base human has a TAB to, so a new project tab for the
+    owner gets Marek's forced-command line too. An account the base dashboard
+    does not show (a declared session without a tab) gets no key: the grant
+    follows the tab (review round 1). An explicit entry is kept."""
+    import cli_webterm_profiles as profiles
+    for human, base in profiles.DASHBOARD_DERIVED_FROM.items():
+        tabbed = {e.get("user") for e in getattr(profiles, base + "_inventory")()}
+        for account, spec in declared.items():
+            sessions = spec.get("webterm_sessions") or {}
+            if account in tabbed and base in sessions and human not in sessions:
                 sessions[human] = copy.deepcopy(sessions[base])
 
 # Owner 10.11.2026 (#1281 comment): dstack #155 moves dev1's Dante from the USB

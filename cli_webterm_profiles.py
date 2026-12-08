@@ -43,6 +43,7 @@ Bezpečnostné invarianty (celé v tomto leaf + connect allowliste v cli_webterm
 Deliberately stdlib-only (``re``/``os``), zero ``import airuleset`` / žiadny iný
 airuleset modul — leaf ako ``cli_aliases.py``, drží connect cestu ľahkú.
 """
+import copy
 
 OWNER = "owner"
 DAVID = "david"
@@ -335,7 +336,7 @@ def _marek_entry(owner_entry):
     the owner key, never None -- None takes the sshpass branch), no U
     collection (the owner's david/miva tenants are not Marek's, #703; the push
     collect key is the owner's), the pin and the session otherwise unchanged."""
-    e = dict(owner_entry)
+    e = copy.deepcopy(owner_entry)   # never share host_keys/start_dir_chain
     e["kind"] = "stream"
     e.pop("u_tenant", None)
     e.pop("collect_identity", None)
