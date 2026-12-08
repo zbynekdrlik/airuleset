@@ -1,9 +1,9 @@
 """#1456 — the narrow root rung for stale project scratch in /tmp (dev1/dev2).
 
 The rendered root script runs against a scratch /tmp + a fake /proc, with a
-logging `runuser` stub on PATH (the real rm runs as the test user). Every
-removal condition (shape, declared owner, idle bound, no cwd/fd/mmap holder)
-is driven both ways, plus the wiring into the #841 root apply: only hosts
+logging `setpriv` stub on PATH (the real rm runs as the test user). Every
+removal condition (shape, declared owner, idle bound, no cwd/root/exe/fd/mmap
+holder) is driven both ways, the holder scan fails CLOSED (review round 1), plus the wiring into the #841 root apply: only hosts
 flagged `tmp_scratch` get the unit, the #895 drain stays off on the
 workstations, and the owners are the host's declared project accounts.
 """
@@ -27,9 +27,20 @@ import cli_fleet                           # noqa: E402
 ME = pwd.getpwuid(os.getuid()).pw_name
 DAY = 24 * 3600
 
-RUNUSER = ('echo "runuser $*" >> "$LOG"\n'
-           '[ "$1" = "-u" ] && [ "$3" = "--" ] || exit 9\n'
-           'shift 3; exec "$@"\n')
+# The rm drops to the owner's uid/gid with setpriv (no PAM, works in the
+# sandboxed unit); the stub checks that shape, then runs the rm as the test user.
+SETPRIV = ('echo "setpriv $*" >> "$LOG"\n'
+           'case "$1:$2:$3:$4" in --reuid=*:--regid=*:--init-groups:--) ;; *) exit 9 ;; esac\n'
+           '[ -n "${NODELETE:-}" ] && { echo "rm: cannot remove: Permission denied" >&2; exit 0; }\n'
+           'shift 4; exec "$@"\n')
+# PATH wrappers that fail ONE call shape and pass every other call through.
+WRAP = {
+    "find_idle": ('case "$*" in *FINDERR*-mmin*) exit 1 ;; esac\nexec /usr/bin/find "$@"\n', "find"),
+    "find_scan": ('case "$*" in *"-printf L"*) exit 2 ;; esac\nexec /usr/bin/find "$@"\n', "find"),
+    "cat_maps": ('exit 2\n', "cat"),
+    "stat_mount": ('case "$1 $2 $3" in "-c %d "*MOUNTED*) echo 99999; exit 0 ;; esac\n'
+                   'exec /usr/bin/stat "$@"\n', "stat"),
+}
 
 
 def _age(path, seconds):
@@ -56,17 +67,25 @@ class _Rung(unittest.TestCase):
             d.mkdir()
         self.bin = self.base / "bin"
         self.bin.mkdir()
-        stub = self.bin / "runuser"
-        stub.write_text("#!/bin/bash\n" + RUNUSER)
-        stub.chmod(0o755)
+        self.stub("setpriv", SETPRIV)
         self.add_pid(1)
 
-    def add_pid(self, pid, cwd="/", fds=(), maps=""):
+    def stub(self, name, body):
+        stub = self.bin / name
+        stub.write_text("#!/bin/bash\n" + body)
+        stub.chmod(0o755)
+
+    def wrap(self, key):
+        body, name = WRAP[key]
+        self.stub(name, body)
+
+    def add_pid(self, pid, cwd="/", fds=(), maps="55-56 r-xp 0 08:02 1 /usr/bin/bash\n",
+                exe="/usr/bin/bash"):
         p = self.proc / str(pid)
         (p / "fd").mkdir(parents=True)
         os.symlink(str(cwd), p / "cwd")
         os.symlink("/", p / "root")
-        os.symlink("/usr/bin/bash", p / "exe")
+        os.symlink(str(exe), p / "exe")
         for i, target in enumerate(fds):
             os.symlink(str(target), p / "fd" / str(i))
         (p / "maps").write_text(maps)
@@ -98,6 +117,17 @@ class _Rung(unittest.TestCase):
         return r, journal, self.calls.read_text()
 
 
+class _Keeps(_Rung):
+
+    def assertKept(self, d, tag, accounts=None):
+        r, journal, calls = self.run_rung(accounts)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(d.exists(), journal)
+        self.assertIn("%s %s" % (tag, d), journal)
+        self.assertNotIn("setpriv", calls)
+        self.assertNotIn("DELETED", journal)
+
+
 class TestRemoves(_Rung):
 
     def test_stale_unheld_declared_scratch_is_removed_as_its_owner(self):
@@ -107,7 +137,9 @@ class TestRemoves(_Rung):
         self.assertFalse(d.exists(), journal)
         self.assertIn("DELETED %s (cargo-mutants owner=%s" % (d, ME), journal)
         self.assertRegex(journal, r"bytes=\d{4,}")
-        self.assertIn("runuser -u %s -- rm -rf --one-file-system -- %s" % (ME, d), calls)
+        st = d.parent.stat()   # the dir is gone; its parent has the same test owner
+        self.assertIn("setpriv --reuid=%d --regid=%d --init-groups -- rm -rf "
+                      "--one-file-system -- %s" % (os.getuid(), st.st_gid, d), calls)
         self.assertIn("DELETED", r.stdout)   # also reaches the systemd journal
 
     def test_dry_mode_only_journals(self):
@@ -115,18 +147,10 @@ class TestRemoves(_Rung):
         _r, journal, calls = self.run_rung(AIRULESET_DGTMP_DRY="1")
         self.assertTrue(d.exists())
         self.assertIn("WOULD-DELETE %s" % d, journal)
-        self.assertNotIn("runuser", calls)
+        self.assertNotIn("setpriv", calls)
 
 
-class TestKeeps(_Rung):
-
-    def assertKept(self, d, tag, accounts=None):
-        r, journal, calls = self.run_rung(accounts)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertTrue(d.exists(), journal)
-        self.assertIn("%s %s" % (tag, d), journal)
-        self.assertNotIn("runuser", calls)
-        self.assertNotIn("DELETED", journal)
+class TestKeeps(_Keeps):
 
     def test_a_process_cwd_inside_keeps_it(self):
         d = self.cand("cargo-mutants-cwd.tmp")
@@ -176,7 +200,7 @@ class TestKeeps(_Rung):
         self.assertEqual(r.returncode, 0)
         self.assertTrue(d.exists())
         self.assertIn("SKIP-ALL", journal)
-        self.assertNotIn("runuser", calls)
+        self.assertNotIn("setpriv", calls)
 
 
 class TestShapes(_Rung):
@@ -200,7 +224,7 @@ class TestShapes(_Rung):
         self.assertTrue((self.tmp / "cargo-mutants-file.tmp").exists())
         self.assertTrue(other.exists())
         self.assertTrue(tgz.exists())
-        self.assertNotIn("runuser", calls)
+        self.assertNotIn("setpriv", calls)
         self.assertIn("no candidate", r.stdout)
 
     def test_the_shape_table_is_the_narrow_one(self):
@@ -209,7 +233,83 @@ class TestShapes(_Rung):
         s = "\n".join(ln for ln in s.splitlines() if not ln.startswith("#"))
         self.assertNotIn("/home", s)
         self.assertNotIn(".tgz", s)
-        self.assertIn("runuser -u \"$owner\" -- rm -rf --one-file-system", s)
+        self.assertIn("--init-groups -- \\\n          rm -rf --one-file-system -- \"$d\"", s)
+
+
+class TestReviewRound1(_Keeps):
+    """Review round 1 of #1456: every check must have teeth, and the holder
+    scan must fail CLOSED."""
+
+    def test_an_exe_inside_keeps_it(self):
+        d = self.cand("cargo-mutants-exe.tmp")
+        self.add_pid(4245, exe=d / "target" / "debug" / "lib.so")
+        self.assertKept(d, "SKIP-BUSY")
+
+    def test_a_find_error_in_the_idle_walk_keeps_it(self):
+        d = self.cand("cargo-mutants-FINDERR.tmp")
+        self.wrap("find_idle")
+        self.assertKept(d, "SKIP-RECENT")
+
+    def test_another_device_keeps_it(self):
+        d = self.cand("cargo-mutants-MOUNTED.tmp")
+        self.wrap("stat_mount")
+        self.assertKept(d, "SKIP-MOUNT")
+
+    def test_a_control_character_name_is_never_journalled_raw(self):
+        d = self.cand("cargo-mutants-a\nDELETED x.tmp")
+        r, journal, calls = self.run_rung()
+        self.assertTrue(d.exists())
+        self.assertIn("SKIP-NAME", journal)
+        self.assertEqual([ln for ln in journal.splitlines() if "DELETED" in ln
+                          and "SKIP-NAME" not in ln], [])
+        self.assertNotIn("setpriv", calls)
+
+    def test_a_failed_scan_producer_skips_everything(self):
+        for key in ("find_scan", "cat_maps"):
+            with self.subTest(key=key):
+                d = self.cand("cargo-mutants-%s.tmp" % key.replace("_", "-"))
+                self.add_pid(5000 + len(key), cwd=d)
+                self.wrap(key)
+                r, journal, calls = self.run_rung()
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertTrue(d.exists(), journal)
+                self.assertIn("SKIP-ALL holder scan incomplete", journal)
+                self.assertNotIn("setpriv", calls)
+                (self.bin / WRAP[key][1]).unlink()
+
+    def test_a_holder_among_many_processes_is_still_seen(self):
+        # 20 000 pids overflowed one find argv (E2BIG) and the holder was lost
+        d = self.cand("cargo-mutants-crowd.tmp")
+        for pid in range(10000, 30000):
+            p = self.proc / str(pid)
+            (p / "fd").mkdir(parents=True)
+            os.symlink("/", p / "cwd")
+            (p / "maps").write_text("")
+        self.add_pid(30001, cwd=d / "target")
+        self.assertKept(d, "SKIP-BUSY")
+
+
+class TestRemoveFails(_Rung):
+
+    def test_a_dir_still_present_after_rm_is_a_fail_with_its_reason(self):
+        d = self.cand("cargo-mutants-stuck.tmp")
+        r, journal, calls = self.run_rung(NODELETE="1")
+        self.assertTrue(d.exists())
+        self.assertIn("FAIL %s" % d, journal)
+        self.assertIn("Permission denied", journal)
+        self.assertNotIn("DELETED", journal)
+
+
+class TestUnits(unittest.TestCase):
+
+    def test_the_service_is_sandboxed_and_the_timer_hourly(self):
+        svc = ts.render_service()
+        for line in ("ProtectSystem=strict", "ProtectHome=read-only",
+                     "ReadWritePaths=/tmp -/run/airuleset", "NoNewPrivileges=yes",
+                     "ExecStart=/bin/bash %s" % ts.SCRIPT_PATH):
+            self.assertIn(line + "\n", svc)
+        self.assertNotIn("PrivateTmp", svc)
+        self.assertIn("OnUnitActiveSec=1h\n", ts.render_timer_unit())
 
 
 class TestWiring(unittest.TestCase):
