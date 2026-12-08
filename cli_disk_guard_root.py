@@ -62,6 +62,8 @@ from cli_fail2ban import (  # noqa: F401
     build_fail2ban_step, render_fail2ban_hardening, render_fail2ban_ignoreip_local)
 from cli_sshd_maxstartups import (  # noqa: F401 — #1349 sshd MaxStartups leaf
     build_sshd_maxstartups_readback, build_sshd_maxstartups_step, render_sshd_maxstartups_conf)
+import cli_disk_guard_common as dg_common  # shared drain journal line + unit shapes
+import cli_disk_guard_tmp_scratch as tmp_scratch_rung  # #1456 /tmp scratch rung leaf
 
 
 # ---------------------------------------------------------------------------
@@ -342,7 +344,7 @@ def render_drain_script():
         "paused=(%s)\n"
         "_is_paused() { local u=\"$1\"; local p; for p in \"${paused[@]}\"; do "
         "[ \"$p\" = \"$u\" ] && return 0; done; return 1; }\n"
-        "_log() { echo \"$(date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ) $*\" >> \"$log\"; }\n"
+        "%s"
         "_act() {\n"
         "    # F1 review fix: TOCTOU symlink-swap guard — refuse to delete a\n"
         "    # symlink (a user-writable dir can swap a real entry for a symlink\n"
@@ -444,7 +446,7 @@ def render_drain_script():
         "\n"
         "_log \"DRAIN COMPLETE\"\n"
         % (shlex.quote(DRAIN_LOG_PATH),
-           paused_list,
+           paused_list, dg_common.JOURNAL_FN,
            shlex.quote(RUN_DIR),
            TMP_MAX_AGE_DAYS, TMP_MAX_AGE_DAYS, TMP_MAX_AGE_DAYS,
            CACHE_MAX_AGE_DAYS,
@@ -454,43 +456,27 @@ def render_drain_script():
 
 def render_drain_service():
     """The oneshot service the drain timer triggers (#895)."""
-    return (
-        "# Managed by airuleset (#895) — root-side drain ladder.\n"
-        "# Removes clearly-reclaimable cross-user/root candidates.\n"
-        "[Unit]\n"
-        "Description=airuleset disk-guard root drain (#895)\n"
-        "\n"
-        "[Service]\n"
-        "Type=oneshot\n"
-        "ExecStart=/bin/bash %s\n" % DRAIN_SCRIPT_PATH
-    )
+    return dg_common.render_oneshot_service(
+        ("Managed by airuleset (#895) — root-side drain ladder.",
+         "Removes clearly-reclaimable cross-user/root candidates."),
+        "airuleset disk-guard root drain (#895)", DRAIN_SCRIPT_PATH)
 
 
 def render_drain_timer():
-    """The 4-hourly drain timer (#895). ``Persistent=true`` catches missed runs
-    after a reboot."""
-    return (
-        "# Managed by airuleset (#895) — root-side drain ladder timer.\n"
-        "[Unit]\n"
-        "Description=airuleset disk-guard root drain timer (#895)\n"
-        "\n"
-        "[Timer]\n"
-        "OnBootSec=30min\n"
-        "OnUnitActiveSec=4h\n"
-        "Persistent=true\n"
-        "Unit=airuleset-disk-guard-root-drain.service\n"
-        "\n"
-        "[Install]\n"
-        "WantedBy=timers.target\n"
-    )
+    """The 4-hourly drain timer (#895); ``Persistent=true`` catches missed runs."""
+    return dg_common.render_timer(
+        ("Managed by airuleset (#895) — root-side drain ladder timer.",),
+        "airuleset disk-guard root drain timer (#895)",
+        ("OnBootSec=30min", "OnUnitActiveSec=4h"), "airuleset-disk-guard-root-drain.service")
 
 
-def guard_files(drain=True, journal_max=None):
+def guard_files(drain=True, journal_max=None, tmp_scratch=None):
     """The (path, content, mode) triples the apply script installs, in write
     order (reporter + drain script 0755, the rest 0644). fail2ban is installed
     CONDITIONALLY by the apply script, so it is NOT in this list; the btmp/wtmp
     pair is listed but goes through the #1244 ownership step. `drain=False`
-    (#1223, a sudo workstation) leaves out the #895 cross-user drain trio."""
+    (#1223, a sudo workstation) leaves out the #895 cross-user drain trio;
+    ``tmp_scratch`` (the host's declared accounts) adds the #1456 rung trio."""
     files = [
         (LOGROTATE_BTMP_PATH, render_logrotate_btmp(), "0644"),
         (LOGROTATE_WTMP_PATH, render_logrotate_wtmp(), "0644"),
@@ -504,6 +490,8 @@ def guard_files(drain=True, journal_max=None):
         (DRAIN_SERVICE_PATH, render_drain_service(), "0644"),
         (DRAIN_TIMER_PATH, render_drain_timer(), "0644"),
     ]
+    if tmp_scratch is not None:
+        files += tmp_scratch_rung.guard_files(tmp_scratch, DRAIN_LOG_PATH, RUN_DIR)
     drain_paths = (DRAIN_SCRIPT_PATH, DRAIN_SERVICE_PATH, DRAIN_TIMER_PATH)
     return [f for f in files if drain or f[0] not in drain_paths]
 
@@ -537,7 +525,7 @@ def render_install_fn():
     )
 
 
-def build_apply_script(drain=True, journal_max=None):
+def build_apply_script(drain=True, journal_max=None, tmp_scratch=None):
     """The ``bash -c`` apply script (root, or ``sudo -n`` on a #1223 host):
     installs every drop-in atomically (identical content is left alone; btmp/
     wtmp only where no other logrotate file rotates them, #1244), fail2ban
@@ -545,7 +533,7 @@ def build_apply_script(drain=True, journal_max=None):
     changed, enables the timers, seeds a missing/stale report (niced, bounded),
     then READS BACK (cap, logrotate, timers) → exit 4 on mismatch."""
     cap = journal_max or JOURNAL_MAX_USE
-    files = guard_files(drain, journal_max)
+    files = guard_files(drain, journal_max, tmp_scratch)
     parts = ["set -uo pipefail", 'JOURNALD_CHANGED=""', 'LR_FAIL=""', "",
              render_install_fn(), ""]
     managed = [(LOGROTATE_LOGS[p], p, c, m) for p, c, m in files if p in LOGROTATE_LOGS]
@@ -599,6 +587,8 @@ def build_apply_script(drain=True, journal_max=None):
             'systemctl enable --now airuleset-disk-guard-root-drain.timer '
             '|| echo "  ⚠ disk-guard-root: drain timer enable failed (non-fatal)"'
         )
+    if tmp_scratch is not None:  # #1456: the narrow /tmp scratch rung
+        parts.append(tmp_scratch_rung.build_enable_step())
     # Seed the report on day 0 — bounded so a slow `du` can NEVER stall the push.
     # #1223: only a missing or stale (> 20 h) report is re-seeded, niced.
     parts.append(
@@ -643,6 +633,8 @@ def build_apply_script(drain=True, journal_max=None):
             '>&2; fail=1\n'
             'fi'
         )
+    if tmp_scratch is not None:
+        parts.append(tmp_scratch_rung.build_readback())
     # NON-FATAL: the report JSON existing on day 0 depends on the bounded seed
     # run finishing; on a huge box (gk: tens of GB of du) that seed can time out
     # legitimately, and the DAILY timer produces the report within a day anyway.
@@ -709,9 +701,9 @@ def provision_disk_guard_root(hosts=None, run=None, control_opts=None):
             "-o", "ConnectTimeout=15",
         ]
         # #1223: a workstation is reached as its sudo account, never root ssh.
-        remote_cmd = (("sudo -n " if h.get("sudo") else "") + "bash -c "
-                      + shlex.quote(build_apply_script(h.get("drain", not h.get("sudo")),
-                                                       h.get("journal_max"))))
+        rung = tmp_scratch_rung.accounts_on_host(name) if h.get("tmp_scratch") else None
+        remote_cmd = (("sudo -n " if h.get("sudo") else "") + "bash -c " + shlex.quote(
+            build_apply_script(h.get("drain", not h.get("sudo")), h.get("journal_max"), rung)))
         argv = ssh_prefix + list(control_opts or []) + [
             "%s@%s" % (h.get("admin_user", "root"), host), remote_cmd]
         try:
