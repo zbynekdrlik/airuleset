@@ -89,6 +89,23 @@ class TestInventoryDerived(unittest.TestCase):
                 self.assertEqual(mine[tid]["host"], owner[tid]["host"], tid)
                 self.assertEqual(mine[tid]["user"], owner[tid]["user"], tid)
 
+    def test_never_another_persons_account(self):
+        # Independent of the derivation: these must never be Marek's tabs, even
+        # if one day they appear on the owner's dashboard.
+        ids = {e["id"] for e in p.marek_inventory()}
+        for bad in ("marek-subdev", "stepan-forestshop-dev", "admin-forestshop-dev",
+                    "codex-bridge", "simap1-subdev", "montalu1-subdev",
+                    "montalu6-subdev", "montalu8-subdev"):
+            self.assertNotIn(bad, ids)
+            self.assertNotIn(bad, MAREK_TABS)
+
+    def test_owner_and_marek_entries_share_no_mutable_value(self):
+        owner = {e["id"]: e for e in p.zbynek_inventory()}
+        for e in p.marek_inventory():
+            for k in ("host_keys", "start_dir_chain"):
+                if e["id"] in owner and k in e:
+                    self.assertIsNot(e[k], owner[e["id"]][k], (e["id"], k))
+
     def test_spinbike_keeps_the_strict_host_key_pin(self):
         e = {x["id"]: x for x in p.marek_inventory()}["spinbike-vps"]
         self.assertEqual(e["host_keys"], p.ZBYNEK_SPINBIKE_HOST_KEYS)
@@ -99,11 +116,19 @@ class TestKeysFollowTheTabs(unittest.TestCase):
         targets = wo._CONTROLLER_LANE_WEBTERM_ONLY_TARGETS
         self.assertEqual(targets["marek"], targets["zbynek"])
 
-    def test_every_owner_session_is_a_marek_session(self):
+    def test_every_owner_tab_session_is_a_marek_session(self):
+        tabs = set(OWNER_TABS)
         for acct, spec in bootstrap.SERVICE_ACCOUNTS.items():
             sessions = spec.get("webterm_sessions") or {}
-            if "zbynek" in sessions:
+            if "zbynek" in sessions and acct in tabs:
                 self.assertEqual(sessions.get("marek"), sessions["zbynek"], acct)
+
+    def test_no_marek_key_where_the_owner_has_no_tab(self):
+        # Review round 1: the key grant follows the TAB (owner: "same tabs"),
+        # never a bare owner session on an account no dashboard shows.
+        for acct in ("camera-box", "nlvpn", "resolume"):
+            self.assertNotIn(acct, OWNER_TABS)
+            self.assertNotIn("marek", bootstrap.account_spec(acct)["webterm_sessions"], acct)
 
     def test_sn_accounts_render_the_marek_forced_line(self):
         blob = wo.WEBTERM_CONTROLLER_LANE_PUBKEYS["marek"].split()[1]
@@ -120,13 +145,21 @@ class TestKeysFollowTheTabs(unittest.TestCase):
             "c": {"webterm_sessions": {"david": {"preferred": "c"}}},
             "d": {},
         }
-        policy.add_derived_webterm_sessions(declared)
+        with mock.patch.object(p, "zbynek_inventory", lambda: [
+                {"id": a, "user": a} for a in ("a", "b", "c", "d")]):
+            policy.add_derived_webterm_sessions(declared)
         self.assertEqual(declared["a"]["webterm_sessions"]["marek"], {"preferred": "a"})
         self.assertIsNot(declared["a"]["webterm_sessions"]["marek"],
                          declared["a"]["webterm_sessions"]["zbynek"])
         self.assertEqual(declared["b"]["webterm_sessions"]["marek"], {"preferred": "own"})
         self.assertNotIn("marek", declared["c"]["webterm_sessions"])
         self.assertEqual(declared["d"], {})
+
+    def test_the_pass_skips_an_account_without_an_owner_tab(self):
+        declared = {"x": {"webterm_sessions": {"zbynek": {"preferred": "x"}}}}
+        with mock.patch.object(p, "zbynek_inventory", lambda: []):
+            policy.add_derived_webterm_sessions(declared)
+        self.assertEqual(set(declared["x"]["webterm_sessions"]), {"zbynek"})
 
 
 if __name__ == "__main__":

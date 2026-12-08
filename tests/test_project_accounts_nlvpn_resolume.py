@@ -22,7 +22,7 @@ class TestNlvpn(unittest.TestCase):
         self.assertEqual(spec["repo"], "zbynekdrlik/nlvpn")
         self.assertEqual(spec["project_dir"], "devel/nlvpn")
         self.assertEqual(spec["tmux_session"], "nlvpn")
-        self.assertEqual(set(spec["webterm_sessions"]), {"zbynek", "marek"})   # #1457
+        self.assertEqual(set(spec["webterm_sessions"]), {"zbynek"})
         self.assertNotIn("github_app", spec)
 
     def test_the_render_carries_no_egress_rule(self):
@@ -40,7 +40,7 @@ class TestResolume(unittest.TestCase):
         self.assertEqual(spec["project_dir"], "devel/newlevelmedia/resolume")
         self.assertEqual(spec["tmux_session"], "resolume")
         self.assertIn("WIN_RESOLUME_PP_KEY", spec["secrets"])
-        self.assertEqual(set(spec["webterm_sessions"]), {"zbynek", "marek"})   # #1457
+        self.assertEqual(set(spec["webterm_sessions"]), {"zbynek"})
         self.assertNotIn("github_app", spec)
 
 
