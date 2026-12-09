@@ -410,7 +410,7 @@ class TestGoLiveStep(unittest.TestCase):
 
     def test_other_accounts_have_no_verify_step(self):
         self.assertNotIn("project-gh-token verify",
-                         base.TestBootstrapRender._render(None, "claudy"))
+                         base.TestBootstrapRender._render(None, "nlvpn"))
 
 
 # --------------------------------------------------------------------------- #
@@ -515,7 +515,7 @@ class TestRound1Refusal(unittest.TestCase):
         markers.seed(self)   # every declared account is bootstrapped
 
     def test_an_account_without_the_issues_token_is_told_how_to_get_it(self):
-        text = "".join(self.run_gk("claudy")[2:])
+        text = "".join(self.run_gk("nlvpn")[2:])
         self.assertIn("github_app: True", text)
         self.assertIn("gh issue create -R zbynekdrlik/airuleset", text)
 

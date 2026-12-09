@@ -118,15 +118,15 @@ class TestDeclaration(unittest.TestCase):
         self.assertIn("github_app: True needs the repo", errs)
 
 
-class TestClaudyStaysFailing(unittest.TestCase):
-    """claudy has a real repo (zbynekdrlik/claudy) but declares neither repo
-    nor github_app: a missing key must never turn its gate into a pass."""
+class TestNoAppStaysFailing(unittest.TestCase):
+    """nlvpn has a real repo but declares neither repo nor github_app (claudy
+    did until #1316): a missing key must never turn its gate into a pass."""
 
     def test_gh_token_and_secret_sync_still_fail(self):
-        raw = bootstrap.SERVICE_ACCOUNTS["claudy"]
+        raw = bootstrap.SERVICE_ACCOUNTS["nlvpn"]
         self.assertNotIn("repo_less", raw)
         rows = {n: (ok, why) for n, ok, why in verify.evaluate(
-            "claudy", bootstrap.account_spec("claudy"), {}, gh_rc=None,
+            "nlvpn", bootstrap.account_spec("nlvpn"), {}, gh_rc=None,
             claudy_read=lambda name: "")}
         self.assertEqual(rows["gh-token"][0], False)
         self.assertIn("no github_app declared", rows["gh-token"][1])

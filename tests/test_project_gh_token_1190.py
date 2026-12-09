@@ -395,7 +395,7 @@ class TestMintAccount(_Base):
         self.assertIn("fohmixer@dev1", out)
 
     def test_account_without_github_app_is_refused(self):
-        rc, out, err, gh, ssh = self.mint(account="claudy")
+        rc, out, err, gh, ssh = self.mint(account="nlvpn")
         self.assertEqual(rc, 1)
         self.assertIn("github_app", err)
         self.assertEqual(gh.requests, [])
@@ -405,7 +405,7 @@ class TestMintAccount(_Base):
         # since 21.11.; #1394 bazos (repo-less) since 23.11.; #1401
         # mikrotik-nlm since 27.11.
         self.assertEqual(pgt.github_app_accounts(),
-                         ["akcie", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "rig", "shading", "sn-david", "sn-patrik", "songplayer", "tuke", "varos", "vstack",
+                         ["akcie", "bazos", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "rig", "shading", "sn-david", "sn-patrik", "songplayer", "tuke", "varos", "vstack",
                           "wall-bridge", "wall-songs"])
         with mock.patch.object(pgt, "mint_account", return_value=0) as m:
             rc = pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None,
@@ -413,19 +413,19 @@ class TestMintAccount(_Base):
                                                     key=None))
         self.assertEqual(rc, 0)
         self.assertEqual([c.args[0] for c in m.call_args_list],
-                         ["akcie", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "rig", "shading", "sn-david", "sn-patrik", "songplayer", "tuke", "varos", "vstack",
+                         ["akcie", "bazos", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "rig", "shading", "sn-david", "sn-patrik", "songplayer", "tuke", "varos", "vstack",
                           "wall-bridge", "wall-songs"])
 
     def test_mint_all_fails_when_any_account_fails(self):
         with mock.patch.dict(bootstrap.SERVICE_ACCOUNTS["camera-box"],
                              {"github_app": True}), \
                 mock.patch.object(pgt, "mint_account",
-                                  side_effect=[1] + [0] * 30) as m:   # #1432 + #1348 + #1430 + #1431 + #1411/#1458: 31 mints
+                                  side_effect=[1] + [0] * 31) as m:   # #1432 + #1348 + #1430 + #1431 + #1411/#1458 + #1316: 32 mints
             rc = pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None,
                                                     all=True, dry_run=False,
                                                     key=None))
         self.assertEqual(rc, 1)
-        self.assertEqual(m.call_count, 31)   # one failure never skips the rest (#1432: +4, #1348: -1, #1430: +1, #1431: +1, #1411/#1458: +2)
+        self.assertEqual(m.call_count, 32)   # one failure never skips the rest (#1432: +4, #1348: -1, #1430: +1, #1431: +1, #1411/#1458: +2, #1316: +claudy)
 
     def test_cli_usage(self):
         for ns in (mock.Mock(action="mint", account=None, all=False),
@@ -603,8 +603,9 @@ class TestBootstrapRender(unittest.TestCase):
             self.assertEqual(stat.S_IMODE((home / ".config/gh-app-tokens")
                                           .stat().st_mode), 0o700)
 
-    def test_claudy_render_has_no_app_shim(self):
-        self.assertNotIn("gh-app-shim", self._render("claudy"))
+    def test_a_no_app_render_has_no_app_shim(self):
+        self.assertNotIn("gh-app-shim", self._render("nlvpn"))
+        self.assertIn("gh-app-shim", self._render("claudy"))   # #1316: claudy declares the App
 
 
 # --------------------------------------------------------------------------- #

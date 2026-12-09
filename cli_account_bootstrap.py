@@ -99,8 +99,8 @@ SERVICE_ACCOUNTS = {
         "secrets": ["claudy-vault"],   # the credential vault it manages (vault.py)
         # #1207: the repo venv's playwright 1.62.0 (chromium 1234), in /opt
         "tools": ["playwright:1.62.0/chromium"],
-        "project_dir": "devel/claudy",
-        "tmux_session": "claudy",   # #1316: ONE shared session, never per human
+        "repo": "zbynekdrlik/claudy", "github_app": True, "repo_secrets": [],   # #1316: App token, not the owner's gh
+        "project_dir": "devel/claudy", "tmux_session": "claudy",   # #1316: ONE shared session, never per human
         "webterm_sessions": {
             human: {"preferred": "claudy", "start_dir_chain": ["devel/claudy"]}
             for human in ("zbynek", "marek")
