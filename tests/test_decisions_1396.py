@@ -421,10 +421,34 @@ class TestGate(unittest.TestCase):
         self.assertEqual(f["decisions_gate"], "warn")
 
     def test_count_mismatch_warns_in_enforce(self):
-        blk, f, out = self._check([self._marker(3)])
+        # a 22.11 marker counted 3; the one newer decision (10457, 23.11) is a
+        # sibling's and explains the gap -> warn only
+        blk, f, out = self._check([self._marker(3, created="2026-11-22T12:00:00Z")])
         self.assertIsNone(blk)
-        self.assertIn("3 read", out)
+        self.assertIn("older than", out)
         self.assertEqual(f["decisions_gate"], "warn")
+
+    def test_unexplained_count_gap_blocks(self):
+        # review 1: a decision added by editing THIS ticket's body is dated by
+        # the issue's creation, so no newer decision explains the +1
+        blk, f, _ = self._check([self._marker(3)])
+        self.assertIn("3 read", blk)
+        self.assertIn("4", blk)
+
+    def test_own_body_decision_blocks(self):
+        issues, comments = _family(child_comments=[self._marker(4)])
+        for i in issues:
+            if i["number"] == self.TICKET:
+                i["body"] += "\n\nROZHODNUTÉ: farba loga modrá.\n"
+        blk, f = dc.composer_check(self.TICKET, SLUG, runner=FakeGH(issues, comments),
+                                   env=ENFORCE, authority="fork-no-merge",
+                                   out=io.StringIO())
+        self.assertIn("handoff BLOCK", blk or "")
+
+    def test_a_deleted_decision_blocks(self):
+        # the marker read 5, the family now has 4 (a decision was removed)
+        blk, f, _ = self._check([self._marker(5)])
+        self.assertIn("5 read", blk or "")
 
     def test_edited_sibling_decision_warns(self):
         edited = _c(700, "2026-10-01T08:00:00Z", "ROZHODNUTÉ: edited", n=9999)
@@ -449,7 +473,8 @@ class TestGate(unittest.TestCase):
         self.assertEqual(f["decisions_gate"], "enforce")
 
     def test_drift_warns_in_warn_mode_too(self):
-        blk, f, out = self._check([self._marker(3)], env=WARN)
+        blk, f, out = self._check([self._marker(4, created="2026-11-22T12:00:00Z")],
+                                  env=WARN)
         self.assertIsNone(blk)
         self.assertEqual(f["decisions_gate"], "warn")
 
