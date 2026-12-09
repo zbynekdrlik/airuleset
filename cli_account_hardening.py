@@ -335,11 +335,15 @@ def memory_marker(account):
 
 
 def memory_dropin(account, spec):
-    """#1416: the slice drop-in text. ``%d``: only an integer reaches it."""
-    from cli_account_policy import MEMORY_HIGH_GAP_PCT, MEMORY_MAX_PCT_DEFAULT
+    """#1416: the slice drop-in text. ``%d``: only an integer reaches it.
+    #1447: no MemoryHigh band. Between High and Max the kernel throttles every
+    task in the slice and, with swap full, never OOM-kills (songplayer sat ~10 h
+    in D state); with High=infinity the memcg OOM killer ends the largest task
+    at MemoryMax (measured on dev1: 0.21 s)."""
+    from cli_account_policy import MEMORY_MAX_PCT_DEFAULT
     top = spec.get("memory_max_pct", MEMORY_MAX_PCT_DEFAULT)
-    return ("%s\n[Slice]\nMemoryHigh=%d%%\nMemoryMax=%d%%\nMemorySwapMax=2G\n"
-            % (memory_marker(account), top - MEMORY_HIGH_GAP_PCT, top))
+    return ("%s\n[Slice]\nMemoryHigh=infinity\nMemoryMax=%d%%\nMemorySwapMax=2G\n"
+            % (memory_marker(account), top))
 
 
 def render_memory_step(account, spec):
@@ -562,7 +566,9 @@ for f in "@SLICE@"/user-*.slice.d/@MEMFILE@; do
   a=$(sed -n '1s/^@MEM_HEAD@\(.*\)@MEM_TAIL@$/\1/p' "$f")
   rg_retired "$a" || continue
   n=$(sed -n 's/^MemoryMax=\([1-9][0-9]\)%$/\1/p' "$f")
-  if [ -z "$n" ] || ! printf '%s\n[Slice]\nMemoryHigh=%s%%\nMemoryMax=%s%%\nMemorySwapMax=2G\n' "$(head -n 1 "$f")" "$((n - @GAP@))" "$n" | cmp -s - "$f"; then rg_kept "$f"; continue; fi
+  # the #1447 shape (MemoryHigh=infinity) or the #1416 one (High = Max - @GAP@)
+  if [ -z "$n" ] || [ "$n" -gt 90 ] || { ! printf '%s\n[Slice]\nMemoryHigh=infinity\nMemoryMax=%s%%\nMemorySwapMax=2G\n' "$(head -n 1 "$f")" "$n" | cmp -s - "$f" \
+      && ! printf '%s\n[Slice]\nMemoryHigh=%s%%\nMemoryMax=%s%%\nMemorySwapMax=2G\n' "$(head -n 1 "$f")" "$((n - @GAP@))" "$n" | cmp -s - "$f"; }; then rg_kept "$f"; continue; fi
   rm -f "$f"; rmdir "${f%/*}" 2>/dev/null || true; RG_MEM=1
   echo "  retired-grants: removed memory cap of $a"; RG_N=$((RG_N + 1))
 done

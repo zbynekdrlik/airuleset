@@ -261,7 +261,7 @@ def validate_rtprio(spec):
 
 
 MEMORY_MAX_PCT_DEFAULT = 40    # #1416: share of the host's RAM one project account may hold
-MEMORY_HIGH_GAP_PCT = 5        # MemoryHigh (reclaim pressure) starts this far below MemoryMax
+MEMORY_HIGH_GAP_PCT = 5        # the retired #1416 band (High = Max - 5); #1447 sets High=infinity, the sweep still reads old drop-ins
 
 
 def validate_memory(spec):

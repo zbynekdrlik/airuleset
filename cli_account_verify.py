@@ -169,6 +169,7 @@ echo @@rtprio
 echo "hard=$(ulimit -Hr)"
 echo @@memory
 echo "max=$(cat "${AIRULESET_CGROUP_ROOT:-/sys/fs/cgroup}/user.slice/user-$(id -u).slice/memory.max" 2>/dev/null)"
+echo "high=$(cat "${AIRULESET_CGROUP_ROOT:-/sys/fs/cgroup}/user.slice/user-$(id -u).slice/memory.high" 2>/dev/null)"
 echo "total=$(awk '/^MemTotal:/{print $2}' "${AIRULESET_MEMINFO:-/proc/meminfo}")"
 echo @@userns
 if [ -e __USERNS__ ]; then echo present=yes; else echo present=no; fi
@@ -693,6 +694,10 @@ def _check_memory(spec, s):
         return False, "slice memory.max is %r, want %d%% of RAM (re-run the bootstrap)" % (got or "?", pct)
     # systemd's base is physical pages, a hair above MemTotal (0.003 % on dev1)
     share = 100.0 * int(got) / (int(total) * 1024)
+    high = _one(s, "memory", "high")
+    if high != "max":   # #1447: a finite High throttles the slice into a livelock instead of an OOM kill
+        return False, ("slice memory.high is %r, want max (no throttle band, #1447; re-run the bootstrap)"
+                       % (high or "?"))
     return abs(share - pct) <= 0.2, "slice memory.max %.2f%% of RAM, declared %d%%" % (share, pct)
 
 
