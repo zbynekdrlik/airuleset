@@ -7,19 +7,17 @@ need ``Branch: <owner>:<branch>``, ``Stack:``, ``Harness:``, ``Shared-benefit:``
 and optional ``Tested-tree:``, ``Evidence-HEAD:``, ``Tenant-scope:``,
 ``Source-verified:``; repos WITHOUT that file get the existing generic shape.
 
-Exposed API:
-    ``has_extended_template(repo)`` — probe the target repo for the template.
-    ``derive_branch_field(branch, repo, origin_url)`` — ``owner:branch`` or
-        plain ``branch`` depending on whether the local checkout is a fork.
-    ``render_extended_body(...)`` — compose the full comment body for a
-        template-aware repo.
-    ``render_generic_body(...)`` — compose the original generic comment body.
+API: ``has_extended_template``, ``derive_branch_field`` (``owner:branch`` for a
+fork), ``render_extended_body``, ``render_generic_body``, ``compose_body``. The
+extended field labels come from the repo's gate schema (#1445, cli_handoff_schema).
 """
 from __future__ import annotations
 
 import re
 import subprocess
 from typing import Optional
+
+import cli_handoff_schema as _hs  # #1445: the gate's labels, from the repo's schema
 
 # --- #1044: pass-through markers -------------------------------------------
 # The composer OWNS none of the odoo-erp gate's body shape (it evolves across
@@ -57,11 +55,8 @@ _ROOTCAUSE_LINE_RE = _label_line_re('Root-cause-of-previous-bounce')
 _PREVENCIA_READ_RE = _label_line_re('Prevencia-read')
 _PREVENCIA_STREAM_RE = _label_line_re('Prevencia (stream)')
 PREVENCIA_LABEL = "Prevencia (stream)"
-# Template field labels — used to detect a FULL body wrongly passed as the
-# Self-review table.
-_FULL_BODY_FIELD_LABEL_RES = tuple(
-    _label_line_re(lbl)
-    for lbl in ("Branch", "HEAD", "Stack", "Verified-at-UTC", "Harness"))
+# Field labels that mark a FULL body wrongly passed as the Self-review table.
+_FULL_BODY_FIELD_LABEL_RES = tuple(_label_line_re(lbl) for _, lbl in _hs.FALLBACK_REQUIRED)
 
 # #1125: `Gate-dry-run:` value shape from the gate's own check (odoo-erp
 # scripts/handoff_gate/dry_run.py::check_gate_dry_run_field, advisory
@@ -106,7 +101,7 @@ def _has_rfr_marker(text: str) -> bool:
     return bool(_RFR_MARKER_RE.search(text) or _CFR_MARKER_RE.search(text))
 
 
-def is_full_body(table_text: str) -> bool:
+def is_full_body(table_text: str, labels=None) -> bool:
     """True if ``table_text`` looks like a FULL readiness body rather than a
     bare Self-review table (#1044).
 
@@ -124,7 +119,8 @@ def is_full_body(table_text: str) -> bool:
         return False
     if _has_rfr_marker(table_text):
         return True
-    hits = sum(1 for rx in _FULL_BODY_FIELD_LABEL_RES if rx.search(table_text))
+    res = _FULL_BODY_FIELD_LABEL_RES if labels is None else [_label_line_re(x) for x in labels]
+    hits = sum(1 for rx in res if rx.search(table_text))
     return hits >= 2
 
 
@@ -364,17 +360,13 @@ def render_extended_body(
     root_cause: Optional[str] = None,
     prevencia_read: Optional[str] = None,
     closes_finding: Optional[list[str]] = None,
-    # Which exact model performed the fresh-context self-review (#991). A
-    # FACT, not tiering doctrine — the odoo-erp gate requires it as the
-    # self-review evidence line. Validated to an exact MODEL_TIERS id by the
-    # CLI (cmd_handoff); required there, so it is always present in practice.
+    # The exact model of the fresh-context self-review (#991), a FACT the gate
+    # requires; cmd_handoff validates it to a MODEL_TIERS id and always passes it.
     self_review_model: Optional[str] = None,
-    # #1061: the review-of-record authorship VALUE ("<role> <model>",
-    # transcript-derived by cli_authorship) — a FACT recording WHO reviewed
-    # (the owner's #871 rule: review by the Fable main). Optional/pass-through:
-    # emitted as a `Reviewed-by:` line only when the CLI supplies it, so no
-    # existing caller/test changes shape.
+    # #1061: review-of-record authorship ("<role> <model>", from cli_authorship);
+    # emitted as `Reviewed-by:` only when the CLI supplies it.
     reviewed_by: Optional[str] = None,
+    schema: Optional[_hs.Schema] = None,  # #1445: labels + required order; None = fallback
 ) -> str:
     """Compose a full READY-FOR-REVIEW comment body for a repo with the
     extended template (odoo-erp shape).
@@ -384,6 +376,7 @@ def render_extended_body(
     HEAD, Stack, Verified-at-UTC, Harness, then optional/conditional fields.
     """
     parts: list[str] = []
+    sch = schema or _hs.fallback()
 
     # Header.
     parts.append("READY-FOR-REVIEW: branch %s" % branch_field)
@@ -400,12 +393,12 @@ def render_extended_body(
     parts.append(self_review_table.strip())
     parts.append("")
 
-    # Required template fields.
-    parts.append("Branch: %s" % branch_field)
-    parts.append("HEAD: %s" % head_sha)
-    parts.append("Stack: %s" % stack)
-    parts.append("Verified-at-UTC: %s" % verified_at_utc)
-    parts.append("Harness: %s" % harness)
+    # Required template fields, in the gate's order with the gate's labels (#1445).
+    lines, err = _hs.required_lines(sch, {"branch": branch_field, "head": head_sha, "stack": stack,
+                                          "verified_at_utc": verified_at_utc, "harness": harness})
+    if err:
+        raise ValueError(err)
+    parts.extend(lines)
     if reviewed_by:
         parts.append("Reviewed-by: %s" % reviewed_by)
 
@@ -413,16 +406,16 @@ def render_extended_body(
     if tested_tree:
         parts.append("Tested-tree: %s" % tested_tree)
     if evidence_head:
-        parts.append("Evidence-HEAD: %s" % evidence_head)
+        parts.append("%s: %s" % (sch.label("evidence_head"), evidence_head))
     if tenant_scope:
         parts.append("Tenant-scope: %s" % tenant_scope)
     if frontline_impact:
         parts.append("Frontline-impact: %s" % frontline_impact)
     # shared_benefit is unconditionally required (validated upstream).
-    parts.append("Shared-benefit: %s" % shared_benefit)
+    parts.append("%s: %s" % (sch.label("shared_benefit"), shared_benefit))
     if source_verified:
         parts.append("Source-verified: %s" % source_verified)
-    parts.append("Gate-dry-run: %s" % (gate_dry_run or GATE_DRY_RUN_NOT_RUN))
+    parts.append("%s: %s" % (sch.label("gate_dry_run"), gate_dry_run or GATE_DRY_RUN_NOT_RUN))
 
     # Bounce-specific fields. Prevencia uses the gate's canonical label (#1125).
     if bounce_round >= 2:
@@ -520,6 +513,13 @@ def validate_extended_flags(
     return None
 
 
+_FULL_BODY_ERR = ("handoff BLOCK: --self-review-file looks like a FULL readiness body (it carries "
+                  "a READY-FOR-REVIEW marker or template field labels), not a bare Self-review "
+                  "table. The composer would wrap it and emit a duplicate HEAD: line the gate then "
+                  "parses. Author the complete gate-compliant body and post it verbatim with "
+                  "`airuleset.py handoff --body-file <body.md>` instead.")
+
+
 def compose_body(
     *,
     repo: str,
@@ -554,13 +554,7 @@ def compose_body(
     # mangling defect). A rich hand-off body belongs on the verbatim
     # --body-file path: posted 1:1 with fences + HEAD intact (Verified-at-UTC stamped).
     if is_full_body(self_review_table):
-        return ("", "handoff BLOCK: --self-review-file looks like a FULL "
-                "readiness body (it carries a READY-FOR-REVIEW marker or "
-                "template field labels), not a bare Self-review table. The "
-                "composer would wrap it and emit a duplicate HEAD: line the "
-                "gate then parses. Author the complete gate-compliant body and "
-                "post it verbatim with `airuleset.py handoff --body-file "
-                "<body.md>` instead.")
+        return ("", _FULL_BODY_ERR)
 
     # #1125: validate Gate-dry-run: BEFORE any repo probe (never emit bad).
     # The extended body always carries the line; a generic one only when the
@@ -596,20 +590,26 @@ def compose_body(
             stack=stack, harness=harness, shared_benefit=shared_benefit)
         if err:
             return ("", err)
+        schema = _hs.load_live(repo, _run)  # #1445: labels from the gate's schema
+        if is_full_body(self_review_table, labels=schema.required_labels()):
+            return ("", _FULL_BODY_ERR)
         branch_field = derive_branch_field(branch, repo)
-        body = render_extended_body(
-            branch_field=branch_field, head_sha=head_sha,
-            verified_at_utc=verified_at_utc, stack=stack, harness=harness,
-            shared_benefit=shared_benefit, self_review_table=self_review_table,
-            bounce_round=bounce_round, tested_tree=tested_tree,
-            evidence_head=evidence_head, tenant_scope=tenant_scope,
-            frontline_impact=frontline_impact,
-            source_verified=source_verified, gate_dry_run=gate_dry_run,
-            root_cause=root_cause, prevencia_read=prevencia_read,
-            closes_finding=closes_finding,
-            self_review_model=self_review_model,
-            reviewed_by=reviewed_by,
-        )
+        try:
+            body = render_extended_body(schema=schema,
+                branch_field=branch_field, head_sha=head_sha,
+                verified_at_utc=verified_at_utc, stack=stack, harness=harness,
+                shared_benefit=shared_benefit, self_review_table=self_review_table,
+                bounce_round=bounce_round, tested_tree=tested_tree,
+                evidence_head=evidence_head, tenant_scope=tenant_scope,
+                frontline_impact=frontline_impact,
+                source_verified=source_verified, gate_dry_run=gate_dry_run,
+                root_cause=root_cause, prevencia_read=prevencia_read,
+                closes_finding=closes_finding,
+                self_review_model=self_review_model,
+                reviewed_by=reviewed_by,
+            )
+        except ValueError as e:  # a required gate field the composer cannot fill
+            return ("", str(e))
     else:
         body = render_generic_body(
             branch=branch, head_sha=head_sha,
