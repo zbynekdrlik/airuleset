@@ -2905,3 +2905,7 @@ Moved from internals-hooks.md at the #1429 cap (2026-12-04):
   churn adding `flag=False` to dozens of `Mock(**flags)` dicts. Same class as the
   disk_guard getattr trap. (The `--task-hygiene` flag itself was removed with
   the montalu board machinery, #1306.)
+
+### Moved from internals-accounts.md at the #1462 cap (2026-12-09)
+
+- **Two checkouts of ONE account, and a box whose hostname is not its fleet name (#1365, gk <-> gk-infra).** `hosts.<host>.locals` names extra checkouts of a full fleet account without a registry row (the `odoo-erp` row's `host: "gk"` feeds checkout freshness, context baseline and the accounts audit, so never touch it for a peer name); `stream_rows(..., "locals")` parses it, trusted. The runtime keyed links by the socket hostname (`odoo-gatekeeper`) while validation and the root leg use the fleet name, so a `hosts.gatekeeper` link was invisible: `peer_channel.FLEET_HOST` maps it for every `Peer` (`bridge_home` keeps the hostname) and `HOME_FLEET` is built from it. A bridge home's local name must EQUAL the bridge name, or `home_peer` drops the local leg. One uid = no boundary between the account's windows. `peer_channel.py` is near the 1000-line cap; message policy goes to `peer_policy.py`.
