@@ -94,7 +94,8 @@ class TestCommitted(unittest.TestCase):
         self.assertEqual(sorted(sorted(p) for p in self.sub["links"]),
                          [["codex-bridge", "david3"], ["david1", "devbridge"],
                           ["david3", "devbridge"], ["david3", "gatekeeper"],
-                          ["david4", "devbridge"], ["devbridge", "gatekeeper"]])   # + #1330, #1350, owner 1.12.
+                          ["david4", "devbridge"], ["david4", "gatekeeper"],
+                          ["devbridge", "gatekeeper"]])   # + #1330, #1350, owner 1.12., #1465
         self.assertEqual(self.sub["streams"],
                          {"david1": {"account": "david1", "path": "~/devel/odoo/odoo-erp"},   # #1350
                           "david3": {"account": "david3", "path": "~/devel/odoo/odoo-erp"},
@@ -158,7 +159,7 @@ class TestCommitted(unittest.TestCase):
         pairs = pc.host_links(self.doc, "subdev")
         self.assertEqual(pc.linked_to(pairs, "david3"),
                          ["codex-bridge", "devbridge", "gatekeeper"])           # + #1330
-        self.assertEqual(pc.linked_to(pairs, "david4"), ["devbridge"])
+        self.assertEqual(pc.linked_to(pairs, "david4"), ["devbridge", "gatekeeper"])   # + owner 9.12. (#1465)
         self.assertEqual(pc.linked_to(pairs, "devbridge"), ["david1", "david3", "david4", "gatekeeper"])  # + owner 1.12.
 
 
