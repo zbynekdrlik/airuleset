@@ -43,7 +43,7 @@ class TestDropInRendering(unittest.TestCase):
     def test_guard_dropin_exact_keys_and_values(self):
         d = g.render_guard_dropin()
         self.assertIn("[Slice]", d)
-        self.assertIn("MemoryHigh=30%", d)   # #1321: 12% (~1.9 GB) throttled one Claude session
+        self.assertIn("MemoryHigh=infinity", d)   # #1447: no throttle band (#1321 had 30%)
         self.assertIn("MemoryMax=40%", d)
         self.assertIn("TasksMax=2048", d)   # #1321
         # #922: CPUWeight lowered from 100 (default, no advantage) to 30 —

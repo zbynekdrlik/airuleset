@@ -102,5 +102,25 @@ class TestVerify(unittest.TestCase):
         self.assertIn("/memory.high", verify._PROBE)
 
 
+class TestStreamGuard(unittest.TestCase):
+    """Review round 1: on subdev the TEMPLATE `user-.slice.d/50-airuleset-resource-guard.conf`
+    sorts after our per-uid drop-in and its runtime set-property outranks /etc, so its
+    MemoryHigh=30% band would keep the livelock for every account there (streams and
+    the sn-* / pz-server project accounts)."""
+
+    def test_guard_dropin_has_no_throttle_band(self):
+        import cli_resource_guards as rg
+        d = rg.render_guard_dropin()
+        self.assertIn("\nMemoryHigh=infinity\n", d)
+        self.assertIn("\nMemoryMax=40%\n", d)
+
+    def test_apply_sets_and_verifies_infinity(self):
+        import cli_resource_guards as rg
+        sh = rg.build_apply_script()
+        self.assertIn("MemoryHigh=infinity MemoryMax=40%", sh)
+        self.assertNotIn("exp_high", sh)
+        self.assertIn('[ "$mhigh" != infinity ]', sh)
+
+
 if __name__ == "__main__":
     unittest.main()
