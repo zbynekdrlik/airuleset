@@ -377,8 +377,9 @@ class TestGate(unittest.TestCase):
     def test_edited_old_marker_does_not_reattest(self):
         old = self._marker(4, created="2026-11-22T12:00:00Z")
         old["updated_at"] = "2026-11-23T12:00:00Z"
-        blk, _, _ = self._check([old])
-        self.assertIn("older than", blk)
+        blk, _, out = self._check([old])
+        self.assertIsNone(blk)                 # drift from a sibling: warn only
+        self.assertIn("older than", out)
 
     def test_pass_fresh_and_counted(self):
         blk, f, out = self._check([self._marker(4)])
@@ -402,33 +403,80 @@ class TestGate(unittest.TestCase):
         self.assertEqual(f["decisions_gate"], "warn")
         self.assertIn("handoff WARN", out)
 
-    def test_default_mode_is_warn(self):
+    def test_default_mode_is_enforce(self):
+        # 9.12.: a week of warn showed no false MISSING on subdev or gk
         blk, f, out = self._check([], env={})
-        self.assertIsNone(blk)
-        self.assertIn("handoff WARN", out)
-
-    def test_stale_marker_blocks(self):
-        # Marker counted 4 but predates the 23.11 09:00 decision.
-        blk, f, _ = self._check([self._marker(4, created="2026-11-22T12:00:00Z")])
-        self.assertIn("older than", blk)
+        self.assertTrue(blk.startswith("handoff BLOCK:"))
         self.assertEqual(f["decisions_gate"], "enforce")
 
-    def test_count_mismatch_blocks(self):
+    # 9.12. (#1396 warn week): a sibling's newer decision makes the check stale
+    # on every hand-off of a busy epic (#5235: 147 -> 250 in a week); it warns
+    # and names the gap, it never refuses. A decision on THIS ticket still does.
+    def test_stale_by_a_sibling_decision_warns_in_enforce(self):
+        # Marker counted 4 but predates the 23.11 09:00 decision on #10457.
+        blk, f, out = self._check([self._marker(4, created="2026-11-22T12:00:00Z")])
+        self.assertIsNone(blk)
+        self.assertIn("older than", out)
+        self.assertIn("handoff WARN", out)
+        self.assertEqual(f["decisions_gate"], "warn")
+
+    def test_count_mismatch_warns_in_enforce(self):
+        # a 22.11 marker counted 3; the one newer decision (10457, 23.11) is a
+        # sibling's and explains the gap -> warn only
+        blk, f, out = self._check([self._marker(3, created="2026-11-22T12:00:00Z")])
+        self.assertIsNone(blk)
+        self.assertIn("older than", out)
+        self.assertEqual(f["decisions_gate"], "warn")
+
+    def test_unexplained_count_gap_blocks(self):
+        # review 1: a decision added by editing THIS ticket's body is dated by
+        # the issue's creation, so no newer decision explains the +1
         blk, f, _ = self._check([self._marker(3)])
         self.assertIn("3 read", blk)
         self.assertIn("4", blk)
 
-    def test_edited_decision_makes_marker_stale(self):
+    def test_own_body_decision_blocks(self):
+        issues, comments = _family(child_comments=[self._marker(4)])
+        for i in issues:
+            if i["number"] == self.TICKET:
+                i["body"] += "\n\nROZHODNUTÉ: farba loga modrá.\n"
+        blk, f = dc.composer_check(self.TICKET, SLUG, runner=FakeGH(issues, comments),
+                                   env=ENFORCE, authority="fork-no-merge",
+                                   out=io.StringIO())
+        self.assertIn("handoff BLOCK", blk or "")
+
+    def test_a_deleted_decision_blocks(self):
+        # the marker read 5, the family now has 4 (a decision was removed)
+        blk, f, _ = self._check([self._marker(5)])
+        self.assertIn("5 read", blk or "")
+
+    def test_edited_sibling_decision_warns(self):
         edited = _c(700, "2026-10-01T08:00:00Z", "ROZHODNUTÉ: edited", n=9999)
         edited["updated_at"] = "2026-11-24T08:00:00Z"
-        blk, _, _ = self._check([self._marker(5)], extra={(SLUG, 9999): [edited]})
-        self.assertIn("older than", blk)
+        blk, _, out = self._check([self._marker(5)], extra={(SLUG, 9999): [edited]})
+        self.assertIsNone(blk)
+        self.assertIn("older than", out)
 
-    def test_new_decision_after_marker_goes_stale(self):
+    def test_new_sibling_decision_after_marker_warns(self):
         late = {(SLUG, 9999): [_c(600, "2026-11-24T08:00:00Z", "ROZHODNUTÉ: new",
                                   n=9999)]}
-        blk, _, _ = self._check([self._marker(5)], extra=late)
+        blk, _, out = self._check([self._marker(5)], extra=late)
+        self.assertIsNone(blk)
+        self.assertIn("older than", out)
+
+    def test_new_decision_on_this_ticket_blocks(self):
+        own = _c(610, "2026-11-24T08:00:00Z", "ROZHODNUTÉ: farba loga modrá",
+                 login="zbynekdrlik", n=self.TICKET)
+        blk, f, _ = self._check([self._marker(5), own])
+        self.assertIn("handoff BLOCK", blk or "")
         self.assertIn("older than", blk)
+        self.assertEqual(f["decisions_gate"], "enforce")
+
+    def test_drift_warns_in_warn_mode_too(self):
+        blk, f, out = self._check([self._marker(4, created="2026-11-22T12:00:00Z")],
+                                  env=WARN)
+        self.assertIsNone(blk)
+        self.assertEqual(f["decisions_gate"], "warn")
 
     def test_no_epic_unchanged(self):
         blk, f, out = self._check([], ticket=7000)
@@ -460,6 +508,17 @@ class TestGate(unittest.TestCase):
                                    authority="fork-no-merge", out=io.StringIO())
         self.assertIsNone(blk)
         self.assertEqual(f["decisions_gate"], "no-decisions")
+
+
+class TestHandoverNamesDecisions(unittest.TestCase):
+    def test_the_compose_companion_names_the_epic_decisions(self):
+        text = open(os.path.join(_REPO, "skills", "odoo-client-messaging",
+                                 "handover-compose.md"), encoding="utf-8").read()
+        i = text.index("**Rozhodnutia epicu (#1396):**")
+        bullet = text[i:text.index("\n- **", i)]
+        for needle in ("`Part of #E`", "splnené", "airuleset.py decisions",
+                       "nesplnené povie rovno"):
+            self.assertIn(needle, bullet)
 
 
 class TestWiring(unittest.TestCase):

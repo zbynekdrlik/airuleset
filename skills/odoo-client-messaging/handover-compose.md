@@ -8,7 +8,7 @@ owner-approved BEFORE posting.
 
 - **The owner must APPROVE the exact text of EVERY client-facing Discuss message
   BEFORE it is posted — the OPENING message AND every follow-up reply / question /
-  reminder into an EXISTING thread, without exception.** (Owner ruling 2026-08-22, montalu6 thread 283 — irreversible.) A stream reading the
+  reminder into an EXISTING thread, without exception.** (owner 22.8., thread 283) A stream reading the
   approval rule as applying only to thread CREATION is exactly what caused it; it
   applies to every message. Jediná výnimka: dva mechanické closure typy (final
   reminder + closing note) majú #799 STANDING template grant (Closure bullet
@@ -27,14 +27,14 @@ owner-approved BEFORE posting.
   share URL may only accompany an attachment — `stop-check-question-quality.sh`
   Check 8 blocks a share URL with no `>` quote). Put in the chat itself: (1) the
   target thread on its OWN SEPARATE, clearly-shown line — the exact thread name,
-  the full human NAME (+ parent channel where it helps), NEVER only the internal
+  the full human NAME (+ parent channel if useful), NEVER only the internal
   channel number and NEVER only wrapped in prose:
   `Vlákno: „Tabula objednavok 1" (pod IT-support, montalu PROD)`; (2) the FULL
   message body verbatim; (3) the member list. NEVER "the text is on the ticket" —
   the owner does not read tickets (airuleset #632: „vlákno 250"). Every thread
   mention carries its deep URL, never a bare channel number (airuleset #657/#650):
   `Vlákno: „Tabula objednavok 1" — https://erp.montalu.cloud/odoo/discuss?active_id=discuss.channel_288`
-  — confirm it loads before pasting (Check 6 #650 + `stop-check-prose-violations.sh` #657).
+  — confirm it loads first (Check 6 #650 + `stop-check-prose-violations.sh` #657).
 - **The thread NAME ends with the owning stream's NUMBER**, so the owner sees at
   a glance which stream owns it (montalu3 → "Kontrola zákazníckych e-mailov 3").
   The suffix is
@@ -196,6 +196,8 @@ owner-approved BEFORE posting.
   vstupy musia byť na PROD odškrtnuté (`Prod-transfer-status:` =
   `transferred`/`n/a`); `pending` drží ticket na `needs-owner-action` (U, #601;
   secret show #879) alebo `ops-wait` (W), blok pomenuje položku (#755 platí).
+- **Rozhodnutia epicu (#1396):** odovzdávka `Part of #E` menuje splnené
+  rozhodnutia epicu (`airuleset.py decisions`); nesplnené povie rovno.
 - **INTAKE reaction FIRST + STANDING ack grant (#978/#1027/#1033):** the MOMENT
   you pick up a client message you will act on — before filing/dispatching —
   react 👷 (`ack_reaction_emoji`, legacy 👀 selectable) via
