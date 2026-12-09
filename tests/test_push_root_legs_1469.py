@@ -22,8 +22,10 @@ HOSTS = [{"name": "dev2", "host": "1.2.3.4", "user": "u", "repo_path": "~/x"}]
 
 
 def _run(rc):
+    """`rc` only for the remote deploy's ssh; every local step succeeds."""
     def fake_run(cmd, *a, **k):
-        return mock.Mock(returncode=rc, stdout="ok", stderr="")
+        remote = bool(cmd) and cmd[0] in ("ssh", "sshpass")
+        return mock.Mock(returncode=rc if remote else 0, stdout="ok", stderr="")
     return fake_run
 
 
