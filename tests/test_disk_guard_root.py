@@ -337,7 +337,7 @@ class TestPushWiringLock(unittest.TestCase):
     def test_cmd_push_calls_provision_disk_guard_root(self):
         import inspect
         import cli_remote
-        src = inspect.getsource(cli_remote.cmd_push)
+        src = inspect.getsource(cli_remote._apply_root_legs)   # #1469 moved it
         self.assertIn("provision_disk_guard_root", src,
                       "cmd_push must invoke the disk-guard root provisioning step")
 

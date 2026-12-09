@@ -12012,8 +12012,10 @@ class TestCmdPushLocalInstallFailureContinuesToRemotes(TestCase):
                 m.patch.object(airuleset, "cmd_install",
                                 side_effect=SystemExit(1)) as fake_install, \
                 m.patch.object(airuleset, "REMOTE_HOSTS", fake_hosts), \
+                m.patch("cli_remote._apply_root_legs"), \
                 m.patch("sys.stderr", io.StringIO()):  # #826: keep the new
                 # DEPLOY FAILED token out of the pre-push suite's log stream
+            # (#1469: root legs now run after a failure too; count deploy ssh only)
             with self.assertRaises(SystemExit) as cm:
                 airuleset.cmd_push(args)
         fake_install.assert_called_once()

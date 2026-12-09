@@ -271,7 +271,7 @@ class TestPushLeg(unittest.TestCase):
         self.assertEqual(sorted(n for n, _ in failed), ["dev1", "dev2"])
 
     def test_cmd_push_runs_the_leg_after_the_peer_channel_leg(self):
-        src = inspect.getsource(cli_remote.cmd_push)
+        src = inspect.getsource(cli_remote._apply_root_legs)   # #1469 moved it
         peer = src.index("provision_peer_channel_root()")
         leg = src.index('__import__("cli_newlevel_writer").provision_root()')
         self.assertLess(peer, leg)

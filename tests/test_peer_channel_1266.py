@@ -757,7 +757,7 @@ class TestWiring(unittest.TestCase):
     def test_push_wires_the_root_leg(self):
         import cli_remote
         self.assertIn('__import__("cli_peer_channel").provision_peer_channel_root()',
-                      inspect.getsource(cli_remote.cmd_push))
+                      inspect.getsource(cli_remote._apply_root_legs))   # #1469
 
 
 class TestLauncher(unittest.TestCase):
