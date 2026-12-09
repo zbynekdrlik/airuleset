@@ -100,5 +100,14 @@ class PerAgentMarker(_Inject):
         self.assertIn(RIG_MARK, out)
 
 
+class ConfOrder(unittest.TestCase):
+    def test_the_rig_row_precedes_every_write_row(self):
+        # review 2: a Write|Edit row above it would let MAX_TOTAL defer the contract again
+        rows = [ln.split("\t") for ln in (REPO / "hooks" / "situational-triggers.conf")
+                .read_text(encoding="utf-8").splitlines() if ln and not ln.startswith("#")]
+        writes = [r[0] for r in rows if len(r) > 1 and ("Write" in r[1] or "Edit" in r[1])]
+        self.assertEqual(writes[0], "av-rig-services", writes[:3])
+
+
 if __name__ == "__main__":
     unittest.main()
