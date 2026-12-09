@@ -383,7 +383,7 @@
         "mikrotik-nlm|remoteos-mcp": "NL Media network facts for the remoteos MCP targets: LAN IPs, DHCP leases, .lan names, MACs; mikrotik-nlm owns the routers, remoteos-mcp owns the MCP side",
         "dasio|remoteos-mcp": "MCP access to dsg: Shell/agent failures, URL/key, grants; dasio owns the audio app on dsg, remoteos-mcp owns the MCP side",
         "airuleset|akcie": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "camera-box|presenter": "presenter on the SNV/PP rig: deploy state, versions, Dante device presenter-listen-snv; camera-box reports and asks presenter to deploy or fix its own app, never deploys it",
+        "camera-box|presenter": "presenter on the SNV/PP rig: deploy state, versions, its NDI receives and their rig network load, Dante presenter-listen-snv; camera-box asks presenter to deploy or fix its app, never deploys it",
         "dcontroller|songplayer": "songplayer's Dante devices: names (rename to songplayer-snv, songplayer#356) and receiver subscriptions; dcontroller owns names and patching, songplayer its app",
         "dcontroller|vstack": "vstack services dcontroller drives by API (vdisplay, vstack#51): settings, state, patching from dcontroller's map (owner 7.12.2026); dcontroller owns control, vstack its service",
         "dcontroller|intercom": "the intercom on dcontroller's map (status, settings) and its Dante names per rules/dante-naming.md (intercom#69, dcontroller#198); dcontroller owns names and control",
