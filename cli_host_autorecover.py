@@ -30,8 +30,20 @@ leaf makes them managed, so a reinstall cannot lose them:
     the watchdog (2 min) and arm it for reboots (10 min). PID1 re-opens the
     device on its next ping when the open failed at startup, so the boot
     path needs no re-exec. The apply re-execs PID1 (``daemon-reexec``) only
-    when the file changed, the running values differ, or no watchdog is
-    active, so the read-back can prove it armed now.
+    when the file changed, the running values differ, or the driver is
+    loaded but its watchdog is not active, so the read-back proves it armed
+    now. A driver that cannot load never re-execs PID1 on every push.
+  * A boot path that did not arm the watchdog (the unit was already in
+    place, the box is up > 3 min, yet the driver is missing or its watchdog
+    inactive) is healed AND fails the leg loudly, so it never hides again.
+
+The leg itself never issues a reboot, kexec or poweroff. It does turn on the
+reboots the owner asked for: from the moment ``sysctl -p`` runs, a task
+stuck in D-state > 300 s panics and reboots the box, and the armed watchdog
+reboots a frozen one. The read-back takes the FIRST ``linux`` line of
+``grub.cfg`` as the default entry (dev1 has ``GRUB_DEFAULT=0``). The
+execution tests run this step + read-back with the real ``_install``; the
+full apply composes it next to the other leaves (no shared names).
 """
 import re
 import shlex
@@ -62,11 +74,17 @@ HOST_PROFILES = {
         "cmdline": ("nvme_core.default_ps_max_latency_us=0", "pcie_aspm=off",
                     "pcie_port_pm=off"),
         "watchdog_module": "sp5100_tco",
+        # struct watchdog_info .identity in drivers/watchdog/sp5100_tco.c
+        "watchdog_identity": "SP5100 TCO timer",
     },
 }
+# A watchdog that did not arm at boot is only a finding once the boot has
+# had time to load the driver and ping (PID1 pings at half of 2 min).
+BOOT_SETTLE_S = 180
 
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_.=-]+$")
 _MODULE_RE = re.compile(r"^[A-Za-z0-9_]+$")
+_IDENTITY_RE = re.compile(r"^[A-Za-z0-9 _.-]+$")
 
 
 def profile_for(host_name):
@@ -75,14 +93,18 @@ def profile_for(host_name):
 
 
 def _checked(profile):
-    """(tokens, module) after refusing anything a shell could misread."""
+    """(tokens, module, identity) after refusing anything a shell could
+    misread."""
     tokens = tuple(profile["cmdline"])
     module = profile["watchdog_module"]
     if not tokens or not all(_TOKEN_RE.match(t) for t in tokens):
         raise ValueError("unsafe kernel cmdline token in %r" % (tokens,))
     if not _MODULE_RE.match(module):
         raise ValueError("unsafe module name %r" % module)
-    return tokens, module
+    identity = profile["watchdog_identity"]
+    if not _IDENTITY_RE.match(identity):
+        raise ValueError("unsafe watchdog identity %r" % identity)
+    return tokens, module, identity
 
 
 def render_sysctl_conf():
@@ -157,6 +179,18 @@ def _install(path, body, mark):
             % (shlex.quote(path), mark, body, mark))
 
 
+def _run(cmd, ok_msg, what, extra=""):
+    """Run ``cmd`` with its output captured; on failure print its last
+    lines (plus ``extra``, a shell expansion) and set ``AUTOREC_FAIL``."""
+    return (
+        "if ar_out=$(%s 2>&1); then\n"
+        '    echo "  host-autorecover: %s"\n'
+        "else\n"
+        '    echo "  ⚠ HOST-AUTORECOVER: %s failed: $(printf \'%%s\' "$ar_out" | '
+        "tail -n 3 | tr '\\n' ' ')%s\" >&2; AUTOREC_FAIL=1\n"
+        "fi" % (cmd, ok_msg, what, extra))
+
+
 def _sysctl_drift_loop(var):
     pairs = " ".join("%s=%s" % kv for kv in SYSCTL_VALUES)
     return (
@@ -164,7 +198,7 @@ def _sysctl_drift_loop(var):
         "for ar_kv in %s; do\n"
         '    [ "$(sysctl -n "${ar_kv%%%%=*}" 2>/dev/null || true)" = "${ar_kv#*=}" ] '
         '|| %s="${%s:+$%s }${ar_kv%%%%=*}"\n'
-        "done\n" % (var, pairs, var, var, var)
+        "done" % (var, pairs, var, var, var)
     )
 
 
@@ -178,133 +212,146 @@ def _grub_missing(var, cfg, tokens):
         "for ar_tok in %s; do\n"
         '    case " $ar_linux " in *" $ar_tok "*) ;; '
         '*) %s="${%s:+$%s }$ar_tok" ;; esac\n'
-        "done\n" % (shlex.quote(cfg), var, " ".join(tokens), var, var, var)
+        "done" % (shlex.quote(cfg), var, " ".join(tokens), var, var, var)
     )
 
 
-def _watchdog_active(var, root):
+def _watchdog_active(var, root, identity):
+    """Set ``var`` when the watchdog device whose identity is ``identity``
+    (the profiled driver's, never any other watchdog) is ``active``."""
     return (
         '%s=""\n'
-        "for ar_s in %s/sys/class/watchdog/watchdog*/state; do\n"
-        '    [ -f "$ar_s" ] && [ "$(cat "$ar_s" 2>/dev/null)" = active ] && %s=1\n'
-        "done\n" % (var, shlex.quote(root) if root else "", var)
+        "for ar_d in %s/sys/class/watchdog/watchdog*; do\n"
+        '    [ "$(cat "$ar_d/identity" 2>/dev/null)" = %s ] && '
+        '[ "$(cat "$ar_d/state" 2>/dev/null)" = active ] && %s=1\n'
+        "done" % (var, shlex.quote(root) if root else "", shlex.quote(identity), var)
     )
+
+
+def _sysctl_part(sysctl_path, mark):
+    """The sysctl.d file; ``sysctl -p`` only on a change or a drift."""
+    return "\n".join([
+        _install(sysctl_path, render_sysctl_conf(), mark),
+        _sysctl_drift_loop("ar_drift"),
+        'if [ -n "$DGROOT_WROTE" ] || [ -n "$ar_drift" ]; then',
+        _run("sysctl -p %s" % shlex.quote(sysctl_path),
+             "sysctl applied (kernel.panic=10, hung_task_panic=1, hardlockup_panic=1)",
+             "sysctl -p %s" % SYSCTL_PATH),
+        "fi",
+    ])
+
+
+def _grub_part(root, tokens, mark):
+    """The cmdline drop-in; ``update-grub`` only on a change or a grub.cfg
+    that lacks a token (a failed earlier ``update-grub`` heals). Never a
+    reboot: a token missing from the running cmdline is announced."""
+    return "\n".join([
+        _install(root + GRUB_DROPIN_PATH, render_grub_dropin(tokens), mark),
+        'ar_grub_wrote="$DGROOT_WROTE"',
+        _grub_missing("ar_grub_missing", root + GRUB_CFG_PATH, tokens),
+        'if [ -n "$ar_grub_wrote" ] || [ -n "$ar_grub_missing" ]; then',
+        _run("update-grub", "update-grub ran (kernel cmdline drop-in)", "update-grub"),
+        "fi",
+        "ar_proc=$(cat %s 2>/dev/null || true)" % shlex.quote(root + "/proc/cmdline"),
+        "for ar_tok in %s; do" % " ".join(tokens),
+        '    case " $ar_proc " in *" $ar_tok "*) ;; *) echo "  host-autorecover: '
+        'kernel cmdline $ar_tok takes effect at the next boot (this leg never '
+        'reboots)" ;; esac',
+        "done",
+    ])
+
+
+def _watchdog_part(root, module, identity, mark):
+    """The boot unit, the driver load, the legacy retire and PID1's
+    watchdog settings, with the boot-path check before any heal."""
+    q = shlex.quote
+    mod_dir = q(root + "/sys/module/" + module)
+    legacy = q(root + LEGACY_MODULES_LOAD_PATH)
+    journal = (" $(journalctl -u %s -n 3 -o cat --no-pager 2>/dev/null | "
+               "tr '\\n' ' ')" % WATCHDOG_UNIT)
+    return "\n".join([
+        _install(root + WATCHDOG_UNIT_PATH, render_watchdog_unit(module), mark),
+        'ar_unit_wrote="$DGROOT_WROTE"',
+        _watchdog_active("ar_wd_active", root, identity),
+        # The boot path's own result, read before this run heals anything.
+        "ar_up=$(cut -d. -f1 %s 2>/dev/null || true)" % q(root + "/proc/uptime"),
+        'case "$ar_up" in ""|*[!0-9]*) ar_up=0 ;; esac',
+        'if [ -z "$ar_unit_wrote" ] && [ "$ar_up" -gt %d ] && '
+        '{ [ ! -d %s ] || [ -z "$ar_wd_active" ]; }; then' % (BOOT_SETTLE_S, mod_dir),
+        '    echo "  ⚠ HOST-AUTORECOVER: the boot path did not arm the %s watchdog '
+        '(up ${ar_up} s, %s in place) — healing it now, fix the boot path" >&2; '
+        "AUTOREC_FAIL=1" % (module, WATCHDOG_UNIT),
+        "fi",
+        'if [ -n "$ar_unit_wrote" ]; then',
+        _run("systemctl daemon-reload", "systemd reloaded (%s)" % WATCHDOG_UNIT,
+             "daemon-reload"),
+        "fi",
+        "if ! systemctl is-enabled %s >/dev/null 2>&1; then" % WATCHDOG_UNIT,
+        _run("systemctl enable %s" % WATCHDOG_UNIT, "enabled %s" % WATCHDOG_UNIT,
+             "enable %s" % WATCHDOG_UNIT),
+        "fi",
+        "if [ ! -d %s ]; then" % mod_dir,
+        _run("{ systemctl restart %s && [ -d %s ]; }" % (WATCHDOG_UNIT, mod_dir),
+             "loaded watchdog driver %s" % module,
+             "loading watchdog driver %s" % module, journal),
+        "fi",
+        "if [ -f %s ] && printf '%%s\\n' %s | cmp -s - %s; then"
+        % (legacy, module, legacy),
+        '    rm -f %s && echo "  host-autorecover: retired %s (a no-op: '
+        'systemd-modules-load honours the blacklist)"' % (legacy, LEGACY_MODULES_LOAD_PATH),
+        "fi",
+        _install(root + WATCHDOG_CONF_PATH, render_systemd_watchdog_conf(), mark),
+        _watchdog_active("ar_wd_active", root, identity),
+        "ar_rt=$(systemctl show -p RuntimeWatchdogUSec --value 2>/dev/null || true)",
+        "ar_rb=$(systemctl show -p RebootWatchdogUSec --value 2>/dev/null || true)",
+        # Re-exec only on a change, a drift, or a LOADED driver whose watchdog
+        # PID1 has not opened yet; a driver that cannot load never re-execs.
+        'if [ -n "$DGROOT_WROTE" ] || [ "$ar_rt" != %s ] || [ "$ar_rb" != %s ] '
+        '|| { [ -d %s ] && [ -z "$ar_wd_active" ]; }; then'
+        % (RUNTIME_WATCHDOG, REBOOT_WATCHDOG, mod_dir),
+        _run("systemctl daemon-reexec", "systemd re-executed (hardware watchdog "
+             "Runtime %s / Reboot %s)" % (RUNTIME_WATCHDOG, REBOOT_WATCHDOG),
+             "systemctl daemon-reexec"),
+        "fi",
+    ])
 
 
 def build_step(profile, heredoc_mark, root=""):
     """The apply-script step for one profiled host. ``root`` prefixes every
     path the step reads or writes (the execution tests' fake root). Sets
-    ``AUTOREC_FAIL`` on any failure; never reboots."""
-    tokens, module = _checked(profile)
-    r = root
-    q = shlex.quote
-    sysctl_path, grub_dropin = r + SYSCTL_PATH, r + GRUB_DROPIN_PATH
-    unit_path, wd_conf = r + WATCHDOG_UNIT_PATH, r + WATCHDOG_CONF_PATH
-    legacy, mod_dir = r + LEGACY_MODULES_LOAD_PATH, r + "/sys/module/" + module
-    parts = ['AUTOREC_FAIL=""']
-    # 1. sysctl: the file, then `sysctl -p` only on a change or a drift.
-    parts.append(_install(sysctl_path, render_sysctl_conf(), heredoc_mark))
-    parts.append(_sysctl_drift_loop("ar_drift"))
-    parts.append(
-        'if [ -n "$DGROOT_WROTE" ] || [ -n "$ar_drift" ]; then\n'
-        "    if sysctl -p %s >/dev/null 2>&1; then\n"
-        '        echo "  host-autorecover: sysctl applied (kernel.panic=10, '
-        'hung_task_panic=1, hardlockup_panic=1)"\n'
-        "    else\n"
-        '        echo "  ⚠ HOST-AUTORECOVER: sysctl -p %s failed" >&2; AUTOREC_FAIL=1\n'
-        "    fi\n"
-        "fi" % (q(sysctl_path), SYSCTL_PATH))
-    # 2. GRUB: the drop-in, then update-grub only on a change or a grub.cfg
-    #    that lacks a token (a failed earlier update-grub heals).
-    parts.append(_install(grub_dropin, render_grub_dropin(tokens), heredoc_mark))
-    parts.append('ar_grub_wrote="$DGROOT_WROTE"')
-    parts.append(_grub_missing("ar_grub_missing", r + GRUB_CFG_PATH, tokens))
-    parts.append(
-        'if [ -n "$ar_grub_wrote" ] || [ -n "$ar_grub_missing" ]; then\n'
-        "    if ar_ug_out=$(update-grub 2>&1); then\n"
-        '        echo "  host-autorecover: update-grub ran (kernel cmdline drop-in)"\n'
-        "    else\n"
-        '        echo "  ⚠ HOST-AUTORECOVER: update-grub failed: '
-        '$(printf "%s" "$ar_ug_out" | tail -n 3)" >&2; AUTOREC_FAIL=1\n'
-        "    fi\n"
-        "fi")
-    parts.append(
-        "ar_proc=$(cat %s 2>/dev/null || true)\n"
-        "for ar_tok in %s; do\n"
-        '    case " $ar_proc " in *" $ar_tok "*) ;; *) echo "  host-autorecover: '
-        'kernel cmdline $ar_tok takes effect at the next boot (this leg never '
-        'reboots)" ;; esac\n'
-        "done" % (q(r + "/proc/cmdline"), " ".join(tokens)))
-    # 3. The boot unit that loads the watchdog driver; load it now if absent.
-    parts.append(_install(unit_path, render_watchdog_unit(module), heredoc_mark))
-    parts.append(
-        'if [ -n "$DGROOT_WROTE" ]; then\n'
-        "    systemctl daemon-reload || { echo \"  ⚠ HOST-AUTORECOVER: daemon-reload "
-        'failed" >&2; AUTOREC_FAIL=1; }\n'
-        "fi\n"
-        "if ! systemctl is-enabled %s >/dev/null 2>&1; then\n"
-        "    if systemctl enable %s >/dev/null 2>&1; then\n"
-        '        echo "  host-autorecover: enabled %s"\n'
-        "    else\n"
-        '        echo "  ⚠ HOST-AUTORECOVER: enable %s failed" >&2; AUTOREC_FAIL=1\n'
-        "    fi\n"
-        "fi\n"
-        "if [ ! -d %s ]; then\n"
-        "    if systemctl restart %s >/dev/null 2>&1 && [ -d %s ]; then\n"
-        '        echo "  host-autorecover: loaded watchdog driver %s"\n'
-        "    else\n"
-        '        echo "  ⚠ HOST-AUTORECOVER: loading watchdog driver %s failed" >&2; '
-        "AUTOREC_FAIL=1\n"
-        "    fi\n"
-        "fi\n"
-        "if [ -f %s ] && printf '%%s\\n' %s | cmp -s - %s; then\n"
-        "    rm -f %s && echo \"  host-autorecover: retired %s (a no-op: "
-        'systemd-modules-load honours the blacklist)"\n'
-        "fi" % (WATCHDOG_UNIT, WATCHDOG_UNIT, WATCHDOG_UNIT, WATCHDOG_UNIT,
-                q(mod_dir), WATCHDOG_UNIT, q(mod_dir), module, module,
-                q(legacy), module, q(legacy), q(legacy), LEGACY_MODULES_LOAD_PATH))
-    # 4. PID1 watchdog: re-exec only on a change, a drift or an unarmed device.
-    parts.append(_install(wd_conf, render_systemd_watchdog_conf(), heredoc_mark))
-    parts.append(_watchdog_active("ar_wd_active", r))
-    parts.append(
-        'ar_rt=$(systemctl show -p RuntimeWatchdogUSec --value 2>/dev/null || true)\n'
-        'ar_rb=$(systemctl show -p RebootWatchdogUSec --value 2>/dev/null || true)\n'
-        'if [ -n "$DGROOT_WROTE" ] || [ "$ar_rt" != %s ] || [ "$ar_rb" != %s ] '
-        '|| [ -z "$ar_wd_active" ]; then\n'
-        "    if systemctl daemon-reexec; then\n"
-        '        echo "  host-autorecover: systemd re-executed (hardware watchdog '
-        'Runtime %s / Reboot %s)"\n'
-        "    else\n"
-        '        echo "  ⚠ HOST-AUTORECOVER: systemctl daemon-reexec failed" >&2; '
-        "AUTOREC_FAIL=1\n"
-        "    fi\n"
-        "fi" % (RUNTIME_WATCHDOG, REBOOT_WATCHDOG, RUNTIME_WATCHDOG, REBOOT_WATCHDOG))
-    return "\n".join(parts)
+    ``AUTOREC_FAIL`` on any failure; never issues a reboot."""
+    tokens, module, identity = _checked(profile)
+    return "\n".join([
+        'AUTOREC_FAIL=""',
+        _sysctl_part(root + SYSCTL_PATH, heredoc_mark),
+        _grub_part(root, tokens, heredoc_mark),
+        _watchdog_part(root, module, identity, heredoc_mark),
+    ])
 
 
 def build_readback(profile, root=""):
     """Read-back into the apply's ``fail``: runtime sysctl, the tokens in
-    grub.cfg, the driver loaded + a watchdog active, PID1's watchdog values,
-    the unit enabled."""
-    tokens, module = _checked(profile)
-    r = root
+    grub.cfg, the driver loaded + ITS watchdog active, PID1's watchdog
+    values, the unit enabled, and every failure the step recorded."""
+    tokens, module, identity = _checked(profile)
     q = shlex.quote
     v = "  ⚠ HOST-AUTORECOVER VERIFY FAIL:"
     return "\n".join([
-        'ar_bad=""\nif [ -n "$AUTOREC_FAIL" ]; then ar_bad=1; fi',
+        'ar_bad=""',
+        'if [ -n "$AUTOREC_FAIL" ]; then ar_bad=1; fi',
         _sysctl_drift_loop("ar_drift"),
         'if [ -n "$ar_drift" ]; then echo "%s runtime sysctl differs from %s: '
         '$ar_drift" >&2; ar_bad=1; fi' % (v, SYSCTL_PATH),
-        _grub_missing("ar_grub_missing", r + GRUB_CFG_PATH, tokens),
+        _grub_missing("ar_grub_missing", root + GRUB_CFG_PATH, tokens),
         'if [ -n "$ar_grub_missing" ]; then echo "%s %s default entry lacks: '
         '$ar_grub_missing" >&2; ar_bad=1; fi' % (v, GRUB_CFG_PATH),
         'if [ ! -d %s ]; then echo "%s watchdog driver %s not loaded" >&2; '
-        "ar_bad=1; fi" % (q(r + "/sys/module/" + module), v, module),
-        _watchdog_active("ar_wd_active", r),
-        'if [ -z "$ar_wd_active" ]; then echo "%s no active hardware watchdog '
-        '(/sys/class/watchdog/*/state)" >&2; ar_bad=1; fi' % v,
-        'ar_rt=$(systemctl show -p RuntimeWatchdogUSec --value 2>/dev/null || true)\n'
-        'ar_rb=$(systemctl show -p RebootWatchdogUSec --value 2>/dev/null || true)\n'
+        "ar_bad=1; fi" % (q(root + "/sys/module/" + module), v, module),
+        _watchdog_active("ar_wd_active", root, identity),
+        'if [ -z "$ar_wd_active" ]; then echo "%s the %s watchdog (%s) is not '
+        'active" >&2; ar_bad=1; fi' % (v, module, identity),
+        "ar_rt=$(systemctl show -p RuntimeWatchdogUSec --value 2>/dev/null || true)",
+        "ar_rb=$(systemctl show -p RebootWatchdogUSec --value 2>/dev/null || true)",
         'if [ "$ar_rt" != %s ] || [ "$ar_rb" != %s ]; then echo "%s systemd '
         'watchdog Runtime [$ar_rt] Reboot [$ar_rb], expected %s / %s" >&2; '
         "ar_bad=1; fi" % (RUNTIME_WATCHDOG, REBOOT_WATCHDOG, v, RUNTIME_WATCHDOG,
