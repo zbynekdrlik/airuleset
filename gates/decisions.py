@@ -22,7 +22,9 @@ The gate (the shape of `gates.epic_rehearsal.composer_check`): a ticket that is
 `Part of #E` / `Epic: #E` may be handed off only when it carries a comment with
 a line `Decisions-checked: #E (<n> read)` NEWER than the newest family decision,
 where n is the current family decision count. Mode from `MODE_ENV`
-(`warn` | `enforce`, default warn). A full-authority box is never gated, a
+(`warn` | `enforce`, default enforce since 9.12.). A check made stale only by a
+decision on ANOTHER ticket of the family warns in every mode, never refuses
+(the busy-epic churn the warn week measured). A full-authority box is never gated, a
 non-epic ticket is unchanged, a family with no decisions passes. FAIL-OPEN with
 a printed notice on every unreadable read (never a false accusation). The
 collector CLI (`cli_decisions.py`) is the opposite: any read error fails loud.
@@ -38,7 +40,7 @@ from gates import ghread
 from gates.epic_rehearsal import _PREFIX, _content_lines, _FENCE_RE, iso_epoch
 
 MODE_ENV = "AIRULESET_DECISIONS_GATE"
-DEFAULT_MODE = "warn"
+DEFAULT_MODE = "enforce"   # #1396: after the 23.11.-1.12. warn week
 MODES = ("warn", "enforce")
 
 _SLUG = r'(?:([\w.-]+/[\w.-]+))?'
@@ -354,6 +356,15 @@ def evaluate(ticket_slug, epic_slug, epic, comments, decisions):
     return {"verdict": "pass", "reason": None, "marker": mark}
 
 
+def _own_newer(decisions, mark, slug, issue):
+    """True iff a decision ON this ticket is newer than the marker: that one
+    still refuses; a sibling's newer decision only warns (#1396)."""
+    t = iso_epoch((mark or {}).get("posted_at") or (mark or {}).get("created_at")) or 0
+    return any((d.get("slug") or "").lower() == slug.lower()
+               and d.get("number") == int(issue)
+               and (iso_epoch(d.get("created_at")) or 0) >= t for d in decisions)
+
+
 def composer_check(issue, repo, *, cwd=None, runner=None, env=None,
                    authority=None, out=None):
     """The composer pre-flight: `(block_reason | None, receipt_fields)`.
@@ -390,7 +401,7 @@ def composer_check(issue, repo, *, cwd=None, runner=None, env=None,
               "unreadable: %s) -- skipped, fail-open (#1396)" % (issue, err), file=out)
         fields["decisions_gate"] = "unknown"
         return None, fields
-    reasons, unknown, count = [], False, 0
+    reasons, drift, unknown, count = [], [], False, 0
     for _, (eslug, epic) in epics:
         groups, err = collect(eslug, epic, cwd=cwd, runner=runner)
         if err:
@@ -402,10 +413,19 @@ def composer_check(issue, repo, *, cwd=None, runner=None, env=None,
         decisions = flatten(groups)
         count += len(decisions)
         res = evaluate(slug, eslug, epic, comments, decisions)
-        if res["verdict"] not in ("pass", "no-decisions"):
+        if res["verdict"] in ("stale", "count-mismatch") and not _own_newer(
+                decisions, res["marker"], slug, issue):
+            drift.append(res["reason"])
+        elif res["verdict"] not in ("pass", "no-decisions"):
             reasons.append(res["reason"])
     fields["decisions_count"] = count
+    if drift:   # a sibling's newer decision: warn and name the gap, never refuse
+        print("handoff WARN (decisions gate, a newer decision on another ticket of "
+              "the family -- allowed): %s (#1396)" % " | ".join(drift), file=out)
     if not reasons:
+        if drift:
+            fields["decisions_gate"] = "warn"
+            return None, fields
         fields["decisions_gate"] = ("unknown" if unknown else
                                     "pass" if count else "no-decisions")
         return None, fields
