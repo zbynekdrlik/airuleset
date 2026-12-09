@@ -65,6 +65,11 @@ def apply_bootstrap(account, *, run=None, hosts=None):
               "airuleset.py account-bootstrap --render %s | sudo bash" % (host, account),
               file=sys.stderr)
         return 2
+    if bootstrap.account_remote(account) is None:   # #1466: never create a planned account
+        print("account-bootstrap --apply: %s is declared but has no cli_fleet.REMOTE_HOSTS "
+              "entry on %s: add it (pending: True) first, then bootstrap (#1267 order). "
+              "Refusing, nothing ran." % (account, host), file=sys.stderr)
+        return 2
     argv = _ssh_argv(route, script)
     print("account-bootstrap --apply: %s on %s via %s" % (account, host, argv[-2]))
     try:
