@@ -1814,6 +1814,39 @@ def _push_origin_guard():
         sys.exit(1)
 
 
+def _apply_root_legs():
+    """Push steps 4-5 (#1469: also after a failed remote deploy)."""
+    import airuleset  # #433 L-E: via the facade
+    # 4. Shared-stream cgroup/quota guards (#775, root ssh on subdev). Every leg
+    # here is NON-FATAL + LOUD, never fails the push (#659).
+    print(f"\n{'=' * 50}")
+    print("Applying shared-stream resource guardrails (#775)...")
+    try:
+        airuleset.provision_shared_stream_guards()
+    except Exception as e:  # noqa: BLE001 — best-effort, never break the push
+        print("  ⚠ RESOURCE-GUARDS step error (non-fatal): %r" % e,
+              file=sys.stderr)
+    # 5. #841 disk guard (root ssh subdev/gk, `sudo -n` dev1/dev2, #1223), #1266
+    # peer channel (every peer-links.json host), #1431 newlevel writer (dev1/dev2).
+    print(f"\n{'=' * 50}")
+    print("Applying disk-guard root/system legs (#841)...")
+    try:
+        airuleset.provision_disk_guard_root()
+    except Exception as e:  # noqa: BLE001 — best-effort, never break the push
+        print("  ⚠ DISK-GUARD-ROOT step error (non-fatal): %r" % e,
+              file=sys.stderr)
+    print("Applying peer channel root legs (#1266)...")
+    try:
+        __import__("cli_peer_channel").provision_peer_channel_root()
+    except Exception as e:  # noqa: BLE001 — best-effort, never break the push
+        print("  ⚠ PEER-CHANNEL-ROOT step error (non-fatal): %r" % e, file=sys.stderr)
+    print("Applying newlevel remote-writer root legs (#1431)...")
+    try:
+        __import__("cli_newlevel_writer").provision_root()
+    except Exception as e:  # noqa: BLE001 — best-effort, never break the push
+        print("  ⚠ NEWLEVEL-WRITER-ROOT step error (non-fatal): %r" % e, file=sys.stderr)
+
+
 def cmd_push(args):
     """Push to GitHub and deploy to all remote machines.
 
@@ -2070,42 +2103,12 @@ def cmd_push(args):
             print(f"  FAILED: local install exited {e.code} — continuing to remotes")
             failed.append(("local(dev1)", "install rc=%s" % e.code))
 
-    _deploy_to_all_remotes(failed, auth_failed)
-
-    # 4. Shared-stream resource guardrails (#775): per-user systemd cgroup ceilings
-    # on the shared-stream boxes (subdev) over `ssh root@<host>`, a SEPARATE root
-    # connection (stream accounts are sudo-less). NON-FATAL + LOUD: a guard failure
-    # never fails the push (#659); `watchdog.resource_guard` is the backstop.
-    print(f"\n{'=' * 50}")
-    print("Applying shared-stream resource guardrails (#775)...")
     try:
-        airuleset.provision_shared_stream_guards()
-    except Exception as e:  # noqa: BLE001 — best-effort, never break the push
-        print("  ⚠ RESOURCE-GUARDS step error (non-fatal): %r" % e,
-              file=sys.stderr)
-
-    # 5. Root/system legs, NON-FATAL + LOUD like step 4 (`⚠ … FAILED (<name>)`, never
-    # fails the push): the #841 disk guard (log ROTATION + report-only reporter; root
-    # ssh on subdev/gk, `sudo -n` on dev1/dev2, #1223) and the #1266 peer channel
-    # (shared dir + ACL + managed channel allowlist on every peer-links.json host)
-    # and the #1431 newlevel remote writer (cli_newlevel_writer, dev1/dev2 only).
-    print(f"\n{'=' * 50}")
-    print("Applying disk-guard root/system legs (#841)...")
-    try:
-        airuleset.provision_disk_guard_root()
-    except Exception as e:  # noqa: BLE001 — best-effort, never break the push
-        print("  ⚠ DISK-GUARD-ROOT step error (non-fatal): %r" % e,
-              file=sys.stderr)
-    print("Applying peer channel root legs (#1266)...")
-    try:
-        __import__("cli_peer_channel").provision_peer_channel_root()
-    except Exception as e:  # noqa: BLE001 — best-effort, never break the push
-        print("  ⚠ PEER-CHANNEL-ROOT step error (non-fatal): %r" % e, file=sys.stderr)
-    print("Applying newlevel remote-writer root legs (#1431)...")
-    try:
-        __import__("cli_newlevel_writer").provision_root()
-    except Exception as e:  # noqa: BLE001 — best-effort, never break the push
-        print("  ⚠ NEWLEVEL-WRITER-ROOT step error (non-fatal): %r" % e, file=sys.stderr)
+        _deploy_to_all_remotes(failed, auth_failed)
+    except SystemExit:   # #1469: a failed remote never skips the root legs
+        _apply_root_legs()
+        raise
+    _apply_root_legs()
 
     # 6. Context-baseline push summary (#857) — a read-only call, never blocks
     try:
