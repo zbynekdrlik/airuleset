@@ -32,6 +32,7 @@ tests stay live (the L2 no-op-mock lesson). In CLI ``__main__`` mode a deferred
 cache hit.
 """
 
+import contextlib
 import os
 import re
 import shutil
@@ -2105,8 +2106,10 @@ def cmd_push(args):
 
     try:
         _deploy_to_all_remotes(failed, auth_failed)
-    except SystemExit:   # #1469: a failed remote never skips the root legs
-        _apply_root_legs()
+    except SystemExit as e:   # #1469: a failed remote (exit 1) never skips the root legs
+        if e.code == 1:
+            with contextlib.suppress(SystemExit):   # a leg never rewrites the exit code
+                _apply_root_legs()
         raise
     _apply_root_legs()
 
