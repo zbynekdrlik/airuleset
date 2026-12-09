@@ -62,6 +62,7 @@ SYSCTL_STOCK_VALUES = {"kernel.panic": "0", "kernel.hung_task_timeout_secs": "12
 # (Ubuntu 24.04 grub-mkconfig line 164), with /bin/sh = dash.
 UPDATE_GRUB = r'''echo "update-grub" >> "$LOG"
 if [ -n "${UG_FAIL:-}" ]; then echo "grub-mkconfig: syntax error" >&2; exit 1; fi
+[ -n "${UG_NOOP:-}" ] && exit 0
 d=$(dash -c '. "$1/etc/default/grub"; for x in "$1"/etc/default/grub.d/*.cfg; do
   if [ -e "$x" ]; then . "$x"; fi; done; printf "%s" "$GRUB_CMDLINE_LINUX_DEFAULT"' sh "$ROOT") || exit 1
 mkdir -p "$ROOT/boot/grub"
@@ -86,12 +87,17 @@ SYSTEMCTL = r'''echo "systemctl $*" >> "$LOG"
 case "$1" in
   show) cat "$STATE/sd/$3" 2>/dev/null; exit 0 ;;
   is-enabled) [ -f "$STATE/sd/enabled-$2" ]; exit $? ;;
-  enable) touch "$STATE/sd/enabled-$2" ;;
-  restart) [ -n "${MODPROBE_FAIL:-}" ] && exit 1
+  enable) [ -n "${ENABLE_FAIL:-}" ] && { echo "Failed to enable unit" >&2; exit 1; }
+          [ -n "${ENABLE_NOOP:-}" ] || touch "$STATE/sd/enabled-$2" ;;
+  daemon-reload) [ -n "${DRELOAD_FAIL:-}" ] && exit 1 ;;
+  restart) [ -n "${MODPROBE_FAIL:-}" ] && { echo "modprobe: ERROR: No such device" >&2; exit 1; }
+           [ -n "${RESTART_NOOP:-}" ] && exit 0
            mkdir -p "$ROOT/sys/module/sp5100_tco" "$ROOT/sys/class/watchdog/watchdog0"
+           echo "SP5100 TCO timer" > "$ROOT/sys/class/watchdog/watchdog0/identity"
            echo inactive > "$ROOT/sys/class/watchdog/watchdog0/state" ;;
   daemon-reexec)
     [ -n "${REEXEC_FAIL:-}" ] && exit 1
+    [ -n "${REEXEC_NOOP:-}" ] && exit 0
     c="$ROOT/etc/systemd/system.conf.d/90-airuleset-watchdog.conf"
     if [ -f "$c" ]; then
       sed -n 's/^RuntimeWatchdogSec=//p' "$c" > "$STATE/sd/RuntimeWatchdogUSec"
@@ -104,7 +110,9 @@ esac
 exit 0
 '''
 NEVER = 'echo "$(basename "$0") $*" >> "$LOG"; exit 0\n'
+JOURNALCTL = 'echo "journalctl $*" >> "$LOG"; echo "sp5100-tco: Watchdog hardware is disabled"\n'
 STUBS = {"update-grub": UPDATE_GRUB, "sysctl": SYSCTL, "systemctl": SYSTEMCTL,
+         "journalctl": JOURNALCTL,
          "reboot": NEVER, "shutdown": NEVER, "kexec": NEVER, "poweroff": NEVER}
 
 
@@ -283,6 +291,7 @@ class TestStepExecution(unittest.TestCase):
         self._sysctl_state(SYSCTL_LIVE_VALUES)
         self._sd("2min", "10min")
         (self.root / "sys/class/watchdog").mkdir(parents=True)
+        self._w("proc/uptime", "1576800.12 3000000.00\n")   # up 18 days
 
     def fresh_box(self):
         """A reinstall: stock grub, none of the managed files."""
@@ -291,6 +300,7 @@ class TestStepExecution(unittest.TestCase):
         self._w("proc/cmdline", "BOOT_IMAGE=/boot/vmlinuz ro quiet splash vt.handoff=7\n")
         self._sysctl_state(SYSCTL_STOCK_VALUES)
         self._sd("0", "10min")
+        self._w("proc/uptime", "95.40 180.00\n")
 
     def apply(self, **env):
         self.log.write_text("")
@@ -385,6 +395,7 @@ class TestStepExecution(unittest.TestCase):
         self.dev1_today()
         self.apply()
         (self.root / "sys/class/watchdog/watchdog0/state").write_text("inactive\n")
+        self._w("proc/uptime", "60.00 100.00\n")   # PID1 has not pinged yet
         r, calls = self.apply()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(calls.count("systemctl daemon-reexec"), 1)
@@ -428,6 +439,113 @@ class TestStepExecution(unittest.TestCase):
         r, _ = self.apply()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertTrue((self.root / "etc/modules-load.d/airuleset-sp5100_tco.conf").exists())
+
+
+    # -- review round 1: a tool that reports success but changes nothing --- #
+    def test_update_grub_that_writes_nothing_fails_the_read_back(self):
+        self.fresh_box()
+        r, _ = self.apply(UG_NOOP="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("default entry lacks: " + " ".join(TOKENS), r.stderr)
+
+    def test_enable_that_does_not_enable_fails_the_read_back(self):
+        self.dev1_today()
+        r, _ = self.apply(ENABLE_NOOP="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("airuleset-hw-watchdog.service not enabled", r.stderr)
+
+    def test_enable_failure_is_recorded_with_its_reason(self):
+        self.dev1_today()
+        r, _ = self.apply(ENABLE_FAIL="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("enable airuleset-hw-watchdog.service failed: Failed to enable unit",
+                      r.stderr)
+
+    def test_reexec_that_changes_nothing_fails_the_read_back(self):
+        self.fresh_box()
+        r, _ = self.apply(REEXEC_NOOP="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("systemd watchdog Runtime [0] Reboot [10min]", r.stderr)
+
+    def test_restart_without_a_module_is_a_step_failure(self):
+        self.dev1_today()
+        r, _ = self.apply(RESTART_NOOP="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("loading watchdog driver sp5100_tco failed", r.stderr)
+        self.assertIn("watchdog driver sp5100_tco not loaded", r.stderr)
+
+    def test_modprobe_failure_shows_its_reason_and_the_unit_journal(self):
+        self.dev1_today()
+        r, _ = self.apply(MODPROBE_FAIL="1")
+        self.assertIn("modprobe: ERROR: No such device", r.stderr)
+        self.assertIn("Watchdog hardware is disabled", r.stderr)
+
+    def test_a_driver_that_cannot_load_never_reexecs_pid1(self):
+        self.dev1_today()
+        for _ in range(2):
+            r, calls = self.apply(MODPROBE_FAIL="1")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertNotIn("systemctl daemon-reexec", calls)
+
+    def test_a_step_only_failure_reaches_the_exit_code(self):
+        # daemon-reload failing leaves every effective state fine: only the
+        # AUTOREC_FAIL relay can fail the leg.
+        self.dev1_today()
+        r, _ = self.apply(DRELOAD_FAIL="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("daemon-reload failed", r.stderr)
+
+    def test_another_watchdog_does_not_count_as_ours(self):
+        self.dev1_today()
+        self.apply()
+        wd = self.root / "sys/class/watchdog/watchdog0"
+        (wd / "state").write_text("inactive\n")
+        other = self.root / "sys/class/watchdog/watchdog1"
+        other.mkdir()
+        (other / "identity").write_text("iTCO_wdt\n")
+        (other / "state").write_text("active\n")
+        r, _ = self.apply(NO_ARM="1")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("the sp5100_tco watchdog (SP5100 TCO timer) is not active", r.stderr)
+
+    def test_only_the_first_linux_line_is_the_default_entry(self):
+        self.dev1_today()
+        self.apply()
+        self._w("boot/grub/grub.cfg",
+                'menuentry "a" {\n\tlinux\t/boot/vmlinuz ro quiet splash\n}\n'
+                'menuentry "b" {\n\tlinux\t/boot/vmlinuz ro %s\n}\n' % LIVE_DEFAULT)
+        r, calls = self.apply(UG_NOOP="1")
+        self.assertEqual(calls.count("update-grub"), 1)
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_a_boot_that_did_not_arm_the_watchdog_is_loud_and_healed(self):
+        self.dev1_today()
+        self.apply()
+        # a reboot whose boot path failed: driver gone, unit in place, up 18 d
+        (self.root / "sys/class/watchdog/watchdog0/state").write_text("inactive\n")
+        import shutil
+        shutil.rmtree(self.root / "sys/module/sp5100_tco")
+        r, calls = self.apply()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("the boot path did not arm the sp5100_tco watchdog", r.stderr)
+        self.assertIn("systemctl restart airuleset-hw-watchdog.service", calls)
+        self.assertEqual((self.root / "sys/class/watchdog/watchdog0/state").read_text().strip(),
+                         "active")
+
+    def test_a_fresh_boot_is_not_judged_yet(self):
+        self.dev1_today()
+        self.apply()
+        (self.root / "sys/class/watchdog/watchdog0/state").write_text("inactive\n")
+        self._w("proc/uptime", "40.00 70.00\n")
+        r, _ = self.apply()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("boot path", r.stderr)
+
+    def test_the_full_dev1_apply_script_parses(self):
+        s = g.build_apply_script(drain=False, journal_max="2G",
+                                 autorecover=ha.profile_for("dev1"))
+        r = subprocess.run(["bash", "-n", "-c", s], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
 
 if __name__ == "__main__":
