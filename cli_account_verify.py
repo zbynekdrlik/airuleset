@@ -551,12 +551,24 @@ def _check_webterm(account, spec, s):
     return (not bad), "; ".join(bad) or "tabs for %s" % ", ".join(humans)
 
 
-def _check_session(account, spec, s, no_transfer):
-    if no_transfer:
-        return True, "n/a (--no-transfer: the project was born in its account)"
+def _check_session(account, spec, s, no_transfer, old_sessions=({}, None)):
     n = _one(s, "session", "count")
     if n.isdigit() and int(n) > 0:
         return True, "%s conversation(s) in the account" % n
+    if no_transfer:
+        # #1462: the flag is a claim; an empty old checkout still has its conversation
+        found, err = old_sessions
+        if err:
+            return False, ("--no-transfer: cannot prove newlevel holds no conversation "
+                           "for this project (%s)" % err)
+        if found:
+            path = sorted(found)[0]
+            return False, ("--no-transfer, but newlevel still holds %s: run `accounts "
+                           "transfer-session %s --from-dir %s` on %s"
+                           % (", ".join("%d conversation(s) for %s" % (c, p)
+                                        for p, c in sorted(found.items())),
+                              account, path, spec["host"]))
+        return True, "n/a (--no-transfer: no conversation in newlevel either)"
     return False, ("no Claude conversation in the account — run `accounts "
                    "transfer-session %s --from-dir <old checkout>` on %s, or "
                    "pass --no-transfer for a project born here"
@@ -731,7 +743,8 @@ def _check_handover(spec, s):
 
 
 def evaluate(account, spec, sections, *, gh_rc, no_transfer=False,
-             claudy_read=None, old_checkout=(True, "not checked")):
+             claudy_read=None, old_checkout=(True, "not checked"),
+             old_session_counts=({}, None)):
     """``[(check, ok, detail)]`` in ``CHECKS`` order."""
     home = _Home(_one(sections, "env", "home") or "/home/" + account)
     s = sections
@@ -754,7 +767,7 @@ def evaluate(account, spec, sections, *, gh_rc, no_transfer=False,
         "home-duplicates": _check_dups(s),
         "git-identity": _check_git(spec, s),
         "webterm": _check_webterm(account, spec, s),
-        "session": _check_session(account, spec, s, no_transfer),
+        "session": _check_session(account, spec, s, no_transfer, old_session_counts),
         "drop": _check_drop(account, s),
         "login": _check_login(account, spec, s, claudy_read or read_claudy_file),
         "handover": _check_handover(spec, s),
@@ -789,6 +802,44 @@ def _ssh_probe(account, spec, run):
         return {}, "the probe did not complete (rc=%d): %s" % (
             r.returncode, (r.stderr or "").strip()[:200])
     return sections, None
+
+
+def claude_project_key(path):
+    """Claude Code's conversation dir name for a cwd: every non-alnum char -> `-`."""
+    return re.sub(r"[^A-Za-z0-9]", "-", path)
+
+
+def old_sessions(account, spec, run):
+    """#1462: ``({old_path: n_conversations}, error)`` in the host's newlevel
+    account for every path the project may have lived at (repo names and the
+    project_dir leaf under ``~/devel``)."""
+    import cli_fleet
+    import cli_remote
+    entry = next((h for h in cli_fleet.REMOTE_HOSTS
+                  if h["name"] == spec["host"] and h.get("user") == "newlevel"), None)
+    if entry is None:
+        return {}, None
+    names = [r.split("/", 1)[1] for r in [spec.get("repo")] + list(spec.get("extra_repos") or []) if r]
+    names.append((spec.get("project_dir") or account).rstrip("/").rsplit("/", 1)[-1])
+    paths = sorted({"/home/newlevel/devel/%s" % n for n in names})
+    cmd = "; ".join('printf "%%s %%s\\n" %s "$(ls %s/*.jsonl 2>/dev/null | wc -l)"'
+                    % (shlex.quote(p), shlex.quote("/home/newlevel/.claude/projects/"
+                                                   + claude_project_key(p)))
+                    for p in paths)
+    prefix, _why = cli_remote._ssh_prefix(entry, False)
+    try:
+        r = run(prefix + ["newlevel@%s" % entry["host"], cmd], input="",
+                capture_output=True, text=True, timeout=PROBE_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError) as e:
+        return {}, "ssh failed (%s)" % type(e).__name__
+    if r.returncode != 0:
+        return {}, "ssh rc=%d" % r.returncode
+    found = {}
+    for line in r.stdout.splitlines():
+        p, _, c = line.strip().rpartition(" ")
+        if p in paths and c.isdigit() and int(c) > 0:
+            found[p] = int(c)
+    return found, None
 
 
 def check_old_checkout(account, spec, run):
@@ -838,8 +889,9 @@ def verify_account(account, *, run=None, gh_verify=None, no_transfer=False,
     gh_rc = gh_verify(account) if spec.get("github_app") is True else None
     sections, err = _ssh_probe(account, spec, run)
     old = check_old_checkout(account, spec, run) if spec.get("repo") else (True, "no repo")
+    olds = old_sessions(account, spec, run) if no_transfer else ({}, None)
     results = evaluate(account, spec, sections, gh_rc=gh_rc, no_transfer=no_transfer,
-                       claudy_read=claudy_read, old_checkout=old)
+                       claudy_read=claudy_read, old_checkout=old, old_session_counts=olds)
     remote = {"tmux", "ruff", "rust", "playwright", "home-duplicates",
               "git-identity", "webterm", "session", "drop", "login", "handover", "rtprio", "memory", "host-grants", "userns"}
     failed = 0
