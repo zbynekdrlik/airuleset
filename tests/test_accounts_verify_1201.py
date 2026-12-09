@@ -80,6 +80,7 @@ class _World:
         mem = self.tmp / "sys" / "cgroup" / "user.slice" / ("user-%d.slice" % os.getuid())
         mem.mkdir(parents=True)
         (mem / "memory.max").write_text("13425459200\n")
+        (mem / "memory.high").write_text("max\n")   # #1447
         (self.tmp / "sys" / "meminfo").write_text("MemTotal:       32776192 kB\n")
         _stub(s / "tmux", 'case "$1" in\n'
               '  has-session) exit 0 ;;\n'

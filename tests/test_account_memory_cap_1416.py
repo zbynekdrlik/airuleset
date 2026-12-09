@@ -64,14 +64,14 @@ class TestRender(unittest.TestCase):
             self.assertIn("systemctl daemon-reload", calls)
             text = f.read_text()
             self.assertIn("MemoryMax=40%\n", text)
-            self.assertIn("MemoryHigh=35%\n", text)
+            self.assertIn("MemoryHigh=infinity\n", text)   # #1447: no throttle band
             self.assertIn("MemorySwapMax=2G\n", text)
             self.assertTrue(text.startswith(hardening.memory_marker("vstack") + "\n"))
 
     def test_declared_share(self):
         text = hardening.memory_dropin("dstack", {"memory_max_pct": 60})
         self.assertIn("MemoryMax=60%\n", text)
-        self.assertIn("MemoryHigh=55%\n", text)
+        self.assertIn("MemoryHigh=infinity\n", text)
 
     def test_rerun_reloads_again(self):
         # review: a reload that failed after the write must be retried by the next run
@@ -139,7 +139,7 @@ class TestRetiredSweep(unittest.TestCase):
     def test_edited_dropin_is_kept(self):
         for edit in (lambda t: t + "CPUQuota=50%\n",
                      lambda t: t.replace("MemoryMax=40%", "MemoryMax=95%"),
-                     lambda t: t.replace("MemoryHigh=35%", "MemoryHigh=20%")):
+                     lambda t: t.replace("MemoryHigh=infinity", "MemoryHigh=20%")):
             with tempfile.TemporaryDirectory() as tmp:
                 f = self._dropin(tmp, 2001, edit(hardening.memory_dropin("oldproj", {})))
                 r = self._sweep(tmp, ["vstack"])
@@ -157,7 +157,7 @@ class TestRetiredSweep(unittest.TestCase):
 class TestVerify(unittest.TestCase):
 
     def _s(self, mx, total_kb="32776192"):
-        return {"memory": {"max": [mx], "total": [total_kb]}}
+        return {"memory": {"max": [mx], "total": [total_kb], "high": ["max"]}}
 
     def test_default_share_passes(self):
         ok, msg = verify._check_memory({}, self._s("13425459200"))
