@@ -141,9 +141,12 @@ class TestRender(unittest.TestCase):
         self.assertIn("DefaultDependencies=no", unit)
 
     def test_never_writes_default_grub_in_place(self):
+        # Only comment lines (the drop-in's own header) may NAME the file;
+        # no command line touches it (the execution test proves the bytes).
         step = ha.build_step(ha.profile_for("dev1"), "MARK")
-        self.assertNotIn("/etc/default/grub ", step)
-        self.assertNotIn("/etc/default/grub'", step)
+        code = [ln for ln in step.splitlines() if not ln.lstrip().startswith("#")]
+        for ln in code:
+            self.assertNotIn("/etc/default/grub", ln.replace("/etc/default/grub.d/", ""))
         self.assertNotIn("sed -i", step)
 
     def test_a_token_with_shell_metacharacters_is_refused(self):
@@ -393,6 +396,7 @@ class TestStepExecution(unittest.TestCase):
         r, _ = self.apply(UG_FAIL="1")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("update-grub failed", r.stderr)
+        self.assertIn("grub-mkconfig: syntax error", r.stderr)  # its own error
 
     def test_sysctl_failure_fails_the_leg(self):
         self.fresh_box()
