@@ -8,7 +8,6 @@ the controller's hourly fleet fetch reads it, and ONE airuleset ticket per box i
 filed, or commented on once a day, naming the accounts and their directories.
 """
 import json
-import os
 import tempfile
 import time
 import unittest

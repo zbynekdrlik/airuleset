@@ -9,7 +9,9 @@ also had to teach it about a drain the poll budget cut short, and
   nothing (the footer badge shows at streak >= 2) — plus the #980 per-rung
   skip reasons and the post-drain ``worst_pct``/``level``/``ts`` go into the
   footer cache. A CUT-SHORT drain (#1067) freed nothing because its rungs were
-  DEFERRED, not exhausted: it keeps the previous flag and streak;
+  DEFERRED, not exhausted: it keeps the previous flag and streak. A streak >= 3
+  also writes the ``exhausted.json`` record the controller files a ticket from
+  (#1451, ``disk_guard_exhausted``);
 * the #892 top-consumers walk refreshes ``top_consumers`` in the cache (only on
   the default planners path, and not past the budget — a cut-short poll keeps
   the list the cache already carries);
@@ -43,6 +45,8 @@ def _record_exhausted(status, post, home, statvfs_fn, cut_short):
                         and post["worst_pct"] >= status.get("worst_pct", 0))
         post["drain_exhausted"] = is_exhausted
         post["drain_exhausted_streak"] = prev + 1 if is_exhausted else 0
+        from watchdog.disk_guard_exhausted import write_record      # #1451
+        write_record(home, post.get("ts") or 0, post, status)
     try:
         if isinstance(cur, dict):
             cur["drain_exhausted"] = post["drain_exhausted"]

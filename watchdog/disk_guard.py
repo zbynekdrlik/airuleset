@@ -78,7 +78,7 @@ from pathlib import Path
 
 from watchdog import disk_guard_post as _dgp
 from watchdog import disk_guard_cargo_sweep as _dcs, disk_guard_target_cap as _dtc
-from watchdog import disk_guard_stale_build as _dsb
+from watchdog import disk_guard_stale_build as _dsb, disk_guard_home_tmp as _dht
 from watchdog import disk_guard_timing as _dgt
 
 # --- thresholds (#834 req 1) ------------------------------------------------ #
@@ -126,8 +126,7 @@ RECLAIMABLE_CLASSES = frozenset({
     "lane-worktree",
     # #980 — dead-session /tmp/claude-<uid>/ scratchpad dirs:
     "session-scratch",
-    # #1286 — Cargo output outside an agent worktree:
-    "stale-build", "build-incremental", "stale-target-artifacts", "home-tmp",  # #1318, #1436/#1451
+    "stale-build", "build-incremental", "stale-target-artifacts", "home-tmp",  # #1286/#1318, #1451
 })
 
 # #854 — the ROOT-owned cache classes: their deletes go through `sudo -n` when
@@ -2330,7 +2329,7 @@ def _default_planners(home, now, scratch_rows=None, wt_cache=False, level=None):
         ("stale-build", lambda: _plan_stale_build(home, now)),
         ("stale-target-artifacts", lambda: _dcs.plan_stale_units(home, now, level, _norm_action)),
         ("build-incremental", lambda: _plan_idle_incremental(home, now, level=level)),
-        ("home-tmp", lambda: _dsb.plan_home_tmp(home, now, level, _norm_action)),
+        ("home-tmp", lambda: _dht.plan(home, now, level, _norm_action)),
         ("journal", lambda: _plan_journal(home, now)),
         ("docker-image", lambda: _plan_docker(home, now)),
         ("runner-checkout", lambda: _plan_runner_checkouts(home, now)),
@@ -2341,7 +2340,7 @@ def _default_planners(home, now, scratch_rows=None, wt_cache=False, level=None):
     ]
 
 
-def _prevention_planners(home, now, scratch_rows=None, wt_cache=False):
+def _prevention_planners(home, now, scratch_rows=None, wt_cache=False, status=None):
     """#920 — cheapest/safest rungs for the PREVENTION pass (70-79%, or any
     level on shared-stream boxes #939). Age-out operations on disposable content
     + worktree cleanup (#939: proactive worktree reclaim on shared-stream boxes,
@@ -2349,7 +2348,7 @@ def _prevention_planners(home, now, scratch_rows=None, wt_cache=False):
     #965: added android-build (no age gate on shared-stream) and scratch-worktree.
     #1380: the stale-agent-worktree rung (agent lanes + the out-of-tree lane
     source, which the #834 rung leaves to it) runs first; ``wt_cache`` is
-    ``not dry_run``, as in the drain ladder."""
+    ``not dry_run``, as in the drain ladder. #1451: home-tmp at the quota's level too."""
     return [
         ("tmp-test", lambda: _plan_tmp_test(home, now)),
         ("scratch", lambda: _plan_scratch(home, now, scratch_rows=scratch_rows)),
@@ -2359,6 +2358,7 @@ def _prevention_planners(home, now, scratch_rows=None, wt_cache=False):
         ("scratch-worktree", lambda: _plan_scratch_worktrees(home, now)),
         ("stale-agent-worktree", lambda: _plan_stale_agent_worktrees(home, now, wt_cache)),
         ("worktree", lambda: _plan_worktrees(home, now)),
+        ("home-tmp", lambda: _dht.plan(home, now, _dht.pressure_level(status), _norm_action)),
     ]
 
 
@@ -3295,7 +3295,7 @@ def _run_prevention_pass(status, home, now, dry_run, scratch_rows,
         logs.append("disk-guard: prevention lock uncreatable — draining lockless")
     try:
         prev_planners = _prevention_planners(home, now, scratch_rows=scratch_rows,
-                                             wt_cache=not dry_run)
+                                             wt_cache=not dry_run, status=status)
 
         def prev_recheck():
             return disk_status(statvfs_fn=statvfs_fn, dev_fn=dev_fn,

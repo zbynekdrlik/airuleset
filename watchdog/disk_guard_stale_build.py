@@ -257,7 +257,7 @@ def reclaim(a, path, now, nbytes, rm):
         return sweep_profile(path, now)
     if a.get("cls") == HOME_TMP_CLS:
         from watchdog.disk_guard_home_tmp import reclaim as reclaim_home_tmp
-        return reclaim_home_tmp(path, now, rm)
+        return reclaim_home_tmp(path, now, rm, min_age_days=a.get("floor_days"))
     with reclaim_guard(a["cls"], path, now) as allowed:
         if not allowed:
             return -1
@@ -315,12 +315,6 @@ def discover_idle_incremental(home=None, now=None, live_fn=None):
         rows += [{"cls": INCREMENTAL_CLS, "path": d, "bytes": size, "reason": None}
                  for d, size in largest]
     return rows
-
-
-def plan_home_tmp(home, now, level, norm_action):
-    """#1436/#1451 — the ``~/tmp`` age-out rung (leaf ``disk_guard_home_tmp``)."""
-    from watchdog.disk_guard_home_tmp import plan
-    return plan(home, now, level, norm_action)
 
 
 def plan_idle_incremental(home, now, level, norm_action):

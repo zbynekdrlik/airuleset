@@ -136,12 +136,10 @@ _FLEET_CACHE_MARKER = "===AIRULESET-FLEET-CACHE==="
 
 def _fleet_remote_cmd(remote):
     """Pure ssh-command builder — split out for unit-testability, mirroring
-    `_burn_remote_cmd`'s own split. One ssh call, two commands: the
-    pre-existing snapshot tail (byte-identical substring, still asserted
-    verbatim by TestFleetRemoteCmd), then the marker, then a best-effort
-    cat of the remote's own usage cache (`2>/dev/null || true` — a
-    missing/unreadable cache must never make the WHOLE ssh call fail,
-    since the snapshot half is still perfectly good data on its own).
+    `_burn_remote_cmd`'s own split. One ssh call: the snapshot tail (asserted
+    verbatim by TestFleetRemoteCmd), the marker, a best-effort cat of the
+    remote's usage cache (`2>/dev/null || true` — a missing cache must never
+    fail the WHOLE call), then the #1451 disk-guard exhausted record.
 
     #342: this used to duplicate `_remote_ssh_prefix()`'s identity/sshpass
     branching inline instead of calling it — so this docstring's own claim
@@ -149,14 +147,13 @@ def _fleet_remote_cmd(remote):
     a hardening fix landing on `_remote_ssh_prefix()` alone would silently
     NOT reach job 16's fleet fetch. Calling the shared builder directly
     makes the claim true by construction and guarantees this stays in sync
-    with `_burn_remote_cmd`/`_delegation_remote_cmd` automatically.
-    (Merge note, #342+#286: the #286 combined-command extension above rides
-    the SAME shared builder — the extended remote_cmd string is the one
-    argument appended after the shared prefix.)"""
+    with `_burn_remote_cmd`/`_delegation_remote_cmd` automatically (the
+    combined remote_cmd is the one argument after the shared prefix)."""
+    from watchdog import disk_guard_exhausted as _dge
     remote_cmd = (
         "tail -n 1 ~/.claude/burn-history/snapshots.jsonl; "
         "echo '" + _FLEET_CACHE_MARKER + "'; "
-        "cat ~/.claude/airuleset-usage-cache.json 2>/dev/null || true"
+        "cat ~/.claude/airuleset-usage-cache.json 2>/dev/null || true; " + _dge.REMOTE_CMD
     )
     return _remote_ssh_prefix(remote) + [remote_cmd]
 
@@ -243,7 +240,9 @@ def _fleet_remote_row(remote, want_hour_bucket, timeout=15):
         return {"error": "%s: %s" % (type(e).__name__, e)}
     if result.returncode != 0:
         return {"error": (result.stderr or "").strip()[:200] or "ssh failed"}
+    from watchdog import disk_guard_exhausted as _dge
     snap_part, _, cache_part = (result.stdout or "").partition(_FLEET_CACHE_MARKER)
+    cache_part, disk = _dge.split_section(cache_part)
     lines = snap_part.strip().splitlines()
     if not lines:
         return {"error": "no snapshot data yet"}
@@ -267,7 +266,7 @@ def _fleet_remote_row(remote, want_hour_bucket, timeout=15):
         if wk:
             row["weekly_pct"], row["resets_at"] = wk
             row["weekly_ts"] = cache.get("ts")
-    return row
+    return dict(row, disk=disk) if disk else row
 
 
 def _watchdog_fleet_fetch(hosts=None, want_hour_bucket=None):

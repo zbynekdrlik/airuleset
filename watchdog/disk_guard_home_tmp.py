@@ -1,35 +1,34 @@
-"""#1436: leftovers of OFF-BOX builds in a build account's ``~/tmp``, from the drain level.
+"""#1436/#1451: the ONE age-out rung for an account's ``~/tmp``, chosen by LOCATION.
 
-dev2 (4.12.2026): ``newlevel@dev2:~/tmp`` held 151 G, 976 ``david3-*`` entries. The
-subdev streams may not build on their own box, so they ship a commit over ssh to the
-build account and build there: ``scripts/frontline-offbox-check.sh`` keeps one reused
-``~/tmp/<user>-fl/``, and the hand recipes (odoo-erp ``frontline-offbox-verification.md``
-#9469 export, #10960 mutants, the Android harness) make
-``~/tmp/<user>-<ticket>…-{ex,dist,fl,npmcache}``, ``*.tgz`` and ``*.log`` per ticket and
-never remove them. No other rung covers ``~/tmp``.
+#1451 (david3@subdev, 7.-9.12.2026): 450 entries, 14 G of ``~/tmp/<ticket>/`` box
+copies, logs and bandit output, 413 of them idle > 2 d with no ``.git``; no rung read
+them, because every rung selected a junk CLASS (a name, a marker, a tool's layout) and
+each new producer escaped the list. So on a ``shared-stream`` box EVERY direct child of
+the account's own ``~/tmp`` is eligible: idle ``SHARED_MIN_AGE_DAYS``, from 90 % of the
+disk or of the account's quota (:func:`pressure_level`; the prevention ladder carries it
+while the quota has room left). A new producer needs no new rung.
 
-Who builds here is the account's own declaration: a ``# frontline-access <user> #N``
-line followed by that user's key in ``~/.ssh/authorized_keys`` (odoo-erp #4253); the
-account itself is never a tenant. A candidate is a direct child of ``~/tmp`` named
-``<tenant>-…``, a regular file or a real dir. Age is ``max(mtime, ctime)``: ``cp -a``,
-``cp -al``, ``tar -x`` and ``mv`` keep old mtimes, but any of them sets ctime to now. A
-file with more links is aged by mtime alone: its ctime is shared by every link and moves
-whenever a sibling link goes (the recipes ``cp -al`` one install into many dirs), and a
-fresh ``cp -al`` copy still shows in its own new dirs.
-The poll reads only the entry and its first two levels (a full walk of the 14.5 M files
-took 7 min): nothing younger than MIN_AGE_DAYS, no ``.git``, no process inside. The act
-holds the entry's own ``.lock`` (the one ``frontline-offbox-check.sh`` takes with flock),
-re-walks the WHOLE entry (any young or special file, ``.git``, an unreadable or
-unwritable dir, or more than MAX_WALK_ENTRIES refuses), asks ``/proc`` again, renames it
-to ``.offbox-reclaim-<name>`` (a run starting now makes a fresh dir) and removes that; an
-interrupted removal is a candidate again. The journal gets the bytes that really go:
-allocated blocks, a hard-linked inode only once its last link is inside the entry.
-Logs are run output: evidence belongs on the ticket (odoo-erp's own "paste those lines").
-Accepted race: a run already WAITING on the lock when the act renames the entry wakes on
-the old inode and fails its ``cd`` loudly; a rerun builds afresh (once per 7 idle days).
-Drain level only: a reused ``<user>-fl`` install costs an ``npm ci`` to rebuild, so it
-goes only under pressure, like ``stale-target-artifacts`` (#1318). Stdlib only at module
-level.
+#1436 (dev2, 4.12.2026): on any other box ``~/tmp`` may hold the account's own work, so
+only the entries of declared off-box builders go: a ``# frontline-access <user> #N``
+line followed by that user's key in ``~/.ssh/authorized_keys`` (odoo-erp #4253), names
+``<tenant>-…``, idle ``MIN_AGE_DAYS``, from the 80 % drain level (an ``npm ci`` rebuilds
+a reused install). The account itself is never a tenant.
+
+Either way a candidate is a regular file or a real dir directly in the real ``~/tmp``.
+Age is ``max(mtime, ctime)``: ``cp -a``, ``cp -al``, ``tar -x`` and ``mv`` keep old
+mtimes, but any of them sets ctime to now. A file with more links is aged by mtime
+alone: its ctime is shared by every link and moves whenever a sibling link goes.
+The poll reads only the entry and its first two levels (a full walk of 14.5 M files took
+7 min): nothing younger than the floor, no ``.git``, no process inside. The act checks
+the path again (directly in a real ``tmp`` dir of a home, no symlink on the way), holds
+the entry's own ``.lock`` (the one ``frontline-offbox-check.sh`` takes with flock),
+re-walks the WHOLE entry (any young or special file, ``.git``, another filesystem, an
+unreadable or unwritable dir, or more than MAX_WALK_ENTRIES refuses), asks ``/proc``
+again, renames it to ``.offbox-reclaim-<name>`` (a run starting now makes a fresh dir)
+and removes that; an interrupted removal is a candidate again. The journal gets the
+bytes that really go: allocated blocks, a hard-linked inode only once its last link is
+inside the entry. Accepted race: a run already WAITING on the lock when the act renames
+the entry wakes on the old inode and fails its ``cd`` loudly. Stdlib only at module level.
 """
 import fcntl
 import os
@@ -39,7 +38,10 @@ import stat
 import time
 
 CLS = "home-tmp"
-MIN_AGE_DAYS = 7
+MIN_AGE_DAYS = 7                   # #1436 tenant entries on any other box
+SHARED_MIN_AGE_DAYS = 2            # #1451 every entry on a shared-stream box
+SHARED_LEVELS = ("critical",)      # >= 90 % of the disk or of the quota
+TENANT_LEVELS = ("drain", "critical")
 DAY = 86400
 MARKER = "frontline-access"
 RECLAIM_PREFIX = ".offbox-reclaim-"
@@ -117,25 +119,30 @@ def _shallow_keep(path, limit, aged=True):
 
 
 def _owned(name, names):
-    """``(is a candidate name, is an interrupted reclaim of ours)``."""
+    """``(is a candidate name, is an interrupted reclaim of ours)``; ``names`` None
+    = every name (#1451)."""
+    if names is None:
+        return True, name.startswith(RECLAIM_PREFIX)
     if name.startswith(RECLAIM_PREFIX):
         rest = name[len(RECLAIM_PREFIX):]
         return any(rest.startswith(t + "-") for t in names), True
     return any(name.startswith(t + "-") for t in names), False
 
 
-def discover(home, now, live_fn=None):
-    """Rows ``{cls, path, bytes, reason}``; ``reason`` None means a delete candidate.
-    A young entry gives no row (it is simply in use), so a poll logs only real keeps.
-    ``bytes`` is 0: the act measures what it frees."""
-    names = tenants(home)
+def discover(home, now, live_fn=None, shared=False):
+    """Rows ``{cls, path, bytes, reason, age, floor_days}``; ``reason`` None means a
+    delete candidate. ``shared``: every entry is eligible (#1451), else only the
+    declared tenants' (#1436). A young entry gives no row (it is simply in use), so a
+    poll logs only real keeps. ``bytes`` is 0: the act measures what it frees."""
+    names = None if shared else tenants(home)
     root = os.path.join(home, "tmp")
-    if not names or not os.path.isdir(root) or os.path.islink(root):
+    if names == set() or not os.path.isdir(root) or os.path.islink(root):
         return []
     if live_fn is None:
         from cli_live_snapshot import batch_checker
         live_fn = batch_checker()          # #1216: one /proc pass for the batch
-    limit = now - MIN_AGE_DAYS * DAY
+    floor = SHARED_MIN_AGE_DAYS if shared else MIN_AGE_DAYS
+    limit = now - floor * DAY
     rows = []
     with os.scandir(root) as it:
         entries = sorted(it, key=lambda e: e.name)
@@ -145,15 +152,28 @@ def discover(home, now, live_fn=None):
             continue
         try:
             reason = _shallow_keep(e.path, limit, aged=not interrupted)
+            age = _age(os.lstat(e.path))
         except OSError as err:
-            reason = "unreadable: %s" % err
+            reason, age = "unreadable: %s" % err, now
         if reason in ("young", "special"):
             continue
         if reason is None and live_fn(e.path):
             reason = "in live use"
         rows.append({"cls": CLS, "path": e.path, "bytes": 0, "reason": reason,
-                     "why": "off-box build leftover, last change %s" % _changed(e.path)})
+                     "age": age, "floor_days": floor,
+                     "why": "%s, last change %s" % (
+                         "stale ~/tmp scratch" if shared else "off-box build leftover",
+                         _changed(e.path))})
     return rows
+
+
+def in_real_tmp(path):
+    """The act's location check: ``path`` sits directly in a ``<home>/tmp`` (never the
+    system ``/tmp``), and neither it nor that ``tmp`` is a symlink (an entry is judged
+    where it really is, never through a link into ``~/uploads`` or ``~/devel``)."""
+    parent = os.path.dirname(os.path.abspath(path))
+    return (os.path.basename(parent) == "tmp" and os.path.dirname(parent) != os.sep
+            and not os.path.islink(path) and not os.path.islink(parent))
 
 
 def _changed(path):
@@ -163,15 +183,33 @@ def _changed(path):
         return "unknown"
 
 
-def plan(home, now, level, norm_action):
-    """The rung's actions: from the drain level (80 %), as ``stale-target-artifacts``."""
-    if level not in ("drain", "critical"):
-        return []
+def pressure_level(status):
+    """The prevention ladder's level for this rung: the worst of the disk and the
+    account's quota (#1451: subdev sits at quota 90 % with > 1 GiB room, which is no
+    quota PRESSURE, so no drain runs and only the prevention ladder reaches ``~/tmp``)."""
+    from watchdog.disk_guard import level_for
+    status = status if isinstance(status, dict) else {}
+    pcts = [p for p in (status.get("worst_pct"), status.get("quota_pct"))
+            if isinstance(p, (int, float)) and not isinstance(p, bool)]
+    return level_for(max(pcts)) if pcts else "ok"
+
+
+def plan(home, now, level, norm_action, box_class_fn=None):
+    """The rung's actions, candidates oldest first: a shared-stream box from 90 %
+    (every entry, 2 d), any other box from the 80 % drain level (tenants, 7 d)."""
     try:
-        return [norm_action(CLS, r, "delete") for r in discover(home, now)]
+        if box_class_fn is None:
+            from watchdog.disk_guard import _default_box_class as box_class_fn
+        shared = box_class_fn() == "shared-stream"
+        if level not in (SHARED_LEVELS if shared else TENANT_LEVELS):
+            return []
+        rows = discover(home, now, shared=shared)
     except Exception as e:
         return [{"cls": CLS, "path": "-", "bytes": 0, "kind": "skip",
                  "reason": "home-tmp discovery error: %r" % e}]
+    rows.sort(key=lambda r: (r["reason"] is not None, r["age"]))
+    return [dict(norm_action(CLS, r, "delete"), floor_days=r["floor_days"])
+            if r["reason"] is None else norm_action(CLS, r, "delete") for r in rows]
 
 
 class _Walk:
@@ -189,12 +227,13 @@ class _Walk:
             self.total += st.st_blocks * 512
 
 
-def reclaimable_bytes(path, now, aged=True):
+def reclaimable_bytes(path, now, aged=True, min_age_days=None):
     """The act-time check: the bytes the entry's removal frees when NOTHING in it is
-    younger than the age floor, it holds no ``.git``, no socket, FIFO or device, every
-    dir is readable and writable here and it has at most MAX_WALK_ENTRIES; else None.
+    younger than the age floor (``min_age_days``, default MIN_AGE_DAYS), it holds no
+    ``.git``, no socket, FIFO or device, nothing on another filesystem, every dir is
+    readable and writable here and it has at most MAX_WALK_ENTRIES; else None.
     Never follows a symlink (a symlinked entry is None)."""
-    limit = now - MIN_AGE_DAYS * DAY
+    limit = now - (min_age_days or MIN_AGE_DAYS) * DAY
     try:
         st = os.lstat(path)
     except OSError:
@@ -220,7 +259,7 @@ def reclaimable_bytes(path, now, aged=True):
             except OSError:
                 return None
             mode = est.st_mode
-            if (aged and _age(est) > limit) or not (
+            if est.st_dev != st.st_dev or (aged and _age(est) > limit) or not (
                     stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
                 return None
             if not stat.S_ISDIR(mode):
@@ -246,11 +285,14 @@ def _hold_lock(path):
     return True, fd
 
 
-def reclaim(path, now, rm):
-    """Freed bytes, or -1 when the entry was used, changed, locked or entered since the
-    plan. Under its lock the entry is renamed away first, so a run that starts during
-    the removal builds in a fresh dir instead of the one being removed."""
+def reclaim(path, now, rm, min_age_days=None):
+    """Freed bytes, or -1 when the entry is not directly in a real ``~/tmp``, or was
+    used, changed, locked or entered since the plan. Under its lock the entry is renamed
+    away first, so a run that starts during the removal builds in a fresh dir instead
+    of the one being removed. ``min_age_days`` is the plan's floor (``floor_days``)."""
     from cli_target_purge import _target_in_live_use
+    if not in_real_tmp(path):
+        return -1
     name = os.path.basename(path)
     interrupted = name.startswith(RECLAIM_PREFIX)
     is_dir = os.path.isdir(path) and not os.path.islink(path)
@@ -258,7 +300,7 @@ def reclaim(path, now, rm):
     if not free:
         return -1
     try:
-        size = reclaimable_bytes(path, now, aged=not interrupted)
+        size = reclaimable_bytes(path, now, aged=not interrupted, min_age_days=min_age_days)
         if size is None or _target_in_live_use(path):
             return -1
         gone = path

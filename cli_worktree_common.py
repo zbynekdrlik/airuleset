@@ -259,12 +259,11 @@ def _worktree_is_clean(worktree_path, git_run):
 
 
 def _worktree_recency_age_s(root, worktree_path, now):
-    """Smallest ABSOLUTE distance `|now - mtime|` of the worktree's OWN
-    most-recent activity -- the newest of its git-admin metadata (`HEAD`/
-    `index`/`logs/HEAD`/`ORIG_HEAD`, updated on every git op the worker
-    runs) and its top-level directory entries (updated on every file
-    write). Returns the smallest such distance, or None when NO mtime is
-    measurable at all (no admin dir + unreadable worktree).
+    """Smallest ABSOLUTE distance `|now - t|` of the worktree's OWN most-recent
+    activity -- the newest of its git-admin metadata mtimes (`HEAD`/`index`/
+    `ORIG_HEAD`), its reflog's NEWEST ENTRY (#1451: a repo-wide gc rewrites
+    every `logs/HEAD`, so its mtime is no activity) and its top-level entries.
+    None when nothing is measurable (no admin dir + unreadable worktree).
 
     ABSOLUTE distance, not `now - mtime` (#513 adversarial-review MINOR):
     an at-or-before-`now`-only age treated an mtime AFTER `now` as "no
@@ -288,8 +287,9 @@ def _worktree_recency_age_s(root, worktree_path, now):
     mtimes = []
     admin = _worktree_admin_dir(root, worktree_path)
     if admin is not None:
-        for rel in ("HEAD", "index", "logs/HEAD", "ORIG_HEAD"):
-            mtimes.append(_mtime(Path(admin) / rel))
+        from cli_worktree_reflog import reflog_activity
+        mtimes += [_mtime(Path(admin) / rel) for rel in ("HEAD", "index", "ORIG_HEAD")]
+        mtimes.append(reflog_activity(Path(admin) / "logs" / "HEAD"))
     wt = Path(worktree_path)
     mtimes.append(_mtime(wt))
     try:
