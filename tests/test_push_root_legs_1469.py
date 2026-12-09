@@ -1,0 +1,62 @@
+"""#1469: one failed remote deploy must not skip the fleet's root legs.
+
+`_deploy_to_all_remotes` ends a run with a failed target in `sys.exit(1)`.
+Before #1469 that exit left `cmd_push` before step 4 (shared-stream resource
+guards) and step 5 (disk-guard root legs incl. #1391 autorecover, peer channel,
+newlevel writer), so a single transient github.com timeout on one account
+(companion-updater@dev1, 10.12.2026) skipped every root change of that push on
+every box. The push must still exit non-zero."""
+import io
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import airuleset  # noqa: E402
+import cli_newlevel_writer  # noqa: E402
+import cli_peer_channel  # noqa: E402
+
+HOSTS = [{"name": "dev2", "host": "1.2.3.4", "user": "u", "repo_path": "~/x"}]
+
+
+def _run(rc):
+    def fake_run(cmd, *a, **k):
+        return mock.Mock(returncode=rc, stdout="ok", stderr="")
+    return fake_run
+
+
+class TestRootLegsRunAfterAFailedRemote(unittest.TestCase):
+
+    def _push(self, rc):
+        with mock.patch("subprocess.run", side_effect=_run(rc)), \
+                mock.patch.object(airuleset, "cmd_install"), \
+                mock.patch.object(airuleset, "REMOTE_HOSTS", HOSTS), \
+                mock.patch.object(airuleset, "provision_shared_stream_guards") as guards, \
+                mock.patch.object(airuleset, "provision_disk_guard_root") as root, \
+                mock.patch.object(cli_peer_channel, "provision_peer_channel_root") as peer, \
+                mock.patch.object(cli_newlevel_writer, "provision_root") as writer, \
+                mock.patch("sys.stderr", io.StringIO()):
+            code = None
+            try:
+                airuleset.cmd_push(mock.Mock())
+            except SystemExit as e:
+                code = e.code
+        return code, guards, root, peer, writer
+
+    def test_a_failed_remote_still_runs_every_root_leg_and_exits_1(self):
+        code, guards, root, peer, writer = self._push(rc=1)
+        self.assertEqual(code, 1)
+        for leg in (guards, root, peer, writer):
+            leg.assert_called_once()
+
+    def test_a_clean_run_runs_each_root_leg_once(self):
+        code, guards, root, peer, writer = self._push(rc=0)
+        self.assertIn(code, (None, 0))
+        for leg in (guards, root, peer, writer):
+            leg.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
