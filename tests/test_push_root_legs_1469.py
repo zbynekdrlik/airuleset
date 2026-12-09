@@ -59,6 +59,20 @@ class TestRootLegsRunAfterAFailedRemote(unittest.TestCase):
         for leg in (guards, root, peer, writer):
             leg.assert_called_once()
 
+    def test_a_leg_exiting_cannot_turn_the_failed_push_green(self):
+        # review 1: a SystemExit(0) from a leg must not replace the exit 1
+        with mock.patch("cli_remote._apply_root_legs", side_effect=SystemExit(0)):
+            code = self._push(rc=1)[0]
+        self.assertEqual(code, 1)
+
+    def test_another_exit_from_the_deploy_loop_skips_the_legs(self):
+        # review 1: only the failed-remote exit (code 1) runs the legs
+        with mock.patch("cli_remote._deploy_to_all_remotes", side_effect=SystemExit(2)), \
+                mock.patch("cli_remote._apply_root_legs") as legs:
+            code = self._push(rc=0)[0]
+        self.assertEqual(code, 2)
+        legs.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
