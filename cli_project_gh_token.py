@@ -642,7 +642,7 @@ def render_bootstrap_step(spec):
     next ``airuleset.py install`` chains the rate-guard ``gh`` over it."""
     if spec.get("github_app") is not True:
         return ""
-    helper = ('git config --global credential.https://github.com.helper '
+    helper = ('git config --global --replace-all credential.https://github.com.helper '
               '"!$HOME/.local/bin/gh-app-shim auth git-credential"')
     return ("\n# 11. Project-account GitHub App token shim (as the account) — #1190\n"
             "runuser -l \"$ACCOUNT\" -c %s "
