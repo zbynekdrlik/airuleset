@@ -92,7 +92,7 @@ class TestRender(unittest.TestCase):
     def test_unknown_required_field_blocks(self):
         d = _renamed()
         d["required_fields"].append({"key": "box_lease", "label": "Box-lease"})
-        lines, err = hs.required_lines(hs.parse(json.dumps(d)), {
+        lines, _, err = hs.required_lines(hs.parse(json.dumps(d)), {
             "branch": "b", "head": "h", "stack": "s", "verified_at_utc": "v", "harness": "x"})
         self.assertIsNone(lines)
         self.assertIn("Box-lease", err)
@@ -105,6 +105,75 @@ class TestFullBody(unittest.TestCase):
         table = "| lens | ok |\nLane: me:fix\nHead-SHA: abc1234\n"
         self.assertFalse(ht.is_full_body(table))
         self.assertTrue(ht.is_full_body(table, labels=s.required_labels()))
+
+
+class TestReviewRound1(unittest.TestCase):
+    """#1445 review round 1: fields moving between required and optional,
+    line-splitting labels, deep JSON, a loud fallback, the compose_body wiring."""
+
+    def test_optional_field_made_required_is_emitted_once(self):
+        d = _renamed()
+        d["required_fields"].append(d["optional_fields"].pop(0))   # shared_benefit
+        body = ht.render_extended_body(schema=hs.parse(json.dumps(d)), **VALUES)
+        self.assertEqual(body.count("\nShared-benefit: "), 1)
+        gd = _renamed()
+        gd["required_fields"].append({"key": "gate_dry_run", "label": "Gate-dry-run"})
+        body = ht.render_extended_body(schema=hs.parse(json.dumps(gd)), **VALUES)
+        self.assertEqual(body.count("\nGate-dry-run: not run"), 1)
+
+    def test_core_field_moved_to_optional_is_never_dropped(self):
+        d = _renamed()
+        d["optional_fields"].append(d["required_fields"].pop(0))   # branch
+        body = ht.render_extended_body(schema=hs.parse(json.dumps(d)), **VALUES)
+        self.assertIn("\nBranch: me:fix\n", body)
+
+    def test_label_that_splits_into_two_lines_is_refused(self):
+        for sep in ("\r", "\u2028", "\x85", "\x0b", "\n"):
+            self.assertIsNone(hs.parse(json.dumps(_renamed(harness="Harness" + sep + "HEAD"))), repr(sep))
+
+    def test_deep_json_falls_back(self):
+        self.assertIsNone(hs.parse("[" * 100000))
+
+    def test_live_fallback_says_why_on_stderr(self):
+        import io
+        from contextlib import redirect_stderr
+        from unittest import mock
+        err = io.StringIO()
+        with mock.patch.dict("os.environ", {}, clear=False), redirect_stderr(err):
+            os_env = __import__("os").environ
+            os_env.pop("PYTEST_CURRENT_TEST", None)
+            s = hs.load_live("zbynekdrlik/odoo-erp", _fake_gh(rc=1))
+        self.assertEqual(s.source, "fallback")
+        self.assertIn("gate schema unavailable", err.getvalue())
+        self.assertIn("rc=1", err.getvalue())
+
+    def _compose(self, schema, table="| lens | ok |"):
+        from unittest import mock
+        with mock.patch.object(ht, "has_extended_template", lambda repo: True), \
+                mock.patch.object(ht, "template_requires_frontline_impact", lambda repo: False), \
+                mock.patch.object(hs, "load_live", lambda repo, run: schema):
+            return ht.compose_body(repo="zbynekdrlik/odoo-erp", branch="fix", head_sha="abc1234",
+                                   verified_at_utc="2026-12-09T10:00:00Z", self_review_table=table,
+                                   bounce_round=1, stack="develop", harness="e2e ok",
+                                   shared_benefit="n/a — local")
+
+    def test_compose_uses_the_loaded_schema(self):
+        body, err = self._compose(hs.parse(json.dumps(_renamed(head="Head-SHA"))))
+        self.assertIsNone(err)
+        self.assertIn("\nHead-SHA: abc1234\n", body)
+
+    def test_compose_refuses_a_full_body_by_schema_labels(self):
+        s = hs.parse(json.dumps(_renamed(head="Head-SHA", branch="Lane")))
+        body, err = self._compose(s, table="| lens | ok |\nLane: x\nHead-SHA: y\n")
+        self.assertEqual(body, "")
+        self.assertIn("FULL readiness body", err)
+
+    def test_compose_blocks_a_required_field_it_cannot_fill(self):
+        d = _renamed()
+        d["required_fields"].append({"key": "box_lease", "label": "Box-lease"})
+        body, err = self._compose(hs.parse(json.dumps(d)))
+        self.assertEqual(body, "")
+        self.assertIn("`Box-lease:`", err)
 
 
 if __name__ == "__main__":

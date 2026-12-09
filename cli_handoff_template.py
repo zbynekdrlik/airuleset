@@ -378,7 +378,6 @@ def render_extended_body(
     parts: list[str] = []
     sch = schema or _hs.fallback()
 
-    # Header.
     parts.append("READY-FOR-REVIEW: branch %s" % branch_field)
     parts.append("")
 
@@ -387,35 +386,36 @@ def render_extended_body(
     if self_review_model:
         parts.append("Self-review-model: %s" % self_review_model)
 
-    # Self-review block.
     parts.append("**Self-review:**")
     parts.append("")
     parts.append(self_review_table.strip())
     parts.append("")
 
     # Required template fields, in the gate's order with the gate's labels (#1445).
-    lines, err = _hs.required_lines(sch, {"branch": branch_field, "head": head_sha, "stack": stack,
-                                          "verified_at_utc": verified_at_utc, "harness": harness})
+    vals = {"branch": branch_field, "head": head_sha, "stack": stack, "verified_at_utc": verified_at_utc,
+            "harness": harness, "shared_benefit": shared_benefit, "evidence_head": evidence_head,
+            "gate_dry_run": gate_dry_run or GATE_DRY_RUN_NOT_RUN}
+    lines, done, err = _hs.required_lines(sch, vals, always=[k for k, _ in _hs.FALLBACK_REQUIRED])
     if err:
         raise ValueError(err)
     parts.extend(lines)
     if reviewed_by:
         parts.append("Reviewed-by: %s" % reviewed_by)
 
-    # Optional template fields — emit when given.
     if tested_tree:
         parts.append("Tested-tree: %s" % tested_tree)
-    if evidence_head:
+    if evidence_head and "evidence_head" not in done:
         parts.append("%s: %s" % (sch.label("evidence_head"), evidence_head))
     if tenant_scope:
         parts.append("Tenant-scope: %s" % tenant_scope)
     if frontline_impact:
         parts.append("Frontline-impact: %s" % frontline_impact)
-    # shared_benefit is unconditionally required (validated upstream).
-    parts.append("%s: %s" % (sch.label("shared_benefit"), shared_benefit))
+    if "shared_benefit" not in done:  # always sent (validated upstream)
+        parts.append("%s: %s" % (sch.label("shared_benefit"), shared_benefit))
     if source_verified:
         parts.append("Source-verified: %s" % source_verified)
-    parts.append("%s: %s" % (sch.label("gate_dry_run"), gate_dry_run or GATE_DRY_RUN_NOT_RUN))
+    if "gate_dry_run" not in done:
+        parts.append("%s: %s" % (sch.label("gate_dry_run"), vals["gate_dry_run"]))
 
     # Bounce-specific fields. Prevencia uses the gate's canonical label (#1125).
     if bounce_round >= 2:

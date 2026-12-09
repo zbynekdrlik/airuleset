@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import sys
 from typing import Callable, NamedTuple, Optional
 
 SCHEMA_PATH = "scripts/handoff_gate/handoff-schema.json"
@@ -27,17 +28,19 @@ class Schema(NamedTuple):
     required: tuple          # ((key, label), ...) in the gate's order
     optional: dict           # key -> label
     source: str              # "schema" | "fallback"
+    why: str = ""            # why the fallback was used (printed by load_live)
 
     def label(self, key: str) -> str:
-        """Optional-field label by key; the fallback label when the schema lacks it."""
-        return self.optional.get(key) or FALLBACK_OPTIONAL[key]
+        """A field's label by key: the schema's (required or optional), else the built-in one."""
+        return (dict(self.required).get(key) or self.optional.get(key)
+                or dict(FALLBACK_REQUIRED).get(key) or FALLBACK_OPTIONAL[key])
 
     def required_labels(self) -> tuple:
         return tuple(lbl for _, lbl in self.required)
 
 
-def fallback() -> Schema:
-    return Schema(FALLBACK_REQUIRED, dict(FALLBACK_OPTIONAL), "fallback")
+def fallback(why: str = "") -> Schema:
+    return Schema(FALLBACK_REQUIRED, dict(FALLBACK_OPTIONAL), "fallback", why)
 
 
 def _pairs(rows) -> Optional[tuple]:
@@ -46,8 +49,8 @@ def _pairs(rows) -> Optional[tuple]:
     out = []
     for r in rows:
         if not (isinstance(r, dict) and isinstance(r.get("key"), str) and r["key"]
-                and isinstance(r.get("label"), str) and r["label"].strip()
-                and "\n" not in r["label"]):
+                and isinstance(r.get("label"), str)
+                and len(r["label"].strip().splitlines()) == 1):   # the gate splits by splitlines()
             return None
         out.append((r["key"], r["label"].strip()))
     return tuple(out)
@@ -57,7 +60,7 @@ def parse(text: str) -> Optional[Schema]:
     """A Schema from the file's JSON text, or None when the shape is not the gate's."""
     try:
         d = json.loads(text)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     if not isinstance(d, dict):
         return None
@@ -74,31 +77,40 @@ def load(repo: str, run: Callable) -> Schema:
     path = "repos/%s/contents/%s?ref=develop" % (repo, SCHEMA_PATH)
     r = run(["gh", "api", path, "-q", ".content"])
     if getattr(r, "returncode", 1) != 0:
-        return fallback()
+        return fallback("gh api rc=%s: %s" % (getattr(r, "returncode", "?"),
+                                              (getattr(r, "stderr", "") or "").strip()[:120]))
     try:
         text = base64.b64decode(r.stdout or "").decode("utf-8")
     except (ValueError, UnicodeDecodeError):
-        return fallback()
-    return parse(text) or fallback()
+        return fallback("undecodable content")
+    return parse(text) or fallback("not the gate's schema shape")
 
 
 def load_live(repo: str, run: Callable) -> Schema:
     """``load`` for the CLI path. Under pytest the real runner is never used
     (#1136 class: a composer test must not reach GitHub); tests call ``load``
     with a fake runner or pass a Schema."""
-    if os.environ.get("PYTEST_CURRENT_TEST"):
-        return fallback()
-    return load(repo, run)
+    if os.environ.get("PYTEST_CURRENT_TEST"):   # the push gate's unittest pass sets it too
+        return fallback("under test")
+    schema = load(repo, run)
+    if schema.why:
+        print("handoff: %s gate schema unavailable (%s); using the built-in field labels"
+              % (repo, schema.why), file=sys.stderr)
+    return schema
 
 
-def required_lines(schema: Schema, values: dict) -> tuple:
-    """``(lines, error)``: one ``<label>: <value>`` line per required field in
-    the schema's order. A required key the composer has no value for is a
-    BLOCK naming the label, before the gate would bounce the hand-off."""
-    unknown = [lbl for key, lbl in schema.required if key not in values]
+def required_lines(schema: Schema, values: dict, always=()) -> tuple:
+    """``(lines, emitted_keys, error)``: one ``<label>: <value>`` line per
+    required field in the schema's order, then every ``always`` key the schema
+    does not require (the composer never drops a field it always sent, e.g. a
+    ``branch`` the gate moved to optional). A required key with no value in
+    ``values`` (None counts as none) is a BLOCK naming the label, before the
+    gate would bounce the hand-off."""
+    unknown = [lbl for key, lbl in schema.required if values.get(key) is None]
     if unknown:
-        return None, ("handoff BLOCK: the repo's hand-off gate requires %s, which "
-                      "the composer cannot fill. Author the full gate-compliant body "
-                      "and post it with `airuleset.py handoff --body-file <body.md>`."
-                      % ", ".join("`%s:`" % u for u in unknown))
-    return ["%s: %s" % (lbl, values[key]) for key, lbl in schema.required], None
+        return None, (), ("handoff BLOCK: the repo's hand-off gate requires %s, which "
+                          "the composer cannot fill. Author the full gate-compliant body "
+                          "and post it with `airuleset.py handoff --body-file <body.md>`."
+                          % ", ".join("`%s:`" % u for u in unknown))
+    keys = [k for k, _ in schema.required] + [k for k in always if k not in dict(schema.required)]
+    return ["%s: %s" % (schema.label(k), values[k]) for k in keys], set(keys), None
