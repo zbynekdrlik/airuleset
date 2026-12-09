@@ -510,6 +510,17 @@ class TestGate(unittest.TestCase):
         self.assertEqual(f["decisions_gate"], "no-decisions")
 
 
+class TestHandoverNamesDecisions(unittest.TestCase):
+    def test_the_compose_companion_names_the_epic_decisions(self):
+        text = open(os.path.join(_REPO, "skills", "odoo-client-messaging",
+                                 "handover-compose.md"), encoding="utf-8").read()
+        i = text.index("**Rozhodnutia epicu (#1396):**")
+        bullet = text[i:text.index("\n- **", i)]
+        for needle in ("`Part of #E`", "splnené", "airuleset.py decisions",
+                       "nesplnené povie rovno"):
+            self.assertIn(needle, bullet)
+
+
 class TestWiring(unittest.TestCase):
     def test_rehearsal_block_skips_decisions_gate(self):
         import unittest.mock as mk
