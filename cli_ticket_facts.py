@@ -54,6 +54,7 @@ the labels give it (the pre-slice-3 number).
 """
 
 import calendar
+import dataclasses
 import hashlib
 import json
 import os
@@ -68,6 +69,7 @@ import statusbar
 from gates import opswait
 
 FACTS_MAX_AGE_S = 600       # the quals commands trust a cache at most this old
+ROT_STALE_MAX_S = 6 * 3600   # #1435: rot (days-scale, order/tag only) reads a cache this old
 DEPLOY_TTL_S = 600          # a deploy-state read (HTTP to PROD) is reused this long
 PR_REUSE_S = 60             # panes of one repo share one PR read this long
 PIPELINE_MAX_AGE_S = 3 * 3600   # a head commit older than this is stuck, not P
@@ -568,7 +570,10 @@ def load(root, *, merged=(), handed=None, home=None, now=None):
     stamp = data.get("ts")
     if not (isinstance(stamp, (int, float)) and not isinstance(stamp, bool)
             and -60 <= now - stamp <= FACTS_MAX_AGE_S):
-        return _facts(merged, handed, {}, {})
+        bare = _facts(merged, handed, {}, {})
+        if _fresh(stamp, now, ROT_STALE_MAX_S):   # #1435: P/C unknown, rot still read
+            return dataclasses.replace(bare, rot=_cached_rot(data, now))
+        return bare
     running = set(_ints(data.get("pipeline")))
     prs = ({n: n in running for n in _ints(data.get("open_pr")) + list(running)}
            if isinstance(data.get("open_pr"), list) else None)
@@ -591,6 +596,22 @@ def load(root, *, merged=(), handed=None, home=None, now=None):
                   if isinstance(reopened, list) else None,
                   wait=_wait_from_cache(data, now), open_work=open_work,
                   rot_detail=rot_detail, now=now)
+
+
+def _cached_rot(data, now):
+    """The rot rows of a cache too old for P/C (#1435, 9.12.): judged by the
+    same `rot_of` against `now`, live = the cached DEPLOYED/RELEASED rows."""
+    raw_work, raw_rot = data.get("open_work"), data.get("rot_detail")
+    if not (isinstance(raw_work, dict) and isinstance(raw_rot, dict)):
+        return {}
+    work = {int(k): v for k, v in raw_work.items() if str(k).isdecimal() and isinstance(v, str)}
+    detail = {int(k): v for k, v in raw_rot.items() if str(k).isdecimal() and isinstance(v, dict)}
+    raw_main = data.get("on_main")
+    live = {int(k) for k, v in (raw_main.items() if isinstance(raw_main, dict) else ())
+            if str(k).isdecimal() and v in (ts.DEPLOYED, ts.RELEASED)}
+    reopened = data.get("reopened")
+    return cli_ticket_rot.rot_of(detail, work, now, live=live,
+                                 reopened=_ints(reopened) if isinstance(reopened, list) else ())
 
 
 def _default_released(root, numbers, slug):
