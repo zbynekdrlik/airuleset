@@ -1,0 +1,82 @@
+"""#1448 line 7 — the av-rig rule reaches rig lane worktrees.
+
+A lane is a subagent in `<checkout>/.claude/worktrees/agent-*`: the main
+checkout's `.claude/rules` link never loads there. The trigger table injects
+`rules/av-rig-services.md` on a Write|Edit inside an av-rig checkout (registry
+`"domain": "av-rig"`), and its once-per-session marker is keyed per agent, so a
+worker gets a topic even when its parent session already had it.
+"""
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "tests"))
+
+from _hook_state_cleanup import hermetic_hook_env  # noqa: E402
+from _stack_testlib import git_repo  # noqa: E402
+
+INJECTOR = REPO / "hooks" / "inject-situational-rule.sh"
+RIG_MARK = "Rig Service Settings and State Belong to dcontroller"
+MERGE_MARK = "PR Merge Policy"
+
+
+class _Inject(unittest.TestCase):
+    def setUp(self):
+        td = tempfile.TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.tmp = Path(td.name)
+        self.env = hermetic_hook_env(self, TMPDIR=str(self.tmp))
+        self.n = 0
+
+    def _ctx(self, tool_input, tool="Write", session=None, cwd=None, agent=None):
+        self.n += 1
+        payload = {"session_id": session or "rig1448-%s-%d" % (self.id()[-16:], self.n),
+                   "cwd": str(cwd or self.tmp), "tool_name": tool, "tool_input": tool_input}
+        if agent:
+            payload["agent_id"] = agent
+        r = subprocess.run(["bash", str(INJECTOR)], input=json.dumps(payload),
+                           capture_output=True, text=True, env=self.env, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout.strip()
+        return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
+
+    def _write(self, path, **kw):
+        return self._ctx({"file_path": str(path), "content": "x"}, **kw)
+
+
+class RigScope(_Inject):
+    def test_a_write_in_a_rig_lane_worktree_injects(self):
+        vstack = git_repo(self.tmp / "vstack", "git@github.com:zbynekdrlik/vstack.git")
+        lane = vstack / ".claude" / "worktrees" / "agent-a1"
+        lane.mkdir(parents=True)
+        self.assertIn(RIG_MARK, self._write(lane / "src" / "main.rs", cwd=lane, agent="a1"))
+
+    def test_a_non_rig_project_gets_nothing(self):
+        odoo = git_repo(self.tmp / "odoo-erp", "git@github.com:zbynekdrlik/odoo-erp.git")
+        self.assertNotIn(RIG_MARK, self._write(odoo / "addons" / "x.py", cwd=odoo))
+        bazos = git_repo(self.tmp / "nlch-finances", "git@github.com:zbynekdrlik/nlch-finances.git")
+        self.assertNotIn(RIG_MARK, self._write(bazos / "src" / "app.py", cwd=bazos))
+
+    def test_an_unregistered_repo_gets_nothing(self):
+        new = git_repo(self.tmp / "nova", "git@github.com:zbynekdrlik/nova.git")
+        self.assertNotIn(RIG_MARK, self._write(new / "src" / "main.rs", cwd=new))
+
+
+class PerAgentMarker(_Inject):
+    def test_a_worker_gets_a_topic_its_parent_already_had(self):
+        cmd = {"command": "gh pr merge 7 --merge"}
+        self.assertIn(MERGE_MARK, self._ctx(cmd, tool="Bash", session="s-1448"))
+        self.assertNotIn(MERGE_MARK, self._ctx(cmd, tool="Bash", session="s-1448"))
+        self.assertIn(MERGE_MARK, self._ctx(cmd, tool="Bash", session="s-1448", agent="w1"))
+        self.assertNotIn(MERGE_MARK, self._ctx(cmd, tool="Bash", session="s-1448", agent="w1"))
+        self.assertIn(MERGE_MARK, self._ctx(cmd, tool="Bash", session="s-1448", agent="w2"))
+
+
+if __name__ == "__main__":
+    unittest.main()
