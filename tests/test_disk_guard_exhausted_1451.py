@@ -8,6 +8,7 @@ the controller's hourly fleet fetch reads it, and ONE airuleset ticket per box i
 filed, or commented on once a day, naming the accounts and their directories.
 """
 import json
+import subprocess
 import tempfile
 import time
 import unittest
@@ -20,14 +21,12 @@ from watchdog import disk_guard_exhausted as dge
 from watchdog import disk_guard_post as dgp
 
 NOW = 1796846757.0
-TOP = [{"path": "/home/david3/tmp", "bytes": 14 << 30},
-       {"path": "/home/david3/cycles-wt", "bytes": 8 << 30}]
+TOP = [{"path": "~/tmp", "bytes": 14 << 30}, {"path": "~/cycles-wt", "bytes": 8 << 30}]
 
 
-def _record(streak=4, ts=NOW, worst=91, quota=99):
-    return {"ts": ts, "streak": streak, "worst_pct": worst, "quota_pct": quota,
-            "user": "david3", "skipped_rungs": [{"rung": "scratch", "path": "/x",
-                                                 "reason": "live"}],
+def _record(streak=4, ts=NOW, worst=91, quota=99, q_streak=0):
+    return {"ts": ts, "streak": streak, "quota_streak": q_streak, "worst_pct": worst,
+            "quota_pct": quota, "user": "david3", "skipped_rungs": {"scratch": 2},
             "consumers": TOP, "consumers_ts": ts}
 
 
@@ -39,19 +38,56 @@ class TestBoxRecord(unittest.TestCase):
         (self.home / ".claude" / "disk-guard").mkdir(parents=True)
         self.du = mock.Mock(return_value=TOP)
 
-    def write(self, streak, now=NOW, quota=99):
+    def write(self, streak, now=NOW, quota=99, quota_drain=None, budget=None, skipped=()):
         post = {"drain_exhausted_streak": streak, "worst_pct": 91}
-        status = {"quota_pct": quota, "drain_skipped_rungs": []}
-        dge.write_record(str(self.home), now, post, status, du_fn=self.du)
+        status = {"quota_pct": quota, "drain_skipped_rungs": list(skipped)}
+        if quota_drain is not None:
+            status["quota_drain"] = quota_drain
+        dge.write_record(str(self.home), now, post, status, du_fn=self.du,
+                         du_budget_s=budget)
 
     def test_streak_three_writes_the_record_with_top_directories(self):
         self.write(2)
-        self.assertIsNone(dge.read_record(str(self.home)))
+        rec = dge.read_record(str(self.home))
+        self.assertEqual((rec["streak"], rec["consumers"]), (2, None))
+        self.du.assert_not_called()
         self.write(3)
         rec = dge.read_record(str(self.home))
         self.assertEqual((rec["streak"], rec["worst_pct"], rec["quota_pct"]), (3, 91, 99))
         self.assertEqual(rec["consumers"], TOP)
-        self.du.assert_called_once_with(str(self.home))
+        self.du.assert_called_once_with(str(self.home), timeout=dge.DU_TIMEOUT_S)
+
+    def test_a_quota_pass_that_wins_no_room_counts_its_own_streak(self):
+        """david3 7.12.: quota_drain 99 -> 99 while the disk sat at 69 % (review 3)."""
+        def qd(now, before=270, after=270):
+            return {"ts": now, "before_room_mb": before, "after_room_mb": after}
+        for i in range(3):
+            self.write(0, now=NOW + i, quota_drain=qd(NOW + i))
+        rec = dge.read_record(str(self.home))
+        self.assertEqual((rec["streak"], rec["quota_streak"]), (0, 3))
+        self.assertEqual(rec["consumers"], TOP)
+        self.write(0, now=NOW + 9, quota_drain=qd(NOW + 9, after=3000))
+        self.assertIsNone(dge.read_record(str(self.home)))
+        self.write(0, now=NOW + 10, quota_drain=qd(NOW + 5))        # an older pass
+        self.assertIsNone(dge.read_record(str(self.home)))
+
+    def test_the_walk_fits_the_poll_budget_and_a_failed_walk_keeps_the_list(self):
+        self.write(3, budget=10)
+        self.du.assert_called_once_with(str(self.home), timeout=10)
+        self.du.reset_mock()
+        self.du.return_value = None
+        self.write(4, now=NOW + 7 * 3600)
+        rec = dge.read_record(str(self.home))
+        self.assertEqual((rec["consumers"], rec["consumers_ts"]), (TOP, NOW))
+        self.du.reset_mock()
+        self.write(5, now=NOW + 8 * 3600, budget=1)
+        self.du.assert_not_called()
+
+    def test_skipped_rungs_are_counted_without_their_paths(self):
+        self.write(3, skipped=[{"rung": "scratch", "path": "/home/d/.claude/x", "reason": "live"},
+                               {"rung": "scratch", "path": "/y"}, {"cls": "tmp-test"}])
+        rec = dge.read_record(str(self.home))
+        self.assertEqual(rec["skipped_rungs"], {"scratch": 2, "tmp-test": 1})
 
     def test_the_directory_walk_is_reused_for_six_hours(self):
         self.write(3)
@@ -78,15 +114,21 @@ class TestBoxRecord(unittest.TestCase):
         self.assertEqual(post["drain_exhausted_streak"], 3)
         self.assertEqual(dge.read_record(str(self.home))["consumers"], TOP)
 
-    def test_top_dirs_ranks_the_homes_directories_by_size(self):
-        out = ("4\t%s/a/b\n900\t%s/tmp/x\n1000\t%s/tmp\n2000\t%s\n"
+    def test_top_dirs_names_top_level_entries_relative_to_the_home(self):
+        out = ("4\t%s/a/b\n900\t%s/devel\n1000\t%s/tmp\n2000\t%s\n"
                % ((self.home,) * 4))
-        run = mock.Mock(return_value=mock.Mock(returncode=0, stdout=out, stderr=""))
-        rows = dge.top_dirs(str(self.home), run=run)
-        self.assertEqual(rows[0], {"path": "%s/tmp" % self.home, "bytes": 1000 * 1024})
-        self.assertNotIn(str(self.home), [r["path"] for r in rows])
-        argv = run.call_args[0][0]
-        self.assertEqual(argv[:4], ["du", "-x", "-k", "-d"])
+        run = mock.Mock(return_value=mock.Mock(returncode=1, stdout=out, stderr=""))
+        rows = dge.top_dirs(str(self.home), run=run, timeout=7)
+        self.assertEqual(rows, [{"path": "~/tmp", "bytes": 1000 * 1024},
+                                {"path": "~/devel", "bytes": 900 * 1024}])
+        self.assertEqual(run.call_args[0][0][:5], ["du", "-x", "-k", "-d", "1"])
+        self.assertEqual(run.call_args[1]["timeout"], 7)
+
+    def test_top_dirs_failure_is_none_not_an_empty_list(self):
+        run = mock.Mock(side_effect=subprocess.TimeoutExpired("du", 7))
+        self.assertIsNone(dge.top_dirs(str(self.home), run=run))
+        run = mock.Mock(return_value=mock.Mock(returncode=2, stdout="", stderr="x"))
+        self.assertIsNone(dge.top_dirs(str(self.home), run=run))
 
 
 class _Gh:
@@ -117,7 +159,8 @@ class TestControllerTicket(unittest.TestCase):
         self.assertEqual(title, "disk-guard: drain exhausted on subdev")
         self.assertIn("david3", body)
         self.assertNotIn("david1", body)
-        self.assertIn("/home/david3/tmp", body)
+        self.assertIn("`~/tmp` 14G", body)
+        self.assertIn("scratch x2", body)
         self.assertIn("Impact:", body)
         self.assertIn("zbynekdrlik/airuleset", argv)
         self.assertTrue(any("subdev" in ln for ln in logs), logs)
@@ -132,6 +175,31 @@ class TestControllerTicket(unittest.TestCase):
                            gh_fn=gh)
         self.assertEqual(gh.kinds(), ["create", "comment"])
         self.assertIn("9999", gh.calls[-1])
+
+    def test_a_public_ticket_never_shows_a_deeper_path(self):
+        """airuleset is a PUBLIC repo (review 2)."""
+        gh = _Gh()
+        rec = _record()
+        rec["consumers"] = TOP + [{"path": "/home/david3/uploads/contract", "bytes": 9},
+                                  {"path": "~/uploads/contract", "bytes": 9}]
+        rec["skipped_rungs"] = {"scratch": 1, "x/../../etc": 3}
+        dge.escalate_fleet(NOW, {}, {"david3@subdev": rec}, gh_fn=gh)
+        body = gh.calls[-1][gh.calls[-1].index("--body") + 1]
+        self.assertNotIn("contract", body)
+        self.assertNotIn("etc", body)
+
+    def test_a_quota_streak_alone_files_the_ticket(self):
+        gh = _Gh()
+        dge.escalate_fleet(NOW, {}, {"david3@subdev": _record(streak=0, q_streak=3)},
+                           gh_fn=gh)
+        self.assertEqual(gh.kinds(), ["create"])
+
+    def test_the_open_ticket_is_found_by_a_plain_listing(self):
+        """No search index: a ticket filed a minute ago is seen (review 10)."""
+        gh = _Gh(open_issues=[{"number": 7, "title": "disk-guard: drain exhausted on subdev"}])
+        dge.escalate_fleet(NOW, {}, {"david3@subdev": _record()}, gh_fn=gh)
+        self.assertNotIn("--search", gh.calls[0])
+        self.assertEqual(gh.kinds(), ["comment"])
 
     def test_a_stale_record_or_a_low_streak_files_nothing(self):
         gh = _Gh()
@@ -183,6 +251,19 @@ class TestFleetTransport(unittest.TestCase):
             got = airuleset._fleet_remote_row(self.REMOTE, airuleset._hour_bucket_of_ts(ts))
         self.assertEqual(got["usd"], 1.5)
         self.assertEqual(got["disk"]["streak"], 4)
+
+    def test_a_stale_or_broken_snapshot_row_still_carries_the_record(self):
+        """A box too full to write its burn snapshot is the one to escalate (review 4)."""
+        stale = {"ts": "2026-07-25T15:00:00+00:00", "usd": 1.0, "by_model": {}}
+        tail = "\n===AIRULESET-FLEET-CACHE===\n{}\n" + dge.SECTION_MARKER + "\n" + \
+            json.dumps(_record()) + "\n"
+        want = airuleset._hour_bucket_of_ts("2026-07-25T17:00:00+00:00")
+        for head in (json.dumps(stale), "", "not json"):
+            with mock.patch("subprocess.run", return_value=mock.Mock(
+                    returncode=0, stdout=head + tail, stderr="")):
+                got = airuleset._fleet_remote_row(self.REMOTE, want)
+            self.assertIn("error", got)
+            self.assertEqual(got["disk"]["streak"], 4, head)
 
     def test_the_fleet_job_hands_the_records_to_the_escalation(self):
         seen = {}

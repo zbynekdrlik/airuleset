@@ -230,7 +230,8 @@ class TestExecution(unittest.TestCase):
         tmp, self.home = _home()
         self.addCleanup(tmp.cleanup)
         self.dir = _build_dir(self.home, "david3-10030-ex")
-        self.action = {"cls": ob.CLS, "kind": "delete", "path": str(self.dir), "bytes": 0}
+        self.action = {"cls": ob.CLS, "kind": "delete", "path": str(self.dir), "bytes": 0,
+                       "tmp_root": os.path.realpath(self.home / "tmp")}    # #1451
 
     def act(self, live=False):
         with mock.patch("cli_target_purge._target_in_live_use", return_value=live):
@@ -329,14 +330,16 @@ class TestExecution(unittest.TestCase):
         def broken(_p):
             raise OSError("rm failed")
         with mock.patch("cli_target_purge._target_in_live_use", return_value=False):
+            root = os.path.realpath(self.home / "tmp")
             with self.assertRaises(OSError):
-                ob.reclaim(str(self.dir), NOW, broken)
+                ob.reclaim(str(self.dir), NOW, broken, tmp_root=root)
             left = self.home / "tmp" / (ob.RECLAIM_PREFIX + self.dir.name)
             self.assertTrue(left.is_dir())
             rows = ob.discover(str(self.home), NOW, live_fn=lambda p: False)
             self.assertEqual([r["path"] for r in rows], [str(left)])
             removed = []
-            self.assertGreater(ob.reclaim(str(left), NOW, lambda p: removed.append(p)), 0)
+            self.assertGreater(ob.reclaim(str(left), NOW, lambda p: removed.append(p),
+                                          tmp_root=root), 0)
         self.assertEqual(removed, [str(left)])
 
     def test_the_row_says_when_the_entry_last_changed(self):
@@ -351,10 +354,17 @@ class TestExecution(unittest.TestCase):
         deep = self.dir / "frontline" / "node_modules" / "pkg"
         os.link(deep / "lib" / "index.js", deep / "copy.js")
         with mock.patch("cli_target_purge._target_in_live_use", return_value=False):
-            self.assertEqual(ob.reclaim(str(self.dir), real_now, lambda p: None), -1)
+            self.assertEqual(ob.reclaim(str(self.dir), real_now, lambda p: None,
+                                        tmp_root=os.path.realpath(self.home / "tmp")), -1)
 
 
 class TestLadder(unittest.TestCase):
+    def setUp(self):
+        """The #1436 tenant semantics, whatever this host's own box class (#786)."""
+        p = mock.patch.object(dg, "_default_box_class", return_value="workstation")
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_the_rung_is_in_the_pressure_ladder_before_the_journal(self):
         with tempfile.TemporaryDirectory() as td:
             pressure = [n for n, _ in dg._default_planners(td, NOW, level="critical")]
