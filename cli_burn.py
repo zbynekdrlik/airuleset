@@ -213,19 +213,13 @@ def _fleet_remote_row(remote, want_hour_bucket, timeout=15):
     (lepšie)"). A single unreachable/stale box must never crash the fleet
     job or the rest of the watchdog sweep. Never raises.
 
-    #286: the ssh reply's stdout carries a SECOND section after
-    `_FLEET_CACHE_MARKER` — the remote's own usage cache. Parsed
-    best-effort ONLY when the snapshot half is fresh (an error/stale row
-    already contributes nothing to `group_fleet_by_account`, so there is
-    nothing useful to attach weekly data to — and skipping it keeps the
-    #60 stale/error contract exactly as strict as before, never softened
-    by a cache section happening to be present). On a fresh row: backfills
-    `account_email` ONLY when the snapshot row itself is missing it (a
-    legacy pre-#269 row — the snapshot's own value always wins when
-    present, since it is the more directly-attributable source), and adds
-    `weekly_pct`/`resets_at` via `burn.shared_weekly_window()` — the SAME
-    account-wide-window selector `fleet_burn_job`/`cmd_burn` already use,
-    never a new one. Also carries the cache's OWN `ts` (its write time,
+    #286: the ssh reply carries a SECOND section after `_FLEET_CACHE_MARKER`
+    — the remote's usage cache, parsed ONLY when the snapshot half is fresh
+    (an error/stale row contributes nothing to `group_fleet_by_account`, so
+    the #60 stale/error contract stays exactly as strict). On a fresh row it
+    backfills a missing `account_email` (a pre-#269 row; the snapshot's own
+    value wins) and adds `weekly_pct`/`resets_at` via the SAME
+    `burn.shared_weekly_window()` selector. Also carries the cache's OWN `ts` (its write time,
     unix epoch) through as `weekly_ts` — an adversarial review of this
     same #286 branch flagged that `group_fleet_by_account()`'s cross-host
     MAX-percent selection had no way to tell a fresh candidate from a
@@ -241,8 +235,14 @@ def _fleet_remote_row(remote, want_hour_bucket, timeout=15):
     if result.returncode != 0:
         return {"error": (result.stderr or "").strip()[:200] or "ssh failed"}
     from watchdog import disk_guard_exhausted as _dge
-    snap_part, _, cache_part = (result.stdout or "").partition(_FLEET_CACHE_MARKER)
-    cache_part, disk = _dge.split_section(cache_part)
+    reply, disk = _dge.split_section(result.stdout or "")
+    row = _fleet_row_from_reply(reply, want_hour_bucket)
+    return dict(row, disk=disk) if disk else row    # #1451: error/stale rows carry it too
+
+
+def _fleet_row_from_reply(reply, want_hour_bucket):
+    """The snapshot + usage-cache half of `_fleet_remote_row` (the #60/#286 rules)."""
+    snap_part, _, cache_part = reply.partition(_FLEET_CACHE_MARKER)
     lines = snap_part.strip().splitlines()
     if not lines:
         return {"error": "no snapshot data yet"}
@@ -266,7 +266,7 @@ def _fleet_remote_row(remote, want_hour_bucket, timeout=15):
         if wk:
             row["weekly_pct"], row["resets_at"] = wk
             row["weekly_ts"] = cache.get("ts")
-    return dict(row, disk=disk) if disk else row
+    return row
 
 
 def _watchdog_fleet_fetch(hosts=None, want_hour_bucket=None):

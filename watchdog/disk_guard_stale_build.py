@@ -257,7 +257,8 @@ def reclaim(a, path, now, nbytes, rm):
         return sweep_profile(path, now)
     if a.get("cls") == HOME_TMP_CLS:
         from watchdog.disk_guard_home_tmp import reclaim as reclaim_home_tmp
-        return reclaim_home_tmp(path, now, rm, min_age_days=a.get("floor_days"))
+        return reclaim_home_tmp(path, now, rm, min_age_days=a.get("floor_days"),
+                                tmp_root=a.get("tmp_root"))
     with reclaim_guard(a["cls"], path, now) as allowed:
         if not allowed:
             return -1

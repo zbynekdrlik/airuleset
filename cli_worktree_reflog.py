@@ -5,7 +5,10 @@ worktree's ``logs/HEAD`` without any activity in it (david3@subdev: odoo-erp's n
 03:13 run gave all ~80 worktrees a 17 h old ``logs/HEAD`` mtime while their newest
 entry was up to 470 h old), so a recency read of that file's mtime kept every worktree
 of the repo "too recent" forever. The newest entry's own committer timestamp is the
-time of the last checkout, commit, reset or merge. Stdlib only; never raises.
+time of the last checkout, commit, reset or merge. It is the committer date, so a
+``GIT_COMMITTER_DATE`` set in the past backdates it; the admin ``index``/``HEAD`` mtimes
+(rewritten by the same commit or checkout) still count beside it. Stdlib only; never
+raises.
 """
 import os
 import re

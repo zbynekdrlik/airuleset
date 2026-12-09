@@ -29,7 +29,7 @@ existing test seams (``monkeypatch.setattr(dg, "_collect_top_consumers", …)``,
 """
 
 
-def _record_exhausted(status, post, home, statvfs_fn, cut_short):
+def _record_exhausted(status, post, home, statvfs_fn, cut_short, du_budget_s=None):
     from watchdog import disk_guard as dg
     from watchdog.disk_guard_worktrees import effective_critical_pct
     cur = dg._read_status_cache(home)
@@ -46,7 +46,7 @@ def _record_exhausted(status, post, home, statvfs_fn, cut_short):
         post["drain_exhausted"] = is_exhausted
         post["drain_exhausted_streak"] = prev + 1 if is_exhausted else 0
         from watchdog.disk_guard_exhausted import write_record      # #1451
-        write_record(home, post.get("ts") or 0, post, status)
+        write_record(home, post.get("ts") or 0, post, status, du_budget_s=du_budget_s)
     try:
         if isinstance(cur, dict):
             cur["drain_exhausted"] = post["drain_exhausted"]
@@ -58,6 +58,14 @@ def _record_exhausted(status, post, home, statvfs_fn, cut_short):
             dg.write_status_cache(cur, home=home)
     except Exception as e:
         dg._dbg("drain_exhausted cache write: %r" % e)
+
+
+def _budget_left(timer):
+    """Seconds of the poll's budget left (the #1451 ``du`` may use them), else None."""
+    try:
+        return max(0.0, timer.budget_s - timer.elapsed() - 5)
+    except (AttributeError, TypeError):
+        return None
 
 
 def _cached_top(status):
@@ -78,7 +86,8 @@ def after_drain(status, home, now, dry_run, timer, planners_fn, scratch_rows,
     crit = effective_critical_pct(statvfs_fn)
     post = dg.disk_status(statvfs_fn=statvfs_fn, dev_fn=dev_fn, mounts=mounts, now=now)
     if not dry_run:
-        _record_exhausted(status, post, home, statvfs_fn, timer.cut_short)
+        _record_exhausted(status, post, home, statvfs_fn, timer.cut_short,
+                          du_budget_s=_budget_left(timer))
     # #892: only on the DEFAULT planners path (an injected planners_fn = test;
     # the walk would re-discover scratch, doubling the du walk).
     if planners_fn is None and not timer.cut_short:
