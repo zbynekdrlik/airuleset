@@ -140,9 +140,11 @@ class TestDiscovery(unittest.TestCase):
     def test_the_plan_runs_from_the_drain_level_only(self):
         _build_dir(self.home, "david3-10030-ex")
         with mock.patch("cli_live_snapshot.batch_checker", return_value=lambda p: False):
-            self.assertEqual(ob.plan(str(self.home), NOW, None, dg._norm_action), [])
+            self.assertEqual(ob.plan(str(self.home), NOW, None, dg._norm_action,
+                                     box_class_fn=lambda: "workstation"), [])
             for level in ("drain", "critical"):
-                rows = ob.plan(str(self.home), NOW, level, dg._norm_action)
+                rows = ob.plan(str(self.home), NOW, level, dg._norm_action,
+                               box_class_fn=lambda: "workstation")
                 self.assertEqual([(r["cls"], r["kind"]) for r in rows],
                                  [("home-tmp", "delete")])
 
@@ -359,7 +361,7 @@ class TestLadder(unittest.TestCase):
             prevention = [n for n, _ in dg._prevention_planners(td, NOW)]
         self.assertIn("home-tmp", pressure)
         self.assertLess(pressure.index("home-tmp"), pressure.index("journal"))
-        self.assertNotIn("home-tmp", prevention)
+        self.assertIn("home-tmp", prevention)      # #1451: gated by its own level
 
     def test_the_ladder_row_reaches_the_executor_end_to_end(self):
         tmp, home = _home()
