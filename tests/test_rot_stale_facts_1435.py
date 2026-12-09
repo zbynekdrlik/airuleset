@@ -44,6 +44,25 @@ class StaleFactsKeepRot(unittest.TestCase):
             self.assertEqual(loaded.on_main, {})
             self.assertEqual(loaded.pipeline, frozenset())
 
+    def test_unknown_pr_state_in_the_stale_cache_claims_no_rot(self):
+        # review 1: the fresh path drops every live claim when the PR read failed
+        with TemporaryDirectory() as home:
+            base._refresh(home, [])
+            path = f.cache_path("/repo", home=home)
+            data = json.loads(Path(path).read_text())
+            data["ts"], data["open_pr"] = base.NOW, None
+            Path(path).write_text(json.dumps(data))
+            self.assertEqual(f.load("/repo", home=home, now=base.NOW + 1200).rot, {})
+
+    def test_a_reopened_row_in_the_stale_cache_never_rots(self):
+        with TemporaryDirectory() as home:
+            base._refresh(home, [])
+            path = f.cache_path("/repo", home=home)
+            data = json.loads(Path(path).read_text())
+            data["ts"], data["reopened"] = base.NOW, [6]
+            Path(path).write_text(json.dumps(data))
+            self.assertEqual(f.load("/repo", home=home, now=base.NOW + 1200).rot, {})
+
     def test_rot_is_dropped_past_the_stale_bound(self):
         with TemporaryDirectory() as home:
             base._refresh(home, [])
