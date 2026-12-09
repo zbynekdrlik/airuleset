@@ -106,7 +106,7 @@ class TestRoleFile(unittest.TestCase):
         for acct in WORKERS:
             text = (ROOT / "roles" / ("%s.md" % acct)).read_text(encoding="utf-8")
             for token in ("slovnormal-odoo", "search_guides", "read_guide",
-                          "nikdy neprogramuj", "potvrd"):
+                          "nikdy neprogramuj", "potvrd", "codex-bridge"):
                 self.assertIn(token, text, (acct, token))
 
 
