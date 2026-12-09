@@ -69,13 +69,35 @@ class RigScope(_Inject):
 
 
 class PerAgentMarker(_Inject):
-    def test_a_worker_gets_a_topic_its_parent_already_had(self):
+    def setUp(self):
+        super().setUp()
+        self.vstack = git_repo(self.tmp / "vstack", "git@github.com:zbynekdrlik/vstack.git")
+
+    def test_a_rig_worker_gets_the_rule_its_parent_already_had(self):
+        f = self.vstack / "src" / "main.rs"
+        self.assertIn(RIG_MARK, self._write(f, session="s-1448", cwd=self.vstack))
+        self.assertNotIn(RIG_MARK, self._write(f, session="s-1448", cwd=self.vstack))
+        self.assertIn(RIG_MARK, self._write(f, session="s-1448", cwd=self.vstack, agent="w1"))
+        self.assertNotIn(RIG_MARK, self._write(f, session="s-1448", cwd=self.vstack, agent="w1"))
+        self.assertIn(RIG_MARK, self._write(f, session="s-1448", cwd=self.vstack, agent="w2"))
+
+    def test_other_topics_stay_once_per_session(self):
+        # review 1: re-injecting every topic into every worker is a fleet-wide cost
         cmd = {"command": "gh pr merge 7 --merge"}
-        self.assertIn(MERGE_MARK, self._ctx(cmd, tool="Bash", session="s-1448"))
-        self.assertNotIn(MERGE_MARK, self._ctx(cmd, tool="Bash", session="s-1448"))
-        self.assertIn(MERGE_MARK, self._ctx(cmd, tool="Bash", session="s-1448", agent="w1"))
-        self.assertNotIn(MERGE_MARK, self._ctx(cmd, tool="Bash", session="s-1448", agent="w1"))
-        self.assertIn(MERGE_MARK, self._ctx(cmd, tool="Bash", session="s-1448", agent="w2"))
+        self.assertIn(MERGE_MARK, self._ctx(cmd, tool="Bash", session="s-1448m"))
+        self.assertNotIn(MERGE_MARK, self._ctx(cmd, tool="Bash", session="s-1448m", agent="w1"))
+
+    def test_a_long_session_id_keeps_the_agent_apart(self):
+        sid = "s" * 200
+        f = self.vstack / "src" / "main.rs"
+        self.assertIn(RIG_MARK, self._write(f, session=sid, cwd=self.vstack))
+        self.assertIn(RIG_MARK, self._write(f, session=sid, cwd=self.vstack, agent="w1"))
+
+    def test_a_ui_write_in_a_rig_checkout_is_not_deferred(self):
+        # review 1: house-stack + version-on-dashboard filled MAX_TOTAL first
+        out = self._ctx({"file_path": str(self.vstack / "web" / "index.html"),
+                         "content": "<html></html>"}, cwd=self.vstack)
+        self.assertIn(RIG_MARK, out)
 
 
 if __name__ == "__main__":
