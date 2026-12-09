@@ -356,13 +356,18 @@ def evaluate(ticket_slug, epic_slug, epic, comments, decisions):
     return {"verdict": "pass", "reason": None, "marker": mark}
 
 
-def _own_newer(decisions, mark, slug, issue):
-    """True iff a decision ON this ticket is newer than the marker: that one
-    still refuses; a sibling's newer decision only warns (#1396)."""
+def _sibling_drift(decisions, mark, slug, issue, epic):
+    """True iff the marker went stale ONLY through decisions on OTHER tickets:
+    none newer than it sits on this ticket, and the newer ones explain the
+    count gap (an own body edit or a deleted decision does not, #1396 review)."""
     t = iso_epoch((mark or {}).get("posted_at") or (mark or {}).get("created_at")) or 0
-    return any((d.get("slug") or "").lower() == slug.lower()
-               and d.get("number") == int(issue)
-               and (iso_epoch(d.get("created_at")) or 0) >= t for d in decisions)
+    newer = [d for d in decisions if (iso_epoch(d.get("created_at")) or 0) >= t]
+    if any((d.get("slug") or "").lower() == slug.lower()
+           and d.get("number") == int(issue) for d in newer):
+        return False
+    n_read = [n for _, e, n in checked_markers((mark or {}).get("body")) if e == epic]
+    gap = len(decisions) - (n_read[-1] if n_read else -1)
+    return bool(newer) and 0 <= gap <= len(newer)
 
 
 def composer_check(issue, repo, *, cwd=None, runner=None, env=None,
@@ -413,8 +418,8 @@ def composer_check(issue, repo, *, cwd=None, runner=None, env=None,
         decisions = flatten(groups)
         count += len(decisions)
         res = evaluate(slug, eslug, epic, comments, decisions)
-        if res["verdict"] in ("stale", "count-mismatch") and not _own_newer(
-                decisions, res["marker"], slug, issue):
+        if res["verdict"] in ("stale", "count-mismatch") and _sibling_drift(
+                decisions, res["marker"], slug, issue, epic):
             drift.append(res["reason"])
         elif res["verdict"] not in ("pass", "no-decisions"):
             reasons.append(res["reason"])
@@ -424,7 +429,7 @@ def composer_check(issue, repo, *, cwd=None, runner=None, env=None,
               "the family -- allowed): %s (#1396)" % " | ".join(drift), file=out)
     if not reasons:
         if drift:
-            fields["decisions_gate"] = "warn"
+            fields["decisions_gate"] = "unknown" if unknown else "warn"
             return None, fields
         fields["decisions_gate"] = ("unknown" if unknown else
                                     "pass" if count else "no-decisions")
