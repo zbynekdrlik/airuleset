@@ -72,6 +72,15 @@ class TestSweepShapes(unittest.TestCase):
             self.assertFalse(new.exists())
             self.assertTrue(kept.exists())
 
+    def test_out_of_range_share_is_kept(self):
+        # validate_memory allows 10..90 only, so an exact-shape 95 % file is not ours
+        with tempfile.TemporaryDirectory() as tmp:
+            f = self._dropin(tmp, 2001, hardening.memory_dropin("oldproj", {})
+                             .replace("MemoryMax=40%", "MemoryMax=95%"))
+            r = self._sweep(tmp, ["vstack"])
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(f.exists())
+
     def test_edited_new_shape_is_kept(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = self._dropin(tmp, 2001, hardening.memory_dropin("oldproj", {})

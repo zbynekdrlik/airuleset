@@ -16,7 +16,7 @@ it did not protect sshd/tailscaled → kex-reset, box dead.
 MECHANISM (settled DESIGN phase, #775 comment 5489114579):
   * A TEMPLATE systemd drop-in on `user-.slice` (one file covers EVERY present
     AND future stream user — no per-uid list to drift when a stream is added or
-    renamed): MemoryHigh=30%, MemoryMax=40% (#1321; was 12/18), TasksMax=512. The
+    renamed): MemoryHigh=infinity (#1447), MemoryMax=40% (#1321), TasksMax=2048. The
     limits are PERCENTAGES (systemd computes them from physical RAM), so they
     survive a box resize — the exact change (8→16 GB) that already staled the
     ticket body.
@@ -89,8 +89,10 @@ SWAP_SIZE_GB = 10
 # constants so the render functions AND the read-back verify in the apply
 # script derive from ONE source.
 # #1321: 12/18 % (~1.9/2.8 GB of 15.6 GB) throttled one Claude session with
-# subagents (david3: 934k memory.high events, typing lag); 30/40 % fit it.
-MEMORY_HIGH_PCT = 30
+# subagents (david3: 934k memory.high events, typing lag); Max 40 % fits it.
+# #1447: no MemoryHigh band. Between High and Max a slice with full swap is
+# throttled for hours and never OOM-killed (songplayer@dev1, ~10 h in D state);
+# with High=infinity the memcg OOM killer ends the largest task at MemoryMax.
 MEMORY_MAX_PCT = 40
 TASKS_MAX = 2048   # #1321: david3 peaked at 501 tasks (512 was never live: 50-fairness.conf set 8192)
 # #922: CPUWeight lowered from 100 (default, no advantage) to 30 — root
@@ -146,13 +148,12 @@ def render_guard_dropin() -> str:
         "# renamed stream is covered automatically — no per-uid list to drift.\n"
         "# user-0.slice is exempted by 50-airuleset-root-exempt.conf.\n"
         "[Slice]\n"
-        "MemoryHigh=%d%%\n"
+        "MemoryHigh=infinity\n"
         "MemoryMax=%d%%\n"
         "TasksMax=%d\n"
         "CPUWeight=%d\n"
         "CPUQuota=%d%%\n"
-        % (MEMORY_HIGH_PCT, MEMORY_MAX_PCT, TASKS_MAX, CPU_WEIGHT,
-           CPU_QUOTA_PCT)
+        % (MEMORY_MAX_PCT, TASKS_MAX, CPU_WEIGHT, CPU_QUOTA_PCT)
     )
 
 
@@ -506,9 +507,8 @@ def build_apply_script() -> str:
     parts.append(
         'memtotal_kb=$(awk \'/^MemTotal:/{print $2}\' /proc/meminfo)\n'
         'memtotal_b=$((memtotal_kb * 1024))\n'
-        'exp_max=$((memtotal_b * %d / 100))\n'
-        'exp_high=$((memtotal_b * %d / 100))'
-        % (MEMORY_MAX_PCT, MEMORY_HIGH_PCT)
+        'exp_max=$((memtotal_b * %d / 100))'
+        % MEMORY_MAX_PCT
     )
     parts.append("")
     # Live-apply to already-running slices (linger keeps stream slices alive),
@@ -529,21 +529,19 @@ def build_apply_script() -> str:
         '        skipped="$skipped $slice"\n'
         '        continue\n'
         '    fi\n'
-        '    systemctl set-property --runtime "$slice" MemoryHigh=%d%% '
+        '    systemctl set-property --runtime "$slice" MemoryHigh=infinity '
         'MemoryMax=%d%% TasksMax=%d CPUWeight=%d CPUQuota=%d%% '
         '|| echo "  ⚠ resource-guards: set-property failed for $slice"\n'
         'done'
-        % (MEMORY_HIGH_PCT, MEMORY_MAX_PCT, TASKS_MAX, CPU_WEIGHT,
-           CPU_QUOTA_PCT)
+        % (MEMORY_MAX_PCT, TASKS_MAX, CPU_WEIGHT, CPU_QUOTA_PCT)
     )
     parts.append("")
     # Read-back verify (fail-loud). A skipped slice is exempt (infinity expected
-    # there); every applied slice must show finite MemoryMax/MemoryHigh within a
-    # tolerance band, TasksMax exactly the policy value, CPUWeight exactly 30,
+    # there); every applied slice must show a finite MemoryMax within a tolerance
+    # band and MemoryHigh=infinity (#1447), TasksMax exactly the policy value, CPUWeight exactly 30,
     # and CPUQuotaPerSecUSec CPU_QUOTA_PCT // 100 seconds.
     parts.append(
         'lo_max=$((exp_max * 3 / 4)); hi_max=$((exp_max * 3 / 2))\n'
-        'lo_high=$((exp_high * 3 / 4)); hi_high=$((exp_high * 3 / 2))\n'
         'fail=0\n'
         'for slice in $(systemctl list-units --plain --no-legend \'user-*.slice\' '
         '2>/dev/null | awk \'{print $1}\'); do\n'
@@ -559,20 +557,19 @@ def build_apply_script() -> str:
         '|| echo "")\n'
         '    cpuq=$(systemctl show -p CPUQuotaPerSecUSec --value "$slice" '
         '2>/dev/null || echo "")\n'
-        '    if [ "$mmax" = infinity ] || [ "$mhigh" = infinity ] '
-        '|| [ -z "$mmax" ]; then\n'
+        '    if [ "$mmax" = infinity ] || [ -z "$mmax" ]; then\n'
         '        echo "  ⚠ RESOURCE-GUARDS VERIFY FAIL: $slice MemoryMax=$mmax '
-        'MemoryHigh=$mhigh (expected finite ~$exp_max / ~$exp_high)" >&2; '
-        'fail=1; continue\n'
+        '(expected finite ~$exp_max)" >&2; fail=1; continue\n'
+        '    fi\n'
+        '    if [ "$mhigh" != infinity ]; then\n'
+        '        echo "  ⚠ RESOURCE-GUARDS VERIFY FAIL: $slice MemoryHigh=$mhigh '
+        '(expected infinity, no throttle band, #1447)" >&2; fail=1\n'
         '    fi\n'
         '    if [ "$mmax" -lt "$lo_max" ] || [ "$mmax" -gt "$hi_max" ]; then\n'
         '        echo "  ⚠ RESOURCE-GUARDS VERIFY FAIL: $slice MemoryMax=$mmax '
         'out of band [$lo_max,$hi_max]" >&2; fail=1\n'
         '    fi\n'
-        '    if [ "$mhigh" -lt "$lo_high" ] || [ "$mhigh" -gt "$hi_high" ]; then\n'
-        '        echo "  ⚠ RESOURCE-GUARDS VERIFY FAIL: $slice MemoryHigh=$mhigh '
-        'out of band [$lo_high,$hi_high]" >&2; fail=1\n'
-        '    fi\n'
+
         '    if [ "$tmax" != "%d" ]; then\n'
         '        echo "  ⚠ RESOURCE-GUARDS VERIFY FAIL: $slice TasksMax=$tmax '
         '(expected %d)" >&2; fail=1\n'
@@ -591,7 +588,7 @@ def build_apply_script() -> str:
         '    exit 4\n'
         'fi\n'
         'echo "  resource-guards: applied + verified (MemTotal=${memtotal_b}B '
-        'MemoryMax~${exp_max}B MemoryHigh~${exp_high}B CPUWeight=%d '
+        'MemoryMax~${exp_max}B MemoryHigh=infinity CPUWeight=%d '
         'CPUQuota=%d%%)"'
         % (TASKS_MAX, TASKS_MAX, CPU_WEIGHT, CPU_WEIGHT,
            CPU_QUOTA_PCT // 100, CPU_QUOTA_PCT // 100,
