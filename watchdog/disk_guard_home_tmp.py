@@ -38,7 +38,7 @@ import re
 import stat
 import time
 
-CLS = "offbox-build"
+CLS = "home-tmp"
 MIN_AGE_DAYS = 7
 DAY = 86400
 MARKER = "frontline-access"
@@ -171,7 +171,7 @@ def plan(home, now, level, norm_action):
         return [norm_action(CLS, r, "delete") for r in discover(home, now)]
     except Exception as e:
         return [{"cls": CLS, "path": "-", "bytes": 0, "kind": "skip",
-                 "reason": "offbox-build discovery error: %r" % e}]
+                 "reason": "home-tmp discovery error: %r" % e}]
 
 
 class _Walk:

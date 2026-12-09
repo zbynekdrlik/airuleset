@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from watchdog import disk_guard as dg
-from watchdog import disk_guard_offbox as ob
+from watchdog import disk_guard_home_tmp as ob
 from watchdog import disk_guard_stale_build as sb
 
 DAY = 86400
@@ -144,7 +144,7 @@ class TestDiscovery(unittest.TestCase):
             for level in ("drain", "critical"):
                 rows = ob.plan(str(self.home), NOW, level, dg._norm_action)
                 self.assertEqual([(r["cls"], r["kind"]) for r in rows],
-                                 [("offbox-build", "delete")])
+                                 [("home-tmp", "delete")])
 
     def test_a_discovery_error_is_a_skip_row_never_a_crash(self):
         with mock.patch.object(ob, "discover", side_effect=PermissionError("denied")):
@@ -357,16 +357,16 @@ class TestLadder(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             pressure = [n for n, _ in dg._default_planners(td, NOW, level="critical")]
             prevention = [n for n, _ in dg._prevention_planners(td, NOW)]
-        self.assertIn("offbox-build", pressure)
-        self.assertLess(pressure.index("offbox-build"), pressure.index("journal"))
-        self.assertNotIn("offbox-build", prevention)
+        self.assertIn("home-tmp", pressure)
+        self.assertLess(pressure.index("home-tmp"), pressure.index("journal"))
+        self.assertNotIn("home-tmp", prevention)
 
     def test_the_ladder_row_reaches_the_executor_end_to_end(self):
         tmp, home = _home()
         self.addCleanup(tmp.cleanup)
         d = _build_dir(home, "david3-10030-ex")
         planners = [(lab, p) for lab, p in dg._default_planners(str(home), NOW, level="critical")
-                    if lab == "offbox-build"]
+                    if lab == "home-tmp"]
         status = {"worst_pct": 91, "dim": "bytes", "mounts": [], "level": "critical"}
         with mock.patch("cli_live_snapshot.batch_checker", return_value=lambda p: False), \
                 mock.patch("cli_target_purge._target_in_live_use", return_value=False):
