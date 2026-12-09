@@ -50,6 +50,11 @@ if not isinstance(payload, dict):
 event = payload.get("hook_event_name") or ""
 tool = payload.get("tool_name") or ""
 session = str(payload.get("session_id") or "nosession")
+# #1448: a subagent shares its parent's session_id; key the markers per agent so
+# a worker gets a topic even when its parent session already had it.
+_agent = payload.get("agent_id")
+if isinstance(_agent, str) and _agent:
+    session += "-a-" + _agent
 
 def strip_carried_text(cmd):
     """Drop everything the command CARRIES but does not DO.
@@ -144,7 +149,7 @@ else:
             sys.exit(0)
 
 # A session id is attacker-irrelevant but is used as a filename: keep it tame.
-session = re.sub(r"[^A-Za-z0-9_.-]", "_", session)[:64]
+session = re.sub(r"[^A-Za-z0-9_.-]", "_", session)[:128]   # #1448: room for the agent suffix
 marker_dir = os.path.join(
     os.environ.get("TMPDIR", "/tmp"), "airuleset-situational-" + session
 )
@@ -177,7 +182,37 @@ RAW_BASH_MATCH_TOPICS = {"cloudflare-api-tokens", "odoo-client-board-stages",
 # outside any repo (the scratchpad body of a `gh -F` comment) resolves through
 # the session cwd (round 3 B).
 REGISTRY_SCOPED_TOPICS = {"house-stack"}
+# #1448: these topics reach only a checkout whose registry row has this domain
+# (an unresolvable or unregistered checkout gets nothing).
+DOMAIN_SCOPED_TOPICS = {"av-rig-services": "av-rig"}
 _scope_memo = {}
+
+
+def domain_scope(domain):
+    key = "domain:" + domain
+    if key not in _scope_memo:
+        ok = False
+        try:
+            cwd = payload.get("cwd") or os.getcwd()
+            start, fallback = cwd, None
+            ti = payload.get("tool_input")
+            fp = ti.get("file_path") if isinstance(ti, dict) else None
+            if isinstance(fp, str) and os.path.isabs(fp):
+                start, fallback = os.path.dirname(fp), cwd
+            sys.path.insert(0, repo_root)
+            from cli_stack_scope import REGISTRY_FILENAME, load_rows, stack_for
+            reg = os.path.join(repo_root, REGISTRY_FILENAME)
+            names = {r.get("name") for r in (load_rows(reg) or ())
+                     if isinstance(r, dict) and r.get("domain") == domain and r.get("name")}
+            # no git unless a path segment names a project of the domain (every
+            # Write|Edit of every project reaches this check)
+            segs = set(start.split(os.sep)) | set(str(fallback or "").split(os.sep))
+            if names & segs:
+                ok = stack_for(start, reg, fallback=fallback)[0] in names
+        except Exception:  # airuleset:script-ok an unresolvable scope stays quiet
+            ok = False
+        _scope_memo[key] = ok
+    return _scope_memo[key]
 
 
 def house_scope():
@@ -253,6 +288,8 @@ for line in open(conf_path, encoding="utf-8"):
         continue
     # #1333 round 4: the scope's git call only for a topic not yet injected
     if topic in REGISTRY_SCOPED_TOPICS and not house_scope():
+        continue
+    if topic in DOMAIN_SCOPED_TOPICS and not domain_scope(DOMAIN_SCOPED_TOPICS[topic]):
         continue
 
     body_path = os.path.join(repo_root, body_rel)
