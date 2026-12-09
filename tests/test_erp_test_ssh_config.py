@@ -89,7 +89,7 @@ class TestEnsureErpTestSshConfig(unittest.TestCase):
         self.assertTrue(changed)
         self.assertIn("User ddeploy", text)
         self.assertIn("Host erp-test-david4", text)
-        self.assertEqual(text.count("Host erp-test-david4"), 1)
+        self.assertEqual(text.count("Host erp-test-david4 erp-test-david4.newlevel.media\n"), 1)
 
     def test_stale_mdeploy_replaced_for_david4(self):
         """An existing block with User mdeploy is REPLACED with User ddeploy."""
@@ -105,7 +105,7 @@ class TestEnsureErpTestSshConfig(unittest.TestCase):
         self.assertTrue(changed)
         self.assertIn("User ddeploy", text)
         self.assertNotIn("User mdeploy", text)
-        self.assertEqual(text.count("Host erp-test-david4"), 1)
+        self.assertEqual(text.count("Host erp-test-david4 erp-test-david4.newlevel.media\n"), 1)
 
     def test_correct_block_preserved(self):
         """A correct block (User ddeploy for david4) is not changed."""
@@ -177,7 +177,7 @@ class TestEnsureErpTestSshConfig(unittest.TestCase):
         self.assertIn("User ddeploy", text)
         self.assertNotIn("User mdeploy", text)
         # Exactly ONE Host erp-test-david4 stanza.
-        self.assertEqual(text.count("Host erp-test-david4"), 1)
+        self.assertEqual(text.count("Host erp-test-david4 erp-test-david4.newlevel.media\n"), 1)
 
     def test_unmarked_manual_stanza_with_surrounding_content(self):
         """An unmarked stanza is replaced while preserving foreign stanzas."""
@@ -197,7 +197,7 @@ class TestEnsureErpTestSshConfig(unittest.TestCase):
         self.assertTrue(changed)
         self.assertIn("User ddeploy", text)
         self.assertNotIn("User mdeploy", text)
-        self.assertEqual(text.count("Host erp-test-david4"), 1)
+        self.assertEqual(text.count("Host erp-test-david4 erp-test-david4.newlevel.media\n"), 1)
         # Foreign stanzas preserved.
         self.assertIn("Host other-host", text)
         self.assertIn("Host another-host", text)
