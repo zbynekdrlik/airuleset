@@ -50,11 +50,10 @@ if not isinstance(payload, dict):
 event = payload.get("hook_event_name") or ""
 tool = payload.get("tool_name") or ""
 session = str(payload.get("session_id") or "nosession")
-# #1448: a subagent shares its parent's session_id; key the markers per agent so
-# a worker gets a topic even when its parent session already had it.
+# #1448: a subagent shares its parent's session_id; a DOMAIN-scoped topic is
+# marked per agent, so a rig lane worker gets it even when its parent had it.
 _agent = payload.get("agent_id")
-if isinstance(_agent, str) and _agent:
-    session += "-a-" + _agent
+agent = re.sub(r"[^A-Za-z0-9_.-]", "_", _agent)[:64] if isinstance(_agent, str) else ""
 
 def strip_carried_text(cmd):
     """Drop everything the command CARRIES but does not DO.
@@ -149,7 +148,7 @@ else:
             sys.exit(0)
 
 # A session id is attacker-irrelevant but is used as a filename: keep it tame.
-session = re.sub(r"[^A-Za-z0-9_.-]", "_", session)[:128]   # #1448: room for the agent suffix
+session = re.sub(r"[^A-Za-z0-9_.-]", "_", session)[:64]
 marker_dir = os.path.join(
     os.environ.get("TMPDIR", "/tmp"), "airuleset-situational-" + session
 )
@@ -283,7 +282,8 @@ for line in open(conf_path, encoding="utf-8"):
     except re.error:
         continue
 
-    marker = os.path.join(marker_dir, topic)
+    marker = os.path.join(marker_dir + ("-a-" + agent if agent and topic in DOMAIN_SCOPED_TOPICS
+                                        else ""), topic)
     if os.path.exists(marker):
         continue
     # #1333 round 4: the scope's git call only for a topic not yet injected
@@ -307,7 +307,7 @@ for line in open(conf_path, encoding="utf-8"):
         continue  # defer: leave the marker unset so its own action still loads it
 
     try:
-        os.makedirs(marker_dir, exist_ok=True)
+        os.makedirs(os.path.dirname(marker), exist_ok=True)
         with open(marker, "w") as fh:
             fh.write("1")
     except OSError:
