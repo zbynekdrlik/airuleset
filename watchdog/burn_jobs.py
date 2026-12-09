@@ -176,7 +176,7 @@ FLEET_BURN_DELAY_MINUTES = 5
 
 def fleet_burn_job(now, state, hosts, send_fn, fetch=None, local_snapshot_path=None,
                    fleet_path=None, usage_cache=None, owner=None, dry_run=False,
-                   shared_fleet_path=None):
+                   shared_fleet_path=None, disk_escalate_fn=None, disk_local_fn=None):
     """Job 16 — see the section comment. Guarded by `state['fleet_burn_hour']`,
     the SAME at-most-once-per-UTC-hour convention job 13 uses, PLUS a wait
     until `FLEET_BURN_DELAY_MINUTES` past the hour boundary (#60 point 4) —
@@ -202,12 +202,11 @@ def fleet_burn_job(now, state, hosts, send_fn, fetch=None, local_snapshot_path=N
     once-per-hour state guard (unchanged from #60/#55) — it is never used to
     select data.
 
-    `shared_fleet_path` (#971): when given, the coordinator ALSO writes the
-    same JSON row to this world-readable path (e.g.
-    `/var/lib/airuleset/fleet.jsonl`) so other accounts on the same box
-    (claudy) can read the fleet feed without home-dir ACLs. Best-effort: a
-    write failure here never breaks the primary path or the job."""
+    `shared_fleet_path` (#971): the same row also goes to this world-readable
+    path (`/var/lib/airuleset/fleet.jsonl`) for other accounts (claudy);
+    best-effort. #1451: the disk-guard records go to `from_fleet`."""
     import burn as burn_mod
+    from watchdog.disk_guard_exhausted import from_fleet
     hour_bucket = int(now // 3600)
     if state.get("fleet_burn_hour") == hour_bucket:
         return []
@@ -267,6 +266,7 @@ def fleet_burn_job(now, state, hosts, send_fn, fetch=None, local_snapshot_path=N
     state["fleet_burn_hour"] = hour_bucket
     logs = ["fleet-burn ts=%s total=$%.2f hosts=%d -> %s"
            % (ts, row["total_usd"], len(host_rows), path)]
+    logs += from_fleet(now, state, host_rows, disk_escalate_fn, disk_local_fn)
     all_rows = burn_mod.load_fleet(path, since=burn_mod.weekly_window_start(resets_at))
     alert = burn_mod.fleet_budget_alert(
         all_rows, cache,
