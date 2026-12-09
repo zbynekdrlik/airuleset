@@ -64,6 +64,7 @@ from cli_sshd_maxstartups import (  # noqa: F401 — #1349 sshd MaxStartups leaf
     build_sshd_maxstartups_readback, build_sshd_maxstartups_step, render_sshd_maxstartups_conf)
 import cli_disk_guard_common as dg_common  # shared drain journal line + unit shapes
 import cli_disk_guard_tmp_scratch as tmp_scratch_rung  # #1456 /tmp scratch rung leaf
+import cli_host_autorecover as host_autorecover  # #1391 per-host boot/recovery leaf
 
 
 # ---------------------------------------------------------------------------
@@ -525,7 +526,7 @@ def render_install_fn():
     )
 
 
-def build_apply_script(drain=True, journal_max=None, tmp_scratch=None):
+def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecover=None):
     """The ``bash -c`` apply script (root, or ``sudo -n`` on a #1223 host):
     installs every drop-in atomically (identical content is left alone; btmp/
     wtmp only where no other logrotate file rotates them, #1244), fail2ban
@@ -552,6 +553,8 @@ def build_apply_script(drain=True, journal_max=None, tmp_scratch=None):
     # left clean, and the read-back below never fails for its absence).
     parts.append(build_fail2ban_step(_HEREDOC_MARK))
     parts.append(build_sshd_maxstartups_step(_HEREDOC_MARK))  # #1349
+    if autorecover:  # #1391: the host's boot/recovery settings (never reboots)
+        parts.append(host_autorecover.build_step(autorecover, _HEREDOC_MARK))
     parts.append("")
     # Create the world-readable report dir now (tmpfiles.d covers subsequent
     # boots) and reload systemd so it re-reads the journald cap + the new units.
@@ -616,6 +619,8 @@ def build_apply_script(drain=True, journal_max=None, tmp_scratch=None):
     # 2b. (#1306) fail2ban step outcome + the effective sshd ignoreip.
     parts.append(build_fail2ban_readback())
     parts.append(build_sshd_maxstartups_readback())  # 2c. #1349 effective MaxStartups
+    if autorecover:  # 2d. #1391
+        parts.append(host_autorecover.build_readback(autorecover))
     # 3. the daily report timer is enabled.
     parts.append(
         'if ! systemctl is-enabled airuleset-disk-guard-root.timer '
@@ -703,7 +708,8 @@ def provision_disk_guard_root(hosts=None, run=None, control_opts=None):
         # #1223: a workstation is reached as its sudo account, never root ssh.
         rung = tmp_scratch_rung.accounts_on_host(name) if h.get("tmp_scratch") else None
         remote_cmd = (("sudo -n " if h.get("sudo") else "") + "bash -c " + shlex.quote(
-            build_apply_script(h.get("drain", not h.get("sudo")), h.get("journal_max"), rung)))
+            build_apply_script(h.get("drain", not h.get("sudo")), h.get("journal_max"), rung,
+                               host_autorecover.profile_for(name))))
         argv = ssh_prefix + list(control_opts or []) + [
             "%s@%s" % (h.get("admin_user", "root"), host), remote_cmd]
         try:
