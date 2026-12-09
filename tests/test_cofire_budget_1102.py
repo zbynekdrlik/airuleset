@@ -70,6 +70,11 @@ def _hook_consts():
 
 
 MAX_TOTAL, MAX_BODY = _hook_consts()
+# #1448: a domain-scoped topic injects only inside a checkout of that registry
+# domain (the hook's DOMAIN_SCOPED_TOPICS); every fixture here is an odoo-erp
+# payload, so the model skips those rows as the hook does.
+_m = re.search(r"^DOMAIN_SCOPED_TOPICS\s*=\s*\{([^}]*)\}", HOOK.read_text(encoding="utf-8"), re.M)
+DOMAIN_SCOPED = set(re.findall(r'"([^"]+)"\s*:', _m.group(1))) if _m else set()
 
 
 def _wrap(topic, rel, body):
@@ -127,6 +132,8 @@ def simulate(surface, tool_input=None, prompt=None):
     chunks = []
     accepted = []
     for topic, tool_pat, pattern, rel, exclude in _load_conf():
+        if topic in DOMAIN_SCOPED:
+            continue
         try:
             if not re.fullmatch(tool_pat, surface):
                 continue
