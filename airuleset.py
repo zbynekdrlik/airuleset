@@ -8679,10 +8679,9 @@ def render_erp_test_ssh_config_block(user):
         return None
     hostname = "erp-test-%s.newlevel.media" % user
     key_name = erp_test_deploy_key_name(user)
-    # key_name is never None here — erp_test_deploy_key_name gates on the
-    # same erp_test_deploy_user that already returned non-None above.  No
-    # silent fallback (BLUE-1, #987 review): a future divergence would fail
-    # loud as "~/.ssh/None" rather than silently omitting IdentityFile.
+    # key_name is never None here (same gate as deploy_user); no silent
+    # fallback (#987): a divergence fails loud as "~/.ssh/None".
+    from cli_erp_test_ssh import slot_stanzas  # pool slots -b..-z, #1455
     return (
         f"{_ERP_TEST_SSH_MARK_START}\n"
         f"Host erp-test-{user} {hostname}\n"
@@ -8690,6 +8689,7 @@ def render_erp_test_ssh_config_block(user):
         f"    User {deploy_user}\n"
         f"    IdentityFile ~/.ssh/{key_name}\n"
         f"    StrictHostKeyChecking no\n"
+        f"{slot_stanzas(user, deploy_user, key_name)}"
         f"{_ERP_TEST_SSH_MARK_END}"
     )
 
