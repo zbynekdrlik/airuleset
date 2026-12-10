@@ -517,12 +517,14 @@ class TestInstallStatusWiring(TestCase):
         self.assertNotIn("provision_volume()", self.SRC,
                          "install must NOT call provision_volume() — it would "
                          "relocate unattended")
-        self.assertIn("volume_install_status", self.SRC,
+        # #1393: through the leaf step, which prints the PURE status line after
+        # the tmpdir line (tests/test_volume_session_1393.py locks the chain).
+        self.assertIn("volume_install_step()", self.SRC,
                       "install must print the volume status/plan line")
 
     def test_volume_status_line_before_swap(self):
         # the volume status line stays ahead of the swap step for readability
-        vol = self.SRC.index("volume_install_status")
+        vol = self.SRC.index("volume_install_step()")
         swap = self.SRC.index("provision_swap()")
         self.assertLess(vol, swap,
                         "volume status line must precede the swap step")

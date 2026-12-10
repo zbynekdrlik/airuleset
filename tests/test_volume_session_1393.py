@@ -242,12 +242,18 @@ class TestLauncherBlock(TestCase):
         os.symlink(real, self.dir)
         self.assertEqual(self._run(), "")
 
-    def test_keeps_tmp_when_dir_not_writable(self):
+    def test_keeps_tmp_when_dir_not_writable_or_not_own(self):
+        # non-root: a 0500 own dir fails `-w`. root (the CI container) ignores
+        # the mode, so there the dir is handed to another uid: `-O` fails.
         self.dir.mkdir(mode=0o500)
         self.addCleanup(os.chmod, self.dir, 0o700)
-        if os.access(self.dir, os.W_OK):     # root ignores the mode
-            self.skipTest("running as root")
+        if os.geteuid() == 0:
+            os.chown(self.dir, 65534, 65534)
         self.assertEqual(self._run(), "")
+
+    def test_owner_check_is_rendered(self):
+        # `-O` cannot fail for a non-root test's own dir; pin it in the block.
+        self.assertIn("[ -O %s ]" % self.dir, vs.launcher_block(self.decl, "u"))
 
     def test_a_preset_value_is_kept(self):
         self.dir.mkdir(mode=0o700)
@@ -344,13 +350,13 @@ class TestEnsureVolumeTmpdir(TestCase):
     def test_install_prints_the_tmpdir_line_through_the_leaf(self):
         import inspect
         src = inspect.getsource(airuleset.cmd_install)
-        self.assertIn("from cli_volume_session import volume_install_status", src)
+        self.assertIn("from cli_volume_session import volume_install_step", src)
         with mock.patch.object(vs, "ensure_volume_tmpdir", return_value="volume tmpdir: X"), \
                 mock.patch.object(dg, "volume_install_status", return_value="volume: Y"):
-            self.assertEqual(vs.volume_install_status(), "volume tmpdir: X\n  volume: Y")
+            self.assertEqual(vs.volume_install_step(), "volume tmpdir: X\n  volume: Y")
         with mock.patch.object(vs, "ensure_volume_tmpdir", return_value=None), \
                 mock.patch.object(dg, "volume_install_status", return_value="volume: Y"):
-            self.assertEqual(vs.volume_install_status(), "volume: Y")
+            self.assertEqual(vs.volume_install_step(), "volume: Y")
 
 
 # --------------------------------------------------------------------------- #
@@ -418,13 +424,13 @@ class TestProjectsRelocationGuard(TestCase):
         self.assertFalse(self.orig.is_symlink())
 
     def test_no_session_relocates(self):
-        out, calls = self._setup([1, 1])
+        out, calls = self._setup([1, 1, 1])
         self.assertIn("projects relocated", out)
         self.assertTrue(self.orig.is_symlink())
         self.assertEqual(os.readlink(self.orig), str(self.target))
         self.assertTrue((self.target / "-k" / "s.jsonl").is_file())
         self.assertEqual(len(self._aside()), 1)
-        self.assertEqual(calls.count("pgrep"), 2)
+        self.assertEqual(calls.count("pgrep"), 3)   # before, after, after the catch-up copy
 
     def test_session_started_during_copy_aborts_before_the_move(self):
         out, _ = self._setup([1, 0])
