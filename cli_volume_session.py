@@ -22,6 +22,7 @@ Stdlib leaf: `cli_disk_guard_root` is imported lazily, never the facade.
 
 import os
 import pwd
+import re
 import shlex
 import stat
 import subprocess
@@ -30,6 +31,7 @@ from pathlib import Path
 
 LEGACY_TMP = "/tmp"
 _RESOLVE = object()
+_SAFE_PATH = re.compile(r"[A-Za-z0-9._/+-]+")   # nothing a shell would re-read
 
 
 def account_name():
@@ -53,7 +55,16 @@ def volume_tmpdir(decl, user):
     mount = (decl or {}).get("mount") or ""
     if not mount.strip("/") or not user:
         return None
-    return mount.rstrip("/") + "/tmp-" + user
+    path = mount.rstrip("/") + "/tmp-" + user
+    return path if _SAFE_PATH.fullmatch(path) and os.path.isabs(path) else None
+
+
+def volume_mounts():
+    """The declared data volume's mount as a tuple (or `()`): the disk-guard
+    measures it next to / /home /tmp, since session data now lives there."""
+    decl = _box_decl()
+    mount = (decl or {}).get("mount") or ""
+    return (mount,) if os.path.isabs(mount) else ()
 
 
 def claude_scratch_roots(uid=None, decl=_RESOLVE, user=None, environ=None,
@@ -91,7 +102,7 @@ def scratch_roots(tmp_dir=None, uid=None, roots=None):
     reader already had); else every root of this account."""
     if roots is not None:
         return [Path(r) for r in roots]
-    if tmp_dir is not None:
+    if tmp_dir:
         return [Path(tmp_dir) / ("claude-%d" % (os.getuid() if uid is None else uid))]
     return claude_scratch_roots(uid=uid)
 
@@ -114,30 +125,40 @@ def own_scratch_roots(tmp_dir=None, uid=None, roots=None):
 
 def launcher_block(decl=_RESOLVE, user=None):
     """The managed launcher's `CLAUDE_CODE_TMPDIR` block ("" without a volume).
-    Runs before the mode `case`, so every mode gets it. Each check sits in the
-    `if` condition, so a missing `mountpoint` reads as "not mounted" and never
-    trips `set -e`; an already set value (the owner's choice) is kept."""
+    Runs before the mode `case`, so every mode gets it, `plain` too (a disk
+    placement, not a behaviour change). Each check sits in an `if` condition, so
+    a missing `mountpoint` reads as "not mounted" and never trips `set -e`. A
+    preset value naming another dir (the owner's choice) is kept; one naming
+    THIS dir (inherited from a parent session) is re-checked and unset when the
+    volume is gone, or the new session would abort."""
     if decl is _RESOLVE:
         decl = _box_decl()
     d = volume_tmpdir(decl, user or (account_name() if decl else None))
     if not d:
         return ""
-    q, m = shlex.quote(d), shlex.quote(decl["mount"])
+    q, m = d, shlex.quote(decl["mount"])   # d is _SAFE_PATH: no quoting needed
     return (
         "# #1393: session scratch on the data volume, decided at EVERY launch: a\n"
         "# mounted volume and a real, own, writable dir, else /tmp (Claude Code\n"
         "# aborts when it cannot create its temp dir).\n"
-        'if [ -z "${CLAUDE_CODE_TMPDIR:-}" ] && mountpoint -q %s 2>/dev/null \\\n'
-        "    && [ -d %s ] && [ ! -L %s ] && [ -O %s ] && [ -w %s ]; then\n"
-        "  export CLAUDE_CODE_TMPDIR=%s\n"
-        "fi" % (m, q, q, q, q, q))
+        'if [ "${CLAUDE_CODE_TMPDIR:-%s}" = %s ]; then\n'
+        "  if mountpoint -q %s 2>/dev/null && [ -d %s ] && [ ! -L %s ] && [ -O %s ] && [ -w %s ]; then\n"
+        "    export CLAUDE_CODE_TMPDIR=%s\n"
+        "  else\n"
+        "    unset CLAUDE_CODE_TMPDIR\n"
+        "  fi\n"
+        "fi" % (q, q, m, q, q, q, q, q))
 
 
 def _own_dir(path):
+    """True = a real dir of this uid, None = absent, False = anything else
+    (a symlink, a file, another owner, an unreadable path)."""
     try:
         st = os.lstat(path)
     except FileNotFoundError:
         return None
+    except OSError:
+        return False
     return stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid()
 
 
@@ -173,50 +194,92 @@ def ensure_volume_tmpdir(decl=_RESOLVE, user=None, run=None, ismount=os.path.ism
             "keeps /tmp" % (d, rc, err[:160]))
 
 
-def volume_install_status():
-    """install's volume lines: the #1393 tmpdir step, then the #999 status."""
+def volume_install_step():
+    """install's volume lines: the #1393 tmpdir step (may run `sudo -n install
+    -d`), then the PURE #999 `cli_disk_guard_root.volume_install_status`."""
     from cli_disk_guard_root import volume_install_status as status
     tmp_line = ensure_volume_tmpdir()
     return status() if tmp_line is None else "%s\n  %s" % (tmp_line, status())
 
 
 def render_generic_relocation(a, orig, target, base, guard_user=None):
-    """The generic `relocate` branch (rsync, mv aside, symlink) appended via
-    `a`. `guard_user` (a `~/` entry: the account's own data) adds the live-use
-    guard: proceed only when `pgrep -u <user> -x claude` exits 1 (no session),
-    checked before the copy and again before the move, because a transcript
-    appended during the rsync would be lost and one appended after the mv would
-    land in the moved-aside copy. rc 0 (session) or any error = skip, original
-    untouched, exit 0."""
+    """The generic `relocate` branch appended via `a`: rsync, mv aside, symlink.
+    Unguarded (an absolute entry) it is the #999 shape unchanged. `guard_user`
+    (a `~/` entry: the account's own data, e.g. `~/.claude/projects`) adds:
+      * a target that exists and belongs to another uid is refused (two
+        accounts' `<mount>/<basename>` must never merge);
+      * the live-use guard: `pgrep -u <user> -x claude` must exit 1 (no
+        session) before the copy, after it, and after a `--delete` catch-up
+        copy right before the move; rc 0 or any error = SKIPPED / ABORTED,
+        original untouched, exit 0 (a transcript appended during the copy
+        would be lost, one appended after the mv would land in the aside copy);
+      * `ln -sT`, so a dir recreated between the mv and the link fails loudly;
+      * a line naming the moved-aside original and its size: it is still on
+        the source disk until the owner deletes it.
+    The `--delete` copies mirror the original exactly (a re-run after an
+    aborted run must not bring back files deleted meanwhile)."""
     a("# relocate %s" % base)
     a("if [ -L '%s' ] && [ -d '%s' ]; then" % (orig, target))
     a("  echo 'volume: %s already relocated — skip'" % base)
-    a("elif [ -e '%s' ]; then" % orig)
-    ind = "  "
-    if guard_user:
-        pg = "pgrep -u %s -x claude >/dev/null 2>&1 || _pg=$?" % shlex.quote(guard_user)
-        a("  _pg=0; " + pg)
-        a('  if [ "$_pg" != 1 ]; then')
-        a("    echo \"volume: %s relocation SKIPPED — a claude session of %s is "
-          "running or undeterminable (pgrep rc $_pg); run again at a session-free "
-          "moment\"" % (base, guard_user))
-        a("  else")
-        ind = "    "
-    a(ind + "mkdir -p '%s'" % target)
-    a(ind + "rsync -aHAX '%s/' '%s/'" % (orig, target))
-    if guard_user:
-        a("    _pg=0; " + pg)
-        a('    if [ "$_pg" != 1 ]; then')
-        a("      echo \"volume: %s relocation ABORTED — a claude session of %s "
-          "started during the copy (pgrep rc $_pg); original kept\"" % (base, guard_user))
-        a("    else")
-        ind = "      "
-    a(ind + "mv '%s' '%s.relocated-'\"$_vol_date\"" % (orig, orig))
-    a(ind + "ln -s '%s' '%s'" % (target, orig))
-    a(ind + "echo 'volume: %s relocated -> %s'" % (base, target))
-    if guard_user:
-        a("    fi")
-        a("  fi")
-    a("else")
+    if not guard_user:
+        a("elif [ -e '%s' ]; then" % orig)
+        a("  mkdir -p '%s'" % target)
+        a("  rsync -aHAX '%s/' '%s/'" % (orig, target))
+        a("  mv '%s' '%s.relocated-'\"$_vol_date\"" % (orig, orig))
+        a("  ln -s '%s' '%s'" % (target, orig))
+        a("  echo 'volume: %s relocated -> %s'" % (base, target))
+        a("else")
+        a("  echo 'volume: %s absent — skip'" % base)
+        a("fi")
+        return
+    pg = "_pg=0; pgrep -u %s -x claude >/dev/null 2>&1 || _pg=$?" % shlex.quote(guard_user)
+    copy = "rsync -aHAX --delete '%s/' '%s/'" % (orig, target)
+    a("elif [ ! -e '%s' ]; then" % orig)
     a("  echo 'volume: %s absent — skip'" % base)
+    a("elif [ -e '%s' ] && [ \"$(stat -c %%u '%s')\" != \"$(stat -c %%u '%s')\" ]; then"
+      % (target, target, orig))
+    a("  echo 'volume: %s relocation REFUSED — %s exists and belongs to another account'"
+      % (base, target))
+    a("else")
+    a("  " + pg)
+    a('  if [ "$_pg" != 1 ]; then')
+    a("    echo \"volume: %s relocation SKIPPED — a claude session of %s is running "
+      "or undeterminable (pgrep rc $_pg); run again with every session exited\""
+      % (base, guard_user))
+    a("  else")
+    a("    mkdir -p '%s'" % target)
+    a("    " + copy)
+    a("    " + pg)
+    a('    if [ "$_pg" = 1 ]; then ' + copy + "; " + pg + "; fi")
+    a("    chmod 0700 '%s'  # it loses the 0700 ~/.claude parent on the volume" % target)
+    a('    if [ "$_pg" != 1 ]; then')
+    a("      echo \"volume: %s relocation ABORTED — a claude session of %s started "
+      "during the copy (pgrep rc $_pg); original kept\"" % (base, guard_user))
+    a("    else")
+    a("      mv '%s' '%s.relocated-'\"$_vol_date\"" % (orig, orig))
+    a("      ln -sT '%s' '%s'" % (target, orig))
+    a("      echo 'volume: %s relocated -> %s'" % (base, target))
+    a("      echo \"volume: %s original kept at %s.relocated-$_vol_date ($(du -sh -- "
+      "'%s.relocated-'\"$_vol_date\" 2>/dev/null | cut -f1)) — still on the source "
+      "disk: delete it after checking the relocated copy\"" % (base, orig, orig))
+    a("    fi")
+    a("  fi")
     a("fi")
+
+
+def summarize_apply(r, mount):
+    """`provision_volume`'s result line from the finished `sudo -n bash -c`
+    run: every script line is printed (it used to be swallowed), and an apply
+    whose script skipped, aborted or refused a step is INCOMPLETE, never
+    `applied`, so `volume --apply` exits non-zero (#1393)."""
+    lines = (getattr(r, "stdout", "") or "").splitlines()
+    for ln in lines:
+        print("    " + ln)
+    if getattr(r, "returncode", 1) != 0:
+        return "volume: FAILED (rc=%s: %s)" % (
+            getattr(r, "returncode", "?"), (getattr(r, "stderr", "") or "").strip()[:200])
+    held = [ln for ln in lines if any(w in ln for w in ("SKIPPED", "ABORTED", "REFUSED"))]
+    if held:
+        return "volume: INCOMPLETE (%s): %d step(s) not done, see the lines above" % (
+            mount, len(held))
+    return "volume: applied (%s)" % mount

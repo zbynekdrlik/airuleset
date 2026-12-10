@@ -263,8 +263,13 @@ def maybe_update_quota_drift(status, home, now, q, du_fn=None, logs=None,
         return
     try:
         import cli_volume_session
-        roots = cli_volume_session.own_scratch_roots(uid=uid, roots=scratch_roots)
-        du_kib = (du_fn or default_du_kib)([str(home)] + [str(r) for r in roots])
+        try:   # the usrquota charges only its own filesystem
+            home_dev = os.stat(str(home)).st_dev
+        except OSError:
+            home_dev = None
+        roots = [str(r) for r in cli_volume_session.own_scratch_roots(uid=uid, roots=scratch_roots)
+                 if home_dev is None or os.stat(r).st_dev == home_dev]
+        du_kib = (du_fn or default_du_kib)([str(home)] + roots)
     except Exception as e:
         _dbg("quota drift du: %r" % e)
         du_kib = None

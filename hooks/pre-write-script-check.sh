@@ -53,8 +53,9 @@ set -euo pipefail
 #      NOW, so existing files are untouched.
 #
 # Exempt (issue 1137 B1): throwaway helpers under /tmp (the session
-# scratchpad lives in /tmp/claude-*) and ~/.claude/work-products/. Repo files
-# keep both checks. The path is resolved first, so /tmp/../<repo> is checked.
+# scratchpad lives in /tmp/claude-*, or $CLAUDE_CODE_TMPDIR/claude-<uid> when the
+# launcher put it on a data volume, #1393) and ~/.claude/work-products/. Repo
+# files keep both checks. The path is resolved first, so /tmp/../<repo> is checked.
 # In tests/test_*.py a NAMED exception may be ignored (a test expecting it);
 # a bare `except:` or Exception/BaseException still blocks (review B6).
 #
@@ -101,7 +102,11 @@ def _throwaway(path):
     real = os.path.realpath(path)
     products = os.path.join(os.path.realpath(os.path.expanduser("~")),
                             ".claude", "work-products")
-    return real.startswith("/tmp/") or real.startswith(products + os.sep)
+    base = os.environ.get("CLAUDE_CODE_TMPDIR", "")
+    scratch = (os.path.join(os.path.realpath(base), "claude-%d" % os.getuid())
+               if os.path.isabs(base) else "")
+    return (real.startswith("/tmp/") or real.startswith(products + os.sep)
+            or (bool(scratch) and real.startswith(scratch + os.sep)))
 
 
 if _throwaway(file_path):

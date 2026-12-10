@@ -641,7 +641,7 @@ def sweep_claude_scratch(tmp_dir=None, uid=None, dry_run: bool = False,
                          force: bool = False, min_age_days=None,
                          candidates=None, proc_dir=None, home=None):
     """Reclaim every stale claude scratch/tmp path EITHER
-    `discover_claude_scratch_candidates` (#355, `/tmp/claude-<uid>/*`) OR
+    `discover_claude_scratch_candidates` (#355, every `claude-<uid>/*` root, #1393) OR
     `discover_stray_worktree_tmp_candidates` (#380, top-level `/tmp/wt-*`)
     classifies as a genuine candidate (`reason is None`). Re-verifies
     "still not a symlink, still exists, still not in live use"
@@ -797,7 +797,7 @@ def cmd_sweep_claude_scratch(args):
 # free space/inodes (explains the transient "isolated rerun green"). Live on
 # dev1: 503,113 uid-owned `tmp[a-z0-9_]{8}` entries, aged days -- test runs'
 # own leaked `tempfile.mkdtemp`/`mkstemp` scratch. `sweep_claude_scratch`
-# only targets `/tmp/claude-<uid>/*` + `/tmp/wt-*`, never these. This is the
+# only targets the `claude-<uid>/*` roots + `/tmp/wt-*`, never these. This is the
 # same discovery/action-split, own-log+state, cadence-gated shape, but with
 # THREE deliberate differences forced by scale + breadth:
 #   - the precise Python-tempfile signature regex `^tmp[a-z0-9_]{8}$` (NOT

@@ -933,7 +933,8 @@ def render_volume_setup_script(decl, home=None, root="", user=None):
     a("  echo 'volume: %s not mounted — skipping relocation'; exit 0" % mount)
     a("fi")
     a("echo 'volume: %s mounted'" % mount)
-    # 3. relocations, one entry at a time, idempotent.
+    # 3. relocations, one entry at a time, idempotent; #1393: one target per entry.
+    taken = set()
     for entry in relocate:
         if entry.startswith("~/"):
             expanded = home + entry[1:]
@@ -944,6 +945,10 @@ def render_volume_setup_script(decl, home=None, root="", user=None):
         orig = r + expanded
         base = os.path.basename(expanded.rstrip("/"))
         target = mnt + "/" + base
+        if target in taken:
+            a("echo 'volume: %s relocation REFUSED — %s is the target of an earlier entry'" % (base, target))
+            continue
+        taken.add(target)
         if expanded == "/var/lib/docker":
             a("# relocate docker data-root (only with 0 running containers)")
             a("if [ -d '%s' ] && [ ! -e '%s' ]; then" % (target, orig))
@@ -1167,10 +1172,8 @@ def provision_volume(run=None, decl=None):
                 capture_output=True, text=True, timeout=1800)
     except Exception as e:  # noqa: BLE001
         return "volume: FAILED (error: %r)" % e
-    if getattr(r, "returncode", 1) != 0:
-        return "volume: FAILED (rc=%s: %s)" % (
-            r.returncode, (getattr(r, "stderr", "") or "").strip()[:200])
-    return "volume: applied (%s)" % decl.get("mount", "?")
+    from cli_volume_session import summarize_apply   # #1393: lines shown, skips = INCOMPLETE
+    return summarize_apply(r, decl.get("mount", "?"))
 
 
 def provision_owner_ignoreip(run=None, dest=None):
