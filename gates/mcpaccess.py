@@ -286,7 +286,7 @@ def _with_deadline(fn, seconds):
     def run():
         try:
             box["v"] = fn()
-        except Exception as e:  # reported to the caller
+        except BaseException as e:  # noqa: BLE001 — reported to the caller as "down"
             box["e"] = e
     t = threading.Thread(target=run, daemon=True)
     t.start()
@@ -294,7 +294,8 @@ def _with_deadline(fn, seconds):
     if t.is_alive():
         raise TimeoutError("no answer in %d s" % seconds)
     if "e" in box:
-        raise box["e"]
+        e = box["e"]
+        raise e if isinstance(e, Exception) else RuntimeError(type(e).__name__)
     return box["v"]
 
 
