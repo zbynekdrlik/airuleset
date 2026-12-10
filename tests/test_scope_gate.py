@@ -307,16 +307,16 @@ def _multi_body_cmd(items):
     them -- a real batch would do the same. `items`: list of
     (title, body_text, scope_gate).
 
-    Joined with `" &&\\n"` (a NEWLINE after `&&`), never a bare `" && "`
-    on one line -- the hook's own heredoc pass only registers a
-    `cat > FILE <<DELIM` trigger as FILE-attached when that exact text
-    starts its own line (`CATFILE_RE` is anchored at `^`). Joining two
-    items' heredocs on the SAME physical line (`... -F body0.md && cat >
-    body1.md <<'EOF'`) makes the SECOND item's trigger fail that anchor,
-    so its heredoc silently falls back to `direct_bodies` under a
-    filename nothing looks up -- `resolve_body` then finds no file on
-    disk and returns None, and every item past the first classifies as
-    "missing Scope-gate" instead of whatever it was actually testing.
+    Joined with `" &&\\n"` (a NEWLINE after `&&`). Before #1461 the
+    hook's heredoc pass registered a `cat > FILE <<DELIM` trigger as
+    FILE-attached only when that text started its own line (`CATFILE_RE`
+    was anchored at `^`), so joining two items' heredocs on the SAME
+    physical line (`... -F body0.md && cat > body1.md <<'EOF'`) made the
+    SECOND item's heredoc fall back to `direct_bodies` under a filename
+    nothing looks up, and every item past the first classified as
+    "missing Scope-gate". #1461 accepts `cat >` after cd / NAME=value
+    segments and `&&` or `;` (gates/heredocowner.py); the newline join is
+    kept so these tests do not depend on that.
     Found live while testing the #329 in-batch near-dup fix, whose own
     assertion (a SPECIFIC block reason on item 2) is exactly the shape
     that would have caught this and previously did not, since

@@ -18,9 +18,9 @@ import re
 import shlex
 
 from gates.shellcmd import split_top_level  # noqa: F401 -- re-exported (the ONE #1020 unification, was a 4th copy)
+from gates.heredocowner import heredoc_owner_file, previous_code_line  # which FILE a `cat > FILE <<X` line writes (#1461)
 
 HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1\s*$")
-CATFILE_RE = re.compile(r'^\s*cat\s*>>?\s*([^\s<>&;|]+)')
 
 
 ALLOWED = {
@@ -474,7 +474,7 @@ def extract_heredocs(cmd):
             i += 1
             continue
         delim = mm.group(2)
-        strip_leading = "<<-" in line
+        strip_leading = mm.group(0).startswith("<<-")  # the operator, never quoted text
         body = []
         j = i + 1
         while j < n:
@@ -484,9 +484,9 @@ def extract_heredocs(cmd):
             body.append(lines[j])
             j += 1
         body_text = "\n".join(body)
-        fm = CATFILE_RE.match(line)
-        if fm:
-            file_bodies[fm.group(1)] = body_text
+        owner = heredoc_owner_file(line, previous_code_line(lines, i))
+        if owner:
+            file_bodies[owner] = body_text
         else:
             direct_bodies[delim] = body_text
         for k in range(i + 1, min(j + 1, n)):
