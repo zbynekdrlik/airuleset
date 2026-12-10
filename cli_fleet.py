@@ -75,6 +75,8 @@ REMOTE_HOSTS = [
              "path": ".ai", "owner": "zbynek"},
             {"name": "presenter-pp", "url": "http://100.101.72.101/healthz",
              "path": ".ai", "owner": "zbynek"},
+            # #1391: dev1 stays unreachable after its own fail-safe reboot -> owner
+            {"name": "dev1", "ssh": "100.104.8.125:22", "owner": "zbynek"},
         ],
     },
     {
@@ -799,6 +801,7 @@ def validate_health_probes(probes):
     check only: name present + token-safe + unique; url present + http(s); path
     present + dotted + no ``..``; ``owner`` (if present) token-safe. Used by the
     fleet-symmetry test + the watchdog wiring that hands these to a network GET."""
+    import re
     errs = []
     if not isinstance(probes, list):
         return ["health_probes is %s, not a list" % type(probes).__name__]
@@ -815,13 +818,20 @@ def validate_health_probes(probes):
         else:
             seen.add(name)
         url = p.get("url")
-        if not url or not isinstance(url, str) or not (
-                url.startswith("http://") or url.startswith("https://")):
-            errs.append("health_probe[%d] url %r is missing or not http(s)" % (i, url))
-        path = p.get("path")
-        if not path or not isinstance(path, str) or not path.startswith(".") or ".." in path:
-            errs.append(
-                "health_probe[%d] path %r is missing, not dotted, or contains .." % (i, path))
+        if "ssh" in p:                        # #1391: {"ssh": "<ipv4>:<port>"}, no url/path
+            m = re.match(r"^(\d{1,3}\.){3}\d{1,3}:(\d{1,5})$", str(p.get("ssh")))
+            if not m or not 0 < int(m.group(2)) < 65536:
+                errs.append("health_probe[%d] ssh %r is not <ipv4>:<port>" % (i, p.get("ssh")))
+            if url is not None or p.get("path") is not None:
+                errs.append("health_probe[%d] mixes ssh with url/path" % i)
+        else:
+            if not url or not isinstance(url, str) or not (
+                    url.startswith("http://") or url.startswith("https://")):
+                errs.append("health_probe[%d] url %r is missing or not http(s)" % (i, url))
+            path = p.get("path")
+            if not path or not isinstance(path, str) or not path.startswith(".") or ".." in path:
+                errs.append(
+                    "health_probe[%d] path %r is missing, not dotted, or contains .." % (i, path))
         owner = p.get("owner")
         if owner is not None and (not isinstance(owner, str) or not _window_name_ok(owner)):
             errs.append("health_probe[%d] owner %r is not token-safe" % (i, owner))

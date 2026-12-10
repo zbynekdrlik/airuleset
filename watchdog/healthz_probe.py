@@ -112,6 +112,43 @@ def _read_ai(fetch, url, path):
     return "down", node.get("error")
 
 
+def _ssh_banner(host, port, timeout):
+    """#1391: TCP connect + the first server line (the ``SSH-`` banner). Raises on
+    a socket error; returns ``b""`` when the peer closes without a banner."""
+    import socket
+    with socket.create_connection((host, port), timeout=timeout) as sock:
+        sock.settimeout(timeout)
+        return sock.recv(256)
+
+
+def _read_ssh(probe_fn, target):
+    """#1391: one ``ssh`` probe -> ("up"|"down"|"unmeasurable", detail). The
+    prober's own network being down (ENETUNREACH) is unmeasurable, never down."""
+    import errno
+    try:
+        host, port = target.rsplit(":", 1)
+        data = probe_fn(host, int(port), _FETCH_TIMEOUT_S)
+    except OSError as e:
+        if e.errno == errno.ENETUNREACH:
+            return "unmeasurable", "prober network unreachable"
+        return "down", "ssh %s: %s" % (target, e.__class__.__name__)
+    except Exception as e:                       # bad target / probe bug
+        return "unmeasurable", "ssh probe failed: %s" % (e.__class__.__name__,)
+    if (data or b"").startswith(b"SSH-"):
+        return "up", None
+    return "down", "ssh %s: no SSH banner" % target
+
+
+def _host_down_text(host, error, since_text):
+    """#1391: Slovak one-line alarm (send() prepends the @mention)."""
+    return "🛑 **%s** — box nedostupný (od %s): %s" % (
+        host, since_text, " ".join(str(error or "(bez detailu)").split()))
+
+
+def _host_back_text(host):
+    return "✅ **%s** — box je opäť dostupný" % host
+
+
 def _fmt_since(epoch):
     """A human 'od …' timestamp for the alert body. Never raises."""
     try:
@@ -121,7 +158,7 @@ def _fmt_since(epoch):
 
 
 def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
-                      persist=None):
+                      persist=None, ssh_probe=None):
     """Poll each declared /healthz probe and alert the owner on an outage.
 
     See the module docstring for the full contract. Returns a list of
@@ -134,7 +171,13 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
     logs = []
     for probe in probes:
         name = probe.get("name") or "?"
-        verdict, detail = _read_ai(fetch, probe.get("url"), probe.get("path"))
+        is_ssh = bool(probe.get("ssh"))           # #1391: host reachability probe
+        if is_ssh:
+            verdict, detail = _read_ssh(ssh_probe or _ssh_banner, probe["ssh"])
+        else:
+            verdict, detail = _read_ai(fetch, probe.get("url"), probe.get("path"))
+        alert = _host_down_text if is_ssh else notify.compose_healthz_alert
+        recovery = _host_back_text if is_ssh else notify.compose_healthz_recovery
         if verdict == "unmeasurable":
             # fail-safe: unmeasurable != down — journal only, streak untouched.
             logs.append("healthz-probe %s -> unmeasurable (%s)" % (name, detail))
@@ -154,7 +197,7 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
                           down_since=None)
                 if persist:
                     persist()
-                send_fn(notify.compose_healthz_recovery(name), owner=owner,
+                send_fn(recovery(name), owner=owner,
                         dedup_key="healthz:%s:recovery:%d" % (name, int(now)),
                         dry_run=dry_run)
                 logs.append("healthz-probe %s -> recovered connected=true "
@@ -174,7 +217,7 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
             # failed send must NOT latch, or the state dedup below would suppress
             # every re-fire and the ONE outage alert is lost.
             status = send_fn(
-                notify.compose_healthz_alert(name, error, since),
+                alert(name, error, since),
                 owner=owner, dedup_key="healthz:%s:down:%d" % (name, int(now)),
                 dry_run=dry_run)
             if _delivered(status):
@@ -189,7 +232,7 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
                             % (name, st["consec_down"], status))
         elif st["alerted"] and error != st["last_error"]:
             status = send_fn(
-                notify.compose_healthz_alert(name, error, since),
+                alert(name, error, since),
                 owner=owner, dedup_key="healthz:%s:down:%d" % (name, int(now)),
                 dry_run=dry_run)
             if _delivered(status):
