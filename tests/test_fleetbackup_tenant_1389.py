@@ -758,7 +758,10 @@ def _push_world(td, passwd_line=None, sudo_l=None, old_script=False, cleanup_rc=
               '[ "$1" != show ] || echo "${FBT_ACTIVE:-inactive}"' % log)
     for tool in ("usermod", "chage", "chown"):
         write_exe(os.path.join(bindir, tool), 'echo "%s $*" >> %s' % (tool, log))
-    write_exe(os.path.join(bindir, "install"), 'echo "install $*" >> %s; mkdir -p "${@: -1}"' % log)
+    # install: honours -m (a umask-077 runner would hide a wrong mode otherwise)
+    write_exe(os.path.join(bindir, "install"), 'echo "install $*" >> %s; m=""\n'
+              'while [ "$#" -gt 1 ]; do case "$1" in -m) m=$2; shift 2 ;; *) shift ;; esac; done\n'
+              'mkdir -p "$1"; [ -z "$m" ] || chmod "$m" "$1"' % log)
     write_exe(os.path.join(bindir, "stat"), 'if [ "$1 $2" = "-L -c" ]; then echo "root -rwxr-xr-x"; '
               'else exec /usr/bin/stat "$@"; fi')
     write_exe(os.path.join(bindir, "sudo"), 'echo "sudo $*" >> %s\ncat %s 2>/dev/null; exit 1'
