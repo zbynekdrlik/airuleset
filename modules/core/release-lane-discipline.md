@@ -7,7 +7,7 @@ escalated. Any 3-branch train (develop → staging → main):
    ONLY release-blocking fixes (release-fix marker); feature work waits for the
    NEXT release.
 
-2. **A shadow/CI spec failure on staging = cherry-pick it, NEVER re-cut.**
+2. **A shadow/CI spec failure on staging = cherry-pick it, don't re-cut.**
    Re-cutting restarts the ENTIRE pipeline from zero.
 
 3. **An infra-class shadow failure (rate limit, transient timeout) = rerun the

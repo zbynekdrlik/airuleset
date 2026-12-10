@@ -1,6 +1,6 @@
 ### Completion Report
 
-**Context gate — related rules you MUST also apply:**
+**Context gate — related rules that also apply here:**
 - `complete-planned-work.md` — finish the job before reporting
 - `autonomous-verification.md` — ✅ means functional verification, not liveness
 - `pr-merge-policy.md` — report AFTER merged + deployed + verified; manual-marker projects stop at the green PR with ❓
