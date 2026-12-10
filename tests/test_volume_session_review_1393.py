@@ -475,5 +475,106 @@ class TestLauncherRound2(TestInheritedTmpdir):
         self.assertIn("points at a missing dir", r.stderr)
 
 
+# --------------------------------------------------------------------------- #
+# Review round 3 (verification pass).
+# --------------------------------------------------------------------------- #
+class TestRelocationRound3(_Reloc):
+    def _mv_stub(self, body):
+        (self.binp / "mv").write_text("#!/bin/bash\n" + body)
+        (self.binp / "mv").chmod(0o755)
+
+    def _raw(self, rcs):
+        self.rcs.write_text("".join("%d\n" % rc for rc in rcs))
+        script = dg.render_volume_setup_script(self.DECL, home=HOME, root=self.root,
+                                               user="gatekeeper")
+        sp = self.d / "s.sh"
+        sp.write_text(script)
+        env = dict(os.environ, PATH="%s:%s" % (self.binp, os.environ["PATH"]))
+        return subprocess.run(["bash", str(sp)], capture_output=True, text=True,
+                              env=env, timeout=60)
+
+    def test_a_rerun_after_a_failed_link_never_mirrors_the_recreated_dir(self):
+        (self.orig / "-k" / "old.jsonl").write_text("history\n")
+        self._mv_stub('/bin/mv "$@" && mkdir -p "$1/-new" && echo n > "$1/-new/n.jsonl"\n')
+        self.assertNotEqual(self._raw([1, 1, 1]).returncode, 0)
+        (self.binp / "mv").unlink()
+        out = self.run_script([1, 1, 1])
+        self.assertIn("projects relocation ABORTED", out)
+        self.assertEqual(sorted(os.listdir(self.target / "-k")), ["old.jsonl", "s.jsonl"])
+        with mock.patch("builtins.print"):
+            msg = vs.summarize_apply(SimpleNamespace(returncode=0, stdout=out, stderr=""), "/m")
+        self.assertTrue(msg.startswith("volume: INCOMPLETE"), msg)
+
+    def test_a_crash_between_move_and_link_is_never_absent_skip(self):
+        self._mv_stub('/bin/mv "$@"; exit 1\n')
+        self.assertNotEqual(self._raw([1, 1, 1]).returncode, 0)
+        (self.binp / "mv").unlink()
+        out = self.run_script([1, 1, 1])
+        self.assertIn("projects relocation ABORTED", out)
+        self.assertNotIn("absent", out)
+
+    def test_a_symlink_to_an_empty_dir_is_refused(self):
+        outside = Path(self.root + "/outside")
+        outside.mkdir()
+        self.target.parent.mkdir(parents=True)
+        os.symlink(outside, self.target)
+        out = self.run_script([1, 1, 1])
+        self.assertIn("projects relocation REFUSED", out)
+        self.assertEqual(os.listdir(outside), [])
+        self.assertFalse(self.orig.is_symlink())
+
+    def test_a_symlinked_marker_is_refused(self):
+        self.target.parent.mkdir(parents=True)
+        other = Path(self.root + "/other-file")
+        other.write_text("keep")
+        os.symlink(other, str(self.target) + ".airuleset-relocating")
+        out = self.run_script([1, 1, 1])
+        self.assertIn("projects relocation REFUSED", out)
+        self.assertEqual(other.read_text(), "keep")
+
+    def test_a_quoting_home_still_renders_a_valid_script(self):
+        script = dg.render_volume_setup_script(self.DECL, home="/home/g'k", root=self.root,
+                                               user="gatekeeper")
+        r = subprocess.run(["bash", "-n"], input=script, text=True, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("relocation REFUSED", script)
+
+
+class TestLauncherRound3(TestCase):
+    setUp = TestInheritedTmpdir.setUp
+    _run = TestInheritedTmpdir._run
+
+    def test_a_dangling_claude_uid_symlink_keeps_tmp(self):
+        self.dir.mkdir(mode=0o700)
+        os.symlink(self.base / "nowhere", self.dir / ("claude-%d" % os.getuid()))
+        self.assertEqual(self._run(True, ""), "UNSET|ok")
+
+    def test_a_claude_uid_dir_that_cannot_be_entered_keeps_tmp(self):
+        self.dir.mkdir(mode=0o700)
+        sub = self.dir / ("claude-%d" % os.getuid())
+        sub.mkdir(mode=0o600)
+        self.addCleanup(os.chmod, sub, 0o700)
+        if os.geteuid() == 0:     # root may enter any dir: hand it to another uid
+            os.chown(sub, 65534, 65534)
+        self.assertEqual(self._run(True, ""), "UNSET|ok")
+
+    def test_a_closed_stderr_never_stops_the_launch(self):
+        home = self.base / "h"
+        (home / ".claude").mkdir(parents=True)
+        os.symlink(self.base / "gone", home / ".claude" / "projects")
+        script = "set -euo pipefail\nexec 2>&-\n" + vs.launcher_block(self.decl, "u") + "\necho launched"
+        r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
+                           env={"PATH": "/usr/bin:/bin", "HOME": str(home)})
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "launched"))
+
+
+class TestHookRound3(TestHooks):
+    def test_a_projects_named_backup_dir_is_not_a_drain_target(self):
+        for cmd in ("ssh box 'rm -rf /mnt/backup/projects-2019'",
+                    "ssh box 'rm -rf /mnt/usb/cachefiles-old'"):
+            r = self._hook("block-manual-remote-drain.sh", {"command": cmd})
+            self.assertEqual(r.returncode, 0, cmd + r.stdout + r.stderr)
+
+
 if __name__ == "__main__":
     main()
