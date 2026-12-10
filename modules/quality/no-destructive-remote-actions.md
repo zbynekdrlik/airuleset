@@ -1,6 +1,6 @@
 ### No Destructive Remote Actions Without User Approval
 
-**A destructive command on a remote machine waits for the user's explicit approval, every time: it cannot be undone, and a wrong one can take down production for a real business.**
+**A destructive command on a remote machine waits for the user's explicit approval, every time: a wrong one can take down production for a real business, and most cannot be undone.**
 
 #### Commands that need user approval every time (genuinely irreversible, or unrelated to the work)
 
@@ -35,4 +35,4 @@ Wait for explicit "yes", "go ahead", or "approved". Silence is NOT approval. **A
 
 #### The rule
 
-**You can READ anything. You can DEPLOY the new version end-to-end AND do the rig/dev work — push the artifact/config, restart/drive the app/service/device you're deploying, developing, or testing (including prod, including hardware, including manual `scp`/`rsync`/MCP — the standing-approved flow, `approval-scope.md`). Rebooting the host, stopping/killing an unrelated prod service, or deleting data on a remote machine waits until you have asked. (Prod-usage / events / off-air / hardware are not a gate — that is `approval-scope.md`, the user guards live-timing.)**
+**You can READ anything. You can DEPLOY the new version end-to-end AND do the rig/dev work — push the artifact/config, restart/drive the app/service/device you're deploying, developing, or testing (including prod, including hardware, including manual `scp`/`rsync`/MCP — the standing-approved flow, `approval-scope.md`). Rebooting the host, stopping/killing an unrelated prod service, or deleting data on a remote machine waits for the user's explicit approval. (Prod-usage / events / off-air / hardware are not a gate — that is `approval-scope.md`, the user guards live-timing.)**

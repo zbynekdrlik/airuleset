@@ -11,8 +11,8 @@ git fetch origin
 ```
 
 1. If the version on `dev` is not **strictly higher** than `main`, bump it immediately.
-2. The version bump is your first commit — not your last, not "after CI passes", not "when the PR is ready".
-3. **After a PR merge:** When a previous PR was merged to `main`, the versions now match. The next commit on `dev` bumps the version before any other changes. This is the most common failure — Claude starts coding a new feature without noticing the version now matches main.
+2. Make the version bump your first commit — not your last, not "after CI passes", not "when the PR is ready".
+3. **After a PR merge:** When a previous PR was merged to `main`, the versions now match. The next commit on `dev` has to bump the version before any other changes. This is the most common failure — Claude starts coding a new feature without noticing the version now matches main.
 
 #### Why this matters
 
