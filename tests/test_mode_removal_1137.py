@@ -133,17 +133,10 @@ class TestRemovedFiles(unittest.TestCase):
     def test_lane_fill_hook_not_registered(self):
         self.assertNotIn("stop-check-lane-fill", _read("settings/hooks.json"))
 
-    def test_lane_fill_stub_is_a_silent_noop(self):
-        # A session started before the install still calls the old Stop hook
-        # path; a missing file is exit 127 on every Stop. One release keeps a
-        # no-op stub there (never registered).
-        stub = REPO / "hooks" / "stop-check-lane-fill.sh"
-        self.assertTrue(stub.exists())
-        r = subprocess.run(["bash", str(stub)], input='{"stop_hook_active": false}',
-                           capture_output=True, text=True, timeout=10,
-                           env=hermetic_hook_env(self))
-        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
-        self.assertIn("delete in 0.1.557", stub.read_text())
+    def test_lane_fill_stub_is_gone(self):
+        # The one-release no-op stub (for sessions started before 0.1.556) was due
+        # for deletion in 0.1.557; removed in 0.1.732.
+        self.assertFalse((REPO / "hooks" / "stop-check-lane-fill.sh").exists())
 
 
 class TestFleetAndResolver(unittest.TestCase):
