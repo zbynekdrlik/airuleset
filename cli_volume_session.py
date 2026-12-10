@@ -137,8 +137,8 @@ def launcher_block(decl=_RESOLVE, user=None):
         'if [ "${CLAUDE_CODE_TMPDIR:-%s}" = %s ] || [ "${CLAUDE_CODE_TMPDIR:-}" = %s/ ]; then\n'
         '  _cu=%s/claude-$UID\n'
         "  if mountpoint -q %s 2>/dev/null && [ -d %s ] && [ ! -L %s ] && [ -O %s ] && [ -w %s ] \\\n"
-        '      && { { [ ! -e "$_cu" ] && [ ! -L "$_cu" ]; } || { [ -d "$_cu" ] && [ ! -L "$_cu" ] '
-        '&& [ -O "$_cu" ] && [ -w "$_cu" ]; }; }; then\n'
+        '      && [ -x %s ] && { { [ ! -e "$_cu" ] && [ ! -L "$_cu" ]; } || { [ -d "$_cu" ] '
+        '&& [ ! -L "$_cu" ] && [ -O "$_cu" ] && [ -w "$_cu" ] && [ -x "$_cu" ]; }; }; then\n'
         "    export CLAUDE_CODE_TMPDIR=%s\n"
         "  else\n"
         "    unset CLAUDE_CODE_TMPDIR\n"
@@ -147,8 +147,8 @@ def launcher_block(decl=_RESOLVE, user=None):
         '# a relocated ~/.claude/projects dangles while the volume is gone: say so\n'
         'if [ -L "$HOME/.claude/projects" ] && [ ! -e "$HOME/.claude/projects" ]; then\n'
         '  echo "airuleset: ~/.claude/projects points at a missing dir (is %s mounted?) '
-        '- transcripts cannot be written" >&2\n'
-        "fi" % (q, q, q, q, m, q, q, q, q, q, decl["mount"]))
+        '- transcripts cannot be written" >&2 || true\n'
+        "fi" % (q, q, q, q, m, q, q, q, q, q, q, decl["mount"]))
 
 
 def _own_dir(path):
@@ -207,18 +207,26 @@ def render_generic_relocation(a, orig, target, base, guard_user=None):
     """The generic `relocate` branch appended via `a`: rsync, mv aside, symlink.
     Unguarded (an absolute entry) it is the #999 shape unchanged. `guard_user`
     (a `~/` entry: the account's own data, e.g. `~/.claude/projects`) adds:
-      * a target that exists and belongs to another uid is refused (two
-        accounts' `<mount>/<basename>` must never merge);
+      * refusals before any copy: a path needing shell quotes, a symlinked
+        target, a target another uid owns, and a non-empty target that is not
+        this script's own partial copy (`<target>.airuleset-relocating` holds
+        the original's path), because the copies run `rsync --delete`;
       * the live-use guard: `pgrep -u <user> -x claude` must exit 1 (no
         session) before the copy, after it, and after a `--delete` catch-up
         copy right before the move; rc 0 or any error = SKIPPED / ABORTED,
         original untouched, exit 0 (a transcript appended during the copy
         would be lost, one appended after the mv would land in the aside copy);
+      * the marker turns into `moved:<orig>` before the mv, so a run that died
+        between the mv and the link is ABORTED on every re-run (never mirrored
+        over by a re-created dir, never read as `absent — skip`);
       * `ln -sT`, so a dir recreated between the mv and the link fails loudly;
       * a line naming the moved-aside original and its size: it is still on
         the source disk until the owner deletes it.
-    The `--delete` copies mirror the original exactly (a re-run after an
-    aborted run must not bring back files deleted meanwhile)."""
+    Residual: the marker names the original, not the copy's content, so a
+    target emptied and refilled by hand after an ABORTED run is mirrored over."""
+    if guard_user and not (_SAFE_PATH.fullmatch(orig) and _SAFE_PATH.fullmatch(target)):
+        a("echo 'volume: %s relocation REFUSED — path needs shell quoting'" % base)
+        return
     a("# relocate %s" % base)
     a("if [ -L '%s' ] && [ -d '%s' ]; then" % (orig, target))
     a("  echo 'volume: %s already relocated — skip'" % base)
@@ -233,24 +241,24 @@ def render_generic_relocation(a, orig, target, base, guard_user=None):
         a("  echo 'volume: %s absent — skip'" % base)
         a("fi")
         return
-    if not (_SAFE_PATH.fullmatch(orig) and _SAFE_PATH.fullmatch(target)):
-        a("else")
-        a("  echo 'volume: %s relocation REFUSED — path needs shell quoting'" % base)
-        a("fi")
-        return
     pg = "_pg=0; pgrep -u %s -x claude >/dev/null 2>&1 || _pg=$?" % shlex.quote(guard_user)
     copy = "rsync -aHAX --delete '%s/' '%s/'" % (orig, target)
     mark = target + ".airuleset-relocating"   # this script's own partial copy, by origin
+    a("elif [ \"$(cat '%s' 2>/dev/null)\" = 'moved:%s' ]; then" % (mark, orig))
+    a("  echo 'volume: %s relocation ABORTED — an earlier run stopped between the move and "
+      "the link: original at %s.relocated-*, copy at %s; finish by hand, then rm %s'"
+      % (base, orig, target, mark))
     a("elif [ ! -e '%s' ]; then" % orig)
     a("  echo 'volume: %s absent — skip'" % base)
-    a("elif [ -L '%s' ]; then" % target)
-    a("  echo 'volume: %s relocation REFUSED — %s is a symlink'" % (base, target))
+    a("elif [ -L '%s' ] || [ -L '%s' ]; then" % (target, mark))
+    a("  echo 'volume: %s relocation REFUSED — %s or its marker is a symlink'" % (base, target))
     a("elif [ -e '%s' ] && [ \"$(stat -c %%u '%s')\" != \"$(stat -c %%u '%s')\" ]; then"
       % (target, target, orig))
     a("  echo 'volume: %s relocation REFUSED — %s exists and belongs to another account'"
       % (base, target))
-    a("elif [ -n \"$(ls -A '%s' 2>/dev/null)\" ] && [ \"$(cat '%s' 2>/dev/null)\" != '%s' ]; then"
-      % (target, mark, orig))
+    a("elif [ -e '%s' ] && [ -n \"$(find '%s' -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null "
+      "|| echo unreadable)\" ] && [ \"$(cat '%s' 2>/dev/null)\" != '%s' ]; then"
+      % (target, target, mark, orig))
     a("  echo 'volume: %s relocation REFUSED — %s holds data that is not a copy of %s'"
       % (base, target, orig))
     a("else")
@@ -270,13 +278,14 @@ def render_generic_relocation(a, orig, target, base, guard_user=None):
     a("      echo \"volume: %s relocation ABORTED — a claude session of %s started "
       "during the copy (pgrep rc $_pg); original kept\"" % (base, guard_user))
     a("    else")
+    a("      printf 'moved:%%s' '%s' > '%s'" % (orig, mark))
     a("      mv '%s' '%s.relocated-'\"$_vol_date\"" % (orig, orig))
     a("      ln -sT '%s' '%s'" % (target, orig))
+    a("      rm -f '%s'" % mark)
     a("      echo 'volume: %s relocated -> %s'" % (base, target))
     a("      echo \"volume: %s original kept at %s.relocated-$_vol_date ($(du -sh -- "
       "'%s.relocated-'\"$_vol_date\" 2>/dev/null | cut -f1)) — still on the source "
       "disk: delete it after checking the relocated copy\"" % (base, orig, orig))
-    a("      rm -f '%s'" % mark)
     a("    fi")
     a("  fi")
     a("fi")
