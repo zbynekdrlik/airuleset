@@ -2792,7 +2792,7 @@ def execute_drain(status, home, planners, recheck_fn, do_action_fn,
 # The per-user planners (scratch/worktree/…) scope to $HOME. System-
 # level hoards (swapfiles, /var/log, other users' big dirs) are invisible.
 # This survey READS the existing root reporter's daily JSON (#841 —
-# ``/run/airuleset/disk-guard-root.json``, already ``du -sxb`` as root, no
+# ``/run/airuleset/disk-guard-root.json``, already ``du -sx -B1`` as root, no
 # permission holes, no timeout problem) + cheap stat calls for swapfiles +
 # top-level scandir for big files at ``/``.  It never runs expensive recursive
 # du/find in the watchdog's 60 s tick (Fable review HIGH-1, 2026-09-07).
@@ -2801,7 +2801,7 @@ _SURVEY_BIG_FILE_MIN = 300_000_000   # 300 MB — report files above this
 
 def _survey_root_report(report_read_fn=None):
     """(a) Read the #841 root reporter's daily JSON for system-level consumers.
-    The report already carries ``du -sxb`` sizes for ``/var/log``,
+    The report already carries ``du -sx -B1`` sizes for ``/var/log``,
     ``/var/cache/apt``, ``/var/lib/docker``, ``/tmp``, and gh-runner ``_work``.
     ``report_read_fn`` is injectable for testing (default reads the live
     report via ``disk_guard_root.read_root_report``)."""
