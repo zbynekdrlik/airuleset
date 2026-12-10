@@ -484,7 +484,7 @@ def extract_heredocs(cmd):
             body.append(lines[j])
             j += 1
         body_text = "\n".join(body)
-        owner = heredoc_owner_file(line)
+        owner = heredoc_owner_file(line, lines[i - 1] if i else "")
         if owner:
             file_bodies[owner] = body_text
         else:
