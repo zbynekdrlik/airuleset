@@ -59,10 +59,10 @@ class PrefixedHeredoc(TestCase):
         self.assertNotIn("does not exist yet", r.stderr)
         self.assertIn("no-scope-gate", r.stderr)
 
-    def test_last_cat_on_the_line_owns_the_heredoc(self):
+    def test_cd_then_assignment_then_cat(self):
         d = self._dir()
-        cmd = ("cat > %s/old.md < /dev/null; cat > %s/b.md <<'EOF'\n%s\nEOF\n"
-               "gh issue create -t 'two cats' -F %s/b.md" % (d, d, VALID, d))
+        cmd = ("cd %s && S=%s; cat > $S/b.md <<'EOF'\n%s\nEOF\n"
+               "gh issue create -t 'cd and var' -F $S/b.md" % (d, d, VALID))
         r = run(cmd)
         self.assertEqual(r.returncode, 0, r.stderr)
 
@@ -152,8 +152,8 @@ class HeredocOwner(TestCase):
 
     def test_cat_continued_from_a_conditional_line(self):
         d, f = self._stale()
-        cmd = ("false &&\ncat > %s <<'EOF'\n%s\nEOF\n"
-               "gh issue create -t 'continued' -F %s" % (f, VALID, f))
+        cmd = ("[ -f %s ] ||\ncat > %s <<'EOF'\n%s\nEOF\n"
+               "gh issue create -t 'continued' -F %s" % (f, f, VALID, f))
         r = run(cmd)
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("no-scope-gate", r.stderr)

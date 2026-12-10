@@ -62,7 +62,12 @@ class HeredocOwnerFile(TestCase):
                 self.assertIsNone(heredoc_owner_file(line))
 
     def test_previous_line_that_leaves_the_cat_conditional(self):
-        for prev in ("false &&", "x ||", "x |", "x \\", "if true; then", "while x; do",
+        # `X &&` + newline stays accepted: it is the batch recipe
+        # (`gh issue create … &&` / `cat > next.md <<EOF`, tests/test_scope_gate.py
+        # _multi_body_cmd) and the cat is skipped only when X fails.
+        self.assertEqual(heredoc_owner_file("cat > b.md <<EOF", "gh issue create -F a.md &&"),
+                         "b.md")
+        for prev in ("x ||", "x |", "x \\", "if true; then", "while x; do",
                      "else", "{", "("):
             with self.subTest(prev=prev):
                 self.assertIsNone(heredoc_owner_file("cat > b.md <<EOF", prev))
