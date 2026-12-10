@@ -19,6 +19,7 @@ OWNS = [
     ("S=\"${HOME}/x\" && cat > \"$S\"/b.md <<'EOF'", "\"$S\"/b.md"),
     ("cat > b.md 2>/dev/null <<EOF", "b.md"),
     ("cat > b.md </dev/null <<EOF", "b.md"),
+    ("cd ~/návrhy && cat > návrh-č1.md <<'EOF'", "návrh-č1.md"),
 ]
 NOT_OWNER = [
     "gh issue list --search 'a;b' --json number; cat > b.md <<'EOF'",
