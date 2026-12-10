@@ -81,6 +81,7 @@ def _stub_bin(d, *, isactive_fail="", docker_ps="", docker_root="", rsync_fail="
         os.chmod(p, 0o755)
 
     w("findmnt", "exit 0\n")  # always "mounted" so relocation proceeds
+    w("pgrep", "exit 1\n")    # #1393: no claude session, a ~/ entry may move
     w("mount", 'echo "mount $*" >> "%s"\nexit 0\n' % log)
     # rsync_fail: a substring; a matching rsync argv exits 23 (partial xfer)
     # AFTER logging — to model a copy that dies mid-relocation.
