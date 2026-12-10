@@ -196,7 +196,7 @@ class TestWrapperLive(_World):
 
     def setUp(self):
         super().setUp()
-        self.render(fbm.PYTHON_PATH, fbm.RRSYNC_PATH)
+        self.render(sys.executable, fbm.RRSYNC_PATH)      # the CI image's python is not /usr/bin's
         up = os.path.join(self.root, "david3", "uploads")
         with open(os.path.join(up, "a.txt"), "w") as f:
             f.write("backup me\n")
@@ -237,7 +237,7 @@ class TestWrapperLive(_World):
         """fleet-backup reads its `absent` state from rsync's own exit and text."""
         direct = os.path.join(self.td, "direct")
         write_exe(direct, 'shift\nSSH_ORIGINAL_COMMAND="$*" exec %s -I %s -ro %s/david3'
-                  % (fbm.PYTHON_PATH, fbm.RRSYNC_PATH, self.root))
+                  % (sys.executable, fbm.RRSYNC_PATH, self.root))
         shutil.rmtree(os.path.join(self.root, "david3", ".claude", "work-products"))
         r_old, found_old = self.pull("x:.claude/work-products/", rsh=direct)
         r_new, found_new = self.pull("x:david3/.claude/work-products/")
@@ -347,6 +347,13 @@ class TestAclCleanup(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.h, "newdir", "deeper", "n")).st_mode)
                          & 0o077, 0)
         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.h, "uploads")).st_mode) & 0o070, 0)
+
+    def test_a_tree_dir_without_our_default_is_still_walked(self):
+        """#1387 could not set its default on an immutable tree dir, but did
+        grant the files below it: the trees are walked in full."""
+        _setfacl("-k", os.path.join(self.h, "uploads", "sub"))
+        self.run_cleanup()
+        self.assertIsNone(_acl(os.path.join(self.h, "uploads", "sub", "p")))
 
     def test_a_narrowed_mask_is_never_widened(self):
         p = os.path.join(self.h, "uploads", "a")
@@ -496,7 +503,7 @@ def _push_world(td, passwd_line=None, sudo_l=None, old_script=False, cleanup_rc=
     log = os.path.join(td, "log")
     home = os.path.join(td, "fbhome")
     root = os.path.join(td, "home")
-    for u in ("david3", "miva1", "ghalarm", "simap1"):
+    for u in ("david3", "miva1", "ghalarm", "simap1", "sysacct"):
         os.makedirs(os.path.join(root, u, ".claude"))
         if u != "ghalarm" and marker:
             with open(os.path.join(root, u, ".claude", "airuleset-box-class"), "w") as f:
@@ -505,7 +512,7 @@ def _push_world(td, passwd_line=None, sudo_l=None, old_script=False, cleanup_rc=
     pw = os.path.join(td, "passwd")
     with open(pw, "w") as f:
         f.write("" if passwd_line == "" else (passwd_line or sig) + "\n")
-        for i, u in enumerate(("david3", "miva1", "ghalarm", "simap1")):
+        for i, u in enumerate(("david3", "miva1", "ghalarm", "simap1", "sysacct")):
             f.write("%s:x:%d:%d::%s/%s:/bin/bash\n" % (u, 1001 + i, 1001 + i, root, u))
     shadow = os.path.join(td, "shadow")
     with open(shadow, "w") as f:
@@ -515,8 +522,12 @@ def _push_world(td, passwd_line=None, sudo_l=None, old_script=False, cleanup_rc=
     write_exe(os.path.join(bindir, "useradd"), 'echo "useradd $*" >> %s; echo %r >> %s'
               % (log, sig, pw))
     write_exe(os.path.join(bindir, "passwd"), 'echo "$2 L 01/01/2026"')
-    write_exe(os.path.join(bindir, "id"), 'case "$1 $2" in "-u %s") echo 999 ;; "-u "*) echo 1001 ;;'
-              ' *) exec /usr/bin/id "$@" ;; esac' % FB)
+    write_exe(os.path.join(bindir, "id"), 'case "$1 $2" in "-u %s") echo 999 ;; "-u sysacct") echo 998 ;;'
+              ' "-u "*) echo 1001 ;; *) exec /usr/bin/id "$@" ;; esac' % FB)
+    # visudo: CI's container has no sudo package (installing it would flip every
+    # `sudo -n` probe in the suite); the rule's text is pinned instead, and the
+    # box runs the real `visudo -cf` before the install
+    write_exe(os.path.join(bindir, "visudo"), 'echo "visudo $*" >> %s; exit "${FBT_VISUDO_RC:-0}"' % log)
     for tool in ("usermod", "chage", "systemctl", "chown"):
         write_exe(os.path.join(bindir, tool), 'echo "%s $*" >> %s' % (tool, log))
     write_exe(os.path.join(bindir, "install"), 'echo "install $*" >> %s; mkdir -p "${@: -1}"' % log)
@@ -585,21 +596,30 @@ class TestPushLeg(unittest.TestCase):
             rule = f.read()
         self.assertIn('Defaults:%s env_keep += "SSH_ORIGINAL_COMMAND"\n' % FB, rule)
         self.assertIn("%s ALL=(david3,miva1) NOPASSWD: /bin/sh %s\n" % (FB, p["wrapper"]), rule)
-        r2 = subprocess.run(["visudo", "-cf", p["sudoers"]], capture_output=True, text=True)
-        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertEqual(rule.count("\n"), 3)
+        self.assertTrue([ln for ln in log if ln.startswith("visudo -cf ")])
         self.assertEqual(stat.S_IMODE(os.stat(p["sudoers"]).st_mode), 0o440)
         self.assertIn("cleanup -I -S %s/cleanup.py %s/home 999" % (self.td, self.td), log)
         self.assertIn("sudo rule for david3,miva1 account(s)", r.stdout)
         self.assertIn("probe ok", r.stdout)
         self.assertTrue(os.path.isdir(os.path.join(p["home"], "empty")))
 
+    def test_a_rule_visudo_refuses_is_never_installed(self):
+        script, env, p = _push_world(self.td)
+        r = _push(script, dict(env, FBT_VISUDO_RC="1"))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("failed visudo", r.stderr)
+        self.assertFalse(os.path.exists(p["sudoers"]))
+        self.assertEqual(os.listdir(os.path.dirname(p["sudoers"])), [])
+
     def test_paused_unmarked_and_odd_accounts_get_no_rule(self):
         script, env, p = _push_world(self.td)
         _push(script, env)
         with open(p["sudoers"]) as f:
             rule = f.read()
-        self.assertNotIn("simap1", rule)
-        self.assertNotIn("ghalarm", rule)
+        self.assertNotIn("simap1", rule)                       # paused (#851)
+        self.assertNotIn("ghalarm", rule)                      # no shared-stream marker
+        self.assertNotIn("sysacct", rule)                      # a system uid
 
     def test_no_pullable_account_means_no_rule(self):
         script, env, p = _push_world(self.td, marker=False,
@@ -611,13 +631,16 @@ class TestPushLeg(unittest.TestCase):
         self.assertFalse([ln for ln in _lines(p) if ln.startswith("rsync")])
 
     def test_any_other_sudo_rule_fails_the_leg(self):
-        for extra in ("    (ALL) NOPASSWD: ALL\n", "    (root) NOPASSWD: /bin/sh /tmp/x\n"):
+        for rules in ("    (david3, miva1) NOPASSWD: /bin/sh {w}\n    (ALL) NOPASSWD: ALL\n",
+                      "    (david3, miva1) NOPASSWD: /bin/sh {w}\n    (root) NOPASSWD: /bin/sh /tmp/x\n",
+                      "    (david3, miva1) NOPASSWD: ALL\n",
+                      "    (david3, miva1) NOPASSWD: /bin/sh /tmp/{w}\n"):
             with tempfile.TemporaryDirectory() as td:
                 script, env, p = _push_world(td, sudo_l=(
-                    "User %s may run the following commands on box:\n"
-                    "    (david3, miva1) NOPASSWD: /bin/sh %s\n%s" % (FB, os.path.join(td, "wrapper"), extra)))
+                    "User %s may run the following commands on box:\n" % FB
+                    + rules.format(w=os.path.join(td, "wrapper"))))
                 r = _push(script, env)
-                self.assertEqual(r.returncode, 1, extra)
+                self.assertEqual(r.returncode, 1, rules)
                 self.assertIn("must show exactly the wrapper rule", r.stderr)
                 self.assertTrue(os.path.exists(p["after"]), "a later guard step was skipped")
 
