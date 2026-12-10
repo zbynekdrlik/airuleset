@@ -145,7 +145,8 @@ class TestReviewRound1(unittest.TestCase):
 
         def serve():
             c, _ = srv.accept()
-            c.sendall(b"SS")          # split banner
+            c.sendall(b"SS")          # split banner: the client reads twice
+            threading.Event().wait(0.2)
             c.sendall(b"H-2.0-test\r\n")
             c.close()
             c2, _ = srv.accept()      # a silent peer
@@ -155,6 +156,25 @@ class TestReviewRound1(unittest.TestCase):
         self.assertTrue(hp._ssh_banner("127.0.0.1", port, 1.0).startswith(b"SSH-"))
         with self.assertRaises(OSError):
             hp._ssh_banner("127.0.0.1", port, 0.5)
+
+    # review round 2
+    def test_bad_down_samples_falls_back_to_two(self):
+        for bad in (-1, 0, "abc", True, None):
+            st = {}
+            probe = dict(DEV1, down_samples=bad)
+            self.run_once(raising(socket.timeout()), st, NOW, probe)
+            _, send = self.run_once(raising(socket.timeout()), st, NOW + 300, probe)
+            self.assertEqual(len(send.calls), 1, bad)
+
+    def test_local_error_on_one_path_is_unmeasurable(self):
+        def mixed(host, port, timeout):
+            if host.startswith("100."):
+                raise OSError(errno.ENETUNREACH, "Network is unreachable")
+            raise socket.timeout()
+        for k in range(5):
+            logs, send = self.run_once(mixed, {}, NOW + 300 * k)
+            self.assertIn("unmeasurable", logs[0])
+            self.assertEqual(send.calls, [])
 
     def test_job_budget_covers_the_probes(self):
         import watchdog
@@ -172,7 +192,9 @@ class TestSshDeclaration(unittest.TestCase):
                     {"name": "x", "ssh": "100.104.8.125:22", "url": "http://a/", "path": ".ai"},
                     {"name": "x", "ssh": None}, {"name": "x", "ssh": "100.104.8.125:0"},
                     {"name": "x", "ssh": "999.1.1.1:22"}, {"name": "x", "ssh": "1.2.3.4:22\n"},
-                    {"name": "x", "ssh": "1.2.3.4:22", "down_samples": 0}):
+                    {"name": "x", "ssh": "1.2.3.4:22", "down_samples": 0},
+                    {"name": "x", "ssh": "1.2.3.4:22,"},
+                    {"name": "x", "url": "http://a/", "path": ".ai", "down_samples": True}):
             self.assertTrue(cli_fleet.validate_health_probes([bad]), bad)
 
     def test_dev2_declares_the_dev1_probe(self):
