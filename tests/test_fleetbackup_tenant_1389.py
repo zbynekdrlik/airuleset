@@ -49,6 +49,8 @@ class _World(unittest.TestCase):
         td = self.td = self._td.name
         self.root = os.path.join(td, "home")
         self.empty = os.path.join(td, "empty")
+        self.accounts = os.path.join(td, "accounts")
+        os.makedirs(os.path.join(self.accounts, "david3"))
         os.makedirs(os.path.join(self.root, "david3", "uploads", "sub"))
         os.makedirs(os.path.join(self.root, "david3", ".claude", "work-products"))
         os.makedirs(self.empty)
@@ -70,7 +72,8 @@ class _World(unittest.TestCase):
     def render(self, python, rrsync):
         with open(self.wrapper, "w") as f:
             f.write(fbm.render_fleetbackup_rrsync_wrapper(
-                rrsync=rrsync, root=self.root, empty=self.empty, user=FB, self_path=self.wrapper,
+                rrsync=rrsync, root=self.root, empty=self.empty, accounts=self.accounts, user=FB,
+                self_path=self.wrapper,
                 python=python, sudo=self.sudo, idcmd=self.idcmd))
 
     def run_as(self, me, command):
@@ -128,12 +131,14 @@ class TestWrapperPhases(_World):
         os.symlink(os.path.join(d, "real-claude"), os.path.join(d, ".claude"))
         self.assert_refused("%s . david3/.claude/work-products/" % PULL, me="david3")
 
-    def test_the_account_listing_runs_as_fleetbackup_at_the_root(self):
+    def test_the_account_listing_runs_as_fleetbackup_on_the_names_only(self):
+        """Review round 1 🔴: served from /home, `--list-only` with `-r` or
+        `-M--list-only` transferred every file fleetbackup's uid could read."""
         for path in ("./", "."):
             r, log = self.run_as(FB, "%s . %s" % (LIST, path))
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(log, ["py -I %s -ro %s :: %s . %s :: home=unset me=unset"
-                                   % (fbm.RRSYNC_PATH, self.root, LIST, path)])
+                                   % (fbm.RRSYNC_PATH, self.accounts, LIST, path)])
         self.assert_refused("%s . ./" % LIST, me="david3")
 
     def test_the_account_listing_is_only_that(self):
@@ -156,14 +161,21 @@ class TestWrapperPhases(_World):
                      "-u/uploads/", "u//uploads/"):
             self.assert_refused("%s . %s" % (PULL, path))
 
-    def test_the_refused_options_are_exactly_these(self):
-        self.assertEqual(set(fbm.FLEETBACKUP_REFUSED_OPTIONS),
-                         {"--files-from", "--copy-unsafe-links", "--copy-links",
-                          "--copy-dirlinks", "--keep-dirlinks"})
+    def test_only_the_allowed_long_options(self):
+        """Review round 1: rrsync -ro passes `--only-write-batch=<any path>` (a
+        write as whoever runs it), so long options are an allow-list."""
+        self.assertEqual(set(fbm.FLEETBACKUP_ALLOWED_LONG_OPTIONS),
+                         {"--list-only", "--ignore-errors", "--safe-links", "--numeric-ids"})
         for opt in ("--files-from=-", "--files-from", "--copy-unsafe-links", "--copy-links",
-                    "--copy-dirlinks", "--keep-dirlinks"):
+                    "--copy-dirlinks", "--keep-dirlinks", "--only-write-batch=/tmp/x",
+                    "--write-batch=x", "--read-batch=x", "--log-file=x", "--temp-dir=x",
+                    "--include-from=x", "--filter=x", "--munge-links", "--ignore-errors=x",
+                    "--safe-linksX", "--remove-source-files", "--server", "--sender"):
             self.assert_refused("%s %s . david3/uploads/" % (PULL, opt))
             self.assert_refused("%s %s . david3/uploads/" % (PULL, opt), me="david3")
+        consumer = "rsync --server --sender -ltre.iLsfxCIvu --ignore-errors --safe-links . david3/uploads/"
+        r, log = self.run_as("david3", consumer)                    # fleet-backup's own call
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_a_byte_only_rrsync_splits_on_is_refused(self):
         for sep in ("\x0b", "\x0c", "\r", "\x1c", "\x1d", "\x1e", "\x1f", "\t", "\n",
@@ -197,6 +209,9 @@ class TestWrapperLive(_World):
     def setUp(self):
         super().setUp()
         self.render(sys.executable, fbm.RRSYNC_PATH)      # the CI image's python is not /usr/bin's
+        os.makedirs(os.path.join(self.root, "bob", "uploads"))
+        with open(os.path.join(self.root, "bob", "uploads", "w.txt"), "w") as f:
+            f.write("world-readable\n")
         up = os.path.join(self.root, "david3", "uploads")
         with open(os.path.join(up, "a.txt"), "w") as f:
             f.write("backup me\n")
@@ -263,7 +278,19 @@ class TestWrapperLive(_World):
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         names = [ln.split(None, 4)[4] for ln in r.stdout.splitlines() if ln.startswith("d")]
-        self.assertIn("david3", names)
+        self.assertEqual(names, [".", "david3"])
+
+    def test_the_listing_never_transfers_a_file(self):
+        for args in (["-r", "-M--list-only", "x:./"], ["-r", "--list-only", "x:./"]):
+            r, found = self.pull(*args)
+            self.assertEqual(found, {}, args)
+
+    def test_no_batch_file_is_ever_written(self):
+        target = os.path.join(self.td, "batch")
+        for src in ("x:david3/uploads/", "x:./"):
+            r, _found = self.pull("-M--only-write-batch=%s" % target, src)
+            self.assertNotEqual(r.returncode, 0, src)
+            self.assertFalse(os.path.exists(target), src)
 
 
 def _setfacl(*args):
@@ -315,9 +342,9 @@ class TestAclCleanup(unittest.TestCase):
         with open(os.path.join(self.h, "newdir", "deeper", "n"), "w") as f:
             f.write("n")
 
-    def run_cleanup(self, uid=NOBODY):
+    def run_cleanup(self, uid=NOBODY, **kw):
         out = io.StringIO()
-        rc = acl.Cleanup(uid, out=out).run(self.root)
+        rc = acl.Cleanup(uid, out=out, **kw).run(self.root)
         return rc, out.getvalue()
 
     def test_every_entry_naming_fleetbackup_is_gone(self):
@@ -329,7 +356,7 @@ class TestAclCleanup(unittest.TestCase):
                 for default in (False, True):
                     entries = _acl(p, default) or []
                     self.assertNotIn(NOBODY, [i for t, _p, i in entries if t == acl.USER], p)
-        self.assertRegex(out, r"cleaned=\d+ left=0 skipped=0 errors=0")
+        self.assertRegex(out, r"cleaned=\d+ left=0 skipped=0 errors=0 pending=0")
 
     def test_acls_collapse_back_to_mode_bits_never_wider(self):
         self.run_cleanup()
@@ -339,9 +366,15 @@ class TestAclCleanup(unittest.TestCase):
             self.assertIsNone(_acl(p), rel)
             self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), mode, rel)
         for rel in ("", ".claude", "uploads", "newdir", "newdir/deeper"):
-            p = os.path.join(self.h, rel)
-            self.assertIsNone(_acl(p), rel)
-            self.assertIsNone(_acl(p, default=True), rel)
+            self.assertIsNone(_acl(os.path.join(self.h, rel)), rel)
+        for rel in ("", ".claude"):                    # #1387 created these defaults: gone
+            self.assertIsNone(_acl(os.path.join(self.h, rel), default=True), rel)
+        for rel in ("uploads", "newdir", "newdir/deeper"):
+            # review round 1: elsewhere the base entries stay (a tenant may have
+            # set them since); only ours and the mask go, nothing widens
+            default = _acl(os.path.join(self.h, rel), default=True)
+            self.assertEqual([t for t, _p, _i in default], [1, acl.GROUP_OBJ, 0x20], rel)
+            self.assertEqual([p for t, p, _i in default if t != 1], [0, 0], rel)
         # the closed default had stripped group/other from what was born under it:
         # never re-opened (unknowable, the restrictive state stays)
         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.h, "newdir", "deeper", "n")).st_mode)
@@ -431,7 +464,7 @@ class TestAclCleanup(unittest.TestCase):
         self.run_cleanup()
         rc, out = self.run_cleanup()
         self.assertEqual(rc, 0)
-        self.assertIn("cleaned=0 left=0 skipped=0 errors=0", out)
+        self.assertIn("cleaned=0 left=0 skipped=0 errors=0 pending=0", out)
 
     def test_the_root_listing_and_other_entries(self):
         other = os.path.join(self.root, "ghalarm")                   # fb_foreign_homes' deny
@@ -466,14 +499,110 @@ class TestAclCleanup(unittest.TestCase):
         self.assertIn(NOBODY, [i for _t, _p, i in _acl(side)])
 
     def test_the_script_runs_standalone(self):
-        r = subprocess.run([sys.executable, "-I", "-S", acl.__file__, self.root, str(NOBODY)],
+        state = os.path.join(self._td.name, "state")
+        os.makedirs(state)
+        r = subprocess.run([sys.executable, "-I", "-S", acl.__file__, self.root, str(NOBODY), state, "30"],
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertRegex(r.stdout, r"fleetbackup-acl-cleanup: cleaned=[1-9]\d* left=0")
         self.assertIsNone(_acl(self.h))
-        r = subprocess.run([sys.executable, "-I", "-S", acl.__file__, self.root, "0"],
-                           capture_output=True, text=True, timeout=60)
-        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(os.listdir(state), ["david3"])
+        for bad in ([self.root, "0", state, "30"], [self.root, str(NOBODY)]):
+            r = subprocess.run([sys.executable, "-I", "-S", acl.__file__, *bad],
+                               capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(r.returncode, 0, bad)
+
+    def test_a_finished_home_is_never_walked_again(self):
+        state = os.path.join(self._td.name, "state")
+        os.makedirs(state)
+        self.run_cleanup(state=state, budget=30)
+        self.assertEqual(os.listdir(state), ["david3"])
+        _setfacl("-m", "u:nobody:r--", os.path.join(self.h, "uploads", "a"))
+        rc, out = self.run_cleanup(state=state, budget=30)
+        self.assertIn("cleaned=0 ", out)
+        self.assertIn(NOBODY, [i for _t, _p, i in _acl(os.path.join(self.h, "uploads", "a"))])
+
+    def test_every_home_gets_its_share_of_the_budget(self):
+        """Review round 1: one tenant's huge (or growing) tree starved every home
+        sorted after it, run after run."""
+        other = os.path.join(self.root, "zzz")
+        os.makedirs(other)
+        _setfacl("-m", "u:nobody:--x", other)
+        state = os.path.join(self._td.name, "state")
+        os.makedirs(state)
+        ticks = iter(range(0, 10 ** 6))
+
+        def clock():                     # david3's walk costs one tick per inode visit
+            return next(ticks)
+        rc, out = self.run_cleanup(state=state, budget=20, clock=clock)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("pending=1", out)
+        self.assertNotIn("david3", os.listdir(state))
+        self.assertIsNone(_acl(other))
+        self.assertEqual(os.listdir(state), ["zzz"])
+        self.assertIsNone(_acl(self.h))          # the home's own entry went first anyway
+
+    def test_a_walk_stops_at_the_depth_cap_and_keeps_the_inheritance(self):
+        d = os.path.join(self.h, "newdir")
+        for _ in range(acl.MAX_DEPTH + 3):
+            d = os.path.join(d, "d")
+            os.mkdir(d)
+        state = os.path.join(self._td.name, "state")
+        os.makedirs(state)
+        rc, out = self.run_cleanup(state=state, budget=30)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("deeper than %d" % acl.MAX_DEPTH, out)
+        self.assertEqual(os.listdir(state), [])                       # retried next push
+        self.assertIn(NOBODY, [i for _t, _p, i in _acl(os.path.join(self.h, "newdir"), default=True)])
+        self.assertIsNone(_acl(os.path.join(self.h, "uploads", "a")))
+
+    def test_another_filesystem_is_never_entered(self):
+        real = os.stat
+        mnt = os.path.join(self.h, "uploads", "sub")
+
+        def other_dev(path, *a, **kw):
+            st = real(path, *a, **kw)
+            if path == "sub" and kw.get("dir_fd") is not None:
+                return type("S", (), {"st_mode": st.st_mode, "st_dev": st.st_dev + 1,
+                                      "st_ino": st.st_ino})()
+            return st
+        with mock.patch.object(acl.os, "stat", other_dev):
+            self.run_cleanup()
+        self.assertIn(NOBODY, [i for _t, _p, i in _acl(mnt)])
+        self.assertIn(NOBODY, [i for _t, _p, i in _acl(os.path.join(mnt, "p"))])
+
+    def test_a_path_swapped_for_a_symlink_is_never_followed(self):
+        outside = os.path.join(self._td.name, "victim")
+        with open(outside, "w") as f:
+            f.write("v")
+        _setfacl("-m", "u:nobody:r--", outside)
+        a = os.path.join(self.h, "uploads", "a")
+        real_open = acl.os.open
+
+        def swapping_open(name, flags, *args, **kw):
+            if name == "a":
+                os.rename(a, a + ".old")
+                os.symlink(outside, a)
+            return real_open(name, flags, *args, **kw)
+        with mock.patch.object(acl.os, "open", swapping_open):
+            self.run_cleanup()
+        self.assertIn(NOBODY, [i for _t, _p, i in _acl(outside)])
+
+    def test_an_inode_that_vanished_is_not_an_error(self):
+        def gone(path, *a, **kw):
+            raise FileNotFoundError(errno.ENOENT, "No such file or directory")
+        with mock.patch.object(acl.os, "setxattr", gone), mock.patch.object(acl.os, "removexattr", gone):
+            rc, out = self.run_cleanup()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("errors=0", out)
+
+    def test_a_long_path_is_cut_in_the_log(self):
+        d = os.path.join(self.h, "uploads", "x" * 250)
+        os.mkdir(d)
+        _setfacl("-m", "u:nobody:r-x", d)
+        with mock.patch.object(acl.os, "setxattr", side_effect=PermissionError(errno.EPERM, "x")):
+            rc, out = self.run_cleanup()
+        self.assertTrue(all(len(ln) < 400 for ln in out.splitlines()), out)
 
 
 class TestAclFormat(unittest.TestCase):
@@ -489,10 +618,12 @@ class TestAclFormat(unittest.TestCase):
         self.assertIsNone(acl.without_fb(base, 99, False))
         self.assertEqual(acl.without_fb(ours, 99, False),
                          [(1, 7, 0xFFFFFFFF), (acl.GROUP_OBJ, 1, 0xFFFFFFFF), (0x20, 5, 0xFFFFFFFF)])
-        self.assertEqual(acl.without_fb(ours, 99, True), [])
+        self.assertEqual(acl.without_fb(ours, 99, True, whole=True), [])
+        self.assertEqual(acl.without_fb(ours, 99, True),              # base entries kept
+                         [(1, 7, 0xFFFFFFFF), (acl.GROUP_OBJ, 5, 0xFFFFFFFF), (0x20, 5, 0xFFFFFFFF)])
         foreign = ours[:2] + [(acl.USER, 4, 7)] + ours[2:]
         self.assertEqual(acl.without_fb(foreign, 99, False), [e for e in foreign if e[2] != 99])
-        self.assertEqual(acl.without_fb(foreign, 99, True), [e for e in foreign if e[2] != 99])
+        self.assertEqual(acl.without_fb(foreign, 99, True, whole=True), [e for e in foreign if e[2] != 99])
 
 
 def _push_world(td, passwd_line=None, sudo_l=None, old_script=False, cleanup_rc=0,
@@ -528,7 +659,9 @@ def _push_world(td, passwd_line=None, sudo_l=None, old_script=False, cleanup_rc=
     # `sudo -n` probe in the suite); the rule's text is pinned instead, and the
     # box runs the real `visudo -cf` before the install
     write_exe(os.path.join(bindir, "visudo"), 'echo "visudo $*" >> %s; exit "${FBT_VISUDO_RC:-0}"' % log)
-    for tool in ("usermod", "chage", "systemctl", "chown"):
+    write_exe(os.path.join(bindir, "systemctl"), 'echo "systemctl $*" >> %s\n'
+              '[ "$1" != show ] || echo "${FBT_ACTIVE:-inactive}"' % log)
+    for tool in ("usermod", "chage", "chown"):
         write_exe(os.path.join(bindir, tool), 'echo "%s $*" >> %s' % (tool, log))
     write_exe(os.path.join(bindir, "install"), 'echo "install $*" >> %s; mkdir -p "${@: -1}"' % log)
     write_exe(os.path.join(bindir, "stat"), 'if [ "$1 $2" = "-L -c" ]; then echo "root -rwxr-xr-x"; '
@@ -599,7 +732,10 @@ class TestPushLeg(unittest.TestCase):
         self.assertEqual(rule.count("\n"), 3)
         self.assertTrue([ln for ln in log if ln.startswith("visudo -cf ")])
         self.assertEqual(stat.S_IMODE(os.stat(p["sudoers"]).st_mode), 0o440)
-        self.assertIn("cleanup -I -S %s/cleanup.py %s/home 999" % (self.td, self.td), log)
+        self.assertIn("cleanup -I -S %s/cleanup.py %s/home 999 %s/acl-cleaned %d"
+                      % (self.td, self.td, p["home"], fbm.FLEETBACKUP_CLEANUP_BUDGET_S), log)
+        self.assertEqual(sorted(os.listdir(os.path.join(p["home"], "accounts"))), ["david3", "miva1"])
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.join(p["home"], "acl-cleaned")).st_mode), 0o700)
         self.assertIn("sudo rule for david3,miva1 account(s)", r.stdout)
         self.assertIn("probe ok", r.stdout)
         self.assertTrue(os.path.isdir(os.path.join(p["home"], "empty")))
@@ -620,6 +756,19 @@ class TestPushLeg(unittest.TestCase):
         self.assertNotIn("simap1", rule)                       # paused (#851)
         self.assertNotIn("ghalarm", rule)                      # no shared-stream marker
         self.assertNotIn("sysacct", rule)                      # a system uid
+
+    def test_the_account_list_follows_the_rule(self):
+        script, env, p = _push_world(self.td)
+        os.makedirs(os.path.join(p["home"], "accounts", "gone"))
+        r = _push(script, env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(sorted(os.listdir(os.path.join(p["home"], "accounts"))), ["david3", "miva1"])
+        with open(os.path.join(p["home"], "accounts", "david3", "planted"), "w") as f:
+            f.write("x")                                       # never served: refuse, never delete
+        os.rename(os.path.join(p["home"], "accounts", "david3"), os.path.join(p["home"], "accounts", "old"))
+        r = _push(script, env)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertTrue(os.path.exists(os.path.join(p["home"], "accounts", "old", "planted")))
 
     def test_no_pullable_account_means_no_rule(self):
         script, env, p = _push_world(self.td, marker=False,
@@ -648,7 +797,7 @@ class TestPushLeg(unittest.TestCase):
         script, env, p = _push_world(self.td, old_script=True)
         os.makedirs(p["home"])
         open(os.path.join(p["home"], ".airuleset-withdrawn"), "w").close()
-        r = _push(script, env)
+        r = _push(script, dict(env, FBT_ACTIVE="activating"))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         log = _lines(p)
         self.assertIn("systemctl stop %s" % fbm.FLEETBACKUP_OLD_UNIT, log)
@@ -657,6 +806,13 @@ class TestPushLeg(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(p["home"], ".airuleset-withdrawn")))
         r = _push(script, env)                                 # the next push: nothing to retire
         self.assertEqual(_lines(p).count("systemctl stop %s" % fbm.FLEETBACKUP_OLD_UNIT), 1)
+
+    def test_an_idle_quota_unit_is_never_stopped(self):
+        script, env, p = _push_world(self.td, old_script=True)
+        r = _push(script, env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("systemctl stop %s" % fbm.FLEETBACKUP_OLD_UNIT, _lines(p))
+        self.assertFalse(os.path.exists(p["old"]))
 
     def test_an_admin_expiry_is_never_lifted(self):
         script, env, p = _push_world(self.td)
@@ -675,7 +831,7 @@ class TestPushLeg(unittest.TestCase):
         script, env, p = _push_world(self.td, cleanup_rc=124)
         r = _push(script, env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("resumes at the next push", r.stderr)
+        self.assertIn("the next push walks the unfinished homes", r.stderr)
         with tempfile.TemporaryDirectory() as td:
             script, env, p = _push_world(td, cleanup_rc=1)
             r = _push(script, env)
@@ -733,6 +889,8 @@ class TestWiring(unittest.TestCase):
         self.assertIn("exec /usr/bin/sudo -n -u \"$acct\" /bin/sh /usr/local/lib/airuleset/fleetbackup-rrsync\n", w)
         self.assertIn("/usr/bin/python3 -I /usr/bin/rrsync -ro \"$r\"\n", w)
         self.assertIn("r=/var/lib/fleetbackup/empty", w)
+        self.assertIn("-I /usr/bin/rrsync -ro /var/lib/fleetbackup/accounts\n", w)
+        self.assertNotIn("-ro /home\n", w)
         self.assertIn("me=$(/usr/bin/id -un)", w)
         self.assertEqual(fbm.authorized_key_line(), 'from="100.104.8.125",restrict,command="/bin/sh '
                          '/usr/local/lib/airuleset/fleetbackup-rrsync" ssh-ed25519 '
@@ -741,6 +899,8 @@ class TestWiring(unittest.TestCase):
         leg = fbm.render_fleetbackup_push_block(paused=("simap1",))
         self.assertIn("NOPASSWD: /bin/sh /usr/local/lib/airuleset/fleetbackup-rrsync", leg)
         self.assertIn('case " "simap1" " in', leg)
+        self.assertIn("for P in /usr/local/lib/airuleset/fleetbackup-rrsync /usr/bin/rrsync "
+                      "/usr/local/lib/airuleset/fleetbackup-acl-cleanup.py; do", leg)
 
     def test_the_quota_units_no_longer_carry_fleetbackup(self):
         for text in (crg.render_quota_ceiling_script(), crg.render_quota_ceiling_service(),
