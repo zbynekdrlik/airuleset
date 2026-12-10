@@ -53,7 +53,7 @@ while IFS= read -r _l; do
     break
 done <<< "$MSG"
 if [ "$IS_REPORT" = "1" ]; then
-    BG_RUNNING=$(jq -r '[.background_tasks[]? | select(.status == "running")] | length' <<< "$INPUT" 2>/dev/null || echo 1)
+    BG_RUNNING=$(jq -r 'if (.background_tasks | type) == "array" then [.background_tasks[] | select(.status == "running")] | length else 1 end' <<< "$INPUT" 2>/dev/null || echo 1)
     [ "${BG_RUNNING:-1}" = "0" ] || IS_REPORT=0
 fi
 
