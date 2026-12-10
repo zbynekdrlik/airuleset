@@ -11,6 +11,7 @@ import errno
 import io
 import os
 import pwd
+import re
 import shutil
 import stat
 import subprocess
@@ -22,6 +23,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import cli_fleetbackup_acl_cleanup as acl  # noqa: E402
+import cli_fleetbackup_confine as confine  # noqa: E402
 import cli_resource_guards as crg  # noqa: E402
 import cli_resource_guards_fleetbackup as fbm  # noqa: E402
 import cli_resource_guards_quota as crgq  # noqa: E402
@@ -30,7 +32,9 @@ PULL = "rsync --server --sender -logDtpre.iLsfxCIvu"
 LIST = "rsync --server --sender -de.LsfxCIvu --list-only"
 FB = "fbt"                                   # the fleetbackup name inside a stub world
 NOBODY = pwd.getpwnam("nobody").pw_uid
-HAVE_SETFACL = shutil.which("setfacl") is not None
+CONFINE = confine.__file__
+# fleet-backup's own classes (zbynekdrlik/fleet-backup src/fleetbackup/pull.py)
+FB_MISSING = re.compile(r'(?:change_dir|link_stat) "[^"]*" failed: No such file or directory \(2\)')
 
 
 def write_exe(path, body):
@@ -74,7 +78,7 @@ class _World(unittest.TestCase):
             f.write(fbm.render_fleetbackup_rrsync_wrapper(
                 rrsync=rrsync, root=self.root, empty=self.empty, accounts=self.accounts, user=FB,
                 self_path=self.wrapper,
-                python=python, sudo=self.sudo, idcmd=self.idcmd))
+                python=python, sudo=self.sudo, idcmd=self.idcmd, confine=CONFINE))
 
     def run_as(self, me, command):
         if os.path.exists(self.log):
@@ -108,15 +112,17 @@ class TestWrapperPhases(_World):
                 ("david3/.claude/work-products/a/b", ".claude/work-products", "./a/b")):
             r, log = self.run_as("david3", "%s --numeric-ids . %s" % (PULL, path))
             self.assertEqual(r.returncode, 0, (path, r.stderr))
-            self.assertEqual(log, ["py -I %s -ro %s/david3/%s :: %s --numeric-ids . %s :: home=unset me=unset"
-                                   % (fbm.RRSYNC_PATH, self.root, root, PULL, rel)], path)
+            self.assertEqual(log, ["py -I -S %s %s/david3/%s -- %s -I %s -ro %s/david3/%s :: "
+                                   "%s --numeric-ids . %s :: home=unset me=unset"
+                                   % (CONFINE, self.root, root, self.python, fbm.RRSYNC_PATH,
+                                      self.root, root, PULL, rel)], path)
 
     def test_a_missing_tree_is_served_from_the_empty_root_with_its_path(self):
         shutil.rmtree(os.path.join(self.root, "david3", "uploads"))
         r, log = self.run_as("david3", "%s . david3/uploads/" % PULL)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(log, ["py -I %s -ro %s :: %s . uploads/ :: home=unset me=unset"
-                               % (fbm.RRSYNC_PATH, self.empty, PULL)])
+        self.assertEqual(log, ["py -I -S %s %s -- %s -I %s -ro %s :: %s . uploads/ :: home=unset me=unset"
+                               % (CONFINE, self.empty, self.python, fbm.RRSYNC_PATH, self.empty, PULL)])
 
     def test_phase_two_runs_only_as_the_named_account(self):
         self.assert_refused("%s . david3/uploads/" % PULL, me="david4")
@@ -124,12 +130,14 @@ class TestWrapperPhases(_World):
 
     def test_a_symlinked_tree_or_claude_is_refused(self):
         d = os.path.join(self.root, "david3")
-        shutil.rmtree(os.path.join(d, "uploads"))
-        os.symlink(d, os.path.join(d, "uploads"))                # the whole home as a "tree"
-        self.assert_refused("%s . david3/uploads/" % PULL, me="david3")
         os.rename(os.path.join(d, ".claude"), os.path.join(d, "real-claude"))
         os.symlink(os.path.join(d, "real-claude"), os.path.join(d, ".claude"))
         self.assert_refused("%s . david3/.claude/work-products/" % PULL, me="david3")
+        r, log = self.run_as("david3", "%s . david3/uploads/" % PULL)    # not on its path
+        self.assertEqual(r.returncode, 0, r.stderr)
+        shutil.rmtree(os.path.join(d, "uploads"))
+        os.symlink(d, os.path.join(d, "uploads"))                # the whole home as a "tree"
+        self.assert_refused("%s . david3/uploads/" % PULL, me="david3")
 
     def test_the_account_listing_runs_as_fleetbackup_on_the_names_only(self):
         """Review round 1 🔴: served from /home, `--list-only` with `-r` or
@@ -256,8 +264,15 @@ class TestWrapperLive(_World):
         shutil.rmtree(os.path.join(self.root, "david3", ".claude", "work-products"))
         r_old, found_old = self.pull("x:.claude/work-products/", rsh=direct)
         r_new, found_new = self.pull("x:david3/.claude/work-products/")
+
+        def absent(r):            # fleet-backup's `absent`: rc 23, only "No such file" errors
+            errors = [ln for ln in r.stderr.splitlines()
+                      if ln.startswith("rsync") and not ln.startswith("rsync error:")
+                      and "Broken pipe" not in ln]
+            return r.returncode == 23 and bool(errors) and all(FB_MISSING.search(ln) for ln in errors)
         self.assertNotEqual(r_new.returncode, 0)
         self.assertEqual(r_new.returncode, r_old.returncode, (r_old.stderr, r_new.stderr))
+        self.assertEqual(absent(r_new), absent(r_old), (r_old.stderr, r_new.stderr))
         self.assertEqual(found_new, found_old)
 
     def test_a_planted_symlink_never_serves_its_target(self):
@@ -285,6 +300,28 @@ class TestWrapperLive(_World):
             r, found = self.pull(*args)
             self.assertEqual(found, {}, args)
 
+    def test_a_filter_rule_never_reads_beyond_the_tree(self):
+        """Review round 2 🔴: filter rules travel inside the rsync protocol; a
+        per-dir merge rule made the account-side sender open (and on 3.2.7
+        echo) a file outside the tree. The Landlock domain refuses the open."""
+        claude = os.path.join(self.root, "david3", ".claude")
+        with open(os.path.join(claude, ".credentials.json"), "w") as f:
+            f.write("CRED-SENTINEL-1389\n")
+        with open(os.path.join(self.root, "david3", ".netrc"), "w") as f:
+            f.write("NETRC-SENTINEL-1389\n")
+        for rule, src in ((": ../.credentials.json", "x:david3/.claude/work-products/"),
+                          (": ../.netrc", "x:david3/uploads/"),
+                          ("merge %s/david3/.netrc" % self.root, "x:david3/uploads/")):
+            r = subprocess.run(["rsync", "-r", "--list-only", "--filter=%s" % rule, "-e", self.ssh, src],
+                               capture_output=True, text=True, timeout=60)
+            both = r.stdout + r.stderr
+            self.assertNotIn("SENTINEL", both, (rule, both))
+
+    def test_the_sender_writes_nothing(self):
+        r, _found = self.pull("-M--only-write-batch=%s" % os.path.join(self.root, "david3", "uploads", "b"),
+                              "x:david3/uploads/")
+        self.assertFalse(os.path.exists(os.path.join(self.root, "david3", "uploads", "b")))
+
     def test_no_batch_file_is_ever_written(self):
         target = os.path.join(self.td, "batch")
         for src in ("x:david3/uploads/", "x:./"):
@@ -307,7 +344,6 @@ def _acl(path, default=False):
         raise
 
 
-@unittest.skipUnless(HAVE_SETFACL, "setfacl (the acl package) builds the #1387 fixtures")
 class TestAclCleanup(unittest.TestCase):
     """What #1387's renderer wrote, rebuilt with the same setfacl calls, then
     removed; `nobody` stands in for fleetbackup."""
@@ -387,6 +423,14 @@ class TestAclCleanup(unittest.TestCase):
         _setfacl("-k", os.path.join(self.h, "uploads", "sub"))
         self.run_cleanup()
         self.assertIsNone(_acl(os.path.join(self.h, "uploads", "sub", "p")))
+
+    def test_a_home_default_the_tenant_changed_keeps_its_base(self):
+        """Review round 2: the whole default goes only in #1387's exact shape;
+        a tenant that opened it since keeps its own base entries."""
+        _setfacl("-d", "-m", "o::r-x", self.h)
+        self.run_cleanup()
+        default = _acl(self.h, default=True)
+        self.assertEqual([(t, p) for t, p, _i in default if t != 1], [(acl.GROUP_OBJ, 0), (acl.OTHER, 5)])
 
     def test_a_narrowed_mask_is_never_widened(self):
         p = os.path.join(self.h, "uploads", "a")
@@ -540,7 +584,8 @@ class TestAclCleanup(unittest.TestCase):
         self.assertNotIn("david3", os.listdir(state))
         self.assertIsNone(_acl(other))
         self.assertEqual(os.listdir(state), ["zzz"])
-        self.assertIsNone(_acl(self.h))          # the home's own entry went first anyway
+        self.assertIsNone(_acl(self.h))          # the home's own entries go first anyway
+        self.assertIsNone(_acl(self.h, default=True))
 
     def test_a_walk_stops_at_the_depth_cap_and_keeps_the_inheritance(self):
         d = os.path.join(self.h, "newdir")
@@ -618,7 +663,11 @@ class TestAclFormat(unittest.TestCase):
         self.assertIsNone(acl.without_fb(base, 99, False))
         self.assertEqual(acl.without_fb(ours, 99, False),
                          [(1, 7, 0xFFFFFFFF), (acl.GROUP_OBJ, 1, 0xFFFFFFFF), (0x20, 5, 0xFFFFFFFF)])
-        self.assertEqual(acl.without_fb(ours, 99, True, whole=True), [])
+        self.assertEqual(acl.without_fb(ours, 99, True, whole=True),     # group:: r-x: not #1387's
+                         [(1, 7, 0xFFFFFFFF), (acl.GROUP_OBJ, 5, 0xFFFFFFFF), (0x20, 5, 0xFFFFFFFF)])
+        closed = [(1, 7, 0xFFFFFFFF), (acl.USER, 0, 99), (acl.GROUP_OBJ, 0, 0xFFFFFFFF),
+                  (acl.MASK, 0, 0xFFFFFFFF), (0x20, 0, 0xFFFFFFFF)]
+        self.assertEqual(acl.without_fb(closed, 99, True, whole=True), [])
         self.assertEqual(acl.without_fb(ours, 99, True),              # base entries kept
                          [(1, 7, 0xFFFFFFFF), (acl.GROUP_OBJ, 5, 0xFFFFFFFF), (0x20, 5, 0xFFFFFFFF)])
         foreign = ours[:2] + [(acl.USER, 4, 7)] + ours[2:]
@@ -626,8 +675,54 @@ class TestAclFormat(unittest.TestCase):
         self.assertEqual(acl.without_fb(foreign, 99, True, whole=True), [e for e in foreign if e[2] != 99])
 
 
+class TestConfine(unittest.TestCase):
+    """The Landlock domain the account-side sender runs in (real kernel)."""
+
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory()
+        self.addCleanup(self._td.cleanup)
+        self.tree = os.path.join(self._td.name, "tree")
+        os.makedirs(self.tree)
+        with open(os.path.join(self.tree, "in"), "w") as f:
+            f.write("IN\n")
+        with open(os.path.join(self._td.name, "out"), "w") as f:
+            f.write("OUT\n")
+
+    def run_confined(self, tree, script):
+        return subprocess.run([sys.executable, "-I", "-S", CONFINE, tree, "--", "/bin/sh", "-c", script],
+                              cwd=self.tree, capture_output=True, text=True, timeout=60)
+
+    def test_only_the_tree_is_readable_and_nothing_writable(self):
+        r = self.run_confined(self.tree, "cat in; cat ../out; ls ..; echo x > new; echo rc=$?")
+        self.assertIn("IN", r.stdout)
+        self.assertNotIn("OUT\n", r.stdout)
+        self.assertIn("out\n", r.stdout)             # names may be listed, never opened
+        self.assertFalse(os.path.exists(os.path.join(self.tree, "new")))
+        self.assertIn("rc=", r.stdout)
+
+    def test_a_symlinked_tree_is_refused(self):
+        link = os.path.join(self._td.name, "link")
+        os.symlink(self.tree, link)
+        r = self.run_confined(link, "cat in")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("refused", r.stderr)
+
+    def test_no_landlock_refuses(self):
+        def unavailable(libc, *args):
+            raise confine.Refused("Function not implemented")
+        with mock.patch.object(confine, "_call", unavailable):
+            with self.assertRaises(confine.Refused):
+                confine.confine(self.tree)
+        self.assertEqual(confine.main(["x", self.tree]), 64)
+
+    def test_every_known_right_is_handled(self):
+        self.assertEqual(confine.handled_rights(1), (1 << 13) - 1)
+        self.assertEqual(confine.handled_rights(3), (1 << 15) - 1)
+        self.assertEqual(confine.handled_rights(5), (1 << 16) - 1)
+
+
 def _push_world(td, passwd_line=None, sudo_l=None, old_script=False, cleanup_rc=0,
-                marker=True, rsync_rc=0):
+                marker=True):
     """Stub system tools for the push leg; returns (script, env, paths)."""
     bindir = os.path.join(td, "bin")
     os.makedirs(bindir)
@@ -668,8 +763,10 @@ def _push_world(td, passwd_line=None, sudo_l=None, old_script=False, cleanup_rc=
               'else exec /usr/bin/stat "$@"; fi')
     write_exe(os.path.join(bindir, "sudo"), 'echo "sudo $*" >> %s\ncat %s 2>/dev/null; exit 1'
               % (log, os.path.join(td, "sudo-l")))
-    write_exe(os.path.join(bindir, "rsync"), 'echo "rsync $*" >> %s; exit %d' % (log, rsync_rc))
-    write_exe(os.path.join(bindir, "runuser"), 'exit 0')
+    write_exe(os.path.join(bindir, "rsync"), 'echo "rsync $*" >> %s\n'
+              'case "$*" in *" x:./") exit "${FBT_LIST_RC:-0}" ;; esac\nexit "${FBT_PULL_RC:-0}"' % log)
+    write_exe(os.path.join(bindir, "runuser"), 'echo "runuser $*" >> %s\n'
+              'case "$*" in *"${FBT_RUNUSER_FAIL:-@none@}"*) exit 1 ;; esac' % log)
     py = os.path.join(td, "py")
     write_exe(py, 'echo "cleanup $*" >> %s; exit %d' % (log, cleanup_rc))
     rr = os.path.join(td, "rrsync")
@@ -678,6 +775,8 @@ def _push_world(td, passwd_line=None, sudo_l=None, old_script=False, cleanup_rc=
     write_exe(wr, "exit 0")
     cl = os.path.join(td, "cleanup.py")
     write_exe(cl, "exit 0")
+    cf = os.path.join(td, "confine.py")
+    write_exe(cf, "exit 0")
     old = os.path.join(td, "old-acl.sh")
     if old_script:
         write_exe(old, "exit 0")
@@ -689,7 +788,7 @@ def _push_world(td, passwd_line=None, sudo_l=None, old_script=False, cleanup_rc=
     with open(os.path.join(td, "sudo-l"), "w") as f:
         f.write(sudo_l)
     block = fbm.render_fleetbackup_push_block(
-        wrapper=wr, cleanup=cl, user=FB, home=home, rrsync=rr, root=root, python=py,
+        wrapper=wr, cleanup=cl, confine=cf, user=FB, home=home, rrsync=rr, root=root, python=py,
         sudoers=sudoers, old_script=old, old_lock=os.path.join(td, "old.lock"),
         paused=("simap1",))
     script = os.path.join(td, "push.sh")
@@ -734,10 +833,14 @@ class TestPushLeg(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(p["sudoers"]).st_mode), 0o440)
         self.assertIn("cleanup -I -S %s/cleanup.py %s/home 999 %s/acl-cleaned %d"
                       % (self.td, self.td, p["home"], fbm.FLEETBACKUP_CLEANUP_BUDGET_S), log)
-        self.assertEqual(sorted(os.listdir(os.path.join(p["home"], "accounts"))), ["david3", "miva1"])
+        self.assertEqual(sorted(os.listdir(os.path.join(p["home"], "accounts"))),
+                         ["david3", "ghalarm", "miva1", "simap1", "sysacct"])  # the /home names
+        self.assertIn("runuser -u %s -- %s -I -S %s/confine.py %s/empty -- /bin/true"
+                      % (FB, os.path.join(self.td, "py"), self.td, p["home"]), log)
+        self.assertIn("runuser -u %s -- sudo -n -l -u david3 /bin/sh %s" % (FB, p["wrapper"]), log)
         self.assertEqual(stat.S_IMODE(os.stat(os.path.join(p["home"], "acl-cleaned")).st_mode), 0o700)
         self.assertIn("sudo rule for david3,miva1 account(s)", r.stdout)
-        self.assertIn("probe ok", r.stdout)
+        self.assertIn("probes ok", r.stdout)
         self.assertTrue(os.path.isdir(os.path.join(p["home"], "empty")))
 
     def test_a_rule_visudo_refuses_is_never_installed(self):
@@ -757,18 +860,21 @@ class TestPushLeg(unittest.TestCase):
         self.assertNotIn("ghalarm", rule)                      # no shared-stream marker
         self.assertNotIn("sysacct", rule)                      # a system uid
 
-    def test_the_account_list_follows_the_rule(self):
+    def test_the_account_list_follows_home(self):
+        """Review round 2: the listing keeps the names the /home listing gave
+        (a paused or unmarked account missing there reads as gone to the consumer)."""
         script, env, p = _push_world(self.td)
         os.makedirs(os.path.join(p["home"], "accounts", "gone"))
         r = _push(script, env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(sorted(os.listdir(os.path.join(p["home"], "accounts"))), ["david3", "miva1"])
-        with open(os.path.join(p["home"], "accounts", "david3", "planted"), "w") as f:
+        accounts = os.path.join(p["home"], "accounts")
+        self.assertEqual(sorted(os.listdir(accounts)), ["david3", "ghalarm", "miva1", "simap1", "sysacct"])
+        os.rename(os.path.join(accounts, "david3"), os.path.join(accounts, "old"))
+        with open(os.path.join(accounts, "old", "planted"), "w") as f:
             f.write("x")                                       # never served: refuse, never delete
-        os.rename(os.path.join(p["home"], "accounts", "david3"), os.path.join(p["home"], "accounts", "old"))
         r = _push(script, env)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertTrue(os.path.exists(os.path.join(p["home"], "accounts", "old", "planted")))
+        self.assertTrue(os.path.exists(os.path.join(accounts, "old", "planted")))
 
     def test_no_pullable_account_means_no_rule(self):
         script, env, p = _push_world(self.td, marker=False,
@@ -777,12 +883,15 @@ class TestPushLeg(unittest.TestCase):
         r = _push(script, env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertFalse(os.path.exists(p["sudoers"]))
-        self.assertFalse([ln for ln in _lines(p) if ln.startswith("rsync")])
+        self.assertEqual([ln for ln in _lines(p) if ln.startswith("rsync")
+                          and not ln.endswith(" x:./")], [])            # the listing probe only
 
     def test_any_other_sudo_rule_fails_the_leg(self):
         for rules in ("    (david3, miva1) NOPASSWD: /bin/sh {w}\n    (ALL) NOPASSWD: ALL\n",
                       "    (david3, miva1) NOPASSWD: /bin/sh {w}\n    (root) NOPASSWD: /bin/sh /tmp/x\n",
                       "    (david3, miva1) NOPASSWD: ALL\n",
+                      "    (david3) NOPASSWD: /bin/sh {w}\n",
+                      "    (david3, miva1, root) NOPASSWD: /bin/sh {w}\n",
                       "    (david3, miva1) NOPASSWD: /bin/sh /tmp/{w}\n"):
             with tempfile.TemporaryDirectory() as td:
                 script, env, p = _push_world(td, sudo_l=(
@@ -801,6 +910,7 @@ class TestPushLeg(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         log = _lines(p)
         self.assertIn("systemctl stop %s" % fbm.FLEETBACKUP_OLD_UNIT, log)
+        self.assertIn("timeout 30 systemctl stop", fbm.render_fleetbackup_push_block(paused=()))
         self.assertFalse(os.path.exists(p["old"]))
         self.assertIn("chage -E -1 %s" % FB, log)
         self.assertFalse(os.path.exists(os.path.join(p["home"], ".airuleset-withdrawn")))
@@ -811,7 +921,7 @@ class TestPushLeg(unittest.TestCase):
         script, env, p = _push_world(self.td, old_script=True)
         r = _push(script, env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertNotIn("systemctl stop %s" % fbm.FLEETBACKUP_OLD_UNIT, _lines(p))
+        self.assertFalse([ln for ln in _lines(p) if ln.startswith("systemctl stop")])
         self.assertFalse(os.path.exists(p["old"]))
 
     def test_an_admin_expiry_is_never_lifted(self):
@@ -838,11 +948,23 @@ class TestPushLeg(unittest.TestCase):
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
             self.assertIn("ACL cleanup failed", r.stderr)
 
-    def test_a_failed_probe_fails_the_leg(self):
-        script, env, p = _push_world(self.td, rsync_rc=12)
-        r = _push(script, env)
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("probe:", r.stderr)
+    def test_a_box_level_probe_fails_the_leg(self):
+        for env_extra, why in (({"FBT_LIST_RC": "12"}, "account listing failed"),
+                               ({"FBT_RUNUSER_FAIL": "/bin/true"}, "cannot be confined"),
+                               ({"FBT_RUNUSER_FAIL": "sudo -n -l -u"}, "sudo does not let")):
+            with tempfile.TemporaryDirectory() as td:
+                script, env, p = _push_world(td)
+                r = _push(script, dict(env, **env_extra))
+                self.assertEqual(r.returncode, 1, (env_extra, r.stdout + r.stderr))
+                self.assertIn(why, r.stderr)
+
+    def test_an_accounts_own_tree_never_fails_the_leg(self):
+        """Review round 2: a pull through an account depends on its own tree
+        (a symlink, mode 000): a warning, never a failed push."""
+        script, env, p = _push_world(self.td)
+        r = _push(script, dict(env, FBT_PULL_RC="12"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("probe: a pull as david3 ended rc=12", r.stderr)
 
     def test_a_non_empty_empty_dir_or_a_second_key_file_fails(self):
         script, env, p = _push_world(self.td)
@@ -870,6 +992,8 @@ class TestPushLeg(unittest.TestCase):
 class TestWiring(unittest.TestCase):
     def test_the_wrapper_and_the_cleanup_are_installed(self):
         files = dict(crg.guard_files())
+        with open(confine.__file__) as f:
+            self.assertEqual(files[fbm.FLEETBACKUP_CONFINE_PATH], f.read())
         self.assertEqual(files[fbm.FLEETBACKUP_RRSYNC_WRAPPER_PATH], fbm.render_fleetbackup_rrsync_wrapper())
         with open(acl.__file__) as f:
             self.assertEqual(files[fbm.FLEETBACKUP_CLEANUP_PATH], f.read())
@@ -887,7 +1011,8 @@ class TestWiring(unittest.TestCase):
     def test_the_production_values(self):
         w = fbm.render_fleetbackup_rrsync_wrapper()
         self.assertIn("exec /usr/bin/sudo -n -u \"$acct\" /bin/sh /usr/local/lib/airuleset/fleetbackup-rrsync\n", w)
-        self.assertIn("/usr/bin/python3 -I /usr/bin/rrsync -ro \"$r\"\n", w)
+        self.assertIn("/usr/bin/python3 -I -S /usr/local/lib/airuleset/fleetbackup-confine.py \"$r\" -- "
+                      "/usr/bin/python3 -I /usr/bin/rrsync -ro \"$r\"\n", w)
         self.assertIn("r=/var/lib/fleetbackup/empty", w)
         self.assertIn("-I /usr/bin/rrsync -ro /var/lib/fleetbackup/accounts\n", w)
         self.assertNotIn("-ro /home\n", w)
@@ -900,7 +1025,8 @@ class TestWiring(unittest.TestCase):
         self.assertIn("NOPASSWD: /bin/sh /usr/local/lib/airuleset/fleetbackup-rrsync", leg)
         self.assertIn('case " "simap1" " in', leg)
         self.assertIn("for P in /usr/local/lib/airuleset/fleetbackup-rrsync /usr/bin/rrsync "
-                      "/usr/local/lib/airuleset/fleetbackup-acl-cleanup.py; do", leg)
+                      "/usr/local/lib/airuleset/fleetbackup-acl-cleanup.py "
+                      "/usr/local/lib/airuleset/fleetbackup-confine.py; do", leg)
 
     def test_the_quota_units_no_longer_carry_fleetbackup(self):
         for text in (crg.render_quota_ceiling_script(), crg.render_quota_ceiling_service(),
