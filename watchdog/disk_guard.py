@@ -80,6 +80,8 @@ from watchdog import disk_guard_post as _dgp
 from watchdog import disk_guard_cargo_sweep as _dcs, disk_guard_target_cap as _dtc
 from watchdog import disk_guard_stale_build as _dsb, disk_guard_home_tmp as _dht, disk_guard_volume as _dgv
 from watchdog import disk_guard_timing as _dgt
+from watchdog import disk_guard_npm as _dgn
+from watchdog.disk_guard_npm import discover_npm_uv_cache  # noqa: F401 (#1471 moved; re-export)
 
 # --- thresholds (#834 req 1) ------------------------------------------------ #
 NOTICE_PCT = 75            # footer NOTICE band (footer render itself narrowed to >=90% by #854)
@@ -220,10 +222,6 @@ TMP_TEST_PREFIXES = ("jest_", "pytest-of-", "npmcache-", "cargo-mutants-")
 RUNNER_DIAG_MIN_AGE_DAYS = 2
 # #968 — runner top-level _diag (Runner_*.log, Worker_*.log) — 1 day per ticket
 RUNNER_DIAG_TOPLEVEL_MIN_AGE_DAYS = 1
-# #920 — npm _cacache + uv cache (regenerated on demand)
-NPM_CACACHE_SUBDIR = os.path.join(".npm", "_cacache")
-# #965 — npx cache (a SEPARATE cache from _cacache, discovered alongside it)
-NPM_NPX_SUBDIR = os.path.join(".npm", "_npx")
 # #965 — low-yield rung tracking constants
 LOW_YIELD_THRESHOLD = 1_000_000      # < 1 MiB = low yield
 LOW_YIELD_SKIP_COUNT = 3             # 3 consecutive low yields → skip
@@ -1862,35 +1860,6 @@ def discover_runner_diag_logs(runner_root=GH_RUNNER_HOME, now=None,
     return out
 
 
-def discover_npm_uv_cache(home=None, dir_stats_fn=None):
-    """#920: npm ``~/.npm/_cacache`` (pure download cache, regenerated on demand)
-    and the ``uv`` tool cache (pruned via ``uv cache prune``). Returns rows
-    ``{cls:"npm-uv-cache", path, bytes, kind, reason}``. The npm _cacache is
-    a ``delete`` (rm -rf); the uv cache is a ``uv-cache-prune`` action kind
-    executed in ``_perform_action``."""
-    home = home or os.path.expanduser("~")
-    out = []
-    cacache = Path(home) / NPM_CACACHE_SUBDIR
-    if cacache.is_dir() and not cacache.is_symlink():
-        size = _safe_dir_size(str(cacache), dir_stats_fn)
-        if size > 0:
-            out.append({"cls": "npm-uv-cache", "path": str(cacache),
-                        "bytes": size, "kind": "delete", "reason": None})
-    # #965 — npx cache (separate from _cacache, regenerated on demand)
-    npx = Path(home) / NPM_NPX_SUBDIR
-    if npx.is_dir() and not npx.is_symlink():
-        size = _safe_dir_size(str(npx), dir_stats_fn)
-        if size > 0:
-            out.append({"cls": "npm-uv-cache", "path": str(npx),
-                        "bytes": size, "kind": "delete", "reason": None})
-    # uv cache prune — only when uv is installed
-    import shutil
-    if shutil.which("uv"):
-        out.append({"cls": "npm-uv-cache", "path": "uv cache prune",
-                    "bytes": 0, "kind": "uv-cache-prune", "reason": None})
-    return out
-
-
 # --------------------------------------------------------------------------- #
 # #965 — android build intermediates + scratch worktrees extracted to
 # watchdog/disk_guard_shared_stream.py to stay under the size ratchet ceiling.
@@ -1938,6 +1907,11 @@ def _record_rung_yield(home, rung, freed, now=None):
         entry["last_ts"] = now
     state[rung] = entry
     _write_low_yield_state(home, state)
+
+
+def _low_yield_skip(home, rung, now, status):
+    """#1471: a rung that keeps rows below critical gets no low-yield skip at critical."""
+    return not _dgn.lifted_at_critical(rung, status) and _should_skip_low_yield_rung(home, rung, now)
 
 
 def _should_skip_low_yield_rung(home, rung, now=None):
@@ -2198,8 +2172,7 @@ def _plan_runner_diag(home, now):
 
 def _plan_npm_uv_cache(home, now, level=None):
     """#920 — npm _cacache + _npx (#965) + uv cache prune; kept while npm is used (#1471)."""
-    from watchdog.disk_guard_npm import gate
-    rows = gate(discover_npm_uv_cache(home=home), home or os.path.expanduser("~"), now, level)
+    rows = _dgn.gate(discover_npm_uv_cache(home=home), home or os.path.expanduser("~"), now, level)
     return [_norm_action("npm-uv-cache", r, "delete") for r in rows]
 
 
@@ -2671,7 +2644,7 @@ def execute_drain(status, home, planners, recheck_fn, do_action_fn,
         if timer.over_budget(logs, len(planners) - i, _label, ladder):   # #1067: rest → next poll
             break
         # #965 R3 fix: skip a rung that has freed < 1 MiB three times in a row
-        if _should_skip_low_yield_rung(home, _label, now):
+        if _low_yield_skip(home, _label, now, status):
             line = _log_line(now, "SKIP-LOW-YIELD", "-", 0,
                              "rung %s skipped — %d consecutive low yields"
                              % (_label, LOW_YIELD_SKIP_COUNT))
