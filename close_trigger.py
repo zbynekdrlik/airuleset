@@ -255,7 +255,7 @@ def _heredoc_skeleton(lines):
             body.append(lines[j])
             j += 1
         body_text = "\n".join(body)
-        fm = CATFILE_RE.match(line)
+        fm = CATFILE_RE.match(([x for x in split_top_level(line) if x.strip()] or [line])[-1])  # #1461: last segment
         if fm:
             file_bodies[fm.group(1)] = body_text
         else:

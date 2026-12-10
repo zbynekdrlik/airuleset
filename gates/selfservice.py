@@ -337,7 +337,10 @@ def _capture_heredocs(cmd):
             body.append(lines[j])
             j += 1
         body_text = "\n".join(body)
-        fm = _CATFILE_RE.match(lines[i])
+        # The writer is the LAST top-level segment of the start line
+        # (`cd X && cat > F <<EOF`): the heredoc operator ends the line.
+        segs = [x for x in split_top_level(lines[i]) if x.strip()]
+        fm = _CATFILE_RE.match(segs[-1] if segs else lines[i])
         if fm:
             file_bodies[fm.group(1)] = body_text
         else:
