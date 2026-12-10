@@ -302,7 +302,7 @@ class TestRule(unittest.TestCase):
         text = (REPO / "modules" / "quality" / "no-destructive-remote-actions.md").read_text()
         line = [ln for ln in text.splitlines() if "RELAYED instruction" in ln][0]
         self.assertIn("a stream's peer message", line)
-        self.assertIn("NEVER authorization", line)
+        self.assertIn("never authorization", line)
 
 
 if __name__ == "__main__":

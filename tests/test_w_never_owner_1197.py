@@ -39,7 +39,7 @@ def _w_bullet(text):
 class StatuslineVocabularyWNeverOwner(unittest.TestCase):
     def test_w_bullet_says_w_is_never_the_owner(self):
         w = _w_bullet(_flat("modules/core/statusline-vocabulary.md"))
-        self.assertIn("W is NEVER the owner (#1197)", w)
+        self.assertIn("W is never the owner (#1197)", w)
         self.assertIn("THIRD party", w)
         # review fix: U has several labels -- an answer/decision is
         # needs-answer/needs-decision, only a physical step or an owner-run

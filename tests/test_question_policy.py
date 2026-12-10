@@ -33,7 +33,7 @@ class TestQuestionPolicy(TestCase):
         t = read("modules/core/message-status-marker.md")
         self.assertIn("ASKED THE MOMENT", t)
         # A question ALWAYS pings — the core fix (removes the suppression bug).
-        self.assertIn("ALWAYS pings the phone", t)
+        self.assertIn("always pings the phone", t)
         # The two honest forms must both be documented.
         self.assertIn("❓ ASKED", t)
         self.assertIn("❓ NEEDS YOU", t)
@@ -63,7 +63,7 @@ class TestQuestionPolicy(TestCase):
             self.assertIn("footer `U N`", t)
         # The session discipline is explicitly stated as unchanged, not dropped.
         msm = read("modules/core/message-status-marker.md")
-        self.assertIn("ALWAYS pings the phone", msm)   # the invariant is kept
+        self.assertIn("always pings the phone", msm)   # the invariant is kept
         self.assertIn("owner-scoped", msm.lower())
         # #1137 slice B: user-questions-slovak no longer restates the owner
         # scope; it points at message-status-marker.md, which owns it.
