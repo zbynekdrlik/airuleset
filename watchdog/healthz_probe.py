@@ -139,26 +139,28 @@ def _read_ssh(probe_fn, targets):
     detail, journal). Up when ANY path sends ``SSH-`` (a second LAN path keeps the
     prober's own tailnet trouble from reading as the box down). The detail is
     STABLE ("nedostupný cez ssh") so a changing socket error never re-alarms; the
-    journal keeps the error classes. Only the prober's own missing network
-    (ENETUNREACH/ENETDOWN/EADDRNOTAVAIL on every path) is unmeasurable."""
+    journal keeps the error classes. When no path answers and any path failed on the
+    prober's side (ENETUNREACH/ENETDOWN/EADDRNOTAVAIL, a probe error), it is
+    unmeasurable: that path says nothing about the box."""
     import errno
     local = (errno.ENETUNREACH, errno.ENETDOWN, errno.EADDRNOTAVAIL)
-    seen, all_local = [], True
+    seen, any_local = [], False
     for target in targets.split(","):
         try:
             host, port = target.rsplit(":", 1)
             data = probe_fn(host, int(port), SSH_DEADLINE_S)
         except OSError as e:
-            all_local = all_local and e.errno in local
+            any_local = any_local or e.errno in local
             seen.append("%s %s" % (target, e.__class__.__name__))
             continue
         except Exception as e:                   # bad target / probe bug
-            return "unmeasurable", "ssh probe failed: %s" % e.__class__.__name__, ""
+            any_local = True                     # cannot judge this path
+            seen.append("%s probe failed: %s" % (target, e.__class__.__name__))
+            continue
         if (data or b"").startswith(b"SSH-"):
             return "up", None, "%s banner" % target
-        all_local = False
         seen.append("%s no SSH banner" % target)
-    if all_local:
+    if any_local:                                # a path the prober could not judge
         return "unmeasurable", "prober network unreachable", "; ".join(seen)
     return "down", "nedostupný cez ssh", "; ".join(seen)
 
@@ -202,7 +204,9 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
             journal = " [%s]" % journal
         else:
             verdict, detail = _read_ai(fetch, probe.get("url"), probe.get("path"))
-        need = int(probe.get("down_samples") or 2)   # #1391: outlast a self-reboot
+        need = probe.get("down_samples")            # #1391: outlast a self-reboot
+        if not isinstance(need, int) or isinstance(need, bool) or need < 1:
+            need = 2
         alert = _host_down_text if is_ssh else notify.compose_healthz_alert
         recovery = _host_back_text if is_ssh else notify.compose_healthz_recovery
         if verdict == "unmeasurable":

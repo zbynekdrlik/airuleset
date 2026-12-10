@@ -822,12 +822,9 @@ def validate_health_probes(probes):
         url = p.get("url")
         if "ssh" in p:          # #1391: {"ssh": "<ipv4>:<port>[,...]", "down_samples"?}
             for t in str(p.get("ssh")).split(","):
-                m = re.fullmatch(r"(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})", t)
+                m = re.fullmatch(r"([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3}):([0-9]{1,5})", t)
                 if not m or max(map(int, m.groups()[:4])) > 255 or not 0 < int(m.group(5)) < 65536:
                     errs.append("health_probe[%d] ssh %r is not <ipv4>:<port>" % (i, t))
-            ds = p.get("down_samples", 2)
-            if not isinstance(ds, int) or isinstance(ds, bool) or ds < 1:
-                errs.append("health_probe[%d] down_samples %r is not a positive int" % (i, ds))
             if url is not None or p.get("path") is not None:
                 errs.append("health_probe[%d] mixes ssh with url/path" % i)
         else:
@@ -838,6 +835,9 @@ def validate_health_probes(probes):
             if not path or not isinstance(path, str) or not path.startswith(".") or ".." in path:
                 errs.append(
                     "health_probe[%d] path %r is missing, not dotted, or contains .." % (i, path))
+        ds = p.get("down_samples", 2)
+        if not isinstance(ds, int) or isinstance(ds, bool) or ds < 1:
+            errs.append("health_probe[%d] down_samples %r is not a positive int" % (i, ds))
         owner = p.get("owner")
         if owner is not None and (not isinstance(owner, str) or not _window_name_ok(owner)):
             errs.append("health_probe[%d] owner %r is not token-safe" % (i, owner))
