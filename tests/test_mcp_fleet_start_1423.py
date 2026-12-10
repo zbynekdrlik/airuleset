@@ -124,6 +124,36 @@ class TestReviewRound1(TestStart):
             self.assertEqual(self.run_start(), "", srv)
             self.assertEqual(self.seen, [], srv)
 
+    # review round 2
+    def test_stdio_fleet_in_a_higher_scope_stops_the_search(self):
+        self.project_mcp({"mcpServers": {"fleet": {"command": "remoteos-fleet"}}})
+        (self.home / ".claude.json").write_text(json.dumps(FLEET))
+        self.assertEqual(self.run_start(), "")
+        self.assertEqual(self.seen, [])
+
+    def test_non_dict_projects_falls_back(self):
+        (self.home / ".claude.json").write_text(json.dumps(dict(FLEET, projects=[])))
+        self.run_start()
+        self.assertEqual(self.seen, ["http://100.104.8.125:8796/healthz"])
+
+    def test_base_exception_in_the_probe_reads_down(self):
+        def boom(url, timeout):
+            raise KeyboardInterrupt()
+        self.project_mcp()
+        self.assertIn("KeyboardInterrupt", self.run_start(boom))
+
+    def test_start_mode_fail_open_goes_to_stderr(self):
+        import io
+        import sys as _sys
+        from unittest import mock
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(ma, "start", side_effect=RuntimeError("x")), \
+                mock.patch.object(_sys, "stdin", io.StringIO("{}")), \
+                mock.patch.object(_sys, "stdout", out), mock.patch.object(_sys, "stderr", err):
+            self.assertEqual(ma.main(["mcpaccess", "start"]), 0)
+        self.assertEqual(out.getvalue(), "")
+        self.assertIn("fail-open", err.getvalue())
+
     def test_non_200_with_ok_body_is_down(self):
         self.project_mcp()
         self.assertIn("HTTP 503", self.run_start(lambda u, t: (503, '{"status":"ok"}')))
