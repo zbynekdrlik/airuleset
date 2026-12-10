@@ -130,7 +130,7 @@ def write_record(home, now, post, status, du_fn=None, du_budget_s=None):
     try:
         prev = read_record(home) or {}
         q_streak = _quota_streak(now, status, prev)
-        vol = prev.get("volume") if _vol_streak(prev) else None    # #1393: kept as is
+        vol = prev.get("volume") if _vol_streak(prev, now) else None    # #1393: kept while fresh
         if not streak and not q_streak and not vol:
             if os.path.exists(path):
                 os.unlink(path)
@@ -170,10 +170,22 @@ def _write(path, rec):
     os.replace(tmp, path)
 
 
-def _vol_streak(rec):
+def _vol_streak(rec, now=None):
+    """The ``volume`` entry's streak; 0 when absent, malformed, or (with ``now``)
+    older than FRESH_S, so a volume no pass refreshes any more never keeps the
+    record alive."""
     v = rec.get("volume")
     s = v.get("streak") if isinstance(v, dict) else None
-    return s if isinstance(s, int) and not isinstance(s, bool) else 0
+    if not isinstance(s, int) or isinstance(s, bool):
+        return 0
+    ts = v.get("ts")
+    if now is not None and not (isinstance(ts, (int, float)) and 0 <= now - ts < FRESH_S):
+        return 0
+    return s
+
+
+def _num(x):
+    return "%d" % x if isinstance(x, (int, float)) and not isinstance(x, bool) else "?"
 
 
 def record_volume(home, now, vol):
@@ -244,12 +256,12 @@ def _body(box, recs, now):
              % (day, box, STREAK_MIN), ""]
     for name, rec in sorted(recs.items()):
         lines.append("**%s** — fs streak %s, quota streak %s, disk %s %%, quota %s %%" % (
-            name, rec.get("streak"), rec.get("quota_streak"), rec.get("worst_pct"),
-            rec.get("quota_pct")))
+            name, _num(rec.get("streak")), _num(rec.get("quota_streak")),
+            _num(rec.get("worst_pct")), _num(rec.get("quota_pct"))))
         vname = (rec.get("volume") or {}).get("name") if _vol_streak(rec) else None
         if isinstance(vname, str) and _safe_name("~/" + vname):     # #1393
             lines.append("- data volume `%s` %s %%, session-scratch age-out exhausted %s×"
-                         % (vname, rec["volume"].get("pct"), _vol_streak(rec)))
+                         % (vname, _num(rec["volume"].get("pct")), _vol_streak(rec)))
         for c in rec.get("consumers") or []:
             if isinstance(c, dict) and _safe_name(c.get("path")):
                 lines.append("- `%s` %s" % (c["path"], _human(c.get("bytes") or 0)))

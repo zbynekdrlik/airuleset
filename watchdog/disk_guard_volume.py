@@ -16,8 +16,8 @@ docker) could fill with no drain step and no alarm. This pass, every poll:
   rungs free root bytes, so volume pressure never drives them (#1393 review
   round 2). Rung labels are its own (the low-yield memory is keyed by label),
   and the ladder runs on its OWN timer with half the poll's remaining budget,
-  so a slow volume ladder never cuts the root drain short (no resume point is
-  persisted: two rungs, restarted next poll);
+  so a slow volume ladder never cuts the root drain short; a cut ladder starts
+  the next poll at the deferred rung (``resume`` in ``volume.json``);
 * keeps its cadence stamp, exhaustion streak and SEVERE dedup key in its own
   guard-dir file (``volume.json``, #1195: never in the rebuilt status.json),
   writes one ``VOLUME-SEVERE`` journal line per UTC day and band at >= 95 % or
@@ -171,8 +171,9 @@ def run_pass(status, home, now, dry_run, is_root, timer=None, statvfs_fn=None,
             if vol is None:
                 return logs + ["disk-guard: volume %s unmeasurable" % mount]
             status["volume"] = vol
-            streak = _streak(vol, st, home, now, dry_run, is_root, timer, statvfs_fn,
+            streak = _streak(vol, mount, st, home, now, dry_run, is_root, timer, statvfs_fn,
                              geteuid_fn, is_shared, logs)
+            vol["mount"] = declared             # shown as declared, measured by realpath
             vol["drain_exhausted_streak"] = st["streak"] = streak
             _once_a_day(st, "severe" if vol["worst_pct"] >= dg.SEVERE_PCT else
                         "exhausted" if streak >= 2 else None, now, home, dry_run, logs,
@@ -187,12 +188,15 @@ def run_pass(status, home, now, dry_run, is_root, timer=None, statvfs_fn=None,
     return logs
 
 
-def _streak(vol, st, home, now, dry_run, is_root, timer, statvfs_fn, geteuid_fn,
+def _streak(vol, mount, st, home, now, dry_run, is_root, timer, statvfs_fn, geteuid_fn,
             is_shared, logs):
-    """Decide and run this poll's volume drain; returns the exhaustion streak."""
+    """Decide and run this poll's volume drain; returns the exhaustion streak
+    (only a volume at >= CRITICAL_PCT can be exhausted)."""
     from watchdog import disk_guard as dg
-    streak = st.get("streak") if isinstance(st.get("streak"), int) else 0
     pct = vol["worst_pct"]
+    streak = st.get("streak") if isinstance(st.get("streak"), int) else 0
+    if pct < dg.CRITICAL_PCT:
+        streak = 0
     if pct < dg.DRAIN_PCT:
         return 0
     if is_root:
@@ -207,7 +211,8 @@ def _streak(vol, st, home, now, dry_run, is_root, timer, statvfs_fn, geteuid_fn,
         logs.append("disk-guard: volume %s %d%% — drain cadence-gated this poll"
                     % (vol["name"], pct))
         return streak
-    return _drain(vol, st, streak, home, now, dry_run, timer, statvfs_fn, geteuid_fn, logs)
+    return _drain(vol, mount, st, streak, home, now, dry_run, timer, statvfs_fn, geteuid_fn,
+                  logs)
 
 
 def _sub_timer(timer, now):
@@ -219,10 +224,10 @@ def _sub_timer(timer, now):
     return dgt.PollTimer(clock_fn=timer.clock, budget_s=left / 2, now=now)
 
 
-def _drain(vol, st, streak, home, now, dry_run, timer, statvfs_fn, geteuid_fn, logs):
-    """Run the volume ladder under the guard's lock; returns the new streak."""
+def _drain(vol, mount, st, streak, home, now, dry_run, timer, statvfs_fn, geteuid_fn, logs):
+    """Run the volume ladder on ``mount`` (the realpath) under the guard's lock;
+    returns the new streak."""
     from watchdog import disk_guard as dg
-    from watchdog.disk_guard_runner import _SESSION_UUID_RE
     lock = dg._acquire_lock(home)
     if lock is None:
         logs.append("disk-guard: volume %d%% — another drain holds the lock, skipping"
@@ -231,26 +236,32 @@ def _drain(vol, st, streak, home, now, dry_run, timer, statvfs_fn, geteuid_fn, l
     if lock is dg._LOCK_UNAVAILABLE:
         logs.append("disk-guard: volume %d%% — lock uncreatable, draining LOCKLESS"
                     % vol["worst_pct"])
-    sub, planned = _sub_timer(timer, now), []
+    sub, planned, ran = _sub_timer(timer, now), [], []
 
-    def tap(plan):
+    def tap(label, plan):
         def run():
+            ran.append(label)
             rows = plan()
+            # only a whole session dir empties its cwd-key dir (#863: root picks
+            # uuid rows the same way); a uuid-named scratchpad child never does
             planned.extend(r["path"] for r in rows if r.get("kind") == "delete"
-                           and _SESSION_UUID_RE.match(Path(str(r.get("path"))).name))
+                           and r.get("cls") == "session-scratch")
             return rows
         return run
     try:
         level = "critical" if vol["worst_pct"] >= dg.CRITICAL_PCT else None
-        ladder = [(lab, tap(p)) for lab, p in
-                  volume_planners(home, now, volume_roots(vol["mount"]), level)]
+        ladder = [(lab, tap(lab, p)) for lab, p in
+                  volume_planners(home, now, volume_roots(mount), level)]
+        labels = [lab for lab, _p in ladder]
+        if st.get("resume") in labels:      # a cut ladder starts at the deferred rung
+            i = labels.index(st.pop("resume"))
+            ladder = ladder[i:] + ladder[:i]
         _journal(home, dry_run, logs, dg._log_line(
             now, "VOLUME-DRAIN", vol["mount"], 0, "data volume %s %d%% >= %d%% → session "
             "scratch age-out toward < %d%%" % (vol["name"], vol["worst_pct"], dg.DRAIN_PCT,
                                                dg.TARGET_PCT)))
         logs += dg.execute_drain({"dim": vol["dim"], "level": vol["level"]}, home, ladder,
-                                 lambda: (measure(vol["mount"], statvfs_fn) or {}).get(
-                                     "worst_pct"),
+                                 lambda: (measure(mount, statvfs_fn) or {}).get("worst_pct"),
                                  dg._make_do_action(dry_run, now=now), geteuid_fn=geteuid_fn,
                                  log_path=dg._log_path(home), now=now, dry_run=dry_run,
                                  pressure="volume", timer=sub, ladder=LADDER)
@@ -261,10 +272,15 @@ def _drain(vol, st, streak, home, now, dry_run, timer, statvfs_fn, geteuid_fn, l
                     _journal(home, dry_run, logs, dg._log_line(now, "RMDIR", row["path"], 0, ""))
     finally:
         dg._release_lock(lock)
-    if dry_run or (sub is not None and sub.cut_short):
-        return streak                       # deferred rungs are not an exhausted ladder
+    if dry_run:
+        return streak
+    if sub is not None and sub.cut_short:   # deferred rungs are not an exhausted ladder
+        rest = [lab for lab, _p in ladder if lab not in ran]
+        if rest:
+            st["resume"] = rest[0]
+        return streak
     st["last_drain"] = now
-    row = measure(vol["mount"], statvfs_fn, vol["name"])
+    row = measure(mount, statvfs_fn, vol["name"])
     if row is None:
         return streak
     exhausted = row["worst_pct"] >= dg.CRITICAL_PCT and row["worst_pct"] >= vol["worst_pct"]
