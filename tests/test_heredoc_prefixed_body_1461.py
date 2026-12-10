@@ -67,3 +67,26 @@ def test_quoted_cat_in_prefix_is_not_the_writer():
     assert fb == {"m.txt": BODY}
     fb2, _, _ = selfservice._capture_heredocs(cmd)
     assert fb2 == {"m.txt": BODY}
+
+
+# Review round 1: an fd dup on the start line split the segment at its `&`,
+# and a leading VAR= / sudo word hid the writer.
+WRITER_LINES = {
+    "cat > m.txt 2>&1 <<'EOF'": "m.txt",
+    "cd /x && cat > m.txt >&2 <<'EOF'": "m.txt",
+    "FOO=1 cat > m.txt <<'EOF'": "m.txt",
+    "sudo cat > m.txt <<'EOF'": "m.txt",
+    "cat >&2 <<'EOF'": None,
+    "git commit -F - <<'EOF'": None,
+}
+
+
+def test_writer_shapes_both_modules():
+    for start, want in WRITER_LINES.items():
+        cmd = start + "\n" + BODY + "\nEOF"
+        fb, db = ct._capture_heredocs(cmd.split("\n"))
+        fb2, db2, _ = selfservice._capture_heredocs(cmd)
+        if want:
+            assert fb == fb2 == {want: BODY}, start
+        else:
+            assert fb == fb2 == {} and db == db2 == {"EOF": BODY}, start
