@@ -775,7 +775,7 @@ merge→gates→push at a time per repo across all sessions).
      `audits/autopilot-lock-steals.log`, as a backstop.
 3. The worker re-validates each batched issue is still real (`verify-issue-still-valid.md` — defense
    in depth on top of 1b), then runs ONE cycle for the whole batch on one `dev` branch: version bump
-   → per-issue TDD (each bug RED→GREEN, each member committed with its own `Closes #<n>`) → ONE push
+   → per-issue TDD (each bug RED→GREEN, each member's commits citing `(#<n>)`, never a close keyword) → ONE push
    → ONE CI → ONE PR whose body `Closes` every member → merge per `pr-merge-policy.md` → deploy
    verify. It **asks you directly** on any genuine design / scope / authorization call — but FIRST it
    runs the ownership gate (`ask-before-assuming.md`): a question goes to you ONLY if it is CONCEPTUAL
@@ -790,7 +790,7 @@ merge→gates→push at a time per repo across all sessions).
 
    > **Worktree mode — the worker's cycle stops at its OWN branch; the supervisor's Step 4
    > integrates.** In `isolation: "worktree"` mode a worker does version bump → per-issue TDD
-   > (RED→GREEN, each member committed with its own `Closes #<n>`) → local `/review` +
+   > (RED→GREEN, each member's commits citing `(#<n>)`, never a close keyword) → local `/review` +
    > `/requesting-code-review` + the local test suite, ALL on its OWN worktree branch — via ONE
    > self-contained fresh-context `general-purpose` review dispatch per `agents/autopilot-worker.md`
    > CYCLE step 6 — dispatched FOREGROUND (never `run_in_background: true`) per that step's wait

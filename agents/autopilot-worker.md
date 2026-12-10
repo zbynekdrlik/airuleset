@@ -117,7 +117,7 @@ assigned to them.
 **Batch = ONE PR closing every member** (`autonomous-batch-issue-development.md` — load the `batch-issue-development` skill for the full gate): all members land
 on the same `dev` branch, in ONE push, ONE CI run, ONE PR whose body has a `Closes #<n>` line for
 EVERY member (so GitHub closes them all on merge), ONE merge, ONE deploy. Per-issue discipline is
-preserved — each issue gets its own work + its own calibrated TDD + its own `Closes #<n>` commit.
+preserved — each issue gets its own work + its own calibrated TDD + its own commits that cite it as `(#<n>)` / `ref issue <n>`.
 
 **You are ENCOURAGED to ask the user — ASK THE MOMENT the issue needs it, and it MUST ping the phone.**
 The user explicitly, emphatically wants the important per-issue calls raised WITH them — design
@@ -331,7 +331,7 @@ dispatch prompt naming it explicitly. This changes what "done" looks like for yo
   commit (a death in the gap between a commit and its following backup push loses only that one
   un-backed-up commit), it does not close it fully.
 - **Your job stops at a green LOCAL result on your OWN branch**, committed inside your worktree:
-  version bump → per-issue TDD (RED→GREEN, each member its own `Closes #<n>` commit) → local
+  version bump → per-issue TDD (RED→GREEN, each member's commits cite `(#<n>)`, never a close keyword) → local
   `/review` + `/requesting-code-review` clean (via CYCLE step 6's dispatch shape below — never the
   built-in review/code-review Skill, #363) → the local test suite green. Do NOT wait for CI —
   there is no CI to wait for yet; the supervisor's integration of your branch triggers it.
@@ -505,7 +505,7 @@ The ONE push you DO make in worktree mode is the durability BACKUP to `refs/auto
 after each commit (WORKTREE AWARENESS above — #503); the "do NOT push" here bans the INTEGRATION
 push / PR / merge / deploy, never that backup.
 
-5. Commit each member on `dev` with its own `Closes #<n>` message. After ALL members are committed,
+5. Commit each member on `dev`, citing it as `(#<n>)` / `ref issue <n>` — never `Closes`/`Fixes`/`Resolves #<n>` in a commit (`block-worker-close-trigger.sh` refuses it; the PR body carries the closing lines). After ALL members are committed,
    push **once** (one push for the whole batch — `ci-push-discipline.md`), then wait for CI.
    **CRITICAL — NEVER wait with `Bash(run_in_background=True)`. You are a SUBAGENT: a subagent that
    backgrounds a wait and ends its turn TERMINATES** — the detached background task re-invokes the

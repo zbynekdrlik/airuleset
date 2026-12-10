@@ -75,10 +75,9 @@ OPEN for the main — never close it yourself.
    the shared main checkout. `git rev-parse --show-toplevel` must be under `.claude/worktrees/`.
 2. **Version bump FIRST** (per `version-bumping.md`) — your first commit, before feature code.
 3. **Per-issue calibrated TDD.** Each bug → its RED test commit BEFORE its GREEN fix commit
-   (`regression-test-first.md`); feature → tests in the same branch; UI → Playwright E2E. Each member
-   gets its own `Closes #<n>` commit message (the SUPERVISOR opens the PR; you never write `Closes`
-   yourself unless the project convention requires it in the commit — follow the worker template's
-   rule for the target repo).
+   (`regression-test-first.md`); feature → tests in the same branch; UI → Playwright E2E. Each member's
+   commits cite it as `(#<n>)` / `ref issue <n>`, never a close keyword (`block-worker-close-trigger.sh`
+   refuses `Closes`/`Fixes`/`Resolves #<n>` in a worker commit; the SUPERVISOR closes after review).
 4. **Push a durability BACKUP after every commit** to `refs/autopilot-wip/<your-branch>`
    (`git push origin HEAD:refs/autopilot-wip/<branch>`) — CI-neutral, exempt from the pre-push gates,
    so finished work survives even a box loss.
