@@ -112,6 +112,7 @@ class TestReadersWalkAllRoots(TestCase):
         self.volume = self.base / "vol" / "tmp-u" / ("claude-%d" % self.uid)
         self.missing = self.base / "gone" / ("claude-%d" % self.uid)
         self.roots = [self.legacy, self.volume, self.missing]
+        (self.base / "noproc").mkdir()   # an empty, READABLE /proc: no live holder
 
     def test_scratch_sweep_discovers_both_roots(self):
         _old_file(self.legacy / "old-a.txt", 10, self.now)
@@ -149,9 +150,8 @@ class TestReadersWalkAllRoots(TestCase):
         from watchdog.disk_guard_runner import discover_session_scratch
         for root in (self.legacy, self.volume):
             (root / "ck" / UUID_A / "scratchpad").mkdir(parents=True)
-        (self.base / "proc").mkdir()
         rows = discover_session_scratch(
-            uid=self.uid, now=self.now, proc_dir=str(self.base / "proc"),
+            uid=self.uid, now=self.now, proc_dir=str(self.base / "noproc"),
             transcript_age_hours=24, home=str(self.base / "home"),
             roots=self.roots)
         paths = {r.get("path") for r in rows}
@@ -161,10 +161,9 @@ class TestReadersWalkAllRoots(TestCase):
     def test_session_scratch_default_uses_the_roots_helper(self):
         from watchdog.disk_guard_runner import discover_session_scratch
         (self.volume / "ck" / UUID_A / "scratchpad").mkdir(parents=True)
-        (self.base / "proc").mkdir()
         with mock.patch.object(vs, "claude_scratch_roots", return_value=self.roots):
             rows = discover_session_scratch(
-                uid=self.uid, now=self.now, proc_dir=str(self.base / "proc"),
+                uid=self.uid, now=self.now, proc_dir=str(self.base / "noproc"),
                 home=str(self.base / "home"))
         self.assertIn(str(self.volume / "ck" / UUID_A), {r.get("path") for r in rows})
 
@@ -268,7 +267,7 @@ class TestLauncherBlock(TestCase):
         self.assertNotIn("{{", with_decl)
         # the block sits before the first exec (it must reach every mode)
         self.assertLess(with_decl.index("CLAUDE_CODE_TMPDIR"),
-                        with_decl.index("exec claude"))
+                        with_decl.index('case "$mode" in'))
         for text in (with_decl, without):
             r = subprocess.run(["bash", "-n"], input=text, text=True,
                                capture_output=True)
