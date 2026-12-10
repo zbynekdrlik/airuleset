@@ -14,39 +14,8 @@ paths:
 `re` predicate; tests call the pure functions directly (no hook I/O). NEW gate lessons land here
 until the ratchet cap, then the oldest move to `.claude/rules-reference/internals-archive.md`.
 
-- **#1077 — `gates.agenteval` ties a guide-SOURCE change to a recorded agent eval.** A changed
-  path matching the four globs (`docs/<tenant>/navody/**`, `docs/**/build-*-guide.py`,
-  `docs/**/navody_*_sections.py`, `docs/**/*-qa.json`) makes the `airuleset.py handoff` composer
-  pre-flight (`_handoff_agent_eval_preflight`, right after the `_handoff_guide_preflight` block in
-  `cmd_handoff`) demand an `AI-eval: <fixture>-qa.json → <tally> (<report>)` line whose fixture AND
-  report exist under `cwd`, OR `AI-eval: n/a — <why>`. The per-tenant fact `agent_eval: NONE — <why>`
-  in `.claude/streams/<stream>.md` (read via the shared `gates.navody._read_stream_file`, same
-  rename-alias resolution as `navody_url`) makes a bare `n/a` sufficient yet STILL mandatory. The
-  RUNNER stays the project's (`services/agent/scripts/eval_navody.py` in odoo-erp — copy-target
-  fail-closed, persona enrollment, effect verify+revert); airuleset defines the RULE, never a second
-  runner. FAIL-OPEN when the diff is undeterminable (the sibling pre-flights' never-false-accuse
-  convention). Rule text + `paths:` injection: `rules/guide-agent-eval.md` (+ profile line + a
-  `situational-triggers.conf` row so it also lands at the hand-off action). Owner ruling 18.9.2026.
-  **Five reusable gotchas (both fresh-context reviews):** (1) **a NEW composer pre-flight MUST be
-  wired into BOTH `cmd_handoff` AND `_cmd_handoff_post_body_file`** — `cmd_handoff` early-returns to
-  the pass-through for `--body-file` (~5407), the path the odoo-erp guide streams hand off through,
-  and there is NO Stop-hook backstop, so a compose-only call site is a SILENT no-op for the target
-  streams (the #1073/#1106 both-paths convention); lock BOTH with an `inspect.getsource` wiring test.
-  (2) **a `\S+<literal>` regex under `.search` is O(n²)** on a long non-matching line (the fixture
-  token: measured 36 s @ 80 KB) — extract by whitespace tokenisation, and a ReDoS test must feed a
-  long NON-whitespace token (a whitespace-broken input never reaches it). (3) **parse the TRAILING
-  `(...)` group for a report**, never the first — a natural tally `16/18 (2 skipped) (report)`
-  false-blocks otherwise (fail-closed false-accuse). (4) **a rule's `paths:` frontmatter must be a
-  SUPERSET of the gate's own source globs** or an operator edits a guide source without ever seeing
-  the advisory rule on Read (dual-definition drift, #1073/#1099); when two frontmatter globs both
-  cover a case a content-lock loses teeth for one, so lock each glob with a case ONLY it covers
-  (mutation-verify catches this). (5) **`context-baseline --check` counts EVERY
-  `profiles/universal.profile` line, incl. path-scoped `rules/*.md`** (`cli_context_baseline.
-  _measure_repo_ceilings` reads the raw profile, not `categorize_entries`), so adding a `rules/` line
-  — required to install a path-scoped rule to `~/.claude/rules/` — ALWAYS bumps `module_count` even
-  though a path-scoped rule adds ZERO genuinely-always-on bytes, and `context-baseline --check`
-  cannot stay "unchanged"; downstream `nudge-module-context-cost.sh` then exits 1 (2
-  `test_context_diet_tier3` fails). The honest fix measures only `categorize_entries`'s modules half.
+- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1423 cap, 2026-12-10 — grep "#1077 — `gates.agenteval`" there]**
+
 - **[Moved to `.claude/rules-reference/internals-archive.md` at the #1422 cap, 2026-12-01 — grep "#1064 — the `Design-by:` stamp" there]** configured vs served model in the design stamp; lazy imports; the spoof hook blocks the literal stamp in comments.
 
 - **#1073/#1099 — the guide-maintenance gate (`gates/navody.py`) has TWO halves that must AGREE
@@ -273,6 +242,7 @@ until the ratchet cap, then the oldest move to `.claude/rules-reference/internal
 - **#1396 — `gates/decisions.py` (epic-family ROZHODNUTÉ collector + `Decisions-checked:` gate, inside `_handoff_epic_preflight`).** GitHub search returns at most 1000 hits with rc 0 and `incomplete_results: false`: read `.total_count` and treat `total > read` or `>= 1000` as an error. Gate EVERY parent ref (a decoy first ref evaded), require the marker to name a decision, date markers by creation. `[ \t]*:?\**[ \t]*` is quadratic under `.match`; use one class `[ \t*:]*`.
 
 - **#1422 — `gates/mcpaccess.py` (failed MCP machine access → owner question): MCP tool OUTPUT is not an access verdict.** A successful `mcp__fleet__Shell` returns the remote command's stdout, which often says "Connection refused" / `503` / `httpx.ConnectError` about a service ON a reachable machine. Count only a `PostToolUseFailure` (Claude Code sends real MCP errors there, with an `error` field; the `isError` branch was dead) or, on a successful call naming `tool_input.machine`, the gateway's OWN phrase (`unreachable through the gateway` / `upstream_unreachable`). Scope by an explicit machine-server list (`fleet`, `remoteos*`, `win-*`, `linux-*`), never "every mcp server except …" (github 503 counted). Per-session state written by parallel PostToolUse hooks needs `flock` + `mkstemp` (8 parallel failures kept 7 with a shared `.tmp`). A server that failed at session start offers no tools, so no hook can see it: the rule text carries that case. A subprocess hook test must set its own `HOME` or `test_hook_runner_env_lock_1046` fails push Pass A.
+- **#1423 — a SessionStart check for an MCP server that failed to connect at start (no tools, so no PostToolUse hook ever fires): `gates.mcpaccess start`.** Resolve the server as Claude Code does (local `~/.claude.json projects[cwd]` > project `.mcp.json` > user); a scope whose `fleet` is stdio STOPS the search. Probe only http(s), with `ProxyHandler({})` (an `http_proxy` turns a healthy tailnet gateway into "down"), keep an `HTTPError` status, and bound DNS with a thread deadline (`timeout=` is per socket op). SessionStart stdout IS context: the fail-open note goes to stderr in that mode, and the text says "if your work needs a machine" and stores no state, or one gateway outage puts a ❓ in every session.
 - **#1443 — an EXEMPTION inside a fail-closed gate must cut out only the exempt phrase itself, then re-run the full fault match on the rest.** The first `[offline]` exemption matched the tag anywhere in the text: an offline line for another machine, or a sentence tail regex, swallowed a real fault (two review rounds, 3🔴). Shape that held: the tag counts only in a sentence that NAMES the target, only its head is removed (`OFFLINE_RE.sub`), and the unchanged `FAIL_RE` (50x included) must find nothing in what remains. Join `error` and `tool_response` with a newline, never a space.
 - **#1396 — measure a gate in warn mode before enforcing, by verdict class.** A scan of the stream transcripts (root python over `~/.claude/projects/*/*.jsonl`) split the warnings: `missing` were real, `stale` came from sibling decisions on a busy epic. Enforce only the class that is an omission; the churn class warns.
 - **#1461 — ONE heredoc writer parser for the content gates: `gates.shellcmd.heredoc_writer_file(line)`.** `close_trigger` and `gates/selfservice._capture_heredocs` (also `labeledit`/`handover`) matched `cat > F` only at line start, so `cd X && cat > F <<EOF` + `git commit -F F` scanned nothing (fail-open). The writer is in the LAST top-level segment; mask `2>&1`/`>&2`/`&>` length-preserving first or the `&` splits it; skip any leading words (`sudo -u x`, `env -i`, `A=1`). A BLOCK gate over-keys safely; a refuse-unless-proven gate (filing) keeps its allow-list.

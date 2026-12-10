@@ -2937,3 +2937,40 @@ Moved from internals-hooks.md at the #1429 cap (2026-12-04):
 ### Moved from internals-watchdog.md at the #1471 51200-byte cap (2026-12-10)
 
 - **#1176 — a watchdog job that fast-forwards a LIVE checkout (Job 53 `checkout_freshness`, shared predicate `cli_checkout_freshness.ff_verdict` with the SessionStart hook).** (1) NEVER bound or signal a started `git merge --ff-only`: SIGTERM makes git drop its locks but NOT roll back files the checkout already wrote, so a stopped merge leaves a half-applied tree that reads `dirty` forever; never start it inside the watchdog unit on a budget reserve either: the #1176 REOPEN (dev1 spinbike 52 commits behind for 16 h) showed a job that runs late in `run_once` NEVER has the 60 s reserve, so `deferred` repeated forever — starvation, not rotation. Run it DETACHED in a transient `systemd-run --user --collect` unit (the ONE launcher `watchdog/user_unit.py`, shared with the #1067 refresher), let the unit re-check the verdict and write a result file, and collect it on EVERY sweep (not only when the checkout is due); a fixed `--unit` name + an `ff_pending` entry are the single-flight. A reserve-gated in-unit fallback needs a deferral counter AND a starved-first sort, or it starves the same way (and even then only when OTHER checkouts eat the budget). Review traps: a systemd-run CLIENT timeout is UNKNOWN (the bus may have started the unit), so never fall back to a racing in-unit merge; write the status that absorbs a result BEFORE removing the result file; a result that finished before the launch is an older run's; a future-stamped pending must not stay live. **Census (30.9.): a report nobody reads fixes nothing** — six streams sat detached / on work branches weeks behind. Now a clean detached HEAD or fully-merged work branch is REATTACHED (`cf.reattach_verdict`: the ff refusals + ancestor-of-base, local base not ahead, base not checked out in another worktree, not a long-lived branch, HEAD reflog idle — read `%gd` with `--date=unix`, `%ct` is the COMMIT date) through the same detached unit (`--mode reattach`: local `git fetch . ref:refs/heads/base` + checkout, hooks off), and never under a live session: git idleness is not session idleness — count the pane's main AND `subagents/*.jsonl` transcripts, unmeasurable = never move, no channel to tell it = never move. Everything else gets ONE `checkout-lag` machine nudge into its own pane (`checkout_notice`, the shared `idle_pane` gate set), decided on STRUCTURED fields (`refusal`/`fix_hold`/`ff_pending`), never reason prose (a branch named `*deferred*` was silenced). Back off a failed reattach per HEAD (a transient child re-check refusal is not a failure), and never move a checkout silently (`reattach_notice` until delivered). A session can RE-DETACH its own checkout (montalu1: `checkout box/develop`, then a remembered 2-day-old SHA); the never-move-a-live-session rule stands, so the detached notice must carry the SHA, the exact `git checkout <base> && git merge --ff-only <remote>/<base>` and "do not restore old SHAs after tests". The default launcher refuses under pytest (`running_under_pytest`), and the tests fake `systemd-run` with an executing fake that runs the unit's child synchronously on real temp repos. Every OTHER git call: own process group, SIGTERM then SIGKILL (a pipe-holding ssh grandchild), reads with `GIT_OPTIONAL_LOCKS=0` (a `git status` rewrites the index a live session is about to lock), fetch with `--no-write-fetch-head`. (2) The #314 collision check (origin adds a path an ignored local file holds) needs `--no-renames -z` AND the parent prefixes: renames, quoted non-ASCII names and file->dir each slipped past the old A-only check (review reproduced data loss). (3) A fork stream's base is `upstream`, never its fork's `origin` (as #1127 resolves it); keep ONE `pick_remote` for the hook and the job or they fast-forward to different bases. (4) Anything not PROVEN current (no remote branch, failed fetch, unmeasurable count) is `lagging`, never `current`; `stale` counts from the first observed lag, never a commit date.
+
+
+### Moved from internals-gates.md at the #1423 51200-byte cap (2026-12-10)
+
+- **#1077 — `gates.agenteval` ties a guide-SOURCE change to a recorded agent eval.** A changed
+  path matching the four globs (`docs/<tenant>/navody/**`, `docs/**/build-*-guide.py`,
+  `docs/**/navody_*_sections.py`, `docs/**/*-qa.json`) makes the `airuleset.py handoff` composer
+  pre-flight (`_handoff_agent_eval_preflight`, right after the `_handoff_guide_preflight` block in
+  `cmd_handoff`) demand an `AI-eval: <fixture>-qa.json → <tally> (<report>)` line whose fixture AND
+  report exist under `cwd`, OR `AI-eval: n/a — <why>`. The per-tenant fact `agent_eval: NONE — <why>`
+  in `.claude/streams/<stream>.md` (read via the shared `gates.navody._read_stream_file`, same
+  rename-alias resolution as `navody_url`) makes a bare `n/a` sufficient yet STILL mandatory. The
+  RUNNER stays the project's (`services/agent/scripts/eval_navody.py` in odoo-erp — copy-target
+  fail-closed, persona enrollment, effect verify+revert); airuleset defines the RULE, never a second
+  runner. FAIL-OPEN when the diff is undeterminable (the sibling pre-flights' never-false-accuse
+  convention). Rule text + `paths:` injection: `rules/guide-agent-eval.md` (+ profile line + a
+  `situational-triggers.conf` row so it also lands at the hand-off action). Owner ruling 18.9.2026.
+  **Five reusable gotchas (both fresh-context reviews):** (1) **a NEW composer pre-flight MUST be
+  wired into BOTH `cmd_handoff` AND `_cmd_handoff_post_body_file`** — `cmd_handoff` early-returns to
+  the pass-through for `--body-file` (~5407), the path the odoo-erp guide streams hand off through,
+  and there is NO Stop-hook backstop, so a compose-only call site is a SILENT no-op for the target
+  streams (the #1073/#1106 both-paths convention); lock BOTH with an `inspect.getsource` wiring test.
+  (2) **a `\S+<literal>` regex under `.search` is O(n²)** on a long non-matching line (the fixture
+  token: measured 36 s @ 80 KB) — extract by whitespace tokenisation, and a ReDoS test must feed a
+  long NON-whitespace token (a whitespace-broken input never reaches it). (3) **parse the TRAILING
+  `(...)` group for a report**, never the first — a natural tally `16/18 (2 skipped) (report)`
+  false-blocks otherwise (fail-closed false-accuse). (4) **a rule's `paths:` frontmatter must be a
+  SUPERSET of the gate's own source globs** or an operator edits a guide source without ever seeing
+  the advisory rule on Read (dual-definition drift, #1073/#1099); when two frontmatter globs both
+  cover a case a content-lock loses teeth for one, so lock each glob with a case ONLY it covers
+  (mutation-verify catches this). (5) **`context-baseline --check` counts EVERY
+  `profiles/universal.profile` line, incl. path-scoped `rules/*.md`** (`cli_context_baseline.
+  _measure_repo_ceilings` reads the raw profile, not `categorize_entries`), so adding a `rules/` line
+  — required to install a path-scoped rule to `~/.claude/rules/` — ALWAYS bumps `module_count` even
+  though a path-scoped rule adds ZERO genuinely-always-on bytes, and `context-baseline --check`
+  cannot stay "unchanged"; downstream `nudge-module-context-cost.sh` then exits 1 (2
+  `test_context_diet_tier3` fails). The honest fix measures only `categorize_entries`'s modules half.
