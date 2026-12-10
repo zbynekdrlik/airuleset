@@ -42,12 +42,15 @@ LAST_LINE=$(echo "$MSG" | grep -vE '^[[:space:]]*$' | tail -1)
 ENDS_TERMINAL=$(echo "$LAST_LINE" | grep -qiE "✅\s*(DONE|complete[d]?|work complete)|⏳" && echo 1 || echo 0)
 
 VIOLATION=""
+# #1461: a `## ✅ Work Complete` report DESCRIBES finished work; its background
+# words are content, not a live state (36 blocks, 3 of 4 sampled false).
+IS_REPORT=$(echo "$MSG" | grep -qE "^##[[:space:]]*✅[[:space:]]*Work Complete" && echo 1 || echo 0)
 
 # Check A — background / in-progress language not marked ⏳ WORKING.
 # A background run means YOU keep going; ⏳ is the honest signal. Claiming ✅ DONE
 # or leaving it unmarked while something runs is the exact mislead.
 if echo "$MSG" | grep -qiE "\bstanding by\b|\bwaiting (on|for) (the|a|an|ci|build|mutation|result|run|it|deploy|test)|\bin the background\b|\brun(ning|s)? in (the )?background\b|\bbackground (run|task|job|process|monitor|build|deploy)\b|\bbackgrounded\b|\bmonitoring (ci|the (run|build|deploy|job))\b|\bwill report (back|when|once|the)\b|\bi'?ll report\b|\bkicked off\b|\blet it run\b|\bpolling (ci|the (ci|run|build|deploy|job|pipeline))\b|\bstill running\b|\bin progress\b|\bcontinu(e|es|ing) to (monitor|run|poll|watch)\b|\bawaiting (the |a |an )?(ci|build|mutation|result|run|completion|deploy|job)"; then
-    if [ "$HAS_WORKING" = "0" ]; then
+    if [ "$HAS_WORKING" = "0" ] && [ "$IS_REPORT" = "0" ]; then
         VIOLATION="background"
     fi
 fi
