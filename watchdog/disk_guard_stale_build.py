@@ -29,6 +29,7 @@ HOME_TMP_CLS = "home-tmp"                   # #1436/#1451, watchdog/disk_guard_h
 GUARDED_CLASSES = frozenset({CLS, INCREMENTAL_CLS, "tmp-test", SWEEP_CLS, HOME_TMP_CLS})
 MIN_AGE_DAYS = 14
 INCREMENTAL_MIN_IDLE_S = 3600      # a session between two builds keeps its cache
+MAX_LANE_NESTING = 2               # #1470: <repo>/.claude/worktrees/<lane>, one lane in a lane
 MAX_DEPTH = 5                      # ~/copy/src-tauri/target, ~/devel/app/plugins/x/ffi/target
 _PRUNE = {"node_modules"}
 _TAG_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55"
@@ -108,7 +109,7 @@ def _is_profile_dir(parent):
         return False
 
 
-def _cargo_targets(home):
+def _cargo_targets(home, _lanes=0):
     """Cargo target dirs under ``home``. Never follows a symlink, never enters a
     hidden dir, and never descends into a match."""
     found = []
@@ -119,7 +120,7 @@ def _cargo_targets(home):
         for name in dirnames:
             full = os.path.join(dirpath, name)
             if name == ".claude" and depth < MAX_DEPTH:   # #1470: lane worktrees
-                found.extend(_lane_targets(full))
+                found.extend(_lane_targets(full, _lanes))
             if (name.startswith(".") or name in _PRUNE or os.path.islink(full)
                     or (depth == 0 and name == "uploads")):     # owner data (#1380)
                 continue
@@ -131,17 +132,21 @@ def _cargo_targets(home):
     return found
 
 
-def _lane_targets(claude_dir):
+def _lane_targets(claude_dir, lanes=0):
     """Cargo targets in each ``<claude_dir>/worktrees/<lane>``, every lane its own
-    root (fresh depth). Symlinks are never followed."""
+    root (fresh depth), at most MAX_LANE_NESTING lanes deep. Symlinks and a lane
+    on another device (a bind mount) are never followed."""
     wt = os.path.join(claude_dir, "worktrees")
-    if os.path.islink(claude_dir) or os.path.islink(wt) or not os.path.isdir(wt):
+    if (lanes >= MAX_LANE_NESTING or os.path.islink(claude_dir) or os.path.islink(wt)
+            or not os.path.isdir(wt)):
         return []
     try:
-        lanes = [e.path for e in os.scandir(wt) if e.is_dir(follow_symlinks=False)]
+        dev = os.lstat(claude_dir).st_dev
+        roots = [e.path for e in os.scandir(wt) if e.is_dir(follow_symlinks=False)
+                 and os.lstat(e.path).st_dev == dev]
     except OSError:
         return []
-    return [t for lane in sorted(lanes) for t in _cargo_targets(lane)]
+    return [t for lane in sorted(roots) for t in _cargo_targets(lane, lanes + 1)]
 
 
 def _old_size(path, limit):
