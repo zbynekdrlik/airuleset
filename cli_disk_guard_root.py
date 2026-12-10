@@ -884,7 +884,7 @@ def provision_swap(run=None, meminfo_text=None, meminfo_after_text=None):
 # ---------------------------------------------------------------------------
 
 
-def render_volume_setup_script(decl, home=None, root=""):
+def render_volume_setup_script(decl, home=None, root="", user=None):
     """Idempotent bash (`set -euo pipefail`) that (1) adds an fstab entry for
     the by-id device with `defaults,nofail,discard` if absent, (2) mounts the
     volume if it is not already a mountpoint (aborting relocation if it still
@@ -897,7 +897,9 @@ def render_volume_setup_script(decl, home=None, root=""):
       * `/home/gh-runner` -> per `actions-runner*` subdir, ONE AT A TIME:
         stop its unit, rsync, mv aside, symlink, start, verify is-active
         (abort the whole loop on failure);
-      * any other dir -> rsync to `<mount>/<basename>`, mv aside, symlink.
+      * any other dir -> rsync to `<mount>/<basename>`, mv aside, symlink;
+        a `~/` entry only while no `claude` process of `user` (default: the
+        invoking account) runs (#1393, `cli_volume_session`).
 
     `home` expands a leading `~/` (the invoking user's home; injectable for
     tests). `root` prefixes the system paths -- "" in production, a temp dir
@@ -928,10 +930,11 @@ def render_volume_setup_script(decl, home=None, root=""):
     a("  mount %s || true" % mnt)
     a("fi")
     a("if ! findmnt %s >/dev/null 2>&1; then" % mnt)
-    a("  echo 'volume: %s not mounted — skipping relocation'; exit 0" % mount)
+    a("  echo 'volume: %s not mounted — relocation SKIPPED'; exit 0" % mount)
     a("fi")
     a("echo 'volume: %s mounted'" % mount)
-    # 3. relocations, one entry at a time, idempotent.
+    # 3. relocations, one entry at a time, idempotent; #1393: one target per entry.
+    taken = set()
     for entry in relocate:
         if entry.startswith("~/"):
             expanded = home + entry[1:]
@@ -942,6 +945,10 @@ def render_volume_setup_script(decl, home=None, root=""):
         orig = r + expanded
         base = os.path.basename(expanded.rstrip("/"))
         target = mnt + "/" + base
+        if target in taken:
+            a("echo 'volume: %s relocation REFUSED — %s is the target of an earlier entry'" % (base, target))
+            continue
+        taken.add(target)
         if expanded == "/var/lib/docker":
             a("# relocate docker data-root (only with 0 running containers)")
             a("if [ -d '%s' ] && [ ! -e '%s' ]; then" % (target, orig))
@@ -1018,18 +1025,9 @@ def render_volume_setup_script(decl, home=None, root=""):
             a("done")
             a("trap - EXIT")
         else:
-            a("# relocate %s" % base)
-            a("if [ -L '%s' ] && [ -d '%s' ]; then" % (orig, target))
-            a("  echo 'volume: %s already relocated — skip'" % base)
-            a("elif [ -e '%s' ]; then" % orig)
-            a("  mkdir -p '%s'" % target)
-            a("  rsync -aHAX '%s/' '%s/'" % (orig, target))
-            a("  mv '%s' '%s.relocated-'\"$_vol_date\"" % (orig, orig))
-            a("  ln -s '%s' '%s'" % (target, orig))
-            a("  echo 'volume: %s relocated -> %s'" % (base, target))
-            a("else")
-            a("  echo 'volume: %s absent — skip'" % base)
-            a("fi")
+            from cli_volume_session import account_name, render_generic_relocation
+            render_generic_relocation(a, orig, target, base, guard_user=(
+                (user or account_name()) if entry.startswith("~") else None))
     return "\n".join(lines) + "\n"
 
 
@@ -1174,10 +1172,8 @@ def provision_volume(run=None, decl=None):
                 capture_output=True, text=True, timeout=1800)
     except Exception as e:  # noqa: BLE001
         return "volume: FAILED (error: %r)" % e
-    if getattr(r, "returncode", 1) != 0:
-        return "volume: FAILED (rc=%s: %s)" % (
-            r.returncode, (getattr(r, "stderr", "") or "").strip()[:200])
-    return "volume: applied (%s)" % decl.get("mount", "?")
+    from cli_volume_session import summarize_apply   # #1393: lines shown, skips = INCOMPLETE
+    return summarize_apply(r, decl.get("mount", "?"))
 
 
 def provision_owner_ignoreip(run=None, dest=None):

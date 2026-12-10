@@ -1762,20 +1762,20 @@ def cmd_install(args):
     fleetbackup_login_step()  # 3b-quinque-bis-5: dev1 fleet-backup manager login (#1351), non-fatal
 
     # --- 3b-quinque-quater-pre. Managed volume (#999): install is idempotent
-    # CONFIGURATION and NEVER moves data or stops services — it PRINTS a
-    # status/plan line only. A box with a `volume` declaration (gk-vol1 on the
+    # CONFIGURATION and NEVER moves data or stops services — it PRINTS a status/plan
+    # line (#1393: + makes the empty session-scratch dir on a MOUNTED volume, sudo -n,
+    # cli_volume_session). A box with a `volume` declaration (gk-vol1 on the
     # gatekeeper box) that is not yet applied prints the explicit-command
-    # pointer; a fully-applied box prints the normal status row; a box with no
-    # `volume` key prints a no-op line. The actual mount + relocation (which
-    # stops runners one at a time and moves the docker data-root) is the
+    # pointer, a fully-applied box the status row, a box with no `volume` key a
+    # no-op line. The mount + relocation (stops runners one at a time, moves the docker data-root) is the
     # EXPLICIT operator command `python3 airuleset.py volume --apply`, run by
     # the gk-infra window with the owner present (odoo-erp#6989). MAIN REVIEW
     # blocker 2026-09-13: calling provision_volume unconditionally here would
     # relocate unattended on a fleet install — forbidden ("NIKDY NESMIE
     # MAINTENANCE POSKODIT beziacu robotu"). ---
     try:
-        from cli_disk_guard_root import volume_install_status
-        print(f"  {volume_install_status()}")
+        from cli_volume_session import volume_install_step  # tmpdir + PURE volume_install_status
+        print(f"  {volume_install_step()}")
     except Exception as e:
         print(f"  volume status error (non-fatal): {e}", file=sys.stderr)
 
@@ -9524,7 +9524,7 @@ def main():
     # --- Claude scratch/tmp sweep: manual/testable entry point (#355) -----
     p_sweep_scratch = sub.add_parser(
         "sweep-claude-scratch",
-        help="Reclaim aging /tmp/claude-<uid>/ session scratchpads for THIS "
+        help="Reclaim aging claude-<uid>/ session scratchpads (/tmp + data volume) for THIS "
              "account only (#355)")
     p_sweep_scratch.add_argument("--dry-run", dest="dry_run", action="store_true",
                                  help="Report what would be removed without deleting anything")
@@ -11003,13 +11003,13 @@ def cmd_volume(args, run=None, decl=None):
     """#999 — the EXPLICIT operator command for the managed `volume` step.
     `install` NEVER relocates (idempotent configuration only — MAIN REVIEW
     blocker 2026-09-13); the mount + relocation (which stops runners ONE AT A
-    TIME and moves the docker data-root) runs ONLY here, deliberately, by the
-    gk-infra window with the owner present (odoo-erp#6989).
+    TIME and moves the docker data-root) runs ONLY here, deliberately (odoo-erp#6989); a `~/`
+    entry (#1393) moves only with no claude session of the account: run it from a plain ssh shell.
 
     `--plan` (default): print this box's declaration, current state (findmnt +
     which relocate entries are already on the volume) and the rendered script —
     executes NOTHING. `--apply`: run provision_volume (sudo -n; refuses
-    without a declaration; the rendered script prints each phase line).
+    without a declaration; each phase line is printed, a skipped step = INCOMPLETE, exit 1).
 
     `run`/`decl` are injectable for tests (dispatch passes neither, so decl is
     resolved from cli_fleet.REMOTE_HOSTS for the invoking UNIX account)."""

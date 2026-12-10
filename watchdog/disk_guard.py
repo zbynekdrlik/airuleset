@@ -124,8 +124,7 @@ RECLAIMABLE_CLASSES = frozenset({
     "stale-agent-worktree",
     # #1380 — stale lane worktrees outside .claude/worktrees (same rung):
     "lane-worktree",
-    # #980 — dead-session /tmp/claude-<uid>/ scratchpad dirs:
-    "session-scratch",
+    "session-scratch",  # #980 — dead-session <root>/claude-<uid>/ scratchpad dirs (#1393: + volume)
     "stale-build", "build-incremental", "stale-target-artifacts", "home-tmp",  # #1286/#1318, #1451
 })
 
@@ -2233,7 +2232,7 @@ def _plan_idle_incremental(home, now, level=None):
 
 
 def _plan_scratch_worktrees(home, now):
-    """#965 — scratch worktrees under /tmp scratchpads. #1380: every
+    """#965 — scratch worktrees under every scratchpad root. #1380: every
     reclaimable row passes :func:`_gate_scratch_worktrees`."""
     try:
         rows = discover_scratch_worktrees(now=now)
@@ -2292,7 +2291,7 @@ def _plan_stale_agent_worktrees(home, now, wt_cache=False, level=None):
 
 
 def _plan_session_scratch(home, now):
-    """#980 — dead-session /tmp/claude-<uid>/ scratchpad dirs."""  # noqa: E501
+    """#980 — dead-session <root>/claude-<uid>/ scratchpad dirs (#1393: /tmp + volume)."""  # noqa: E501
     from watchdog.disk_guard_runner import discover_session_scratch
     return [_norm_action("session-scratch", r, "delete")
             for r in discover_session_scratch(now=now, home=home)]

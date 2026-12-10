@@ -203,6 +203,7 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$HOME/.local/bin:$PATH" ;;
 # #1116: the names are rendered from the ONE cli_bashrc_drift.MANAGED_ENV_DROP_KEYS
 # tuple (shared with the settings-merge drop list) — never a second hardcoded copy.
 {{MANAGED_ENV_UNSET}}
+{{VOLUME_TMPDIR}}
 
 # #659/#669: no OAuth-token export here — login/auth ON a target is the PROJECT
 # claudy's job (owner ROZHODNUTÉ #659); ~/.claude/.credentials.json is the login.
@@ -270,7 +271,6 @@ def render_claude_launch_script(cwd_guard=""):
     """The launch-script content with the managed model substituted in — the
     write site MUST use this, never the raw constant (same discipline as
     render_caveman_shim()). #1202: `cwd_guard` = the rendered resume guard.
-
     #1060 L3a: the MAIN launcher `--model` is ALWAYS airuleset.MANAGED_MODEL (Opus 5.5 since
     #1119; #1246: or a project's declared main model), even on a model-backend marker box. The
     #1062 L2 alias flip (the marker's `main`) is REMOVED — settings.json is shared, so the main
@@ -278,10 +278,12 @@ def render_claude_launch_script(cwd_guard=""):
     `claude-impl` launcher (render_claude_impl_launch_script), scoped to the implementer window."""
     import airuleset
     import model_lineup                     # #1246: a project's declared main model
+    import cli_volume_session               # #1393: session scratch on the data volume
     return (CLAUDE_LAUNCH_SCRIPT_CONTENT.replace("{{CWD_GUARD}}", cwd_guard)
             .replace("{{PROJECT_MODEL}}", model_lineup.launcher_model_lines())
             .replace("{{MANAGED_MODEL}}", airuleset.MANAGED_MODEL)
-            .replace("{{MANAGED_ENV_UNSET}}", _managed_env_unset_line()))
+            .replace("{{MANAGED_ENV_UNSET}}", _managed_env_unset_line())
+            .replace("{{VOLUME_TMPDIR}}", cli_volume_session.launcher_block()))
 
 
 # --------------------------------------------------------------------------- #

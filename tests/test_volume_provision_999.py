@@ -81,6 +81,7 @@ def _stub_bin(d, *, isactive_fail="", docker_ps="", docker_root="", rsync_fail="
         os.chmod(p, 0o755)
 
     w("findmnt", "exit 0\n")  # always "mounted" so relocation proceeds
+    w("pgrep", "exit 1\n")    # #1393: no claude session, a ~/ entry may move
     w("mount", 'echo "mount $*" >> "%s"\nexit 0\n' % log)
     # rsync_fail: a substring; a matching rsync argv exits 23 (partial xfer)
     # AFTER logging — to model a copy that dies mid-relocation.
@@ -188,7 +189,8 @@ class TestRenderTokens(TestCase):
         self.assertIn("findmnt /mnt/gk-vol1", self.s)
         self.assertIn("mount /mnt/gk-vol1", self.s)
         # aborts relocation if the volume is not mounted (never relocate onto /)
-        self.assertIn("not mounted — skipping relocation", self.s)
+        # #1393: the line says SKIPPED so `volume --apply` reads INCOMPLETE
+        self.assertIn("not mounted — relocation SKIPPED", self.s)
 
     def test_never_deletes_originals_keeps_relocated_backup(self):
         self.assertIn(".relocated-", self.s)
@@ -516,12 +518,14 @@ class TestInstallStatusWiring(TestCase):
         self.assertNotIn("provision_volume()", self.SRC,
                          "install must NOT call provision_volume() — it would "
                          "relocate unattended")
-        self.assertIn("volume_install_status", self.SRC,
+        # #1393: through the leaf step, which prints the PURE status line after
+        # the tmpdir line (tests/test_volume_session_1393.py locks the chain).
+        self.assertIn("volume_install_step()", self.SRC,
                       "install must print the volume status/plan line")
 
     def test_volume_status_line_before_swap(self):
         # the volume status line stays ahead of the swap step for readability
-        vol = self.SRC.index("volume_install_status")
+        vol = self.SRC.index("volume_install_step()")
         swap = self.SRC.index("provision_swap()")
         self.assertLess(vol, swap,
                         "volume status line must precede the swap step")
