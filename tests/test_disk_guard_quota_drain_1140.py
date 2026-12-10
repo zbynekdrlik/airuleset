@@ -182,9 +182,17 @@ def test_fs_and_quota_pressure_run_both_passes(tmp_path, no_prevention):
     assert ran.count("r1") == 2, ran
 
 
-def test_quota_drift_finding_hourly(tmp_path, no_prevention):
+def test_quota_drift_finding_hourly(tmp_path, monkeypatch, no_prevention):
     uid = os.getuid()
     du_calls = []
+    # #1393: the scratch roots come from cli_volume_session and only an EXISTING
+    # own root is measured, so give the test its own root instead of relying on
+    # the host's /tmp/claude-<uid> (absent on the CI runner).
+    scratch = tmp_path / "scr" / ("claude-%d" % uid)
+    scratch.mkdir(parents=True)
+    import cli_volume_session
+    monkeypatch.setattr(cli_volume_session, "claude_scratch_roots",
+                        lambda uid=None, **_kw: [scratch])
 
     def _du(paths):
         du_calls.append(list(paths))
@@ -194,7 +202,7 @@ def test_quota_drift_finding_hourly(tmp_path, no_prevention):
     t0 = _drift_now(10_000.0)
     logs = _run(tmp_path, box="shared-stream", fs=50, quota=lambda: charged,
                 planners=_recording_planners([]), du_fn=_du, now=t0)
-    assert du_calls == [[str(tmp_path), "/tmp/claude-%d" % uid]]
+    assert du_calls == [[str(tmp_path), str(scratch)]]
     drift = _cache(tmp_path)["quota_drift"]
     assert drift["drift_mb"] == 5 * 1024
     assert drift["finding"] is True
