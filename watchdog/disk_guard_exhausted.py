@@ -123,17 +123,15 @@ def _rung_counts(skipped):
 def write_record(home, now, post, status, du_fn=None, du_budget_s=None):
     """Keep the record while either streak is above 0, remove it at 0/0 (see the
     module doc). Best-effort; a test never writes into, or walks, the real home."""
-    from watchdog.disk_guard_escalation import running_under_pytest
-    import pwd
-    if running_under_pytest() and any(_same(home, h) for h in (
-            os.path.expanduser("~"), pwd.getpwuid(os.getuid()).pw_dir)):
+    if _real_home_under_pytest(home):
         return
     streak = post.get("drain_exhausted_streak") or 0
     path = _path(home)
     try:
         prev = read_record(home) or {}
         q_streak = _quota_streak(now, status, prev)
-        if not streak and not q_streak:
+        vol = prev.get("volume") if _vol_streak(prev) else None    # #1393: kept as is
+        if not streak and not q_streak and not vol:
             if os.path.exists(path):
                 os.unlink(path)
             return
@@ -149,13 +147,61 @@ def write_record(home, now, post, status, du_fn=None, du_budget_s=None):
                "user": os.path.basename(os.path.normpath(str(home))),
                "skipped_rungs": _rung_counts(status.get("drain_skipped_rungs")),
                "consumers": consumers, "consumers_ts": cts}
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(rec, f)
-        os.replace(tmp, path)
+        if vol:
+            rec["volume"] = vol
+        _write(path, rec)
     except OSError as e:
         from watchdog import disk_guard as dg
         dg._dbg("exhausted record write: %r" % e)
+
+
+def _real_home_under_pytest(home):
+    """A test never writes into, or walks, the real home."""
+    from watchdog.disk_guard_escalation import running_under_pytest
+    import pwd
+    return running_under_pytest() and any(_same(home, h) for h in (
+        os.path.expanduser("~"), pwd.getpwuid(os.getuid()).pw_dir))
+
+
+def _write(path, rec):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(rec, f)
+    os.replace(tmp, path)
+
+
+def _vol_streak(rec):
+    v = rec.get("volume")
+    s = v.get("streak") if isinstance(v, dict) else None
+    return s if isinstance(s, int) and not isinstance(s, bool) else 0
+
+
+def record_volume(home, now, vol):
+    """#1393: the data volume's exhaustion streak rides in the same record as its
+    own ``volume`` entry (``name``, ``pct``, ``streak``, its own ``ts``), written by
+    the volume pass (``disk_guard_volume``); :func:`write_record` keeps it. A
+    streak of 0 drops the entry, and the record with it when no root streak is
+    left. Best-effort."""
+    if _real_home_under_pytest(home):
+        return
+    path = _path(home)
+    try:
+        rec = read_record(home) or {"streak": 0, "quota_streak": 0,
+                                    "user": os.path.basename(os.path.normpath(str(home)))}
+        streak = vol.get("drain_exhausted_streak") or 0
+        if streak:
+            rec["volume"] = {"name": vol.get("name"), "pct": vol.get("worst_pct"),
+                             "streak": streak, "ts": now}
+        else:
+            rec.pop("volume", None)
+        if not streak and not _worst_streak(rec):
+            if os.path.exists(path):
+                os.unlink(path)
+            return
+        _write(path, rec)
+    except OSError as e:
+        from watchdog import disk_guard as dg
+        dg._dbg("exhausted record (volume) write: %r" % e)
 
 
 def split_section(text):
@@ -200,6 +246,10 @@ def _body(box, recs, now):
         lines.append("**%s** — fs streak %s, quota streak %s, disk %s %%, quota %s %%" % (
             name, rec.get("streak"), rec.get("quota_streak"), rec.get("worst_pct"),
             rec.get("quota_pct")))
+        vname = (rec.get("volume") or {}).get("name") if _vol_streak(rec) else None
+        if isinstance(vname, str) and _safe_name("~/" + vname):     # #1393
+            lines.append("- data volume `%s` %s %%, session-scratch age-out exhausted %s×"
+                         % (vname, rec["volume"].get("pct"), _vol_streak(rec)))
         for c in rec.get("consumers") or []:
             if isinstance(c, dict) and _safe_name(c.get("path")):
                 lines.append("- `%s` %s" % (c["path"], _human(c.get("bytes") or 0)))
@@ -243,14 +293,22 @@ def _worst_streak(rec):
                 if isinstance(v, int) and not isinstance(v, bool)] or [0])
 
 
+def _fresh_streak(rec, now):
+    """The record's worst streak whose own ``ts`` is fresh: the root streaks by the
+    record's ``ts``, the #1393 volume streak by the ``volume`` entry's."""
+    def fresh(ts):
+        return isinstance(ts, (int, float)) and 0 <= now - ts < FRESH_S
+    vol = rec.get("volume") if isinstance(rec.get("volume"), dict) else {}
+    return max(_worst_streak(rec) if fresh(rec.get("ts")) else 0,
+               _vol_streak(rec) if fresh(vol.get("ts")) else 0)
+
+
 def escalate_fleet(now, state, records, gh_fn=None, dry_run=False):
     """File or comment ONE airuleset ticket per box whose accounts report a fresh record
     with streak >= STREAK_MIN; at most once per box per UTC day. Returns log lines."""
     by_box = {}
     for name, rec in (records or {}).items():
-        if (isinstance(rec, dict) and _worst_streak(rec) >= STREAK_MIN
-                and isinstance(rec.get("ts"), (int, float))
-                and 0 <= now - rec["ts"] < FRESH_S):
+        if isinstance(rec, dict) and _fresh_streak(rec, now) >= STREAK_MIN:
             by_box.setdefault(str(name).split("@")[-1], {})[name] = rec
     if not by_box:
         return []

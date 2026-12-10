@@ -571,7 +571,8 @@ def disk_segment(home=None, now=None):
         return ""
     vol = cache.get("volume") if isinstance(cache.get("volume"), dict) else {}
     parts = [p for p in (_disk_pct_shown(cache, ""),
-                         _disk_pct_shown(vol, "%s " % vol.get("name"))) if p]
+                         _disk_pct_shown(vol, "%s " % (vol.get("name") or os.path.basename(
+                             str(vol.get("mount", "")).rstrip("/"))))) if p]
     return "\033[38;5;196mdisk %s\033[0m" % " · ".join(parts) if parts else ""
 
 

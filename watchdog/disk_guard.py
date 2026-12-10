@@ -2525,7 +2525,7 @@ def _perform_action(a, sudo_ok=False, run_fn=None, scratch_live_fn=None, now=Non
         # path already does this; the disk-guard drain path did not).
         # Returns -1 (REFUSE signal) instead of raising, so execute_drain logs
         # it as a safety REFUSE, not a FAIL (Fable review round 2, blue 2).
-        if a.get("cls") == "scratch":
+        if a.get("cls") in ("scratch", "session-scratch"):   # #1393: session dirs too
             live_fn = scratch_live_fn or _default_scratch_live
             floor = a.get("floor_days")
             if (live_fn(path, now) if floor is None
@@ -2596,7 +2596,7 @@ def execute_drain(status, home, planners, recheck_fn, do_action_fn,
     `WOULD-…` so the audit log never records a deletion that did not happen
     (review 🟡). #920: ``target_pct`` is parametrized so the prevention pass
     can stop at ``PREVENTION_PCT`` instead of ``TARGET_PCT``. #1140:
-    ``pressure="quota"`` (the quota pass) labels what ``recheck_fn`` measures
+    ``pressure="quota"``/``"volume"`` (the quota / #1393 volume pass) labels what ``recheck_fn`` measures
     in the STOP/summary lines and the deletions journal; a recheck returning
     None (unmeasurable) STOPS the ladder — never delete on uncertainty.
     #1067: ``timer`` (a ``disk_guard_timing.PollTimer``) times each rung and
@@ -3481,7 +3481,7 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
                       max(status["worst_pct"], q.pct if q.pressure and not q.exhausted else 0),
                       cadence_due or growth_boost or q.growth, dry_run=dry_run))
     with timer.step("volume", logs):    # #1393: the data volume's own pressure, before root scratch
-        logs += _dgv.run_pass(status, home, now, dry_run, is_root, timer, statvfs_fn, geteuid_fn)
+        logs += _dgv.run_pass(status, home, now, dry_run, is_root, timer, statvfs_fn, geteuid_fn, _is_shared)
     scratch_rows = None
     # #1195: one drain level for the worktree grace AND the scratch child floor
     drain_level = _lane_grace_level(status, q, statvfs_fn)
