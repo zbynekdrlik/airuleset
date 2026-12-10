@@ -76,6 +76,9 @@ WRITER_LINES = {
     "cd /x && cat > m.txt >&2 <<'EOF'": "m.txt",
     "FOO=1 cat > m.txt <<'EOF'": "m.txt",
     "sudo cat > m.txt <<'EOF'": "m.txt",
+    "cat &> m.txt <<'EOF'": "m.txt",
+    "sudo -u x cat > m.txt <<'EOF'": "m.txt",
+    "env -i cat > m.txt <<'EOF'": "m.txt",
     "cat >&2 <<'EOF'": None,
     "git commit -F - <<'EOF'": None,
 }
