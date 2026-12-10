@@ -96,3 +96,27 @@ class TestLaneWorktreeTargets(unittest.TestCase):
         from unittest import mock
         with mock.patch.object(sb.os, "lstat", fake):
             self.assertEqual(self.found(), [])
+
+    def test_a_symlinked_claude_dir_is_not_followed(self):
+        # Review round 2: the islink(claude_dir) guard is the only stop here.
+        _target(self.outside / "worktrees" / "agent-x")
+        self.repo.mkdir(parents=True)
+        os.symlink(self.outside, self.repo / ".claude")
+        self.assertEqual(self.found(), [])
+
+    def test_a_vanishing_lane_skips_only_itself(self):
+        # Review round 2: a lane removed between scandir and lstat hid its
+        # siblings for the pass.
+        wt = self.repo / ".claude" / "worktrees"
+        _target(wt / "agent-a")
+        b = _target(wt / "agent-b")
+        real_lstat = os.lstat
+
+        def fake(p, *a, **kw):
+            if str(p) == str(wt / "agent-a"):
+                raise FileNotFoundError(p)
+            return real_lstat(p, *a, **kw)
+
+        from unittest import mock
+        with mock.patch.object(sb.os, "lstat", fake):
+            self.assertEqual(self.found(), [str(b)])
