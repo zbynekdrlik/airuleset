@@ -67,3 +67,32 @@ class TestLaneWorktreeTargets(unittest.TestCase):
                  / "worktrees" / "agent-b")
         t = _target(inner)
         self.assertEqual(self.found(), [str(t)])
+
+    def test_lane_nesting_is_bounded(self):
+        # Review round 1: every lane resets the depth, so a bind-mount loop
+        # would recurse until the path is too long. Two lane levels are walked.
+        root = self.repo
+        for name in ("agent-a", "agent-b", "agent-c"):
+            root = root / ".claude" / "worktrees" / name
+        _target(root)
+        self.assertEqual(self.found(), [])
+
+    def test_a_lane_on_another_device_is_skipped(self):
+        lane = self.repo / ".claude" / "worktrees" / "agent-x"
+        _target(lane)
+        real_lstat = os.lstat
+
+        class _St:
+            def __init__(self, st, dev):
+                self._st, self.st_dev = st, dev
+
+            def __getattr__(self, k):
+                return getattr(self._st, k)
+
+        def fake(p, *a, **kw):
+            st = real_lstat(p, *a, **kw)
+            return _St(st, st.st_dev + 1) if str(p) == str(lane) else st
+
+        from unittest import mock
+        with mock.patch.object(sb.os, "lstat", fake):
+            self.assertEqual(self.found(), [])
