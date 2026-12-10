@@ -314,8 +314,8 @@ def _multi_body_cmd(items):
     physical line (`... -F body0.md && cat > body1.md <<'EOF'`) made the
     SECOND item's heredoc fall back to `direct_bodies` under a filename
     nothing looks up, and every item past the first classified as
-    "missing Scope-gate". #1461 also accepts `cat >` after `&&`/`||`/`;`
-    (tests/test_filing_prefixed_heredoc_1461.py); the newline join is
+    "missing Scope-gate". #1461 accepts `cat >` after cd / NAME=value
+    segments and `&&` or `;` (gates/heredocowner.py); the newline join is
     kept so these tests do not depend on that.
     Found live while testing the #329 in-batch near-dup fix, whose own
     assertion (a SPECIFIC block reason on item 2) is exactly the shape

@@ -114,13 +114,49 @@ class HeredocOwner(TestCase):
         r = run(cmd)
         self.assertEqual(r.returncode, 0, r.stderr)
 
-    def test_any_command_before_semicolon(self):
+    def test_other_command_before_semicolon_is_not_trusted(self):
+        # Review round 2: `X; cat > F` is not always run (a `#`, a group, an
+        # `if` or a subshell can sit around it), so only cd / NAME=value
+        # segments may precede the cat; anything else is read from disk.
         d = tempfile.mkdtemp(prefix="ar1461-s-")
         self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
         cmd = ("gh issue list --search 'a;b' --json number; cat > %s/b.md <<'EOF'\n%s\nEOF\n"
                "gh issue create -t 'after list' -F %s/b.md" % (d, VALID, d))
         r = run(cmd)
-        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("does not exist yet", r.stderr)
+
+    def test_mid_line_comment_hides_the_cat(self):
+        d, f = self._stale()
+        self._blocks("true #; cat > %s <<'EOF'" % f, f)
+
+    def test_failing_substitution_assignment(self):
+        d, f = self._stale()
+        self._blocks("X=\"$(false)\" && cat > %s <<'EOF'" % f, f)
+
+    def test_if_branch_not_taken(self):
+        d, f = self._stale()
+        cmd = ("if false; then :; cat > %s <<'EOF'\n%s\nEOF\nfi\n"
+               "gh issue create -t 'if' -F %s" % (f, VALID, f))
+        r = run(cmd)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("no-scope-gate", r.stderr)
+
+    def test_subshell_writes_another_file(self):
+        d, f = self._stale()
+        cmd = ("(cd sub; cat > stale.md <<'EOF'\n%s\nEOF\n)\n"
+               "gh issue create -t 'sub' -F stale.md" % VALID)
+        r = run(cmd, cwd=d)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("no-scope-gate", r.stderr)
+
+    def test_cat_continued_from_a_conditional_line(self):
+        d, f = self._stale()
+        cmd = ("false &&\ncat > %s <<'EOF'\n%s\nEOF\n"
+               "gh issue create -t 'continued' -F %s" % (f, VALID, f))
+        r = run(cmd)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("no-scope-gate", r.stderr)
 
 
 if __name__ == "__main__":

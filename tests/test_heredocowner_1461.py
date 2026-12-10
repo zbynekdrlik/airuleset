@@ -16,10 +16,25 @@ OWNS = [
     ("S=/tmp/x; cat > $S/b.md <<'EOF'", "$S/b.md"),
     ("export S=/tmp/x && cat > $S/b.md <<'EOF'", "$S/b.md"),
     ("cd 'a b' && S=/x && cat > \"$S/b c.md\" <<'EOF'", "$S/b c.md"),
-    ("gh issue list --search 'a;b' --json number; cat > b.md <<'EOF'", "b.md"),
-    ("false || true; cat > b.md <<'EOF'", "b.md"),
+    ("S=\"${HOME}/x\" && cat > \"$S\"/b.md <<'EOF'", "\"$S\"/b.md"),
+    ("cat > b.md 2>/dev/null <<EOF", "b.md"),
+    ("cat > b.md </dev/null <<EOF", "b.md"),
 ]
 NOT_OWNER = [
+    "gh issue list --search 'a;b' --json number; cat > b.md <<'EOF'",
+    "false || true; cat > b.md <<'EOF'",
+    "true #; cat > b.md <<'EOF'",
+    "true || { :; cat > b.md <<'EOF'",
+    "if false; then :; cat > b.md <<'EOF'",
+    "f() { :; cat > b.md <<'EOF'",
+    "(cd sub; cat > b.md <<'EOF'",
+    "X=\"$(false)\" && cat > b.md <<'EOF'",
+    "echo \"x\\\"; cat > b.md <<'EOF'",
+    "cat <<A; cat > b.md <<'B'",
+    "UID=5 && cat > b.md <<'EOF'",
+    "cd x || cat > b.md <<'EOF'",
+    "X=1 || cat > b.md <<'EOF'",
+    "S=`pwd` && cat > b.md <<'EOF'",
     "echo \"x; cat > b.md \" <<'EOF'",
     "# note; cat > b.md <<'EOF'",
     "  # cat > b.md <<'EOF'",
@@ -46,10 +61,21 @@ class HeredocOwnerFile(TestCase):
             with self.subTest(line=line):
                 self.assertIsNone(heredoc_owner_file(line))
 
+    def test_previous_line_that_leaves_the_cat_conditional(self):
+        for prev in ("false &&", "x ||", "x |", "x \\", "if true; then", "while x; do",
+                     "else", "{", "("):
+            with self.subTest(prev=prev):
+                self.assertIsNone(heredoc_owner_file("cat > b.md <<EOF", prev))
+        self.assertEqual(heredoc_owner_file("cat > b.md <<EOF", "echo undo"), "b.md")
+        self.assertEqual(heredoc_owner_file("cat > b.md <<EOF", "EOF"), "b.md")
+
     def test_linear_on_a_long_line(self):
         for line in ("; " * 200000 + "cat > b.md <<EOF",
                      "cd x && " * 50000 + "cat > b.md <<EOF",
-                     "cat > " + "a" * 400000 + " <EOF"):
+                     "S=a; " * 50000 + "cat > b.md <EOF",
+                     "cat > " + "a" * 400000 + " <EOF",
+                     "cat > \"" + "$a" * 100000 + " <<EOF",
+                     "cd " + "'x'" * 100000 + " && cat > b.md <EOF"):
             t = time.monotonic()
             heredoc_owner_file(line)
             self.assertLess(time.monotonic() - t, 2.0)
