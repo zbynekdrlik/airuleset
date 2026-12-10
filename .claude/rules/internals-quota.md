@@ -17,7 +17,7 @@ paths:
   - "tests/test_host_autorecover_1391.py"
   - "cli_controller_fleetbackup.py"
   - "tests/test_fleetbackup*.py"
-  - "tests/_fleetbackup_1387_helpers.py"
+  - "cli_fleetbackup_*.py"
 ---
 
 ### airuleset internals — per-user quota on shared-stream boxes (#950 / #1140)
