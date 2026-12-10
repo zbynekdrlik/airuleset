@@ -79,7 +79,8 @@ cmd = sys.argv[1]
 # Targets: paths whose remote deletion is the manual drain shape
 DRAIN_TARGETS = [
     r'/tmp/claude[_-]',
-    r'/claude-\d+\b',          # #1393: a per-uid scratch root on any base (data volume)
+    r'/tmp-[^/\s]+/claude-\d+',                      # #1393: volume scratch roots
+    r'/mnt/[^/\s]+/(projects|\.?cache|tmp-[^/\s]+)\b',  # #1393: relocated session data
     r'~/.claude\b',
     r'/home/[^/]+/\.claude\b',
     r'\$HOME/\.claude\b',

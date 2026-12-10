@@ -930,7 +930,7 @@ def render_volume_setup_script(decl, home=None, root="", user=None):
     a("  mount %s || true" % mnt)
     a("fi")
     a("if ! findmnt %s >/dev/null 2>&1; then" % mnt)
-    a("  echo 'volume: %s not mounted — skipping relocation'; exit 0" % mount)
+    a("  echo 'volume: %s not mounted — relocation SKIPPED'; exit 0" % mount)
     a("fi")
     a("echo 'volume: %s mounted'" % mount)
     # 3. relocations, one entry at a time, idempotent; #1393: one target per entry.

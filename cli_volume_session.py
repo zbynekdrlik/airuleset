@@ -59,13 +59,6 @@ def volume_tmpdir(decl, user):
     return path if _SAFE_PATH.fullmatch(path) and os.path.isabs(path) else None
 
 
-def volume_mounts():
-    """The declared data volume's mount as a tuple (or `()`): the disk-guard
-    measures it next to / /home /tmp, since session data now lives there."""
-    decl = _box_decl()
-    mount = (decl or {}).get("mount") or ""
-    return (mount,) if os.path.isabs(mount) else ()
-
 
 def claude_scratch_roots(uid=None, decl=_RESOLVE, user=None, environ=None,
                          tmp_dir=LEGACY_TMP):
@@ -139,15 +132,23 @@ def launcher_block(decl=_RESOLVE, user=None):
     q, m = d, shlex.quote(decl["mount"])   # d is _SAFE_PATH: no quoting needed
     return (
         "# #1393: session scratch on the data volume, decided at EVERY launch: a\n"
-        "# mounted volume and a real, own, writable dir, else /tmp (Claude Code\n"
-        "# aborts when it cannot create its temp dir).\n"
-        'if [ "${CLAUDE_CODE_TMPDIR:-%s}" = %s ]; then\n'
-        "  if mountpoint -q %s 2>/dev/null && [ -d %s ] && [ ! -L %s ] && [ -O %s ] && [ -w %s ]; then\n"
+        "# mounted volume, a real own writable dir and claude-$UID in it absent or\n"
+        "# own+writable, else /tmp (Claude Code aborts when it cannot use its temp dir).\n"
+        'if [ "${CLAUDE_CODE_TMPDIR:-%s}" = %s ] || [ "${CLAUDE_CODE_TMPDIR:-}" = %s/ ]; then\n'
+        '  _cu=%s/claude-$UID\n'
+        "  if mountpoint -q %s 2>/dev/null && [ -d %s ] && [ ! -L %s ] && [ -O %s ] && [ -w %s ] \\\n"
+        '      && { { [ ! -e "$_cu" ] && [ ! -L "$_cu" ]; } || { [ -d "$_cu" ] && [ ! -L "$_cu" ] '
+        '&& [ -O "$_cu" ] && [ -w "$_cu" ]; }; }; then\n'
         "    export CLAUDE_CODE_TMPDIR=%s\n"
         "  else\n"
         "    unset CLAUDE_CODE_TMPDIR\n"
         "  fi\n"
-        "fi" % (q, q, m, q, q, q, q, q))
+        "fi\n"
+        '# a relocated ~/.claude/projects dangles while the volume is gone: say so\n'
+        'if [ -L "$HOME/.claude/projects" ] && [ ! -e "$HOME/.claude/projects" ]; then\n'
+        '  echo "airuleset: ~/.claude/projects points at a missing dir (is %s mounted?) '
+        '- transcripts cannot be written" >&2\n'
+        "fi" % (q, q, q, q, m, q, q, q, q, q, decl["mount"]))
 
 
 def _own_dir(path):
@@ -232,14 +233,26 @@ def render_generic_relocation(a, orig, target, base, guard_user=None):
         a("  echo 'volume: %s absent — skip'" % base)
         a("fi")
         return
+    if not (_SAFE_PATH.fullmatch(orig) and _SAFE_PATH.fullmatch(target)):
+        a("else")
+        a("  echo 'volume: %s relocation REFUSED — path needs shell quoting'" % base)
+        a("fi")
+        return
     pg = "_pg=0; pgrep -u %s -x claude >/dev/null 2>&1 || _pg=$?" % shlex.quote(guard_user)
     copy = "rsync -aHAX --delete '%s/' '%s/'" % (orig, target)
+    mark = target + ".airuleset-relocating"   # this script's own partial copy, by origin
     a("elif [ ! -e '%s' ]; then" % orig)
     a("  echo 'volume: %s absent — skip'" % base)
+    a("elif [ -L '%s' ]; then" % target)
+    a("  echo 'volume: %s relocation REFUSED — %s is a symlink'" % (base, target))
     a("elif [ -e '%s' ] && [ \"$(stat -c %%u '%s')\" != \"$(stat -c %%u '%s')\" ]; then"
       % (target, target, orig))
     a("  echo 'volume: %s relocation REFUSED — %s exists and belongs to another account'"
       % (base, target))
+    a("elif [ -n \"$(ls -A '%s' 2>/dev/null)\" ] && [ \"$(cat '%s' 2>/dev/null)\" != '%s' ]; then"
+      % (target, mark, orig))
+    a("  echo 'volume: %s relocation REFUSED — %s holds data that is not a copy of %s'"
+      % (base, target, orig))
     a("else")
     a("  " + pg)
     a('  if [ "$_pg" != 1 ]; then')
@@ -247,6 +260,7 @@ def render_generic_relocation(a, orig, target, base, guard_user=None):
       "or undeterminable (pgrep rc $_pg); run again with every session exited\""
       % (base, guard_user))
     a("  else")
+    a("    printf '%%s' '%s' > '%s'" % (orig, mark))
     a("    mkdir -p '%s'" % target)
     a("    " + copy)
     a("    " + pg)
@@ -262,6 +276,7 @@ def render_generic_relocation(a, orig, target, base, guard_user=None):
     a("      echo \"volume: %s original kept at %s.relocated-$_vol_date ($(du -sh -- "
       "'%s.relocated-'\"$_vol_date\" 2>/dev/null | cut -f1)) — still on the source "
       "disk: delete it after checking the relocated copy\"" % (base, orig, orig))
+    a("      rm -f '%s'" % mark)
     a("    fi")
     a("  fi")
     a("fi")
@@ -278,7 +293,7 @@ def summarize_apply(r, mount):
     if getattr(r, "returncode", 1) != 0:
         return "volume: FAILED (rc=%s: %s)" % (
             getattr(r, "returncode", "?"), (getattr(r, "stderr", "") or "").strip()[:200])
-    held = [ln for ln in lines if any(w in ln for w in ("SKIPPED", "ABORTED", "REFUSED"))]
+    held = [ln for ln in lines if re.search(r"\brelocation (SKIPPED|ABORTED|REFUSED)\b", ln)]
     if held:
         return "volume: INCOMPLETE (%s): %d step(s) not done, see the lines above" % (
             mount, len(held))

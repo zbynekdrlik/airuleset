@@ -3422,8 +3422,9 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
     pings. #863: when a drain runs (same cadence), a SINGLE scratch discovery
     both records the largest LIVE session scratchpad into the footer cache
     (`largest_live_scratch` — visibility only, never deleted, the `disk NN%`
-    finding's addressee) and feeds the scratch drain planner; the LIVE-SCRATCH log
-    line is written only when that value CHANGES. Best-effort; returns log lines.
+    finding's addressee) and feeds the scratch drain planner; the LIVE-SCRATCH
+    log line is written only when that value CHANGES. Best-effort; returns log
+    lines for the sweep's own log.
 
     ``top_consumers_fn`` (injectable, #896-899) feeds BOTH the escalation log
     AND the SEVERE journal line from the SAME computed list (the real status
@@ -3435,8 +3436,7 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
     home = home or os.path.expanduser("~")
     timer = _dgt.PollTimer(clock_fn=clock_fn, budget_s=budget_s, now=now,
                            state_dir=None if dry_run else _guard_dir(home))
-    from cli_volume_session import volume_mounts  # #1393: + the declared data volume
-    mounts = mounts or MOUNTS + volume_mounts()
+    mounts = mounts or MOUNTS
     logs = list(timer.lines)
     try:
         status = disk_status(statvfs_fn=statvfs_fn, dev_fn=dev_fn, mounts=mounts, now=now)

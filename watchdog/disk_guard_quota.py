@@ -241,6 +241,14 @@ def default_du_kib(paths):
     return None
 
 
+def _st_dev(path):
+    """``st_dev`` of ``path``, None when it vanished (a raced root is skipped)."""
+    try:
+        return os.stat(path).st_dev
+    except OSError:
+        return None
+
+
 def maybe_update_quota_drift(status, home, now, q, du_fn=None, logs=None,
                              scratch_roots=None):
     """``status["quota_drift"]`` = what the quota charges minus what ``du``
@@ -268,7 +276,7 @@ def maybe_update_quota_drift(status, home, now, q, du_fn=None, logs=None,
         except OSError:
             home_dev = None
         roots = [str(r) for r in cli_volume_session.own_scratch_roots(uid=uid, roots=scratch_roots)
-                 if home_dev is None or os.stat(r).st_dev == home_dev]
+                 if home_dev is None or _st_dev(r) == home_dev]
         du_kib = (du_fn or default_du_kib)([str(home)] + roots)
     except Exception as e:
         _dbg("quota drift du: %r" % e)
