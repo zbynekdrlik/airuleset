@@ -15,9 +15,11 @@ Only entries that name fleetbackup's uid are touched; a foreign ACL never is:
   is written back minimal, which the kernel turns into plain mode bits.
 * default ACL on a home and its ``.claude`` (where #1387 created it): removed
   whole only in the exact shape #1387 wrote (no other named entry, ``group::``
-  and ``other::`` both ``---``). Anywhere else, and on any other shape, only
-  ``user:<fb>`` goes, plus the default mask once no named entry is left: the
-  base entries stay, never wider.
+  and ``other::`` both ``---``); that hands new files back to the umask, the
+  pre-#1387 state (a tenant that chose exactly that shape since cannot be told
+  apart). Anywhere else, and on any other shape, only ``user:<fb>`` goes and,
+  once no named entry is left, the default mask is folded into ``group::``
+  like an access mask: the base entries stay, never wider.
 
 Run as root (the push leg). The walk never resolves a path: every inode is
 opened relative to its parent's fd with ``O_NOFOLLOW`` (``O_PATH`` for
@@ -93,9 +95,8 @@ def without_fb(entries, fb, default, whole=False):
     rest = [e for e in entries if (e[0], e[2]) != (USER, fb)]
     if any(t in (USER, GROUP) for t, _p, _i in rest):
         return rest                                   # foreign named entries: mask kept as is
-    if default:
-        closed = all(p == 0 for t, p, _i in rest if t in (GROUP_OBJ, OTHER))
-        return [] if whole and closed else [e for e in rest if e[0] != MASK]
+    if default and whole and all(p == 0 for t, p, _i in rest if t in (GROUP_OBJ, OTHER)):
+        return []
     mask = [p for t, p, _i in rest if t == MASK]
     return [(t, p & mask[0] if t == GROUP_OBJ and mask else p, i)
             for t, p, i in rest if t != MASK]

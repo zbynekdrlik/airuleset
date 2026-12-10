@@ -15,7 +15,8 @@ with a read AS the account:
   -ro passes ``--only-write-batch=<any path>``: a write). fleet-backup's
   account discovery (``--list-only`` of ``./``) is served by ``rrsync -ro`` as
   fleetbackup from a root-owned dir of EMPTY dirs named after the /home
-  entries, never from ``/home`` (``--list-only`` does not stop a transfer). A
+  entries, never from ``/home`` (``--list-only`` does not stop a transfer),
+  inside the same Landlock domain as phase 2. A
   pull names ONE ``<acct>/uploads/…`` or ``<acct>/.claude/work-products/…`` path
   and re-runs this same file as that account: ``sudo -n -u <acct> /bin/sh
   <wrapper>``, the ONLY command fleetbackup's sudo rule allows.
@@ -151,7 +152,8 @@ me=$(@@ID@@ -un) || fb_refuse "no identity"
 if [ "$listing" -eq 1 ] && { [ "$p" = . ] || [ "$p" = ./ ]; }; then
     # fleet-backup's account discovery: empty dirs named after the accounts
     [ "$me" = @@USER@@ ] || fb_refuse "the account listing runs as @@USER_RAW@@ only"
-    exec env -i PATH=@@RUN_PATH@@ LC_ALL=C SSH_ORIGINAL_COMMAND="$cmd . $p" @@PYTHON@@ -I @@RRSYNC@@ -ro @@ACCOUNTS@@
+    exec env -i PATH=@@RUN_PATH@@ LC_ALL=C SSH_ORIGINAL_COMMAND="$cmd . $p" \
+        @@PYTHON@@ -I -S @@CONFINE@@ @@ACCOUNTS@@ -- @@PYTHON@@ -I @@RRSYNC@@ -ro @@ACCOUNTS@@
 fi
 case "$p" in */../*|*/..|../*|..) fb_refuse "a .. path" ;; esac
 acct=${p%%/*}
@@ -215,7 +217,8 @@ set +e
     # an expiring key after us: stop it, then drop its script.
     if [ -e @@OLD_SCRIPT@@ ]; then
         if [ "$(systemctl show -p ActiveState --value @@OLD_UNIT@@ 2>/dev/null || true)" = activating ]; then
-            timeout 30 systemctl stop @@OLD_UNIT@@ || fb_warn "could not stop a running @@OLD_UNIT_RAW@@"
+            timeout 30 systemctl stop @@OLD_UNIT@@ \
+                || fb_die "could not stop a running @@OLD_UNIT_RAW@@ (its refresh would undo this push) — the next push retries"
         fi
         rm -f -- @@OLD_SCRIPT@@ @@OLD_LOCK@@
         echo "  fleetbackup: retired the hourly ACL refresh"
@@ -313,8 +316,8 @@ set +e
         124|137) fb_warn "the ACL cleanup was stopped at its hard limit — the next push walks the unfinished homes" ;;
         *) fb_die "the ACL cleanup failed (rc=$crc, above)" ;;
     esac
-    # probes. Box-level (fail): the listing as fleetbackup, the Landlock confinement,
-    # the sudo hop. A pull through an account is only a warning: its outcome is
+    # probes. Box-level (fail): the listing as fleetbackup (rrsync + rsync inside the
+    # Landlock domain), the confinement itself, the sudo hop. A pull through an account is only a warning: its outcome is
     # the account's own (a symlinked or unreadable tree), never the box's.
     pd=$(mktemp -d)
     trap 'rm -rf -- "$pd"' EXIT
