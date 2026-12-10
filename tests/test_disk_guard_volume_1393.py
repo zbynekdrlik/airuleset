@@ -59,6 +59,12 @@ class Box:
         monkeypatch.setattr(dgv, "_ismount", lambda p: mounted and p == str(self.mount))
         monkeypatch.setattr(vs, "claude_scratch_roots",
                             lambda *a, **kw: [self.legacy, self.vroot])
+        noproc = tmp_path / "noproc"         # the act-time recheck reads THIS box only
+        noproc.mkdir()
+        from cli_scratch_sweep import scratch_session_live_recheck
+        monkeypatch.setattr(dg, "_default_scratch_live", lambda p, now, floor_days=None: (
+            scratch_session_live_recheck(p, home=str(self.home), now=now,
+                                         proc_dir=str(noproc), child_min_age_days=floor_days)))
 
     def statvfs(self, path):
         return _sv(self.vol_pct if str(path) == str(self.mount) else self.root_pct)
@@ -350,6 +356,97 @@ def test_volume_exhaustion_reaches_the_controller_record(tmp_path, monkeypatch):
     box.vol_pct = 50
     box.run(now=box.now + 5000)
     assert dge.read_record(str(box.home)) is None
+
+
+# --------------------------------------------------------------------------- #
+# Review round 2 locks.
+# --------------------------------------------------------------------------- #
+def test_a_deleted_uuid_named_child_never_takes_its_scratchpad_dir(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, vol_pct=85)
+    pad = box.vroot / "ck" / UUID_A / "scratchpad"
+    child = pad / UUID_B
+    child.mkdir(parents=True)
+    monkeypatch.setattr(dgv, "volume_planners", lambda *a: [("v", lambda: [
+        {"cls": "scratch", "kind": "delete", "path": str(child), "bytes": 1, "reason": None}])])
+    monkeypatch.setattr(dg, "_default_scratch_live", lambda *a, **k: False)
+    box.run()
+    assert not child.exists() and pad.is_dir()
+
+
+def test_a_cut_ladder_resumes_at_the_deferred_rung(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, vol_pct=96)
+    clock, ran = Clock(), []
+    monkeypatch.setattr(dgv, "volume_planners", lambda *a: [
+        ("v1", _rung(clock, 25, ran, "v1")), ("v2", _rung(clock, 1, ran, "v2"))])
+    box.run(clock_fn=clock, budget_s=40)
+    clock.t = 0.0
+    box.run(now=box.now + 60, clock_fn=clock, budget_s=40)
+    assert ran[:2] == ["v1", "v2"], ran
+
+
+def test_a_cut_ladder_and_a_dry_run_leave_the_streak_alone(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, vol_pct=92)
+    box.run()
+    clock = Clock()
+    monkeypatch.setattr(dgv, "volume_planners", lambda *a: [
+        ("v1", _rung(clock, 25, [], "v1")), ("v2", _rung(clock, 1, [], "v2"))])
+    box.run(now=box.now + 700, clock_fn=clock, budget_s=40)
+    assert box.cache()["volume"]["drain_exhausted_streak"] == 1
+    box.run(now=box.now + 1400, dry_run=True)
+    assert box.cache()["volume"]["drain_exhausted_streak"] == 1
+
+
+def test_below_critical_the_streak_is_zero_even_when_cadence_gated(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, vol_pct=92)
+    box.run()
+    box.run(now=box.now + 700)                      # streak 2
+    box.vol_pct = 85
+    box.run(now=box.now + 760)                      # cadence-gated, but below critical
+    assert box.cache()["volume"]["drain_exhausted_streak"] == 0
+
+
+def test_lockless_drain_is_logged(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, vol_pct=85)
+    monkeypatch.setattr(dg, "_acquire_lock", lambda h: dg._LOCK_UNAVAILABLE)
+    assert any("volume 85% — lock uncreatable" in ln for ln in box.run())
+
+
+def test_severe_line_rearms_after_the_episode(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, vol_pct=96)
+    box.run()
+    box.vol_pct = 50
+    box.run(now=box.now + 60)
+    box.vol_pct = 96
+    box.run(now=box.now + 120)
+    assert box.log().count("VOLUME-SEVERE") == 2
+
+
+def test_a_symlinked_mount_is_shown_by_its_declared_path(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, vol_pct=96)
+    link = tmp_path / "vol-link"
+    link.symlink_to(box.mount)
+    monkeypatch.setattr(dgv, "_resolve_decl", lambda: {"mount": str(link)})
+    box.run()
+    assert box.cache()["volume"]["mount"] == str(link)
+    assert box.cache()["volume"]["worst_pct"] == 96
+
+
+def test_a_stale_volume_entry_never_keeps_the_record_alive(tmp_path):
+    from watchdog import disk_guard_exhausted as dge
+    home = tmp_path / "h"
+    (home / ".claude" / "disk-guard").mkdir(parents=True)
+    dge.record_volume(str(home), 1000.0, {"name": "gk-vol1", "worst_pct": 92,
+                                          "drain_exhausted_streak": 3})
+    dge.write_record(str(home), 1000.0 + dge.FRESH_S + 1, {"drain_exhausted_streak": 0}, {})
+    assert dge.read_record(str(home)) is None
+
+
+def test_the_public_body_carries_only_numbers_and_safe_names(tmp_path):
+    from watchdog import disk_guard_exhausted as dge
+    rec = {"streak": 0, "quota_streak": 0, "volume": {
+        "name": "gk-vol1", "pct": "<b>x</b>", "streak": 3, "ts": 1000.0}}
+    body = dge._body("gk", {"gatekeeper@gk": rec}, 1000.0)
+    assert "<b>" not in body and "None %" not in body and "gk-vol1" in body
 
 
 def test_footer_falls_back_to_the_mount_name(tmp_path):
