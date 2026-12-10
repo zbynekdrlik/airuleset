@@ -14,10 +14,10 @@ Only entries that name fleetbackup's uid are touched; a foreign ACL never is:
   the mask is folded into ``group::`` (group AND mask, never wider) and the ACL
   is written back minimal, which the kernel turns into plain mode bits.
 * default ACL on a home and its ``.claude`` (where #1387 created it): removed
-  whole when it names no other user or group. Anywhere else (tree dirs and
-  dirs that inherited it, whose base entries a tenant may have chosen since)
-  only ``user:<fb>`` goes, plus the default mask once no named entry is left:
-  the base entries stay, never wider.
+  whole only in the exact shape #1387 wrote (no other named entry, ``group::``
+  and ``other::`` both ``---``). Anywhere else, and on any other shape, only
+  ``user:<fb>`` goes, plus the default mask once no named entry is left: the
+  base entries stay, never wider.
 
 Run as root (the push leg). The walk never resolves a path: every inode is
 opened relative to its parent's fd with ``O_NOFOLLOW`` (``O_PATH`` for
@@ -25,10 +25,13 @@ non-directories), checked against the ``lstat`` it was chosen by, and its ACLs
 are read and written through ``/proc/self/fd/<fd>``, so a tenant renaming or
 swapping a path can never redirect a write to another inode. It never crosses
 a filesystem, never goes deeper than ``MAX_DEPTH``, and gives every unfinished
-home an equal share of the time budget, so one tenant can stall only its own
-home. The access ACL is fixed before a directory's children (the home's
-traverse entry goes first); its default ACL only after every child was visited
-(an incomplete subtree keeps the inheritance that leads the next run back).
+home an equal share of the time budget, so one tenant's big tree costs only
+its own home's share (a syscall that blocks, e.g. on a hung FUSE daemon,
+still holds the whole run until the push leg's hard timeout). The ACLs of a
+home, its ``.claude`` and the trees are fixed before their children (they are
+walked on every run anyway); a dir reached only through inheritance has its
+default fixed after every child was visited (an incomplete subtree keeps the
+inheritance that leads the next run back), so progress stays between runs.
 
 Scope: every entry of the root (``/home``), its children and ``.claude``'s
 children, the two trees in full, and every directory whose default ACL still
@@ -52,7 +55,7 @@ import time
 
 ACCESS = "system.posix_acl_access"
 DEFAULT = "system.posix_acl_default"
-USER, GROUP_OBJ, GROUP, MASK = 0x02, 0x04, 0x08, 0x10
+USER, GROUP_OBJ, GROUP, MASK, OTHER = 0x02, 0x04, 0x08, 0x10, 0x20
 MAX_DEPTH = 64                  # below the home; #1387's trees are shallow
 _VERSION = 2
 _ENTRY = struct.Struct("<HHI")
@@ -91,7 +94,8 @@ def without_fb(entries, fb, default, whole=False):
     if any(t in (USER, GROUP) for t, _p, _i in rest):
         return rest                                   # foreign named entries: mask kept as is
     if default:
-        return [] if whole else [e for e in rest if e[0] != MASK]
+        closed = all(p == 0 for t, p, _i in rest if t in (GROUP_OBJ, OTHER))
+        return [] if whole and closed else [e for e in rest if e[0] != MASK]
     mask = [p for t, p, _i in rest if t == MASK]
     return [(t, p & mask[0] if t == GROUP_OBJ and mask else p, i)
             for t, p, i in rest if t != MASK]
@@ -175,7 +179,10 @@ class Cleanup:
             if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
                 return False          # swapped between lstat and open: not the inode we chose
             self._fix(fd, path, ACCESS)
-            if not isdir or not (mode in ("home", "claude", "tree") or self._names_fb(fd)):
+            walked = mode in ("home", "claude", "tree")              # on every run
+            if isdir and walked:
+                self._fix(fd, path, DEFAULT, whole=mode in ("home", "claude"))
+            if not isdir or not (walked or self._names_fb(fd)):
                 return True
             if depth >= MAX_DEPTH:
                 self._note("skipped", path, "deeper than %d" % MAX_DEPTH)
@@ -190,8 +197,8 @@ class Cleanup:
             except OSError as e:
                 self._note("skipped", path, e.strerror)
                 complete = False
-            if complete:
-                self._fix(fd, path, DEFAULT, whole=mode in ("home", "claude"))
+            if complete and not walked:
+                self._fix(fd, path, DEFAULT)
             return complete
         finally:
             os.close(fd)

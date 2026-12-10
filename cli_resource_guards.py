@@ -130,8 +130,9 @@ from cli_resource_guards_conflicts import render_stale_fairness_removal  # noqa:
 import cli_claudeai_connectors  # noqa: E402 (#1405)
 # #1387: read-only fleetbackup access to ~/uploads + ~/.claude/work-products
 from cli_resource_guards_fleetbackup import (  # noqa: E402
-    FLEETBACKUP_CLEANUP_PATH, FLEETBACKUP_DEFERRED_EXIT, FLEETBACKUP_RRSYNC_WRAPPER_PATH,
-    cleanup_source, render_fleetbackup_push_block, render_fleetbackup_rrsync_wrapper,
+    FLEETBACKUP_CLEANUP_PATH, FLEETBACKUP_CONFINE_PATH, FLEETBACKUP_DEFERRED_EXIT,
+    FLEETBACKUP_RRSYNC_WRAPPER_PATH, module_source, render_fleetbackup_push_block,
+    render_fleetbackup_rrsync_wrapper,
 )
 
 # Shared Playwright browser install path (#950-B)
@@ -261,10 +262,11 @@ def guard_files():
         (QUOTA_CEILING_SCRIPT_PATH, render_quota_ceiling_script()),
         (QUOTA_CEILING_SERVICE_PATH, render_quota_ceiling_service()),
         (QUOTA_CEILING_TIMER_PATH, render_quota_ceiling_timer()),
-        # #1387/#1389: fleetbackup's forced command (both phases) and the
-        # one-off removal of #1387's ACLs
+        # #1387/#1389: fleetbackup's forced command (both phases), the sender's
+        # Landlock confinement and the one-off removal of #1387's ACLs
         (FLEETBACKUP_RRSYNC_WRAPPER_PATH, render_fleetbackup_rrsync_wrapper()),
-        (FLEETBACKUP_CLEANUP_PATH, cleanup_source()),
+        (FLEETBACKUP_CONFINE_PATH, module_source("cli_fleetbackup_confine")),
+        (FLEETBACKUP_CLEANUP_PATH, module_source("cli_fleetbackup_acl_cleanup")),
         # #1405: no claude.ai account connector in any stream session
         (cli_claudeai_connectors.POLICY_PATH, cli_claudeai_connectors.render_policy()),
     ]
