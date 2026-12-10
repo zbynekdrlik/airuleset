@@ -130,8 +130,8 @@ from cli_resource_guards_conflicts import render_stale_fairness_removal  # noqa:
 import cli_claudeai_connectors  # noqa: E402 (#1405)
 # #1387: read-only fleetbackup access to ~/uploads + ~/.claude/work-products
 from cli_resource_guards_fleetbackup import (  # noqa: E402
-    FLEETBACKUP_ACL_SCRIPT_PATH, FLEETBACKUP_DEFERRED_EXIT, FLEETBACKUP_RRSYNC_WRAPPER_PATH,
-    render_fleetbackup_acl_script, render_fleetbackup_push_block,
+    FLEETBACKUP_CLEANUP_PATH, FLEETBACKUP_CONFINE_PATH, FLEETBACKUP_DEFERRED_EXIT,
+    FLEETBACKUP_RRSYNC_WRAPPER_PATH, module_source, render_fleetbackup_push_block,
     render_fleetbackup_rrsync_wrapper,
 )
 
@@ -262,10 +262,11 @@ def guard_files():
         (QUOTA_CEILING_SCRIPT_PATH, render_quota_ceiling_script()),
         (QUOTA_CEILING_SERVICE_PATH, render_quota_ceiling_service()),
         (QUOTA_CEILING_TIMER_PATH, render_quota_ceiling_timer()),
-        # #1387: the ONE fleetbackup ACL refresh (push + the hourly ceiling unit)
-        # and the forced-command wrapper in front of rrsync
-        (FLEETBACKUP_ACL_SCRIPT_PATH, render_fleetbackup_acl_script()),
+        # #1387/#1389: fleetbackup's forced command (both phases), the sender's
+        # Landlock confinement and the one-off removal of #1387's ACLs
         (FLEETBACKUP_RRSYNC_WRAPPER_PATH, render_fleetbackup_rrsync_wrapper()),
+        (FLEETBACKUP_CONFINE_PATH, module_source("cli_fleetbackup_confine")),
+        (FLEETBACKUP_CLEANUP_PATH, module_source("cli_fleetbackup_acl_cleanup")),
         # #1405: no claude.ai account connector in any stream session
         (cli_claudeai_connectors.POLICY_PATH, cli_claudeai_connectors.render_policy()),
     ]
@@ -595,8 +596,8 @@ def build_apply_script() -> str:
            CPU_WEIGHT, CPU_QUOTA_PCT)
     )
     parts.append("")
-    # #950 quota; #1387 fleetbackup (own subshell, own lock, its exit deferred
-    # to the very end); #950-B shared Playwright.
+    # #950 quota; #1387/#1389 fleetbackup (own subshell, its exit deferred to
+    # the very end); #950-B shared Playwright.
     parts += [_render_quota_apply_block(), "", render_fleetbackup_push_block(), "",
               _render_playwright_shared_block(), FLEETBACKUP_DEFERRED_EXIT]
     return "\n".join(parts) + "\n"

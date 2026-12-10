@@ -21,13 +21,9 @@ the files through its ``guard_files()`` + atomic ``_install``, and embeds
 * #1315: that cap was per user, so N accounts were promised N x half the free
   space (subdev at 95 %, no account at its quota). The 50 % is now split in
   EQUAL shares over the shared-stream homes: all ceilings together fit the disk.
-* #1387: after its limits block the hourly ceiling unit releases the quota lock
-  and runs the fleetbackup ACL refresh, which takes its own lock
-  (``cli_resource_guards_fleetbackup``). The quota lock file is root-only.
+* #1387 review: the quota lock file is root-only (any user could flock a
+  world-readable one and stall every quota writer).
 """
-from cli_resource_guards_fleetbackup import (
-    FLEETBACKUP_REFRESH_BUDGET_S, render_fleetbackup_hourly_call,
-)
 
 # #950: per-user disk quota on shared-stream boxes.  ext4 usrquota via legacy
 # journaled quota (NOT `tune2fs -O quota` which is REFUSED on a mounted root
@@ -251,11 +247,8 @@ def render_quota_ceiling_script() -> str:
     Same shape as ``render_quota_refresh_script()``: ``set -euo pipefail``,
     ``/aquota.user`` missing → exit 3, then ``QUOTA_LOCK_PATH`` (shared with
     the daily refresh and the push apply; busy → exit 4 touching nothing).
-    #1387: then it releases the quota lock and runs the fleetbackup ACL
-    refresh (decided: one idempotent refresh, hourly and queued by every push;
-    it takes its own lock). Exits 1 (LOUD in
-    ``systemctl status``) when the limits block reported a failure (``qfail``)
-    or the refresh failed. Pure renderer."""
+    Exits 1 (LOUD in ``systemctl status``) when the limits block reported a
+    failure (``qfail``). Pure renderer."""
     return (
         "#!/bin/bash\n"
         "# Managed by airuleset (#1140 D) — hourly usage-aware quota ceilings.\n"
@@ -263,8 +256,7 @@ def render_quota_ceiling_script() -> str:
         + _render_quota_script_preamble(
             "quota-ceiling", "a refresh or push apply", "ceilings")
         + _render_quota_limits_block() + "\n"
-        + render_fleetbackup_hourly_call()
-        + "if [ \"$qfail\" -ne 0 ] || [ \"$fb_rc\" -ne 0 ]; then exit 1; fi\n"
+        "if [ \"$qfail\" -ne 0 ]; then exit 1; fi\n"
         "exit 0\n"
     )
 
@@ -274,8 +266,7 @@ def render_quota_ceiling_service() -> str:
     (a ``Persistent=true`` catch-up at boot waits for its recount) AND the
     daily refresh: ``hourly`` and ``daily`` both elapse at 00:00, and the
     ordering makes systemd queue this job behind the refresh instead of racing
-    it for the lock. ``TimeoutStartSec`` exceeds the lock wait, plus the #1387
-    fleetbackup refresh's budget (it walks the two trees of every account). No
+    it for the lock. ``TimeoutStartSec`` exceeds the lock wait. No
     ``ExecStopPost=quotaon``: nothing here ever switches quota off."""
     return (
         "# Managed by airuleset (#1140 D) — hourly usage-aware quota ceilings.\n"
@@ -290,7 +281,7 @@ def render_quota_ceiling_service() -> str:
         "UMask=0077\n"
         "TimeoutStartSec=%d\n"
         "ExecStart=/bin/bash %s\n"
-        % (QUOTA_LOCK_WAIT_S + 300 + FLEETBACKUP_REFRESH_BUDGET_S, QUOTA_CEILING_SCRIPT_PATH)
+        % (QUOTA_LOCK_WAIT_S + 300, QUOTA_CEILING_SCRIPT_PATH)
     )
 
 
