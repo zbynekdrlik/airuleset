@@ -391,9 +391,12 @@ class TestConfine(unittest.TestCase):
     def test_etc_is_closed_beyond_the_loader_files(self):
         """Review round 3: all of /etc let a merge rule read any /etc file the
         account's groups may read (e.g. /etc/ssl/private)."""
-        r = self.run_confined(self.tree, "cat /etc/hostname /etc/os-release >/dev/null 2>&1; echo rc=$?; "
-                                         "head -c 4 /etc/passwd")
+        with open("/etc/hostname") as f:
+            host = f.read().strip()
+        r = self.run_confined(self.tree, "cat /etc/hostname; echo rc=$?; head -c 4 /etc/passwd")
         self.assertIn("rc=1", r.stdout, r.stderr)
+        self.assertNotIn(host + "\n", r.stdout)
+        self.assertIn("Permission denied", r.stderr)
         self.assertIn("root", r.stdout)
 
     def test_tcp_is_closed(self):

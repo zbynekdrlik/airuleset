@@ -352,8 +352,8 @@ class TestAclFormat(unittest.TestCase):
         self.assertIsNone(acl.without_fb(base, 99, False))
         self.assertEqual(acl.without_fb(ours, 99, False),
                          [(1, 7, 0xFFFFFFFF), (acl.GROUP_OBJ, 1, 0xFFFFFFFF), (0x20, 5, 0xFFFFFFFF)])
-        self.assertEqual(acl.without_fb(ours, 99, True, whole=True),     # group:: r-x: not #1387's
-                         [(1, 7, 0xFFFFFFFF), (acl.GROUP_OBJ, 5, 0xFFFFFFFF), (0x20, 5, 0xFFFFFFFF)])
+        self.assertEqual(acl.without_fb(ours, 99, True, whole=True),     # group:: r-x: not #1387's,
+                         [(1, 7, 0xFFFFFFFF), (acl.GROUP_OBJ, 1, 0xFFFFFFFF), (0x20, 5, 0xFFFFFFFF)])  # folded
         closed = [(1, 7, 0xFFFFFFFF), (acl.USER, 0, 99), (acl.GROUP_OBJ, 0, 0xFFFFFFFF),
                   (acl.MASK, 0, 0xFFFFFFFF), (0x20, 0, 0xFFFFFFFF)]
         self.assertEqual(acl.without_fb(closed, 99, True, whole=True), [])
