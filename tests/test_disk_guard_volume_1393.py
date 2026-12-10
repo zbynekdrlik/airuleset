@@ -351,7 +351,7 @@ def test_volume_exhaustion_reaches_the_controller_record(tmp_path, monkeypatch):
                        gh_fn=lambda argv: calls.append(argv) or (0, "[]"))
     assert any("gk-vol1" in " ".join(c) for c in calls), calls
     # the root writer keeps the volume entry; a volume back to 0 drops the record
-    dge.write_record(str(box.home), box.now, {"drain_exhausted_streak": 0}, {})
+    dge.write_record(str(box.home), rec["volume"]["ts"], {"drain_exhausted_streak": 0}, {})
     assert dge.read_record(str(box.home))["volume"]["streak"] == 3
     box.vol_pct = 50
     box.run(now=box.now + 5000)
