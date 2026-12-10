@@ -236,6 +236,19 @@ class TestHooks(TestCase):
         r = self._hook("block-manual-remote-drain.sh", {"command": cmd})
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
+    def test_manual_drain_of_relocated_session_data_is_blocked(self):
+        for cmd in ("ssh gk 'rm -rf /mnt/gk-vol1/tmp-gatekeeper/*'",
+                    "ssh gk 'rm -rf /mnt/gk-vol1/projects'",
+                    "ssh gk 'find /mnt/gk-vol1/projects -mmin +720 -delete'"):
+            r = self._hook("block-manual-remote-drain.sh", {"command": cmd})
+            self.assertEqual(r.returncode, 2, cmd + r.stdout + r.stderr)
+
+    def test_an_unrelated_claude_named_dir_is_not_a_drain_target(self):
+        for cmd in ("ssh box 'rm -rf /srv/models/claude-3-weights'",
+                    "ssh box 'rm -rf ~/build/claude-2'"):
+            r = self._hook("block-manual-remote-drain.sh", {"command": cmd})
+            self.assertEqual(r.returncode, 0, cmd + r.stdout + r.stderr)
+
 
 # --------------------------------------------------------------------------- #
 # Review B: the root filters, the production wiring, the watched mounts.
@@ -297,13 +310,10 @@ class TestProductionWiring(TestCase):
             roots = vs.claude_scratch_roots(uid=9, environ={})
         self.assertIn(Path("/mnt/v/tmp-u/claude-9"), roots)
 
-    def test_volume_mounts(self):
-        with mock.patch.object(vs, "_box_decl", return_value={"mount": "/mnt/v"}):
-            self.assertEqual(vs.volume_mounts(), ("/mnt/v",))
-        with mock.patch.object(vs, "_box_decl", return_value=None):
-            self.assertEqual(vs.volume_mounts(), ())
-
-    def test_disk_guard_measures_the_volume_by_default(self):
+    def test_disk_guard_drains_on_the_old_mounts_only(self):
+        # review round 2: volume pressure must not drive the whole drain ladder
+        # (its rungs free root bytes, not volume bytes); `status` shows the
+        # volume (`volume_status`). Per-mount attribution would be its own change.
         from watchdog import disk_guard as dgd
         seen = []
 
@@ -311,11 +321,11 @@ class TestProductionWiring(TestCase):
             seen.append(kw.get("mounts"))
             raise RuntimeError("stop here")
         home = _tmp(self)
-        with mock.patch.object(vs, "volume_mounts", return_value=("/mnt/v",)), \
+        with mock.patch.object(vs, "_box_decl", return_value={"mount": "/mnt/v"}), \
                 mock.patch.object(dgd, "disk_status", side_effect=status):
-            logs = dgd.run_disk_guard(home=str(home), dry_run=True)
-        self.assertEqual(seen, [dgd.MOUNTS + ("/mnt/v",)])
-        self.assertTrue(any("status error" in ln for ln in logs))
+            dgd.run_disk_guard(home=str(home), dry_run=True)
+        self.assertEqual(seen, [dgd.MOUNTS])
+        self.assertFalse(hasattr(vs, "volume_mounts"))
 
     def test_quota_du_skips_a_root_on_another_filesystem(self):
         from watchdog import disk_guard_quota as dq
@@ -347,6 +357,122 @@ class TestTargetMode(_Reloc):
         (self.orig).chmod(0o770)
         self.run_script([1, 1, 1])
         self.assertEqual(self.target.stat().st_mode & 0o777, 0o700)
+
+
+# --------------------------------------------------------------------------- #
+# Review round 2.
+# --------------------------------------------------------------------------- #
+class TestRelocationRound2(_Reloc):
+    def test_a_foreign_copy_at_the_target_is_never_deleted(self):
+        (self.target / "myrepo").mkdir(parents=True)
+        (self.target / "myrepo" / "main.py").write_text("keep\n")
+        out = self.run_script([1, 1, 1])
+        self.assertIn("projects relocation REFUSED", out)
+        self.assertEqual((self.target / "myrepo" / "main.py").read_text(), "keep\n")
+        self.assertFalse(self.orig.is_symlink())
+
+    def test_a_symlinked_target_is_refused(self):
+        elsewhere = Path(self.root + HOME + "/elsewhere")
+        elsewhere.mkdir(parents=True)
+        (elsewhere / "keep.txt").write_text("k")
+        self.target.parent.mkdir(parents=True)
+        os.symlink(elsewhere, self.target)
+        out = self.run_script([1, 1, 1])
+        self.assertIn("projects relocation REFUSED", out)
+        self.assertTrue((elsewhere / "keep.txt").exists())
+
+    def test_the_marker_lets_a_rerun_continue_and_is_removed_after(self):
+        self.assertIn("ABORTED", self.run_script([1, 0]))
+        mark = Path(str(self.target) + ".airuleset-relocating")
+        self.assertEqual(mark.read_text(), str(self.orig))
+        self.assertIn("projects relocated", self.run_script([1, 1, 1]))
+        self.assertFalse(mark.exists())
+
+    def test_a_dir_recreated_before_the_link_fails_loudly(self):
+        (self.binp / "mv").write_text('#!/bin/bash\n/bin/mv "$@" && mkdir -p "$1"\n')
+        (self.binp / "mv").chmod(0o755)
+        self.rcs.write_text("1\n1\n1\n")
+        script = dg.render_volume_setup_script(self.DECL, home=HOME, root=self.root,
+                                               user="gatekeeper")
+        sp = self.d / "s.sh"
+        sp.write_text(script)
+        env = dict(os.environ, PATH="%s:%s" % (self.binp, os.environ["PATH"]))
+        r = subprocess.run(["bash", str(sp)], capture_output=True, text=True,
+                           env=env, timeout=60)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("projects", os.listdir(self.orig))   # no link nested inside
+
+    def test_a_path_needing_quotes_is_refused(self):
+        lines = []
+        vs.render_generic_relocation(lines.append, "/home/g'k/.claude/projects",
+                                     "/mnt/v/projects", "projects", guard_user="gk")
+        self.assertIn("REFUSED", "\n".join(lines))
+        self.assertNotIn("rsync", "\n".join(lines))
+
+    def test_an_unmounted_volume_is_incomplete(self):
+        (self.binp / "findmnt").write_text("#!/bin/bash\nexit 1\n")
+        out = self.run_script([1, 1, 1])
+        self.assertIn("relocation SKIPPED", out)
+        with mock.patch("builtins.print"):
+            msg = vs.summarize_apply(SimpleNamespace(returncode=0, stdout=out, stderr=""), "/m")
+        self.assertTrue(msg.startswith("volume: INCOMPLETE"), msg)
+
+
+class TestRound2Small(TestCase):
+    def test_a_basename_containing_refused_is_still_applied(self):
+        with mock.patch("builtins.print"):
+            msg = vs.summarize_apply(SimpleNamespace(
+                returncode=0, stdout="volume: REFUSED-x relocated -> /m/REFUSED-x\n",
+                stderr=""), "/m")
+        self.assertEqual(msg, "volume: applied (/m)")
+
+    def test_quota_skips_a_vanished_root_and_still_measures(self):
+        from watchdog import disk_guard_quota as dq
+        base = _tmp(self)
+        home = base / "home"
+        keep = base / "a" / ("claude-%d" % os.getuid())
+        gone = base / "b" / ("claude-%d" % os.getuid())
+        for d in (home, keep, gone):
+            d.mkdir(parents=True)
+        real_stat = os.stat
+
+        def fake_stat(path, *a, **k):
+            if str(path) == str(gone):
+                raise FileNotFoundError(path)
+            return real_stat(path, *a, **k)
+        seen = []
+        with mock.patch.object(dq.os, "stat", side_effect=fake_stat):
+            dq.maybe_update_quota_drift({"quota_drift": {"ts": 0}}, home,
+                                        10 * dq.QUOTA_DRIFT_INTERVAL_S,
+                                        SimpleNamespace(usage=(4096, 0, 0)),
+                                        du_fn=lambda p: seen.append(p) or 1,
+                                        scratch_roots=[keep, gone])
+        self.assertEqual(seen, [[str(home), str(keep)]])
+
+
+class TestLauncherRound2(TestInheritedTmpdir):
+    def test_an_inherited_value_with_a_trailing_slash_is_rechecked(self):
+        self.assertEqual(self._run(False, str(self.dir) + "/"), "UNSET|ok")
+
+    def test_an_unusable_claude_uid_subdir_keeps_tmp(self):
+        self.dir.mkdir(mode=0o700)
+        sub = self.dir / ("claude-%d" % os.getuid())
+        sub.mkdir(mode=0o500)
+        self.addCleanup(os.chmod, sub, 0o700)
+        if os.geteuid() == 0:
+            os.chown(sub, 65534, 65534)
+        self.assertEqual(self._run(True, ""), "UNSET|ok")
+
+    def test_a_dangling_projects_link_is_reported(self):
+        home = self.base / "h"
+        (home / ".claude").mkdir(parents=True)
+        os.symlink(self.base / "gone", home / ".claude" / "projects")
+        script = vs.launcher_block(self.decl, "u")
+        r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + script],
+                           capture_output=True, text=True, timeout=30,
+                           env={"PATH": "/usr/bin:/bin", "HOME": str(home)})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("points at a missing dir", r.stderr)
 
 
 if __name__ == "__main__":

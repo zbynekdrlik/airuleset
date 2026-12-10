@@ -189,7 +189,8 @@ class TestRenderTokens(TestCase):
         self.assertIn("findmnt /mnt/gk-vol1", self.s)
         self.assertIn("mount /mnt/gk-vol1", self.s)
         # aborts relocation if the volume is not mounted (never relocate onto /)
-        self.assertIn("not mounted — skipping relocation", self.s)
+        # #1393: the line says SKIPPED so `volume --apply` reads INCOMPLETE
+        self.assertIn("not mounted — relocation SKIPPED", self.s)
 
     def test_never_deletes_originals_keeps_relocated_backup(self):
         self.assertIn(".relocated-", self.s)
