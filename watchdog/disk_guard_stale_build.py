@@ -118,6 +118,8 @@ def _cargo_targets(home):
         keep = []
         for name in dirnames:
             full = os.path.join(dirpath, name)
+            if name == ".claude" and depth < MAX_DEPTH:   # #1470: lane worktrees
+                found.extend(_lane_targets(full))
             if (name.startswith(".") or name in _PRUNE or os.path.islink(full)
                     or (depth == 0 and name == "uploads")):     # owner data (#1380)
                 continue
@@ -127,6 +129,19 @@ def _cargo_targets(home):
                 keep.append(name)
         dirnames[:] = keep
     return found
+
+
+def _lane_targets(claude_dir):
+    """Cargo targets in each ``<claude_dir>/worktrees/<lane>``, every lane its own
+    root (fresh depth). Symlinks are never followed."""
+    wt = os.path.join(claude_dir, "worktrees")
+    if os.path.islink(claude_dir) or os.path.islink(wt) or not os.path.isdir(wt):
+        return []
+    try:
+        lanes = [e.path for e in os.scandir(wt) if e.is_dir(follow_symlinks=False)]
+    except OSError:
+        return []
+    return [t for lane in sorted(lanes) for t in _cargo_targets(lane)]
 
 
 def _old_size(path, limit):
