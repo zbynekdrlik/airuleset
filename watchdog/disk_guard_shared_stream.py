@@ -85,23 +85,23 @@ SCRATCH_WORKTREE_PROTECTED_BRANCHES = frozenset({
     "main", "dev", "master", "develop", "staging"})
 
 
-def discover_scratch_worktrees(tmp_dir="/tmp", uid=None, now=None,
+def discover_scratch_worktrees(tmp_dir=None, uid=None, now=None,
                                git_run_fn=None, dir_stats_fn=None,
                                locked_fn=None, ahead_fn=None, branch_fn=None,
-                               contained_fn=None):
-    """#965/#968: discover git worktrees living under scratchpad dirs
-    ``/tmp/claude-<uid>/*/scratchpad/wt*``. Guards: unlocked, clean,
+                               contained_fn=None, roots=None):
+    """#965/#968: git worktrees under ``claude-<uid>/*/*/scratchpad/wt*`` of
+    every own scratch root (#1393, legacy /tmp + data volume). Guards: unlocked, clean,
     (0 ahead OR HEAD on origin via ``contained_fn``),
     idle > 2h, not main/dev. Returns rows ``{cls:"scratch-worktree", ...}``."""
     import glob as _glob
     now = time.time() if now is None else now
     uid = os.getuid() if uid is None else uid
     out = []
-    # R1 fix: real layout is claude-<uid>/<cwd-key>/<session-uuid>/scratchpad/wt*
-    # (TWO wildcard levels, not one)
-    pattern = os.path.join(tmp_dir, "claude-%d" % uid, "*", "*", "scratchpad", "wt*")
+    # R1 fix: real layout is claude-<uid>/<cwd-key>/<session-uuid>/scratchpad/wt* (TWO levels)
+    import cli_volume_session
     my_uid = os.getuid()
-    for wt_path in sorted(_glob.glob(pattern)):
+    for wt_path in sorted(p for r in cli_volume_session.own_scratch_roots(tmp_dir, uid, roots)
+                          for p in _glob.glob(os.path.join(str(r), "*", "*", "scratchpad", "wt*"))):
         if not os.path.isdir(wt_path):
             continue
         # Y4 fix: verify ownership (shared /tmp — a foreign-created dir is not ours)

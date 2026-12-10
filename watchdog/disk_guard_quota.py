@@ -22,7 +22,7 @@ and never as root):
   target ``QUOTA_TARGET_PCT``. A quota read that fails mid-pass STOPS the pass
   (never delete on uncertainty) and is never recorded as a number.
 * ``maybe_update_quota_drift`` compares what the quota CHARGES with what ``du``
-  finds in the account's home + its ``/tmp/claude-<uid>`` scratch, at most
+  finds in the account's home + its ``claude-<uid>`` scratch roots, at most
   hourly, only on a poll where no full drain runs, with the first run
   staggered per uid. It is a heuristic: a positive drift is stale vfsv1
   accounting (the #1140 root cause, re-counted by the root
@@ -241,9 +241,11 @@ def default_du_kib(paths):
     return None
 
 
-def maybe_update_quota_drift(status, home, now, q, du_fn=None, logs=None):
+def maybe_update_quota_drift(status, home, now, q, du_fn=None, logs=None,
+                             scratch_roots=None):
     """``status["quota_drift"]`` = what the quota charges minus what ``du``
-    finds in the home + ``/tmp/claude-<uid>`` (MB). Called ONLY on a poll where
+    finds in the home + every existing ``claude-<uid>`` scratch root (#1393:
+    ``cli_volume_session.scratch_roots``, injectable) (MB). Called ONLY on a poll where
     no full drain runs (never a ``du`` in front of the drain ladder). Recomputed
     at most every ``QUOTA_DRIFT_INTERVAL_S``; the FIRST computation waits for
     this uid's minute slot so accounts never ``du`` in lockstep. A drift above
@@ -260,7 +262,9 @@ def maybe_update_quota_drift(status, home, now, q, du_fn=None, logs=None):
     if old_ts is None and (int(now) // 60) % QUOTA_DRIFT_STAGGER_MIN != uid % QUOTA_DRIFT_STAGGER_MIN:
         return
     try:
-        du_kib = (du_fn or default_du_kib)([str(home), "/tmp/claude-%d" % uid])
+        import cli_volume_session
+        roots = cli_volume_session.own_scratch_roots(uid=uid, roots=scratch_roots)
+        du_kib = (du_fn or default_du_kib)([str(home)] + [str(r) for r in roots])
     except Exception as e:
         _dbg("quota drift du: %r" % e)
         du_kib = None
@@ -278,7 +282,7 @@ def maybe_update_quota_drift(status, home, now, q, du_fn=None, logs=None):
         return
     line = dg._log_line(
         now, "QUOTA-DRIFT", str(home), drift_mb * 1024 * 1024,
-        "quota charges %dMB, du of home + /tmp/claude-<uid> finds %dMB — %dMB "
+        "quota charges %dMB, du of home + claude-<uid> scratch finds %dMB — %dMB "
         "charged but not found there: stale quota accounting (the root "
         "airuleset-quota-refresh timer re-counts it, #1140) or files the "
         "account owns elsewhere (/tmp, /var/tmp)" % (charged_mb, du_kib // 1024, drift_mb))

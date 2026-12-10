@@ -884,7 +884,7 @@ def provision_swap(run=None, meminfo_text=None, meminfo_after_text=None):
 # ---------------------------------------------------------------------------
 
 
-def render_volume_setup_script(decl, home=None, root=""):
+def render_volume_setup_script(decl, home=None, root="", user=None):
     """Idempotent bash (`set -euo pipefail`) that (1) adds an fstab entry for
     the by-id device with `defaults,nofail,discard` if absent, (2) mounts the
     volume if it is not already a mountpoint (aborting relocation if it still
@@ -897,7 +897,9 @@ def render_volume_setup_script(decl, home=None, root=""):
       * `/home/gh-runner` -> per `actions-runner*` subdir, ONE AT A TIME:
         stop its unit, rsync, mv aside, symlink, start, verify is-active
         (abort the whole loop on failure);
-      * any other dir -> rsync to `<mount>/<basename>`, mv aside, symlink.
+      * any other dir -> rsync to `<mount>/<basename>`, mv aside, symlink;
+        a `~/` entry only while no `claude` process of `user` (default: the
+        invoking account) runs (#1393, `cli_volume_session`).
 
     `home` expands a leading `~/` (the invoking user's home; injectable for
     tests). `root` prefixes the system paths -- "" in production, a temp dir
@@ -1018,18 +1020,9 @@ def render_volume_setup_script(decl, home=None, root=""):
             a("done")
             a("trap - EXIT")
         else:
-            a("# relocate %s" % base)
-            a("if [ -L '%s' ] && [ -d '%s' ]; then" % (orig, target))
-            a("  echo 'volume: %s already relocated — skip'" % base)
-            a("elif [ -e '%s' ]; then" % orig)
-            a("  mkdir -p '%s'" % target)
-            a("  rsync -aHAX '%s/' '%s/'" % (orig, target))
-            a("  mv '%s' '%s.relocated-'\"$_vol_date\"" % (orig, orig))
-            a("  ln -s '%s' '%s'" % (target, orig))
-            a("  echo 'volume: %s relocated -> %s'" % (base, target))
-            a("else")
-            a("  echo 'volume: %s absent — skip'" % base)
-            a("fi")
+            from cli_volume_session import account_name, render_generic_relocation
+            render_generic_relocation(a, orig, target, base, guard_user=(
+                (user or account_name()) if entry.startswith("~") else None))
     return "\n".join(lines) + "\n"
 
 

@@ -143,12 +143,12 @@ REMOTE_HOSTS = [
         # volume) mounts it and RELOCATES the near-full 38 GB root disk's big
         # tenants onto it to free space (owner 2026-09-12, instead of paying
         # for a bigger VPS). Applied on gk by the gk-infra window
-        # (odoo-erp#6989, owner present). Any box without a `volume` key is a
-        # no-op — reproducible for the next box by adding one key.
+        # (odoo-erp#6989, owner present). No `volume` key = no-op. #1393: + the
+        # session transcripts (moved only while no claude session of the account runs).
         "volume": {
             "by_id": "scsi-0HC_Volume_106853757",
             "mount": "/mnt/gk-vol1",
-            "relocate": ["/home/gh-runner", "/var/lib/docker", "~/.cache"],
+            "relocate": ["/home/gh-runner", "/var/lib/docker", "~/.cache", "~/.claude/projects"],
         },
     },
     # montalu1..8@subdev were removed with the montalu client (#1306, owner

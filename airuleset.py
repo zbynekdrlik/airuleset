@@ -1762,19 +1762,19 @@ def cmd_install(args):
     fleetbackup_login_step()  # 3b-quinque-bis-5: dev1 fleet-backup manager login (#1351), non-fatal
 
     # --- 3b-quinque-quater-pre. Managed volume (#999): install is idempotent
-    # CONFIGURATION and NEVER moves data or stops services — it PRINTS a
-    # status/plan line only. A box with a `volume` declaration (gk-vol1 on the
+    # CONFIGURATION and NEVER moves data or stops services — it PRINTS a status/plan
+    # line (#1393: + makes the empty session-scratch dir on a MOUNTED volume, sudo -n,
+    # cli_volume_session). A box with a `volume` declaration (gk-vol1 on the
     # gatekeeper box) that is not yet applied prints the explicit-command
-    # pointer; a fully-applied box prints the normal status row; a box with no
-    # `volume` key prints a no-op line. The actual mount + relocation (which
-    # stops runners one at a time and moves the docker data-root) is the
+    # pointer, a fully-applied box the status row, a box with no `volume` key a
+    # no-op line. The mount + relocation (stops runners one at a time, moves the docker data-root) is the
     # EXPLICIT operator command `python3 airuleset.py volume --apply`, run by
     # the gk-infra window with the owner present (odoo-erp#6989). MAIN REVIEW
     # blocker 2026-09-13: calling provision_volume unconditionally here would
     # relocate unattended on a fleet install — forbidden ("NIKDY NESMIE
     # MAINTENANCE POSKODIT beziacu robotu"). ---
     try:
-        from cli_disk_guard_root import volume_install_status
+        from cli_volume_session import volume_install_status
         print(f"  {volume_install_status()}")
     except Exception as e:
         print(f"  volume status error (non-fatal): {e}", file=sys.stderr)

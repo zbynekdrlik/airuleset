@@ -48,21 +48,17 @@ from cli_target_purge import (
 )
 from cli_scratch_children import expand_live_children, refused_at_act  # #1355
 from cli_scratch_use import child_in_use, scratch_use_stat
+import cli_volume_session  # #1393: every per-uid scratch root (legacy /tmp + the data volume)
 
 CLAUDE_DIR = Path.home() / ".claude"
 
 
 # --- Claude scratch/tmp sweep (#355) ----------------------------------------
-# Every Claude Code session writes into `/tmp/claude-<uid>/<encoded-cwd>/
-# <session-id>/scratchpad/...` (the harness's own convention -- this very
-# session's scratchpad lives there) plus, in practice, loose scratch files
-# dropped directly at the per-uid root. Nothing has ever swept it -- the
-# worktree sweep (#345/#348) is scoped strictly to `.claude/worktrees/`
-# git worktrees and never touches `/tmp` at all. Measured live on THIS box:
-# 42 entries, 1.4G under /tmp/claude-1000 (#355 STEP 0 comment) -- and a
-# same-owner, DIFFERENTLY-NAMED sibling (`/tmp/claude-286`) sits right next
-# to it, proving name-only matching is not a safe enough anchor (see
-# discover_claude_scratch_candidates's own docstring).
+# Every session writes `<base>/claude-<uid>/<encoded-cwd>/<session-id>/scratchpad/`
+# (base /tmp, or CLAUDE_CODE_TMPDIR on a data volume, #1393) plus loose files at the
+# per-uid root; the worktree sweep (#345/#348) never touches it. #355 STEP 0: 42
+# entries, 1.4G under /tmp/claude-1000, next to a same-owner, DIFFERENTLY-NAMED
+# sibling (`/tmp/claude-286`): name alone is no safe anchor (see the docstring).
 
 CLAUDE_SCRATCH_LOG_PATH = CLAUDE_DIR / "claude-scratch-sweep.log"
 CLAUDE_SCRATCH_STATE_PATH = CLAUDE_DIR / "claude-scratch-sweep-state.json"
@@ -83,9 +79,10 @@ def _claude_scratch_root(tmp_dir=None, uid=None) -> Path:
 
 def discover_claude_scratch_candidates(tmp_dir=None, uid=None, now=None,
                                        min_age_days=None, proc_dir=None, home=None,
-                                       child_min_age_days=None):
+                                       child_min_age_days=None, roots=None):
     """Every direct child (file OR directory) of THIS account's OWN
-    `/tmp/claude-<uid>/` scratch root that is safe to reclaim -- #355. A
+    `claude-<uid>/` scratch roots (#1393 `cli_volume_session.scratch_roots`: /tmp +
+    the data volume; only `<tmp_dir>/claude-<uid>` if given) safe to reclaim, #355. A
     list of dicts `{"path", "reason", "size"?, "age_days"?}` -- `reason` is
     `None` for a genuine candidate, else WHY it was excluded.
 
@@ -147,18 +144,15 @@ def discover_claude_scratch_candidates(tmp_dir=None, uid=None, now=None,
         reclaimed -- the registry/live-use checks see only a RUNNING process,
         and mtime only recent writes, neither of which "this dead session will
         be resumed" can express. A LIVE session (registry- or fd-present, or a
-        fresh transcript) is now always kept, even mid-resume. Same residual every mtime-based ager in
-        this repo accepts. A parked session whose tree stayed EMPTY the
-        whole time hits the SAME gap through the empty-tree fallback
-        above (round-2 finding F2) -- strictly weaker (zero bytes lost;
-        worst case one failed scratch write later);
+        fresh transcript) is always kept, even mid-resume (the residual every
+        mtime ager here accepts). A parked session whose tree stayed EMPTY hits
+        the same gap via the empty-tree fallback (round-2 F2; zero bytes lost);
       - round-2 finding F1: `_dir_stats`'s `onerror=lambda e: None` walk
         silently SKIPS a subdirectory it cannot read -- a same-uid
         mode-000 dir hiding a genuinely FRESH file, under an otherwise
         stale top-level mtime, still reads as "empty" and ages by the
-        stale fallback. Live-executed and confirmed reachable, but needs
-        a self-inflicted unreadable subdir to trigger; not present in any
-        real fleet scratch tree observed so far.
+        stale fallback. Reachable, but needs a self-inflicted unreadable
+        subdir; never seen in a real fleet scratch tree.
 
     ``child_min_age_days`` (#1195 item 7) is the floor for a live session's
     scratchpad CHILDREN; None keeps the 2-day default, and the disk-guard
@@ -169,8 +163,14 @@ def discover_claude_scratch_candidates(tmp_dir=None, uid=None, now=None,
     min_age_days = _min_age_days_env(min_age_days, "AIRULESET_CLAUDE_SCRATCH_MIN_AGE_DAYS",
                                      CLAUDE_SCRATCH_MIN_AGE_DAYS_DEFAULT)
     uid = os.getuid() if uid is None else uid
-    root = _claude_scratch_root(tmp_dir, uid)
+    return [r for root in cli_volume_session.own_scratch_roots(tmp_dir, uid, roots)
+            for r in _discover_scratch_root(root, uid, now, min_age_days, proc_dir,
+                                            home, child_min_age_days)]
 
+
+def _discover_scratch_root(root, uid, now, min_age_days, proc_dir, home,
+                           child_min_age_days):
+    """One root (name + owner + symlink checked per root; missing = nothing)."""
     if root.is_symlink() or not root.is_dir():
         return []
     try:

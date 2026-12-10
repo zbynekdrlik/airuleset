@@ -59,7 +59,7 @@ def _default_pgrep_runner_worker(pattern):
 
 
 # --- session scratch discovery (#980 fix 3) ------------------------------- #
-# Unit of reclaim: a SESSION dir ``/tmp/claude-<uid>/<cwd-key>/<session-id>/``.
+# Unit of reclaim: a SESSION dir ``<root>/claude-<uid>/<cwd-key>/<session-id>/``.
 # A session dir is reclaimable IFF ALL THREE:
 #   1. No process has cwd or open fd inside it (_target_in_live_use → False)
 #   2. No live claude process for the transcript
@@ -72,11 +72,11 @@ _SESSION_UUID_RE = _re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
-def discover_session_scratch(tmp_dir="/tmp", uid=None, now=None,
+def discover_session_scratch(tmp_dir=None, uid=None, now=None,
                              proc_dir=None, transcript_age_hours=24,
-                             home=None, dir_stats_fn=None):
-    """Discover reclaimable dead-session scratch dirs under
-    ``/tmp/claude-<uid>/``.
+                             home=None, dir_stats_fn=None, roots=None):
+    """Discover reclaimable dead-session scratch dirs under every own
+    ``claude-<uid>/`` root (#1393 ``cli_volume_session.own_scratch_roots``).
 
     Returns rows ``{cls:"session-scratch", path, bytes, kind, reason}``.
     A row with ``kind="delete"`` is a dead-session dir safe to reclaim;
@@ -84,8 +84,8 @@ def discover_session_scratch(tmp_dir="/tmp", uid=None, now=None,
 
     Parameters
     ----------
-    tmp_dir : str
-        The ``/tmp`` root (or a test-injected temp dir).
+    tmp_dir, roots : str / list or None
+        Test seams: exactly ``<tmp_dir>/claude-<uid>``, or exactly ``roots``.
     uid : int or None
         The user id (default: ``os.getuid()``).
     now : float or None
@@ -102,32 +102,31 @@ def discover_session_scratch(tmp_dir="/tmp", uid=None, now=None,
     now = time.time() if now is None else now
     uid = os.getuid() if uid is None else uid
     home = home or os.path.expanduser("~")
-    scratch_root = os.path.join(tmp_dir, "claude-%d" % uid)
-    if not os.path.isdir(scratch_root):
-        return []
+    import cli_volume_session
     out = []
-    try:
-        cwd_keys = os.listdir(scratch_root)
-    except OSError:
-        return []
-    for cwd_key in sorted(cwd_keys):
-        cwd_key_path = os.path.join(scratch_root, cwd_key)
-        if not os.path.isdir(cwd_key_path) or os.path.islink(cwd_key_path):
-            continue
+    for scratch_root in map(str, cli_volume_session.own_scratch_roots(tmp_dir, uid, roots)):
         try:
-            sessions = os.listdir(cwd_key_path)
+            cwd_keys = os.listdir(scratch_root)
         except OSError:
             continue
-        for session_id in sorted(sessions):
-            if not _SESSION_UUID_RE.match(session_id):
+        for cwd_key in sorted(cwd_keys):
+            cwd_key_path = os.path.join(scratch_root, cwd_key)
+            if not os.path.isdir(cwd_key_path) or os.path.islink(cwd_key_path):
                 continue
-            session_path = os.path.join(cwd_key_path, session_id)
-            if not os.path.isdir(session_path) or os.path.islink(session_path):
+            try:
+                sessions = os.listdir(cwd_key_path)
+            except OSError:
                 continue
-            row = _classify_session_scratch(
-                session_path, cwd_key, session_id, home, now,
-                proc_dir, transcript_age_hours, dir_stats_fn)
-            out.append(row)
+            for session_id in sorted(sessions):
+                if not _SESSION_UUID_RE.match(session_id):
+                    continue
+                session_path = os.path.join(cwd_key_path, session_id)
+                if not os.path.isdir(session_path) or os.path.islink(session_path):
+                    continue
+                row = _classify_session_scratch(
+                    session_path, cwd_key, session_id, home, now,
+                    proc_dir, transcript_age_hours, dir_stats_fn)
+                out.append(row)
     return out
 
 
