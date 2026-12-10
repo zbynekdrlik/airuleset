@@ -75,6 +75,8 @@ import os
 import re
 import shlex
 
+from gates.shellcmd import heredoc_writer_file
+
 BYPASS_MARKER = "airuleset:close-trigger-ok"
 
 # GitHub's real closing grammar + leading word-boundary + trailing number
@@ -132,7 +134,6 @@ def is_worker_context(cwd, agent_type):
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 LOOP_BODY_KEYWORDS = ("do", "then", "else", "elif")
 HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1\s*$")
-CATFILE_RE = re.compile(r"^\s*cat\s*>>?\s*([^\s<>&;|]+)")
 # A `>`/`>>` redirect target (the `cat > f <<EOF` recipe AND the review B-F3
 # `printf ... > f` / `echo ... > f` shape). Deliberately simple, same "cost of a
 # miss is low" tradeoff design_gate._REDIR_RX makes.
@@ -255,9 +256,9 @@ def _heredoc_skeleton(lines):
             body.append(lines[j])
             j += 1
         body_text = "\n".join(body)
-        fm = CATFILE_RE.match(([x for x in split_top_level(line) if x.strip()] or [line])[-1])  # #1461: last segment
-        if fm:
-            file_bodies[fm.group(1)] = body_text
+        wf = heredoc_writer_file(line)  # #1461: `cd X && cat > F <<EOF` too
+        if wf:
+            file_bodies[wf] = body_text
         else:
             direct_bodies[delim] = body_text
         for k in range(i + 1, min(j, n)):

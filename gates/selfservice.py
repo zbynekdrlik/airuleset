@@ -37,7 +37,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from gates import command_of, field_of, read_payload
-from gates.shellcmd import split_top_level
+from gates.shellcmd import heredoc_writer_file, split_top_level
 
 # --------------------------------------------------------------------------- #
 # #1049 classifier regexes.
@@ -306,7 +306,6 @@ def _write_log(verdict, kind, reason, ticket, sid):
 # into helpers; the ONE quote-aware splitter is now gates.shellcmd).
 # --------------------------------------------------------------------------- #
 _HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1\s*$")
-_CATFILE_RE = re.compile(r'^\s*cat\s*>>?\s*([^\s<>&;|]+)')
 _ASSIGN_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*=')
 _GK_ACTION_RE = re.compile(r'(?m)^\s*GATEKEEPER-ACTION:')
 _READY_REVIEW_RE = re.compile(r'(?m)^\s*READY-FOR-REVIEW:')
@@ -337,12 +336,9 @@ def _capture_heredocs(cmd):
             body.append(lines[j])
             j += 1
         body_text = "\n".join(body)
-        # The writer is the LAST top-level segment of the start line
-        # (`cd X && cat > F <<EOF`): the heredoc operator ends the line.
-        segs = [x for x in split_top_level(lines[i]) if x.strip()]
-        fm = _CATFILE_RE.match(segs[-1] if segs else lines[i])
-        if fm:
-            file_bodies[fm.group(1)] = body_text
+        wf = heredoc_writer_file(lines[i])  # #1461: `cd X && cat > F <<EOF` too
+        if wf:
+            file_bodies[wf] = body_text
         else:
             direct_bodies[delim] = body_text
         for k in range(i + 1, min(j + 1, n)):

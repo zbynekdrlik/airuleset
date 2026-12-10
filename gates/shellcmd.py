@@ -86,3 +86,23 @@ def split_top_level(text):
         i += 1
     segs.append("".join(buf))
     return segs
+
+
+# #1461: the `cat > F` writer of a heredoc whose operator ends ``line``. An fd
+# dup (`2>&1`, `>&2`, `&>`) is masked length-preserving so its `&` never splits
+# the segment; leading `VAR=x` / `sudo` / `env` / `command` words are skipped.
+_FD_DUP_RE = re.compile(r"[<>]&|&>")
+_WRITER_RE = re.compile(
+    r"\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\S*|sudo|env|command)\s+)*"
+    r"cat\s*>>?\s*([^\s<>&;|]+)")
+
+
+def heredoc_writer_file(line):
+    """F of the top-level `cat > F <<DELIM` on ``line`` (any `cd X &&` /
+    `A=1;` prefix), or None when the heredoc feeds something else."""
+    masked = _FD_DUP_RE.sub(lambda m: "_" * len(m.group()), line or "")
+    segs = [x for x in split_top_level(masked) if x.strip()]
+    if not segs:
+        return None
+    m = _WRITER_RE.match(line, masked.rfind(segs[-1]))
+    return m.group(1) if m else None
