@@ -553,36 +553,36 @@ RELEASE_IDLE_STALE_S = 3600         # cache older than this → hide (dead watch
 
 
 def disk_segment(home=None, now=None):
-    """The `disk NN%` footer segment (#834 req 1, narrowed by #854, refined by
-    #925): shown ONLY when ACTIONABLE for the owner — at >= 95 % (RED) OR when
-    the drain ladder reported ``drain_exhausted`` (could not reach target, the
-    guard needs human help). The 90-94 % band where the machinery handles
-    pressure autonomously is HIDDEN — the owner's "5x a day" complaint (#925).
-    Also HIDDEN when the disk-guard cache is stale (> DISK_SEGMENT_STALE_S) so
-    a dead watchdog never paints a frozen % forever. Reads ONLY the machine-local
-    cache the watchdog Job 40 writes; renders as no segment on any error (never
-    blocks, never touches the network)."""
+    """The `disk NN%` footer segment (#834/#854/#925), shown ONLY when ACTIONABLE:
+    >= 95 % (RED) OR ``drain_exhausted_streak`` >= 2 (legacy ``drain_exhausted``:
+    the ladder freed nothing, the owner must act); the 90-94 % band the guard
+    resolves itself is HIDDEN (the owner's "5x a day" complaint, #925). #1393: the
+    declared data volume (cache ``volume``, its own pressure and ladder) shows the
+    same way as `disk <name> NN%`, after root's own `NN%` when both are bad.
+    HIDDEN when the cache is stale (> DISK_SEGMENT_STALE_S: a dead watchdog never
+    paints a frozen %). Reads ONLY the Job 40 cache; no segment on any error."""
     import time as _time
     now = _time.time() if now is None else now
     cache = _load(_claude_dir(home) / "disk-guard" / "status.json")
     if not isinstance(cache, dict):
         return ""
-    worst = cache.get("worst_pct")
     ts = cache.get("ts")
-    if not isinstance(worst, (int, float)) or isinstance(worst, bool):
-        return ""
     if not isinstance(ts, (int, float)) or (now - ts) > DISK_SEGMENT_STALE_S:
         return ""
-    # #925/#968: shown at >= 95 % OR when drain_exhausted_streak >= 2 (the
-    # guard freed nothing twice in a row at critical pressure — the owner must
-    # act). Backwards-compat: legacy drain_exhausted=True still triggers.
-    # The 90-94 % band the machinery resolves autonomously is hidden.
-    streak = cache.get("drain_exhausted_streak", 0)
-    exhausted = (isinstance(streak, int) and streak >= 2) or cache.get("drain_exhausted") is True
-    shown = (worst >= DISK_SEGMENT_RED_PCT) or exhausted
-    if not shown:
+    vol = cache.get("volume") if isinstance(cache.get("volume"), dict) else {}
+    parts = [p for p in (_disk_pct_shown(cache, ""),
+                         _disk_pct_shown(vol, "%s " % (vol.get("name") or os.path.basename(
+                             str(vol.get("mount", "")).rstrip("/"))))) if p]
+    return "\033[38;5;196mdisk %s\033[0m" % " · ".join(parts) if parts else ""
+
+
+def _disk_pct_shown(d, label):
+    """`<label>NN%` when the disk row ``d`` is actionable (>= 95 % or exhausted)."""
+    worst, streak = d.get("worst_pct"), d.get("drain_exhausted_streak", 0)
+    if not isinstance(worst, (int, float)) or isinstance(worst, bool):
         return ""
-    return "\033[38;5;196mdisk %d%%\033[0m" % int(worst)
+    exhausted = (isinstance(streak, int) and streak >= 2) or d.get("drain_exhausted") is True
+    return "%s%d%%" % (label, int(worst)) if worst >= DISK_SEGMENT_RED_PCT or exhausted else ""
 
 
 def nudges_off_segment(home=None):

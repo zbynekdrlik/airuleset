@@ -78,7 +78,7 @@ from pathlib import Path
 
 from watchdog import disk_guard_post as _dgp
 from watchdog import disk_guard_cargo_sweep as _dcs, disk_guard_target_cap as _dtc
-from watchdog import disk_guard_stale_build as _dsb, disk_guard_home_tmp as _dht
+from watchdog import disk_guard_stale_build as _dsb, disk_guard_home_tmp as _dht, disk_guard_volume as _dgv
 from watchdog import disk_guard_timing as _dgt
 
 # --- thresholds (#834 req 1) ------------------------------------------------ #
@@ -2525,7 +2525,7 @@ def _perform_action(a, sudo_ok=False, run_fn=None, scratch_live_fn=None, now=Non
         # path already does this; the disk-guard drain path did not).
         # Returns -1 (REFUSE signal) instead of raising, so execute_drain logs
         # it as a safety REFUSE, not a FAIL (Fable review round 2, blue 2).
-        if a.get("cls") == "scratch":
+        if a.get("cls") in ("scratch", "session-scratch"):   # #1393: session dirs too
             live_fn = scratch_live_fn or _default_scratch_live
             floor = a.get("floor_days")
             if (live_fn(path, now) if floor is None
@@ -2596,7 +2596,7 @@ def execute_drain(status, home, planners, recheck_fn, do_action_fn,
     `WOULD-…` so the audit log never records a deletion that did not happen
     (review 🟡). #920: ``target_pct`` is parametrized so the prevention pass
     can stop at ``PREVENTION_PCT`` instead of ``TARGET_PCT``. #1140:
-    ``pressure="quota"`` (the quota pass) labels what ``recheck_fn`` measures
+    ``pressure="quota"``/``"volume"`` (the quota / #1393 volume pass) labels what ``recheck_fn`` measures
     in the STOP/summary lines and the deletions journal; a recheck returning
     None (unmeasurable) STOPS the ladder — never delete on uncertainty.
     #1067: ``timer`` (a ``disk_guard_timing.PollTimer``) times each rung and
@@ -2619,7 +2619,7 @@ def execute_drain(status, home, planners, recheck_fn, do_action_fn,
         _append_log(log_path, [line])
         return logs
     dim = status.get("dim", "bytes")
-    measure = "quota" if pressure == "quota" else "worst mount"
+    measure = pressure if pressure in ("quota", "volume") else "worst mount"  # #1393 volume
     # #854: a per-rung SUMMARY line `disk-guard: NN% → drain rung=<name>
     # freed=<bytes> → MM%`. To avoid a second recheck_fn() call per rung (which
     # would exhaust a finite injected-recheck test fixture), the summary is
@@ -2632,7 +2632,7 @@ def execute_drain(status, home, planners, recheck_fn, do_action_fn,
         verb = "WOULD-DRAIN" if dry_run else "DRAIN"
         line = _log_line(now, verb, "rung=" + label, freed_total,
                          "disk-guard: %s%d%% → drain rung=%s freed=%s → %d%%"
-                         % ("quota " if pressure == "quota" else "", before_pct,
+                         % (measure + " " if measure != "worst mount" else "", before_pct,
                             label, _human(freed_total), after_pct))
         logs.append(line)
         _append_log(log_path, [line])
@@ -3480,6 +3480,8 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
                   and _cadence_allows_drain(
                       max(status["worst_pct"], q.pct if q.pressure and not q.exhausted else 0),
                       cadence_due or growth_boost or q.growth, dry_run=dry_run))
+    with timer.step("volume", logs):    # #1393: the data volume's own pressure, before root scratch
+        logs += _dgv.run_pass(status, home, now, dry_run, is_root, timer, statvfs_fn, geteuid_fn, _is_shared)
     scratch_rows = None
     # #1195: one drain level for the worktree grace AND the scratch child floor
     drain_level = _lane_grace_level(status, q, statvfs_fn)
@@ -3520,14 +3522,12 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
                 status["drain_exhausted"] = False
             else:
                 status["drain_exhausted"] = True
-        # #968: carry forward drain_exhausted_streak
         if isinstance(prior, dict) and isinstance(prior.get("drain_exhausted_streak"), int):
             if status["worst_pct"] < _eff_crit:
                 status["drain_exhausted_streak"] = 0
             else:
                 status["drain_exhausted_streak"] = prior["drain_exhausted_streak"]
-        # #980: carry forward drain_skipped_rungs
-        if isinstance(prior, dict) and isinstance(prior.get("drain_skipped_rungs"), list):
+        if isinstance(prior, dict) and isinstance(prior.get("drain_skipped_rungs"), list):  # #980
             status["drain_skipped_rungs"] = prior["drain_skipped_rungs"]
     # #925 F5: carry forward drain_exhausted BEFORE the pre-drain status write
     if "drain_exhausted" not in status:
