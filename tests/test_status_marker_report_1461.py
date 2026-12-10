@@ -46,3 +46,44 @@ def test_report_heading_must_start_a_line():
     msg = "Will write the ## ✅ Work Complete later; build running in the background.\n\n✅ DONE: x"
     r = _run(msg)
     assert '"block"' in r.stdout, r.stdout
+
+
+# Review round 1: the exemption must not let a report claim done while work
+# runs, must read the heading only as the FIRST line (not in a later fence),
+# and must not depend on a SIGPIPE-prone pipe on a large message.
+def _run_payload(payload):
+    sid = "test-sm1461-" + uuid.uuid4().hex
+    payload = dict(payload, session_id=sid)
+    marker = "/tmp/airuleset-status-marker-block-" + sid
+    try:
+        return subprocess.run(["bash", str(HOOK)], text=True, capture_output=True,
+                              input=json.dumps(payload))
+    finally:
+        if os.path.exists(marker):
+            os.remove(marker)
+
+
+def test_report_with_running_background_task_blocks():
+    r = _run_payload({"last_assistant_message": REPORT,
+                      "background_tasks": [{"type": "shell", "status": "running"}]})
+    assert '"block"' in r.stdout, r.stdout
+
+
+def test_report_with_finished_background_task_passes():
+    r = _run_payload({"last_assistant_message": REPORT,
+                      "background_tasks": [{"type": "shell", "status": "completed"}]})
+    assert r.stdout.strip() == "", r.stdout
+
+
+def test_heading_in_a_later_fence_does_not_exempt():
+    msg = ("Kicked off the deploy, still running in the background.\n\n```\n"
+           "## ✅ Work Complete\n```\n\n✅ DONE: started")
+    assert '"block"' in _run(msg).stdout
+
+
+def test_large_report_is_exempt_every_time():
+    big = REPORT.replace("**Úloha:**", "**Úloha:** " + ("dlhý popis práce. " * 4000))
+    assert len(big.encode()) > 60000
+    for _ in range(6):
+        r = _run(big)
+        assert r.stdout.strip() == "", r.stdout[:300]
