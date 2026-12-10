@@ -20,7 +20,7 @@ import shlex
 from gates.shellcmd import split_top_level  # noqa: F401 -- re-exported (the ONE #1020 unification, was a 4th copy)
 
 HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1\s*$")
-CATFILE_RE = re.compile(r'^\s*cat\s*>>?\s*([^\s<>&;|]+)')
+CATFILE_RE = re.compile(r'(?:^|&&|\|\||;)\s*cat\s*>>?\s*([^\s<>&;|]+)')  # also after && || ; (#1461)
 
 
 ALLOWED = {
@@ -484,9 +484,9 @@ def extract_heredocs(cmd):
             body.append(lines[j])
             j += 1
         body_text = "\n".join(body)
-        fm = CATFILE_RE.match(line)
-        if fm:
-            file_bodies[fm.group(1)] = body_text
+        cats = list(CATFILE_RE.finditer(line))
+        if cats:  # the last `cat >` on the line owns the `<<DELIM` at its end
+            file_bodies[cats[-1].group(1)] = body_text
         else:
             direct_bodies[delim] = body_text
         for k in range(i + 1, min(j + 1, n)):
