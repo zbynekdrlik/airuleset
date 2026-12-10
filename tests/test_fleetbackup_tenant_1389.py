@@ -7,6 +7,7 @@
 The ACL cleanup and the push leg have their own files
 (test_fleetbackup_acl_cleanup_1389.py, test_fleetbackup_push_1389.py).
 """
+import errno
 import os
 import pwd
 import re
@@ -142,8 +143,10 @@ class TestWrapperPhases(_World):
         for path in ("./", "."):
             r, log = self.run_as(FB, "%s . %s" % (LIST, path))
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(log, ["py -I %s -ro %s :: %s . %s :: home=unset me=unset"
-                                   % (fbm.RRSYNC_PATH, self.accounts, LIST, path)])
+            # review round 3: the listing sender is confined too (filter rules)
+            self.assertEqual(log, ["py -I -S %s %s -- %s -I %s -ro %s :: %s . %s :: home=unset me=unset"
+                                   % (CONFINE, self.accounts, self.python, fbm.RRSYNC_PATH,
+                                      self.accounts, LIST, path)])
         self.assert_refused("%s . ./" % LIST, me="david3")
 
     def test_the_account_listing_is_only_that(self):
@@ -368,9 +371,58 @@ class TestConfine(unittest.TestCase):
         self.assertEqual(confine.main(["x", self.tree]), 64)
 
     def test_every_known_right_is_handled(self):
-        self.assertEqual(confine.handled_rights(1), (1 << 13) - 1)
-        self.assertEqual(confine.handled_rights(3), (1 << 15) - 1)
-        self.assertEqual(confine.handled_rights(5), (1 << 16) - 1)
+        for abi, bits in ((1, 13), (2, 14), (3, 15), (4, 15), (5, 16), (6, 16)):
+            self.assertEqual(confine.handled_rights(abi), (1 << bits) - 1, abi)
+        self.assertEqual(len(confine.ruleset_attr(3)), 8)     # exact size, no trailing NUL
+        self.assertEqual(len(confine.ruleset_attr(4)), 16)    # + handled_access_net
+
+    def test_the_running_kernel_knows_no_unhandled_right(self):
+        """A ruleset naming one right past the handled set is EINVAL exactly
+        when the handled set is everything this kernel knows."""
+        libc = confine._libc()
+        abi = confine.abi_version(libc)
+        top = confine.handled_rights(abi)
+        fd = confine._create(libc, confine.ruleset_attr(abi))
+        os.close(fd)
+        with self.assertRaises(confine.Refused) as cm:
+            confine._create(libc, confine.ruleset_attr(abi, fs_rights=top | (top + 1)))
+        self.assertEqual(cm.exception.errno, errno.EINVAL)
+
+    def test_etc_is_closed_beyond_the_loader_files(self):
+        """Review round 3: all of /etc let a merge rule read any /etc file the
+        account's groups may read (e.g. /etc/ssl/private)."""
+        r = self.run_confined(self.tree, "cat /etc/hostname /etc/os-release >/dev/null 2>&1; echo rc=$?; "
+                                         "head -c 4 /etc/passwd")
+        self.assertIn("rc=1", r.stdout, r.stderr)
+        self.assertIn("root", r.stdout)
+
+    def test_tcp_is_closed(self):
+        code = ("import socket, sys\ns = socket.socket()\n"
+                "try:\n    s.connect(('127.0.0.1', 9))\nexcept PermissionError:\n    print('DENIED')\n"
+                "except OSError as e:\n    print('OPEN', e)\n")
+        r = subprocess.run([sys.executable, "-I", "-S", CONFINE, self.tree, "--", sys.executable, "-I", "-c", code],
+                           cwd=self.tree, capture_output=True, text=True, timeout=60)
+        self.assertIn("DENIED", r.stdout, r.stdout + r.stderr)
+
+    def test_a_merge_rule_beyond_the_tree_is_never_read(self):
+        """Review round 3: the round-2 lock passed with Landlock removed (the
+        local rrsync's --confine-root caught it). This drives the real rsync
+        server directly under the confinement: an excluding rule in a file
+        outside the tree must have no effect; without the confinement it does."""
+        with open(os.path.join(self.tree, "a.txt"), "w") as f:
+            f.write("a")
+        with open(os.path.join(self._td.name, "rule"), "w") as f:
+            f.write("- a.txt\n")
+
+        def listing(confined):
+            rsh = os.path.join(self._td.name, "rsh-%d" % confined)
+            pre = '%s -I -S %s %s -- ' % (sys.executable, CONFINE, self.tree) if confined else ""
+            write_exe(rsh, 'shift 2\ncd %s\nexec %s/usr/bin/rsync "$@"' % (self.tree, pre))
+            r = subprocess.run(["rsync", "-r", "--list-only", "--filter=: ../rule", "-e", rsh, "x:./"],
+                               capture_output=True, text=True, timeout=60)
+            return r.stdout
+        self.assertNotIn("a.txt", listing(False))      # the oracle works on this rsync
+        self.assertIn("a.txt", listing(True))
 
 
 class TestWiring(unittest.TestCase):

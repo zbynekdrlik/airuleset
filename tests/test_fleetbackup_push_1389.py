@@ -48,7 +48,8 @@ def _push_world(td, passwd_line=None, sudo_l=None, old_script=False, cleanup_rc=
     # box runs the real `visudo -cf` before the install
     write_exe(os.path.join(bindir, "visudo"), 'echo "visudo $*" >> %s; exit "${FBT_VISUDO_RC:-0}"' % log)
     write_exe(os.path.join(bindir, "systemctl"), 'echo "systemctl $*" >> %s\n'
-              '[ "$1" != show ] || echo "${FBT_ACTIVE:-inactive}"' % log)
+              '[ "$1" != show ] || echo "${FBT_ACTIVE:-inactive}"\n'
+              '[ "$1" != stop ] || exit "${FBT_STOP_RC:-0}"' % log)
     for tool in ("usermod", "chage", "chown"):
         write_exe(os.path.join(bindir, tool), 'echo "%s $*" >> %s' % (tool, log))
     # install: honours -m (a umask-077 runner would hide a wrong mode otherwise)
@@ -212,6 +213,16 @@ class TestPushLeg(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(p["home"], ".airuleset-withdrawn")))
         r = _push(script, env)                                 # the next push: nothing to retire
         self.assertEqual(_lines(p).count("systemctl stop %s" % fbm.FLEETBACKUP_OLD_UNIT), 1)
+
+    def test_a_refresh_that_cannot_be_stopped_fails_and_is_retried(self):
+        """Review round 3: a still-running old refresh would write its expiring
+        key and re-add ACLs after the cleanup marked the home done."""
+        script, env, p = _push_world(self.td, old_script=True)
+        r = _push(script, dict(env, FBT_ACTIVE="activating", FBT_STOP_RC="124"))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("could not stop", r.stderr)
+        self.assertTrue(os.path.exists(p["old"]), "kept: the next push retries")
+        self.assertFalse([ln for ln in _lines(p) if ln.startswith("cleanup ")])
 
     def test_an_idle_quota_unit_is_never_stopped(self):
         script, env, p = _push_world(self.td, old_script=True)

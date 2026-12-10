@@ -357,8 +357,14 @@ class TestAclFormat(unittest.TestCase):
         closed = [(1, 7, 0xFFFFFFFF), (acl.USER, 0, 99), (acl.GROUP_OBJ, 0, 0xFFFFFFFF),
                   (acl.MASK, 0, 0xFFFFFFFF), (0x20, 0, 0xFFFFFFFF)]
         self.assertEqual(acl.without_fb(closed, 99, True, whole=True), [])
-        self.assertEqual(acl.without_fb(ours, 99, True),              # base entries kept
-                         [(1, 7, 0xFFFFFFFF), (acl.GROUP_OBJ, 5, 0xFFFFFFFF), (0x20, 5, 0xFFFFFFFF)])
+        # base entries kept; review round 3: the default mask folds into group::
+        # (dropping a mask narrower than group:: widened what new files inherit)
+        self.assertEqual(acl.without_fb(ours, 99, True),
+                         [(1, 7, 0xFFFFFFFF), (acl.GROUP_OBJ, 1, 0xFFFFFFFF), (0x20, 5, 0xFFFFFFFF)])
+        open_group = [(1, 7, 0xFFFFFFFF), (acl.USER, 0, 99), (acl.GROUP_OBJ, 5, 0xFFFFFFFF),
+                      (acl.MASK, 5, 0xFFFFFFFF), (0x20, 0, 0xFFFFFFFF)]
+        self.assertEqual(acl.without_fb(open_group, 99, True, whole=True),   # group open: not #1387's
+                         [(1, 7, 0xFFFFFFFF), (acl.GROUP_OBJ, 5, 0xFFFFFFFF), (0x20, 0, 0xFFFFFFFF)])
         foreign = ours[:2] + [(acl.USER, 4, 7)] + ours[2:]
         self.assertEqual(acl.without_fb(foreign, 99, False), [e for e in foreign if e[2] != 99])
         self.assertEqual(acl.without_fb(foreign, 99, True, whole=True), [e for e in foreign if e[2] != 99])
