@@ -61,7 +61,7 @@ For each selected issue, run the full development cycle, but DO NOT pause betwee
    grounds (#414): structureless script growth on production-classified code, duplicating a
    framework the repo already has, or breaking the ~1000-line/~300-line-function budgets; an "it's
    just a script/MVP" excuse is itself a finding, never a mitigation.
-6. Commit with `Closes #<N>` in the message
+6. Commit citing the issue as `(#<N>)` / `ref issue <N>` (never a close keyword in a worker commit: `block-worker-close-trigger.sh` refuses it; the PR body carries `Closes`)
 7. **Immediately start the next issue.** No "ready for #N+1?" prompt. No "should I continue?" message. No completion summary between issues.
 
 The `superpowers:brainstorming` and `superpowers:writing-plans` skills MAY ask design questions when scope is genuinely ambiguous — those are OK. They MUST NOT ask process questions ("approve before next issue?", "ready to start #N+2?") — those are pre-answered NO per `ask-before-assuming.md`.

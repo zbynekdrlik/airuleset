@@ -19,7 +19,7 @@ user-invocable: false
 When you fix a bug, your git history MUST contain TWO commits in this order:
 
 1. **RED commit (test first)** — adds a test that asserts the correct behavior. Run the test BEFORE the fix exists, confirm it FAILS. The test commit message starts with `test:` or includes `[red]`.
-2. **GREEN commit (fix second)** — modifies source code to make the test pass. The fix commit message starts with `fix:` or includes `[green]` and references the issue (`Closes #N`).
+2. **GREEN commit (fix second)** — modifies source code to make the test pass. The fix commit message starts with `fix:` or includes `[green]` and references the issue as `(#N)` (a close keyword in a worker commit is refused by `block-worker-close-trigger.sh`; the PR body closes it).
 
 Both commits ship in the SAME PR. Order is non-negotiable — `git log --oneline` must show test commit BEFORE fix commit. If they're in the wrong order, the test was written AFTER the fix → that test was never RED → it never proved it catches the bug.
 
