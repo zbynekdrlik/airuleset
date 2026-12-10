@@ -415,8 +415,9 @@ def run_drain_passes(status, home, now, dry_run, planners, planners_fn, q,
 
 def carry_quota_fields(status, post):
     """A post-drain status rebuilt from ``disk_status`` knows nothing about the
-    quota — carry this poll's quota fields over so the footer cache keeps them."""
-    for k in ("quota_pct", "quota_room_mb", "quota_drift", "quota_drain"):
+    quota — carry this poll's quota fields over so the footer cache keeps them
+    (#1393: and the data volume's row, measured by ``disk_guard_volume``)."""
+    for k in ("quota_pct", "quota_room_mb", "quota_drift", "quota_drain", "volume"):
         if k in status:
             post[k] = status[k]
     return post
