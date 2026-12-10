@@ -35,10 +35,10 @@ an owner who says "carry on" is not nagged for a day.
 ``start`` -- SessionStart startup/resume (``hooks/session-start-mcp-fleet.sh``,
 #1423). A server that failed to connect at start offers no tools, so no call
 fires ``record``. Every project is fleet_only since 6.12.2026, so ``start``
-finds the session's ``fleet`` server (``<cwd>/.mcp.json``, else
-``~/.claude.json`` project then user scope), GETs ``<scheme>://<host>/healthz``
-(3 s) and, unless it reads HTTP 200 + ``"status": "ok"``, prints the rule as
-SessionStart context. It stores NO state: nobody knows yet that the work needs a
+finds the session's ``fleet`` server (local, project, user scope, as Claude
+Code resolves it), GETs ``<scheme>://<host>/healthz`` (no proxy, 4 s total) and,
+unless it reads HTTP 200 + ``"status": "ok"``, prints the rule as conditional
+SessionStart context ("if your work needs a machine"). It stores NO state: nobody knows yet that the work needs a
 machine; a real failing call then goes through ``record``/``stop``.
 Subagents share the parent's session_id; only the parent's Stop is checked.
 
@@ -235,53 +235,89 @@ def stop(payload):
 
 
 START_RULE = (
-    "MCP fleet gateway {url} is DOWN at session start ({error}). Rule "
-    "mcp-error-handling.md (#1423): work that needs a machine is blocked; ask the owner a "
+    "MCP fleet gateway {url} is DOWN at session start ({error}). If your work needs a "
+    "machine (rule mcp-error-handling.md, #1423): that work is blocked; ask the owner a "
     "❓ question (exact error, what is blocked) and tell remoteos-mcp (owns the gateway) "
     "with peer_send. Never reach a machine another way (another PC, a relay, an ssh hop).")
 
 
-def _fleet_url(cwd, home):
-    """The session's ``fleet`` server URL, or None."""
-    def url_in(data):
-        srv = ((data or {}).get("mcpServers") or {}).get("fleet") or {}
-        return srv.get("url") if isinstance(srv.get("url"), str) else None
-    for load_one in (lambda: json.load(open(os.path.join(cwd, ".mcp.json")))
-                     if cwd else None,
-                     lambda: json.load(open(os.path.join(home, ".claude.json")))):
+def _fleet_server(cwd, home):
+    """The session's ``fleet`` server entry: local scope (``~/.claude.json``
+    ``projects[cwd]``) over project (``<cwd>/.mcp.json``) over user scope, as Claude
+    Code resolves it; None when no scope declares one."""
+    def load(path):
         try:
-            data = load_one()
+            data = json.load(open(path))
         except (OSError, ValueError):
-            continue
-        if not isinstance(data, dict):
-            continue
-        url = url_in(((data.get("projects") or {}).get(cwd)) if cwd else None) or url_in(data)
-        if url:
-            return url
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def fleet_in(data):
+        servers = data.get("mcpServers") if isinstance(data, dict) else None
+        return servers.get("fleet") if isinstance(servers, dict) else None
+    user = load(os.path.join(home, ".claude.json"))
+    projects = user.get("projects") if isinstance(user.get("projects"), dict) else {}
+    for data in (projects.get(cwd) if cwd else None,
+                 load(os.path.join(cwd, ".mcp.json")) if cwd else None, user):
+        srv = fleet_in(data)
+        if srv is not None:
+            return srv
     return None
 
 
 def _http_get(url, timeout):
+    """GET with no proxy (a tailnet gateway never sits behind one) and the HTTP status
+    of an error response instead of an exception."""
+    import urllib.error
     import urllib.request
-    with urllib.request.urlopen(url, timeout=timeout) as r:  # noqa: S310 (own gateway)
-        return r.status, r.read(4096).decode("utf-8", "replace")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(url, timeout=timeout) as r:  # noqa: S310 (own gateway, http(s) only)
+            return r.status, r.read(4096).decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+
+
+def _with_deadline(fn, seconds):
+    """Run ``fn`` in a daemon thread; a total deadline (DNS included)."""
+    import threading
+    box = {}
+
+    def run():
+        try:
+            box["v"] = fn()
+        except Exception as e:  # reported to the caller
+            box["e"] = e
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(seconds)
+    if t.is_alive():
+        raise TimeoutError("no answer in %d s" % seconds)
+    if "e" in box:
+        raise box["e"]
+    return box["v"]
 
 
 def start(payload, fetch=None, home=None):
     """#1423: the SessionStart context line when the fleet gateway is down, else ""."""
     from urllib.parse import urlsplit
     home = home or os.path.expanduser("~")
-    url = _fleet_url(str(payload.get("cwd") or ""), home)
-    if not url:
-        return ""
-    u = urlsplit(url)
+    srv = _fleet_server(str(payload.get("cwd") or ""), home)
+    url = srv.get("url") if isinstance(srv, dict) else None
+    u = urlsplit(url) if isinstance(url, str) else None
+    if not u or u.scheme not in ("http", "https") or not u.netloc:
+        return ""                                  # stdio / malformed: nothing to probe
     health = "%s://%s/healthz" % (u.scheme, u.netloc)
     try:
-        status, body = (fetch or _http_get)(health, 3)
-        ok = status == 200 and json.loads(body).get("status") == "ok"
+        status, body = _with_deadline(lambda: (fetch or _http_get)(health, 3), 4)
+        try:
+            ok = status == 200 and json.loads(body).get("status") == "ok"
+        except (ValueError, AttributeError):
+            ok = False
         error = "HTTP %s" % status
-    except Exception as e:  # down: refused / timeout / bad body
-        ok, error = False, type(e).__name__
+    except Exception as e:  # down: refused / timeout / no route
+        ok = False
+        error = "%s: %s" % (type(e).__name__, getattr(e, "reason", None) or e)
     if ok:
         return ""
     return json.dumps({"hookSpecificOutput": {
@@ -303,7 +339,9 @@ def main(argv):
             sys.stdout.write(start(payload))
             return 0
     except Exception as exc:  # fail open: a broken gate must never block a session
-        sys.stdout.write("mcpaccess: fail-open (%s: %s)\n" % (type(exc).__name__, exc))
+        # start mode: stdout is SessionStart context, so the note goes to stderr
+        out = sys.stderr if mode == "start" else sys.stdout
+        out.write("mcpaccess: fail-open (%s: %s)\n" % (type(exc).__name__, exc))
         return 0
     return 0
 
