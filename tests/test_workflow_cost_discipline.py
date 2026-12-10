@@ -41,7 +41,7 @@ class TestWorkflowCostDiscipline(TestCase):
 
     def test_salvage_module_exists_and_wired(self):
         m = read("modules/core/salvage-before-discarding-work.md")
-        self.assertIn("harvest", m)
+        self.assertIn("harvest what it already produced before you kill it", m)
         self.assertIn("kill-and-discard", m)
         self.assertIn("resumeFromRunId", m)
         # Cross-linked to the dropped-work sibling.
