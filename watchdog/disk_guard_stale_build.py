@@ -140,10 +140,16 @@ def _lane_targets(claude_dir, lanes=0):
     if (lanes >= MAX_LANE_NESTING or os.path.islink(claude_dir) or os.path.islink(wt)
             or not os.path.isdir(wt)):
         return []
+    roots = []
     try:
         dev = os.lstat(claude_dir).st_dev
-        roots = [e.path for e in os.scandir(wt) if e.is_dir(follow_symlinks=False)
-                 and os.lstat(e.path).st_dev == dev]
+        with os.scandir(wt) as it:
+            for e in it:
+                try:        # a lane removed mid-pass skips only itself
+                    if e.is_dir(follow_symlinks=False) and os.lstat(e.path).st_dev == dev:
+                        roots.append(e.path)
+                except OSError:
+                    continue
     except OSError:
         return []
     return [t for lane in sorted(roots) for t in _cargo_targets(lane, lanes + 1)]
