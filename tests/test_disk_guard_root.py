@@ -617,3 +617,29 @@ class TestDrainScriptBehavioral(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReporterAllocatedBytes1471(unittest.TestCase):
+    """#1471: dev1's report put /tmp at 93 TB (`du -sxb` = apparent size; a sparse
+    file counts its full length). Allocated bytes were ~19 GB. Disk pressure is
+    allocated blocks, so the reporter must count those."""
+
+    def test_sparse_file_counts_allocated_blocks(self):
+        with tempfile.TemporaryDirectory() as td:
+            run_dir = os.path.join(td, "run")
+            scan = os.path.join(td, "scan")
+            os.makedirs(os.path.join(scan, "tmp"))
+            with open(os.path.join(scan, "tmp", "sparse"), "wb") as fh:
+                fh.truncate(1 << 40)  # 1 TiB apparent, no blocks
+            script = g.render_reporter_script().replace("/run/airuleset", run_dir)
+            spath = os.path.join(td, "reporter.sh")
+            with open(spath, "w") as fh:
+                fh.write(script)
+            env = dict(os.environ, AIRULESET_DGROOT_SCAN_ROOT=scan)
+            subprocess.run(["bash", spath], check=True, capture_output=True,
+                           text=True, timeout=60, env=env)
+            d = json.load(open(os.path.join(run_dir, "disk-guard-root.json")))
+            tmp = [c["bytes"] for c in d["candidates"] if c.get("path", "").endswith("/tmp")
+                   or c["cls"] == "tmp"]
+            self.assertTrue(tmp, d["candidates"])
+            self.assertLess(max(tmp), 1 << 20, d["candidates"])
