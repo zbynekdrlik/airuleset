@@ -6,6 +6,7 @@ from Check A; every other message keeps it."""
 import json
 import os
 import subprocess
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -20,11 +21,17 @@ REPORT = (
 )
 
 
+def _env():
+    # own tmp-HOME env (#1046): the hook must never read this box's real ~/.claude
+    home = tempfile.mkdtemp(prefix="sm1461-home-")
+    return dict(os.environ, HOME=home)
+
+
 def _run(msg):
     sid = "test-sm1461-" + uuid.uuid4().hex
     marker = "/tmp/airuleset-status-marker-block-" + sid
     try:
-        r = subprocess.run(["bash", str(HOOK)], text=True, capture_output=True,
+        r = subprocess.run(["bash", str(HOOK)], text=True, capture_output=True, env=_env(),
                            input=json.dumps({"last_assistant_message": msg, "session_id": sid}))
     finally:
         if os.path.exists(marker):
@@ -58,7 +65,7 @@ def _run_payload(payload):
     payload = dict(payload, session_id=sid)
     marker = "/tmp/airuleset-status-marker-block-" + sid
     try:
-        return subprocess.run(["bash", str(HOOK)], text=True, capture_output=True,
+        return subprocess.run(["bash", str(HOOK)], text=True, capture_output=True, env=_env(),
                               input=json.dumps(payload))
     finally:
         if os.path.exists(marker):
