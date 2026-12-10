@@ -10,10 +10,12 @@ left a race no path check can close (a tenant swapping its tree root between
 rrsync's check and rsync's open served another tenant's tree, ~26 % of pulls),
 with a read AS the account:
 
-* Phase 1 (the forced command, as fleetbackup): a byte allow-list and the
-  ``rsync --server --sender`` shape. fleet-backup's account discovery
-  (``--list-only`` of ``./``) runs ``rrsync -ro /home`` as fleetbackup (names
-  only). A pull names ONE ``<acct>/uploads/…`` or ``<acct>/.claude/work-products/…``
+* Phase 1 (the forced command, as fleetbackup): a byte allow-list, the
+  ``rsync --server --sender`` shape and an allow-list of long options (rrsync
+  -ro passes ``--only-write-batch=<any path>``: a write). fleet-backup's
+  account discovery (``--list-only`` of ``./``) is served by ``rrsync -ro`` as
+  fleetbackup from a root-owned dir of EMPTY per-account dirs, never from
+  ``/home`` (``--list-only`` does not stop a transfer). A pull names ONE ``<acct>/uploads/…`` or ``<acct>/.claude/work-products/…``
   path and re-runs this same file as that account: ``sudo -n -u <acct> /bin/sh
   <wrapper>``, the ONLY command fleetbackup's sudo rule allows.
 * Phase 2 (as the account): the same checks again, the account must be who it
@@ -43,6 +45,10 @@ FLEETBACKUP_HOME = "/var/lib/fleetbackup"     # outside /home: no quota loop, no
 FLEETBACKUP_SHELL = "/bin/sh"                 # sshd runs the forced command via the login shell
 FLEETBACKUP_GECOS = "fleet-backup read-only rrsync (airuleset#1387)"
 FLEETBACKUP_EMPTY_DIR = FLEETBACKUP_HOME + "/empty"   # the root a missing tree is served from
+# The account discovery's root: one EMPTY root-owned dir per pullable account.
+FLEETBACKUP_ACCOUNTS_DIR = FLEETBACKUP_HOME + "/accounts"
+# The cleanup's record of the homes it finished (root-only).
+FLEETBACKUP_CLEANED_DIR = FLEETBACKUP_HOME + "/acl-cleaned"
 RRSYNC_PATH = "/usr/bin/rrsync"
 RRSYNC_ROOT = "/home"
 PYTHON_PATH = "/usr/bin/python3"
@@ -52,13 +58,15 @@ FLEETBACKUP_RRSYNC_WRAPPER_PATH = "/usr/local/lib/airuleset/fleetbackup-rrsync"
 FLEETBACKUP_CLEANUP_PATH = "/usr/local/lib/airuleset/fleetbackup-acl-cleanup.py"
 # No '.' in the name: sudo's #includedir skips dotted files.
 FLEETBACKUP_SUDOERS_PATH = "/etc/sudoers.d/60-airuleset-fleetbackup-rrsync"
-FLEETBACKUP_CLEANUP_TIMEOUT_S = 60            # inside the push's 180 s ssh call; it resumes next push
+FLEETBACKUP_CLEANUP_BUDGET_S = 45             # inside the push's 180 s ssh call; shared per home
+FLEETBACKUP_CLEANUP_TIMEOUT_S = 60            # the hard stop behind the cleanup's own budget
 FLEETBACKUP_TREES = ("uploads", ".claude/work-products")
-# rsync options the wrapper refuses outright: the symlink-following ones (rrsync
-# -ro still accepts --copy-unsafe-links) and --files-from, whose names rrsync
-# never checks (the sender then follows a symlink in the middle of each name).
-FLEETBACKUP_REFUSED_OPTIONS = ("--files-from", "--copy-unsafe-links", "--copy-links",
-                               "--copy-dirlinks", "--keep-dirlinks")
+# The only long options a pull may carry (what fleet-backup's client sends, plus
+# --numeric-ids). Short option clusters carry no path; rrsync checks them. Every
+# other long option is refused: rrsync -ro still takes --files-from (names never
+# checked), --copy-unsafe-links and --only-write-batch=<any path> (a write).
+FLEETBACKUP_ALLOWED_LONG_OPTIONS = ("--list-only", "--ignore-errors", "--safe-links",
+                                    "--numeric-ids")
 # What #1387 left that the migration push retires (#1389).
 FLEETBACKUP_OLD_ACL_SCRIPT = "/usr/local/lib/airuleset/fleetbackup-acl.sh"
 FLEETBACKUP_OLD_LOCK = "/run/airuleset-fleetbackup.lock"
@@ -122,8 +130,9 @@ cmd="rsync --server --sender"
 listing=0
 while [ "$#" -gt 0 ] && [ "$1" != . ]; do
     case "$1" in
-        @@REFUSED_CASE@@) fb_refuse "option $1" ;;
         --list-only) listing=1 ;;
+        @@ALLOWED_CASE@@) ;;
+        --*) fb_refuse "option $1" ;;
         -*) ;;
         *) fb_refuse "argument before the transfer root" ;;
     esac
@@ -134,9 +143,9 @@ done
 p=$2
 me=$(@@ID@@ -un) || fb_refuse "no identity"
 if [ "$listing" -eq 1 ] && { [ "$p" = . ] || [ "$p" = ./ ]; }; then
-    # fleet-backup's account discovery: the names under the root, no tree named
+    # fleet-backup's account discovery: empty dirs named after the accounts
     [ "$me" = @@USER@@ ] || fb_refuse "the account listing runs as @@USER_RAW@@ only"
-    exec env -i PATH=@@RUN_PATH@@ LC_ALL=C SSH_ORIGINAL_COMMAND="$cmd . $p" @@PYTHON@@ -I @@RRSYNC@@ -ro @@ROOT@@
+    exec env -i PATH=@@RUN_PATH@@ LC_ALL=C SSH_ORIGINAL_COMMAND="$cmd . $p" @@PYTHON@@ -I @@RRSYNC@@ -ro @@ACCOUNTS@@
 fi
 case "$p" in */../*|*/..|../*|..) fb_refuse "a .. path" ;; esac
 acct=${p%%/*}
@@ -166,17 +175,18 @@ exec env -i PATH=@@RUN_PATH@@ LC_ALL=C SSH_ORIGINAL_COMMAND="$cmd . $p" @@PYTHON
 
 
 def render_fleetbackup_rrsync_wrapper(rrsync=RRSYNC_PATH, root=RRSYNC_ROOT,
-                                      empty=FLEETBACKUP_EMPTY_DIR, user=FLEETBACKUP_USER,
+                                      empty=FLEETBACKUP_EMPTY_DIR,
+                                      accounts=FLEETBACKUP_ACCOUNTS_DIR, user=FLEETBACKUP_USER,
                                       self_path=FLEETBACKUP_RRSYNC_WRAPPER_PATH,
                                       python=PYTHON_PATH, sudo=SUDO_PATH, idcmd=ID_PATH):
     """The forced command, both phases (see the module docstring). The keyword
     arguments exist for the tests (stub tools, a temp root); production uses
     the defaults."""
-    refused = "|".join("%s|%s=*" % (o, o) for o in FLEETBACKUP_REFUSED_OPTIONS)
-    out = _WRAPPER.replace("@@REFUSED_CASE@@", refused).replace("@@USER_RAW@@", user)
+    allowed = "|".join(o for o in FLEETBACKUP_ALLOWED_LONG_OPTIONS if o != "--list-only")
+    out = _WRAPPER.replace("@@ALLOWED_CASE@@", allowed).replace("@@USER_RAW@@", user)
     return _fill(out, {"USER": user, "ID": idcmd, "RUN_PATH": _RUN_PATH, "PYTHON": python,
                        "RRSYNC": rrsync, "ROOT": root, "SUDO": sudo, "SELF": self_path,
-                       "EMPTY": empty})
+                       "EMPTY": empty, "ACCOUNTS": accounts})
 
 
 _PUSH = r'''# --- #1387/#1389: fleetbackup reads the two backup trees AS each account (own subshell; exit deferred) ---
@@ -192,7 +202,9 @@ set +e
     # #1389 migration: the hourly ACL refresh is gone. One still running would write
     # an expiring key after us: stop it, then drop its script.
     if [ -e @@OLD_SCRIPT@@ ]; then
-        systemctl stop @@OLD_UNIT@@ || fb_warn "could not stop a running @@OLD_UNIT_RAW@@"
+        if [ "$(systemctl show -p ActiveState --value @@OLD_UNIT@@ 2>/dev/null || true)" = activating ]; then
+            systemctl stop @@OLD_UNIT@@ || fb_warn "could not stop a running @@OLD_UNIT_RAW@@"
+        fi
         rm -f -- @@OLD_SCRIPT@@ @@OLD_LOCK@@
         echo "  fleetbackup: retired the hourly ACL refresh"
     fi
@@ -213,10 +225,11 @@ set +e
         fi
         rm -f -- @@OLD_MARK@@
     fi
-    for d in @@HOME@@ @@SSH@@ @@EMPTY@@; do
+    for d in @@HOME@@ @@SSH@@ @@EMPTY@@ @@ACCOUNTS@@ @@CLEANED@@; do
         if [ -L "$d" ] || { [ -e "$d" ] && [ ! -d "$d" ]; }; then fb_die "$d is not a plain directory — refusing"; fi
         install -d -o root -g root -m 0755 "$d" || fb_die "install -d $d failed"
     done
+    chmod 0700 @@CLEANED@@
     [ -z "$(ls -A -- @@EMPTY@@)" ] || fb_die "@@EMPTY_RAW@@ must stay empty (a missing tree is served from it)"
     if [ -e @@SSH@@/authorized_keys2 ] || [ -L @@SSH@@/authorized_keys2 ]; then
         fb_die "@@SSH_RAW@@/authorized_keys2 exists — an unmanaged second key file"
@@ -249,6 +262,12 @@ set +e
     else
         rm -f -- @@SUDOERS@@
     fi
+    # the account discovery's root: exactly one empty dir per pullable account
+    for d in @@ACCOUNTS@@/*; do
+        [ -e "$d" ] || [ -L "$d" ] || continue
+        case ",$users," in *",${d##*/},"*) ;; *) rmdir -- "$d" || fb_die "could not drop $d" ;; esac
+    done
+    for u in ${users//,/ }; do install -d -o root -g root -m 0755 @@ACCOUNTS@@/"$u"; done
     want=") NOPASSWD: /bin/sh @@WRAPPER_RAW@@"
     out=$(LC_ALL=C sudo -n -l -U @@USER@@ 2>&1) || true
     v=$(printf '%s\n' "$out" | awk -v want="$want" '
@@ -262,10 +281,11 @@ set +e
     echo "  fleetbackup: sudo rule for ${users:-no} account(s)"
     # #1389: remove what #1387's ACLs left on the homes (only entries naming fleetbackup)
     crc=0
-    timeout -k 10 @@CLEANUP_TIMEOUT@@ @@PYTHON@@ -I -S @@CLEANUP@@ @@ROOT@@ "$(id -u @@USER@@)" || crc=$?
+    timeout -k 10 @@CLEANUP_TIMEOUT@@ @@PYTHON@@ -I -S @@CLEANUP@@ @@ROOT@@ "$(id -u @@USER@@)" \
+        @@CLEANED@@ @@CLEANUP_BUDGET@@ || crc=$?
     case "$crc" in
         0) ;;
-        124|137) fb_warn "the ACL cleanup ran out of time — it resumes at the next push" ;;
+        124|137) fb_warn "the ACL cleanup was stopped at its hard limit — the next push walks the unfinished homes" ;;
         *) fb_die "the ACL cleanup failed (rc=$crc, above)" ;;
     esac
     # live probe: the listing as fleetbackup, one pull through sudo as an account
@@ -311,7 +331,8 @@ def render_fleetbackup_push_block(wrapper=FLEETBACKUP_RRSYNC_WRAPPER_PATH,
     raw = {"RRSYNC_RAW": rrsync, "USER_RAW": user, "WRAPPER_RAW": wrapper, "SSH_RAW": ssh,
            "EMPTY_RAW": empty, "OLD_UNIT_RAW": FLEETBACKUP_OLD_UNIT}
     out = _PUSH.replace("@@PATH_CHECK@@", "    " + render_root_path_check(
-        [wrapper, rrsync], "run as each account by sudo").rstrip("\n").replace("\n", "\n    "))
+        [wrapper, rrsync, cleanup], "run as each account by sudo, or by root").rstrip("\n")
+        .replace("\n", "\n    "))
     out = out.replace("@@IS_STREAM@@", _render_is_stream_test('"$bcf"'))
     for name, value in raw.items():
         out = out.replace("@@%s@@" % name, value)
@@ -322,6 +343,8 @@ def render_fleetbackup_push_block(wrapper=FLEETBACKUP_RRSYNC_WRAPPER_PATH,
         "SKIP": " ".join(paused), "SUDOERS": sudoers,
         "SUDOERS_INSTALL": _sudoers_install_script(sudoers), "PYTHON": python,
         "CLEANUP_TIMEOUT": str(FLEETBACKUP_CLEANUP_TIMEOUT_S), "OLD_SCRIPT": old_script,
+        "CLEANUP_BUDGET": str(FLEETBACKUP_CLEANUP_BUDGET_S), "ACCOUNTS": home.rstrip("/") + "/accounts",
+        "CLEANED": home.rstrip("/") + "/acl-cleaned",
         "OLD_LOCK": old_lock, "OLD_UNIT": FLEETBACKUP_OLD_UNIT, "OLD_MARK": home.rstrip("/") + "/.airuleset-withdrawn",
         "OLD_EXPIRY": FLEETBACKUP_OLD_WITHDRAW_EXPIRY,
     })
