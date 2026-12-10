@@ -32,9 +32,15 @@ a final message with ``❓ NEEDS YOU`` or ``❓ ASKED`` marks them reported and
 passes; any other message is refused (exit 2) ONCE per entry (``blocked``), so
 an owner who says "carry on" is not nagged for a day.
 
-NOT COVERED: a server that failed to connect at session start offers no tools,
-so no call and no hook fires; the rule text covers that case. Subagents share
-the parent's session_id; only the parent's Stop is checked.
+``start`` -- SessionStart startup/resume (``hooks/session-start-mcp-fleet.sh``,
+#1423). A server that failed to connect at start offers no tools, so no call
+fires ``record``. Every project is fleet_only since 6.12.2026, so ``start``
+finds the session's ``fleet`` server (``<cwd>/.mcp.json``, else
+``~/.claude.json`` project then user scope), GETs ``<scheme>://<host>/healthz``
+(3 s) and, unless it reads HTTP 200 + ``"status": "ok"``, prints the rule as
+SessionStart context. It stores NO state: nobody knows yet that the work needs a
+machine; a real failing call then goes through ``record``/``stop``.
+Subagents share the parent's session_id; only the parent's Stop is checked.
 
 State dir: ``$AIRULESET_MCP_ACCESS_DIR`` or ``~/.claude/mcp-access``.
 FAIL-OPEN: bad payload, unreadable state, any exception → a stderr note + exit 0.
@@ -228,6 +234,61 @@ def stop(payload):
     return 2
 
 
+START_RULE = (
+    "MCP fleet gateway {url} is DOWN at session start ({error}). Rule "
+    "mcp-error-handling.md (#1423): work that needs a machine is blocked; ask the owner a "
+    "❓ question (exact error, what is blocked) and tell remoteos-mcp (owns the gateway) "
+    "with peer_send. Never reach a machine another way (another PC, a relay, an ssh hop).")
+
+
+def _fleet_url(cwd, home):
+    """The session's ``fleet`` server URL, or None."""
+    def url_in(data):
+        srv = ((data or {}).get("mcpServers") or {}).get("fleet") or {}
+        return srv.get("url") if isinstance(srv.get("url"), str) else None
+    for load_one in (lambda: json.load(open(os.path.join(cwd, ".mcp.json")))
+                     if cwd else None,
+                     lambda: json.load(open(os.path.join(home, ".claude.json")))):
+        try:
+            data = load_one()
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        url = url_in(((data.get("projects") or {}).get(cwd)) if cwd else None) or url_in(data)
+        if url:
+            return url
+    return None
+
+
+def _http_get(url, timeout):
+    import urllib.request
+    with urllib.request.urlopen(url, timeout=timeout) as r:  # noqa: S310 (own gateway)
+        return r.status, r.read(4096).decode("utf-8", "replace")
+
+
+def start(payload, fetch=None, home=None):
+    """#1423: the SessionStart context line when the fleet gateway is down, else ""."""
+    from urllib.parse import urlsplit
+    home = home or os.path.expanduser("~")
+    url = _fleet_url(str(payload.get("cwd") or ""), home)
+    if not url:
+        return ""
+    u = urlsplit(url)
+    health = "%s://%s/healthz" % (u.scheme, u.netloc)
+    try:
+        status, body = (fetch or _http_get)(health, 3)
+        ok = status == 200 and json.loads(body).get("status") == "ok"
+        error = "HTTP %s" % status
+    except Exception as e:  # down: refused / timeout / bad body
+        ok, error = False, type(e).__name__
+    if ok:
+        return ""
+    return json.dumps({"hookSpecificOutput": {
+        "hookEventName": "SessionStart",
+        "additionalContext": START_RULE.format(url=health, error=error)}}, ensure_ascii=False)
+
+
 def main(argv):
     mode = argv[1] if len(argv) > 1 else ""
     try:
@@ -238,6 +299,9 @@ def main(argv):
             return record(payload)
         if mode == "stop":
             return stop(payload)
+        if mode == "start":
+            sys.stdout.write(start(payload))
+            return 0
     except Exception as exc:  # fail open: a broken gate must never block a session
         sys.stdout.write("mcpaccess: fail-open (%s: %s)\n" % (type(exc).__name__, exc))
         return 0

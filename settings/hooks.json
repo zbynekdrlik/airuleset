@@ -8,6 +8,11 @@
             "type": "command",
             "command": "bash ~/devel/airuleset/hooks/session-start-fetch.sh",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "bash ~/devel/airuleset/hooks/session-start-mcp-fleet.sh",
+            "timeout": 10
           }
         ]
       },
@@ -28,6 +33,11 @@
             "type": "command",
             "command": "bash ~/devel/airuleset/hooks/session-start-fetch.sh",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "bash ~/devel/airuleset/hooks/session-start-mcp-fleet.sh",
+            "timeout": 10
           }
         ]
       },
