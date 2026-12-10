@@ -25,9 +25,9 @@ RETRIES=$(cat "$RETRY_FILE" 2>/dev/null || echo 0)
 MAX_RETRIES=3
 
 # --- which markers are present? ---
-HAS_NEEDS=$(echo "$MSG" | grep -qE "❓" && echo 1 || echo 0)
-HAS_WORKING=$(echo "$MSG" | grep -qE "⏳" && echo 1 || echo 0)
-HAS_DONE=$(echo "$MSG" | grep -qiE "✅\s*(DONE|complete[d]?|work complete)" && echo 1 || echo 0)
+HAS_NEEDS=$(grep -qE "❓" <<< "$MSG" && echo 1 || echo 0)
+HAS_WORKING=$(grep -qE "⏳" <<< "$MSG" && echo 1 || echo 0)
+HAS_DONE=$(grep -qiE "✅\s*(DONE|complete[d]?|work complete)" <<< "$MSG" && echo 1 || echo 0)
 
 # --- last non-empty character (for trailing-question detection) ---
 LAST_CHAR=$(echo "$MSG" | tr -d '[:space:]' | tail -c 1)
@@ -39,17 +39,28 @@ LAST_CHAR=$(echo "$MSG" | tr -d '[:space:]' | tail -c 1)
 # not trip Check B. A REAL unmarked trailing question keeps the question as its last
 # line (ENDS_TERMINAL=0), so it is still caught.
 LAST_LINE=$(echo "$MSG" | grep -vE '^[[:space:]]*$' | tail -1)
-ENDS_TERMINAL=$(echo "$LAST_LINE" | grep -qiE "✅\s*(DONE|complete[d]?|work complete)|⏳" && echo 1 || echo 0)
+ENDS_TERMINAL=$(grep -qiE "✅\s*(DONE|complete[d]?|work complete)|⏳" <<< "$LAST_LINE" && echo 1 || echo 0)
 
 VIOLATION=""
 # #1461: a `## ✅ Work Complete` report DESCRIBES finished work; its background
 # words are content, not a live state (36 blocks, 3 of 4 sampled false).
-IS_REPORT=$(echo "$MSG" | grep -qE "^##[[:space:]]*✅[[:space:]]*Work Complete" && echo 1 || echo 0)
+# Only the FIRST non-blank line counts (a heading in a later fence does not),
+# and never while a background task still runs (the report would be early).
+IS_REPORT=0
+while IFS= read -r _l; do
+    [[ "$_l" =~ [^[:space:]] ]] || continue
+    [[ "${_l%$'\r'}" =~ ^##[[:space:]]*✅[[:space:]]*Work\ Complete ]] && IS_REPORT=1
+    break
+done <<< "$MSG"
+if [ "$IS_REPORT" = "1" ]; then
+    BG_RUNNING=$(jq -r '[.background_tasks[]? | select(.status == "running")] | length' <<< "$INPUT" 2>/dev/null || echo 1)
+    [ "${BG_RUNNING:-1}" = "0" ] || IS_REPORT=0
+fi
 
 # Check A — background / in-progress language not marked ⏳ WORKING.
 # A background run means YOU keep going; ⏳ is the honest signal. Claiming ✅ DONE
 # or leaving it unmarked while something runs is the exact mislead.
-if echo "$MSG" | grep -qiE "\bstanding by\b|\bwaiting (on|for) (the|a|an|ci|build|mutation|result|run|it|deploy|test)|\bin the background\b|\brun(ning|s)? in (the )?background\b|\bbackground (run|task|job|process|monitor|build|deploy)\b|\bbackgrounded\b|\bmonitoring (ci|the (run|build|deploy|job))\b|\bwill report (back|when|once|the)\b|\bi'?ll report\b|\bkicked off\b|\blet it run\b|\bpolling (ci|the (ci|run|build|deploy|job|pipeline))\b|\bstill running\b|\bin progress\b|\bcontinu(e|es|ing) to (monitor|run|poll|watch)\b|\bawaiting (the |a |an )?(ci|build|mutation|result|run|completion|deploy|job)"; then
+if grep -qiE "\bstanding by\b|\bwaiting (on|for) (the|a|an|ci|build|mutation|result|run|it|deploy|test)|\bin the background\b|\brun(ning|s)? in (the )?background\b|\bbackground (run|task|job|process|monitor|build|deploy)\b|\bbackgrounded\b|\bmonitoring (ci|the (run|build|deploy|job))\b|\bwill report (back|when|once|the)\b|\bi'?ll report\b|\bkicked off\b|\blet it run\b|\bpolling (ci|the (ci|run|build|deploy|job|pipeline))\b|\bstill running\b|\bin progress\b|\bcontinu(e|es|ing) to (monitor|run|poll|watch)\b|\bawaiting (the |a |an )?(ci|build|mutation|result|run|completion|deploy|job)" <<< "$MSG"; then
     if [ "$HAS_WORKING" = "0" ] && [ "$IS_REPORT" = "0" ]; then
         VIOLATION="background"
     fi
@@ -58,14 +69,14 @@ fi
 # Check B — a question / approval-seeking to the user, not marked ❓ NEEDS YOU.
 # Suppressed when the LAST line is already a ✅ DONE / ⏳ WORKING marker (ENDS_TERMINAL).
 if [ -z "$VIOLATION" ] && [ "$HAS_NEEDS" = "0" ] && [ "$ENDS_TERMINAL" = "0" ]; then
-    if [ "$LAST_CHAR" = "?" ] || echo "$MSG" | grep -qiE "\b(should|shall) (i|we)\b|\bdo you (want|prefer|need)\b|\bwant me to\b|\bwould you like\b|\bok to (proceed|merge|deploy|continue|go|push)\b|\byour (go|call|decision|input|approval)\b|\bawait(ing)? your\b|\bwaiting (for|on) (your|you)\b|\bneeds? your\b|\bmerge it\b|\blet me know\b|\bconfirm (before|if|whether|that)\b|\bgo ahead\?|\bproceed\?|\bno merge without your\b"; then
+    if [ "$LAST_CHAR" = "?" ] || grep -qiE "\b(should|shall) (i|we)\b|\bdo you (want|prefer|need)\b|\bwant me to\b|\bwould you like\b|\bok to (proceed|merge|deploy|continue|go|push)\b|\byour (go|call|decision|input|approval)\b|\bawait(ing)? your\b|\bwaiting (for|on) (your|you)\b|\bneeds? your\b|\bmerge it\b|\blet me know\b|\bconfirm (before|if|whether|that)\b|\bgo ahead\?|\bproceed\?|\bno merge without your\b" <<< "$MSG"; then
         VIOLATION="question"
     fi
 fi
 
 # Check C — a progress / completion claim with NO marker at all.
 if [ -z "$VIOLATION" ] && [ "$HAS_NEEDS" = "0" ] && [ "$HAS_WORKING" = "0" ] && [ "$HAS_DONE" = "0" ]; then
-    if echo "$MSG" | grep -qiE "\b(done|complete|completed|finished|fixed|deployed|pushed|committed|merged|implemented|shipped|resolved|all green|ci (is )?green|ready to merge|good to go)\b"; then
+    if grep -qiE "\b(done|complete|completed|finished|fixed|deployed|pushed|committed|merged|implemented|shipped|resolved|all green|ci (is )?green|ready to merge|good to go)\b" <<< "$MSG"; then
         VIOLATION="nomarker"
     fi
 fi
