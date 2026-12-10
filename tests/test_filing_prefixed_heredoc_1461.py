@@ -67,5 +67,61 @@ class PrefixedHeredoc(TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
 
+class HeredocOwner(TestCase):
+    """Review round 1: a heredoc counts as FILE's body only when `cat > FILE`
+    owns the `<<DELIM` and always runs once the line runs. Each command below
+    feeds a valid body to something that never reaches FILE, while FILE on disk
+    holds a stale body with no Scope-gate line, which is what `gh` reads."""
+
+    def _stale(self):
+        d = tempfile.mkdtemp(prefix="ar1461-own-")
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        f = Path(d) / "stale.md"
+        f.write_text(NO_GATE + "\n", encoding="utf-8")
+        return d, str(f)
+
+    def _blocks(self, first_line, f):
+        cmd = "%s\n%s\nEOF\ngh issue create -t 'owner' -F %s" % (first_line, VALID, f)
+        r = run(cmd)
+        self.assertEqual(r.returncode, 2, "fail-open for: %s\n%s" % (first_line, r.stderr))
+        self.assertIn("no-scope-gate", r.stderr)
+
+    def test_quoted_semicolon_is_not_a_separator(self):
+        d, f = self._stale()
+        self._blocks("echo \"x; cat > %s \" <<'EOF'" % f, f)
+
+    def test_comment_line_opens_no_heredoc_for_cat(self):
+        d, f = self._stale()
+        self._blocks("# note; cat > %s <<'EOF'" % f, f)
+
+    def test_or_branch_cat_may_not_run(self):
+        d, f = self._stale()
+        self._blocks("[ -f %s ] || cat > %s <<'EOF'" % (f, f), f)
+
+    def test_cat_that_does_not_own_the_heredoc(self):
+        d, f = self._stale()
+        self._blocks("cd %s && cat > %s && gh issue list <<'EOF'" % (d, f), f)
+
+    def test_line_start_cat_that_does_not_own_the_heredoc(self):
+        d, f = self._stale()
+        self._blocks("cat > %s && gh issue list <<'EOF'" % f, f)
+
+    def test_quoted_file_name_after_cd_is_read(self):
+        d = tempfile.mkdtemp(prefix="ar1461-q-")
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        cmd = ("cd %s && cat > \"%s/b.md\" <<'EOF'\n%s\nEOF\n"
+               "gh issue create -t 'quoted' -F \"%s/b.md\"" % (d, d, VALID, d))
+        r = run(cmd)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_any_command_before_semicolon(self):
+        d = tempfile.mkdtemp(prefix="ar1461-s-")
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        cmd = ("gh issue list --search 'a;b' --json number; cat > %s/b.md <<'EOF'\n%s\nEOF\n"
+               "gh issue create -t 'after list' -F %s/b.md" % (d, VALID, d))
+        r = run(cmd)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
 if __name__ == "__main__":
     main()
