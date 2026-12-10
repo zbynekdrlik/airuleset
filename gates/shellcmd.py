@@ -90,11 +90,11 @@ def split_top_level(text):
 
 # #1461: the `cat > F` writer of a heredoc whose operator ends ``line``. An fd
 # dup (`2>&1`, `>&2`, `&>`) is masked length-preserving so its `&` never splits
-# the segment; leading `VAR=x` / `sudo` / `env` / `command` words are skipped.
+# the segment; any leading words (`VAR=x`, `sudo -u x`, `env -i`) are skipped.
 _FD_DUP_RE = re.compile(r"[<>]&|&>")
 _WRITER_RE = re.compile(
-    r"\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\S*|sudo|env|command)\s+)*"
-    r"cat\s*>>?\s*([^\s<>&;|]+)")
+    r"\s*(?:\S+\s+)*?"
+    r"cat\s*&?>>?\s*([^\s<>&;|]+)")
 
 
 def heredoc_writer_file(line):
