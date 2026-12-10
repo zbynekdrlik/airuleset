@@ -11,6 +11,8 @@ import watchdog.healthz_probe as hp
 
 NOW = 1796900000.0
 DEV1 = {"name": "dev1", "ssh": "100.104.8.125:22", "owner": "zbynek"}
+DEV1_LIVE = {"name": "dev1", "ssh": "100.104.8.125:22,10.77.9.195:22", "owner": "zbynek",
+             "down_samples": 4}
 
 
 class Recorder:
@@ -91,6 +93,75 @@ class TestSshVerdicts(unittest.TestCase):
         self.assertTrue(notify.OWNER_PING_ALLOW["zbynek"].search("healthz:dev1:down:1"))
 
 
+class TestReviewRound1(unittest.TestCase):
+    """Review round 1: one alarm per outage, recovery inside the reboot window is
+    silent, a second path guards against the prober's own tailnet, bounded time."""
+
+    def run_once(self, probe_fn, state, now, probe=DEV1_LIVE):
+        send = Recorder()
+        logs = hp.healthz_probe_job(now, state, [probe], fetch=no_fetch, send_fn=send,
+                                    ssh_probe=probe_fn)
+        return logs, send
+
+    def test_changing_error_class_alarms_once(self):
+        st, sent = {}, 0
+        errs = [socket.timeout(), ConnectionResetError(), socket.timeout(),
+                ConnectionResetError(), OSError(errno.EHOSTUNREACH, "x"), socket.timeout()]
+        for k, e in enumerate(errs):
+            _, send = self.run_once(raising(e), st, NOW + 300 * k, DEV1)
+            sent += len(send.calls)
+        self.assertEqual(sent, 1)
+
+    def test_down_samples_threshold(self):
+        st = {}
+        for k in range(3):
+            _, send = self.run_once(raising(socket.timeout()), st, NOW + 300 * k)
+            self.assertEqual(send.calls, [], k)
+        _, send = self.run_once(raising(socket.timeout()), st, NOW + 900)
+        self.assertEqual(len(send.calls), 1)
+
+    def test_any_path_up_is_up(self):
+        def only_lan(host, port, timeout):
+            if host.startswith("100."):
+                raise socket.timeout()
+            return b"SSH-2.0-x"
+        logs, send = self.run_once(only_lan, {}, NOW)
+        self.assertIn("dev1 -> ok", logs[0])
+
+    def test_non_ssh_reply_is_down(self):
+        st = {}
+        for k in range(2):
+            _, send = self.run_once(banner(b"HTTP/1.1 400 Bad Request\r\n"), st,
+                                    NOW + 300 * k, DEV1)
+        self.assertEqual(len(send.calls), 1)
+
+    def test_real_banner_read_on_loopback(self):
+        import threading
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(2)
+        self.addCleanup(srv.close)
+        port = srv.getsockname()[1]
+
+        def serve():
+            c, _ = srv.accept()
+            c.sendall(b"SS")          # split banner
+            c.sendall(b"H-2.0-test\r\n")
+            c.close()
+            c2, _ = srv.accept()      # a silent peer
+            threading.Event().wait(2)
+            c2.close()
+        threading.Thread(target=serve, daemon=True).start()
+        self.assertTrue(hp._ssh_banner("127.0.0.1", port, 1.0).startswith(b"SSH-"))
+        with self.assertRaises(OSError):
+            hp._ssh_banner("127.0.0.1", port, 0.5)
+
+    def test_job_budget_covers_the_probes(self):
+        import watchdog
+        worst = 2 * hp._FETCH_TIMEOUT_S + 2 * hp.SSH_DEADLINE_S
+        self.assertGreaterEqual(watchdog._BUDGET_MIN_HEALTHZ_S, worst)
+
+
 class TestSshDeclaration(unittest.TestCase):
     def test_validator_accepts_ssh_shape(self):
         self.assertEqual(cli_fleet.validate_health_probes([DEV1]), [])
@@ -98,14 +169,18 @@ class TestSshDeclaration(unittest.TestCase):
     def test_validator_rejects_bad_ssh(self):
         for bad in ({"name": "x", "ssh": "dev1"},
                     {"name": "x", "ssh": "100.104.8.125:99999"},
-                    {"name": "x", "ssh": "100.104.8.125:22", "url": "http://a/", "path": ".ai"}):
+                    {"name": "x", "ssh": "100.104.8.125:22", "url": "http://a/", "path": ".ai"},
+                    {"name": "x", "ssh": None}, {"name": "x", "ssh": "100.104.8.125:0"},
+                    {"name": "x", "ssh": "999.1.1.1:22"}, {"name": "x", "ssh": "1.2.3.4:22\n"},
+                    {"name": "x", "ssh": "1.2.3.4:22", "down_samples": 0}):
             self.assertTrue(cli_fleet.validate_health_probes([bad]), bad)
 
     def test_dev2_declares_the_dev1_probe(self):
         probes = cli_fleet.box_health_probes("newlevel", hostname="dev2")
         dev1 = [p for p in probes if p.get("name") == "dev1"]
         self.assertEqual(len(dev1), 1)
-        self.assertEqual(dev1[0]["ssh"], "100.104.8.125:22")
+        self.assertEqual(dev1[0]["ssh"], "100.104.8.125:22,10.77.9.195:22")
+        self.assertGreaterEqual(dev1[0]["down_samples"], 4)
         self.assertEqual(cli_fleet.validate_health_probes(probes), [])
 
 
