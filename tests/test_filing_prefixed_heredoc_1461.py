@@ -126,6 +126,15 @@ class HeredocOwner(TestCase):
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("does not exist yet", r.stderr)
 
+    def test_single_quoted_dollar_name_is_another_file(self):
+        # Review round 3: cat writes the literal file `$X`; gh -F $X reads the
+        # stale file the variable names.
+        d, f = self._stale()
+        cmd = ("X=%s; cat > '$X' <<'EOF'\n%s\nEOF\n"
+               "gh issue create -t 'quoted var' -F $X" % (f, VALID))
+        r = run(cmd, cwd=d)
+        self.assertEqual(r.returncode, 2, r.stderr)
+
     def test_mid_line_comment_hides_the_cat(self):
         d, f = self._stale()
         self._blocks("true #; cat > %s <<'EOF'" % f, f)

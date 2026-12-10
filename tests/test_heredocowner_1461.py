@@ -15,13 +15,26 @@ OWNS = [
     ("cd ~/devel/x && cat > $S/b.md <<'EOF'", "$S/b.md"),
     ("S=/tmp/x; cat > $S/b.md <<'EOF'", "$S/b.md"),
     ("export S=/tmp/x && cat > $S/b.md <<'EOF'", "$S/b.md"),
-    ("cd 'a b' && S=/x && cat > \"$S/b c.md\" <<'EOF'", "$S/b c.md"),
+    # Round 3: outer quotes come off only around plain text; a quoted word with
+    # $, ~ or a space keeps its quotes, so it never equals gh's unquoted token
+    # and the gate reads FILE from disk.
+    ("cd 'a b' && S=/x && cat > \"$S/b c.md\" <<'EOF'", "\"$S/b c.md\""),
+    ("X=a; cat > '$X' <<'EOF'", "'$X'"),
+    ("cat > \"~/x.md\" <<EOF", "\"~/x.md\""),
+    ("cat > \"/tmp/b-1.md\" <<EOF", "/tmp/b-1.md"),
     ("S=\"${HOME}/x\" && cat > \"$S\"/b.md <<'EOF'", "\"$S\"/b.md"),
     ("cat > b.md 2>/dev/null <<EOF", "b.md"),
     ("cat > b.md </dev/null <<EOF", "b.md"),
     ("cd ~/návrhy && cat > návrh-č1.md <<'EOF'", "návrh-č1.md"),
 ]
 NOT_OWNER = [
+    "cat > b.md <<A; echo x",
+    "false X=1 && cat > b.md <<'EOF'",
+    "cat > *.md <<'EOF'",
+    "cat > \"a\\b.md\" <<'EOF'",
+    "cat > \"a`x`.md\" <<'EOF'",
+    "export UID=5 && cat > b.md <<'EOF'",
+    "PATH=/x; cat > b.md <<'EOF'",
     "gh issue list --search 'a;b' --json number; cat > b.md <<'EOF'",
     "false || true; cat > b.md <<'EOF'",
     "true #; cat > b.md <<'EOF'",
@@ -85,6 +98,23 @@ class HeredocOwnerFile(TestCase):
             t = time.monotonic()
             heredoc_owner_file(line)
             self.assertLess(time.monotonic() - t, 2.0)
+
+
+class ExtractHeredocs(TestCase):
+    """gates.filing.parse.extract_heredocs around the owner check (review round 3)."""
+
+    def test_quoted_dash_text_is_not_the_dash_operator(self):
+        from gates.filing.parse import extract_heredocs
+        cmd = "X='<<-'; cat > b.md <<'EOF'\nfirst\n\tEOF\nsecond\nEOF\ngh issue create -F b.md"
+        files, _direct, _skel = extract_heredocs(cmd)
+        self.assertEqual(files.get("b.md"), "first\n\tEOF\nsecond")
+
+    def test_a_comment_line_before_the_trigger_is_skipped(self):
+        from gates.filing.parse import extract_heredocs
+        cmd = "# things to do\ncat > b.md <<'EOF'\nbody\nEOF"
+        self.assertEqual(extract_heredocs(cmd)[0].get("b.md"), "body")
+        cmd = "true ||\n# note\ncat > b.md <<'EOF'\nbody\nEOF"
+        self.assertNotIn("b.md", extract_heredocs(cmd)[0])
 
 
 if __name__ == "__main__":
