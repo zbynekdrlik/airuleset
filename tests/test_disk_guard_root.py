@@ -197,11 +197,14 @@ class TestReporterIsReportOnly(unittest.TestCase):
             run_dir = os.path.join(td, "run")
             scan = os.path.join(td, "scan")
             self._seed_scan_tree(scan, {
-                "var/cache/apt": 1000,
-                "var/lib/docker": 5000,
-                "home/gh-runner/actions-runner/_work": 2000,
-                "var/log/journal": 3000,
-                "tmp": 4000,
+                # sizes far above the 4 KiB block / directory-entry overhead, so
+                # the docker-vs-estimate check holds for apparent AND allocated
+                # sizes (#1471 moves the reporter to allocated bytes)
+                "var/cache/apt": 100000,
+                "var/lib/docker": 500000,
+                "home/gh-runner/actions-runner/_work": 200000,
+                "var/log/journal": 300000,
+                "tmp": 400000,
             })
             script = g.render_reporter_script().replace("/run/airuleset", run_dir)
             spath = os.path.join(td, "reporter.sh")
