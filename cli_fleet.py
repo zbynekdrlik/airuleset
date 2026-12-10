@@ -75,8 +75,10 @@ REMOTE_HOSTS = [
              "path": ".ai", "owner": "zbynek"},
             {"name": "presenter-pp", "url": "http://100.101.72.101/healthz",
              "path": ".ai", "owner": "zbynek"},
-            # #1391: dev1 stays unreachable after its own fail-safe reboot -> owner
-            {"name": "dev1", "ssh": "100.104.8.125:22", "owner": "zbynek"},
+            # #1391: dev1 unreachable on tailnet AND LAN for 4 samples (~15-20 min,
+            # longer than a hung-task panic + reboot) -> owner
+            {"name": "dev1", "ssh": "100.104.8.125:22,10.77.9.195:22", "down_samples": 4,
+             "owner": "zbynek"},
         ],
     },
     {
@@ -818,10 +820,14 @@ def validate_health_probes(probes):
         else:
             seen.add(name)
         url = p.get("url")
-        if "ssh" in p:                        # #1391: {"ssh": "<ipv4>:<port>"}, no url/path
-            m = re.match(r"^(\d{1,3}\.){3}\d{1,3}:(\d{1,5})$", str(p.get("ssh")))
-            if not m or not 0 < int(m.group(2)) < 65536:
-                errs.append("health_probe[%d] ssh %r is not <ipv4>:<port>" % (i, p.get("ssh")))
+        if "ssh" in p:          # #1391: {"ssh": "<ipv4>:<port>[,...]", "down_samples"?}
+            for t in str(p.get("ssh")).split(","):
+                m = re.fullmatch(r"(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})", t)
+                if not m or max(map(int, m.groups()[:4])) > 255 or not 0 < int(m.group(5)) < 65536:
+                    errs.append("health_probe[%d] ssh %r is not <ipv4>:<port>" % (i, t))
+            ds = p.get("down_samples", 2)
+            if not isinstance(ds, int) or isinstance(ds, bool) or ds < 1:
+                errs.append("health_probe[%d] down_samples %r is not a positive int" % (i, ds))
             if url is not None or p.get("path") is not None:
                 errs.append("health_probe[%d] mixes ssh with url/path" % i)
         else:

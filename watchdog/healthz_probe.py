@@ -112,31 +112,55 @@ def _read_ai(fetch, url, path):
     return "down", node.get("error")
 
 
+SSH_DEADLINE_S = 5      # one deadline for connect + banner, per path
+
+
 def _ssh_banner(host, port, timeout):
-    """#1391: TCP connect + the first server line (the ``SSH-`` banner). Raises on
-    a socket error; returns ``b""`` when the peer closes without a banner."""
+    """#1391: TCP connect + read until 4 banner bytes, EOF or the deadline (one
+    deadline for both). Raises on a socket error or the deadline."""
     import socket
+    end = time.monotonic() + timeout
     with socket.create_connection((host, port), timeout=timeout) as sock:
-        sock.settimeout(timeout)
-        return sock.recv(256)
+        data = b""
+        while len(data) < 4:
+            left = end - time.monotonic()
+            if left <= 0:
+                raise socket.timeout("no banner before the deadline")
+            sock.settimeout(left)
+            chunk = sock.recv(256)
+            if not chunk:
+                break
+            data += chunk
+        return data
 
 
-def _read_ssh(probe_fn, target):
-    """#1391: one ``ssh`` probe -> ("up"|"down"|"unmeasurable", detail). The
-    prober's own network being down (ENETUNREACH) is unmeasurable, never down."""
+def _read_ssh(probe_fn, targets):
+    """#1391: an ``ssh`` probe over one or more ``ip:port`` paths -> (verdict,
+    detail, journal). Up when ANY path sends ``SSH-`` (a second LAN path keeps the
+    prober's own tailnet trouble from reading as the box down). The detail is
+    STABLE ("nedostupný cez ssh") so a changing socket error never re-alarms; the
+    journal keeps the error classes. Only the prober's own missing network
+    (ENETUNREACH/ENETDOWN/EADDRNOTAVAIL on every path) is unmeasurable."""
     import errno
-    try:
-        host, port = target.rsplit(":", 1)
-        data = probe_fn(host, int(port), _FETCH_TIMEOUT_S)
-    except OSError as e:
-        if e.errno == errno.ENETUNREACH:
-            return "unmeasurable", "prober network unreachable"
-        return "down", "ssh %s: %s" % (target, e.__class__.__name__)
-    except Exception as e:                       # bad target / probe bug
-        return "unmeasurable", "ssh probe failed: %s" % (e.__class__.__name__,)
-    if (data or b"").startswith(b"SSH-"):
-        return "up", None
-    return "down", "ssh %s: no SSH banner" % target
+    local = (errno.ENETUNREACH, errno.ENETDOWN, errno.EADDRNOTAVAIL)
+    seen, all_local = [], True
+    for target in targets.split(","):
+        try:
+            host, port = target.rsplit(":", 1)
+            data = probe_fn(host, int(port), SSH_DEADLINE_S)
+        except OSError as e:
+            all_local = all_local and e.errno in local
+            seen.append("%s %s" % (target, e.__class__.__name__))
+            continue
+        except Exception as e:                   # bad target / probe bug
+            return "unmeasurable", "ssh probe failed: %s" % e.__class__.__name__, ""
+        if (data or b"").startswith(b"SSH-"):
+            return "up", None, "%s banner" % target
+        all_local = False
+        seen.append("%s no SSH banner" % target)
+    if all_local:
+        return "unmeasurable", "prober network unreachable", "; ".join(seen)
+    return "down", "nedostupný cez ssh", "; ".join(seen)
 
 
 def _host_down_text(host, error, since_text):
@@ -172,15 +196,18 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
     for probe in probes:
         name = probe.get("name") or "?"
         is_ssh = bool(probe.get("ssh"))           # #1391: host reachability probe
+        journal = ""
         if is_ssh:
-            verdict, detail = _read_ssh(ssh_probe or _ssh_banner, probe["ssh"])
+            verdict, detail, journal = _read_ssh(ssh_probe or _ssh_banner, probe["ssh"])
+            journal = " [%s]" % journal
         else:
             verdict, detail = _read_ai(fetch, probe.get("url"), probe.get("path"))
+        need = int(probe.get("down_samples") or 2)   # #1391: outlast a self-reboot
         alert = _host_down_text if is_ssh else notify.compose_healthz_alert
         recovery = _host_back_text if is_ssh else notify.compose_healthz_recovery
         if verdict == "unmeasurable":
             # fail-safe: unmeasurable != down — journal only, streak untouched.
-            logs.append("healthz-probe %s -> unmeasurable (%s)" % (name, detail))
+            logs.append("healthz-probe %s -> unmeasurable (%s)%s" % (name, detail, journal))
             continue
         if dry_run:
             # touch NO persistent alert state and send NOTHING (run_once's final
@@ -204,7 +231,7 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
                             "(alerted)" % name)
             else:
                 st.update(consec_down=0, down_since=None)
-                logs.append("healthz-probe %s -> ok connected=true" % name)
+                logs.append("healthz-probe %s -> ok connected=true%s" % (name, journal))
             continue
         # verdict == "down"
         st["consec_down"] += 1
@@ -212,7 +239,7 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
             st["down_since"] = now
         error = detail
         since = _fmt_since(st["down_since"])
-        if not st["alerted"] and st["consec_down"] >= 2:
+        if not st["alerted"] and st["consec_down"] >= need:
             # Send FIRST, latch only on delivery (see _ALERT_NEEDS_RETRY): a
             # failed send must NOT latch, or the state dedup below would suppress
             # every re-fire and the ONE outage alert is lost.
@@ -225,11 +252,11 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
                 st["last_error"] = error
                 if persist:
                     persist()
-                logs.append("healthz-probe %s -> down %d/2 (alerted)"
-                            % (name, st["consec_down"]))
+                logs.append("healthz-probe %s -> down %d/%d (alerted)%s"
+                            % (name, st["consec_down"], need, journal))
             else:
-                logs.append("healthz-probe %s -> down %d/2 (send %s — will retry)"
-                            % (name, st["consec_down"], status))
+                logs.append("healthz-probe %s -> down %d/%d (send %s — will retry)"
+                            % (name, st["consec_down"], need, status))
         elif st["alerted"] and error != st["last_error"]:
             status = send_fn(
                 alert(name, error, since),
@@ -247,6 +274,6 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
         elif st["alerted"]:
             logs.append("healthz-probe %s -> down (already alerted)" % name)
         else:
-            logs.append("healthz-probe %s -> down %d/2 (arming)"
-                        % (name, st["consec_down"]))
+            logs.append("healthz-probe %s -> down %d/%d (arming)%s"
+                        % (name, st["consec_down"], need, journal))
     return logs
