@@ -154,9 +154,9 @@ class TestSubagentSectionIsAPointerNotAnEssay(unittest.TestCase):
 
     def _subagent_paragraph(self):
         for line in _text(CI_MONITORING).split("\n"):
-            if "BROKEN in a subagent" in line:
+            if "broken in a subagent" in line:
                 return line
-        self.fail("no paragraph carrying 'BROKEN in a subagent'")
+        self.fail("no paragraph carrying 'broken in a subagent'")
 
     def test_imperative_and_both_hooks_are_named(self):
         para = self._subagent_paragraph()

@@ -1,6 +1,6 @@
 ### Autonomous Quality Discipline
 
-**Pick the HARDER, CORRECT path — every time.** When CI fails or a gate blocks a PR, fix the root cause and make the gate go green. NEVER offer a shortcut that bypasses quality.
+**Pick the HARDER, CORRECT path — every time.** When CI fails or a gate blocks a PR, fix the root cause and make the gate go green. Don't offer a shortcut that bypasses quality.
 
 **Mergeable means CLEAN — UNSTABLE is not mergeable.** `mergeable: true` AND `mergeable_state: "clean"`, or it is NOT ready.
 

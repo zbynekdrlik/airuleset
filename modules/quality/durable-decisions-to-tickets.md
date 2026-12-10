@@ -1,6 +1,6 @@
 ### Durable Decisions — Every Finding & Decision Lands on a GitHub Ticket THE MOMENT It Is Made
 
-**Context gate — related rules you MUST also apply:**
+**Context gate — related rules that also apply here:**
 - `no-dropped-work.md` — identified WORK is done now or filed as `#N`; this rule extends the same discipline to DECISIONS and FINDINGS, and moves the deadline from "before you stop" to "the moment it lands"
 - `verify-issue-still-valid.md` — a ticket you update is re-validated against current reality first
 - `issue-reference-context.md` — every `#N` you write for the user carries its title
@@ -13,7 +13,7 @@
 2. **A FINDING lands → same.** A root cause identified, a constraint discovered ("API nevracia X"), a measurement, a dead end ruled out — comment it onto the ticket the investigation belongs to, as you go. A debugging session's conclusions must be readable from the ticket alone.
 3. **A converged plan → a checklist in the description, implementation SECOND (#1297).** Steps of the SAME deliverable are `- [ ]` lines in its ticket's body (create it only if none exists) BEFORE the first line of implementation — never a ticket per step; a separate deliverable gets its own ticket, linked both ways (`Part of #P` / `- [ ] #C`). The body carries enough of the agreement (decision, constraints, acceptance) that a FRESH session could work it with zero conversation context.
 4. **Tick the checklist as you go.** Each finished step becomes `- [x]` with its evidence (commit, test, live read) in the SAME turn, so a compacted or fresh session resumes from the ticket, not from the conversation.
-5. **A ROZHODNUTÉ that reverses shipped behaviour = IMMEDIATE implementation lane, never ops-wait (#912, owner escalation 2026-09-06, odoo-erp #5718).** When an owner ruling reverses or changes ALREADY-SHIPPED behaviour, the fix MUST be implemented IMMEDIATELY in the SAME session. The ticket is NEVER parked on `ops-wait` for a client question: a client question may run in PARALLEL (to fine-tune the detail), but the owner's ruling is binding and the implementation does NOT wait for the reply. Corollaries: (a) an Odoo `project.task` moves to Verifikacia ONLY when the delivered behaviour matches the LATEST ROZHODNUTÉ on the ticket — mirroring a ticket into Verifikacia from labels while the last ruling says the shipped thing is wrong is a false "done"; (b) every owner-facing status about a ticket is read from the ticket's latest ROZHODNUTÉ comment, never from labels/stage alone.
+5. **A ROZHODNUTÉ that reverses shipped behaviour = IMMEDIATE implementation lane, never ops-wait (#912, owner escalation 2026-09-06, odoo-erp #5718).** When an owner ruling reverses or changes ALREADY-SHIPPED behaviour, the fix has to be implemented immediately, in the same session. The ticket is never parked on `ops-wait` for a client question: a client question may run in PARALLEL (to fine-tune the detail), but the owner's ruling is binding and the implementation does NOT wait for the reply. Corollaries: (a) an Odoo `project.task` moves to Verifikacia ONLY when the delivered behaviour matches the LATEST ROZHODNUTÉ on the ticket — mirroring a ticket into Verifikacia from labels while the last ruling says the shipped thing is wrong is a false "done"; (b) every owner-facing status about a ticket is read from the ticket's latest ROZHODNUTÉ comment, never from labels/stage alone.
 
 #### The self-test (apply continuously, not at stop)
 
@@ -30,12 +30,12 @@ The same disposability that eats a decision eats a **work-product** — anything
 
 #### Anti-patterns (intent — all rewordings and semantic equivalents)
 
-- "Spravím to podľa toho, čo sme si povedali" / "as we discussed" / "per our agreement" — with the agreement existing ONLY in the conversation → **WRONG.** Write it to the ticket, then reference the ticket.
-- Implementing a multi-step agreed plan with no ticket trail ("I'll write it down once it works") → **WRONG.** The ticket checklist first.
-- Holding findings for the completion report ("zhrniem to na konci") → **WRONG.** The report may never come — compaction, a crash, a session end all eat it. Persist as you go.
-- Answering the user's design question, getting their pick, and moving straight to code without `gh issue comment` → **WRONG.** The pick is a decision; it lands on the ticket first.
-- Treating auto-memory as the store for project decisions → **WRONG.** Memory is for preferences and cross-session agent context; PROJECT decisions belong on the project's tickets where the user and every future session can read them.
-- Composing a client draft / document / report and leaving its ONLY copy in the `/tmp` scratchpad ("I'll save it properly later") → **WRONG.** `/tmp` is swept; a work-product goes to `~/.claude/work-products/` the moment it exists, not at the end.
-- Writing a ROZHODNUTÉ that reverses shipped behaviour, sending a client question, and labelling `ops-wait` WITHOUT spawning a fix lane → **WRONG.** The ruling is binding; implement the fix IMMEDIATELY, client question runs in parallel, never gated on the reply (#912).
+- "Spravím to podľa toho, čo sme si povedali" / "as we discussed" / "per our agreement" — with the agreement existing ONLY in the conversation → wrong. Write it to the ticket, then reference the ticket.
+- Implementing a multi-step agreed plan with no ticket trail ("I'll write it down once it works") → wrong. The ticket checklist first.
+- Holding findings for the completion report ("zhrniem to na konci") → wrong. The report may never come — compaction, a crash, a session end all eat it. Persist as you go.
+- Answering the user's design question, getting their pick, and moving straight to code without `gh issue comment` → wrong. The pick is a decision; it lands on the ticket first.
+- Treating auto-memory as the store for project decisions → wrong. Memory is for preferences and cross-session agent context; PROJECT decisions belong on the project's tickets where the user and every future session can read them.
+- Composing a client draft / document / report and leaving its ONLY copy in the `/tmp` scratchpad ("I'll save it properly later") → wrong. `/tmp` is swept; a work-product goes to `~/.claude/work-products/` the moment it exists, not at the end.
+- Writing a ROZHODNUTÉ that reverses shipped behaviour, sending a client question, and labelling `ops-wait` WITHOUT spawning a fix lane → wrong. The ruling is binding; implement the fix IMMEDIATELY, client question runs in parallel, never gated on the reply (#912).
 
 The intent: nothing the conversation establishes is ever lost to compaction — every decision and finding is on a ticket within the turn it was made, and a converged plan lives as its ticket's checklist. Applies to all rewordings and semantic equivalents.

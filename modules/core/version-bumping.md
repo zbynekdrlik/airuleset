@@ -11,8 +11,8 @@ git fetch origin
 ```
 
 1. If the version on `dev` is not **strictly higher** than `main`, bump it immediately.
-2. The version bump MUST be your first commit — not your last, not "after CI passes", not "when the PR is ready".
-3. **After a PR merge:** When a previous PR was merged to `main`, the versions now match. The NEXT commit on `dev` MUST bump the version before any other changes. This is the most common failure — Claude starts coding a new feature without noticing the version now matches main.
+2. Make the version bump your first commit — not your last, not "after CI passes", not "when the PR is ready".
+3. **After a PR merge:** When a previous PR was merged to `main`, the versions now match. The next commit on `dev` has to bump the version before any other changes. This is the most common failure — Claude starts coding a new feature without noticing the version now matches main.
 
 #### Why this matters
 
@@ -20,10 +20,10 @@ CI pipelines include a version-check job that fails if `dev` version ≤ `main` 
 
 #### Anti-patterns (ALL of these are wrong)
 
-- Starting feature work → CI fails on version check → bumping then → **WRONG.** Wasted a CI cycle.
-- "I'll bump the version in the final commit" → **WRONG.** Bump FIRST, not last.
-- Previous PR merged → starting new work without checking versions → **WRONG.** Always check after merge.
-- "Version check passed last time" → **WRONG.** That was before the merge. Check again NOW.
+- Starting feature work → CI fails on version check → bumping then → wrong. Wasted a CI cycle.
+- "I'll bump the version in the final commit" → wrong. Bump FIRST, not last.
+- Previous PR merged → starting new work without checking versions → wrong. Always check after merge.
+- "Version check passed last time" → wrong. That was before the merge. Check again NOW.
 
 #### Where to bump
 

@@ -4,14 +4,14 @@ Zero tolerance for test shortcuts:
 
 - **NO `#[ignore]` / `.skip()` / `assume!()` / `assert!(true)` / empty test bodies / any other skip-or-tautology syntax** — hook-enforced: `hooks/block-test-skips.sh` blocks a `git push` whose diff ADDS any of these to a test file (bypass logged, see the hook for the exact pattern list). CI output must show zero ignored, zero filtered tests.
 - **NO mocking real code** — Mocks are ONLY acceptable for external network services. Internal code paths must use real implementations.
-- **NO no-op test jobs** — If a CI test job cannot execute real tests, it MUST fail, not silently pass. A green CI means every test actually ran.
+- **NO no-op test jobs** — If a CI test job cannot execute real tests, it has to fail, not silently pass. A green CI means every test actually ran.
 - **NO dismissing CI failures** — Never label a failure as "flaky" or "pre-existing" to justify ignoring it. Every failure must be investigated and fixed.
 
 #### When a test dependency is unavailable — FAIL and STOP
 
 If a test requires an external system (REAPER, a hardware device, a remote service) and that system is unavailable:
 
-1. **The test MUST FAIL** — not skip, not pass with a warning, not silently succeed. FAIL.
+1. **The test has to fail** — not skip, not pass with a warning, not silently succeed. FAIL.
 2. **STOP immediately** — do not continue with other work. Do not try to work around it.
 3. **Report to the user** — "TEST FAILED: REAPER is not running on iem.lan. Cannot proceed. Please start REAPER and confirm it's accessible."
 4. **Wait for user intervention** — do not attempt to start the service yourself, do not add retry/fallback logic, do not modify production code to handle the missing dependency.

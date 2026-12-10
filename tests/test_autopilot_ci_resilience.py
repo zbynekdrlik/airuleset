@@ -26,7 +26,7 @@ class TestAutopilotCiResilience(TestCase):
     def test_ci_monitoring_has_subagent_caveat(self):
         t = read("modules/core/ci-monitoring.md")
         # run_in_background kills a subagent (TERMINATES) and is compaction-fragile in main.
-        self.assertIn("BROKEN in a subagent", t)
+        self.assertIn("broken in a subagent", t)
         self.assertIn("TERMINATES", t)
 
     def test_ci_monitoring_warns_bg_poll_dies_on_compaction(self):

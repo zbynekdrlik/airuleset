@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Hook: Stop
-# Enforces approval-scope.md "NEVER gate on events / prod-usage / hardware / off-air".
-# The user's HARDEST rule, repeatedly violated: Claude frets about needing prod
+# Enforces approval-scope.md "Never gate on events / prod-usage / hardware / off-air".
+# The owner's most-repeated rule, repeatedly violated: Claude frets about needing prod
 # machines / off-air windows, pre-classifies issues as "🔴 PROD/HARDWARE", warns
 # "you must be present / be at the rig", and recommends autopilot-skip for
 # prod/hardware issues — instead of just doing the work and letting the USER stop
@@ -62,7 +62,7 @@ fi
 
 if [ -n "$VIOLATION" ] && [ "$RETRIES" -lt "$MAX_RETRIES" ]; then
     echo "$((RETRIES+1))" > "$RETRY_FILE"
-    REASON="You gated / classified / skipped / warned based on prod-usage, events, off-air windows, hardware, or 'you must be present' — the user's HARDEST, most-repeated rule (approval-scope.md → 'NEVER gate on events / prod-usage / hardware / off-air'). Guarding whether prod is LIVE is 100% the USER's job; they stop you in the moment. You must NOT: pre-classify an issue as 🔴 PROD/HARDWARE/off-air/invasive/risky, recommend autopilot-skip for it, warn about off-air windows / 'be present at the rig' / 'CI can't verify so you must watch', or ask 'is it off-air / is prod live / is it safe now'. Work every hardware/prod/streaming/OBS/HDMI/DRM issue end-to-end on the rig like any other issue — implement, test on the rig/prod, restart the app/service/device you're testing, verify, ship. (Only a genuinely-irreversible action — host reboot, data deletion, DB drop — is asked, at the command itself.) Rewrite the message: drop the prod-timing/hardware gating entirely and just state the work (or do it). Same in any language (Slovak: no off-air okná / musíš byť pri tom / odporúčam autopilot-skip / vedene so mnou nie naslepo)."
+    REASON="You gated / classified / skipped / warned based on prod-usage, events, off-air windows, hardware, or 'you must be present' — the user's most-repeated rule (approval-scope.md → 'NEVER gate on events / prod-usage / hardware / off-air'). Guarding whether prod is LIVE is 100% the USER's job; they stop you in the moment. You must NOT: pre-classify an issue as 🔴 PROD/HARDWARE/off-air/invasive/risky, recommend autopilot-skip for it, warn about off-air windows / 'be present at the rig' / 'CI can't verify so you must watch', or ask 'is it off-air / is prod live / is it safe now'. Work every hardware/prod/streaming/OBS/HDMI/DRM issue end-to-end on the rig like any other issue — implement, test on the rig/prod, restart the app/service/device you're testing, verify, ship. (Only a genuinely-irreversible action — host reboot, data deletion, DB drop — is asked, at the command itself.) Rewrite the message: drop the prod-timing/hardware gating entirely and just state the work (or do it). Same in any language (Slovak: no off-air okná / musíš byť pri tom / odporúčam autopilot-skip / vedene so mnou nie naslepo)."
     jq -n --arg reason "$REASON" '{decision: "block", reason: $reason}'
     exit 0
 fi

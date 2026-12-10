@@ -9,9 +9,9 @@
 3. If you started a preview server earlier in the session, CHECK if it's still running before referencing its URL again
 
 **Anti-patterns:**
-- Presenting a URL from 30 minutes ago without checking if the server is still alive → **WRONG**
-- "Take a look at http://..." when the server already timed out → **WRONG**
-- User reports URL broken → "let me restart it" → **WRONG — you should have checked first**
+- Presenting a URL from 30 minutes ago without checking if the server is still alive → wrong
+- "Take a look at http://..." when the server already timed out → wrong
+- User reports URL broken → "let me restart it" → wrong — you should have checked first
 
 This applies to ALL URLs: visual companion, dev servers, dashboards, preview mockups, and deploy targets.
 

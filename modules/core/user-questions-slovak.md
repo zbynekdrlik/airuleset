@@ -1,6 +1,6 @@
 ### Questions To The User — Slovak, Human, No Jargon
 
-**Context gate — related rules you MUST also apply:**
+**Context gate — related rules that also apply here:**
 - `ask-before-assuming.md` — WHEN to ask (this rule is HOW to phrase it)
 - `message-status-marker.md` — the `❓ NEEDS YOU` line is already Slovak; this extends it to the whole `AskUserQuestion` dialog
 - `issue-reference-context.md` — a `#N` carries its topic; here ALSO in plain words

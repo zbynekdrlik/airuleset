@@ -1,4 +1,4 @@
-### Receiving Files FROM the User — ALWAYS a Web Upload URL, NEVER scp/sftp
+### Receiving Files FROM the User — a Web Upload URL, Not scp/sftp
 
 **The user works over SSH and has NO local filesystem access to any managed box — in EITHER direction.** `deliver-files-as-urls.md` covers files TO the user (share URL); this is the INPUT counterpart (incident: david@gk asked the user to scp a file up, 2026-07-10 — "babrať sa cez scp" is the exact banned outcome). When you need a file FROM the user (a recording, an export, a photo, a config, anything):
 
@@ -9,8 +9,8 @@
 
 **Box-to-box: never ask the owner to carry a file (#1299)** — `share` it, send the URL (peer/ticket); the receiver runs `airuleset.py fetch <url>`.
 
-**NEVER hand-write ssh -L / PowerShell tunnel instructions (#664).** Go-live per box/account is a one-time `airuleset.py drop-gateway --apply` (+ a DNS CNAME); `secret request`/`secret show` follow the same public-only rule.
+**Don't hand-write ssh -L / PowerShell tunnel instructions (#664).** Go-live per box/account is a one-time `airuleset.py drop-gateway --apply` (+ a DNS CNAME); `secret request`/`secret show` follow the same public-only rule.
 
-#### Receiving CREDENTIALS FROM the User — `secret request`/`secret exec`, NEVER `upload` or chat
+#### Receiving CREDENTIALS FROM the User — `secret request`/`secret exec`, not `upload` or chat
 
 A credential is NOT a file — `secret request` receives it safely, `secret exec` uses it without exposing it, `secret show` delivers one to the owner. **`secret show` URL = OWNER ACTION (#879):** deliver via `❓` block + `needs-owner-action` (→ `U`), never a report line; use `--ttl 3600`; hook-backstopped. BANNED: pasting a password/key/token into chat (permanently in the transcript). Full credential/vault mechanics (persistence, delivery, `--persist`, one-shot render URLs): companion `skills/receive-files-credentials/DEEP.md` (#859).

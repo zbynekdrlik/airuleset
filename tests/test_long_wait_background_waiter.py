@@ -100,7 +100,7 @@ class TestCiMonitoringDurationSplit(TestCase):
         # is scoped to the general/main-session long-wait case, not the
         # subagent hand-back mechanism.
         t = read("modules/core/ci-monitoring.md")
-        self.assertIn("BROKEN in a subagent", t)
+        self.assertIn("broken in a subagent", t)
         self.assertIn("TERMINATES", t)
         self.assertIn("subagent-stop-check-bg-work.sh", t)
 

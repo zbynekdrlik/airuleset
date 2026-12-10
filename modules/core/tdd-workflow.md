@@ -1,6 +1,6 @@
 ### Test-Driven Development — Calibrated
 
-**Context gate — related rules you MUST also apply:**
+**Context gate — related rules that also apply here:**
 - `regression-test-first.md` — bug fixes: failing test committed BEFORE the fix (RED→GREEN order, hook-enforced)
 - `e2e-real-user-testing.md` (path-scoped rule — auto-loads on E2E/Playwright files) — UI features need Playwright (browser), not curl
 - `test-strictness.md` — no `#[ignore]`, no `skip`, no `assume()`, no mocked internal code
@@ -14,7 +14,7 @@ RED commit (failing test reproducing the bug) BEFORE GREEN commit (the fix), sam
 
 #### Features — tests mandatory, order flexible
 
-1. Every feature plan MUST include tests for the feature — same PR, no exceptions.
+1. Every feature plan has to include tests for the feature — same PR, no exceptions.
 2. Test-first is RECOMMENDED; implement-then-test within the same PR is acceptable for greenfield features.
 3. Tests must verify BEHAVIOR and be able to fail: no tautologies, no assertion-free tests, no tests that never call the code under test.
 4. **UI features:** Playwright E2E through the real browser (the user workflow) plus unit tests for business logic. API/curl-only coverage of a UI feature is NOT tested (`e2e-real-user-testing.md`).

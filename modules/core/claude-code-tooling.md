@@ -24,11 +24,11 @@ Adaptive thinking with five tiers: `low`, `medium`, `high`, `xhigh`, `max`. **Th
 
 `/goal <condition>` (Claude Code v2.1.139+) sets a completion condition and loops turn-after-turn WITHOUT user prompts until a fast evaluator model confirms it holds. The native mechanism for "don't stop until done" (`complete-planned-work.md`) — reach for it on verifiable-end-state work: drive CI to green, work a backlog until empty, migrate call sites until tests pass.
 
-The evaluator reads ONLY the conversation transcript — it does NOT run commands or read files. So the condition MUST be:
+The evaluator reads ONLY the conversation transcript — it does NOT run commands or read files. So the condition has to be:
 
 - **Transcript-provable** — `` `cargo test` exits 0 (shown in transcript) ``, NOT "the code is correct".
 - **Gate-complete** — `all issues closed AND CI all-green AND PR mergeable+clean`, not just "feature works", or it declares done early.
-- **Bounded (one-off goals ONLY)** — a one-off verifiable goal appends `…or stop after N turns` (no max); an OPERATIONAL 24/7 loop (autopilot/review/infra) NEVER carries a turn cap, only `❓ NEEDS YOU` + proven-empty backlog (#998).
+- **Bounded (one-off goals ONLY)** — a one-off verifiable goal appends `…or stop after N turns` (no max); an operational 24/7 loop (autopilot/review/infra) carries no turn cap, only `❓ NEEDS YOU` + proven-empty backlog (#998).
 - **Evidence-surfaced** — print the test output / CI status / DOM read into the turn every cycle (`autonomous-verification.md`); no surfaced proof → evaluator can't confirm → infinite loop.
 
 `/goal` IS a session-scoped Stop hook and fires ALONGSIDE existing Stop hooks (e.g. the completion-report prose check) — both run after every turn, neither overrides the other.

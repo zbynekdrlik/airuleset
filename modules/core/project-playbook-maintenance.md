@@ -14,7 +14,7 @@ Each project keeps a maintained **playbook**: path-scoped rules in the project's
 
 **Why `.claude/rules/` and not the other two (#91 measured, #93 fixed):** a `paths:`-scoped rule is injected automatically the moment a matching file is read, and costs nothing in a session that never touches those files. A skill body enters context ONLY when the model volunteers a `Skill` call — 32 of 53 skills had zero lifetime invocations, so knowledge parked there is effectively deleted. The project `CLAUDE.md` loads unconditionally, so appending to it every ticket grows the always-on prefix without bound (the #93 growth: ~10k tokens/day). The mandate to CAPTURE is unchanged; only the destination is.
 
-**Secrets NEVER go into a skill or `CLAUDE.md`** — both are git-committed, memory is local. When a procedure that belongs in a skill has an embedded password / token / key / passphrase, STRIP the literal value (replace with `sshpass -p "$VAR"` / `<secret — GitHub secret X, not committed>`); the value stays in memory or a secure store. Grep every new/edited skill for secret patterns BEFORE committing or merging — a credential in a committed skill is a leak.
+**Secrets don't go into a skill or `CLAUDE.md`** — both are git-committed, memory is local. When a procedure that belongs in a skill has an embedded password / token / key / passphrase, STRIP the literal value (replace with `sshpass -p "$VAR"` / `<secret — GitHub secret X, not committed>`); the value stays in memory or a secure store. Grep every new/edited skill for secret patterns BEFORE committing or merging — a credential in a committed skill is a leak.
 
 #### Routing rule
 

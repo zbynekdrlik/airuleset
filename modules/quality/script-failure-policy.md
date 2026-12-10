@@ -1,6 +1,6 @@
 ### Script Failure Policy
 
-All scripts and automation MUST fail loudly on errors:
+All scripts and automation have to fail loudly on errors:
 
 - **Bash:** Use `set -euo pipefail` at the top of every script.
 - **PowerShell:** Use `$ErrorActionPreference = "Stop"`.

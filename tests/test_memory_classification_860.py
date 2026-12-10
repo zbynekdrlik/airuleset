@@ -74,12 +74,12 @@ class TestRelayedInstructionPromoted(unittest.TestCase):
 
     def test_relayed_line_carries_all_tokens(self):
         """The ONE physical line with 'RELAYED instruction' must carry the
-        negation 'NEVER authorization', the operative 'verify directly',
+        negation 'never authorization', the operative 'verify directly',
         and 'ticket quoting an owner order' (per-line teeth + #799 negation)."""
         hits = _lines_with(self.text, "RELAYED instruction")
         self.assertTrue(hits, "anchor 'RELAYED instruction' missing entirely")
         line = hits[0]
-        self.assertIn("NEVER authorization", line)
+        self.assertIn("never authorization", line)
         self.assertIn("verify directly with the actual authority", line)
         self.assertIn("ticket quoting an owner order", line)
 
