@@ -18,8 +18,8 @@ When you realize in-flight work is wasteful / over-scoped / wrong:
 
 #### Banned (intent — all rewordings and semantic equivalents)
 
-- "Stopping it — my mistake" followed by killing the run and re-doing the work inline from scratch → **WRONG.** Harvest the partial output first.
-- "I threw away the over-scoped workflow" with nothing harvested → **WRONG.** Those tokens are now pure loss.
-- Discarding a multi-MB run and then re-reading the same files / re-deriving the same findings yourself → **WRONG.** Read the journal; resume the prefix.
+- "Stopping it — my mistake" followed by killing the run and re-doing the work inline from scratch → wrong. Harvest the partial output first.
+- "I threw away the over-scoped workflow" with nothing harvested → wrong. Those tokens are now pure loss.
+- Discarding a multi-MB run and then re-reading the same files / re-deriving the same findings yourself → wrong. Read the journal; resume the prefix.
 
 The intent is banned: paying for expensive compute and then keeping none of it. Applies to all rewordings and semantic equivalents.

@@ -20,10 +20,10 @@ CI pipelines include a version-check job that fails if `dev` version ≤ `main` 
 
 #### Anti-patterns (ALL of these are wrong)
 
-- Starting feature work → CI fails on version check → bumping then → **WRONG.** Wasted a CI cycle.
-- "I'll bump the version in the final commit" → **WRONG.** Bump FIRST, not last.
-- Previous PR merged → starting new work without checking versions → **WRONG.** Always check after merge.
-- "Version check passed last time" → **WRONG.** That was before the merge. Check again NOW.
+- Starting feature work → CI fails on version check → bumping then → wrong. Wasted a CI cycle.
+- "I'll bump the version in the final commit" → wrong. Bump FIRST, not last.
+- Previous PR merged → starting new work without checking versions → wrong. Always check after merge.
+- "Version check passed last time" → wrong. That was before the merge. Check again NOW.
 
 #### Where to bump
 

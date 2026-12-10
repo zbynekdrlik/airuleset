@@ -30,12 +30,12 @@ The same disposability that eats a decision eats a **work-product** — anything
 
 #### Anti-patterns (intent — all rewordings and semantic equivalents)
 
-- "Spravím to podľa toho, čo sme si povedali" / "as we discussed" / "per our agreement" — with the agreement existing ONLY in the conversation → **WRONG.** Write it to the ticket, then reference the ticket.
-- Implementing a multi-step agreed plan with no ticket trail ("I'll write it down once it works") → **WRONG.** The ticket checklist first.
-- Holding findings for the completion report ("zhrniem to na konci") → **WRONG.** The report may never come — compaction, a crash, a session end all eat it. Persist as you go.
-- Answering the user's design question, getting their pick, and moving straight to code without `gh issue comment` → **WRONG.** The pick is a decision; it lands on the ticket first.
-- Treating auto-memory as the store for project decisions → **WRONG.** Memory is for preferences and cross-session agent context; PROJECT decisions belong on the project's tickets where the user and every future session can read them.
-- Composing a client draft / document / report and leaving its ONLY copy in the `/tmp` scratchpad ("I'll save it properly later") → **WRONG.** `/tmp` is swept; a work-product goes to `~/.claude/work-products/` the moment it exists, not at the end.
-- Writing a ROZHODNUTÉ that reverses shipped behaviour, sending a client question, and labelling `ops-wait` WITHOUT spawning a fix lane → **WRONG.** The ruling is binding; implement the fix IMMEDIATELY, client question runs in parallel, never gated on the reply (#912).
+- "Spravím to podľa toho, čo sme si povedali" / "as we discussed" / "per our agreement" — with the agreement existing ONLY in the conversation → wrong. Write it to the ticket, then reference the ticket.
+- Implementing a multi-step agreed plan with no ticket trail ("I'll write it down once it works") → wrong. The ticket checklist first.
+- Holding findings for the completion report ("zhrniem to na konci") → wrong. The report may never come — compaction, a crash, a session end all eat it. Persist as you go.
+- Answering the user's design question, getting their pick, and moving straight to code without `gh issue comment` → wrong. The pick is a decision; it lands on the ticket first.
+- Treating auto-memory as the store for project decisions → wrong. Memory is for preferences and cross-session agent context; PROJECT decisions belong on the project's tickets where the user and every future session can read them.
+- Composing a client draft / document / report and leaving its ONLY copy in the `/tmp` scratchpad ("I'll save it properly later") → wrong. `/tmp` is swept; a work-product goes to `~/.claude/work-products/` the moment it exists, not at the end.
+- Writing a ROZHODNUTÉ that reverses shipped behaviour, sending a client question, and labelling `ops-wait` WITHOUT spawning a fix lane → wrong. The ruling is binding; implement the fix IMMEDIATELY, client question runs in parallel, never gated on the reply (#912).
 
 The intent: nothing the conversation establishes is ever lost to compaction — every decision and finding is on a ticket within the turn it was made, and a converged plan lives as its ticket's checklist. Applies to all rewordings and semantic equivalents.
