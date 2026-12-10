@@ -1,0 +1,219 @@
+"""#1393 — disk-guard per mount: the declared data volume gets its own pressure.
+
+Job 40 measured only `/`, `/home` and `/tmp`, so the data volume (session
+scratch since #1393, the transcripts after the relocation, runners, docker)
+could fill with no drain step and no alarm. Now (design on #1393):
+
+  * every poll records `status["volume"]` (mount, name, %, level, streak);
+  * volume pressure runs ONLY the volume-freeing rungs (session scratch under
+    `<mount>/tmp-<user>/claude-<uid>`), never a root rung and never the legacy
+    `/tmp` root;
+  * an exhausted volume and >= 95 % show in the footer as `disk <name> NN%` and
+    as one `VOLUME-SEVERE` journal line per day.
+
+Fake mount table: an injected declaration + `ismount` + a `statvfs` keyed by
+path, over real temp dirs.
+"""
+
+import json
+import os
+import time
+import types
+from pathlib import Path
+
+import pytest
+
+import cli_volume_session as vs
+import statusbar
+from watchdog import disk_guard as dg
+from watchdog import disk_guard_volume as dgv
+
+DAY = 86400
+UUID_A = "aaaaaaaa-1111-2222-3333-444444444444"
+UUID_B = "bbbbbbbb-1111-2222-3333-444444444444"
+
+
+def _sv(pct):
+    used = int(pct * 10)
+    return types.SimpleNamespace(f_blocks=1000, f_bfree=1000 - used, f_bavail=1000 - used,
+                                 f_frsize=4096, f_files=100000, f_ffree=90000)
+
+
+class Box:
+    """A fake box: root at `root_pct`, the volume (a temp dir) at `vol_pct`."""
+
+    def __init__(self, tmp_path, monkeypatch, root_pct=50, vol_pct=85, mounted=True):
+        self.base = tmp_path
+        self.home = tmp_path / "home"
+        (self.home / ".claude").mkdir(parents=True)
+        self.mount = tmp_path / "gk-vol1"
+        self.uid = os.getuid()
+        self.vroot = self.mount / ("tmp-%s" % vs.account_name()) / ("claude-%d" % self.uid)
+        self.legacy = tmp_path / "tmp" / ("claude-%d" % self.uid)
+        self.vroot.mkdir(parents=True)
+        self.legacy.mkdir(parents=True)
+        self.root_pct, self.vol_pct = root_pct, vol_pct
+        self.now = time.time()
+        decl = {"mount": str(self.mount)}
+        monkeypatch.setattr(dgv, "_resolve_decl", lambda: decl)
+        monkeypatch.setattr(dgv, "_ismount", lambda p: mounted and p == str(self.mount))
+        monkeypatch.setattr(vs, "claude_scratch_roots",
+                            lambda *a, **kw: [self.legacy, self.vroot])
+
+    def statvfs(self, path):
+        return _sv(self.vol_pct if str(path) == str(self.mount) else self.root_pct)
+
+    def dead_session(self, root, uuid=UUID_A, age_days=10):
+        d = root / "ck" / uuid
+        f = d / "scratchpad" / "big.bin"
+        f.parent.mkdir(parents=True)
+        f.write_bytes(b"x" * 4096)
+        t = self.now - age_days * DAY
+        for p in (f, f.parent, d):
+            os.utime(p, (t, t))
+        return d
+
+    def run(self, now=None, **kw):
+        kw.setdefault("geteuid_fn", lambda: 1000)
+        return dg.run_disk_guard(now=now or self.now, home=str(self.home),
+                                 statvfs_fn=self.statvfs, dev_fn=lambda p: 1,
+                                 box_class_fn=lambda: "workstation",
+                                 top_consumers_fn=lambda *a, **k: [], **kw)
+
+    def cache(self):
+        return json.loads((self.home / ".claude" / "disk-guard" / "status.json").read_text())
+
+    def log(self):
+        p = self.home / ".claude" / "disk-guard" / "disk-guard.log"
+        return p.read_text() if p.exists() else ""
+
+
+def test_volume_pressure_ages_out_volume_scratch_only(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, root_pct=50, vol_pct=85)
+    on_vol = box.dead_session(box.vroot)
+    on_root = box.dead_session(box.legacy, UUID_B)
+    box.run()
+    assert not on_vol.exists(), box.log()
+    assert on_root.exists()                 # the legacy /tmp root is not volume bytes
+    vol = box.cache()["volume"]
+    assert vol["mount"] == str(box.mount) and vol["name"] == "gk-vol1"
+    assert vol["worst_pct"] == 85 and vol["level"] == "drain"
+    assert box.cache()["worst_pct"] == 50   # root's own % is untouched by the volume
+
+
+def test_volume_ladder_has_only_volume_rungs(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch)
+    box.dead_session(box.vroot)
+    ladder = dgv.volume_planners(str(box.home), box.now, [box.vroot], None)
+    # own labels: the low-yield memory and resume points never mix with root's rungs
+    assert [lab for lab, _p in ladder] == ["volume-session-scratch", "volume-scratch"]
+    classes = {a["cls"] for _lab, plan in ladder for a in plan()}
+    assert classes == {"session-scratch", "scratch"}
+
+
+def test_volume_roots_are_only_the_ones_under_the_mount(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch)
+    assert dgv.volume_roots(str(box.mount)) == [box.vroot]
+
+
+def test_below_drain_level_nothing_is_deleted(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, vol_pct=60)
+    d = box.dead_session(box.vroot)
+    box.run()
+    assert d.exists()
+    assert box.cache()["volume"]["worst_pct"] == 60
+
+
+def test_root_pressure_alone_never_reaches_the_volume_pass(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, root_pct=85, vol_pct=40)
+    called = []
+    monkeypatch.setattr(dgv, "volume_planners", lambda *a: called.append(a) or [])
+    box.run(planners_fn=lambda h, n: [])
+    assert called == []
+
+
+def test_unmounted_volume_is_recorded_and_never_drained(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, vol_pct=99, mounted=False)
+    d = box.dead_session(box.vroot)
+    box.run()
+    assert d.exists()
+    assert box.cache()["volume"] == {"mount": str(box.mount), "name": "gk-vol1",
+                                     "mounted": False}
+
+
+def test_no_declaration_no_volume_key(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch)
+    monkeypatch.setattr(dgv, "_resolve_decl", lambda: None)
+    box.run()
+    assert "volume" not in box.cache()
+
+
+def test_as_root_the_volume_is_measured_but_never_drained(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, vol_pct=96)
+    d = box.dead_session(box.vroot)
+    box.run(geteuid_fn=lambda: 0)
+    assert d.exists()
+    assert box.cache()["volume"]["worst_pct"] == 96
+
+
+def test_dry_run_deletes_nothing(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, vol_pct=85)
+    d = box.dead_session(box.vroot)
+    lines = box.run(dry_run=True)
+    assert d.exists()
+    assert any("WOULD-DELETE" in ln and str(d) in ln for ln in lines), lines
+
+
+def test_cadence_gates_the_80_94_band(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, vol_pct=85)
+    box.run()
+    d = box.dead_session(box.vroot, UUID_B)
+    box.run(now=box.now + 60)               # < 600 s later: cadence-gated
+    assert d.exists()
+    box.run(now=box.now + 700)
+    assert not d.exists()
+
+
+def test_exhausted_volume_streak_footer_and_one_severe_line(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, root_pct=50, vol_pct=92)   # nothing to free
+    box.run()
+    box.run(now=box.now + 700)
+    vol = box.cache()["volume"]
+    assert vol["drain_exhausted_streak"] == 2
+    seg = statusbar.disk_segment(home=str(box.home), now=box.now + 701)
+    assert "gk-vol1 92%" in seg
+    box.run(now=box.now + 1400)
+    assert box.log().count("VOLUME-SEVERE") == 1, box.log()
+
+
+def test_volume_back_under_target_resets_the_streak(tmp_path, monkeypatch):
+    box = Box(tmp_path, monkeypatch, vol_pct=92)
+    box.run()
+    box.run(now=box.now + 700)
+    box.vol_pct = 50
+    box.run(now=box.now + 1400)
+    assert box.cache()["volume"]["drain_exhausted_streak"] == 0
+
+
+def test_after_drain_rewrite_keeps_the_volume(tmp_path, monkeypatch):
+    status = {"volume": {"mount": "/mnt/v", "worst_pct": 96}}
+    post = {"worst_pct": 91}
+    assert dg._dgq.carry_quota_fields(status, post)["volume"]["worst_pct"] == 96
+
+
+@pytest.mark.parametrize("cache,expect", [
+    ({"worst_pct": 50, "volume": {"name": "gk-vol1", "worst_pct": 96}}, "disk gk-vol1 96%"),
+    ({"worst_pct": 96, "volume": {"name": "gk-vol1", "worst_pct": 97}},
+     "disk 96% · gk-vol1 97%"),
+    ({"worst_pct": 96, "volume": {"name": "gk-vol1", "worst_pct": 60}}, "disk 96%"),
+    ({"worst_pct": 50, "volume": {"name": "gk-vol1", "worst_pct": 94}}, ""),
+    ({"worst_pct": 50, "volume": {"name": "gk-vol1", "worst_pct": 91,
+                                  "drain_exhausted_streak": 2}}, "disk gk-vol1 91%"),
+    ({"worst_pct": 50, "volume": {"mount": "/mnt/v", "mounted": False}}, ""),
+])
+def test_footer_shows_the_volume_like_root(tmp_path, cache, expect):
+    d = Path(tmp_path) / ".claude" / "disk-guard"
+    d.mkdir(parents=True)
+    (d / "status.json").write_text(json.dumps(dict(cache, ts=1000.0)))
+    seg = statusbar.disk_segment(home=str(tmp_path), now=1000.0)
+    assert seg.replace("\033[38;5;196m", "").replace("\033[0m", "") == expect
