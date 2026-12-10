@@ -2196,10 +2196,11 @@ def _plan_runner_diag(home, now):
             for r in discover_runner_diag_logs(now=now)]
 
 
-def _plan_npm_uv_cache(home, now):
-    """#920 — npm _cacache + _npx (#965) + uv cache prune."""
-    return [_norm_action("npm-uv-cache", r, "delete")
-            for r in discover_npm_uv_cache(home=home)]
+def _plan_npm_uv_cache(home, now, level=None):
+    """#920 — npm _cacache + _npx (#965) + uv cache prune; kept while npm is used (#1471)."""
+    from watchdog.disk_guard_npm import gate
+    rows = gate(discover_npm_uv_cache(home=home), home or os.path.expanduser("~"), now, level)
+    return [_norm_action("npm-uv-cache", r, "delete") for r in rows]
 
 
 def _plan_android_build(home, now, box_class_fn=None):
@@ -2308,7 +2309,7 @@ def _default_planners(home, now, scratch_rows=None, wt_cache=False, level=None):
         ("tmp-test", lambda: _plan_tmp_test(home, now)),
         ("session-scratch", lambda: _plan_session_scratch(home, now)),
         ("runner-diag", lambda: _plan_runner_diag(home, now)),
-        ("npm-uv-cache", lambda: _plan_npm_uv_cache(home, now)),
+        ("npm-uv-cache", lambda: _plan_npm_uv_cache(home, now, level=level)),
         ("apt-cache", lambda: _plan_apt_cache(home, now)),
         ("rotated-log", lambda: _plan_rotated_logs(home, now)),
         ("runner-update", lambda: _plan_runner_update(home, now)),
