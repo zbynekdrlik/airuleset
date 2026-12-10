@@ -14,28 +14,43 @@ paths:
 `re` predicate; tests call the pure functions directly (no hook I/O). NEW gate lessons land here
 until the ratchet cap, then the oldest move to `.claude/rules-reference/internals-archive.md`.
 
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1423 cap, 2026-12-10 — grep "#1077 — `gates.agenteval`" there]**
+- **#1077 — `gates.agenteval` ties a guide-SOURCE change to a recorded agent eval.** A changed
+  path matching the four globs (`docs/<tenant>/navody/**`, `docs/**/build-*-guide.py`,
+  `docs/**/navody_*_sections.py`, `docs/**/*-qa.json`) makes the `airuleset.py handoff` composer
+  pre-flight (`_handoff_agent_eval_preflight`, right after the `_handoff_guide_preflight` block in
+  `cmd_handoff`) demand an `AI-eval: <fixture>-qa.json → <tally> (<report>)` line whose fixture AND
+  report exist under `cwd`, OR `AI-eval: n/a — <why>`. The per-tenant fact `agent_eval: NONE — <why>`
+  in `.claude/streams/<stream>.md` (read via the shared `gates.navody._read_stream_file`, same
+  rename-alias resolution as `navody_url`) makes a bare `n/a` sufficient yet STILL mandatory. The
+  RUNNER stays the project's (`services/agent/scripts/eval_navody.py` in odoo-erp — copy-target
+  fail-closed, persona enrollment, effect verify+revert); airuleset defines the RULE, never a second
+  runner. FAIL-OPEN when the diff is undeterminable (the sibling pre-flights' never-false-accuse
+  convention). Rule text + `paths:` injection: `rules/guide-agent-eval.md` (+ profile line + a
+  `situational-triggers.conf` row so it also lands at the hand-off action). Owner ruling 18.9.2026.
+  **Five reusable gotchas (both fresh-context reviews):** (1) **a NEW composer pre-flight MUST be
+  wired into BOTH `cmd_handoff` AND `_cmd_handoff_post_body_file`** — `cmd_handoff` early-returns to
+  the pass-through for `--body-file` (~5407), the path the odoo-erp guide streams hand off through,
+  and there is NO Stop-hook backstop, so a compose-only call site is a SILENT no-op for the target
+  streams (the #1073/#1106 both-paths convention); lock BOTH with an `inspect.getsource` wiring test.
+  (2) **a `\S+<literal>` regex under `.search` is O(n²)** on a long non-matching line (the fixture
+  token: measured 36 s @ 80 KB) — extract by whitespace tokenisation, and a ReDoS test must feed a
+  long NON-whitespace token (a whitespace-broken input never reaches it). (3) **parse the TRAILING
+  `(...)` group for a report**, never the first — a natural tally `16/18 (2 skipped) (report)`
+  false-blocks otherwise (fail-closed false-accuse). (4) **a rule's `paths:` frontmatter must be a
+  SUPERSET of the gate's own source globs** or an operator edits a guide source without ever seeing
+  the advisory rule on Read (dual-definition drift, #1073/#1099); when two frontmatter globs both
+  cover a case a content-lock loses teeth for one, so lock each glob with a case ONLY it covers
+  (mutation-verify catches this). (5) **`context-baseline --check` counts EVERY
+  `profiles/universal.profile` line, incl. path-scoped `rules/*.md`** (`cli_context_baseline.
+  _measure_repo_ceilings` reads the raw profile, not `categorize_entries`), so adding a `rules/` line
+  — required to install a path-scoped rule to `~/.claude/rules/` — ALWAYS bumps `module_count` even
+  though a path-scoped rule adds ZERO genuinely-always-on bytes, and `context-baseline --check`
+  cannot stay "unchanged"; downstream `nudge-module-context-cost.sh` then exits 1 (2
+  `test_context_diet_tier3` fails). The honest fix measures only `categorize_entries`'s modules half.
 
 - **[Moved to `.claude/rules-reference/internals-archive.md` at the #1422 cap, 2026-12-01 — grep "#1064 — the `Design-by:` stamp" there]** configured vs served model in the design stamp; lazy imports; the spoof hook blocks the literal stamp in comments.
 
-- **#1073/#1099 — the guide-maintenance gate (`gates/navody.py`) has TWO halves that must AGREE
-  on where a guide file may live; change one, check the other.**
-  - `_is_guide_file` / `_GUIDE_PATH_RE` — the diff-PATH predicate (`guide_maintenance` uses it to
-    decide whether the RFR diff touched a guide). It matches the basename `navody-*.html` at ANY
-    depth under `docs/<tenant>/`: `(?:^|/)docs/[^/]+/(?:[^/]+/)*navody-[^/]*\.html$`. The
-    `(?:[^/]+/)*` segment is `/`-anchored, so matching is LINEAR (the repo's #577/#1010
-    no-catastrophic-backtracking discipline) — keep any future widening `/`-anchored.
-  - `_repo_static_ok` — the repo-static basename glob, which ALREADY resolves the guide by
-    basename recursively (`glob.glob(.../docs/**/<base>, recursive=True)`).
-  - #1099: the two disagreed — `_GUIDE_PATH_RE` matched exactly ONE segment under `docs/<tenant>/`
-    while the glob matched any depth, so a nested tenant layout (montalu's
-    `docs/montalu/prirucka/navody-vyroba.html`) false-blocked docs-only hand-offs and streams
-    learned the `# airuleset:handoff-ok` bypass. Only the basename `navody-*.html` and the
-    `docs/<tenant>/` prefix are the contract — never the depth.
-  - Wording appears in FIVE spots to keep in sync: `gates/navody.py` module docstring (~22), the
-    regex comment (~68), `guide_maintenance` docstring (~353) and its BLOCK message (~368); and
-    `airuleset.py` `_handoff_guide_preflight` docstring (~4671) + the compose-path comment (~5266).
-    All say `docs/<tenant>/**/navody-*.html` since #1099.
+- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1423 cap, 2026-12-10 — grep "#1073/#1099 — the guide-maintenance gate" there]**
 
 - **#1106 — spec anchoring: ONE hermetic `gates/spec.py` core wired into FOUR existing gates + a
   cache, all CONDITIONAL on a `Spec:` line so a non-spec repo is byte-identical.**
