@@ -89,6 +89,63 @@ class TestNpmCacheKeep(unittest.TestCase):
         _age(self.idx_file, HOUR, self.now)
         rows = self._plan(level="drain")
         self.assertEqual(rows["_npx"]["kind"], "skip")
+        self.assertEqual(rows["_cacache"]["kind"], "skip")
+
+    def test_six_days_kept(self):
+        self._set_use(6 * DAY)
+        self.assertEqual(self._plan(level="drain")["_npx"]["kind"], "skip")
+
+    def test_missing_index_falls_back_to_npx(self):
+        import shutil
+        shutil.rmtree(self.home / ".npm" / "_cacache" / "index-v5")
+        self._set_use(8 * DAY)
+        os.utime(self.npx_pkg, (self.now - HOUR, self.now - 8 * DAY))
+        self.assertEqual(self._plan(level="drain")["_npx"]["kind"], "skip")
+
+    # review round 1
+    def test_npm_log_alone_keeps_both(self):
+        # npm writes ~/.npm/_logs/<ts>-debug-0.log on every command, npx included;
+        # the signal needs no atime (noatime mounts).
+        self._set_use(8 * DAY)
+        logs = self.home / ".npm" / "_logs"
+        logs.mkdir()
+        (logs / "2026-12-10T18_51_26_000Z-debug-0.log").write_text("x")
+        self.assertEqual(self._plan(level="drain")["_cacache"]["kind"], "skip")
+
+    def test_future_mtime_is_no_signal(self):
+        self._set_use(8 * DAY)
+        t = self.now + 30 * DAY
+        os.utime(self.idx_file, (t, t))
+        self.assertEqual(self._plan(level="drain")["_cacache"]["kind"], "delete")
+
+    def test_prevention_ladder_keeps(self):
+        self._set_use(HOUR)
+        ladder = dict(dg._prevention_planners(str(self.home), self.now))
+        kinds = {Path(r["path"]).name: r["kind"] for r in ladder["npm-uv-cache"]()
+                 if r["path"] != "uv cache prune"}
+        self.assertEqual(kinds["_npx"], "skip")
+
+    def test_drain_ladder_keeps_at_drain(self):
+        self._set_use(HOUR)
+        ladder = dict(dg._default_planners(str(self.home), self.now, level="drain"))
+        kinds = {Path(r["path"]).name: r["kind"] for r in ladder["npm-uv-cache"]()
+                 if r["path"] != "uv cache prune"}
+        self.assertEqual(kinds["_npx"], "skip")
+
+    def test_low_yield_skip_lifted_at_critical(self):
+        # Kept rows leave the rung only `uv cache prune` below critical, so it records
+        # low yields; that skip must not hold the reclaim back once the box is critical.
+        for _ in range(dg.LOW_YIELD_SKIP_COUNT):
+            dg._record_rung_yield(str(self.home), "npm-uv-cache", freed=0, now=self.now)
+        self.assertTrue(dg._low_yield_skip(str(self.home), "npm-uv-cache", self.now,
+                                           {"level": "drain"}))
+        self.assertFalse(dg._low_yield_skip(str(self.home), "npm-uv-cache", self.now,
+                                            {"level": "critical"}))
+        for _ in range(dg.LOW_YIELD_SKIP_COUNT):
+            dg._record_rung_yield(str(self.home), "tmp-test", freed=0, now=self.now)
+        # other rungs keep the #965 low-yield skip at every level
+        self.assertTrue(dg._low_yield_skip(str(self.home), "tmp-test", self.now,
+                                           {"level": "critical"}))
 
     def test_drain_ladder_passes_its_level(self):
         self._set_use(HOUR)
