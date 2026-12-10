@@ -98,7 +98,87 @@ class TestStart(unittest.TestCase):
         self.assertEqual(self.run_start(), "")
 
 
+class TestReviewRound1(TestStart):
+    """Review round 1: scope order, non-http servers, real HTTP path, conditional text,
+    no stdout leak, proxy ignored."""
+
+    def test_local_scope_beats_project_beats_user(self):
+        def srv(port):
+            return {"mcpServers": {"fleet": {"type": "http",
+                                              "url": "http://10.0.0.%d:8796/fleet/mcp" % port}}}
+        self.project_mcp(srv(2))
+        (self.home / ".claude.json").write_text(json.dumps(
+            dict(srv(3), projects={str(self.cwd): srv(1)})))
+        self.run_start()
+        self.assertEqual(self.seen, ["http://10.0.0.1:8796/healthz"])
+        self.seen.clear()
+        (self.home / ".claude.json").write_text(json.dumps(srv(3)))
+        self.run_start()
+        self.assertEqual(self.seen, ["http://10.0.0.2:8796/healthz"])
+
+    def test_stdio_or_bad_scheme_fleet_is_not_probed(self):
+        for srv in ({"command": "remoteos-fleet"}, {"url": "100.104.8.125:8796/fleet/mcp"},
+                    {"url": "file:///etc/passwd"}):
+            self.seen.clear()
+            self.project_mcp({"mcpServers": {"fleet": srv}})
+            self.assertEqual(self.run_start(), "", srv)
+            self.assertEqual(self.seen, [], srv)
+
+    def test_non_200_with_ok_body_is_down(self):
+        self.project_mcp()
+        self.assertIn("HTTP 503", self.run_start(lambda u, t: (503, '{"status":"ok"}')))
+
+    def test_down_text_is_conditional(self):
+        self.project_mcp()
+        out = json.loads(self.run_start(lambda u, t: (503, "")))
+        self.assertIn("If your work needs a machine",
+                      out["hookSpecificOutput"]["additionalContext"])
+
+    def test_wrong_shape_config_is_silent(self):
+        for data in ({"mcpServers": []}, {"mcpServers": {"fleet": "x"}}, []):
+            self.project_mcp(data)
+            self.assertEqual(self.run_start(), "", data)
+
+    def test_real_http_get_reports_status_and_ignores_proxy(self):
+        import http.server
+        import threading
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(503)
+                self.end_headers()
+                self.wfile.write(b'{"status":"ok"}')
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        self.addCleanup(srv.server_close)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        os.environ["http_proxy"] = "http://127.0.0.1:9"   # a dead proxy
+        self.addCleanup(os.environ.pop, "http_proxy", None)
+        self.assertEqual(ma._http_get("http://127.0.0.1:%d/healthz" % srv.server_port, 3)[0],
+                         503)
+
+
 class TestHook(unittest.TestCase):
+    def test_hook_down_path_prints_json_only(self):
+        import socket
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()                                   # a closed port: refused
+        home = tempfile.mkdtemp()   # own tmp HOME (#1046)
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", home]))
+        Path(home, ".mcp.json").write_text(json.dumps({"mcpServers": {"fleet": {
+            "type": "http", "url": "http://127.0.0.1:%d/fleet/mcp" % port}}}))
+        r = subprocess.run(["bash", str(HOOK)], text=True, capture_output=True, timeout=20,
+                           input=json.dumps({"hook_event_name": "SessionStart", "cwd": home}),
+                           env=dict(os.environ, HOME=home))
+        data = json.loads(r.stdout)
+        self.assertIn("DOWN", data["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("refused", data["hookSpecificOutput"]["additionalContext"].lower())
+
     def test_hook_runs_and_is_silent_without_fleet(self):
         home = tempfile.mkdtemp()   # own tmp HOME (#1046)
         self.addCleanup(lambda: subprocess.run(["rm", "-rf", home]))
@@ -110,7 +190,7 @@ class TestHook(unittest.TestCase):
     def test_registered_for_startup_and_resume(self):
         d = json.loads((ROOT / "settings" / "hooks.json").read_text())
         hooks = d.get("hooks", d)["SessionStart"]
-        for matcher in ("startup", "resume"):
+        for matcher in ("startup", "resume", "clear", "compact"):
             cmds = " ".join(h["command"] for b in hooks if b.get("matcher") == matcher
                             for h in b["hooks"])
             self.assertIn("session-start-mcp-fleet.sh", cmds, matcher)
@@ -118,7 +198,7 @@ class TestHook(unittest.TestCase):
     def test_module_names_the_one_path(self):
         t = (ROOT / "modules/deploy/mcp-error-handling.md").read_text()
         for s in ("fleet", "fleet_only", "session-start-mcp-fleet.sh", "[offline]",
-                  "unreachable through the gateway"):
+                  "unreachable through the gateway", "win-*", "break-glass"):
             self.assertIn(s, t)
         self.assertLess(len(t.encode()), 1347)
 
