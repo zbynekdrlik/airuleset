@@ -75,9 +75,9 @@ class Box:
 
     def run(self, now=None, **kw):
         kw.setdefault("geteuid_fn", lambda: 1000)
+        kw.setdefault("box_class_fn", lambda: "workstation")
         return dg.run_disk_guard(now=now or self.now, home=str(self.home),
                                  statvfs_fn=self.statvfs, dev_fn=lambda p: 1,
-                                 box_class_fn=lambda: "workstation",
                                  top_consumers_fn=lambda *a, **k: [], **kw)
 
     def cache(self):
