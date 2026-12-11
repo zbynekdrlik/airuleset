@@ -285,6 +285,100 @@ class ReviewRound2(unittest.TestCase):
         self.assertEqual([9393, 9392], spec.acceptance_refs("akceptácia #9393/#9392"))
 
 
+def _wait_for(path, needle, secs=10.0):
+    """Poll a file written by the detached check (it outlives the hook)."""
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        if path.exists() and needle in path.read_text():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+class ReviewRound3(unittest.TestCase):
+    """Round-3 review: odoo-erp's chained block bodies, no 400-line cap, a RED
+    case for every round-2 indent / matcher change, the matched word logged."""
+
+    TABLE = ("| id | požiadavka | výsledok | dôkaz |\n|---|---|---|---|\n")
+
+    def test_two_labelled_blocks_chain_like_odoo_erp(self):
+        body = ("**Spec-trace (A):**\nZdroje: #1\n" + self.TABLE + "| R1 | a | PASS | t |\n\n"
+                "**Spec-trace (B):**\n" + self.TABLE + "| R2 | b | FAIL | — |\n")
+        self.assertEqual(("rows", ["PASS", "FAIL"]), spec.spec_trace_rows(body))
+
+    def test_long_table_keeps_its_last_row(self):
+        rows = "".join("| R%d | q | PASS | t |\n" % i for i in range(450))
+        body = "Spec-trace:\nZdroje: #1\n" + self.TABLE + rows + "| R450 | q | FAIL | — |\n"
+        kind, res = spec.spec_trace_rows(body)
+        self.assertEqual(451, len(res))
+        self.assertEqual("FAIL", res[-1])
+
+    def test_many_labelled_starts_stay_linear(self):
+        t0 = time.monotonic()
+        spec.spec_trace_rows("**Spec-trace (x):**\n" * 5000)
+        self.assertLess(time.monotonic() - t0, 1.0)
+
+    def test_tab_indented_fence_hides_the_block(self):
+        self.assertIsNone(spec.spec_trace_rows("\t```\n" + TRACE_FAIL + "\t```\n"))
+
+    def test_indented_heading_ends_the_body(self):
+        body = ("Spec-trace:\nZdroje: #1\n" + self.TABLE + "| R1 | a | PASS | t |\n"
+                "  ## Next section\n" + self.TABLE + "| R2 | b | FAIL | — |\n")
+        self.assertEqual(("rows", ["PASS"]), spec.spec_trace_rows(body))
+
+    def test_indented_list_block_ends_at_a_blank_line(self):
+        body = ("  - Spec-trace: summary\n\n"
+                "| h | výsledok | dôkaz |\n|---|---|---|\n| a | FAIL | x |\n")
+        self.assertEqual(("rows", []), spec.spec_trace_rows(body))
+
+    def test_gatekeeper_action_request_is_not_an_rfr(self):
+        req = ("GATEKEEPER-ACTION: deploy please\n\n- READY-FOR-REVIEW round 3 — 123\n\n"
+               "Spec-trace:\nZdroje: #1\n" + self.TABLE + "| R | a | FAIL | — |\n")
+        v = spec.trace_verdict([_c(TRACE_PASS, "2027-05-01T00:00:00Z", 1),
+                                _c(req, "2027-07-01T00:00:00Z", 2)])
+        self.assertEqual(("ok", 1), (v[0], v.comment_id))
+
+    def test_acceptance_word_is_reported(self):
+        self.assertEqual("potvrd", spec.acceptance_word(
+            "Text:\n> Dobrý deň.\n> ZbynekAI 3\n❓ Potvrď odoslanie?"))
+        self.assertEqual("sedi to", spec.acceptance_word(ACCEPT_MSG.replace(
+            "akceptácia", "x").replace("akceptačná", "x")))
+        self.assertIsNone(spec.acceptance_word(DESIGN_MSG))
+
+
+class RunnerCauses(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="airuleset-1250-cause-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.log = self.tmp / "log"
+
+    def _check(self, err):
+        def run(argv):
+            if argv[0] == "gh":
+                return 127, "", err
+            return 0, "https://github.com/o/r.git\n", ""
+        spec_question.acceptance_check(ACCEPT_MSG, str(self.tmp), runner=run,
+                                       log_path=str(self.log))
+        return self.log.read_text()
+
+    def test_timeout_is_named(self):
+        line = self._check("Command '['gh', 'api', " + "x" * 300 + "]' timed out after 2.4 seconds")
+        self.assertIn("timed out after", line)
+
+    def test_long_error_keeps_its_tail(self):
+        line = self._check("HTTP 502 " + "y" * 300 + " END-OF-ERROR")
+        self.assertIn("END-OF-ERROR", line)
+
+    def test_log_names_the_matched_word(self):
+        def run(argv):
+            if argv[0] == "gh":
+                return 0, json.dumps(_c(TRACE_PASS, "2099-01-01T00:00:00Z")), ""
+            return 0, "https://github.com/o/r.git\n", ""
+        spec_question.acceptance_check(ACCEPT_MSG, str(self.tmp), runner=run,
+                                       log_path=str(self.log))
+        self.assertIn("word=akceptac", self.log.read_text())
+
+
 class Runner(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="airuleset-1250-run-"))
@@ -427,28 +521,50 @@ class HookWiring(unittest.TestCase):
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertNotIn('"block"', r.stdout)
         self.assertNotIn("Spec-trace", r.stderr)
-        self.assertIn("#4242 verdict=missing", self._log())
+        self.assertTrue(_wait_for(self.home / ".claude" / "spec-trace-gate.log",
+                                  "#4242 verdict=missing"), self._log())
 
     def test_draft_above_the_question_head_is_seen(self):
         r = self._run(ACCEPT_MSG, [_c(TRACE_FAIL, "2099-01-01T00:00:00Z")])
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertIn("#4242 verdict=fail-row", self._log())
+        self.assertTrue(_wait_for(self.home / ".claude" / "spec-trace-gate.log",
+                                  "#4242 verdict=fail-row"), self._log())
 
-    def test_slow_gh_stays_inside_the_hook_budget(self):
+    def test_slow_gh_adds_no_hook_latency(self):
         t0 = time.monotonic()
         r = self._run(ACCEPT_MSG, [], delay="10")
         took = time.monotonic() - t0
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertLess(took, 4.5)
-        self.assertIn("#4242 verdict=unreadable", self._log())
-        self.assertIn("timed out", self._log())
+        self.assertLess(took, 1.5)
+        log = self.home / ".claude" / "spec-trace-gate.log"
+        self.assertTrue(_wait_for(log, "#4242 verdict=unreadable"), self._log())
+        self.assertTrue(_wait_for(log, "timed out"), self._log())
+
+    def test_enforced_workaround_block_still_fires_with_a_slow_gh(self):
+        msg = ("Správa klientovi k #4242:\n\n> Dobrý deň, zatiaľ to spravte ručne. "
+               "Sedí to?\n> ZbynekAI 3\n\n**Otázka — projekt odoo-erp (Granč):** "
+               "poslať túto správu klientovi?\n\n- Poslať\n- Upraviť\n\n"
+               "❓ NEEDS YOU: môžem poslať klientovi túto správu k #4242?")
+        t0 = time.monotonic()
+        r = self._run(msg, [_c(TRACE_PASS, "2099-01-01T00:00:00Z")], delay="2")
+        took = time.monotonic() - t0
+        self.assertEqual(2, r.returncode, (r.stdout, r.stderr))
+        self.assertIn("workaround", r.stderr.lower() + r.stdout.lower())
+        self.assertLess(took, 4.0)
+
+    def test_marekai_signature_reaches_the_check(self):
+        msg = ACCEPT_MSG.replace("> ZbynekAI 3", "> MarekAI 4")
+        self._run(msg, [_c(TRACE_PASS, "2099-01-01T00:00:00Z")])
+        log = self.home / ".claude" / "spec-trace-gate.log"
+        self.assertTrue(_wait_for(log, "#4242 verdict=ok"), self._log())
 
     def test_accented_potvrd_reaches_the_check(self):
         msg = ("Správa klientovi k #4242:\n\n> Dobrý deň, výkaz je hotový.\n"
                "> ZbynekAI 3\n\n**Otázka — projekt odoo-erp:** poslať?\n\n"
                "- Áno\n- Nie\n\n❓ NEEDS YOU: Potvrď odoslanie?")
         self._run(msg, [_c(TRACE_PASS, "2099-01-01T00:00:00Z")])
-        self.assertIn("#4242 verdict=ok", self._log())
+        self.assertTrue(_wait_for(self.home / ".claude" / "spec-trace-gate.log",
+                                  "#4242 verdict=ok"), self._log())
 
     def test_design_question_writes_no_decision(self):
         r = self._run(DESIGN_MSG, [])
@@ -477,7 +593,7 @@ class Doctrine(unittest.TestCase):
         b = self._bullet()
         self.assertIn("Bez trace v poslednom RFR či s `FAIL` riadkom ŽIADNA "
                       "akceptačná otázka", b)
-        self.assertIn("gates/spec.py", b)
+        self.assertIn("gates/spec_question.py", b)
         self.assertIn("WARN", b)
 
 
