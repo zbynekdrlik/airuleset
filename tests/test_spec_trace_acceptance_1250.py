@@ -497,6 +497,7 @@ class HookWiring(unittest.TestCase):
                       "[ -s %s ] && sleep \"$(cat %s)\"\n"
                       "case \"$*\" in\n"
                       "  *issues/4242/comments*) cat %s ;;\n"
+                      "  *'issue view 4242'*) echo '{\"state\":\"OPEN\"}' ;;\n"
                       "  *) exit 1 ;;\n"
                       "esac\n" % (self.delay, self.delay, self.comments))
         gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
