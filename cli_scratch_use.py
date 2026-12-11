@@ -38,6 +38,11 @@ import os
 import stat
 
 
+def _alloc(st):
+    """Bytes a delete frees: a sparse file counts its allocated blocks (#1472)."""
+    return min(st.st_size, st.st_blocks * 512)
+
+
 def scratch_use_stat(path):
     """``(size_bytes, newest_mtime, last_use)`` for one scratch entry in a single
     walk.
@@ -52,7 +57,7 @@ def scratch_use_stat(path):
     that into a KEEP row."""
     top = os.lstat(path)
     if not stat.S_ISDIR(top.st_mode):
-        return top.st_size, top.st_mtime, max(top.st_mtime, top.st_atime)
+        return _alloc(top), top.st_mtime, max(top.st_mtime, top.st_atime)
     total = 0
     newest_mtime = None
     last_use = None
@@ -63,7 +68,7 @@ def scratch_use_stat(path):
                 st = os.lstat(os.path.join(dirpath, name))
             except OSError:
                 continue
-            total += st.st_size
+            total += _alloc(st)
             if newest_mtime is None or st.st_mtime > newest_mtime:
                 newest_mtime = st.st_mtime
             use = max(st.st_mtime, st.st_atime)

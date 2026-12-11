@@ -113,7 +113,7 @@ def _check(deadline):
 
 
 def target_size(target, deadline=None):
-    """Apparent bytes of ``target`` (``st_size``, as the guard's other rungs count):
+    """Apparent bytes of ``target`` (``st_size``; the cap is set in apparent bytes):
     every inode once (Cargo hard-links uplifted binaries), never through a symlink.
     An entry gone mid-walk (a build) is skipped."""
     seen, total = set(), 0
