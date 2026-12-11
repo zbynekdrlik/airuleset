@@ -1,0 +1,314 @@
+"""#1250 — a client ACCEPTANCE question waits for a current, passing Spec-trace.
+
+The odoo-erp half (odoo-erp 9249) makes every stream RFR carry a `Spec-trace:`
+block (one row per requirement of the initial spec: quote / reading / PASS,
+FAIL or OUT #N / evidence). Nothing tied the CLIENT acceptance question to that
+trace, so a stream could still ask the client „sedí to?" about a narrowed
+reading (the catering default trap). This file locks:
+
+  * `gates.spec.spec_trace_rows` -- the rows half of odoo-erp's grammar
+    (`scripts/handoff_gate/checks_spec_trace.py`): block detection outside
+    fences, header-aware and header-less result cells, `n/a — <reason>`;
+  * `gates.spec.trace_verdict` -- missing / fail-row / stale / ok over a
+    ticket's comments and its last commit time (the NEWEST trace wins);
+  * `gates.spec.is_acceptance_question` + `acceptance_refs` -- which ❓ blocks
+    and which ticket numbers the check reads;
+  * `gates.spec_question.acceptance_check` -- the WARN-only runner (decision
+    log line, never a block while `ENFORCE` is False, fail-open on read errors);
+  * the hook wiring in `hooks/stop-check-question-quality.sh`, driven for real
+    with a fake `gh` and a real git repo.
+"""
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _hook_state_cleanup import new_hook_sid  # noqa: E402
+
+from gates import spec  # noqa: E402
+from gates import spec_question  # noqa: E402
+
+GATE = ROOT / "hooks" / "stop-check-question-quality.sh"
+
+TRACE_PASS = """READY-FOR-REVIEW
+
+Spec-trace:
+Zdroje: https://erp.example/odoo/project/28/tasks/2043, #7111
+| id | požiadavka | čítanie | výsledok | dôkaz |
+|---|---|---|---|---|
+| R1 | „ponuku poslať na mail" | mail bez zákazníka | PASS | test_offer_mail |
+| R2 | „aj súkromná osoba" | firma AJ osoba | PASS | test_prospect_company |
+"""
+
+TRACE_FAIL = TRACE_PASS.replace("| PASS | test_prospect_company |",
+                                "| FAIL | — |")
+
+TRACE_HEADERLESS = """Spec-trace:
+Zdroje: #7111
+| R1 | „záloha voliteľná" | default Žiadna | FAIL — default trap |
+"""
+
+ACCEPT_BLOCK = """Návrh správy klientovi do úlohy — akceptácia funkcie #4242:
+
+> Dobrý deň, ponuka sa už dá poslať e-mailom aj bez registrovaného zákazníka.
+> Sedí to? stačí 👍
+> ZbynekAI 3
+
+**Otázka — projekt odoo-erp (Granč, klientsky Odoo systém):** funkcia ponuky je
+nasadená, toto je akceptačná správa klientovi.
+
+- Poslať (odporúčam) — odíde tak, ako je
+- Upraviť — napíš zmeny
+
+❓ NEEDS YOU: môžem poslať klientovi túto akceptačnú správu k #4242?"""
+
+DESIGN_BLOCK = """**Otázka — projekt airuleset (správa pravidiel):** ide o poradie testov.
+
+- A (odporúčam) — najprv unit testy
+- B — najprv E2E
+
+❓ NEEDS YOU: ktoré poradie testov zvolíme pre #4242?"""
+
+
+def _c(body, created):
+    return {"body": body, "created_at": created}
+
+
+class TraceRows(unittest.TestCase):
+    def test_header_table_reads_each_result(self):
+        kind, rows = spec.spec_trace_rows(TRACE_FAIL)
+        self.assertEqual("rows", kind)
+        self.assertEqual(["PASS", "FAIL"], rows)
+
+    def test_headerless_whole_cell_result(self):
+        kind, rows = spec.spec_trace_rows(TRACE_HEADERLESS)
+        self.assertEqual(("rows", ["FAIL"]), (kind, rows))
+
+    def test_na_with_reason(self):
+        kind, reason = spec.spec_trace_rows(
+            "Spec-trace: n/a — CI helper, no client requirement")
+        self.assertEqual("na", kind)
+        self.assertIn("CI helper", reason)
+
+    def test_no_block_is_none(self):
+        self.assertIsNone(spec.spec_trace_rows("just a comment, PASS everywhere"))
+
+    def test_bare_word_without_colon_is_prose(self):
+        self.assertIsNone(spec.spec_trace_rows(
+            "the Spec-trace is coming later\n| R1 | x | PASS |"))
+
+    def test_block_inside_fence_is_ignored(self):
+        self.assertIsNone(spec.spec_trace_rows("```\n" + TRACE_PASS + "```\n"))
+
+    def test_out_of_office_is_not_a_result(self):
+        kind, rows = spec.spec_trace_rows(
+            "Spec-trace:\nZdroje: #1\n| R1 | OUT of office note | x |\n")
+        self.assertEqual(("rows", []), (kind, rows))
+
+
+class Verdict(unittest.TestCase):
+    T_COMMIT = 1_800_000_000.0
+
+    def test_missing_when_no_trace_comment(self):
+        v, _ = spec.trace_verdict([_c("hello", "2027-01-01T00:00:00Z")], None)
+        self.assertEqual("missing", v)
+
+    def test_fail_row(self):
+        v, detail = spec.trace_verdict([_c(TRACE_FAIL, "2027-01-01T00:00:00Z")], None)
+        self.assertEqual("fail-row", v)
+        self.assertIn("FAIL", detail)
+
+    def test_stale_when_older_than_last_commit(self):
+        # 2026-01-01 is before T_COMMIT (2027-01-15)
+        v, _ = spec.trace_verdict([_c(TRACE_PASS, "2026-01-01T00:00:00Z")],
+                                  self.T_COMMIT)
+        self.assertEqual("stale", v)
+
+    def test_ok_when_passing_and_newer_than_commit(self):
+        v, _ = spec.trace_verdict([_c(TRACE_PASS, "2027-06-01T00:00:00Z")],
+                                  self.T_COMMIT)
+        self.assertEqual("ok", v)
+
+    def test_newest_trace_wins(self):
+        comments = [_c(TRACE_FAIL, "2027-05-01T00:00:00Z"),
+                    _c(TRACE_PASS, "2027-06-01T00:00:00Z")]
+        self.assertEqual("ok", spec.trace_verdict(comments, None)[0])
+        comments.reverse()
+        comments[0]["created_at"] = "2027-07-01T00:00:00Z"   # the FAIL is newer
+        self.assertEqual("fail-row", spec.trace_verdict(comments, None)[0])
+
+    def test_short_na_reason_counts_as_missing(self):
+        v, _ = spec.trace_verdict([_c("Spec-trace: n/a — x", "2027-01-01T00:00:00Z")],
+                                  None)
+        self.assertEqual("missing", v)
+
+    def test_block_without_any_result_row_is_missing(self):
+        v, _ = spec.trace_verdict([_c("Spec-trace:\nZdroje: #1\n", "2027-01-01T00:00:00Z")],
+                                  None)
+        self.assertEqual("missing", v)
+
+    def test_na_with_reason_is_ok(self):
+        v, _ = spec.trace_verdict(
+            [_c("Spec-trace: n/a — CI helper, no client requirement",
+                "2027-06-01T00:00:00Z")], self.T_COMMIT)
+        self.assertEqual("ok", v)
+
+
+class AcceptanceShape(unittest.TestCase):
+    def test_client_acceptance_block_is_acceptance(self):
+        self.assertTrue(spec.is_acceptance_question(ACCEPT_BLOCK))
+
+    def test_plain_design_question_is_not(self):
+        self.assertFalse(spec.is_acceptance_question(DESIGN_BLOCK))
+
+    def test_ascii_spelling_counts(self):
+        self.assertTrue(spec.is_acceptance_question(
+            "Navrh spravy klientovi na akceptaciu #12: sedi to?"))
+
+    def test_refs_keep_bare_numbers_only(self):
+        block = ("akceptácia #4242, PR #77, zbynekdrlik/odoo-erp#9249, "
+                 "https://x/y#55, #4243, #4244, #4245")
+        self.assertEqual([4242, 4243, 4244], spec.acceptance_refs(block))
+
+
+class Runner(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="airuleset-1250-run-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.log = self.tmp / "spec-trace-gate.log"
+
+    def _runner(self, comments, commit_ts=None, gh_rc=0):
+        calls = []
+
+        def run(argv):
+            calls.append(argv)
+            if argv[0] == "gh":
+                if gh_rc:
+                    return gh_rc, "", "HTTP 502"
+                return 0, "\n".join(json.dumps(c) for c in comments), ""
+            if "log" in argv:
+                return 0, ("%d\n" % commit_ts) if commit_ts else "", ""
+            if "remote" in argv or "config" in argv:
+                return 0, "https://github.com/o/r.git\n", ""
+            return 1, "", ""
+        return run, calls
+
+    def _check(self, block, runner):
+        return spec_question.acceptance_check(
+            block, str(self.tmp), runner=runner, log_path=str(self.log))
+
+    def test_missing_trace_warns_and_logs_but_never_blocks(self):
+        run, calls = self._runner([_c("no trace here", "2027-01-01T00:00:00Z")])
+        rc, msg = self._check(ACCEPT_BLOCK, run)
+        self.assertEqual(0, rc)
+        self.assertIn("#4242", msg)
+        line = self.log.read_text()
+        self.assertIn("#4242 verdict=missing", line)
+        self.assertIn("mode=warn", line)
+        self.assertTrue(any(a[0] == "gh" and "repos/o/r/issues/4242/comments" in a
+                            for a in calls), calls)
+
+    def test_passing_trace_logs_ok_and_says_nothing(self):
+        run, _ = self._runner([_c(TRACE_PASS, "2099-01-01T00:00:00Z")],
+                              commit_ts=1_800_000_000)
+        rc, msg = self._check(ACCEPT_BLOCK, run)
+        self.assertEqual((0, ""), (rc, msg))
+        self.assertIn("#4242 verdict=ok", self.log.read_text())
+
+    def test_non_acceptance_question_reads_nothing(self):
+        run, calls = self._runner([])
+        rc, msg = self._check(DESIGN_BLOCK, run)
+        self.assertEqual((0, ""), (rc, msg))
+        self.assertEqual([], calls)
+        self.assertFalse(self.log.exists())
+
+    def test_gh_failure_is_logged_unreadable_and_fails_open(self):
+        run, _ = self._runner([], gh_rc=1)
+        rc, msg = self._check(ACCEPT_BLOCK, run)
+        self.assertEqual((0, ""), (rc, msg))
+        self.assertIn("#4242 verdict=unreadable", self.log.read_text())
+
+    def test_enforce_flag_turns_a_bad_verdict_into_a_block(self):
+        run, _ = self._runner([_c(TRACE_FAIL, "2099-01-01T00:00:00Z")])
+        with mock.patch.object(spec_question, "ENFORCE", True):
+            rc, msg = self._check(ACCEPT_BLOCK, run)
+        self.assertEqual(2, rc)
+        self.assertIn("FAIL", msg)
+        self.assertIn("mode=enforce", self.log.read_text())
+
+    def test_enforce_is_off_during_the_soak(self):
+        self.assertFalse(spec_question.ENFORCE)
+
+
+class HookWiring(unittest.TestCase):
+    """Drives the real Stop hook: a fake `gh` on PATH, a real git repo whose
+    origin names o/r and whose last commit cites #4242."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="airuleset-1250-hook-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+        g = ["git", "-C", str(self.repo)]
+        subprocess.run(g + ["init", "-q"], check=True)
+        subprocess.run(g + ["remote", "add", "origin", "https://github.com/o/r.git"],
+                       check=True)
+        (self.repo / "f.txt").write_text("x")
+        subprocess.run(g + ["add", "f.txt"], check=True)
+        subprocess.run(g + ["-c", "user.name=t", "-c", "user.email=t@t",
+                            "commit", "-q", "-m", "Fix offer mail (#4242)"], check=True)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        self.comments = self.tmp / "comments.ndjson"
+        gh = self.bin / "gh"
+        gh.write_text("#!/bin/bash\n"
+                      "case \"$*\" in\n"
+                      "  *issues/4242/comments*) cat %s ;;\n"
+                      "  *) exit 1 ;;\n"
+                      "esac\n" % self.comments)
+        gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
+
+    def _run(self, msg, comments):
+        self.comments.write_text("\n".join(json.dumps(c) for c in comments))
+        sid = new_hook_sid(self, "test-1250", ["*test-1250-*"])
+        payload = {"last_assistant_message": msg, "session_id": sid,
+                   "cwd": str(self.repo)}
+        env = {**os.environ, "HOME": str(self.home),
+               "PATH": "%s:%s" % (self.bin, os.environ.get("PATH", ""))}
+        return subprocess.run(["bash", str(GATE)], input=json.dumps(payload),
+                              text=True, capture_output=True, env=env, timeout=60)
+
+    def _log(self):
+        p = self.home / ".claude" / "spec-trace-gate.log"
+        return p.read_text() if p.exists() else ""
+
+    def test_acceptance_without_trace_is_logged_not_blocked(self):
+        r = self._run(ACCEPT_BLOCK, [_c("no trace", "2099-01-01T00:00:00Z")])
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertNotIn('"block"', r.stdout)
+        self.assertIn("#4242 verdict=missing", self._log())
+
+    def test_trace_older_than_the_commit_is_stale(self):
+        r = self._run(ACCEPT_BLOCK, [_c(TRACE_PASS, "2001-01-01T00:00:00Z")])
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("#4242 verdict=stale", self._log())
+
+    def test_design_question_writes_no_decision(self):
+        r = self._run(DESIGN_BLOCK, [])
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("", self._log())
+
+
+if __name__ == "__main__":
+    unittest.main()
