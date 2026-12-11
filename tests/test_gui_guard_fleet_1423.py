@@ -67,6 +67,51 @@ class TestFleetGuard(unittest.TestCase):
         r = self.run_hook('ssh USER@HOST "uptime"')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    # --- review round 1 (two fresh-context reviews, 11.12.2026) ---------------
+
+    def _fleet(self):
+        self._link(self._write(os.path.join(self.cfgdir, "proj.mcp.json"), FLEET))
+
+    def test_plain_ssh_in_a_fleet_project_gets_no_windows_reminder(self):
+        self._fleet()
+        r = self.run_hook('ssh USER@HOST "uptime"')
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, ""))
+
+    def test_linux_text_tools_naming_an_atom_are_not_blocked_in_a_fleet_project(self):
+        self._fleet()
+        for cmd in ('ssh dev2 "grep -rn MainWindowTitle ~/devel/x/src"',
+                    'ssh dev2 "cat src/mainwindow.ui"'):
+            self.assertEqual(self.run_hook(cmd).returncode, 0, cmd)
+
+    def test_fleet_block_points_at_the_fleet_gateway(self):
+        self._fleet()
+        r = self.run_hook()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("fleet", r.stderr)
+        self.assertIn("session 0", r.stderr.lower())
+
+    def test_symlinked_win_config_still_gates_and_reminds(self):
+        self._link(self._write(os.path.join(self.cfgdir, "proj.mcp.json"),
+                               {"mcpServers": {"win-obs": {"command": "x"}}}))
+        self.assertEqual(self.run_hook('ssh H "... MainWindowTitle ..."').returncode, 2)
+        self.assertIn("litmus", self.run_hook('ssh H "uptime"').stdout)
+
+    def test_symlink_into_a_subfolder_of_mcp_configs_never_gates(self):
+        sub = os.path.join(self.cfgdir, "sub")
+        os.makedirs(sub)
+        self._link(self._write(os.path.join(sub, "proj.mcp.json"), FLEET))
+        self.assertEqual(self.run_hook().returncode, 0)
+
+    def test_fifo_in_mcp_configs_never_hangs(self):
+        fifo = os.path.join(self.cfgdir, "proj.mcp.json")
+        os.mkfifo(fifo)
+        self._link(fifo)
+        self.assertEqual(self.run_hook("echo hi").returncode, 0)
+
+    def test_fifo_at_mcp_json_never_hangs(self):
+        os.mkfifo(os.path.join(self.proj, ".mcp.json"))
+        self.assertEqual(self.run_hook("echo hi").returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
