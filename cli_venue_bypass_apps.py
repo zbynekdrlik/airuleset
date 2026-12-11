@@ -21,6 +21,9 @@ VENUE_BYPASS_APPS = {
     "shadingpp.newlevel.media":
         "owner 19.11.2026, issue 1370 comment 'ROZHODNUTÉ ... shading (SNV + PP) "
         "gets the venue-LAN bypass' (answer 'ano')",
+    "dcontroller.newlevel.media":
+        "owner 11.12.2026, issue 1475 comment 'ROZHODNUTÉ ... add "
+        "dcontroller.newlevel.media to VENUE_BYPASS_APPS' (answer '1'); strih-snv window",
 }
 
 # host -> where the owner confirmed it is published PUBLIC: NO Access app at all
