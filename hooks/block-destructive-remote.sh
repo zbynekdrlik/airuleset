@@ -275,34 +275,14 @@ WIN_MCP_SERVER_RE = re.compile(r"(?i)^win-")
 LINUX_TEXT_TOOLS = frozenset((
     "grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "more", "head", "tail",
     "sed", "awk", "git", "find", "ls", "diff", "wc", "sort", "cut", "file",
-    "stat", "strings", "vi", "vim", "nano", "xargs", "nl", "zgrep"))
+    "stat", "strings", "vi", "vim", "nano", "nl", "zgrep"))
 
 
 SHELL_C_RE = re.compile(r"^-[a-z]*c[a-z]*$")
-SUDO_VALUE_OPTS = {"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U"}
 
 
-def strip_runners(tk):
-    """#1423 review: drop wrapper commands that run the real one — `timeout
-    [opts] DUR`, `nohup`, `nice -n N`, `stdbuf -oL`, `sudo -u X` — plus every
-    prefix strip_prefix drops (env/time/ionice/VAR=)."""
-    while True:
-        if not tk:
-            return tk
-        head, i = tk[0].rsplit("/", 1)[-1], 1
-        if head in ("env", "time", "ionice") or ASSIGN_RE.match(tk[0]):
-            pass
-        elif head == "sudo":
-            while i < len(tk) and tk[i].startswith("-") and tk[i] != "--":
-                i += 2 if tk[i] in SUDO_VALUE_OPTS else 1
-            i += i < len(tk) and tk[i] == "--"
-        elif head in ("timeout", "nice", "stdbuf"):
-            while i < len(tk) and tk[i].startswith("-"):
-                i += 2 if tk[i] in ("-s", "-k", "-n") else 1
-            i += head == "timeout"   # the duration
-        elif head != "nohup":
-            return tk
-        tk = tk[i:]
+def strip_runners(tk):   # #1423: one runner-aware prefix strip (defined below)
+    return strip_prefix(tk)
 
 
 def _fleet_probe(text, depth=0):
@@ -466,16 +446,48 @@ def tokens_of(segment):
 ASSIGN_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*=')
 
 
+# #1423 review: a runner's options that take the NEXT token as their value.
+RUNNER_VALUE_OPTS = {
+    "sudo": ({"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "--user",
+              "--group", "--host", "--prompt", "--close-from", "--chdir", "--role",
+              "--type", "--other-user"}, "ughpCDrtU"),
+    "env": ({"-u", "-C", "-S", "--unset", "--chdir", "--split-string"}, "uCS"),
+    "timeout": ({"-s", "-k", "--signal", "--kill-after"}, "sk"),
+    "nice": ({"-n", "--adjustment"}, "n"),
+    "ionice": ({"-c", "-n", "-p", "-P", "-u", "--class", "--classdata"}, "cnpPu"),
+    "stdbuf": ({"-i", "-o", "-e", "--input", "--output", "--error"}, ""),
+    "xargs": ({"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file",
+               "--delimiter", "--max-lines", "--max-args", "--max-procs",
+               "--max-chars", "--process-slot-var"}, "adEILnPs"),
+}
+
+
 def strip_prefix(tk):
-    # drop a leading sudo/env/time/nice/ionice runner AND any leading
-    # `VAR=val` environment-assignment token(s) — `FOO=1 ssh host reboot`
-    # must be detected exactly like `ssh host reboot`, not hidden by the
-    # assignment prefix.
-    i = 0
-    while i < len(tk) and (tk[i] in ("sudo", "env", "time", "nice", "ionice")
-                            or ASSIGN_RE.match(tk[i])):
-        i += 1
-    return tk[i:]
+    """Drop leading runners and `VAR=val` assignments so the real command is
+    judged: `FOO=1 ssh host reboot`, `sudo -n -u root ssh …`, `timeout --signal
+    KILL 10 ssh …`, `nohup`, `nice -n 5`, `stdbuf -oL`, `xargs -n 1 <cmd>` (#1423)."""
+    while tk:
+        head = tk[0].rsplit("/", 1)[-1]
+        if ASSIGN_RE.match(tk[0]) or head in ("time", "nohup"):
+            tk = tk[1:]
+            continue
+        if head not in RUNNER_VALUE_OPTS:
+            return tk
+        takes, letters = RUNNER_VALUE_OPTS[head]
+        i = 1
+        while i < len(tk) and tk[i].startswith("-") and tk[i] != "-":
+            t = tk[i]
+            i += 1
+            if t == "--":
+                break
+            bundle = not t.startswith("--") and len(t) > 2 and t[-1] in letters \
+                and t[1] not in letters
+            if (t in takes or bundle) and "=" not in t:
+                i += 1
+        if head == "timeout":
+            i += 1   # the duration
+        tk = tk[i:]
+    return tk
 
 
 SSH_VALUE_FLAGS = {"-i", "-o", "-p", "-l", "-F", "-J", "-L", "-R", "-D",
@@ -492,13 +504,13 @@ def remote_command_string(tk):
     """tk = tokens of an `ssh ...` (or `sshpass ... ssh ...`) segment.
     Best-effort: skip ssh/sshpass + their flags + the host, join the rest
     back into the remote-command text for re-parsing."""
-    if tk and tk[0] == "sshpass":
-        try:
-            idx = tk.index("ssh")
-            tk = tk[idx:]
-        except ValueError:
+    names = [t.rsplit("/", 1)[-1] for t in tk]
+    if names and names[0] == "sshpass":
+        if "ssh" not in names:
             return ""
-    if not tk or tk[0] != "ssh":
+        idx = names.index("ssh")
+        tk, names = tk[idx:], names[idx:]
+    if not tk or names[0] != "ssh":
         return ""
     i = 1
     host = None
