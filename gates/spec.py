@@ -412,9 +412,11 @@ def spec_partition_audit_clause(spec_open, missing_count, *, max_chars=700):
 # current, passing `Spec-trace:` on its ticket. The grammar is odoo-erp's
 # (`scripts/handoff_gate/checks_spec_trace.py`, contract §"Spec-trace (#9249)"),
 # the ROWS half only: the shape notes (sources line, evidence cell) stay that
-# hand-off check's job. Every line is whitespace-collapsed before any regex,
-# so no pattern below can backtrack on a long space run (review: the original's
-# `^[ \t]*…[ \t]*` took 20 s on ten 10 k-space lines).
+# hand-off check's job. Each line keeps its raw leading indent and has every
+# later space/tab run collapsed before any regex, and the indent-reading
+# patterns use one `[ \t]*` run each, so no pattern below backtracks on a long
+# space run (review: the original's `^[ \t]*…[ \t]*` took 20 s on ten 10 k-space
+# lines).
 # --------------------------------------------------------------------------- #
 _TR_FENCE_RE = re.compile(r"^[ \t]*(?:```|~~~)")
 _TR_LIST = r"(?:(?:[-*]|\d+[.)]) )?"
@@ -422,7 +424,7 @@ _TR_BLOCK_RE = re.compile(
     r"^" + _TR_LIST + r"(#{1,6})? ?\**Spec-trace(?![\w-])"
     r"(?: ?\([^)\n]*\))?\** ?(:)?\** ?(.*)$", re.IGNORECASE)
 _TR_SOURCES_RE = re.compile(
-    r"^[ \t]*" + _TR_LIST + r"\**(?:Zdroje|Zdroj|Sources|Source)\** ?:", re.IGNORECASE)
+    r"^" + _TR_LIST + r"\**(?:Zdroje|Zdroj|Sources|Source)\** ?:", re.IGNORECASE)
 _TR_ITEM_RE = re.compile(r"^([ \t]*)(?:[-*]|\d+[.)]) ")
 _TR_FIELD_RE = re.compile(r"^\**[A-Za-z][\w-]*\** ?:(?!//)")
 _TR_HEADING_RE = re.compile(r"^[ \t]*#{1,6} ")
@@ -442,7 +444,6 @@ _TR_RESULT_WHOLE_RE = re.compile(
 _TR_TICKET_RE = re.compile(r"(?<![\w/&])#\d+\b")
 _TR_CROSS_REF_RE = re.compile(r"(?<![\w./-])[\w.-]+/[\w.-]+#\d+\b")
 _TR_MIN_REASON = 10
-_TR_MAX_BODY = 400    # lines one block may span (bounds the scan)
 _TR_WS_RE = re.compile(r"[ \t]+")
 
 
@@ -464,55 +465,72 @@ def _cells(row):
     return [c.strip() for c in row.strip().strip("|").split("|")]
 
 
-def _captions_trace_table(lines, start):
-    """The first two non-blank lines from `start` open a table whose header
-    names a requirement, a result AND an evidence column (odoo-erp's header)."""
-    rest = []
-    for ln in lines[start:]:
-        if ln.strip():
-            rest.append(ln.strip())
-            if len(rest) == 2:
-                break
-    if len(rest) < 2 or not rest[0].startswith("|") or not _TR_SEP_RE.match(rest[1]):
+def _captions_at(lines, nb, k):
+    """The first two non-blank lines from `k` (via the `nb` next-non-blank
+    table) open a table whose header names a requirement, a result AND an
+    evidence column (odoo-erp `_next_starts_trace_table`)."""
+    i1 = nb[k] if k < len(nb) else None
+    i2 = nb[i1 + 1] if i1 is not None else None
+    if i2 is None:
         return False
-    cells = _cells(rest[0])
+    a, b = lines[i1].strip(), lines[i2].strip()
+    if not a.startswith("|") or not _TR_SEP_RE.match(b):
+        return False
+    cells = _cells(a)
     return (any(_TR_REQ_HDR_RE.match(c) for c in cells)
             and any(_TR_RESULT_HDR_RE.match(c) for c in cells)
             and any(_TR_EVID_HDR_RE.match(c) for c in cells))
 
 
 def _trace_block(text):
-    """`(inline, body_lines)` of the block odoo-erp's check picks (the first n/a
-    or table-bearing one, else the first), or None."""
+    """`(inline, body_lines)` of the block odoo-erp's `_block` picks (the first
+    n/a or table-bearing one, else the first), or None.
+
+    As in the original, a block's body runs to the first heading or non-sources
+    top-level `Field:` line that does not caption a trace table (a list-item
+    block also ends at a blank line or a sibling item); a later block start does
+    NOT end it, so chained `**Spec-trace (A):**` / `(B)` bodies join. Linear: the
+    non-list end and the next table line are precomputed from the end; list
+    blocks share one whole-comment scan budget."""
     lines = list(_trace_lines(text))
-    starts = {}
-    for i, line in enumerate(lines):
-        if "spec-trace" in line.lower():
-            m = _TR_BLOCK_RE.match(line.lstrip())
-            if m and (m.group(1) or m.group(2)):
-                starts[i] = m
-    blocks = []
-    for i, m in starts.items():
-        line = lines[i]
-        item = None if m.group(1) else _TR_ITEM_RE.match(line)
-        body = []
-        for j in range(i + 1, min(len(lines), i + 1 + _TR_MAX_BODY)):
-            nxt = lines[j]
-            if _TR_HEADING_RE.match(nxt) or j in starts:
-                break
-            if item is not None:
-                sib = _TR_ITEM_RE.match(nxt)
-                if not nxt.strip() or (sib and len(sib.group(1)) <= len(item.group(1))):
+    n = len(lines)
+    nb = [None] * (n + 1)          # next non-blank index >= k
+    term = [n] * (n + 1)           # first non-list body terminator >= k
+    pipe = [n] * (n + 1)           # next table line >= k
+    for k in range(n - 1, -1, -1):
+        nb[k] = k if lines[k].strip() else nb[k + 1]
+    for k in range(n - 1, -1, -1):
+        ln = lines[k]
+        pipe[k] = k if ln.strip().startswith("|") else pipe[k + 1]
+        ends = _TR_HEADING_RE.match(ln) or (
+            _TR_FIELD_RE.match(ln) and not _TR_SOURCES_RE.match(ln)
+            and not _captions_at(lines, nb, k + 1))
+        term[k] = k if ends else term[k + 1]
+    budget = 20 * n + 1000
+    first = None
+    for i in range(n):
+        if "spec-trace" not in lines[i].lower():
+            continue
+        m = _TR_BLOCK_RE.match(lines[i].lstrip())
+        if not m or not (m.group(1) or m.group(2)):
+            continue
+        stop = term[i + 1]
+        item = None if m.group(1) else _TR_ITEM_RE.match(lines[i])
+        if item is not None:
+            j = i + 1
+            while j < stop and budget > 0:
+                budget -= 1
+                sib = _TR_ITEM_RE.match(lines[j])
+                if not lines[j].strip() or (sib and len(sib.group(1)) <= len(item.group(1))):
                     break
-            if (_TR_FIELD_RE.match(nxt) and not _TR_SOURCES_RE.match(nxt)
-                    and not _captions_trace_table(lines, j + 1)):
-                break
-            body.append(nxt)
-        blocks.append((m.group(3).strip(), body))
-    for inline, body in blocks:
-        if _TR_NA_RE.match(inline) or any(b.strip().startswith("|") for b in body):
-            return inline, body
-    return blocks[0] if blocks else None
+                j += 1
+            stop = j
+        inline = m.group(3).strip()
+        if _TR_NA_RE.match(inline) or pipe[i + 1] < stop:
+            return inline, lines[i + 1:stop]
+        if first is None:
+            first = (inline, lines[i + 1:stop])
+    return first
 
 
 def _row_result(cells, col):
@@ -602,7 +620,7 @@ _POINTER_RE = re.compile(r"issuecomment-(\d+)")
 
 
 def _is_rfr(body):
-    body = (body or "").replace("\r\n", "\n")
+    body = body or ""
     first = body.split("\n", 1)[0]
     if _GK_FIRST_LINE_RE.match(first) or _GK_ACTION_FIRST_LINE_RE.match(first):
         return False
@@ -686,6 +704,13 @@ _QUOTED_SIG_RE = re.compile(
 _BACKTICK_RE = re.compile(r"`[^`\n]*`")
 _REF_RE = re.compile(r"(?<![\w&#])#(\d{2,6})\b")
 _NOT_TICKET_WORD_RE = re.compile(r"(?i)\b(?:pr|prs|pull|request|pulls)\W{0,3}$")
+
+
+def acceptance_word(text):
+    """The acceptance stem that matched (diacritics folded), or None -- logged
+    so the soak can split the verdicts by trigger word."""
+    m = _ACCEPT_RE.search(_fold(text))
+    return " ".join(m.group(0).split()) if m else None
 
 
 def is_acceptance_question(text):

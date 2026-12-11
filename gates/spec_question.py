@@ -117,8 +117,9 @@ def acceptance_check(msg, cwd, block=None, sid="", runner=None, log_path=None):
     log_path = log_path or _default_log_path()
     mode = "enforce" if ENFORCE else "warn"
     slug = ghread.canonical_slug(cwd, runner=runner) if cwd else None
-    stamp = "%s project=%s slug=%s sid=%s" % (
-        audit.iso_now(), os.path.basename(cwd or "") or "?", slug or "?", sid or "?")
+    stamp = "%s project=%s slug=%s sid=%s word=%s" % (
+        audit.iso_now(), os.path.basename(cwd or "") or "?", slug or "?", sid or "?",
+        (spec.acceptance_word(msg) or "?").replace(" ", "_"))
     refs = spec.acceptance_refs(block or "") or spec.acceptance_refs(msg)
     if not refs:
         _log(log_path, "%s #- verdict=no-ticket mode=%s" % (stamp, mode))

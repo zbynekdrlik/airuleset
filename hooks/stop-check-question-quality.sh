@@ -455,27 +455,23 @@ fi
 
 # --- #1250: a CLIENT ACCEPTANCE question waits for a current passing
 # `Spec-trace:` in its ticket's newest READY-FOR-REVIEW (missing / a FAIL row /
-# only an older round's trace = bad). WARN during the 7-day soak:
-# gates.spec_question --acceptance writes ONE decision line to
-# ~/.claude/spec-trace-gate.log and prints nothing while its ENFORCE is False
-# (rc 2 + reason only after the flip). It reads the WHOLE message (a client
-# draft may sit above the question head) with the ❓ block in
-# AIRULESET_QQ_BLOCK. The bash pre-screen (a quoted line naming our signature
-# word) is a superset of the python check's own quoted-signature condition;
-# any error = fail-open.
-if [ -n "$BLOCK" ] && [ "$RETRIES" -lt "$MAX_RETRIES" ] \
-        && grep -qE '^[[:space:]]*>.*(ZbynekAI|MarekAI)' <<<"$MSG"; then
+# only an older round's trace = bad). WARN during the 7-day soak, so it runs
+# DETACHED (setsid, stdin/stdout/stderr off the hook's pipes): its gh read (up
+# to 2.5 s) costs the hook's shared 5 s budget nothing, and the enforced
+# #1006/#1025/#1027 checks below keep their time (review round 3). It writes ONE
+# line to ~/.claude/spec-trace-gate.log. The ENFORCE flip (dated line on #1250)
+# must make this call synchronous again and block on rc 2. It reads the WHOLE
+# message (a client draft may sit above the question head), the ❓ block in
+# AIRULESET_QQ_BLOCK. The pre-screen (a quoted line naming our signature word)
+# is a superset of the python check's quoted-signature condition.
+if [ -n "$BLOCK" ] && grep -qE '^[[:space:]]*>.*(ZbynekAI|MarekAI)' <<<"$MSG" \
+        && command -v setsid >/dev/null 2>&1; then
     _HOOK_DIR_1250="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
     _CWD_1250=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
-    TRACE_REASON=$(env AIRULESET_QQ_BLOCK="$BLOCK" \
+    ( env AIRULESET_QQ_BLOCK="$BLOCK" \
         PYTHONPATH="$(dirname "$_HOOK_DIR_1250")${PYTHONPATH:+:$PYTHONPATH}" \
-        python3 -P -m gates.spec_question --acceptance --cwd "$_CWD_1250" --sid "$SID" \
-        <<<"$MSG" 2>/dev/null) && TRACE_RC=0 || TRACE_RC=$?
-    if [ "$TRACE_RC" = 2 ] && [ -n "$TRACE_REASON" ]; then
-        echo "$((RETRIES+1))" > "$RETRY_FILE"
-        jq -n --arg reason "$TRACE_REASON" '{decision: "block", reason: $reason}'
-        exit 0
-    fi
+        setsid python3 -P -m gates.spec_question --acceptance --cwd "$_CWD_1250" \
+        --sid "$SID" <<<"$MSG" >/dev/null 2>&1 & ) || true
 fi
 
 # --- #1006 / #1177 (montalu 2026-09-12, montalu4 2026-09-29): ONE ❓ approval
