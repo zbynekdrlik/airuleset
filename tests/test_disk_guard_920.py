@@ -47,14 +47,15 @@ class TestDiscoverStaleTmpTestDirs:
         assert any("jest_abc123" in r["path"] for r in candidates)
 
     def test_finds_old_pytest_dir(self, tmp_path):
-        pyt = tmp_path / "pytest-of-user"
-        pyt.mkdir()
-        os.utime(pyt, (0, time.time() - 2 * 86400))
+        # #1472: a run dir inside pytest-of-<user> is the candidate, not the root
+        run = tmp_path / "pytest-of-user" / "pytest-7"
+        run.mkdir(parents=True)
+        os.utime(run, (0, time.time() - 2 * 86400))
         rows = dg.discover_stale_tmp_test_dirs(
             tmp_dir=str(tmp_path), now=time.time(), min_age_days=1,
             uid=os.getuid())
         candidates = [r for r in rows if r.get("reason") is None]
-        assert any("pytest-of-user" in r["path"] for r in candidates)
+        assert any(r["path"].endswith("pytest-of-user/pytest-7") for r in candidates)
 
     def test_skips_recent_dir(self, tmp_path):
         jest = tmp_path / "jest_new"
