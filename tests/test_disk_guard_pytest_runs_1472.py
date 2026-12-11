@@ -82,10 +82,30 @@ class TestPytestRuns(unittest.TestCase):
         self.assertEqual(self.candidates(), [str(dead)])
 
     def test_foreign_root_is_not_expanded(self):
+        # review round 2: asserted on the generator, the run-level uid check hid it
         _run(self.root, "pytest-10", 3, self.now)
-        rows = dg.discover_stale_tmp_test_dirs(tmp_dir=str(self.tmp), now=self.now,
-                                               min_age_days=1, uid=os.getuid() + 1)
-        self.assertEqual([r for r in rows if r.get("reason") is None], [])
+        self.assertEqual(list(dg._tmp_test_entries(self.tmp, os.getuid() + 1)), [self.root])
+
+    def test_symlinked_root_is_not_expanded(self):
+        real = self.tmp / "real-root"
+        _run(real, "pytest-10", 3, self.now)
+        link = self.tmp / "pytest-of-other"
+        os.symlink(str(real), str(link))
+        self.assertNotIn(str(real / "pytest-10"), self.candidates())
+        self.assertIn(link, list(dg._tmp_test_entries(self.tmp, os.getuid())))
+
+    def test_vanished_root_keeps_the_other_prefixes(self):
+        from unittest import mock
+        _run(self.root, "pytest-10", 3, self.now)
+        jest = _run(self.tmp, "jest_old", 3, self.now)
+        real = os.lstat
+
+        def gone(p, *a, **k):
+            if str(p) == str(self.root):
+                raise FileNotFoundError(2, "gone")
+            return real(p, *a, **k)
+        with mock.patch.object(dg.os, "lstat", gone):
+            self.assertEqual(self.candidates(), [str(jest)])
 
     def test_unreadable_root_keeps_the_other_prefixes(self):
         # review: an error in one root must not drop the whole rung
