@@ -456,6 +456,8 @@ RUNNER_VALUE_OPTS = {
     "nice": ({"-n", "--adjustment"}, "n"),
     "ionice": ({"-c", "-n", "-p", "-P", "-u", "--class", "--classdata"}, "cnpPu"),
     "stdbuf": ({"-i", "-o", "-e", "--input", "--output", "--error"}, ""),
+    "time": ({"-f", "-o", "--format", "--output"}, "fo"),
+    "nohup": (set(), ""),
     "xargs": ({"-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file",
                "--delimiter", "--max-lines", "--max-args", "--max-procs",
                "--max-chars", "--process-slot-var"}, "adEILnPs"),
@@ -468,7 +470,7 @@ def strip_prefix(tk):
     KILL 10 ssh …`, `nohup`, `nice -n 5`, `stdbuf -oL`, `xargs -n 1 <cmd>` (#1423)."""
     while tk:
         head = tk[0].rsplit("/", 1)[-1]
-        if ASSIGN_RE.match(tk[0]) or head in ("time", "nohup"):
+        if ASSIGN_RE.match(tk[0]):
             tk = tk[1:]
             continue
         if head not in RUNNER_VALUE_OPTS:
@@ -480,6 +482,10 @@ def strip_prefix(tk):
             i += 1
             if t == "--":
                 break
+            if t.startswith("--") and "=" not in t:
+                # getopt_long takes any prefix of a long option (`--sig`)
+                i += any(o.startswith(t) for o in takes if o.startswith("--"))
+                continue
             if t.startswith("--") or t in takes:
                 i += t in takes   # `--user=x` / `-oL` carry their own value
                 continue
