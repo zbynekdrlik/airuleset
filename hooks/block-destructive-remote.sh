@@ -44,8 +44,8 @@ set -euo pipefail
 # EnumWindows, SendKeys, Start-Process, or a screenshot API mention) sent
 # over ssh, but ONLY inside a project whose .mcp.json declares a `win-*`
 # MCP server, or the `fleet` gateway (#1423: read through a symlink only into
-# ~/.claude/mcp-configs/; there a remote command starting with a Linux text
-# tool never blocks, and other ssh gets no reminder, because fleet projects
+# ~/.claude/mcp-configs/; there a remote sub-command starting with a Linux
+# text tool never blocks, and other ssh gets no reminder, because fleet projects
 # also ssh to Linux). Session 0 (an ssh shell on Windows) structurally cannot see a
 # session-1 desktop window via EnumWindows — a MainWindowTitle probe over
 # ssh reads empty on a perfectly healthy box, which is exactly what failed
@@ -72,9 +72,9 @@ set -euo pipefail
 #     `bash -c "..."` indirection is invisible — the argv parser doesn't
 #     reassemble splices or recurse into a nested shell, same limitation
 #     already stated above for the destructive-verb checks.
-#   - `Start-Process` matches a hyphen-delimited SUBSTRING too (e.g.
-#     `start-process-manager`) — `\b` anchors on the hyphen. Implausible
-#     over ssh to a Windows box; not worth a narrower pattern.
+#   - `Start-Process` still matches a trailing-hyphen SUBSTRING (e.g.
+#     `start-process-manager`); a leading `-`/word char (`--start-process`)
+#     no longer matches (#1423 review). Implausible over ssh to Windows.
 #
 # --- secret-bearing file / process-environment reads over ssh (#373) ------
 # ALSO blocks a HIGH-CONFIDENCE transcript-leak shape inside the remote
@@ -260,24 +260,43 @@ SECRET_READ_BYPASS = len(sys.argv) > 3 and sys.argv[3] == "1"
 
 # --- win-* MCP vs ssh (issue #249): project-scoped GUI-hazard gate --------
 GUI_HAZARD_RE = re.compile(
-    r"(?i)\b(MainWindow\w*|EnumWindows|SendKeys|Start-Process"
+    r"(?i)\b(MainWindow\w*|EnumWindows|SendKeys|(?<![-\w])Start-Process"
     r"|CopyFromScreen|System\.Windows\.Forms|System\.Drawing\.Bitmap)\b"
 )
 SCHTASKS_BRIDGE_RE = re.compile(r"(?i)\bschtasks\b.*(/it\b|/interactive\b)")
 WIN_MCP_SERVER_RE = re.compile(r"(?i)^win-")
-# #1423: a fleet-only project also sshes into Linux boxes, so there the remote
-# command WORD decides: a Linux text/file tool reading or searching source
-# (`grep -rn MainWindow src/`) is never a probe; anything else carrying an atom
-# (powershell, pwsh, cmd, gps, `(...)`, `[Type]::`) is.
+# #1423: a fleet-only project also sshes into Linux boxes, so there each remote
+# sub-command's WORD decides: a Linux text/file tool reading or searching source
+# (`cd x && grep -rn MainWindow src/`) is never a probe; any other sub-command
+# carrying an atom (powershell, pwsh, gps, `(...)`, `[Type]::`) is.
 LINUX_TEXT_TOOLS = frozenset((
     "grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "more", "head", "tail",
     "sed", "awk", "git", "find", "ls", "diff", "wc", "sort", "cut", "file",
     "stat", "strings", "vi", "vim", "nano"))
 
 
-def _first_word(text):
-    words = text.strip().split()
-    return words[0].rsplit("/", 1)[-1].lower() if words else ""
+SHELL_C_FLAGS = ("-c", "-lc", "-ic", "-lic")
+
+
+def _fleet_probe(text, depth=0):
+    """#1423: the first GUI atom in a remote sub-command (split like every other
+    remote check) whose command word, after sudo/env/VAR= prefixes, is not a
+    Linux text tool; `bash -lc '<cmd>'` is judged by its inner command."""
+    for inner in split_segments(text):
+        atom = GUI_HAZARD_RE.search(inner)
+        if not atom:
+            continue
+        tk = strip_prefix(tokens_of(inner)) or inner.split()
+        head = tk[0].rsplit("/", 1)[-1].lower() if tk else ""
+        if head in ("bash", "sh", "zsh") and len(tk) > 2 and tk[1] in SHELL_C_FLAGS \
+                and depth < 2:
+            found = _fleet_probe(" ".join(tk[2:]), depth + 1)
+            if found:
+                return found
+            continue
+        if head not in LINUX_TEXT_TOOLS:
+            return atom
+    return None
 
 
 MCP_JSON_MAX_BYTES = 65536  # a real .mcp.json is tiny; this only bounds a hostile/huge one
@@ -329,7 +348,7 @@ def _win_mcp_active(cwd):
     except Exception:
         return ""
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):   # belt: O_NONBLOCK already stops a FIFO hang
+        if not stat.S_ISREG(os.fstat(fd).st_mode):   # a FIFO with a writer would read
             return ""
         raw = os.read(fd, MCP_JSON_MAX_BYTES + 1)
     except Exception:
@@ -722,9 +741,8 @@ def check_remote_segment(seg_text):
     if is_win_root_wipe(seg_text):
         hits.append("Windows drive-root wipe over ssh: " + seg_text.strip()[:120])
     if WIN_MCP_ACTIVE == "fleet":
-        atom = GUI_HAZARD_RE.search(seg_text)
-        if (atom and _first_word(seg_text) not in LINUX_TEXT_TOOLS
-                and not SCHTASKS_BRIDGE_RE.search(seg_text)):
+        atom = _fleet_probe(seg_text)
+        if atom and not SCHTASKS_BRIDGE_RE.search(seg_text):
             hits.append(
                 "GUI-session-dependent command over ssh in a fleet MCP "
                 "project (" + atom.group(0) + "): " + seg_text.strip()[:120]
@@ -813,9 +831,6 @@ if [ "$RC" -eq 2 ]; then
             echo "  bridge for a genuine GUI launch) — never an ssh probe." >&2
             echo "" >&2
             ;;
-        # matches the FIXED phrase every secret-read/env-dump hit shares
-        # (#373) — never a bare "leaks" substring a decoy comment could
-        # coincidentally embed.
         *"GUI-session-dependent command over ssh in a fleet MCP project"*)
             echo "  Two-context rule (Windows, #1423): session 0 (an ssh shell" >&2
             echo "  on Windows) cannot see a session-1 desktop window, so this" >&2
@@ -823,6 +838,9 @@ if [ "$RC" -eq 2 ]; then
             echo "  (MachineTools / Call on that machine) instead of ssh." >&2
             echo "" >&2
             ;;
+        # matches the FIXED phrase every secret-read/env-dump hit shares
+        # (#373) — never a bare "leaks" substring a decoy comment could
+        # coincidentally embed.
         *"leaks into the transcript"*)
             echo "  Secret-bearing read over ssh (#373): a Bash tool call's" >&2
             echo "  stdout is captured VERBATIM into the session transcript —" >&2
