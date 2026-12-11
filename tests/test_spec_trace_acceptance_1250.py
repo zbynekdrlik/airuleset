@@ -208,13 +208,15 @@ class AcceptanceShape(unittest.TestCase):
 
     def test_ascii_spelling_counts(self):
         self.assertTrue(spec.is_acceptance_question(
-            "Navrh spravy klientovi na akceptaciu #12:\n\n> sedi to?\n"))
+            "Navrh spravy klientovi na akceptaciu #12:\n\n> sedi to?\n> ZbynekAI 3\n"))
 
     def test_other_client_phrasings_count(self):
         self.assertTrue(spec.is_acceptance_question(
-            "Text klientovi k #10015:\n\n> Prosím overte, či vám to vyhovuje.\n"))
+            "Text klientovi k #10015:\n\n> Prosím overte, či vám to vyhovuje.\n"
+            "> ZbynekAI 1\n"))
         self.assertTrue(spec.is_acceptance_question(
-            "Správa klientovi k #10015:\n\n> Nech potvrdí, či to funguje.\n"))
+            "Správa klientovi k #10015:\n\n> Nech potvrdí, či to funguje.\n"
+            "> — ZbynekAI 1\n"))
 
     def test_owner_questions_without_a_client_draft_are_not(self):
         for text in ("je to akceptovateľné riešenie, alebo to sprav inak? #1250",
@@ -227,6 +229,60 @@ class AcceptanceShape(unittest.TestCase):
         block = ("akceptácia #4242, PR #77, PR: #1234, PRs #14, pull #78, `#4321`, "
                  "zbynekdrlik/odoo-erp#9249, https://x/y#55, #4243, #4244, #4245")
         self.assertEqual([4242, 4243, 4244], spec.acceptance_refs(block))
+
+
+class ReviewRound2(unittest.TestCase):
+    """Round-2 review: the RFR matcher is odoo-erp's readiness matcher, the
+    pointer follow reads every id, nested lists keep their depth, the block
+    scan is linear in the number of block starts, the acceptance shape needs
+    our own signed draft."""
+
+    def test_phrase_form_handoff_is_an_rfr(self):
+        newer = TRACE_PASS.replace("READY-FOR-REVIEW: #4242 — offer by mail",
+                                   "Fixed the mail path.") + \
+            "\nReady for gatekeeper cross-fork review.\n"
+        v = spec.trace_verdict([_c(TRACE_FAIL, "2027-05-01T00:00:00Z", 1),
+                                _c(newer, "2027-07-01T00:00:00Z", 2)])
+        self.assertEqual(("ok", 2), (v[0], v.comment_id))
+
+    def test_quoted_marker_and_gatekeeper_comments_are_not_rfrs(self):
+        quoted = "> READY-FOR-REVIEW: x\n\nPrevzaté, pozriem."
+        gk = "**GATEKEEPER review**\nREADY-FOR-REVIEW seen"
+        v = spec.trace_verdict([_c(TRACE_PASS, "2027-05-01T00:00:00Z", 1),
+                                _c(quoted, "2027-07-01T00:00:00Z", 2),
+                                _c(gk, "2027-08-01T00:00:00Z", 3)])
+        self.assertEqual(("ok", 1), (v[0], v.comment_id))
+
+    def test_pointer_follow_reads_every_id(self):
+        ptr = ("READY-FOR-REVIEW: follow-up\n\nSpec-trace: n/a — verdikt "
+               "issuecomment-99, trace v RFR issuecomment-11\n")
+        v = spec.trace_verdict([_c(TRACE_FAIL, "2027-05-01T00:00:00Z", 11),
+                                _c(ptr, "2027-07-01T00:00:00Z", 12)])
+        self.assertEqual("fail-row", v[0])
+
+    def test_nested_list_keeps_its_depth(self):
+        body = ("  - Spec-trace: summary\n    - detail\n"
+                "    | požiadavka | výsledok | dôkaz |\n    |---|---|---|\n"
+                "    | a | FAIL | x |\n")
+        self.assertEqual(("rows", ["FAIL"]), spec.spec_trace_rows(body))
+
+    def test_many_block_starts_parse_in_linear_time(self):
+        t0 = time.monotonic()
+        spec.spec_trace_rows(" Spec-trace: x\n" * 5000)
+        self.assertLess(time.monotonic() - t0, 1.0)
+
+    def test_quotes_without_our_signature_are_not_acceptance(self):
+        for text in (
+                "klientka napísala:\n> Prosím ešte pridať stĺpec.\n"
+                "Potvrdíš, že to otvorím ako nový ticket? #9393",
+                "ty si napísal:\n> sprav to takto\nPotvrdzuješ variant A pre #1250?",
+                "klient píše:\n> Toto nevyhovuje.\n#9393 — opraviť?",
+                "```\n> /tmp/x\n```\npotvrdenie #12"):
+            with self.subTest(text=text[:30]):
+                self.assertFalse(spec.is_acceptance_question(text))
+
+    def test_slash_joined_refs(self):
+        self.assertEqual([9393, 9392], spec.acceptance_refs("akceptácia #9393/#9392"))
 
 
 class Runner(unittest.TestCase):
@@ -385,6 +441,14 @@ class HookWiring(unittest.TestCase):
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertLess(took, 4.5)
         self.assertIn("#4242 verdict=unreadable", self._log())
+        self.assertIn("timed out", self._log())
+
+    def test_accented_potvrd_reaches_the_check(self):
+        msg = ("Správa klientovi k #4242:\n\n> Dobrý deň, výkaz je hotový.\n"
+               "> ZbynekAI 3\n\n**Otázka — projekt odoo-erp:** poslať?\n\n"
+               "- Áno\n- Nie\n\n❓ NEEDS YOU: Potvrď odoslanie?")
+        self._run(msg, [_c(TRACE_PASS, "2099-01-01T00:00:00Z")])
+        self.assertIn("#4242 verdict=ok", self._log())
 
     def test_design_question_writes_no_decision(self):
         r = self._run(DESIGN_MSG, [])
@@ -411,7 +475,8 @@ class Doctrine(unittest.TestCase):
 
     def test_no_trace_or_fail_row_means_no_question(self):
         b = self._bullet()
-        self.assertIn("Bez trace alebo s `FAIL` riadkom ŽIADNA akceptačná otázka", b)
+        self.assertIn("Bez trace v poslednom RFR či s `FAIL` riadkom ŽIADNA "
+                      "akceptačná otázka", b)
         self.assertIn("gates/spec.py", b)
         self.assertIn("WARN", b)
 
