@@ -21,10 +21,12 @@ class TestDsyncAccount(unittest.TestCase):
     def test_the_drop_port_is_its_own(self):
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "dsync")], 8901)
 
-    def test_only_dstack_and_airuleset_reach_it(self):
+    def test_only_dstack_airuleset_and_dasio_reach_it(self):
+        # dasio added by the owner 11.12.2026 (alex-nb PTP investigation)
         hosts = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))["hosts"]
         pairs = [sorted(p) for p in hosts["dev1"]["links"] if "dsync" in p]
-        self.assertEqual(sorted(pairs), [["airuleset", "dsync"], ["dstack", "dsync"]])
+        self.assertEqual(sorted(pairs),
+                         [["airuleset", "dsync"], ["dasio", "dsync"], ["dstack", "dsync"]])
         self.assertIn("through dstack", hosts["dev1"]["topics"]["dstack|dsync"])
 
     def test_intercom_reaches_camera_box_dstack_and_airuleset(self):
