@@ -67,10 +67,38 @@ class TestPytestRuns(unittest.TestCase):
         self.assertEqual(self.candidates(), [str(g)])
 
     def test_symlink_child_is_never_a_candidate(self):
-        outside = self.tmp / "elsewhere"
-        outside.mkdir()
+        outside = _run(self.tmp, "elsewhere", 3, self.now)
         os.symlink(str(outside), str(self.root / "pytest-9"))
         self.assertEqual(self.candidates(), [])
+
+    def test_run_with_a_live_lock_pid_is_kept(self):
+        # review: an older overlapping session is not the pytest-current target
+        live = _run(self.root, "pytest-10", 3, self.now)
+        (live / ".lock").write_text(str(os.getpid()))
+        dead = _run(self.root, "pytest-11", 3, self.now)
+        (dead / ".lock").write_text("999999999")
+        self.assertEqual(self.candidates(), [str(dead)])
+
+    def test_foreign_root_is_not_expanded(self):
+        _run(self.root, "pytest-10", 3, self.now)
+        rows = dg.discover_stale_tmp_test_dirs(tmp_dir=str(self.tmp), now=self.now,
+                                               min_age_days=1, uid=os.getuid() + 1)
+        self.assertEqual([r for r in rows if r.get("reason") is None], [])
+
+    def test_unreadable_root_keeps_the_other_prefixes(self):
+        # review: an error in one root must not drop the whole rung
+        from unittest import mock
+        _run(self.root, "pytest-10", 3, self.now)
+        jest = _run(self.tmp, "jest_old", 3, self.now)
+        real = Path.iterdir
+
+        def boom(p):
+            if p == self.root:
+                raise PermissionError(13, "denied")
+            return real(p)
+        with mock.patch.object(Path, "iterdir", boom):
+            cands = self.candidates()
+        self.assertEqual(cands, [str(jest)])
 
     def test_fresh_run_reads_too_recent(self):
         fresh = _run(self.root, "pytest-11", 0, self.now)
