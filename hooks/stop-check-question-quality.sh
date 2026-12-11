@@ -460,11 +460,11 @@ fi
 # ~/.claude/spec-trace-gate.log and prints nothing while its ENFORCE is False
 # (rc 2 + reason only after the flip). It reads the WHOLE message (a client
 # draft may sit above the question head) with the ❓ block in
-# AIRULESET_QQ_BLOCK. The bash pre-screen (a `>` quote line + an ASCII stem,
-# case-insensitive) is a superset of the python check; any error = fail-open.
+# AIRULESET_QQ_BLOCK. The bash pre-screen (a quoted line naming our signature
+# word) is a superset of the python check's own quoted-signature condition;
+# any error = fail-open.
 if [ -n "$BLOCK" ] && [ "$RETRIES" -lt "$MAX_RETRIES" ] \
-        && grep -qE '^[[:space:]]*>' <<<"$MSG" \
-        && grep -qiE 'akcept|acceptance|odovzd|sed|sta|potvrd|vyhovuj' <<<"$MSG"; then
+        && grep -qE '^[[:space:]]*>.*(ZbynekAI|MarekAI)' <<<"$MSG"; then
     _HOOK_DIR_1250="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
     _CWD_1250=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
     TRACE_REASON=$(env AIRULESET_QQ_BLOCK="$BLOCK" \

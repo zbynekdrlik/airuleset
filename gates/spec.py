@@ -416,16 +416,16 @@ def spec_partition_audit_clause(spec_open, missing_count, *, max_chars=700):
 # so no pattern below can backtrack on a long space run (review: the original's
 # `^[ \t]*…[ \t]*` took 20 s on ten 10 k-space lines).
 # --------------------------------------------------------------------------- #
-_TR_FENCE_RE = re.compile(r"^ ?(?:```|~~~)")
+_TR_FENCE_RE = re.compile(r"^[ \t]*(?:```|~~~)")
 _TR_LIST = r"(?:(?:[-*]|\d+[.)]) )?"
 _TR_BLOCK_RE = re.compile(
     r"^" + _TR_LIST + r"(#{1,6})? ?\**Spec-trace(?![\w-])"
     r"(?: ?\([^)\n]*\))?\** ?(:)?\** ?(.*)$", re.IGNORECASE)
 _TR_SOURCES_RE = re.compile(
-    r"^" + _TR_LIST + r"\**(?:Zdroje|Zdroj|Sources|Source)\** ?:", re.IGNORECASE)
-_TR_ITEM_RE = re.compile(r"^( ?)(?:[-*]|\d+[.)]) ")
+    r"^[ \t]*" + _TR_LIST + r"\**(?:Zdroje|Zdroj|Sources|Source)\** ?:", re.IGNORECASE)
+_TR_ITEM_RE = re.compile(r"^([ \t]*)(?:[-*]|\d+[.)]) ")
 _TR_FIELD_RE = re.compile(r"^\**[A-Za-z][\w-]*\** ?:(?!//)")
-_TR_HEADING_RE = re.compile(r"^ ?#{1,6} ")
+_TR_HEADING_RE = re.compile(r"^[ \t]*#{1,6} ")
 _TR_NA_RE = re.compile(
     r"^[`*]*(?:n/a|n\.a\.|(?-i:NA))[`*]*(?![\w/]) ?(?:[-—–:] ?)?(.*)$",
     re.IGNORECASE)
@@ -442,14 +442,17 @@ _TR_RESULT_WHOLE_RE = re.compile(
 _TR_TICKET_RE = re.compile(r"(?<![\w/&])#\d+\b")
 _TR_CROSS_REF_RE = re.compile(r"(?<![\w./-])[\w.-]+/[\w.-]+#\d+\b")
 _TR_MIN_REASON = 10
+_TR_MAX_BODY = 400    # lines one block may span (bounds the scan)
 _TR_WS_RE = re.compile(r"[ \t]+")
 
 
 def _trace_lines(text):
-    """Lines outside ``` / ~~~ fences, each with its space/tab runs collapsed."""
+    """Lines outside ``` / ~~~ fences: the raw leading indent kept (list
+    nesting depth), every later space/tab run collapsed to one space."""
     fence = False
     for raw in (text or "").splitlines():
-        line = _TR_WS_RE.sub(" ", raw)
+        body = raw.lstrip(" \t")
+        line = raw[:len(raw) - len(body)] + _TR_WS_RE.sub(" ", body)
         if _TR_FENCE_RE.match(line):
             fence = not fence
             continue
@@ -482,18 +485,20 @@ def _trace_block(text):
     """`(inline, body_lines)` of the block odoo-erp's check picks (the first n/a
     or table-bearing one, else the first), or None."""
     lines = list(_trace_lines(text))
-    blocks = []
+    starts = {}
     for i, line in enumerate(lines):
-        if "spec-trace" not in line.lower():
-            continue
-        m = _TR_BLOCK_RE.match(line.lstrip())
-        if not m or not (m.group(1) or m.group(2)):
-            continue
+        if "spec-trace" in line.lower():
+            m = _TR_BLOCK_RE.match(line.lstrip())
+            if m and (m.group(1) or m.group(2)):
+                starts[i] = m
+    blocks = []
+    for i, m in starts.items():
+        line = lines[i]
         item = None if m.group(1) else _TR_ITEM_RE.match(line)
         body = []
-        for j in range(i + 1, len(lines)):
+        for j in range(i + 1, min(len(lines), i + 1 + _TR_MAX_BODY)):
             nxt = lines[j]
-            if _TR_HEADING_RE.match(nxt):
+            if _TR_HEADING_RE.match(nxt) or j in starts:
                 break
             if item is not None:
                 sib = _TR_ITEM_RE.match(nxt)
@@ -584,13 +589,24 @@ def _iso_epoch(value):
         return None
 
 
-_RFR_HEAD_RE = re.compile(r"^\W*READY-FOR-REVIEW\b")
+# odoo-erp `scripts/handoff_gate/readiness_marker.py::is_readiness_comment`,
+# verbatim rules (case-sensitive; a `> READY-FOR-REVIEW` quote is no hand-off).
+_READY_MARKER_RE = re.compile(
+    r"(?m)^[ \t\v\f\r]*([#*_-]+[ \t\v\f\r]*)?READY-FOR-REVIEW")
+_READY_PHRASE_RE = re.compile(
+    r"(?m)Ready for gatekeeper cross-fork review[.!]?[ \t\v\f\r]*$")
+_GK_FIRST_LINE_RE = re.compile(r"^[ \t\v\f\r]*\*\*GATEKEEPER(?:[^-]|$)")
+_GK_ACTION_FIRST_LINE_RE = re.compile(
+    r"^[ \t\v\f\r]*([#*_-]+[ \t\v\f\r]*)?GATEKEEPER-ACTION:")
 _POINTER_RE = re.compile(r"issuecomment-(\d+)")
 
 
 def _is_rfr(body):
-    first = next((ln for ln in (body or "").splitlines() if ln.strip()), "")
-    return bool(_RFR_HEAD_RE.match(first))
+    body = (body or "").replace("\r\n", "\n")
+    first = body.split("\n", 1)[0]
+    if _GK_FIRST_LINE_RE.match(first) or _GK_ACTION_FIRST_LINE_RE.match(first):
+        return False
+    return bool(_READY_MARKER_RE.search(body) or _READY_PHRASE_RE.search(body))
 
 
 def _judge(parsed):
@@ -627,9 +643,9 @@ def trace_verdict(comments):
     parsed = spec_trace_rows(newest.get("body"))
     cid = newest.get("id")
     if parsed and parsed[0] == "na":
-        ptr = _POINTER_RE.search(parsed[1])
-        target = next((c for _ts, c in rfrs
-                       if ptr and str(c.get("id")) == ptr.group(1)), None)
+        ids = _POINTER_RE.findall(parsed[1])
+        target = next((c for i in ids for _ts, c in rfrs
+                       if str(c.get("id")) == i), None)
         if target is not None and target is not newest:
             followed = spec_trace_rows(target.get("body"))
             if followed is not None:
@@ -658,22 +674,24 @@ def _fold(text):
     return "".join(ch for ch in t if not unicodedata.combining(ch)).casefold()
 
 
-# An acceptance word (diacritics folded) AND a `>`-quoted client draft line in
-# the message: the owner's approval question for a client acceptance text
-# always quotes that text inline (handover-compose.md, Check 8 / #977).
+# An acceptance word (diacritics folded) AND our own SIGNED draft quoted in the
+# message: the owner's approval question for a client acceptance text quotes
+# that text inline (#977) and every client message ends with the stream
+# signature (#598/#641), which an incoming client quote never carries.
 _ACCEPT_RE = re.compile(
     r"akceptac|akceptova[tť]\b|akceptuj|needs-acceptance|odovzdavac"
     r"|\bsedi\s+to\b|staci\s*👍|\bpotvrd|vyhovuj")
-_QUOTED_LINE_RE = re.compile(r"(?m)^[ \t]*>[ \t]*\S")
+_QUOTED_SIG_RE = re.compile(
+    r"(?m)^[ \t]*>[ \t]*(?:[-–—][ \t]*)?[*_]*(?:ZbynekAI|MarekAI)\b")
 _BACKTICK_RE = re.compile(r"`[^`\n]*`")
-_REF_RE = re.compile(r"(?<![\w/&#])#(\d{2,6})\b")
+_REF_RE = re.compile(r"(?<![\w&#])#(\d{2,6})\b")
 _NOT_TICKET_WORD_RE = re.compile(r"(?i)\b(?:pr|prs|pull|request|pulls)\W{0,3}$")
 
 
 def is_acceptance_question(text):
-    """True when the message carries a `>`-quoted client draft and an
-    acceptance word (diacritics folded)."""
-    return bool(_QUOTED_LINE_RE.search(text or "")
+    """True when the message quotes our signed client draft (`> ZbynekAI N`)
+    and carries an acceptance word (diacritics folded)."""
+    return bool(_QUOTED_SIG_RE.search(text or "")
                 and _ACCEPT_RE.search(_fold(text)))
 
 

@@ -196,7 +196,7 @@ THIS file is the COMPOSE — what a message must contain.
   secret show #879) alebo `ops-wait` (W), blok pomenuje položku (#755 platí).
 - **Akceptačná otázka ide po riadkoch `Spec-trace:` ticketu (#1250).**
   Každá požiadavka slovami klienta + čo kliknúť; `OUT #N` = zatiaľ nedodané,
-  povedz to. Bez trace alebo s `FAIL` riadkom ŽIADNA akceptačná otázka
+  povedz. Bez trace v poslednom RFR či s `FAIL` riadkom ŽIADNA akceptačná otázka
   (WARN gate `gates/spec.py`).
 - **Rozhodnutia epicu (#1396):** odovzdávka `Part of #E` menuje splnené
   rozhodnutia epicu (`airuleset.py decisions`); nesplnené povie rovno.

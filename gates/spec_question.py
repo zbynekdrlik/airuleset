@@ -91,8 +91,10 @@ def _read_comments(number, slug, cwd, runner, timeout):
          "--paginate", "-q", ".[] | {id: .id, body: .body, created_at: .created_at}"],
         cwd, timeout, env, runner)
     if rc != 0:
+        if "timed out" in (err or ""):
+            return None, "gh rc=%d timed out after %.1f s" % (rc, timeout)
         tail = [ln for ln in (err or "").splitlines() if ln.strip()]
-        return None, "gh rc=%d %s" % (rc, (tail[-1] if tail else "")[:120])
+        return None, "gh rc=%d %s" % (rc, (tail[-1] if tail else "")[-120:])
     rows = []
     for line in out.splitlines():
         try:
