@@ -77,6 +77,8 @@ class TestPytestRuns(unittest.TestCase):
         (live / ".lock").write_text(str(os.getpid()))
         dead = _run(self.root, "pytest-11", 3, self.now)
         (dead / ".lock").write_text("999999999")
+        for f in (live / ".lock", dead / ".lock"):
+            os.utime(f, (self.now - 3 * DAY, self.now - 3 * DAY))
         self.assertEqual(self.candidates(), [str(dead)])
 
     def test_foreign_root_is_not_expanded(self):
