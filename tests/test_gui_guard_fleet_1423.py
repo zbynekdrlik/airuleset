@@ -112,6 +112,34 @@ class TestFleetGuard(unittest.TestCase):
         os.mkfifo(os.path.join(self.proj, ".mcp.json"))
         self.assertEqual(self.run_hook("echo hi").returncode, 0)
 
+    # --- review round 2: judge the remote command word, not a signal anywhere ----
+
+    def test_fleet_blocks_powershell_alias_and_static_member_probes(self):
+        self._fleet()
+        for cmd in ('ssh win "(gps obs64).MainWindowTitle"',
+                    'ssh win "(ps obs64).MainWindowTitle"',
+                    "ssh win \"[System.Diagnostics.Process]::GetProcessesByName('o')[0].MainWindowTitle\"",
+                    'ssh win "[W]::EnumWindows($cb,0)"'):
+            self.assertEqual(self.run_hook(cmd).returncode, 2, cmd)
+
+    def test_fleet_allows_linux_text_tools_whatever_the_path_says(self):
+        self._fleet()
+        for cmd in ('ssh dev2 "grep -rn Start-Process ~/devel/x/src"',
+                    'ssh dev2 "grep -rn MainWindowTitle ~/devel/x/powershell/"',
+                    'ssh dev2 "cat ~/devel/x/scripts/pwsh/mainwindow.ps1"',
+                    'ssh dev2 "git -C ~/x log --grep=MainWindowTitle -- scripts/powershell"'):
+            self.assertEqual(self.run_hook(cmd).returncode, 0, cmd)
+
+    def test_fleet_allows_the_schtasks_interactive_bridge(self):
+        self._fleet()
+        cmd = 'ssh win "schtasks /run /tn probe /it; Start-Process obs64"'
+        self.assertEqual(self.run_hook(cmd).returncode, 0)
+
+    def test_an_unrelated_server_name_never_gates(self):
+        self._link(self._write(os.path.join(self.cfgdir, "proj.mcp.json"),
+                               {"mcpServers": {"github": {"command": "x"}}}))
+        self.assertEqual(self.run_hook('ssh win "powershell (gps o).MainWindowTitle"').returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
