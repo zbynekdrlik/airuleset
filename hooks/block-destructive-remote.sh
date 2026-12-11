@@ -249,6 +249,7 @@ import json
 import os
 import re
 import shlex
+import stat
 import sys
 
 cmd = sys.argv[1]
@@ -266,8 +267,25 @@ WIN_MCP_SERVER_RE = re.compile(r"(?i)^win-")
 MCP_JSON_MAX_BYTES = 65536  # a real .mcp.json is tiny; this only bounds a hostile/huge one
 
 
+def _mcp_config_path(path):
+    """#1423: since fleet_only (6.12.2026) every project's `.mcp.json` is a symlink
+    into `~/.claude/mcp-configs/` holding only `fleet`. Follow a symlink ONLY to a
+    regular file in that managed dir; any other symlink stays refused (O_NOFOLLOW
+    below), so the #249 /dev/zero hang cannot come back."""
+    if not os.path.islink(path):
+        return path
+    try:
+        real = os.path.realpath(path)
+        managed = os.path.realpath(os.path.expanduser("~/.claude/mcp-configs"))
+        if os.path.dirname(real) == managed and stat.S_ISREG(os.stat(real).st_mode):
+            return real
+    except Exception:
+        pass
+    return path
+
+
 def _win_mcp_active(cwd):
-    """True iff <cwd>/.mcp.json declares >=1 `win-*` mcpServers entry.
+    """True iff <cwd>/.mcp.json declares a `win-*` or the `fleet` mcpServers entry.
 
     Best-effort, project-scoped ONLY (never a blanket ssh ban) — a missing
     or malformed .mcp.json (or one with no win-* key) means "not gated",
@@ -284,11 +302,11 @@ def _win_mcp_active(cwd):
     every single Bash command in that cwd, not just an ssh one — a boxes
     hosting foreign uids by design makes a planted/hostile `.mcp.json`
     realistic, not hypothetical. O_NOFOLLOW refuses the symlink outright
-    (a legitimate symlinked config just reads as "not gated" — same fail
+    (a symlink outside ~/.claude/mcp-configs reads as "not gated" — same fail
     direction as any other unreadable file); the bounded os.read() closes
     the slower sibling case (a genuinely huge REGULAR file) the same way.
     """
-    path = os.path.join(cwd, ".mcp.json")
+    path = _mcp_config_path(os.path.join(cwd, ".mcp.json"))
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except Exception:
@@ -310,7 +328,8 @@ def _win_mcp_active(cwd):
     servers = cfg.get("mcpServers")
     if not isinstance(servers, dict):
         return False
-    return any(WIN_MCP_SERVER_RE.match(str(name)) for name in servers)
+    return any(WIN_MCP_SERVER_RE.match(str(name)) or str(name).lower() == "fleet"
+               for name in servers)
 
 
 WIN_MCP_ACTIVE = _win_mcp_active(sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else os.getcwd())
