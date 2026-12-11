@@ -464,14 +464,20 @@ fi
 # message (a client draft may sit above the question head), the ❓ block in
 # AIRULESET_QQ_BLOCK. The pre-screen (a quoted line naming our signature word)
 # is a superset of the python check's quoted-signature condition.
-if [ -n "$BLOCK" ] && grep -qE '^[[:space:]]*>.*(ZbynekAI|MarekAI)' <<<"$MSG" \
-        && command -v setsid >/dev/null 2>&1; then
-    _HOOK_DIR_1250="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
-    _CWD_1250=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
-    ( env AIRULESET_QQ_BLOCK="$BLOCK" \
-        PYTHONPATH="$(dirname "$_HOOK_DIR_1250")${PYTHONPATH:+:$PYTHONPATH}" \
-        setsid python3 -P -m gates.spec_question --acceptance --cwd "$_CWD_1250" \
-        --sid "$SID" <<<"$MSG" >/dev/null 2>&1 & ) || true
+if [ -n "$BLOCK" ] && grep -qE '^[[:space:]]*>.*(ZbynekAI|MarekAI)' <<<"$MSG"; then
+    if command -v setsid >/dev/null 2>&1; then
+        _HOOK_DIR_1250="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+        _CWD_1250=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
+        ( env AIRULESET_QQ_BLOCK="$BLOCK" \
+            PYTHONPATH="$(dirname "$_HOOK_DIR_1250")${PYTHONPATH:+:$PYTHONPATH}" \
+            setsid python3 -P -m gates.spec_question --acceptance --cwd "$_CWD_1250" \
+            --sid "$SID" <<<"$MSG" >/dev/null 2>&1 & ) || true
+    else
+        # never a silent skip: the soak counts must show the box that cannot run it
+        { mkdir -p "$HOME/.claude" && printf '%s sid=%s #- verdict=skipped mode=warn no setsid\n' \
+            "$(date -Iseconds 2>/dev/null || echo '?')" "$SID" >>"$HOME/.claude/spec-trace-gate.log"; } \
+            2>/dev/null || true
+    fi
 fi
 
 # --- #1006 / #1177 (montalu 2026-09-12, montalu4 2026-09-29): ONE ❓ approval

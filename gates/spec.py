@@ -511,7 +511,7 @@ def _trace_block(text):
     for i in range(n):
         if "spec-trace" not in lines[i].lower():
             continue
-        m = _TR_BLOCK_RE.match(lines[i].lstrip())
+        m = _TR_BLOCK_RE.match(lines[i].lstrip(" \t"))
         if not m or not (m.group(1) or m.group(2)):
             continue
         stop = term[i + 1]
@@ -522,9 +522,11 @@ def _trace_block(text):
                 budget -= 1
                 sib = _TR_ITEM_RE.match(lines[j])
                 if not lines[j].strip() or (sib and len(sib.group(1)) <= len(item.group(1))):
+                    stop = j
                     break
                 j += 1
-            stop = j
+            # a spent budget keeps the non-list end (the body only grows, so a
+            # later table is never hidden; only pathological nesting gets here)
         inline = m.group(3).strip()
         if _TR_NA_RE.match(inline) or pipe[i + 1] < stop:
             return inline, lines[i + 1:stop]
@@ -555,8 +557,9 @@ def _row_result(cells, col):
 
 
 def _trace_results(lines):
-    """PASS/FAIL/OUT per data row of every table in `lines`, each table read
-    with its own (first) header."""
+    """PASS/FAIL/OUT per data row of every table in `lines`. As odoo-erp `_rows`
+    does, the result column is the first header cell (of any header row of the
+    table) naming it, applied to every data row of that table."""
     results = []
     tables, cur = [], []
     for ln in lines:
@@ -568,17 +571,18 @@ def _trace_results(lines):
     if cur:
         tables.append(cur)
     for table in tables:
-        col, seen_header = None, False
+        col, data = None, []
         for i, row in enumerate(table):
             if _TR_SEP_RE.match(row):
                 continue
             cells = _cells(row)
             if i + 1 < len(table) and _TR_SEP_RE.match(table[i + 1]):
-                if not seen_header:
+                if col is None:
                     col = next((j for j, c in enumerate(cells)
                                 if _TR_RESULT_HDR_RE.match(c)), None)
-                    seen_header = True
                 continue
+            data.append(cells)
+        for cells in data:
             res = _row_result(cells, col)
             if res:
                 results.append(res)
