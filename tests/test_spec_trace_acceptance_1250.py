@@ -395,7 +395,7 @@ class ReviewRound4(unittest.TestCase):
         self.assertEqual(("rows", ["FAIL", "PASS"]), spec.spec_trace_rows(a))
         b = ("Spec-trace:\n| Požiadavka | Dôkaz |\n|---|---|\n| a | fail |\n| b | PASS |\n"
              "| q | Výsledok |\n|---|---|\n")
-        self.assertEqual(("rows", ["FAIL"]), spec.spec_trace_rows(b))
+        self.assertEqual(("rows", ["FAIL", "PASS"]), spec.spec_trace_rows(b))
 
     def test_line_start_word_without_colon_is_prose(self):
         self.assertIsNone(spec.spec_trace_rows("Spec-trace is coming later\n| R1 | x | PASS |"))
