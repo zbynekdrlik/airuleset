@@ -143,7 +143,7 @@ def _dir_stats(path):
     under `path`, via one bounded `os.walk`. `os.lstat` (never `stat`) on
     each entry so a symlinked file inside the tree reports the LINK's own
     metadata rather than following it out -- pairs with `os.walk`'s own
-    default `followlinks=False` for directories."""
+    default `followlinks=False` for directories. Sparse files count allocated bytes (#1472)."""
     total = 0
     newest = None
     for dirpath, dirnames, filenames in os.walk(path, topdown=True, onerror=lambda e: None):
@@ -153,7 +153,7 @@ def _dir_stats(path):
                 st = os.lstat(fp)
             except OSError:
                 continue
-            total += st.st_size
+            total += min(st.st_size, st.st_blocks * 512)
             if newest is None or st.st_mtime > newest:
                 newest = st.st_mtime
     return total, newest
