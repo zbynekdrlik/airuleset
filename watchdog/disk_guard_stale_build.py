@@ -356,6 +356,16 @@ def plan_idle_incremental(home, now, level, norm_action):
                  "reason": "build-incremental discovery error: %r" % e}]
 
 
+def pytest_lock_live(run):
+    """#1472: pytest writes its pid into ``<run>/.lock`` and removes it on exit, so
+    an overlapping older session (not the ``pytest-current`` target) stays."""
+    try:
+        pid = int((run / ".lock").read_text().strip())
+        return pid > 0 and os.path.exists("/proc/%d" % pid)
+    except (OSError, ValueError):
+        return False
+
+
 def keep_live_tmp_test(rows):
     """A test-runner dir with an old newest file can still belong to a running process."""
     if any(r.get("path") and r.get("reason") is None for r in rows):

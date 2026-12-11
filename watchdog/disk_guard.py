@@ -1749,10 +1749,16 @@ def _tmp_test_entries(d, uid):
                 or not entry.is_dir() or os.lstat(str(entry)).st_uid != uid:
             yield entry
             continue
-        cur = entry / "pytest-current"
-        keep = os.path.realpath(str(cur)) if cur.is_symlink() else None
-        yield from (c for c in entry.iterdir() if c.name != "pytest-current"
-                    and os.path.realpath(str(c)) != keep)
+        try:   # one unreadable or vanished root never drops the other entries
+            cur = entry / "pytest-current"
+            keep = os.path.realpath(str(cur)) if cur.is_symlink() else None
+            runs = [c for c in entry.iterdir() if c.name != "pytest-current"
+                    and os.path.realpath(str(c)) != keep]
+        except OSError as e:
+            _dbg("tmp-test: %s kept: %r" % (entry, e))
+            continue
+        yield from (c for c in runs if not _dsb.pytest_lock_live(c))
+
 
 
 def discover_stale_tmp_test_dirs(tmp_dir="/tmp", now=None,
@@ -1782,7 +1788,6 @@ def discover_stale_tmp_test_dirs(tmp_dir="/tmp", now=None,
         return out
     try:
         for entry in _tmp_test_entries(d, uid):
-            name = entry.name
             if not entry.is_dir() or entry.is_symlink():
                 continue
             try:

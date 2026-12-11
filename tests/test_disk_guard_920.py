@@ -47,8 +47,7 @@ class TestDiscoverStaleTmpTestDirs:
         assert any("jest_abc123" in r["path"] for r in candidates)
 
     def test_finds_old_pytest_dir(self, tmp_path):
-        # #1472: a run dir inside pytest-of-<user> is the candidate, not the root
-        run = tmp_path / "pytest-of-user" / "pytest-7"
+        run = tmp_path / "pytest-of-user" / "pytest-7"   # #1472: the run, not the root
         run.mkdir(parents=True)
         os.utime(run, (0, time.time() - 2 * 86400))
         rows = dg.discover_stale_tmp_test_dirs(
