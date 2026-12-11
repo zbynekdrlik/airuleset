@@ -69,9 +69,12 @@ set -euo pipefail
 #     project naming its server `windows-obs` (off the `win-*`/`mcp__win-*`
 #     ecosystem convention every real project uses) is not gated.
 #   - A quote-spliced atom (`'Main'"'"'WindowTitle'`) or one hidden behind
-#     `bash -c "..."` indirection is invisible — the argv parser doesn't
+#     `bash -c "..."` indirection (fleet path: recursed up to 2 levels) is invisible — the argv parser doesn't
 #     reassemble splices or recurse into a nested shell, same limitation
 #     already stated above for the destructive-verb checks.
+#   - fleet path (#1423): a Linux text-tool command word (cat/ls/sort/diff are
+#     also PowerShell aliases) exempts its whole sub-command, including a
+#     `$(...)`, `find -exec` or `awk system()` run from inside its arguments.
 #   - `Start-Process` still matches a trailing-hyphen SUBSTRING (e.g.
 #     `start-process-manager`); a leading `-`/word char (`--start-process`)
 #     no longer matches (#1423 review). Implausible over ssh to Windows.
@@ -272,10 +275,34 @@ WIN_MCP_SERVER_RE = re.compile(r"(?i)^win-")
 LINUX_TEXT_TOOLS = frozenset((
     "grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "more", "head", "tail",
     "sed", "awk", "git", "find", "ls", "diff", "wc", "sort", "cut", "file",
-    "stat", "strings", "vi", "vim", "nano"))
+    "stat", "strings", "vi", "vim", "nano", "xargs", "nl", "zgrep"))
 
 
-SHELL_C_FLAGS = ("-c", "-lc", "-ic", "-lic")
+SHELL_C_RE = re.compile(r"^-[a-z]*c[a-z]*$")
+SUDO_VALUE_OPTS = {"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U"}
+
+
+def strip_runners(tk):
+    """#1423 review: drop wrapper commands that run the real one — `timeout
+    [opts] DUR`, `nohup`, `nice -n N`, `stdbuf -oL`, `sudo -u X` — plus every
+    prefix strip_prefix drops (env/time/ionice/VAR=)."""
+    while True:
+        if not tk:
+            return tk
+        head, i = tk[0].rsplit("/", 1)[-1], 1
+        if head in ("env", "time", "ionice") or ASSIGN_RE.match(tk[0]):
+            pass
+        elif head == "sudo":
+            while i < len(tk) and tk[i].startswith("-") and tk[i] != "--":
+                i += 2 if tk[i] in SUDO_VALUE_OPTS else 1
+            i += i < len(tk) and tk[i] == "--"
+        elif head in ("timeout", "nice", "stdbuf"):
+            while i < len(tk) and tk[i].startswith("-"):
+                i += 2 if tk[i] in ("-s", "-k", "-n") else 1
+            i += head == "timeout"   # the duration
+        elif head != "nohup":
+            return tk
+        tk = tk[i:]
 
 
 def _fleet_probe(text, depth=0):
@@ -286,11 +313,11 @@ def _fleet_probe(text, depth=0):
         atom = GUI_HAZARD_RE.search(inner)
         if not atom:
             continue
-        tk = strip_prefix(tokens_of(inner)) or inner.split()
+        tk = strip_runners(tokens_of(inner) or inner.split())
         head = tk[0].rsplit("/", 1)[-1].lower() if tk else ""
-        if head in ("bash", "sh", "zsh") and len(tk) > 2 and tk[1] in SHELL_C_FLAGS \
-                and depth < 2:
-            found = _fleet_probe(" ".join(tk[2:]), depth + 1)
+        flag = next((k for k, w in enumerate(tk[1:3], 1) if SHELL_C_RE.match(w)), 0)
+        if head in ("bash", "sh", "zsh") and flag and len(tk) > flag + 1 and depth < 2:
+            found = _fleet_probe(" ".join(tk[flag + 1:]), depth + 1)
             if found:
                 return found
             continue
@@ -312,7 +339,7 @@ def _mcp_config_path(path):
     try:
         real = os.path.realpath(path)
         managed = os.path.realpath(os.path.expanduser("~/.claude/mcp-configs"))
-        if os.path.dirname(real) == managed and stat.S_ISREG(os.stat(real).st_mode):
+        if os.path.dirname(real) == managed:   # its type is checked after the open
             return real
     except Exception:
         pass
@@ -763,7 +790,7 @@ def check_remote_segment(seg_text):
 
 violations = []
 for seg in split_segments(cmd):
-    tk = strip_prefix(tokens_of(seg))
+    tk = strip_runners(tokens_of(seg))
     if not tk:
         continue
     head = tk[0].rsplit("/", 1)[-1].lower()
