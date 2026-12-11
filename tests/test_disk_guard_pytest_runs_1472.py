@@ -137,5 +137,21 @@ class TestPytestRuns(unittest.TestCase):
         self.assertIn(str(jest), self.candidates())
 
 
+class TestSparseSize(unittest.TestCase):
+    """#1472 live read on dev1: pytest runs hold sparse files, and `_dir_stats` summed
+    `st_size`, so three runs read 17 TB each. A delete frees allocated bytes only."""
+
+    def test_sparse_file_counts_its_allocated_bytes(self):
+        from cli_target_purge import _dir_stats
+        with tempfile.TemporaryDirectory() as t:
+            with open(os.path.join(t, "sparse.img"), "wb") as f:
+                f.truncate(1 << 40)          # 1 TiB apparent, ~0 allocated
+            with open(os.path.join(t, "small.txt"), "w") as f:
+                f.write("x" * 10)
+            total, _ = _dir_stats(t)
+        self.assertLess(total, 1 << 20)
+        self.assertGreaterEqual(total, 10)
+
+
 if __name__ == "__main__":
     unittest.main()
