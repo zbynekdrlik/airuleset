@@ -203,7 +203,9 @@ class TestRunnersReachRemoteChecks(unittest.TestCase):
                     "timeout --signal KILL 10 ssh host reboot", "/usr/bin/ssh host reboot",
                     "sudo -nuroot ssh host reboot", "sudo -Eugit ssh host reboot",
                     "ssh host 'sudo -nuroot cat /srv/.env'", "sudo -T 30 ssh host reboot",
-                    "sshpass -p x /usr/bin/ssh host reboot"):
+                    "sshpass -p x /usr/bin/ssh host reboot",
+                    "timeout --sig KILL 10 ssh host reboot", "ssh host 'sudo --us root reboot'",
+                    "time -p ssh host reboot", "ssh host 'nohup -- reboot'"):
             body = json.dumps({"tool_input": {"command": cmd}, "cwd": d})
             r = subprocess.run(["bash", str(HOOK)], input=body, text=True,
                                capture_output=True, cwd=d, timeout=30, env=env)
