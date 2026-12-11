@@ -182,6 +182,30 @@ class TestFleetGuard(unittest.TestCase):
                     'ssh dev2 "find src -name x | xargs grep -l MainWindowTitle"'):
             self.assertEqual(self.run_hook(cmd).returncode, 0, cmd)
 
+    def test_fleet_judges_the_command_xargs_runs(self):
+        self._fleet()
+        for cmd in ('ssh dev2 "xargs -a list powershell -c (gps obs64).MainWindowTitle"',
+                    'ssh dev2 "cat l | xargs -n 1 powershell -c (gps o).MainWindowTitle"'):
+            self.assertEqual(self.run_hook(cmd).returncode, 2, cmd)
+        ok = 'ssh dev2 "sudo --user app grep -rn MainWindowTitle src"'
+        self.assertEqual(self.run_hook(ok).returncode, 0)
+
+class TestRunnersReachRemoteChecks(unittest.TestCase):
+    """#1423 review round 5: runner wrappers must never hide a host reboot."""
+
+    def test_wrapped_reboots_block(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        env = dict(os.environ, HOME=d)
+        for cmd in ("ssh host sudo -n reboot", 'ssh host "timeout 5 reboot"',
+                    "sudo --user root ssh host reboot", "sudo -Eu root ssh host reboot",
+                    "sudo -- ssh host reboot", "nice -n 5 ssh host reboot",
+                    "timeout --signal KILL 10 ssh host reboot", "/usr/bin/ssh host reboot"):
+            body = json.dumps({"tool_input": {"command": cmd}, "cwd": d})
+            r = subprocess.run(["bash", str(HOOK)], input=body, text=True,
+                               capture_output=True, cwd=d, timeout=30, env=env)
+            self.assertEqual(r.returncode, 2, cmd)
+
 
 if __name__ == "__main__":
     unittest.main()
