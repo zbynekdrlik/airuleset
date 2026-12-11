@@ -142,7 +142,6 @@ class Verdict(unittest.TestCase):
         comments = [_c(TRACE_FAIL, "2027-05-01T00:00:00Z"),
                     _c(TRACE_PASS, "2027-06-01T00:00:00Z")]
         self.assertEqual("ok", spec.trace_verdict(comments, None)[0])
-        comments.reverse()
         comments[0]["created_at"] = "2027-07-01T00:00:00Z"   # the FAIL is newer
         self.assertEqual("fail-row", spec.trace_verdict(comments, None)[0])
 
