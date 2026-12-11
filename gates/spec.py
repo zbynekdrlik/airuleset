@@ -412,44 +412,81 @@ def spec_partition_audit_clause(spec_open, missing_count, *, max_chars=700):
 # current, passing `Spec-trace:` on its ticket. The grammar is odoo-erp's
 # (`scripts/handoff_gate/checks_spec_trace.py`, contract §"Spec-trace (#9249)"),
 # the ROWS half only: the shape notes (sources line, evidence cell) stay that
-# hand-off check's job.
+# hand-off check's job. Every line is whitespace-collapsed before any regex,
+# so no pattern below can backtrack on a long space run (review: the original's
+# `^[ \t]*…[ \t]*` took 20 s on ten 10 k-space lines).
 # --------------------------------------------------------------------------- #
-_TR_FENCE_RE = re.compile(r"^[ \t]*(?:```|~~~)")
-_TR_LIST = r"(?:(?:[-*]|\d+[.)])[ \t]+)?"
+_TR_FENCE_RE = re.compile(r"^ ?(?:```|~~~)")
+_TR_LIST = r"(?:(?:[-*]|\d+[.)]) )?"
 _TR_BLOCK_RE = re.compile(
-    r"^[ \t]*" + _TR_LIST + r"(#{1,6})?[ \t]*\**Spec-trace(?![\w-])"
-    r"(?:[ \t]*\([^)\n]*\))?\**[ \t]*(:)?\**[ \t]*(.*)$", re.IGNORECASE)
+    r"^" + _TR_LIST + r"(#{1,6})? ?\**Spec-trace(?![\w-])"
+    r"(?: ?\([^)\n]*\))?\** ?(:)?\** ?(.*)$", re.IGNORECASE)
 _TR_SOURCES_RE = re.compile(
-    r"^[ \t]*" + _TR_LIST + r"\**(?:Zdroje|Zdroj|Sources|Source)\**[ \t]*:",
-    re.IGNORECASE)
-_TR_ITEM_RE = re.compile(r"^([ \t]*)(?:[-*]|\d+[.)])[ \t]+")
-_TR_FIELD_RE = re.compile(r"^\**[A-Za-z][\w-]*\**[ \t]*:(?!//)")
-_TR_HEADING_RE = re.compile(r"^[ \t]*#{1,6}[ \t]")
+    r"^" + _TR_LIST + r"\**(?:Zdroje|Zdroj|Sources|Source)\** ?:", re.IGNORECASE)
+_TR_ITEM_RE = re.compile(r"^( ?)(?:[-*]|\d+[.)]) ")
+_TR_FIELD_RE = re.compile(r"^\**[A-Za-z][\w-]*\** ?:(?!//)")
+_TR_HEADING_RE = re.compile(r"^ ?#{1,6} ")
 _TR_NA_RE = re.compile(
-    r"^[`*]*(?:n/a|n\.a\.|(?-i:NA))[`*]*(?![\w/])[ \t]*(?:[-—–:][ \t]*)?(.*)$",
+    r"^[`*]*(?:n/a|n\.a\.|(?-i:NA))[`*]*(?![\w/]) ?(?:[-—–:] ?)?(.*)$",
     re.IGNORECASE)
-_TR_SEP_RE = re.compile(r"^[ \t|:\-]+$")
-_TR_RESULT_HDR_RE = re.compile(
-    r"(?i)^[*`_ \t]*(?:výsledok|vysledok|result|stav|status)\b")
-_TR_EVID_HDR_RE = re.compile(r"(?i)^[*`_ \t]*(?:dôkaz|dokaz|evidence)\b")
+_TR_SEP_RE = re.compile(r"^[ |:\-]+$")
+_TR_RESULT_HDR_RE = re.compile(r"(?i)^[*`_ ]*(?:výsledok|vysledok|result|stav|status)\b")
+_TR_EVID_HDR_RE = re.compile(r"(?i)^[*`_ ]*(?:dôkaz|dokaz|evidence)\b")
 _TR_REQ_HDR_RE = re.compile(
-    r"(?i)^[*`_ \t]*(?:požiadavka|poziadavka|requirement|citát|citat|quote)\b")
-_TR_MARK = r"[*`_ \t]*(?:[✅❌➖⏭][️]?[ \t]*)?"
-_TR_RESULT_RE = re.compile(r"^" + _TR_MARK + r"(PASS|FAIL|OUT)(?![\w-])",
-                           re.IGNORECASE)
+    r"(?i)^[*`_ ]*(?:požiadavka|poziadavka|requirement|citát|citat|quote)\b")
+_TR_MARK = r"[*`_ ]*(?:[✅❌➖⏭]️? ?)?"
+_TR_RESULT_RE = re.compile(r"^" + _TR_MARK + r"(PASS|FAIL|OUT)(?![\w-])", re.IGNORECASE)
 _TR_RESULT_WHOLE_RE = re.compile(
-    r"^" + _TR_MARK + r"(PASS|FAIL|OUT)(?![\w-])[*`_]*(?:[ \t]*[✅❌➖⏭]️?)?"
-    r"(?:[ \t]*(?:#\d+\b.*|[(—–:,/→-].*))?[ \t]*$")
+    r"^" + _TR_MARK + r"(PASS|FAIL|OUT)(?![\w-])[*`_]*(?: ?[✅❌➖⏭]️?)?"
+    r"(?: ?(?:#\d+\b.*|[(—–:,/→-].*))? ?$")
+_TR_TICKET_RE = re.compile(r"(?<![\w/&])#\d+\b")
+_TR_CROSS_REF_RE = re.compile(r"(?<![\w./-])[\w.-]+/[\w.-]+#\d+\b")
 _TR_MIN_REASON = 10
+_TR_WS_RE = re.compile(r"[ \t]+")
+
+
+def _trace_lines(text):
+    """Lines outside ``` / ~~~ fences, each with its space/tab runs collapsed."""
+    fence = False
+    for raw in (text or "").splitlines():
+        line = _TR_WS_RE.sub(" ", raw)
+        if _TR_FENCE_RE.match(line):
+            fence = not fence
+            continue
+        if not fence:
+            yield line
+
+
+def _cells(row):
+    return [c.strip() for c in row.strip().strip("|").split("|")]
+
+
+def _captions_trace_table(lines, start):
+    """The first two non-blank lines from `start` open a table whose header
+    names a requirement, a result AND an evidence column (odoo-erp's header)."""
+    rest = []
+    for ln in lines[start:]:
+        if ln.strip():
+            rest.append(ln.strip())
+            if len(rest) == 2:
+                break
+    if len(rest) < 2 or not rest[0].startswith("|") or not _TR_SEP_RE.match(rest[1]):
+        return False
+    cells = _cells(rest[0])
+    return (any(_TR_REQ_HDR_RE.match(c) for c in cells)
+            and any(_TR_RESULT_HDR_RE.match(c) for c in cells)
+            and any(_TR_EVID_HDR_RE.match(c) for c in cells))
 
 
 def _trace_block(text):
-    """`(inline, body_lines)` of the trace block the odoo-erp check picks (the
-    first n/a or table-bearing one, else the first), or None."""
-    lines = list(_iter_content_lines_tilde(text))
+    """`(inline, body_lines)` of the block odoo-erp's check picks (the first n/a
+    or table-bearing one, else the first), or None."""
+    lines = list(_trace_lines(text))
     blocks = []
     for i, line in enumerate(lines):
-        m = _TR_BLOCK_RE.match(line)
+        if "spec-trace" not in line.lower():
+            continue
+        m = _TR_BLOCK_RE.match(line.lstrip())
         if not m or not (m.group(1) or m.group(2)):
             continue
         item = None if m.group(1) else _TR_ITEM_RE.match(line)
@@ -473,32 +510,30 @@ def _trace_block(text):
     return blocks[0] if blocks else None
 
 
-def _captions_trace_table(lines, start):
-    """The first non-blank line from `start` opens a table whose header names a
-    requirement, a result AND an evidence column (odoo-erp's trace header)."""
-    rest = [ln.strip() for ln in lines[start:start + 40] if ln.strip()][:2]
-    if len(rest) < 2 or not rest[0].startswith("|") or not _TR_SEP_RE.match(rest[1]):
-        return False
-    cells = [c.strip() for c in rest[0].strip("|").split("|")]
-    return (any(_TR_REQ_HDR_RE.match(c) for c in cells)
-            and any(_TR_RESULT_HDR_RE.match(c) for c in cells)
-            and any(_TR_EVID_HDR_RE.match(c) for c in cells))
-
-
-def _iter_content_lines_tilde(text):
-    """Lines outside ``` / ~~~ fences (odoo-erp's fence set)."""
-    fence = False
-    for raw in (text or "").splitlines():
-        if _TR_FENCE_RE.match(raw):
-            fence = not fence
-            continue
-        if not fence:
-            yield raw
+def _row_result(cells, col):
+    """PASS / FAIL / OUT of one data row (an OUT naming no `#N` or
+    `owner/repo#N` follow-up reads FAIL, as odoo-erp's FAIL-ROW note does)."""
+    at = None
+    if col is not None:
+        m = _TR_RESULT_RE.match(cells[col] if col < len(cells) else "")
+        res, at = (m.group(1).upper(), col) if m else (None, None)
+    else:
+        res = None
+        for j, cell in enumerate(cells[1:], start=1):
+            m = _TR_RESULT_WHOLE_RE.match(cell)
+            if m:
+                res, at = m.group(1).upper(), j
+                break
+    if res == "OUT":
+        tail = " | ".join(cells[at:])
+        if not (_TR_TICKET_RE.search(tail) or _TR_CROSS_REF_RE.search(tail)):
+            return "FAIL"
+    return res
 
 
 def _trace_results(lines):
     """PASS/FAIL/OUT per data row of every table in `lines`, each table read
-    with its own header (a header-less row needs a WHOLE-cell result)."""
+    with its own (first) header."""
     results = []
     tables, cur = [], []
     for ln in lines:
@@ -510,22 +545,18 @@ def _trace_results(lines):
     if cur:
         tables.append(cur)
     for table in tables:
-        col = None
+        col, seen_header = None, False
         for i, row in enumerate(table):
             if _TR_SEP_RE.match(row):
                 continue
-            cells = [c.strip() for c in row.strip("|").split("|")]
+            cells = _cells(row)
             if i + 1 < len(table) and _TR_SEP_RE.match(table[i + 1]):
-                col = next((j for j, c in enumerate(cells)
-                            if _TR_RESULT_HDR_RE.match(c)), None)
+                if not seen_header:
+                    col = next((j for j, c in enumerate(cells)
+                                if _TR_RESULT_HDR_RE.match(c)), None)
+                    seen_header = True
                 continue
-            if col is not None:
-                m = _TR_RESULT_RE.match(cells[col] if col < len(cells) else "")
-                res = m.group(1).upper() if m else None
-            else:
-                res = next((mm.group(1).upper() for mm in
-                            (_TR_RESULT_WHOLE_RE.match(c) for c in cells[1:]) if mm),
-                           None)
+            res = _row_result(cells, col)
             if res:
                 results.append(res)
     return results
@@ -545,39 +576,81 @@ def spec_trace_rows(body):
 
 
 def _iso_epoch(value):
+    import datetime
     try:
-        import datetime
         return datetime.datetime.strptime(
             (value or "").replace("Z", "+0000"), "%Y-%m-%dT%H:%M:%S%z").timestamp()
     except (TypeError, ValueError):
         return None
 
 
-def trace_verdict(comments, last_commit_ts):
-    """`(verdict, detail)` for a ticket: `missing` (no trace, a bare/short
-    n/a, no result row), `fail-row`, `stale` (older than the ticket's last
-    commit) or `ok`. `comments` = [{body, created_at ISO}]; the NEWEST comment
-    carrying a trace block decides."""
-    best = None
-    for c in comments or []:
-        parsed = spec_trace_rows((c or {}).get("body"))
-        ts = _iso_epoch((c or {}).get("created_at"))
-        if parsed is None or ts is None:
-            continue
-        if best is None or ts >= best[0]:
-            best = (ts, parsed)
-    if best is None:
-        return "missing", "no `Spec-trace:` block on the ticket"
-    ts, (kind, payload) = best
+_RFR_HEAD_RE = re.compile(r"^\W*READY-FOR-REVIEW\b")
+_POINTER_RE = re.compile(r"issuecomment-(\d+)")
+
+
+def _is_rfr(body):
+    first = next((ln for ln in (body or "").splitlines() if ln.strip()), "")
+    return bool(_RFR_HEAD_RE.match(first))
+
+
+def _judge(parsed):
+    kind, payload = parsed
     if kind == "na" and len(payload) < _TR_MIN_REASON:
         return "missing", "`Spec-trace: n/a` without a reason"
     if kind == "rows" and not payload:
         return "missing", "the `Spec-trace:` block has no PASS/FAIL/OUT row"
     if kind == "rows" and "FAIL" in payload:
-        return "fail-row", "%d FAIL row(s) in the newest Spec-trace" % payload.count("FAIL")
-    if last_commit_ts and ts < last_commit_ts:
-        return "stale", "the newest Spec-trace is older than the ticket's last commit"
+        return "fail-row", ("%d FAIL row(s) (or OUT with no #N follow-up) in the "
+                            "Spec-trace" % payload.count("FAIL"))
     return "ok", ""
+
+
+def trace_verdict(comments):
+    """`(verdict, detail, comment_id)` -> read as `(verdict, detail)` too.
+
+    Only READY-FOR-REVIEW comments count (a gk verdict quoting a trace line is
+    no trace). The NEWEST RFR decides: its own block, or -- for a follow-up
+    `Spec-trace: n/a — … issuecomment-<id>` pointer -- that earlier RFR's
+    block (one hop). A newest RFR without a block while an older RFR has one
+    is `stale` (the trace predates the last hand-off round); no RFR / no block
+    at all is `missing`."""
+    rfrs = []
+    for c in comments or []:
+        c = c or {}
+        ts = _iso_epoch(c.get("created_at"))
+        if ts is not None and _is_rfr(c.get("body")):
+            rfrs.append((ts, c))
+    if not rfrs:
+        return _Verdict("missing", "no READY-FOR-REVIEW comment on the ticket", None)
+    rfrs.sort(key=lambda x: x[0])
+    newest = rfrs[-1][1]
+    parsed = spec_trace_rows(newest.get("body"))
+    cid = newest.get("id")
+    if parsed and parsed[0] == "na":
+        ptr = _POINTER_RE.search(parsed[1])
+        target = next((c for _ts, c in rfrs
+                       if ptr and str(c.get("id")) == ptr.group(1)), None)
+        if target is not None and target is not newest:
+            followed = spec_trace_rows(target.get("body"))
+            if followed is not None:
+                parsed, cid = followed, target.get("id")
+    if parsed is None:
+        if any(spec_trace_rows(c.get("body")) for _ts, c in rfrs[:-1]):
+            return _Verdict("stale", "the newest READY-FOR-REVIEW carries no "
+                            "Spec-trace (an older round's trace only)", cid)
+        return _Verdict("missing", "no `Spec-trace:` block in the newest "
+                        "READY-FOR-REVIEW", cid)
+    verdict, detail = _judge(parsed)
+    return _Verdict(verdict, detail, cid)
+
+
+class _Verdict(tuple):
+    """A `(verdict, detail)` pair that also carries `.comment_id`."""
+
+    def __new__(cls, verdict, detail, comment_id):
+        obj = super().__new__(cls, (verdict, detail))
+        obj.comment_id = comment_id
+        return obj
 
 
 def _fold(text):
@@ -585,26 +658,34 @@ def _fold(text):
     return "".join(ch for ch in t if not unicodedata.combining(ch)).casefold()
 
 
+# An acceptance word (diacritics folded) AND a `>`-quoted client draft line in
+# the message: the owner's approval question for a client acceptance text
+# always quotes that text inline (handover-compose.md, Check 8 / #977).
 _ACCEPT_RE = re.compile(
-    r"akceptac|akceptova|needs-acceptance|odovzdavac|odovzdavk"
-    r"|\bsedi\s+to\b|staci\s*👍")
-_CLIENT_RE = re.compile(r"klient|zakaznik|sprav[auy]?\b|navrh|text\b|draft")
-_REF_RE = re.compile(
-    r"(?<![\w/&#])(?<!PR )(?<!PR)(?<!request )#(\d{2,6})\b", re.IGNORECASE)
+    r"akceptac|akceptova[tť]\b|akceptuj|needs-acceptance|odovzdavac"
+    r"|\bsedi\s+to\b|staci\s*👍|\bpotvrd|vyhovuj")
+_QUOTED_LINE_RE = re.compile(r"(?m)^[ \t]*>[ \t]*\S")
+_BACKTICK_RE = re.compile(r"`[^`\n]*`")
+_REF_RE = re.compile(r"(?<![\w/&#])#(\d{2,6})\b")
+_NOT_TICKET_WORD_RE = re.compile(r"(?i)\b(?:pr|prs|pull|request|pulls)\W{0,3}$")
 
 
-def is_acceptance_question(block):
-    """True when the ❓ block asks about a CLIENT acceptance message (an
-    acceptance word AND a client / draft word, diacritics folded)."""
-    f = _fold(block)
-    return bool(_ACCEPT_RE.search(f) and _CLIENT_RE.search(f))
+def is_acceptance_question(text):
+    """True when the message carries a `>`-quoted client draft and an
+    acceptance word (diacritics folded)."""
+    return bool(_QUOTED_LINE_RE.search(text or "")
+                and _ACCEPT_RE.search(_fold(text)))
 
 
-def acceptance_refs(block, limit=3):
-    """The first `limit` bare same-repo `#N` of the block (no `owner/repo#N`,
-    no URL fragment, no `PR #N`), in order, deduplicated."""
+def acceptance_refs(text, limit=3):
+    """The first `limit` bare same-repo `#N` of `text` (no `owner/repo#N`, no
+    URL fragment, no `PR #N` / `PRs #N` / `pull #N`, nothing inside
+    backticks), in order, deduplicated."""
+    clean = _BACKTICK_RE.sub(" ", text or "")
     out = []
-    for m in _REF_RE.finditer(block or ""):
+    for m in _REF_RE.finditer(clean):
+        if _NOT_TICKET_WORD_RE.search(clean[max(0, m.start() - 12):m.start()]):
+            continue
         n = int(m.group(1))
         if n not in out:
             out.append(n)

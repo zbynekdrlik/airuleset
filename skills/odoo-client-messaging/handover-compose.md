@@ -197,7 +197,7 @@ THIS file is the COMPOSE — what a message must contain.
 - **Akceptačná otázka ide po riadkoch `Spec-trace:` ticketu (#1250).**
   Každá požiadavka slovami klienta + čo kliknúť; `OUT #N` = zatiaľ nedodané,
   povedz to. Bez trace alebo s `FAIL` riadkom ŽIADNA akceptačná otázka
-  (gate `gates/spec.py`).
+  (WARN gate `gates/spec.py`).
 - **Rozhodnutia epicu (#1396):** odovzdávka `Part of #E` menuje splnené
   rozhodnutia epicu (`airuleset.py decisions`); nesplnené povie rovno.
 - **INTAKE reaction FIRST + STANDING ack grant (#978/#1027/#1033):** the MOMENT
@@ -293,8 +293,8 @@ THIS file is the COMPOSE — what a message must contain.
   (triggering msg 1724252/1724253 copied across; thread 257 closed via msg 1743448).
 - **Atomicity also applies at CREATION, not only to organic growth
   (airuleset #742).** #728 above covers a topic that emerges INSIDE an
-  already-open thread; this one — when a brand-new proposal
-  would cover MORE THAN ONE topic, split it into SEPARATE threads from the start
+  already-open thread; at creation, a proposal covering
+  MORE THAN ONE topic: split it into SEPARATE threads from the start
   — never bundle them into one opening message "to save a round of owner
   approval". Each split thread gets its own name, its own
   `Discuss-ticket:` / `Discuss-thread:` binding, and its own owner approval —
