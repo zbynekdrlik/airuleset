@@ -44,15 +44,16 @@ set -euo pipefail
 # EnumWindows, SendKeys, Start-Process, or a screenshot API mention) sent
 # over ssh, but ONLY inside a project whose .mcp.json declares a `win-*`
 # MCP server, or the `fleet` gateway (#1423: read through a symlink only into
-# ~/.claude/mcp-configs/; there the atom needs a Windows-shell signal too, and
-# other ssh gets no reminder, because fleet projects also ssh to Linux). Session 0 (an ssh shell on Windows) structurally cannot see a
+# ~/.claude/mcp-configs/; there a remote command starting with a Linux text
+# tool never blocks, and other ssh gets no reminder, because fleet projects
+# also ssh to Linux). Session 0 (an ssh shell on Windows) structurally cannot see a
 # session-1 desktop window via EnumWindows — a MainWindowTitle probe over
 # ssh reads empty on a perfectly healthy box, which is exactly what failed
 # camera-box PR #989's rig-health gate 3x (issuecomment-5191660073). The
 # sanctioned `schtasks ... /it` interactive-session bridge the
 # windows-remote-gui skill teaches is exempted when present in the SAME
 # remote command. This is a project-scoped gate (never a blanket ssh ban —
-# a project with no win-* MCP server is untouched); NOT scoped to the exact
+# a project with no win-* or fleet MCP server is untouched); NOT scoped to the exact
 # declared host, since `.mcp.json`'s mcpServers schema has no standardized
 # host field to extract reliably (see #249's design comment for why exact
 # host resolution was rejected). Every OTHER ssh call reaching this
@@ -264,11 +265,19 @@ GUI_HAZARD_RE = re.compile(
 )
 SCHTASKS_BRIDGE_RE = re.compile(r"(?i)\bschtasks\b.*(/it\b|/interactive\b)")
 WIN_MCP_SERVER_RE = re.compile(r"(?i)^win-")
-# #1423: a fleet-only project also sshes into Linux boxes, so there an atom
-# blocks only next to a Windows-shell signal (`grep MainWindow src/` passes).
-WIN_SHELL_RE = re.compile(
-    r"(?i)\b(powershell|pwsh|Get-Process|Start-Process|Add-Type|cmd(\.exe)?\s+/c)\b"
-    r"|-ExpandProperty\b|\[User32\]")
+# #1423: a fleet-only project also sshes into Linux boxes, so there the remote
+# command WORD decides: a Linux text/file tool reading or searching source
+# (`grep -rn MainWindow src/`) is never a probe; anything else carrying an atom
+# (powershell, pwsh, cmd, gps, `(...)`, `[Type]::`) is.
+LINUX_TEXT_TOOLS = frozenset((
+    "grep", "egrep", "fgrep", "rg", "ag", "cat", "less", "more", "head", "tail",
+    "sed", "awk", "git", "find", "ls", "diff", "wc", "sort", "cut", "file",
+    "stat", "strings", "vi", "vim", "nano"))
+
+
+def _first_word(text):
+    words = text.strip().split()
+    return words[0].rsplit("/", 1)[-1].lower() if words else ""
 
 
 MCP_JSON_MAX_BYTES = 65536  # a real .mcp.json is tiny; this only bounds a hostile/huge one
@@ -292,11 +301,11 @@ def _mcp_config_path(path):
 
 
 def _win_mcp_active(cwd):
-    """"win" when <cwd>/.mcp.json declares a `win-*` mcpServers entry, "fleet" when
-    it declares only the `fleet` gateway (#1423), else "" (not gated).
+    """"win" when <cwd>/.mcp.json declares a `win-*` mcpServers entry, else "fleet"
+    when it declares the `fleet` gateway (#1423), else "" (not gated).
 
     Best-effort, project-scoped ONLY (never a blanket ssh ban) — a missing
-    or malformed .mcp.json (or one with no win-* key) means "not gated",
+    or malformed .mcp.json (or one with neither key) means "not gated",
     never a guess in either direction. Deliberately does NOT try to
     resolve which HOST each win-* server targets: the mcpServers schema
     has no standardized host field, and a wrong extraction would fail in
@@ -320,7 +329,7 @@ def _win_mcp_active(cwd):
     except Exception:
         return ""
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):   # a FIFO/device never reads
+        if not stat.S_ISREG(os.fstat(fd).st_mode):   # belt: O_NONBLOCK already stops a FIFO hang
             return ""
         raw = os.read(fd, MCP_JSON_MAX_BYTES + 1)
     except Exception:
@@ -714,7 +723,8 @@ def check_remote_segment(seg_text):
         hits.append("Windows drive-root wipe over ssh: " + seg_text.strip()[:120])
     if WIN_MCP_ACTIVE == "fleet":
         atom = GUI_HAZARD_RE.search(seg_text)
-        if atom and WIN_SHELL_RE.search(seg_text) and not SCHTASKS_BRIDGE_RE.search(seg_text):
+        if (atom and _first_word(seg_text) not in LINUX_TEXT_TOOLS
+                and not SCHTASKS_BRIDGE_RE.search(seg_text)):
             hits.append(
                 "GUI-session-dependent command over ssh in a fleet MCP "
                 "project (" + atom.group(0) + "): " + seg_text.strip()[:120]
