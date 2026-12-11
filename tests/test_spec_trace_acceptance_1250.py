@@ -1,0 +1,723 @@
+"""#1250 — a client ACCEPTANCE question waits for a current, passing Spec-trace.
+
+The odoo-erp half (odoo-erp 9249) makes every stream RFR carry a `Spec-trace:`
+block (one row per requirement of the initial spec: quote / reading / PASS,
+FAIL or OUT #N / evidence). Nothing tied the CLIENT acceptance question to that
+trace, so a stream could still ask the client „sedí to?" about a narrowed
+reading (the catering default trap). This file locks:
+
+  * `gates.spec.spec_trace_rows` -- the rows half of odoo-erp's grammar
+    (`scripts/handoff_gate/checks_spec_trace.py`): block detection outside
+    fences, header-aware and header-less result cells, `n/a — <reason>`, an
+    OUT row with no `#N` follow-up counted as unmet (as the original does),
+    linear time on adversarial whitespace;
+  * `gates.spec.trace_verdict` -- read from the READY-FOR-REVIEW comments only
+    (a gk verdict quoting a trace line is not a trace): the NEWEST RFR decides;
+    its `n/a` pointer to an earlier RFR is followed once; a newest RFR without
+    a trace while an older one has it is `stale` (review round 1: a git
+    "last commit" clock read every PR merge commit as newer than the RFR);
+  * `gates.spec.is_acceptance_question` + `acceptance_refs`;
+  * `gates.spec_question.acceptance_check` -- the WARN-only runner (decision
+    log line, nothing on stderr while `ENFORCE` is False, fail-open with the
+    cause logged);
+  * the hook wiring in `hooks/stop-check-question-quality.sh`, driven for real
+    with a fake `gh`, inside the hook's 5 s budget.
+"""
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _hook_state_cleanup import new_hook_sid  # noqa: E402
+
+from gates import spec  # noqa: E402
+from gates import spec_question  # noqa: E402
+
+GATE = ROOT / "hooks" / "stop-check-question-quality.sh"
+
+TRACE_PASS = """READY-FOR-REVIEW: #4242 — offer by mail
+
+Spec-trace:
+Zdroje: https://erp.example/odoo/project/28/tasks/2043, #7111
+| id | požiadavka | čítanie | výsledok | dôkaz |
+|---|---|---|---|---|
+| R1 | „ponuku poslať na mail" | mail bez zákazníka | PASS | test_offer_mail |
+| R2 | „aj súkromná osoba" | firma AJ osoba | PASS | test_prospect_company |
+"""
+
+TRACE_FAIL = TRACE_PASS.replace("| PASS | test_prospect_company |",
+                                "| FAIL | — |")
+
+TRACE_HEADERLESS = """Spec-trace:
+Zdroje: #7111
+| R1 | „záloha voliteľná" | default Žiadna | FAIL — default trap |
+"""
+
+GK_VERDICT = """## Gatekeeper review verdict: ACCEPT — #4242
+
+Spec-trace: požiadavka klienta „vidieť seba" → PASS; nič nezúžené.
+"""
+
+ACCEPT_MSG = """Návrh správy klientovi do úlohy — akceptácia funkcie #4242:
+
+> Dobrý deň, ponuka sa už dá poslať e-mailom aj bez registrovaného zákazníka.
+> Sedí to? stačí 👍
+> ZbynekAI 3
+
+**Otázka — projekt odoo-erp (Granč, klientsky Odoo systém):** funkcia ponuky je
+nasadená, toto je akceptačná správa klientovi.
+
+- Poslať (odporúčam) — odíde tak, ako je
+- Upraviť — napíš zmeny
+
+❓ NEEDS YOU: môžem poslať klientovi túto akceptačnú správu k #4242?"""
+
+DESIGN_MSG = """**Otázka — projekt airuleset (správa pravidiel):** ide o poradie testov.
+
+- A (odporúčam) — najprv unit testy
+- B — najprv E2E
+
+❓ NEEDS YOU: ktoré poradie testov zvolíme pre #4242?"""
+
+
+def _c(body, created, cid=1):
+    return {"id": cid, "body": body, "created_at": created}
+
+
+class TraceRows(unittest.TestCase):
+    def test_header_table_reads_each_result(self):
+        kind, rows = spec.spec_trace_rows(TRACE_FAIL)
+        self.assertEqual("rows", kind)
+        self.assertEqual(["PASS", "FAIL"], rows)
+
+    def test_headerless_whole_cell_result(self):
+        self.assertEqual(("rows", ["FAIL"]), spec.spec_trace_rows(TRACE_HEADERLESS))
+
+    def test_na_with_reason(self):
+        kind, reason = spec.spec_trace_rows(
+            "Spec-trace: n/a — CI helper, no client requirement")
+        self.assertEqual("na", kind)
+        self.assertIn("CI helper", reason)
+
+    def test_no_block_is_none(self):
+        self.assertIsNone(spec.spec_trace_rows("just a comment, PASS everywhere"))
+
+    def test_bare_word_without_colon_is_prose(self):
+        self.assertIsNone(spec.spec_trace_rows(
+            "the Spec-trace is coming later\n| R1 | x | PASS |"))
+
+    def test_block_inside_fence_is_ignored(self):
+        self.assertIsNone(spec.spec_trace_rows("```\n" + TRACE_PASS + "```\n"))
+
+    def test_out_of_office_is_not_a_result(self):
+        self.assertEqual(("rows", []), spec.spec_trace_rows(
+            "Spec-trace:\nZdroje: #1\n| R1 | OUT of office note | x |\n"))
+
+    def test_out_without_followup_is_unmet_like_the_original(self):
+        body = ("Spec-trace:\nZdroje: #1\n| id | požiadavka | výsledok | dôkaz |\n"
+                "|---|---|---|---|\n| R1 | q | OUT — later | ev |\n")
+        self.assertEqual(("rows", ["FAIL"]), spec.spec_trace_rows(body))
+        self.assertEqual(("rows", ["OUT"]),
+                         spec.spec_trace_rows(body.replace("OUT — later", "OUT #77")))
+        self.assertEqual(("rows", ["OUT"]), spec.spec_trace_rows(
+            body.replace("OUT — later", "OUT zbynekdrlik/devbridge#110")))
+
+    def test_linear_on_adversarial_whitespace(self):
+        pad = " " * 10000
+        body = ("\n".join([pad + "x"] * 10) + "\n- " + pad + "Spec-tracex\n"
+                "Spec-trace:\nZdroje: #1\n| R1 | q | PASS" + pad + "x |\n")
+        t0 = time.monotonic()
+        spec.spec_trace_rows(body)
+        self.assertLess(time.monotonic() - t0, 1.0)
+
+
+class Verdict(unittest.TestCase):
+    def test_no_rfr_is_missing(self):
+        v, _ = spec.trace_verdict([_c(TRACE_PASS.replace("READY-FOR-REVIEW", "Note"),
+                                      "2027-01-01T00:00:00Z")])
+        self.assertEqual("missing", v)
+
+    def test_fail_row(self):
+        v, detail = spec.trace_verdict([_c(TRACE_FAIL, "2027-01-01T00:00:00Z")])
+        self.assertEqual("fail-row", v)
+        self.assertIn("FAIL", detail)
+
+    def test_ok(self):
+        self.assertEqual("ok", spec.trace_verdict(
+            [_c(TRACE_PASS, "2027-06-01T00:00:00Z")])[0])
+
+    def test_gk_verdict_quoting_a_trace_line_is_not_a_trace(self):
+        comments = [_c(TRACE_PASS, "2027-06-01T00:00:00Z", 1),
+                    _c(GK_VERDICT, "2027-07-01T00:00:00Z", 2)]
+        self.assertEqual("ok", spec.trace_verdict(comments)[0])
+
+    def test_newest_rfr_decides(self):
+        comments = [_c(TRACE_PASS, "2027-05-01T00:00:00Z", 1),
+                    _c(TRACE_FAIL, "2027-07-01T00:00:00Z", 2)]
+        self.assertEqual("fail-row", spec.trace_verdict(comments)[0])
+
+    def test_newest_rfr_without_trace_is_stale(self):
+        comments = [_c(TRACE_PASS, "2027-05-01T00:00:00Z", 1),
+                    _c("READY-FOR-REVIEW: #4242 round 2, no trace",
+                       "2027-07-01T00:00:00Z", 2)]
+        self.assertEqual("stale", spec.trace_verdict(comments)[0])
+
+    def test_na_pointer_to_an_earlier_rfr_is_followed(self):
+        ptr = ("READY-FOR-REVIEW: #4242 follow-up\n\n"
+               "Spec-trace: n/a — the trace is in RFR issuecomment-11\n")
+        ok = [_c(TRACE_PASS, "2027-05-01T00:00:00Z", 11),
+              _c(ptr, "2027-07-01T00:00:00Z", 12)]
+        self.assertEqual("ok", spec.trace_verdict(ok)[0])
+        bad = [_c(TRACE_FAIL, "2027-05-01T00:00:00Z", 11),
+               _c(ptr, "2027-07-01T00:00:00Z", 12)]
+        self.assertEqual("fail-row", spec.trace_verdict(bad)[0])
+
+    def test_short_na_reason_counts_as_missing(self):
+        v, _ = spec.trace_verdict(
+            [_c("READY-FOR-REVIEW\nSpec-trace: n/a — x", "2027-01-01T00:00:00Z")])
+        self.assertEqual("missing", v)
+
+    def test_block_without_any_result_row_is_missing(self):
+        v, _ = spec.trace_verdict(
+            [_c("READY-FOR-REVIEW\nSpec-trace:\nZdroje: #1\n", "2027-01-01T00:00:00Z")])
+        self.assertEqual("missing", v)
+
+    def test_na_with_reason_is_ok(self):
+        v, _ = spec.trace_verdict(
+            [_c("READY-FOR-REVIEW\nSpec-trace: n/a — CI helper, no client requirement",
+                "2027-06-01T00:00:00Z")])
+        self.assertEqual("ok", v)
+
+
+class AcceptanceShape(unittest.TestCase):
+    def test_client_acceptance_message_is_acceptance(self):
+        self.assertTrue(spec.is_acceptance_question(ACCEPT_MSG))
+
+    def test_plain_design_question_is_not(self):
+        self.assertFalse(spec.is_acceptance_question(DESIGN_MSG))
+
+    def test_ascii_spelling_counts(self):
+        self.assertTrue(spec.is_acceptance_question(
+            "Navrh spravy klientovi na akceptaciu #12:\n\n> sedi to?\n> ZbynekAI 3\n"))
+
+    def test_other_client_phrasings_count(self):
+        self.assertTrue(spec.is_acceptance_question(
+            "Text klientovi k #10015:\n\n> Prosím overte, či vám to vyhovuje.\n"
+            "> ZbynekAI 1\n"))
+        self.assertTrue(spec.is_acceptance_question(
+            "Správa klientovi k #10015:\n\n> Nech potvrdí, či to funguje.\n"
+            "> — ZbynekAI 1\n"))
+
+    def test_owner_questions_without_a_client_draft_are_not(self):
+        for text in ("je to akceptovateľné riešenie, alebo to sprav inak? #1250",
+                     "navrhujem zmeniť akceptačné kritériá testu #993 — súhlasíš?",
+                     "the context of #12 akceptácia is unclear"):
+            with self.subTest(text=text):
+                self.assertFalse(spec.is_acceptance_question(text))
+
+    def test_refs_keep_bare_numbers_only(self):
+        block = ("akceptácia #4242, PR #77, PR: #1234, PRs #14, pull #78, `#4321`, "
+                 "zbynekdrlik/odoo-erp#9249, https://x/y#55, #4243, #4244, #4245")
+        self.assertEqual([4242, 4243, 4244], spec.acceptance_refs(block))
+
+
+class ReviewRound2(unittest.TestCase):
+    """Round-2 review: the RFR matcher is odoo-erp's readiness matcher, the
+    pointer follow reads every id, nested lists keep their depth, the block
+    scan is linear in the number of block starts, the acceptance shape needs
+    our own signed draft."""
+
+    def test_phrase_form_handoff_is_an_rfr(self):
+        newer = TRACE_PASS.replace("READY-FOR-REVIEW: #4242 — offer by mail",
+                                   "Fixed the mail path.") + \
+            "\nReady for gatekeeper cross-fork review.\n"
+        v = spec.trace_verdict([_c(TRACE_FAIL, "2027-05-01T00:00:00Z", 1),
+                                _c(newer, "2027-07-01T00:00:00Z", 2)])
+        self.assertEqual(("ok", 2), (v[0], v.comment_id))
+
+    def test_quoted_marker_and_gatekeeper_comments_are_not_rfrs(self):
+        quoted = "> READY-FOR-REVIEW: x\n\nPrevzaté, pozriem."
+        gk = "**GATEKEEPER review**\nREADY-FOR-REVIEW seen"
+        v = spec.trace_verdict([_c(TRACE_PASS, "2027-05-01T00:00:00Z", 1),
+                                _c(quoted, "2027-07-01T00:00:00Z", 2),
+                                _c(gk, "2027-08-01T00:00:00Z", 3)])
+        self.assertEqual(("ok", 1), (v[0], v.comment_id))
+
+    def test_pointer_follow_reads_every_id(self):
+        ptr = ("READY-FOR-REVIEW: follow-up\n\nSpec-trace: n/a — verdikt "
+               "issuecomment-99, trace v RFR issuecomment-11\n")
+        v = spec.trace_verdict([_c(TRACE_FAIL, "2027-05-01T00:00:00Z", 11),
+                                _c(ptr, "2027-07-01T00:00:00Z", 12)])
+        self.assertEqual("fail-row", v[0])
+
+    def test_nested_list_keeps_its_depth(self):
+        body = ("  - Spec-trace: summary\n    - detail\n"
+                "    | požiadavka | výsledok | dôkaz |\n    |---|---|---|\n"
+                "    | a | FAIL | x |\n")
+        self.assertEqual(("rows", ["FAIL"]), spec.spec_trace_rows(body))
+
+    def test_many_block_starts_parse_in_linear_time(self):
+        t0 = time.monotonic()
+        spec.spec_trace_rows(" Spec-trace: x\n" * 5000)
+        self.assertLess(time.monotonic() - t0, 1.0)
+
+    def test_quotes_without_our_signature_are_not_acceptance(self):
+        for text in (
+                "klientka napísala:\n> Prosím ešte pridať stĺpec.\n"
+                "Potvrdíš, že to otvorím ako nový ticket? #9393",
+                "ty si napísal:\n> sprav to takto\nPotvrdzuješ variant A pre #1250?",
+                "klient píše:\n> Toto nevyhovuje.\n#9393 — opraviť?",
+                "```\n> /tmp/x\n```\npotvrdenie #12"):
+            with self.subTest(text=text[:30]):
+                self.assertFalse(spec.is_acceptance_question(text))
+
+    def test_slash_joined_refs(self):
+        self.assertEqual([9393, 9392], spec.acceptance_refs("akceptácia #9393/#9392"))
+
+
+def _wait_for(path, needle, secs=10.0):
+    """Poll a file written by the detached check (it outlives the hook)."""
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        if path.exists() and needle in path.read_text():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+class ReviewRound3(unittest.TestCase):
+    """Round-3 review: odoo-erp's chained block bodies, no 400-line cap, a RED
+    case for every round-2 indent / matcher change, the matched word logged."""
+
+    TABLE = ("| id | požiadavka | výsledok | dôkaz |\n|---|---|---|---|\n")
+
+    def test_two_labelled_blocks_chain_like_odoo_erp(self):
+        body = ("**Spec-trace (A):**\nZdroje: #1\n" + self.TABLE + "| R1 | a | PASS | t |\n\n"
+                "**Spec-trace (B):**\n" + self.TABLE + "| R2 | b | FAIL | — |\n")
+        self.assertEqual(("rows", ["PASS", "FAIL"]), spec.spec_trace_rows(body))
+
+    def test_long_table_keeps_its_last_row(self):
+        rows = "".join("| R%d | q | PASS | t |\n" % i for i in range(450))
+        body = "Spec-trace:\nZdroje: #1\n" + self.TABLE + rows + "| R450 | q | FAIL | — |\n"
+        kind, res = spec.spec_trace_rows(body)
+        self.assertEqual(451, len(res))
+        self.assertEqual("FAIL", res[-1])
+
+    def test_many_labelled_starts_stay_linear(self):
+        t0 = time.monotonic()
+        spec.spec_trace_rows("**Spec-trace (x):**\n" * 5000)
+        self.assertLess(time.monotonic() - t0, 1.0)
+
+    def test_tab_indented_fence_hides_the_block(self):
+        self.assertIsNone(spec.spec_trace_rows("\t```\n" + TRACE_FAIL + "\t```\n"))
+
+    def test_indented_heading_ends_the_body(self):
+        body = ("Spec-trace:\nZdroje: #1\n" + self.TABLE + "| R1 | a | PASS | t |\n"
+                "  ## Next section\n" + self.TABLE + "| R2 | b | FAIL | — |\n")
+        self.assertEqual(("rows", ["PASS"]), spec.spec_trace_rows(body))
+
+    def test_indented_list_block_ends_at_a_blank_line(self):
+        body = ("  - Spec-trace: summary\n\n"
+                "| h | výsledok | dôkaz |\n|---|---|---|\n| a | FAIL | x |\n")
+        self.assertEqual(("rows", []), spec.spec_trace_rows(body))
+
+    def test_gatekeeper_action_request_is_not_an_rfr(self):
+        req = ("GATEKEEPER-ACTION: deploy please\n\n- READY-FOR-REVIEW round 3 — 123\n\n"
+               "Spec-trace:\nZdroje: #1\n" + self.TABLE + "| R | a | FAIL | — |\n")
+        v = spec.trace_verdict([_c(TRACE_PASS, "2027-05-01T00:00:00Z", 1),
+                                _c(req, "2027-07-01T00:00:00Z", 2)])
+        self.assertEqual(("ok", 1), (v[0], v.comment_id))
+
+    def test_acceptance_word_is_reported(self):
+        self.assertEqual("potvrd", spec.acceptance_word(
+            "Text:\n> Dobrý deň.\n> ZbynekAI 3\n❓ Potvrď odoslanie?"))
+        self.assertEqual("sedi to", spec.acceptance_word(ACCEPT_MSG.replace(
+            "akceptácia", "x").replace("akceptačná", "x")))
+        self.assertIsNone(spec.acceptance_word(DESIGN_MSG))
+
+
+class RunnerCauses(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="airuleset-1250-cause-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.log = self.tmp / "log"
+
+    def _check(self, err):
+        def run(argv):
+            if argv[0] == "gh":
+                return 127, "", err
+            return 0, "https://github.com/o/r.git\n", ""
+        spec_question.acceptance_check(ACCEPT_MSG, str(self.tmp), runner=run,
+                                       log_path=str(self.log))
+        return self.log.read_text()
+
+    def test_timeout_is_named(self):
+        line = self._check("Command '['gh', 'api', " + "x" * 300 + "]' timed out after 2.4 seconds")
+        self.assertIn("timed out after", line)
+
+    def test_long_error_keeps_its_tail(self):
+        line = self._check("HTTP 502 " + "y" * 300 + " END-OF-ERROR")
+        self.assertIn("END-OF-ERROR", line)
+
+    def test_log_names_the_matched_word(self):
+        def run(argv):
+            if argv[0] == "gh":
+                return 0, json.dumps(_c(TRACE_PASS, "2099-01-01T00:00:00Z")), ""
+            return 0, "https://github.com/o/r.git\n", ""
+        spec_question.acceptance_check(ACCEPT_MSG, str(self.tmp), runner=run,
+                                       log_path=str(self.log))
+        self.assertIn("word=akceptac", self.log.read_text())
+
+
+class ReviewRound4(unittest.TestCase):
+    """Round-4 review: parity edges of the port and teeth for every branch."""
+
+    HDR = "| Požiadavka | Výsledok | Dôkaz |\n|---|---|---|\n"
+
+    def test_unicode_indent_is_not_an_indent(self):
+        body = ("READY-FOR-REVIEW\n\n Spec-trace:\n"
+                "| Požiadavka | Výklad | Výsledok | Dôkaz |\n|---|---|---|---|\n"
+                "| a | b | PASS | x |\n")
+        self.assertEqual("missing", spec.trace_verdict([_c(body, "2027-01-01T00:00:00Z")])[0])
+
+    def test_result_column_from_a_later_header_like_odoo_erp(self):
+        a = "Spec-trace:\n| a | fail | x |\n" + self.HDR + "| b | PASS | y |\n"
+        self.assertEqual(("rows", ["FAIL", "PASS"]), spec.spec_trace_rows(a))
+        b = ("Spec-trace:\n| Požiadavka | Dôkaz |\n|---|---|\n| a | fail |\n| b | PASS |\n"
+             "| q | Výsledok |\n|---|---|\n")
+        self.assertEqual(("rows", ["FAIL", "PASS"]), spec.spec_trace_rows(b))
+
+    def test_line_start_word_without_colon_is_prose(self):
+        self.assertIsNone(spec.spec_trace_rows("Spec-trace is coming later\n| R1 | x | PASS |"))
+
+    def test_field_line_captioning_a_trace_table_keeps_the_body(self):
+        body = "Spec-trace:\nZdroje: #1\nTabuľka:\n" + self.HDR + "| a | FAIL | x |\n"
+        self.assertEqual(("rows", ["FAIL"]), spec.spec_trace_rows(body))
+
+    def test_field_line_before_a_non_trace_table_ends_the_body(self):
+        body = ("Spec-trace:\nZdroje: #1\nCI:\n| job | výsledok | dôkaz |\n|---|---|---|\n"
+                "| a | FAIL | x |\n")
+        self.assertEqual(("rows", []), spec.spec_trace_rows(body))
+
+    def test_table_bearing_block_wins_over_an_earlier_bare_one(self):
+        body = ("Spec-trace: summary below\n\nNote: x\n\n**Spec-trace (full):**\n"
+                + self.HDR + "| a | FAIL | x |\n")
+        self.assertEqual(("rows", ["FAIL"]), spec.spec_trace_rows(body))
+
+    def test_list_budget_exhaustion_never_hides_a_later_table(self):
+        chain = "".join("%s- Spec-trace: x\n" % ("  " * i) for i in range(300))
+        body = chain + "\n- Spec-trace:\n  " + self.HDR.replace("\n|", "\n  |") + \
+            "  | a | FAIL | x |\n\nSpec-trace: n/a — long enough reason here\n"
+        self.assertEqual("FAIL", spec.spec_trace_rows(body)[1][-1])
+
+    def test_rfrs_are_ordered_by_creation_not_by_list_order(self):
+        v = spec.trace_verdict([_c(TRACE_FAIL, "2027-07-01T00:00:00Z", 2),
+                                _c(TRACE_PASS, "2027-05-01T00:00:00Z", 1)])
+        self.assertEqual(("fail-row", 2), (v[0], v.comment_id))
+
+    def test_refs_are_deduplicated(self):
+        self.assertEqual([4242, 7], spec.acceptance_refs("#4242 a #4242 b #07"))
+
+    def test_multi_space_word_is_normalised(self):
+        self.assertEqual("sedi to", spec.acceptance_word(
+            "> Sedí   to?\n> ZbynekAI 3\n"))
+
+    def test_enforce_and_the_detached_hook_call_agree(self):
+        hook = GATE.read_text(encoding="utf-8")
+        detached = "--sid \"$SID\" <<<\"$MSG\" >/dev/null 2>&1 & )" in hook
+        self.assertEqual(not spec_question.ENFORCE, detached,
+                         "the ENFORCE flip must make the hook call synchronous")
+
+
+class RunnerRound4(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="airuleset-1250-r4-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.log = self.tmp / "log"
+
+    def test_comments_come_from_the_canonical_repo_of_a_fork_clone(self):
+        calls = []
+
+        def run(argv):
+            calls.append(argv)
+            if argv[0] == "gh":
+                return 0, json.dumps(_c(TRACE_PASS, "2099-01-01T00:00:00Z")), ""
+            if "upstream" in argv:
+                return 0, "git@github.com:canon/repo.git\n", ""
+            if "origin" in argv:
+                return 0, "https://github.com/fork/repo.git\n", ""
+            return 1, "", ""
+        spec_question.acceptance_check(ACCEPT_MSG, str(self.tmp), runner=run,
+                                       log_path=str(self.log))
+        gh = [a for a in calls if a[0] == "gh"]
+        self.assertTrue(gh and "repos/canon/repo/issues/4242/" in gh[0][2], gh)
+
+    def test_spent_budget_logs_the_remaining_refs_unreadable(self):
+        msg = ACCEPT_MSG.replace("k #4242?", "k #4242, #4243?")
+        clock = iter([0.0, 0.0, 5.0, 5.0, 5.0, 5.0])
+
+        def run(argv):
+            if argv[0] == "gh":
+                return 0, json.dumps(_c(TRACE_PASS, "2099-01-01T00:00:00Z")), ""
+            return 0, "https://github.com/o/r.git\n", ""
+        with mock.patch.object(spec_question.time, "monotonic", lambda: next(clock)):
+            spec_question.acceptance_check(msg, str(self.tmp), runner=run,
+                                           log_path=str(self.log))
+        log = self.log.read_text()
+        self.assertIn("#4242 verdict=ok", log)
+        self.assertIn("#4243 verdict=unreadable", log)
+        self.assertIn("read budget spent", log)
+
+
+class Runner(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="airuleset-1250-run-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.log = self.tmp / "spec-trace-gate.log"
+
+    def _runner(self, comments, gh_rc=0):
+        calls = []
+
+        def run(argv):
+            calls.append(argv)
+            if argv[0] == "gh":
+                if gh_rc:
+                    return gh_rc, "", "HTTP 502: Bad Gateway"
+                return 0, "\n".join(json.dumps(c) for c in comments), ""
+            if "remote" in argv or "config" in argv:
+                return 0, "https://github.com/o/r.git\n", ""
+            return 1, "", ""
+        return run, calls
+
+    def _check(self, msg, runner, block=None):
+        return spec_question.acceptance_check(
+            msg, str(self.tmp), block=block, sid="s-1", runner=runner,
+            log_path=str(self.log))
+
+    def test_missing_trace_logs_with_context_but_never_blocks(self):
+        run, calls = self._runner([_c("READY-FOR-REVIEW no trace", "2027-01-01T00:00:00Z")])
+        rc, msg = self._check(ACCEPT_MSG, run)
+        self.assertEqual(0, rc)
+        self.assertIn("#4242", msg)
+        line = self.log.read_text()
+        for token in ("#4242 verdict=missing", "mode=warn", "sid=s-1", "slug=o/r"):
+            self.assertIn(token, line)
+        self.assertTrue(any(a[0] == "gh" and "repos/o/r/issues/4242/comments" in a[2]
+                            for a in calls), calls)
+
+    def test_no_git_history_read(self):
+        run, calls = self._runner([_c(TRACE_PASS, "2099-01-01T00:00:00Z")])
+        self._check(ACCEPT_MSG, run)
+        self.assertFalse([a for a in calls if "log" in a], calls)
+
+    def test_passing_trace_logs_ok_and_names_the_comment(self):
+        run, _ = self._runner([_c(TRACE_PASS, "2099-01-01T00:00:00Z", 555)])
+        rc, msg = self._check(ACCEPT_MSG, run)
+        self.assertEqual((0, ""), (rc, msg))
+        line = self.log.read_text()
+        self.assertIn("#4242 verdict=ok", line)
+        self.assertIn("comment=555", line)
+
+    def test_non_acceptance_question_reads_nothing(self):
+        run, calls = self._runner([])
+        self.assertEqual((0, ""), self._check(DESIGN_MSG, run))
+        self.assertEqual([], calls)
+        self.assertFalse(self.log.exists())
+
+    def test_refs_come_from_the_block_first(self):
+        run, calls = self._runner([])
+        block = "**Otázka — projekt x:** akceptácia #5151\n\n❓ NEEDS YOU: poslať?"
+        self._check("Report: fixed #9999 and #8888.\n\n> Sedí to?\n> ZbynekAI 3\n\n" + block, run,
+                    block=block)
+        self.assertIn("#5151 ", self.log.read_text())
+        self.assertNotIn("#9999", self.log.read_text())
+
+    def test_gh_failure_is_logged_with_its_cause_and_fails_open(self):
+        run, _ = self._runner([], gh_rc=1)
+        rc, msg = self._check(ACCEPT_MSG, run)
+        self.assertEqual(0, rc)
+        line = self.log.read_text()
+        self.assertIn("#4242 verdict=unreadable", line)
+        self.assertIn("502", line)
+
+    def test_enforce_flag_turns_a_bad_verdict_into_a_block(self):
+        run, _ = self._runner([_c(TRACE_FAIL, "2099-01-01T00:00:00Z")])
+        with mock.patch.object(spec_question, "ENFORCE", True):
+            rc, msg = self._check(ACCEPT_MSG, run)
+        self.assertEqual(2, rc)
+        self.assertIn("FAIL", msg)
+        self.assertIn("mode=enforce", self.log.read_text())
+
+    def test_enforce_is_off_during_the_soak(self):
+        self.assertFalse(spec_question.ENFORCE)
+
+    def test_rotation_race_keeps_the_line(self):
+        self.log.write_text("x" * (spec_question._LOG_MAX + 10))
+        real = os.replace
+
+        def lost_race(src, dst):
+            real(src, dst)
+            raise FileNotFoundError(src)
+        with mock.patch.object(spec_question.os, "replace", lost_race):
+            spec_question._log(str(self.log), "LINE-1250")
+        self.assertIn("LINE-1250", self.log.read_text())
+
+
+class HookWiring(unittest.TestCase):
+    """Drives the real Stop hook with a fake `gh` on PATH and a git repo whose
+    origin names o/r."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="airuleset-1250-hook-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+        g = ["git", "-C", str(self.repo)]
+        subprocess.run(g + ["init", "-q"], check=True)
+        subprocess.run(g + ["remote", "add", "origin", "https://github.com/o/r.git"],
+                       check=True)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        self.comments = self.tmp / "comments.ndjson"
+        self.delay = self.tmp / "delay"
+        gh = self.bin / "gh"
+        gh.write_text("#!/bin/bash\n"
+                      "[ -s %s ] && sleep \"$(cat %s)\"\n"
+                      "case \"$*\" in\n"
+                      "  *issues/4242/comments*) cat %s ;;\n"
+                      "  *'issue view 4242'*) echo '{\"state\":\"OPEN\"}' ;;\n"
+                      "  *) exit 1 ;;\n"
+                      "esac\n" % (self.delay, self.delay, self.comments))
+        gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
+
+    def _run(self, msg, comments, delay=""):
+        self.comments.write_text("\n".join(json.dumps(c) for c in comments))
+        self.delay.write_text(delay)
+        sid = new_hook_sid(self, "test-1250", ["*test-1250-*"])
+        payload = {"last_assistant_message": msg, "session_id": sid,
+                   "cwd": str(self.repo)}
+        env = {**os.environ, "HOME": str(self.home),
+               "PATH": "%s:%s" % (self.bin, os.environ.get("PATH", ""))}
+        return subprocess.run(["bash", str(GATE)], input=json.dumps(payload),
+                              text=True, capture_output=True, env=env, timeout=60)
+
+    def _log(self):
+        p = self.home / ".claude" / "spec-trace-gate.log"
+        return p.read_text() if p.exists() else ""
+
+    def test_acceptance_without_trace_is_logged_silently(self):
+        r = self._run(ACCEPT_MSG, [_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")])
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertNotIn('"block"', r.stdout)
+        self.assertNotIn("Spec-trace", r.stderr)
+        self.assertTrue(_wait_for(self.home / ".claude" / "spec-trace-gate.log",
+                                  "#4242 verdict=missing"), self._log())
+
+    def test_draft_above_the_question_head_is_seen(self):
+        r = self._run(ACCEPT_MSG, [_c(TRACE_FAIL, "2099-01-01T00:00:00Z")])
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertTrue(_wait_for(self.home / ".claude" / "spec-trace-gate.log",
+                                  "#4242 verdict=fail-row"), self._log())
+
+    def test_slow_gh_adds_no_hook_latency(self):
+        t0 = time.monotonic()
+        r = self._run(ACCEPT_MSG, [], delay="10")
+        took = time.monotonic() - t0
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertLess(took, 1.5)
+        log = self.home / ".claude" / "spec-trace-gate.log"
+        self.assertTrue(_wait_for(log, "#4242 verdict=unreadable"), self._log())
+        self.assertTrue(_wait_for(log, "timed out"), self._log())
+
+    def test_enforced_workaround_block_still_fires_with_a_slow_gh(self):
+        msg = ("Správa klientovi k #4242:\n\n> Dobrý deň, zatiaľ to spravte ručne. "
+               "Sedí to?\n> ZbynekAI 3\n\n**Otázka — projekt odoo-erp (Granč):** "
+               "poslať túto správu klientovi?\n\n- Poslať\n- Upraviť\n\n"
+               "❓ NEEDS YOU: môžem poslať klientovi túto správu k #4242?")
+        t0 = time.monotonic()
+        r = self._run(msg, [_c(TRACE_PASS, "2099-01-01T00:00:00Z")], delay="2")
+        took = time.monotonic() - t0
+        self.assertEqual(2, r.returncode, (r.stdout, r.stderr))
+        self.assertIn("workaround", r.stderr.lower() + r.stdout.lower())
+        self.assertLess(took, 4.0)
+
+    def test_marekai_signature_reaches_the_check(self):
+        msg = ACCEPT_MSG.replace("> ZbynekAI 3", "> MarekAI 4")
+        self._run(msg, [_c(TRACE_PASS, "2099-01-01T00:00:00Z")])
+        log = self.home / ".claude" / "spec-trace-gate.log"
+        self.assertTrue(_wait_for(log, "#4242 verdict=ok"), self._log())
+
+    def test_accented_potvrd_reaches_the_check(self):
+        msg = ("Správa klientovi k #4242:\n\n> Dobrý deň, výkaz je hotový.\n"
+               "> ZbynekAI 3\n\n**Otázka — projekt odoo-erp:** poslať?\n\n"
+               "- Áno\n- Nie\n\n❓ NEEDS YOU: Potvrď odoslanie?")
+        self._run(msg, [_c(TRACE_PASS, "2099-01-01T00:00:00Z")])
+        self.assertTrue(_wait_for(self.home / ".claude" / "spec-trace-gate.log",
+                                  "#4242 verdict=ok"), self._log())
+
+    def test_missing_setsid_is_logged_not_silent(self):
+        tools = self.tmp / "nosetsid"
+        tools.mkdir()
+        for name in ("bash", "jq", "python3", "grep", "sed", "awk", "cat", "tr", "tail",
+                     "head", "printf", "date", "stat", "mkdir", "rm", "mv", "dirname",
+                     "git", "cut", "wc", "env", "sha256sum", "md5sum", "basename", "sort",
+                     "uniq", "find", "ls", "touch", "id", "tee", "timeout", "realpath",
+                     "readlink", "hostname", "whoami", "flock", "sleep", "pgrep", "ps"):
+            src = shutil.which(name)
+            if src:
+                (tools / name).symlink_to(src)
+        self.comments.write_text("")
+        sid = new_hook_sid(self, "test-1250", ["*test-1250-*"])
+        payload = {"last_assistant_message": ACCEPT_MSG, "session_id": sid,
+                   "cwd": str(self.repo)}
+        env = {**os.environ, "HOME": str(self.home), "PATH": str(tools)}
+        r = subprocess.run([str(tools / "bash"), str(GATE)], input=json.dumps(payload),
+                           text=True, capture_output=True, env=env, timeout=60)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("verdict=skipped mode=warn no setsid", self._log())
+
+    def test_design_question_writes_no_decision(self):
+        r = self._run(DESIGN_MSG, [])
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertEqual("", self._log())
+
+
+class Doctrine(unittest.TestCase):
+    """handover-compose.md: the acceptance handover walks the Spec-trace rows."""
+
+    def _bullet(self):
+        t = (ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md").read_text(
+            encoding="utf-8")
+        start = t.find("Akceptačná otázka ide po riadkoch `Spec-trace:`")
+        self.assertGreaterEqual(start, 0, "the #1250 bullet is missing")
+        end = t.find("\n- **", start)
+        return " ".join(t[start:end if end > 0 else len(t)].split())
+
+    def test_rows_in_client_words_and_out_rows_named(self):
+        b = self._bullet()
+        self.assertIn("slovami klienta", b)
+        self.assertIn("čo kliknúť", b)
+        self.assertIn("`OUT #N` = zatiaľ nedodané", b)
+
+    def test_no_trace_or_fail_row_means_no_question(self):
+        b = self._bullet()
+        self.assertIn("Bez trace v poslednom RFR či s `FAIL` riadkom ŽIADNA "
+                      "akceptačná otázka", b)
+        self.assertIn("gates/spec_question.py", b)
+        self.assertIn("WARN", b)
+
+
+if __name__ == "__main__":
+    unittest.main()

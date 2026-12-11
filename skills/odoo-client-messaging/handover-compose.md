@@ -3,8 +3,7 @@
 **This is the SINGLE canonical handover-proposal rule for EVERY sub-dev stream.**
 Keep no private per-stream notes (montalu5 2026-08-16). SEND mechanics live in the PROJECT's own rules (odoo-erp: `.claude/rules/odoo-task-sync.md`);
 `SKILL.md` is the channel-agnostic pointer (airuleset issue 891).
-THIS file is the COMPOSE — what a message must contain; EVERY message is
-owner-approved BEFORE posting.
+THIS file is the COMPOSE — what a message must contain.
 
 - **The owner must APPROVE the exact text of EVERY client-facing Discuss message
   BEFORE it is posted — the OPENING message AND every follow-up reply / question /
@@ -68,7 +67,7 @@ owner-approved BEFORE posting.
   share one Odoo account; per-stream rename airuleset #598 → odoo-erp #4624). HOOK-ENFORCED
   (`hooks/block-discuss-thread-name.sh`, airuleset #609): a `message_post` with
   no valid identity signature (`ZbynekAI <N>` / `MarekAI <N>`, or the WRONG
-  identity, #641) is BLOCKED before PROD, regardless of the loaded skill.
+  identity, #641) is BLOCKED before PROD.
   Bypass a genuine internal/legacy post: `airuleset:discuss-sig-ok`.
 - **Chatter = helper only; `body_is_html=True` is MANDATORY on every
   `message_post` with HTML tags.** Without it Odoo escapes the HTML and clients
@@ -150,8 +149,7 @@ owner-approved BEFORE posting.
   1", airuleset #625).
 - **Address register PER PERSON — vykanie only for the CEO, tykanie for the other
   named contacts, VYKANIE by default for anyone not yet listed.** Before every
-  `message_post`, check the register below and use the right register for that
-  person; never address a formal-register contact informally (airuleset
+  `message_post`, check the register below; never address a formal-register contact informally (airuleset
   #625/#626, owner ruling 2026-08-22). The register is PER-PROJECT and grows by
   ONE line as new client people appear — add a contact to its project's row:
   - **montalu** — VYKANIE: CEO Pavol Špetta (menovite), Barbora Čuhaničová.
@@ -159,7 +157,7 @@ owner-approved BEFORE posting.
     listed here: VYKANIE.
 
   A NEW client person you have not been told how to address is VYKANIE by default
-  (#626) — never guess tykanie; ask the owner, then add the line.
+  (#626) — ask the owner, then add the line.
 - **Close the client message with named recipients — NO mandatory self-blame
   line (#823, owner ruling 2026-09-01: it read as spam once repeated across
   client threads).** The `Ahoj <mená>…` opening below is the OPENING message
@@ -196,6 +194,10 @@ owner-approved BEFORE posting.
   vstupy musia byť na PROD odškrtnuté (`Prod-transfer-status:` =
   `transferred`/`n/a`); `pending` drží ticket na `needs-owner-action` (U, #601;
   secret show #879) alebo `ops-wait` (W), blok pomenuje položku (#755 platí).
+- **Akceptačná otázka ide po riadkoch `Spec-trace:` ticketu (#1250).**
+  Každá požiadavka slovami klienta + čo kliknúť; `OUT #N` = zatiaľ nedodané.
+  Bez trace v poslednom RFR či s `FAIL` riadkom ŽIADNA akceptačná otázka
+  (WARN: `gates/spec_question.py`).
 - **Rozhodnutia epicu (#1396):** odovzdávka `Part of #E` menuje splnené
   rozhodnutia epicu (`airuleset.py decisions`); nesplnené povie rovno.
 - **INTAKE reaction FIRST + STANDING ack grant (#978/#1027/#1033):** the MOMENT
@@ -233,14 +235,13 @@ owner-approved BEFORE posting.
 - **A ticket that BOUND an Odoo Discuss thread may be CLOSED only after a
   closing note lands in that thread — the LAST message in the thread is ALWAYS
   the sub-dev's (airuleset #627, owner directive 2026-08-22).** When you open or
-  first post into a client thread, record the binding `Discuss-thread: <channel-id>`
-  — a durable key, orthogonal to `stream:`.
+  first post into a client thread, record the binding `Discuss-thread: <channel-id>`.
   Before close, whoever CURRENTLY owns the thread posts a closing note ("Dobrý deň / Ahoj `<mená>`, téma vyriešená, vlákno
   uzatváram"; still `partner_ids` incl. the owner + the `ZbynekAI <N>`
   signature) and records `Discuss-closed: msg <message-id>`. **N tickets, one
   thread:** the note goes ONCE at the LAST ticket; a non-last ticket closes with
   `Discuss-defer: siblings #<A> #<B> still open — note goes at the last close`
-  (self-declare last/non-last, name siblings). **The obligation FOLLOWS
+  (self-declare last/non-last). **The obligation FOLLOWS
   THE TICKET to its current owner, never the author** — sub-dev: YOU post the
   note + line + close; branch-merge: the OWNING stream posts the note +
   `Discuss-closed:` at hand-off, the gatekeeper's later release-close finds it
@@ -292,13 +293,13 @@ owner-approved BEFORE posting.
   (triggering msg 1724252/1724253 copied across; thread 257 closed via msg 1743448).
 - **Atomicity also applies at CREATION, not only to organic growth
   (airuleset #742).** #728 above covers a topic that emerges INSIDE an
-  already-open thread; this closes the other half — when a brand-new proposal
-  would cover MORE THAN ONE topic, split it into SEPARATE threads from the start
+  already-open thread; at creation, a proposal covering
+  MORE THAN ONE topic: split it into SEPARATE threads from the start
   — never bundle them into one opening message "to save a round of owner
-  approval". One thread = one topic is the rule at every point in a thread's
-  life, including message zero. Each split thread gets its own name, its own
+  approval". Each split thread gets its own name, its own
   `Discuss-ticket:` / `Discuss-thread:` binding, and its own owner approval —
-  never a shortcut around any of those.
+  never a shortcut around any of those. One thread = one topic is the rule at
+  every point in a thread's life.
 
 - **Every client Discuss report → Odoo project.task IMMEDIATELY (#924,
   7.9.; NOT slovnormal: no board, #1258).** Before reply/GitHub ticket: create
