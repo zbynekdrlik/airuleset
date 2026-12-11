@@ -1738,6 +1738,23 @@ def _effective_tmp_test_age_days(min_age_days=None, box_class_fn=None):
         min_age_days, box_class_fn)
 
 
+def _tmp_test_entries(d, uid):
+    """#1472: ``pytest-of-<user>`` is pytest's basetemp ROOT; each run dir in it
+    is its own entry (one run a day kept 9.9 G of old runs whole), never the root
+    or the run ``pytest-current`` points at."""
+    for entry in d.iterdir():
+        if not entry.name.startswith(TMP_TEST_PREFIXES):
+            continue
+        if not entry.name.startswith("pytest-of-") or entry.is_symlink() \
+                or not entry.is_dir() or os.lstat(str(entry)).st_uid != uid:
+            yield entry
+            continue
+        cur = entry / "pytest-current"
+        keep = os.path.realpath(str(cur)) if cur.is_symlink() else None
+        yield from (c for c in entry.iterdir() if c.name != "pytest-current"
+                    and os.path.realpath(str(c)) != keep)
+
+
 def discover_stale_tmp_test_dirs(tmp_dir="/tmp", now=None,
                                  min_age_days=None,
                                  uid=None, dir_stats_fn=None,
@@ -1764,10 +1781,8 @@ def discover_stale_tmp_test_dirs(tmp_dir="/tmp", now=None,
     if not d.is_dir():
         return out
     try:
-        for entry in d.iterdir():
+        for entry in _tmp_test_entries(d, uid):
             name = entry.name
-            if not any(name.startswith(pfx) for pfx in TMP_TEST_PREFIXES):
-                continue
             if not entry.is_dir() or entry.is_symlink():
                 continue
             try:
