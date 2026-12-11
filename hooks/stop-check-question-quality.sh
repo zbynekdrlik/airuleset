@@ -453,6 +453,28 @@ if [ -n "$BLOCK" ] && [ "$RETRIES" -lt "$MAX_RETRIES" ]; then
     fi
 fi
 
+# --- #1250: a CLIENT ACCEPTANCE question waits for a current passing
+# `Spec-trace:` on its ticket (missing / a FAIL row / older than the ticket's
+# last commit = bad). WARN during the 7-day soak: gates.spec_question
+# --acceptance writes a decision line to ~/.claude/spec-trace-gate.log and
+# never blocks while its ENFORCE is False (rc 2 only after the flip). The bash
+# grep is a cheap superset pre-screen; any python error = fail-open.
+if [ -n "$BLOCK" ] && [ "$RETRIES" -lt "$MAX_RETRIES" ] \
+        && grep -qiE 'akcept|needs-acceptance|odovzd|sed(í|i)[[:space:]]+to|stač|stac' <<<"$BLOCK"; then
+    _HOOK_DIR_1250="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+    _CWD_1250=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
+    TRACE_REASON=$(env PYTHONPATH="$(dirname "$_HOOK_DIR_1250")${PYTHONPATH:+:$PYTHONPATH}" \
+        python3 -P -m gates.spec_question --acceptance --cwd "${_CWD_1250:-$PWD}" \
+        <<<"$BLOCK" 2>/dev/null) && TRACE_RC=0 || TRACE_RC=$?
+    if [ "$TRACE_RC" = 2 ] && [ -n "$TRACE_REASON" ]; then
+        echo "$((RETRIES+1))" > "$RETRY_FILE"
+        jq -n --arg reason "$TRACE_REASON" '{decision: "block", reason: $reason}'
+        exit 0
+    elif [ -n "$TRACE_REASON" ]; then
+        printf '%s\n' "$TRACE_REASON" >&2
+    fi
+fi
+
 # --- #1006 / #1177 (montalu 2026-09-12, montalu4 2026-09-29): ONE ❓ approval
 # question = ONE client text. Owner rule „jedna správa / jedna otázka a potom
 # ďalšia, nie naraz": show the FIRST draft, queue the rest on their tickets
