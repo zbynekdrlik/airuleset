@@ -152,6 +152,15 @@ class TestSparseSize(unittest.TestCase):
         self.assertLess(total, 1 << 20)
         self.assertGreaterEqual(total, 10)
 
+    def test_scratch_use_stat_counts_allocated_bytes_too(self):
+        # review: scratch rows were ranked against _dir_stats rows by apparent size
+        from cli_scratch_use import scratch_use_stat
+        with tempfile.TemporaryDirectory() as t:
+            sp = os.path.join(t, "sparse.img")
+            with open(sp, "wb") as f:
+                f.truncate(1 << 40)
+            self.assertLess(scratch_use_stat(t)[0], 1 << 20)
+            self.assertLess(scratch_use_stat(sp)[0], 1 << 20)
 
 if __name__ == "__main__":
     unittest.main()
