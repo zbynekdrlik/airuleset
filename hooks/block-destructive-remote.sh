@@ -450,7 +450,7 @@ ASSIGN_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*=')
 RUNNER_VALUE_OPTS = {
     "sudo": ({"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "--user",
               "--group", "--host", "--prompt", "--close-from", "--chdir", "--role",
-              "--type", "--other-user"}, "ughpCDrtU"),
+              "--type", "--other-user", "--command-timeout", "--chroot"}, "ughpCDrtUTR"),
     "env": ({"-u", "-C", "-S", "--unset", "--chdir", "--split-string"}, "uCS"),
     "timeout": ({"-s", "-k", "--signal", "--kill-after"}, "sk"),
     "nice": ({"-n", "--adjustment"}, "n"),
@@ -480,10 +480,15 @@ def strip_prefix(tk):
             i += 1
             if t == "--":
                 break
-            bundle = not t.startswith("--") and len(t) > 2 and t[-1] in letters \
-                and t[1] not in letters
-            if (t in takes or bundle) and "=" not in t:
-                i += 1
+            if t.startswith("--") or t in takes:
+                i += t in takes   # `--user=x` / `-oL` carry their own value
+                continue
+            # walk a short bundle: the first value letter takes the rest of the
+            # token (`-nuroot`), or the next token when it is the last letter
+            for k, c in enumerate(t[1:], 1):
+                if c in letters:
+                    i += k == len(t) - 1
+                    break
         if head == "timeout":
             i += 1   # the duration
         tk = tk[i:]
@@ -806,7 +811,8 @@ for seg in split_segments(cmd):
     if not tk:
         continue
     head = tk[0].rsplit("/", 1)[-1].lower()
-    if head == "ssh" or (head == "sshpass" and "ssh" in tk):
+    if head == "ssh" or (head == "sshpass"
+                         and "ssh" in [t.rsplit("/", 1)[-1] for t in tk]):
         remote_text = remote_command_string(tk)
         if remote_text:
             violations.extend(check_remote_segment(remote_text))
