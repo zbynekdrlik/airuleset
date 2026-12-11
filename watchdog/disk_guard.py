@@ -1745,11 +1745,15 @@ def _tmp_test_entries(d, uid):
     for entry in d.iterdir():
         if not entry.name.startswith(TMP_TEST_PREFIXES):
             continue
+        try:   # one unreadable or vanished root never drops the other entries
+            mine = os.lstat(str(entry)).st_uid == uid
+        except OSError:
+            mine = False                # the caller's own stat reports it
         if not entry.name.startswith("pytest-of-") or entry.is_symlink() \
-                or not entry.is_dir() or os.lstat(str(entry)).st_uid != uid:
+                or not entry.is_dir() or not mine:
             yield entry
             continue
-        try:   # one unreadable or vanished root never drops the other entries
+        try:
             cur = entry / "pytest-current"
             keep = os.path.realpath(str(cur)) if cur.is_symlink() else None
             runs = [c for c in entry.iterdir() if c.name != "pytest-current"
