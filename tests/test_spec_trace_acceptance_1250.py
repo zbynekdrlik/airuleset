@@ -311,3 +311,26 @@ class HookWiring(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Doctrine(unittest.TestCase):
+    """handover-compose.md: the acceptance handover walks the Spec-trace rows."""
+
+    def _bullet(self):
+        t = (ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md").read_text(
+            encoding="utf-8")
+        start = t.find("Akceptačná otázka ide po riadkoch `Spec-trace:`")
+        self.assertGreaterEqual(start, 0, "the #1250 bullet is missing")
+        end = t.find("\n- **", start)
+        return " ".join(t[start:end if end > 0 else len(t)].split())
+
+    def test_rows_in_client_words_and_out_rows_named(self):
+        b = self._bullet()
+        self.assertIn("slovami klienta", b)
+        self.assertIn("čo kliknúť", b)
+        self.assertIn("`OUT #N` = zatiaľ nedodané", b)
+
+    def test_no_trace_or_fail_row_means_no_question(self):
+        b = self._bullet()
+        self.assertIn("Bez trace alebo s `FAIL` riadkom ŽIADNA akceptačná otázka", b)
+        self.assertIn("gates/spec.py", b)
