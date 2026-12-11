@@ -43,7 +43,9 @@ set -euo pipefail
 # ALSO hard-blocks a GUI-session-dependent Windows command (MainWindow*,
 # EnumWindows, SendKeys, Start-Process, or a screenshot API mention) sent
 # over ssh, but ONLY inside a project whose .mcp.json declares a `win-*`
-# MCP server. Session 0 (an ssh shell on Windows) structurally cannot see a
+# MCP server, or the `fleet` gateway (#1423: read through a symlink only into
+# ~/.claude/mcp-configs/; there the atom needs a Windows-shell signal too, and
+# other ssh gets no reminder, because fleet projects also ssh to Linux). Session 0 (an ssh shell on Windows) structurally cannot see a
 # session-1 desktop window via EnumWindows — a MainWindowTitle probe over
 # ssh reads empty on a perfectly healthy box, which is exactly what failed
 # camera-box PR #989's rig-health gate 3x (issuecomment-5191660073). The
@@ -262,6 +264,11 @@ GUI_HAZARD_RE = re.compile(
 )
 SCHTASKS_BRIDGE_RE = re.compile(r"(?i)\bschtasks\b.*(/it\b|/interactive\b)")
 WIN_MCP_SERVER_RE = re.compile(r"(?i)^win-")
+# #1423: a fleet-only project also sshes into Linux boxes, so there an atom
+# blocks only next to a Windows-shell signal (`grep MainWindow src/` passes).
+WIN_SHELL_RE = re.compile(
+    r"(?i)\b(powershell|pwsh|Get-Process|Start-Process|Add-Type|cmd(\.exe)?\s+/c)\b"
+    r"|-ExpandProperty\b|\[User32\]")
 
 
 MCP_JSON_MAX_BYTES = 65536  # a real .mcp.json is tiny; this only bounds a hostile/huge one
@@ -285,7 +292,8 @@ def _mcp_config_path(path):
 
 
 def _win_mcp_active(cwd):
-    """True iff <cwd>/.mcp.json declares a `win-*` or the `fleet` mcpServers entry.
+    """"win" when <cwd>/.mcp.json declares a `win-*` mcpServers entry, "fleet" when
+    it declares only the `fleet` gateway (#1423), else "" (not gated).
 
     Best-effort, project-scoped ONLY (never a blanket ssh ban) — a missing
     or malformed .mcp.json (or one with no win-* key) means "not gated",
@@ -308,28 +316,32 @@ def _win_mcp_active(cwd):
     """
     path = _mcp_config_path(os.path.join(cwd, ".mcp.json"))
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except Exception:
-        return False
+        return ""
     try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):   # a FIFO/device never reads
+            return ""
         raw = os.read(fd, MCP_JSON_MAX_BYTES + 1)
     except Exception:
-        return False
+        return ""
     finally:
         os.close(fd)
     if len(raw) > MCP_JSON_MAX_BYTES:
-        return False
+        return ""
     try:
         cfg = json.loads(raw.decode("utf-8"))
     except Exception:
-        return False
+        return ""
     if not isinstance(cfg, dict):
-        return False
+        return ""
     servers = cfg.get("mcpServers")
     if not isinstance(servers, dict):
-        return False
-    return any(WIN_MCP_SERVER_RE.match(str(name)) or str(name).lower() == "fleet"
-               for name in servers)
+        return ""
+    names = [str(name) for name in servers]
+    if any(WIN_MCP_SERVER_RE.match(n) for n in names):
+        return "win"
+    return "fleet" if any(n.lower() == "fleet" for n in names) else ""
 
 
 WIN_MCP_ACTIVE = _win_mcp_active(sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else os.getcwd())
@@ -700,7 +712,14 @@ def check_remote_segment(seg_text):
         )
     if is_win_root_wipe(seg_text):
         hits.append("Windows drive-root wipe over ssh: " + seg_text.strip()[:120])
-    if WIN_MCP_ACTIVE:
+    if WIN_MCP_ACTIVE == "fleet":
+        atom = GUI_HAZARD_RE.search(seg_text)
+        if atom and WIN_SHELL_RE.search(seg_text) and not SCHTASKS_BRIDGE_RE.search(seg_text):
+            hits.append(
+                "GUI-session-dependent command over ssh in a fleet MCP "
+                "project (" + atom.group(0) + "): " + seg_text.strip()[:120]
+            )
+    elif WIN_MCP_ACTIVE:
         atom = GUI_HAZARD_RE.search(seg_text)
         if atom and not SCHTASKS_BRIDGE_RE.search(seg_text):
             hits.append(
@@ -787,6 +806,13 @@ if [ "$RC" -eq 2 ]; then
         # matches the FIXED phrase every secret-read/env-dump hit shares
         # (#373) — never a bare "leaks" substring a decoy comment could
         # coincidentally embed.
+        *"GUI-session-dependent command over ssh in a fleet MCP project"*)
+            echo "  Two-context rule (Windows, #1423): session 0 (an ssh shell" >&2
+            echo "  on Windows) cannot see a session-1 desktop window, so this" >&2
+            echo "  probe reads EMPTY on a healthy box. Use the fleet gateway" >&2
+            echo "  (MachineTools / Call on that machine) instead of ssh." >&2
+            echo "" >&2
+            ;;
         *"leaks into the transcript"*)
             echo "  Secret-bearing read over ssh (#373): a Bash tool call's" >&2
             echo "  stdout is captured VERBATIM into the session transcript —" >&2
