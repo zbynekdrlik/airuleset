@@ -62,11 +62,6 @@ class TestFleetGuard(unittest.TestCase):
         r = self.run_hook("echo hi")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def test_fleet_project_allows_plain_ssh(self):
-        self._link(self._write(os.path.join(self.cfgdir, "proj.mcp.json"), FLEET))
-        r = self.run_hook('ssh USER@HOST "uptime"')
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-
     # --- review round 1 (two fresh-context reviews, 11.12.2026) ---------------
 
     def _fleet(self):
@@ -139,6 +134,34 @@ class TestFleetGuard(unittest.TestCase):
         self._link(self._write(os.path.join(self.cfgdir, "proj.mcp.json"),
                                {"mcpServers": {"github": {"command": "x"}}}))
         self.assertEqual(self.run_hook('ssh win "powershell (gps o).MainWindowTitle"').returncode, 0)
+
+    # --- review round 3: each remote sub-command is judged on its own ----------
+
+    def test_fleet_blocks_a_probe_chained_after_a_text_tool(self):
+        self._fleet()
+        for cmd in ('ssh win "git -C C:/x pull && powershell -c (gps obs64).MainWindowTitle"',
+                    'ssh win "cat C:/x.txt; (Get-Process obs64).MainWindowTitle"',
+                    'ssh win "ls C:/obs | Out-Null; (gps obs64).MainWindowTitle"'):
+            self.assertEqual(self.run_hook(cmd).returncode, 2, cmd)
+
+    def test_fleet_allows_text_tools_after_cd_sudo_env_pipe_or_shell(self):
+        self._fleet()
+        for cmd in ('ssh dev2 "cd ~/devel/x && grep -rn MainWindowTitle src"',
+                    'ssh dev2 "sudo grep -rn MainWindowTitle /opt/x"',
+                    'ssh dev2 "LC_ALL=C grep -rn SendKeys src"',
+                    'ssh dev2 "docker logs x 2>&1 | grep MainWindowTitle"',
+                    'ssh dev2 "/usr/bin/GREP -n MainWindow f"',
+                    "ssh dev2 bash -lc 'grep -rn MainWindowTitle src'",
+                    'ssh dev2 "python3 x.py --start-process"'):
+            self.assertEqual(self.run_hook(cmd).returncode, 0, cmd)
+
+    def test_fifo_with_a_live_writer_never_gates(self):
+        fifo = os.path.join(self.proj, ".mcp.json")
+        os.mkfifo(fifo)
+        fd = os.open(fifo, os.O_RDWR)
+        self.addCleanup(os.close, fd)
+        os.write(fd, json.dumps(FLEET).encode())
+        self.assertEqual(self.run_hook().returncode, 0)
 
 
 if __name__ == "__main__":
