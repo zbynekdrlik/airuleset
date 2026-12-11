@@ -112,12 +112,14 @@ SOURCES = [_src("prsnv.newlevel.media", [SNV]), _src("prpp.newlevel.media", [PP]
 
 class TestTable(unittest.TestCase):
 
-    def test_table_is_the_two_shading_apps_each_with_a_confirmation(self):
+    def test_table_is_the_owner_confirmed_apps_each_with_a_confirmation(self):
+        # dcontroller added by the owner 11.12.2026 (issue 1475)
         self.assertEqual(set(table.VENUE_BYPASS_APPS),
-                         {"shading.newlevel.media", "shadingpp.newlevel.media"})
+                         {"shading.newlevel.media", "shadingpp.newlevel.media",
+                          "dcontroller.newlevel.media"})
         for why in table.VENUE_BYPASS_APPS.values():
             self.assertIn("owner", why)
-            self.assertIn("1370", why)
+            self.assertRegex(why, r"issue (1370|1475) comment 'ROZHODNUTÉ")
 
     def test_default_allow_list_is_the_claudy_pair(self):
         self.assertEqual(list(table.PUBLISH_ALLOWED_EMAILS),
@@ -139,6 +141,7 @@ class TestSync(unittest.TestCase):
 
     def test_stale_target_is_updated_to_the_source_union_and_allow_untouched(self):
         rc, fake, log = self._run(SOURCES + [
+            _target("dcontroller.newlevel.media", [SNV, PP]),
             _target("shading.newlevel.media", ["1.2.3.4/32"]),
             _target("shadingpp.newlevel.media", [SNV, PP])])
         self.assertEqual(rc, 0, log)
@@ -156,6 +159,7 @@ class TestSync(unittest.TestCase):
 
     def test_missing_bypass_is_created_on_a_free_precedence(self):
         rc, fake, log = self._run(SOURCES + [
+            _target("dcontroller.newlevel.media", [SNV, PP]),
             _target("shading.newlevel.media"),
             _target("shadingpp.newlevel.media", [SNV, PP])])
         self.assertEqual(rc, 0, log)
@@ -166,6 +170,7 @@ class TestSync(unittest.TestCase):
 
     def test_dry_run_writes_nothing(self):
         rc, fake, log = self._run(SOURCES + [
+            _target("dcontroller.newlevel.media", [SNV, PP]),
             _target("shading.newlevel.media", ["1.2.3.4/32"]),
             _target("shadingpp.newlevel.media")], dry_run=True)
         self.assertEqual(rc, 0)
