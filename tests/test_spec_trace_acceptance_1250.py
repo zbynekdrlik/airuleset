@@ -343,7 +343,7 @@ class Runner(unittest.TestCase):
     def test_refs_come_from_the_block_first(self):
         run, calls = self._runner([])
         block = "**Otázka — projekt x:** akceptácia #5151\n\n❓ NEEDS YOU: poslať?"
-        self._check("Report: fixed #9999 and #8888.\n\n> Sedí to?\n\n" + block, run,
+        self._check("Report: fixed #9999 and #8888.\n\n> Sedí to?\n> ZbynekAI 3\n\n" + block, run,
                     block=block)
         self.assertIn("#5151 ", self.log.read_text())
         self.assertNotIn("#9999", self.log.read_text())
