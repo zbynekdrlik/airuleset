@@ -82,7 +82,7 @@ class TestFleetGuard(unittest.TestCase):
         self._fleet()
         r = self.run_hook()
         self.assertEqual(r.returncode, 2)
-        self.assertIn("fleet", r.stderr)
+        self.assertIn("MachineTools", r.stderr)
         self.assertIn("session 0", r.stderr.lower())
 
     def test_symlinked_win_config_still_gates_and_reminds(self):
@@ -162,6 +162,25 @@ class TestFleetGuard(unittest.TestCase):
         self.addCleanup(os.close, fd)
         os.write(fd, json.dumps(FLEET).encode())
         self.assertEqual(self.run_hook().returncode, 0)
+
+    # --- review round 4: runners and nested shells -------------------------------
+
+    def test_fleet_blocks_a_probe_inside_a_nested_shell_or_a_timeout(self):
+        self._fleet()
+        for cmd in ("ssh win bash -c '(gps obs64).MainWindowTitle'",
+                    "ssh win \"grep -q x f && bash -lc '(gps obs64).MainWindowTitle'\"",
+                    'timeout 20 ssh win "(gps obs64).MainWindowTitle"',
+                    'nohup ssh win "(gps obs64).MainWindowTitle"'):
+            self.assertEqual(self.run_hook(cmd).returncode, 2, cmd)
+
+    def test_fleet_allows_greps_behind_runner_options(self):
+        self._fleet()
+        for cmd in ('ssh dev2 "sudo -u app grep -rn MainWindowTitle src"',
+                    'ssh dev2 "sudo -n grep -rn MainWindowTitle src"',
+                    'ssh dev2 "timeout 5 grep -rn MainWindowTitle src"',
+                    "ssh dev2 bash -l -c 'grep -rn MainWindowTitle src'",
+                    'ssh dev2 "find src -name x | xargs grep -l MainWindowTitle"'):
+            self.assertEqual(self.run_hook(cmd).returncode, 0, cmd)
 
 
 if __name__ == "__main__":
