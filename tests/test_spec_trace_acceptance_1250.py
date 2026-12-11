@@ -379,6 +379,106 @@ class RunnerCauses(unittest.TestCase):
         self.assertIn("word=akceptac", self.log.read_text())
 
 
+class ReviewRound4(unittest.TestCase):
+    """Round-4 review: parity edges of the port and teeth for every branch."""
+
+    HDR = "| Požiadavka | Výsledok | Dôkaz |\n|---|---|---|\n"
+
+    def test_unicode_indent_is_not_an_indent(self):
+        body = ("READY-FOR-REVIEW\n\n Spec-trace:\n"
+                "| Požiadavka | Výklad | Výsledok | Dôkaz |\n|---|---|---|---|\n"
+                "| a | b | PASS | x |\n")
+        self.assertEqual("missing", spec.trace_verdict([_c(body, "2027-01-01T00:00:00Z")])[0])
+
+    def test_result_column_from_a_later_header_like_odoo_erp(self):
+        a = "Spec-trace:\n| a | fail | x |\n" + self.HDR + "| b | PASS | y |\n"
+        self.assertEqual(("rows", ["FAIL", "PASS"]), spec.spec_trace_rows(a))
+        b = ("Spec-trace:\n| Požiadavka | Dôkaz |\n|---|---|\n| a | fail |\n| b | PASS |\n"
+             "| q | Výsledok |\n|---|---|\n")
+        self.assertEqual(("rows", ["FAIL"]), spec.spec_trace_rows(b))
+
+    def test_line_start_word_without_colon_is_prose(self):
+        self.assertIsNone(spec.spec_trace_rows("Spec-trace is coming later\n| R1 | x | PASS |"))
+
+    def test_field_line_captioning_a_trace_table_keeps_the_body(self):
+        body = "Spec-trace:\nZdroje: #1\nTabuľka:\n" + self.HDR + "| a | FAIL | x |\n"
+        self.assertEqual(("rows", ["FAIL"]), spec.spec_trace_rows(body))
+
+    def test_field_line_before_a_non_trace_table_ends_the_body(self):
+        body = ("Spec-trace:\nZdroje: #1\nCI:\n| job | výsledok | dôkaz |\n|---|---|---|\n"
+                "| a | FAIL | x |\n")
+        self.assertEqual(("rows", []), spec.spec_trace_rows(body))
+
+    def test_table_bearing_block_wins_over_an_earlier_bare_one(self):
+        body = ("Spec-trace: summary below\n\nNote: x\n\n**Spec-trace (full):**\n"
+                + self.HDR + "| a | FAIL | x |\n")
+        self.assertEqual(("rows", ["FAIL"]), spec.spec_trace_rows(body))
+
+    def test_list_budget_exhaustion_never_hides_a_later_table(self):
+        chain = "".join("%s- Spec-trace: x\n" % ("  " * i) for i in range(300))
+        body = chain + "\n- Spec-trace:\n  " + self.HDR.replace("\n|", "\n  |") + \
+            "  | a | FAIL | x |\n\nSpec-trace: n/a — long enough reason here\n"
+        self.assertEqual("FAIL", spec.spec_trace_rows(body)[1][-1])
+
+    def test_rfrs_are_ordered_by_creation_not_by_list_order(self):
+        v = spec.trace_verdict([_c(TRACE_FAIL, "2027-07-01T00:00:00Z", 2),
+                                _c(TRACE_PASS, "2027-05-01T00:00:00Z", 1)])
+        self.assertEqual(("fail-row", 2), (v[0], v.comment_id))
+
+    def test_refs_are_deduplicated(self):
+        self.assertEqual([4242, 7], spec.acceptance_refs("#4242 a #4242 b #07"))
+
+    def test_multi_space_word_is_normalised(self):
+        self.assertEqual("sedi to", spec.acceptance_word(
+            "> Sedí   to?\n> ZbynekAI 3\n"))
+
+    def test_enforce_and_the_detached_hook_call_agree(self):
+        hook = GATE.read_text(encoding="utf-8")
+        detached = "--sid \"$SID\" <<<\"$MSG\" >/dev/null 2>&1 & )" in hook
+        self.assertEqual(not spec_question.ENFORCE, detached,
+                         "the ENFORCE flip must make the hook call synchronous")
+
+
+class RunnerRound4(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="airuleset-1250-r4-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.log = self.tmp / "log"
+
+    def test_comments_come_from_the_canonical_repo_of_a_fork_clone(self):
+        calls = []
+
+        def run(argv):
+            calls.append(argv)
+            if argv[0] == "gh":
+                return 0, json.dumps(_c(TRACE_PASS, "2099-01-01T00:00:00Z")), ""
+            if "upstream" in argv:
+                return 0, "git@github.com:canon/repo.git\n", ""
+            if "origin" in argv:
+                return 0, "https://github.com/fork/repo.git\n", ""
+            return 1, "", ""
+        spec_question.acceptance_check(ACCEPT_MSG, str(self.tmp), runner=run,
+                                       log_path=str(self.log))
+        gh = [a for a in calls if a[0] == "gh"]
+        self.assertTrue(gh and "repos/canon/repo/issues/4242/" in gh[0][2], gh)
+
+    def test_spent_budget_logs_the_remaining_refs_unreadable(self):
+        msg = ACCEPT_MSG.replace("k #4242?", "k #4242, #4243?")
+        clock = iter([0.0, 0.0, 5.0, 5.0, 5.0, 5.0])
+
+        def run(argv):
+            if argv[0] == "gh":
+                return 0, json.dumps(_c(TRACE_PASS, "2099-01-01T00:00:00Z")), ""
+            return 0, "https://github.com/o/r.git\n", ""
+        with mock.patch.object(spec_question.time, "monotonic", lambda: next(clock)):
+            spec_question.acceptance_check(msg, str(self.tmp), runner=run,
+                                           log_path=str(self.log))
+        log = self.log.read_text()
+        self.assertIn("#4242 verdict=ok", log)
+        self.assertIn("#4243 verdict=unreadable", log)
+        self.assertIn("read budget spent", log)
+
+
 class Runner(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="airuleset-1250-run-"))
@@ -566,6 +666,27 @@ class HookWiring(unittest.TestCase):
         self._run(msg, [_c(TRACE_PASS, "2099-01-01T00:00:00Z")])
         self.assertTrue(_wait_for(self.home / ".claude" / "spec-trace-gate.log",
                                   "#4242 verdict=ok"), self._log())
+
+    def test_missing_setsid_is_logged_not_silent(self):
+        tools = self.tmp / "nosetsid"
+        tools.mkdir()
+        for name in ("bash", "jq", "python3", "grep", "sed", "awk", "cat", "tr", "tail",
+                     "head", "printf", "date", "stat", "mkdir", "rm", "mv", "dirname",
+                     "git", "cut", "wc", "env", "sha256sum", "md5sum", "basename", "sort",
+                     "uniq", "find", "ls", "touch", "id", "tee", "timeout", "realpath",
+                     "readlink", "hostname", "whoami", "flock", "sleep", "pgrep", "ps"):
+            src = shutil.which(name)
+            if src:
+                (tools / name).symlink_to(src)
+        self.comments.write_text("")
+        sid = new_hook_sid(self, "test-1250", ["*test-1250-*"])
+        payload = {"last_assistant_message": ACCEPT_MSG, "session_id": sid,
+                   "cwd": str(self.repo)}
+        env = {**os.environ, "HOME": str(self.home), "PATH": str(tools)}
+        r = subprocess.run([str(tools / "bash"), str(GATE)], input=json.dumps(payload),
+                           text=True, capture_output=True, env=env, timeout=60)
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertIn("verdict=skipped mode=warn no setsid", self._log())
 
     def test_design_question_writes_no_decision(self):
         r = self._run(DESIGN_MSG, [])
