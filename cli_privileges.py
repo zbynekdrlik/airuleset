@@ -294,6 +294,19 @@ PRIVILEGES: List[Privilege] = [
         used_by=("restreamer@dev1 (same path, its own account)",),
     ),
     Privilege(
+        name="cloudflare-dcontroller-acme",
+        kind=KIND_API_TOKEN,
+        local_path="~/.secrets/cloudflare-dcontroller-acme",
+        reach="Cloudflare newlevel.media account token `dcontroller-acme · claude`: "
+              "DNS Write + Zone Read on the newlevel.media zone only. dcontroller's "
+              "DNS-01 certificate for its LAN TLS on :2053 (issue 1476). The "
+              "controller keeps the recovery copy; dcontroller@dev1 holds the working one.",
+        rotation="Re-mint from the account-tokens token with the same two "
+                 "permissions, then replace the file on dcontroller@dev1 (mode 600).",
+        must_move=False,
+        used_by=("dcontroller@dev1 (same path, its own account)",),
+    ),
+    Privilege(
         name="webterm_credential",
         kind=KIND_API_TOKEN,
         local_path="~/.secrets/webterm_credential",
