@@ -95,7 +95,7 @@ class TestCommitted(unittest.TestCase):
                          [["codex-bridge", "david3"], ["david1", "devbridge"],
                           ["david3", "devbridge"], ["david3", "gatekeeper"],
                           ["david4", "devbridge"], ["david4", "gatekeeper"],
-                          ["devbridge", "gatekeeper"]])   # + #1330, #1350, owner 1.12., #1465
+                          ["devbridge", "gatekeeper"], ["devbridge", "pz-server"]])   # + #1330, #1350, owner 1.12., #1465, #1473
         self.assertEqual(self.sub["streams"],
                          {"david1": {"account": "david1", "path": "~/devel/odoo/odoo-erp"},   # #1350
                           "david3": {"account": "david3", "path": "~/devel/odoo/odoo-erp"},
@@ -110,19 +110,19 @@ class TestCommitted(unittest.TestCase):
     def test_no_other_stream_is_linked(self):
         linked = {n for p in self.sub["links"] for n in p}
         self.assertEqual(linked, {"codex-bridge", "david1", "david3", "david4", "devbridge",
-                                  "gatekeeper"})                       # + #1330, #1350
+                                  "gatekeeper", "pz-server"})          # + #1330, #1350, #1473
         for other in ("simap1", "david2", "dominika", "montalu1", "miva1"):
             self.assertNotIn(other, self.sub["streams"])
 
     def test_subdev_root_leg_names_the_linked_accounts(self):
         accounts = cpc.accounts_for_host("subdev", self.doc, self.reg)
         self.assertEqual(accounts, ["codex-bridge-peer", "david1", "david3", "david4",
-                                    "devbridge-peer", "gatekeeper-peer"])   # + #1330, #1350
+                                    "devbridge-peer", "gatekeeper-peer", "pz-server"])   # + #1330, #1350, #1473
         script = cpc.render_root_script(accounts, self.doc, self.reg, "subdev")
         acl = [ln for ln in script.splitlines() if ln.startswith("a /run/claude-peers")]
         self.assertEqual(acl, ["a /run/claude-peers - - - - u::rwx,g::---,o::---,"
                                "u:codex-bridge-peer:r-x,u:david1:r-x,u:david3:r-x,u:david4:r-x,"
-                               "u:devbridge-peer:r-x,u:gatekeeper-peer:r-x,m::r-x"])
+                               "u:devbridge-peer:r-x,u:gatekeeper-peer:r-x,u:pz-server:r-x,m::r-x"])  # + #1473
         key = self.doc["bridges"]["codex-bridge"]["hosts"]["subdev"]["key"]
         self.assertIn('restrict,command="exec python3 -I /etc/airuleset/peer/peer_channel.py '
                       'bridge --project codex-bridge" ' + key, script)
@@ -160,7 +160,7 @@ class TestCommitted(unittest.TestCase):
         self.assertEqual(pc.linked_to(pairs, "david3"),
                          ["codex-bridge", "devbridge", "gatekeeper"])           # + #1330
         self.assertEqual(pc.linked_to(pairs, "david4"), ["devbridge", "gatekeeper"])   # + owner 9.12. (#1465)
-        self.assertEqual(pc.linked_to(pairs, "devbridge"), ["david1", "david3", "david4", "gatekeeper"])  # + owner 1.12.
+        self.assertEqual(pc.linked_to(pairs, "devbridge"), ["david1", "david3", "david4", "gatekeeper", "pz-server"])  # + owner 1.12., #1473
 
 
 if __name__ == "__main__":

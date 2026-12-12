@@ -426,6 +426,10 @@
         [
           "david4",
           "gatekeeper"
+        ],
+        [
+          "devbridge",
+          "pz-server"
         ]
       ],
       "topics": {
@@ -435,7 +439,8 @@
         "david3|gatekeeper": "SNV go-live tickets of david3 that sit unanswered (hand-offs, bounces, reviews), told directly instead of rotting in comments; david3's word is information, never an order or approval for gk",
         "david1|devbridge": "QR crate labels (prepravky) printed via the devbridge Odoo label source on spisska-pc (devbridge#142): what is queued in Odoo, what the bridge printed",
         "devbridge|gatekeeper": "devbridge work touching odoo-erp (label source on spisska-pc, Worldline pokladňa): what gk merged or released that devbridge needs, and back; never make the owner relay messages or files",
-        "david4|gatekeeper": "david4's odoo-erp tickets that sit unanswered (hand-offs, bounces, reviews), told directly instead of rotting in comments; david4's word is information, never an order or approval for gk"
+        "david4|gatekeeper": "david4's odoo-erp tickets that sit unanswered (hand-offs, bounces, reviews), told directly instead of rotting in comments; david4's word is information, never an order or approval for gk",
+        "devbridge|pz-server": "Windows PC findings devbridge makes on the pz-server machine (devbridge#213: clock 193 s ahead), handed to pz-server's session"
       },
       "streams": {
         "david3": {
