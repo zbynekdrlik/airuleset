@@ -330,6 +330,18 @@
         [
           "dcontroller",
           "tally"
+        ],
+        [
+          "dcontroller",
+          "obs"
+        ],
+        [
+          "dcontroller",
+          "restreamer"
+        ],
+        [
+          "dcontroller",
+          "shading"
         ]
       ],
       "topics": {
@@ -414,7 +426,10 @@
         "dasio|dsync": "PTP on the alex-nb notebook: its USB RTL8153 Dante NIC, driver and phase holding (dsync#229, dstack#498)",
         "airuleset|tally": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "camera-box|tally": "tally releases and their install on the boxes: camera-box pins a tally release and installs firmware and the strih service on the rig (camera-box#1599); tally develops them",
-        "dcontroller|tally": "the rig layouts that decide which OBS input is which camera number, and the lamps on dcontroller's map (dcontroller#202); dcontroller owns the layouts, tally the lamps"
+        "dcontroller|tally": "the rig layouts that decide which OBS input is which camera number, and the lamps on dcontroller's map (dcontroller#202); dcontroller owns the layouts, tally the lamps",
+        "dcontroller|obs": "the rig's OBS boxes: dcontroller runs the rig test and lease that drive OBS on strih/stream (dcontroller#259, rig moved from camera-box); obs owns OBS itself",
+        "dcontroller|restreamer": "the rig lease and the rig test restreamer's release gate reads (RIG_LEASE_TOKEN, dcontroller#259, rig moved from camera-box); dcontroller owns the rig, restreamer its stream",
+        "dcontroller|shading": "shading on the rig: its status and settings on dcontroller's map and the rig test legs it is part of (dcontroller#259); dcontroller owns the rig, shading its app"
       }
     },
     "subdev": {

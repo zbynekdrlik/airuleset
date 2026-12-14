@@ -40,8 +40,8 @@ class TestDsyncAccount(unittest.TestCase):
     def test_obs_reaches_only_camera_box_dstack_and_airuleset(self):
         hosts = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))["hosts"]
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "obs" in p)
-        self.assertEqual(pairs, [["airuleset", "obs"], ["camera-box", "obs"], ["dstack", "obs"],
-                                 ["obs", "vstack"]])
+        self.assertEqual(pairs, [["airuleset", "obs"], ["camera-box", "obs"], ["dcontroller", "obs"],
+                                 ["dstack", "obs"], ["obs", "vstack"]])   # dcontroller: owner 14.12.2026, #1485
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "obs")], 8903)
         self.assertEqual(bootstrap.validate_account("obs", bootstrap.account_spec("obs")), [])
 
@@ -50,7 +50,7 @@ class TestDsyncAccount(unittest.TestCase):
         hosts = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))["hosts"]
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "shading" in p)
         self.assertEqual(pairs, [["airuleset", "shading"], ["camera-box", "shading"],
-                                 ["companion-updater", "shading"]])
+                                 ["companion-updater", "shading"], ["dcontroller", "shading"]])   # #1485
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "shading")], 8904)
         self.assertEqual(bootstrap.validate_account("shading", bootstrap.account_spec("shading")), [])
 

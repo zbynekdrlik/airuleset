@@ -149,7 +149,7 @@ class TestRestreamerAccount(unittest.TestCase):
     def test_peer_links_keep_camera_box_and_add_airuleset(self):
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
         pairs = sorted(sorted(p) for p in dev1["links"] if ACCT in p)
-        self.assertEqual(pairs, [["airuleset", ACCT], ["camera-box", ACCT]])
+        self.assertEqual(pairs, [["airuleset", ACCT], ["camera-box", ACCT], ["dcontroller", ACCT]])   # #1485
         self.assertEqual(dev1["topics"]["airuleset|restreamer"], INFRA_TOPIC)
         self.assertIn("camera-box|restreamer", dev1["topics"])
         self.assertEqual(cpc.validate_links(_json("peer-links.json"),
