@@ -64,7 +64,7 @@ class TestZbynekRenderedInventory(unittest.TestCase):
             inv = json.loads(
                 (claude / "webterm-zbynek-inventory.json")
                 .read_text(encoding="utf-8"))
-            expected = [e for e in p.zbynek_inventory() if e["id"] != "tally"]   # #1482 pending
+            expected = p.zbynek_inventory()   # #1482 live 14.12.
             self.assertEqual(inv, expected,
                              "rendered artifact != zbynek_inventory()")
 
@@ -194,7 +194,7 @@ class TestMarekRenderedInventory(unittest.TestCase):
             inv = json.loads(
                 (claude / "webterm-marek-inventory.json")
                 .read_text(encoding="utf-8"))
-            expected = [e for e in p.marek_inventory() if e["id"] != "tally"]   # #1482 pending
+            expected = p.marek_inventory()   # #1482 live 14.12.
             self.assertEqual(inv, expected)
 
 

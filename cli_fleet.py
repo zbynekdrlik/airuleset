@@ -534,7 +534,7 @@ REMOTE_HOSTS += [
         ("remoteos-mcp", "dev1", "100.104.8.125", False),  # #1431, live 5.12.
         ("rig", "dev1", "100.104.8.125", False),  # #1411, live 8.12.
         ("blinderkitten", "dev1", "100.104.8.125", False),  # #1458, live 8.12.
-        ("tally", "dev1", "100.104.8.125", True),  # #1482, pending root bootstrap
+        ("tally", "dev1", "100.104.8.125", False),  # #1482, live 14.12.
         # #1348/#1432 (owner 4.12.: dev1 is private): the Slovnormal accounts live on subdev.
         ("pz-server", "subdev", "100.118.174.27", False),  # #1348, live 4.12.
         ("sn-patrik", "subdev", "100.118.174.27", False),  # #1432, live 4.12.

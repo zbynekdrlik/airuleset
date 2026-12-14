@@ -73,14 +73,19 @@ class TestTallyAccountPending(unittest.TestCase):
         (entry,) = [h for h in cli_fleet.REMOTE_HOSTS if h.get("user") == ACCT]
         self.assertEqual(entry["name"], "tally@dev1")
         self.assertEqual(entry["host"], "100.104.8.125")
-        self.assertIs(entry["pending"], True)   # no root bootstrap yet
-        self.assertTrue(bootstrap.is_pending(ACCT))
+        self.assertIs(entry["pending"], False)   # live 14.12.2026 (root bootstrap rc 0)
+        self.assertFalse(bootstrap.is_pending(ACCT))
         self.assertIn(ACCT, cli_fleet.FULL_AUTHORITY_USERS)
         self.assertNotIn(ACCT, cli_fleet.AUTHORITY_BY_USER)
         self.assertIn(ACCT, pgt.github_app_accounts())
-        self.assertIn((ACCT, "100.104.8.125"), cli_fleet.unreachable_accounts())
+        self.assertNotIn((ACCT, "100.104.8.125"), cli_fleet.unreachable_accounts())
 
     def test_unattended_paths_skip_it_while_pending(self):
+        # live since 14.12.; the pending path stays covered by re-marking it pending
+        pend = [dict(h, pending=True) if h.get("user") == ACCT else h for h in cli_fleet.REMOTE_HOSTS]
+        patcher = mock.patch.object(cli_fleet, "REMOTE_HOSTS", pend)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         out = io.StringIO()
         with mock.patch.object(pgt, "mint_account", return_value=0) as m, \
                 mock.patch.object(ci_sync, "run_after_mint", return_value=0), \
@@ -138,9 +143,9 @@ class TestTallyAccountPending(unittest.TestCase):
         self.assertEqual(entry["start_dir_chain"], ["devel/tally"])
         for human in sorted(set(w.WEBTERM_DASHBOARD_TABS) - {"zbynek", "marek"}):
             self.assertNotIn(ACCT, w.WEBTERM_DASHBOARD_TABS[human])
-        for profile in (profiles.OWNER, profiles.MAREK):   # the pending filter, #1341
+        for profile in (profiles.OWNER, profiles.MAREK):   # live since 14.12.2026
             shown = {e["id"] for e in w.webterm_inventory(profile)}
-            self.assertNotIn(ACCT, shown, profile)
+            self.assertIn(ACCT, shown, profile)
 
     def test_the_tab_shows_once_the_account_is_live(self):
         live = [dict(h, pending=False) if h.get("user") == ACCT else h

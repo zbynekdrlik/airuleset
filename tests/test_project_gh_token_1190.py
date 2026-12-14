@@ -413,19 +413,19 @@ class TestMintAccount(_Base):
                                                     key=None))
         self.assertEqual(rc, 0)
         self.assertEqual([c.args[0] for c in m.call_args_list],
-                         ["akcie", "bazos", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "rig", "shading", "sn-david", "sn-patrik", "songplayer", "tuke", "varos", "vstack",
+                         ["akcie", "bazos", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "rig", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack",
                           "wall-bridge", "wall-songs"])
 
     def test_mint_all_fails_when_any_account_fails(self):
         with mock.patch.dict(bootstrap.SERVICE_ACCOUNTS["camera-box"],
                              {"github_app": True}), \
                 mock.patch.object(pgt, "mint_account",
-                                  side_effect=[1] + [0] * 31) as m:   # #1432 + #1348 + #1430 + #1431 + #1411/#1458 + #1316: 32 mints
+                                  side_effect=[1] + [0] * 32) as m:   # #1432 + #1348 + #1430 + #1431 + #1411/#1458 + #1316: 32 mints
             rc = pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None,
                                                     all=True, dry_run=False,
                                                     key=None))
         self.assertEqual(rc, 1)
-        self.assertEqual(m.call_count, 32)   # one failure never skips the rest (#1432: +4, #1348: -1, #1430: +1, #1431: +1, #1411/#1458: +2, #1316: +claudy)
+        self.assertEqual(m.call_count, 33)   # one failure never skips the rest (#1432: +4, #1348: -1, #1430: +1, #1431: +1, #1411/#1458: +2, #1316: +claudy)
 
     def test_cli_usage(self):
         for ns in (mock.Mock(action="mint", account=None, all=False),
