@@ -27,7 +27,9 @@ class TestDcontroller(unittest.TestCase):
         self.assertIn("playwright:1.64.1/chromium", spec["tools"])
         self.assertEqual(spec["secrets"], ["cloudflared-dcontroller-token",
                                            "cloudflared-dcontroller-pp-token",  # #1366
-                                           "cloudflare-dcontroller-acme"])  # #1476
+                                           "cloudflare-dcontroller-acme",  # #1476
+                                           "rig-obs-websocket.env", "rig-lease-token",
+                                           "rig-cam-login"])  # #1485: the rig moves from camera-box
 
     def test_drop_lane_port_is_unique_and_not_reserved(self):
         port = drop._GENERATED_DROP_PORTS[("dev1", "dcontroller")]
@@ -55,7 +57,9 @@ class TestDcontroller(unittest.TestCase):
                                  ["dcontroller", "iemmixer"], ["dcontroller", "fohmixer"],
                                  ["dcontroller", "presenter"], ["dcontroller", "songplayer"],
                                  ["dcontroller", "vstack"], ["dcontroller", "intercom"],
-                                 ["dcontroller", "mikrotik-nlm"], ["dcontroller", "tally"]])
+                                 ["dcontroller", "mikrotik-nlm"], ["dcontroller", "tally"],
+                                 ["dcontroller", "obs"], ["dcontroller", "restreamer"],
+                                 ["dcontroller", "shading"]])   # #1485: the rig moves to dcontroller
         topics = doc["hosts"]["dev1"]["topics"]
         self.assertIn("dstack", topics["dcontroller|dstack"])
         self.assertIn("dasio asks", topics["dasio|dcontroller"])
