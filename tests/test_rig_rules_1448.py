@@ -260,7 +260,8 @@ class TestRegistryAndRule(unittest.TestCase):
     RIG = {"camera-box", "presenter", "dcontroller", "dstack", "dasio", "dsync", "vstack",
            "obs", "fohmixer", "iemmixer", "reaperiem", "songplayer", "restreamer", "shading",
            "intercom", "wall-bridge", "wall-songs", "companion-updater",
-           "rig"}   # #1411: the rig orchestration project (owner 8.12.2026)
+           "rig",   # #1411: the rig orchestration project (owner 8.12.2026)
+           "tally"}   # #1482: the camera tally lamps + the strih service (owner 14.12.2026)
 
     def test_registry_rig_set_is_exactly_the_declared_one(self):
         rows = json.loads((ROOT / "projects-registry.json").read_text(encoding="utf-8"))
