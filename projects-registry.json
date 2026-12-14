@@ -564,5 +564,18 @@
     "onboarded": null,
     "account": "blinderkitten",
     "stack": "house"
+  },
+  {
+    "name": "tally",
+    "host": "dev1",
+    "path": "/home/tally/devel/tally",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": null,
+    "account": "tally",
+    "stack": "house",
+    "domain": "av-rig"
   }
 ]
