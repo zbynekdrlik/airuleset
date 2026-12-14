@@ -24,7 +24,7 @@ NEW_KEY = ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGqmyWPMI9Ie0qX54VTPz73KoZZ7cNTP
 EXPECTED = {a: "~/.claude/mcp-configs/%s.mcp.json" % a for a in (
     "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fohmixer",
     "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "obs", "restreamer", "shading",
-    "songplayer", "wall-bridge", "wall-songs", "tuke", "pz-server", "blinderkitten", "vstack")}   # #1458, #1464
+    "songplayer", "wall-bridge", "wall-songs", "tuke", "pz-server", "blinderkitten", "vstack", "tally")}   # #1458, #1464, #1482
 EXPECTED["fleet-backup"] = "~/.claude/mcp-configs/backup.mcp.json"
 PZ = EXPECTED["pz-server"]
 
