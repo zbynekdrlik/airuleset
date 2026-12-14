@@ -318,6 +318,18 @@
         [
           "camera-box",
           "remoteos-mcp"
+        ],
+        [
+          "airuleset",
+          "tally"
+        ],
+        [
+          "camera-box",
+          "tally"
+        ],
+        [
+          "dcontroller",
+          "tally"
         ]
       ],
       "topics": {
@@ -399,7 +411,10 @@
         "airuleset|rig": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "airuleset|blinderkitten": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "dcontroller|mikrotik-nlm": "network side of rig devices (static IPs, DHCP, VLANs for SNV Dante devices, dcontroller#224); mikrotik-nlm owns the network, dcontroller the Dante names and devices",
-        "dasio|dsync": "PTP on the alex-nb notebook: its USB RTL8153 Dante NIC, driver and phase holding (dsync#229, dstack#498)"
+        "dasio|dsync": "PTP on the alex-nb notebook: its USB RTL8153 Dante NIC, driver and phase holding (dsync#229, dstack#498)",
+        "airuleset|tally": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "camera-box|tally": "tally releases and their install on the boxes: camera-box pins a tally release and installs firmware and the strih service on the rig (camera-box#1599); tally develops them",
+        "dcontroller|tally": "the rig layouts that decide which OBS input is which camera number, and the lamps on dcontroller's map (dcontroller#202); dcontroller owns the layouts, tally the lamps"
       }
     },
     "subdev": {

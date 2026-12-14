@@ -466,19 +466,13 @@ SERVICE_ACCOUNTS = {
         "project_dir": "devel/remoteos-mcp", "tmux_session": "remoteos-mcp",
         "webterm_sessions": {h: {"preferred": "remoteos-mcp", "start_dir_chain": ["devel/remoteos-mcp"]} for h in ("zbynek", "marek")},
     },
-    # #1411 rig (SNV + PP rig orchestration, out of camera-box), #1458 blinderkitten: new empty repos, baseline tools.
-    "rig": {
-        "host": "dev1", "sudo": False, "repo": "zbynekdrlik/rig",   # private
-        "github_app": True, "repo_secrets": [], "tools": [], "secrets": [],
-        "project_dir": "devel/rig", "tmux_session": "rig",
-        "webterm_sessions": {"zbynek": {"preferred": "rig", "start_dir_chain": ["devel/rig"]}},
-    },
-    "blinderkitten": {
-        "host": "dev1", "sudo": False, "repo": "zbynekdrlik/blinderkitten",   # private
-        "github_app": True, "repo_secrets": [], "tools": [], "secrets": [],
-        "project_dir": "devel/blinderkitten", "tmux_session": "blinderkitten",
-        "webterm_sessions": {"zbynek": {"preferred": "blinderkitten", "start_dir_chain": ["devel/blinderkitten"]}},
-    },
+    # New private repos, baseline tools, owner tab only: #1411 rig (SNV + PP rig orchestration, out of
+    # camera-box), #1458 blinderkitten, #1482 tally (camera tally lights; arduino-cli only in GitHub CI).
+    **{a: {"host": "dev1", "sudo": False, "repo": "zbynekdrlik/" + a,
+           "github_app": True, "repo_secrets": [], "tools": [], "secrets": [],
+           "project_dir": "devel/" + a, "tmux_session": a,
+           "webterm_sessions": {"zbynek": {"preferred": a, "start_dir_chain": ["devel/" + a]}}}
+       for a in ("rig", "blinderkitten", "tally")},
     # #1390 (owner 21.11.): wall-songs replaces Resolume on the SNV songs PC (LED-wall visuals for
     # the live band during songs). A new repo that pins nothing yet: the baseline toolchain only.
     "wall-songs": {
