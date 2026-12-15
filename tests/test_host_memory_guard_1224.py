@@ -76,31 +76,53 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
     """Run the read-back against a fake systemctl: an uncapped account slice
     (the dev1 newlevel state) must set fail=1."""
 
-    def _run(self, newlevel_max):
+    def _run(self, slices, ssh_oom="-1000", ssh_unit=True):
+        """``slices``: {name: kernel memory.max}; read through MG_CGROOT."""
         with tempfile.TemporaryDirectory() as d:
+            for name, val in slices.items():
+                os.makedirs(os.path.join(d, "cg", "user.slice", name))
+                with open(os.path.join(d, "cg", "user.slice", name, "memory.max"), "w") as f:
+                    f.write(val + "\n")
             fake = os.path.join(d, "systemctl")
             with open(fake, "w") as f:
                 f.write("#!/bin/bash\n"
                         'case "$*" in\n'
-                        '  *list-units*) printf "user-0.slice\\nuser-1000.slice\\nuser-1004.slice\\n" ;;\n'
-                        '  *"MemoryMax --value user-1000.slice"*) echo %s ;;\n'
-                        '  *"MemoryMax --value"*) echo 13425459200 ;;\n'
+                        '  *"OOMScoreAdjust --value ssh.service"*) echo %s ;;\n'
                         '  *OOMScoreAdjust*) echo -1000 ;;\n'
-                        '  cat*) exit 0 ;;\n'
-                        "esac\n" % newlevel_max)
+                        '  "cat ssh.service") exit %d ;;\n'
+                        '  cat*) exit 1 ;;\n'   # tailscaled not installed: skipped
+                        "esac\n" % (ssh_oom, 0 if ssh_unit else 1))
             os.chmod(fake, 0o755)
             script = "fail=0\n" + mg.build_readback() + '\necho "fail=$fail"\n'
-            r = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
-                               env={**os.environ, "PATH": d + ":" + os.environ["PATH"]})
+            env = {**os.environ, "PATH": d + ":" + os.environ["PATH"],
+                   "MG_CGROOT": os.path.join(d, "cg")}
+            r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
             return r.stdout + r.stderr
 
+    with open("/proc/meminfo") as _f:   # 40 % of THIS machine's RAM (the read-back reads it)
+        CAPPED = str(int(_f.readline().split()[1]) * 1024 * 40 // 100)
+
     def test_uncapped_newlevel_fails(self):
-        out = self._run("infinity")
+        out = self._run({"user-0.slice": "max", "user-1000.slice": "max",
+                         "user-1004.slice": self.CAPPED})
         self.assertIn("fail=1", out)
         self.assertIn("user-1000.slice has no MemoryMax", out)
 
-    def test_capped_passes(self):
-        self.assertIn("fail=0", self._run("13743895347"))
+    def test_capped_passes_root_ignored(self):
+        self.assertIn("fail=0", self._run({"user-0.slice": "max", "user-1000.slice": self.CAPPED}))
+
+    def test_cap_above_ram_share_fails(self):
+        out = self._run({"user-1000.slice": str(10 ** 15)})
+        self.assertIn("fail=1", out)
+
+    def test_no_account_checked_fails(self):
+        out = self._run({"user-0.slice": "max"})
+        self.assertIn("no account cgroup checked", out)
+        self.assertIn("fail=1", out)
+
+    def test_ssh_unprotected_or_missing_fails(self):
+        self.assertIn("fail=1", self._run({"user-1000.slice": self.CAPPED}, ssh_oom="0"))
+        self.assertIn("fail=1", self._run({"user-1000.slice": self.CAPPED}, ssh_oom="", ssh_unit=False))
 
 
 if __name__ == "__main__":

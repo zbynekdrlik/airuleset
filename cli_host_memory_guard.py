@@ -76,20 +76,27 @@ def guard_files():
 
 
 def build_readback():
-    """Shell read-back run after ``daemon-reload``: every account slice and the
-    protected services must show the live values, else ``fail=1``."""
+    """Shell read-back run after ``daemon-reload``: every live account cgroup
+    (the kernel's ``memory.max``, not the unit config) is capped below
+    ``ALL_USERS_MAX_PCT`` of RAM, at least one is checked, and ssh (always) and
+    tailscaled (when installed) are OOM-protected, else ``fail=1``.
+    ``MG_CGROOT`` overrides ``/sys/fs/cgroup`` for tests."""
     return "\n".join([
         "# memory guard read-back (#1224)",
         'mg_total=$(awk \'/^MemTotal:/ {print $2*1024}\' /proc/meminfo)',
-        'mg_exp=$((mg_total * %d / 100))' % ACCOUNT_MAX_PCT,
-        'for mg_s in $(systemctl list-units --type=slice --plain --no-legend "user-*.slice" '
-        "| awk '{print $1}' | grep -v '^user-0.slice$'); do",
-        '    mg_v=$(systemctl show -p MemoryMax --value "$mg_s")',
-        '    case "$mg_v" in ""|infinity) echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: $mg_s has no '
-        'MemoryMax" >&2; fail=1 ;; esac',
+        'mg_exp=$((mg_total * %d / 100)); mg_n=0' % ACCOUNT_MAX_PCT,
+        'for mg_f in "${MG_CGROOT:-/sys/fs/cgroup}"/user.slice/user-*.slice/memory.max; do',
+        '    mg_s=$(basename "$(dirname "$mg_f")"); [ -f "$mg_f" ] && [ "$mg_s" != user-0.slice ] '
+        '|| continue',
+        '    mg_v=$(cat "$mg_f"); mg_n=$((mg_n + 1))',
+        '    if [ "$mg_v" = max ] || [ "$mg_v" -gt $((mg_total * %d / 100)) ]; then echo "  ⚠ '
+        'DISK-GUARD-ROOT VERIFY FAIL: $mg_s has no MemoryMax (memory.max=$mg_v)" >&2; fail=1; fi'
+        % ALL_USERS_MAX_PCT,
         'done',
+        '[ "$mg_n" -gt 0 ] || { echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: no account cgroup '
+        'checked" >&2; fail=1; }',
         'for mg_u in %s; do' % " ".join(s + ".service" for s in PROTECTED_SERVICES),
-        '    systemctl cat "$mg_u" >/dev/null 2>&1 || continue',
+        '    [ "$mg_u" = ssh.service ] || systemctl cat "$mg_u" >/dev/null 2>&1 || continue',
         '    [ "$(systemctl show -p OOMScoreAdjust --value "$mg_u")" = -1000 ] || '
         '{ echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: $mg_u not OOM-protected" >&2; fail=1; }',
         'done',
