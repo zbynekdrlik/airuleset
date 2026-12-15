@@ -342,6 +342,10 @@
         [
           "dcontroller",
           "shading"
+        ],
+        [
+          "songplayer",
+          "vstack"
         ]
       ],
       "topics": {
@@ -429,7 +433,8 @@
         "dcontroller|tally": "the rig layouts that decide which OBS input is which camera number, and the lamps on dcontroller's map (dcontroller#202); dcontroller owns the layouts, tally the lamps",
         "dcontroller|obs": "the rig's OBS boxes: dcontroller runs the rig test and lease that drive OBS on strih/stream (dcontroller#259, rig moved from camera-box); obs owns OBS itself",
         "dcontroller|restreamer": "the rig lease and the rig test restreamer's release gate reads (RIG_LEASE_TOKEN, dcontroller#259, rig moved from camera-box); dcontroller owns the rig, restreamer its stream",
-        "dcontroller|shading": "shading on the rig: its status and settings on dcontroller's map and the rig test legs it is part of (dcontroller#259); dcontroller owns the rig, shading its app"
+        "dcontroller|shading": "shading on the rig: its status and settings on dcontroller's map and the rig test legs it is part of (dcontroller#259); dcontroller owns the rig, shading its app",
+        "songplayer|vstack": "NDI on the Dante leg: how RESOLUME-SNV/PP sources resolve and get received (vdisplay); songplayer#357, dstack#609, vstack#80 (owner 15.12.2026)"
       }
     },
     "subdev": {
