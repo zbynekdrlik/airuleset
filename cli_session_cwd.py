@@ -101,10 +101,19 @@ def session_chain_for(user, default_chain):
     checkout and, if it is not one (yet), still used because the declaration is
     authoritative. No declared window -> ``(default_chain, None)``: the first
     chain entry that is a git checkout, else ``$HOME`` — never a bare parent."""
-    rel = primary_declared_rel(user)
+    rel = primary_declared_rel(user) or _repo_less_project_rel(user)
     if rel:
         return (rel,), rel
     return tuple(default_chain), None
+
+
+def _repo_less_project_rel(user):
+    """#1487: a ``repo_less`` project account (bazos) has no ``.git`` in its
+    declared ``project_dir``; that dir is still its start dir (else ``$HOME``,
+    where claude can neither resume nor start)."""
+    import cli_account_bootstrap   # lazy: the bootstrap imports half the CLI
+    spec = cli_account_bootstrap.SERVICE_ACCOUNTS.get(user) if user else None
+    return spec.get("project_dir") if spec and spec.get("repo_less") is True else None
 
 
 # --- #263/#264/#563/#1088: subdev stream account dev-env convention ---------
