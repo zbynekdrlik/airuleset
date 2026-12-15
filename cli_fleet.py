@@ -1211,10 +1211,10 @@ SHARED_STREAM_GUARD_HOSTS = [
 # `host` is each box's TAILSCALE IP (stable across LAN switches, #1).
 DISK_GUARD_ROOT_HOSTS = [
     {"name": "dev1", "host": "100.104.8.125", "admin_user": "newlevel",
-     "sudo": True, "drain": False, "journal_max": "2G", "tmp_scratch": True,
+     "sudo": True, "drain": False, "journal_max": "2G", "tmp_scratch": True, "memory_guard": True,
      "identity": "~/.secrets/airuleset_push_ed25519"},
     {"name": "dev2", "host": "100.82.64.27", "admin_user": "newlevel",
-     "sudo": True, "drain": False, "journal_max": "2G", "tmp_scratch": True,
+     "sudo": True, "drain": False, "journal_max": "2G", "tmp_scratch": True, "memory_guard": True,
      "identity": "~/.secrets/airuleset_push_ed25519"},
     {"name": "subdev", "host": "100.118.174.27", "admin_user": "root",
      "identity": "~/.secrets/gatekeeper_access_ed25519"},

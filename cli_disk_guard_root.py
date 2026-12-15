@@ -65,6 +65,7 @@ from cli_sshd_maxstartups import (  # noqa: F401 — #1349 sshd MaxStartups leaf
 import cli_disk_guard_common as dg_common  # shared drain journal line + unit shapes
 import cli_disk_guard_tmp_scratch as tmp_scratch_rung  # #1456 /tmp scratch rung leaf
 import cli_host_autorecover as host_autorecover  # #1391 per-host boot/recovery leaf
+import cli_host_memory_guard as host_memory_guard  # #1224 box-wide memory caps leaf
 
 
 # ---------------------------------------------------------------------------
@@ -527,7 +528,8 @@ def render_install_fn():
     )
 
 
-def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecover=None):
+def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecover=None,
+                       memory_guard=False):
     """The ``bash -c`` apply script (root, or ``sudo -n`` on a #1223 host):
     installs every drop-in atomically (identical content is left alone; btmp/
     wtmp only where no other logrotate file rotates them, #1244), fail2ban
@@ -535,7 +537,8 @@ def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecov
     changed, enables the timers, seeds a missing/stale report (niced, bounded),
     then READS BACK (cap, logrotate, timers) → exit 4 on mismatch."""
     cap = journal_max or JOURNAL_MAX_USE
-    files = guard_files(drain, journal_max, tmp_scratch)
+    files = guard_files(drain, journal_max, tmp_scratch) + (  # #1224 memory caps
+        host_memory_guard.guard_files() if memory_guard else [])
     parts = ["set -uo pipefail", 'JOURNALD_CHANGED=""', 'LR_FAIL=""', "",
              render_install_fn(), ""]
     managed = [(LOGROTATE_LOGS[p], p, c, m) for p, c, m in files if p in LOGROTATE_LOGS]
@@ -641,6 +644,8 @@ def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecov
         )
     if tmp_scratch is not None:
         parts.append(tmp_scratch_rung.build_readback())
+    if memory_guard:
+        parts.append(host_memory_guard.build_readback())
     # NON-FATAL: the report JSON existing on day 0 depends on the bounded seed
     # run finishing; on a huge box (gk: tens of GB of du) that seed can time out
     # legitimately, and the DAILY timer produces the report within a day anyway.
@@ -710,7 +715,7 @@ def provision_disk_guard_root(hosts=None, run=None, control_opts=None):
         rung = tmp_scratch_rung.accounts_on_host(name) if h.get("tmp_scratch") else None
         remote_cmd = (("sudo -n " if h.get("sudo") else "") + "bash -c " + shlex.quote(
             build_apply_script(h.get("drain", not h.get("sudo")), h.get("journal_max"), rung,
-                               host_autorecover.profile_for(name))))
+                               host_autorecover.profile_for(name), bool(h.get("memory_guard")))))
         argv = ssh_prefix + list(control_opts or []) + [
             "%s@%s" % (h.get("admin_user", "root"), host), remote_cmd]
         try:
