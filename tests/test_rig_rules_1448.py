@@ -279,11 +279,14 @@ class TestRegistryAndRule(unittest.TestCase):
     def test_rule_states_the_contract(self):
         text = rr.rule_source(ROOT).read_text(encoding="utf-8")
         self.assertTrue(text.startswith("---\npaths:"))
-        # the contract pinned with dcontroller after the owner's dcontroller#197 ruling
-        for token in ("#1448", "GET /api/status", "GET /api/config", "PUT /api/config",
-                      "If-Match", "412", "GET /api/schema", "GET /api/sources", "FLOOR",
-                      "rules/dante-naming.md", "who, before, after", "latency_ms"):
+        # #1484 (owner 14.12.2026): dcontroller defines the contract; the rule points at its
+        # one published text instead of duplicating it
+        for token in ("#1448", "#1484", "dcontroller/blob/main/docs/rig-service-contract.md",
+                      "contract: 2", "machine: {name, addresses}", 'state: "on"|"off"',
+                      "new and existing", "FLOOR", "rules/dante-naming.md", "who, before, after",
+                      "Never invent a parallel shape"):
             self.assertIn(token, text)
+        self.assertNotIn("412", text)   # the HTTP detail lives in dcontroller's text only
         self.assertLess(len(text.encode("utf-8")), 2200)
 
     def test_reonboard_keeps_the_domain(self):

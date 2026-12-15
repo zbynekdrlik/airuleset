@@ -22,7 +22,7 @@ from _hook_state_cleanup import hermetic_hook_env  # noqa: E402
 from _stack_testlib import git_repo  # noqa: E402
 
 INJECTOR = REPO / "hooks" / "inject-situational-rule.sh"
-RIG_MARK = "Rig Service Settings and State Belong to dcontroller"
+RIG_MARK = "Rig Services Follow dcontroller"
 MERGE_MARK = "PR Merge Policy"
 
 
