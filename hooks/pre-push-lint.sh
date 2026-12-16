@@ -28,7 +28,9 @@ exec 1>&2
 # blocked/stalled non-push commands like `git commit -m "...git push..."`).
 CMD_NOQUOTES=$(printf '%s' "$INPUT" | sed "s/'[^']*'//g; s/\"[^\"]*\"//g")
 if ! printf '%s' "$CMD_NOQUOTES" | grep -qE 'git([[:space:]]+-[^[:space:]]+)*[[:space:]]+push([[:space:]]|$)'; then
-    exit 0
+    PUSH_REGEX_HIT=0
+else
+    PUSH_REGEX_HIT=1
 fi
 
 # #503 -- a durability BACKUP push to the refs/autopilot-wip/* namespace (the
@@ -41,6 +43,39 @@ fi
 # NOT a bare substring anywhere in the command -- a real push whose commit
 # message / echo merely MENTIONS the namespace must stay gated (#503 review).
 printf '%s' "$INPUT" | grep -qE ':refs/autopilot-wip/|(--delete|[[:space:]]-d)[[:space:]]+refs/autopilot-wip/' && exit 0
+
+# #1491 -- lint the directory the push RUNS in, not the session cwd. A
+# worktree push is `cd <wt> && git push` or `git -C <wt> push`; the hook runs
+# in the session cwd (another checkout, another branch), so judging git state
+# there linted 3296 unrelated files on david7@subdev. push_dir.py tracks `cd`
+# and `-C` up to the first `git push` (shared tokenizer, git_write_classify).
+START_CWD=$(printf '%s' "$PAYLOAD" | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("cwd","") or "")
+except Exception: pass' 2>/dev/null || echo "")
+[ -z "$START_CWD" ] && START_CWD="$PWD"
+PUSH_DIR=$(printf '%s' "$INPUT" | python3 "$(dirname "${BASH_SOURCE[0]}")/push_dir.py" - "$START_CWD" 2>/dev/null || echo "")
+if [ -n "$PUSH_DIR" ]; then
+    cd "$PUSH_DIR" 2>/dev/null || exit 0
+elif [ "$PUSH_REGEX_HIT" -ne 1 ]; then
+    exit 0
+fi
+
+# #1491 -- a linter's output becomes the deny reason the model reads. Uncapped,
+# one failing push put 12 MB into the david7 session and killed its context.
+# Print the first 40 and last 5 lines and how many were cut.
+_capped() {
+    local out rc=0 n
+    out=$("$@" 2>&1) || rc=$?
+    n=$(printf '%s\n' "$out" | wc -l)
+    if [ "$n" -le 50 ]; then
+        printf '%s\n' "$out"
+    else
+        printf '%s\n' "$out" | head -n 40
+        echo "... $((n - 45)) more lines (run the linter yourself to see them all) ..."
+        printf '%s\n' "$out" | tail -n 5
+    fi
+    return "$rc"
+}
 
 # Must be in a git repo
 if ! git rev-parse --is-inside-work-tree &>/dev/null; then
@@ -64,7 +99,7 @@ GIT_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 # Rust project (Cargo.toml exists)
 if [ -f "Cargo.toml" ]; then
     echo "Pre-push lint: checking Rust formatting..."
-    if ! cargo fmt --all --check 2>&1; then
+    if ! _capped cargo fmt --all --check; then
         echo ""
         echo "BLOCKED: cargo fmt check failed. Run 'cargo fmt --all' to fix."
         FAILED=1
@@ -129,7 +164,13 @@ if [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
         case "$CUR_BRANCH" in
             HEAD|"$DEFAULT_BRANCH"|staging) ;;
             develop)
-                if git rev-parse -q --verify origin/staging >/dev/null; then
+                # #1491: on a fork stream origin is the developer's stale fork;
+                # upstream/staging wins when both exist (the #847 rule).
+                if git rev-parse -q --verify upstream/staging >/dev/null && \
+                   git rev-parse -q --verify origin/staging >/dev/null; then
+                    BASE_REF="upstream/staging"
+                    _CASE_RESOLVED=true
+                elif git rev-parse -q --verify origin/staging >/dev/null; then
                     BASE_REF="origin/staging"
                     _CASE_RESOLVED=true
                 fi ;;
@@ -188,7 +229,7 @@ if [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
             # paths via $GIT_ROOT so ruff finds them regardless of this
             # hook's own invocation cwd (nested-repo layout).
             ABS_CHANGED=$(printf '%s\n' "$CHANGED" | sed "s|^|${GIT_ROOT}/|")
-            if ! printf '%s\n' "$ABS_CHANGED" | xargs -r ruff check 2>&1; then
+            if ! printf '%s\n' "$ABS_CHANGED" | _capped xargs -r ruff check; then
                 if [ "$_RUFF_VERSION_MISMATCH" = true ]; then
                     # RED-1 fix: check whether the repo pins its own rule set.
                     # A `select =` line (NOT extend-select) in pyproject.toml
@@ -215,7 +256,7 @@ if [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
                         # any E4/E7/E9/F hit.
                         echo ""
                         echo "local ruff ${_LOCAL_RUFF_VER} differs from CI pin ${_CI_RUFF_PIN} — re-checking with CI-evaluated rules (E4,E7,E9,F)..."
-                        if ! printf '%s\n' "$ABS_CHANGED" | xargs -r ruff check --select E4,E7,E9,F 2>&1; then
+                        if ! printf '%s\n' "$ABS_CHANGED" | _capped xargs -r ruff check --select E4,E7,E9,F; then
                             echo ""
                             echo "BLOCKED: ruff CI-evaluated rules (E4,E7,E9,F) found errors despite version mismatch (local ${_LOCAL_RUFF_VER} vs CI ${_CI_RUFF_PIN}). Fix them before pushing."
                             FAILED=1
@@ -238,7 +279,7 @@ fi
 # Node.js project (package.json with lint script)
 if [ -f "package.json" ] && grep -q '"lint"' package.json 2>/dev/null; then
     echo "Pre-push lint: running npm lint..."
-    if ! npm run lint 2>&1; then
+    if ! _capped npm run lint; then
         echo ""
         echo "BLOCKED: npm lint failed. Fix issues before pushing."
         FAILED=1
