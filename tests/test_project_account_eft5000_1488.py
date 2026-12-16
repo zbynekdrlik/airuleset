@@ -45,7 +45,8 @@ class TestEft5000AccountPending(unittest.TestCase):
         # The three API tokens lived only in newlevel's settings.json env and were
         # missed at the cutover (the eft5000 session lost ClickUp + GitLab API).
         self.assertEqual(self.spec["secrets"], ["gitlab_token", "clickup_api_token",
-                                                "gitlab_api_token", "gitlab_com_token"])
+                                                "gitlab_api_token", "gitlab_com_token",
+                                                "gh_gist_token"])   # owner 16.12.: customer changelog gist
 
     def test_fleet_entry_is_live_full_authority(self):
         (entry,) = [h for h in cli_fleet.REMOTE_HOSTS if h.get("user") == ACCT]
