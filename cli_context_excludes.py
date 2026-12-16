@@ -1,6 +1,6 @@
 """#1260 — managed settings that keep a session's always-on context small.
 
-Two keys `cli_config.apply_managed_settings_defaults` delegates here:
+The key `cli_config.apply_managed_settings_defaults` delegates here:
 
 - `claudeMdExcludes` (CC setting, picomatch on absolute paths; it also covers
   `.claude/rules/**` files). The odoo-erp gatekeeper review lenses
@@ -13,17 +13,13 @@ Two keys `cli_config.apply_managed_settings_defaults` delegates here:
   implementer, the autopilot MAIN REVIEW GATE), so a hand-off pays the cost once
   instead of on every turn of every stream. Other entries are kept; managed are
   the glob and any absolute `<dir>/.claude/rules/gk-review-lenses*.md`.
-- Per-model settings that shadow a managed top-level default. CC writes them per
-  model (`modelSettings.<model>.*`): the compact window (`autoCompactOffer`,
-  `/autocompact`) and the effort (`/effort`). The top-level strip/default never saw
-  them. On david3 a 400k window sat below the ~431k post-compact baseline and the
-  session thrashed all night; a persisted per-model `xhigh` silently overrides
-  the managed `high` (#751).
+- (#1492, owner 16.12.2026) the compact window and the per-model
+  `modelSettings.<model>.*` (`/effort`, `/autocompact`) are the OWNER's choice: never
+  stripped. #751/#1260 used to strip them, so every push reset them fleet-wide.
 """
 
 LENS_EXCLUDE = "**/.claude/rules/gk-review-lenses*.md"
 LENS_SUFFIX = "/.claude/rules/gk-review-lenses*.md"
-PER_MODEL_STRIPPED = ("autoCompactWindow", "effortLevel")
 
 
 def _reduced_account():
@@ -72,20 +68,9 @@ def apply(result):
     """Rewrite the managed keys of the settings dict `result` (the caller's
     shallow copy). Nested dicts are rebuilt, never mutated, so the caller's
     original settings stay untouched."""
-    result.pop("autoCompactWindow", None)
-    per_model = result.get("modelSettings")
-    if isinstance(per_model, dict):
-        kept = {}
-        for name, cfg in per_model.items():
-            if isinstance(cfg, dict):
-                cfg = {k: v for k, v in cfg.items() if k not in PER_MODEL_STRIPPED}
-                if not cfg:
-                    continue
-            kept[name] = cfg
-        if kept:
-            result["modelSettings"] = kept
-        else:
-            result.pop("modelSettings")
+    # #1492 (owner 16.12.2026): the compact window and the per-model
+    # `modelSettings.<model>.*` (`/effort`, `/autocompact`) are the owner's
+    # choice and are never stripped; every push used to reset them fleet-wide.
     raw = result.get("claudeMdExcludes")
     excludes = [e for e in raw if isinstance(e, str)] if isinstance(raw, list) else []
     excludes = [e for e in excludes if not _managed(e)]

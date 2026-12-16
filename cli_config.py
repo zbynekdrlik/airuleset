@@ -235,7 +235,8 @@ def merge_hooks_into_settings(hooks_config: dict, existing_settings: dict) -> di
 def apply_managed_settings_defaults(settings: dict) -> dict:
     """Ensure airuleset's managed settings defaults are present (non-hook keys).
 
-    - `effortLevel = high` (owner directive 2026-08-30, reverses the launch-flag
+    - `effortLevel = high` ONLY WHEN ABSENT (#1492, owner 16.12.2026: never
+      overwrite the owner's `/effort` choice; was unconditional) (owner directive 2026-08-30, reverses the launch-flag
       half of #445) — managed sessions no longer launch with ultracode and the
       effort baseline drops `xhigh` → `high`; the launch script no longer bakes
       `--settings '{"ultracode":true}'` into any mode (user raises per session with
@@ -333,12 +334,11 @@ def apply_managed_settings_defaults(settings: dict) -> dict:
       rendering suggestions until they restart, which is precisely why
       `deliver_with_stash` was made independent of what the box appears to hold.
 
-    - `autoCompactWindow` is ACTIVELY STRIPPED (2026-07-25 correction batch),
-      top-level AND per model (`modelSettings.<model>`, the shape CC's
-      autoCompactOffer writes, #1260), and stream accounts exclude the gk review
-      lenses from the always-on context (`claudeMdExcludes`): cli_context_excludes.
-      It must POP the key, not merely stop setting it — an already-deployed
-      settings.json would otherwise keep carrying it forward on every install.
+    - `autoCompactWindow` and `modelSettings.<model>.*` are NEVER touched
+      (#1492, owner 16.12.2026: what the owner sets with `/effort` or
+      `/autocompact` stays; the old #1260 strip reset them on every push).
+      Stream accounts exclude the gk review lenses from the always-on context
+      (`claudeMdExcludes`): cli_context_excludes.
 
     - `env["CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION"] = MANAGED_MAX_SUBAGENTS_PER_SESSION`
       (#288) raises the default 200-cumulative-spawn-per-session cap so a
@@ -370,7 +370,8 @@ def apply_managed_settings_defaults(settings: dict) -> dict:
     Idempotent; preserves all other keys."""
     import airuleset
     result = dict(settings)
-    result["effortLevel"] = airuleset.MANAGED_EFFORT_LEVEL
+    # #1492: a default only when absent; the owner's `/effort` choice is never reset.
+    result.setdefault("effortLevel", airuleset.MANAGED_EFFORT_LEVEL)
     result["disableAgentView"] = True
     # #439: stop every session attempting an RC connection at startup -- see
     # this function's own docstring bullet above for the full citation.
