@@ -53,10 +53,12 @@ class TestManagedAutoCompactWindowReverted(unittest.TestCase):
         out = airuleset.apply_managed_settings_defaults({})
         self.assertNotIn("autoCompactWindow", out)
 
-    def test_key_actively_stripped_from_an_already_deployed_settings_file(self):
+    def test_an_owner_set_window_is_kept(self):
+        # #1492 (owner 16.12.2026): airuleset never sets a window (the constant
+        # stays gone) and never strips the one the owner chose.
         out = airuleset.apply_managed_settings_defaults(
-            {"autoCompactWindow": 300000})
-        self.assertNotIn("autoCompactWindow", out)
+            {"autoCompactWindow": 1000000})
+        self.assertEqual(out["autoCompactWindow"], 1000000)
 
     def test_preserves_other_keys(self):
         # `model` is itself a managed key (unconditionally overwritten to
@@ -68,7 +70,7 @@ class TestManagedAutoCompactWindowReverted(unittest.TestCase):
              "autoCompactWindow": 155000})
         self.assertEqual(out["hooks"], {"Stop": []})
         self.assertEqual(out["model"], airuleset.MANAGED_MODEL)
-        self.assertNotIn("autoCompactWindow", out)
+        self.assertEqual(out["autoCompactWindow"], 155000)   # #1492: kept
 
 def _encode(cwd):
     return wd.encode_project_dir(cwd)

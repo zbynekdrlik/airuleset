@@ -170,10 +170,12 @@ class SettingsWriterReviewFixes(TestCase):
         self.assertEqual(src["modelSettings"]["claude-opus-5-5"],
                          {"autoCompactWindow": 400000, "k": 1})
 
-    def test_a_per_model_effort_no_longer_shadows_the_managed_high(self):
+    def test_a_per_model_effort_is_the_owners_choice(self):
+        # #1492 (owner 16.12.2026) reverses #751: `/effort` persists per model and
+        # must survive; the top-level default is only filled in when absent.
         out = self._apply({"modelSettings": {"claude-opus-5-5": {"effortLevel": "xhigh"}}})
         self.assertEqual(out["effortLevel"], "high")
-        self.assertNotIn("effortLevel", out.get("modelSettings", {}).get("claude-opus-5-5", {}))
+        self.assertEqual(out["modelSettings"]["claude-opus-5-5"], {"effortLevel": "xhigh"})
 
 
 class EverySelfReviewPathReadsTheLenses(TestCase):

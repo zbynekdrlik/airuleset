@@ -164,22 +164,23 @@ class LensFilesStayOutOfStreamContext(TestCase):
         self.assertEqual(out["claudeMdExcludes"], [self.PATTERN])
 
 
-class PerModelCompactWindowIsStripped(TestCase):
-    """CC's autoCompactOffer writes the window per model; the top-level strip missed it."""
+class PerModelCompactWindowIsKept(TestCase):
+    """#1492 (owner 16.12.2026) reverses the #1260 strip: the per-model window is
+    the owner's `/autocompact` choice and survives every install."""
 
     def _apply(self, settings):
         with m.patch.object(airuleset, "_current_user", return_value="gatekeeper"):
             return cli_config.apply_managed_settings_defaults(settings)
 
-    def test_the_offer_written_window_is_removed(self):
-        out = self._apply({"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 400000}}})
-        self.assertNotIn("autoCompactWindow",
-                         out.get("modelSettings", {}).get("claude-opus-5-5", {}))
+    def test_the_per_model_window_is_kept(self):
+        out = self._apply({"modelSettings": {"claude-opus-5-5": {"autoCompactWindow": 1000000}}})
+        self.assertEqual(out["modelSettings"]["claude-opus-5-5"], {"autoCompactWindow": 1000000})
 
     def test_other_per_model_keys_survive(self):
         out = self._apply({"modelSettings": {"claude-opus-5-5": {
             "autoCompactWindow": 400000, "keepMe": 1}}})
-        self.assertEqual(out["modelSettings"]["claude-opus-5-5"], {"keepMe": 1})
+        self.assertEqual(out["modelSettings"]["claude-opus-5-5"],
+                         {"autoCompactWindow": 400000, "keepMe": 1})
 
 
 class SelfReviewReadsEveryLensPart(TestCase):

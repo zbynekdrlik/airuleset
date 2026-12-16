@@ -3672,17 +3672,16 @@ class TestManagedSettingsDefaults(TestCase):
         self.assertEqual(out["enabledPlugins"], {"x": True})
         self.assertEqual(out["effortLevel"], "high")
 
-    def test_idempotent_and_overrides_lower(self):
+    def test_idempotent_and_keeps_the_owners_effort(self):
+        # #1492 (owner 16.12.2026) reverses #751's unconditional set: the
+        # owner's `/effort` choice survives every install, lower or higher.
         once = airuleset.apply_managed_settings_defaults({"effortLevel": "medium"})
         twice = airuleset.apply_managed_settings_defaults(once)
         self.assertEqual(once, twice)
-        self.assertEqual(twice["effortLevel"], "high")  # raises a lower default
-        # #751 fleet migration: every deployed box currently holds
-        # effortLevel="xhigh"; the unconditional set must LOWER it to high
-        # (a "keep-if-higher" regression would leave xhigh live fleet-wide).
+        self.assertEqual(twice["effortLevel"], "medium")
         self.assertEqual(
             airuleset.apply_managed_settings_defaults(
-                {"effortLevel": "xhigh"})["effortLevel"], "high")
+                {"effortLevel": "xhigh"})["effortLevel"], "xhigh")
 
     def test_does_not_mutate_input(self):
         src = {"hooks": {}}
