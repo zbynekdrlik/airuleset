@@ -577,5 +577,19 @@
     "account": "tally",
     "stack": "house",
     "domain": "av-rig"
+  },
+  {
+    "name": "eft5000",
+    "host": "dev1",
+    "path": "/home/eft5000/devel/varos/eft5000",
+    "branch_model": "2-branch",
+    "default_branch": "bowa-master",
+    "work_branch": "develop-50",
+    "overrides": [
+      "no-git"
+    ],
+    "onboarded": "2026-12-16",
+    "account": "eft5000",
+    "stack": "python-service"
   }
 ]

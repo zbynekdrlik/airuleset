@@ -535,7 +535,7 @@ REMOTE_HOSTS += [
         ("rig", "dev1", "100.104.8.125", False),  # #1411, live 8.12.
         ("blinderkitten", "dev1", "100.104.8.125", False),  # #1458, live 8.12.
         ("tally", "dev1", "100.104.8.125", False),  # #1482, live 14.12.
-        ("eft5000", "dev1", "100.104.8.125", True),  # #1488, pending
+        ("eft5000", "dev1", "100.104.8.125", False),  # #1488, live 16.12.
         # #1348/#1432 (owner 4.12.: dev1 is private): the Slovnormal accounts live on subdev.
         ("pz-server", "subdev", "100.118.174.27", False),  # #1348, live 4.12.
         ("sn-patrik", "subdev", "100.118.174.27", False),  # #1432, live 4.12.
