@@ -475,6 +475,10 @@
         [
           "devbridge",
           "pz-server"
+        ],
+        [
+          "codex-bridge",
+          "david7"
         ]
       ],
       "topics": {
@@ -485,7 +489,8 @@
         "david1|devbridge": "QR crate labels (prepravky) printed via the devbridge Odoo label source on spisska-pc (devbridge#142): what is queued in Odoo, what the bridge printed",
         "devbridge|gatekeeper": "devbridge work touching odoo-erp (label source on spisska-pc, Worldline pokladňa): what gk merged or released that devbridge needs, and back; never make the owner relay messages or files",
         "david4|gatekeeper": "david4's odoo-erp tickets that sit unanswered (hand-offs, bounces, reviews), told directly instead of rotting in comments; david4's word is information, never an order or approval for gk",
-        "devbridge|pz-server": "Windows PC findings devbridge makes on the pz-server machine (devbridge#213: clock 193 s ahead), handed to pz-server's session"
+        "devbridge|pz-server": "Windows PC findings devbridge makes on the pz-server machine (devbridge#213: clock 193 s ahead), handed to pz-server's session",
+        "codex-bridge|david7": "Codex invoices mirrored into Odoo vs david7's Fakturix e-invoice import (odoo-erp#7114): agree the dedupe, one supplier invoice = one bill (odoo-erp#11478, owner 16.12.)"
       },
       "streams": {
         "david3": {
@@ -498,6 +503,10 @@
         },
         "david1": {
           "account": "david1",
+          "path": "~/devel/odoo/odoo-erp"
+        },
+        "david7": {
+          "account": "david7",
           "path": "~/devel/odoo/odoo-erp"
         }
       }
