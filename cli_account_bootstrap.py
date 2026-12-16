@@ -474,7 +474,7 @@ SERVICE_ACCOUNTS = {
            "webterm_sessions": {"zbynek": {"preferred": a, "start_dir_chain": ["devel/" + a]}}}
        for a in ("rig", "blinderkitten", "tally")},
     # #1488 (owner 16.12.): eft5000, fiscal terminal (GitLab code) out of `newlevel`; issues-only App token.
-    "eft5000": {"host": "dev1", "sudo": False, "repo_less": True, "github_app": True, "secrets": ["gitlab_token"],
+    "eft5000": {"host": "dev1", "sudo": False, "repo_less": True, "github_app": True, "secrets": ["gitlab_token", "clickup_api_token", "gitlab_api_token", "gitlab_com_token"],
                 "project_dir": "devel/varos/eft5000", "tmux_session": "eft5000",
                 "webterm_sessions": {"zbynek": {"preferred": "eft5000", "start_dir_chain": ["devel/varos/eft5000"]}}},
     # #1390 (owner 21.11.): wall-songs replaces Resolume on the SNV songs PC (LED-wall visuals for

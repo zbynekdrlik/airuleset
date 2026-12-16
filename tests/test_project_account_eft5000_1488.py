@@ -42,7 +42,10 @@ class TestEft5000AccountPending(unittest.TestCase):
     def test_secret_inventory_is_the_gitlab_token(self):
         # The store entry the project's GitLab API notes name; the git
         # credentials themselves ride the copied tree and ~/.git-credentials.
-        self.assertEqual(self.spec["secrets"], ["gitlab_token"])
+        # The three API tokens lived only in newlevel's settings.json env and were
+        # missed at the cutover (the eft5000 session lost ClickUp + GitLab API).
+        self.assertEqual(self.spec["secrets"], ["gitlab_token", "clickup_api_token",
+                                                "gitlab_api_token", "gitlab_com_token"])
 
     def test_fleet_entry_is_live_full_authority(self):
         (entry,) = [h for h in cli_fleet.REMOTE_HOSTS if h.get("user") == ACCT]
