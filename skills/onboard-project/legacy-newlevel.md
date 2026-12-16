@@ -8,6 +8,6 @@ A legacy project lives in the shared `newlevel` account (weak shared password, N
    - add its `<acct>@<box>` `REMOTE_HOSTS` entry;
    - flip the registry row's `account`;
    - lower `cli_accounts.LEGACY_CEILING` by one.
-4. Carry the Claude conversation over (#1190). After no claude runs in the old checkout any more, run `airuleset.py accounts transfer-session <acct> --from-dir <old checkout>` on the host. The dry run lists what moves. Then run it with `--render | sudo bash`. Resume with the printed `claude --resume <uuid>` in the account's tab.
+4. Carry the Claude conversation over (#1190). After no claude runs in the old checkout any more, run `airuleset.py accounts transfer-session <acct> --from-dir <old checkout>` on the host. The dry run lists what moves. Then run it with `--render | sudo bash`. Resume with the printed `claude --resume <uuid>` in the account's tab. Before the owner starts it, prove the transcript loads as the account: `claude --resume <uuid> --fork-session -p "Reply with exactly: LOADED" < /dev/null`, then delete the probe's new jsonl. Without `< /dev/null` a heredoc-fed `bash -l` hands its stdin to `claude -p`: no output, stray forks (#1488).
 
 Never add a new project, a new credential or new access to `newlevel`.
