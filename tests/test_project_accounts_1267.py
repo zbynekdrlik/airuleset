@@ -193,7 +193,7 @@ class TestMinterSkipsPending(unittest.TestCase):
 
     def test_mint_all_skips_pending_accounts_loudly(self):
         self.assertEqual(pgt.github_app_accounts(),
-                         ["akcie", "bazos", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "rig", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack",
+                         ["akcie", "bazos", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "rig", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack",
                           "wall-bridge", "wall-songs"])
         with _pending(), \
                 mock.patch.object(ci_sync, "run_after_mint", return_value=0):
