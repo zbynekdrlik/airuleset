@@ -2996,3 +2996,7 @@ Moved from internals-hooks.md at the #1429 cap (2026-12-04):
     regex comment (~68), `guide_maintenance` docstring (~353) and its BLOCK message (~368); and
     `airuleset.py` `_handoff_guide_preflight` docstring (~4671) + the compose-path comment (~5266).
     All say `docs/<tenant>/**/navody-*.html` since #1099.
+
+### Moved from internals-cli.md at the #1492 cap (2026-12-16)
+
+- **#845 — an account rename (montalu→montalu1, #537) leaves TWO stale registries: `installed_plugins.json` (installPath) AND `known_marketplaces.json` (installLocation).** Lane 1 healed only the first; lane 2 adds `_heal_stale_marketplace_registry()`. Lane 3 fixes the ORDERING: the heal ran only inside `setup_managed_plugins()` (step 6b) but `setup_caveman()` runs EARLIER (step 6) with its own `ensure_marketplace_registered("caveman")` — so a stale caveman entry was still present at install time. Fix: `heal_stale_plugin_registries()` public entry point called at cmd_install step 5d BEFORE `maybe_setup_caveman()`. Reusable: a heal must run BEFORE the first consumer of the registry — grep every `ensure_marketplace_registered`/`plugin install` call site and order the heal ahead of the earliest.
