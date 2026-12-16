@@ -1,8 +1,8 @@
 """#1488 (owner 16.12.2026): eft5000 (the fiscal terminal system, code in GitLab,
 not GitHub) leaves the shared `newlevel` account on dev1 for its own project
-account. PENDING phase (#1267 order): declared before its root bootstrap, so no
-unattended controller path contacts the missing user, no registry row or tab
-exists yet. Repo-less on GitHub (#1394): its App token is issues-only (airuleset)."""
+account. Declared pending 16.12., live the same day after the root bootstrap
+(uid 1031), the copy of ~/varos and transfer-session. Repo-less on GitHub
+(#1394): its App token is issues-only (airuleset)."""
 import json
 import unittest
 from pathlib import Path
@@ -13,6 +13,7 @@ import cli_fleet
 import cli_peer_channel as cpc
 import cli_project_gh_token as pgt
 import cli_webterm as w
+import cli_webterm_profiles as profiles
 
 ROOT = Path(__file__).resolve().parent.parent
 ACCT = "eft5000"
@@ -43,20 +44,24 @@ class TestEft5000AccountPending(unittest.TestCase):
         # credentials themselves ride the copied tree and ~/.git-credentials.
         self.assertEqual(self.spec["secrets"], ["gitlab_token"])
 
-    def test_fleet_entry_is_pending_full_authority(self):
+    def test_fleet_entry_is_live_full_authority(self):
         (entry,) = [h for h in cli_fleet.REMOTE_HOSTS if h.get("user") == ACCT]
         self.assertEqual(entry["name"], "eft5000@dev1")
         self.assertEqual(entry["host"], "100.104.8.125")
-        self.assertIs(entry["pending"], True)
-        self.assertTrue(bootstrap.is_pending(ACCT))
+        self.assertIs(entry["pending"], False)   # live 16.12.2026
+        self.assertFalse(bootstrap.is_pending(ACCT))
         self.assertIn(ACCT, cli_fleet.FULL_AUTHORITY_USERS)
         self.assertIn(ACCT, pgt.github_app_accounts())
 
-    def test_owner_tab_declared_but_not_shown_before_the_flip(self):
-        self.assertEqual(self.spec["webterm_sessions"],
-                         {"zbynek": {"preferred": ACCT, "start_dir_chain": ["devel/varos/eft5000"]}})
+    def test_owner_tab_and_the_derived_marek_tab(self):
+        # Declared for zbynek only; #1457 derives marek's tab and session from it.
+        raw = bootstrap.SERVICE_ACCOUNTS[ACCT]["webterm_sessions"]
+        one = {"preferred": ACCT, "start_dir_chain": ["devel/varos/eft5000"]}
+        self.assertEqual(raw, {"zbynek": one, "marek": one})
         for human, tabs in w.WEBTERM_DASHBOARD_TABS.items():
-            self.assertNotIn(ACCT, tabs, human)
+            (self.assertIn if human in ("zbynek", "marek") else self.assertNotIn)(ACCT, tabs, human)
+        for profile in (profiles.OWNER, profiles.MAREK):
+            self.assertIn(ACCT, {e["id"] for e in w.webterm_inventory(profile)}, profile)
 
     def test_drop_port_is_fixed_and_free(self):
         # 8929: the next fixed port; `ss -Hltn` on dev1 16.12. shows only 8918 in 89xx.
@@ -73,11 +78,16 @@ class TestEft5000AccountPending(unittest.TestCase):
         free = [p for p in range(dg.DROP_PORT_BASE, dg.DROP_PORT_MAX + 1) if p not in used]
         self.assertGreaterEqual(len(free), 5)
 
-    def test_no_registry_row_and_left_out_of_the_peer_root_leg(self):
-        self.assertNotIn(ACCT, [r["name"] for r in _json("projects-registry.json")])
+    def test_registry_row_and_the_airuleset_link(self):
+        (row,) = [r for r in _json("projects-registry.json") if r["name"] == ACCT]
+        self.assertEqual((row["account"], row["path"], row["host"], row["overrides"]),
+                         (ACCT, "/home/eft5000/devel/varos/eft5000", "dev1", ["no-git"]))
+        links = _json("peer-links.json")["hosts"]["dev1"]
+        self.assertEqual(sorted(sorted(p) for p in links["links"] if ACCT in p), [["airuleset", ACCT]])
+        self.assertIn("airuleset|eft5000", links["topics"])
         self.assertEqual(cpc.validate_links(_json("peer-links.json"),
                                             _json("projects-registry.json")), [])
-        self.assertNotIn(ACCT, cpc.accounts_for_host("dev1"))
+        self.assertIn(ACCT, cpc.accounts_for_host("dev1"))
 
 
 if __name__ == "__main__":
