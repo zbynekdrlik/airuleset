@@ -64,6 +64,15 @@ class TestEft5000AccountPending(unittest.TestCase):
         self.assertEqual(list(drop._GENERATED_DROP_PORTS.values()).count(8929), 1)
         self.assertNotIn(8929, drop._RESERVED_PORTS)
 
+    def test_the_drop_range_keeps_room_for_the_next_accounts(self):
+        # Review 16.12. asked whether 8929 (= DROP_PORT_MAX) left the range empty: it
+        # does not (10 free on 16.12.); this keeps the next-free fallback alive.
+        import cli_drop_gateway as dg
+        used = ({lane.port for lane in dg.DROP_LANES.values()}
+                | set(drop._GENERATED_DROP_PORTS.values()) | drop._RESERVED_PORTS)
+        free = [p for p in range(dg.DROP_PORT_BASE, dg.DROP_PORT_MAX + 1) if p not in used]
+        self.assertGreaterEqual(len(free), 5)
+
     def test_no_registry_row_and_left_out_of_the_peer_root_leg(self):
         self.assertNotIn(ACCT, [r["name"] for r in _json("projects-registry.json")])
         self.assertEqual(cpc.validate_links(_json("peer-links.json"),
