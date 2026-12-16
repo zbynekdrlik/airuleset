@@ -53,9 +53,7 @@ class TestManagedAutoCompactWindowReverted(unittest.TestCase):
         out = airuleset.apply_managed_settings_defaults({})
         self.assertNotIn("autoCompactWindow", out)
 
-    def test_an_owner_set_window_is_kept(self):
-        # #1492 (owner 16.12.2026): airuleset never sets a window (the constant
-        # stays gone) and never strips the one the owner chose.
+    def test_an_owner_set_window_is_kept(self):   # #1492 owner 16.12.2026
         out = airuleset.apply_managed_settings_defaults(
             {"autoCompactWindow": 1000000})
         self.assertEqual(out["autoCompactWindow"], 1000000)
