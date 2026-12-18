@@ -49,17 +49,17 @@ class TestDsyncAccount(unittest.TestCase):
         # companion-updater added 18.11.2026 by owner decision (#1363)
         hosts = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))["hosts"]
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "shading" in p)
-        self.assertEqual(pairs, [["airuleset", "shading"], ["camera-box", "shading"],
-                                 ["companion-updater", "shading"], ["dcontroller", "shading"]])   # #1485
+        self.assertEqual(pairs, [["airuleset", "shading"], ["autofocus", "shading"], ["camera-box", "shading"],
+                                 ["companion-updater", "shading"], ["dcontroller", "shading"]])   # #1485, #1495
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "shading")], 8904)
         self.assertEqual(bootstrap.validate_account("shading", bootstrap.account_spec("shading")), [])
 
     def test_vstack_reaches_camera_box_obs_and_airuleset(self):
         hosts = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))["hosts"]
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "vstack" in p)
-        self.assertEqual(pairs, [["airuleset", "vstack"], ["camera-box", "vstack"],
+        self.assertEqual(pairs, [["airuleset", "vstack"], ["autofocus", "vstack"], ["camera-box", "vstack"],
                                  ["dcontroller", "vstack"], ["dstack", "vstack"],
-                                 ["obs", "vstack"], ["songplayer", "vstack"]])   # owner 15.12.2026
+                                 ["obs", "vstack"], ["songplayer", "vstack"]])   # owner 15.12.2026, autofocus 18.12. (#1495)
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "vstack")], 8905)
         self.assertEqual(bootstrap.validate_account("vstack", bootstrap.account_spec("vstack")), [])
 
