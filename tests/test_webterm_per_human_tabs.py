@@ -39,6 +39,7 @@ ZBYNEK_ORDER = [
     "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",   # #1341
     "miva1-subdev", "spinbike-vps",
 ]
+ZBYNEK_PENDING = ["autofocus"]   # #1495: in the config list, hidden until the account is live
 # Fleet targets the owner EXCLUDED from his domain (#934 david4 in; #1302 m1-6 out).
 ZBYNEK_EXCLUDED = [
     "montalu1-subdev", "montalu2-subdev", "montalu3-subdev",
@@ -69,7 +70,10 @@ class TestExclusiveTabListMechanism(unittest.TestCase):
     def test_config_keyed_by_human_with_owner_exact_list(self):
         # The declarative, owner-editable per-domain list constant exists and
         # carries the owner's EXACT zbynek order.
-        self.assertEqual(w.WEBTERM_DASHBOARD_TABS["zbynek"], ZBYNEK_ORDER)
+        tabs = w.WEBTERM_DASHBOARD_TABS["zbynek"]
+        self.assertEqual([t for t in tabs if t not in ZBYNEK_PENDING], ZBYNEK_ORDER)
+        for t in ZBYNEK_PENDING:   # declared before its bootstrap, rendered once live
+            self.assertLess(tabs.index(t), tabs.index("dev1"))
 
     def test_owner_login_user_has_a_defined_list(self):
         # Wiring proof: the owner gateway renders for WEBTERM_LOGIN_USER, so it
@@ -130,13 +134,17 @@ class TestExclusiveTabListMechanism(unittest.TestCase):
         got = [e["id"] for e in w.entries_for_tab_list(
             profiles.marek_inventory(), w.WEBTERM_DASHBOARD_TABS["marek"])]
         # #1457: the owner's tabs in the owner's order, then forestshop.
-        self.assertEqual(got, ZBYNEK_ORDER + ["forestshop"])
+        # #1495: the raw marek inventory still lists a pending account (the live
+        # render filters it), so the expected order carries it before dev1.
+        cut = ZBYNEK_ORDER.index("dev1")
+        self.assertEqual(got, ZBYNEK_ORDER[:cut] + ZBYNEK_PENDING + ZBYNEK_ORDER[cut:] + ["forestshop"])
         html = w.render_dashboard_html(
             profiles.marek_inventory(), ttyd_base="/t", human="marek",
             term_grid=(176, 51))
         aliases = re.findall(r'<span class="al">([^<]+)</span>', html)
         # The owner's aliases, then forestshop->fs -- the SINGLE #592 cli_aliases source.
-        self.assertEqual(aliases, ZBYNEK_ALIAS_ORDER + ["fs"])
+        acut = ZBYNEK_ALIAS_ORDER.index("dev1")
+        self.assertEqual(aliases, ZBYNEK_ALIAS_ORDER[:acut] + ["autofocu"] + ZBYNEK_ALIAS_ORDER[acut:] + ["fs"])
         # No marek-subdev (dead stream) on the dashboard.
         self.assertNotIn('title="marek@subdev"', html)
 
