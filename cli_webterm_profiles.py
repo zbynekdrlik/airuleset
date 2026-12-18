@@ -562,6 +562,7 @@ def zbynek_inventory():
         dev1_project_entry("rig", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1411
         dev1_project_entry("blinderkitten", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1458
         dev1_project_entry("tally", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1482 (hidden while pending)
+        dev1_project_entry("autofocus", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1495 (hidden while pending)
         dev1_project_entry("eft5000", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1488
         *(subdev_project_entry(a, WEBTERM_ZBYNEK_IDENTITY, "owner")   # #1348, #1432 owner 4.12.
           for a in ("pz-server", "sn-patrik", "sn-david")),

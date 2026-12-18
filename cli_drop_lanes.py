@@ -105,6 +105,7 @@ _GENERATED_DROP_PORTS = {
     ("dev1", "rig"): 8926, ("dev1", "blinderkitten"): 8927,   # #1411/#1458 (ss -Hltn on dev1 8.12.: free)
     ("dev1", "tally"): 8928,   # #1482 (next fixed port, no lane holds it; NOT measured, ss before the flip)
     ("dev1", "eft5000"): 8929,   # #1488 (ss -Hltn on dev1 16.12.: free)
+    ("dev1", "autofocus"): 8921,   # #1495 (ss -Hltn on dev1 18.12.: free; ex pz-forecast, reverted)
     ("subdev", "david5"): 8911, ("subdev", "david6"): 8912,   # #1341 (ss -ltn: free)
     ("subdev", "david7"): 8913, ("subdev", "david8"): 8914,
     # #1348/#1432: the next fixed ports, held by no lane here; NOT measured on subdev

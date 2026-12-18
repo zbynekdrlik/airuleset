@@ -472,7 +472,7 @@ SERVICE_ACCOUNTS = {
            "github_app": True, "repo_secrets": [], "tools": [], "secrets": [],
            "project_dir": "devel/" + a, "tmux_session": a,
            "webterm_sessions": {"zbynek": {"preferred": a, "start_dir_chain": ["devel/" + a]}}}
-       for a in ("rig", "blinderkitten", "tally")},
+       for a in ("rig", "blinderkitten", "tally", "autofocus")},   # #1495 autofocus (owner 18.12.)
     # #1488 (owner 16.12.): eft5000, fiscal terminal (GitLab code) out of `newlevel`; issues-only App token.
     "eft5000": {"host": "dev1", "sudo": False, "repo_less": True, "github_app": True, "secrets": ["gitlab_token", "clickup_api_token", "gitlab_api_token", "gitlab_com_token", "gh_gist_token"],
                 "project_dir": "devel/varos/eft5000", "tmux_session": "eft5000",

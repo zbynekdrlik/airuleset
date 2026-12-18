@@ -591,5 +591,17 @@
     "onboarded": "2026-12-16",
     "account": "eft5000",
     "stack": "python-service"
+  },
+  {
+    "name": "autofocus",
+    "host": "dev1",
+    "path": "/home/autofocus/devel/autofocus",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": null,
+    "account": "autofocus",
+    "stack": "house"
   }
 ]

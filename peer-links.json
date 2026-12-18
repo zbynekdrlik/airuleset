@@ -354,6 +354,10 @@
         [
           "fohmixer",
           "songplayer"
+        ],
+        [
+          "airuleset",
+          "autofocus"
         ]
       ],
       "topics": {
@@ -444,7 +448,8 @@
         "dcontroller|shading": "shading on the rig: its status and settings on dcontroller's map and the rig test legs it is part of (dcontroller#259); dcontroller owns the rig, shading its app",
         "songplayer|vstack": "NDI on the Dante leg: how RESOLUME-SNV/PP sources resolve and get received (vdisplay); songplayer#357, dstack#609, vstack#80 (owner 15.12.2026)",
         "airuleset|eft5000": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "fohmixer|songplayer": "CG fader scene levels (fohmixer scenes.json, one rule per Companion scene) vs SongPlayer playlist gains: the scene-to-playlist mapping comes from fohmixer, not the FOH PC (songplayer#403)"
+        "fohmixer|songplayer": "CG fader scene levels (fohmixer scenes.json, one rule per Companion scene) vs SongPlayer playlist gains: the scene-to-playlist mapping comes from fohmixer, not the FOH PC (songplayer#403)",
+        "airuleset|autofocus": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session"
       }
     },
     "subdev": {
