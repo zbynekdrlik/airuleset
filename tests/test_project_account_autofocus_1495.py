@@ -57,15 +57,29 @@ class TestAutofocusAccount(unittest.TestCase):
         self.assertEqual(row, {
             "name": ACCT, "host": "dev1", "path": "/home/autofocus/devel/autofocus",
             "branch_model": "2-branch", "default_branch": "main", "work_branch": "dev",
-            "overrides": [], "onboarded": None, "account": ACCT, "stack": "house"})
+            "overrides": [], "onboarded": None, "account": ACCT, "stack": "house",
+            "domain": "av-rig"})   # camera autofocus (owner 18.12.)
         self.assertFalse(cli_accounts.is_legacy_account(ACCT))
 
-    def test_only_the_airuleset_link(self):
+    def test_the_owner_named_links(self):
+        # owner 18.12.2026 ("1 a este vstack"): camera work, linked to camera-box,
+        # shading and vstack besides airuleset.
         links = _json("peer-links.json")
         dev1 = links["hosts"]["dev1"]
-        self.assertEqual(sorted(sorted(p) for p in dev1["links"] if ACCT in p), [["airuleset", ACCT]])
+        self.assertEqual(sorted(sorted(p) for p in dev1["links"] if ACCT in p),
+                         [["airuleset", ACCT], [ACCT, "camera-box"], [ACCT, "shading"], [ACCT, "vstack"]])
         self.assertEqual(dev1["topics"]["airuleset|autofocus"], INFRA_TOPIC)
+        for other in ("camera-box", "shading", "vstack"):
+            self.assertIn("autofocus", dev1["topics"]["autofocus|" + other])
         self.assertEqual(cpc.validate_links(links, _json("projects-registry.json")), [])
+
+    def test_the_remoteos_gateway_writes_its_fleet_config(self):
+        # remoteos-mcp's sync-configs writes ~/.claude/mcp-configs/autofocus.mcp.json
+        # through the forced-command writer (remoteos-mcp#178).
+        import cli_account_policy as policy
+        self.assertEqual(policy.REMOTEOS_GATEWAY_TARGETS[ACCT], "~/.claude/mcp-configs/autofocus.mcp.json")
+        self.assertIn({"key": policy.REMOTEOS_GATEWAY_KEY, "path": "~/.claude/mcp-configs/autofocus.mcp.json"},
+                      bootstrap.account_spec(ACCT)["remote_writers"])
 
     def test_owner_tab_and_the_derived_marek_tab(self):
         session = {"preferred": ACCT, "start_dir_chain": ["devel/autofocus"]}
