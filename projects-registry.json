@@ -602,6 +602,7 @@
     "overrides": [],
     "onboarded": null,
     "account": "autofocus",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   }
 ]

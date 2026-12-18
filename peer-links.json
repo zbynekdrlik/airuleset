@@ -358,6 +358,18 @@
         [
           "airuleset",
           "autofocus"
+        ],
+        [
+          "autofocus",
+          "camera-box"
+        ],
+        [
+          "autofocus",
+          "shading"
+        ],
+        [
+          "autofocus",
+          "vstack"
         ]
       ],
       "topics": {
@@ -449,7 +461,10 @@
         "songplayer|vstack": "NDI on the Dante leg: how RESOLUME-SNV/PP sources resolve and get received (vdisplay); songplayer#357, dstack#609, vstack#80 (owner 15.12.2026)",
         "airuleset|eft5000": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "fohmixer|songplayer": "CG fader scene levels (fohmixer scenes.json, one rule per Companion scene) vs SongPlayer playlist gains: the scene-to-playlist mapping comes from fohmixer, not the FOH PC (songplayer#403)",
-        "airuleset|autofocus": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session"
+        "airuleset|autofocus": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "autofocus|camera-box": "camera focus on the rig boxes: autofocus measures and drives focus, camera-box owns the box images and installs (owner 18.12., airuleset#1495)",
+        "autofocus|shading": "lens and image control on the same cameras: autofocus sets focus, shading the exposure and colour; agree who drives which camera setting when (airuleset#1495)",
+        "autofocus|vstack": "the camera capture path autofocus reads frames from (JPEG XS, capture losses, vdisplay) and its frame timing (owner 18.12., airuleset#1495)"
       }
     },
     "subdev": {
