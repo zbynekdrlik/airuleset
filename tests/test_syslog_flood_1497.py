@@ -203,6 +203,15 @@ class DrainSkipLinesAreBounded(unittest.TestCase):
             self.assertIn("3 more skipped", more[0])
             self.assertIn("bytes=3000", more[0])
 
+    def test_an_error_row_after_many_reasons_still_gets_a_line(self):
+        rows = [{"cls": "scratch", "path": "/home/u/r%d" % i, "bytes": 0, "kind": "skip",
+                 "reason": "reason %s" % chr(97 + i)} for i in range(12)]
+        rows.append({"cls": "scratch", "path": "-", "bytes": 0, "kind": "skip",
+                     "reason": "reason a"})
+        with tempfile.TemporaryDirectory() as tmp:
+            _status, logs = self._drain(tmp, rows)
+            self.assertEqual(len([ln for ln in logs if " SKIP - " in ln]), 1)
+
     def test_a_few_skipped_rows_print_as_before(self):
         rows = [{"cls": "tmp-stray", "path": "/tmp/tmp%d" % i, "bytes": 0, "kind": "skip",
                  "reason": "too recent (0.%dd < 7.0d)" % i} for i in range(5)]
