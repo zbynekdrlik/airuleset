@@ -14,6 +14,9 @@ earlier push heals on the next one (the #1355 deployed != effective lesson).
 restarted and fails the leg.
 
 Installed by ``cli_disk_guard_root`` on every host that sets ``syslog_quiet``.
+``systemctl show --timestamp=unix`` needs systemd >= 251 (dev1/dev2 run 255);
+an older box reads an empty start time, so the leg restarts and reports
+VERIFY FAIL on every push, loudly, never silently.
 """
 import shlex
 

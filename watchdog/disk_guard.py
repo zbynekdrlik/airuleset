@@ -2710,7 +2710,7 @@ def execute_drain(status, home, planners, recheck_fn, do_action_fn,
                         "class %r outside RECLAIMABLE_CLASSES fence" % acls))
                     continue
                 if kind == "skip":
-                    if skips.keep(reason):
+                    if skips.keep(path, reason, planned):
                         rung_lines.append(_log_line(now, "SKIP", path, planned, reason))
                     status.setdefault("drain_skipped_rungs", []).append({"rung": _label, "cls": acls, "path": path, "reason": reason})
                     continue
@@ -2771,7 +2771,7 @@ def execute_drain(status, home, planners, recheck_fn, do_action_fn,
                 rung_freed += (freed or 0)
                 rung_acted += 1
             if skips.summary():
-                rung_lines.append(_log_line(now, "SKIP-MORE", "rung=" + _label, 0, skips.summary()))
+                rung_lines.append(_log_line(now, "SKIP-MORE", "rung=" + _label, skips.hidden_bytes, skips.summary()))
             logs.extend(rung_lines)
             _append_log(log_path, rung_lines)
         if rung_acted > 0:                  # a rung that only skipped gets no summary
