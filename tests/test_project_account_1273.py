@@ -31,6 +31,14 @@ class TestDcontroller(unittest.TestCase):
                                            "rig-obs-websocket.env", "rig-lease-token",
                                            "rig-cam-login"])  # #1485: the rig moves from camera-box
 
+    def test_rig_test_drives_obs_with_the_distro_websocket_module(self):
+        # dcontroller#259: the on-demand rig test runs camera-box's obs_phase2.py
+        # as dcontroller, which imports `websocket` (websocket-client).
+        spec = bootstrap.account_spec("dcontroller")
+        self.assertEqual(spec["system_packages"], ["python3-websocket"])
+        self.assertIn("for pkg in python3-websocket; do",
+                      bootstrap.render_root_bootstrap("dcontroller"))
+
     def test_drop_lane_port_is_unique_and_not_reserved(self):
         port = drop._GENERATED_DROP_PORTS[("dev1", "dcontroller")]
         self.assertNotIn(port, drop._RESERVED_PORTS)
