@@ -52,7 +52,34 @@ class QuietRuleOnWorkstations(unittest.TestCase):
         self.assertNotIn("rsyslogd -N1", script)
 
 
-def _run_leaf(tmp, mtime, started, n1_rc=0, restart_rc=0):
+class ProvisionPassesTheFlag(unittest.TestCase):
+
+    def _remote_cmd(self, extra):
+        calls = []
+
+        def fake_run(argv, **kw):
+            calls.append(argv)
+
+            class R:
+                returncode = 0
+                stdout = ""
+                stderr = ""
+            return R()
+        host = dict({"name": "ws", "host": "192.0.2.7", "admin_user": "u", "sudo": True,
+                     "identity": "~/id_test"}, **extra)
+        root.provision_disk_guard_root(hosts=[host], run=fake_run)
+        return calls[0][-1]
+
+    def test_a_flagged_host_gets_the_rule_and_an_unflagged_one_does_not(self):
+        flagged = self._remote_cmd({"syslog_quiet": True})
+        self.assertIn(rg.RSYSLOG_QUIET_PATH, flagged)
+        self.assertIn("rsyslogd -N1", flagged)
+        plain = self._remote_cmd({})
+        self.assertNotIn(rg.RSYSLOG_QUIET_PATH, plain)
+        self.assertNotIn("rsyslogd -N1", plain)
+
+
+def _run_leaf(tmp, mtime, started, n1_rc=0, restart_rc=0, restart_touch=False):
     """Run the leaf's step + read-back under stubs: the rule file lives in a
     scratch dir, `systemctl show` answers `started` (or nothing), and every
     restart is recorded."""
@@ -68,7 +95,8 @@ def _run_leaf(tmp, mtime, started, n1_rc=0, restart_rc=0):
         "case \"$1\" in\n"
         "  show) if [ -f %s/started ]; then echo \"@$(cat %s/started)\";\n"
         "        elif [ -n \"$SQ_STARTED\" ]; then echo \"@$SQ_STARTED\"; fi; exit 0;;\n"
-        "  restart) [ \"$SQ_RESTART_RC\" = 0 ] && echo \"$(date +%%s)\" > %s/started;"
+        "  restart) { [ \"$SQ_RESTART_RC\" = 0 ] || [ -n \"$SQ_RESTART_TOUCH\" ]; } &&"
+        " echo \"$(date +%%s)\" > %s/started;"
         " exit \"$SQ_RESTART_RC\";;\n"
         "esac\n" % (log, tmp, tmp, tmp))
     (stubs / "rsyslogd").write_text(
@@ -82,7 +110,8 @@ def _run_leaf(tmp, mtime, started, n1_rc=0, restart_rc=0):
         sq.build_readback().replace(sq.PATH, str(rule)),
         'echo "fail=$fail"'])
     env = dict(os.environ, PATH="%s:/usr/bin:/bin" % stubs, SQ_STARTED=started,
-               SQ_N1_RC=str(n1_rc), SQ_RESTART_RC=str(restart_rc))
+               SQ_N1_RC=str(n1_rc), SQ_RESTART_RC=str(restart_rc),
+               SQ_RESTART_TOUCH="1" if restart_touch else "")
     r = subprocess.run(["bash", "-c", body], capture_output=True, text=True, env=env,
                        timeout=30)
     calls = log.read_text() if log.exists() else ""
@@ -121,6 +150,14 @@ class QuietRuleLeafRuns(unittest.TestCase):
             self.assertIn("fail=1", r.stdout)
 
 
+    def test_a_failed_restart_fails_the_leg_even_when_the_daemon_restarted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            now = int(time.time())
+            r, _calls = _run_leaf(tmp, mtime=now - 10, started=str(now - 3600),
+                                  restart_rc=1, restart_touch=True)
+            self.assertIn("fail=1", r.stdout)
+
+
 class DrainSkipLinesAreBounded(unittest.TestCase):
 
     def _drain(self, tmp, rows):
@@ -148,6 +185,23 @@ class DrainSkipLinesAreBounded(unittest.TestCase):
             self.assertEqual(text.count(" SKIP /tmp/"), 5)
             # the escalation counts still see every skipped row
             self.assertEqual(len(status["drain_skipped_rungs"]), 3000)
+
+    def test_an_error_row_and_each_new_reason_keep_their_own_line(self):
+        live = [{"cls": "scratch", "path": "/home/u/s%d" % i, "bytes": 1000, "kind": "skip",
+                 "reason": "live session"} for i in range(8)]
+        err = [{"cls": "tmp-stray", "path": "-", "bytes": 0, "kind": "skip",
+                "reason": "could not scandir /tmp: PermissionError"}]
+        odd = [{"cls": "scratch", "path": "/home/u/link", "bytes": 0, "kind": "skip",
+                "reason": "symlink -- never followed"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            _status, logs = self._drain(tmp, live + err + odd)
+            self.assertTrue([ln for ln in logs if "could not scandir /tmp" in ln
+                             and " SKIP " in ln])
+            self.assertTrue([ln for ln in logs if " SKIP /home/u/link " in ln])
+            more = [ln for ln in logs if " SKIP-MORE " in ln]
+            self.assertEqual(len(more), 1)
+            self.assertIn("3 more skipped", more[0])
+            self.assertIn("bytes=3000", more[0])
 
     def test_a_few_skipped_rows_print_as_before(self):
         rows = [{"cls": "tmp-stray", "path": "/tmp/tmp%d" % i, "bytes": 0, "kind": "skip",
