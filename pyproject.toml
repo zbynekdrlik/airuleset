@@ -1,7 +1,7 @@
 [project]
 name = "airuleset"
 
-version = "0.1.756"
+version = "0.1.757"
 description = "Claude Code configuration management — centralized rules, skills, and hooks"
 requires-python = ">=3.11"
 license = "MIT"
