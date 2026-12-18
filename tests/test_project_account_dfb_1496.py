@@ -1,5 +1,5 @@
 """#1496 (owner 18.12.2026: "novy projekt dfb", defeedback): a brand-new project
-`autofocus` gets its own project account on dev1, declared PENDING before its root
+its own project account on dev1, declared PENDING before its root
 bootstrap (the #1411/#1458/#1482 rig/blinderkitten/tally shape). Step 1 of
 `skills/onboard-project/new-project-account.md`: the SERVICE_ACCOUNTS row, a pending
 REMOTE_HOSTS row, a fixed drop port, the registry row born on the account, the owner
