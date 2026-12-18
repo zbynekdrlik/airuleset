@@ -66,10 +66,11 @@ def _run_leaf(tmp, mtime, started, n1_rc=0, restart_rc=0):
     (stubs / "systemctl").write_text(
         "#!/bin/bash\necho \"systemctl $*\" >> %s\n"
         "case \"$1\" in\n"
-        "  show) [ -n \"$SQ_STARTED\" ] && echo \"@$SQ_STARTED\"; exit 0;;\n"
+        "  show) if [ -f %s/started ]; then echo \"@$(cat %s/started)\";\n"
+        "        elif [ -n \"$SQ_STARTED\" ]; then echo \"@$SQ_STARTED\"; fi; exit 0;;\n"
         "  restart) [ \"$SQ_RESTART_RC\" = 0 ] && echo \"$(date +%%s)\" > %s/started;"
         " exit \"$SQ_RESTART_RC\";;\n"
-        "esac\n" % (log, tmp))
+        "esac\n" % (log, tmp, tmp, tmp))
     (stubs / "rsyslogd").write_text(
         "#!/bin/bash\necho \"rsyslogd $*\" >> %s\nexit \"$SQ_N1_RC\"\n" % log)
     for f in stubs.iterdir():
