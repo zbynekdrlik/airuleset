@@ -42,6 +42,8 @@ class TestAutofocusAccount(unittest.TestCase):
     def test_fleet_entry_is_full_authority(self):
         (entry,) = [h for h in cli_fleet.REMOTE_HOSTS if h.get("user") == ACCT]
         self.assertEqual((entry["name"], entry["host"]), ("autofocus@dev1", "100.104.8.125"))
+        self.assertIs(entry["pending"], False)   # live 18.12.2026 (root bootstrap rc 0, uid 1032)
+        self.assertFalse(bootstrap.is_pending(ACCT))
         self.assertIn(ACCT, cli_fleet.FULL_AUTHORITY_USERS)
         self.assertNotIn(ACCT, cli_fleet.AUTHORITY_BY_USER)
 
@@ -76,6 +78,8 @@ class TestAutofocusAccount(unittest.TestCase):
         self.assertEqual((entry["user"], entry["host"], entry["kind"]), (ACCT, "100.104.8.125", "owner"))
         for human in sorted(set(w.WEBTERM_DASHBOARD_TABS) - {"zbynek", "marek"}):
             self.assertNotIn(ACCT, w.WEBTERM_DASHBOARD_TABS[human])
+        for profile in (profiles.OWNER, profiles.MAREK):   # live: the tab renders
+            self.assertIn(ACCT, {e["id"] for e in w.webterm_inventory(profile)}, profile)
 
 
 if __name__ == "__main__":
