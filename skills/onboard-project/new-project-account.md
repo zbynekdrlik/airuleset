@@ -17,7 +17,8 @@ Mirror the tuke commit in every place:
 - Webterm: `cli_webterm_profiles.py` inventories (`zbynek_inventory`, plus `marek_inventory` etc. when asked) and `cli_webterm.py` `WEBTERM_DASHBOARD_TABS`.
 - Tab alias: `cli_aliases.short_target_alias` cuts names to 8 characters. If the cut collides with or reads like another project (`mikrotik-pz` became `mikrotik`), add an explicit alias (`mt-pz`).
 - `tests/size_ratchet.json`: raise each ceiling only by the declaration rows. Add tests that pin the account and its tabs (`tests/test_project_account_<issue>.py`), then update the per-human tab and alias lists.
-- Run `grep -rl --include=*.py -E "tuke|<acct>" tests | xargs python3 -m pytest -q`, `tests/test_size_ratchet.py` and `ruff check`.
+- Run `grep -rl --include=*.py -E "tuke|<acct>|<each linked peer>|github_app_accounts|WEBTERM_DASHBOARD_TABS|peer-links" tests | xargs python3 -m pytest -q`, `tests/test_size_ratchet.py` and `ruff check`. The linked peers matter: other files pin each peer's link list (`test_project_account_1280.py` pins shading/vstack), and missing them failed push Pass A on #1495.
+- Fleet access (owner asks for machines): add the account to `cli_account_policy.REMOTEOS_GATEWAY_TARGETS` (the forced-command writer remoteos-mcp's sync-configs needs), then ask remoteos-mcp over peer; after it writes the config, symlink `~/devel/<acct>/.mcp.json` to `~/.claude/mcp-configs/<acct>.mcp.json`, add `.mcp.json` to `.git/info/exclude`, and prove ListMachines with the account's own token (#1495, #1496).
 
 #### 2. GitHub repo (controller, airuleset session only; a hook blocks it elsewhere)
 ```
@@ -59,7 +60,7 @@ python3 airuleset.py project-gh-token verify <acct>    # must print OK
 Re-run the step-4 bootstrap: the first run could not clone the private repo without the token. Then, as the account, run `git -C ~/devel/<acct> checkout dev`.
 
 #### 9. Claude login through claudy (controller, as claudy)
-Add `<acct>@<host>` to `~claudy/.config/claudy/hosts.json` (copy the tuke entry, change name and user) and to `auto_switch.json` (`{"box": "<acct>@<host>", "priority": 10}`). Back up both files first. Write the change as a script file and run it by path: an inline command that names the identity path is refused by the vault hook.
+Add `<acct>@<host>` to `~claudy/.config/claudy/hosts.json` (copy the tuke entry, change name and user) and to `auto_switch.json` (`{"box": "<acct>@<host>", "priority": 10}`). Back up both files first. Write the change as a script file and run it by path: an inline command that names the identity path is refused by the vault hook. Once claudy has logged the account in, pre-approve the Claude account moves in its `~/.claude.json` (`approvedAccountMoves`, #1493), or the first claudy switch stops its session at "This session belongs to another account".
 
 #### 10. Push
 ```
