@@ -32,14 +32,14 @@ import cli_webterm_profiles as profiles  # noqa: E402
 ZBYNEK_ORDER = [
     "ar", "claudy", "fohmixer",   # #1183 fohmixer@dev1 project account
     "varos",   # #1220 varos@dev2 project account
-    "wall-bridge", "songplayer", "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "akcie", "remoteos-mcp", "rig", "blinderkitten", "tally", "eft5000",   # #1267, #1270, #1295, #1310, #1320, #1339, #1363, #1373, #1390, #1394 dev1 project accounts
+    "wall-bridge", "songplayer", "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "akcie", "remoteos-mcp", "rig", "blinderkitten", "tally", "eft5000", "autofocus",   # #1267, #1270, #1295, #1310, #1320, #1339, #1363, #1373, #1390, #1394 dev1 project accounts
     "dev1", "dev2", "gatekeeper",   # #1302: montalu1-6 removed (client gone)
     "pz-server", "sn-patrik", "sn-david",   # #1348, #1432 subdev project accounts
     "david1-subdev", "david2-subdev", "david3-subdev", "david4-subdev",
     "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",   # #1341
     "miva1-subdev", "spinbike-vps",
 ]
-ZBYNEK_PENDING = ["autofocus"]   # #1495: in the config list, hidden until the account is live
+ZBYNEK_PENDING = []   # declared accounts not yet live (#1495 autofocus went live 18.12.)
 # Fleet targets the owner EXCLUDED from his domain (#934 david4 in; #1302 m1-6 out).
 ZBYNEK_EXCLUDED = [
     "montalu1-subdev", "montalu2-subdev", "montalu3-subdev",
@@ -50,7 +50,7 @@ ZBYNEK_EXCLUDED = [
 ]
 # The owner's expected tab ALIASES, in his order (spinbike -> "sb").
 ZBYNEK_ALIAS_ORDER = [
-    "ar", "claudy", "fohmixer", "varos", "wall-bri", "songplay", "dstack", "dasio", "iemmixer", "dcontrol", "dsync", "intercom", "obs", "shading", "vstack", "nlch-fin", "tuke", "mt-pz", "devbridg", "fleet-ba", "comp", "restream", "wsongs", "bazos", "mt-nlm", "akcie", "remoteos", "rig", "blinderk", "tally", "eft5000",   # 8-char cut (#1363 comp, #1390 wsongs)
+    "ar", "claudy", "fohmixer", "varos", "wall-bri", "songplay", "dstack", "dasio", "iemmixer", "dcontrol", "dsync", "intercom", "obs", "shading", "vstack", "nlch-fin", "tuke", "mt-pz", "devbridg", "fleet-ba", "comp", "restream", "wsongs", "bazos", "mt-nlm", "akcie", "remoteos", "rig", "blinderk", "tally", "eft5000", "autofocu",   # 8-char cut (#1363 comp, #1390 wsongs)
     "dev1", "dev2", "gk",
     "pz-srv", "sn-pat", "sn-david",   # #1348, #1432
     "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "miva", "sb",
@@ -144,7 +144,7 @@ class TestExclusiveTabListMechanism(unittest.TestCase):
         aliases = re.findall(r'<span class="al">([^<]+)</span>', html)
         # The owner's aliases, then forestshop->fs -- the SINGLE #592 cli_aliases source.
         acut = ZBYNEK_ALIAS_ORDER.index("dev1")
-        self.assertEqual(aliases, ZBYNEK_ALIAS_ORDER[:acut] + ["autofocu"] + ZBYNEK_ALIAS_ORDER[acut:] + ["fs"])
+        self.assertEqual(aliases, ZBYNEK_ALIAS_ORDER[:acut] + ZBYNEK_ALIAS_ORDER[acut:] + ["fs"])
         # No marek-subdev (dead stream) on the dashboard.
         self.assertNotIn('title="marek@subdev"', html)
 
