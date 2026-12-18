@@ -79,7 +79,7 @@ from pathlib import Path
 from watchdog import disk_guard_post as _dgp
 from watchdog import disk_guard_cargo_sweep as _dcs, disk_guard_target_cap as _dtc
 from watchdog import disk_guard_stale_build as _dsb, disk_guard_home_tmp as _dht, disk_guard_volume as _dgv
-from watchdog import disk_guard_timing as _dgt
+from watchdog import disk_guard_timing as _dgt, disk_guard_skipcap as _skipcap  # #1497
 from watchdog import disk_guard_npm as _dgn
 from watchdog.disk_guard_npm import discover_npm_uv_cache  # noqa: F401 (#1471 moved; re-export)
 
@@ -2685,6 +2685,7 @@ def execute_drain(status, home, planners, recheck_fn, do_action_fn,
                 _append_log(log_path, [line])
                 continue
             rung_lines = []
+            skips = _skipcap.RungSkips()    # #1497: a few SKIP rows + one count line
             rung_freed = 0
             rung_acted = 0
             actions = list(actions)
@@ -2709,7 +2710,8 @@ def execute_drain(status, home, planners, recheck_fn, do_action_fn,
                         "class %r outside RECLAIMABLE_CLASSES fence" % acls))
                     continue
                 if kind == "skip":
-                    rung_lines.append(_log_line(now, "SKIP", path, planned, reason))
+                    if skips.keep(reason):
+                        rung_lines.append(_log_line(now, "SKIP", path, planned, reason))
                     status.setdefault("drain_skipped_rungs", []).append({"rung": _label, "cls": acls, "path": path, "reason": reason})
                     continue
                 if kind == "report":
@@ -2768,6 +2770,8 @@ def execute_drain(status, home, planners, recheck_fn, do_action_fn,
                         head=a.get("head"), contained_in=a.get("contained_in"))
                 rung_freed += (freed or 0)
                 rung_acted += 1
+            if skips.summary():
+                rung_lines.append(_log_line(now, "SKIP-MORE", "rung=" + _label, 0, skips.summary()))
             logs.extend(rung_lines)
             _append_log(log_path, rung_lines)
         if rung_acted > 0:                  # a rung that only skipped gets no summary
