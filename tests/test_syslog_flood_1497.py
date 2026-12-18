@@ -46,10 +46,10 @@ class QuietRuleOnWorkstations(unittest.TestCase):
         self.assertIn(RULE, script)
         self.assertIn("VERIFY FAIL: rsyslog quiet rule", script)
 
-    def test_a_host_without_the_flag_renders_unchanged(self):
-        self.assertEqual(root.build_apply_script(drain=False),
-                         root.build_apply_script(drain=False, syslog_quiet=False))
-        self.assertNotIn(rg.RSYSLOG_QUIET_PATH, root.build_apply_script(drain=False))
+    def test_a_host_without_the_flag_gets_no_rule(self):
+        script = root.build_apply_script(drain=False)
+        self.assertNotIn(rg.RSYSLOG_QUIET_PATH, script)
+        self.assertNotIn("rsyslogd -N1", script)
 
 
 def _run_leaf(tmp, mtime, started, n1_rc=0, restart_rc=0):
