@@ -272,7 +272,7 @@ SERVICE_ACCOUNTS = {
                   "playwright:1.64.1/chromium"], "secrets": ["cloudflared-dcontroller-token", "cloudflared-dcontroller-pp-token", "cloudflare-dcontroller-acme", "rig-obs-websocket.env", "rig-lease-token", "rig-cam-login"],   # #1366, #1476, #1485
         "project_dir": "devel/dcontroller", "tmux_session": "dcontroller",
         "userns": True,   # #1337: E2E inside a private user+net namespace (dcontroller #95); dev1's sysctl stays 1
-        "handover": "docs/HANDOVER.md",
+        "handover": "docs/HANDOVER.md", "system_packages": ["python3-websocket"],   # #1485: rig test drives OBS
         "webterm_sessions": {
             human: {"preferred": "dcontroller", "start_dir_chain": ["devel/dcontroller"]}
             for human in ("zbynek", "marek")
