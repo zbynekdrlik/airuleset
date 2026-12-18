@@ -604,5 +604,18 @@
     "account": "autofocus",
     "stack": "house",
     "domain": "av-rig"
+  },
+  {
+    "name": "dfb",
+    "host": "dev1",
+    "path": "/home/dfb/devel/dfb",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": null,
+    "account": "dfb",
+    "stack": "house",
+    "domain": "av-rig"
   }
 ]

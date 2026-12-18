@@ -370,6 +370,22 @@
         [
           "autofocus",
           "vstack"
+        ],
+        [
+          "airuleset",
+          "dfb"
+        ],
+        [
+          "dasio",
+          "dfb"
+        ],
+        [
+          "dfb",
+          "dstack"
+        ],
+        [
+          "dfb",
+          "fohmixer"
         ]
       ],
       "topics": {
@@ -464,7 +480,11 @@
         "airuleset|autofocus": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "autofocus|camera-box": "camera focus on the rig boxes: autofocus measures and drives focus, camera-box owns the box images and installs (owner 18.12., airuleset#1495)",
         "autofocus|shading": "lens and image control on the same cameras: autofocus sets focus, shading the exposure and colour; agree who drives which camera setting when (airuleset#1495)",
-        "autofocus|vstack": "the camera capture path autofocus reads frames from (JPEG XS, capture losses, vdisplay) and its frame timing (owner 18.12., airuleset#1495)"
+        "autofocus|vstack": "the camera capture path autofocus reads frames from (JPEG XS, capture losses, vdisplay) and its frame timing (owner 18.12., airuleset#1495)",
+        "airuleset|dfb": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "dasio|dfb": "the FOH PC's audio devices and ASIO: where dfb's live feedback-removal module runs and which device it takes mic/PA from (owner 18.12., airuleset#1496)",
+        "dfb|dstack": "the Dante side: the mic and PA channels dfb's feedback-removal module reads and returns, clock and latency budget (owner 18.12., airuleset#1496)",
+        "dfb|fohmixer": "the FOH mix: where dfb's live feedback removal sits in the mic-to-PA chain and how fohmixer sees it (owner 18.12., airuleset#1496)"
       }
     },
     "subdev": {
