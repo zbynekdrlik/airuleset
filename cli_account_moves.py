@@ -100,10 +100,10 @@ def install_step(path=None):
     try:
         n = reconcile_account_moves(path)
     except Exception as e:  # noqa: BLE001 — a backstop must never break the install
-        print("    ⚠ account-move approvals not written (%r)" % e, file=sys.stderr)
+        print("    WARN: account-move approvals not written (%s)" % ascii(e), file=sys.stderr)
         return False
     if n is None:
-        print("    ⚠ account-move approvals skipped: ~/.claude.json unreadable",
+        print("    WARN: account-move approvals skipped: ~/.claude.json unreadable",
               file=sys.stderr)
         return False
     if n:
