@@ -18,42 +18,46 @@ import cli_quals
 from _hook_state_cleanup import hermetic_hook_env  # noqa: E402  (#1046 hermetic HOME)
 
 
+BOUNCE_VERDICT = {"body": "## Gatekeeper review verdict: BOUNCE\ngk-state: BOUNCE @a1b2c3d4"}
+ACCEPT_VERDICT = {"body": "## Gatekeeper review verdict: ACCEPT\ngk-state: ACCEPT @a1b2c3d4"}
+
+
+def _round_runner(comments, labels=None, calls=None):
+    """A fake ``_gh_out``: ``gh api .../comments`` serves `comments`, ``gh
+    issue view`` serves the labels. #1474: the round counts gatekeeper BOUNCE
+    verdict comments, the hand-off gate's own definition."""
+    obj_labels = {"labels": [{"name": lb} for lb in (labels or [])]}
+    def runner(*args, **kwargs):
+        if calls is not None:
+            calls.append(args)
+        if args and args[0] == "api":
+            return json.dumps(comments) if args[1].endswith("/comments") else "[]"
+        return json.dumps(obj_labels)
+    return runner
+
+
 class TestBounceRound(unittest.TestCase):
-    """_bounce_round: count prio:bounce label-add events + 1 (#942)."""
+    """_bounce_round: 1 + gatekeeper BOUNCE verdict comments (#1474; before
+    it, prio:bounce label-add events, #942)."""
 
-    def _fake_runner(self, events, labels=None):
-        """Return a runner that serves events for ``gh api`` and labels for
-        ``gh issue view``."""
-        obj_labels = {"labels": [{"name": lb} for lb in (labels or [])]}
-        def runner(*args, **kwargs):
-            if args and args[0] == "api":
-                return json.dumps(events)
-            return json.dumps(obj_labels)
-        return runner
-
-    def test_zero_bounce_events_is_round_1(self):
-        r = self._fake_runner([])
+    def test_zero_verdicts_is_round_1(self):
+        r = _round_runner([])
         self.assertEqual(1, cli_quals._bounce_round(
             1, "b", runner=r, repo="o/n"))
 
-    def test_one_bounce_event_is_round_2(self):
-        r = self._fake_runner([
-            {"event": "labeled", "label": {"name": "prio:bounce"}},
-        ], labels=["prio:bounce"])
+    def test_one_verdict_is_round_2(self):
+        r = _round_runner([BOUNCE_VERDICT])
         self.assertEqual(2, cli_quals._bounce_round(
             1, "b", runner=r, repo="o/n"))
 
-    def test_two_bounce_events_is_round_3(self):
-        r = self._fake_runner([
-            {"event": "labeled", "label": {"name": "prio:bounce"}},
-            {"event": "unlabeled", "label": {"name": "prio:bounce"}},
-            {"event": "labeled", "label": {"name": "prio:bounce"}},
-        ], labels=["prio:bounce"])
+    def test_two_verdicts_is_round_3(self):
+        r = _round_runner([BOUNCE_VERDICT, ACCEPT_VERDICT, BOUNCE_VERDICT],
+                          labels=["prio:bounce"])
         self.assertEqual(3, cli_quals._bounce_round(
             1, "b", runner=r, repo="o/n"))
 
     def test_bounce_floors_to_2(self):
-        r = self._fake_runner([], labels=["prio:bounce"])
+        r = _round_runner([], labels=["prio:bounce"])
         self.assertEqual(2, cli_quals._bounce_round(
             1, "b", runner=r, repo="o/n"))
 
@@ -62,98 +66,42 @@ class TestBounceRound(unittest.TestCase):
             1, "b", runner=lambda *a, **k: "", repo="o/n"))
 
 
-class TestBounceRoundEvents942(unittest.TestCase):
-    """#942: _bounce_round uses prio:bounce label-add events, not RFR comments.
-
-    When a handoff gate-FAIL iteration leaves a superseded READY-FOR-REVIEW
-    comment behind (no prio:bounce label-add event), the RFR-comment-based
-    formula over-counts.  The events-based formula counts only actual gatekeeper
-    bounces (prio:bounce labeled events), eliminating the divergence."""
-
-    def _fake_runner(self, events, labels=None, comments=None):
-        """Return a runner that serves events for ``gh api`` and labels
-        (+ optional comments, to prove they are ignored) for
-        ``gh issue view``."""
-        obj_view = {"labels": [{"name": lb} for lb in (labels or [])]}
-        if comments is not None:
-            obj_view["comments"] = comments
-        def runner(*args, **kwargs):
-            if args and args[0] == "api":
-                return json.dumps(events)
-            return json.dumps(obj_view)
-        return runner
+class TestBounceRoundComments942(unittest.TestCase):
+    """#942: a gate-FAIL iteration that leaves a superseded READY-FOR-REVIEW
+    comment behind never inflates the round. Since #1474 the round counts
+    BOUNCE verdict comments, so an RFR (or any other comment) never counts."""
 
     def test_gate_fail_rfr_not_inflated(self):
-        """Two RFR comments but only one prio:bounce event -> round 2, not 3.
-
-        This is the exact odoo-erp#6508 scenario: the stream posted two
-        READY-FOR-REVIEW comments (one from a gate-FAIL iteration that left
-        a superseded draft), but the gatekeeper only bounced once (one
-        prio:bounce label-add event).  The RFR comments are served in the
-        fixture to prove they are genuinely ignored (F2 review finding)."""
-        events = [
-            {"event": "labeled", "label": {"name": "prio:bounce"}},
-        ]
-        # Two RFR comments present — old formula would return round 3.
-        rfr_comments = [
-            {"author": {"login": "b"}, "body": "READY-FOR-REVIEW: x"},
-            {"author": {"login": "b"}, "body": "READY-FOR-REVIEW: y"},
-        ]
-        r = self._fake_runner(events, labels=["prio:bounce"],
-                              comments=rfr_comments)
+        """Two RFR comments but one BOUNCE verdict -> round 2, not 3 (the
+        odoo-erp#6508 scenario)."""
+        comments = [{"body": "READY-FOR-REVIEW: x"}, BOUNCE_VERDICT,
+                    {"body": "READY-FOR-REVIEW: y"}]
+        r = _round_runner(comments)
         self.assertEqual(2, cli_quals._bounce_round(
             1, "b", runner=r, repo="owner/name"))
 
-    def test_zero_bounce_events_is_round_1(self):
-        """No prio:bounce label events -> round 1."""
-        r = self._fake_runner([], labels=[])
+    def test_other_verdicts_not_counted(self):
+        """An ACCEPT verdict or a comment quoting BOUNCE is not a bounce."""
+        comments = [ACCEPT_VERDICT, {"body": "re the BOUNCE: fixed"}]
+        r = _round_runner(comments)
         self.assertEqual(1, cli_quals._bounce_round(
             1, "b", runner=r, repo="owner/name"))
 
-    def test_two_bounce_events_is_round_3(self):
-        """Two prio:bounce label-add events -> round 3."""
-        events = [
-            {"event": "labeled", "label": {"name": "prio:bounce"}},
-            {"event": "unlabeled", "label": {"name": "prio:bounce"}},
-            {"event": "labeled", "label": {"name": "prio:bounce"}},
-        ]
-        r = self._fake_runner(events, labels=["prio:bounce"])
-        self.assertEqual(3, cli_quals._bounce_round(
-            1, "b", runner=r, repo="owner/name"))
-
-    def test_unrelated_labels_not_counted(self):
-        """A labeled event for a different label is not counted."""
-        events = [
-            {"event": "labeled", "label": {"name": "bug"}},
-            {"event": "labeled", "label": {"name": "ready-for-review"}},
-        ]
-        r = self._fake_runner(events, labels=[])
+    def test_comments_api_error_returns_1(self):
+        """If the comments API returns empty, fall back to round 1."""
         self.assertEqual(1, cli_quals._bounce_round(
-            1, "b", runner=r, repo="owner/name"))
+            1, "b", runner=lambda *a, **k: "", repo="owner/name"))
 
-    def test_floor_to_2_when_bounce_label_present(self):
-        """When prio:bounce label is present but no events found, floor to 2."""
-        r = self._fake_runner([], labels=["prio:bounce"])
-        self.assertEqual(2, cli_quals._bounce_round(
-            1, "b", runner=r, repo="owner/name"))
-
-    def test_events_api_error_returns_1(self):
-        """If the events API returns empty, fall back to round 1."""
-        def runner(*args, **kwargs):
-            return ""
-        self.assertEqual(1, cli_quals._bounce_round(
-            1, "b", runner=runner, repo="owner/name"))
-
-    def test_repo_none_still_fetches_events(self):
-        """When repo=None, the events API uses {owner}/{repo} template
-        (F1 review finding: must not silently skip the events call)."""
-        events = [
-            {"event": "labeled", "label": {"name": "prio:bounce"}},
-        ]
-        r = self._fake_runner(events, labels=["prio:bounce"])
+    def test_repo_none_still_fetches_comments(self):
+        """When repo=None, the comments API uses the {owner}/{repo} template
+        (F1 review finding: must not silently skip the fetch)."""
+        calls = []
+        r = _round_runner([BOUNCE_VERDICT, BOUNCE_VERDICT], calls=calls)
         rnd = cli_quals._bounce_round(1, "b", runner=r, repo=None)
-        self.assertEqual(2, rnd,
-                         "repo=None must still count events via template")
+        self.assertEqual(3, rnd,
+                         "repo=None must still count verdicts via template")
+        self.assertIn("repos/{owner}/{repo}/issues/1/comments",
+                      [c[1] for c in calls if c[0] == "api"])
 
 
 class TestValidateTable(unittest.TestCase):

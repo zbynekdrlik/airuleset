@@ -6,7 +6,7 @@ existence only), and when True returns STREAM_APP_BOT_LOGIN unconditionally
 — even when the active gh auth is a PAT (kvaskodev), not an App token.
 This made _issue_comment_ages() unable to match own prior comments
 (authored by the PAT login). _bounce_round() no longer depends on
-self_login (it counts prio:bounce events since #942), but the identity
+self_login (it counts BOUNCE verdict comments, #1474), but the identity
 fix remains important for _issue_comment_ages().
 
 The fix validates the App-token-box detection: if _gh_login() returns a
@@ -70,37 +70,23 @@ class TestStrayAppTokenDir(unittest.TestCase):
 
 
 class TestBounceRoundStrayDir(unittest.TestCase):
-    """#942: _bounce_round no longer depends on self_login at all — it counts
-    prio:bounce label events, not own RFR comments.  The stray-directory
-    identity mismatch (#918) is structurally irrelevant to the bounce round
-    now, but the round must still work correctly regardless of self_login."""
-
-    def _fake_runner(self, events, labels=None):
-        obj_labels = {"labels": [{"name": lb} for lb in (labels or [])]}
-        def runner(*args, **kwargs):
-            if args and args[0] == "api":
-                return json.dumps(events)
-            return json.dumps(obj_labels)
-        return runner
+    """_bounce_round never depends on self_login: it counts gatekeeper BOUNCE
+    verdict comments (#1474; label events before it, #942). The stray-directory
+    identity mismatch (#918) cannot affect the round."""
 
     def test_round_independent_of_self_login(self):
-        """Bounce round counts prio:bounce events, not own RFR comments,
-        so self_login identity mismatch cannot affect the round (#942)."""
-        events = [
-            {"event": "labeled", "label": {"name": "prio:bounce"}},
-            {"event": "unlabeled", "label": {"name": "prio:bounce"}},
-            {"event": "labeled", "label": {"name": "prio:bounce"}},
-        ]
-        r = self._fake_runner(events, labels=["prio:bounce"])
-        # Both logins produce the same round — events-based, not RFR.
-        rnd_app = cli_quals._bounce_round(1, APP_BOT, runner=r,
+        verdict = {"body": "## Gatekeeper review verdict: BOUNCE\n- x"}
+        def runner(*args, **kwargs):
+            if args and args[0] == "api":
+                return json.dumps([verdict, {"body": "READY-FOR-REVIEW"}, verdict])
+            return json.dumps({"labels": [{"name": "prio:bounce"}]})
+        rnd_app = cli_quals._bounce_round(1, APP_BOT, runner=runner,
                                            repo="o/n")
-        rnd_pat = cli_quals._bounce_round(1, PAT_LOGIN, runner=r,
+        rnd_pat = cli_quals._bounce_round(1, PAT_LOGIN, runner=runner,
                                            repo="o/n")
         self.assertEqual(rnd_app, rnd_pat,
                          "Round must be identical regardless of self_login")
-        self.assertEqual(3, rnd_app,
-                         "Two prio:bounce label-adds -> round 3")
+        self.assertEqual(3, rnd_app, "Two BOUNCE verdicts -> round 3")
 
 
 if __name__ == "__main__":

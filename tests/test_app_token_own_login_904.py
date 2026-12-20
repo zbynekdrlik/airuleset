@@ -90,30 +90,19 @@ class TestCommentAgesAppToken(unittest.TestCase):
 
 
 class TestBounceRoundAppToken(unittest.TestCase):
-    """_bounce_round derives from prio:bounce events, not RFR comments (#942).
-
-    The App-token login normalization (#904) is no longer relevant to
-    _bounce_round (it counts label events, not own comments), but the
-    round must still work correctly on an App-token box."""
-
-    def _fake_runner(self, events, labels=None):
-        obj_labels = {"labels": [{"name": lb} for lb in (labels or [])]}
-        def runner(*args, **kwargs):
-            if args and args[0] == "api":
-                return json.dumps(events)
-            return json.dumps(obj_labels)
-        return runner
+    """_bounce_round counts gatekeeper BOUNCE verdict comments (#1474), never
+    own comments, so the App-token login shape (#904) cannot change it."""
 
     def test_bounce_round_works_regardless_of_login(self):
-        """Bounce round counts prio:bounce events, not RFR comments,
-        so App-token login shape is irrelevant (#942)."""
-        r = self._fake_runner([
-            {"event": "labeled", "label": {"name": "prio:bounce"}},
-        ], labels=["prio:bounce"])
-        rnd = cli_quals._bounce_round(1, APP_PREFIXED, runner=r,
+        """One BOUNCE verdict, no label -> round 2 on an App-token box."""
+        verdict = {"body": "## Gatekeeper review verdict: BOUNCE\n- x"}
+        def runner(*args, **kwargs):
+            if args and args[0] == "api":
+                return json.dumps([verdict])
+            return json.dumps({"labels": []})
+        rnd = cli_quals._bounce_round(1, APP_PREFIXED, runner=runner,
                                        repo="o/n")
-        self.assertEqual(2, rnd,
-                         "One bounce event -> round 2")
+        self.assertEqual(2, rnd, "One BOUNCE verdict -> round 2")
 
 
 if __name__ == "__main__":
