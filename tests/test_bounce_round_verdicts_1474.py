@@ -117,6 +117,12 @@ class TestFetchOutput(unittest.TestCase):
         self.assertIn("round 1 assumed", err.getvalue())
         self.assertIn("11143", err.getvalue())
 
+    def test_an_unparseable_fetch_says_so(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(rnd(raw_runner(self.PAGE[:-3])), 1)
+        self.assertIn("round 1 assumed", err.getvalue())
+
     def test_a_read_fetch_says_nothing(self):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):

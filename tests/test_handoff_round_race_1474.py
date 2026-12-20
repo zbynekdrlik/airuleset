@@ -6,8 +6,8 @@ fail it with BOUNCE-ROUND MISMATCH. `cli_quals._post_rfr` re-reads the round and
 refuses the post when it grew; a lower re-read (a failed fetch reads round 1)
 never blocks a hand-off.
 """
+import argparse
 import contextlib
-import inspect
 import io
 import os
 import subprocess
@@ -35,11 +35,31 @@ class _Run:
 
 
 class TestPostRfr(unittest.TestCase):
-    def post(self, first, again, repo=SLUG):
+    def post(self, first, again, repo=SLUG, receipt=None):
         run = _Run()
         rounds = mk.MagicMock(return_value=again)
-        r = cli_quals._post_rfr(7, repo, "/x/body.md", first, run, rounds)
+        r = cli_quals._post_rfr(7, repo, "/x/body.md", first, run, rounds,
+                                receipt=receipt)
         return r, run.calls, rounds
+
+    def test_a_refusal_removes_the_receipt(self):
+        """Review 2: a receipt left behind lets the composer hook allow a manual
+        `gh issue comment --body-file` of the very body the refusal stopped."""
+        with tempfile.TemporaryDirectory() as td:
+            receipt = os.path.join(td, "o-r-7.json")
+            open(receipt, "w").close()
+            self.post(2, 3, receipt=receipt)
+            self.assertFalse(os.path.exists(receipt))
+            open(receipt, "w").close()
+            self.post(2, 2, receipt=receipt)
+            self.assertTrue(os.path.exists(receipt))
+
+    def test_a_failed_post_names_gh(self):
+        def run(argv):
+            return subprocess.CompletedProcess(argv, 1, "", "HTTP 502\n")
+        r = cli_quals._post_rfr(7, SLUG, "/x/b.md", 1, run, mk.MagicMock(return_value=1))
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stderr, "gh issue comment failed: HTTP 502")
 
     def test_an_unchanged_round_posts(self):
         r, calls, rounds = self.post(2, 2)
@@ -94,25 +114,88 @@ class TestBodyFilePath(unittest.TestCase):
                 st.enter_context(mk.patch("subprocess.run", proc))
                 out = st.enter_context(contextlib.redirect_stdout(io.StringIO()))
                 rc = airuleset._cmd_handoff_post_body_file(SLUG, 7, BRANCH, src)
-        return rc, out.getvalue(), proc.posted
+            gdir = os.path.join(home, airuleset.HANDOFF_GATE_DIR)
+            receipts = [n for n in os.listdir(gdir) if n.endswith(".json")]
+        return rc, out.getvalue(), proc.posted, receipts
 
     def test_a_verdict_landing_mid_handoff_refuses(self):
-        rc, out, posted = self.handoff(2)
+        rc, out, posted, receipts = self.handoff(2)
         self.assertEqual(rc, 1, out)
         self.assertEqual(posted, [])
+        self.assertEqual(receipts, [])
         self.assertIn("Bounce-round 1 is now 2", out)
 
     def test_an_unchanged_round_posts(self):
-        rc, out, posted = self.handoff(1)
+        rc, out, posted, receipts = self.handoff(1)
         self.assertEqual(rc, 0, out)
         self.assertEqual(len(posted), 1)
+        self.assertEqual(len(receipts), 1)
+
+
+HEAD = "0123456789abcdef0123456789abcdef01234567"
+
+
+class _GitGh(_Proc):
+    def __call__(self, argv, *a, **k):
+        if argv[:3] == ["git", "rev-parse", "HEAD"]:
+            return subprocess.CompletedProcess(argv, 0, HEAD + "\n", "")
+        if argv[:2] == ["git", "ls-remote"]:
+            return subprocess.CompletedProcess(
+                argv, 0, "%s\trefs/heads/%s\n" % (HEAD, BRANCH), "")
+        return super().__call__(argv, *a, **k)
 
 
 class TestComposerPath(unittest.TestCase):
-    def test_the_composer_posts_through_the_re_check(self):
-        src = inspect.getsource(airuleset.cmd_handoff)
-        self.assertIn("_post_rfr(", src)
-        self.assertNotIn('"issue", "comment"', src)
+    """Review 2: the composer (`--self-review-file`) path, end to end."""
+
+    def compose(self, rounds):
+        proc = _GitGh()
+        with tempfile.TemporaryDirectory() as td:
+            table = os.path.join(td, "review.md")
+            with open(table, "w") as f:
+                f.write("| lens | verdict |\n")
+            home = os.path.join(td, "home")
+            os.makedirs(home)
+            none = mk.MagicMock(return_value=None)
+            args = argparse.Namespace(repo=SLUG, issue=7, branch=BRANCH,
+                                      self_review_file=table,
+                                      self_review_model="claude-opus-5-5")
+            with contextlib.ExitStack() as st:
+                st.enter_context(mk.patch.dict(os.environ, {"HOME": home}))
+                for name in ("_handoff_gk_preflight", "_handoff_guide_preflight",
+                             "_handoff_agent_eval_preflight", "_handoff_spec_preflight",
+                             "_handoff_prod_transfer_preflight", "gk_watch_issue"):
+                    st.enter_context(mk.patch.object(airuleset, name, none))
+                for name, value in (("_handoff_epic_preflight", (None, {})),
+                                    ("_handoff_clear_bounce", False),
+                                    ("_stream_self_login", "me"),
+                                    ("_validate_self_review_table", (True, "")),
+                                    ("_load_lens_list", []),
+                                    ("_repo_root", td)):
+                    st.enter_context(mk.patch.object(airuleset, name, return_value=value))
+                st.enter_context(mk.patch.object(airuleset, "_bounce_round",
+                                                 side_effect=rounds))
+                st.enter_context(mk.patch("cli_handoff_template.compose_body",
+                                          return_value=("READY-FOR-REVIEW: x\n", None)))
+                st.enter_context(mk.patch("subprocess.run", proc))
+                out = st.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                rc = airuleset.cmd_handoff(args)
+            gdir = os.path.join(home, airuleset.HANDOFF_GATE_DIR)
+            receipts = [n for n in os.listdir(gdir) if n.endswith(".json")]
+        return rc, out.getvalue(), proc.posted, receipts
+
+    def test_a_grown_round_refuses_the_composed_post(self):
+        rc, out, posted, receipts = self.compose([1, 2])
+        self.assertEqual(rc, 1, out)
+        self.assertEqual(posted, [])
+        self.assertEqual(receipts, [])
+        self.assertIn("Bounce-round 1 is now 2", out)
+
+    def test_an_unchanged_round_posts_the_composed_body(self):
+        rc, out, posted, receipts = self.compose([1, 1])
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(posted, ["READY-FOR-REVIEW: x\n"])
+        self.assertEqual(len(receipts), 1)
 
 
 if __name__ == "__main__":
