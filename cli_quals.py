@@ -1426,8 +1426,8 @@ def _stream_self_login():
     made this function return ``STREAM_APP_BOT_LOGIN`` instead of the
     real PAT login — every own-comment comparison then failed (wrong
     identity), producing invisible own comments in
-    ``_issue_comment_ages()`` (``_bounce_round`` no longer uses
-    self_login — it counts prio:bounce events since #942). Fixed by
+    ``_issue_comment_ages()`` (``_bounce_round`` never uses
+    self_login — it counts gatekeeper BOUNCE verdicts, #1474). Fixed by
     validating the
     App-token detection: if ``_gh_login()`` succeeds (returns a real
     login), the box is NOT operating as an App-token box (a genuine
@@ -3240,41 +3240,77 @@ def _has_bounce_label(labels_raw):
     return False
 
 
+# #1474: the hand-off gate's verdict detector (odoo-erp
+# scripts/handoff_gate/_gate.py `gk_verdict_is_bounce`): the FIRST line is a
+# `#`-`####` "Gatekeeper review verdict:" heading and names BOUNCE as an
+# upper-case word anywhere on it (a mixed ACCEPT + BOUNCE heading counts).
+_GK_VERDICT_HEADING_RE = re.compile(
+    r"^\s{0,3}#{1,4}\s*Gatekeeper review verdict:", re.IGNORECASE)
+_GK_VERDICT_BOUNCE_RE = re.compile(r"\bBOUNCE\b")
+
+
+def _is_bounce_verdict(body):
+    """True for a gatekeeper BOUNCE verdict comment, by the gate's own rule."""
+    if not isinstance(body, str) or not body:
+        return False
+    first = body.replace("\r\n", "\n").split("\n", 1)[0]
+    return bool(_GK_VERDICT_HEADING_RE.match(first)
+                and _GK_VERDICT_BOUNCE_RE.search(first))
+
+
+def _json_pages(raw):
+    """The items of every JSON array page `gh api --paginate` printed back to
+    back (`[...][...]`), or None when the output is not such pages."""
+    dec = json.JSONDecoder()
+    items, i, raw = [], 0, raw or ""
+    while True:
+        while i < len(raw) and raw[i].isspace():
+            i += 1
+        if i == len(raw):
+            return items
+        try:
+            page, i = dec.raw_decode(raw, i)
+        except ValueError:
+            return None
+        if not isinstance(page, list):
+            return None
+        items.extend(page)
+
+
 def _bounce_round(number, self_login, cwd=None, runner=None, repo=None):
-    """Derive the bounce round for issue `number`.
+    """Derive the bounce round for issue `number` the way the hand-off gate
+    does (#1474): round = 1 + the comments that are a gatekeeper BOUNCE
+    verdict (`## Gatekeeper review verdict: BOUNCE` heading). Floored to 2
+    while the ticket carries the `prio:bounce` label.
 
-    round = 1 + count(prio:bounce label-add events in the issue timeline).
-    Floored to 2 while the ticket carries the `prio:bounce` label.
+    The gate (odoo-erp `scripts/handoff_gate/bounce_round.py`, #6630) counts
+    only those headings; prio:bounce label-add events (this function's #942
+    source) are its retired definition, since a label reconcile or re-add
+    without a verdict raises them. On odoo-erp #11143 three label adds against
+    two verdicts made the composer stamp 4 where the gate expected 3, and a
+    correct hand-off failed. A superseded READY-FOR-REVIEW draft never counts.
 
-    Uses the issue events API (not RFR comment count) so gate-FAIL
-    iterations that leave superseded READY-FOR-REVIEW comments do not
-    inflate the round (#942).
-
-    Fail-safe: gh/API error -> 1 (never a false Fable requirement; an
-    over-count on a re-sync round escalates the review tier = SAFE
-    direction).
+    The floor raises the round only to 2 while the gate's own count is 1, and
+    the gate never fails a declared round against 1, so it only asks for the
+    round-2 fields. A failed or unparseable comment fetch gives round 1, the
+    gate's own fail-safe.
 
     `runner` injectable for tests (returns fake ``_gh_out`` results).
-    `repo` passes ``owner/name`` to build the events API path and
-    ``-R owner/name`` for the label query."""
+    `repo` passes ``owner/name`` to build the comments API path and
+    ``-R owner/name`` for the label query; without it gh's {owner}/{repo}
+    template resolves from the cwd's git remote."""
     import airuleset
 
     run = runner or airuleset._gh_out
 
-    # 1. Count prio:bounce label-add events from the issue timeline (#942).
-    # When repo is given, build the explicit path; otherwise use gh's
-    # {owner}/{repo} template variables resolved from the cwd's git remote
-    # (F1 review finding: repo=None must not silently skip the events call).
-    events_path = ("repos/%s/issues/%s/events" % (repo, number)
-                   if repo
-                   else "repos/{owner}/{repo}/issues/%s/events" % number)
-    events_raw = run("api", events_path,
-                     "--paginate", cwd=cwd, timeout=30)
-    bounce_adds = _count_bounce_label_events(events_raw)
+    comments_path = ("repos/%s/issues/%s/comments" % (repo, number)
+                     if repo
+                     else "repos/{owner}/{repo}/issues/%s/comments" % number)
+    comments = _json_pages(run("api", comments_path, "--paginate",
+                               cwd=cwd, timeout=30))
+    rnd = 1 + sum(1 for c in comments or ()
+                  if isinstance(c, dict) and _is_bounce_verdict(c.get("body")))
 
-    rnd = bounce_adds + 1
-
-    # 2. Fetch current labels for the floor-to-2 safety check.
     r_args = ["-R", repo] if repo else []
     labels_raw = run("issue", "view", str(number), *r_args, "--json",
                      "labels", cwd=cwd, timeout=15)
