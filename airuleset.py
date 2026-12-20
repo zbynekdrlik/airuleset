@@ -2177,12 +2177,11 @@ def cmd_install(args):
     except Exception as e:
         print(f"  managed plugins setup error (non-fatal): {e}", file=sys.stderr)
 
-    # --- 6b-2. managed Playwright MCP (#1048): the pinned chromium + the
-    # managed --browser chromium server that replaces the dead chrome-channel
-    # plugin. Its own step (not folded into setup_managed_plugins) so the
-    # plugin path stays free of ~/.claude.json / browser-cache writes. A genuine
-    # server-reconcile failure latches install_failed → loud non-zero exit. An
-    # unexpected exception in OUR code stays non-fatal (the outer try/except).
+    # --- 6b-2. managed Playwright MCP (#1048): the pinned chromium + the managed
+    # --browser chromium server that replaces the dead chrome-channel plugin. Its own
+    # step (not in setup_managed_plugins) so the plugin path stays free of ~/.claude.json
+    # / browser-cache writes. A server-reconcile failure latches install_failed (loud
+    # non-zero exit); an unexpected exception in OUR code stays non-fatal (outer try).
     try:
         if not provision_playwright_mcp():
             install_failed = True
@@ -2195,6 +2194,7 @@ def cmd_install(args):
             install_failed = True
     except Exception as e:
         print(f"  peer channel setup error (non-fatal): {e}", file=sys.stderr)
+    __import__("cli_account_moves").install_step()  # --- 6b-4. #1493: a claudy switch never stops a session
 
     # --- 6c. subagent status line: model+effort in the agent strip (#538) ---
     # Native subagentStatusLine (CC v2.1.205+): surfaces each inline
