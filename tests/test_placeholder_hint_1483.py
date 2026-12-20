@@ -76,3 +76,19 @@ class TypedTextStaysADraft(TestCase):
             self.assertFalse(watchdog.pane_at_idle_prompt(cap), text)
             self.assertEqual(watchdog._classify_boundary(cap), ("input", text), text)
             self.assertFalse(pane_classify._pane_shows_queued_messages_hint(cap), text)
+
+
+class TheErrorHintIsPinnedWordForWord(TestCase):
+    """Review: a `once fixed, .* message` pattern passed every test above, so a
+    typed `Once fixed, <anything> message` would have read as an empty box and
+    the watchdog would have typed over it. Only the two known texts are hints."""
+
+    DRAFTS = ("Once fixed, push the message",
+              "Once fixed, resend my message",
+              "Once fixed, send a short message")
+
+    def test_other_words_between_are_a_draft(self):
+        for text in self.DRAFTS:
+            cap = box(text)
+            self.assertFalse(watchdog.pane_at_idle_prompt(cap), text)
+            self.assertEqual(watchdog._classify_boundary(cap), ("input", text), text)
