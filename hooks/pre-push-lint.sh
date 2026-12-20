@@ -135,9 +135,10 @@ if [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
                 *) return 1 ;;
             esac
         }
-        # The text of a file without its `#` comment lines.
+        # The text of a file without its `#` comments (whole-line and trailing).
         _code_lines() {
-            grep -vE '^[[:space:]]*#' -- "$1" 2>/dev/null || true
+            grep -vE '^[[:space:]]*#' -- "$1" 2>/dev/null \
+                | sed -E 's/[[:space:]]+#.*$//' || true
         }
         # The first ruff pin in a file: `ruff==X.Y.Z` (pip) or `ruff@X.Y.Z`
         # (uvx), never part of another name (`pytest-ruff==`), never in a comment.
@@ -154,19 +155,18 @@ if [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
                 _WFS+=("$_WF")
             fi
         done
+        # #1479/#1480: the pin may also live in a script a workflow runs
+        # (odoo-erp: ci.yml -> `bash scripts/ci/ruff-lint.sh` -> `pip install
+        # ruff==0.15.22`). Per workflow in order (ci.yml first): its own code
+        # lines, then the scripts they name, relative to the repo root or to a
+        # `working-directory:` of that workflow (a `$GITHUB_WORKSPACE/` or
+        # `${{ github.workspace }}/` prefix is stripped). ci.yml's script beats
+        # a formatter step's inline pin in another workflow (review 2).
         _ci_ruff_pin() {
             local _WF _PIN _SCRIPT _CAND _WDS
             for _WF in "${_WFS[@]+"${_WFS[@]}"}"; do
                 _PIN=$(_ruff_pin_in "$_WF")
                 if [ -n "$_PIN" ]; then printf '%s' "$_PIN"; return 0; fi
-            done
-            # #1479/#1480: the pin may live in a script a workflow runs
-            # (odoo-erp: ci.yml -> `bash scripts/ci/ruff-lint.sh` -> `pip install
-            # ruff==0.15.22`). Scripts are taken from the code lines of each
-            # workflow in order (ci.yml first), relative to the repo root or to a
-            # `working-directory:` of that workflow; a `$GITHUB_WORKSPACE/` or
-            # `${{ github.workspace }}/` prefix is stripped.
-            for _WF in "${_WFS[@]+"${_WFS[@]}"}"; do
                 _WDS=$(_code_lines "$_WF" | sed -nE \
                     "s/^[[:space:]-]*working-directory:[[:space:]]*[\"']?([A-Za-z0-9_./-]+)[\"']?[[:space:]]*\$/\\1/p" || true)
                 while IFS= read -r _SCRIPT; do
@@ -188,15 +188,19 @@ if [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
             done
             return 0
         }
-        # A `select =` in ANY ruff config between a changed file and the repo
+        # A `select` in ANY ruff config between a changed file and the repo
         # root pins that file's rule set (odoo-erp services/*/pyproject.toml:
         # ruff reads the nearest config), so such a file gets no concession.
+        # ruff also spells it `lint.select =` or `lint = { select = ... }`, and
+        # `extend = <config>` inherits one: each counts (review 2).
         _select_pinned() {
             local _D _CFG
             _D=$(dirname -- "$1")
             while :; do
                 for _CFG in "$_D/pyproject.toml" "$_D/ruff.toml" "$_D/.ruff.toml"; do
-                    if [ -f "$_CFG" ] && grep -qE '^\s*select\s*=' "$_CFG" 2>/dev/null; then
+                    if [ -f "$_CFG" ] && grep -qE \
+                        -e '^\s*(lint\.)?select\s*=' -e '^\s*extend\s*=' \
+                        -e '^\s*lint\s*=\s*\{.*\bselect\s*=' "$_CFG" 2>/dev/null; then
                         return 0
                     fi
                 done
