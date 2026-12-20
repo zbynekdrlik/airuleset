@@ -5336,12 +5336,9 @@ def _cmd_handoff_post_body_file(repo, issue, branch, body_file):
     except OSError as e:
         print("handoff: log write failed: %s" % e)  # non-fatal
 
-    R = ["-R", repo] if repo else []
-    r = _run(["gh", "issue", "comment", str(issue), "--body-file",
-              body_file] + R)
+    r = _post_rfr(issue, repo, body_file, rnd, _run, _bounce_round)
     if r.returncode != 0:
-        print("handoff FAILED: gh issue comment failed: %s"
-              % (r.stderr or "").strip())
+        print("handoff FAILED: %s" % (r.stderr or "").strip())
         return 1
     # #1056 L2 (f): the ONE sanctioned prio:bounce clear — only AFTER a
     # successful RFR post (the worker doctrine forbids workers touching it),
@@ -5551,7 +5548,6 @@ def cmd_handoff(args):
         return 1
 
     # Verify HEAD is on the remote branch.
-    R = ["-R", repo] if repo else []
     ls_r = _run(["git", "ls-remote", "origin", "refs/heads/" + branch])
     if ls_r.returncode != 0:
         print("handoff BLOCK: git ls-remote failed for branch '%s'" % branch)
@@ -5687,11 +5683,9 @@ def cmd_handoff(args):
         print("handoff BLOCK: cannot write body file: %s" % e)
         return 1
 
-    r = _run(["gh", "issue", "comment", str(issue), "--body-file",
-              body_file] + R)
+    r = _post_rfr(issue, repo, body_file, rnd, _run, _bounce_round)
     if r.returncode != 0:
-        print("handoff FAILED: gh issue comment failed: %s"
-              % (r.stderr or "").strip())
+        print("handoff FAILED: %s" % (r.stderr or "").strip())
         return 1
 
     # #1056 L2 (f): the ONE sanctioned prio:bounce clear — only AFTER a
@@ -8994,6 +8988,7 @@ from cli_quals import (  # noqa: E402  (#433 cluster I facade — leaf re-export
     _user_waiting_reason as _user_waiting_reason,
     _partition_user_waiting as _partition_user_waiting,
     _bounce_round as _bounce_round,
+    _post_rfr as _post_rfr,
     OPS_WAIT_LABELS as OPS_WAIT_LABELS,
     _row_is_ops_wait as _row_is_ops_wait,
     _ops_wait_reason as _ops_wait_reason,

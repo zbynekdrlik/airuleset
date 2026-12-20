@@ -21,6 +21,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -3306,8 +3307,13 @@ def _bounce_round(number, self_login, cwd=None, runner=None, repo=None):
     comments_path = ("repos/%s/issues/%s/comments" % (repo, number)
                      if repo
                      else "repos/{owner}/{repo}/issues/%s/comments" % number)
-    comments = _json_pages(run("api", comments_path, "--paginate",
-                               cwd=cwd, timeout=30))
+    # The gate reads /comments with a 90 s timeout; a 1092-comment ticket
+    # took ~6 s (11 MB), so 30 s here could fail where the gate reads.
+    raw = run("api", comments_path, "--paginate", cwd=cwd, timeout=90)
+    comments = _json_pages(raw)
+    if not raw or comments is None:
+        sys.stderr.write("bounce round: the comments of #%s could not be read; "
+                         "round 1 assumed, the gate may count more\n" % number)
     rnd = 1 + sum(1 for c in comments or ()
                   if isinstance(c, dict) and _is_bounce_verdict(c.get("body")))
 
@@ -3318,5 +3324,33 @@ def _bounce_round(number, self_login, cwd=None, runner=None, repo=None):
         rnd = 2
 
     return rnd
+
+
+def _post_rfr(issue, repo, body_file, rnd, run, rounds):
+    """Post the READY-FOR-REVIEW body unless the bounce round grew (#1474).
+
+    The hand-off reads the round before its pre-flights; the gate counts every
+    BOUNCE verdict up to the RFR's own time. A verdict landing in between makes
+    the gate expect one round more than the body states, and it fails the RFR
+    with BOUNCE-ROUND MISMATCH. So the round is read again right before the
+    post (`rounds` is `_bounce_round`), and a higher value refuses the post. A
+    lower one never does: a failed re-read gives round 1.
+
+    `run` executes argv and returns a CompletedProcess. Returns the post's
+    CompletedProcess, or a refusal with returncode 1; stderr carries the
+    reason either way."""
+    now = rounds(int(issue), None, cwd=None, repo=repo)
+    if now > rnd:
+        return subprocess.CompletedProcess(
+            [], 1, "", "Bounce-round %d is now %d: a gatekeeper verdict landed "
+            "during the hand-off, so nothing was posted; run handoff again"
+            % (rnd, now))
+    argv = ["gh", "issue", "comment", str(issue), "--body-file", body_file]
+    r = run(argv + (["-R", repo] if repo else []))
+    if r.returncode != 0:
+        return subprocess.CompletedProcess(
+            r.args, r.returncode, r.stdout,
+            "gh issue comment failed: %s" % (r.stderr or "").strip())
+    return r
 
 
