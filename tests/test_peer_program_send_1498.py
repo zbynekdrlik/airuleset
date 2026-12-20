@@ -102,7 +102,7 @@ class TestSendMode(_Cli):
         b = self.peer("beta")
         b.start_listener()
         rc, err = self.run_send("--project", "alpha", "--to", "beta",
-                                stdin="drží rig".encode()[:4] + b": uvolni")
+                                stdin="drží rig".encode()[:5] + b": uvolni")
         self.assertEqual(rc, 0, err)
         self.assertTrue(b.delivered[0][0].endswith("drž\ufffd: uvolni"), b.delivered)
 
@@ -113,9 +113,12 @@ class TestSendMode(_Cli):
     def test_an_unwritable_output_does_not_turn_a_delivery_into_a_failure(self):
         b = self.peer("beta")
         b.start_listener()
-        full = open("/dev/full", "w", encoding="utf-8")
-        self.addCleanup(lambda: full.detach().detach().close())
-        rc, _ = self.run_send("--project", "alpha", "--to", "beta", err=full)
+
+        class Full(io.TextIOBase):
+            def write(self, _text):
+                raise OSError(28, "No space left on device")
+
+        rc, _ = self.run_send("--project", "alpha", "--to", "beta", err=Full())
         self.assertEqual(len(b.delivered), 1)
         self.assertEqual(rc, 0)         # else the caller reports to the next receiver too
 
