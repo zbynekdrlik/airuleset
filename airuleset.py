@@ -5336,7 +5336,7 @@ def _cmd_handoff_post_body_file(repo, issue, branch, body_file):
     except OSError as e:
         print("handoff: log write failed: %s" % e)  # non-fatal
 
-    r = _post_rfr(issue, repo, body_file, rnd, _run, _bounce_round)
+    r = _post_rfr(issue, repo, body_file, rnd, _run, _bounce_round, receipt_path)
     if r.returncode != 0:
         print("handoff FAILED: %s" % (r.stderr or "").strip())
         return 1
@@ -5683,7 +5683,7 @@ def cmd_handoff(args):
         print("handoff BLOCK: cannot write body file: %s" % e)
         return 1
 
-    r = _post_rfr(issue, repo, body_file, rnd, _run, _bounce_round)
+    r = _post_rfr(issue, repo, body_file, rnd, _run, _bounce_round, receipt_path)
     if r.returncode != 0:
         print("handoff FAILED: %s" % (r.stderr or "").strip())
         return 1

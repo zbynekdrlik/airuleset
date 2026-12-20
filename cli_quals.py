@@ -3326,7 +3326,7 @@ def _bounce_round(number, self_login, cwd=None, runner=None, repo=None):
     return rnd
 
 
-def _post_rfr(issue, repo, body_file, rnd, run, rounds):
+def _post_rfr(issue, repo, body_file, rnd, run, rounds, receipt=None):
     """Post the READY-FOR-REVIEW body unless the bounce round grew (#1474).
 
     The hand-off reads the round before its pre-flights; the gate counts every
@@ -3336,15 +3336,18 @@ def _post_rfr(issue, repo, body_file, rnd, run, rounds):
     post (`rounds` is `_bounce_round`), and a higher value refuses the post. A
     lower one never does: a failed re-read gives round 1.
 
-    `run` executes argv and returns a CompletedProcess. Returns the post's
-    CompletedProcess, or a refusal with returncode 1; stderr carries the
-    reason either way."""
+    `run` executes argv and returns a CompletedProcess. A refusal also removes
+    `receipt`, or the composer hook would allow a manual post of the stopped
+    body. Returns the post's CompletedProcess, or a refusal with returncode 1;
+    stderr carries the reason either way."""
     now = rounds(int(issue), None, cwd=None, repo=repo)
     if now > rnd:
+        if receipt and os.path.exists(receipt):
+            os.remove(receipt)
         return subprocess.CompletedProcess(
-            [], 1, "", "Bounce-round %d is now %d: a gatekeeper verdict landed "
-            "during the hand-off, so nothing was posted; run handoff again"
-            % (rnd, now))
+            [], 1, "", "Bounce-round %d is now %d (a verdict or the prio:bounce "
+            "label landed during the hand-off), so nothing was posted; run "
+            "handoff again" % (rnd, now))
     argv = ["gh", "issue", "comment", str(issue), "--body-file", body_file]
     r = run(argv + (["-R", repo] if repo else []))
     if r.returncode != 0:
