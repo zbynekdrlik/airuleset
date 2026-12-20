@@ -15,6 +15,7 @@ knows: each (account, organization) in `knownAccounts` plus the current
 never seen is claudy's to approve at switch time (it alone knows the pair).
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -89,10 +90,15 @@ def reconcile_account_moves(path=None):
     return len(add)
 
 
-def install_step():
-    """Install step 6b-4: best-effort, never raises; True when the file is fine."""
+def install_step(path=None):
+    """Install step 6b-4: best-effort, never raises; True when the file is fine.
+
+    Under pytest the default path (the real ~/.claude.json) is skipped: install
+    tests run cmd_install with only CLAUDE_DIR patched (#1196 pattern)."""
+    if path is None and os.environ.get("PYTEST_CURRENT_TEST"):
+        return True
     try:
-        n = reconcile_account_moves()
+        n = reconcile_account_moves(path)
     except Exception as e:  # noqa: BLE001 — a backstop must never break the install
         print("    ⚠ account-move approvals not written (%r)" % e, file=sys.stderr)
         return False
