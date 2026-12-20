@@ -120,42 +120,90 @@ if [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
         # for those).  A repo WITH a `select =` pin (pyproject.toml,
         # ruff.toml, or .ruff.toml) controls its results across versions,
         # so no concession applies — BLOCK unconditionally.
-        _RUFF_VERSION_MISMATCH=false
-        _LOCAL_RUFF_VER=$(ruff --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || echo "")
-        _CI_RUFF_PIN=""
-        # BLUE-1: prefer ci.yml (the canonical workflow name) for the pin,
-        # then fall back to a glob over all workflow files.
-        if [ -f "${GIT_ROOT}/.github/workflows/ci.yml" ]; then
-            _CI_RUFF_PIN=$(grep -oE 'ruff==[0-9]+\.[0-9]+\.[0-9]+' \
-                "${GIT_ROOT}/.github/workflows/ci.yml" 2>/dev/null \
-                | head -1 | sed 's/ruff==//' || true)
-        fi
-        if [ -z "$_CI_RUFF_PIN" ]; then
-            for _WF in "${GIT_ROOT}"/.github/workflows/*.yml "${GIT_ROOT}"/.github/workflows/*.yaml; do
-                [ -f "$_WF" ] || continue
-                _CI_RUFF_PIN=$(grep -oE 'ruff==[0-9]+\.[0-9]+\.[0-9]+' "$_WF" 2>/dev/null \
-                    | head -1 | sed 's/ruff==//' || true)
-                [ -n "$_CI_RUFF_PIN" ] && break
+        # #1479 review: the pin is looked up only when ruff found something
+        # (`_ci_ruff_pin` below), so a clean push pays nothing for the scan.
+        _ROOT_REAL=$(realpath -e -- "$GIT_ROOT" 2>/dev/null || printf '%s' "$GIT_ROOT")
+        _WF_DIR="${GIT_ROOT}/.github/workflows"
+        # A file is read only when it resolves to a regular file inside the
+        # repo: never a symlink out of it, never a FIFO or a device (/dev/zero
+        # named as a workflow hung the hook).
+        _in_repo_file() {
+            local _r
+            _r=$(realpath -e -- "$1" 2>/dev/null) || return 1
+            case "$_r" in
+                "$_ROOT_REAL"/*) [ -f "$_r" ] ;;
+                *) return 1 ;;
+            esac
+        }
+        # The text of a file without its `#` comment lines.
+        _code_lines() {
+            grep -vE '^[[:space:]]*#' -- "$1" 2>/dev/null || true
+        }
+        # The first ruff pin in a file: `ruff==X.Y.Z` (pip) or `ruff@X.Y.Z`
+        # (uvx), never part of another name (`pytest-ruff==`), never in a comment.
+        _ruff_pin_in() {
+            _code_lines "$1" \
+                | grep -oE '(^|[^A-Za-z0-9_.-])ruff(==|@)[0-9]+\.[0-9]+\.[0-9]+' \
+                | head -1 | sed -E 's/.*ruff(==|@)//' || true
+        }
+        # BLUE-1: ci.yml (the canonical workflow name) first, then the others.
+        _WFS=()
+        if _in_repo_file "${_WF_DIR}/ci.yml"; then _WFS+=("${_WF_DIR}/ci.yml"); fi
+        for _WF in "${_WF_DIR}"/*.yml "${_WF_DIR}"/*.yaml; do
+            if [ "$_WF" != "${_WF_DIR}/ci.yml" ] && _in_repo_file "$_WF"; then
+                _WFS+=("$_WF")
+            fi
+        done
+        _ci_ruff_pin() {
+            local _WF _PIN _SCRIPT _CAND _WDS
+            for _WF in "${_WFS[@]+"${_WFS[@]}"}"; do
+                _PIN=$(_ruff_pin_in "$_WF")
+                if [ -n "$_PIN" ]; then printf '%s' "$_PIN"; return 0; fi
             done
-        fi
-        if [ -z "$_CI_RUFF_PIN" ]; then
             # #1479/#1480: the pin may live in a script a workflow runs
             # (odoo-erp: ci.yml -> `bash scripts/ci/ruff-lint.sh` -> `pip install
-            # ruff==0.15.22`). Only repo-relative paths named in a workflow are read:
-            # never an absolute path, never one with `..`, never a script CI does not run.
-            for _SCRIPT in $(cat "${GIT_ROOT}"/.github/workflows/*.yml "${GIT_ROOT}"/.github/workflows/*.yaml 2>/dev/null \
-                    | grep -oE '[A-Za-z0-9_./-]+\.(sh|bash|py)\b' | sort -u || true); do
-                case "$_SCRIPT" in /*|*..*) continue ;; esac
-                [ -f "${GIT_ROOT}/${_SCRIPT#./}" ] || continue
-                _CI_RUFF_PIN=$(grep -oE 'ruff(==|@)[0-9]+\.[0-9]+\.[0-9]+' "${GIT_ROOT}/${_SCRIPT#./}" 2>/dev/null \
-                    | head -1 | sed -E 's/ruff(==|@)//' || true)
-                [ -n "$_CI_RUFF_PIN" ] && break
+            # ruff==0.15.22`). Scripts are taken from the code lines of each
+            # workflow in order (ci.yml first), relative to the repo root or to a
+            # `working-directory:` of that workflow; a `$GITHUB_WORKSPACE/` or
+            # `${{ github.workspace }}/` prefix is stripped.
+            for _WF in "${_WFS[@]+"${_WFS[@]}"}"; do
+                _WDS=$(_code_lines "$_WF" | sed -nE \
+                    "s/^[[:space:]-]*working-directory:[[:space:]]*[\"']?([A-Za-z0-9_./-]+)[\"']?[[:space:]]*\$/\\1/p" || true)
+                while IFS= read -r _SCRIPT; do
+                    _SCRIPT="${_SCRIPT#./}"
+                    _SCRIPT="${_SCRIPT#GITHUB_WORKSPACE/}"
+                    _SCRIPT="${_SCRIPT#/}"
+                    case "$_SCRIPT" in ""|*..*) continue ;; esac
+                    while IFS= read -r _CAND; do
+                        [ -n "$_CAND" ] || continue
+                        if _in_repo_file "${GIT_ROOT}/${_CAND}"; then
+                            _PIN=$(_ruff_pin_in "${GIT_ROOT}/${_CAND}")
+                            if [ -n "$_PIN" ]; then printf '%s' "$_PIN"; return 0; fi
+                        fi
+                    done < <(printf '%s\n' "$_SCRIPT"
+                             printf '%s\n' "$_WDS" | sed -e '/^$/d' -e 's|^\./||' -e '/\.\./d' \
+                                 -e "s|/*\$|/${_SCRIPT}|")
+                done < <(_code_lines "$_WF" | grep -oE '[A-Za-z0-9_./-]+\.(sh|bash|py)\b' \
+                             | awk '!seen[$0]++' || true)
             done
-        fi
-        if [ -n "$_CI_RUFF_PIN" ] && [ -n "$_LOCAL_RUFF_VER" ] \
-           && [ "$_CI_RUFF_PIN" != "$_LOCAL_RUFF_VER" ]; then
-            _RUFF_VERSION_MISMATCH=true
-        fi
+            return 0
+        }
+        # A `select =` in ANY ruff config between a changed file and the repo
+        # root pins that file's rule set (odoo-erp services/*/pyproject.toml:
+        # ruff reads the nearest config), so such a file gets no concession.
+        _select_pinned() {
+            local _D _CFG
+            _D=$(dirname -- "$1")
+            while :; do
+                for _CFG in "$_D/pyproject.toml" "$_D/ruff.toml" "$_D/.ruff.toml"; do
+                    if [ -f "$_CFG" ] && grep -qE '^\s*select\s*=' "$_CFG" 2>/dev/null; then
+                        return 0
+                    fi
+                done
+                case "$_D" in "$GIT_ROOT"|/|.) return 1 ;; esac
+                _D=$(dirname -- "$_D")
+            done
+        }
 
         # Lint ONLY the Python files this push introduces — NEVER `ruff check .`
         # over the whole repo. A blanket whole-repo check false-positives on
@@ -244,39 +292,48 @@ if [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
             # hook's own invocation cwd (nested-repo layout).
             ABS_CHANGED=$(printf '%s\n' "$CHANGED" | sed "s|^|${GIT_ROOT}/|")
             if ! printf '%s\n' "$ABS_CHANGED" | _capped xargs -r ruff check; then
-                if [ "$_RUFF_VERSION_MISMATCH" = true ]; then
-                    # RED-1 fix: check whether the repo pins its own rule set.
-                    # A `select =` line (NOT extend-select) in pyproject.toml
-                    # or ruff.toml means the results are repo-controlled and
-                    # version-independent — no concession.
-                    _REPO_SELECT_PINNED=false
-                    for _CFG in "${GIT_ROOT}/pyproject.toml" "${GIT_ROOT}/ruff.toml" "${GIT_ROOT}/.ruff.toml"; do
-                        [ -f "$_CFG" ] || continue
-                        if grep -qE '^\s*select\s*=' "$_CFG" 2>/dev/null; then
-                            _REPO_SELECT_PINNED=true
-                            break
+                _LOCAL_RUFF_VER=$(ruff --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || echo "")
+                _CI_RUFF_PIN=$(_ci_ruff_pin)
+                if [ -n "$_CI_RUFF_PIN" ] && [ -n "$_LOCAL_RUFF_VER" ] \
+                   && [ "$_CI_RUFF_PIN" != "$_LOCAL_RUFF_VER" ]; then
+                    # RED-1 fix + #1479 review: a file whose ruff config pins
+                    # `select =` (NOT extend-select) has repo-controlled,
+                    # version-independent results — no concession for it.
+                    _PINNED_FILES=""
+                    _FREE_FILES=""
+                    while IFS= read -r _F; do
+                        [ -n "$_F" ] || continue
+                        if _select_pinned "$_F"; then
+                            _PINNED_FILES+="${_F}"$'\n'
+                        else
+                            _FREE_FILES+="${_F}"$'\n'
                         fi
-                    done
-                    if [ "$_REPO_SELECT_PINNED" = true ]; then
-                        # Pinned repo — results are version-controlled, BLOCK.
+                    done <<< "$ABS_CHANGED"
+                    _CONCEDED=true
+                    if [ -n "$_PINNED_FILES" ] && ! printf '%s' "$_PINNED_FILES" | _capped xargs -r ruff check; then
+                        # Pinned rule set — results are version-controlled, BLOCK.
                         echo ""
-                        echo "BLOCKED: ruff found issues in files you're pushing (repo pins select=, version mismatch ignored). Fix them before pushing."
+                        echo "BLOCKED: ruff found issues in files you're pushing (their ruff config pins select=, version mismatch ignored). Fix them before pushing."
                         FAILED=1
-                    else
-                        # Unpinned repo — re-run with the ruff default rules
+                        _CONCEDED=false
+                    fi
+                    if [ -n "$_FREE_FILES" ]; then
+                        # No pin — re-run with the ruff default rules
                         # (E4,E7,E9,F). Failures outside these families (from
                         # extend-select/per-file config) may be version-
                         # sensitive; CI is the authority for those. BLOCK on
                         # any E4/E7/E9/F hit.
                         echo ""
                         echo "local ruff ${_LOCAL_RUFF_VER} differs from CI pin ${_CI_RUFF_PIN} — re-checking with CI-evaluated rules (E4,E7,E9,F)..."
-                        if ! printf '%s\n' "$ABS_CHANGED" | _capped xargs -r ruff check --select E4,E7,E9,F; then
+                        if ! printf '%s' "$_FREE_FILES" | _capped xargs -r ruff check --select E4,E7,E9,F; then
                             echo ""
                             echo "BLOCKED: ruff CI-evaluated rules (E4,E7,E9,F) found errors despite version mismatch (local ${_LOCAL_RUFF_VER} vs CI ${_CI_RUFF_PIN}). Fix them before pushing."
                             FAILED=1
-                        else
-                            echo "allowed (transcript-only): local ruff ${_LOCAL_RUFF_VER} ≠ CI pin ${_CI_RUFF_PIN}; CI-evaluated rules (E4,E7,E9,F) re-checked clean."
+                            _CONCEDED=false
                         fi
+                    fi
+                    if [ "$_CONCEDED" = true ]; then
+                        echo "allowed (transcript-only): local ruff ${_LOCAL_RUFF_VER} ≠ CI pin ${_CI_RUFF_PIN}; CI-evaluated rules (E4,E7,E9,F) re-checked clean."
                     fi
                 else
                     echo ""
