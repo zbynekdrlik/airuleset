@@ -383,11 +383,13 @@ class TestListenerHardening(_Env):
             self.assertIn(b"bad request", reply)
 
     def test_unlinked_uid_closed_before_reading(self):
-        _write_config(self.cfg, [["beta", "foreign"]])   # ME's uid owns no linked project
+        _write_config(self.cfg, [["beta", "foreign"]])
         b = self.peer("beta")
         b.start_listener()
-        s = self._connect(b.sock_path)
-        self.assertEqual(s.recv(100), b"")       # closed by the listener, nothing read
+        # the kernel's answer for a stranger: the own uid is this project's program (#1498)
+        with mock.patch.object(pc, "peer_uid", return_value=2 ** 31 - 7):
+            s = self._connect(b.sock_path)
+            self.assertEqual(s.recv(100), b"")   # closed by the listener, nothing read
         self.assertEqual(b.delivered, [])
         self.assertIn("uid not linked", [f.get("reason") for _, f in b.rec.events])
 
