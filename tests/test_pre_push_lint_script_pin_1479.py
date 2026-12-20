@@ -153,8 +153,88 @@ class TestSubprojectSelectStillBlocks(_Layout):
         self.assertEqual(rc, 2, out)
         self.assertIn("BLOCKED", out)
 
+    def test_a_file_deeper_in_the_subproject_still_blocks(self):
+        """Review 2: odoo-erp's code sits in services/agent/src/..., not next to
+        the subproject's pyproject.toml, so the walk must reach every ancestor."""
+        (self.repo / "services/agent/src").mkdir(parents=True, exist_ok=True)
+        rc, out = self.push("services/agent/src/deep.py", UNSORTED)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("BLOCKED", out)
+
     def test_a_root_file_keeps_the_concession(self):
         rc, out = self.push("style.py", UNSORTED)
+        self.assertEqual(rc, 0, out)
+
+
+class TestEverySelectSpellingPins(_Layout):
+    """Review 2: ruff also reads `lint.select`, an inline `lint = { select }`
+    table, and inherits rules through `extend = <config>`; each must pin."""
+    SCRIPT_PATH = "scripts/ci/ruff-lint.sh"
+    FILES = {"a/ruff.toml": 'lint.select = ["E", "F", "I"]\n',
+             "b/pyproject.toml": '[tool.ruff]\nlint.select = ["E", "F", "I"]\n',
+             "c/pyproject.toml": '[tool.ruff]\nlint = { select = ["E", "F", "I"] }\n',
+             "base.toml": '[lint]\nselect = ["E", "F", "I"]\n',
+             "d/ruff.toml": 'extend = "../base.toml"\n'}
+
+    def check(self, folder):
+        rc, out = self.push(folder + "/probe.py", UNSORTED)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("BLOCKED", out)
+
+    def test_dotted_key_in_ruff_toml(self):
+        self.check("a")
+
+    def test_dotted_key_under_tool_ruff(self):
+        self.check("b")
+
+    def test_inline_lint_table(self):
+        self.check("c")
+
+    def test_an_extended_config(self):
+        self.check("d")
+
+
+class TestCiScriptBeatsAnotherWorkflowsInlinePin(_Layout):
+    """Review 2: a formatter step `uvx ruff@<local> format` in another workflow
+    took precedence over the pin in the script ci.yml runs."""
+    SCRIPT_PATH = "scripts/ci/ruff-lint.sh"
+    FILES = {".github/workflows/docs-format.yml":
+             "jobs:\n  f:\n    steps:\n      - run: uvx ruff@%s format .\n" % LOCAL_RUFF}
+
+    def test_the_script_ci_runs_gives_the_pin(self):
+        rc, out = self.push("style.py", UNSORTED)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("CI pin 99.0.0", out)
+
+
+class TestTrailingComments(_Repo):
+    """A pin in a trailing comment is no pin; a `working-directory:` with a
+    trailing comment still names the directory."""
+    SCRIPT = "pip install ruff  # later: ruff==0.5.0\nruff check .\n"
+
+    def test_a_pin_in_a_trailing_comment_is_ignored(self):
+        rc, out = self.push("style.py", UNSORTED)
+        self.assertEqual(rc, 2, out)
+        self.assertNotIn("0.5.0", out)
+
+
+class TestWorkingDirectoryWithComment(_Repo):
+    WORKFLOW = ("jobs:\n  lint:\n    steps:\n      - working-directory: tools  # lint dir\n"
+                "        run: bash lint.sh\n")
+    SCRIPT_PATH = "tools/lint.sh"
+
+    def test_the_directory_is_read_without_the_comment(self):
+        rc, out = self.push("style.py", UNSORTED)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("CI pin 99.0.0", out)
+
+
+class TestFifoAsAWorkflow(_Repo):
+    """A FIFO inside the repo resolves inside it; only a regular file is read."""
+
+    def test_a_fifo_named_as_a_workflow_is_never_read(self):
+        os.mkfifo(self.repo / ".github" / "workflows" / "pipe.yml")
+        rc, out = self.push("style.py", UNSORTED)   # a hang reads rc 124
         self.assertEqual(rc, 0, out)
 
 
