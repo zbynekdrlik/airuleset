@@ -797,18 +797,24 @@ def _exit_on_signal(signum, _frame):
     raise SystemExit(128 + signum)
 
 
+def stdin_text():
+    """The report of a ``send``: one broken byte or a closed stdin must not lose it to a traceback."""
+    return sys.stdin.buffer.read().decode("utf-8", "replace").strip() if sys.stdin else ""
+
+
 def program_send(peer, to, text):
     """#1498: a timer or script of this account reports to the session that can act, the own
     project's included. Rc 0 only when a live session took it, so the caller can go on to
-    the next receiver."""
-    text = text.strip()
-    refusal = send_refusal(text)
-    if refusal:
-        peer.log("send-refused", project=peer.project, target=str(to)[:80], reason=refusal)
-        ok, out = False, refusal
-    else:
-        ok, out = peer.send(to, text and PROGRAM_PREFIX % peer.project + text, own=True)
-    print(out, file=sys.stdout if ok else sys.stderr)
+    the next receiver. The chat filter of ``peer_send`` (#1415) is for sessions only."""
+    ok, out = peer.send(to, text and PROGRAM_PREFIX % peer.project + text, own=True)
+    home = (_bridges(peer._links()).get(peer.project) or {}).get("home")
+    if not ok and home and FLEET_HOST.get(home, home) == peer.host:
+        out = ("not delivered: send reaches only sessions on this box, and %s joins the channel over a "
+               "bridge, so %s may still have a live session" % (peer.project, to))
+    try:
+        print(out, file=sys.stderr, flush=True)     # never stdout: its failed flush at exit is rc 120
+    except OSError as e:
+        peer.log("outcome-unprinted", project=peer.project, error=str(e))
     return 0 if ok else 1
 
 
@@ -818,8 +824,8 @@ def main(argv=None):
     ap.add_argument("--project", help="claim a project of this account instead of the cwd's")
     ap.add_argument("--to", help="send: the project whose live session gets the text on stdin")
     a = ap.parse_args(argv)
-    if a.mode == "send" and not a.to:
-        ap.error("send needs --to")
+    if a.mode == "send" and not (a.project and a.to):
+        ap.error("send needs --project and --to, the text on stdin")
     signal.signal(signal.SIGTERM, _exit_on_signal)   # so `finally` unlinks the socket
     signal.signal(signal.SIGHUP, _exit_on_signal)
     pw, host = pwd.getpwuid(os.getuid()), socket.gethostname().split(".")[0]
@@ -838,7 +844,7 @@ def main(argv=None):
         peer = Peer(FLEET_HOST.get(host, host), pw.pw_name, os.getuid(), os.getcwd(), pw.pw_dir, project_arg=a.project,
                     armed=a.mode == "bridge" or (a.mode == "serve" and channel_armed()))
     if a.mode == "send":
-        return program_send(peer, a.to, sys.stdin.read())
+        return program_send(peer, a.to, stdin_text())
     if a.mode == "bridge":
         try:
             return run_bridge(peer)
