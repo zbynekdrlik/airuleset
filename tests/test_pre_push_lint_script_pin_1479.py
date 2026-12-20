@@ -5,12 +5,34 @@ odoo-erp pins ruff in `scripts/ci/ruff-lint.sh` (`pip install ruff==0.15.22`) an
 workflow files alone, saw none, and blocked stream pushes on findings of a newer
 local ruff that CI never evaluates (odoo-erp #11294, #11414).
 """
+import json
+import os
 import shutil
+import signal
+import subprocess
 import tempfile
 from pathlib import Path
 from unittest import TestCase, main
 
-from test_pre_push_lint_version_pin import _git, _run_hook
+from test_pre_push_lint_version_pin import _GIT_ENV, HOOK, MODULE_HOOK_HOME, _git
+
+
+def _run_hook(cwd, timeout=60):
+    """The hook with a git-push payload, in its own session: a hang ends as
+    rc 124 and the whole process group is killed (a `cat` of a device would
+    outlive the bash it was started by)."""
+    env = {**os.environ, "HOME": MODULE_HOOK_HOME, **_GIT_ENV}
+    payload = json.dumps({"tool_input": {"command": "git push origin main"}})
+    proc = subprocess.Popen(["bash", str(HOOK)], cwd=str(cwd), env=env, text=True,
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        out, err = proc.communicate(payload, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        out, err = proc.communicate()
+        return subprocess.CompletedProcess(proc.args, 124, out, err)
+    return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
 
 
 class _Repo(TestCase):
@@ -92,6 +114,149 @@ class TestScriptOutsideTheRepo(_Repo):
         rc, out = self.push("style.py", UNSORTED)
         self.assertEqual(rc, 2, out)
         self.assertNotIn("99.0.0", out)
+
+
+LOCAL_RUFF = subprocess.run(["ruff", "--version"], capture_output=True,
+                            text=True).stdout.split()[-1]
+
+
+class _Layout(_Repo):
+    """A repo built from FILES ({path: text}) and LINKS ({path: target})."""
+    FILES = {}
+    LINKS = {}
+    SCRIPT_PATH = None
+
+    def setUp(self):
+        super().setUp()
+        for path, text in self.FILES.items():
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text(text)
+        for path, target in self.LINKS.items():
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(target, self.repo / path)
+        _git(self.repo, "add", "-A")
+        _git(self.repo, "commit", "-q", "-m", "layout")
+
+
+PIN_SCRIPT = "#!/usr/bin/env bash\npip install ruff==99.0.0\nruff check .\n"
+
+
+class TestSubprojectSelectStillBlocks(_Layout):
+    """Review 🟡: odoo-erp services/*/pyproject.toml pin `select =`; the re-check
+    with E4,E7,E9,F must not override a subproject's own rule set."""
+    SCRIPT_PATH = "scripts/ci/ruff-lint.sh"
+    FILES = {"services/agent/pyproject.toml":
+             '[project]\nname = "agent"\n\n[tool.ruff.lint]\nselect = ["E", "F", "I"]\n'}
+
+    def test_a_finding_of_the_subproject_rule_set_blocks(self):
+        rc, out = self.push("services/agent/probe.py", UNSORTED)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("BLOCKED", out)
+
+    def test_a_root_file_keeps_the_concession(self):
+        rc, out = self.push("style.py", UNSORTED)
+        self.assertEqual(rc, 0, out)
+
+
+class TestCommentedScriptIgnored(_Layout):
+    WORKFLOW = ("jobs:\n  lint:\n    steps:\n      # retired: bash scripts/old/ruff-lint.sh\n"
+                "      - run: ruff check .\n")
+    FILES = {"scripts/old/ruff-lint.sh": PIN_SCRIPT}
+
+    def test_a_script_named_only_in_a_comment_gives_no_pin(self):
+        rc, out = self.push("style.py", UNSORTED)
+        self.assertEqual(rc, 2, out)
+        self.assertNotIn("99.0.0", out)
+
+
+class TestPinAfterAComment(_Repo):
+    SCRIPT = "# bumped from ruff==0.5.0\npip install ruff==99.0.0\n"
+
+    def test_the_comment_pin_is_skipped(self):
+        rc, out = self.push("style.py", UNSORTED)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("CI pin 99.0.0", out)
+        self.assertNotIn("0.5.0", out)
+
+
+class TestOtherPackageIsNoPin(_Repo):
+    SCRIPT = "pip install pytest-ruff==0.4.1\nruff check .\n"
+
+    def test_a_ruff_plugin_version_is_not_the_ruff_pin(self):
+        rc, out = self.push("style.py", UNSORTED)
+        self.assertEqual(rc, 2, out)
+        self.assertNotIn("0.4.1", out)
+
+
+class TestCiScriptWinsOverAnotherWorkflow(_Layout):
+    """The script ci.yml runs pins the local version, so there is no mismatch;
+    a script another workflow runs (alphabetically first) must not win."""
+    SCRIPT = "pip install ruff==%s\nruff check .\n" % LOCAL_RUFF
+    FILES = {".github/workflows/docs.yml":
+             "jobs:\n  docs:\n    steps:\n      - run: bash scripts/build-legacy-docs.sh\n",
+             "scripts/build-legacy-docs.sh": "pip install ruff==0.5.0\n"}
+
+    def test_the_pin_of_the_script_ci_runs_wins(self):
+        rc, out = self.push("style.py", UNSORTED)
+        self.assertEqual(rc, 2, out)
+        self.assertNotIn("0.5.0", out)
+
+
+class TestWorkflowSymlinkToDevice(_Layout):
+    LINKS = {".github/workflows/zero.yml": "/dev/zero"}
+
+    def test_a_device_named_as_a_workflow_is_never_read(self):
+        rc, out = self.push("style.py", UNSORTED)   # a hang reads rc 124
+        self.assertEqual(rc, 0, out)
+        self.assertIn("CI pin 99.0.0", out)
+
+
+class TestScriptSymlinkOutOfTheRepo(_Layout):
+    WORKFLOW = "jobs:\n  lint:\n    steps:\n      - run: bash scripts/ci/lint.sh\n"
+    LINKS = {"scripts/ci/lint.sh": "../../../outside/secret.sh"}
+
+    def setUp(self):
+        outside = Path(tempfile.mkdtemp(prefix="airuleset-pplint-out-"))
+        self.addCleanup(shutil.rmtree, outside, True)
+        self.LINKS = {"scripts/ci/lint.sh": str(outside / "secret.sh")}
+        (outside / "secret.sh").write_text(PIN_SCRIPT)
+        super().setUp()
+
+    def test_a_link_leaving_the_repo_is_never_read(self):
+        rc, out = self.push("style.py", UNSORTED)
+        self.assertEqual(rc, 2, out)
+        self.assertNotIn("99.0.0", out)
+
+
+class TestWorkspacePrefixedScript(_Repo):
+    WORKFLOW = ('jobs:\n  lint:\n    steps:\n'
+                '      - run: bash "$GITHUB_WORKSPACE/scripts/ci/ruff-lint.sh"\n')
+
+    def test_a_workspace_path_is_resolved_in_the_repo(self):
+        rc, out = self.push("style.py", UNSORTED)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("CI pin 99.0.0", out)
+
+
+class TestInlineUvxPin(_Repo):
+    WORKFLOW = "jobs:\n  lint:\n    steps:\n      - run: uvx ruff@99.0.0 check .\n"
+    SCRIPT_PATH = None
+
+    def test_a_uvx_pin_in_the_workflow_counts(self):
+        rc, out = self.push("style.py", UNSORTED)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("CI pin 99.0.0", out)
+
+
+class TestWorkingDirectoryScript(_Repo):
+    WORKFLOW = ("jobs:\n  lint:\n    steps:\n      - working-directory: tools\n"
+                "        run: bash lint.sh\n")
+    SCRIPT_PATH = "tools/lint.sh"
+
+    def test_a_script_under_the_working_directory_counts(self):
+        rc, out = self.push("style.py", UNSORTED)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("CI pin 99.0.0", out)
 
 
 if __name__ == "__main__":
