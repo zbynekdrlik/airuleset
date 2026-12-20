@@ -29,25 +29,28 @@ REPORT = "restreamer holds the rig 12 min past its declared end: release it or a
 class _Cli(_Env):
     """The real `main(["send", ...])` against real sockets of the harness dirs."""
 
-    def run_send(self, *argv, text=REPORT):
-        real, out, err = pc.Peer, io.StringIO(), io.StringIO()
+    def run_send(self, *argv, text=REPORT, stdin=None, err=None):
+        """(rc, what it printed); ``stdin``: raw bytes, the way a timer feeds them."""
+        real, err = pc.Peer, err or io.StringIO()
+        stdin = io.TextIOWrapper(io.BytesIO(text.encode() if stdin is None else stdin),
+                                 encoding="utf-8")
 
         def peer(_host, user, uid, cwd, _home, **kw):
             return real(HOST, user, uid, cwd, self.home, sock_dir=self.sock,
                         config_dir=self.cfg, **kw)
 
         with mock.patch.object(pc, "Peer", peer), \
-                mock.patch.object(sys, "stdin", io.StringIO(text)), \
-                mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err):
+                mock.patch.object(sys, "stdin", stdin), \
+                mock.patch.object(sys, "stderr", err):
             rc = pc.main(["send", *argv])
-        return rc, out.getvalue(), err.getvalue()
+        return rc, err.getvalue() if isinstance(err, io.StringIO) else ""
 
 
 class TestSendMode(_Cli):
     def test_a_linked_session_gets_the_report_marked_automatic(self):
         b = self.peer("beta")
         b.start_listener()
-        rc, out, _ = self.run_send("--project", "alpha", "--to", "beta")
+        rc, out = self.run_send("--project", "alpha", "--to", "beta")
         self.assertEqual(rc, 0)
         self.assertIn("delivered to 1 beta", out)
         (text, meta), = b.delivered
@@ -56,14 +59,14 @@ class TestSendMode(_Cli):
         self.assertIn("not from its Claude session", text)
         self.assertTrue(text.endswith(REPORT), text)
 
-    def test_no_live_session_is_rc_1_on_stderr(self):
-        rc, out, err = self.run_send("--project", "alpha", "--to", "beta")
-        self.assertEqual((rc, out), (1, ""))
+    def test_no_live_session_is_rc_1(self):
+        rc, err = self.run_send("--project", "alpha", "--to", "beta")
+        self.assertEqual(rc, 1)
         self.assertIn("no live session", err)
 
     def test_an_unlinked_project_is_rc_1(self):
         g = self.peer("gamma")
-        rc, _, err = self.run_send("--project", "alpha", "--to", "gamma")
+        rc, err = self.run_send("--project", "alpha", "--to", "gamma")
         self.assertEqual(rc, 1)
         self.assertIn("not linked", err)
         self.assertEqual(g.delivered, [])
@@ -71,7 +74,7 @@ class TestSendMode(_Cli):
     def test_a_foreign_project_name_is_refused(self):
         b = self.peer("beta")
         b.start_listener()
-        rc, _, err = self.run_send("--project", "foreign", "--to", "beta")
+        rc, err = self.run_send("--project", "foreign", "--to", "beta")
         self.assertEqual(rc, 1)
         self.assertIn("not a testhost project of account %s" % ME, err)
         self.assertEqual(b.delivered, [])
@@ -79,29 +82,91 @@ class TestSendMode(_Cli):
     def test_empty_text_is_not_sent_as_a_bare_prefix(self):
         b = self.peer("beta")
         b.start_listener()
-        rc, _, err = self.run_send("--project", "alpha", "--to", "beta", text=" \n")
+        rc, err = self.run_send("--project", "alpha", "--to", "beta", text=" \n")
         self.assertEqual(rc, 1)
         self.assertIn("empty text", err)
         self.assertEqual(b.delivered, [])
 
-    def test_the_fyi_policy_holds_for_a_program_too(self):
+    def test_the_chat_filter_does_not_drop_a_report(self):
+        # a session's "confirmed, ..." asks nothing; a program's report is the whole point
+        for text in ("rig-lease-overdue: confirmed, restreamer 12 min over",
+                     "received no heartbeat from restreamer for 12 min"):
+            b = self.peer("beta")
+            b.start_listener()
+            rc, err = self.run_send("--project", "alpha", "--to", "beta", text=text)
+            self.assertEqual(rc, 0, err)
+            self.assertTrue(b.delivered[-1][0].endswith(text))
+            b.close()
+
+    def test_a_truncated_character_does_not_lose_the_report(self):
         b = self.peer("beta")
         b.start_listener()
-        rc, _, err = self.run_send("--project", "alpha", "--to", "beta", text="FYI the rig is free")
-        self.assertEqual(rc, 1)
-        self.assertIn("not sent", err)
-        self.assertEqual(b.delivered, [])
+        rc, err = self.run_send("--project", "alpha", "--to", "beta",
+                                stdin="drží rig".encode()[:4] + b": uvolni")
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(b.delivered[0][0].endswith("drž\ufffd: uvolni"), b.delivered)
 
-    def test_send_needs_a_target(self):
-        err = io.StringIO()
-        with mock.patch.object(sys, "stderr", err), self.assertRaises(SystemExit) as cm:
-            pc.main(["send", "--project", "alpha"])
-        self.assertEqual(cm.exception.code, 2)
-        self.assertIn("send needs --to", err.getvalue())
+    def test_a_closed_stdin_is_an_empty_text(self):
+        with mock.patch.object(sys, "stdin", None):
+            self.assertEqual(pc.stdin_text(), "")
+
+    def test_an_unwritable_output_does_not_turn_a_delivery_into_a_failure(self):
+        b = self.peer("beta")
+        b.start_listener()
+        full = open("/dev/full", "w", encoding="utf-8")
+        self.addCleanup(lambda: full.detach().detach().close())
+        rc, _ = self.run_send("--project", "alpha", "--to", "beta", err=full)
+        self.assertEqual(len(b.delivered), 1)
+        self.assertEqual(rc, 0)         # else the caller reports to the next receiver too
+
+    def test_send_needs_a_project_and_a_target(self):
+        for argv in (["--project", "alpha"], ["--to", "beta"]):
+            err = io.StringIO()
+            with mock.patch.object(sys, "stderr", err), self.assertRaises(SystemExit) as cm:
+                pc.main(["send", *argv])
+            self.assertEqual(cm.exception.code, 2)
+            self.assertIn("send needs --project and --to", err.getvalue())
 
     def test_send_never_listens(self):
-        self.run_send("--project", "alpha", "--to", "beta")
+        with mock.patch.object(pc, "channel_armed", return_value=True):
+            self.run_send("--project", "alpha", "--to", "beta")
         self.assertEqual(os.listdir(os.path.join(self.sock, ME)), [])
+        log = Path(self.home, ".claude", "logs", "peer-channel.log").read_text()
+        self.assertNotIn('"register"', log)
+
+    def test_a_session_still_listens_exactly_when_it_is_armed(self):
+        for armed in (True, False):
+            seen = []
+
+            def peer(*_a, armed=None, _seen=seen, **_kw):
+                _seen.append(armed)
+                raise SystemExit(0)
+
+            with mock.patch.object(pc, "channel_armed", return_value=armed), \
+                    mock.patch.object(pc, "Peer", peer), self.assertRaises(SystemExit):
+                pc.main(["serve", "--project", "alpha"])
+            self.assertEqual(seen, [armed])
+
+
+class TestBridgeHome(_Cli):
+    def _bridge(self, home):
+        doc = json.loads(Path(self.cfg, pc.LINKS_FILE).read_text())
+        doc["bridges"] = {"alpha": {"home": home, "account": ME, "path": "~/devel/alpha",
+                                    "hosts": {"far": {"account": "alpha-peer"}}}}
+        Path(self.cfg, pc.LINKS_FILE).write_text(json.dumps(doc))
+
+    def test_a_bridged_project_is_not_told_that_a_live_session_is_gone(self):
+        self._bridge(HOST)
+        rc, err = self.run_send("--project", "alpha", "--to", "alpha")
+        self.assertEqual(rc, 1)
+        self.assertIn("over a bridge", err)
+        self.assertNotIn("only the owner starts sessions", err)
+
+    def test_a_bridge_homed_elsewhere_changes_nothing(self):
+        self._bridge("otherbox")
+        rc, err = self.run_send("--project", "alpha", "--to", "beta")
+        self.assertEqual(rc, 1)
+        self.assertIn("no live session", err)
 
 
 class TestOwnProject(_Cli):
@@ -110,7 +175,7 @@ class TestOwnProject(_Cli):
     def test_a_program_reaches_its_own_projects_session(self):
         a = self.peer("alpha")
         self.assertTrue(a.start_listener())
-        rc, _, err = self.run_send("--project", "alpha", "--to", "alpha")
+        rc, err = self.run_send("--project", "alpha", "--to", "alpha")
         self.assertEqual(rc, 0, err)
         self.assertEqual(len(a.delivered), 1)
         self.assertEqual(a.delivered[0][1], {"from": "alpha"})
@@ -130,7 +195,7 @@ class TestOwnProject(_Cli):
         self.assertFalse(reply["ok"])
         self.assertEqual(a.delivered, [])
 
-    def test_a_sibling_project_of_the_account_stays_refused(self):
+    def test_a_sibling_project_under_its_own_name_stays_refused(self):
         a = self.peer("alpha")
         a.start_listener()
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
