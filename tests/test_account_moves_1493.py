@@ -137,14 +137,32 @@ class ReconcileFile(TestCase):
 class InstallStep(TestCase):
     def test_never_raises_and_reports(self):
         with mock.patch.object(am, "reconcile_account_moves", side_effect=RuntimeError("boom")):
-            self.assertFalse(am.install_step())
+            self.assertFalse(am.install_step("/x"))
         with mock.patch.object(am, "reconcile_account_moves", return_value=3):
-            self.assertTrue(am.install_step())
+            self.assertTrue(am.install_step("/x"))
         with mock.patch.object(am, "reconcile_account_moves", return_value=None):
-            self.assertFalse(am.install_step())
+            self.assertFalse(am.install_step("/x"))
 
     def test_install_calls_it(self):
         import inspect
         import airuleset
         self.assertIn('__import__("cli_account_moves").install_step()',
                       inspect.getsource(airuleset.cmd_install))
+
+
+class RealHomeUnderPytest(TestCase):
+    """#1196 pattern: many install tests run cmd_install for real with only
+    CLAUDE_DIR patched, so the step must leave the real ~/.claude.json alone
+    when a test did not hand it a path."""
+
+    def test_the_default_path_is_not_touched_under_pytest(self):
+        with mock.patch.dict(os.environ, {"PYTEST_CURRENT_TEST": "x"}), \
+                mock.patch.object(am, "reconcile_account_moves") as r:
+            self.assertTrue(am.install_step())
+        r.assert_not_called()
+
+    def test_an_explicit_path_still_runs_under_pytest(self):
+        with mock.patch.dict(os.environ, {"PYTEST_CURRENT_TEST": "x"}), \
+                mock.patch.object(am, "reconcile_account_moves", return_value=2) as r:
+            self.assertTrue(am.install_step("/nonexistent/x.json"))
+        r.assert_called_once_with("/nonexistent/x.json")
