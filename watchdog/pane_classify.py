@@ -149,7 +149,18 @@ def _is_separator_line(s):
 # original exact-equality check, so every counted variant normalizes too
 # (#176 item 4: the exact check missed this shape and misread it as a real
 # held draft).
-_QUEUED_PLACEHOLDER_RX = re.compile(r"^press up to edit(?:\s+\d+)?\s+queued messages$")
+#
+# #1483: CC 2.1.347+ renders it as `Press up to edit queued messages, Enter to
+# send them now` (the short form is gone from 2.1.347/348/352/353), and after an
+# API error it shows a faint hint in the EMPTY box: `Once fixed, resend your
+# message` (2.1.347/348), `Once fixed, send a message` (2.1.352/353). A
+# colourless capture loses the faint attribute, so only an exact whole-row match
+# tells a hint from a draft; a rewording reads as a draft again (the safe side:
+# a deferred resume, never keys typed over text). Read the texts from a new
+# binary with `strings` before trusting this list.
+_QUEUED_PLACEHOLDER_RX = re.compile(
+    r"^press up to edit(?:\s+\d+)?\s+queued messages(?:, enter to send them now)?$")
+_ERROR_PLACEHOLDER_RX = re.compile(r"^once fixed, (?:resend your|send a) message$")
 
 
 def _find_boundary_line(captured):
@@ -207,12 +218,14 @@ def _find_boundary_line(captured):
 
 
 def _normalize_queued_hint(line):
-    """Collapse CC's greyed `Press up to edit [N] queued messages` HINT to a
-    bare `❯`. One place, so every caller resolving through this module agrees
-    (#65/#176 item 4)."""
-    if line is not None and line.startswith("❯") \
-            and _QUEUED_PLACEHOLDER_RX.match(line[1:].strip().lower()):
-        return "❯"
+    """Collapse CC's greyed placeholder HINTS in an empty box to a bare `❯`:
+    `Press up to edit [N] queued messages[, Enter to send them now]` and the
+    after-error `Once fixed, …` hint (#1483). One place, so every caller
+    resolving through this module agrees (#65/#176 item 4)."""
+    if line is not None and line.startswith("❯"):
+        rest = line[1:].strip().lower()
+        if _QUEUED_PLACEHOLDER_RX.match(rest) or _ERROR_PLACEHOLDER_RX.match(rest):
+            return "❯"
     return line
 
 
