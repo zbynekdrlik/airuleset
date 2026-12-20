@@ -192,6 +192,7 @@ class TestCiScriptWinsOverAnotherWorkflow(_Layout):
     """The script ci.yml runs pins the local version, so there is no mismatch;
     a script another workflow runs (alphabetically first) must not win."""
     SCRIPT = "pip install ruff==%s\nruff check .\n" % LOCAL_RUFF
+    SCRIPT_PATH = "scripts/ci/ruff-lint.sh"
     FILES = {".github/workflows/docs.yml":
              "jobs:\n  docs:\n    steps:\n      - run: bash scripts/build-legacy-docs.sh\n",
              "scripts/build-legacy-docs.sh": "pip install ruff==0.5.0\n"}
@@ -203,6 +204,7 @@ class TestCiScriptWinsOverAnotherWorkflow(_Layout):
 
 
 class TestWorkflowSymlinkToDevice(_Layout):
+    SCRIPT_PATH = "scripts/ci/ruff-lint.sh"
     LINKS = {".github/workflows/zero.yml": "/dev/zero"}
 
     def test_a_device_named_as_a_workflow_is_never_read(self):
