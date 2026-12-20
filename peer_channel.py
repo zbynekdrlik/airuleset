@@ -44,6 +44,7 @@ REGISTRY_FILE = "projects-registry.json"
 LINKS_FILE = "peer-links.json"
 CHANNEL_ARG = "plugin:peer@airuleset"
 NOT_ARMED = "session was not launched with --channels " + CHANNEL_ARG
+PROGRAM_PREFIX = "Automatic report from a program of %s, not from its Claude session. "  # #1498
 NO_SESSION = ("{p} has no live session: only the owner starts sessions. If a ticket waits on {p}, make it an owner action now (a ❓ asking the owner to start {p}'s session + label needs-owner-action = U), never an ops-wait/W park (#1374).")
 LOG_MAX_BYTES = 5 * 1024 * 1024
 MAX_TEXT = 100_000                  # #1269: one long reply stays one message (was 4000)
@@ -360,10 +361,11 @@ class Peer:
         return (self._projects().get(project) or {}).get("account")
 
     def _linked_uids(self):
-        """uids of the accounts owning a project linked to this session's project."""
+        """uids of the accounts owning a project linked to this session's project, and this
+        account's own (#1498: its program; ``handle_request`` still checks the project)."""
         projects = self._projects()
         return {_user_uid(projects[o]["account"]) for o in linked_to(self._pairs(), self.project)
-                if o in projects} - {None}
+                if o in projects} - {None} | {self.uid}
 
     # -- listener --------------------------------------------------------- #
     def start_listener(self):
@@ -495,7 +497,8 @@ class Peer:
         if req.get("to") != self.project:
             return refuse("wrong target", sender=sender, target=str(req.get("to"))[:80])
         links = self._links()     # one read: the link check and the trust verdict agree
-        if frozenset((sender, self.project)) not in host_links(links, self.host):
+        own = sender == self.project and uid == self.uid      # #1498: this project's program
+        if not own and frozenset((sender, self.project)) not in host_links(links, self.host):
             return refuse("no link %s<->%s" % (sender, self.project), sender=sender)
         if op == "ping":
             return {"ok": True, "project": self.project}
@@ -578,21 +581,22 @@ class Peer:
             results.append(self._call(path, want, req, deadline))
         return results
 
-    def _check_target(self, to):
+    def _check_target(self, to, own=False):
         if self.project is None:
             return self.problem or "no project"
         if not isinstance(to, str) or not PROJECT_RE.match(to):
             return "bad project name"
-        if frozenset((self.project, to)) not in self._pairs():
+        if not (own and to == self.project) and frozenset((self.project, to)) not in self._pairs():
             return "%s is not linked with %s (peer-links.json)" % (to, self.project)
         account = self._account_of(to)
         if account is None or _user_uid(account) is None:
             return "%s has no account on %s" % (to, self.host)
         return None
 
-    def send(self, to, text):
+    def send(self, to, text, own=False):
+        """``own`` (#1498, programs only) lets ``to`` be this very project."""
         self.start_listener()  # lazy retry: a transient root-leg re-apply at start
-        err = self._check_target(to)
+        err = self._check_target(to, own)
         if err is None and (not isinstance(text, str) or not text.strip()):
             err = "empty text"
         if err is None and len(text) > MAX_TEXT:
@@ -793,11 +797,29 @@ def _exit_on_signal(signum, _frame):
     raise SystemExit(128 + signum)
 
 
+def program_send(peer, to, text):
+    """#1498: a timer or script of this account reports to the session that can act, the own
+    project's included. Rc 0 only when a live session took it, so the caller can go on to
+    the next receiver."""
+    text = text.strip()
+    refusal = send_refusal(text)
+    if refusal:
+        peer.log("send-refused", project=peer.project, target=str(to)[:80], reason=refusal)
+        ok, out = False, refusal
+    else:
+        ok, out = peer.send(to, text and PROGRAM_PREFIX % peer.project + text, own=True)
+    print(out, file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="peer channel MCP server (#1266)")
-    ap.add_argument("mode", nargs="?", default="serve", choices=["serve", "bridge"])
+    ap.add_argument("mode", nargs="?", default="serve", choices=["serve", "bridge", "send"])
     ap.add_argument("--project", help="claim a project of this account instead of the cwd's")
+    ap.add_argument("--to", help="send: the project whose live session gets the text on stdin")
     a = ap.parse_args(argv)
+    if a.mode == "send" and not a.to:
+        ap.error("send needs --to")
     signal.signal(signal.SIGTERM, _exit_on_signal)   # so `finally` unlinks the socket
     signal.signal(signal.SIGHUP, _exit_on_signal)
     pw, host = pwd.getpwuid(os.getuid()), socket.gethostname().split(".")[0]
@@ -814,7 +836,9 @@ def main(argv=None):
                                         armed=channel_armed()), channel_armed(), pw.pw_dir)
     else:
         peer = Peer(FLEET_HOST.get(host, host), pw.pw_name, os.getuid(), os.getcwd(), pw.pw_dir, project_arg=a.project,
-                    armed=a.mode == "bridge" or channel_armed())
+                    armed=a.mode == "bridge" or (a.mode == "serve" and channel_armed()))
+    if a.mode == "send":
+        return program_send(peer, a.to, sys.stdin.read())
     if a.mode == "bridge":
         try:
             return run_bridge(peer)
