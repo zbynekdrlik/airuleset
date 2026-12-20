@@ -138,6 +138,20 @@ if [ -f "pyproject.toml" ] || [ -f "setup.py" ]; then
                 [ -n "$_CI_RUFF_PIN" ] && break
             done
         fi
+        if [ -z "$_CI_RUFF_PIN" ]; then
+            # #1479/#1480: the pin may live in a script a workflow runs
+            # (odoo-erp: ci.yml -> `bash scripts/ci/ruff-lint.sh` -> `pip install
+            # ruff==0.15.22`). Only repo-relative paths named in a workflow are read:
+            # never an absolute path, never one with `..`, never a script CI does not run.
+            for _SCRIPT in $(cat "${GIT_ROOT}"/.github/workflows/*.yml "${GIT_ROOT}"/.github/workflows/*.yaml 2>/dev/null \
+                    | grep -oE '[A-Za-z0-9_./-]+\.(sh|bash|py)\b' | sort -u || true); do
+                case "$_SCRIPT" in /*|*..*) continue ;; esac
+                [ -f "${GIT_ROOT}/${_SCRIPT#./}" ] || continue
+                _CI_RUFF_PIN=$(grep -oE 'ruff(==|@)[0-9]+\.[0-9]+\.[0-9]+' "${GIT_ROOT}/${_SCRIPT#./}" 2>/dev/null \
+                    | head -1 | sed -E 's/ruff(==|@)//' || true)
+                [ -n "$_CI_RUFF_PIN" ] && break
+            done
+        fi
         if [ -n "$_CI_RUFF_PIN" ] && [ -n "$_LOCAL_RUFF_VER" ] \
            && [ "$_CI_RUFF_PIN" != "$_LOCAL_RUFF_VER" ]; then
             _RUFF_VERSION_MISMATCH=true
