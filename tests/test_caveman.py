@@ -1,14 +1,7 @@
-"""Tests for airuleset's managed caveman-plugin wiring.
-
-Covers the PURE logic that decides settings reconciliation + mode repair, plus
-invariants of the stable statusline shim. The recurring real-world breakage was a
-hard-coded plugin cache hash in settings.json that rots on `claude plugin update`;
-these tests lock in the fix (statusLine -> a hash-independent shim) and the
-idempotent enable/marketplace reconcile so a future edit can't reintroduce it.
-"""
+"""Tests for the managed statusline script and its settings.json wiring, and for
+the caveman plugin staying off (#1505)."""
 
 import json
-import shutil
 import sys
 import tempfile
 import unittest.mock as m
@@ -21,84 +14,61 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import airuleset
 
 
-class TestReconcileCavemanSettings(TestCase):
-    def test_wires_into_empty_settings(self):
-        out = airuleset.reconcile_caveman_settings({})
-        self.assertEqual(out["statusLine"]["type"], "command")
-        self.assertEqual(out["statusLine"]["command"], airuleset.CAVEMAN_STATUSLINE_COMMAND)
-        self.assertTrue(out["enabledPlugins"]["caveman@caveman"])
-        self.assertEqual(
-            out["extraKnownMarketplaces"]["caveman"]["source"]["repo"],
-            airuleset.CAVEMAN_MARKETPLACE_REPO,
-        )
+class TestStatuslineSettings1505(TestCase):
+    """#1505: the statusline stays managed; the caveman plugin is off."""
 
-    def test_statusline_points_at_stable_shim_not_a_cache_hash(self):
-        # The whole point: no content-hashed cache path in the managed statusLine.
-        cmd = airuleset.reconcile_caveman_settings({})["statusLine"]["command"]
-        self.assertIn("airuleset-caveman-statusline.sh", cmd)
-        self.assertNotIn("/cache/caveman/", cmd)
+    def test_points_at_the_managed_script_and_keeps_other_keys(self):
+        src = {"effortLevel": "xhigh", "enabledPlugins": {"a@b": True},
+               "statusLine": {"type": "command", "command": "old"}}
+        out = airuleset.reconcile_statusline_settings(src)
+        self.assertEqual(out["statusLine"],
+                         {"type": "command", "command": airuleset.CAVEMAN_STATUSLINE_COMMAND})
+        self.assertEqual((out["effortLevel"], out["enabledPlugins"]), ("xhigh", {"a@b": True}))
+        self.assertEqual(src["statusLine"]["command"], "old")
+        self.assertEqual(airuleset.reconcile_statusline_settings(out), out)
 
-    def test_repairs_stale_hardcoded_hash(self):
-        stale = {
-            "statusLine": {
-                "type": "command",
-                "command": 'bash "/home/x/.claude/plugins/cache/caveman/caveman/84cc3c14fa1e/hooks/caveman-statusline.sh"',
-            }
-        }
-        out = airuleset.reconcile_caveman_settings(stale)
-        self.assertNotIn("84cc3c14fa1e", out["statusLine"]["command"])
-        self.assertEqual(out["statusLine"]["command"], airuleset.CAVEMAN_STATUSLINE_COMMAND)
+    def test_the_caveman_plugin_is_switched_off_where_it_was_on(self):
+        out = airuleset.reconcile_managed_plugins({"enabledPlugins": {"caveman@caveman": True}})
+        self.assertIs(out["enabledPlugins"]["caveman@caveman"], False)
 
-    def test_preserves_other_keys_and_other_plugins(self):
-        src = {
-            "effortLevel": "xhigh",
-            "hooks": {"Stop": [{"x": 1}]},
-            "enabledPlugins": {"superpowers@claude-plugins-official": True},
-        }
-        out = airuleset.reconcile_caveman_settings(src)
-        self.assertEqual(out["effortLevel"], "xhigh")
-        self.assertEqual(out["hooks"], {"Stop": [{"x": 1}]})
-        self.assertTrue(out["enabledPlugins"]["superpowers@claude-plugins-official"])
-        self.assertTrue(out["enabledPlugins"]["caveman@caveman"])
+    def test_setup_writes_the_script_and_never_calls_the_claude_cli(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            with m.patch.object(airuleset, "SETTINGS_JSON", d / "settings.json"), \
+                    m.patch.object(airuleset, "CAVEMAN_SHIM_DEST", d / "sl.sh"), \
+                    m.patch("subprocess.run") as run, m.patch("sys.stdout", StringIO()):
+                self.assertTrue(airuleset.setup_statusline())
+            run.assert_not_called()
+            self.assertIn("tickets_segment", (d / "sl.sh").read_text())
+            self.assertIn("statusLine", json.loads((d / "settings.json").read_text()))
 
-    def test_idempotent(self):
-        once = airuleset.reconcile_caveman_settings({})
-        twice = airuleset.reconcile_caveman_settings(once)
-        self.assertEqual(once, twice)
-
-    def test_does_not_mutate_input(self):
-        src = {"enabledPlugins": {"a@b": True}}
-        airuleset.reconcile_caveman_settings(src)
-        self.assertNotIn("caveman@caveman", src["enabledPlugins"])
+    def test_setup_reports_a_broken_settings_file(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "settings.json").write_text("{broken")
+            with m.patch.object(airuleset, "SETTINGS_JSON", d / "settings.json"), \
+                    m.patch.object(airuleset, "CAVEMAN_SHIM_DEST", d / "sl.sh"), \
+                    m.patch("sys.stdout", StringIO()), m.patch("sys.stderr", StringIO()):
+                self.assertFalse(airuleset.setup_statusline())
+            self.assertEqual((d / "settings.json").read_text(), "{broken")
 
 
-class TestCavemanModeOrDefault(TestCase):
-    def test_keeps_valid_mode(self):
-        self.assertEqual(airuleset.caveman_mode_or_default("full"), "full")
-        self.assertEqual(airuleset.caveman_mode_or_default("ultra"), "ultra")
+class TestFooterStillRecognised1505(TestCase):
+    """The watchdog tells the footer from the input box by two of its segments;
+    the badge was one of them, now the account email is."""
 
-    def test_strips_whitespace(self):
-        self.assertEqual(airuleset.caveman_mode_or_default("  lite\n"), "lite")
+    def test_a_short_footer_without_the_badge_is_chrome(self):
+        import watchdog
+        self.assertTrue(watchdog._is_bottom_chrome("I 3  someone@example.com"))
+        self.assertTrue(watchdog._is_bottom_chrome("I 3  5h 7%(4h)  wk 63%  someone@example.com"))
 
-    def test_none_falls_back_to_default(self):
-        self.assertEqual(airuleset.caveman_mode_or_default(None), airuleset.CAVEMAN_DEFAULT_MODE)
-
-    def test_garbage_falls_back_to_default(self):
-        self.assertEqual(airuleset.caveman_mode_or_default("bogus"), airuleset.CAVEMAN_DEFAULT_MODE)
-        self.assertEqual(airuleset.caveman_mode_or_default(""), airuleset.CAVEMAN_DEFAULT_MODE)
-
-    def test_default_is_valid(self):
-        self.assertIn(airuleset.CAVEMAN_DEFAULT_MODE, airuleset.VALID_CAVEMAN_MODES)
+    def test_typed_text_with_an_email_is_not(self):
+        import watchdog
+        for line in ("posli to na someone@example.com", "sprav I 3 a napis na someone@example.com"):
+            self.assertFalse(watchdog._is_bottom_chrome(line), line)
 
 
 class TestCavemanShim(TestCase):
-    def test_shim_resolves_hash_at_runtime(self):
-        c = airuleset.CAVEMAN_SHIM_CONTENT
-        self.assertIn("plugins/cache/caveman/caveman/", c)
-        self.assertIn("ls -dt", c)  # newest cache hash wins
-        self.assertIn("caveman-statusline.sh", c)  # still runs caveman's badge
-        # Must NOT exec — the shim has to keep running to append the context meter.
-        self.assertNotIn("exec bash", c)
 
     def test_shim_never_errors_when_caveman_absent(self):
         # Must exit 0 (print nothing it can't render) so a missing plugin or a
@@ -169,7 +139,7 @@ class TestCavemanShimBehavior(TestCase):
             )
             return r
 
-    def test_badge_quiet_and_no_context_fill_bar(self):
+    def test_no_caveman_badge_even_with_the_plugin_on_disk(self):
         # #223 -- the context-fill BAR was dropped entirely; the context
         # size stays visible only through the 'ctx <size> ~$<cost>'
         # segment (needs a model id, unlike the removed bar).
@@ -189,28 +159,11 @@ class TestCavemanShimBehavior(TestCase):
             }
         )
         self.assertEqual(r.returncode, 0)
-        # caveman rendered quietly: lowercased, no loud [CAVEMAN] brackets.
-        self.assertIn("caveman:lite", r.stdout)
-        self.assertNotIn("[CAVEMAN:LITE]", r.stdout)
+        self.assertNotIn("caveman", r.stdout.lower())   # #1505
         self.assertNotIn("█", r.stdout)
         self.assertNotIn("░", r.stdout)
         self.assertIn("ctx 177K", r.stdout)
 
-    def test_no_meter_after_compact_still_shows_badge(self):
-        # Right after /compact current_usage is null and there's no percentage:
-        # render the (quiet) badge alone, no crash, no stray "%".
-        r = self._run(
-            {
-                "context_window": {
-                    "used_percentage": None,
-                    "current_usage": None,
-                    "context_window_size": 1000000,
-                }
-            }
-        )
-        self.assertEqual(r.returncode, 0)
-        self.assertIn("caveman", r.stdout)
-        self.assertNotIn("%", r.stdout)
 
     def test_no_context_fill_bar_even_without_caveman(self):
         # No caveman plugin on disk -> no tag, and no ctx bar either (#223).
@@ -254,7 +207,7 @@ class TestCavemanShimBehavior(TestCase):
         self.assertIn("wk 97%", r.stdout)
 
     def test_usage_limits_render_without_context(self):
-        # No context_window block, but rate_limits present -> badge + limits.
+        # No context_window block, but rate_limits present -> limits.
         r = self._run(
             {
                 "rate_limits": {
@@ -264,7 +217,6 @@ class TestCavemanShimBehavior(TestCase):
             }
         )
         self.assertEqual(r.returncode, 0)
-        self.assertIn("caveman:lite", r.stdout)
         self.assertIn("5h 5%", r.stdout)
         self.assertIn("wk 60%", r.stdout)
 
@@ -419,7 +371,7 @@ class TestCavemanShimTickets(TestCase):
         # the write must go through render_caveman_shim() — a raw-constant write
         # would ship an unsubstituted {{REPO_DIR}} and silently kill the segment
         import inspect
-        src = inspect.getsource(airuleset.setup_caveman)
+        src = inspect.getsource(airuleset.setup_statusline)
         self.assertIn("render_caveman_shim()", src)
 
     def test_shim_renders_ticket_segment_from_caches(self):
@@ -457,238 +409,6 @@ class TestCavemanShimTickets(TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("I 14", r.stdout)
             self.assertNotIn("run", r.stdout)
-
-
-class TestCavemanNewCacheLayout(TestCase):
-    """Upstream caveman moved its statusline script from <hash>/hooks/ to
-    <hash>/src/hooks/ (seen live on the migrated gatekeeper box, 2026-07-05: a
-    fresh `claude plugin install` produces ONLY the new layout). The shim's
-    OWN runtime resolve (bash `ls -dt ... | head -1`, at RENDER time) must
-    recognise BOTH layouts, or the badge silently drops the moment upstream
-    ships the new layout only. (The "is it built" question moved off cache
-    layout entirely -- #279 -- see TestCavemanPluginBuiltUsesRegistry, whose
-    own headline case covers a cache dir satisfying BOTH layouts here with
-    no registry entry.)"""
-
-    def test_shim_badge_resolves_new_src_hooks_layout(self):
-        # A HOME whose ONLY caveman script sits in the NEW src/hooks layout —
-        # the shim must still find and render the badge.
-        import json
-        import os
-        import subprocess
-        import tempfile
-        with tempfile.TemporaryDirectory() as home:
-            cav = os.path.join(
-                home, ".claude/plugins/cache/caveman/caveman/25d22f864ad6/src/hooks")
-            os.makedirs(cav)
-            sl = os.path.join(cav, "caveman-statusline.sh")
-            with open(sl, "w") as fh:
-                fh.write('#!/usr/bin/env bash\nprintf "[CAVEMAN:LITE]"\n')
-            os.chmod(sl, 0o755)
-            shim = os.path.join(home, "shim.sh")
-            with open(shim, "w") as fh:
-                fh.write(airuleset.CAVEMAN_SHIM_CONTENT)
-            env = {**os.environ, "HOME": home}
-            env.pop("TMUX_PANE", None)   # #313 pt 4 -- see _run's own note
-            r = subprocess.run(
-                ["bash", shim], input=json.dumps({}),
-                capture_output=True, text=True,
-                env=env)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("caveman:lite", r.stdout)
-
-
-class TestCavemanPluginBuiltUsesRegistry(TestCase):
-    """Issue #279: "built" for caveman must be decided by claude's OWN
-    plugin registry (installed_plugins.json), never by cache-file presence
-    — mirrors #276's fix for MANAGED_PLUGINS/_managed_plugin_built()
-    exactly. Live evidence (montalu4, 2026-08-06): the caveman cache dir
-    for hash ec83e5bace4c is FULLY extracted (every real-install file
-    present, matching montalu3's own successful install byte-for-byte,
-    satisfying BOTH known cache layouts) while claude's own registry has
-    ZERO entry for caveman@caveman — `claude plugin list` correctly
-    reports it ABSENT. The OLD glob-based check said "already built" and
-    setup_caveman() silently skipped the real `claude plugin install
-    caveman@caveman` call forever, with no log output at all."""
-
-    def _claude_dir(self):
-        d = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
-        return d
-
-    def _write_registry(self, d, keys):
-        reg_dir = d / "plugins"
-        reg_dir.mkdir(parents=True, exist_ok=True)
-        data = {"version": 2,
-                "plugins": {k: [{"scope": "user"}] for k in keys}}
-        (reg_dir / "installed_plugins.json").write_text(json.dumps(data))
-
-    def test_registry_entry_present_means_built(self):
-        d = self._claude_dir()
-        self._write_registry(d, ["caveman@caveman"])
-        with m.patch.object(airuleset, "CLAUDE_DIR", d):
-            self.assertTrue(airuleset._caveman_plugin_built())
-
-    def test_no_registry_at_all_means_not_built(self):
-        d = self._claude_dir()
-        with m.patch.object(airuleset, "CLAUDE_DIR", d):
-            self.assertFalse(airuleset._caveman_plugin_built())
-
-    def test_registry_present_but_caveman_key_absent_means_not_built(self):
-        d = self._claude_dir()
-        self._write_registry(d, ["superpowers@claude-plugins-official"])
-        with m.patch.object(airuleset, "CLAUDE_DIR", d):
-            self.assertFalse(airuleset._caveman_plugin_built())
-
-    def test_fully_extracted_cache_dir_with_no_registry_entry_is_not_built(self):
-        # #279's own headline RED test -- the EXACT live montalu4 shape: a
-        # completely extracted cache dir (satisfying BOTH the old hooks/
-        # and the new src/hooks/ layout the OLD glob check accepted) with
-        # claude's registry never having heard of caveman at all.
-        d = self._claude_dir()
-        for rel in (
-                "plugins/cache/caveman/caveman/ec83e5bace4c/hooks/caveman-statusline.sh",
-                "plugins/cache/caveman/caveman/ec83e5bace4c/src/hooks/caveman-statusline.sh"):
-            p = d / rel
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text("#!/usr/bin/env bash\n")
-        # no installed_plugins.json at all -- claude's registry never heard
-        # of this plugin, exactly like the live montalu4 evidence.
-        with m.patch.object(airuleset, "CLAUDE_DIR", d):
-            self.assertFalse(airuleset._caveman_plugin_built())
-
-    def test_settings_enabled_alone_never_satisfies_the_check(self):
-        d = self._claude_dir()
-        settings_path = d / "settings.json"
-        settings_path.write_text(json.dumps(
-            {"enabledPlugins": {"caveman@caveman": True}}))
-        with m.patch.object(airuleset, "CLAUDE_DIR", d), \
-                m.patch.object(airuleset, "SETTINGS_JSON", settings_path):
-            self.assertFalse(airuleset._caveman_plugin_built())
-
-
-class TestSetupCavemanRegistersMarketplaceBeforeInstall(TestCase):
-    """#273: caveman's OWN marketplace ("caveman") must be REGISTERED
-    (`claude plugin marketplace add`) before `claude plugin install
-    caveman@caveman` is attempted — a fresh account (montalu2/3/4) has no
-    marketplace known at all, so going straight to install reproduces the
-    reported "not found in marketplace caveman" failure."""
-
-    def _patched_dirs(self, d):
-        return (
-            m.patch.object(airuleset, "CLAUDE_DIR", d),
-            m.patch.object(airuleset, "SETTINGS_JSON", d / "settings.json"),
-            m.patch.object(airuleset, "CAVEMAN_SHIM_DEST", d / "shim.sh"),
-            m.patch.object(airuleset, "CAVEMAN_MODE_FILE", d / ".caveman-active"),
-        )
-
-    def test_registers_marketplace_before_installing_when_cache_missing(self):
-        calls = []
-
-        def fake_run(argv, **kwargs):
-            calls.append(list(argv))
-            return m.Mock(returncode=0, stdout="", stderr="")
-
-        d = Path(tempfile.mkdtemp())
-        patches = self._patched_dirs(d)
-        with patches[0], patches[1], patches[2], patches[3], \
-                m.patch("subprocess.run", side_effect=fake_run):
-            ok = airuleset.setup_caveman()
-        self.assertTrue(ok)
-        add_calls = [c for c in calls if c[:3] == ["claude", "plugin", "marketplace"]]
-        install_calls = [c for c in calls if c[:3] == ["claude", "plugin", "install"]]
-        self.assertTrue(add_calls, "marketplace add was never called")
-        self.assertTrue(install_calls, "plugin install was never called")
-        self.assertLess(calls.index(add_calls[0]), calls.index(install_calls[0]),
-                         "marketplace add must run BEFORE the install attempt")
-
-    def test_a_failed_marketplace_registration_skips_install_and_returns_false(self):
-        calls = []
-
-        def fake_run(argv, **kwargs):
-            calls.append(list(argv))
-            if argv[:3] == ["claude", "plugin", "marketplace"]:
-                return m.Mock(returncode=1, stdout="", stderr="network down")
-            return m.Mock(returncode=0, stdout="", stderr="")
-
-        d = Path(tempfile.mkdtemp())
-        patches = self._patched_dirs(d)
-        out = StringIO()
-        with patches[0], patches[1], patches[2], patches[3], \
-                m.patch("subprocess.run", side_effect=fake_run), \
-                m.patch("sys.stderr", out):
-            ok = airuleset.setup_caveman()
-        install_calls = [c for c in calls if c[:3] == ["claude", "plugin", "install"]]
-        self.assertFalse(ok)
-        self.assertEqual(install_calls, [],
-                          "install must never be attempted once marketplace "
-                          "registration has failed")
-
-    def test_already_built_never_calls_marketplace_add(self):
-        d = Path(tempfile.mkdtemp())
-        cache_path = d / "plugins/cache/caveman/caveman/abcdef123/hooks/caveman-statusline.sh"
-        cache_path.parent.mkdir(parents=True)
-        cache_path.write_text("#!/usr/bin/env bash\n")
-        # #279: "built" is decided by claude's OWN registry now -- the cache
-        # file alone (above) no longer proves it; a registry entry does.
-        (d / "plugins" / "installed_plugins.json").write_text(json.dumps(
-            {"version": 2, "plugins": {"caveman@caveman": [{"scope": "user"}]}}))
-        patches = self._patched_dirs(d)
-        with patches[0], patches[1], patches[2], patches[3], \
-                m.patch("subprocess.run") as run:
-            ok = airuleset.setup_caveman()
-        self.assertTrue(ok)
-        run.assert_not_called()
-
-    def test_a_failed_install_after_successful_registration_returns_false(self):
-        # Adversarial-review MAJOR finding: the earlier tests here only ever
-        # exercised the marketplace-REGISTRATION-failure branch (fake_run
-        # returned rc=0 for install every time) — the "install itself still
-        # fails after correct registration" branch (the ticket's own
-        # headline claim) had zero test coverage; deleting its `ok = False`
-        # line survived the whole suite. Registration succeeds; the install
-        # call itself fails.
-        def fake_run(argv, **kwargs):
-            if argv[:3] == ["claude", "plugin", "marketplace"]:
-                return m.Mock(returncode=0, stdout="", stderr="")
-            return m.Mock(returncode=1, stdout="", stderr="install exploded")
-
-        d = Path(tempfile.mkdtemp())
-        patches = self._patched_dirs(d)
-        out = StringIO()
-        with patches[0], patches[1], patches[2], patches[3], \
-                m.patch("subprocess.run", side_effect=fake_run), \
-                m.patch("sys.stderr", out):
-            ok = airuleset.setup_caveman()
-        self.assertFalse(ok)
-
-    def test_mode_file_read_failure_does_not_swallow_a_tracked_failure(self):
-        # Adversarial-review MINOR finding: CAVEMAN_MODE_FILE.read_text()
-        # (step 4) sits OUTSIDE any try/except. If step 3 already failed
-        # (ok=False) and step 4's read then raises, the exception used to
-        # propagate straight out of setup_caveman() uncaught, past
-        # cmd_install()'s own outer try/except (which just prints
-        # "(non-fatal)") — silently losing the already-tracked failure and
-        # letting "Install complete." ship anyway. Point CAVEMAN_MODE_FILE
-        # at a DIRECTORY: `.exists()` is True, `.read_text()` raises
-        # IsADirectoryError (an OSError).
-        def fake_run(argv, **kwargs):
-            if argv[:3] == ["claude", "plugin", "marketplace"]:
-                return m.Mock(returncode=0, stdout="", stderr="")
-            return m.Mock(returncode=1, stdout="", stderr="install exploded")
-
-        d = Path(tempfile.mkdtemp())
-        mode_dir = d / ".caveman-active"
-        mode_dir.mkdir()
-        with m.patch.object(airuleset, "CLAUDE_DIR", d), \
-                m.patch.object(airuleset, "SETTINGS_JSON", d / "settings.json"), \
-                m.patch.object(airuleset, "CAVEMAN_SHIM_DEST", d / "shim.sh"), \
-                m.patch.object(airuleset, "CAVEMAN_MODE_FILE", mode_dir), \
-                m.patch("subprocess.run", side_effect=fake_run), \
-                m.patch("sys.stderr", StringIO()):
-            ok = airuleset.setup_caveman()   # must NOT raise
-        self.assertFalse(ok, "a genuine install failure must still be "
-                          "reported even when the mode-file read also fails")
 
 
 class TestShimColdStart956(TestCase):
