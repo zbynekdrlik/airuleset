@@ -40,10 +40,13 @@ policy of every host in the PRIVATE controller config `ACCESS_PEOPLE_FILE`
 e-mail includes default pair + that host's extra addresses, nothing else.
 The people policy is the one named `PUBLISH_ALLOW_POLICY_NAME`, or (apps from
 before publish-app) the one allow policy with e-mail includes; not exactly one
-is refused. Bypass and service-token rules and every non-e-mail include are
-never touched; the other policy fields are written back as read. Output is
-counts only, never an address; `--apply` reads each written policy back. A
-project asks for a person through an airuleset ticket, never edits Access.
+is refused, and so is a host whose allow list another declared table owns
+(webterm, drop lanes, service routes). Bypass and service-token rules and
+every non-e-mail include are never touched; the payload is the policy as read
+on its own, with only the e-mail includes replaced. Output is counts only,
+never an address; `--apply` reads each written policy back and compares every
+field. A project asks for a person through an airuleset ticket, never edits
+Access.
 """
 from __future__ import annotations
 
@@ -74,17 +77,24 @@ REFUSE_PUBLIC = (
     "1403). Default = Cloudflare Access only; nothing was changed.")
 
 
-def validate(host, tunnel_id, origin, zone=ZONE):
-    """None when the arguments are publishable, else the refusal text."""
-    host = (host or "").strip().lower()
+def _host_error(host, zone=ZONE):
+    """None when `host` is ONE flat label under the zone, else the refusal."""
     suffix = "." + zone
     if not host.endswith(suffix):
         return "host %r is not in the zone %s" % (host, zone)
-    label = host[:-len(suffix)]
-    if not _LABEL_RE.match(label):
+    if not _LABEL_RE.match(host[:-len(suffix)]):
         # *.newlevel.media Universal SSL covers ONE level only (#664).
         return ("host %r must be ONE flat label under %s (the edge certificate "
                 "covers one level only)" % (host, zone))
+    return None
+
+
+def validate(host, tunnel_id, origin, zone=ZONE):
+    """None when the arguments are publishable, else the refusal text."""
+    host = (host or "").strip().lower()
+    err = _host_error(host, zone)
+    if err:
+        return err
     if not _UUID_RE.match((tunnel_id or "").lower()):
         return "--tunnel %r is not a tunnel UUID" % tunnel_id
     if not _ORIGIN_RE.match(origin or ""):
@@ -330,6 +340,8 @@ _POLICY_READ_ONLY = ("id", "uid", "created_at", "updated_at", "app_count", "reus
 _ADDRESS_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _HOSTISH_RE = re.compile(r"^[a-z0-9.-]{1,253}$")
 _REDACT_RE = re.compile(r"\S*@\S*")
+# A transport failure of one host's calls (URLError, a timeout, a non-JSON body).
+_TRANSPORT_ERRORS = (OSError, json.JSONDecodeError)
 
 
 class PeopleConfigError(Exception):
@@ -346,9 +358,30 @@ def _redact(text):
     return _REDACT_RE.sub("<address>", str(text))
 
 
-def _flat_host(host, zone=ZONE):
-    suffix = "." + zone
-    return host.endswith(suffix) and bool(_LABEL_RE.match(host[:-len(suffix)]))
+def _safe_err(body):
+    """The first error of a Cloudflare body, redacted BEFORE it is cut: a cut
+    first could keep the head of an address that `_redact` no longer sees."""
+    errs = body.get("errors") if isinstance(body, dict) else None
+    first = errs[0] if isinstance(errs, list) and errs else body
+    text = first.get("message", first) if isinstance(first, dict) else first
+    return _redact(text)[:200]
+
+
+def declared_elsewhere(host):
+    """The table whose own tool already sets `host`'s allow list, else None.
+    A second writer would undo that tool on every run, and the default pair
+    must never land on a person's terminal or drop lane."""
+    import cli_drop_gateway as dg
+    import cli_service_routes as sr
+    tables = (("cli_webterm_access.WEBTERM_ACCESS_APPS",
+               [s.get("hostname") for s in wa.WEBTERM_ACCESS_APPS.values()]),
+              ("cli_drop_gateway.DROP_ACCESS_APPS", list(dg.DROP_ACCESS_APPS)),
+              ("cli_service_routes.CONTROLLER_SERVICE_ROUTES",
+               [r.get("hostname") for r in sr.CONTROLLER_SERVICE_ROUTES]))
+    for name, hosts in tables:
+        if host in {wa._norm_domain(h) for h in hosts}:
+            return name
+    return None
 
 
 def _people_entries(path, data):
@@ -363,10 +396,14 @@ def _people_entries(path, data):
     for i, (key, value) in enumerate(data, 1):
         host = key.strip().lower()
         name = host if _HOSTISH_RE.match(host) else "entry #%d" % i
-        if not _flat_host(host):
+        if _host_error(host):
             raise PeopleConfigError("%s is not a flat <name>.newlevel.media host" % name)
         if host in people:
             raise PeopleConfigError("%s is listed twice" % name)
+        owner = declared_elsewhere(host)
+        if owner:
+            raise PeopleConfigError("%s is declared in %s, whose own tool sets its "
+                                    "allow list — remove it here" % (name, owner))
         if type(value) is not list:
             raise PeopleConfigError("%s: the value must be a list of addresses" % name)
         addresses, seen = [], set()
@@ -449,59 +486,82 @@ def people_policy(app):
 
 
 def plan_people(policy, extras):
-    """`(new_include, added, removed)`: every non-e-mail include kept as read,
-    the e-mail includes = the default pair + `extras`."""
+    """`(new_include, added, removed, kept)`: every non-e-mail include kept as
+    read (`kept` of them), the e-mail includes = the default pair + `extras`."""
     target = list(table.PUBLISH_ALLOWED_EMAILS) + list(extras)
     include = policy.get("include") or []
     have, want = _email_keys(include), {e.casefold() for e in target}
-    new = ([i for i in include if _email_of(i) is None]
-           + [{"email": {"email": e}} for e in target])
-    return new, len(want - have), len(have - want)
+    kept = [i for i in include if _email_of(i) is None]
+    new = kept + [{"email": {"email": e}} for e in target]
+    return new, len(want - have), len(have - want), len(kept)
+
+
+def _policy_path(client, app_id, policy_id):
+    return client._base("/apps/%s/policies/%s" % (app_id, policy_id))
+
+
+def _read_policy(client, app_id, policy_id):
+    """`(policy | None, http_status, body)` for one app-scoped policy."""
+    st, body = client._call("GET", _policy_path(client, app_id, policy_id))
+    return ((body.get("result") or None) if wa._ok(st, body) else None), st, body
 
 
 def sync_people_host(client, app, host, extras, *, dry_run, out):
-    """Reconcile one app's people policy. Prints counts only; True on ok."""
-    pol, err = people_policy(app)
+    """Reconcile one app's people policy. The policy is picked from the app
+    listing, then read on its own: the payload is built from that read (the
+    listing may leave fields out). Prints counts only; True on ok."""
+    listed, err = people_policy(app)
+    fresh = None
+    if not err:
+        fresh, st, body = _read_policy(client, app.get("id"), listed["id"])
+        if fresh is None:
+            err = "cannot read allow policy %s (HTTP %s): %s" % (
+                listed["id"], st, _safe_err(body))
+        elif fresh.get("decision") != "allow" or fresh.get("reusable"):
+            err = "allow policy %s changed since the listing — re-run" % listed["id"]
     if err:
         print("  [ERROR] %s: %s — nothing written" % (host, _redact(err)), file=out)
         return False
-    new, added, removed = plan_people(pol, extras)
-    line = "%s: allow policy %s %r +%d -%d (%d e-mails)" % (
-        host, pol.get("id"), _redact(pol.get("name")), added, removed,
-        len(table.PUBLISH_ALLOWED_EMAILS) + len(extras))
+    new, added, removed, kept = plan_people(fresh, extras)
+    line = "%s: allow policy %s %r +%d -%d (%d e-mails%s)" % (
+        host, listed["id"], _redact(fresh.get("name")), added, removed,
+        len(table.PUBLISH_ALLOWED_EMAILS) + len(extras),
+        ", %d other include(s) kept" % kept if kept else "")
     if not added and not removed:
         print("  [ok] %s — unchanged" % line, file=out)
         return True
     if dry_run:
         print("  [would] %s (dry run)" % line, file=out)
         return True
-    payload = {k: v for k, v in pol.items() if k not in _POLICY_READ_ONLY}
+    payload = {k: v for k, v in fresh.items() if k not in _POLICY_READ_ONLY}
     payload["include"] = new
-    st, body = vb._write_policy(client, app.get("id"), pol["id"], payload)
+    # A PUT to the policy's own path: an update only, a create is impossible.
+    st, body = client._call("PUT", _policy_path(client, app.get("id"), listed["id"]),
+                            payload)
     if not wa._ok(st, body):
-        print("  [ERROR] %s FAILED (HTTP %s): %s"
-              % (line, st, _redact(wa._first_err(body))), file=out)
+        print("  [ERROR] %s FAILED (HTTP %s): %s" % (line, st, _safe_err(body)), file=out)
         return False
-    st, body = client._call("GET", client._base("/apps/%s/policies/%s"
-                                                % (app.get("id"), pol["id"])))
-    got = (body.get("result") or {}) if wa._ok(st, body) else None
+    got, st, body = _read_policy(client, app.get("id"), listed["id"])
     if got is None:
         print("  [ERROR] %s written, but the read-back FAILED (HTTP %s): %s — check "
-              "by hand" % (line, st, _redact(wa._first_err(body))), file=out)
+              "by hand" % (line, st, _safe_err(body)), file=out)
         return False
+    differs = [k for k in sorted(payload) if k != "include" and got.get(k) != payload[k]]
     if (_email_keys(got.get("include")) != _email_keys(new)
-            or _others(got.get("include")) != _others(new)
-            or got.get("decision") != "allow"):
-        print("  [ERROR] %s written, but the read-back DIFFERS from the target — "
-              "check by hand" % line, file=out)
+            or _others(got.get("include")) != _others(new)):
+        differs.insert(0, "include")
+    if differs:
+        print("  [ERROR] %s written, but the read-back DIFFERS in %s — check by hand"
+              % (line, ", ".join(differs)), file=out)
         return False
     print("  [changed] %s, read back OK" % line, file=out)
     return True
 
 
 def sync_people(client, people, *, dry_run=True, out=None):
-    """Reconcile every host of `people`; a host that fails never stops the
-    others. Returns the exit code (1 when any host failed)."""
+    """Reconcile every host of `people`; a host that fails, its transport
+    included, never stops the others. Returns the exit code (1 when any
+    host failed)."""
     out = out if out is not None else sys.stdout
     print("publish-app --sync-people [%s]: %d host(s) from %s"
           % ("DRY-RUN (no writes)" if dry_run else "APPLY", len(people),
@@ -514,6 +574,10 @@ def sync_people(client, people, *, dry_run=True, out=None):
     except vb.SourceError as e:
         print("  [ERROR] %s — nothing written" % _redact(e), file=out)
         return 1
+    except _TRANSPORT_ERRORS as e:
+        print("  [ERROR] cannot read Access apps (%s) — nothing written"
+              % type(e).__name__, file=out)
+        return 1
     rc = 0
     for host in sorted(people):
         hits = [a for a in apps if wa._norm_domain(a.get("domain")) == host]
@@ -524,8 +588,14 @@ def sync_people(client, people, *, dry_run=True, out=None):
                                         "(airuleset.py publish-app)"), file=out)
             rc = 1
             continue
-        if not sync_people_host(client, hits[0], host, people[host],
-                                dry_run=dry_run, out=out):
+        try:
+            ok = sync_people_host(client, hits[0], host, people[host],
+                                  dry_run=dry_run, out=out)
+        except _TRANSPORT_ERRORS as e:
+            print("  [ERROR] %s: %s during an API call — a write may have landed; "
+                  "check by hand" % (host, type(e).__name__), file=out)
+            ok = False
+        if not ok:
             rc = 1
     if dry_run:
         print("  (dry-run — nothing changed; re-run with --apply)", file=out)
