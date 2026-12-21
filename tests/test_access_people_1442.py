@@ -376,8 +376,14 @@ class TestSync(_NoNetwork):
         self.assertEqual(prba["policies"][0]["include"], _emails(PAIR + [HELPER]))
 
     def test_long_error_without_errors_list_is_redacted_before_truncation(self):
-        self.assertNotIn(AT, pa._safe_err({"detail": "x" * 190 + " " + READER}))
-        self.assertNotIn("reader", pa._safe_err({"detail": "x" * 190 + " " + READER}))
+        # "{'detail': '" + 182 x + " " puts the local part at char 195, so the
+        # 200-char cut lands inside it, before the "@" a later redaction needs.
+        address = "readerlongname" + AT + "example.org"
+        body = {"detail": "x" * 182 + " " + address}
+        self.assertEqual(str(body).index("reader"), 195)
+        got = pa._safe_err(body)
+        self.assertNotIn(AT, got)
+        self.assertNotIn("read", got)
 
 
 class TestConfig(_NoNetwork):
