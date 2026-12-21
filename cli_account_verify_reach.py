@@ -7,9 +7,10 @@ project and had no way to copy a file to its own machine (owner, 21.12.2026).
   peer-issues  the #1199 write probe on every repo ``cli_peer_channel.peer_repos``
                gives the account. HTTP 422 = authorised, nothing created; the
                pulls control of ``project-gh-token verify`` stands for all of them;
-  fleet-call   ``remoteos-call`` (#1500) resolves outside the home, and where the
-               project has an MCP config it lists the machines, so the gateway
-               accepts the account's token.
+  fleet-call   ``remoteos-call`` (#1500) resolves outside the home and starts. Where
+               the project's MCP config names the ``fleet`` gateway it lists the
+               machines: with no direct ``win-``/``linux-``/``mac-`` entry beside it
+               the list can only come from the gateway, so the token is accepted.
 
 ``cli_account_verify`` appends ``render_probe`` to its own and calls both checks.
 Stdlib only.
@@ -26,9 +27,10 @@ echo "which=$(command -v remoteos-call)"
 echo "version=$(remoteos-call --version 2>/dev/null)"
 if [ -r "$HOME"/__PROJECT__/.mcp.json ]; then
   echo config=yes
-  o=$(cd "$HOME"/__PROJECT__ && remoteos-call --list 2>&1); c=$?
-  echo "rc=$c"
-  if [ "$c" = 0 ]; then echo "machines=$(grep -c . <<<"$o")"; else echo "error=$(head -1 <<<"$o")"; fi
+  echo "servers=$(python3 -I -c 'import json, sys
+print(" ".join(sorted(json.load(open(sys.argv[1])).get("mcpServers") or {})))' "$HOME"/__PROJECT__/.mcp.json 2>/dev/null)"
+  e=$(mktemp); o=$(cd "$HOME"/__PROJECT__ && remoteos-call --list 2>"$e"); echo "rc=$?"
+  echo "machines=$(grep -c . <<<"$o")"; echo "error=$(tail -1 "$e")"; rm -f "$e"
 else
   echo config=no
 fi
@@ -76,8 +78,19 @@ def check_fleet_call(spec, s, home):
     own = spec.get("repo") == cli_remoteos_call.REPO_URL.partition("github.com/")[2]
     if which.startswith(home.rstrip("/") + "/") and not own:   # remoteos-mcp builds the command
         return False, "%s is a copy in the home; the box has one shared install (#1500)" % which
+    if not one("version"):
+        return False, "%s does not start: apply cli_remoteos_call.py (#1500)" % which
     if one("config") != "yes":
+        if spec.get("remote_writers"):
+            return False, "the declared MCP config is missing or unreadable (remote_writers)"
         return True, "%s; no MCP config in the project" % one("version")
+    servers = one("servers").split()
+    if servers and "fleet" not in servers:
+        return True, "%s; the MCP config names no fleet, no gateway asked" % one("version")
     if one("rc") != "0":
         return False, "remoteos-call --list failed (rc=%s): %s" % (one("rc"), one("error")[:200])
+    if not own and any(n.startswith(("win-", "linux-", "mac-")) for n in servers):
+        return False, "direct machine entries beside the fleet gateway: fleet only (#1423)"
+    if one("machines") in ("", "0"):
+        return False, "the gateway offers this account no machine"
     return True, "%s; %s machines answer to the account's config" % (one("version"), one("machines"))

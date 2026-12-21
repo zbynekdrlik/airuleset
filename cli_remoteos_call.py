@@ -10,9 +10,11 @@ pinned ``COMMIT`` in ``/opt/remoteos-call/<sha12>`` and one link in
 ``/usr/local/bin``. A push root leg (``airuleset.py push`` step 5, NON-FATAL +
 LOUD like its siblings) applies it on the ``DISK_GUARD_ROOT_HOSTS`` boxes where a
 ``SERVICE_ACCOUNTS`` account lives; a run that finds the version installs nothing.
-The link moves only after the new version answered ``--version``, so a failed
-install leaves the old one working. The previous version stays (a running copy may
-still load from it), older ones go. New version: raise ``COMMIT``.
+The link moves only to a version that answers ``--version`` (a damaged one is built
+again), so a failed install leaves the old one working. The previous version stays
+(a running copy may still load from it), older ones go. The script arrives on stdin,
+so it runs as one function with stdin closed: a child that reads stdin must not eat
+the rest of it (#1348). New version: raise ``COMMIT``.
 
     python3 cli_remoteos_call.py apply [--host subdev]
 """
@@ -27,7 +29,9 @@ COMMIT = "c170962a3e6cb4010bad02b550ce991b06d42a23"    # main, 0.7.0.dev84 (10.1
 INSTALL_TIMEOUT_S = 600     # pip fetches ~160 MB of dependencies on a first install
 
 _SCRIPT = r"""set -euo pipefail
+main() {
 umask 022
+cd /
 BASE=__ROOT__/opt/remoteos-call
 DIR="$BASE/__SHORT__"
 LINK=__ROOT__/usr/local/bin/remoteos-call
@@ -39,9 +43,12 @@ case "$OLD" in
   ""|"$BASE"/*) ;;
   *) echo "ERROR: $LINK -> $OLD is not managed by airuleset, nothing changed" >&2; exit 1 ;;
 esac
-if [ ! -e "$DIR/.complete" ]; then
-  rm -rf -- "$DIR"      # a half-made venv of an interrupted run
-  mkdir -p "$BASE"
+mkdir -p "$BASE"
+exec 9<"$BASE"
+flock -w __WAIT__ 9 || { echo "ERROR: another install holds $BASE" >&2; exit 1; }
+OLD=$(readlink "$LINK" 2>/dev/null || true)
+if [ ! -e "$DIR/.complete" ] || ! "$DIR/bin/remoteos-call" --version >/dev/null 2>&1; then
+  rm -f -- "$DIR/.complete"; rm -rf -- "$DIR"      # half-made, or damaged since
   python3 -m venv "$DIR"
   "$DIR/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check \
     "remoteos-mcp @ git+__URL__@__COMMIT__"
@@ -53,10 +60,13 @@ if [ "$OLD" != "$DIR/bin/remoteos-call" ]; then
   mv -T "$LINK.new" "$LINK"
   for d in "$BASE"/*/; do
     d=${d%/}
-    case "$d" in "$DIR"|"${OLD%/bin/remoteos-call}") ;; *) rm -rf -- "$d" ;; esac
+    [[ "${d##*/}" =~ ^[0-9a-f]{12}$ ]] || continue      # not one of ours
+    case "$d" in "$DIR"|"${OLD%/bin/remoteos-call}") ;; *) rm -f -- "$d/.complete"; rm -rf -- "$d" ;; esac
   done
 fi
 "$LINK" --version
+}
+main </dev/null
 """
 
 
@@ -66,7 +76,7 @@ def render_script(root="", commit=COMMIT):
         raise ValueError("remoteos-call is pinned to a full commit sha, not %r" % (commit,))
     return (_SCRIPT.replace("__ROOT__", shlex.quote(root) if root else "")
             .replace("__SHORT__", commit[:12]).replace("__COMMIT__", commit)
-            .replace("__URL__", REPO_URL))
+            .replace("__URL__", REPO_URL).replace("__WAIT__", str(INSTALL_TIMEOUT_S - 60)))
 
 
 def target_hosts():
@@ -116,6 +126,8 @@ def provision_root(hosts=None, run=None, only=None):
         out = ((r.stdout or "") + (r.stderr or "")).strip()
         if r.returncode != 0:
             fail(name, "rc=%s" % r.returncode, "rc=%s: %s" % (r.returncode, out[-400:]))
+        elif "remoteos-call, version" not in out:
+            fail(name, "no version", "rc=0 but no version answered: %s" % out[-400:])
         else:
             print("  remoteos-call-root: %s %s" % (name, out.replace("\n", " | ")))
     return failed
