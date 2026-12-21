@@ -197,7 +197,7 @@ THIS file is the COMPOSE — what a message must contain.
 - **Akceptačná otázka ide po riadkoch `Spec-trace:` ticketu (#1250).**
   Každá požiadavka slovami klienta + čo kliknúť; `OUT #N` = zatiaľ nedodané.
   Bez trace v poslednom RFR či s `FAIL` riadkom ŽIADNA akceptačná otázka
-  (WARN: `gates/spec_question.py`).
+  (blok: `gates/spec_question.py`).
 - **Rozhodnutia epicu (#1396):** odovzdávka `Part of #E` menuje splnené
   rozhodnutia epicu (`airuleset.py decisions`); nesplnené povie rovno.
 - **INTAKE reaction FIRST + STANDING ack grant (#978/#1027/#1033):** the MOMENT
