@@ -12,6 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import airuleset  # noqa: E402
 import cli_remote  # noqa: E402
 
 
@@ -38,6 +39,7 @@ class TestPassBCarriesTheTestMarker(unittest.TestCase):
                                   return_value=(True, "clean", "  Tests passed.")), \
                 mock.patch.object(cli_remote, "_check_push_tmpdir_litter",
                                   return_value=(True, 0)), \
+                mock.patch.object(airuleset, "cmd_install"), \
                 mock.patch.object(cli_remote, "_deploy_to_all_remotes"):
             import argparse
             try:
