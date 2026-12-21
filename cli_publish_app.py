@@ -31,9 +31,24 @@ The order is fixed, and a failed step stops the chain:
 Dry-run by default (reads only, prints the plan). `--apply` writes, and is
 refused from a git worktree checkout (#1115). Idempotent: a second run reports
 every step unchanged.
+
+    airuleset.py publish-app --sync-people [--apply]
+
+`--sync-people` (issue 1442) keeps WHO may log in to each app: the allow
+policy of every host in the PRIVATE controller config `ACCESS_PEOPLE_FILE`
+(`{"<host>": ["<address>", ...]}`, never in git: the repo is public) gets the
+e-mail includes default pair + that host's extra addresses, nothing else.
+The people policy is the one named `PUBLISH_ALLOW_POLICY_NAME`, or (apps from
+before publish-app) the one allow policy with e-mail includes; not exactly one
+is refused. Bypass and service-token rules and every non-e-mail include are
+never touched; the other policy fields are written back as read. Output is
+counts only, never an address; `--apply` reads each written policy back. A
+project asks for a person through an airuleset ticket, never edits Access.
 """
 from __future__ import annotations
 
+import json
+import os
 import re
 import sys
 
@@ -306,6 +321,247 @@ def publish(host, tunnel_id, origin, *, origin_server_name=None, venue_bypass=Fa
 
 
 # --------------------------------------------------------------------------- #
+# --sync-people (issue 1442): who may log in to each app
+# --------------------------------------------------------------------------- #
+
+ACCESS_PEOPLE_FILE = "~/.config/airuleset/access-people.json"
+# Fields Cloudflare sets itself: never sent back on the PUT.
+_POLICY_READ_ONLY = ("id", "uid", "created_at", "updated_at", "app_count", "reusable")
+_ADDRESS_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_HOSTISH_RE = re.compile(r"^[a-z0-9.-]{1,253}$")
+_REDACT_RE = re.compile(r"\S*@\S*")
+
+
+class PeopleConfigError(Exception):
+    """The people config is unusable. The message never carries an address."""
+
+
+class _JsonObject(list):
+    """A JSON object kept as its (key, value) pairs, so a repeated key is seen."""
+
+
+def _redact(text):
+    """Any address-shaped token in a message from elsewhere -> `<address>`."""
+    return _REDACT_RE.sub("<address>", str(text))
+
+
+def _flat_host(host, zone=ZONE):
+    suffix = "." + zone
+    return host.endswith(suffix) and bool(_LABEL_RE.match(host[:-len(suffix)]))
+
+
+def _people_entries(path, data):
+    """Validated `{host: (address, ...)}`. A host is named only when it is
+    shaped like a host name (an address can never hide in it); an address is
+    only ever named by its position."""
+    if not isinstance(data, _JsonObject):
+        raise PeopleConfigError("%s must be a JSON object {\"<host>\": [\"<address>\", "
+                                "...]}" % path)
+    pair = {e.casefold() for e in table.PUBLISH_ALLOWED_EMAILS}
+    people = {}
+    for i, (key, value) in enumerate(data, 1):
+        host = key.strip().lower()
+        name = host if _HOSTISH_RE.match(host) else "entry #%d" % i
+        if not _flat_host(host):
+            raise PeopleConfigError("%s is not a flat <name>.newlevel.media host" % name)
+        if host in people:
+            raise PeopleConfigError("%s is listed twice" % name)
+        if type(value) is not list:
+            raise PeopleConfigError("%s: the value must be a list of addresses" % name)
+        addresses, seen = [], set()
+        for j, raw in enumerate(value, 1):
+            address = raw.strip() if isinstance(raw, str) else ""
+            key_ = address.casefold()
+            if not _ADDRESS_RE.match(address):
+                raise PeopleConfigError("%s: address #%d is not an e-mail address"
+                                        % (name, j))
+            if key_ in pair:
+                raise PeopleConfigError("%s: address #%d is already in the default pair "
+                                        "(always included) — remove it" % (name, j))
+            if key_ in seen:
+                raise PeopleConfigError("%s: address #%d is listed twice" % (name, j))
+            seen.add(key_)
+            addresses.append(address)
+        people[host] = tuple(addresses)
+    return people
+
+
+def load_people(path=ACCESS_PEOPLE_FILE):
+    """The extra addresses per host from the private config (the default pair
+    is added by the sync). Raises PeopleConfigError, never naming an address."""
+    try:
+        with open(os.path.expanduser(path), encoding="utf-8") as f:
+            raw = f.read()
+    except FileNotFoundError:
+        raise PeopleConfigError(
+            "no people config at %s — it lives only on the controller, never in "
+            "git: {\"<host>.newlevel.media\": [\"<address>\", ...]}" % path) from None
+    except (OSError, UnicodeDecodeError) as e:
+        raise PeopleConfigError("cannot read %s: %s"
+                                % (path, getattr(e, "strerror", None) or type(e).__name__)
+                                ) from None
+    try:
+        data = json.loads(raw, object_pairs_hook=_JsonObject)
+    except json.JSONDecodeError as e:
+        raise PeopleConfigError("%s is not valid JSON (line %d column %d)"
+                                % (path, e.lineno, e.colno)) from None
+    return _people_entries(path, data)
+
+
+def _email_of(include):
+    """The address of a plain e-mail include, else None: every other kind
+    (service token, group, domain, list, ...) is kept as it is."""
+    if isinstance(include, dict) and len(include) == 1:
+        inner = include.get("email")
+        if isinstance(inner, dict) and isinstance(inner.get("email"), str):
+            return inner["email"]
+    return None
+
+
+def _email_keys(include):
+    return {e.casefold() for e in map(_email_of, include or []) if e is not None}
+
+
+def _others(include):
+    return sorted(json.dumps(i, sort_keys=True) for i in include or []
+                  if _email_of(i) is None)
+
+
+def people_policy(app):
+    """`(policy, error)`: THE allow policy that holds the people. Exactly one
+    allow policy may be named PUBLISH_ALLOW_POLICY_NAME or carry an e-mail
+    include; none or several, a reusable or an id-less one = an error."""
+    found = [p for p in app.get("policies") or [] if p.get("decision") == "allow"
+             and (p.get("name") == table.PUBLISH_ALLOW_POLICY_NAME
+                  or _email_keys(p.get("include")))]
+    if len(found) != 1:
+        return None, ("%d allow policies hold people (named %r or with an e-mail "
+                      "include), need exactly one — fix by hand"
+                      % (len(found), table.PUBLISH_ALLOW_POLICY_NAME))
+    pol = found[0]
+    if pol.get("reusable"):
+        return None, ("allow policy %s is a REUSABLE policy shared with other apps — "
+                      "refusing" % pol.get("id"))
+    if not pol.get("id"):
+        return None, "the allow policy carries no id — refusing"
+    return pol, None
+
+
+def plan_people(policy, extras):
+    """`(new_include, added, removed)`: every non-e-mail include kept as read,
+    the e-mail includes = the default pair + `extras`."""
+    target = list(table.PUBLISH_ALLOWED_EMAILS) + list(extras)
+    include = policy.get("include") or []
+    have, want = _email_keys(include), {e.casefold() for e in target}
+    new = ([i for i in include if _email_of(i) is None]
+           + [{"email": {"email": e}} for e in target])
+    return new, len(want - have), len(have - want)
+
+
+def sync_people_host(client, app, host, extras, *, dry_run, out):
+    """Reconcile one app's people policy. Prints counts only; True on ok."""
+    pol, err = people_policy(app)
+    if err:
+        print("  [ERROR] %s: %s — nothing written" % (host, _redact(err)), file=out)
+        return False
+    new, added, removed = plan_people(pol, extras)
+    line = "%s: allow policy %s %r +%d -%d (%d e-mails)" % (
+        host, pol.get("id"), _redact(pol.get("name")), added, removed,
+        len(table.PUBLISH_ALLOWED_EMAILS) + len(extras))
+    if not added and not removed:
+        print("  [ok] %s — unchanged" % line, file=out)
+        return True
+    if dry_run:
+        print("  [would] %s (dry run)" % line, file=out)
+        return True
+    payload = {k: v for k, v in pol.items() if k not in _POLICY_READ_ONLY}
+    payload["include"] = new
+    st, body = vb._write_policy(client, app.get("id"), pol["id"], payload)
+    if not wa._ok(st, body):
+        print("  [ERROR] %s FAILED (HTTP %s): %s"
+              % (line, st, _redact(wa._first_err(body))), file=out)
+        return False
+    st, body = client._call("GET", client._base("/apps/%s/policies/%s"
+                                                % (app.get("id"), pol["id"])))
+    got = (body.get("result") or {}) if wa._ok(st, body) else None
+    if got is None:
+        print("  [ERROR] %s written, but the read-back FAILED (HTTP %s): %s — check "
+              "by hand" % (line, st, _redact(wa._first_err(body))), file=out)
+        return False
+    if (_email_keys(got.get("include")) != _email_keys(new)
+            or _others(got.get("include")) != _others(new)
+            or got.get("decision") != "allow"):
+        print("  [ERROR] %s written, but the read-back DIFFERS from the target — "
+              "check by hand" % line, file=out)
+        return False
+    print("  [changed] %s, read back OK" % line, file=out)
+    return True
+
+
+def sync_people(client, people, *, dry_run=True, out=None):
+    """Reconcile every host of `people`; a host that fails never stops the
+    others. Returns the exit code (1 when any host failed)."""
+    out = out if out is not None else sys.stdout
+    print("publish-app --sync-people [%s]: %d host(s) from %s"
+          % ("DRY-RUN (no writes)" if dry_run else "APPLY", len(people),
+             ACCESS_PEOPLE_FILE), file=out)
+    if not people:
+        print("  nothing listed", file=out)
+        return 0
+    try:
+        apps = vb.list_apps(client)
+    except vb.SourceError as e:
+        print("  [ERROR] %s — nothing written" % _redact(e), file=out)
+        return 1
+    rc = 0
+    for host in sorted(people):
+        hits = [a for a in apps if wa._norm_domain(a.get("domain")) == host]
+        if len(hits) != 1:
+            print("  [ERROR] %s: %s" % (host, "%d Access apps on this domain — fix by "
+                                        "hand" % len(hits) if hits else
+                                        "no Access app — publish it first "
+                                        "(airuleset.py publish-app)"), file=out)
+            rc = 1
+            continue
+        if not sync_people_host(client, hits[0], host, people[host],
+                                dry_run=dry_run, out=out):
+            rc = 1
+    if dry_run:
+        print("  (dry-run — nothing changed; re-run with --apply)", file=out)
+    return rc
+
+
+def _cmd_sync_people(args, dry_run):
+    given = [flag for flag, attr in (("<host>", "host"), ("--tunnel", "tunnel"),
+                                     ("--origin", "origin"),
+                                     ("--origin-server-name", "origin_server_name"),
+                                     ("--venue-bypass", "venue_bypass"),
+                                     ("--public", "public"))
+             if getattr(args, attr, None)]
+    if given:
+        print("publish-app: REFUSED: --sync-people syncs every host of %s and takes "
+              "no %s" % (ACCESS_PEOPLE_FILE, ", ".join(given)))
+        return 2
+    try:
+        people = load_people(getattr(args, "_people_file", None) or ACCESS_PEOPLE_FILE)
+    except PeopleConfigError as e:
+        print("publish-app --sync-people: %s" % e)
+        return 1
+    if not dry_run and vb.refused_from_worktree(
+            "publish-app --sync-people --apply", getattr(args, "_is_worktree_fn", None)):
+        return 1
+    client = getattr(args, "_access_client", None)
+    if client is None and os.environ.get("PYTEST_CURRENT_TEST"):
+        print("publish-app --sync-people: REFUSING the real Cloudflare API under "
+              "pytest — inject a client")
+        return 1
+    client = client or vb.load_client()
+    if client is None:
+        return 1
+    return sync_people(client, people, dry_run=dry_run)
+
+
+# --------------------------------------------------------------------------- #
 # CLI
 # --------------------------------------------------------------------------- #
 
@@ -329,6 +585,12 @@ def _clients():
 
 def cmd_publish_app(args):
     dry_run = not getattr(args, "apply", False)
+    if getattr(args, "sync_people", False):
+        return _cmd_sync_people(args, dry_run)
+    if not (args.host and args.tunnel and args.origin):
+        print("publish-app: REFUSED: <host>, --tunnel and --origin are required "
+              "(only --sync-people takes none)")
+        return 2
     host = (args.host or "").strip().lower()
     if getattr(args, "venue_bypass", False) and host not in table.VENUE_BYPASS_APPS:
         print("publish-app: " + REFUSE_BYPASS % host)
@@ -352,11 +614,15 @@ def register_parser(sub):
     p = sub.add_parser(
         "publish-app",
         help="#1370: publish an app = Access app (owner+marek, 730h) FIRST, then "
-             "tunnel ingress, then a proxied CNAME; dry-run by default")
-    p.add_argument("host", help="flat <name>.newlevel.media hostname")
-    p.add_argument("--tunnel", required=True, help="the box's tunnel UUID")
-    p.add_argument("--origin", required=True,
-                   help="ingress service, e.g. https://127.0.0.1:443")
+             "tunnel ingress, then a proxied CNAME; or --sync-people (issue 1442); "
+             "dry-run by default")
+    p.add_argument("host", nargs="?", default=None,
+                   help="flat <name>.newlevel.media hostname (required to publish)")
+    p.add_argument("--tunnel", default=None,
+                   help="the box's tunnel UUID (required to publish)")
+    p.add_argument("--origin", default=None,
+                   help="ingress service, e.g. https://127.0.0.1:443 (required to "
+                        "publish)")
     p.add_argument("--origin-server-name", dest="origin_server_name", default=None,
                    help="originRequest.originServerName (TLS SNI to the origin)")
     p.add_argument("--venue-bypass", dest="venue_bypass", action="store_true",
@@ -365,6 +631,10 @@ def register_parser(sub):
     p.add_argument("--public", action="store_true",
                    help="NO Access app (only for a host in PUBLIC_APPS — the "
                         "owner confirms each app, issue 1403)")
+    p.add_argument("--sync-people", dest="sync_people", action="store_true",
+                   help="issue 1442: set the allow policy of every host in the "
+                        "private %s to the default pair + its extra addresses "
+                        "(prints counts only, never an address)" % ACCESS_PEOPLE_FILE)
     p.add_argument("--apply", action="store_true",
                    help="write (default: read and print the plan)")
     return p
