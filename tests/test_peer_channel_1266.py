@@ -487,7 +487,8 @@ class TestMcp(unittest.TestCase):
         srv.handle({"jsonrpc": "2.0", "method": "notifications/initialized"})
         srv.channel_event("late", {"from": "beta"})
         m = self._msgs(out)
-        self.assertEqual([x["params"]["content"] for x in m], ["early", "late"])
+        self.assertEqual([x["params"]["content"] for x in m],      # #1503: who writes to whom
+                         ["beta → alpha: early", "beta → alpha: late"])
         self.assertEqual(m[0]["method"], "notifications/claude/channel")
         self.assertEqual(m[0]["params"]["meta"], {"from": "beta"})
 
