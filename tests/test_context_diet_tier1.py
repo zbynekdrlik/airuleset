@@ -134,14 +134,14 @@ class TestProductDocsDropped(TestCase):
     def test_the_behavioural_sections_stay(self):
         t = read("modules/core/claude-code-tooling.md")
         for keep in [
-            "#### Auto Mode (Shift+Tab in CLI)",
             "#### Effort levels",
             "#### Autonomous Goals (`/goal`)",
             "#### Verification tools",
         ]:
             self.assertIn(keep, t, f"behavioural content must stay: {keep}")
-        # #859 batch 3: Workflow authoring detail lives in the companion (#991:
-        # per-stage tiering doctrine removed — model per stage is a native choice).
+        # #1461: Auto Mode contradicted the managed launcher; its text moved to history.
+        self.assertIn("Auto Mode (Shift+Tab", t + read(".claude/rules-reference/claude-code-tooling-history.md"))
+        # #859 batch 3 / #991: Workflow detail lives in the companion (model per stage is native).
         wf = read("skills/claude-code-workflows/DEEP.md")
         self.assertIn("Dynamic Workflows", wf)
         self.assertIn("Model per stage is your native choice", wf)

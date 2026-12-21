@@ -21,6 +21,7 @@ def read(rel):
 
 class TestDurableDecisionsRule(TestCase):
     MOD = "modules/quality/durable-decisions-to-tickets.md"
+    HIST = ".claude/rules-reference/durable-decisions-to-tickets-history.md"  # #1461: anti-patterns moved there
 
     def test_module_exists_and_is_in_the_universal_profile(self):
         self.assertTrue((ROOT / self.MOD).exists())
@@ -52,7 +53,7 @@ class TestDurableDecisionsRule(TestCase):
         self.assertIn("Keby sa context skompaktoval TERAZ", t)
 
     def test_anti_patterns_ban_conversation_only_agreements(self):
-        t = read(self.MOD)
+        t = read(self.MOD) + (read(self.HIST) if (ROOT / self.HIST).exists() else "")
         self.assertIn("čo sme si povedali", t)
         self.assertIn("The ticket checklist first", t)
         self.assertIn("Holding findings for the completion report", t)
@@ -81,7 +82,7 @@ class TestDurableDecisionsRule(TestCase):
         # #912 (owner escalation 2026-09-06, odoo-erp #5718): an owner
         # ROZHODNUTÉ that reverses shipped behaviour must spawn an
         # implementation lane IMMEDIATELY — never ops-wait.
-        t = read(self.MOD)
+        t = read(self.MOD) + (read(self.HIST) if (ROOT / self.HIST).exists() else "")
         self.assertIn("reverses shipped behaviour", t)
         self.assertIn("IMMEDIATE implementation lane", t)
         self.assertIn("never ops-wait", t)
@@ -96,8 +97,8 @@ class TestDurableDecisionsRule(TestCase):
     def test_rozhodnute_reversal_anti_pattern_in_anti_patterns_section_912(self):
         # The anti-pattern must live in the "Anti-patterns" section, not
         # just anywhere in the file.
-        t = read(self.MOD)
-        ap_idx = t.index("Anti-patterns")
+        t = read(self.MOD) + (read(self.HIST) if (ROOT / self.HIST).exists() else "")
+        ap_idx = t.index("#### Anti-patterns")
         tail = t[ap_idx:]
         self.assertIn("ops-wait", tail)
         self.assertIn("implement the fix IMMEDIATELY", tail)
