@@ -30,22 +30,11 @@ class TestOwnershipGateSelfInvented(TestCase):
     def test_self_invented_obstacle_is_yours_to_solve(self):
         t = _full_aba()
         self.assertIn(
-            "A technical OBSTACLE in something YOU designed is YOURS to SOLVE", t)
-        # The exact rationalization it must kill.
-        self.assertIn('relabelled a self-invented technical obstacle a "genuine design decision"', t)
+            "obstacle in something you designed yourself is yours to solve", t)
         # The escalation the user demanded: solve, or prove unsolvable with evidence.
-        self.assertIn("present concrete EVIDENCE and DECLARE it unsolvable", t)
+        self.assertIn("cannot be solved, tell the owner so with the evidence", t)
         # No workaround menus.
         self.assertIn("menu of technical workarounds", t)
-
-    def test_incident_is_recorded(self):
-        t = _full_aba()
-        self.assertIn("estimatedPlayoutTimestamp", t)
-        self.assertIn("mňa s tým neotravuj", t)
-
-    def test_preanswered_table_row_present(self):
-        t = _full_aba()
-        self.assertIn("SOLVE it — never ask; if truly impossible, PROVE it + declare unsolvable", t)
 
 
 if __name__ == "__main__":

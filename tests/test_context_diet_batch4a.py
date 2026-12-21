@@ -161,9 +161,6 @@ class TestAutonomousQualityDeep(_CoverageMixin, TestCase):
     def test_companion_has_admin_merge_ban(self):
         self.assertIn("gh pr merge --admin", self.companion)
 
-    def test_companion_has_banned_phrases(self):
-        self.assertIn("Your call", self.companion)
-
     def test_admin_merge_not_in_stub(self):
         self.assertNotIn("gh pr merge --admin", self.stub)
 

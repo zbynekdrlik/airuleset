@@ -108,7 +108,7 @@ class TestDuplicatesLiveInTheirOwningModule(unittest.TestCase):
 
     def test_want_me_to_wait_is_owned_by_ask_before_assuming(self):
         self.assertNotIn("want me to wait", _text(CI_MONITORING).lower())
-        self.assertIn('"Should I monitor CI?"',
+        self.assertIn("Should I monitor CI?",
                       _text(ASK_BEFORE_ASSUMING) + "\n" + _text(ASK_BEFORE_DEEP))
 
     def test_never_blindly_rerun_stays_here(self):

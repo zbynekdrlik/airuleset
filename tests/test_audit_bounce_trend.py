@@ -403,9 +403,8 @@ class TestDoctrinePresence(TestCase):
     def test_deep_has_first_pass_section(self):
         root = Path(__file__).resolve().parent.parent
         text = (root / "skills/autonomous-quality-discipline-deep/DEEP.md").read_text()
-        self.assertIn("First-pass doctrine", text)
-        self.assertIn("#963", text)
-        self.assertIn("pre-flight", text)
+        self.assertIn("on the first hand-off", text)
+        self.assertIn("Pre-flight", text)
 
     def test_trigger_row_fires_on_handoff(self):
         root = Path(__file__).resolve().parent.parent

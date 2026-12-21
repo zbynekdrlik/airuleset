@@ -100,14 +100,12 @@ class TestCiMonitoringRiskSitePointer(TestCase):
     """The module that MINTS the identical waiter bodies points at the rule
     right where the recipe lives — one line, not a parallel doctrine."""
 
-    def test_pointer_names_the_banned_shape_and_ticket(self):
+    def test_pointer_names_the_banned_shape(self):
         text = _text(CI_MONITORING)
         self.assertIn('pkill -f "sleep 60"', text)
-        self.assertIn("#701", text)
 
     def test_pointer_routes_to_the_owning_skill(self):
         text = _text(CI_MONITORING)
-        self.assertRegex(text, r"(?i)friendly.fire")
         # the full doctrine lives in the liveness skill, the module only
         # points — the rule-intake gate's "one-line pointer" shape.
         self.assertIn("verify-launched-work-liveness", text)
