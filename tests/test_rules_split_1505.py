@@ -319,6 +319,20 @@ class Refusals(Repo):
         self.write("area.md", "notes\n", folder="rules-reference", commit=False)
         self.assertIn(".claude/rules-reference/area.md", self.refused("--apply"))
 
+    def test_a_reference_folder_that_git_ignores(self):
+        # the full text would live on one box only, and the commit would lose it
+        self.write("area.md", FRONT + headings(24))
+        with open(os.path.join(self.repo, ".gitignore"), "w") as f:
+            f.write(".claude/*\n!.claude/rules/\n")
+        before = self.read("area.md")
+        err = self.refused("--apply")
+        self.assertIn("!.claude/rules-reference/", err)
+        self.assertEqual(self.read("area.md"), before)
+        with open(os.path.join(self.repo, ".gitignore"), "a") as f:
+            f.write("!.claude/rules-reference/\n")
+        self.apply()
+        self.assertLess(len(self.read("area.md")), len(before))
+
     def test_an_uncommitted_small_rule_is_no_reason(self):
         self.write("area.md", FRONT + headings(24))
         self.write("small.md", "short\n", commit=False)

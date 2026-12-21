@@ -103,8 +103,6 @@ class TestDevelopmentRulesMoved(TestCase):
             "## Deployment Policy",
             "## Rule intake gate",
             "## Skill Ownership",
-            "Mechanically checkable?",
-            "originating incident + date",
         ]:
             self.assertIn(keep, text, f"must remain always-on: {keep}")
 

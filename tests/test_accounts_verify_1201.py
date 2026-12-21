@@ -510,7 +510,7 @@ class TestCli(unittest.TestCase):
 class TestPlaybook(unittest.TestCase):
 
     def test_migration_recipe_makes_verify_the_last_step(self):
-        text = (ROOT / ".claude" / "rules" / "internals-accounts.md").read_text()
+        text = (ROOT / ".claude" / "rules-reference" / "internals-accounts.md").read_text()
         self.assertIn("accounts verify <acct>", text)
         self.assertIn("LAST", text)
 

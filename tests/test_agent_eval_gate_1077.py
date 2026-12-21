@@ -41,7 +41,7 @@ from gates import agenteval as ae  # noqa: E402  (import error = RED against bas
 PROFILE = REPO / "profiles" / "universal.profile"
 CONF = REPO / "hooks" / "situational-triggers.conf"
 RULE = REPO / "rules" / "guide-agent-eval.md"
-INTERNALS_GATES = REPO / ".claude" / "rules" / "internals-gates.md"
+INTERNALS_GATES = REPO / ".claude" / "rules-reference" / "internals-gates.md"
 
 
 # --------------------------------------------------------------------------- #
