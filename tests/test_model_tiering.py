@@ -37,21 +37,22 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 class TestModelTiers(TestCase):
-    def test_five_exact_tiers(self):
-        # #1119: opus5 (claude-opus-5-5) added as the MAIN tier; opus (4-8) stays
-        # an ALLOWED non-default dispatch id; #1248 removed fable (BANNED). #1173:
-        # sonnet is claude-sonnet-5-5 and claude-sonnet-5 stays allowed as sonnet5.
+    def test_seven_exact_tiers(self):
+        # #1119: opus5 added as the MAIN tier; opus (4-8) stays an ALLOWED
+        # non-default dispatch id; #1248 removed fable (BANNED). #1173: claude-sonnet-5
+        # stays allowed as sonnet5. #1504: opus5 = claude-opus-5-6, sonnet =
+        # claude-sonnet-5-6; the 5.5 pair stays allowed as opus55 / sonnet55.
         self.assertEqual(set(airuleset.MODEL_TIERS),
-                         {"opus5", "opus", "sonnet", "sonnet5", "haiku"})
+                         {"opus5", "opus55", "opus", "sonnet", "sonnet55", "sonnet5", "haiku"})
 
     def test_opus_tier_is_4_8(self):
         # #1119: opus (4-8) is no longer the subagent default but stays an
         # allowed exact id; the MAIN tier is opus5 (claude-opus-5-5).
         self.assertEqual(airuleset.MODEL_TIERS["opus"], "claude-opus-4-8")
 
-    def test_managed_main_model_is_opus_5_5(self):
-        # #1119: Opus 5.5 replaced Fable 5.1 as the managed MAIN model.
-        self.assertTrue(airuleset.MANAGED_MODEL.startswith("claude-opus-5-5"))
+    def test_managed_main_model_is_opus_5_6(self):
+        # #1119: Opus 5.5 replaced Fable 5.1; #1504: Opus 5.6 replaced Opus 5.5.
+        self.assertTrue(airuleset.MANAGED_MODEL.startswith("claude-opus-5-6"))
 
 
 class TestBannedModels(TestCase):

@@ -31,7 +31,7 @@ from _hook_state_cleanup import hermetic_hook_env  # noqa: E402
 from watchdog import idle_pane, model_restore as mr  # noqa: E402
 from watchdog.send_outcome import SendOutcome  # noqa: E402
 
-MANAGED = "claude-opus-5-5[1m]"
+MANAGED = "claude-opus-5-6[1m]"   # #1504: Opus 5.6 is the managed main
 OWN = model_lineup.OWNER_SELECTABLE_MAIN_MODELS  # #1314: every project may also run these
 PZ = "claude-opus-4-6"
 PZ_KEY = "-home-newlevel-devel-pz-server"

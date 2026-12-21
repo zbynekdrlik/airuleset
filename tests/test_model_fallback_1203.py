@@ -28,7 +28,7 @@ import model_lineup  # noqa: E402
 import statusbar  # noqa: E402
 from _hook_state_cleanup import hermetic_hook_env  # noqa: E402
 
-MANAGED = "claude-opus-5-5[1m]"
+MANAGED = "claude-opus-5-6[1m]"   # #1504
 HOOK = REPO / "hooks" / "block-model-fallback.sh"
 
 
@@ -288,12 +288,12 @@ class GateDecide(unittest.TestCase):
         return json.dumps(d)
 
     def test_blocks_a_main_session_on_the_marker(self):
-        p = _write(self, [_assistant("claude-opus-5-5"), _marker()])
+        p = _write(self, [_assistant("claude-opus-5-6"), _marker()])
         msg, kind, _ = self.g.decide(self._payload(p), env=self.env)
         self.assertEqual(kind, "block")
         self.assertIn("BLOCKED (#1203)", msg)
         self.assertIn("opus4.8", msg)
-        self.assertIn("claude-opus-5-5[1m]", msg)
+        self.assertIn("claude-opus-5-6[1m]", msg)
         self.assertIn("ukonči tento turn", msg)      # Slovak
         self.assertIn("end the turn now", msg)       # English
 

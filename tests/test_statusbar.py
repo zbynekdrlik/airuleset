@@ -2544,7 +2544,7 @@ class ModelSegment(unittest.TestCase):
     def test_default_managed_model_resolves_via_real_airuleset_constant(self):
         seg = statusbar.model_segment({"model": {"id": airuleset.MANAGED_MODEL}})
         self.assertIn(self.GREEN, seg)
-        self.assertIn("opus5.5", seg)
+        self.assertIn("opus5.6", seg)   # #1504
 
     def test_shim_renders_the_model_segment(self):
         self.assertIn("model_segment", airuleset.CAVEMAN_SHIM_CONTENT)

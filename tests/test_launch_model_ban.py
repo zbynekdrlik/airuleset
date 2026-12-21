@@ -122,15 +122,15 @@ class TestRuntimeLaunchArgNeverBanned(TestCase):
 
     def test_no_opus5_id_substring_anywhere_in_launcher(self):
         # Defense in depth: not even a stray/commented BANNED opus-5 id
-        # (case-insensitive, so `Claude-Opus-5` is caught too). #1119: the managed
-        # main is `claude-opus-5-5`, a DISTINCT allowed id, so match `opus-5` only
-        # when NOT immediately followed by `-5` (the negative lookahead spares
-        # opus-5-5 while still catching bare `opus-5` and a dated `opus-5-2026…`).
+        # (case-insensitive, so `Claude-Opus-5` is caught too). #1119/#1504: the main
+        # `claude-opus-5-6` is a DISTINCT allowed id, so match `opus-5` only when NOT
+        # followed by a one-digit `-N` minor (spares opus-5-5 / opus-5-6, still
+        # catches bare `opus-5` and a dated `opus-5-2026…`).
         # Non-emptiness guarded so a future render returning "" can never pass
         # this vacuously (adversarial-review F3).
         script = airuleset.render_claude_launch_script()
         self.assertTrue(script.strip(), "rendered launcher is empty")
-        self.assertIsNone(re.search(r"opus-5(?!-5)", script.lower()),
+        self.assertIsNone(re.search(r"opus-5(?!-\d(?!\d))", script.lower()),   # #1504: spare any opus-5-N
                           "a BANNED opus-5 id leaked into the launcher")
 
 

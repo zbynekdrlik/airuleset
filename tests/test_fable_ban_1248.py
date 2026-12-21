@@ -46,8 +46,9 @@ class TestLineup(TestCase):
             self.assertIn(m, airuleset.BANNED_MODELS)
 
     def test_main_model_unchanged(self):
-        self.assertEqual(airuleset.MANAGED_MODEL, "claude-opus-5-5[1m]")
+        self.assertEqual(airuleset.MANAGED_MODEL, "claude-opus-5-6[1m]")   # #1504
         self.assertNotIn("claude-opus-5-5", airuleset.BANNED_MODELS)
+        self.assertNotIn("claude-opus-5-6", airuleset.BANNED_MODELS)
 
     def test_former_main_kept_by_name_only(self):
         self.assertEqual(model_lineup.FORMER_MAIN_MODEL, "claude-fable-5-1")

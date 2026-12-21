@@ -3711,7 +3711,7 @@ class TestManagedModelDefault(TestCase):
         # ~/.claude.json, which key the 1M variant as a distinct `<model>[1m]`
         # id) so this change never also shrinks context and re-triggers
         # context-loss regressions.
-        self.assertEqual(airuleset.MANAGED_MODEL, "claude-opus-5-5[1m]")
+        self.assertEqual(airuleset.MANAGED_MODEL, "claude-opus-5-6[1m]")   # #1504
 
     def test_overrides_an_existing_model_choice(self):
         # unconditional, like effortLevel/disableAgentView/tui — a managed

@@ -57,7 +57,7 @@ MAIN_CWD = "/home/airuleset/devel/airuleset"
 FABLE = "claude-fable-5-1"
 # #1119: the managed MAIN model (MANAGED_MODEL, sans [1m]) is now Opus 5.5;
 # the managed-fallback configured model resolves to this.
-MANAGED = "claude-opus-5-5"
+MANAGED = "claude-opus-5-6"   # #1504
 
 
 def _write_transcript(pd, cwd, model):
@@ -77,7 +77,7 @@ class TestConfiguredModel(unittest.TestCase):
             self.assertEqual(cli_authorship.configured_model(MAIN_CWD), FABLE)
 
     def test_falls_back_to_managed_model_when_no_pane(self):
-        # no pane/argv resolves -> the managed default (normalised, Opus 5.5 #1119).
+        # no pane/argv resolves -> the managed default (normalised, Opus 5.6 #1504).
         with mock.patch("cli_authorship._pane_configured_model",
                         return_value=None):
             self.assertEqual(cli_authorship.configured_model(MAIN_CWD), MANAGED)
@@ -238,18 +238,18 @@ class TestManagedFallbackProvenance(unittest.TestCase):
         self.assertTrue(ok, "the argv-Fable float stamp must still be accepted")
 
     def test_c_fallback_plus_served_equals_keeps_today_stamp(self):
-        # #1119: served == the managed-fallback configured model (Opus 5.5) -> no
+        # #1119: served == the managed-fallback configured model (Opus 5.6, #1504) -> no
         # suffix, no demotion.
         _write_transcript(self.pd, MAIN_CWD, MANAGED)
         with mock.patch("cli_authorship._pane_configured_model",
                         return_value=None):
-            self.assertEqual(self._stamp(), "Design-by: main claude-opus-5-5")
+            self.assertEqual(self._stamp(), "Design-by: main claude-opus-5-6")
 
     def test_d_fallback_plus_served_unknown_keeps_today_stamp(self):
-        # no transcript -> served unknown -> the managed fallback stands (Opus 5.5 #1119).
+        # no transcript -> served unknown -> the managed fallback stands (Opus 5.6 #1504).
         with mock.patch("cli_authorship._pane_configured_model",
                         return_value=None):
-            self.assertEqual(self._stamp(), "Design-by: main claude-opus-5-5")
+            self.assertEqual(self._stamp(), "Design-by: main claude-opus-5-6")
 
     def test_provenance_tags(self):
         with mock.patch("cli_authorship._pane_configured_model",
@@ -261,7 +261,7 @@ class TestManagedFallbackProvenance(unittest.TestCase):
                         return_value=None):
             self.assertEqual(
                 cli_authorship.configured_model_with_provenance(MAIN_CWD),
-                ("claude-opus-5-5", "managed-fallback"))  # #1119: managed = Opus 5.5
+                ("claude-opus-5-6", "managed-fallback"))  # #1504: managed = Opus 5.6
             self.assertEqual(
                 cli_authorship.configured_model_with_provenance(
                     "/home/x/proj/.claude/worktrees/agent-zzz"),

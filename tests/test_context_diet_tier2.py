@@ -315,8 +315,8 @@ class TestModelAwarenessB2(TestCase):
     def test_opus55_main_and_fable_banned(self):
         # #1119: Opus 5.5 replaced Fable 5.1 as the managed MAIN; #1248 (owner
         # 2026-10-15): Fable (claude-fable-*) is a documented BANNED dispatch id.
-        self.assertIn("Opus 5.5", self.module)
-        self.assertIn("claude-opus-5-5", self.module)
+        self.assertIn("Opus 5.6", self.module)        # #1504
+        self.assertIn("claude-opus-5-6", self.module)
         self.assertIn("**Fable**", self.module)
         self.assertIn("claude-fable-*", self.module)
 
