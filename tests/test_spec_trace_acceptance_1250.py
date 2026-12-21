@@ -25,6 +25,7 @@ reading (the catering default trap). This file locks:
 """
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -598,6 +599,19 @@ class HookBudget(unittest.TestCase):
                  if "stop-check-question-quality.sh" in h.get("command", "")]
         self.assertEqual([spec_question._HOOK_TIMEOUT_S], found)
 
+    def test_block_lands_before_the_pending_notifier_reads_it(self):
+        """Stop hooks run in parallel: notify-discord-pending.sh sleeps
+        ND_BLOCK_SETTLE, then reads the question gate's block marker. A block
+        written later lets the rejected acceptance draft ping the phone, so the
+        read must end that long (minus exit + marker-write slack) after the
+        hook's start."""
+        src = (ROOT / "hooks" / "notify-discord-pending.sh").read_text(encoding="utf-8")
+        settle = re.search(r'sleep "\$\{ND_BLOCK_SETTLE:-([0-9.]+)\}"', src)
+        self.assertTrue(settle, "the pending notifier's settle default moved")
+        read_ends = spec_question._HOOK_TIMEOUT_S - spec_question._HOOK_TAIL_S
+        self.assertLessEqual(read_ends + 0.4, float(settle.group(1)))
+        self.assertGreaterEqual(read_ends, 2.0, "too little left for a paginated read")
+
     def test_spent_hook_budget_reads_nothing(self):
         run, calls = self._runner()
         rc, _ = spec_question.acceptance_check(
@@ -615,7 +629,7 @@ class HookBudget(unittest.TestCase):
             seen.append(timeout)
             return [_c(TRACE_PASS, "2099-01-01T00:00:00Z")], ""
         run, _ = self._runner()
-        spent = 3.0
+        spent = 1.0
         with mock.patch.object(spec_question, "_read_comments", fake_read):
             spec_question.acceptance_check(
                 ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log),
