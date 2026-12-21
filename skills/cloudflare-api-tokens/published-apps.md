@@ -12,6 +12,6 @@ Owner 1.12.2026 (issue 1414): "cloudflare a lokalny pristup mame na fohmixeri, i
 
 **Apps without own TLS (shading):** tunnel + Access + the venue-LAN bypass, an opt-in PER APP that only the OWNER confirms; Default = Access only; listed in `VENUE_BYPASS_APPS`; IPs synced by `venue-bypass-sync` every 3 min. New apps use the standard.
 
-**Tool:** `python3 airuleset.py publish-app <host>.newlevel.media --tunnel <uuid> --origin https://127.0.0.1:443 [--venue-bypass] [--apply]` (controller; dry run by default).
+**Tool:** `python3 airuleset.py publish-app <host>.newlevel.media --tunnel <uuid> --origin https://127.0.0.1:443 [--venue-bypass] [--apply]` (controller; dry run by default). Who may log in = the owner pair + that host's extras in the controller's private `~/.config/airuleset/access-people.json`: `publish-app --sync-people [--apply]` (issue 1442).
 
 **A project never builds the Cloudflare side itself and never asks the owner how:** it asks airuleset (`gh issue create -R zbynekdrlik/airuleset` or peer) for the tunnel + Access, the token and the router entry; airuleset asks the owner only to confirm that app.

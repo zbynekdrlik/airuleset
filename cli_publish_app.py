@@ -337,7 +337,8 @@ class PeopleConfigError(Exception):
 
 
 class _JsonObject(list):
-    """A JSON object kept as its (key, value) pairs, so a repeated key is seen."""
+    """A JSON object kept as its (key, value) pairs, so a repeated key is seen
+    (a plain dict drops it) and `{}` never passes for an empty list."""
 
 
 def _redact(text):
