@@ -178,11 +178,11 @@ class TestVerifyProvesTheReach(unittest.TestCase):
     def test_no_link_is_ok(self):
         self.assertTrue(self.issues([], [])[0])
 
-    def call(self, **section):
+    def call(self, spec=None, **section):
         base = {"which": ["/usr/local/bin/remoteos-call"], "version": ["remoteos-call, version 1"],
                 "config": ["yes"], "rc": ["0"], "machines": ["3"]}
         base.update(section)
-        return self.reach.check_fleet_call({"fleetcall": base}, "/home/acct")
+        return self.reach.check_fleet_call(spec or {"host": "dev1"}, {"fleetcall": base}, "/home/acct")
 
     def test_the_file_copy_command_answers(self):
         ok, why = self.call()
@@ -195,6 +195,17 @@ class TestVerifyProvesTheReach(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("home", why)
 
+    def test_a_box_that_gets_no_install_is_not_blamed(self):
+        # claudy lives on the controller: no root leg, no fleet machines
+        ok, why = self.call({"host": "controller"}, which=[""], config=["no"])
+        self.assertTrue(ok, why)
+
+    def test_the_project_that_builds_the_command_may_run_its_own_copy(self):
+        spec = {"host": "dev1", "repo": OWNER + "remoteos-mcp"}
+        home = ["/home/acct/.local/bin/remoteos-call"]
+        self.assertTrue(self.call(spec, which=home)[0])
+        self.assertFalse(self.call(spec, which=home, rc=["126"], error=["Unauthorized"])[0])
+
     def test_a_refused_gateway_fails(self):
         ok, why = self.call(rc=["126"], machines=["0"], error=["remoteos-call: Unauthorized"])
         self.assertFalse(ok)
@@ -205,7 +216,7 @@ class TestVerifyProvesTheReach(unittest.TestCase):
         self.assertTrue(ok, why)
 
     def test_the_probe_did_not_run(self):
-        self.assertFalse(self.reach.check_fleet_call({}, "/home/acct")[0])
+        self.assertFalse(self.reach.check_fleet_call({"host": "dev1"}, {}, "/home/acct")[0])
 
     def test_both_checks_are_part_of_the_gate(self):
         for name in ("peer-issues", "fleet-call"):
