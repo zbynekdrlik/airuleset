@@ -46,14 +46,18 @@ class GatePending(unittest.TestCase):
         d.mkdir(parents=True)
         (d / ".env").write_text("%s=%s\nDISCORD_NOTIFICATION_CHANNEL_ID=123\n"
                                 % ("DISCORD_BOT_TOKEN", "fake"))
-        self.bin = self.tmp / "bin"
-        self.bin.mkdir()
-        (self.bin / "curl").write_text(
-            "#!/usr/bin/env bash\nprintf '%s\\n%s' '{\"id\":\"781250\"}' '200'\n")
-        (self.bin / "curl").chmod(0o755)
         self.sid = new_hook_sid(self, "t1250n", ["airuleset-question-quality-pending-t1250n-*"])
         self.pending = Path("/tmp/airuleset-question-quality-pending-%s" % self.sid)
         self.block = Path("/tmp/airuleset-question-quality-block-%s" % self.sid)
+        self.at_send = self.tmp / "at-send"    # was the gate's marker there at the send?
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        (self.bin / "curl").write_text(
+            "#!/usr/bin/env bash\n"
+            "[ -e %s ] && echo present >> %s || echo absent >> %s\n"
+            "printf '%%s\\n%%s' '{\"id\":\"781250\"}' '200'\n"
+            % (self.pending, self.at_send, self.at_send))
+        (self.bin / "curl").chmod(0o755)
 
     def _fire(self):
         env = {**os.environ, "HOME": str(self.home),
@@ -101,11 +105,22 @@ class GatePending(unittest.TestCase):
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertTrue(self._sent(), self._dlog())
         self.assertGreaterEqual(time.monotonic() - t0, 0.9, "did not wait for the gate")
+        self.assertEqual("absent", self.at_send.read_text().split()[0],
+                         "sent while the gate was still deciding")
 
     def test_stale_marker_of_a_killed_gate_does_not_hold_the_ping(self):
         self.pending.write_text("")
-        old = time.time() - 30
+        old = time.time() - 8
         os.utime(self.pending, (old, old))
+        r = self._fire()
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertTrue(self._sent(), self._dlog())
+        self.assertIn("question-gate-pending-stale", self._dlog())
+
+    def test_marker_from_the_future_is_stale(self):
+        self.pending.write_text("")
+        ahead = time.time() + 3600
+        os.utime(self.pending, (ahead, ahead))
         r = self._fire()
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertTrue(self._sent(), self._dlog())

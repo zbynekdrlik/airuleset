@@ -518,6 +518,20 @@ class Runner(unittest.TestCase):
         self.assertTrue(any(a[0] == "gh" and "repos/o/r/issues/4242/comments" in a[2]
                             for a in calls), calls)
 
+    def test_unparsable_gh_line_is_unreadable_not_missing(self):
+        """A garbled line may be the RFR that carries the trace: judging the
+        rest as `missing` would block on a read error."""
+        good = json.dumps(_c("READY-FOR-REVIEW no trace", "2027-01-01T00:00:00Z"))
+
+        def run(argv):
+            if argv[0] == "gh":
+                return 0, good + '\n{"id": 7, "body": "READY-FOR-REVIEW\n', ""
+            return 0, "https://github.com/o/r.git\n", ""
+        rc, _ = self._check(ACCEPT_MSG, run)
+        self.assertEqual(0, rc)
+        self.assertIn("#4242 verdict=unreadable", self.log.read_text())
+        self.assertIn("unparsable", self.log.read_text())
+
     def test_no_git_history_read(self):
         run, calls = self._runner([_c(TRACE_PASS, "2099-01-01T00:00:00Z")])
         self._check(ACCEPT_MSG, run)
@@ -612,9 +626,38 @@ class HookBudget(unittest.TestCase):
         age = re.search(r'\$\{ND_PENDING_MAX_AGE:-([0-9]+)\}', src)
         self.assertTrue(age, "the notifier no longer waits on the gate's pending marker")
         self.assertGreater(int(age.group(1)), spec_question._HOOK_TIMEOUT_S)
+        # ... and short enough that settle + the longest wait + one send still
+        # fit the notifier's own timeout (else a stale wait loses real pings)
+        settle = re.search(r'sleep "\$\{ND_BLOCK_SETTLE:-([0-9]+)\}"', src)
+        send = (ROOT / "hooks" / "notify-discord-send.sh").read_text(encoding="utf-8")
+        curl_max = max(int(x) for x in re.findall(r"curl -s --max-time ([0-9]+)", send))
+        cfg = json.loads((ROOT / "settings" / "hooks.json").read_text(encoding="utf-8"))
+        nd_timeout = [h.get("timeout") for grp in cfg["hooks"]["Stop"] for h in grp["hooks"]
+                      if "notify-discord-pending.sh" in h.get("command", "")]
+        self.assertEqual(1, len(nd_timeout))
+        self.assertLessEqual(int(settle.group(1)) + int(age.group(1)) + curl_max,
+                             nd_timeout[0])
         self.assertGreaterEqual(spec_question._HOOK_TAIL_S, 0.75)
         self.assertGreaterEqual(spec_question._HOOK_TIMEOUT_S - spec_question._HOOK_TAIL_S,
                                 3.5, "too little left for a paginated read under load")
+
+    def test_decision_line_carries_the_hook_relative_time(self):
+        """`t=+<s>s` = seconds since the hook started when the verdict was
+        logged: how close the reads run to the hook timeout, on any box."""
+        run, _ = self._runner()
+        spec_question.acceptance_check(
+            ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log),
+            hook_start=time.time() - 1.0)
+        m = re.search(r"#4242 verdict=ok .* t=\+([0-9]+\.[0-9]{2})s$",
+                      self.log.read_text().strip())
+        self.assertTrue(m, self.log.read_text())
+        self.assertTrue(1.0 <= float(m.group(1)) < 3.0, m.group(1))
+
+    def test_no_hook_start_no_time_field(self):
+        run, _ = self._runner()
+        spec_question.acceptance_check(
+            ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log))
+        self.assertNotIn(" t=+", self.log.read_text())
 
     def test_spent_hook_budget_reads_nothing(self):
         run, calls = self._runner()
@@ -727,7 +770,7 @@ class HookWiring(unittest.TestCase):
                                   self.seen_view, self.state, self.state))
         gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
 
-    def _run(self, msg, comments, delay="", retries=None):
+    def _run(self, msg, comments, delay="", retries=None, present=False):
         self.comments.write_text("\n".join(json.dumps(c) for c in comments))
         self.delay.write_text(delay)
         sid = new_hook_sid(self, "test-1250", ["*test-1250-*"])
@@ -735,6 +778,8 @@ class HookWiring(unittest.TestCase):
         self.probe.write_text(str(self.pending))
         if retries is not None:
             Path("/tmp/airuleset-question-quality-block-%s" % sid).write_text(retries)
+        if present:
+            Path("/tmp/claude-user-active-%s" % sid).write_text("")
         payload = {"last_assistant_message": msg, "session_id": sid,
                    "cwd": str(self.repo)}
         env = {**os.environ, "HOME": str(self.home),
@@ -745,6 +790,12 @@ class HookWiring(unittest.TestCase):
     def _log(self):
         p = self.home / ".claude" / "spec-trace-gate.log"
         return p.read_text() if p.exists() else ""
+
+    def _logged_at(self):
+        """The verdict line's hook-relative time (`t=+<s>s`)."""
+        m = re.search(r" t=\+([0-9]+\.[0-9]+)s$", self._log().strip())
+        self.assertTrue(m, self._log())
+        return float(m.group(1))
 
     def _read_cut_at(self):
         """The gh timeout the check gave its read, from the decision line (0.0
@@ -778,6 +829,8 @@ class HookWiring(unittest.TestCase):
         self.assertLess(took, 10)
         self.assertIn("#4242 verdict=unreadable mode=enforce", self._log())
         self.assertLessEqual(self._read_cut_at(), spec_question._BUDGET_S + 0.05)
+        self.assertLessEqual(self._logged_at(), spec_question._HOOK_TIMEOUT_S
+                             - spec_question._HOOK_TAIL_S + 0.75)
 
     def test_enforced_workaround_block_still_fires_with_a_slow_gh(self):
         msg = ("Správa klientovi k #4242:\n\n> Dobrý deň, zatiaľ to spravte ručne. "
@@ -855,6 +908,23 @@ class HookWiring(unittest.TestCase):
         self.assertIn("workaround", r.stderr.lower())
         log = self.home / ".claude" / "spec-trace-gate.log"
         self.assertFalse(_wait_for(log, "verdict=", secs=3.5), self._log())
+
+    def test_shape_checks_run_before_the_trace_read(self):
+        """The local shape checks never wait behind the gh read: a question
+        with no briefing is blocked for that, with no trace read at all."""
+        msg = ACCEPT_MSG.replace("**Otázka — projekt odoo-erp (Granč, klientsky Odoo "
+                                 "systém):** funkcia", "Funkcia")
+        self.assertNotEqual(ACCEPT_MSG, msg)
+        r = self._run(msg, [_c(TRACE_PASS, "2099-01-01T00:00:00Z")])
+        self.assertIn("briefing", self._block_reason(r))
+        self.assertFalse(self.seen.exists(), self.seen.exists() and self.seen.read_text())
+        self.assertEqual("", self._log())
+
+    def test_present_user_still_gets_the_trace_block(self):
+        """An untraced acceptance question is wrong whoever is at the terminal."""
+        r = self._run(ACCEPT_MSG, [_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")],
+                      present=True)
+        self.assertIn("#4242", self._block_reason(r))
 
     def test_pending_marker_covers_the_whole_question_gate(self):
         """Held from the hook's start, not only around the trace read: the
