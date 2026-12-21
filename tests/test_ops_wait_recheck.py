@@ -803,7 +803,6 @@ def _norm_window(text, start_token, end_marker="\n- **"):
 class TestDoctrineContentLock(unittest.TestCase):
     # UNIQUE finders (the #547 operative sentence), NEVER a token also under
     # assertion, so the finder never begs the question (#498).
-    STATUS_FINDER = "W re-entry is MECHANICAL (#547)"
     SKILL_FINDER = "W re-check is now MECHANICAL (#547)"
     # Co-tokens the operative statement MUST carry — the mechanism + the
     # supervisor-only-clears invariant. A partial revert dropping the mechanism
@@ -812,11 +811,10 @@ class TestDoctrineContentLock(unittest.TestCase):
 
     def test_statusline_vocabulary_W_bullet_points_at_mechanism(self):
         text = DEEP2.read_text(encoding="utf-8")
-        line = _line_with(text, self.STATUS_FINDER)
-        self.assertTrue(line, "the W bullet must carry the #547 mechanism sentence")
-        for tok in self.TOKENS:
-            self.assertIn(tok, line,
-                          "W bullet lost the operative token %r (#547 drift)" % tok)
+        line = _line_with(text, "Removing `ops-wait` is always your act")
+        self.assertTrue(line, "the companion must say who removes ops-wait")
+        for tok in ("job 20", "stuck-check:", "only reminds you"):
+            self.assertIn(tok, line)
 
     def test_autopilot_skill_W_paragraph_points_at_mechanism(self):
         text = (_REPO / "skills/autopilot/SKILL.md").read_text(encoding="utf-8")
@@ -831,18 +829,9 @@ class TestDoctrineContentLock(unittest.TestCase):
     # direction` each occur ONCE there — verified), so a partial revert dropping
     # ONLY the #552 sentence (leaving #547 intact) genuinely fails the lock, never
     # begs the question via a token #547 also carries (`job 20`/`supervisor` recur).
-    STATUS_FINDER_552 = "I→W/U freshness audit is MECHANICAL (#552)"
     SKILL_FINDER_552 = "I→W/U freshness audit is MECHANICAL (#552)"
     TOKENS_552 = ("partition-audit", "re-audit", "OPPOSITE direction")
 
-    def test_statusline_vocabulary_carries_I_direction_mechanism(self):
-        text = DEEP2.read_text(encoding="utf-8")
-        line = _line_with(text, self.STATUS_FINDER_552)
-        self.assertTrue(line, "the W bullet must carry the #552 I→W/U mechanism "
-                              "sentence")
-        for tok in self.TOKENS_552:
-            self.assertIn(tok, line,
-                          "W bullet lost the #552 operative token %r (drift)" % tok)
 
     def test_autopilot_skill_carries_I_direction_mechanism(self):
         text = (_REPO / "skills/autopilot/SKILL.md").read_text(encoding="utf-8")

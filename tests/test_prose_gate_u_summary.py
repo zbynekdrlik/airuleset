@@ -226,12 +226,11 @@ class USummaryDoctrine(TestCase):
         # (it is one physical line in the companion).
         u_line = next(
             (ln for ln in text.splitlines()
-             if "KROK-ZA-KROKOM" in ln), "")
+             if 'When the owner asks "U N?"' in ln), "")
         self.assertTrue(u_line, "could not locate the U bullet line")
-        self.assertIn("#606", u_line,
-                      "the U bullet must carry the #606 clause")
-        self.assertIn("KROK-ZA-KROKOM", u_line,
-                      "the U bullet must state step-by-step delivery")
+        self.assertIn("one at a time", u_line)
+        self.assertIn("the next after the answer", u_line)
+        self.assertIn("The `--waiting` table is for you", u_line)
 
     def test_autopilot_skill_527_bullet_carries_the_pointer(self):
         text = SKILL.read_text(encoding="utf-8")

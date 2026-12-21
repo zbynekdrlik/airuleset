@@ -39,11 +39,10 @@ def _norm_window(text, start_token, end_marker="\n- **"):
 class DoctrineContentLock(unittest.TestCase):
     def test_statusline_W_bullet_carries_753_mechanism(self):
         text = STATUS_DEEP2.read_text(encoding="utf-8")
-        line = _line_with(text, FINDER)
-        self.assertTrue(line, "the W bullet must carry the #753 citation sentence")
-        for tok in TOKENS:
-            self.assertIn(tok, line,
-                          "W bullet lost the #753 operative token %r" % tok)
+        line = _line_with(text, "It cites its source")
+        self.assertTrue(line, "the companion must require a cited source")
+        self.assertIn("(a version, `msg <id>`, `#N`)", line)
+        self.assertIn("either change the state or push", line)
 
     def test_autopilot_skill_carries_753_mechanism(self):
         text = SKILL.read_text(encoding="utf-8")

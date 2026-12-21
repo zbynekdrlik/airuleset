@@ -277,9 +277,7 @@ class TestDeep1Doctrine(TestCase):
     def test_deep1_names_the_quality_role_and_label(self):
         p = _ROOT / "skills" / "statusline-vocabulary-deep" / "DEEP-1.md"
         text = p.read_text(encoding="utf-8")
-        self.assertIn("gk-quality", text)
-        self.assertIn("quality", text)
-        self.assertIn("1074", text)
+        self.assertIn("label `gk-quality` → quality", text)
 
 
 # --------------------------------------------------------------------------- #

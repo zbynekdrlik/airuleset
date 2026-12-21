@@ -242,13 +242,7 @@ class OwnerActionExcludedFromDailyDigest(unittest.TestCase):
 # --------------------------------------------------------------------------- #
 # (d) DOCTRINE content-locks (#498/#578 shape)
 # --------------------------------------------------------------------------- #
-STATUS_U_FINDER = "Owner fyzická akcia = U, nikdy W (#601"
-STATUS_W_FINDER = "Owner-blocked ops-wait = CHYBNÉ zaradenie (#601"
 SKILL_FINDER = "Owner fyzická akcia = U, nikdy W (#601"
-
-# Tokens UNIQUE to the #601 clause on each surface (a partial revert drops them).
-U_TOKENS = ("needs-owner-action", "owner NIE JE tretia strana")
-W_TOKENS = ("needs-owner-action", "VÝHRADNE tretia strana")
 
 
 def _line_with(text, finder):
@@ -266,20 +260,19 @@ def _norm_window(text, start_token, end_marker="\n- **"):
 
 class OwnerActionDoctrineLock(unittest.TestCase):
     def test_status_U_bullet_carries_601_clause(self):
-        text = VOCAB_DEEP1.read_text(encoding="utf-8")  # #859 batch 3: moved to companion
-        line = _line_with(text, STATUS_U_FINDER)
-        self.assertTrue(line, "the STATUS U bullet must carry the #601 clause")
-        for tok in U_TOKENS:
-            self.assertTrue(tok in line,
-                            "STATUS U bullet lost the #601 token %r" % tok)
+        text = VOCAB_DEEP1.read_text(encoding="utf-8")
+        line = _line_with(text, "The owner is not a third party")
+        self.assertTrue(line, "the companion's U part must name the owner step")
+        for tok in ("physical step", "`needs-owner-action`", "`ops-wait`",
+                    "evidence"):
+            self.assertIn(tok, line)
 
     def test_status_W_bullet_carries_601_misshape_clause(self):
-        text = VOCAB_DEEP2.read_text(encoding="utf-8")  # #859 batch 3: moved to companion
-        line = _line_with(text, STATUS_W_FINDER)
-        self.assertTrue(line, "the STATUS W bullet must carry the #601 clause")
-        for tok in W_TOKENS:
-            self.assertTrue(tok in line,
-                            "STATUS W bullet lost the #601 token %r" % tok)
+        text = VOCAB_DEEP2.read_text(encoding="utf-8")
+        line = _line_with(text, "- Waiting for the owner")
+        self.assertTrue(line, "the W companion must send owner waits to U")
+        self.assertIn("`needs-owner-action`", line)
+        self.assertGreater(text.index(line), text.index("**What does not**"))
 
     def test_autopilot_skill_step1_carries_601_clause(self):
         text = SKILL.read_text(encoding="utf-8")
@@ -298,7 +291,8 @@ class OwnerActionDoctrineLock(unittest.TestCase):
             self.assertIn("owner", t)
             # the operative distinction: owner ≠ third party
             self.assertTrue("nie je tretia strana" in t or
-                            "NIE JE tretia strana".lower() in t,
+                            "the owner is not a third party" in t or
+                            "the third party is never the owner" in t,
                             "%s must state owner ≠ third party (#601)" % path.name)
 
 

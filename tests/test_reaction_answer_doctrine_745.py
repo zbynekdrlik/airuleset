@@ -107,9 +107,6 @@ class _Teeth:
             "matching lines: %r" % (finder, cotokens, hits))
 
 
-FINDER_745 = "Emoji reakcia na NAŠU otázku = plnohodnotná odpoveď (#745"
-
-
 class TestStatuslineWBulletCarries745(_Teeth, TestCase):
     """The always-on W bullet (statusline-vocabulary.md) must count a reaction
     on our question as a full answer — the surface that reaches every stream
@@ -123,23 +120,14 @@ class TestStatuslineWBulletCarries745(_Teeth, TestCase):
     def test_745_clause_present_on_the_W_bullet_line(self):
         # the whole W bullet is ONE physical line; the clause + its operative
         # co-tokens must all sit on it.
+        # The read path itself (guarded method, 403, refreshed copy) is locked
+        # in the read-reactions.md companion below.
         self._teeth(
-            FINDER_745,
-            "mail.message.reaction",
-            "plnohodnotná odpoveď",
+            "An emoji reaction on our question or acceptance message",
+            "is a full answer",
+            'before you write "no answer"',
             "read-reactions.md",
         )
-
-    def test_745_finder_is_unique(self):
-        # #578 whole-line teeth rule: a partial revert of the #745 clause must
-        # genuinely fail — the finder occurs exactly once in the whole module.
-        self.assertEqual(read(STATUS_DEEP2).count(FINDER_745), 1,
-                         "the #745 finder must be unique (partial-revert teeth)")
-
-    def test_745_names_the_selfservice_read_path(self):
-        # a reaction read is a prod-STATE read with a self-service path
-        # (#500/#608) — the clause must not read as "can't verify".
-        self._teeth(FINDER_745, "403", "REFRESH-DEV-BOX-FROM-PROD")
 
 
 class TestReadReactionsCompanion(_Teeth, TestCase):

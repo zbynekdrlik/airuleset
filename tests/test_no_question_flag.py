@@ -38,6 +38,7 @@ VOCAB = airuleset.REPO_DIR / "modules" / "core" / "statusline-vocabulary.md"
 # locks) moved to this companion.
 VOCAB_DEEP2 = (airuleset.REPO_DIR / "skills" / "statusline-vocabulary-deep"
                / "DEEP-2.md")
+VOCAB_DEEP1 = VOCAB_DEEP2.with_name("DEEP-1.md")
 
 
 def _labels(*names):
@@ -70,19 +71,18 @@ class DoctrineNamesAcceptanceSideBranches(unittest.TestCase):
     def test_vocab_names_both_side_branches(self):
         # #859 batch 3: moved to companion
         t = self._norm(VOCAB_DEEP2.read_text(encoding="utf-8")).lower()
-        self.assertTrue("fix-class" in t,
-                        "statusline-vocabulary.md must NAME the fix-class branch (#539)")
-        self.assertTrue("no-thread" in t or "no thread" in t,
-                        "statusline-vocabulary.md must name the no-thread close (#539)")
-        self.assertTrue("deferred" in t and "go-live" in t,
-                        "statusline-vocabulary.md must name the deferred-thread "
-                        "(go-live) branch (#539)")
+        i = t.index("an acceptance without a thread")
+        window = t[i:i + 400]
+        self.assertIn("a fix that the owner allowed to be closed without one",
+                      window)
+        self.assertIn("go-live", window)
+        self.assertIn("`ops-wait` with the evidence", window)
 
     def test_doctrine_ties_side_branches_to_ops_wait_evidence(self):
         # The mechanism the doctrine prescribes: supervisor-set ops-wait WITH
         # evidence = W even before any thread is sent. Assert the tie in each
         # file (never auto-labelled — the supervisor sets AND clears it).
-        for f in (SKILL, VOCAB_DEEP2):  # #859 batch 3: moved to companion
+        for f in (SKILL,):  # the companion is checked in the test above
             t = self._norm(f.read_text(encoding="utf-8")).lower()
             i = t.find("fix-class")
             self.assertGreaterEqual(i, 0)
@@ -572,12 +572,10 @@ class DoctrineNamesQueuedAcceptanceBranch(unittest.TestCase):
                       '"otázky na mňa?" answered by #606 step-by-step (#622)')
 
     def test_vocab_names_queued_branch(self):
-        t = self._norm(VOCAB_DEEP2)  # #859 batch 3: moved to companion
-        i = t.find("queued = u (#622")
-        self.assertGreaterEqual(i, 0,
-                                "statusline-vocabulary.md must name the #622 "
-                                "QUEUED = U acceptance branch")
-        self.assertIn("acceptance", t[i:i + 400])
+        t = self._norm(VOCAB_DEEP1)
+        u = t[t.index("#### `u`"):t.index("#### `gk`")]
+        self.assertIn("`queued` (the draft is ready and waits its turn)", u)
+        self.assertIn("`acceptance` (the draft was shown to the owner)", u)
 
 
 if __name__ == "__main__":

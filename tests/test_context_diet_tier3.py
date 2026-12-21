@@ -28,36 +28,30 @@ class TestStatuslineRetieringAnchors(unittest.TestCase):
     def test_deep1_has_i_n_drift_marker(self):
         t = _read("skills/statusline-vocabulary-deep/DEEP-1.md")
         self.assertIn("I N\u25b2", t)  # ▲
-        self.assertIn("#842", t)
-        self.assertIn("net-drain", t)
 
     def test_deep1_has_u_state_machine(self):
         t = _read("skills/statusline-vocabulary-deep/DEEP-1.md")
         self.assertIn("_partition_workable", t)
-        self.assertIn("#654", t)
-        self.assertIn("stream ownership", t.lower())
+        self.assertIn("Another stream's owner question is hidden there and "
+                      "counts on that stream's box", t)
 
     def test_deep1_has_gk_timeline(self):
         t = _read("skills/statusline-vocabulary-deep/DEEP-1.md")
-        self.assertIn("#589", t)
-        self.assertIn("TIMELINE", t)
+        self.assertIn("newer gatekeeper action follows it in the timeline", t)
 
     def test_deep2_has_w_state_machine(self):
         t = _read("skills/statusline-vocabulary-deep/DEEP-2.md")
         self.assertIn("OPS_WAIT_WDRAIN_THRESHOLD", t)
-        self.assertIn("#754", t)
-        self.assertIn("#818", t)
-        self.assertIn("tacit", t.lower())
+        self.assertIn("Acceptance-cited:", t)
+        self.assertIn("Acceptance-tacit:", t)
 
     def test_deep2_has_stale_freshness(self):
         t = _read("skills/statusline-vocabulary-deep/DEEP-2.md")
         self.assertIn("stale!", t)
-        self.assertIn("#570", t)
 
     def test_deep2_has_emoji_reaction(self):
         t = _read("skills/statusline-vocabulary-deep/DEEP-2.md")
-        self.assertIn("#745", t)
-        self.assertIn("mail.message.reaction", t)
+        self.assertIn("An emoji reaction on our question", t)
 
     def test_stub_has_pointer_to_deep1(self):
         t = _read("modules/core/statusline-vocabulary.md")

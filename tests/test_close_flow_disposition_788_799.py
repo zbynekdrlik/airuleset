@@ -130,20 +130,17 @@ class TestStatuslineTacitTerminal(unittest.TestCase):
     def test_W_bullet_names_tacit_terminal(self):
         # #859 batch 3: moved to companion
         text = STATUS_DEEP2.read_text(encoding="utf-8")
-        line = _line_with(
-            text, "Tacit terminál — W-push NIE JE donekonečna (#799")
+        line = _line_with(text, "**Delivered and silent: tacit acceptance.**")
         self.assertTrue(line, "the tacit-terminal clause must be a single line")
-        for tok in ("Tacit terminál", "#799", "Acceptance-tacit:",
-                    "N=3 pracovné dni", "tacitným uzavretím",
-                    "NIE JE donekonečna"):
+        for tok in ("one reminder", "3 working days", "`Acceptance-tacit:`",
+                    "closing note", "No second reminder"):
             self.assertIn(tok, line,
                           "W bullet lost tacit-terminal token %r" % tok)
 
     def test_points_at_handover_compose_for_mechanics(self):
         # #859 batch 3: moved to companion
         text = STATUS_DEEP2.read_text(encoding="utf-8")
-        line = _line_with(
-            text, "Tacit terminál — W-push NIE JE donekonečna (#799")
+        line = _line_with(text, "**Delivered and silent: tacit acceptance.**")
         self.assertIn("skills/odoo-client-messaging/handover-compose.md", line)
 
 
