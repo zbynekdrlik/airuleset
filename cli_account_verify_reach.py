@@ -62,7 +62,10 @@ def check_peer_issues(account, s):
     return True, "issues write proven on %d linked repos" % len(repos)
 
 
-def check_fleet_call(s, home):
+def check_fleet_call(spec, s, home):
+    import cli_remoteos_call
+    if spec.get("host") not in cli_remoteos_call.target_hosts():
+        return True, "n/a (no fleet work on this box)"
     sec = s.get("fleetcall") or {}
 
     def one(key):
@@ -70,7 +73,8 @@ def check_fleet_call(s, home):
     which = one("which")
     if not which:
         return False, "remoteos-call is not installed on the box (cli_remoteos_call.py apply, #1500)"
-    if which.startswith(home.rstrip("/") + "/"):
+    own = spec.get("repo") == cli_remoteos_call.REPO_URL.partition("github.com/")[2]
+    if which.startswith(home.rstrip("/") + "/") and not own:   # remoteos-mcp builds the command
         return False, "%s is a copy in the home; the box has one shared install (#1500)" % which
     if one("config") != "yes":
         return True, "%s; no MCP config in the project" % one("version")

@@ -798,7 +798,7 @@ def evaluate(account, spec, sections, *, gh_rc, no_transfer=False,
         "host-grants": _check_host_grants(spec, s),
         "userns": _check_userns(spec, s),
         "peer-issues": reach.check_peer_issues(account, s),
-        "fleet-call": reach.check_fleet_call(s, home.home),
+        "fleet-call": reach.check_fleet_call(spec, s, home.home),
         "old-checkout": old_checkout,
     }
     return [(name,) + tuple(results[name]) for name in CHECKS]
