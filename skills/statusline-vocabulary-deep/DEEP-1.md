@@ -37,4 +37,5 @@ One classifier (`cli_ticket_state.classify`, behind `_partition_workable`) puts 
 
 - The count holds from the hand-off to the return: `ready-for-review` or `needs-gatekeeper`, then `gk-processing`, which the gatekeeper sets at pickup. Without a label (a fork's own label change often fails with 403) a `READY-FOR-REVIEW:` comment counts, until a newer gatekeeper action follows it in the timeline: the queue label removed or the ticket closed.
 - After the deploy the gatekeeper replaces its labels with `verify-on-copy` and comments the deployed version and the `REFRESH-DEV-BOX-FROM-PROD: <stream>` to run. That is the stream's `I`: refresh the copy, check the change there and post `Verified-on-copy: refresh <id> at <ISO-UTC> — <what was checked>`. Only then can the ticket close or go to acceptance. After 24 hours without that comment the Stop hook blocks the session's turn.
+- Exception: on odoo-erp the stream that delivered the ticket closes it itself after its own check (`pr-merge-policy`).
 - `python3 ~/devel/airuleset/airuleset.py labels --ensure` creates these labels in a repo.

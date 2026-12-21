@@ -29,7 +29,7 @@ Ops-wait-target: <event> by <YYYY-MM-DD>
 - An emoji reaction on our question or acceptance message is a full answer. Check it before you write "no answer" or remind anyone (`skills/odoo-client-messaging/read-reactions.md`).
 - A client who has been silent for 24 working hours (weekends do not count) gets one concrete reminder in the thread.
 - **A release or deploy** is over when the new version is live on PROD: the deploy jobs are green and the version was read from the target, not when the whole run ends. Check release-parked tickets in every working cycle, at least hourly.
-- Removing `ops-wait` is always your act, with the evidence in a comment. The watchdog only reminds you.
+- Removing `ops-wait` is always your act, with the evidence in a comment. The watchdog (job 20, prompts that start with `stuck-check:`) only reminds you.
 
 **Delivered and silent: tacit acceptance.** After a delivered and checked change the client gets one reminder. Write `Acceptance-reminder: msg <id>` on its own line in a ticket comment; that starts the window. No message and no reaction for 3 working days: close with `Acceptance-tacit:` and a closing note, which is the last message in the thread (`skills/odoo-client-messaging/handover-compose.md`). No second reminder.
 
