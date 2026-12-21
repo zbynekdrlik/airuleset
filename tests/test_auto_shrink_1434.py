@@ -388,6 +388,10 @@ class Pane(_Job):
         self.tmux.in_mode = "1"
         self.assertEqual(self.decision(), "skip:in-mode")
 
+    def test_an_unreadable_mode_counts_as_copy_mode(self):
+        self.tmux.in_mode = ""
+        self.assertEqual(self.decision(), "skip:in-mode")
+
     def test_a_typed_draft(self):
         self.tmux.capture = box("half a thought")
         self.assertEqual(self.decision(), "skip:draft")
