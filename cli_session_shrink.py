@@ -235,7 +235,18 @@ def live_reason(path, home=None, proc_dir="/proc", now=None, min_idle_min=DEFAUL
     return ""
 
 
-def check(path, home=None, euid=None, min_idle_min=DEFAULT_MIN_IDLE_MIN, proc_dir="/proc"):
+def goal_active(path):
+    """#1434: True when the newest `/goal` marker (the canonical
+    `goal_scan.seed_goal_marker`, a `goal_status met:false` included) is active.
+    The native compactor drops every goal row (measured on 2.1.353), and Claude
+    Code restores a goal on resume only from them."""
+    from watchdog.goal_scan import seed_goal_marker
+    mark = seed_goal_marker(path)[1]
+    return isinstance(mark, dict) and mark.get("state") == "set"
+
+
+def check(path, home=None, euid=None, min_idle_min=DEFAULT_MIN_IDLE_MIN, proc_dir="/proc",
+          drop_goal=False):
     """Refuse an unsafe target; returns ``(stat, cwd)``."""
     if os.path.islink(path):
         raise Refused("%s: a symlink, never followed" % path)
@@ -250,6 +261,10 @@ def check(path, home=None, euid=None, min_idle_min=DEFAULT_MIN_IDLE_MIN, proc_di
     if failed:
         raise Refused("%s: an earlier failed backup %s exists; look at it (it is the clean "
                       "copy) and move it away before another run" % (path, failed[0]))
+    if not drop_goal and goal_active(path):
+        raise Refused("%s: its newest /goal record is ACTIVE; Claude Code's compactor keeps no "
+                      "goal record, so the shrunk session would resume with no goal — end or "
+                      "clear the goal first, or pass --drop-goal" % path)
     why = live_reason(path, home=home, proc_dir=proc_dir, min_idle_min=min_idle_min)
     if why:
         raise Refused("%s: in live use: %s" % (path, why))
@@ -316,9 +331,11 @@ def native_compact(path, cwd, claude_bin="claude", env=None, timeout=NATIVE_TIME
 
 
 def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
-           min_idle_min=DEFAULT_MIN_IDLE_MIN, min_bytes=DEFAULT_MIN_MIB * MIB, proc_dir="/proc"):
+           min_idle_min=DEFAULT_MIN_IDLE_MIN, min_bytes=DEFAULT_MIN_MIB * MIB, proc_dir="/proc",
+           drop_goal=False):
     """Run the native compactor on one idle session. Returns a result dict."""
-    st, cwd = check(path, home=home, euid=euid, min_idle_min=min_idle_min, proc_dir=proc_dir)
+    st, cwd = check(path, home=home, euid=euid, min_idle_min=min_idle_min, proc_dir=proc_dir,
+                    drop_goal=drop_goal)
     res = {"path": path, "before": st.st_size, "after": st.st_size, "cwd": cwd,
            "backup": None, "action": "skip"}
     if st.st_size < min_bytes:
@@ -548,14 +565,16 @@ def _run(a):
         try:
             if a.apply and not a.dry_run:
                 r = shrink(path, home=home, claude_bin=a.claude_bin,
-                           min_idle_min=a.min_idle_min, min_bytes=min_bytes)
+                           min_idle_min=a.min_idle_min, min_bytes=min_bytes,
+                           drop_goal=a.drop_goal)
                 if r["action"] == "skip":
                     print("%s: untouched (%s)" % (path, r["reason"]))
                 else:
                     print("%s: shrunk %d -> %d bytes by Claude Code's compactor; backup %s"
                           % (path, r["before"], r["after"], r["backup"]))
             else:
-                st, cwd = check(path, home=home, min_idle_min=a.min_idle_min)
+                st, cwd = check(path, home=home, min_idle_min=a.min_idle_min,
+                                drop_goal=a.drop_goal)
                 if st.st_size < min_bytes:
                     print("%s: untouched (%d bytes, under the %d-byte floor)"
                           % (path, st.st_size, min_bytes))
@@ -588,6 +607,8 @@ def _add_options(p):
     p.add_argument("--min-mib", dest="min_mib", type=_min_mib, default=DEFAULT_MIN_MIB,
                    help="size floor in MiB (default %d, never below %d)"
                    % (DEFAULT_MIN_MIB, NATIVE_MIN_BYTES // MIB))
+    p.add_argument("--drop-goal", dest="drop_goal", action="store_true",
+                   help="shrink even when the session's /goal is active (the goal is lost)")
     p.add_argument("--claude-bin", dest="claude_bin", default="claude", help=argparse.SUPPRESS)
 
 

@@ -362,33 +362,32 @@ def keys(pane_id, *keystrokes, kind, nudge=None, user_authored=False, run=None,
     return True
 
 
-def relaunch_pane(pane_id, run=None, launcher="claude-continue"):
-    """#1075 CREDENTIAL-DEAD recovery primitive: KILL the pane's current
-    foreground process (a claude session stuck on a REVOKED OAuth token it can
-    never re-read) and respawn the managed launcher in the SAME pane —
-    `tmux respawn-pane -k -t <pane> <launcher>`. Returns True iff the respawn
-    command was issued without raising.
+def managed_launcher(mode="default"):
+    """#1434: the managed launcher command `cli_claude_scripts` installs, shell-
+    quoted and resolved at call time (a test HOME works)."""
+    import shlex
+    script = os.path.join(os.path.expanduser("~"), ".claude", "airuleset-claude-launch.sh")
+    return "%s %s" % (shlex.quote(script), mode)
 
-    Distinct from `keys`, which sends into a LIVE Claude Code input box (a
-    `continue` nudge) — a stuck process would just 401 the nudge, which is the
-    whole miva1 bug; here the process is still RUNNING and occupying the pane,
-    so nothing can be typed; `respawn-pane -k` replaces it. A pane already at a
-    bare shell is a session the owner stopped and is never respawned.
 
-    `respawn-pane` is a tmux MANAGEMENT command, not a CC keystroke, so it is
-    outside the `keys` per-kind kill-switch gate — it is a `resume`-class RECOVERY
-    action, which #1023 keeps ALWAYS-ON precisely for a login/limit death like
-    this (a nudges-OFF box must still come back from a dead credential). The
-    CALLER owns every safety gate (the recent-human veto + the bare-shell /
-    stopped-session check + a once-per-episode latch). The send is
-    `delivered_unconfirmed`: the STRUCTURAL confirmation is the NEXT
-    sweep (the session comes back live → its 401 episode clears). Never raises."""
+def relaunch_pane(pane_id, run=None, launcher=None, cwd=None):
+    """#1075 recovery primitive: `tmux respawn-pane -k -t <pane> [-c <cwd>]
+    <launcher>` KILLS the pane's foreground process (a claude stuck on a REVOKED
+    OAuth token never re-reads it, so a typed `continue` would only 401 again)
+    and starts `launcher` in the SAME pane — by default the managed launcher
+    (#1434: never the uninstalled `claude-continue`), in `cwd` when given (the
+    Job 57 restart). A tmux MANAGEMENT command, outside the `keys` kill switch
+    (a `resume`-class recovery #1023 keeps on). The CALLER owns every gate but
+    the owner-stop latch (#1257); the next sweep is the confirmation. True iff
+    the respawn was issued. Never raises."""
     from watchdog import owner_stop
     run = run or watchdog._default_run
-    if not pane_id or not launcher or owner_stop.pane_latch(pane_id):   # #1257
+    if not pane_id or owner_stop.pane_latch(pane_id):   # #1257
         return False
+    where = ["-c", str(cwd)] if cwd else []
     try:
-        run(["tmux", "respawn-pane", "-k", "-t", str(pane_id), launcher])
+        run(["tmux", "respawn-pane", "-k", "-t", str(pane_id)] + where
+            + [launcher or managed_launcher()])
         return True
     except Exception:
         return False
