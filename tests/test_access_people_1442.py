@@ -9,6 +9,7 @@ that no address reaches stdout/stderr. No real Cloudflare call is possible:
 the transport is a fake, and the real HTTP layer and sockets raise.
 """
 import copy
+import http.client
 import io
 import json
 import re
@@ -70,7 +71,8 @@ class FakeAccess:
 
     def __init__(self, apps, readback=None, put_status=200, put_message="bad",
                  list_status=200, list_message="denied", get_statuses=(),
-                 listing_omits=(), put_raises_for=None):
+                 listing_omits=(), put_raises_for=None, fresh=None,
+                 get_raises=None, list_raises=None, list_body=None):
         self.apps = copy.deepcopy(apps)
         self.writes = []
         self.reads = []
@@ -82,6 +84,10 @@ class FakeAccess:
         self.get_statuses = list(get_statuses)    # consumed per policy GET
         self.listing_omits = listing_omits  # policy keys the app listing leaves out
         self.put_raises_for = put_raises_for
+        self.fresh = fresh                  # applied to a GET before the PUT only
+        self.get_raises = get_raises        # {app_id: exception} on a policy GET
+        self.list_raises = list_raises
+        self.list_body = list_body
         self.written = set()
 
     def _policy(self, app_id, pid):
@@ -98,9 +104,11 @@ class FakeAccess:
 
     def __call__(self, method, path, body):
         if method == "GET" and path.endswith("/access/apps?per_page=1000"):
+            if self.list_raises is not None:
+                raise self.list_raises
             if self.list_status != 200:
-                return self.list_status, {"success": False,
-                                          "errors": [{"message": self.list_message}]}
+                return self.list_status, (self.list_body or {
+                    "success": False, "errors": [{"message": self.list_message}]})
             return 200, {"success": True, "result": self._listing(),
                          "result_info": {"total_count": len(self.apps)}}
         m = re.search(r"/access/apps/([^/]+)/policies/([^/?]+)$", path)
@@ -118,6 +126,8 @@ class FakeAccess:
             return 200, {"success": True, "result": copy.deepcopy(pol)}
         if m and method == "GET":
             self.reads.append(path)
+            if (self.get_raises or {}).get(m.group(1)) is not None:
+                raise self.get_raises[m.group(1)]
             status = self.get_statuses.pop(0) if self.get_statuses else 200
             if status != 200:
                 return status, {"success": False,
@@ -125,6 +135,8 @@ class FakeAccess:
             got = copy.deepcopy(self._policy(m.group(1), m.group(2)))
             if self.readback is not None and path in self.written:
                 got = self.readback(got)
+            if self.fresh is not None and path not in self.written:
+                got = self.fresh(got)
             return 200, {"success": True, "result": got}
         raise AssertionError("unexpected route %s %s" % (method, path))
 
@@ -372,6 +384,7 @@ class TestSync(_NoNetwork):
         self.assertEqual(rc, 1)
         self.assertEqual(len(fake.writes), 2)
         self.assertIn("URLError", log)
+        self.assertIn("may have landed", log)
         prba = next(a for a in fake.apps if a["domain"] == BA)
         self.assertEqual(prba["policies"][0]["include"], _emails(PAIR + [HELPER]))
 
@@ -384,6 +397,70 @@ class TestSync(_NoNetwork):
         got = pa._safe_err(body)
         self.assertNotIn(AT, got)
         self.assertNotIn("read", got)
+
+    def test_policy_name_never_prints_an_address(self):
+        rc, _fake, log = self._sync([_app(SNV, _allow("p", PAIR, name="allow " + READER))],
+                                    {SNV: (READER,)}, dry_run=True)
+        self.assertEqual(rc, 0, log)
+
+    def test_fresh_read_that_is_no_longer_an_allow_policy_writes_nothing(self):
+        for change in ({"decision": "bypass"}, {"reusable": True}):
+            with self.subTest(change=change):
+                rc, fake, log = self._sync([_app(SNV, _allow("p", PAIR))],
+                                           {SNV: (READER,)},
+                                           fresh=lambda pol, c=change: dict(pol, **c))
+                self.assertEqual((rc, fake.writes), (1, []))
+                self.assertIn("changed since the listing", log)
+
+    def test_payload_include_comes_from_the_fresh_read(self):
+        def add_token(pol):
+            pol["include"] = [SERVICE_TOKEN] + pol["include"]
+            return pol
+        rc, fake, log = self._sync([_app(SNV, _allow("p", PAIR))], {SNV: (READER,)},
+                                   fresh=add_token)
+        self.assertEqual(rc, 0, log)
+        (_m, _p, body), = fake.writes
+        self.assertEqual(body["include"], [SERVICE_TOKEN] + _emails(PAIR + [READER]))
+
+    def test_listing_transport_failure_writes_nothing(self):
+        rc, fake, log = self._sync([_app(SNV, _allow("p", PAIR))], {SNV: ()},
+                                   list_raises=OSError("network down"))
+        self.assertEqual((rc, fake.writes), (1, []))
+        self.assertIn("OSError", log)
+
+    def test_listing_error_without_errors_list_keeps_no_address_head(self):
+        body = {"detail": "x" * 182 + " readerlongname" + AT + "example.org"}
+        self.assertEqual(str(body).index("reader"), 195)
+        rc, fake, log = self._sync([_app(SNV, _allow("p", PAIR))], {SNV: ()},
+                                   list_status=500, list_body=body)
+        self.assertEqual((rc, fake.writes), (1, []))
+        self.assertNotIn("read", log.split("HTTP 500")[-1])
+
+    def test_truncated_response_stops_only_that_host(self):
+        apps = [_app(SNV, _allow("p-snv", PAIR)), _app(BA, _allow("p-ba", PAIR))]
+        rc, fake, log = self._sync(
+            apps, {SNV: (READER,), BA: (HELPER,)},
+            get_raises={"app-prba": http.client.IncompleteRead(b"")})
+        self.assertEqual(rc, 1)
+        self.assertIn("IncompleteRead", log)
+        self.assertTrue(fake.writes[0][1].endswith("/policies/p-snv"))
+
+    def test_failed_fresh_read_in_a_dry_run_says_nothing_was_written(self):
+        rc, fake, log = self._sync([_app(SNV, _allow("p", PAIR))], {SNV: (READER,)},
+                                   dry_run=True,
+                                   get_raises={"app-prsnv": OSError("reset")})
+        self.assertEqual((rc, fake.writes), (1, []))
+        self.assertIn("nothing written", log)
+        self.assertNotIn("may have landed", log)
+
+    def test_default_filled_in_on_write_is_not_a_mismatch(self):
+        def fill(pol):
+            pol["connection_rules"] = {}
+            return pol
+        rc, _fake, log = self._sync(
+            [_app(SNV, _allow("p", PAIR, connection_rules=None))], {SNV: (READER,)},
+            readback=fill)
+        self.assertEqual(rc, 0, log)
 
 
 class TestConfig(_NoNetwork):
