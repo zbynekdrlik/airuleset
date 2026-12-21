@@ -781,12 +781,12 @@ class HookWiring(unittest.TestCase):
                "Sedí to?\n> ZbynekAI 3\n\n**Otázka — projekt odoo-erp (Granč):** "
                "poslať túto správu klientovi?\n\n- Poslať\n- Upraviť\n\n"
                "❓ NEEDS YOU: môžem poslať klientovi túto správu k #4242?")
-        t0 = time.monotonic()
         r = self._run(msg, [_c(TRACE_PASS, "2099-01-01T00:00:00Z")], delay="2")
-        took = time.monotonic() - t0
         self.assertEqual(2, r.returncode, (r.stdout, r.stderr))
         self.assertIn("workaround", r.stderr.lower() + r.stdout.lower())
-        self.assertLess(took, 4.0)
+        # The slow trace read adds no latency to the #1027 block: it never runs.
+        self.assertFalse(self.seen.exists(), self.seen.exists() and self.seen.read_text())
+        self.assertEqual("", self._log())
 
     # --- the 21.12.2026 ENFORCE flip: the check runs synchronously and blocks.
     def _block_reason(self, r):

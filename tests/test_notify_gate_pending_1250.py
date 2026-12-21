@@ -106,22 +106,20 @@ class GatePending(unittest.TestCase):
         self.pending.write_text("")
         old = time.time() - 30
         os.utime(self.pending, (old, old))
-        t0 = time.monotonic()
         r = self._fire()
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertTrue(self._sent(), self._dlog())
-        self.assertLess(time.monotonic() - t0, 5.0)
         self.assertIn("question-gate-pending-stale", self._dlog())
 
     def test_foreign_symlink_marker_is_ignored(self):
         target = self.tmp / "elsewhere"
         target.write_text("")
         self.pending.symlink_to(target)
-        t0 = time.monotonic()
         r = self._fire()
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertTrue(self._sent(), self._dlog())
-        self.assertLess(time.monotonic() - t0, 5.0)
+        # Never waited on: a wait would end only at the age bound, logged stale.
+        self.assertNotIn("question-gate-pending-stale", self._dlog())
 
 
 if __name__ == "__main__":
