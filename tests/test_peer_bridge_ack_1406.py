@@ -70,6 +70,22 @@ class _Bridge(_Env):
         return home, seen
 
 
+class TestTwoFarEnds(_Bridge):
+    """#1501: airuleset has a far end on dev1 and on subdev. The answer about a
+    project comes from the box where it is linked, never from the other one."""
+
+    def test_the_reason_comes_from_the_box_of_the_link(self):
+        asked = []
+        spec = dict(SPEC, hosts=dict(SPEC["hosts"], zz=SPEC["hosts"][HOST]))
+        home = ph.BridgeHome("home", spec, self.home, True, log=_Recorder())
+        home._call = lambda host, req: asked.append(host) or (
+            (False, "no live session") if host == HOST else (False, "not linked"))
+        self.assertEqual(home.send("alpha", "x"), (False, "no live session"))
+        self.assertEqual(asked, [HOST])
+        self.assertEqual(home.send("stranger", "x")[0], False)     # no link: every box is asked
+        self.assertEqual(asked[1:], sorted([HOST, "zz"]))
+
+
 class TestDeliveryAck(_Bridge):
     def test_a_home_refusal_reaches_the_sender(self):
         self.drop_home_link()

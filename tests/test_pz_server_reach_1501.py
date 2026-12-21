@@ -14,11 +14,13 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 
 import cli_account_bootstrap as bootstrap  # noqa: E402
 import cli_account_verify as verify  # noqa: E402
 import cli_peer_channel as cpc  # noqa: E402
 import cli_project_gh_shim as shim  # noqa: E402
+from test_accounts_verify_1201 import _Base  # noqa: E402
 
 ACCT = "pz-server"
 SUBDEV_IP = "100.118.174.27"
@@ -48,6 +50,14 @@ class TestPeerReposAcrossHosts(unittest.TestCase):
     def test_a_bridged_project_gives_its_repo(self):
         # not airuleset ("sot": no registry row), not a no-git project, not a stream
         self.assertEqual(cpc.peer_repos("a", LINKS, REGISTRY), [OWNER + "far"])
+
+    def test_only_the_row_on_the_declared_home_counts(self):
+        # review: a same-named row on a third box must neither grant nor hide the repo
+        other = {"name": "far", "host": "three", "account": "x", "path": "/x", "overrides": ["no-git"]}
+        for reg in (REGISTRY + [other], [other] + REGISTRY):
+            self.assertEqual(cpc.peer_repos("a", LINKS, reg), [OWNER + "far"])
+        stray = [{"name": "sot", "host": "three", "account": "x", "path": "/x"}]
+        self.assertEqual(cpc.peer_repos("a", LINKS, REGISTRY + stray), [OWNER + "far"])
 
     def test_the_bridged_project_gets_the_far_side_repos(self):
         self.assertEqual(cpc.peer_repos("far", LINKS, REGISTRY), [OWNER + "a", OWNER + "b"])
@@ -110,7 +120,7 @@ class TestSubdevBridges(unittest.TestCase):
 
 class TestShimSaysWhatTheAccountCanDo(unittest.TestCase):
 
-    def run_shim(self, tokens, *argv):
+    def run_shim(self, tokens, *argv, expired=(), links=()):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             real = home / ".local" / "bin" / "gh-upstream"
@@ -121,8 +131,11 @@ class TestShimSaysWhatTheAccountCanDo(unittest.TestCase):
             tokdir.mkdir(parents=True)
             for name in tokens:
                 (tokdir / name).write_text("t\n")
-                (tokdir / (name + ".expires")).write_text("2099-01-01T00:00:00Z\n")
+                (tokdir / (name + ".expires")).write_text(
+                    "%d-01-01T00:00:00Z\n" % (2020 if name in expired else 2099))
                 (tokdir / (name + ".app")).write_text("app\n")
+            for name, target in links:
+                (tokdir / name).symlink_to(target)
             path = home / "shim"
             path.write_text(shim._SHIM)
             path.chmod(path.stat().st_mode | stat.S_IXUSR)
@@ -140,6 +153,19 @@ class TestShimSaysWhatTheAccountCanDo(unittest.TestCase):
 
     def test_an_account_with_no_token_at_all_still_names_the_mint(self):
         r = self.run_shim([], "issue", "list")
+        self.assertIn("project-gh-token mint", r.stderr)
+
+    def test_expired_tokens_are_never_offered_and_name_the_mint(self):
+        both = ["zbynekdrlik__airuleset", "zbynekdrlik__devbridge"]
+        r = self.run_shim(both, "issue", "create", "-R", "zbynekdrlik/devbridge", expired=both)
+        self.assertIn("project-gh-token mint", r.stderr)
+        self.assertNotIn("name one", r.stderr)
+        r = self.run_shim(both, "issue", "list", expired=both[1:])
+        self.assertIn("on: zbynekdrlik/airuleset (", r.stderr)
+
+    def test_a_repo_account_that_lost_its_token_still_reads_the_mint(self):
+        r = self.run_shim(["zbynekdrlik__airuleset"], "issue", "list",
+                          links=[("primary", "zbynekdrlik__gone")])
         self.assertIn("project-gh-token mint", r.stderr)
 
     def test_a_routed_call_prints_nothing(self):
@@ -180,7 +206,7 @@ class TestVerifyProvesTheReach(unittest.TestCase):
 
     def call(self, spec=None, **section):
         base = {"which": ["/usr/local/bin/remoteos-call"], "version": ["remoteos-call, version 1"],
-                "config": ["yes"], "rc": ["0"], "machines": ["3"]}
+                "config": ["yes"], "servers": ["fleet"], "rc": ["0"], "machines": ["3"]}
         base.update(section)
         return self.reach.check_fleet_call(spec or {"host": "dev1"}, {"fleetcall": base}, "/home/acct")
 
@@ -211,9 +237,28 @@ class TestVerifyProvesTheReach(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("Unauthorized", why)
 
-    def test_no_mcp_config_needs_only_the_command(self):
-        ok, why = self.call(config=["no"], rc=["none"], machines=["0"])
+    def test_no_mcp_config_needs_only_a_command_that_starts(self):
+        ok, why = self.call(config=["no"], rc=[], machines=[])
         self.assertTrue(ok, why)
+        self.assertFalse(self.call(config=["no"], version=[""])[0], "a broken install")
+
+    def test_a_declared_config_that_is_gone_fails(self):
+        spec = {"host": "dev1", "remote_writers": [{"path": "~/.claude/mcp-configs/x.mcp.json"}]}
+        ok, why = self.call(spec, config=["no"], rc=[], machines=[])
+        self.assertFalse(ok)
+        self.assertIn("MCP config", why)
+
+    def test_an_answer_without_a_gateway_call_is_no_proof(self):
+        # `--list` with a direct entry prints the names in the file and asks nobody
+        self.assertFalse(self.call(servers=["fleet win-a"])[0])
+        self.assertTrue(self.call({"host": "dev1", "repo": OWNER + "remoteos-mcp"},
+                                  servers=["fleet win-a"])[0])
+        self.assertFalse(self.call(machines=["0"])[0], "a gateway that offers no machine")
+
+    def test_a_config_without_the_fleet_says_so(self):
+        ok, why = self.call(servers=["companion-pp companion-snv"], machines=["0"])
+        self.assertTrue(ok, why)
+        self.assertIn("no fleet", why)
 
     def test_the_probe_did_not_run(self):
         self.assertFalse(self.reach.check_fleet_call({"host": "dev1"}, {}, "/home/acct")[0])
@@ -232,12 +277,12 @@ class TestVerifyProvesTheReach(unittest.TestCase):
             home = Path(tmp)
             (home / "bin").mkdir()
             (home / "proj").mkdir()
-            (home / "proj" / ".mcp.json").write_text("{}")
+            (home / "proj" / ".mcp.json").write_text('{"mcpServers": {"fleet": {}, "other": {}}}')
             for name, body in (
                     ("gh", 'case "$*" in *repos/o/good/issues*) echo "gh: Validation Failed (HTTP 422)" >&2 ;; '
                            '*) echo "To get started with GitHub CLI, please run: gh auth login" >&2 ;; esac; exit 1'),
                     ("remoteos-call", 'if [ "$1" = --version ]; then echo "remoteos-call, version 9"; '
-                                      'else [ -r .mcp.json ] && printf "a\\nb\\n"; fi')):
+                                      'else echo "a warning" >&2; [ -r .mcp.json ] && printf "a\\nb\\n"; fi')):
                 p = home / "bin" / name
                 p.write_text("#!/bin/bash\n%s\n" % body)
                 p.chmod(0o755)
@@ -248,7 +293,22 @@ class TestVerifyProvesTheReach(unittest.TestCase):
         self.assertEqual(s["peerissues"]["status"], ["o/good 422", "o/bad "])
         self.assertEqual(s["fleetcall"]["machines"], ["2"])
         self.assertEqual(s["fleetcall"]["rc"], ["0"])
+        self.assertEqual(s["fleetcall"]["servers"], ["fleet other"])
         self.assertIn("end", s)
+
+
+class TestTheGateFailsWithTheChecks(_Base):
+    """Through ``verify_account``: a check that ``evaluate`` ignores proves nothing."""
+
+    def test_a_refused_issue_write_fails_the_account(self):
+        self.w.knobs["ISSUES_HTTP"] = "403"
+        self.assertEqual(self.verify(), 1)
+        self.assertIn("FAIL", self.line("peer-issues"))
+
+    def test_a_missing_command_fails_the_account(self):
+        (self.w.sysbin / "remoteos-call").unlink()
+        self.assertEqual(self.verify(), 1)
+        self.assertIn("FAIL", self.line("fleet-call"))
 
 
 if __name__ == "__main__":

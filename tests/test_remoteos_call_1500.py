@@ -28,9 +28,12 @@ mkdir -p "$3/bin"
 cat > "$3/bin/pip" <<'PIP'
 #!/bin/bash
 echo "pip $*" >> "$CALLS"
+[ -z "${PIP_READS:-}" ] || cat > /dev/null
+[ -z "${PIP_SLOW:-}" ] || sleep 1
 [ "${PIP_FAIL:-0}" = 0 ] || { echo "ERROR: no network" >&2; exit 1; }
 d=$(dirname "$0")
 printf '#!/bin/bash\necho "remoteos-call, version 9"\n' > "$d/remoteos-call"
+[ -z "${BROKEN:-}" ] || printf '#!/bin/bash\nexit 1\n' > "$d/remoteos-call"
 chmod 755 "$d/remoteos-call"
 PIP
 chmod 755 "$3/bin/pip"
@@ -95,6 +98,67 @@ class TestScript(unittest.TestCase):
         self.assertEqual(self.link.read_text(), "someone else's\n")
         self.assertIn("not managed", r.stderr)
 
+    def test_a_foreign_link_is_never_replaced(self):
+        self.link.symlink_to("/opt/other/remoteos-call")
+        r = self.apply()
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(os.readlink(self.link), "/opt/other/remoteos-call")
+
+    def test_a_step_that_reads_stdin_cannot_cut_the_script_short(self):
+        # the script itself comes on stdin: a pip that reads it ended the run with rc 0
+        r = self.apply(PIP_READS="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("remoteos-call, version 9", r.stdout)
+        self.assertTrue(self.link.is_symlink())
+
+    def test_a_new_version_that_does_not_start_is_never_linked(self):
+        self.assertEqual(self.apply().returncode, 0)
+        old = os.readlink(self.link)
+        self.assertNotEqual(self.apply(commit="b" * 40, BROKEN="1").returncode, 0)
+        self.assertEqual(os.readlink(self.link), old)
+
+    def test_a_damaged_version_is_rebuilt_before_the_link_moves(self):
+        self.assertEqual(self.apply().returncode, 0)
+        good = Path(os.readlink(self.link))
+        good.unlink()
+        r = self.apply()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(good.exists())
+
+    def test_a_half_made_venv_is_not_reused(self):
+        d = self.root / "opt/remoteos-call" / rc.COMMIT[:12]
+        d.mkdir(parents=True)
+        (d / "junk").write_text("x")
+        self.assertEqual(self.apply().returncode, 0)
+        self.assertFalse((d / "junk").exists())
+
+    def test_every_account_can_read_it_and_foreign_dirs_stay(self):
+        other = self.root / "opt/remoteos-call/notes"
+        other.mkdir(parents=True)
+        old = os.umask(0o077)
+        try:
+            for c in "abc":
+                self.assertEqual(self.apply(commit=c * 40).returncode, 0)
+        finally:
+            os.umask(old)
+        self.assertEqual((self.root / "opt/remoteos-call" / ("c" * 12)).stat().st_mode & 0o777, 0o755)
+        self.assertTrue(other.is_dir())
+
+    def test_two_runs_at_once_install_once(self):
+        script = rc.render_script(root=str(self.root))
+        env = {"PATH": "%s:/usr/bin:/bin" % self.fake, "CALLS": str(self.calls),
+               "HOME": str(self.root), "PIP_SLOW": "1"}
+        procs = [subprocess.Popen(["bash", "-s"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True, env=env) for _ in range(2)]
+        for p in procs:
+            p.stdin.write(script)
+            p.stdin.close()
+            p.stdin = None
+        for p in procs:
+            out, err = p.communicate(timeout=60)
+            self.assertEqual(p.returncode, 0, err)
+        self.assertEqual(self.read_calls().count("pip "), 1)
+
     def test_the_commit_is_a_full_sha(self):
         self.assertRegex(rc.COMMIT, r"^[0-9a-f]{40}$")
         with self.assertRaises(ValueError):
@@ -108,6 +172,8 @@ class TestRootLeg(unittest.TestCase):
         want &= {h["name"] for h in cli_fleet.DISK_GUARD_ROOT_HOSTS}
         self.assertEqual(want, {"dev1", "dev2", "subdev"})
         self.assertEqual(set(rc.target_hosts()), want)
+
+    OK = SimpleNamespace(returncode=0, stdout="remoteos-call, version 9\n", stderr="")
 
     def _run(self, result, only=None):
         calls = []
@@ -123,7 +189,7 @@ class TestRootLeg(unittest.TestCase):
         return failed, calls, out.getvalue() + err.getvalue()
 
     def test_the_script_goes_over_stdin_as_root(self):
-        failed, calls, _ = self._run(SimpleNamespace(returncode=0, stdout="ok", stderr=""))
+        failed, calls, _ = self._run(self.OK)
         self.assertEqual(failed, [])
         self.assertEqual(len(calls), 3)
         for argv, kw in calls:
@@ -131,7 +197,7 @@ class TestRootLeg(unittest.TestCase):
             self.assertIn(argv[-1], ("bash -s", "sudo -n bash -s"))
 
     def test_one_host_only(self):
-        _, calls, _ = self._run(SimpleNamespace(returncode=0, stdout="", stderr=""), only="subdev")
+        _, calls, _ = self._run(self.OK, only="subdev")
         self.assertEqual(len(calls), 1)
         self.assertIn("root@100.118.174.27", calls[0][0])
 
@@ -146,6 +212,11 @@ class TestRootLeg(unittest.TestCase):
         self.assertIn("no space", text)
         failed, _, _ = self._run(OSError("ssh gone"))
         self.assertEqual(len(failed), 3)
+
+    def test_a_silent_success_is_a_failure(self):
+        failed, _, text = self._run(SimpleNamespace(returncode=0, stdout="", stderr=""))
+        self.assertEqual(len(failed), 3)
+        self.assertIn("no version", text)
 
     def test_push_runs_the_leg(self):
         src = inspect.getsource(cli_remote._apply_root_legs)

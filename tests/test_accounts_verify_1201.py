@@ -97,9 +97,10 @@ class _World:
               '  which) echo /opt/rust/rustup/toolchains/1.98.1/bin/rustfmt ;;\n'
               'esac\n')
         # 1501: the write probe on each linked repo answers 422, an empty body
-        _stub(s / "gh", 'case "$*" in *"-X POST repos/"*) echo "gh: Validation Failed (HTTP 422)" >&2; exit 1 ;; esac\n'
+        _stub(s / "gh", 'case "$*" in *"-X POST repos/"*) echo "gh: Validation Failed (HTTP ${ISSUES_HTTP:-422})" >&2; exit 1 ;; esac\n'
               'echo "$VISIBILITY"\n')
-        _stub(s / "remoteos-call", 'echo "remoteos-call, version 9"\n')   # 1500: one per box
+        # 1500: one per box; fohmixer declares an MCP config (remote_writers)
+        _stub(s / "remoteos-call", '[ "$1" = --version ] && echo "remoteos-call, version 9" || echo win-x\n')
         _stub(s / "systemctl", '[ -n "$XDG_RUNTIME_DIR" ] || { echo "Failed to connect to bus"; exit 1; }\n'
               'echo "$FILEDROP"; [ "$FILEDROP" = active ]\n')  # 1237: #826 bus env
         drop = self.home / ".cloudflared"                   # 1237 go-live marker
@@ -139,6 +140,7 @@ class _World:
         (self.home / ".claude.json").write_text(
             '{"oauthAccount": {"emailAddress": "acct@example.com"}}\n')
         subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        (self.project / ".mcp.json").write_text('{"mcpServers": {"fleet": {}}}')
         ssh = self.home / ".ssh"
         ssh.mkdir()
         lines = bootstrap.desired_keys_for_service_account("fohmixer")
