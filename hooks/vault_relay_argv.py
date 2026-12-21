@@ -22,9 +22,9 @@ The shape, every part required:
 - then exactly one `--from V` / `--from=V` and one `--to V` / `--to=V`, each
   V the `<fleet name>:<root>/<file>` shape the CLI itself takes (plain
   characters only: no glob, no expansion, no `..`);
-- fd dups and `>/dev/null`-style discards only at the END, a bare `2>` only
-  as the very last token (what the splitter leaves of `2>&1`), so a redirect
-  can never take a flag or a value as its target.
+- apart from complete fd dups and `>/dev/null`-style discards, and a bare
+  `>` / `2>` / `>&` only as the very last token (what the splitter leaves of
+  `2>&1`), so a redirect can never take a flag or a value as its target.
 
 What this cannot see, as for every named consumer (#1160): code planted in
 the cwd (`cd /tmp/x && python3 airuleset.py …`) or an exported PYTHONPATH
@@ -52,20 +52,18 @@ def relay_value_indices(tk, noise_re):
     """The two value indices of a relay argv `tk`, else an empty set.
 
     `noise_re` matches the redirect tokens that cannot write anywhere
-    (vault_keyroot.SAFE_REDIRECT_RE); they may only trail the two flags."""
+    (vault_keyroot.SAFE_REDIRECT_RE); one without its target must be last."""
     if (len(tk) < 4 or not INTERPRETER_RE.fullmatch(tk[0])
             or not SCRIPT_RE.fullmatch(tk[1]) or tk[2:4] != ["secret", "relay"]):
         return set()
-    found, i, tail = {}, 4, False
+    found, i = {}, 4
     while i < len(tk):
         tok = tk[i]
         if noise_re.match(tok):
             if BARE_OP_RE.fullmatch(tok) and i != len(tk) - 1:
                 return set()
-            tail, i = True, i + 1
+            i += 1
             continue
-        if tail:
-            return set()
         key, eq, inline = tok.partition("=")
         if key not in FLAGS or key in found:
             return set()
