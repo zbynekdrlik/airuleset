@@ -61,7 +61,7 @@ BULLET = re.compile(r"(?:[-*+]|\d{1,3}[.)])[ \t]+\S")
 FENCE = re.compile(r"[ \t]*(?:(?:[-*+]|\d{1,3}[.)])[ \t]+)?(`{3,}|~{3,})(.*)")
 
 BOLD, ITEM = 7, 8       # ranks below the six heading levels
-OPENS, INSIDE = 1, 2    # a line and a fenced code block
+OPENS, INSIDE = 1, 2    # what a line is to a fenced code block; 0: nothing
 Chunk = namedtuple("Chunk", "rank raw line")   # rank None: code, table: never a section
 
 
