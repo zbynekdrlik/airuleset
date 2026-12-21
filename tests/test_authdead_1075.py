@@ -316,7 +316,9 @@ class Job1CredentialFresh(unittest.TestCase):
         self.assertIn("respawn-pane", argv)
         self.assertIn("-k", argv)
         self.assertIn(self.PANE, argv)
-        self.assertIn("claude-continue", argv)
+        # #1434 re-pin: `claude-continue` is installed nowhere; the relaunch
+        # starts the managed launcher in its default mode.
+        self.assertTrue(argv[-1].endswith("airuleset-claude-launch.sh default"), argv)
         # never a fresh `continue` keystroke once we relaunch
         self.assertIsNone(self._typed(keys),
                           "relaunch replaces the continue, never both: %r" % keys)
@@ -375,13 +377,15 @@ class Job1CredentialFresh(unittest.TestCase):
 # --------------------------------------------------------------------------- #
 class RelaunchPanePrimitive(unittest.TestCase):
     def test_emits_respawn_pane_argv_with_default_launcher(self):
-        from watchdog.tmux_io import relaunch_pane
+        from watchdog.tmux_io import managed_launcher, relaunch_pane
         calls = []
         ok = relaunch_pane("%3", run=lambda argv, timeout=8: calls.append(argv) or "")
         self.assertTrue(ok)
         self.assertEqual(len(calls), 1)
+        # #1434 re-pin: the default is the managed launcher, never the
+        # uninstalled `claude-continue`.
         self.assertEqual(calls[0],
-                         ["tmux", "respawn-pane", "-k", "-t", "%3", "claude-continue"])
+                         ["tmux", "respawn-pane", "-k", "-t", "%3", managed_launcher()])
 
     def test_custom_launcher(self):
         from watchdog.tmux_io import relaunch_pane
