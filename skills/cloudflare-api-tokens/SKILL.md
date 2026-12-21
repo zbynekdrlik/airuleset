@@ -4,7 +4,7 @@ description: Cloudflare credential taxonomy — cfat_ account-owned token, legac
 user-invocable: false
 ---
 
-# Cloudflare API tokens
+# Using Cloudflare API Tokens
 
 **A project never gets a new token for a rare change.** Ask first whether the controller can apply it. Account-wide, organisation-level, admin or once-a-month work goes to airuleset: `gh issue create -R zbynekdrlik/airuleset --label infra-request` with the service, the operation, the values and why, plus a peer message when you are linked. A project keeps only a token its product uses regularly, scoped to its own resources; the sections below are for that one.
 

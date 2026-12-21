@@ -4,7 +4,7 @@ description: Log everything — DB tables over ephemeral logs, log levels, anti-
 user-invocable: false
 ---
 
-### Logging
+### Comprehensive Logging
 
 These are young projects and their faults are debugged from logs, often days later and without a new deploy. Write enough that the log alone shows what happened.
 
