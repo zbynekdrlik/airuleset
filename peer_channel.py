@@ -733,8 +733,10 @@ class McpServer:
         # receiver builds the line from its own verified sender, never from the text
         sender = (meta or {}).get("from")
         if sender:
-            mark = " (untrusted)" if meta.get("trust") == "untrusted" else ""
-            text = "%s%s → %s: %s" % (sender, mark, self.peer.project, text)
+            mark = (" (untrusted)" if meta.get("trust") == "untrusted"
+                    else " (program)" if sender == self.peer.project else "")     # #1498
+            # a later line is indented, so it can never pose as another sender's line
+            text = "%s%s → %s: %s" % (sender, mark, self.peer.project, text.replace("\n", "\n  "))
         msg = {"jsonrpc": "2.0", "method": "notifications/claude/channel",
                "params": {"content": text, "meta": meta}}
         with self.lock:
