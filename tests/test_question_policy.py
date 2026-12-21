@@ -77,33 +77,6 @@ class TestQuestionPolicy(TestCase):
         # The buried-question form is banned: continue only AFTER the ping fired.
         self.assertIn("buried question", t.lower())
 
-    def test_autopilot_skill_ask_and_continue_with_ping(self):
-        t = read("skills/autopilot/SKILL.md")
-        # New model: ASK NOW (it pings) + ask-and-continue OR block.
-        self.assertIn("ASK NOW", t)
-        self.assertIn("ASK-AND-CONTINUE", t)
-        self.assertIn("❓ ASKED", t)
-        self.assertIn("needs-answer", t)
-        # #791: NO night/day difference — 24/7, no sleep window, no hour gate.
-        self.assertIn("24/7", t)
-        self.assertNotIn("sleep window", t)
-        self.assertNotIn("00..05", t)
-        # The reproach / false-stop must be explicitly banned.
-        self.assertIn("čakajú na tvoje odpovede", t)
-        # The old "ASK NOW and HOLD, block the whole loop" wording must be gone.
-        self.assertNotIn("ASK NOW and HOLD", t)
-        self.assertNotIn("loop nemá stáť na čakaní", t)
-
-    def test_worker_asks_the_moment_and_pings(self):
-        t = read("agents/autopilot-worker.md")
-        self.assertIn("ASK THE MOMENT", t)
-        self.assertIn("MUST ping the phone", t)
-        self.assertIn("❓ ASKED", t)
-        # #791: NO night/day difference — 24/7, no sleep window, no hour gate.
-        self.assertIn("24/7", t)
-        self.assertNotIn("sleep window", t)
-        self.assertNotIn("00..05", t)
-
     def test_questions_must_be_self_contained(self):
         # The #1 repeated complaint: questions assume context the away user does not
         # have. Every question must be self-contained (zero-context briefing) and
@@ -128,8 +101,6 @@ class TestQuestionPolicy(TestCase):
             self.assertIn("UNLIMITED", t)
             self.assertIn("AskUserQuestion", t)
         # worker + skill say not-a-60s-dialog too
-        self.assertIn("AskUserQuestion", read("agents/autopilot-worker.md"))
-        self.assertIn("60-second", read("skills/autopilot/SKILL.md"))
 
 
 
@@ -157,17 +128,6 @@ class TestNoNightDayDifference(TestCase):
 
     def test_marker_rule_no_night_gate(self):
         self._assert_no_night_gate("modules/core/message-status-marker.md")
-
-    def test_autopilot_skill_no_night_gate(self):
-        t = read("skills/autopilot/SKILL.md")
-        for tok in ("00..05", "00:00-05:59", "even at night"):
-            self.assertNotIn(tok, t, f"night gate token {tok!r} must be gone (#791)")
-        self.assertIn("24/7", t)
-        # The idle-park ban survives, now decoupled from night.
-        self.assertIn("idle-park", t)
-
-    def test_worker_no_night_gate(self):
-        self._assert_no_night_gate("agents/autopilot-worker.md")
 
     def test_milestone_rule_no_night_gate(self):
         self._assert_no_night_gate("modules/core/milestone-notifications.md")

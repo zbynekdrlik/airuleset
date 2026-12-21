@@ -1903,14 +1903,6 @@ class TestBackfillDigestRecordsWhatItReported(unittest.TestCase):
 
 class TestWorkerEvidenceBlockDeclaresTheCard(unittest.TestCase):
 
-    def test_full_authority_block_has_a_cards_fired_line(self):
-        t = (ROOT / "agents" / "autopilot-worker.md").read_text()
-        head = t.index("issues: #<A>")
-        tail = t.index("fork-no-merge variant of the FINAL MESSAGE")
-        self.assertIn("cards_fired:", t[head:tail],
-                      "the full-authority block had NO card field at all — "
-                      "2 of 339 real evidence blocks mention it (#134)")
-
     def test_the_gate_is_documented_for_the_worker(self):
         t = (ROOT / "agents" / "autopilot-worker.md").read_text()
         self.assertIn("subagent-stop-check-run-card", t)

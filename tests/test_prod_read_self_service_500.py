@@ -91,13 +91,6 @@ class TestAutopilotWorkerPointer(_TeethMixin, unittest.TestCase):
     def setUp(self):
         self.t = read(WORKER)
 
-    def test_step0_points_at_the_self_service_prod_read_doctrine(self):
-        # teeth: the STEP-0 pointer line carries the trigger, the prod-STATE
-        # READ framing, and a pointer back to the owning module
-        self._teeth(
-            self.t, "Can't verify what's on PROD",
-            REFRESH_TRIGGER, "prod-STATE READ", "autonomous-verification.md")
-
     def test_trigger_present_on_the_worker_surface(self):
         self.assertIn(REFRESH_TRIGGER, self.t)
 

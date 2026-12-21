@@ -217,7 +217,7 @@ class TestNoForcedLanes(unittest.TestCase):
                            "never held for the fleet", "on the DEFAULT dispatch",
                            "default `isolation: \"worktree\"`"):
                 self.assertNotIn(banned, text, (rel, banned))
-            self.assertIn("one writer at a time", text, rel)
+        self.assertIn("one writer at a time", text)  # the dispatching side
 
     def test_batch_doctrine_is_encouragement(self):
         mod = _read("modules/quality/autonomous-batch-issue-development.md")

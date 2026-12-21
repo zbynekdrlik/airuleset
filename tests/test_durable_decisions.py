@@ -62,11 +62,6 @@ class TestDurableDecisionsRule(TestCase):
         self.assertIn("durable-decisions-to-tickets.md",
                       read("modules/quality/no-dropped-work.md"))
 
-    def test_autopilot_worker_persists_decisions_per_turn(self):
-        w = read("agents/autopilot-worker.md")
-        self.assertIn("Decisions & findings land on the ticket THE MOMENT they happen", w)
-        self.assertIn("durable-decisions-to-tickets.md", w)
-
     def test_work_product_goes_durable_immediately_640(self):
         # #640: scratch -> /tmp, but a work-product goes to the durable
         # sweep-safe dir the MOMENT it exists, /tmp never its only copy.

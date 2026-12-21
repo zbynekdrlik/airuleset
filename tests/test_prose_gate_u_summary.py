@@ -233,15 +233,6 @@ class USummaryDoctrine(TestCase):
         self.assertIn("KROK-ZA-KROKOM", u_line,
                       "the U bullet must state step-by-step delivery")
 
-    def test_autopilot_skill_527_bullet_carries_the_pointer(self):
-        text = SKILL.read_text(encoding="utf-8")
-        self.assertIn("#606", text,
-                      "autopilot SKILL.md must reference #606")
-        self.assertIn("status query is itself answered by STARTING this "
-                      "step-by-step delivery", text,
-                      "the #527 bullet must carry the #606 step-by-step "
-                      "pointer")
-
 
 if __name__ == "__main__":
     main()

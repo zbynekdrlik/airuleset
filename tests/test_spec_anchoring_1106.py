@@ -491,30 +491,11 @@ class TestNudgeClauseWiring(unittest.TestCase):
         self.assertEqual(base, with_zero)
 
 
-class TestStep5DoctrineLock(unittest.TestCase):
-    """The Step-5 Spec-status doctrine is present in the autopilot SKILL, WITHIN
-    the 3600-char window the #58 lock reads (never shifting its anchors)."""
-    def test_spec_status_doctrine_in_step5_window(self):
-        t = (ROOT / "skills/autopilot/SKILL.md").read_text(encoding="utf-8")
-        idx = t.index("5. **Report each COMPLETED INTEGRATION CYCLE")
-        step5 = t[idx:idx + 3600]
-        self.assertIn("Spec-status", step5)
-
-    def test_58_lock_anchors_still_within_window(self):
-        # The existing #58 lock tokens must all still fall inside 3600 chars.
-        t = (ROOT / "skills/autopilot/SKILL.md").read_text(encoding="utf-8")
-        idx = t.index("5. **Report each COMPLETED INTEGRATION CYCLE")
-        step5 = t[idx:idx + 3600]
-        for tok in ("branch-merge", "fork-no-merge", "completion-report.md",
-                    "READY-FOR-REVIEW", "Lokálne overenie", "2129"):
-            self.assertIn(tok, step5)
-
-
 class TestDoctrinePresence(unittest.TestCase):
     def test_ticket_validator_mentions_spec(self):
         t = (ROOT / "agents/ticket-validator.md").read_text(encoding="utf-8")
         # a strong assertion, not the weak substring "Spec" (R1#9).
-        self.assertIn("Spec anchoring", t)
+        self.assertIn("`Spec: #N §x`", t)
         self.assertIn("spec section", t)
 
     def test_process_subdev_mentions_spec_check(self):

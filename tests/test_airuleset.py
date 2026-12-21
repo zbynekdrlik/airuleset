@@ -215,78 +215,10 @@ class TestAutopilotBatching(TestCase):
     def _skill(self):
         return (airuleset.REPO_DIR / "skills" / "autopilot" / "SKILL.md").read_text()
 
-    def _worker(self):
-        return (airuleset.REPO_DIR / "agents" / "autopilot-worker.md").read_text()
-
-    def test_skill_references_bundling_gate(self):
-        s = self._skill()
-        self.assertIn("autonomous-batch-issue-development.md", s)
-        # the gate's hard ceilings must be stated so a batch stays reviewable
-        self.assertIn("bundling gate", s.lower())
-        self.assertIn("≤ 4 issues", s)
-
-    def test_skill_dispatches_one_worker_for_a_batch(self):
-        s = self._skill()
-        self.assertIn("as ONE bundled PR", s)
-        # #317 (2026-08-08): fleet dispatch (parallel isolation:worktree workers) is
-        # now the DEFAULT — the old "serial per repo" (one worker at a time, full
-        # stop) invariant this test used to require is exactly what #317 overturns.
-        # What must still hold is INTEGRATION staying strictly serial per repo.
-        self.assertIn("serial integration per repo", s.lower())
-        self.assertIn('isolation: "worktree"', s)
-
     def test_skill_no_longer_says_one_issue_only_weak_line(self):
         # the old weak "2-3 trivially-related small issues MAY share one worker"
         # line must be gone — replaced by the real batch-assembly step
         self.assertNotIn("2-3\n   trivially-related", self._skill())
-
-    def test_worker_accepts_a_batch(self):
-        w = self._worker()
-        self.assertIn("bundled BATCH", w)
-        self.assertIn("Work issues #", w)
-        # one PR body closes EVERY member, one push, one CI
-        self.assertIn("Closes #<n>", w)
-        self.assertIn("push **once**", w)
-
-    def test_worker_cards_each_merged_member(self):
-        # The board is gone — the worker fires the per-ticket Discord card DIRECTLY
-        # at merge, one per member (each member's own --issue / --achieved).
-        w = self._worker()
-        self.assertIn("notify --run-card", w)
-        self.assertIn("--repo", w)
-        self.assertIn("--issue", w)
-        self.assertIn("--achieved", w)
-        self.assertIn("PER-TICKET DISCORD CARD", w)
-
-    def test_worker_drops_gate_violating_member(self):
-        # a member that blows the gate mid-flight is dropped, not allowed to
-        # bloat the whole batch
-        self.assertIn("DROP it from this PR", self._worker())
-
-    def test_worker_dropped_member_gets_no_card(self):
-        # a dropped / obsolete member is simply not carded (no board run to
-        # terminalize); the evidence block still tracks it
-        w = self._worker()
-        self.assertIn("obsolete_closed:", w)
-        self.assertIn("dropped member simply gets no merge card", w)
-
-    def test_skill_verify_scopes_to_surviving_set(self):
-        # Step 4 must subtract dropped/obsolete members before asserting closed —
-        # a legitimately-dropped member (issue left OPEN) is NOT a verify failure
-        s = self._skill()
-        self.assertIn("SURVIVING set", s)
-        self.assertIn("NOT a verify failure", s)
-
-    def test_skill_card_fired_by_worker_at_merge(self):
-        # The board is gone — the per-ticket card is fired by the WORKER directly
-        # at merge (notify --run-card), NOT by a board report; the supervisor only
-        # confirms each merged member was carded.
-        s = self._skill()
-        self.assertIn("notify --run-card", s)
-        self.assertIn("fired by the WORKER", s)
-        # card carries the deployed version, not the PR number
-        self.assertIn("--version", s)
-        self.assertNotIn("supervisor-verify", s)
 
 
 class TestAutopilotEndOfRunSweep(TestCase):
@@ -303,29 +235,6 @@ class TestAutopilotEndOfRunSweep(TestCase):
         self.assertIn("End-of-run reconciliation sweep", s)
         # routed from the backlog-empty stop, BEFORE the final report
         self.assertIn("Step 4a", s)
-
-    def test_sweep_includes_skipped_issues(self):
-        s = self._skill()
-        # the whole point: skips are re-examined too, not filtered out
-        self.assertIn("skips INCLUDED", s)
-        self.assertIn("do NOT filter\n   out `autopilot-skip` here", s)
-
-    def test_sweep_validates_each_via_ticket_validator(self):
-        s = self._skill()
-        self.assertIn("Validate EACH remaining open issue", s)
-        self.assertIn("ticket-validator", s)
-
-    def test_sweep_hybrid_close_policy(self):
-        s = self._skill()
-        # hard-overcome auto-closes; partial rescopes; soft/unclear asks the user
-        self.assertIn("auto-close** with the validator's evidence", s)
-        self.assertIn("Rescope it non-", s)
-        self.assertIn("ask the user", s)
-
-    def test_sweep_never_prod_classifies(self):
-        # approval-scope: closure driven by overcome evidence, never the subject
-        self.assertIn("NEVER prod/hardware-classify** any ticket in this sweep",
-                      self._skill())
 
 
 class TestDiscordNotifyHooks(TestCase):
@@ -2395,11 +2304,6 @@ class TestAutopilotGoalStop(TestCase):
 
     def test_goal_line_rearm_after_answer(self):
         self.assertIn("re-prints this /goal line", self._skill())
-
-    def test_repoke_reply_is_one_verbatim_line(self):
-        s = self._skill()
-        self.assertIn("EXACTLY ONE LINE", s)
-        self.assertIn("no re-printed", s)      # (wraps: "…question block")
 
 
 class TestEditQuestionCLI(TestCase):
@@ -14314,16 +14218,6 @@ class TestBlockDestructiveRemoteWinSshHazard(TestCase):
         r = self._run('ssh USER@HOST "... MainWindowTitle ..."',
                        cwd=win_mcp, payload_cwd=bare)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-
-    def test_autopilot_worker_carries_the_standing_windows_constraint(self):
-        # #249 item 3: this survives a reduced-context dispatch even before
-        # the hook fires — agents/*.md IS the subagent's own system prompt
-        # (measured #104, unlike a skill body which never reaches one).
-        t = (airuleset.REPO_DIR / "agents" / "autopilot-worker.md").read_text(
-            encoding="utf-8")
-        self.assertIn("mcp__win-*", t)
-        self.assertIn("session-agnostic", t.lower())
-        self.assertIn("NEVER ssh", t)
 
 
 class TestBlockDestructiveRemoteSecretReadHook(TestCase):

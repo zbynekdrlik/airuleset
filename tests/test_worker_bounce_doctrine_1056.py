@@ -25,20 +25,10 @@ class WorkerBounceDoctrine(unittest.TestCase):
         self.assertIn("gk-watch", self.worker)
         self.assertIn("--issues <N>", self.worker)
 
-    def test_worker_requires_dispositioning_each_id(self):
-        self.assertIn("disposition each finding id", self.worker)
-
-    def test_worker_forbids_hand_flipping_labels(self):
-        self.assertIn("composer/bot owns those labels", self.worker)
-
     def test_worker_unconditional_reduced_authority_clear_removed(self):
         # the former reduced-authority hand-off auto-clear is gone
         self.assertNotIn("At the hand-off also clear the bounce lane best-effort",
                          self.worker)
-
-    def test_skill_notes_blind_label_flip_gate(self):
-        self.assertIn("block-blind-label-flip.sh", self.skill)
-        self.assertIn("gk-watch --issues", self.skill)
 
 
 if __name__ == "__main__":

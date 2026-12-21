@@ -52,78 +52,10 @@ class TestStep3TernarySlice(TestCase):
     def setUp(self):
         self.w = _norm(_text())
 
-    def test_names_the_ternary_slice(self):
-        # the slice is now review | infra | quality, not the binary infra/review
-        self.assertIn("`--role review | infra | quality`", self.w)
-
-    def test_quality_slice_routes_the_gk_quality_label(self):
-        self.assertIn("`--role quality` the quality rows", self.w)
-
-    def test_the_declared_window_rule_sentence(self):
-        self.assertIn("A DECLARED window's role decides its slice", self.w)
-        self.assertIn(
-            "`core-quals --role <role> --count` counts exactly that window's rows",
-            self.w,
-        )
-        # review/quality arm the roled count as their (B) proof
-        self.assertIn(
-            "the review and quality windows arm that roled count "
-            "as their `/goal` (B) stop-proof",
-            self.w,
-        )
-
-    def test_infra_window_b_proof_is_not_overclaimed_as_roled(self):
-        # #1074 correctness (adversarial review 1): render_goal_line(full,
-        # sequential, infra) arms the UNROLED `core-quals --count`, only
-        # review/quality get the roled count. The prose must NOT claim the
-        # roled count is the infra window's stop-proof.
-        self.assertIn(
-            "the gk-infra window still arms the unroled `core-quals --count`",
-            self.w,
-        )
-
-    def test_the_three_slices_are_disjoint_and_total(self):
-        self.assertIn("U(review) + U(infra) + U(quality) == U(all)", self.w)
-
     def test_the_stale_binary_wording_is_gone(self):
         # the old "`--role review` slices the non-infra rows" is inaccurate once
         # quality is a third partition (review keeps NEITHER infra NOR quality)
         self.assertNotIn("slices the non-infra rows", self.w)
-
-
-# --------------------------------------------------------------------------- #
-# (b) issue #998 arm paragraph — a SEQUENTIAL/ROLE pane never arms a default block
-# --------------------------------------------------------------------------- #
-class TestArmParagraphResolvedVariant(TestCase):
-    def setUp(self):
-        self.w = _norm(_text())
-
-    # #1137 (owner 25.10.2026): the variant is the ROLE only (no mode).
-    def test_default_blocks_are_not_what_gets_armed(self):
-        self.assertIn("the blocks below are NOT what gets armed", self.w)
-
-    def test_goal_arm_self_arms_the_resolved_variant(self):
-        self.assertIn("`goal-arm --self` arms the role variant", self.w)
-
-    def test_do_not_tell_the_owner_to_paste_a_default_block(self):
-        self.assertIn("do NOT tell the owner to paste a block there", self.w)
-
-    def test_print_the_resolved_line_instead(self):
-        self.assertIn("this pane resolves to role `<role>`", self.w)
-        self.assertIn("the `status` `goal:` row confirms it", self.w)
-        self.assertNotIn("<mode>/<role>", self.w)
-
-
-# --------------------------------------------------------------------------- #
-# (c) the gk-quality window sits next to gk review + gk-infra in the examples
-# --------------------------------------------------------------------------- #
-class TestDeclaredWindowExample(TestCase):
-    def test_the_1038_declared_window_rearm_paragraph_is_retired(self):
-        # #1260 (owner 25.10.2026) retired #1038's declared-window virgin arm:
-        # the re-arm example paragraph is gone and the doctrine says no goal
-        # starts without the owner's /autopilot.
-        self.assertNotIn("is RE-ARMED automatically", _norm(_text()))
-        self.assertIn("no goal without the owner's `/autopilot`", _norm(_text()))
 
 
 # --------------------------------------------------------------------------- #

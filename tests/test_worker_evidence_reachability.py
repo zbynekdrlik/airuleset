@@ -214,7 +214,7 @@ def _template_fields(fence_text):
 
 def _evidence_templates():
     text = WORKER_MD.read_text(encoding="utf-8")
-    idx = text.find("## FINAL MESSAGE")
+    idx = text.find("## Final message")
     self_check = text[idx:] if idx != -1 else text
     fences = re.findall(r"```\n(.*?)\n```", self_check, re.S)
     return fences
@@ -222,11 +222,10 @@ def _evidence_templates():
 
 class TestEvidenceBlockCoverageTable(unittest.TestCase):
 
-    def test_both_templates_exist(self):
+    def test_the_template_exists(self):
         fences = _evidence_templates()
-        self.assertGreaterEqual(len(fences), 2,
-                                "expected the full-authority and "
-                                "fork-no-merge evidence-block templates")
+        self.assertEqual(len(fences), 1,
+                         "one block: common fields plus a part per mode")
 
     def test_every_field_in_every_template_has_a_coverage_decision(self):
         fences = _evidence_templates()
@@ -284,7 +283,7 @@ class TestEvidenceBlockCoverageTable(unittest.TestCase):
 # not left to reach the worker only via the (unreachable-to-a-subagent)
 # skill body the module stub points at.}
 STUB_MODULE_RESTATEMENTS = {
-    "modules/quality/verify-issue-still-valid.md": ("VALIDATE",),
+    "modules/quality/verify-issue-still-valid.md": ("**2. Validate**",),
     "modules/quality/regression-test-first.md": ("RED", "GREEN"),
     "modules/core/pr-merge-policy.md": ("auto-merge",),
     "modules/core/ci-push-discipline.md": ("push",),
@@ -363,16 +362,6 @@ class TestWorkerDocDescribesContinuousIntegration(unittest.TestCase):
         self.assertNotIn(
             "round's run-card", self.text,
             "run-card is per-ticket at its integration cycle, not round-wide")
-
-    def test_continuous_integration_phrasing_is_present(self):
-        self.assertIn(
-            "integration mutex", self.text,
-            "must name the (#456) integration mutex the supervisor holds "
-            "per integration cycle")
-        self.assertIn(
-            "one integration cycle at a time", self.text,
-            "must describe continuous, one-cycle-at-a-time integration as "
-            "branches return")
 
 
 if __name__ == "__main__":

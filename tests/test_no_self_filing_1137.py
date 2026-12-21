@@ -502,7 +502,7 @@ class ReworkFixedOrOneTicket(unittest.TestCase):
         self.assertIn("OK|REWORK fixed|REWORK #N", auto)
         self.assertNotIn("records it on the CURRENT ticket", auto)
         self.assertNotIn("Scope-gate: architecture-rework", auto)
-        self.assertIn("open `architecture-rework` ticket does NOT integrate", auto)
+        self.assertIn("open `architecture-rework` ticket waits for the rework", auto)
         deep = _norm(_read("skills/completion-report-deep/DEEP.md"))
         self.assertIn("`REWORK fixed` (patchwork fixed in this change)", deep)  # slim report
         self.assertNotIn("records the finding on the current ticket", deep)
