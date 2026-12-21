@@ -25,7 +25,7 @@ import subprocess
 import sys
 
 REPO_URL = "https://github.com/zbynekdrlik/remoteos-mcp"
-COMMIT = "c170962a3e6cb4010bad02b550ce991b06d42a23"    # main, 0.7.0.dev84 (10.12.2026)
+COMMIT = "14943962a0d0a0fa345395c6490bb7f44d870607"    # main, 0.7.0.dev86 (21.12.2026): retry + resume
 INSTALL_TIMEOUT_S = 600     # pip fetches ~160 MB of dependencies on a first install
 
 _SCRIPT = r"""set -euo pipefail
