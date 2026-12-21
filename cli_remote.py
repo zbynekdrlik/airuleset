@@ -1804,8 +1804,7 @@ def _push_origin_guard():
     unix_user = airuleset._current_user()
     if os.environ.get("AIRULESET_CONTROLLER_OVERRIDE") == "1":
         print("  ⚠ CONTROLLER_OVERRIDE=1: push-origin guard bypassed "
-              f"(box_class={box_class!r}, user={unix_user!r})",
-              file=sys.stderr)
+              f"(box_class={box_class!r}, user={unix_user!r})", file=sys.stderr)
     elif box_class != "controller" or unix_user != "airuleset":
         print(f"  ✘ Push REFUSED: this box (class={box_class!r}, "
               f"user={unix_user!r}) is not the controller. "
@@ -1818,24 +1817,20 @@ def _push_origin_guard():
 def _apply_root_legs():
     """Push steps 4-5 (#1469: also after a failed remote deploy)."""
     import airuleset  # #433 L-E: via the facade
-    # 4. Shared-stream cgroup/quota guards (#775, root ssh on subdev). Every leg
-    # here is NON-FATAL + LOUD, never fails the push (#659).
+    # 4. Shared-stream guards (#775, subdev). Every leg is NON-FATAL + LOUD (#659).
     print(f"\n{'=' * 50}")
     print("Applying shared-stream resource guardrails (#775)...")
     try:
         airuleset.provision_shared_stream_guards()
     except Exception as e:  # noqa: BLE001 — best-effort, never break the push
-        print("  ⚠ RESOURCE-GUARDS step error (non-fatal): %r" % e,
-              file=sys.stderr)
-    # 5. #841 disk guard (root ssh subdev/gk, `sudo -n` dev1/dev2, #1223), #1266
-    # peer channel (every peer-links.json host), #1431 newlevel writer (dev1/dev2).
+        print("  ⚠ RESOURCE-GUARDS step error (non-fatal): %r" % e, file=sys.stderr)
+    # 5. The root legs: root ssh on subdev/gk, `sudo -n` on dev1/dev2 (#1223).
     print(f"\n{'=' * 50}")
     print("Applying disk-guard root/system legs (#841)...")
     try:
         airuleset.provision_disk_guard_root()
     except Exception as e:  # noqa: BLE001 — best-effort, never break the push
-        print("  ⚠ DISK-GUARD-ROOT step error (non-fatal): %r" % e,
-              file=sys.stderr)
+        print("  ⚠ DISK-GUARD-ROOT step error (non-fatal): %r" % e, file=sys.stderr)
     print("Applying peer channel root legs (#1266)...")
     try:
         __import__("cli_peer_channel").provision_peer_channel_root()
@@ -1846,6 +1841,11 @@ def _apply_root_legs():
         __import__("cli_newlevel_writer").provision_root()
     except Exception as e:  # noqa: BLE001 — best-effort, never break the push
         print("  ⚠ NEWLEVEL-WRITER-ROOT step error (non-fatal): %r" % e, file=sys.stderr)
+    print("Applying remoteos-call root legs (#1500)...")
+    try:
+        __import__("cli_remoteos_call").provision_root()
+    except Exception as e:  # noqa: BLE001 — best-effort, never break the push
+        print("  ⚠ REMOTEOS-CALL-ROOT step error (non-fatal): %r" % e, file=sys.stderr)
 
 
 def cmd_push(args):
