@@ -794,7 +794,8 @@ class HookWiring(unittest.TestCase):
     # --- the 21.12.2026 ENFORCE flip: the check runs synchronously and blocks.
     def _block_reason(self, r):
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertTrue(r.stdout.strip(), "no Stop decision on stdout: %r" % r.stderr)
+        self.assertTrue(r.stdout.strip(), "no Stop decision on stdout: %r, gate log: %r"
+                        % (r.stderr, self._log()))
         out = json.loads(r.stdout)
         self.assertEqual("block", out.get("decision"), out)
         return out.get("reason", "")
