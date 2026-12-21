@@ -522,7 +522,8 @@ class TestRigSshHook(unittest.TestCase):
         fake = Path(self.tmp, "repo")
         Path(fake, "hooks").mkdir(parents=True)
         for name in ("block-rig-ssh-polling.sh", "rig_ssh_guard.py", "vault_guard_shell.py",
-                     "project_account_install_guard.py", "guard_shell_cmd.py"):
+                     "project_account_install_guard.py", "guard_shell_cmd.py",
+                     "tuning_cmd.py"):                               # #1490 leg (c)
             shutil.copy(ROOT / "hooks" / name, Path(fake, "hooks", name))
         Path(fake, "cli_measure.py").write_text("raise RuntimeError('broken on purpose')\n")
         r = self.hook("while true; do ssh strih uptime; sleep 1; done",
