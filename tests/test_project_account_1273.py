@@ -29,7 +29,8 @@ class TestDcontroller(unittest.TestCase):
                                            "cloudflared-dcontroller-pp-token",  # #1366
                                            "cloudflare-dcontroller-acme",  # #1476
                                            "rig-obs-websocket.env", "rig-lease-token",
-                                           "rig-cam-login"])  # #1485: the rig moves from camera-box
+                                           "rig-cam-login",  # #1485: the rig moves from camera-box
+                                           "pp-mikrotik-ro"])  # #1485: PP read-only counters (a copy)
 
     def test_rig_test_drives_obs_with_the_distro_websocket_module(self):
         # dcontroller#259: the on-demand rig test runs camera-box's obs_phase2.py

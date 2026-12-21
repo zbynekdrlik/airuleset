@@ -82,7 +82,8 @@ class TestDeclaration(unittest.TestCase):
         self.assertEqual(list(spec["secrets"]),
                          ["songplayer_peer_api_key",
                           "songplayer_pp_cf_service_token.json",
-                          "soniox-api-key"])
+                          "soniox-api-key",
+                          "cloudflare-spsnv-acme", "cloudflare-sppp-acme"])   # #1489
         # the shared Cloudflare token and the unowned Resolume password stay
         # open questions on #1267, never declared here
         for name in ("cloudflare-newlevel-access", "resolume-snv-newlevel-password"):

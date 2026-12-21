@@ -269,7 +269,7 @@ SERVICE_ACCOUNTS = {
         "repo": "zbynekdrlik/dcontroller",   # public: site facts stay out of git
         "github_app": True, "repo_secrets": [],
         "tools": ["rust-toolchain:1.98.1", "rust-target:wasm32-unknown-unknown", "cargo:trunk",
-                  "playwright:1.64.1/chromium"], "secrets": ["cloudflared-dcontroller-token", "cloudflared-dcontroller-pp-token", "cloudflare-dcontroller-acme", "rig-obs-websocket.env", "rig-lease-token", "rig-cam-login"],   # #1366, #1476, #1485
+                  "playwright:1.64.1/chromium"], "secrets": ["cloudflared-dcontroller-token", "cloudflared-dcontroller-pp-token", "cloudflare-dcontroller-acme", "rig-obs-websocket.env", "rig-lease-token", "rig-cam-login", "pp-mikrotik-ro"],   # #1366, #1476, #1485 (pp-mikrotik-ro: a copy, camera-box keeps its own)
         "project_dir": "devel/dcontroller", "tmux_session": "dcontroller",
         "userns": True,   # #1337: E2E inside a private user+net namespace (dcontroller #95); dev1's sysctl stays 1
         "handover": "docs/HANDOVER.md", "system_packages": ["python3-websocket"],   # #1485: rig test drives OBS
@@ -538,7 +538,7 @@ SERVICE_ACCOUNTS = {
     "songplayer": {
         "host": "dev1",
         "sudo": False,
-        "secrets": ["songplayer_peer_api_key", "songplayer_pp_cf_service_token.json", "soniox-api-key"],   # #1392
+        "secrets": ["songplayer_peer_api_key", "songplayer_pp_cf_service_token.json", "soniox-api-key", "cloudflare-spsnv-acme", "cloudflare-sppp-acme"],   # #1392, #1489 (ACME per box)
         "repo": "zbynekdrlik/songplayer",
         "github_app": True, "repo_secrets": [],   # GEMINI_API_KEY is set already
         "tools": ["rust-target:wasm32-unknown-unknown", "playwright:1.59.1/chromium"],
