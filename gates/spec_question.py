@@ -58,18 +58,19 @@ def _resolve_slug(cwd):
 #
 # The read runs INSIDE the Stop hook, so its budget is measured from the hook's
 # own start (`--hook-start`): it must END by hook start + 4 s, the last second of
-# the hook's 5 s left for its other checks. Stop hooks run in parallel and
-# notify-discord-pending.sh reads the question gate's block marker after its 3 s
-# settle; the hook holds a pending marker while it decides and the notifier
-# waits on it, so a block landing after the settle still keeps the rejected
-# draft off the phone (a 2.5 s cut alone failed open on a loaded box).
+# the hook's 5 s left for python's exit and the block line (the hook runs this
+# check LAST, so no other check waits behind the read). Stop hooks run in
+# parallel and notify-discord-pending.sh reads the question gate's block marker
+# after its 3 s settle; the hook holds a pending marker while it decides and the
+# notifier waits on it, so a block landing after the settle still keeps the
+# rejected draft off the phone (a 2.5 s cut alone failed open on a loaded box).
 # --------------------------------------------------------------------------- #
 ENFORCE = True
 _BAD = ("missing", "fail-row", "stale")
 _LOG_MAX = 512000
 _BUDGET_S = 2.5         # every gh read of one check, at most
 _HOOK_TIMEOUT_S = 5     # settings/hooks.json timeout of stop-check-question-quality.sh
-_HOOK_TAIL_S = 1.0      # never read in: the hook's checks after this one
+_HOOK_TAIL_S = 1.0      # never read in: python's exit + the hook's block line
 
 
 def _hook_start(value):
@@ -117,13 +118,19 @@ def _read_comments(number, slug, cwd, runner, timeout):
         tail = [ln for ln in (err or "").splitlines() if ln.strip()]
         return None, "gh rc=%d %s" % (rc, (tail[-1] if tail else "")[-120:])
     rows = []
-    for line in out.splitlines():
+    lines = out.splitlines()
+    for i, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
         try:
             obj = json.loads(line)
         except ValueError:
-            continue
-        if isinstance(obj, dict):
-            rows.append(obj)
+            obj = None
+        if not isinstance(obj, dict):
+            # a garbled line may be the RFR carrying the trace: judging the
+            # rest would turn a read error into a block
+            return None, "unparsable gh output (line %d of %d)" % (i, len(lines))
+        rows.append(obj)
     return rows, ""
 
 
@@ -170,8 +177,9 @@ def acceptance_check(msg, cwd, block=None, sid="", runner=None, log_path=None,
             else:
                 res = spec.trace_verdict(comments)
                 verdict, detail, cid = res[0], res[1], res.comment_id
-        _log(log_path, "%s #%d verdict=%s mode=%s comment=%s %s"
-             % (stamp, n, verdict, mode, cid or "-", detail))
+        _log(log_path, "%s #%d verdict=%s mode=%s comment=%s %s%s"
+             % (stamp, n, verdict, mode, cid or "-", detail,
+                "" if hook_start is None else " t=+%.2fs" % (time.time() - hook_start)))
         if verdict in _BAD:
             bad.append("#%d: %s" % (n, detail))
     if not bad:

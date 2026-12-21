@@ -539,35 +539,39 @@ fi
 # ROZHODNUTÉ after a 10-day WARN soak that ran it detached): synchronous, rc 2 +
 # the module's reason = block; every other rc and every read error = FAIL-OPEN
 # with its cause in ~/.claude/spec-trace-gate.log (one line per verdict). ORDER
-# (measured with a sleeping fake gh): AFTER #1006/#1025/#1027, so a block there
-# exits before any trace read and a slow trace read can never keep them from
-# firing; its read budget is measured from the hook's start (`--hook-start`) and
-# ends by +4 s, the last second of the 5 s timeout left for the shape checks
-# below. A block can land after notify-discord-pending.sh's 3 s settle (measured
-# 3.2-3.3 s with all Stop hooks running on a loaded box): the notifier waits on
-# the PENDING marker this hook holds from its start (see the top).
-# BEFORE the present-user bypass: an untraced acceptance question is wrong
-# whoever is at the terminal (like #1006). It reads the WHOLE message (a client
+# (measured with a sleeping fake gh): LAST, so nothing waits behind its gh read
+# -- after #1006/#1025/#1027 above and after the shape checks below (a block
+# there exits before any trace read); a present user skips the shape checks but
+# still gets this one (an untraced acceptance question is wrong whoever is at
+# the terminal, like #1006). Its read budget is measured from the hook's start
+# (`--hook-start`) and ends by +4 s, the last second of the 5 s timeout left for
+# python's exit and the block line. A block can land after
+# notify-discord-pending.sh's 3 s settle (measured 3.2-3.3 s with all Stop hooks
+# running on a loaded box): the notifier waits on the PENDING marker this hook
+# holds from its start (see the top). It reads the WHOLE message (a client
 # draft may sit above the question head), the ❓ block in AIRULESET_QQ_BLOCK. The
 # pre-screen (a quoted line naming our signature word) is a superset of the
 # python check's quoted-signature condition. Shared RETRY_FILE cap (never
 # wedges): once capped the module logs the skip and reads nothing.
-if [ -n "$BLOCK" ] && grep -qE '^[[:space:]]*>.*(ZbynekAI|MarekAI)' <<<"$MSG"; then
-    _HOOK_DIR_1250="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
-    _CWD_1250=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
-    _CAPPED_1250=""
-    [ "$RETRIES" -lt "$MAX_RETRIES" ] || _CAPPED_1250=1
-    _ST_REASON=$(env AIRULESET_QQ_BLOCK="$BLOCK" \
-        PYTHONPATH="$(dirname "$_HOOK_DIR_1250")${PYTHONPATH:+:$PYTHONPATH}" \
-        python3 -P -m gates.spec_question --acceptance --cwd "$_CWD_1250" \
-        --sid "$SID" --hook-start "$_QQ_T0" ${_CAPPED_1250:+--capped} \
-        <<<"$MSG" 2>/dev/null) && _ST_RC=0 || _ST_RC=$?
-    if [ "$_ST_RC" = 2 ] && [ -n "$_ST_REASON" ] && [ -z "$_CAPPED_1250" ]; then
+_trace_check_1250() {
+    [ -n "$BLOCK" ] || return 0
+    grep -qE '^[[:space:]]*>.*(ZbynekAI|MarekAI)' <<<"$MSG" || return 0
+    local hook_dir cwd capped="" reason rc
+    hook_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+    cwd=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
+    [ "$RETRIES" -lt "$MAX_RETRIES" ] || capped=1
+    reason=$(env AIRULESET_QQ_BLOCK="$BLOCK" \
+        PYTHONPATH="$(dirname "$hook_dir")${PYTHONPATH:+:$PYTHONPATH}" \
+        python3 -P -m gates.spec_question --acceptance --cwd "$cwd" \
+        --sid "$SID" --hook-start "$_QQ_T0" ${capped:+--capped} \
+        <<<"$MSG" 2>/dev/null) && rc=0 || rc=$?
+    if [ "$rc" = 2 ] && [ -n "$reason" ] && [ -z "$capped" ]; then
         echo "$((RETRIES+1))" > "$RETRY_FILE"
-        jq -n --arg reason "$_ST_REASON" '{decision: "block", reason: $reason}'
+        jq -n --arg reason "$reason" '{decision: "block", reason: $reason}'
         exit 0
     fi
-fi
+    return 0
+}
 
 # PRESENT USER → no shape enforcement. The template exists for the AWAY
 # user's phone ping (zero context, cold read). When the user typed a REAL
@@ -579,6 +583,7 @@ ACTIVE="/tmp/claude-user-active-${SID}"
 if [ -f "$ACTIVE" ]; then
     AM=$(stat -c %Y "$ACTIVE" 2>/dev/null || echo 0)
     if [ $(( $(date +%s) - AM )) -lt 600 ]; then
+        _trace_check_1250
         rm -f "$RETRY_FILE" 2>/dev/null || true
         exit 0
     fi
@@ -935,6 +940,8 @@ if [ -n "$VIOLATION" ] && [ "$RETRIES" -lt "$MAX_RETRIES" ]; then
     jq -n --arg reason "$REASON" '{decision: "block", reason: $reason}'
     exit 0
 fi
+
+_trace_check_1250
 
 [ -z "$VIOLATION" ] && rm -f "$RETRY_FILE" 2>/dev/null || true
 

@@ -491,13 +491,15 @@ send_q() {
     # from its start until it exits (its synchronous Spec-trace read can take
     # seconds), so a block it writes after this settle still suppresses the ping.
     # Wait while that marker is ours; once it is ND_PENDING_MAX_AGE old (longer
-    # than the gate hook may run) a killed gate left it, ping and log it.
+    # than the gate hook may run) a killed gate left it, ping and log it. A
+    # future mtime (clock step) can never age, so it counts as stale too.
     local pend="/tmp/airuleset-question-quality-pending-${SID}" pm
     while [ -f "$pend" ] && [ ! -L "$pend" ] && [ -O "$pend" ]; do
         # gone between the test and the stat = the gate just finished
         pm=$(stat -c %Y "$pend" 2>/dev/null) || break
         case "$pm" in ''|*[!0-9]*) break ;; esac
-        if [ $(( $(date +%s) - pm )) -ge "${ND_PENDING_MAX_AGE:-7}" ]; then
+        pm=$(( $(date +%s) - pm ))
+        if [ "$pm" -lt 0 ] || [ "$pm" -ge "${ND_PENDING_MAX_AGE:-7}" ]; then
             _pending_log "ignored" "question-gate-pending-stale" "$QH"
             break
         fi
