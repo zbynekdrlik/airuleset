@@ -1918,7 +1918,7 @@ fi
 # preview: 🌐 http://localhost:3000" is exactly the no-localhost-urls.md
 # violation ("the user works remotely and cannot open localhost on their own
 # machine"), completion report or not — and no-localhost-urls.md's own scope
-# ("This applies to ALL URLs") is why 📱 gets the identical treatment the
+# ("This covers every URL") is why 📱 gets the identical treatment the
 # moment the module names it, not a narrower one. HARD block: no-localhost-
 # urls.md documents no legitimate exception for presenting one.
 # Two stages, both on here-strings, and they are NOT the same kind of question.

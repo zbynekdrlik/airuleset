@@ -4,15 +4,8 @@ Companion to `modules/core/claude-code-tooling.md`. The `/goal` condition
 rules, the `/loop` command and the three multi-agent surfaces moved here
 VERBATIM (#1461) so the always-on module keeps only the rules a session needs
 every turn. Loaded automatically when a prompt mentions `/goal`, `/loop`,
-Agent view or agent teams (`hooks/situational-triggers.conf`).
-
-#### Effort tiers (detail)
-
-Adaptive thinking with five tiers: `low`, `medium`, `high`, `xhigh`, `max`. **The API default is `high`** on the top tiers (all surfaces, incl. Claude Code — the official docs say "start with `high`, the default"); reserve `xhigh` for work that genuinely needs the depth rather than reusing an effort setting carried over from an earlier model (docs.anthropic.com/effort, #56). Guidance:
-- `max` — deep debugging, complex architecture, multi-file refactors (frontier problems only — overthinks structured tasks)
-- `xhigh` — genuinely HARD coding/agentic work (deep search, multi-step reasoning); meaningfully higher token use than `high`, so NOT a blanket default — reserve it for work that needs the depth
-- `high` — default; complex reasoning, difficult coding, agentic tasks
-- `low`/`medium` — trivial edits, formatting fixes, simple commits, mechanical/read-only work
+Agent view or agent teams (`hooks/situational-triggers.conf`). The effort tier
+list lives in `.claude/rules-reference/claude-code-tooling-history.md`.
 
 #### Autonomous Goals (`/goal`)
 
@@ -37,7 +30,7 @@ For the specific case of working a whole GitHub issue backlog hands-off — solv
 
 Three DIFFERENT multi-agent surfaces — do not conflate them:
 - **In-session subagents** (Agent/Task tool) — show in the **bottom agent strip** of the current session (`main` + `<subagent>` rows, `↑/↓` to select, `Enter` to view) and in `/agents` (Running tab) / `/tasks` (attach). **Foreground** subagents BLOCK the parent while they run — the parent can't accept input until they return (Claude Code 2.1.x makes a foreground dispatch synchronous; CC issue #71768). **Background** ones (`run_in_background: true`) run concurrently so the **PARENT STAYS INTERACTIVE**, and as of CC's **2026-W26** change their permission prompts/questions now **SURFACE in the parent session** (no longer auto-denied), so a background subagent CAN ask. Both kinds stay visible in the bottom strip (background is NOT the hidden `claude --bg` daemon). This is the surface the **`/autopilot`** skill uses when it delegates a unit — an in-session **background** `autopilot-worker` (re-invokes the loop on completion).
-- **Agent view** (`claude agents`, v2.1.139+) — a SEPARATE full-screen list of `claude --bg` background daemon sessions across projects (NOT the bottom strip), `--json` states working|blocked|done|failed. Use for handing off independent sessions and checking back.
+- **Agent view** (`claude agents`, v2.1.139+) — a SEPARATE full-screen list of `claude --bg` background daemon sessions across projects (NOT the bottom strip). **Disabled on every managed box** (`disableAgentView: true`, `cli_config.py`): the owner wants NO unmanaged background Claude (a fleet session ran 2.9 days and kept pinging after `/exit`), so never hand work to `claude agents` / `claude --bg` — use an in-session subagent.
 - **Agent teams** (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`, experimental) — concurrent full sessions you switch between (Shift+Down) and message directly; for parallel independent work, not serial issue-by-issue.
 
 Like `/goal`, only the USER can type `/loop` — a skill prints the line to paste.

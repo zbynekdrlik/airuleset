@@ -57,7 +57,7 @@ class TestDurableDecisionsRule(TestCase):
         self.assertIn("čo sme si povedali", t)
         self.assertIn("The ticket checklist first", t)
         self.assertIn("Holding findings for the completion report", t)
-        self.assertIn("all rewordings and semantic equivalents", t)
+        self.assertIn("all rewordings and semantic equivalents", read(self.MOD))
 
     def test_no_dropped_work_context_gate_points_here(self):
         self.assertIn("durable-decisions-to-tickets.md",
@@ -82,7 +82,7 @@ class TestDurableDecisionsRule(TestCase):
         # #912 (owner escalation 2026-09-06, odoo-erp #5718): an owner
         # ROZHODNUTÉ that reverses shipped behaviour must spawn an
         # implementation lane IMMEDIATELY — never ops-wait.
-        t = read(self.MOD) + (read(self.HIST) if (ROOT / self.HIST).exists() else "")
+        t = read(self.MOD)
         self.assertIn("reverses shipped behaviour", t)
         self.assertIn("IMMEDIATE implementation lane", t)
         self.assertIn("never ops-wait", t)
@@ -92,7 +92,7 @@ class TestDurableDecisionsRule(TestCase):
         self.assertIn("LATEST ROZHODNUT", t)
         self.assertIn("Verifikacia", t)
         # Anti-pattern present
-        self.assertIn("WITHOUT spawning a fix lane", t)
+        self.assertIn("WITHOUT spawning a fix lane", read(self.MOD) + (read(self.HIST) if (ROOT / self.HIST).exists() else ""))  # moved (#1461)
 
     def test_rozhodnute_reversal_anti_pattern_in_anti_patterns_section_912(self):
         # The anti-pattern must live in the "Anti-patterns" section, not

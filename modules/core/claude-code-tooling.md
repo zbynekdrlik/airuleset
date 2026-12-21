@@ -8,7 +8,7 @@ Use built-in Claude Code features that speed up autonomous work; suggest them wh
 
 #### Autonomous Goals (`/goal`)
 
-`/goal <condition>` loops until a transcript-only evaluator confirms the condition. Use it for verifiable end states (CI green, backlog empty), never for ambiguous scope or a destructive step; a whole backlog = the `/autopilot` skill. The evaluator reads no files, so each cycle prints its proof (test output, CI status, DOM read) into the turn. Writing a condition, `/loop`, Agent view, agent teams: companion `skills/claude-code-tooling-deep/DEEP.md` (#1461).
+`/goal <condition>` loops until a transcript-only evaluator confirms the condition. Use it for verifiable end states (CI green, backlog empty), never for ambiguous scope or a destructive step; a whole backlog = the `/autopilot` skill. The evaluator reads no files, so each cycle prints its proof (test output, CI status, DOM read) into the turn, and the condition names every gate (`all issues closed AND CI all-green AND PR mergeable+clean`) or it declares done early. A one-off goal appends `…or stop after N turns`; an operational 24/7 loop has no turn cap (#998). Writing a condition, `/loop`, Agent view, agent teams: companion `skills/claude-code-tooling-deep/DEEP.md` (#1461).
 
 #### Verification tools
 
