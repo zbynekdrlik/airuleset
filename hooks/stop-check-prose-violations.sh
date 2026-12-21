@@ -1588,7 +1588,7 @@ if [ "$IS_COMPLETION_SIGNAL" = "1" ] && [ "$IS_COMPLETION_HEADING" = "0" ]; then
     echo "    ## ✅ Work Complete" >&2
     echo "    **Úloha:** <čo sa chcelo>" >&2
     echo "    **Riešenie:** <ako sa to vyriešilo>  🌐 <url ak má práca UI>" >&2
-    echo "    ✅ Overené: plan N/N · review 0 🔴 0 🟡 0 🔵 · deep 0 🔴 0 🟡 0 🔵 · arch <oblasť> OK · Výstup: <hodnoty | n/a — prečo> · playbook: <lekcia | none>" >&2
+    echo "    ✅ Overené: plan N/N · review 0 🔴 0 🟡 0 🔵 · deep 0 🔴 0 🟡 0 🔵 · arch <oblasť> OK · Výstup: <hodnoty | n/a — prečo>" >&2
     echo "    ✅ DONE: <jeden riadok>" >&2
     echo "  Hand-off streams: Riešenie names the READY-FOR-REVIEW hand-off (+ --handoff karta)." >&2
     add_hard "Prose completion report missing canonical '## ✅ Work Complete' heading — use the full template, not a prose summary"
@@ -1598,7 +1598,7 @@ fi
 # was and how it was solved, so the report is four lines; every gate behind it
 # stays). ONE `✅ Overené:` line carries the verification tokens, separated by ` · `:
 #   plan N/N · review 0 🔴 0 🟡 0 🔵 · deep 0 🔴 0 🟡 0 🔵 · arch <area> OK|REWORK fixed|REWORK #N
-#   · Výstup: <observed values | n/a — why> · playbook: <lesson | none>
+#   · Výstup: <observed values | n/a — why>
 # The LAST such line (optional `- ` / `> ` / `**` prefix) is the report's own, so a
 # template quoted above it is never read. A token the line CARRIES is judged on
 # its own segment only; the pre-#1137 forms (the `/plan-check` audit line,
@@ -1698,17 +1698,6 @@ if [ "$IS_COMPLETION" = "1" ]; then
         ARCH_RX='🏛('"$_ARCH_VS16"')?[[:space:]]*\**[[:space:]]*(architekt(ú|u)ra|architecture)[[:space:]]*\**[[:space:]]*:'
         HAS_ARCH=$(LC_ALL=C.UTF-8 msg_has "$MSG_OLD" -qiE "$ARCH_RX" && echo 1 || echo 0)
     fi
-    # Playbook proof (folded in from the retired stop-check-playbook-review.sh,
-    # same scope: heading reports only).
-    HAS_PLAYBOOK=1
-    if [ "$IS_COMPLETION_HEADING" = "1" ]; then
-        if _ovr_seg '/?playbook[[:space:]]*:' >/dev/null; then
-            HAS_PLAYBOOK=1
-        else
-            HAS_PLAYBOOK=$(msg_has "$MSG_OLD" -qE "📔 Playbook:" && echo 1 || echo 0)
-        fi
-    fi
-
     # Výstup (#446, montalu3 0 € emails): the value after `Výstup:` up to the
     # next ` · ` (its own segment), else the old `✅ Výstup:` line (line-anchored
     # first, so a backticked MENTION of the template earlier is not judged).
@@ -1741,11 +1730,10 @@ if [ "$IS_COMPLETION" = "1" ]; then
     [ "$HAS_RCR" = "1" ] || _MISS+=("deep 0 🔴 0 🟡 0 🔵 (superpowers:requesting-code-review, every finding fixed)")
     [ "$HAS_ARCH" = "1" ] || _MISS+=("arch <oblasť> OK / REWORK fixed / REWORK #N (area-review verdict, #993; old form 🏛 Architektúra: <oblasť> — REWORK fixed)")
     [ "$HAS_VYSTUP" = "1" ] || _MISS+=("Výstup: <values read back from the real artifact> or n/a — <why> (#446)")
-    [ "$HAS_PLAYBOOK" = "1" ] || _MISS+=("playbook: <lesson | none> (run the playbook-review skill; a lesson goes to the project's .claude/rules/<area>.md; 📔 Playbook: also accepted)")
     if [ "${#_MISS[@]}" -gt 0 ]; then
         echo "VIOLATION: Work Complete report is missing required fields. Template (completion-report.md):" >&2
         echo "    **Úloha:** <čo sa chcelo>  /  **Riešenie:** <ako sa to vyriešilo>  🌐 <url ak UI>" >&2
-        echo "    ✅ Overené: plan N/N · review 0 🔴 0 🟡 0 🔵 · deep 0 🔴 0 🟡 0 🔵 · arch <oblasť> OK · Výstup: <hodnoty | n/a — prečo> · playbook: <lekcia | none>" >&2
+        echo "    ✅ Overené: plan N/N · review 0 🔴 0 🟡 0 🔵 · deep 0 🔴 0 🟡 0 🔵 · arch <oblasť> OK · Výstup: <hodnoty | n/a — prečo>" >&2
         for _m in "${_MISS[@]}"; do
             echo "  - MISSING: $_m" >&2
             add_hard "Missing $_m"

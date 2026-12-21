@@ -1,3 +1,3 @@
-### Version Display on Dashboard → on-demand skill `version-on-dashboard`
+### Version on the dashboard → skill `version-on-dashboard`
 
-Every web dashboard has to show the deployed version visibly (v<semver>, build-time injected, verified by DOM read after deploy). Full mandate (format, foundation gate, required Playwright test) moved VERBATIM to the `version-on-dashboard` skill — load it when working on any web UI, verifying a web deploy, or running /issue-planner foundation checks.
+Every web UI shows its deployed version (`v<semver>`, injected at build time), so a deploy can be checked by reading the page.

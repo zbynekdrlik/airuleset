@@ -1,9 +1,5 @@
-### Device Notifications — Mobile-App Model
+### Notifications
 
-<!-- History: .claude/rules-reference/milestone-notifications-history.md -->
+Delivery is automatic from the status marker; don't send pings by hand. zbynek gets only alarms on Discord and reads the rest in the footer; david gets questions, finished work and hand-offs. Text on a device is short Slovak.
 
-**Discord pings only on a genuine `❓` question (IMMEDIATELY) or FULL completion (`✅`) — never on `⏳`, never on per-phase progress, 24/7.** Owner policy (#1137): **zbynek** gets only the `acctblock:` / `credential-dead:` / healthz-down alarms, everything else is logged `suppressed` (he reads the footer `U`); **david** gets `❓`, `✅`, the run-card and the hand-off (bounce / gk-req) pings. Delivery is automatic from your status marker — never hand-fire `reply` / `PushNotification`. Device content is Slovak: `✅ DONE:` one short line, `❓` the full question block.
-
-**EXCEPTION — the per-ticket run-card** (`airuleset.py notify --run-card`, fired by the worker at merge) is ENFORCED (#134): non-zero exit on failure, `subagent-stop-check-run-card.sh`, job 25 reconcile; `suppressed` counts as delivered.
-
-Mechanism, routing and anti-patterns: `notification-mechanics` skill + `skills/milestone-notifications-deep/DEEP.md` (auto-loads on `airuleset.py notify` / `notify-discord`).
+The one thing you send is the per-ticket card at merge, `airuleset.py notify --run-card`. It must exit 0 (`suppressed` counts as delivered); `subagent-stop-check-run-card.sh` checks it. Mechanism: skill `notification-mechanics`.

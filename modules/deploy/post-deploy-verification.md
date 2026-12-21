@@ -1,3 +1,3 @@
-### Post-Deploy Verification → on-demand skill `post-deploy-verification`
+### After a deploy → skill `post-deploy-verification`
 
-The full three-layer protocol moved VERBATIM to the `post-deploy-verification` skill — load it after every deployment, before claiming it verified. The core rule: verification has three mandatory layers — **liveness** (process/health-check), **version match** (read from the LIVE DOM, not curl), and **functional** (Playwright E2E on the SPECIFIC changed feature) — and it happens on the live/prod target without asking about events (`approval-scope.md`).
+Check three things on the live target: it runs, the version read from the live page is the new one, and the changed feature works in a real browser.

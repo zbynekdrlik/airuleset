@@ -1,3 +1,3 @@
-### Verify the Issue Is Still Real — BEFORE You Touch It → on-demand skill `verify-issue-still-valid`
+### Is the ticket still true? → skill `verify-issue-still-valid`
 
-The full validation protocol moved VERBATIM to the `verify-issue-still-valid` skill — load it before implementing ANY ticket, and it is the mandatory gate `/autopilot` and `/issue-planner` run (via the `ticket-validator` subagent) before selecting/dispatching a ticket. The core rule: **tickets rot** — never trust stale issue text, reproduce the bug/feature LIVE with your own tools before implementing, and close/rescope with evidence when a ticket is already overcome.
+Tickets get old. Reproduce the problem on the current code and the live system before you implement, and close or rescope the ticket with evidence when it is already solved.

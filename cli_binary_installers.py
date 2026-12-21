@@ -7,7 +7,7 @@ H/I/J/K/L1/L2 CLI leaves, the A-F watchdog leaves, and the L-tmux
 cli_tmux_provisioning.py leaf). airuleset.py keeps a single
 `from cli_binary_installers import (...)` re-export at the old definition
 site, so cmd_install's binary-install steps, ensure_marketplace_registered /
-setup_caveman / ensure_playwright_browsers / setup_managed_plugins (all of
+setup_statusline / ensure_playwright_browsers / setup_managed_plugins (all of
 which call _claude_cli_env), and every test's
 `airuleset.ensure_ffmpeg_static_binary(...)` / `airuleset._claude_cli_env(...)`
 / `airuleset.FFMPEG_STATIC_*` reference all keep working unchanged.

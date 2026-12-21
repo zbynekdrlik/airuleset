@@ -6,13 +6,13 @@ plugin wiring (statusline shim + settings reconcile + registry-truth install +
 mode seed) and managed baseline plugin provisioning (reconcile enabled/disabled
 tiers + marketplace-registered install + Playwright browser-cache provisioning).
 The shared `_plugin_registry_keys` (claude's own installed_plugins.json reader)
-lives inside, used by BOTH `_caveman_plugin_built` and `_managed_plugin_built`.
+lives inside, used by `_managed_plugin_built`.
 
 Self-contained stdlib leaf: never a module-level `import airuleset` (that would
 re-execute the CLI as __main__). Resident airuleset state + L-A deployer-glue
 symbols (render_caveman_shim / ensure_marketplace_registered / _marketplace_
-names_for / MARKETPLACE_SOURCES / CAVEMAN_SHIM_DEST / CAVEMAN_MODE_FILE /
-SETTINGS_JSON / CLAUDE_DIR / read_file_safe / reconcile_caveman_settings) are
+names_for / MARKETPLACE_SOURCES / CAVEMAN_SHIM_DEST /
+SETTINGS_JSON / CLAUDE_DIR / read_file_safe / reconcile_statusline_settings) are
 reached LAZILY via a per-body `import airuleset`
 + `airuleset.X` — robust whether those names are still resident (pre-L-A-merge)
 or facade re-exports (post-L-A-merge). `_claude_cli_env` is imported DIRECTLY
@@ -69,12 +69,6 @@ from cli_playwright_mcp import (  # noqa: F401 facade re-export
 
 
 CAVEMAN_PLUGIN_KEY = "caveman@caveman"
-CAVEMAN_DEFAULT_MODE = "lite"
-VALID_CAVEMAN_MODES = {
-    "lite", "full", "ultra",
-    "wenyan-lite", "wenyan-full", "wenyan-ultra",
-}
-
 # Managed BASELINE plugins — every managed user's Claude must have these. The
 # airuleset rules invoke their skills DIRECTLY (superpowers:brainstorming,
 # writing-plans, subagent-driven-development, requesting-code-review are baked
@@ -215,157 +209,39 @@ MANAGED_DISABLED_PLUGINS = (
     # it is replaced by the managed pinned MCP server below. See the note above
     # MANAGED_PLUGINS.
     "playwright@claude-plugins-official",
+    # #1505: the caveman plugin tells the model to drop articles and write
+    # fragments. Opus 5.6 follows that literally and its replies become hard to
+    # read (Anthropic's Opus 5.6 post says to take such a rule out).
+    CAVEMAN_PLUGIN_KEY,
 )
 
 
-def caveman_mode_or_default(existing) -> str:
-    """Pure: keep the user's current caveman mode if it's valid, else fall back
-    to the managed default. Never clobbers a valid `/caveman` pick; only repairs
-    a missing/empty/garbage mode file."""
-    if existing is not None:
-        mode = str(existing).strip()
-        if mode in VALID_CAVEMAN_MODES:
-            return mode
-    return CAVEMAN_DEFAULT_MODE
-
-def _caveman_plugin_built() -> bool:
-    """True iff claude's OWN plugin registry (installed_plugins.json) has an
-    entry for caveman@caveman -- never a cache-file-presence proxy for it.
-
-    ISSUE #279 (2026-08-06): mirrors the sibling registry-truth fix that
-    already replaced `_managed_plugin_built()`'s glob check verbatim. The
-    OLD check globbed the cache dir for the real statusline script (in
-    EITHER cache layout -- old <hash>/hooks/, new <hash>/src/hooks/) and
-    treated its mere presence as "genuinely installed". Live evidence
-    (montalu4): the cache dir for hash ec83e5bace4c is FULLY extracted --
-    matching montalu3's own successful install byte-for-byte, satisfying
-    BOTH globs -- while claude's own registry has ZERO entry for
-    caveman@caveman: `claude plugin list` correctly reports it ABSENT, but
-    the glob said "already built" and setup_caveman()'s `if not
-    _caveman_plugin_built(): register + install` silently skipped the real
-    `claude plugin install caveman@caveman` call forever, with no log
-    output at all. Checking the registry instead makes a
-    cache-present + registry-absent mismatch self-healing: the very next
-    push retries the real install, no manual fix needed.
-
-    The runtime SHIM's own bash lookup (`ls -dt ... | head -1`, resolving
-    the CURRENT cache hash at render time -- a "where do I currently find
-    the script" question, unrelated to "is the plugin genuinely installed")
-    hardcodes its own two glob literals in CAVEMAN_SHIM_CONTENT and never
-    reads this function or any Python constant.
-
-    Adversarial-review confirmation (#279): reproduced the montalu4 shape
-    live in an isolated scratch profile (cache dir pre-extracted, no
-    installed_plugins.json) -- `claude plugin install caveman@caveman`
-    genuinely adopts the pre-existing stale cache rather than choking on it,
-    so the self-healing claim above is measured, not merely asserted."""
-    return CAVEMAN_PLUGIN_KEY in _plugin_registry_keys()
-
-def setup_caveman() -> bool:
-    """Keep the caveman plugin correctly wired on THIS machine (idempotent).
-
-    1. write the stable statusline shim (hash-independent),
-    2. reconcile settings.json (enable + marketplace known + statusLine ->
-       shim) — runs BEFORE any install attempt below (issue: push: plugin
-       installs fail on fresh stream accounts, 2026-08-06 — this used to
-       run AFTER the install attempt, so its own settings write landed too
-       late to help),
-    3. if the plugin's REGISTRY ENTRY is missing (claude's own
-       installed_plugins.json — see _caveman_plugin_built()'s docstring;
-       never a cache-file glob, #279): register the marketplace (idempotent
-       `claude plugin marketplace add` — see ensure_marketplace_registered()'s
-       docstring; writing extraKnownMarketplaces alone is not sufficient)
-       THEN install (best-effort, time-boxed); a failed registration skips
-       the install attempt entirely,
-    4. seed a valid `.caveman-active` mode (preserve a valid user pick).
-    Returns True iff nothing REQUIRED failed (marketplace registration +
-    install, when the registry entry was missing) — see
-    setup_managed_plugins()'s docstring for the fatal-vs-non-fatal split
-    this return value encodes.
-    Every OTHER step here (shim write, settings reconcile, mode seed) stays
-    exactly as non-fatal-on-its-own as before."""
-    import subprocess
+def setup_statusline() -> bool:
+    """Write the managed statusline script and point settings.json at it
+    (idempotent). Returns False only when settings.json cannot be parsed."""
     import airuleset
-    print("  Wiring caveman plugin (managed)")
-    ok = True
-
-    # 1. stable shim — survives `claude plugin update` cache-hash churn.
+    print("  Wiring statusline (managed)")
     try:
         airuleset.CAVEMAN_SHIM_DEST.write_text(airuleset.render_caveman_shim())
         os.chmod(str(airuleset.CAVEMAN_SHIM_DEST), 0o755)
     except OSError as e:
-        print(f"    could not write caveman shim ({e})", file=sys.stderr)
-
-    # 2. reconcile settings.json FIRST.
+        print(f"    could not write the statusline script ({e})", file=sys.stderr)
     raw = airuleset.read_file_safe(airuleset.SETTINGS_JSON)
     try:
         settings = json.loads(raw) if raw.strip() else {}
     except json.JSONDecodeError:
-        print("    settings.json invalid JSON — skipped caveman reconcile", file=sys.stderr)
-        settings = None
-        ok = False
-    if settings is not None:
-        new_str = json.dumps(airuleset.reconcile_caveman_settings(settings), indent=2) + "\n"
-        if new_str.strip() != raw.strip():
-            if airuleset.SETTINGS_JSON.exists():
-                shutil.copy2(airuleset.SETTINGS_JSON, airuleset.SETTINGS_JSON.with_suffix(".json.bak"))
-            airuleset.SETTINGS_JSON.write_text(new_str)
-            print("    settings.json: enabled + statusLine -> stable shim")
-        else:
-            print("    settings.json: already correct")
+        print("    settings.json invalid JSON — skipped statusline reconcile", file=sys.stderr)
+        return False
+    new_str = json.dumps(airuleset.reconcile_statusline_settings(settings), indent=2) + "\n"
+    if new_str.strip() != raw.strip():
+        if airuleset.SETTINGS_JSON.exists():
+            shutil.copy2(airuleset.SETTINGS_JSON, airuleset.SETTINGS_JSON.with_suffix(".json.bak"))
+        airuleset.SETTINGS_JSON.write_text(new_str)
+        print("    settings.json: statusLine -> managed script")
+    else:
+        print("    settings.json: already correct")
+    return True
 
-    # 3. register the marketplace THEN install if the plugin's registry
-    #    entry is missing (#279 — never a cache-file glob).
-    if not _caveman_plugin_built():
-        market = CAVEMAN_PLUGIN_KEY.split("@", 1)[1]
-        if not airuleset.ensure_marketplace_registered(market):
-            ok = False
-        else:
-            try:
-                r = subprocess.run(
-                    ["claude", "plugin", "install", CAVEMAN_PLUGIN_KEY],
-                    capture_output=True, text=True, timeout=120,
-                    env=_claude_cli_env())
-                if r.returncode == 0:
-                    print(f"    installed {CAVEMAN_PLUGIN_KEY}")
-                else:
-                    print(f"    could not install {CAVEMAN_PLUGIN_KEY} (rc={r.returncode}): "
-                          f"{(r.stderr or r.stdout).strip()[:200]}\n"
-                          f"    Run manually: claude plugin install {CAVEMAN_PLUGIN_KEY}",
-                          file=sys.stderr)
-                    ok = False
-            except Exception as e:
-                print(f"    caveman install skipped ({e}); run: "
-                      f"claude plugin install {CAVEMAN_PLUGIN_KEY}", file=sys.stderr)
-                ok = False
-
-    # 4. seed a valid mode (preserve a valid user choice).
-    # Adversarial-review MINOR finding: this read used to sit OUTSIDE any
-    # try/except — an OSError here (e.g. the mode file replaced by a
-    # directory) would propagate straight out of setup_caveman() UNCAUGHT,
-    # past cmd_install()'s own outer try/except (which just prints
-    # "(non-fatal)"), silently losing any `ok = False` step 3 already
-    # recorded and letting "Install complete." ship anyway. Never touches
-    # `ok` itself — a mode-read failure alone stays non-fatal, exactly as
-    # before; it just can no longer SWALLOW a real tracked failure.
-    try:
-        existing = airuleset.CAVEMAN_MODE_FILE.read_text() if airuleset.CAVEMAN_MODE_FILE.exists() else None
-    except OSError as e:
-        print(f"    could not read caveman mode ({e})", file=sys.stderr)
-        existing = None
-    mode = caveman_mode_or_default(existing)
-    if existing is None or existing.strip() != mode:
-        try:
-            airuleset.CAVEMAN_MODE_FILE.write_text(mode)
-            print(f"    mode: {mode}")
-        except OSError as e:
-            print(f"    could not write caveman mode ({e})", file=sys.stderr)
-
-    return ok
-
-def maybe_setup_caveman() -> bool:
-    """Wire the caveman plugin on this machine (every host)."""
-    return setup_caveman()
 
 def reconcile_managed_plugins(settings: dict) -> dict:
     """Pure: return a new settings dict with every managed baseline plugin
@@ -603,7 +479,7 @@ def heal_stale_plugin_registries(
 ) -> tuple:
     """Run BOTH registry heals once — idempotent, prints only when something
     changed.  Must be called BEFORE any ``ensure_marketplace_registered()``
-    or ``claude plugin install`` call (i.e. before ``maybe_setup_caveman()``
+    or ``claude plugin install`` call (i.e. before ``setup_statusline()``
     and before ``setup_managed_plugins()``), so stale pre-rename entries are
     gone before the first consumer reads the registry.
 
@@ -710,9 +586,9 @@ def setup_managed_plugins() -> bool:
     # NOTE: both registry heals (_heal_stale_marketplace_registry +
     # _heal_stale_plugin_registry) are now called ONCE at the start of the
     # plugin phase via heal_stale_plugin_registries() — BEFORE
-    # maybe_setup_caveman() and before this function — so they are not
+    # setup_statusline() and before this function — so they are not
     # called here.  See #845 lane 3: the heal must precede the FIRST
-    # ensure_marketplace_registered / plugin install call (in setup_caveman).
+    # ensure_marketplace_registered / plugin install call (in setup_statusline).
 
     market_ok = {}
     for key in MANAGED_PLUGINS:

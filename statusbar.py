@@ -1059,15 +1059,14 @@ def pane_width(run=None):
         return None
 
 
-def fit_statusline(segs, identity, cm_tag, ctx_full, ctx_short, width):
+def fit_statusline(segs, identity, ctx_full, ctx_short, width):
     """Join `segs` (never trimmed) with the trailing account-identity block
-    (email only since #928) and the caveman tag, using the segment separator
+    (email only since #928), using the segment separator
     '  ' -- dropping the LEAST important pieces first once the visible width
     would exceed `width` (#313 pt 4):
 
       1. the account-identity block (email, #928 removed the sub anchor).
-      2. the caveman tag.
-      3. last resort: swap `ctx_full` for `ctx_short` (historically used for
+      2. last resort: swap `ctx_full` for `ctx_short` (historically used for
          the '~$<cost>' suffix trim, now a no-op since #928 removed cost).
 
     `width=None` means the pane width could not be measured -- return the
@@ -1075,23 +1074,18 @@ def fit_statusline(segs, identity, cm_tag, ctx_full, ctx_short, width):
     must be one of the elements of `segs` (or absent) -- it is matched by
     identity, never by position, so the caller doesn't need to track its
     index."""
-    def _join(show_identity, show_cm, ctx_text):
+    def _join(show_identity, ctx_text):
         parts = [ctx_text if s == ctx_full else s for s in segs]
         if show_identity and identity:
             parts.append(identity)
-        if show_cm and cm_tag:
-            parts.append(cm_tag)
         return "  ".join(p for p in parts if p)
 
-    line = _join(True, True, ctx_full)
+    line = _join(True, ctx_full)
     if width is None or visible_len(line) <= width:
         return line
-    line = _join(False, True, ctx_full)          # drop identity first
-    if visible_len(line) <= width:
-        return line
-    line = _join(False, False, ctx_full)          # drop caveman tag next
+    line = _join(False, ctx_full)          # drop identity first
     if visible_len(line) <= width:
         return line
     if ctx_full and ctx_short:                    # last: shorten ctx
-        line = _join(False, False, ctx_short)
+        line = _join(False, ctx_short)
     return line

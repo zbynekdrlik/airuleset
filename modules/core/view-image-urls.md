@@ -1,5 +1,5 @@
-### Viewing Image URLs and JS-Walled Pages → on-demand skill `view-image-urls`
+### Image links and pages that need JavaScript → skill `view-image-urls`
 
-The user pasted an image/screenshot URL (prnt.sc, imgur, gyazo, direct .png/.jpg/...) OR a link to a JS-walled/bot-blocked page — X.com / twitter.com / mobile.twitter.com posts, Instagram, Facebook, LinkedIn posts — that WebFetch can't read? Load the `view-image-urls` skill NOW. The core rule: to SEE or READ such a URL, render it in Playwright — screenshot for pixels, `browser_snapshot` for a JS-walled page's text — WebFetch/Read cannot execute JS or show pixels and are banned for this; don't answer "I can't read X.com / this site" while Playwright is available and untried.
+Open a pasted screenshot link (prnt.sc, imgur, gyazo, a direct image) or a page such as X.com, Instagram or LinkedIn in Playwright; WebFetch cannot show them.
 
-**Same rule for a SYSTEM attachment on a client message (Odoo `ir.attachment`, a mail attachment) — a primary source EQUAL to the text, never optional.** Fetch `attachment_ids`, download, and Read EVERY attachment BEFORE interpreting the text — never from the text alone (incident: montalu `mail.message` 1742799 / `ir.attachment` 13204, 2026-08-25/26 — a client's screenshot went unread, the reply shipped with the wrong interpretation). Recipe: `odoo-discuss-xmlrpc` skill's `read-with-attachments.md`.
+An attachment on a client message (Odoo `ir.attachment`, a mail attachment) is part of the message: download and read every one before you interpret the text. A reply once went out with the wrong meaning because a client's screenshot was not opened. Recipe: `skills/odoo-client-messaging/read-with-attachments.md`.

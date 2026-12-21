@@ -393,14 +393,11 @@ SKILLS_EXTRA_BY_USER = {}
 
 # --- caveman plugin wiring + managed baseline plugin provisioning —
 #     extracted to cli_caveman_plugins.py (#433 cluster L-C) ---
-# F401: facade re-export — several names (setup_caveman/_plugin_registry_keys/
+# F401: facade re-export — several names (setup_statusline/_plugin_registry_keys/
 # the plugin constants) are consumed by the test-suite via `airuleset.<name>`,
-# and cmd_install calls maybe_setup_caveman()/setup_managed_plugins() bare-name.
+# and cmd_install calls setup_statusline()/setup_managed_plugins() bare-name.
 from cli_caveman_plugins import (  # noqa: E402, F401
-    caveman_mode_or_default,
-    _caveman_plugin_built,
-    setup_caveman,
-    maybe_setup_caveman,
+    setup_statusline,
     reconcile_managed_plugins,
     _plugin_registry_keys,
     _load_plugin_registry,
@@ -413,8 +410,6 @@ from cli_caveman_plugins import (  # noqa: E402, F401
     _reconcile_settings_file,
     setup_managed_plugins,
     CAVEMAN_PLUGIN_KEY,
-    CAVEMAN_DEFAULT_MODE,
-    VALID_CAVEMAN_MODES,
     MANAGED_PLUGINS,
     MANAGED_DISABLED_PLUGINS,
     PLAYWRIGHT_PLUGIN_KEY,
@@ -437,20 +432,18 @@ from cli_caveman_plugins import (  # noqa: E402, F401
     provision_playwright_mcp,
 )
 CAVEMAN_SHIM_DEST = CLAUDE_DIR / "airuleset-caveman-statusline.sh"
-CAVEMAN_MODE_FILE = CLAUDE_DIR / ".caveman-active"
 # --- #433 cluster L-A: the statusline-shim RENDERING, marketplace-
 # registration glue, and per-box skill-subset selector moved VERBATIM to
 # cli_deployer_glue.py — re-exported here so every existing reference
-# (setup_caveman's render_caveman_shim() write, setup_managed_plugins'
+# (setup_statusline's render_caveman_shim() write, setup_managed_plugins'
 # _marketplace_names_for / MARKETPLACE_SOURCES / ensure_marketplace_registered
-# / CAVEMAN_MARKETPLACE_REPO calls, install/diff's skill_names_for_user()
+# calls, install/diff's skill_names_for_user()
 # subset, and every test's airuleset.X) keeps resolving through this module
 # unchanged. CAVEMAN_STATUSLINE_COMMAND stays resident just below — a module-
 # level f-string over the resident CAVEMAN_SHIM_DEST path (the caveman WIRING
 # that CONSUMES the shim is #433 step L-C).
 from cli_deployer_glue import (  # noqa: E402
     skill_names_for_user as skill_names_for_user,
-    CAVEMAN_MARKETPLACE_REPO as CAVEMAN_MARKETPLACE_REPO,
     OFFICIAL_MARKETPLACE_SOURCE as OFFICIAL_MARKETPLACE_SOURCE,
     MARKETPLACE_SOURCES as MARKETPLACE_SOURCES,
     _marketplace_names_for as _marketplace_names_for,
@@ -2154,21 +2147,20 @@ def cmd_install(args):
     # absolute home-dir paths that become stale after an account rename
     # (#537).  The heal must run BEFORE any ensure_marketplace_registered()
     # or `claude plugin install` call — i.e. before step 6
-    # (maybe_setup_caveman) and step 6b (setup_managed_plugins).
+    # and step 6b (setup_managed_plugins).
     try:
         heal_stale_plugin_registries()
     except Exception as e:
         print(f"  registry heal error (non-fatal): {e}", file=sys.stderr)
 
-    # --- 6. caveman plugin: every machine (enable + stable statusline shim) ---
-    # A still-failing plugin install is a REQUIRED-step failure (2026-08-06): it
-    # latches `install_failed` (step 5c) → a loud non-zero exit. An unexpected
-    # EXCEPTION (a bug in OUR code) stays non-fatal via the outer try/except.
+    # --- 6. statusline: every machine ---
+    # A failure latches `install_failed` (step 5c); an unexpected exception (a bug in
+    # OUR code) stays non-fatal.
     try:
-        if not maybe_setup_caveman():
+        if not setup_statusline():
             install_failed = True
     except Exception as e:
-        print(f"  caveman setup error (non-fatal): {e}", file=sys.stderr)
+        print(f"  statusline setup error (non-fatal): {e}", file=sys.stderr)
 
     # --- 6b. managed baseline plugins: superpowers (the rules invoke its skills) ---
     try:
@@ -2904,23 +2896,13 @@ def check_discord_notify_config():
 
 
 # ---------------------------------------------------------------------------
-# Caveman plugin wiring (every host) — see the constants block up top
+# Statusline wiring (every host)
 # ---------------------------------------------------------------------------
 
-def reconcile_caveman_settings(settings: dict,
-                               statusline_command: str = CAVEMAN_STATUSLINE_COMMAND) -> dict:
-    """Pure: return a new settings dict with caveman correctly wired —
-    statusLine -> the stable shim, the plugin enabled, the marketplace known.
-    Every other key is preserved untouched. Idempotent (same input -> same output)."""
-    result = dict(settings)
-    result["statusLine"] = {"type": "command", "command": statusline_command}
-    enabled = dict(result.get("enabledPlugins", {}))
-    enabled[CAVEMAN_PLUGIN_KEY] = True
-    result["enabledPlugins"] = enabled
-    markets = dict(result.get("extraKnownMarketplaces", {}))
-    markets["caveman"] = {"source": {"source": "github", "repo": CAVEMAN_MARKETPLACE_REPO}}
-    result["extraKnownMarketplaces"] = markets
-    return result
+def reconcile_statusline_settings(settings: dict,
+                                  statusline_command: str = CAVEMAN_STATUSLINE_COMMAND) -> dict:
+    """Pure: the same settings with statusLine pointing at the managed script."""
+    return {**settings, "statusLine": {"type": "command", "command": statusline_command}}
 
 
 # ---------------------------------------------------------------------------
