@@ -1,30 +1,5 @@
 ### Version Bumping
 
-**BEFORE writing ANY code, bump the version. This is your FIRST action on `dev` — before feature code, before tests, before anything else.**
+**Bump the version FIRST — your first commit on `dev`, before feature code, before tests, before anything else.** The order is load-bearing: CI's version-check job fails when `dev` is not strictly higher than `main`, and finding that after a 15-minute run wastes the cycle.
 
-#### Mandatory version check (EVERY time you start work)
-
-```bash
-git fetch origin
-# Compare version in the project's version file (Cargo.toml, package.json, pyproject.toml, etc.)
-# If dev version <= main version → BUMP NOW
-```
-
-1. If the version on `dev` is not **strictly higher** than `main`, bump it immediately.
-2. Make the version bump your first commit — not your last, not "after CI passes", not "when the PR is ready".
-3. **After a PR merge:** When a previous PR was merged to `main`, the versions now match. The next commit on `dev` has to bump the version before any other changes. This is the most common failure — Claude starts coding a new feature without noticing the version now matches main.
-
-#### Why this matters
-
-CI pipelines include a version-check job that fails if `dev` version ≤ `main` version. Discovering this AFTER a 15-minute CI run wastes an entire cycle. Bumping first catches it in 5 seconds.
-
-#### Anti-patterns (ALL of these are wrong)
-
-- Starting feature work → CI fails on version check → bumping then → wrong. Wasted a CI cycle.
-- "I'll bump the version in the final commit" → wrong. Bump FIRST, not last.
-- Previous PR merged → starting new work without checking versions → wrong. Always check after merge.
-- "Version check passed last time" → wrong. That was before the merge. Check again NOW.
-
-#### Where to bump
-
-Each project defines its own version files (Cargo.toml, tauri.conf.json, package.json, etc.). Check the project's CLAUDE.md for specifics.
+Every time you start work: `git fetch origin`, compare the project's version file (Cargo.toml, package.json, pyproject.toml, … — the project CLAUDE.md names them) on `dev` against `main`, and bump unless `dev` is strictly higher. Re-check after every merge to `main`: the versions then match, so the next commit on `dev` is the bump — the most common miss. History: `.claude/rules-reference/version-bumping-history.md` (#1461).
