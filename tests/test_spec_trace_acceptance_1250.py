@@ -17,9 +17,9 @@ reading (the catering default trap). This file locks:
     a trace while an older one has it is `stale` (review round 1: a git
     "last commit" clock read every PR merge commit as newer than the RFR);
   * `gates.spec.is_acceptance_question` + `acceptance_refs`;
-  * `gates.spec_question.acceptance_check` -- the WARN-only runner (decision
-    log line, nothing on stderr while `ENFORCE` is False, fail-open with the
-    cause logged);
+  * `gates.spec_question.acceptance_check` -- the runner, ENFORCED since
+    21.12.2026 (decision log line, a bad verdict = rc 2, fail-open with the
+    cause logged, `ENFORCE = False` still the log-only kill switch);
   * the hook wiring in `hooks/stop-check-question-quality.sh`, driven for real
     with a fake `gh`, inside the hook's 5 s budget.
 """
@@ -506,8 +506,10 @@ class Runner(unittest.TestCase):
             log_path=str(self.log))
 
     def test_missing_trace_logs_with_context_but_never_blocks(self):
+        """ENFORCE = False (the kill switch) logs every verdict, never blocks."""
         run, calls = self._runner([_c("READY-FOR-REVIEW no trace", "2027-01-01T00:00:00Z")])
-        rc, msg = self._check(ACCEPT_MSG, run)
+        with mock.patch.object(spec_question, "ENFORCE", False):
+            rc, msg = self._check(ACCEPT_MSG, run)
         self.assertEqual(0, rc)
         self.assertIn("#4242", msg)
         line = self.log.read_text()
@@ -559,8 +561,8 @@ class Runner(unittest.TestCase):
         self.assertIn("FAIL", msg)
         self.assertIn("mode=enforce", self.log.read_text())
 
-    def test_enforce_is_off_during_the_soak(self):
-        self.assertFalse(spec_question.ENFORCE)
+    def test_enforce_is_on_after_the_soak(self):
+        self.assertTrue(spec_question.ENFORCE)
 
     def test_rotation_race_keeps_the_line(self):
         self.log.write_text("x" * (spec_question._LOG_MAX + 10))
@@ -734,13 +736,12 @@ class HookWiring(unittest.TestCase):
         p = self.home / ".claude" / "spec-trace-gate.log"
         return p.read_text() if p.exists() else ""
 
-    def test_acceptance_without_trace_is_logged_silently(self):
+    def test_acceptance_without_trace_is_logged_before_the_hook_returns(self):
         r = self._run(ACCEPT_MSG, [_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")])
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertNotIn('"block"', r.stdout)
+        self.assertIn('"block"', r.stdout)
         self.assertNotIn("Spec-trace", r.stderr)
-        self.assertTrue(_wait_for(self.home / ".claude" / "spec-trace-gate.log",
-                                  "#4242 verdict=missing"), self._log())
+        self.assertIn("#4242 verdict=missing mode=enforce", self._log())
 
     def test_draft_above_the_question_head_is_seen(self):
         r = self._run(ACCEPT_MSG, [_c(TRACE_FAIL, "2099-01-01T00:00:00Z")])
@@ -748,15 +749,15 @@ class HookWiring(unittest.TestCase):
         self.assertTrue(_wait_for(self.home / ".claude" / "spec-trace-gate.log",
                                   "#4242 verdict=fail-row"), self._log())
 
-    def test_slow_gh_adds_no_hook_latency(self):
+    def test_slow_gh_is_cut_by_the_read_deadline(self):
         t0 = time.monotonic()
         r = self._run(ACCEPT_MSG, [], delay="10")
         took = time.monotonic() - t0
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertLess(took, 1.5)
-        log = self.home / ".claude" / "spec-trace-gate.log"
-        self.assertTrue(_wait_for(log, "#4242 verdict=unreadable"), self._log())
-        self.assertTrue(_wait_for(log, "timed out"), self._log())
+        self.assertNotIn('"block"', r.stdout)
+        self.assertLess(took, spec_question._HOOK_TIMEOUT_S)
+        self.assertIn("#4242 verdict=unreadable mode=enforce", self._log())
+        self.assertIn("timed out", self._log())
 
     def test_enforced_workaround_block_still_fires_with_a_slow_gh(self):
         msg = ("Správa klientovi k #4242:\n\n> Dobrý deň, zatiaľ to spravte ručne. "
@@ -855,9 +856,10 @@ class HookWiring(unittest.TestCase):
         self.assertTrue(_wait_for(self.home / ".claude" / "spec-trace-gate.log",
                                   "#4242 verdict=ok"), self._log())
 
-    def test_missing_setsid_is_logged_not_silent(self):
+    def test_no_setsid_box_still_runs_the_check(self):
         tools = self.tmp / "nosetsid"
         tools.mkdir()
+        (tools / "gh").symlink_to(self.bin / "gh")
         for name in ("bash", "jq", "python3", "grep", "sed", "awk", "cat", "tr", "tail",
                      "head", "printf", "date", "stat", "mkdir", "rm", "mv", "dirname",
                      "git", "cut", "wc", "env", "sha256sum", "md5sum", "basename", "sort",
@@ -874,7 +876,9 @@ class HookWiring(unittest.TestCase):
         r = subprocess.run([str(tools / "bash"), str(GATE)], input=json.dumps(payload),
                            text=True, capture_output=True, env=env, timeout=60)
         self.assertEqual(0, r.returncode, r.stderr)
-        self.assertIn("verdict=skipped mode=warn no setsid", self._log())
+        self.assertIn('"block"', r.stdout)
+        self.assertIn("#4242 verdict=missing mode=enforce", self._log())
+        self.assertNotIn("setsid", self._log())
 
     def test_design_question_writes_no_decision(self):
         r = self._run(DESIGN_MSG, [])
@@ -903,8 +907,7 @@ class Doctrine(unittest.TestCase):
         b = self._bullet()
         self.assertIn("Bez trace v poslednom RFR či s `FAIL` riadkom ŽIADNA "
                       "akceptačná otázka", b)
-        self.assertIn("gates/spec_question.py", b)
-        self.assertIn("WARN", b)
+        self.assertIn("(blok: `gates/spec_question.py`)", b)
 
 
 if __name__ == "__main__":
