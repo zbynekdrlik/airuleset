@@ -554,6 +554,11 @@ def run(repo, apply=False, limit=LIMIT):
     if dirty:
         raise Refused("commit these files first, so that git keeps their present text: %s"
                       % ", ".join(dirty))
+    # Ignored, the full text would stay on one box and the commit would lose it.
+    if subprocess.run(["git", "-C", repo, "check-ignore", "-q", "--no-index",
+                       os.path.join(REFERENCE, "x.md")], timeout=60).returncode == 0:
+        raise Refused("git ignores %s: add the line `!.claude/rules-reference/` to .gitignore "
+                      "after the line that ignores .claude" % REFERENCE)
     if apply:
         for p in plans:
             source = os.path.join(repo, p.rule)
