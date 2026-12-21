@@ -829,8 +829,9 @@ class HookWiring(unittest.TestCase):
         self.assertLess(took, 10)
         self.assertIn("#4242 verdict=unreadable mode=enforce", self._log())
         self.assertLessEqual(self._read_cut_at(), spec_question._BUDGET_S + 0.05)
-        self.assertLessEqual(self._logged_at(), spec_question._HOOK_TIMEOUT_S
-                             - spec_question._HOOK_TAIL_S + 0.75)
+        # the hook passes its start: the verdict time includes the cut read
+        # (the deadline itself is pinned by the slow-siblings test's cut bound)
+        self.assertGreaterEqual(self._logged_at(), self._read_cut_at())
 
     def test_enforced_workaround_block_still_fires_with_a_slow_gh(self):
         msg = ("Správa klientovi k #4242:\n\n> Dobrý deň, zatiaľ to spravte ručne. "
