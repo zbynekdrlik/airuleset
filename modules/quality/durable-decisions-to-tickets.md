@@ -1,11 +1,6 @@
 ### Durable Decisions — Every Finding & Decision Lands on a GitHub Ticket THE MOMENT It Is Made
 
-**Context gate — related rules that also apply here:**
-- `no-dropped-work.md` — identified WORK is done now or filed as `#N`; this rule extends the same discipline to DECISIONS and FINDINGS, and moves the deadline from "before you stop" to "the moment it lands"
-- `verify-issue-still-valid.md` — a ticket you update is re-validated against current reality first
-- `issue-reference-context.md` — every `#N` you write for the user carries its title
-
-**The context window is DISPOSABLE. Compaction fires MID-SESSION, without warning, exactly when the conversation has grown rich — and everything that lived only in the conversation (the root cause you found, the approach the user approved, the "spravíme to takto" agreement) is gone.** The user's recurring loss: they converge on findings and decisions with Claude, nothing is written to GitHub, the context compacts, and the session "pozabuda všetko na čo sme prišli a čo sa rozhodol urobiť". The ONLY stores that survive are git, GitHub issues/PRs, and files on disk. So:
+**The context window is DISPOSABLE. Compaction fires MID-SESSION, without warning, and everything that lived only in the conversation (the root cause you found, the approach the user approved, the "spravíme to takto" agreement) is gone.** The only stores that survive are git, GitHub issues/PRs and files on disk. Sibling rules: `no-dropped-work.md` (identified work), `verify-issue-still-valid.md`, `issue-reference-context.md`. History + anti-patterns: `.claude/rules-reference/durable-decisions-to-tickets-history.md` (#1461).
 
 #### The rule — persist IN THE SAME TURN, not at the end
 
@@ -19,23 +14,13 @@
 
 > **"Keby sa context skompaktoval TERAZ — stratí sa niečo, na čom sme sa dohodli alebo na čo som prišiel?"**
 
-If yes, you are already late: write it to the ticket(s) in THIS turn, before any other work. Run this test after every user answer that settles something and after every substantive discovery — not once at the end. (The Stop-hook net in `no-dropped-work.md` catches dropped-work PHRASES; nothing mechanical can catch an unsaved decision — this discipline is the only guard.)
+If yes, you are already late: write it to the ticket(s) in THIS turn, before any other work. Run it after every user answer that settles something and after every substantive discovery. Nothing mechanical catches an unsaved decision — this discipline is the only guard. Auto-memory is never the store for a PROJECT decision.
 
 #### A WORK-PRODUCT is durable the MOMENT it exists — /tmp is never its only copy (#640)
 
-The same disposability that eats a decision eats a **work-product** — anything the owner or a client will READ that cannot go on a ticket yet: an unapproved client text, a generated document, a report draft, a multi-day composition. `/tmp` is where session SCRATCH lives (intermediate computation, throwaway probes) and it is SWEPT — the fleet hygiene job deletes `/tmp/claude-<uid>/` on a cadence, and airuleset's own scratch sweep ages out `/tmp` scratchpads — so a work-product whose ONLY copy is the `/tmp` scratchpad is a work-product about to be deleted (the montalu6 loss: acceptance drafts + recipes gone). So the split:
+A **work-product** is anything the owner or a client will READ that cannot go on a ticket yet: an unapproved client text, a generated document, a report draft. `/tmp` is SWEPT (the montalu6 loss: acceptance drafts + recipes gone), so:
 
 - **Session SCRATCH → `/tmp`** (the scratchpad). Intermediate values, throwaway files, anything you can regenerate.
-- **A WORK-PRODUCT → `~/.claude/work-products/` IMMEDIATELY at creation**, before any other work — a DURABLE, sweep-safe dir (outside `/tmp`, so no hygiene job deletes it). `/tmp` may hold a WORKING copy, but never the ONLY copy. This is the artifact sibling of the same-turn rule above: a decision goes on its ticket the moment it lands; a work-product that cannot go on a ticket yet goes to the durable dir the moment it exists.
-
-#### Anti-patterns (intent — all rewordings and semantic equivalents)
-
-- "Spravím to podľa toho, čo sme si povedali" / "as we discussed" / "per our agreement" — with the agreement existing ONLY in the conversation → wrong. Write it to the ticket, then reference the ticket.
-- Implementing a multi-step agreed plan with no ticket trail ("I'll write it down once it works") → wrong. The ticket checklist first.
-- Holding findings for the completion report ("zhrniem to na konci") → wrong. The report may never come — compaction, a crash, a session end all eat it. Persist as you go.
-- Answering the user's design question, getting their pick, and moving straight to code without `gh issue comment` → wrong. The pick is a decision; it lands on the ticket first.
-- Treating auto-memory as the store for project decisions → wrong. Memory is for preferences and cross-session agent context; PROJECT decisions belong on the project's tickets where the user and every future session can read them.
-- Composing a client draft / document / report and leaving its ONLY copy in the `/tmp` scratchpad ("I'll save it properly later") → wrong. `/tmp` is swept; a work-product goes to `~/.claude/work-products/` the moment it exists, not at the end.
-- Writing a ROZHODNUTÉ that reverses shipped behaviour, sending a client question, and labelling `ops-wait` WITHOUT spawning a fix lane → wrong. The ruling is binding; implement the fix IMMEDIATELY, client question runs in parallel, never gated on the reply (#912).
+- **A WORK-PRODUCT → `~/.claude/work-products/` IMMEDIATELY at creation**, before any other work — a DURABLE, sweep-safe dir. `/tmp` may hold a WORKING copy, but never its only copy.
 
 The intent: nothing the conversation establishes is ever lost to compaction — every decision and finding is on a ticket within the turn it was made, and a converged plan lives as its ticket's checklist. Applies to all rewordings and semantic equivalents.
