@@ -269,7 +269,7 @@ class TestRetire(_World):
         self.assertEqual([f for f in failed if f[0] != "home"], [])
         by_name = {h["name"]: sent[h["host"]] for h in hosts}
         self.assertIn('case " airuleset-peer presenter-peer " in', by_name["dev1"])
-        self.assertIn('case " codex-bridge-peer devbridge-peer gatekeeper-peer " in',
+        self.assertIn('case " airuleset-peer codex-bridge-peer devbridge-peer gatekeeper-peer remoteos-mcp-peer " in',
                       by_name["subdev"])
 
     def test_the_home_script_sweeps_too(self):
@@ -322,10 +322,10 @@ class TestMarker(_World):
         self.assertNotIn("new-peer", self.accounts())
 
     def test_the_committed_far_ends_are_all_kept(self):
-        live = sorted(far["account"] for spec in cpc.load_links()["bridges"].values()
-                      for far in spec["hosts"].values())
+        live = sorted({far["account"] for spec in cpc.load_links()["bridges"].values()
+                       for far in spec["hosts"].values()})   # #1501: airuleset has two
         self.assertEqual(live, ["airuleset-peer", "codex-bridge-peer", "devbridge-peer",
-                                "gatekeeper-peer", "presenter-peer"])
+                                "gatekeeper-peer", "presenter-peer", "remoteos-mcp-peer"])
         for acct in live:
             self.add_account(acct)
         r = self.teardown_with(cpc.load_links())

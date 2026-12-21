@@ -92,10 +92,11 @@ class TestCommitted(unittest.TestCase):
 
     def test_subdev_links_and_streams(self):
         self.assertEqual(sorted(sorted(p) for p in self.sub["links"]),
-                         [["codex-bridge", "david3"], ["codex-bridge", "david7"], ["david1", "devbridge"],
+                         [["airuleset", "pz-server"], ["codex-bridge", "david3"], ["codex-bridge", "david7"], ["david1", "devbridge"],
                           ["david3", "devbridge"], ["david3", "gatekeeper"],
                           ["david4", "devbridge"], ["david4", "gatekeeper"],
-                          ["devbridge", "gatekeeper"], ["devbridge", "pz-server"]])   # + #1330, #1350, owner 1.12., #1465, #1473, odoo-erp#11478
+                          ["devbridge", "gatekeeper"], ["devbridge", "pz-server"],
+                          ["pz-server", "remoteos-mcp"]])   # + #1501, + #1330, #1350, owner 1.12., #1465, #1473, odoo-erp#11478
         self.assertEqual(self.sub["streams"],
                          {"david1": {"account": "david1", "path": "~/devel/odoo/odoo-erp"},   # #1350
                           "david3": {"account": "david3", "path": "~/devel/odoo/odoo-erp"},
@@ -110,25 +111,25 @@ class TestCommitted(unittest.TestCase):
 
     def test_no_other_stream_is_linked(self):
         linked = {n for p in self.sub["links"] for n in p}
-        self.assertEqual(linked, {"codex-bridge", "david1", "david3", "david4", "david7", "devbridge",
-                                  "gatekeeper", "pz-server"})          # + #1330, #1350, #1473, odoo-erp#11478
+        self.assertEqual(linked, {"airuleset", "codex-bridge", "david1", "david3", "david4", "david7",
+                                  "devbridge", "gatekeeper", "pz-server", "remoteos-mcp"})          # + #1330, #1350, #1473, odoo-erp#11478
         for other in ("simap1", "david2", "dominika", "montalu1", "miva1"):
             self.assertNotIn(other, self.sub["streams"])
 
     def test_subdev_root_leg_names_the_linked_accounts(self):
         accounts = cpc.accounts_for_host("subdev", self.doc, self.reg)
-        self.assertEqual(accounts, ["codex-bridge-peer", "david1", "david3", "david4", "david7",
-                                    "devbridge-peer", "gatekeeper-peer", "pz-server"])   # + #1330, #1350, #1473, odoo-erp#11478
+        self.assertEqual(accounts, ["airuleset-peer", "codex-bridge-peer", "david1", "david3", "david4", "david7",
+                                    "devbridge-peer", "gatekeeper-peer", "pz-server", "remoteos-mcp-peer"])   # + #1330, #1350, #1473, odoo-erp#11478
         script = cpc.render_root_script(accounts, self.doc, self.reg, "subdev")
         acl = [ln for ln in script.splitlines() if ln.startswith("a /run/claude-peers")]
         self.assertEqual(acl, ["a /run/claude-peers - - - - u::rwx,g::---,o::---,"
-                               "u:codex-bridge-peer:r-x,u:david1:r-x,u:david3:r-x,u:david4:r-x,u:david7:r-x,"
-                               "u:devbridge-peer:r-x,u:gatekeeper-peer:r-x,u:pz-server:r-x,m::r-x"])  # + #1473
+                               "u:airuleset-peer:r-x,u:codex-bridge-peer:r-x,u:david1:r-x,u:david3:r-x,u:david4:r-x,u:david7:r-x,"
+                               "u:devbridge-peer:r-x,u:gatekeeper-peer:r-x,u:pz-server:r-x,u:remoteos-mcp-peer:r-x,m::r-x"])  # + #1473
         key = self.doc["bridges"]["codex-bridge"]["hosts"]["subdev"]["key"]
         self.assertIn('restrict,command="exec python3 -I /etc/airuleset/peer/peer_channel.py '
                       'bridge --project codex-bridge" ' + key, script)
         self.assertIn("--home-dir /var/lib/codex-bridge-peer", script)
-        self.assertIn('case " codex-bridge-peer devbridge-peer gatekeeper-peer " in', script)
+        self.assertIn('case " airuleset-peer codex-bridge-peer devbridge-peer gatekeeper-peer remoteos-mcp-peer " in', script)
         self.assertNotIn("u:simap1", script)
 
     def test_install_enables_david4_and_the_dev2_home(self):

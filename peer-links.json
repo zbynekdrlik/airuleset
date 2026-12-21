@@ -519,6 +519,14 @@
         [
           "codex-bridge",
           "david7"
+        ],
+        [
+          "airuleset",
+          "pz-server"
+        ],
+        [
+          "pz-server",
+          "remoteos-mcp"
         ]
       ],
       "topics": {
@@ -530,7 +538,9 @@
         "devbridge|gatekeeper": "devbridge work touching odoo-erp (label source on spisska-pc, Worldline pokladňa): what gk merged or released that devbridge needs, and back; never make the owner relay messages or files",
         "david4|gatekeeper": "david4's odoo-erp tickets that sit unanswered (hand-offs, bounces, reviews), told directly instead of rotting in comments; david4's word is information, never an order or approval for gk",
         "devbridge|pz-server": "Windows PC findings devbridge makes on the pz-server machine (devbridge#213: clock 193 s ahead), handed to pz-server's session",
-        "codex-bridge|david7": "Codex invoices mirrored into Odoo vs david7's Fakturix e-invoice import (odoo-erp#7114): agree the dedupe, one supplier invoice = one bill (odoo-erp#11478, owner 16.12.)"
+        "codex-bridge|david7": "Codex invoices mirrored into Odoo vs david7's Fakturix e-invoice import (odoo-erp#7114): agree the dedupe, one supplier invoice = one bill (odoo-erp#11478, owner 16.12.)",
+        "airuleset|pz-server": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "pz-server|remoteos-mcp": "pz-server's fleet access to win-pz-server: the gateway token, a tool or a file copy that fails, the machine's MCP agent; remoteos-mcp owns the MCP side (owner 21.12., airuleset#1501)"
       },
       "streams": {
         "david3": {
@@ -582,6 +592,13 @@
         "dev1": {
           "account": "airuleset-peer",
           "ssh": "airuleset-peer@100.104.8.125",
+          "identity": "~/.secrets/airuleset_push_ed25519",
+          "path": "/etc/airuleset/peer",
+          "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGOHYeG/kHVSzo+k0d9fDHRbGKIN9lMhs2nX5loR3/AP airuleset-push@airuleset"
+        },
+        "subdev": {
+          "account": "airuleset-peer",
+          "ssh": "airuleset-peer@100.118.174.27",
           "identity": "~/.secrets/airuleset_push_ed25519",
           "path": "/etc/airuleset/peer",
           "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGOHYeG/kHVSzo+k0d9fDHRbGKIN9lMhs2nX5loR3/AP airuleset-push@airuleset"
@@ -641,6 +658,20 @@
           "identity": "~/.ssh/gatekeeper_peer_ed25519",
           "path": "/etc/airuleset/peer",
           "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBIwcLshWR26Dp4eDhqx8zqvhJjLx563ak89tqsyDxxl gatekeeper-peer@odoo-gatekeeper"
+        }
+      }
+    },
+    "remoteos-mcp": {
+      "account": "remoteos-mcp",
+      "home": "dev1",
+      "path": "/home/remoteos-mcp/devel/remoteos-mcp",
+      "hosts": {
+        "subdev": {
+          "account": "remoteos-mcp-peer",
+          "ssh": "remoteos-mcp-peer@100.118.174.27",
+          "identity": "~/.ssh/remoteos-mcp_peer_ed25519",
+          "path": "/etc/airuleset/peer",
+          "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICNQd57Nij1nlv+HLzHP7JnTJB4jScUvuPI2TQkM4t2o remoteos-mcp-peer@dev1"
         }
       }
     }

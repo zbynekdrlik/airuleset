@@ -72,7 +72,13 @@ if [ -r "$_dir/$_tok" ]; then
     echo "gh: project-account token $_tok expired at $_exp — the controller timer (project-gh-token.timer) is not refreshing it (#1190)" >&2
   fi
 else
-  echo "gh: no project-account token at $_dir/primary — run on the controller: airuleset.py project-gh-token mint <account> (#1190)" >&2
+  # #1501: a repo-less account holds only issues tokens, so no mint would help it
+  _can="$(cd "$_dir" 2>/dev/null && ls | sed -n '/\.app$/d;/\.expires$/d;s,^zbynekdrlik__,zbynekdrlik/,p' | tr '\n' ' ')"
+  if [ -n "$_can" ]; then
+    echo "gh: no repo token here; this account reads and files ISSUES on: ${_can% } (name one: -R <repo>). Another repo needs a peer link: ask airuleset with peer_send (#1501)" >&2
+  else
+    echo "gh: no project-account token at $_dir/primary — run on the controller: airuleset.py project-gh-token mint <account> (#1190)" >&2
+  fi
 fi
 # The REAL gh binary: never a #! script (the rate-guard wrapper or this shim),
 # so no exec loop (#1051).

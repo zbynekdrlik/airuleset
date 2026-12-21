@@ -311,14 +311,19 @@ def bridge_home_hosts(links_doc):
 
 def peer_repos(account, links_doc=None, registry=None):
     """#1270: the sorted GitHub repos of the projects linked to ``account``'s
-    projects, on any host. A project with no repo (``no-git``) has none."""
+    projects, on any host. A project with no repo (``no-git``) has none. #1501: a
+    bridge's far end stands for the project of its name, whose registry row is on
+    the home box; without one (airuleset, gatekeeper) there is no repo to give."""
     links_doc = load_links() if links_doc is None else links_doc
     registry = load_registry() if registry is None else registry
+    homes = {}
+    for host in {p.get("host") for p in registry if isinstance(p, dict)}:
+        homes.update(peer_channel.host_projects(registry, host))
     repos = set()
     for host in links_doc.get("hosts", {}):
-        projects = peer_channel.host_projects(registry, host)
-        own = {n for n, p in projects.items() if p["account"] == account}
-        for name in own:
+        projects = peer_channel.host_projects(registry, host, links_doc)
+        projects.update((n, homes[n]) for n in peer_channel.bridge_rows(links_doc, host) if n in homes)
+        for name in (n for n, p in projects.items() if p["account"] == account):
             for other in peer_channel.linked_to(peer_channel.host_links(links_doc, host), name):
                 row = projects.get(other)
                 if row and row["account"] != account and "no-git" not in row.get("overrides", ()):

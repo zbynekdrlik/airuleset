@@ -42,6 +42,9 @@ Checks (``CHECKS``):
                    one: ``<acct>@<host>`` in BOTH claudy files, read on the
                    controller as claudy (unreadable = FAIL);
   handover         (#1270) the declared handover file has every section;
+  peer-issues / fleet-call
+                   (#1501, cli_account_verify_reach) a ticket can be filed on
+                   every linked repo; ``remoteos-call`` reaches the machines;
   old-checkout     (#1270) no copy of the account's repos is left in the
                    host's ``newlevel`` ``~/devel``: its branches and stashes
                    are checked and saved, then it moves to an archive.
@@ -58,7 +61,8 @@ import sys
 
 CHECKS = ("tmux", "gh-token", "secret-sync", "ruff", "rust", "playwright",
           "home-duplicates", "git-identity", "webterm", "session", "drop",
-          "login", "handover", "rtprio", "memory", "host-grants", "userns", "old-checkout")
+          "login", "handover", "rtprio", "memory", "host-grants", "userns",
+          "peer-issues", "fleet-call", "old-checkout")
 CLAUDY_CONFIG_DIR = "/home/claudy/.config/claudy"
 # claudy serves its OWN account as the LOCAL box `controller`
 # (claudy.service: CLAUDY_LOCAL_BOX=controller; refresh.fetch_box reads it
@@ -194,6 +198,7 @@ for title, body in zip(parts[1::2], parts[2::2]):
 else
   echo missing=yes
 fi
+__REACH__
 echo @@end
 """
 
@@ -236,7 +241,8 @@ def render_probe(account, spec):
         "__SINCE__": shlex.quote(LAUNCHER_SINCE_NAME),
         "__USERNS__": shlex.quote("%s/%s" % (USERNS_DIR, account)),
     }
-    out = _PROBE
+    import cli_account_verify_reach as reach
+    out = _PROBE.replace("__REACH__\n", reach.render_probe(reach.linked_repos(account), project))
     for k, v in subs.items():
         out = out.replace(k, v)
     return out
@@ -761,6 +767,7 @@ def evaluate(account, spec, sections, *, gh_rc, no_transfer=False,
              claudy_read=None, old_checkout=(True, "not checked"),
              old_session_counts=({}, None)):
     """``[(check, ok, detail)]`` in ``CHECKS`` order."""
+    import cli_account_verify_reach as reach
     home = _Home(_one(sections, "env", "home") or "/home/" + account)
     s = sections
     ruff_pin, pw_pins = declared_pins(spec)
@@ -790,6 +797,8 @@ def evaluate(account, spec, sections, *, gh_rc, no_transfer=False,
         "memory": _check_memory(spec, s),
         "host-grants": _check_host_grants(spec, s),
         "userns": _check_userns(spec, s),
+        "peer-issues": reach.check_peer_issues(account, s),
+        "fleet-call": reach.check_fleet_call(s, home.home),
         "old-checkout": old_checkout,
     }
     return [(name,) + tuple(results[name]) for name in CHECKS]
@@ -908,7 +917,8 @@ def verify_account(account, *, run=None, gh_verify=None, no_transfer=False,
     results = evaluate(account, spec, sections, gh_rc=gh_rc, no_transfer=no_transfer,
                        claudy_read=claudy_read, old_checkout=old, old_session_counts=olds)
     remote = {"tmux", "ruff", "rust", "playwright", "home-duplicates",
-              "git-identity", "webterm", "session", "drop", "login", "handover", "rtprio", "memory", "host-grants", "userns"}
+              "git-identity", "webterm", "session", "drop", "login", "handover", "rtprio", "memory", "host-grants", "userns",
+              "peer-issues", "fleet-call"}
     failed = 0
     for name, ok, detail in results:
         if err and name in remote:
