@@ -39,6 +39,7 @@ PAIR = list(table.PUBLISH_ALLOWED_EMAILS)
 NAME = table.PUBLISH_ALLOW_POLICY_NAME
 SNV, PP, BA = ("prsnv.newlevel.media", "prpp.newlevel.media", "prba.newlevel.media")
 SERVICE_TOKEN = {"service_token": {"token_id": "tok-1"}}
+_REAL_HTTP = wa.AccessClient._http          # the real HTTP layer, before any patch
 
 
 def _emails(addresses):
@@ -72,7 +73,8 @@ class FakeAccess:
     def __init__(self, apps, readback=None, put_status=200, put_message="bad",
                  list_status=200, list_message="denied", get_statuses=(),
                  listing_omits=(), put_raises_for=None, fresh=None,
-                 get_raises=None, list_raises=None, list_body=None):
+                 get_raises=None, list_raises=None, list_body=None,
+                 readback_raises=None, put_reply=None, list_reply=None):
         self.apps = copy.deepcopy(apps)
         self.writes = []
         self.reads = []
@@ -88,6 +90,9 @@ class FakeAccess:
         self.get_raises = get_raises        # {app_id: exception} on a policy GET
         self.list_raises = list_raises
         self.list_body = list_body
+        self.readback_raises = readback_raises  # {app_id: exception}, GET after PUT
+        self.put_reply = put_reply          # {app_id: (status, raw body)} for a PUT
+        self.list_reply = list_reply        # (status, raw body) for the listing
         self.written = set()
 
     def _policy(self, app_id, pid):
@@ -106,6 +111,8 @@ class FakeAccess:
         if method == "GET" and path.endswith("/access/apps?per_page=1000"):
             if self.list_raises is not None:
                 raise self.list_raises
+            if self.list_reply is not None:
+                return self.list_reply
             if self.list_status != 200:
                 return self.list_status, (self.list_body or {
                     "success": False, "errors": [{"message": self.list_message}]})
@@ -116,6 +123,8 @@ class FakeAccess:
             self.writes.append((method, path, copy.deepcopy(body)))
             if self.put_raises_for == m.group(1):
                 raise urllib.error.URLError("connection reset")
+            if m.group(1) in (self.put_reply or {}):
+                return self.put_reply[m.group(1)]
             if self.put_status != 200:
                 return self.put_status, {"success": False,
                                          "errors": [{"message": self.put_message}]}
@@ -128,6 +137,8 @@ class FakeAccess:
             self.reads.append(path)
             if (self.get_raises or {}).get(m.group(1)) is not None:
                 raise self.get_raises[m.group(1)]
+            if path in self.written and m.group(1) in (self.readback_raises or {}):
+                raise self.readback_raises[m.group(1)]
             status = self.get_statuses.pop(0) if self.get_statuses else 200
             if status != 200:
                 return status, {"success": False,
@@ -461,6 +472,83 @@ class TestSync(_NoNetwork):
             [_app(SNV, _allow("p", PAIR, connection_rules=None))], {SNV: (READER,)},
             readback=fill)
         self.assertEqual(rc, 0, log)
+
+    def test_readback_that_loosens_a_field_is_a_mismatch(self):
+        cases = (("require", [{"group": {"id": "g-1"}}], []),
+                 ("approval_required", False, True))
+        for key, before, after in cases:
+            with self.subTest(key=key):
+                rc, _fake, log = self._sync(
+                    [_app(SNV, _allow("p", PAIR, **{key: before}))], {SNV: (READER,)},
+                    readback=lambda pol, k=key, v=after: dict(pol, **{k: v}))
+                self.assertEqual(rc, 1, log)
+                self.assertIn("DIFFERS in %s" % key, log)
+
+    def _two_hosts(self, **kw):
+        apps = [_app(SNV, _allow("p-snv", PAIR)), _app(BA, _allow("p-ba", PAIR))]
+        rc, fake, log = self._sync(apps, {SNV: (READER,), BA: (HELPER,)}, **kw)
+        self.assertEqual(rc, 1, log)
+        self.assertIn("[changed] %s" % BA, log)
+        self.assertTrue(any(p.endswith("/policies/p-ba") for _m, p, _b in fake.writes))
+        return fake, log
+
+    def test_readback_transport_failure_stops_only_that_host(self):
+        _fake, log = self._two_hosts(readback_raises={"app-prsnv": OSError("reset")})
+        self.assertIn("read-back FAILED (OSError)", log)
+
+    def test_malformed_json_on_the_fresh_read_fails_only_that_host(self):
+        fake, log = self._two_hosts(
+            get_raises={"app-prsnv": json.JSONDecodeError("x", "", 0)})
+        self.assertIn("JSONDecodeError", log)
+        self.assertFalse(any(p.endswith("/policies/p-snv") for _m, p, _b in fake.writes))
+
+    def test_reply_that_is_not_an_object_after_a_put_may_have_landed(self):
+        _fake, log = self._two_hosts(put_reply={"app-prsnv": (200, None)})
+        self.assertIn("ValueError", log)
+        self.assertIn("may have landed", log)
+
+    def test_server_error_on_the_put_may_have_landed(self):
+        rc, _fake, log = self._sync([_app(SNV, _allow("p", PAIR))], {SNV: (READER,)},
+                                    put_status=502)
+        self.assertEqual(rc, 1, log)
+        self.assertIn("may have landed", log)
+
+    def test_fresh_read_whose_result_is_not_a_policy_writes_nothing(self):
+        rc, fake, log = self._sync([_app(SNV, _allow("p", PAIR))], {SNV: (READER,)},
+                                   fresh=lambda pol: ["not", "a", "policy"])
+        self.assertEqual((rc, fake.writes), (1, []))
+        self.assertIn("cannot read allow policy", log)
+
+    def test_listing_that_is_not_an_object_writes_nothing(self):
+        rc, fake, log = self._sync([_app(SNV, _allow("p", PAIR))], {SNV: ()},
+                                   list_reply=(200, ["x"]))
+        self.assertEqual((rc, fake.writes), (1, []))
+        self.assertIn("ValueError", log)
+
+    def test_listing_error_entry_that_is_a_string_writes_nothing(self):
+        rc, fake, log = self._sync([_app(SNV, _allow("p", PAIR))], {SNV: ()},
+                                   list_status=500,
+                                   list_body={"success": False, "errors": ["no " + READER]})
+        self.assertEqual((rc, fake.writes), (1, []))
+        self.assertIn("HTTP 500", log)
+
+
+class TestHttpErrorBody(_NoNetwork):
+    """The real HTTP layer with `urlopen` patched: a non-JSON error body."""
+
+    def test_non_json_error_body_reaches_the_message_cut_whole(self):
+        page = "<html>" + "y" * 288 + " readerlongname" + AT + "example.org</html>"
+        self.assertEqual(page.index("reader"), 295)
+        err = urllib.error.HTTPError("https://example.invalid/x", 502, "Bad Gateway",
+                                     {}, io.BytesIO(page.encode()))
+        with mock.patch("urllib.request.urlopen", side_effect=err):
+            st, body = _REAL_HTTP(wa.AccessClient("acc", token="t"), "GET", "/x", None)
+        msg = body["errors"][0]["message"]
+        self.assertEqual(st, 502)
+        self.assertTrue(msg.startswith("<html>yyy"), msg[:20])
+        self.assertLessEqual(len(msg), 300)
+        self.assertNotIn("read", msg)
+        self.assertNotIn(AT, msg)
 
 
 class TestConfig(_NoNetwork):
