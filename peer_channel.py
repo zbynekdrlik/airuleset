@@ -729,6 +729,12 @@ class McpServer:
             self._write_locked(obj)
 
     def channel_event(self, text, meta):
+        # #1503: the transcript shows only the content, so it names who writes to whom; the
+        # receiver builds the line from its own verified sender, never from the text
+        sender = (meta or {}).get("from")
+        if sender:
+            mark = " (untrusted)" if meta.get("trust") == "untrusted" else ""
+            text = "%s%s → %s: %s" % (sender, mark, self.peer.project, text)
         msg = {"jsonrpc": "2.0", "method": "notifications/claude/channel",
                "params": {"content": text, "meta": meta}}
         with self.lock:
