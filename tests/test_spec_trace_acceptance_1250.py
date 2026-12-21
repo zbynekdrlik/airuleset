@@ -573,6 +573,104 @@ class Runner(unittest.TestCase):
         self.assertIn("LINE-1250", self.log.read_text())
 
 
+class HookBudget(unittest.TestCase):
+    """The enforced check runs inside the Stop hook: its reads share the hook's
+    timeout with every check before it (`--hook-start` = the hook's own start)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="airuleset-1250-budget-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.log = self.tmp / "spec-trace-gate.log"
+
+    def _runner(self):
+        calls = []
+
+        def run(argv):
+            calls.append(argv)
+            if argv[0] == "gh":
+                return 0, json.dumps(_c(TRACE_PASS, "2099-01-01T00:00:00Z")), ""
+            return 0, "https://github.com/o/r.git\n", ""
+        return run, calls
+
+    def test_hook_timeout_matches_the_installed_hook(self):
+        cfg = json.loads((ROOT / "settings" / "hooks.json").read_text(encoding="utf-8"))
+        found = [h.get("timeout") for grp in cfg["hooks"]["Stop"] for h in grp["hooks"]
+                 if "stop-check-question-quality.sh" in h.get("command", "")]
+        self.assertEqual([spec_question._HOOK_TIMEOUT_S], found)
+
+    def test_spent_hook_budget_reads_nothing(self):
+        run, calls = self._runner()
+        rc, _ = spec_question.acceptance_check(
+            ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log),
+            hook_start=time.time() - 10)
+        self.assertEqual(0, rc)
+        self.assertFalse([a for a in calls if a[0] == "gh"], calls)
+        self.assertIn("#4242 verdict=unreadable", self.log.read_text())
+        self.assertIn("read budget spent", self.log.read_text())
+
+    def test_read_timeout_is_what_the_hook_has_left(self):
+        seen = []
+
+        def fake_read(n, slug, cwd, runner, timeout):
+            seen.append(timeout)
+            return [_c(TRACE_PASS, "2099-01-01T00:00:00Z")], ""
+        run, _ = self._runner()
+        spent = 3.0
+        with mock.patch.object(spec_question, "_read_comments", fake_read):
+            spec_question.acceptance_check(
+                ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log),
+                hook_start=time.time() - spent)
+        left = spec_question._HOOK_TIMEOUT_S - spec_question._HOOK_TAIL_S - spent
+        self.assertEqual(1, len(seen), seen)
+        self.assertLessEqual(seen[0], left)
+        self.assertGreater(seen[0], left - 0.5)
+        self.assertLess(seen[0], spec_question._BUDGET_S)
+
+    def test_fresh_hook_keeps_the_full_read_budget(self):
+        seen = []
+
+        def fake_read(n, slug, cwd, runner, timeout):
+            seen.append(timeout)
+            return [_c(TRACE_PASS, "2099-01-01T00:00:00Z")], ""
+        run, _ = self._runner()
+        with mock.patch.object(spec_question, "_read_comments", fake_read):
+            spec_question.acceptance_check(
+                ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log),
+                hook_start=time.time())
+        self.assertGreater(seen[0], spec_question._BUDGET_S - 0.5)
+        self.assertLessEqual(seen[0], spec_question._BUDGET_S)
+
+    def test_hook_start_reads_the_locale_comma(self):
+        # bash's $EPOCHREALTIME uses the locale's decimal point (sk_SK: a comma)
+        self.assertEqual(1734750000.5, spec_question._hook_start("1734750000,5"))
+        self.assertEqual(1734750000.25, spec_question._hook_start("1734750000.25"))
+        for bad in ("", "x", None, "nan", "inf", "-1"):
+            self.assertIsNone(spec_question._hook_start(bad), bad)
+
+    def test_capped_retry_logs_a_skip_and_reads_nothing(self):
+        run, calls = self._runner()
+        rc, _ = spec_question.acceptance_check(
+            ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log), capped=True)
+        self.assertEqual(0, rc)
+        self.assertFalse([a for a in calls if a[0] == "gh"], calls)
+        self.assertIn("#- verdict=skipped mode=enforce retry cap", self.log.read_text())
+
+    def test_unexpected_error_is_logged_not_silent(self):
+        def boom(*_a, **_k):
+            raise RuntimeError("boom-1250")
+        with mock.patch.object(spec_question, "acceptance_check", boom), \
+                mock.patch.object(spec_question, "_default_log_path",
+                                  lambda: str(self.log)), \
+                mock.patch.object(sys, "stdin", mock.Mock(read=lambda: ACCEPT_MSG)), \
+                mock.patch.object(sys, "stderr", mock.Mock()):
+            rc = spec_question.main(["--acceptance", "--cwd", str(self.tmp), "--sid", "s-9"])
+        self.assertEqual(0, rc)
+        line = self.log.read_text()
+        self.assertIn("verdict=error", line)
+        self.assertIn("boom-1250", line)
+        self.assertIn("sid=s-9", line)
+
+
 class HookWiring(unittest.TestCase):
     """Drives the real Stop hook with a fake `gh` on PATH and a git repo whose
     origin names o/r."""
@@ -592,20 +690,25 @@ class HookWiring(unittest.TestCase):
         self.bin.mkdir()
         self.comments = self.tmp / "comments.ndjson"
         self.delay = self.tmp / "delay"
+        self.state = self.tmp / "state"      # the #1027 open-state read, OPEN by default
         gh = self.bin / "gh"
         gh.write_text("#!/bin/bash\n"
                       "[ -s %s ] && sleep \"$(cat %s)\"\n"
                       "case \"$*\" in\n"
                       "  *issues/4242/comments*) cat %s ;;\n"
-                      "  *'issue view 4242'*) echo '{\"state\":\"OPEN\"}' ;;\n"
+                      "  *'issue view 4242'*) [ -s %s ] && cat %s"
+                      " || echo '{\"state\":\"OPEN\"}' ;;\n"
                       "  *) exit 1 ;;\n"
-                      "esac\n" % (self.delay, self.delay, self.comments))
+                      "esac\n" % (self.delay, self.delay, self.comments, self.state,
+                                  self.state))
         gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
 
-    def _run(self, msg, comments, delay=""):
+    def _run(self, msg, comments, delay="", retries=None):
         self.comments.write_text("\n".join(json.dumps(c) for c in comments))
         self.delay.write_text(delay)
         sid = new_hook_sid(self, "test-1250", ["*test-1250-*"])
+        if retries is not None:
+            Path("/tmp/airuleset-question-quality-block-%s" % sid).write_text(retries)
         payload = {"last_assistant_message": msg, "session_id": sid,
                    "cwd": str(self.repo)}
         env = {**os.environ, "HOME": str(self.home),
@@ -652,6 +755,77 @@ class HookWiring(unittest.TestCase):
         self.assertEqual(2, r.returncode, (r.stdout, r.stderr))
         self.assertIn("workaround", r.stderr.lower() + r.stdout.lower())
         self.assertLess(took, 4.0)
+
+    # --- the 21.12.2026 ENFORCE flip: the check runs synchronously and blocks.
+    def _block_reason(self, r):
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertTrue(r.stdout.strip(), "no Stop decision on stdout: %r" % r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual("block", out.get("decision"), out)
+        return out.get("reason", "")
+
+    def test_acceptance_without_trace_blocks_the_stop(self):
+        r = self._run(ACCEPT_MSG, [_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")])
+        reason = self._block_reason(r)
+        self.assertIn("Spec-trace", reason)
+        self.assertIn("#4242", reason)
+        self.assertIn("#4242 verdict=missing mode=enforce", self._log())
+
+    def test_fail_row_blocks_the_stop(self):
+        r = self._run(ACCEPT_MSG, [_c(TRACE_FAIL, "2099-01-01T00:00:00Z")])
+        self.assertIn("FAIL", self._block_reason(r))
+        self.assertIn("#4242 verdict=fail-row mode=enforce", self._log())
+
+    def test_stale_trace_blocks_the_stop(self):
+        r = self._run(ACCEPT_MSG, [_c(TRACE_PASS, "2099-01-01T00:00:00Z", 1),
+                                   _c("READY-FOR-REVIEW round 2", "2099-02-01T00:00:00Z", 2)])
+        self.assertIn("#4242", self._block_reason(r))
+        self.assertIn("#4242 verdict=stale mode=enforce", self._log())
+
+    def test_passing_trace_lets_the_question_through(self):
+        r = self._run(ACCEPT_MSG, [_c(TRACE_PASS, "2099-01-01T00:00:00Z", 77)])
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertNotIn('"block"', r.stdout)
+        self.assertIn("#4242 verdict=ok mode=enforce comment=77", self._log())
+
+    def test_unreadable_ticket_fails_open_with_its_cause_logged(self):
+        msg = ACCEPT_MSG.replace("#4242", "#4243")      # the fake gh fails for 4243
+        r = self._run(msg, [])
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertNotIn('"block"', r.stdout)
+        self.assertIn("#4243 verdict=unreadable mode=enforce", self._log())
+        self.assertIn("gh rc=1", self._log())
+
+    def test_workaround_block_fires_before_the_trace_read(self):
+        """The #1027 check runs first: its block costs no trace read at all."""
+        r = self._run(ACCEPT_MSG.replace("> Sedí to?", "> Zatiaľ to spravte ručne. Sedí to?"),
+                      [_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")], delay="2")
+        self.assertEqual(2, r.returncode, (r.stdout, r.stderr))
+        self.assertIn("workaround", r.stderr.lower())
+        log = self.home / ".claude" / "spec-trace-gate.log"
+        self.assertFalse(_wait_for(log, "verdict=", secs=3.5), self._log())
+
+    def test_slow_siblings_and_gh_stay_inside_the_hook_budget(self):
+        """#1027 reads gh first (2.5 s here, the ticket is CLOSED so it passes);
+        the trace read gets only what is left of the hook's 5 s budget."""
+        self.state.write_text('{"state":"CLOSED"}')
+        msg = ACCEPT_MSG.replace("> Sedí to?", "> Zatiaľ to spravte ručne. Sedí to?")
+        t0 = time.monotonic()
+        r = self._run(msg, [_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")],
+                      delay="2.5")
+        took = time.monotonic() - t0
+        self.assertEqual(0, r.returncode, (r.stdout, r.stderr))
+        self.assertNotIn('"block"', r.stdout)
+        self.assertLess(took, spec_question._HOOK_TIMEOUT_S)
+        self.assertIn("#4242 verdict=unreadable mode=enforce", self._log())
+
+    def test_retry_cap_lets_the_question_through_and_logs_it(self):
+        r = self._run(ACCEPT_MSG, [_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")],
+                      retries="3")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertNotIn('"block"', r.stdout)
+        self.assertIn("verdict=skipped mode=enforce retry cap", self._log())
+        self.assertNotIn("#4242 verdict=", self._log())
 
     def test_marekai_signature_reaches_the_check(self):
         msg = ACCEPT_MSG.replace("> ZbynekAI 3", "> MarekAI 4")
