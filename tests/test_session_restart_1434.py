@@ -116,9 +116,9 @@ class Shrink(base._Box):
 
     def test_refused(self):
         p = self.write(base._session(self.cwd))
-        out = self.outcome(p, mode="noop")
+        out = self.outcome(p, mode="fail")      # the native run fails: nothing restored
         self.assertEqual(out["result"], "refused")
-        self.assertIn("no new compact boundary", out["why"])
+        self.assertIn("/compact failed", out["why"])
 
     def test_restored(self):
         p = self.write(base._session(self.cwd))
@@ -209,7 +209,7 @@ class Main(base._Box):
         self.assertEqual(len(self.execs), 1)
 
     def test_refused_then_exec(self):
-        _rc, out = self.main(mode="noop")
+        _rc, out = self.main(mode="fail")
         self.assertEqual(out["result"], "refused")
         self.assertEqual(len(self.execs), 1)
 
