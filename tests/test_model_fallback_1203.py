@@ -38,7 +38,7 @@ def _assistant(model, content=None, uuid="a", sidechain=False, ts="2026-09-28T14
                         "content": content or [{"type": "text", "text": "ok"}]}}
 
 
-def _marker(frm="claude-opus-5-5", to="claude-opus-4-8", uuid="m1",
+def _marker(frm="claude-opus-5-6", to="claude-opus-4-8", uuid="m1",
             ts="2026-09-28T14:51:50Z"):
     return _assistant(to, [{"type": "fallback", "from": {"model": frm},
                             "to": {"model": to}}], uuid=uuid, ts=ts)
@@ -84,17 +84,17 @@ class ShortName(unittest.TestCase):
             self.assertEqual(mf.short_name(bad), "", repr(bad))
 
     def test_same_model_ignores_context_tag_and_date(self):
-        self.assertTrue(mf.same_model("claude-opus-5-5", MANAGED))
+        self.assertTrue(mf.same_model("claude-opus-5-6", MANAGED))
         self.assertFalse(mf.same_model("claude-opus-4-8", MANAGED))
         self.assertFalse(mf.same_model("claude-opus-5", MANAGED))
 
 
 class TailState(unittest.TestCase):
     def test_last_entry_is_the_fallback_marker(self):
-        p = _write(self, [_assistant("claude-opus-5-5"), _marker()])
+        p = _write(self, [_assistant("claude-opus-5-6"), _marker()])
         st = mf.tail_state(p)
         self.assertEqual(st["model"], "claude-opus-4-8")
-        self.assertEqual(st["fallback"], {"from": "claude-opus-5-5", "to": "claude-opus-4-8"})
+        self.assertEqual(st["fallback"], {"from": "claude-opus-5-6", "to": "claude-opus-4-8"})
         self.assertEqual(st["marker"]["uuid"], "m1")
         self.assertEqual(mf.verdict(st, MANAGED)["kind"], "marker")
 
@@ -103,18 +103,18 @@ class TailState(unittest.TestCase):
         v = mf.verdict(mf.tail_state(p), MANAGED)
         self.assertEqual(v["kind"], "model")
         self.assertEqual(v["short"], "opus4.8")
-        self.assertEqual(v["managed_short"], "opus5.5")
+        self.assertEqual(v["managed_short"], "opus5.6")
 
     def test_managed_model_is_healthy(self):
-        p = _write(self, [_assistant("claude-opus-5-5")])
+        p = _write(self, [_assistant("claude-opus-5-6")])
         self.assertIsNone(mf.verdict(mf.tail_state(p), MANAGED))
 
     def test_synthetic_and_sidechain_entries_are_skipped(self):
-        p = _write(self, [_assistant("claude-opus-5-5"),
+        p = _write(self, [_assistant("claude-opus-5-6"),
                           _assistant("<synthetic>"),
                           _assistant("claude-opus-4-8", sidechain=True)])
         st = mf.tail_state(p)
-        self.assertEqual(st["model"], "claude-opus-5-5")
+        self.assertEqual(st["model"], "claude-opus-5-6")
         self.assertIsNone(mf.verdict(st, MANAGED))
 
     def test_model_command_after_the_last_reply_reads_restored(self):
@@ -178,7 +178,7 @@ class DeepMarker(unittest.TestCase):
     def test_quoted_marker_in_a_tool_result_is_not_a_marker(self):
         quoted = {"type": "user", "message": {"content": [{"type": "tool_result",
                   "content": '{"type":"fallback","from":{"model":"a"}}'}]}}
-        p = _write(self, [quoted, _assistant("claude-opus-5-5")])
+        p = _write(self, [quoted, _assistant("claude-opus-5-6")])
         self.assertIsNone(mf.find_marker(p))
 
     def test_a_marker_line_straddling_a_chunk_boundary_is_found(self):
@@ -197,9 +197,9 @@ class DeepMarker(unittest.TestCase):
         self.assertIsNone(mf.find_marker(p))
 
     def test_an_undone_marker_is_no_proof(self):
-        # the round-2 finding: marker -> 4.8 -> back on 5.5 -> the owner's sonnet
+        # the round-2 finding: marker -> 4.8 -> back on 5.6 -> the owner's sonnet
         p = _write(self, [_marker(uuid="old"), _assistant("claude-opus-4-8"),
-                          _assistant("claude-opus-5-5"), _assistant("claude-sonnet-5")])
+                          _assistant("claude-opus-5-6"), _assistant("claude-sonnet-5")])
         v = mf.verdict(mf.tail_state(p), MANAGED)
         self.assertEqual(v["kind"], "model")
         self.assertFalse(v["proven"])
@@ -207,14 +207,14 @@ class DeepMarker(unittest.TestCase):
         self.assertEqual(mf.find_marker(p)["uuid"], "old")         # without the stop
 
     def test_a_marker_still_in_force_is_proof(self):
-        p = _write(self, [_assistant("claude-opus-5-5"), _marker(uuid="now"),
+        p = _write(self, [_assistant("claude-opus-5-6"), _marker(uuid="now"),
                           _assistant("claude-opus-4-8")])
         self.assertTrue(mf.verdict(mf.tail_state(p), MANAGED)["proven"])
         self.assertEqual(mf.find_marker(p, stop_model=MANAGED)["uuid"], "now")
 
     def test_bedrock_global_prefix_is_the_same_model(self):
-        self.assertEqual(mf.short_name("global.anthropic.claude-opus-5-5"), "opus5.5")
-        self.assertTrue(mf.same_model("global.anthropic.claude-opus-5-5", MANAGED))
+        self.assertEqual(mf.short_name("global.anthropic.claude-opus-5-6"), "opus5.6")
+        self.assertTrue(mf.same_model("global.anthropic.claude-opus-5-6", MANAGED))
 
     def test_airuleset_shares_the_provider_and_date_patterns(self):
         self.assertIs(airuleset._PROVIDER_PREFIX_RE, mf.PROVIDER_PREFIX_RE)
@@ -236,25 +236,25 @@ class StatuslineTranscriptWins(unittest.TestCase):
     def test_transcript_fallback_beats_the_payload_model(self):
         # the payload keeps naming the configured model; the fallback is only
         # in the transcript — the #1203 blind spot.
-        p = _write(self, [_assistant("claude-opus-5-5"), _marker()])
+        p = _write(self, [_assistant("claude-opus-5-6"), _marker()])
         seg = statusbar.model_segment(
-            {"model": {"id": "claude-opus-5-5[1m]"}, "transcript_path": p},
+            {"model": {"id": "claude-opus-5-6[1m]"}, "transcript_path": p},
             managed_model=MANAGED)
         self.assertEqual(seg, "\033[38;5;196mopus4.8 FALLBACK\033[0m")
 
     def test_healthy_transcript_stays_green(self):
-        p = _write(self, [_assistant("claude-opus-5-5")])
+        p = _write(self, [_assistant("claude-opus-5-6")])
         seg = statusbar.model_segment(
-            {"model": {"id": "claude-opus-5-5[1m]"}, "transcript_path": p},
+            {"model": {"id": "claude-opus-5-6[1m]"}, "transcript_path": p},
             managed_model=MANAGED)
-        self.assertEqual(seg, "\033[38;5;40mopus5.5\033[0m")
+        self.assertEqual(seg, "\033[38;5;40mopus5.6\033[0m")
 
     def test_typed_model_command_shows_the_restore(self):
         p = _write(self, [_marker(), _model_cmd(MANAGED)])
         seg = statusbar.model_segment(
-            {"model": {"id": "claude-opus-5-5[1m]"}, "transcript_path": p},
+            {"model": {"id": "claude-opus-5-6[1m]"}, "transcript_path": p},
             managed_model=MANAGED)
-        self.assertEqual(seg, "\033[38;5;40mopus5.5\033[0m")
+        self.assertEqual(seg, "\033[38;5;40mopus5.6\033[0m")
 
     def test_unreadable_transcript_falls_back_to_payload(self):
         seg = statusbar.model_segment(
@@ -265,9 +265,9 @@ class StatuslineTranscriptWins(unittest.TestCase):
     def test_a_reader_crash_keeps_the_footer(self):
         with unittest.mock.patch.object(mf, "tail_state", side_effect=RecursionError):
             seg = statusbar.model_segment(
-                {"model": {"id": "claude-opus-5-5"}, "transcript_path": "/x.jsonl"},
+                {"model": {"id": "claude-opus-5-6"}, "transcript_path": "/x.jsonl"},
                 managed_model=MANAGED)
-        self.assertEqual(seg, "\033[38;5;40mopus5.5\033[0m")
+        self.assertEqual(seg, "\033[38;5;40mopus5.6\033[0m")
 
     def test_implementer_window_never_shows_fallback(self):
         with unittest.mock.patch.dict(os.environ, {"AIRULESET_ROLE": "implementer"}):
@@ -304,7 +304,7 @@ class GateDecide(unittest.TestCase):
         self.assertIsNotNone(msg)
 
     def test_allows_the_managed_model(self):
-        p = _write(self, [_assistant("claude-opus-5-5")])
+        p = _write(self, [_assistant("claude-opus-5-6")])
         self.assertEqual(self.g.decide(self._payload(p), env=self.env), (None, None, ""))
 
     def test_allows_after_a_typed_model_restore(self):
@@ -386,7 +386,7 @@ class HookEndToEnd(unittest.TestCase):
         self.assertIn("\tblock\t", log)
 
     def test_hook_allows_the_managed_model(self):
-        p = _write(self, [_assistant("claude-opus-5-5")])
+        p = _write(self, [_assistant("claude-opus-5-6")])
         r, _ = self._run({"tool_name": "Read", "transcript_path": p})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stderr, "")
