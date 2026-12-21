@@ -4,61 +4,45 @@ description: Mutation testing policy — diff-scoped ≤20-min PR gate + on-dema
 user-invocable: false
 ---
 
-### Mutation Testing (Test Quality Gate) — Bounded
+### Mutation testing
 
-**Context gate — related rules you MUST also apply:**
-- `test-strictness.md` — coverage proves tests execute; mutation proves tests VERIFY
-- `no-timeout-band-aids.md` — a slow mutation gate is a setup bug; never fix it by raising the timeout
-- `no-dropped-work.md` — surviving mutants from the weekly run become tracked `#N` issues, never silent
-- `no-continue-on-error.md` — the weekly job is binary on its own contract (run + report + file issues)
+Coverage shows that tests run the code; mutation testing shows that they would notice a change. Two tiers:
 
-**Line coverage proves tests execute code. Mutation testing proves tests VERIFY behavior.** Frontier models hard-code tests far less than the 2025 generation that motivated this gate — but reward hacking has not vanished and agent-written suites still over-report quality. Keep the deterministic check; keep it SMALL.
+1. **PR gate:** only the diff, blocking, aim under 15 minutes, `timeout-minutes: 20` at most.
+2. **Full sweep:** the whole tree, on demand, not on the PR path.
 
-#### The two-tier shape (MANDATORY)
+A surviving mutant in your diff means a missing assertion: write it and push again.
 
-1. **PR gate — diff-scoped, blocking, HARD-BOUNDED.** Target < 15 min; job `timeout-minutes: 20` MAX.
-2. **Weekly full-tree run — async, scheduled, sharded.** NOT on the PR path. Survivors → GitHub issues.
-
-A blocking mutation job that can run for hours is BANNED. The 6-hour-cap gate this policy replaces blocked one project's development for days (cancel/restart cycles ≈ 30 h wall-clock).
-
-#### Rust PR gate (cargo-mutants) — required speed levers, ALL of them
+#### Rust PR gate (cargo-mutants)
 
 ```yaml
 mutation-testing:
-  needs: [test]          # baseline already proven green by the test job
-  timeout-minutes: 20    # HARD CAP — budget rule below
+  needs: [test]          # the test job already proved the baseline
+  timeout-minutes: 20
   steps:
     - uses: actions/checkout@v4
       with: { fetch-depth: 0 }
     - uses: taiki-e/install-action@v2
-      with: { tool: cargo-mutants,cargo-nextest }   # prebuilt binaries, never `cargo install` in CI
+      with: { tool: cargo-mutants,cargo-nextest }   # prebuilt, no `cargo install` in CI
     - run: |
         git diff origin/${{ github.base_ref || 'main' }}...HEAD > pr.diff
         cargo mutants --in-diff pr.diff --baseline=skip --test-tool=nextest --jobs 2 -- --all-targets
 ```
 
-Plus in the repo:
-- `.cargo/mutants.toml`: `profile = "mutants"`; `exclude_globs` for generated code; per-package tests only (never `test_workspace = true`)
-- `Cargo.toml`: `[profile.mutants]` with `inherits = "test"`, `debug = "none"`
-- Slow integration/E2E tests stay OUT of the per-mutant suite (separate package or excluded) — otherwise they re-run for EVERY mutant
-- `-- --all-targets` includes all test binary targets; nextest does not run doctests regardless — which is wanted here (each doctest would compile a separate binary per mutant)
+In the repo:
 
-#### Budget overrun = setup bug — STOP THE LINE
+- `.cargo/mutants.toml`: `profile = "mutants"`, `exclude_globs` for generated code, never `test_workspace = true`;
+- `Cargo.toml`: `[profile.mutants]` with `inherits = "test"` and `debug = "none"`;
+- slow integration and E2E tests stay out of the per-mutant suite, because they would run for every mutant. nextest does not run doctests, which is wanted here.
 
-If the PR gate exceeds ~15 min: fix the CONFIG — apply missing levers, shard across 2-4 matrix jobs (`--shard 1/2`, `--shard 2/2`, …), narrow scope. NEVER raise `timeout-minutes` as a band-aid, NEVER wait it out, NEVER silently delete the gate. Also: long-lived dev branches grow `--in-diff` scope toward full-tree — merge small PRs frequently (`pr-merge-policy.md` default auto-merge keeps diffs small).
+**Over 15 minutes** is a fault in the setup: add the missing settings above, split into 2–4 matrix jobs (`--shard 1/2`, `--shard 2/2`), narrow the scope. Don't raise the timeout and don't remove the gate. A long-lived branch grows its diff towards the full tree, so merge small PRs often.
 
-#### Full-tree catch-up — ON-DEMAND, never cron (`/mutation-sweep`)
+#### Full sweep
 
-The full-tree run catches up everything the diff-scoped PR gates skipped across the week's merges. The user develops NONSTOP, so a scheduled cron is WRONG — it would compete with active dev for runners (a multi-hour mutation job queued on a shared self-hosted runner blocks ALL dev CI). Instead the full sweep is **user-triggered, when there's capacity** — no collision, no scheduling guesswork.
+A `workflow_dispatch` workflow (for example `.github/workflows/mutation-full.yml`), with no `schedule`, `push` or `pull_request` trigger, because a job of several hours would block development on shared runners. It runs sharded (`cargo mutants --shard ${{ matrix.shard }}/8 --baseline=skip`), on GitHub-hosted runners; a repo bound to special hardware uses its own runner label, not the development runner. Survivors go into one ticket per area with the label `test-quality`. The job fails only when the tool itself could not run.
 
-- **Trigger = a `workflow_dispatch` workflow** (e.g. `.github/workflows/mutation-full.yml`), NOT `schedule`/`push`/`pull_request`. Full tree, sharded: `cargo mutants --shard ${{ matrix.shard }}/8 --baseline=skip` (`matrix.shard` = 1..8). Surviving mutants → `gh issue create` (batched per area, label `test-quality`). The job FAILS only when the tooling fails to run; survivors become tracked issues, not red CI (NOT `continue-on-error` — its contract is "mutation ran + survivors filed").
-- **The user fires it with the `/mutation-sweep` skill** when active work is done — it dispatches the workflow for the current repo (or all repos), monitors to terminal, confirms survivors were filed. The agent NEVER auto-runs it.
-- **Run on GitHub-HOSTED runners** (`runs-on: ubuntu-latest`) so even on demand it doesn't tie up self-hosted dev runners. Hardware-bound repos (GPU/devices — RF-DETR, camera-box) that must use self-hosted: the user runs `/mutation-sweep` when the hardware is idle (their call), and/or a dedicated runner label — never the active dev runner.
+Only the owner starts it, with `/mutation-sweep`. Never start it yourself.
 
-#### TypeScript: StrykerJS
+#### TypeScript (StrykerJS)
 
-PR: `--incremental` with the incremental report restored from the main-branch artifact (only mutants for changed code run). Same budget discipline. Keep `thresholds.break` (≥ 50). Schedule a periodic `--force` full run so incremental state can't drift.
-
-#### The rule
-
-Surviving mutants in YOUR diff = the work is NOT done — write assertions that kill them, push again. A slow gate = fix the gate's setup, never the budget. Applies to all rewordings and semantic equivalents.
+The PR gate runs `--incremental` with the report restored from the main branch, with `thresholds.break` at 50 or more and the same time limit. A `--force` full run now and then keeps the incremental state honest.
