@@ -711,17 +711,20 @@ class HookWiring(unittest.TestCase):
         self.state = self.tmp / "state"      # the #1027 open-state read, OPEN by default
         self.probe = self.tmp / "probe"      # the gate's pending marker, seen by the read
         self.seen = self.tmp / "seen"
+        self.seen_view = self.tmp / "seen-view"   # the same, at the #1027 read
         gh = self.bin / "gh"
         gh.write_text("#!/bin/bash\n"
                       "[ -s %s ] && sleep \"$(cat %s)\"\n"
                       "case \"$*\" in\n"
                       "  *issues/4242/comments*) [ -e \"$(cat %s)\" ] && echo present >> %s"
                       " || echo absent >> %s; cat %s ;;\n"
-                      "  *'issue view 4242'*) [ -s %s ] && cat %s"
+                      "  *'issue view 4242'*) [ -e \"$(cat %s)\" ] && echo present >> %s"
+                      " || echo absent >> %s; [ -s %s ] && cat %s"
                       " || echo '{\"state\":\"OPEN\"}' ;;\n"
                       "  *) exit 1 ;;\n"
                       "esac\n" % (self.delay, self.delay, self.probe, self.seen,
-                                  self.seen, self.comments, self.state, self.state))
+                                  self.seen, self.comments, self.probe, self.seen_view,
+                                  self.seen_view, self.state, self.state))
         gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
 
     def _run(self, msg, comments, delay="", retries=None):
@@ -851,6 +854,16 @@ class HookWiring(unittest.TestCase):
         self.assertIn("workaround", r.stderr.lower())
         log = self.home / ".claude" / "spec-trace-gate.log"
         self.assertFalse(_wait_for(log, "verdict=", secs=3.5), self._log())
+
+    def test_pending_marker_covers_the_whole_question_gate(self):
+        """Held from the hook's start, not only around the trace read: the
+        sibling checks run first and can be slow too (the #1027 gh read here),
+        and their blocks must also land before the notifier stops waiting."""
+        r = self._run(ACCEPT_MSG.replace("> Sedí to?", "> Zatiaľ to spravte ručne. Sedí to?"),
+                      [_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")])
+        self.assertEqual(2, r.returncode, (r.stdout, r.stderr))
+        self.assertEqual("present\n", self.seen_view.read_text())
+        self.assertFalse(self.pending.exists())
 
     def test_slow_siblings_and_gh_stay_inside_the_hook_budget(self):
         """#1027 reads gh first (2.5 s here, the ticket is CLOSED so it passes);
