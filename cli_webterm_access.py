@@ -313,14 +313,10 @@ def _ok(status, body):
 
 
 def _cut(text, limit):
-    """`text` cut to `limit` chars at a whitespace boundary: no token (an
-    e-mail address, a key) is ever kept as a fragment a later redaction can
-    no longer recognise (issue 1442)."""
+    """`text` cut to `limit` chars at a whitespace boundary: no token (an address,
+    a key) is kept as a fragment a later redaction misses (issue 1442)."""
     text = str(text)
-    if len(text) <= limit:
-        return text
-    head = text[:limit]
-    return head.rsplit(None, 1)[0] if any(c.isspace() for c in head) else ""
+    return text if len(text) <= limit else " ".join(text[:limit + 1].split()[:-1])
 
 
 def _first_err(body):
