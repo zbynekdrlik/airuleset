@@ -42,9 +42,9 @@ class TestLinearRows(unittest.TestCase):
         hay = payload(200_000)
         self.assertNotIn("\n", hay)
         for topic, _tool, pattern, *_ in write_rows():
-            t = time.monotonic()
+            t = time.process_time()
             re.search(pattern, hay)
-            self.assertLess(time.monotonic() - t, 1.0, topic)
+            self.assertLess(time.process_time() - t, 1.0, topic)
 
     def test_the_client_board_rows_still_fire_on_both_words(self):
         rows = {(r[0], r[2]) for r in write_rows() if r[0].startswith("odoo-client-board-")}
