@@ -17,13 +17,16 @@ import sys
 import tempfile
 import types
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import cli_drop_gateway as dg               # noqa: E402
 import cli_publish_app as pa                 # noqa: E402
+import cli_service_routes as sr              # noqa: E402
 import cli_venue_bypass_apps as table        # noqa: E402
 import cli_webterm_access as wa              # noqa: E402
 
@@ -66,40 +69,61 @@ class FakeAccess:
     second policy can never pass unnoticed."""
 
     def __init__(self, apps, readback=None, put_status=200, put_message="bad",
-                 list_status=200):
+                 list_status=200, list_message="denied", get_statuses=(),
+                 listing_omits=(), put_raises_for=None):
         self.apps = copy.deepcopy(apps)
         self.writes = []
         self.reads = []
-        self.readback = readback
+        self.readback = readback            # applied to a GET after the PUT only
         self.put_status = put_status
         self.put_message = put_message
         self.list_status = list_status
+        self.list_message = list_message
+        self.get_statuses = list(get_statuses)    # consumed per policy GET
+        self.listing_omits = listing_omits  # policy keys the app listing leaves out
+        self.put_raises_for = put_raises_for
+        self.written = set()
 
     def _policy(self, app_id, pid):
         app = next(a for a in self.apps if a["id"] == app_id)
         return next(p for p in app["policies"] if p["id"] == pid)
 
+    def _listing(self):
+        apps = copy.deepcopy(self.apps)
+        for app in apps:
+            for pol in app["policies"]:
+                for key in self.listing_omits:
+                    pol.pop(key, None)
+        return apps
+
     def __call__(self, method, path, body):
         if method == "GET" and path.endswith("/access/apps?per_page=1000"):
             if self.list_status != 200:
                 return self.list_status, {"success": False,
-                                          "errors": [{"message": "denied"}]}
-            return 200, {"success": True, "result": copy.deepcopy(self.apps),
+                                          "errors": [{"message": self.list_message}]}
+            return 200, {"success": True, "result": self._listing(),
                          "result_info": {"total_count": len(self.apps)}}
         m = re.search(r"/access/apps/([^/]+)/policies/([^/?]+)$", path)
         if m and method == "PUT":
             self.writes.append((method, path, copy.deepcopy(body)))
+            if self.put_raises_for == m.group(1):
+                raise urllib.error.URLError("connection reset")
             if self.put_status != 200:
                 return self.put_status, {"success": False,
                                          "errors": [{"message": self.put_message}]}
             pol = self._policy(m.group(1), m.group(2))
             pol.clear()
             pol.update(copy.deepcopy(body), id=m.group(2))
+            self.written.add(path)
             return 200, {"success": True, "result": copy.deepcopy(pol)}
         if m and method == "GET":
             self.reads.append(path)
+            status = self.get_statuses.pop(0) if self.get_statuses else 200
+            if status != 200:
+                return status, {"success": False,
+                                "errors": [{"message": "gone " + READER}]}
             got = copy.deepcopy(self._policy(m.group(1), m.group(2)))
-            if self.readback is not None:
+            if self.readback is not None and path in self.written:
                 got = self.readback(got)
             return 200, {"success": True, "result": got}
         raise AssertionError("unexpected route %s %s" % (method, path))
@@ -159,8 +183,9 @@ class TestSync(_NoNetwork):
         kept = {k: v for k, v in pol.items()
                 if k not in ("id", "created_at", "updated_at", "include")}
         self.assertEqual({k: v for k, v in body.items() if k != "include"}, kept)
-        self.assertEqual(len(fake.reads), 1)
+        self.assertEqual(fake.reads, [path, path])     # fresh read + read-back
         self.assertIn("+2 -0", log)
+        self.assertIn("1 other include(s) kept", log)
         self.assertIn("read back", log)
 
     def test_default_pair_is_always_present(self):
@@ -259,6 +284,100 @@ class TestSync(_NoNetwork):
         self.assertEqual(rc, 1)
         self.assertIn("FAILED", log)
 
+    def test_only_the_allow_policy_is_written_when_deny_and_bypass_hold_emails(self):
+        deny = dict(_allow("deny-1", [OLD]), decision="deny", name="blocked")
+        byp = dict(_allow("byp-1", [HELPER]), decision="bypass", name="by mail")
+        apps = [_app(SNV, deny, byp, _allow("pol-snv", PAIR))]
+        rc, fake, log = self._sync(apps, {SNV: (READER,)})
+        self.assertEqual(rc, 0, log)
+        (_m, path, _b), = fake.writes
+        self.assertTrue(path.endswith("/policies/pol-snv"))
+        stored = {p["id"]: p for p in fake.apps[0]["policies"]}
+        self.assertEqual((stored["deny-1"], stored["byp-1"]), (deny, byp))
+
+    def test_deny_policy_with_emails_alone_is_refused(self):
+        deny = dict(_allow("deny-1", PAIR), decision="deny")
+        rc, fake, log = self._sync([_app(SNV, deny)], {SNV: ()})
+        self.assertEqual((rc, fake.writes), (1, []))
+        self.assertIn("exactly one", log)
+
+    def test_policy_without_id_is_refused_and_never_created(self):
+        rc, fake, log = self._sync([_app(SNV, _allow(None, PAIR))], {SNV: (READER,)})
+        self.assertEqual((rc, fake.writes, fake.reads), (1, [], []))
+        self.assertIn("no id", log)
+
+    def test_failed_readback_get_is_rc1(self):
+        rc, fake, log = self._sync([_app(SNV, _allow("p", PAIR))], {SNV: (READER,)},
+                                   get_statuses=(200, 500))
+        self.assertEqual((rc, len(fake.writes)), (1, 1))
+        self.assertIn("read-back FAILED", log)
+
+    def test_failed_fresh_read_writes_nothing(self):
+        rc, fake, log = self._sync([_app(SNV, _allow("p", PAIR))], {SNV: (READER,)},
+                                   get_statuses=(500,))
+        self.assertEqual((rc, fake.writes), (1, []))
+
+    def test_readback_with_the_decision_flipped_is_rc1(self):
+        def flip(pol):
+            pol["decision"] = "bypass"
+            return pol
+        rc, _fake, log = self._sync([_app(SNV, _allow("p", PAIR))], {SNV: (READER,)},
+                                    readback=flip)
+        self.assertEqual(rc, 1)
+        self.assertIn("decision", log)
+
+    def test_readback_names_the_field_that_differs(self):
+        def shorten(pol):
+            pol["session_duration"] = "1h"
+            return pol
+        rc, _fake, log = self._sync(
+            [_app(SNV, _allow("p", PAIR, session_duration="24h"))], {SNV: (READER,)},
+            readback=shorten)
+        self.assertEqual(rc, 1)
+        self.assertIn("session_duration", log)
+
+    def test_read_only_fields_are_never_sent(self):
+        pol = _allow("p", PAIR, uid="u-1", app_count=1, reusable=False)
+        rc, fake, _log = self._sync([_app(SNV, pol)], {SNV: (READER,)})
+        self.assertEqual(rc, 0)
+        (_m, _p, body), = fake.writes
+        for key in ("id", "uid", "app_count", "reusable", "created_at", "updated_at"):
+            self.assertNotIn(key, body)
+
+    def test_payload_is_built_from_the_fresh_policy_not_the_listing(self):
+        pol = _allow("p", PAIR, session_duration="24h",
+                     connection_rules={"ssh": {"usernames": ["x"]}})
+        rc, fake, log = self._sync([_app(SNV, pol)], {SNV: (READER,)},
+                                   listing_omits=("session_duration", "connection_rules"))
+        self.assertEqual(rc, 0, log)
+        (_m, _p, body), = fake.writes
+        self.assertEqual(body["session_duration"], "24h")
+        self.assertEqual(body["connection_rules"], {"ssh": {"usernames": ["x"]}})
+
+    def test_two_apps_on_one_domain_are_refused(self):
+        apps = [_app(SNV, _allow("p1", PAIR)), dict(_app(SNV, _allow("p2", PAIR)), id="x")]
+        rc, fake, log = self._sync(apps, {SNV: (READER,)})
+        self.assertEqual((rc, fake.writes), (1, []))
+        self.assertIn("2 Access apps", log)
+
+    def test_listing_error_never_echoes_an_address(self):
+        rc, fake, _log = self._sync([_app(SNV, _allow("p", PAIR))], {SNV: ()},
+                                    list_status=403, list_message="no " + READER)
+        self.assertEqual((rc, fake.writes), (1, []))
+
+    def test_transport_failure_stops_only_that_host(self):
+        apps = [_app(SNV, _allow("p-snv", PAIR)), _app(BA, _allow("p-ba", PAIR))]
+        rc, fake, log = self._sync(apps, {SNV: (READER,), BA: (HELPER,)},
+                                   put_raises_for="app-prsnv")
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(fake.writes), 2)
+        self.assertIn("URLError", log)
+        self.assertEqual(fake.apps[0]["policies"][0]["include"], _emails(PAIR + [HELPER]))
+
+    def test_long_error_without_errors_list_is_redacted_before_truncation(self):
+        self.assertNotIn(AT, pa._safe_err({"detail": "x" * 190 + " " + READER}))
+        self.assertNotIn("reader", pa._safe_err({"detail": "x" * 190 + " " + READER}))
+
 
 class TestConfig(_NoNetwork):
 
@@ -284,6 +403,16 @@ class TestConfig(_NoNetwork):
                                       BA: [HELPER, " " + OLD + " "], PP: []}))
         self.assertEqual(pa.load_people(str(path)),
                          {SNV: (READER,), BA: (HELPER, OLD), PP: ()})
+
+    def test_hosts_another_tool_reconciles_are_refused(self):
+        webterm = next(iter(wa.WEBTERM_ACCESS_APPS.values()))["hostname"]
+        drop = next(iter(dg.DROP_ACCESS_APPS))
+        route = sr.CONTROLLER_SERVICE_ROUTES[0]["hostname"]
+        for host, table_name in ((webterm, "WEBTERM_ACCESS_APPS"),
+                                 (drop, "DROP_ACCESS_APPS"),
+                                 (route, "CONTROLLER_SERVICE_ROUTES")):
+            with self.subTest(host=host):
+                self.assertIn(table_name, self._refused(json.dumps({host: [READER]})))
 
     def test_missing_file(self):
         with self.assertRaises(pa.PeopleConfigError) as cm:
@@ -368,16 +497,22 @@ class TestCli(_NoNetwork):
         self.assertIn("no people config", log)
 
     def test_apply_from_a_worktree_is_refused_before_any_client(self):
+        def refuse(*_a):
+            raise AssertionError("an API call after the worktree refusal")
         args = self._args(self._people({SNV: [READER]}), apply=True,
-                          _is_worktree_fn=lambda: True)
+                          _is_worktree_fn=lambda: True,
+                          _access_client=wa.AccessClient("acc", token="t",
+                                                         transport=refuse))
         with mock.patch.object(pa.vb, "load_client",
                                side_effect=AssertionError("token read")):
-            rc, _log = self._run(args)
+            rc, log = self._run(args)
         self.assertEqual(rc, 1)
+        self.assertIn("from a git worktree checkout", log)
 
     def test_real_client_is_refused_under_pytest(self):
         with mock.patch.object(pa.vb, "load_client",
-                               side_effect=AssertionError("token read")):
+                               side_effect=AssertionError("token read")), \
+                mock.patch.dict(pa.os.environ, {"PYTEST_CURRENT_TEST": "t"}):
             rc, log = self._run(self._args(self._people({SNV: [READER]})))
         self.assertEqual(rc, 1)
         self.assertIn("pytest", log)
