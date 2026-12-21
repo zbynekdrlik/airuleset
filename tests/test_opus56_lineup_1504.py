@@ -24,7 +24,8 @@ import model_fallback as mf  # noqa: E402
 import model_lineup  # noqa: E402
 from _hook_state_cleanup import MODULE_HOOK_HOME  # noqa: E402
 from gates import designdispatch as dd  # noqa: E402
-from test_model_fallback_1203 import _assistant, _write  # noqa: E402
+from test_model_fallback_1203 import _assistant, _marker, _model_cmd, _write  # noqa: E402
+import statusbar  # noqa: E402
 
 OPUS56 = "claude-opus-5-6"
 SONNET56 = "claude-sonnet-5-6"
@@ -101,6 +102,61 @@ class RunningSessionOnOpus55(unittest.TestCase):
         self.assertEqual(managed, OPUS56 + "[1m]")
         state = {"model": "claude-opus-5-5", "fallback": False, "marker": None}
         self.assertIsNone(mf.verdict(state, managed, allowed=allowed))
+
+
+class FallbackOntoOpus55(unittest.TestCase):
+    """Opus 5.5 is allowed when the OWNER runs it, never when Claude Code itself
+    switched a 5.6 session onto it: the marker in the transcript is the proof."""
+
+    def setUp(self):
+        from gates import modelfallback
+        self.g = modelfallback
+        self.fell = [_assistant(OPUS56), _marker(frm=OPUS56, to="claude-opus-5-5"),
+                     _assistant("claude-opus-5-5", uuid="b")]
+
+    def _kind(self, entries):
+        p = _write(self, entries)
+        return self.g.decide(json.dumps({"tool_name": "Bash", "transcript_path": p}), env={})[1]
+
+    def _verdict(self, entries):
+        managed, allowed = model_lineup.main_models(None)
+        return mf.verdict(mf.tail_state(_write(self, entries)), managed, allowed=allowed)
+
+    def test_work_after_a_fallback_onto_5_5_is_blocked(self):
+        self.assertEqual(self._kind(self.fell), "block")
+
+    def test_job54_restores_it_as_a_proven_fallback(self):
+        v = self._verdict(self.fell)
+        self.assertIsNotNone(v)
+        self.assertEqual((v["kind"], v["managed"], v["proven"]), ("model", OPUS56 + "[1m]", True))
+
+    def test_a_typed_model_command_makes_5_5_the_owners_choice(self):
+        typed = self.fell + [_model_cmd("claude-opus-5-5")]
+        self.assertIsNone(self._verdict(typed))
+        self.assertIsNone(self._verdict(typed + [_assistant("claude-opus-5-5", uuid="c")]))
+
+
+class Footer(unittest.TestCase):
+    """The footer agrees with the gate about a session on Opus 5.5."""
+    GREEN = "\033[38;5;40mopus5.5\033[0m"
+    RED = "\033[38;5;196mopus5.5 FALLBACK\033[0m"
+
+    def _seg(self, **payload):
+        return statusbar.model_segment({"model": {"id": "claude-opus-5-5[1m]"}, **payload},
+                                       managed_model=airuleset.MANAGED_MODEL)
+
+    def test_a_running_5_5_session_is_green(self):
+        self.assertEqual(self._seg(transcript_path=_write(self, [_assistant("claude-opus-5-5")])),
+                         self.GREEN)
+        self.assertEqual(self._seg(cwd="/home/x/devel/proj"), self.GREEN)
+
+    def test_a_fallback_onto_5_5_is_red(self):
+        p = _write(self, [_assistant(OPUS56), _marker(frm=OPUS56, to="claude-opus-5-5"),
+                          _assistant("claude-opus-5-5", uuid="b")])
+        self.assertEqual(self._seg(transcript_path=p), self.RED)
+
+    def test_an_unreadable_transcript_keeps_the_footer(self):
+        self.assertEqual(self._seg(transcript_path="/nope/x.jsonl"), self.GREEN)
 
 
 class DesignByGate(unittest.TestCase):
