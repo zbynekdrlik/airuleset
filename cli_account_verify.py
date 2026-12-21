@@ -60,6 +60,11 @@ CHECKS = ("tmux", "gh-token", "secret-sync", "ruff", "rust", "playwright",
           "home-duplicates", "git-identity", "webterm", "session", "drop",
           "login", "handover", "rtprio", "memory", "host-grants", "userns", "old-checkout")
 CLAUDY_CONFIG_DIR = "/home/claudy/.config/claudy"
+# claudy serves its OWN account as the LOCAL box `controller`
+# (claudy.service: CLAUDY_LOCAL_BOX=controller; refresh.fetch_box reads it
+# without ssh), so that box is in auto_switch.json only, never hosts.json.
+CLAUDY_ACCOUNT = "claudy"
+CLAUDY_LOCAL_BOX = "controller"
 NOREPLY_SUFFIX = "@users.noreply.github.com"
 PROBE_TIMEOUT_S = 180
 # A per-account toolchain copy the shared one replaces (#1201 cleanup).
@@ -624,10 +629,11 @@ def read_claudy_file(name, *, run=None):
     return r.stdout
 
 
-def _claudy_registration(box, user, address, claudy_read):
+def _claudy_registration(box, user, address, claudy_read, local=False):
     """Why claudy would NOT hand ``box`` a login, or ``[]``. claudy pushes
     credentials only to a box in BOTH ``hosts.json`` (where to ssh) and
-    ``auto_switch.json`` (which boxes get a lease)."""
+    ``auto_switch.json`` (which boxes get a lease). Its ``local`` box needs
+    no ssh, so only ``auto_switch.json`` counts for it (#1316)."""
     try:
         hosts = json.loads(claudy_read("hosts.json"))
         auto = json.loads(claudy_read("auto_switch.json"))
@@ -637,19 +643,22 @@ def _claudy_registration(box, user, address, claudy_read):
     bad = []
     entries = [e for e in (hosts if isinstance(hosts, list) else [])
                if isinstance(e, dict) and e.get("name") == box]
-    if not entries:
+    if not local and not entries:
         bad.append("%s is not in claudy's hosts.json" % box)
-    elif len(entries) > 1:
+    elif not local and len(entries) > 1:
         bad.append("%s has %d duplicate entries in claudy's hosts.json" % (
             box, len(entries)))
-    elif (entries[0].get("user"), entries[0].get("host")) != (user, address):
+    elif not local and (entries[0].get("user"), entries[0].get("host")) != (user, address):
         bad.append("claudy's hosts.json entry %s points at %s@%s, not %s@%s" % (
             box, entries[0].get("user"), entries[0].get("host"), user, address))
     boxes = auto.get("boxes") if isinstance(auto, dict) else None
     if not any(isinstance(b, dict) and b.get("box") == box
                for b in (boxes if isinstance(boxes, list) else [])):
         bad.append("%s is not in claudy's auto_switch.json boxes" % box)
-    if bad:
+    if bad and local:
+        bad.append("fix: add {box: %s, priority: 50} to %s/auto_switch.json "
+                   "(claudy's local box, never a hosts.json row)" % (box, CLAUDY_CONFIG_DIR))
+    elif bad:
         bad.append("fix: add it to both %s/hosts.json + auto_switch.json, same "
                    "shape as fohmixer@dev1 ({name, host, user, identity} + "
                    "{box, priority: 10})" % CLAUDY_CONFIG_DIR)
@@ -665,15 +674,16 @@ def _check_login(account, spec, s, claudy_read):
     email = _one(s, "login", "email")
     if not email:
         bad.append("~/.claude.json has no oauthAccount.emailAddress")
-    box = "%s@%s" % (account, spec["host"])
+    local = account == CLAUDY_ACCOUNT
+    box = CLAUDY_LOCAL_BOX if local else "%s@%s" % (account, spec["host"])
     address = bootstrap.fleet_boxes().get(spec["host"])
     if address is None:
         bad.append("host %r is not a fleet box (cli_account_bootstrap.fleet_boxes)"
                    % spec["host"])
     else:
-        bad += _claudy_registration(box, account, address, claudy_read)
-    return (not bad), "; ".join(bad) or "logged in as %s, %s leased by claudy" % (
-        email, box)
+        bad += _claudy_registration(box, account, address, claudy_read, local=local)
+    return (not bad), "; ".join(bad) or "logged in as %s, %s leased by claudy%s" % (
+        email, box, " (its local box)" if local else "")
 
 
 def _check_rtprio(spec, s):
