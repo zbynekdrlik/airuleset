@@ -139,8 +139,8 @@ def fetch_issue_comments(repo, number, runner=None):
 
 def audit_design_by(repo, since=None, issues_runner=None, comments_runner=None):
     """List OPEN issues whose NEWEST `Design-by:` comment is NOT
-    `Design-by: main <accepted main id>` (#1061; Opus 5.5 now, the pre-#1119
-    Fable main still accepted, #1248). `since` (YYYY-MM-DD) restricts to
+    `Design-by: main <accepted main id>` (#1061; Opus 5.6 now, the prior
+    mains Opus 5.5 and Fable still accepted, #1248). `since` (YYYY-MM-DD) restricts to
     design comments created on/after that date, so pre-fix tickets never count.
     An issue with NO `Design-by:` comment (or none since `since`) is not a
     violation (no design-authorship signal). Reuses the single-source

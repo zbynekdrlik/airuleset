@@ -303,11 +303,12 @@ def transcript_model(path, max_bytes=TAIL_BYTES):
 
 
 def on_lineup(model, managed, payload=None):
-    """True when `model` is `managed` or the main model the session's project
-    declares (#1246, `model_lineup.main_models`). The project comes from the
-    statusline payload's `transcript_path` dir, else its cwd
-    (`workspace.current_dir` / `cwd`). A malformed payload is never on a
-    project: only `managed` counts then."""
+    """True when `model` is `managed`, the main model the session's project
+    declares (#1246, `model_lineup.main_models`), or an owner-selectable main
+    (#1314, #1504) that Claude Code itself did not switch to: with a fallback
+    marker in force it is off-lineup, as in `verdict`. The project comes from
+    the statusline payload's `transcript_path` dir, else its cwd
+    (`workspace.current_dir` / `cwd`)."""
     if same_model(model, managed):
         return True
     import model_lineup
@@ -320,7 +321,21 @@ def on_lineup(model, managed, payload=None):
         cwd = (ws.get("current_dir") if isinstance(ws, dict) else None) or p.get("cwd")
         key = model_lineup.dir_key(cwd) if isinstance(cwd, str) else None
         target = model_lineup.main_models(model_lineup.project_of_key(key))[0]
-    return same_model(model, target)
+    if same_model(model, target):
+        return True
+    if not _owner_selectable(model):
+        return False
+    try:
+        st = tail_state(tpath) if isinstance(tpath, str) and tpath else None
+    except OSError:
+        st = None                  # no transcript to prove a fallback with
+    return not (st or {}).get("marker")
+
+
+def _owner_selectable(model):
+    """True for a main the owner may pick with `/model` (#1314, #1504)."""
+    import model_lineup
+    return any(same_model(model, m) for m in model_lineup.OWNER_SELECTABLE_MAIN_MODELS)
 
 
 def verdict(state, managed, allowed=()):
@@ -331,7 +346,9 @@ def verdict(state, managed, allowed=()):
 
     `allowed` (#1246) names further models that count as on-lineup, e.g. a
     project's own main (`model_lineup.main_models`); `managed` stays the model
-    the verdict names and Job 54 restores to.
+    the verdict names and Job 54 restores to. While a fallback marker is in
+    force, an owner-selectable main does not count (#1504): the owner did not
+    pick it, Claude Code did.
 
     A `/model <managed>` typed after the last assistant entry reads as
     restored (None): the switch is done and the next reply will carry it."""
@@ -344,6 +361,8 @@ def verdict(state, managed, allowed=()):
     if cmd and any(same_model(cmd, m) for m in ok):
         return None
     model = state.get("model") or ""
+    if state.get("marker") is not None:
+        ok = tuple(m for m in ok if not _owner_selectable(m))
     if state.get("fallback"):
         kind = "marker"
     elif not any(same_model(model, m) for m in ok):

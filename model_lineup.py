@@ -67,8 +67,9 @@ PROJECT_MAIN_MODELS = {
 # Owner-SELECTABLE mains (#1314, owner 13.11.2026: "vies doplnit moznost ze si
 # viem aj fable 5.2 model pouzit"). Any project's session may run one of these
 # after the owner types `/model <id>`: the #1203 gate does not block it and
-# Job 54 does not switch it back. Never a launch or restore target, never a
-# MODEL_TIERS dispatch tier. The one exact-id exception to the #1248 Fable ban.
+# Job 54 does not switch it back; a session Claude Code itself moved there (a
+# fallback marker) is still blocked and restored (#1504). Never a launch or
+# restore target. Fable 5.2 is the one exact-id exception to the #1248 Fable ban.
 # #1504 (owner 21.12.2026): Opus 5.5, the main until Opus 5.6, joins this set,
 # so a session still running 5.5 is not blocked mid-turn by the #1203 gate and
 # Job 54 does not type into it; it moves to 5.6 at its next start (the launcher

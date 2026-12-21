@@ -3,8 +3,8 @@ escalation 2026-09-17), run by the implementer before any work:
 `python3 -m gates.designdispatch --issue N [--slug owner/repo] [--cwd D]`.
 
 `check_issue` passes only when the NEWEST `Design-by:` comment on the issue is
-`Design-by: main <managed-main id>` -- a managed MAIN-tier id (Opus 5.5 since
-#1119, or Fable 5.1 through the transition; see `_accepted_main_ids`), i.e.
+`Design-by: main <managed-main id>` -- a managed MAIN-tier id (Opus 5.6 since
+#1504, or a prior main, Opus 5.5 / Fable 5.1; see `_accepted_main_ids`), i.e.
 the design was authored by the managed MAIN session, per the owner's standing
 #871 rule. FAIL-CLOSED: an unreadable comment thread (gh error / no network /
 auth) or an unresolvable repo refuses with an honest reason. Its dispatch-time
@@ -164,12 +164,12 @@ def check_issue(number, slug, cwd, fetch=None, fable_id=None):
     `fetch(slug, number, cwd)` -> [bodies]|None is injected in tests. #1060 L3a:
     the design is ALWAYS authored by the managed main (the implementer never
     designs). #1119: the accepted design model is any managed MAIN-tier id --
-    Opus 5.5 (the new main) plus Fable 5.1 (the prior main, accepted through the
-    transition) -- derived from model_lineup via `_accepted_main_ids`, so the
+    Opus 5.6 (the main, #1504) plus the prior mains Opus 5.5 and Fable 5.1
+    -- derived from model_lineup via `_accepted_main_ids`, so the
     lineup has ONE source and a relaunched main is accepted the day it ships."""
     fetch = fetch or _fetch_comment_bodies
-    # #1119: accept any MANAGED MAIN-tier id (Opus 5.5 now, plus Fable 5.1 through
-    # the transition), derived from the single-source model_lineup. An
+    # #1119: accept any MANAGED MAIN-tier id (Opus 5.6 now, plus the prior mains
+    # Opus 5.5 and Fable 5.1), derived from the single-source model_lineup. An
     # injected `fable_id` (tests / an explicit override) is added to the set, so
     # existing injected-id tests keep passing.
     accepted = _accepted_main_ids()
