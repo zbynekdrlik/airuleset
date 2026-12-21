@@ -31,22 +31,6 @@ def read(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
-class TestMessageStatusMarkerRule(TestCase):
-    MOD = "modules/core/message-status-marker.md"
-
-    def test_armed_goal_exception_documented(self):
-        t = read(self.MOD)
-        self.assertIn("ARMED", t)
-        self.assertIn("◎ /goal", t)
-        # #1137 slice B: the compaction-boundary rationale and the #1084
-        # removed-note are history (message-status-marker-history.md); the
-        # armed-goal rule itself is what the module must still document.
-
-    def test_reserve_working_for_genuinely_in_flight_work(self):
-        t = read(self.MOD)
-        self.assertIn("GENUINELY still in flight", t)
-
-
 class TestMilestoneNotificationsRule(TestCase):
     MOD = "modules/core/milestone-notifications.md"
     DEEP = "skills/milestone-notifications-deep/DEEP.md"

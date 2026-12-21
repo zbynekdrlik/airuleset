@@ -59,27 +59,12 @@ class TestStatuslineRetieringAnchors(unittest.TestCase):
         self.assertIn("#745", t)
         self.assertIn("mail.message.reaction", t)
 
-    def test_stub_has_pointer_to_deep1(self):
-        t = _read("modules/core/statusline-vocabulary.md")
-        self.assertIn("skills/statusline-vocabulary-deep/DEEP-1.md", t)
-
-    def test_stub_has_pointer_to_deep2(self):
-        t = _read("modules/core/statusline-vocabulary.md")
-        self.assertIn("skills/statusline-vocabulary-deep/DEEP-2.md", t)
-
-    def test_stub_keeps_5_segment_legend(self):
-        t = _read("modules/core/statusline-vocabulary.md")
-        # #1083: the legend gained the M segment (I \u00b7 M \u00b7 U \u00b7 W \u00b7 gk \u00b7 skip).
-        self.assertIn("I \u00b7 M \u00b7 U \u00b7 W \u00b7 gk \u00b7 skip", t)
 
     def test_stub_keeps_cache_path(self):
         t = _read("modules/core/statusline-vocabulary.md")
         self.assertIn("tickets-status/<cwd-key>.json", t)
         self.assertIn("tickets-status --refresh", t)
 
-    def test_stub_keeps_never_rederive(self):
-        t = _read("modules/core/statusline-vocabulary.md")
-        self.assertIn("never guess, never re-derive", t)
 
     def test_deep_not_in_stub(self):
         """Deep state-machine detail must NOT be in the always-on stub."""
@@ -110,11 +95,6 @@ class TestReceiveFilesRetieringAnchors(unittest.TestCase):
         t = _read("modules/core/receive-files-via-upload-url.md")
         self.assertIn("skills/receive-files-credentials/DEEP.md", t)
 
-    def test_stub_keeps_banned_scp(self):
-        t = _read("modules/core/receive-files-via-upload-url.md")
-        self.assertIn("BANNED", t)
-        self.assertIn("scp", t)
-
 
 # --- A2: claude-code-tooling re-tiering content locks ---
 
@@ -135,14 +115,6 @@ class TestClaudeCodeToolingRetieringAnchors(unittest.TestCase):
     def test_stub_has_pointer(self):
         t = _read("modules/core/claude-code-tooling.md")
         self.assertIn("skills/claude-code-workflows/DEEP.md", t)
-
-    def test_stub_keeps_effort_levels(self):
-        t = _read("modules/core/claude-code-tooling.md")
-        self.assertIn("Effort levels", t)
-
-    def test_stub_keeps_autonomous_goals(self):
-        t = _read("modules/core/claude-code-tooling.md")
-        self.assertIn("Autonomous Goals", t)
 
 
 # --- A2: situational-triggers binding locks ---

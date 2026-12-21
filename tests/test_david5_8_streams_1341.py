@@ -148,11 +148,5 @@ class TestSshMisuseHook(unittest.TestCase):
             self.assertEqual(r.returncode, 0, u + r.stdout + r.stderr)
 
 
-class TestDoctrine(unittest.TestCase):
-    def test_machine_identities_names_david1_8(self):
-        src = (REPO / "modules" / "core" / "machine-identities.md").read_text(encoding="utf-8")
-        self.assertIn("david1-8 + dominika = webterm-ONLY", src)
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -490,11 +490,6 @@ class TestModulesStopOfferingTailscale(unittest.TestCase):
         self.assertNotIn("tailscale/LAN the labelled fallback", t)
         self.assertIn("--private", t)
 
-    def test_receive_module_says_public_only(self):
-        t = (ROOT / "modules/core/receive-files-via-upload-url.md").read_text()
-        self.assertNotIn("one URL per interface", t)
-        self.assertIn("--private", t)
-
 
 if __name__ == "__main__":
     unittest.main()

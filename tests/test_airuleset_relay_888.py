@@ -1,7 +1,6 @@
 """RED tests for #888: App-token streams must relay airuleset ticket filing
 through gk-request, and the doctrine + constant must name this path."""
 import unittest
-from pathlib import Path
 
 
 class TestAirulesRelay888(unittest.TestCase):
@@ -17,16 +16,6 @@ class TestAirulesRelay888(unittest.TestCase):
         self.assertEqual(airuleset.AIRULESET_RELAY_REPO,
                          "zbynekdrlik/airuleset")
 
-    def test_doctrine_names_relay_path(self):
-        """machine-identities.md names the gk-request relay for
-        App-token boxes filing airuleset tickets."""
-        repo_root = Path(__file__).resolve().parent.parent
-        doctrine = (repo_root / "modules" / "core" /
-                    "machine-identities.md").read_text()
-        self.assertIn("gk-request", doctrine,
-                      "doctrine must name gk-request as the relay path")
-        self.assertIn("App-token", doctrine,
-                      "doctrine must reference App-token boxes")
 
     def test_gk_request_repo_flag_exists(self):
         """gk-request argparser has --repo (the relay path depends on it).

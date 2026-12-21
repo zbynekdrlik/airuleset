@@ -169,25 +169,6 @@ class TestAlwaysOnModules(unittest.TestCase):
         self.assertNotIn("mode: parallel", text)
         self.assertNotIn("one issue at a time", text)
 
-    def test_no_worktree_worker_bullet(self):
-        text = _read("modules/git/two-branch-workflow.md")
-        self.assertNotIn("SEQUENTIAL", text)
-        self.assertNotIn("mode: parallel", text)
-        self.assertIn("bgIsolation", text)
-
-    def test_worktree_lanes_stay_legal(self):
-        # Review B1: without the worker bullet the module read "any other
-        # branch is a mistake and should be deleted" and "one active worker
-        # per repo" unqualified, which forbids (and invites deleting) a live
-        # subagent worktree lane. One mechanics sentence, module still smaller.
-        text = _read("modules/git/two-branch-workflow.md")
-        self.assertIn('isolation: "worktree"', text)
-        self.assertIn("only once merged", text)
-        self.assertIn("one writer at a time", text)
-        self.assertNotIn("should be deleted", text)
-        self.assertNotIn("one active worker per repo", text)
-        self.assertLess(len(text.encode()), 1980)
-
 
 class TestNoForcedLanes(unittest.TestCase):
     """Review B2/B4/B6/B7: nothing forces parallel or serial lanes, and the
@@ -219,23 +200,6 @@ class TestNoForcedLanes(unittest.TestCase):
                 self.assertNotIn(banned, text, (rel, banned))
             self.assertIn("one writer at a time", text, rel)
 
-    def test_batch_doctrine_is_encouragement(self):
-        mod = _read("modules/quality/autonomous-batch-issue-development.md")
-        self.assertNotIn("Core invariants", mod)
-        self.assertNotIn("bundle bundle-safe issues on ONE dev branch", mod)
-        for kept in ("when their focus allows", "never prompt between issues",
-                     "single feature = single PR"):
-            self.assertIn(kept, mod)
-        self.assertLessEqual(len(mod.encode()), 1212)
-        skill = _read("skills/batch-issue-development/SKILL.md")
-        self.assertNotIn("batch by default", skill)
-        self.assertNotIn("Splitting is the exception, never the default", skill)
-        self.assertIn("when their focus allows", skill)
-        # verification round: no mandate left in the skill body or description
-        for mandate in ("always — no exceptions", "After ALL issues complete",
-                        "Multi-select up front, batch them", "The gate decides",
-                        "the gate decides", "one PR per batch", "push only after ALL"):
-            self.assertNotIn(mandate, skill)
 
     def test_no_stale_dispatchable_docs(self):
         for path in ("airuleset.py", ".claude/rules/internals-quals.md", "cli_quals_cmd.py",

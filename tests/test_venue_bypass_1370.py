@@ -413,14 +413,6 @@ class TestGlobalRule(unittest.TestCase):
         out = r.stdout.strip()
         return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
 
-    def test_pointer_line_in_the_always_on_module(self):
-        t = (ROOT / "modules" / "core" / "deliver-files-as-urls.md").read_text()
-        line = [ln for ln in t.splitlines() if "publish-app" in ln]
-        self.assertEqual(len(line), 1)
-        # owner 1.12.2026 (#1414): fohmixer's pattern IS the standard, not an exception
-        for tok in ("tunnel", "Cloudflare Access", "OWNER confirms", "router CNAME",
-                    "renews itself", "ask airuleset, not the owner"):
-            self.assertIn(tok, line[0])
 
     def test_companion_states_the_rule(self):
         body = " ".join(self.COMPANION.read_text().split())

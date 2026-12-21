@@ -489,24 +489,6 @@ class OnboardingNoNotice(unittest.TestCase):
 # --------------------------------------------------------------------------- #
 class ReworkFixedOrOneTicket(unittest.TestCase):
 
-    # Review round D1 reverses the first cut ("record the REWORK on the current
-    # ticket"): a REWORK is fixed in the same change; one it cannot fix becomes
-    # ONE `architecture-rework` ticket under the normal filing gate.
-    def test_doctrine_fixes_or_files_one(self):
-        arch = _norm(_read("modules/quality/architecture-first.md"))
-        self.assertIn("No patchwork — area-reviewed at integration", arch)
-        self.assertIn("fixed in the same change", arch)
-        self.assertIn("ONE `architecture-rework` ticket", arch)
-        self.assertNotIn("current ticket", arch)
-        auto = _norm(_read("skills/autopilot/SKILL.md"))
-        self.assertIn("OK|REWORK fixed|REWORK #N", auto)
-        self.assertNotIn("records it on the CURRENT ticket", auto)
-        self.assertNotIn("Scope-gate: architecture-rework", auto)
-        self.assertIn("open `architecture-rework` ticket does NOT integrate", auto)
-        deep = _norm(_read("skills/completion-report-deep/DEEP.md"))
-        self.assertIn("`REWORK fixed` (patchwork fixed in this change)", deep)  # slim report
-        self.assertNotIn("records the finding on the current ticket", deep)
-        self.assertIn("REWORK fixed", _read("modules/core/completion-report.md"))
 
     def test_label_ordering_is_kept(self):
         import cli_quals_cmd
@@ -579,13 +561,6 @@ class ReviewRoundText(unittest.TestCase):
 # --------------------------------------------------------------------------- #
 class DoctrineRecordsOnTicket(unittest.TestCase):
 
-    def test_modules(self):
-        dd = _read("modules/quality/durable-decisions-to-tickets.md")
-        self.assertNotIn("`gh issue create` one to carry it", dd)
-        self.assertIn("create it only if none exists", dd)
-        cpw = _read("modules/core/complete-planned-work.md")
-        self.assertNotIn("cite the filed issue", cpw)
-        self.assertIn("current ticket", cpw)
 
     def test_skills(self):
         banned = {

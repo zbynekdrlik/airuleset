@@ -91,11 +91,11 @@ class TestReconcileManagedPlugins(TestCase):
 
     def test_preserves_unrelated_keys_and_plugins(self):
         settings = {"model": "sonnet",
-                    "enabledPlugins": {"caveman@caveman": True,
+                    "enabledPlugins": {"mine@somewhere": True,
                                        "discord@claude-plugins-official": False}}
         out = airuleset.reconcile_managed_plugins(settings)
         self.assertEqual(out["model"], "sonnet")
-        self.assertTrue(out["enabledPlugins"]["caveman@caveman"])
+        self.assertTrue(out["enabledPlugins"]["mine@somewhere"])
         self.assertFalse(out["enabledPlugins"]["discord@claude-plugins-official"])
 
     def test_idempotent(self):
@@ -142,10 +142,10 @@ class TestManagedDisabledPlugins(TestCase):
                          & set(airuleset.MANAGED_PLUGINS), set())
 
     def test_unrelated_plugins_untouched(self):
-        settings = {"enabledPlugins": {"caveman@caveman": True,
+        settings = {"enabledPlugins": {"mine@somewhere": True,
                                        "discord@claude-plugins-official": True}}
         out = airuleset.reconcile_managed_plugins(settings)
-        self.assertTrue(out["enabledPlugins"]["caveman@caveman"])
+        self.assertTrue(out["enabledPlugins"]["mine@somewhere"])
         self.assertTrue(out["enabledPlugins"]["discord@claude-plugins-official"])
 
 
@@ -339,9 +339,9 @@ class TestInstallWiresManagedPlugins(TestCase):
         self.assertIn("setup_managed_plugins()", src)
 
     def test_plugin_install_subprocesses_use_cli_env(self):
-        # BOTH plugin installers must carry the PATH-repaired env — a bare
+        # The plugin installer must carry the PATH-repaired env — a bare
         # subprocess call regresses to the remote-install [Errno 2] failure.
-        for fn in (airuleset.setup_managed_plugins, airuleset.setup_caveman):
+        for fn in (airuleset.setup_managed_plugins,):
             src = inspect.getsource(fn)
             if "plugin" in src and "install" in src:
                 self.assertIn("env=_claude_cli_env()", src, fn.__name__)
@@ -697,16 +697,6 @@ class TestMarketplaceSources(TestCase):
         for name in airuleset._marketplace_names_for(airuleset.MANAGED_PLUGINS):
             self.assertIn(name, airuleset.MARKETPLACE_SOURCES)
 
-    def test_caveman_marketplace_also_has_a_known_source(self):
-        # Adversarial-review MINOR finding: the check above only iterates
-        # MANAGED_PLUGINS — caveman is registered/installed through a
-        # completely separate call site (setup_caveman()) and was never
-        # covered. ensure_marketplace_registered() silently no-ops ("nothing
-        # to do") for a name absent from MARKETPLACE_SOURCES, so a future
-        # rename of CAVEMAN_PLUGIN_KEY's marketplace segment would regress
-        # to the exact pre-fix failure with no test catching it.
-        market = airuleset.CAVEMAN_PLUGIN_KEY.split("@", 1)[1]
-        self.assertIn(market, airuleset.MARKETPLACE_SOURCES)
 
     def test_official_marketplace_source_matches_the_real_repo(self):
         # Confirmed live (#273, isolated scratch CLAUDE_CONFIG_DIR, CC 2.1.223):
@@ -1234,69 +1224,10 @@ class TestStaleMarketplaceHealing(TestCase):
                          "no orphaned *.tmp files must remain after heal")
 
 
-class TestHealOrderingBeforeCaveman(TestCase):
-    """#845 lane 3: both registry heals must run BEFORE maybe_setup_caveman()
-    so a stale caveman marketplace entry is dropped before the first
-    `ensure_marketplace_registered("caveman")` + `plugin install` call.
+class TestHealOrderingBeforePluginInstall(TestCase):
+    """#845 lane 3: both registry heals run before the first plugin install, so a
+    stale marketplace entry from before an account rename cannot break it."""
 
-    On v0.1.150 the heal ran only inside setup_managed_plugins() (step 6b)
-    which is AFTER maybe_setup_caveman() (step 6) — so a stale pre-rename
-    `caveman` entry was still present when caveman installed, and it failed
-    'marketplace directory does not exist'."""
-
-    def test_stale_caveman_marketplace_healed_before_install(self):
-        """RED on current code: a stale `caveman` marketplace entry must be
-        GONE before `claude plugin marketplace add caveman` runs.  We
-        simulate the cmd_install plugin-phase sequence: heal → caveman →
-        managed plugins.  The heal must remove the stale `caveman` entry
-        BEFORE setup_caveman's `claude plugin` calls."""
-        calls = []
-
-        d = Path(tempfile.mkdtemp())
-        # Write a stale caveman marketplace entry.
-        _write_marketplace_registry(d, {
-            "caveman": "/nonexistent/old-home/.claude/plugins/"
-                       "marketplaces/caveman",
-        })
-        # Write a valid plugin registry so setup_caveman sees
-        # _caveman_plugin_built() = False (no entry → triggers install).
-        reg_dir = d / "plugins"
-        reg_dir.mkdir(parents=True, exist_ok=True)
-        (reg_dir / "installed_plugins.json").write_text('{"plugins":{}}')
-        settings_path = d / "settings.json"
-
-        mp_path = d / "plugins" / "known_marketplaces.json"
-
-        # Track when the marketplace file changes (stale entry removed).
-        heal_happened_before_install = [None]  # None = not determined yet
-
-        def tracking_run(argv, **kwargs):
-            argv_list = list(argv)
-            # Check: is this a `claude plugin` call?
-            if (len(argv_list) >= 2 and argv_list[0] == "claude"
-                    and argv_list[1] == "plugin"):
-                # At this point, the stale entry should already be gone.
-                mp_data = (json.loads(mp_path.read_text())
-                           if mp_path.exists() else {})
-                heal_happened_before_install[0] = "caveman" not in mp_data
-            calls.append(argv_list)
-            return m.Mock(returncode=0, stdout="", stderr="")
-
-        with m.patch.object(airuleset, "CLAUDE_DIR", d), \
-                m.patch.object(airuleset, "SETTINGS_JSON", settings_path), \
-                m.patch("subprocess.run", side_effect=tracking_run):
-            # Simulate the cmd_install plugin-phase ordering:
-            # step 5d: heal FIRST
-            airuleset.heal_stale_plugin_registries()
-            # step 6: caveman
-            airuleset.maybe_setup_caveman()
-
-        self.assertTrue(
-            heal_happened_before_install[0],
-            "The stale `caveman` marketplace entry must be removed BEFORE "
-            "the first `claude plugin` subprocess call in setup_caveman(). "
-            "heal_stale_plugin_registries() must precede "
-            "maybe_setup_caveman() — #845 lane 3.")
 
     def test_heal_idempotent_second_run_prints_nothing(self):
         """After a successful heal, a second call to
@@ -1339,17 +1270,17 @@ class TestHealOrderingBeforeCaveman(TestCase):
             hasattr(airuleset, "heal_stale_plugin_registries"),
             "heal_stale_plugin_registries must be re-exported from airuleset")
 
-    def test_cmd_install_calls_heal_before_caveman(self):
+    def test_cmd_install_calls_heal_before_the_plugin_install(self):
         """The cmd_install source must call heal_stale_plugin_registries()
-        BEFORE maybe_setup_caveman() — an ordering lock."""
+        BEFORE setup_managed_plugins() — an ordering lock."""
         src = inspect.getsource(airuleset.cmd_install)
         # Use the CALL forms (with parens) to skip comment mentions.
         heal_idx = src.index("heal_stale_plugin_registries()")
-        caveman_idx = src.index("maybe_setup_caveman()")
+        plugins_idx = src.index("setup_managed_plugins()")
         self.assertLess(
-            heal_idx, caveman_idx,
+            heal_idx, plugins_idx,
             "heal_stale_plugin_registries() must appear BEFORE "
-            "maybe_setup_caveman() in cmd_install source — #845 lane 3")
+            "setup_managed_plugins() in cmd_install source — #845 lane 3")
 
 
 class TestCmdInstallFailsLoudlyOnPluginFailure(TestCase):
@@ -1359,15 +1290,10 @@ class TestCmdInstallFailsLoudlyOnPluginFailure(TestCase):
     complete." while a plugin never actually installed."""
 
     def test_cmd_install_tracks_and_exits_on_plugin_setup_failure(self):
-        # Adversarial-review MAJOR finding: `assertIn("maybe_setup_caveman()"
-        # ...)` alone is satisfied by a BARE (unwrapped, return-value-
-        # ignoring) call too — replacing both wirings with plain
-        # `maybe_setup_caveman()` / `setup_managed_plugins()` statements (so
-        # `install_failed` can never become True) left this test green,
-        # since every literal string it checked was still present somewhere
-        # in the source. Anchor on the actual CONDITIONAL wiring.
+        # Anchor on the CONDITIONAL wiring: a bare call that ignores the return
+        # value would leave `install_failed` False forever.
         src = inspect.getsource(airuleset.cmd_install)
-        self.assertIn("if not maybe_setup_caveman():", src)
+        self.assertIn("if not setup_statusline():", src)
         self.assertIn("if not setup_managed_plugins():", src)
         self.assertIn("install_failed", src)
         self.assertIn("sys.exit(1)", src)

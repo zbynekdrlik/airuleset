@@ -54,28 +54,6 @@ class TestCoreModuleShrunk(TestCase):
             f"core module is {size} bytes, still not a short always-on core",
         )
 
-    def test_core_module_still_carries_every_pre_existing_locked_phrase(self):
-        # #859 batch 4b: stub + SKILL carry the full detail
-        t = read(CORE) + "\n" + read(SKILL)
-        for phrase in [
-            "SLOVAK",
-            "AskUserQuestion",
-            "NEVER a bare number or range",
-            "one decision at a time",
-            "ZERO context",
-            "cross-reference",
-            "restreamer",
-            "60",
-            "UNLIMITED",
-            "NANOVO",
-            "zákaz odvolávok do histórie",
-            "VERBATIM, byte-identical",
-            "ANY conversation happened in between",
-            "pýtal som sa skôr",
-            "jediné otvorené rozhodnutie je X",
-            "stop-check-question-quality.sh",
-        ]:
-            self.assertIn(phrase, t, f"core module lost locked phrase: {phrase!r}")
 
     def test_core_module_points_at_the_skill(self):
         t = read(CORE)

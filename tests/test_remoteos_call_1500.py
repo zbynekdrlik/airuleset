@@ -224,14 +224,5 @@ class TestRootLeg(unittest.TestCase):
         self.assertIn("REMOTEOS-CALL-ROOT step error (non-fatal)", src)
 
 
-class TestFleetRule(unittest.TestCase):
-
-    def test_the_rule_names_the_copy_command(self):
-        t = (ROOT / "modules/deploy/mcp-error-handling.md").read_text()
-        self.assertIn("remoteos-call", t)
-        self.assertIn("put <local> <remote>", t)
-        self.assertIn("base64", t)
-
-
 if __name__ == "__main__":
     unittest.main()

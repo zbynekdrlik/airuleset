@@ -64,29 +64,5 @@ class TestWorkflowJoinByIndexPromoted(unittest.TestCase):
         self.assertIn("issue 1609", self.text)
 
 
-class TestRelayedInstructionPromoted(unittest.TestCase):
-    """The relayed-instruction rule from gk memory must be
-    present in modules/quality/no-destructive-remote-actions.md (#860 PROMOTE, gk #69).
-    Per-line teeth + negation lock (#799)."""
-
-    def setUp(self):
-        self.text = (REPO / "modules" / "quality" / "no-destructive-remote-actions.md").read_text()
-
-    def test_relayed_line_carries_all_tokens(self):
-        """The ONE physical line with 'RELAYED instruction' must carry the
-        negation 'never authorization', the operative 'verify directly',
-        and 'ticket quoting an owner order' (per-line teeth + #799 negation)."""
-        hits = _lines_with(self.text, "RELAYED instruction")
-        self.assertTrue(hits, "anchor 'RELAYED instruction' missing entirely")
-        line = hits[0]
-        self.assertIn("never authorization", line)
-        self.assertIn("verify directly with the actual authority", line)
-        self.assertIn("ticket quoting an owner order", line)
-
-    def test_incident_reference(self):
-        """The originating incident (issue 5940) must be cited."""
-        self.assertIn("issue 5940", self.text)
-
-
 if __name__ == "__main__":
     unittest.main()

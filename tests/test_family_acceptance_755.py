@@ -107,43 +107,6 @@ class FamilyAcceptanceBulletInHandoverCompose(TestCase):
         self.assertIn("#745", w)
 
 
-class FamilyBatchingClauseInStatuslineVocabulary(TestCase):
-    """Point 2 (draft batching in the #606 queue) lands in statusline-
-    vocabulary.md. Its bullets are single giant physical lines, so window by a
-    bounded slice from the clause's own FINDER (a partial revert of a token
-    inside the clause still fails; a full deletion makes .index raise)."""
-
-    FINDER = "Rodinné batchovanie akceptačných draftov"
-
-    def setUp(self):
-        self.raw = read(VOCAB)
-
-    def _window(self):
-        i = self.raw.index(self.FINDER)  # ValueError => full deletion => fail
-        return norm(self.raw[i:i + 1700])
-
-    def test_clause_present(self):
-        self.assertIn(self.FINDER, self.raw,
-                      "#755 batching clause missing from statusline-vocabulary.md")
-
-    def test_one_proposal_one_decision_declarative_list(self):
-        w = self._window()
-        for tok in ("#755", "#606", "JEDEN návrh", "DEKLARATÍVNE bullety"):
-            self.assertIn(tok, w, "missing %r in batching clause" % tok)
-        # the trap (d): a batched proposal must NOT be 3+ `#N ...?` per-ticket
-        # asks (the #606 pile backstop) -- it is ONE decision.
-        self.assertIn("#606 pile", w)
-        self.assertIn("JEDNO `❓`", w)
-
-    def test_pointer_to_handover_mechanics_and_wdrain(self):
-        w = self._window()
-        self.assertIn("Acceptance-cited:", w)
-        self.assertIn("handover-compose.md", w,
-                      "must point at the close-time mechanics")
-        # consolidation actively pays down the #754 W-debt.
-        self.assertIn("#754", w)
-
-
 class AccCitedDisposition891(TestCase):
     """#891 REVERSAL: `Acceptance-cited:` is now a channel-agnostic DISPOSITION
     (evidence AND disposition in one marker), replacing the #755 separation

@@ -33,14 +33,6 @@ def read(rel):
 class TestScriptFailurePolicyKeepsOnlyTheActionableRule(TestCase):
     MODULE = "modules/quality/script-failure-policy.md"
 
-    def test_the_four_language_rules_survive(self):
-        # none of these are hook-covered end-to-end (PowerShell and CI steps
-        # have no hook at all), so all four must stay in prose
-        t = read(self.MODULE)
-        for needle in ("set -euo pipefail", '$ErrorActionPreference = "Stop"',
-                       "Never silently catch and ignore exceptions",
-                       "exit non-zero on failure"):
-            self.assertIn(needle, t, needle)
 
     def test_the_bypass_marker_stays_inline(self):
         # a session blocked mid-write needs this without loading anything

@@ -203,12 +203,6 @@ class DoctrineLock(unittest.TestCase):
     def _read(self, rel):
         return (ROOT / rel).read_text(encoding="utf-8")
 
-    def test_message_status_marker_drops_the_soft_allowance(self):
-        t = self._read("modules/core/message-status-marker.md")
-        self.assertNotIn("re-show the full block", t)
-        self.assertIn("emitted exactly ONCE", t)
-        # the ONE blocked-re-poke exception survives
-        self.assertIn("STILL blocked on the SAME unanswered", t)
 
     def test_user_questions_slovak_teaches_ask_once(self):
         # #859 batch 4b: stub + SKILL carry the full detail

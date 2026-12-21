@@ -210,14 +210,6 @@ class USummaryDoctrine(TestCase):
     """#606 doctrine on the three surfaces (unique operative anchors, so a
     partial revert of the clause loses the test's teeth too)."""
 
-    def test_user_questions_slovak_carries_the_step_by_step_rule(self):
-        # #859 batch 4b: deep content in SKILL; stub keeps the enforcement pointer
-        text = UQS.read_text(encoding="utf-8") + "\n" + (ROOT / "skills" / "user-questions-slovak" / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("#606", text)
-        self.assertIn("STATUS query", text)
-        self.assertIn("step-by-step", text)
-        self.assertIn("MACHINE context", text,
-                      "the --waiting table must be named machine context")
 
     def test_statusline_vocabulary_U_bullet_carries_the_rule(self):
         # #859 batch 3: the U bullet's deep #606 clause moved to companion

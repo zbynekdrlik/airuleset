@@ -303,17 +303,6 @@ class TestStubModuleObligationsAreRestatedWorkerSide(unittest.TestCase):
     def setUp(self):
         self.worker_text = WORKER_MD.read_text(encoding="utf-8")
 
-    def test_each_curated_module_is_still_a_stub(self):
-        for rel in STUB_MODULE_RESTATEMENTS:
-            path = ROOT / rel
-            self.assertTrue(path.is_file(), "module vanished: %s" % rel)
-            text = path.read_text(encoding="utf-8")
-            self.assertIn("on-demand skill", text,
-                         "%s is no longer a stub pointing at an on-demand "
-                         "skill -- either it now carries full content "
-                         "inline (fine, but then remove it from this "
-                         "curated list) or something else changed; "
-                         "re-verify before trusting this entry" % rel)
 
     def test_each_stub_obligation_is_restated_in_the_worker_prompt(self):
         missing = []

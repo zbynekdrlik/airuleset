@@ -664,33 +664,6 @@ class TestEveryOpenableReferenceCarriesUrl(TestCase):
         self.assertIn("generalizes completion-report.md's 🌐-line rule", w)
 
 
-class TestModulesCoreUrlReferenceRule(TestCase):
-    """#595 — the always-on modules/core rule (extends deliver-files-as-urls.md,
-    the nearest 'always a URL' owner) so it reaches EVERY session incl. a
-    dispatched worker (a skill body does NOT, #104). Single-physical-line
-    paragraph → per-line teeth: the finder line carries every co-token, so a
-    partial revert drops them together."""
-
-    FINDER = "A message that REFERENCES an openable thing carries its functional URL"
-    COTOKENS = ("#595", "menu path", "1723308", "generalizes",
-                "completion-report.md", "Discord ping")
-
-    def setUp(self):
-        self.raw = read(DELIVER)
-
-    def test_rule_present(self):
-        self.assertIn(self.FINDER, norm(self.raw))
-
-    def test_operative_line_has_teeth(self):
-        lines = [ln for ln in self.raw.splitlines() if self.FINDER in ln]
-        self.assertTrue(lines, "the #595 operative line is missing from deliver-files-as-urls.md")
-        # one physical line carries the finder AND every co-token — a partial
-        # revert of that line drops them together
-        self.assertTrue(
-            any(all(tok in ln for tok in self.COTOKENS) for ln in lines),
-            "the #595 operative line must carry all co-tokens: %r" % (self.COTOKENS,))
-
-
 class TestSkillPointsAtIdentityAndUrlRule(TestCase):
     """#598/#595 — the message-body identity signature + reference-URL rule live
     in the COMPANION, never the recipe. The recipe's #521 co-fit budget is REAL

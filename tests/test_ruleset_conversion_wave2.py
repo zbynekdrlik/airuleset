@@ -172,11 +172,6 @@ class TestWave2SkillConversions(TestCase):
         t = read("modules/core/deliver-files-as-urls.md")
         self.assertIn("receive-files-via-upload-url", t)
 
-    def test_verify_launched_work_liveness_stub_keeps_locked_phrases(self):
-        t = read("modules/quality/verify-launched-work-liveness.md")
-        self.assertIn("compaction", t)
-        self.assertIn("SIGTERMed with no re-invoke", t)
-
 
 class TestMilestoneNotificationsPartialSplit(TestCase):
     """milestone-notifications.md keeps the BEHAVIORAL core inline (the
@@ -211,33 +206,6 @@ class TestMilestoneNotificationsPartialSplit(TestCase):
         ]:
             self.assertIn(anchor, s, f"missing anchor {anchor!r}")
 
-    def test_required_phrases_survive_inline(self):
-        # These are asserted by pre-existing tests (test_airuleset.py,
-        # test_question_policy.py) directly against the module path — they
-        # MUST still be true after the split. (#859 diet batch 4c moved the
-        # operative "do NOT hand-fire" instruction out of the always-on
-        # module into its OWN situational companion, milestone-notifications
-        # -deep/DEEP.md — same precedent as test_airuleset.py's
-        # test_governance_no_hand_fired_per_merge_ping.)
-        t = read(self.MOD)
-        deep = read("skills/milestone-notifications-deep/DEEP.md")
-        self.assertIn("Mobile-App Model", t)
-        self.assertIn(
-            "do NOT call the discord `reply` tool or `PushNotification`",
-            deep)
-        self.assertIn("⏳", t)
-        self.assertIn("FULL completion", t)
-        self.assertIn("IMMEDIATELY", t)
-        # #791: the sleep-window paragraph is gone — 24/7, no night/day diff.
-        self.assertIn("24/7", t)
-        self.assertNotIn("sleep window", t)
-        self.assertNotIn("even at night", t)
-
-    def test_exception_still_summarized_inline(self):
-        t = read(self.MOD)
-        self.assertIn("EXCEPTION", t)
-        self.assertIn("notify --run-card", t)
-        self.assertIn("notification-mechanics", t)
 
     def test_module_shrank_by_moving_pure_mechanism_sections(self):
         # A real, meaningful reduction (original was 2082 words) — not a

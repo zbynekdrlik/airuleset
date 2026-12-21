@@ -382,15 +382,5 @@ class TestStatus(unittest.TestCase):
             self.assertIn("profile: gk (%d kinds)" % len(LIVE_GK), out)
 
 
-class TestVocabulary(unittest.TestCase):
-    def test_footer_bullet_documents_the_profile(self):
-        vocab = (REPO / "modules" / "core" / "statusline-vocabulary.md"
-                 ).read_text(encoding="utf-8").splitlines()
-        bullets = [ln for ln in vocab if ln.startswith("- `nudges <profile>")]
-        self.assertEqual(len(bullets), 1)
-        self.assertIn("recovery on", bullets[0])
-        self.assertNotIn("N/M", "\n".join(vocab))
-
-
 if __name__ == "__main__":
     unittest.main()

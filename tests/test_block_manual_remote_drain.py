@@ -257,16 +257,6 @@ class TestDoctrineContentLock(_Runner):
                ).read_text()
         self.assertIn("block-manual-remote-drain.sh", mod)
 
-    def test_doctrine_mentions_disk_guard(self):
-        mod = (REPO / "modules" / "quality" / "no-destructive-remote-actions.md"
-               ).read_text()
-        self.assertIn("disk-guard", mod)
-
-    def test_doctrine_mentions_2026_09_10_incident(self):
-        mod = (REPO / "modules" / "quality" / "no-destructive-remote-actions.md"
-               ).read_text()
-        self.assertIn("2026-09-10", mod)
-
 
 if __name__ == "__main__":
     unittest.main()

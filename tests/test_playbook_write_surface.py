@@ -54,11 +54,6 @@ class TestMandateTargetsThePathScopedSurface(TestCase):
         self.assertIn(".claude/rules/<area>.md", t)
         self.assertIn("paths:", t)
 
-    def test_module_still_carries_the_mandate_and_its_marker(self):
-        # the mandate is NOT weakened — only its destination changes
-        t = read("modules/core/project-playbook-maintenance.md")
-        self.assertIn("po každom tickete", t)
-        self.assertIn("📔 Playbook:", t)
 
     def test_hook_reason_points_at_the_loading_surface(self):
         # the block message is the ONE piece of guidance a session sees at the

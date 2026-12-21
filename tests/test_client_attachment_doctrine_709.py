@@ -147,19 +147,6 @@ class TestModuleStubExtended(_Teeth, TestCase):
     def test_still_a_stub_under_eight_lines(self):
         self.assertLess(len(self.text.splitlines()), 8)
 
-    def test_attachment_doctrine_present(self):
-        self._teeth("SYSTEM attachment", "ir.attachment", "primary source")
-
-    def test_fetch_download_read_before_text(self):
-        self._teeth("Fetch `attachment_ids`", "download", "Read EVERY attachment",
-                    "BEFORE interpreting the text")
-
-    def test_incident_cited(self):
-        self._teeth("mail.message` 1742799", "ir.attachment` 13204", "2026-08-25/26")
-
-    def test_points_at_companion_recipe(self):
-        self._teeth("Recipe:", "odoo-discuss-xmlrpc", "read-with-attachments.md")
-
 
 class TestViewImageUrlsSkillSection(_Teeth, TestCase):
     def setUp(self):

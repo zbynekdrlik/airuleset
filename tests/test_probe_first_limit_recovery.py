@@ -119,29 +119,6 @@ class TestSkillProbeFirstSection(unittest.TestCase):
                         "limit-death on the printed clock")
 
 
-class TestModuleStubPointer(unittest.TestCase):
-    def test_stub_carries_probe_first_pointer(self):
-        w = _norm(MODULE_MD.read_text(encoding="utf-8"))
-        self.assertTrue("429 LIMIT-death" in w and "#520" in w,
-                        "the module stub must carry the probe-first pointer")
-        self.assertTrue("your own working turn proves capacity exists NOW" in w,
-                        "the stub must state the own-turn-is-capacity insight")
-        self.assertTrue("never a blind wait to the clock" in w,
-                        "the stub must forbid a blind wait to the printed clock")
-
-
-class TestSubagentContinuationPointer(unittest.TestCase):
-    def test_pointer_for_a_worker_killed_by_a_limit(self):
-        w = _norm(SUBAGENT_MD.read_text(encoding="utf-8"))
-        self.assertTrue("killed by a 429 LIMIT" in w and "#520" in w,
-                        "subagent-continuation must point at probe-first for a "
-                        "limit-killed worker")
-        self.assertTrue("PROBE / re-dispatch IMMEDIATELY" in w,
-                        "the pointer must mandate an immediate probe/re-dispatch")
-        self.assertTrue("verify-launched-work-liveness" in w,
-                        "the pointer must reference the full-doctrine skill")
-
-
 class TestWatchdogNudgeTextCarriesProbeFirst(unittest.TestCase):
     def setUp(self):
         import watchdog

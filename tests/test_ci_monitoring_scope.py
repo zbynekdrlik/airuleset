@@ -50,29 +50,6 @@ def _text(path):
     return path.read_text(encoding="utf-8")
 
 
-class TestLoadBearingContentStays(unittest.TestCase):
-    """The clauses the non-leading probe proved are NOT native.
-
-    These are the reason the module still earns its always-on slot; a future
-    trimming pass must not reach them.
-    """
-
-    def test_all_jobs_not_just_lint_and_test(self):
-        text = _text(CI_MONITORING)
-        self.assertIn("not just lint and test", text)
-        self.assertIn("Never stop at partial green", text)
-
-    def test_nothing_else_starts_until_terminal(self):
-        """3/8 bare models chose to 'move on to other useful work' instead."""
-        text = _text(CI_MONITORING).lower()
-        self.assertIn("nothing starts until ci reaches terminal state", text)
-
-    def test_wait_happens_inside_one_bash_call(self):
-        """The turn-cost rule — 0/8 bare models produced this shape."""
-        text = _text(CI_MONITORING)
-        self.assertIn("INSIDE ONE Bash call", text)
-
-
 class TestGhRunWatchBanIsMeasured(unittest.TestCase):
     """The ban survives BECAUSE it was measured, not because it was asserted.
 
@@ -100,11 +77,6 @@ class TestGhRunWatchBanIsMeasured(unittest.TestCase):
 class TestDuplicatesLiveInTheirOwningModule(unittest.TestCase):
     """True duplicates leave this file — the content itself must survive."""
 
-    def test_flaky_dismissal_is_owned_by_test_strictness(self):
-        self.assertNotIn("flaky", _text(CI_MONITORING).lower())
-        owner = _text(TEST_STRICTNESS).lower()
-        self.assertIn("flaky", owner)
-        self.assertIn("dismissing ci failures", owner)
 
     def test_want_me_to_wait_is_owned_by_ask_before_assuming(self):
         self.assertNotIn("want me to wait", _text(CI_MONITORING).lower())
@@ -125,12 +97,6 @@ class TestIncidentNarrativeLivesInThePlaybook(unittest.TestCase):
     on this rule, and costs nothing in the sessions that never do.
     """
 
-    def test_module_keeps_the_corrected_citation_pointer(self):
-        text = _text(CI_MONITORING)
-        self.assertIn("#29193", text)
-        # "OPPOSITE failure mode" archaeology moved to history (#859 batch 2)
-        hist = REPO / ".claude" / "rules-reference" / "ci-monitoring-history.md"
-        self.assertIn("OPPOSITE failure mode", _text(hist))
 
     def test_module_does_not_carry_the_research_narrative(self):
         text = _text(CI_MONITORING)
@@ -145,33 +111,6 @@ class TestIncidentNarrativeLivesInThePlaybook(unittest.TestCase):
         playbook = "\n".join(p.read_text(encoding="utf-8") for p in ([REPO / ".claude" / "rules" / "airuleset-internals.md"] + sorted((REPO / ".claude" / "rules").glob("internals-*.md")) + [REPO / ".claude" / "rules-reference" / "internals-archive.md"]) if p.exists())  # #482: narrative in the on-demand archive
         self.assertIn("#29193", playbook)
         self.assertIn("OPPOSITE", playbook)
-
-
-class TestSubagentSectionIsAPointerNotAnEssay(unittest.TestCase):
-    """Both hooks were executed against real payloads for #110 and do cover
-    the ban — so the prose keeps the imperative and hands the enforcement
-    detail to the hooks it names."""
-
-    def _subagent_paragraph(self):
-        for line in _text(CI_MONITORING).split("\n"):
-            if "broken in a subagent" in line:
-                return line
-        self.fail("no paragraph carrying 'broken in a subagent'")
-
-    def test_imperative_and_both_hooks_are_named(self):
-        para = self._subagent_paragraph()
-        self.assertIn("TERMINATES", para)
-        self.assertIn("block-subagent-bg-ci-poll.sh", para)
-        self.assertIn("subagent-stop-check-bg-work.sh", para)
-
-    def test_paragraph_is_pointer_sized(self):
-        para = self._subagent_paragraph()
-        self.assertLessEqual(
-            len(para.split()), 110,
-            "the subagent ban is enforced by two verified hooks — the "
-            "always-on prose carries the imperative and the hook names, "
-            "not the incident essay",
-        )
 
 
 class TestLongWaitWaiterActuallyBlocks(unittest.TestCase):

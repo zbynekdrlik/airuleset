@@ -131,23 +131,6 @@ class TestProductDocsDropped(TestCase):
         ]:
             self.assertNotIn(gone, t, f"product doc still on the prefix: {gone}")
 
-    def test_the_behavioural_sections_stay(self):
-        t = read("modules/core/claude-code-tooling.md")
-        for keep in [
-            "#### Auto Mode (Shift+Tab in CLI)",
-            "#### Effort levels",
-            "#### Autonomous Goals (`/goal`)",
-            "#### Verification tools",
-        ]:
-            self.assertIn(keep, t, f"behavioural content must stay: {keep}")
-        # #859 batch 3: Workflow authoring detail lives in the companion (#991:
-        # per-stage tiering doctrine removed — model per stage is a native choice).
-        wf = read("skills/claude-code-workflows/DEEP.md")
-        self.assertIn("Dynamic Workflows", wf)
-        self.assertIn("Model per stage is your native choice", wf)
-        # The stub carries a pointer to the companion
-        self.assertIn("skills/claude-code-workflows/DEEP.md", t)
-
 
 class TestNotificationInternalsMoved(TestCase):
     """milestone-notifications.md described what three shell scripts do

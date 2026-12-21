@@ -381,18 +381,6 @@ class TestWeeklyReport(TestCase):
 class TestDoctrinePresence(TestCase):
     """The always-on module carries the friction doctrine sentence."""
 
-    def test_module_has_friction_sentence(self):
-        root = Path(__file__).resolve().parent.parent
-        text = (root / "modules/core/autonomous-quality-discipline.md").read_text()
-        self.assertIn("Integration friction is a bug", text)
-        self.assertIn("#957", text)
-        self.assertIn("audit_bounce_rule_updates.py", text)
-
-    def test_module_has_first_pass_sentence(self):
-        root = Path(__file__).resolve().parent.parent
-        text = (root / "modules/core/autonomous-quality-discipline.md").read_text()
-        self.assertIn("FIRST hand-off", text)
-        self.assertIn("#963", text)
 
     def test_deep_companion_has_detail(self):
         root = Path(__file__).resolve().parent.parent

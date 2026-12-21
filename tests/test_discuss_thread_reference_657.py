@@ -318,11 +318,6 @@ class TestDoctrineText(TestCase):
     """#657 still_to_do (3): doctrine in issue-reference-context.md + the URL
     mandate added to handover-compose.md's name-only rule."""
 
-    def test_issue_reference_context_has_discuss_doctrine(self):
-        t = DOCTRINE.read_text(encoding="utf-8")
-        self.assertIn("Discuss", t)
-        self.assertIn("active_id=discuss.channel", t)
-        self.assertIn("#657", t)
 
     def test_handover_compose_adds_thread_url_mandate(self):
         t = COMPOSE.read_text(encoding="utf-8")

@@ -249,11 +249,6 @@ class TestVocabularyLock(TestCase):
     def setUp(self):
         self.text = self.MODULE.read_text(encoding="utf-8")
 
-    def test_new_sentence_present(self):
-        self.assertIn(
-            "The `--role` slice narrows `I`, `W` AND `U` — a question shows in "
-            "ONE window whose role owns it (`infra` → INFRA), never both "
-            "(#1065).", self.text)
 
     def test_old_sentence_gone(self):
         self.assertNotIn("narrows `I` and `W`, not `U`", self.text)

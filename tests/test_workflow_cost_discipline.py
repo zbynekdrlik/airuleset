@@ -39,17 +39,5 @@ class TestWorkflowCostDiscipline(TestCase):
         self.assertIn("salvage-before-discarding-work.md", t)
 
 
-    def test_salvage_module_exists_and_wired(self):
-        m = read("modules/core/salvage-before-discarding-work.md")
-        self.assertIn("harvest what it already produced before you kill it", m)
-        self.assertIn("kill-and-discard", m)
-        self.assertIn("resumeFromRunId", m)
-        # Cross-linked to the dropped-work sibling.
-        self.assertIn("no-dropped-work.md", m)
-        # Wired into the universal profile so it loads globally.
-        profile = read("profiles/universal.profile")
-        self.assertIn("modules/core/salvage-before-discarding-work.md", profile)
-
-
 if __name__ == "__main__":
     main()

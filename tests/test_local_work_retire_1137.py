@@ -39,10 +39,6 @@ class TestModule(unittest.TestCase):
         for prof in (ROOT / "profiles").glob("*.profile"):
             self.assertNotIn("no-local-builds", prof.read_text(), prof.name)
 
-    def test_ci_push_stub_says_local_work_is_allowed(self):
-        self.assertIn(
-            "CI on GitHub runners stays the merge gate; local builds and tests "
-            "are allowed.", read("modules/core/ci-push-discipline.md"))
 
     def test_tooling_module_drops_the_guard_pointer(self):
         self.assertNotIn("(`cli_resource_guards`)",

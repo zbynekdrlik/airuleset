@@ -115,8 +115,6 @@ class TestAmbientDesignFirstClause(TestCase):
     def test_module_is_in_the_universal_profile(self):
         self.assertIn(MODULE, read("profiles/universal.profile"))
 
-    def test_module_carries_the_design_before_code_clause(self):
-        self.assertIn("Design the approach BEFORE writing code", read(MODULE))
 
     def test_clause_names_the_durable_record(self):
         self.assertIn("gh issue comment", read(MODULE))

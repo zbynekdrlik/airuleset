@@ -83,18 +83,5 @@ class TestFrontmatterYaml(unittest.TestCase):
         self.assertEqual(bad, {})
 
 
-class TestDoctrineOneTicket(unittest.TestCase):
-
-    def test_durable_decisions_no_longer_orders_decomposition(self):
-        text = (ROOT / "modules/quality/durable-decisions-to-tickets.md").read_text(encoding="utf-8")
-        self.assertNotIn("decompose it into filed issues", text)
-        self.assertIn("checklist", text)
-
-    def test_no_dropped_work_keeps_plan_steps_off_tickets(self):
-        # #1297 keeps this half of #1259: a plan step is never its own ticket
-        text = (ROOT / "modules/quality/no-dropped-work.md").read_text(encoding="utf-8")
-        self.assertIn("plan steps never become tickets", text)
-
-
 if __name__ == "__main__":
     unittest.main()

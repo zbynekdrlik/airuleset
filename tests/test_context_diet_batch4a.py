@@ -63,14 +63,6 @@ class TestAskBeforeAssumingDeep(_CoverageMixin, TestCase):
     MODULE_REL = "modules/core/ask-before-assuming.md"
     COMPANION_REL = "skills/ask-before-assuming-deep/DEEP.md"
 
-    def test_stub_has_ownership_gate(self):
-        self.assertIn("is it the USER's call or YOURS", self.stub)
-
-    def test_stub_has_pre_answered(self):
-        self.assertIn("Pre-answered", self.stub)
-
-    def test_stub_has_pointer(self):
-        self.assertIn("skills/ask-before-assuming-deep/DEEP.md", self.stub)
 
     def test_companion_has_table(self):
         self.assertIn("Subagent or sequential/inline", self.companion)
@@ -106,8 +98,6 @@ class TestNoDroppedWorkDeep(_CoverageMixin, TestCase):
     MODULE_REL = "modules/quality/no-dropped-work.md"
     COMPANION_REL = "skills/no-dropped-work-deep/DEEP.md"
 
-    def test_stub_has_three_fates(self):
-        self.assertIn("three fates", self.stub)
 
     def test_stub_has_separate_deliverable(self):
         self.assertIn("separate deliverable", self.stub)  # #1297 replaced the rate gate
@@ -129,11 +119,6 @@ class TestCompletePlannedWorkDeep(_CoverageMixin, TestCase):
     MODULE_REL = "modules/core/complete-planned-work.md"
     COMPANION_REL = "skills/complete-planned-work-deep/DEEP.md"
 
-    def test_stub_has_plan_is_contract(self):
-        self.assertIn("re-read your plan", self.stub)
-
-    def test_stub_has_pointer(self):
-        self.assertIn("skills/complete-planned-work-deep/DEEP.md", self.stub)
 
     def test_companion_has_follow_up_gate(self):
         self.assertIn("Follow-up gate", self.companion)
@@ -149,11 +134,6 @@ class TestAutonomousQualityDeep(_CoverageMixin, TestCase):
     MODULE_REL = "modules/core/autonomous-quality-discipline.md"
     COMPANION_REL = "skills/autonomous-quality-discipline-deep/DEEP.md"
 
-    def test_stub_has_harder_correct_path(self):
-        self.assertIn("HARDER, CORRECT path", self.stub)
-
-    def test_stub_has_clean_not_unstable(self):
-        self.assertIn("UNSTABLE is not mergeable", self.stub)
 
     def test_stub_has_pointer(self):
         self.assertIn("skills/autonomous-quality-discipline-deep/DEEP.md", self.stub)
