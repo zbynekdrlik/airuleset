@@ -418,12 +418,16 @@ class TestPattern(unittest.TestCase):
             self.assertLess(topics.index("shared-box-tuning"), topics.index(later), later)
 
     def test_the_pattern_stays_linear(self):
+        # CPU time of THIS process, not wall time: the push gate runs the suite
+        # next to lanes, and a wall clock there counts the time spent waiting
+        # for a CPU (3.66 s wall for 0.66 s CPU on "move " * 40000, 21.12.).
+        # A super-linear pattern needs tens of seconds of CPU on these inputs.
         rx = re.compile(_rows()["Bash"])
         for probe in ("cpu " * 50000, "move " * 40000, "\\n" * 100000, "_cpus" * 40000,
                       "sysctl " * 30000, "priorit " * 25000):
-            t = time.monotonic()
+            t = time.process_time()
             rx.search(probe)
-            self.assertLess(time.monotonic() - t, 2.0, probe[:12])
+            self.assertLess(time.process_time() - t, 2.0, probe[:12])
 
 
 if __name__ == "__main__":
