@@ -372,7 +372,8 @@ class TestSync(_NoNetwork):
         self.assertEqual(rc, 1)
         self.assertEqual(len(fake.writes), 2)
         self.assertIn("URLError", log)
-        self.assertEqual(fake.apps[0]["policies"][0]["include"], _emails(PAIR + [HELPER]))
+        prba = next(a for a in fake.apps if a["domain"] == BA)
+        self.assertEqual(prba["policies"][0]["include"], _emails(PAIR + [HELPER]))
 
     def test_long_error_without_errors_list_is_redacted_before_truncation(self):
         self.assertNotIn(AT, pa._safe_err({"detail": "x" * 190 + " " + READER}))
