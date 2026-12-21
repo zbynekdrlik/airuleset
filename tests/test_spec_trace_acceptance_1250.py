@@ -601,18 +601,20 @@ class HookBudget(unittest.TestCase):
                  if "stop-check-question-quality.sh" in h.get("command", "")]
         self.assertEqual([spec_question._HOOK_TIMEOUT_S], found)
 
-    def test_block_lands_before_the_pending_notifier_reads_it(self):
-        """Stop hooks run in parallel: notify-discord-pending.sh sleeps
-        ND_BLOCK_SETTLE, then reads the question gate's block marker. A block
-        written later lets the rejected acceptance draft ping the phone, so the
-        read must end that long (minus exit + marker-write slack) after the
-        hook's start."""
+    def test_notifier_waits_as_long_as_the_gate_may_decide(self):
+        """Stop hooks run in parallel: notify-discord-pending.sh reads the
+        question gate's block marker after its settle, and waits while the gate
+        holds its pending marker -- for longer than the gate hook can run, so a
+        live read is always waited for and only a killed hook's stale marker
+        is not. The read keeps most of the hook budget, the rest stays for the
+        shape checks after it."""
         src = (ROOT / "hooks" / "notify-discord-pending.sh").read_text(encoding="utf-8")
-        settle = re.search(r'sleep "\$\{ND_BLOCK_SETTLE:-([0-9.]+)\}"', src)
-        self.assertTrue(settle, "the pending notifier's settle default moved")
-        read_ends = spec_question._HOOK_TIMEOUT_S - spec_question._HOOK_TAIL_S
-        self.assertLessEqual(read_ends + 0.4, float(settle.group(1)))
-        self.assertGreaterEqual(read_ends, 2.0, "too little left for a paginated read")
+        age = re.search(r'\$\{ND_PENDING_MAX_AGE:-([0-9]+)\}', src)
+        self.assertTrue(age, "the notifier no longer waits on the gate's pending marker")
+        self.assertGreater(int(age.group(1)), spec_question._HOOK_TIMEOUT_S)
+        self.assertGreaterEqual(spec_question._HOOK_TAIL_S, 0.75)
+        self.assertGreaterEqual(spec_question._HOOK_TIMEOUT_S - spec_question._HOOK_TAIL_S,
+                                3.5, "too little left for a paginated read under load")
 
     def test_spent_hook_budget_reads_nothing(self):
         run, calls = self._runner()
@@ -631,7 +633,7 @@ class HookBudget(unittest.TestCase):
             seen.append(timeout)
             return [_c(TRACE_PASS, "2099-01-01T00:00:00Z")], ""
         run, _ = self._runner()
-        spent = 1.0
+        spent = spec_question._HOOK_TIMEOUT_S - spec_question._HOOK_TAIL_S - 1.0
         with mock.patch.object(spec_question, "_read_comments", fake_read):
             spec_question.acceptance_check(
                 ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log),
@@ -707,22 +709,27 @@ class HookWiring(unittest.TestCase):
         self.comments = self.tmp / "comments.ndjson"
         self.delay = self.tmp / "delay"
         self.state = self.tmp / "state"      # the #1027 open-state read, OPEN by default
+        self.probe = self.tmp / "probe"      # the gate's pending marker, seen by the read
+        self.seen = self.tmp / "seen"
         gh = self.bin / "gh"
         gh.write_text("#!/bin/bash\n"
                       "[ -s %s ] && sleep \"$(cat %s)\"\n"
                       "case \"$*\" in\n"
-                      "  *issues/4242/comments*) cat %s ;;\n"
+                      "  *issues/4242/comments*) [ -e \"$(cat %s)\" ] && echo present >> %s"
+                      " || echo absent >> %s; cat %s ;;\n"
                       "  *'issue view 4242'*) [ -s %s ] && cat %s"
                       " || echo '{\"state\":\"OPEN\"}' ;;\n"
                       "  *) exit 1 ;;\n"
-                      "esac\n" % (self.delay, self.delay, self.comments, self.state,
-                                  self.state))
+                      "esac\n" % (self.delay, self.delay, self.probe, self.seen,
+                                  self.seen, self.comments, self.state, self.state))
         gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
 
     def _run(self, msg, comments, delay="", retries=None):
         self.comments.write_text("\n".join(json.dumps(c) for c in comments))
         self.delay.write_text(delay)
         sid = new_hook_sid(self, "test-1250", ["*test-1250-*"])
+        self.pending = Path("/tmp/airuleset-question-quality-pending-%s" % sid)
+        self.probe.write_text(str(self.pending))
         if retries is not None:
             Path("/tmp/airuleset-question-quality-block-%s" % sid).write_text(retries)
         payload = {"last_assistant_message": msg, "session_id": sid,
@@ -735,6 +742,16 @@ class HookWiring(unittest.TestCase):
     def _log(self):
         p = self.home / ".claude" / "spec-trace-gate.log"
         return p.read_text() if p.exists() else ""
+
+    def _read_cut_at(self):
+        """The gh timeout the check gave its read, from the decision line (0.0
+        when the budget was spent before it): load-proof, unlike a wall time."""
+        log = self._log()
+        if "read budget spent" in log:
+            return 0.0
+        m = re.search(r"timed out after ([0-9.]+) seconds", log)
+        self.assertTrue(m, log)
+        return float(m.group(1))
 
     def test_acceptance_without_trace_is_logged_before_the_hook_returns(self):
         r = self._run(ACCEPT_MSG, [_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")])
@@ -755,9 +772,9 @@ class HookWiring(unittest.TestCase):
         took = time.monotonic() - t0
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertNotIn('"block"', r.stdout)
-        self.assertLess(took, spec_question._HOOK_TIMEOUT_S)
+        self.assertLess(took, 10)
         self.assertIn("#4242 verdict=unreadable mode=enforce", self._log())
-        self.assertIn("timed out", self._log())
+        self.assertLessEqual(self._read_cut_at(), spec_question._BUDGET_S + 0.05)
 
     def test_enforced_workaround_block_still_fires_with_a_slow_gh(self):
         msg = ("Správa klientovi k #4242:\n\n> Dobrý deň, zatiaľ to spravte ručne. "
@@ -785,6 +802,21 @@ class HookWiring(unittest.TestCase):
         self.assertIn("Spec-trace", reason)
         self.assertIn("#4242", reason)
         self.assertIn("#4242 verdict=missing mode=enforce", self._log())
+
+    def test_decision_is_marked_pending_while_the_trace_is_read(self):
+        """notify-discord-pending.sh waits on this marker, so a block that lands
+        after its settle still suppresses the rejected draft's ping."""
+        r = self._run(ACCEPT_MSG, [_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")])
+        self._block_reason(r)
+        self.assertEqual("present\n", self.seen.read_text())
+        self.assertFalse(self.pending.exists())
+        self.assertTrue(Path("/tmp/airuleset-question-quality-block-%s"
+                             % self.pending.name.rsplit("pending-", 1)[1]).exists())
+
+    def test_passing_question_clears_the_pending_marker(self):
+        self._run(ACCEPT_MSG, [_c(TRACE_PASS, "2099-01-01T00:00:00Z")])
+        self.assertEqual("present\n", self.seen.read_text())
+        self.assertFalse(self.pending.exists())
 
     def test_fail_row_blocks_the_stop(self):
         r = self._run(ACCEPT_MSG, [_c(TRACE_FAIL, "2099-01-01T00:00:00Z")])
@@ -825,14 +857,13 @@ class HookWiring(unittest.TestCase):
         the trace read gets only what is left of the hook's 5 s budget."""
         self.state.write_text('{"state":"CLOSED"}')
         msg = ACCEPT_MSG.replace("> Sedí to?", "> Zatiaľ to spravte ručne. Sedí to?")
-        t0 = time.monotonic()
         r = self._run(msg, [_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")],
                       delay="2.5")
-        took = time.monotonic() - t0
         self.assertEqual(0, r.returncode, (r.stdout, r.stderr))
         self.assertNotIn('"block"', r.stdout)
-        self.assertLess(took, spec_question._HOOK_TIMEOUT_S)
         self.assertIn("#4242 verdict=unreadable mode=enforce", self._log())
+        self.assertLessEqual(self._read_cut_at(), spec_question._HOOK_TIMEOUT_S
+                             - spec_question._HOOK_TAIL_S - 2.5)
 
     def test_retry_cap_lets_the_question_through_and_logs_it(self):
         r = self._run(ACCEPT_MSG, [_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")],
