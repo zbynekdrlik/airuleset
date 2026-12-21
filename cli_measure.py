@@ -30,7 +30,8 @@ account's text is capped and stripped of control characters (``clean``).
 "in_window": "skip" | "passive" | "keep: <what it protects>"}]}``.
 
 Subcommands (``airuleset.py measure ...``): ``boxes declare|list``,
-``preflight <box> [--seconds N]``, ``window open|close|list``, ``check <box>``
+``history <box>`` (#1490: the box's tuning history, declared with
+``boxes declare <box> --history owner/repo:path``), ``preflight <box> [--seconds N]``, ``window open|close|list``, ``check <box>``
 (exit 3 while any account holds an open window; for standing jobs:
 ``airuleset.py measure check <box> || exit 0``) and ``burned add|list``.
 Exit codes: 0 ok / free / clean, 2 refused or usage error, 3 background seen
@@ -65,6 +66,7 @@ HOST_RE = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9]
                      r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$")
 VERDICTS = ("clean", "self-disturbed", "external")
 BOX_KEYS = {"addresses", "owner"}
+HISTORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+:(?!/)(?!.*\.\.)[A-Za-z0-9_./-]{1,200}$")
 
 
 def _now():
@@ -223,9 +225,12 @@ def validate_boxes(obj):
         if not isinstance(name, str) or not NAME_RE.match(name):
             errors.append("box name %r: lowercase letters, digits, . _ -" % (name,))
             continue
-        if not isinstance(spec, dict) or set(spec) != BOX_KEYS:
-            errors.append("box %s: exactly the keys addresses + owner" % name)
+        if not isinstance(spec, dict) or not BOX_KEYS <= set(spec) <= BOX_KEYS | {"history"}:
+            errors.append("box %s: exactly the keys addresses + owner (+ history)" % name)
             continue
+        if "history" in spec and not (isinstance(spec["history"], str)
+                                      and HISTORY_RE.match(spec["history"])):
+            errors.append("box %s: history must be owner/repo:path" % name)
         addrs = spec["addresses"]
         if not isinstance(addrs, list) or not addrs:
             errors.append("box %s: addresses must be a non-empty list" % name)
@@ -250,7 +255,8 @@ def load_boxes():
             continue
         for name, spec in obj["boxes"].items():
             row = union.setdefault(name, {"addresses": set(), "owners": set(),
-                                          "declared_by": set()})
+                                          "declared_by": set(), "histories": set()})
+            row["histories"].update([spec["history"]] if "history" in spec else [])
             row["addresses"].update(_norm(a) for a in spec["addresses"])
             row["owners"].add(spec["owner"])
             row["declared_by"].add(acct)
@@ -690,31 +696,67 @@ def cmd_boxes(args):
     if args.b_action == "list":
         boxes = load_boxes()
         for name, row in sorted(boxes.items()):
-            print("%s  %s  owner: %s  declared by: %s" % (
+            print("%s  %s  owner: %s  declared by: %s%s" % (
                 name, " ".join(row["addresses"]), ", ".join(row["owners"]),
-                ", ".join(row["declared_by"])))
+                ", ".join(row["declared_by"]),
+                "".join("  history: " + h for h in row["histories"])))
         if not boxes:
             print("no box declared")
         return 0
-    if not args.name or not args.address or not args.owner:
-        print("REFUSED: boxes declare <name> --address A [--address B] --owner <project>")
-        return 2
     path = own_dir() / "boxes.json"
     current = _read_json(path)
     if current is None or validate_boxes(current):
         current = {"boxes": {}}
-    spec = current["boxes"].get(args.name, {"addresses": [], "owner": args.owner})
-    keep = set() if args.replace else set(spec["addresses"])   # --replace: exactly these
-    spec = {"addresses": sorted(keep | set(args.address)),
-            "owner": args.owner}
+    old = current["boxes"].get(args.name)
+    if not args.name or not (args.address and args.owner or old and args.history):
+        print("REFUSED: boxes declare <name> --address A [--address B] --owner <project>"
+              " [--history owner/repo:path]  (--history alone: a box you declared)")
+        return 2
+    old = old or {"addresses": [], "owner": args.owner}
+    keep = set() if args.replace else set(old["addresses"])    # --replace: exactly these
+    spec = {"addresses": sorted(keep | set(args.address)), "owner": args.owner or old["owner"]}
+    if args.history or "history" in old:
+        spec["history"] = args.history or old["history"]
     candidate = {"boxes": dict(current["boxes"], **{args.name: spec})}
     errors = validate_boxes(candidate)
     if errors:
         print("REFUSED: " + "; ".join(errors))
         return 2
     _write_json(path, candidate)
-    print("declared %s: %s (owner %s)" % (args.name, " ".join(spec["addresses"]), args.owner))
+    print("declared %s: %s (owner %s)%s" % (args.name, " ".join(spec["addresses"]),
+                                            spec["owner"], "  history: " + spec.get("history", "")
+                                            if "history" in spec else ""))
     return 0
+
+
+def cmd_history(args):
+    """#1490: print the tuning history file of a box (a ``gh api`` read)."""
+    row = load_boxes().get(args.box)
+    if row is None:
+        print("unknown box %r — declare it first: measure boxes declare" % args.box)
+        return 2
+    if not row["histories"]:
+        print("%s has no declared tuning history. The project that keeps it declares it: "
+              "measure boxes declare %s --history owner/repo:path" % (args.box, args.box))
+        return 0
+    rc = 0
+    for ref in row["histories"]:
+        repo, path = ref.split(":", 1)
+        print("== %s history: %s" % (args.box, ref))
+        try:
+            r = subprocess.run(["gh", "api", "repos/%s/contents/%s" % (repo, path),
+                                "-H", "Accept: application/vnd.github.raw"],
+                               capture_output=True, text=True, timeout=30)
+            ok, text = r.returncode == 0, r.stdout if r.returncode == 0 else r.stderr
+        except (OSError, subprocess.SubprocessError) as exc:
+            ok, text = False, str(exc)
+        if ok:
+            print(text[:MAX_READ])
+            continue
+        rc = 2
+        print("could not read it (%s): open https://github.com/%s/blob/HEAD/%s"
+              % (clean(text.strip(), 200), repo, path))
+    return rc
 
 
 def cmd_jobs(args):
@@ -794,6 +836,9 @@ def _add_arguments(p):
     b.add_argument("--owner", default="")
     b.add_argument("--replace", action="store_true",
                    help="set the address list to exactly the given --address values")
+    b.add_argument("--history", default="", help="owner/repo:path of the box's tuning history")
+    h = sp.add_parser("history", help="print the box's tuning history (#1490)")
+    h.add_argument("box", type=_box_arg)
     pf = sp.add_parser("preflight", help="passive ssh count from this host + jobs, "
                                          "windows and burned methods of the box")
     pf.add_argument("box", type=_box_arg)
@@ -824,7 +869,8 @@ def _add_arguments(p):
 
 
 def cmd_measure(args):
-    handler = {"boxes": cmd_boxes, "preflight": cmd_preflight, "window": cmd_window,
+    handler = {"boxes": cmd_boxes, "history": cmd_history, "preflight": cmd_preflight,
+               "window": cmd_window,
                "check": cmd_check, "burned": cmd_burned, "jobs": cmd_jobs}[args.m_action]
     try:
         return handler(args)

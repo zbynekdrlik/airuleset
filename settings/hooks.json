@@ -494,6 +494,15 @@
             "command": "bash ~/devel/airuleset/hooks/inject-situational-rule.sh"
           }
         ]
+      },
+      {
+        "matcher": "mcp__plugin_peer_peer__peer_send",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/devel/airuleset/hooks/inject-situational-rule.sh"
+          }
+        ]
       }
     ],
     "PostToolUse": [

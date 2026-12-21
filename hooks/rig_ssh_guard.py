@@ -12,7 +12,12 @@ Two shapes are refused for a Bash command, against the DECLARED rig boxes
       (the same rules, also a heredoc fed to ``ssh``); or an unrolled poll
       (the same call 3+ times with 2+ ``sleep``s);
   (b) ANY of them to a box that ANOTHER project holds an open measurement
-      window on (``cli_measure.open_windows``, local files only).
+      window on (``cli_measure.open_windows``, local files only);
+  (c) #1490: a tuning WRITE (``TUNING_RE``: CPU / IRQ placement, priority,
+      NIC rings and queues, kernel knobs) in a command that reaches a box with
+      a declared tuning history, unless the command cites the history rows it
+      builds on: ``# tuning-history: <rows>`` (a shell comment with a digit,
+      logged). Reads (``taskset -p PID``, ``ethtool -g``) pass.
 
 A one-off read, a deploy chain (restart, sleep, status, logs), a ``for`` that
 PUSHES files to the box, and one login running a finite loop on the box pass,
@@ -58,6 +63,29 @@ BRACE_RANGE = re.compile(r"\{[^{}]*\.\.[^{}]*\}")
 BYPASS_RE = re.compile(r"#[ \t]*airuleset:rig-ssh-ok(?:[ \t]+(\S[^\n]{2,}))?")
 QUOTED_RE = re.compile(r"'[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"")
 LOG_NAME = "airuleset-rig-ssh-%d.log"
+HISTORY_MARK_RE = re.compile(r"#[ \t]*tuning-history:[ \t]*(\S[^\n]*)?")
+_NOT_A_WORD = r"[^\s;|&'\"#-]"
+TUNING_RE = re.compile("|".join((
+    r"\btaskset(?:\s+-{1,2}[A-Za-z-]+)*\s+%s[^\s;|&'\"]*\s+%s" % (_NOT_A_WORD, _NOT_A_WORD),
+    r"\bchrt(?=(?:\s+-{1,2}[A-Za-z-]+)*\s+(?:-[a-z]*[bdfior][a-z]*\b"
+    r"|--(?:batch|deadline|fifo|idle|other|rr)\b))",
+    r"\bchrt(?:\s+-{1,2}[A-Za-z-]+)*\s+\d+\s+%s" % _NOT_A_WORD,
+    r"\brenice\s+\S",
+    r"\b(?:CPUAffinity|AllowedCPUs|CPUSchedulingPolicy|CPUSchedulingPriority"
+    r"|IRQBALANCE_BANNED_CPU\w*)=",
+    r"(?:>|\btee(?:\s+-a)?\s)\s*\S*(?:smp_affinity(?:_list)?|rps_cpus|xps_cpus|rps_flow_cnt"
+    r"|scaling_governor|scaling_m(?:in|ax)_freq|energy_performance_preference|/proc/sys/)",
+    r"\bsystemctl\s+(?:--now\s+)?(?:stop|start|restart|disable|enable|mask|unmask|kill)\b"
+    r"[^;|&\n]*\birqbalance\b",
+    r"\birqbalance\s+--(?:oneshot|banirq|banscript)",
+    r"\b(?:grubby|kernelstub)\b[^\n]*\b(?:isolcpus|nohz_full|rcu_nocbs|irqaffinity)=",
+    r"GRUB_CMDLINE_LINUX[^\n]*\b(?:isolcpus|nohz_full|rcu_nocbs|irqaffinity)=",
+    r"\bsysctl(?:\s+-[a-z]+)*\s+(?:-w|--write|-p|--load|--system)\b",
+    r"\bsysctl(?:\s+-[a-z]+)*\s+[\w./-]+=\S",
+    r"\bethtool\s+(?:-[sCGKLAXNEU]|--(?:change|coalesce|set-ring|features|offload"
+    r"|set-channels|pause|set-rxfh-indir|config-ntuple|set-priv-flags|set-eee))\b",
+    r"\bcpupower\b[^;|&\n]*\b(?:frequency-set|idle-set|set)\b",
+)))
 
 
 class Scan:
@@ -248,6 +276,36 @@ Declared exception (logged): append  # airuleset:rig-ssh-ok <reason>
 """
 
 
+TUNING_MESSAGE = """\
+BLOCKED (#1490): a tuning change on shared box {box}, which keeps a tuning
+history ({refs}).
+
+CPU / IRQ placement, priority, buffers and kernel knobs on shared rig boxes went
+back and forth for weeks because each session started from zero (owner
+16.12.2026). Before you change it, read the history:
+  python3 ~/devel/airuleset/airuleset.py measure history {box}
+then cite the rows this change builds on, as a shell comment on the command:
+  <command>  # tuning-history: <date / ticket of the rows> - <why it is no repeat>
+A change that reverses or re-shuffles an earlier row needs the owner's go first.
+It is accepted only on a read under production load, recorded as a new row in
+that history (rules/shared-box-tuning.md).
+"""
+
+
+def _tuning(cmd, targets, boxes):
+    """#1490: ``(block message | '', citation | '')`` for a tuning write in a
+    command that reaches a declared box with a tuning history."""
+    held = sorted(b for b in set(targets) if boxes.get(b, {}).get("histories"))
+    if not held or not TUNING_RE.search(cmd):
+        return "", ""
+    m = HISTORY_MARK_RE.search(QUOTED_RE.sub(" ", split_heredocs(cmd)[0]))
+    cited = (m.group(1) or "").strip() if m else ""
+    if re.search(r"\d", cited):
+        return "", "tuning-history: " + cited
+    refs = "; ".join("%s: %s" % (b, ", ".join(boxes[b]["histories"])) for b in held)
+    return TUNING_MESSAGE.format(box=held[0], refs=refs), ""
+
+
 def _declared(box, boxes):
     row = boxes.get(box, {})
     return "%s (declared by %s, owner %s)" % (
@@ -276,12 +334,15 @@ def verdict(cmd, measure):
                        "(measure check %s)." % (measure.describe(held[0]),
                                                 _declared(box, boxes), box)
                 break
-    if not what:
-        return "", ""
+    message = MESSAGE.format(what=what) if what else ""
+    if not message:
+        message, cited = _tuning(cmd, result.targets, boxes)
+        if not message:
+            return "", cited
     m = BYPASS_RE.search(QUOTED_RE.sub(" ", split_heredocs(cmd)[0]))
     if m and m.group(1):
         return "", m.group(1).strip()
-    return MESSAGE.format(what=what), ""
+    return message, ""
 
 
 def main(argv):
@@ -298,7 +359,8 @@ def main(argv):
                                      traceback.format_exc().splitlines()[-3:]))
         return 0
     if bypass:
-        log("bypass", "%s | %s" % (bypass, cmd))
+        log("tuning" if bypass.startswith("tuning-history: ") else "bypass",
+            "%s | %s" % (bypass, cmd))
         return 0
     if not message:
         return 0

@@ -173,7 +173,8 @@ MAX_TOTAL = 14000
 # #1333: house-stack — the `Architektúra:` section lives in the quoted body.
 RAW_BASH_MATCH_TOPICS = {"cloudflare-api-tokens", "odoo-client-board-stages",
                          "linux-box-swap", "house-stack", "dante-naming",
-                         "measurement-gate"}  # #1419: ssh-quoted remote commands
+                         "measurement-gate",   # #1419: ssh-quoted remote commands
+                         "shared-box-tuning"}  # #1490: the same, for tuning verbs
 
 # #1333 ROZHODNUTÉ 2: these topics reach only a checkout whose registry `stack`
 # is `house` -- or an unregistered repo, the moment a new app's stack is chosen.
@@ -183,7 +184,7 @@ RAW_BASH_MATCH_TOPICS = {"cloudflare-api-tokens", "odoo-client-board-stages",
 REGISTRY_SCOPED_TOPICS = {"house-stack"}
 # #1448: these topics reach only a checkout whose registry row has this domain
 # (an unresolvable or unregistered checkout gets nothing).
-DOMAIN_SCOPED_TOPICS = {"av-rig-services": "av-rig"}
+DOMAIN_SCOPED_TOPICS = {"av-rig-services": "av-rig", "shared-box-tuning": "av-rig"}
 _scope_memo = {}
 
 
