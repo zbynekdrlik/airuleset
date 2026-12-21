@@ -2194,7 +2194,7 @@ def cmd_install(args):
             install_failed = True
     except Exception as e:
         print(f"  peer channel setup error (non-fatal): {e}", file=sys.stderr)
-    __import__("cli_account_moves").install_step()  # --- 6b-4. #1493: a claudy switch never stops a session
+    install_failed |= not __import__("cli_account_moves").install_step()  # 6b-4 (#1493): no switch dialog
 
     # --- 6c. subagent status line: model+effort in the agent strip (#538) ---
     # Native subagentStatusLine (CC v2.1.205+): surfaces each inline

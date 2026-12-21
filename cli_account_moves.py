@@ -13,15 +13,27 @@ knows: each (account, organization) in `knownAccounts` plus the current
 `oauthAccount`. It never changes a key that is there (an owner's choice wins,
 #1492) and writes only when something was missing. A login the account has
 never seen is claudy's to approve at switch time (it alone knows the pair).
+
+The write takes Claude Code's own config lock: Claude Code saves the file
+under proper-lockfile's `<file>.lock` DIRECTORY (mkdir takes it, rmdir frees
+it, a live holder refreshes its mtime every few seconds; seen live next to
+~/.claude.json). A held lock is waited on, never taken; one older than
+LOCK_DEAD_S belongs to a dead process and is cleared. A writer that ignores
+the lock and changes the file between our read and our swap makes us redo
+the round, so its change is kept.
 """
+import contextlib
 import json
 import os
 import sys
+import tempfile
+import time
 from pathlib import Path
 
-from cli_playwright_mcp import _atomic_write_text
-
 KEY = "approvedAccountMoves"
+LOCK_WAIT_S = 5.0
+LOCK_DEAD_S = 60.0
+ROUNDS = 3
 
 
 def _login(acct, org):
@@ -64,34 +76,105 @@ def missing_moves(cfg):
             if a != b and "%s>%s" % (a, b) not in have}
 
 
-def reconcile_account_moves(path=None):
-    """Add the missing moves to `path` (default `~/.claude.json`).
+@contextlib.contextmanager
+def _config_lock(path, wait):
+    """Hold Claude Code's `<path>.lock` directory; TimeoutError when it stays held."""
+    lock = str(path) + ".lock"
+    end = time.monotonic() + wait
+    while True:
+        try:
+            os.mkdir(lock)
+            break
+        except FileExistsError:
+            try:
+                dead = time.time() - os.stat(lock).st_mtime > LOCK_DEAD_S
+            except FileNotFoundError:
+                continue
+            if dead:
+                try:
+                    os.rmdir(lock)
+                    continue
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    pass
+            if time.monotonic() >= end:
+                raise TimeoutError("%s stays held" % lock) from None
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.rmdir(lock)
+
+
+def _atomic_write_text(path, data, before):
+    """Swap `data` (bytes) in for `path` if the file is still the one stat'ed as
+    `before`; False (nothing written) when it changed meanwhile. The new file
+    gets the old mode, and the old owner when run as root."""
+    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, before.st_mode & 0o7777)
+        if os.geteuid() == 0:
+            os.chown(tmp, before.st_uid, before.st_gid)
+        now = os.stat(path)
+        if (now.st_ino, now.st_mtime_ns, now.st_size) != (before.st_ino, before.st_mtime_ns, before.st_size):
+            os.unlink(tmp)
+            return False
+        os.replace(tmp, path)
+        return True
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
+
+
+def _encode(data):
+    """Literal UTF-8 like Claude Code writes (#1048); `\\u` escapes when the file
+    holds a lone surrogate (a cut emoji), which UTF-8 cannot encode."""
+    try:
+        return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    except UnicodeEncodeError:
+        return (json.dumps(data, indent=2) + "\n").encode("ascii")
+
+
+def reconcile_account_moves(path=None, wait=LOCK_WAIT_S):
+    """Add the missing moves to `path` (default `~/.claude.json`; a symlink is
+    written through to its target).
 
     Returns the number added (0 = nothing to do, no write), or None when the
-    file is unreadable / not a JSON object (left untouched). An OSError on the
-    write propagates; the caller reports it."""
-    path = Path(path) if path else Path.home() / ".claude.json"
+    file is unreadable / not a JSON object (left untouched). TimeoutError when
+    Claude Code's lock stays held; OSError on the write. The caller reports."""
+    path = Path(os.path.realpath(path if path else Path.home() / ".claude.json"))
     if not path.exists():
         return 0
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    add = missing_moves(data)
-    if not add:
-        return 0
-    mode = path.stat().st_mode & 0o7777
-    data.setdefault(KEY, {}).update(add)
-    # ensure_ascii=False: Claude Code writes literal UTF-8 (#1048 lesson).
-    _atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-    path.chmod(mode)
-    return len(add)
+    with _config_lock(path, wait):
+        for _ in range(ROUNDS):
+            try:
+                before = path.stat()
+                data = json.loads(path.read_bytes().decode("utf-8"))
+            except FileNotFoundError:
+                return 0
+            except (OSError, ValueError):
+                return None
+            if not isinstance(data, dict):
+                return None
+            add = missing_moves(data)
+            if not add:
+                return 0
+            data.setdefault(KEY, {}).update(add)
+            if _atomic_write_text(path, _encode(data), before):
+                return len(add)
+    raise RuntimeError("the file kept changing for %d rounds" % ROUNDS)
 
 
 def install_step(path=None):
-    """Install step 6b-4: best-effort, never raises; True when the file is fine.
+    """Install step 6b-4: never raises; False (the install fails loudly) when
+    the moves could not be written.
 
     Under pytest the default path (the real ~/.claude.json) is skipped: install
     tests run cmd_install with only CLAUDE_DIR patched (#1196 pattern)."""
@@ -100,7 +183,10 @@ def install_step(path=None):
     try:
         n = reconcile_account_moves(path)
     except Exception as e:  # noqa: BLE001 — a backstop must never break the install
-        print("    WARN: account-move approvals not written (%s)" % ascii(e), file=sys.stderr)
+        # ASCII only (push installs over ssh, often without LANG), and never
+        # repr(e): a UnicodeEncodeError carries the whole serialized config.
+        print("    WARN: account-move approvals not written (%s: %s)"
+              % (type(e).__name__, ascii(str(e))[:120]), file=sys.stderr)
         return False
     if n is None:
         print("    WARN: account-move approvals skipped: ~/.claude.json unreadable",
