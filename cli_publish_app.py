@@ -50,6 +50,7 @@ Access.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -340,8 +341,9 @@ _POLICY_READ_ONLY = ("id", "uid", "created_at", "updated_at", "app_count", "reus
 _ADDRESS_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _HOSTISH_RE = re.compile(r"^[a-z0-9.-]{1,253}$")
 _REDACT_RE = re.compile(r"\S*@\S*")
-# A transport failure of one host's calls (URLError, a timeout, a non-JSON body).
-_TRANSPORT_ERRORS = (OSError, json.JSONDecodeError)
+# A transport failure of one call: URLError / timeout (OSError), a non-JSON or
+# non-UTF-8 body (ValueError), a truncated response (HTTPException).
+_TRANSPORT_ERRORS = (OSError, ValueError, http.client.HTTPException)
 
 
 class PeopleConfigError(Exception):
@@ -506,15 +508,35 @@ def _read_policy(client, app_id, policy_id):
     return ((body.get("result") or None) if wa._ok(st, body) else None), st, body
 
 
+def _guarded(fn, *args):
+    """`(result, None)`, or `(None, <exception type>)` on a transport failure;
+    only the type is ever printed (the exception text could carry a body)."""
+    try:
+        return fn(*args), None
+    except _TRANSPORT_ERRORS as e:
+        return None, type(e).__name__
+
+
+def _same(a, b):
+    """Read-back equality that lets Cloudflare fill in an empty default on
+    write (null -> {}, missing -> false); a value it really changed differs."""
+    return a == b or (not a and not b)
+
+
 def sync_people_host(client, app, host, extras, *, dry_run, out):
     """Reconcile one app's people policy. The policy is picked from the app
     listing, then read on its own: the payload is built from that read (the
-    listing may leave fields out). Prints counts only; True on ok."""
+    listing may leave fields out). A transport failure is reported for what
+    it is: before the PUT nothing was written, during it a write may have
+    landed. Prints counts only; True on ok."""
     listed, err = people_policy(app)
     fresh = None
     if not err:
-        fresh, st, body = _read_policy(client, app.get("id"), listed["id"])
-        if fresh is None:
+        res, broke = _guarded(_read_policy, client, app.get("id"), listed["id"])
+        fresh, st, body = res or (None, None, None)
+        if broke:
+            err = "cannot read allow policy %s (%s)" % (listed["id"], broke)
+        elif fresh is None:
             err = "cannot read allow policy %s (HTTP %s): %s" % (
                 listed["id"], st, _safe_err(body))
         elif fresh.get("decision") != "allow" or fresh.get("reusable"):
@@ -536,17 +558,25 @@ def sync_people_host(client, app, host, extras, *, dry_run, out):
     payload = {k: v for k, v in fresh.items() if k not in _POLICY_READ_ONLY}
     payload["include"] = new
     # A PUT to the policy's own path: an update only, a create is impossible.
-    st, body = client._call("PUT", _policy_path(client, app.get("id"), listed["id"]),
-                            payload)
+    res, broke = _guarded(client._call, "PUT",
+                          _policy_path(client, app.get("id"), listed["id"]), payload)
+    if broke:
+        print("  [ERROR] %s: the write broke off (%s) — it may have landed; check "
+              "by hand" % (line, broke), file=out)
+        return False
+    st, body = res
     if not wa._ok(st, body):
         print("  [ERROR] %s FAILED (HTTP %s): %s" % (line, st, _safe_err(body)), file=out)
         return False
-    got, st, body = _read_policy(client, app.get("id"), listed["id"])
+    res, broke = _guarded(_read_policy, client, app.get("id"), listed["id"])
+    got, st, body = res or (None, None, None)
     if got is None:
-        print("  [ERROR] %s written, but the read-back FAILED (HTTP %s): %s — check "
-              "by hand" % (line, st, _safe_err(body)), file=out)
+        why = broke or "HTTP %s: %s" % (st, _safe_err(body))
+        print("  [ERROR] %s written, but the read-back FAILED (%s) — check by hand"
+              % (line, why), file=out)
         return False
-    differs = [k for k in sorted(payload) if k != "include" and got.get(k) != payload[k]]
+    differs = [k for k in sorted(payload)
+               if k != "include" and not _same(got.get(k), payload[k])]
     if (_email_keys(got.get("include")) != _email_keys(new)
             or _others(got.get("include")) != _others(new)):
         differs.insert(0, "include")
@@ -588,14 +618,8 @@ def sync_people(client, people, *, dry_run=True, out=None):
                                         "(airuleset.py publish-app)"), file=out)
             rc = 1
             continue
-        try:
-            ok = sync_people_host(client, hits[0], host, people[host],
-                                  dry_run=dry_run, out=out)
-        except _TRANSPORT_ERRORS as e:
-            print("  [ERROR] %s: %s during an API call — a write may have landed; "
-                  "check by hand" % (host, type(e).__name__), file=out)
-            ok = False
-        if not ok:
+        if not sync_people_host(client, hits[0], host, people[host],
+                                dry_run=dry_run, out=out):
             rc = 1
     if dry_run:
         print("  (dry-run — nothing changed; re-run with --apply)", file=out)

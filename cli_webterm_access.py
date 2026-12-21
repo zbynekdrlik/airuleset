@@ -206,8 +206,8 @@ class AccessClient:
                 return e.code, json.load(e)
             except Exception:
                 return e.code, {"success": False,
-                                "errors": [{"message":
-                                            e.read().decode("utf-8", "replace")[:300]}]}
+                                "errors": [{"message": _cut(
+                                    e.read().decode("utf-8", "replace"), 300)}]}
 
     def _call(self, method, path, body=None):
         self.calls.append((method, path))
@@ -312,11 +312,22 @@ def _ok(status, body):
     return status in (200, 201) and bool(body.get("success"))
 
 
+def _cut(text, limit):
+    """`text` cut to `limit` chars at a whitespace boundary: no token (an
+    e-mail address, a key) is ever kept as a fragment a later redaction can
+    no longer recognise (issue 1442)."""
+    text = str(text)
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    return head.rsplit(None, 1)[0] if any(c.isspace() for c in head) else ""
+
+
 def _first_err(body):
     errs = (body or {}).get("errors") or []
     if errs and isinstance(errs, list):
         return errs[0].get("message", str(errs[0]))
-    return str(body)[:200]
+    return _cut(body, 200)
 
 
 def _load_token(path=WEBTERM_ACCESS_TOKEN_FILE):
