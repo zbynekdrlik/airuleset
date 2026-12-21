@@ -13,11 +13,13 @@ Two shapes are refused for a Bash command, against the DECLARED rig boxes
       (the same call 3+ times with 2+ ``sleep``s);
   (b) ANY of them to a box that ANOTHER project holds an open measurement
       window on (``cli_measure.open_windows``, local files only);
-  (c) #1490: a tuning WRITE (``TUNING_RE``: CPU / IRQ placement, priority,
-      NIC rings and queues, kernel knobs) in a command that reaches a box with
-      a declared tuning history, unless the command cites the history rows it
-      builds on: ``# tuning-history: <rows>`` (a shell comment with a digit,
-      logged). Reads (``taskset -p PID``, ``ethtool -g``) pass.
+  (c) #1490: a tuning WRITE (``tuning_cmd.tuning_in``: CPU / IRQ placement,
+      priority, NIC rings and queues, kernel knobs) in a remote command or a
+      heredoc fed to ssh, on a box with a declared tuning history, unless the
+      command cites the history rows it builds on in a shell comment
+      ``# tuning-history: <rows>`` (a date, ticket or number; logged). Reads
+      (``taskset -p PID``, ``ethtool -g``) pass, and so does the same write to
+      another host. The ``rig-ssh-ok`` bypass never clears (c).
 
 A one-off read, a deploy chain (restart, sleep, status, logs), a ``for`` that
 PUSHES files to the box, and one login running a finite loop on the box pass,
@@ -31,8 +33,8 @@ hosts of an ssh-family argv come from ``measure_ssh_argv`` (shared with
 ssh, an ssh_config alias nobody declared, a script file or ``python -c`` that
 runs ssh, a nested ``ssh hop 'ssh box …'``.
 
-Bypass (logged with its reason): ``# airuleset:rig-ssh-ok <reason>`` as a shell
-comment (never inside quotes or a heredoc body). ``main()`` exits 2 with the
+Bypass of (a) and (b) (logged with its reason): ``# airuleset:rig-ssh-ok <reason>``
+as a shell comment (``shell_comments``: never inside quotes or a heredoc body). ``main()`` exits 2 with the
 message on STDOUT (the bash wrapper routes it to stderr), 0 otherwise; ANY
 internal error FAILS OPEN (exit 0) and is logged, so a bug never blocks every
 Bash call.
@@ -51,6 +53,7 @@ try:   # a broken sibling must fail OPEN and be logged, never crash the hook unl
     from guard_shell_cmd import (
         SHELLS, shell_script, split_heredocs, strip_prefix, tokens)
     from vault_guard_shell import SUBST_PLACEHOLDER, split_segments
+    from tuning_cmd import split_redirections, tuning_in
 except Exception as exc:  # noqa: BLE001
     IMPORT_ERROR = exc
 
@@ -60,32 +63,10 @@ FANOUT = {"xargs", "parallel"}
 WATCH_VALUE_FLAGS = {"-n", "--interval"}
 FOR_MAX_WORDS = 10
 BRACE_RANGE = re.compile(r"\{[^{}]*\.\.[^{}]*\}")
-BYPASS_RE = re.compile(r"#[ \t]*airuleset:rig-ssh-ok(?:[ \t]+(\S[^\n]{2,}))?")
-QUOTED_RE = re.compile(r"'[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"")
+BYPASS_RE = re.compile(r"[ \t]*airuleset:rig-ssh-ok(?:[ \t]+(\S.{2,}))?")
+CITE_RE = re.compile(r"[ \t]*tuning-history:[ \t]*(.*)")
+ROW_RE = re.compile(r"\d+\.\d+|#\d+|\b\d{3,}\b")       # a date, ticket or number
 LOG_NAME = "airuleset-rig-ssh-%d.log"
-HISTORY_MARK_RE = re.compile(r"#[ \t]*tuning-history:[ \t]*(\S[^\n]*)?")
-_NOT_A_WORD = r"[^\s;|&'\"#-]"
-TUNING_RE = re.compile("|".join((
-    r"\btaskset(?:\s+-{1,2}[A-Za-z-]+)*\s+%s[^\s;|&'\"]*\s+%s" % (_NOT_A_WORD, _NOT_A_WORD),
-    r"\bchrt(?=(?:\s+-{1,2}[A-Za-z-]+)*\s+(?:-[a-z]*[bdfior][a-z]*\b"
-    r"|--(?:batch|deadline|fifo|idle|other|rr)\b))",
-    r"\bchrt(?:\s+-{1,2}[A-Za-z-]+)*\s+\d+\s+%s" % _NOT_A_WORD,
-    r"\brenice\s+\S",
-    r"\b(?:CPUAffinity|AllowedCPUs|CPUSchedulingPolicy|CPUSchedulingPriority"
-    r"|IRQBALANCE_BANNED_CPU\w*)=",
-    r"(?:>|\btee(?:\s+-a)?\s)\s*\S*(?:smp_affinity(?:_list)?|rps_cpus|xps_cpus|rps_flow_cnt"
-    r"|scaling_governor|scaling_m(?:in|ax)_freq|energy_performance_preference|/proc/sys/)",
-    r"\bsystemctl\s+(?:--now\s+)?(?:stop|start|restart|disable|enable|mask|unmask|kill)\b"
-    r"[^;|&\n]*\birqbalance\b",
-    r"\birqbalance\s+--(?:oneshot|banirq|banscript)",
-    r"\b(?:grubby|kernelstub)\b[^\n]*\b(?:isolcpus|nohz_full|rcu_nocbs|irqaffinity)=",
-    r"GRUB_CMDLINE_LINUX[^\n]*\b(?:isolcpus|nohz_full|rcu_nocbs|irqaffinity)=",
-    r"\bsysctl(?:\s+-[a-z]+)*\s+(?:-w|--write|-p|--load|--system)\b",
-    r"\bsysctl(?:\s+-[a-z]+)*\s+[\w./-]+=\S",
-    r"\bethtool\s+(?:-[sCGKLAXNEU]|--(?:change|coalesce|set-ring|features|offload"
-    r"|set-channels|pause|set-rxfh-indir|config-ntuple|set-priv-flags|set-eee))\b",
-    r"\bcpupower\b[^;|&\n]*\b(?:frequency-set|idle-set|set)\b",
-)))
 
 
 class Scan:
@@ -94,6 +75,7 @@ class Scan:
     def __init__(self):
         self.targets = []        # every rig box any ssh/scp/rsync names
         self.polled = []         # rig boxes hit by a polling shape
+        self.remote = []         # (rig boxes, the text a call runs on them)
 
 
 class _Frame:
@@ -174,6 +156,8 @@ def scan(script, boxes, measure, out=None, looped=False, depth=0, remote=False):
             scan(body, boxes, measure, out, looped, depth + 1, remote)
         elif not remote and base in measure.ssh_argv.SSH_LIKE:
             names = _hits(tk, boxes, measure, depth, remote)[0]
+            if names:
+                out.remote.append((names, body))
             if names and _remote_polls(body, depth):
                 out.polled += names
     frames, sleeps, calls = [], 0, []
@@ -217,6 +201,7 @@ def scan(script, boxes, measure, out=None, looped=False, depth=0, remote=False):
             sub = scan(inner, boxes, measure, Scan(), looped, depth + 1, remote)
             out.polled += sub.polled
             out.targets += sub.targets
+            out.remote += sub.remote
             if frames:
                 frames[-1].hits += sub.targets
                 frames[-1].pulls += len(sub.targets)
@@ -225,6 +210,9 @@ def scan(script, boxes, measure, out=None, looped=False, depth=0, remote=False):
         if not names:
             continue
         out.targets += names
+        if not remote:      # a local redirection is no part of the remote command
+            local = [tk[0]] + split_redirections(tk[1:], joined=False)[0]
+            out.remote.append((names, measure.ssh_argv.call_hosts(local)[1]))
         if looped or polls_remotely:
             out.polled += names
         if frames:
@@ -292,16 +280,48 @@ that history (rules/shared-box-tuning.md).
 """
 
 
-def _tuning(cmd, targets, boxes):
-    """#1490: ``(block message | '', citation | '')`` for a tuning write in a
-    command that reaches a declared box with a tuning history."""
-    held = sorted(b for b in set(targets) if boxes.get(b, {}).get("histories"))
-    if not held or not TUNING_RE.search(cmd):
+def shell_comments(text):
+    """The shell comments of ``text`` (outside quotes, a ``#`` that starts a
+    word), each without its ``#``."""
+    out, i, n, quote = [], 0, len(text), None
+    while i < n:
+        c = text[i]
+        if quote == "'":
+            quote = None if c == "'" else quote
+        elif c == "\\":
+            i += 1                                   # an escaped char, also in "…"
+        elif quote == '"':
+            quote = None if c == '"' else quote
+        elif c in "'\"":
+            quote = c
+        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(text[i + 1:j])
+            i = j
+            continue
+        i += 1
+    return out
+
+
+def _marker(comments, rx):
+    for comment in comments:
+        m = rx.match(comment)
+        if m:
+            return (m.group(1) or "").strip()
+    return None
+
+
+def _tuning(result, boxes, comments):
+    """#1490: ``(block message | '', citation | '')`` for a tuning write run on
+    a declared box with a tuning history."""
+    held = sorted({b for names, text in result.remote for b in names
+                   if boxes.get(b, {}).get("histories") and tuning_in(text)})
+    if not held:
         return "", ""
-    m = HISTORY_MARK_RE.search(QUOTED_RE.sub(" ", split_heredocs(cmd)[0]))
-    cited = (m.group(1) or "").strip() if m else ""
-    if re.search(r"\d", cited):
-        return "", "tuning-history: " + cited
+    cited = _marker(comments, CITE_RE) or ""
+    if ROW_RE.search(cited):
+        return "", cited
     refs = "; ".join("%s: %s" % (b, ", ".join(boxes[b]["histories"])) for b in held)
     return TUNING_MESSAGE.format(box=held[0], refs=refs), ""
 
@@ -313,13 +333,13 @@ def _declared(box, boxes):
 
 
 def verdict(cmd, measure):
-    """``(block message | '', bypass reason | '')`` for one Bash command."""
+    """``(block message | '', [(log kind, detail)])`` for one Bash command."""
     boxes = measure.load_boxes()
     if not boxes:
-        return "", ""
+        return "", []
     result = scan(cmd, boxes, measure)
     if not result.targets and not result.polled:
-        return "", ""
+        return "", []
     me = measure.caller_account()
     what = ""
     if result.polled:
@@ -334,15 +354,17 @@ def verdict(cmd, measure):
                        "(measure check %s)." % (measure.describe(held[0]),
                                                 _declared(box, boxes), box)
                 break
-    message = MESSAGE.format(what=what) if what else ""
-    if not message:
-        message, cited = _tuning(cmd, result.targets, boxes)
-        if not message:
-            return "", cited
-    m = BYPASS_RE.search(QUOTED_RE.sub(" ", split_heredocs(cmd)[0]))
-    if m and m.group(1):
-        return "", m.group(1).strip()
-    return message, ""
+    comments = shell_comments(split_heredocs(cmd)[0])
+    notes = []
+    if what:
+        reason = _marker(comments, BYPASS_RE)
+        if not reason:
+            return MESSAGE.format(what=what), []
+        notes.append(("bypass", reason))
+    message, cited = _tuning(result, boxes, comments)
+    if message:
+        return message, []
+    return "", notes + ([("tuning", "tuning-history: " + cited)] if cited else [])
 
 
 def main(argv):
@@ -353,15 +375,13 @@ def main(argv):
         sys.path.insert(0, argv[1])
         import cli_measure
         cmd = (json.load(sys.stdin).get("tool_input") or {}).get("command") or ""
-        message, bypass = verdict(cmd, cli_measure) if cmd else ("", "")
+        message, notes = verdict(cmd, cli_measure) if cmd else ("", [])
     except Exception as exc:   # noqa: BLE001 — a classifier malfunction fails OPEN, logged
         log("error", "%s: %s | %s" % (type(exc).__name__, exc,
                                      traceback.format_exc().splitlines()[-3:]))
         return 0
-    if bypass:
-        log("tuning" if bypass.startswith("tuning-history: ") else "bypass",
-            "%s | %s" % (bypass, cmd))
-        return 0
+    for kind, detail in notes:
+        log(kind, "%s | %s" % (detail, cmd))
     if not message:
         return 0
     log("block", cmd)

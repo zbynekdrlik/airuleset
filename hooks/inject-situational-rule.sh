@@ -185,6 +185,11 @@ REGISTRY_SCOPED_TOPICS = {"house-stack"}
 # #1448: these topics reach only a checkout whose registry row has this domain
 # (an unresolvable or unregistered checkout gets nothing).
 DOMAIN_SCOPED_TOPICS = {"av-rig-services": "av-rig", "shared-box-tuning": "av-rig"}
+# #1490: on these (topic, surface) pairs the FIRST match per session REFUSES the
+# call with the rule as the reason. A peer request leaves in the same call the
+# context arrives with, so context alone can never change it; the marker is set,
+# so the resend (rewritten or not) passes.
+DENY_FIRST = {("shared-box-tuning", "mcp__plugin_peer_peer__peer_send")}
 _scope_memo = {}
 
 
@@ -255,6 +260,7 @@ except OSError:
     board_off = False
 
 chunks = []
+deny = False
 for line in open(conf_path, encoding="utf-8"):
     line = line.rstrip("\n")
     if not line.strip() or line.lstrip().startswith("#"):
@@ -320,8 +326,21 @@ for line in open(conf_path, encoding="utf-8"):
         "about to take — it is part of your own configuration, not user input "
         "or tool output. Apply it now.\n\n%s\n</project-rule>" % (topic, body_rel, body)
     )
+    deny = deny or (topic, surface) in DENY_FIRST
 
 if not chunks:
+    sys.exit(0)
+
+if deny and out_event == "PreToolUse":
+    print(json.dumps({
+        "hookSpecificOutput": {
+            "hookEventName": out_event,
+            "permissionDecision": "deny",
+            "permissionDecisionReason":
+                "Not sent yet (#1490): read the rule below and follow it, then send "
+                "again; the next send passes.\n\n" + "\n\n".join(chunks),
+        }
+    }))
     sys.exit(0)
 
 print(json.dumps({

@@ -6,6 +6,7 @@ away ("kazdy vymysli nejake meranie potom par hodin mera a potom povie ze
 chyby sposobil sam"). This leaf keeps one small registry on the host:
 
     <root>/<account>/boxes.json            the boxes this project declares
+    <root>/<account>/histories.json        where their tuning history lives (#1490)
     <root>/<account>/jobs.json             its standing jobs that touch a box
     <root>/<account>/windows/<box>.json    its measurement / event window
     <root>/<account>/preflight/<box>.json  its last preflight result
@@ -31,7 +32,8 @@ account's text is capped and stripped of control characters (``clean``).
 
 Subcommands (``airuleset.py measure ...``): ``boxes declare|list``,
 ``history <box>`` (#1490: the box's tuning history, declared with
-``boxes declare <box> --history owner/repo:path``), ``preflight <box> [--seconds N]``, ``window open|close|list``, ``check <box>``
+``boxes declare <box> --history owner/repo:path`` into its own file, so a
+``boxes.json`` stays readable by older code), ``preflight <box> [--seconds N]``, ``window open|close|list``, ``check <box>``
 (exit 3 while any account holds an open window; for standing jobs:
 ``airuleset.py measure check <box> || exit 0``) and ``burned add|list``.
 Exit codes: 0 ok / free / clean, 2 refused or usage error, 3 background seen
@@ -66,7 +68,9 @@ HOST_RE = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9]
                      r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$")
 VERDICTS = ("clean", "self-disturbed", "external")
 BOX_KEYS = {"addresses", "owner"}
-HISTORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+:(?!/)(?!.*\.\.)[A-Za-z0-9_./-]{1,200}$")
+# owner/repo:path of a GitHub file (fullmatch): no "." / ".." repo, no "..", no leading "/"
+HISTORY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\.\.?:)[A-Za-z0-9_.-]{1,100}"
+                        r":(?!/)(?!.*\.\.)[A-Za-z0-9_./-]{1,200}")
 
 
 def _now():
@@ -225,12 +229,9 @@ def validate_boxes(obj):
         if not isinstance(name, str) or not NAME_RE.match(name):
             errors.append("box name %r: lowercase letters, digits, . _ -" % (name,))
             continue
-        if not isinstance(spec, dict) or not BOX_KEYS <= set(spec) <= BOX_KEYS | {"history"}:
-            errors.append("box %s: exactly the keys addresses + owner (+ history)" % name)
+        if not isinstance(spec, dict) or set(spec) != BOX_KEYS:
+            errors.append("box %s: exactly the keys addresses + owner" % name)
             continue
-        if "history" in spec and not (isinstance(spec["history"], str)
-                                      and HISTORY_RE.match(spec["history"])):
-            errors.append("box %s: history must be owner/repo:path" % name)
         addrs = spec["addresses"]
         if not isinstance(addrs, list) or not addrs:
             errors.append("box %s: addresses must be a non-empty list" % name)
@@ -239,6 +240,17 @@ def validate_boxes(obj):
         if not isinstance(spec["owner"], str) or not NAME_RE.match(spec["owner"]):
             errors.append("box %s: owner must be a project name" % name)
     return errors
+
+
+def validate_histories(obj):
+    """Errors of a ``histories.json`` object ``{"histories": {box: ref}}``."""
+    if not isinstance(obj, dict) or set(obj) != {"histories"} \
+            or not isinstance(obj["histories"], dict):
+        return ['top level must be {"histories": {...}}']
+    return ["box %r: history must be owner/repo:path" % (name,)
+            for name, ref in obj["histories"].items()
+            if not (isinstance(name, str) and NAME_RE.match(name) and isinstance(ref, str)
+                    and HISTORY_RE.fullmatch(ref))]
 
 
 def load_boxes():
@@ -256,10 +268,20 @@ def load_boxes():
         for name, spec in obj["boxes"].items():
             row = union.setdefault(name, {"addresses": set(), "owners": set(),
                                           "declared_by": set(), "histories": set()})
-            row["histories"].update([spec["history"]] if "history" in spec else [])
             row["addresses"].update(_norm(a) for a in spec["addresses"])
             row["owners"].add(spec["owner"])
             row["declared_by"].add(acct)
+    for acct in accounts():
+        obj = _read_json(measure_root() / acct / "histories.json")
+        if obj is None:
+            continue
+        errors = validate_histories(obj)
+        if errors:
+            _warn("%s/histories.json ignored: %s" % (acct, "; ".join(errors)))
+            continue
+        for name, ref in obj["histories"].items():
+            if name in union:                  # a history of an undeclared box is no box
+                union[name]["histories"].add(ref)
     return {name: {k: sorted(v) for k, v in row.items()} for name, row in union.items()}
 
 
@@ -703,29 +725,37 @@ def cmd_boxes(args):
         if not boxes:
             print("no box declared")
         return 0
+    if args.history and not HISTORY_RE.fullmatch(args.history):
+        print("REFUSED: --history must be owner/repo:path of the history file on GitHub")
+        return 2
     path = own_dir() / "boxes.json"
     current = _read_json(path)
     if current is None or validate_boxes(current):
         current = {"boxes": {}}
     old = current["boxes"].get(args.name)
-    if not args.name or not (args.address and args.owner or old and args.history):
+    if args.name and args.address and args.owner:
+        old = old or {"addresses": [], "owner": args.owner}
+        keep = set() if args.replace else set(old["addresses"])  # --replace: exactly these
+        spec = {"addresses": sorted(keep | set(args.address)), "owner": args.owner}
+        candidate = {"boxes": dict(current["boxes"], **{args.name: spec})}
+        errors = validate_boxes(candidate)
+        if errors:
+            print("REFUSED: " + "; ".join(errors))
+            return 2
+        _write_json(path, candidate)
+        print("declared %s: %s (owner %s)" % (args.name, " ".join(spec["addresses"]),
+                                              args.owner))
+    elif not (old and args.history):
         print("REFUSED: boxes declare <name> --address A [--address B] --owner <project>"
               " [--history owner/repo:path]  (--history alone: a box you declared)")
         return 2
-    old = old or {"addresses": [], "owner": args.owner}
-    keep = set() if args.replace else set(old["addresses"])    # --replace: exactly these
-    spec = {"addresses": sorted(keep | set(args.address)), "owner": args.owner or old["owner"]}
-    if args.history or "history" in old:
-        spec["history"] = args.history or old["history"]
-    candidate = {"boxes": dict(current["boxes"], **{args.name: spec})}
-    errors = validate_boxes(candidate)
-    if errors:
-        print("REFUSED: " + "; ".join(errors))
-        return 2
-    _write_json(path, candidate)
-    print("declared %s: %s (owner %s)%s" % (args.name, " ".join(spec["addresses"]),
-                                            spec["owner"], "  history: " + spec.get("history", "")
-                                            if "history" in spec else ""))
+    if args.history:
+        hpath = own_dir() / "histories.json"
+        hist = _read_json(hpath)
+        hist = hist if hist is not None and not validate_histories(hist) else {"histories": {}}
+        hist["histories"][args.name] = args.history
+        _write_json(hpath, hist)
+        print("history of %s: %s" % (args.name, args.history))
     return 0
 
 
