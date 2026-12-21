@@ -79,6 +79,17 @@ SID=$(printf '%s' "$SID" | tr -cd 'A-Za-z0-9._-')
 [ -z "$SID" ] && SID="unknown"
 [ -z "$MSG" ] && exit 0
 
+# #1250: notify-discord-pending.sh (a PARALLEL Stop hook) waits while this
+# marker exists before it reads RETRY_FILE, so a block decided after its 3 s
+# settle (the synchronous Spec-trace read below, a slow #1027 read) still keeps
+# the rejected draft's ping off the phone. Held from here until the hook exits;
+# a hook killed at its timeout leaves one the notifier ignores by age.
+_PENDING_QQ="/tmp/airuleset-question-quality-pending-${SID}"
+if [ "$SID" != "unknown" ] && [[ "$MSG" == *❓* ]] && [ ! -L "$_PENDING_QQ" ] \
+        && { : > "$_PENDING_QQ"; } 2>/dev/null; then
+    trap 'rm -f "$_PENDING_QQ" 2>/dev/null' EXIT
+fi
+
 # _qhash for the delivery-log fingerprint, shared with notify-discord-pending.sh
 # via hooks/lib-qhash.sh (#740) — a repeat-asked-question BLOCK below logs the
 # SAME qhash the pending hook logs for that question's suppressed ping, so the
@@ -531,8 +542,10 @@ fi
 # (measured with a sleeping fake gh): AFTER #1006/#1025/#1027, so a block there
 # exits before any trace read and a slow trace read can never keep them from
 # firing; its read budget is measured from the hook's start (`--hook-start`) and
-# ends by +2.5 s, before notify-discord-pending.sh reads the block marker (3 s
-# settle) and with the rest of the 5 s timeout left for the shape checks below.
+# ends by +4 s, the last second of the 5 s timeout left for the shape checks
+# below. A block can land after notify-discord-pending.sh's 3 s settle (measured
+# 3.2-3.3 s with all Stop hooks running on a loaded box): the notifier waits on
+# the PENDING marker this hook holds from its start (see the top).
 # BEFORE the present-user bypass: an untraced acceptance question is wrong
 # whoever is at the terminal (like #1006). It reads the WHOLE message (a client
 # draft may sit above the question head), the ❓ block in AIRULESET_QQ_BLOCK. The

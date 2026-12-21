@@ -487,6 +487,22 @@ send_q() {
     # (05:05 blocked draft, 05:07 blocked rewrite, 05:08 final; 2026-07-05).
     # The suppressed draft writes NO LASTQ, so the final version still pings.
     sleep "${ND_BLOCK_SETTLE:-3}"
+    # #1250: the question gate holds /tmp/airuleset-question-quality-pending-<sid>
+    # from its start until it exits (its synchronous Spec-trace read can take
+    # seconds), so a block it writes after this settle still suppresses the ping.
+    # Wait while that marker is ours; once it is ND_PENDING_MAX_AGE old (longer
+    # than the gate hook may run) a killed gate left it, ping and log it.
+    local pend="/tmp/airuleset-question-quality-pending-${SID}" pm
+    while [ -f "$pend" ] && [ ! -L "$pend" ] && [ -O "$pend" ]; do
+        # gone between the test and the stat = the gate just finished
+        pm=$(stat -c %Y "$pend" 2>/dev/null) || break
+        case "$pm" in ''|*[!0-9]*) break ;; esac
+        if [ $(( $(date +%s) - pm )) -ge "${ND_PENDING_MAX_AGE:-7}" ]; then
+            _pending_log "ignored" "question-gate-pending-stale" "$QH"
+            break
+        fi
+        sleep 0.2
+    done
     now=$(date +%s)
     # ONLY the question-quality gate's block means "this QUESTION draft is
     # being rewritten and the reworded version re-delivers"; every OTHER stop

@@ -57,17 +57,19 @@ def _resolve_slug(cwd):
 # with its cause logged. ENFORCE = False is the kill switch (log only).
 #
 # The read runs INSIDE the Stop hook, so its budget is measured from the hook's
-# own start (`--hook-start`): it must END by hook start + 2.5 s, because Stop
-# hooks run in parallel and notify-discord-pending.sh reads the question gate's
-# block marker after its 3 s ND_BLOCK_SETTLE -- a later block lets the rejected
-# draft ping the phone -- and the hook's other checks need the rest of its 5 s.
+# own start (`--hook-start`): it must END by hook start + 4 s, the last second of
+# the hook's 5 s left for its other checks. Stop hooks run in parallel and
+# notify-discord-pending.sh reads the question gate's block marker after its 3 s
+# settle; the hook holds a pending marker while it decides and the notifier
+# waits on it, so a block landing after the settle still keeps the rejected
+# draft off the phone (a 2.5 s cut alone failed open on a loaded box).
 # --------------------------------------------------------------------------- #
 ENFORCE = True
 _BAD = ("missing", "fail-row", "stale")
 _LOG_MAX = 512000
 _BUDGET_S = 2.5         # every gh read of one check, at most
 _HOOK_TIMEOUT_S = 5     # settings/hooks.json timeout of stop-check-question-quality.sh
-_HOOK_TAIL_S = 2.5      # never read in: the notifier settle + the checks after this one
+_HOOK_TAIL_S = 1.0      # never read in: the hook's checks after this one
 
 
 def _hook_start(value):
