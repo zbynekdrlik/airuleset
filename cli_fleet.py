@@ -30,8 +30,8 @@ CONTROLLER_CUTOVER_DONE = True
 # refused by the API from a CLI < 2.1.280. A managed-lineup swap adds its id here and
 # raises the floor in the same commit (tests/test_claude_version_floor_975.py). The
 # allowed-only claude-sonnet-5-5 (#1173) needs no entry: CC 2.1.283 already served it
-# (warning only, controller probe on #1173).
-MODEL_MIN_CLAUDE_VERSION = {"claude-opus-5-5": "2.1.280"}
+# (warning only, controller probe on #1173). #1504: 2.1.280 serves claude-opus-5-6[1m] (1M window, warning only).
+MODEL_MIN_CLAUDE_VERSION = {"claude-opus-5-5": "2.1.280", "claude-opus-5-6": "2.1.280"}
 FLEET_CLAUDE_MIN_VERSION = "2.1.280"
 
 # Remote machines that should receive airuleset updates.

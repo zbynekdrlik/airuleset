@@ -303,9 +303,9 @@ def apply_managed_settings_defaults(settings: dict) -> dict:
       function's own `promptSuggestionEnabled` bullet documents for a different
       key.
 
-    - `model = MANAGED_MODEL` (Opus 5.5 = `claude-opus-5-5[1m]` — owner
-      directive 2026-09-23 #1119, replacing Fable 5.1; the exact id
-      `claude-opus-5` stays banned, `claude-opus-5-5` is a distinct
+    - `model = MANAGED_MODEL` (Opus 5.6 = `claude-opus-5-6[1m]` — owner
+      21.12.2026 #1504, replacing Opus 5.5 (#1119); the exact id
+      `claude-opus-5` stays banned, `claude-opus-5-6` is a distinct
       allowlisted id) is the default MAIN-session model on
       every managed box — see MANAGED_MODEL's own comment for the history.
       The UNCONDITIONAL overwrite is exactly what SELF-HEALS a banned

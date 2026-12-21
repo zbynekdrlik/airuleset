@@ -84,18 +84,21 @@ def _fable_id():
 def _accepted_main_ids():
     """The set of NORMALISED model ids accepted as a MAIN-authored design stamp
     (#1061/#1119): the CURRENT managed main (derived from MANAGED_MODEL — Opus
-    5.5 since #1119) AND the immediately-prior main (Fable 5.1). Fable stays
-    accepted through the transition so a design stamped by a still-running Fable
-    main dispatches until that session is relaunched onto Opus 5.5 (running
-    sessions keep the model they launched with). Both ids come from model_lineup
-    (MANAGED_MODEL + FORMER_MAIN_MODEL; Fable is BANNED to dispatch, #1248). Degrades to
-    the two known ids when airuleset is unimportable (the dependency-light gate
-    path)."""
+    5.6 since #1504) AND the prior mains (Opus 5.5, #1504; Fable 5.1). They stay
+    accepted through the transition so a design stamped by a still-running older
+    main dispatches until that session is relaunched onto the current main
+    (running sessions keep the model they launched with). The ids come from
+    model_lineup (MANAGED_MODEL + PREVIOUS_MAIN_MODEL + FORMER_MAIN_MODEL; Fable
+    is BANNED to dispatch, #1248). Degrades to the known ids when airuleset is
+    unimportable (the dependency-light gate path)."""
     try:
         import airuleset
-        return {_norm_model(airuleset.MANAGED_MODEL), _norm_model(_fable_id())}
+        import model_lineup
+        return {_norm_model(airuleset.MANAGED_MODEL), _norm_model(_fable_id()),
+                _norm_model(model_lineup.PREVIOUS_MAIN_MODEL)}      # #1504: Opus 5.5
     except Exception:
-        return {_norm_model("claude-opus-5-5"), _norm_model("claude-fable-5-1")}
+        return {_norm_model("claude-opus-5-6"), _norm_model("claude-opus-5-5"),
+                _norm_model("claude-fable-5-1")}
 
 
 def _project_main_id(slug):
