@@ -10,6 +10,7 @@ import shlex
 
 from vault_guard_shell import (ASSIGN_RE, TOKEN_RE, can_be, path_candidates,
                                split_segments)
+from vault_relay_argv import relay_value_indices
 
 # --- E. the plain key-file root, `~/.secrets/` (#1153) ----------------------
 # Legacy/durable credentials live as PLAIN files there (a bare value, or
@@ -646,7 +647,7 @@ def is_repo_consumer_call(segment):
 
 def _is_inert_source(seg):
     return (is_secret_inspect(seg) or is_prose_command(seg) or is_meta_source(seg)
-            or is_repo_consumer_call(seg))
+            or is_repo_consumer_call(seg) or is_relay_call(seg))
 
 
 def pipeline_is_inert(segments):
@@ -659,8 +660,9 @@ def pipeline_is_inert(segments):
     here and is denied by its own `key_violation` pass, like every segment.
     """
     sources = [seg for seg, _t in segments if _is_inert_source(seg)]
-    if not sources or any(is_repo_consumer_call(seg) for seg, _t in segments[1:]):
-        return False          # nothing may pipe INTO a key consumer (#1160)
+    if not sources or any(is_repo_consumer_call(seg) or is_relay_call(seg)
+                          for seg, _t in segments[1:]):
+        return False          # nothing may pipe INTO a key consumer (#1160, 1494)
     if len(sources) > 1 and any(is_meta_source(seg) for seg in sources):
         return False
     prev = None
@@ -806,6 +808,26 @@ def _repo_key_args(tk, start, head, term, segment):
     return ok
 
 
+def _relay_args(tk, start, term, segment):
+    """The two values of the exact `secret relay` argv (hooks/vault_relay_argv.py,
+    issue 1494): at command position, unpiped or piped out into text filters
+    only (pipeline_is_inert), never fed stdin, never an `exec` child (no
+    segment there)."""
+    if segment is None or start != 0 or term == "|" or _feeds_stdin(segment):
+        return set()
+    return relay_value_indices(tk, SAFE_REDIRECT_RE)
+
+
+def is_relay_call(segment):
+    """A `secret relay` call that accounts both values: its output is the
+    relay's metadata report, an inert source like a repo consumer's."""
+    try:
+        tk = shlex.split(segment)
+    except ValueError:
+        return False
+    return bool(tk) and bool(_relay_args(tk, _cmd_start(tk), "", segment))
+
+
 def _assignment_is_identity_only(tok):
     """`SSH="ssh -i <key> …"` / `O="-i <key> -o …"` holds a CALL, not a path.
 
@@ -866,6 +888,8 @@ def _accounted_head(tk, start, head, term, segment=None):
     cli = _secret_cli_start(tk, start)
     if cli is None:
         return _repo_key_args(tk, start, head, term, segment)
+    if tk[cli:cli + 1] == ["relay"]:
+        return _relay_args(tk, start, term, segment)   # issue 1494
     ok, child = _secret_cli_args(tk, cli)
     if term == "|" and tk[cli:cli + 1] == ["inspect"]:
         return set()             # its `path:` line is a name source when piped
