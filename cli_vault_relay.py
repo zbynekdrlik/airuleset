@@ -17,15 +17,18 @@ prefix, owner, mode), computed account-side with standard tools.
 Before any byte moves it refuses: a call off the controller, without full
 authority or from a git worktree; an unknown, paused, pending or
 identity-less fleet name; the same account on both sides; a path outside
-`~/.secrets/` (no `..`, plain characters only); and, checked account-side
-after `realpath -e`, a source or destination dir that resolves outside
-`~/.secrets/`, a non-regular, empty or oversize source, a group- or
-world-readable source, a source whose first line is a PEM private-key header,
-and an existing destination. The destination is written under umask 077 into
-a temp file in the target dir, compared (bytes + sha256 prefix) with the
-source facts, and only then hard-linked into place, which fails rather than
-overwrite; a mismatch (a login script printing to stdout, a source changed
-mid-copy) removes the temp file and exits 1.
+`~/.secrets/` (no `..`, plain characters only); and, checked account-side, a
+`~/.secrets` that is a symlink (as `secret inspect`: a linked root is no
+root), a source or destination dir that resolves outside `~/.secrets/` after
+`realpath -e`, a non-regular, empty or oversize source (sized before it is
+read), a group- or world-readable source, a source holding a PEM private-key
+header anywhere, and an existing destination (a dangling symlink included).
+The destination is written under umask 077 into a temp file in the target
+dir, compared (bytes + sha256 prefix) with the source facts, and only then
+hard-linked into place, which fails rather than overwrite; a mismatch (a
+login script printing to stdout, a source changed mid-copy) or a target that
+appeared meanwhile removes the temp file. No outcome overwrites a file, and
+the destination exists only when the whole value arrived and matched.
 
 The stream asks for a relay with `gk-request`, naming the file and the target
 name; the airuleset session runs it and comments the printed facts on the
@@ -53,7 +56,9 @@ _MISMATCH_RC = 8             # account-side: the copy differs, nothing written
 _OTHER_VALUES = ("ttl", "keep", "port", "env", "persist", "persist_map", "file")
 _OTHER_SWITCHES = ("stdin", "replace", "allow_plain", "public", "private")
 # The PEM header is assembled, so no scanner reads a key shape in this file.
-_PKEY_HEADER_ERE = "^[[:space:]]*-----BEGIN [A-Z0-9 ]*PRIV" + "ATE KEY-----"
+# It is searched in the whole file, not only line 1: a BOM or a blank first
+# line must not hide a key.
+_PKEY_HEADER_ERE = "-----BEGIN [A-Z0-9 ]*PRIV" + "ATE KEY-----"
 
 # Every account-side script starts here. The path enters ONLY as the
 # shlex-quoted value of `n` and every message expands "$n" inside double
@@ -61,7 +66,9 @@ _PKEY_HEADER_ERE = "^[[:space:]]*-----BEGIN [A-Z0-9 ]*PRIV" + "ATE KEY-----"
 _PRELUDE = """\
 set -eu
 n=@REL@
+if [ -L "$HOME/.secrets" ]; then echo "relay: ~/.secrets is a symlink on this account; a linked root is no root" >&2; exit 5; fi
 k=$(realpath -e -- "$HOME/.secrets" 2>/dev/null) || { echo "relay: this account has no ~/.secrets" >&2; exit 4; }
+[ -d "$k" ] || { echo "relay: ~/.secrets is not a directory on this account" >&2; exit 5; }
 facts() {
   m_b=$(stat -c %s -- "$1"); m_l=$(wc -l < "$1"); m_e=$(tail -c 1 -- "$1" | wc -l)
   m_x=$(sha256sum < "$1" | cut -c 1-12); m_o=$(stat -c %U -- "$1"); m_a=$(stat -c %a -- "$1")
@@ -81,8 +88,11 @@ t="$p/${n##*/}"
 if [ -e "$t" ] || [ -L "$t" ]; then echo "relay: ~/.secrets/$n already exists; relay never overwrites" >&2; exit 6; fi
 """
 _SOURCE_CHECK = _PRELUDE + _RESOLVE_SOURCE + """\
+s=$(stat -c %s -- "$r")
+if [ "$s" -eq 0 ]; then echo "relay: ~/.secrets/$n is empty" >&2; exit 5; fi
+if [ "$s" -gt @MAX@ ]; then echo "relay: ~/.secrets/$n is larger than @MAX@ bytes" >&2; exit 5; fi
 pk=no
-if head -n 1 < "$r" | grep -Eq '@PKEY@'; then pk=yes; fi
+if LC_ALL=C grep -aEq -e '@PKEY@' -- "$r"; then pk=yes; fi
 printf 'pkey %s\\n' "$pk"
 facts "$r"
 show
@@ -93,7 +103,7 @@ _TARGET_WRITE = _PRELUDE + _RESOLVE_TARGET + """\
 umask 077
 w=$(mktemp "$p/.relay.XXXXXXXX")
 trap 'rm -f -- "$w"' EXIT
-trap 'rm -f -- "$w"; exit 1' HUP INT TERM
+trap 'rm -f -- "$w"; exit 1' HUP INT TERM PIPE
 cat > "$w"
 chmod 600 -- "$w"
 facts "$w"
@@ -110,7 +120,9 @@ show
 
 
 class Refused(Exception):
-    """The request is wrong: rc 2, no byte moved."""
+    """The request is wrong: rc 2, nothing written. Most refusals come before
+    any byte moves; a target that appears mid-copy is refused after the copy,
+    and its temp file is removed."""
 
 
 class Failed(Exception):
@@ -230,7 +242,9 @@ def _ssh(remote):
                      % (remote["name"], type(e).__name__)) from None
     if prefix is None:
         raise Refused("secret relay: %s has no pinned ssh identity" % remote["name"])
-    return prefix + ["-o", "ConnectTimeout=15", "%s@%s" % (remote["user"], remote["host"])]
+    # -T: never a pty, whatever ~/.ssh/config says; a pty would echo the value.
+    return prefix + ["-T", "-e", "none", "-o", "ConnectTimeout=15",
+                     "%s@%s" % (remote["user"], remote["host"])]
 
 
 def _script(template, rel, **values):
@@ -279,7 +293,9 @@ def parse_facts(stdout, name):
 
 
 def _source_facts(remote, rel):
-    out = _check(remote, _script(_SOURCE_CHECK, rel))
+    """The source's facts; empty and oversize sources are refused account-side
+    before the file is read."""
+    out = _check(remote, _script(_SOURCE_CHECK, rel, max=str(MAX_BYTES)))
     facts = parse_facts(out, remote["name"])
     where = "%s:~/%s/%s" % (remote["name"], KEY_DIR, rel)
     pkey = [m.group(1) for m in map(_PKEY_RE.fullmatch, map(str.strip, out.splitlines())) if m]
@@ -289,10 +305,6 @@ def _source_facts(remote, rel):
     if int(facts["mode"], 8) & 0o044:
         raise Refused("secret relay: %s is group- or world-readable (mode %s); "
                       "chmod 600 it first" % (where, facts["mode"]))
-    if not facts["bytes"]:
-        raise Refused("secret relay: %s is empty" % where)
-    if facts["bytes"] > MAX_BYTES:
-        raise Refused("secret relay: %s is larger than %d bytes" % (where, MAX_BYTES))
     return facts
 
 
@@ -300,19 +312,27 @@ def _copy(src, src_rel, dst, dst_rel, want):
     """Pipe `ssh <src> cat` into `ssh <dst> <write>`; the destination's facts.
 
     The parent closes its copy of the pipe right after the writer starts, so
-    the only reader of the value is the writer's ssh."""
-    reader = subprocess.Popen(_ssh(src) + [_script(_SOURCE_READ, src_rel)],
-                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE)
+    the only reader of the value is the writer's ssh. Both argv lists are
+    built before the reader starts."""
+    read_cmd = _ssh(src) + [_script(_SOURCE_READ, src_rel)]
+    write_cmd = _ssh(dst) + [_script(_TARGET_WRITE, dst_rel, bytes=str(want["bytes"]),
+                                     sha=want["sha"])]
     try:
-        writer = subprocess.Popen(
-            _ssh(dst) + [_script(_TARGET_WRITE, dst_rel, bytes=str(want["bytes"]),
-                                 sha=want["sha"])],
-            stdin=reader.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    except Exception:
+        reader = subprocess.Popen(read_cmd, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError as e:
+        raise Failed("secret relay: the read on %s could not start (%s)"
+                     % (src["name"], type(e).__name__)) from None
+    try:
+        writer = subprocess.Popen(write_cmd, stdin=reader.stdout,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except Exception as e:
         reader.kill()
         reader.wait()
-        raise
+        if not isinstance(e, OSError):
+            raise
+        raise Failed("secret relay: the write on %s could not start (%s)"
+                     % (dst["name"], type(e).__name__)) from None
     finally:
         reader.stdout.close()
     reader_err = []
@@ -376,7 +396,8 @@ def relay(args):
 
 def cmd_relay(args):
     """`secret relay --from <name>:<path> --to <name>:<path>`: 0 copied,
-    1 failed (nothing linked into place), 2 refused before any byte moved."""
+    1 failed, 2 refused. No outcome overwrites a file; the destination exists
+    only when the whole value arrived and matched the source facts."""
     try:
         (src, src_rel, want), (dst, dst_rel, got) = relay(args)
     except Refused as e:
