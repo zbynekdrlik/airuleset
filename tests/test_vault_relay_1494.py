@@ -26,20 +26,24 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cli_vault  # noqa: E402
+from cli_vault_inspect import MAX_BYTES  # noqa: E402
 
 DOT = "." + "sec" + "rets"            # never a literal path in this file
 VALUE = ("tok" + "en-") + ("x7Qp" + "Lm2") * 5 + "\n"
 PEM_HEAD = "-----BEGIN " + "OPENSSH PRIV" + "ATE KEY-----"
 
 FAKE_SSH = r'''#!/usr/bin/env python3
-import os, sys
+import os, subprocess, sys
 args = sys.argv[1:]
 i = 0
 while i < len(args) and args[i].startswith("-"):
-    i += 2 if args[i] in ("-i", "-o", "-p", "-l", "-F", "-J") else 1
+    i += 2 if args[i] in ("-i", "-o", "-p", "-l", "-F", "-J", "-e") else 1
 dest, cmd = args[i], " ".join(args[i + 1:])
 with open(os.environ["FAKE_SSH_LOG"], "a") as log:
     log.write(dest + "\n")
+if os.environ.get("FAKE_SSH_OPTS"):
+    with open(os.environ["FAKE_SSH_OPTS"], "a") as log:
+        log.write(" ".join(args[:i]) + "\n")
 homes = {}
 for line in open(os.environ["FAKE_SSH_MAP"]).read().splitlines():
     name, home = line.split("\t")
@@ -47,7 +51,28 @@ for line in open(os.environ["FAKE_SSH_MAP"]).read().splitlines():
 if os.environ.get("FAKE_SSH_NOISE") == dest:
     sys.stdout.write("motd: welcome\n")      # a login script printing to stdout
     sys.stdout.flush()
+if os.environ.get("FAKE_SSH_BEFORE_READ") and "exec cat --" in cmd:
+    subprocess.run(os.environ["FAKE_SSH_BEFORE_READ"].split("\t"), check=True)
 os.execve("/bin/sh", ["sh", "-c", cmd], {"PATH": "/usr/bin:/bin", "HOME": homes[dest]})
+'''
+
+# Run by the fake ssh right before the source read starts (a race on purpose).
+# appear: wait until the writer made its temp file, then create the target.
+# swap:   rewrite the source with other bytes of the same length.
+RACE = r'''import os, sys, time
+mode, path, wait_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+if mode == "appear":
+    end = time.time() + 30
+    while time.time() < end and not any(
+            n.startswith(".relay.") for n in os.listdir(wait_dir)):
+        time.sleep(0.02)
+    with open(path, "w") as fh:
+        fh.write("old\n")
+else:
+    with open(path) as fh:
+        data = fh.read()
+    with open(path, "w") as fh:
+        fh.write(data.swapcase())
 '''
 
 
@@ -163,6 +188,22 @@ class Relay(unittest.TestCase):
         self.assertNotIn(needle, err)
         self.assertNotIn(needle[4:16], out + err)
 
+    def _refused(self, cmd, needle, ssh_calls=None, **kw):
+        rc, out, err = self._run(cmd, **kw)
+        self.assertNotEqual(rc, 0, out + err)
+        self.assertIn(needle, out + err)
+        self.assertFalse(self._dest().exists())
+        self.assertNoValue(out, err)
+        if ssh_calls is not None:
+            self.assertEqual(self._calls(), ssh_calls)
+        return out + err
+
+    def _race(self, mode, path):
+        script = self.root / "race.py"
+        script.write_text(RACE)
+        os.environ["FAKE_SSH_BEFORE_READ"] = "\t".join(
+            [sys.executable, str(script), mode, str(path), str(self.home_b / DOT)])
+
 
 class Copy(Relay):
     def test_bytes_arrive_mode_600_and_never_printed(self):
@@ -216,16 +257,6 @@ class Copy(Relay):
 class Refusals(Relay):
     """Every refusal leaves no destination file; the ones decidable on the
     controller make no ssh call at all."""
-
-    def _refused(self, cmd, needle, ssh_calls=None, **kw):
-        rc, out, err = self._run(cmd, **kw)
-        self.assertNotEqual(rc, 0, out + err)
-        self.assertIn(needle, out + err)
-        self.assertFalse(self._dest().exists())
-        self.assertNoValue(out, err)
-        if ssh_calls is not None:
-            self.assertEqual(self._calls(), ssh_calls)
-        return out + err
 
     def test_existing_destination_is_never_overwritten(self):
         self._src()
@@ -333,6 +364,99 @@ class Refusals(Relay):
         self.assertFalse(self._dest().exists())
         self.assertEqual(sorted(p.name for p in (self.home_b / DOT).iterdir()), [])
         self.assertNoValue(out, err)
+
+
+class Edges(Relay):
+    """Review round 1: refusals the docstring promises, the no-overwrite and
+    sha halves of the write, linked roots, and a pty-free ssh."""
+
+    SRC_ONLY = ["david7@subdev.test"]
+    BOTH = ["david7@subdev.test", "gatekeeper@gk.test"]
+
+    def test_empty_source(self):
+        self._src(data="")
+        self._refused(self._from() + self._to(), "empty", ssh_calls=self.SRC_ONLY)
+
+    def test_oversize_source(self):
+        self._src(data="a" * (MAX_BYTES + 1))
+        self._refused(self._from() + self._to(), "larger", ssh_calls=self.SRC_ONLY)
+
+    def test_pending_endpoint(self):
+        self._src()
+        self.hosts.append({"name": "david9@subdev", "user": "david9",
+                           "host": "subdev.test", "identity": "/x/id_d",
+                           "pending": True})
+        self._refused(self._from() + self._to(who="david9@subdev"), "pending",
+                      ssh_calls=[])
+
+    def test_existing_destination_refused_before_the_read(self):
+        self._src()
+        self._dest().write_text("old\n")
+        rc, out, err = self._run(self._from() + self._to())
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual(self._calls(), self.BOTH)
+        self.assertEqual(self._dest().read_text(), "old\n")
+
+    def test_dangling_symlink_destination(self):
+        self._src()
+        self._dest().symlink_to(self.root / "nowhere")
+        self._refused(self._from() + self._to(), "exists", ssh_calls=self.BOTH)
+        self.assertEqual(os.readlink(self._dest()), str(self.root / "nowhere"))
+
+    def test_destination_appearing_mid_copy(self):
+        self._src()
+        self._race("appear", self._dest())
+        rc, out, err = self._run(self._from() + self._to())
+        self.assertEqual(rc, 2, out + err)
+        self.assertIn("appeared", out + err)
+        self.assertEqual(self._dest().read_text(), "old\n")
+        self.assertEqual([p.name for p in (self.home_b / DOT).iterdir()],
+                         [self._dest().name])
+        self.assertNoValue(out, err)
+
+    def test_source_changed_mid_copy(self):
+        src = self._src()
+        self._race("swap", src)
+        rc, out, err = self._run(self._from() + self._to())
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn("match", out + err)
+        self.assertEqual(sorted(p.name for p in (self.home_b / DOT).iterdir()), [])
+        self.assertNoValue(out, err)
+
+    def test_private_key_after_a_bom(self):
+        self._src(data="\ufeff" + PEM_HEAD + "\n" + VALUE)
+        self._refused(self._from() + self._to(), "private", ssh_calls=self.SRC_ONLY)
+
+    def test_private_key_after_a_blank_line(self):
+        self._src(data="\n" + PEM_HEAD + "\n" + VALUE)
+        self._refused(self._from() + self._to(), "private", ssh_calls=self.SRC_ONLY)
+
+    def _link_root(self, home):
+        real = home / "real"
+        os.rename(home / DOT, real)
+        (home / DOT).symlink_to(real)
+
+    def test_linked_source_root(self):
+        self._src()
+        self._link_root(self.home_a)
+        self._refused(self._from() + self._to(), "symlink", ssh_calls=self.SRC_ONLY)
+
+    def test_linked_destination_root(self):
+        self._src()
+        self._link_root(self.home_b)
+        self._refused(self._from() + self._to(), "symlink", ssh_calls=self.BOTH)
+        self.assertEqual(list((self.home_b / "real").iterdir()), [])
+
+    def test_every_ssh_call_has_no_tty(self):
+        self._src()
+        opts = self.root / "opts.log"
+        os.environ["FAKE_SSH_OPTS"] = str(opts)
+        rc, out, err = self._run(self._from() + self._to())
+        self.assertEqual(rc, 0, out + err)
+        lines = opts.read_text().splitlines()
+        self.assertEqual(len(lines), 4)
+        for line in lines:
+            self.assertIn("-T", line.split())
 
 
 if __name__ == "__main__":

@@ -13,7 +13,9 @@ hook only ever sees command TEXT.
 import json
 import os
 import subprocess
+import tempfile
 import unittest
+import uuid
 from pathlib import Path
 
 HOOK = Path(__file__).resolve().parent.parent / "hooks" / "block-vault-store-read.sh"
@@ -150,6 +152,84 @@ class Denied(Case):
     def test_remote_cat(self):
         self.assertDenied("ssh -i %s/gatekeeper_access_ed25519 gatekeeper cat %s/x"
                           % (R, R))
+
+
+class Shapes(Case):
+    """Review round 1: a value has the `<name>:<root>/<file>` shape the CLI
+    takes, discards only trail, nothing pipes in, no name is rebound."""
+
+    def test_quiet_tail_is_allowed(self):
+        self.assertAllowed(RELAY + " >/dev/null 2>&1")
+
+    def test_bare_root_values(self):
+        self.assertDenied("%s secret relay --from %s/k --to %s/j" % (AR, R, R))
+
+    def test_glob_value(self):
+        self.assertDenied("%s secret relay --from david7@subdev:%s/* --to %s"
+                          % (AR, R, DST))
+
+    def test_nameless_value(self):
+        self.assertDenied("%s secret relay --from :%s/k --to %s" % (AR, R, DST))
+
+    def test_redirect_swallows_a_flag(self):
+        self.assertDenied("%s secret relay --from %s > --to %s" % (AR, SRC, DST))
+
+    def test_split_devnull_redirect(self):
+        self.assertDenied(RELAY + " > /dev/null")
+
+    def test_cat_piped_into_it(self):
+        self.assertDenied("cat | " + RELAY)
+
+    def test_sort_piped_into_it(self):
+        self.assertDenied("sort | " + RELAY)
+
+    def test_hash_rebinds_the_interpreter(self):
+        self.assertDenied("hash -p /bin/cat python3; " + RELAY)
+
+    def test_hash_rebind_before_inspect(self):
+        self.assertDenied("hash -p /bin/cat python3; %s secret inspect %s/k" % (AR, R))
+
+    def test_builtin_hash_rebind(self):
+        self.assertDenied("builtin hash -p /bin/cat python3; " + RELAY)
+
+    def test_enable_loads_a_builtin(self):
+        self.assertDenied("enable -f /tmp/x.so python3; " + RELAY)
+
+
+INJECT = HOOK.parent / "inject-situational-rule.sh"
+NOTE = "Handing a credential from a STREAM to gatekeeper"
+
+
+def injected(cmd):
+    """The additionalContext the real injector adds for a Bash `cmd`."""
+    with tempfile.TemporaryDirectory() as tmp:
+        payload = {"session_id": "relay-" + uuid.uuid4().hex[:12],
+                   "tool_name": "Bash", "tool_input": {"command": cmd}}
+        env = dict(os.environ, HOME=tmp, TMPDIR=tmp)
+        r = subprocess.run(["bash", str(INJECT)], input=json.dumps(payload),
+                           capture_output=True, text=True, timeout=30,
+                           cwd=str(HOOK.parent.parent), env=env)
+    out = r.stdout.strip()
+    return json.loads(out).get("hookSpecificOutput", {}).get(
+        "additionalContext", "") if out else ""
+
+
+class Inject(unittest.TestCase):
+    """The handover note reaches both sides: the controller running the relay
+    and a stream asking for one."""
+
+    def test_relay_brings_the_note(self):
+        self.assertIn(NOTE, injected(RELAY))
+
+    def test_credential_gk_request_brings_the_note(self):
+        self.assertIn(NOTE, injected(
+            'python3 ~/devel/airuleset/airuleset.py gk-request --repo '
+            'zbynekdrlik/airuleset --title "relay the odoo credential to gatekeeper"'))
+
+    def test_other_gk_request_stays_quiet(self):
+        self.assertNotIn(NOTE, injected(
+            'python3 ~/devel/airuleset/airuleset.py gk-request --repo '
+            'zbynekdrlik/odoo-erp --title "merge the develop PR"'))
 
 
 if __name__ == "__main__":
