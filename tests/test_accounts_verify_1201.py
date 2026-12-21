@@ -96,7 +96,10 @@ class _World:
               '  show) echo "$RUSTUP_HOME_OUT" ;;\n'
               '  which) echo /opt/rust/rustup/toolchains/1.98.1/bin/rustfmt ;;\n'
               'esac\n')
-        _stub(s / "gh", 'echo "$VISIBILITY"\n')
+        # 1501: the write probe on each linked repo answers 422, an empty body
+        _stub(s / "gh", 'case "$*" in *"-X POST repos/"*) echo "gh: Validation Failed (HTTP 422)" >&2; exit 1 ;; esac\n'
+              'echo "$VISIBILITY"\n')
+        _stub(s / "remoteos-call", 'echo "remoteos-call, version 9"\n')   # 1500: one per box
         _stub(s / "systemctl", '[ -n "$XDG_RUNTIME_DIR" ] || { echo "Failed to connect to bus"; exit 1; }\n'
               'echo "$FILEDROP"; [ "$FILEDROP" = active ]\n')  # 1237: #826 bus env
         drop = self.home / ".cloudflared"                   # 1237 go-live marker
