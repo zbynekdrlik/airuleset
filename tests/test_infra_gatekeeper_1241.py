@@ -19,7 +19,7 @@ class TestRuleReachesTheMoment(TestCase):
     def test_cloudflare_skill_refuses_a_new_token_before_the_taxonomy(self):
         text = flat("skills/cloudflare-api-tokens/SKILL.md")
         rule = text.index("A project never gets a new token for a rare change")
-        self.assertLess(rule, text.index("## 0. Which credential"))
+        self.assertLess(rule, text.index("## 2. Which credential"))
         self.assertIn("--label infra-request", text)
 
     def test_credential_companion_asks_first_whether_it_is_needed(self):

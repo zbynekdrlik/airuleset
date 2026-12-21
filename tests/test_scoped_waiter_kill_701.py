@@ -66,7 +66,6 @@ class TestSkillScopedKillDoctrine(TestCase):
     def test_scoped_kill_section_exists(self):
         text = _text(SKILL)
         self.assertIn("#### Killing your own waiter", text)
-        self.assertIn("#701", text)
 
     def test_names_the_incident_literal_as_banned(self):
         # The exact incident shape is spelled out, not paraphrased away.
@@ -86,14 +85,8 @@ class TestSkillScopedKillDoctrine(TestCase):
     def test_names_the_friendly_fire_mechanism(self):
         # WHY: identical recipe-minted bodies fleet-wide on a shared box.
         text = _text(SKILL)
-        self.assertRegex(text, r"(?i)friendly.fire")
         self.assertRegex(text, r"(?i)identical")
-
-    def test_anti_pattern_bullet_present(self):
-        # The skill's anti-pattern list carries the shape too, so a future
-        # trimming pass can't drop the section without tripping twice.
-        text = _text(SKILL)
-        self.assertRegex(text, r"(?m)^- Killing .*generic pattern")
+        self.assertIn("leaves that session waiting forever", text)
 
 
 class TestCiMonitoringRiskSitePointer(TestCase):

@@ -144,7 +144,7 @@ class TestProductDocsDropped(TestCase):
         # per-stage tiering doctrine removed — model per stage is a native choice).
         wf = read("skills/claude-code-workflows/DEEP.md")
         self.assertIn("Dynamic Workflows", wf)
-        self.assertIn("Model per stage is your native choice", wf)
+        self.assertIn("Model and effort per stage are your choice", wf)
         # The stub carries a pointer to the companion
         self.assertIn("skills/claude-code-workflows/DEEP.md", t)
 
@@ -167,14 +167,14 @@ class TestNotificationInternalsMoved(TestCase):
         ]:
             self.assertNotIn(gone, t, f"hook internals still on the prefix: {gone}")
 
-    def test_hook_internals_landed_in_the_mechanics_skill_verbatim(self):
+    def test_hook_internals_are_in_the_mechanics_skill(self):
         t = read(self.MECHANICS)
         for anchor in [
-            "`notify-discord-pending.sh` (Stop) scans the message",
-            "`notify-discord-send.sh` is the single send path both call",
+            "**`notify-discord-pending.sh`** (Stop)",
+            "**`notify-discord-send.sh`** is the single send path of both",
             "clear-question-dedup.sh",
         ]:
-            self.assertIn(anchor, t, f"lost in the move: {anchor}")
+            self.assertIn(anchor, t, f"hook description missing: {anchor}")
 
     def test_the_behavioural_core_stays_inline(self):
         # #859 batch 4b: stub + companion carry the full governance text
@@ -182,9 +182,9 @@ class TestNotificationInternalsMoved(TestCase):
         deep = read("skills/milestone-notifications-deep/DEEP.md")
         combined = t + "\n" + deep
         for keep in [
-            "do NOT call the discord `reply` tool",
+            "do not call the discord `reply` tool",
             "❓ ASKED",
-            "ARMED GOAL",
+            "armed `/goal`",
             "Slovak",
             "24/7",   # #791: replaces the removed "Sleep window" anchor
         ]:

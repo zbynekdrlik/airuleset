@@ -74,7 +74,7 @@ class TestSkillConversions(TestCase):
         t = read("modules/deploy/deploy-from-clean-tree.md")
         self.assertIn("git status --porcelain", t)
         self.assertIn("deploy-ssh", t)
-        self.assertIn("Never rsync/scp a Dirty Working Directory",
+        self.assertIn("`git status --porcelain` is empty before anything is copied",
                       read("skills/deploy-ssh/SKILL.md"))
 
 

@@ -168,7 +168,7 @@ class TestAutopilotSkillCarriesProfiles(TestCase):
         # restating the same wrong-shape omission MAJOR-3 already fixed
         # elsewhere.
         t = read("skills/pr-merge-policy/SKILL.md")
-        self.assertIn("THEN posts the same `READY-FOR-REVIEW:` hand-off comment", t)
+        self.assertIn("then posts the same `READY-FOR-REVIEW:` hand-off comment", t)
         self.assertIn("Neither profile ever closes the ticket itself", t)
 
     def test_authority_profiles_canonical_comment_states_the_hand_off_too(self):

@@ -283,7 +283,7 @@ class TestClaudeCodeToolingConversion(TestCase):
     def test_ground_once_rule_in_companion(self):
         # #859 batch 3: moved to skills/claude-code-workflows/DEEP.md
         companion = _read("skills/claude-code-workflows/DEEP.md")
-        self.assertIn("Ground ONCE, pass a digest", companion)
+        self.assertIn("Ground once, pass a digest", companion)
 
     def test_pointer_exists(self):
         self.assertIn("claude-code-tooling-history.md", self.module)
@@ -383,11 +383,9 @@ class TestMilestoneNotificationsConversion(TestCase):
     # core stays — #859 batch 4b: deep content moved to companion
     def test_enforcement_stays(self):
         combined = self.module + "\n" + _read("skills/milestone-notifications-deep/DEEP.md")
-        self.assertIn("ENFORCED, not advisory", combined)
+        self.assertIn("The command exits non-zero when the card was not delivered", combined)
+        self.assertIn("subagent-stop-check-run-card.sh", combined)
 
-    def test_anti_patterns_stay(self):
-        combined = self.module + "\n" + _read("skills/milestone-notifications-deep/DEEP.md")
-        self.assertIn("Anti-patterns", combined)
 
     def test_pointer_exists(self):
         self.assertIn("milestone-notifications-history.md", self.module)

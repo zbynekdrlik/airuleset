@@ -56,13 +56,12 @@ class TestMilestoneNotificationsRule(TestCase):
 
     def test_new_armed_goal_section_present(self):
         t = self._combined()
-        self.assertIn("ARMED GOAL", t)
+        self.assertIn("**Inside an armed `/goal`**", t)
         self.assertIn("◎ /goal", t)
-        self.assertIn("once PER TICKET instead of once for the whole backlog", t)
 
     def test_idle_ping_guarded_while_goal_armed(self):
         t = self._combined()
-        self.assertIn("must NOT queue a SECOND idle Discord ping", t)
+        self.assertIn("does not send a second ping for its `✅`", t)
         self.assertIn("notify-discord-pending.sh", t)
 
     def test_old_reserve_for_terminal_turn_language_is_gone(self):
@@ -76,7 +75,7 @@ class TestMilestoneNotificationsRule(TestCase):
     def test_required_phrases_still_survive(self):
         t = self._combined()
         for phrase in ["Mobile-App Model",
-                       "do NOT call the discord `reply` tool or `PushNotification`",
+                       "do not call the discord `reply` tool or `PushNotification`",
                        "⏳", "FULL completion", "IMMEDIATELY",
                        "24/7", "EXCEPTION", "notify --run-card",
                        "notification-mechanics"]:
@@ -86,8 +85,7 @@ class TestMilestoneNotificationsRule(TestCase):
 
     def test_question_ping_unaffected_by_goal_armed_guard(self):
         t = self._combined()
-        self.assertIn("a genuine question ALWAYS pings regardless of an "
-                      "armed goal", t)
+        self.assertIn("a genuine question always pings, also with an armed goal", t)
 
 
 class TestAutopilotSkillLoopBody(TestCase):

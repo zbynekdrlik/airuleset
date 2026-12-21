@@ -283,9 +283,8 @@ class CloudflareInvalidDoctrinePointer(TestCase):
 
     def test_skill_names_the_owner_chat_gate(self):
         text = SKILL.read_text(encoding="utf-8")
-        self.assertIn("#631", text, "the skill must reference #631")
-        self.assertIn("owner-facing claim that a Cloudflare credential is invalid",
-                      text, "the #631 owner-chat gate pointer must be present")
+        self.assertIn("a message that calls a Cloudflare credential invalid without such a probe",
+                      text, "the owner-chat gate pointer must be present")
         self.assertIn("stop-check-prose-violations.sh", text,
                       "the pointer must name the enforcing hook")
 

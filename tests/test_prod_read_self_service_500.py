@@ -69,7 +69,7 @@ class TestAutonomousVerificationDoctrine(_TeethMixin, unittest.TestCase):
 
     def test_subsection_header_present(self):
         # the doctrine has its own canonical home in the topic-owning module
-        self.assertIn("SELF-SERVICE question", self.t)
+        self.assertIn("self-service question", self.t)
         self.assertIn("self-service", self.n.lower())
 
     def test_fresh_copy_fallback_names_the_trigger(self):
@@ -79,12 +79,12 @@ class TestAutonomousVerificationDoctrine(_TeethMixin, unittest.TestCase):
 
     def test_unverified_for_a_read_is_the_last_choice(self):
         # teeth: UNVERIFIED / hand-off for a prod read is LAST, never first
-        self._teeth(self.t, "LAST choice", "UNVERIFIED", "prod read")
+        self._teeth(self.t, "last choice", "UNVERIFIED", "prod read")
 
     def test_read_is_not_an_un_exercisable_code_path(self):
         # teeth: the distinction line — a "can't verify prod state" hand-off is
         # itself a FINDING, split from a legitimate un-exercisable code PATH
-        self._teeth(self.t, "itself a FINDING", "CODE PATH", "self-service")
+        self._teeth(self.t, "comes back as a finding", "code path", "UNVERIFIED: <path>")
 
 
 class TestAutopilotWorkerPointer(_TeethMixin, unittest.TestCase):

@@ -57,7 +57,6 @@ class TestQuestionPolicy(TestCase):
             t = read(rel)
             if companion:
                 t += "\n" + read(companion)
-            self.assertIn("#710", t, f"{rel}: missing the #710 owner-scope")
             self.assertIn("zbynek", t)
             self.assertIn("david", t)
             self.assertIn("footer `U N`", t)

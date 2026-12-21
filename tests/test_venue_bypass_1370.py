@@ -425,10 +425,11 @@ class TestGlobalRule(unittest.TestCase):
     def test_companion_states_the_rule(self):
         body = " ".join(self.COMPANION.read_text().split())
         for phrase in ("CNAME to a local-only name", "never a plain A record",
-                       "renewed in-process", "No external probe, no alert", "check_lan_dns",
-                       "opt-in PER APP", "only the OWNER confirms",
-                       "Default = Access only", "VENUE_BYPASS_APPS", "never asks the owner how",
-                       "gh issue create -R zbynekdrlik/airuleset", "Access app FIRST"):
+                       "renewed in-process", "no external probe, alert or ticket", "check_lan_dns",
+                       "opt-in per app", "only the owner confirms",
+                       "the default is Access only", "VENUE_BYPASS_APPS",
+                       "does not ask the owner how",
+                       "gh issue create -R zbynekdrlik/airuleset", "Access app first"):
             self.assertIn(phrase, body)
         self.assertNotIn("Never a router change", body)
 
@@ -436,25 +437,25 @@ class TestGlobalRule(unittest.TestCase):
         ctx = self._hook({"session_id": "s1370a", "tool_name": "Bash", "tool_input": {
             "command": "python3 airuleset.py publish-app x.newlevel.media --tunnel u "
                        "--origin https://127.0.0.1:443"}})
-        self.assertIn("opt-in PER APP", ctx)
+        self.assertIn("opt-in per app", ctx)
 
     def test_cofits_with_the_cloudflare_token_body(self):
         ctx = self._hook({"session_id": "s1370b", "tool_name": "Bash", "tool_input": {
             "command": "curl -s https://api.cloudflare.com/client/v4/zones; "
                        "python3 airuleset.py publish-app x.newlevel.media"}})
-        self.assertIn("opt-in PER APP", ctx)
+        self.assertIn("opt-in per app", ctx)
         self.assertIn("published-apps.md", ctx)
         self.assertIn("cloudflare-api-tokens/SKILL.md", ctx)
 
     def test_prompt_asking_for_access_injects(self):
         ctx = self._hook({"session_id": "s1370c", "hook_event_name": "UserPromptSubmit",
                           "prompt": "daj appku za Cloudflare Access a bez hesla v zbore"})
-        self.assertIn("opt-in PER APP", ctx)
+        self.assertIn("opt-in per app", ctx)
 
     def test_unrelated_command_does_not_inject(self):
         ctx = self._hook({"session_id": "s1370d", "tool_name": "Bash",
                           "tool_input": {"command": "python3 -m pytest tests/test_publish.py"}})
-        self.assertNotIn("opt-in PER APP", ctx)
+        self.assertNotIn("opt-in per app", ctx)
 
 
 if __name__ == "__main__":

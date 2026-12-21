@@ -41,5 +41,5 @@ Many sessions on a shared box run byte-identical loops (`sleep 60`, `gh run view
 
 Two kinds, the same two as in `watchdog/decide.py` (`is_usage_cap` and `is_account_dispatch_block`):
 
-- **Session limit** (`… session limit · resets HH:MM`): the printed time is only a hint, and it can open earlier. Your own working turn shows that there is capacity now. Resume or re-dispatch the worker at once. If that call gets a 429 too, try again every 10 to 15 minutes, not in a tight loop, and do all work that needs no new agent meanwhile.
+- **Session limit** (`… session limit · resets HH:MM`): the printed time is only a hint, and the limit often lifts earlier. Your own working turn shows that there is capacity now. Resume or re-dispatch the worker at once. If that call gets a 429 too, try again every 10 to 15 minutes, not in a tight loop, and do all work that needs no new agent meanwhile.
 - **Monthly spend cap** (`… monthly spend limit · raise it at claude.ai/settings/usage`): only the owner can raise it. Stop dispatching, send one `❓`, probe every 10 to 15 minutes and continue as soon as a call works.

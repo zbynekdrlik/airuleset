@@ -166,25 +166,16 @@ class TestViewImageUrlsSkillSection(_Teeth, TestCase):
         self.text = read(SKILL_IMG)
 
     def test_section_header_present(self):
-        self.assertIn(
-            "#### System / client-message attachments (Odoo ir.attachment, mail attachments)",
-            self.text,
-        )
+        self.assertIn("#### An attachment on a client message", self.text)
 
     def test_primary_source_equal_to_text(self):
-        self._teeth("PRIMARY source, equal to the text", "never optional")
+        self._teeth("as much a part of the message as its text",
+                    "before you interpret the text", "attachment_ids")
 
-    def test_incident_citation(self):
-        self._teeth("mail.message` 1742799", "ir.attachment` 13204", "#709")
 
     def test_recipe_pointer(self):
-        self._teeth("full XML-RPC recipe", "odoo-client-messaging", "read-with-attachments.md")
+        self._teeth("full recipe", "odoo-client-messaging", "read-with-attachments.md")
 
-    def test_anti_pattern_present(self):
-        self._teeth('"spracoval som správu"', "attachment_ids", "banned")
-
-    def test_applies_to_all_rewordings(self):
-        self.assertIn("Applies to all rewordings and semantic equivalents", self.text)
 
     def test_description_mentions_attachments(self):
         front = self.text.split("---", 2)[1]

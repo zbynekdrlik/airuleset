@@ -1,14 +1,7 @@
-"""Locks the "2nd wave" ruleset trim (#37, 2026-07-25): situational always-on
-modules moved VERBATIM to on-demand skills, per the user's hard "TVRDÁ
-PODMIENKA" directive on the issue — MOVE, never DELETE. Every converted
-module keeps a short stub at its old path (so cross-references and the
-universal.profile @import never break) and the FULL original text lands,
-byte-for-byte, in a new hidden (user-invocable: false) skill.
-
-Candidates that were test-locked heavily enough that on-demand loading would
-weaken enforcement (claude-code-tooling, ci-monitoring, salvage-before-
-discarding-work, durable-decisions-to-tickets) were deliberately left inline
-— see the #37 completion report for the per-candidate rationale.
+"""Situational rules live in on-demand skills; the module at the old path is a
+short stub that points at its skill (#37). The skill text is free to change
+(#1505): these tests lock that the skill exists, is managed, is hidden from the
+slash menu, and that the stub still leads to it.
 """
 
 from pathlib import Path
@@ -25,100 +18,17 @@ def read(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
-# skill name -> (old module stub path, [anchor phrases that must appear
-# VERBATIM in the new skill, taken from the start/middle/end of the original
-# file so the test proves nothing was summarized away])
+# skill name -> module stub that points at it
 NEW_SKILLS = {
-    # (subagent-type-discipline removed #991 — native subagent_type validation
-    # replaces it; the module + skill are deleted.)
-    "verify-issue-still-valid": (
-        "modules/quality/verify-issue-still-valid.md",
-        [
-            "**Tickets rot.**",
-            "read-only **`ticket-validator`** subagent, and its verdict "
-            "gates the work",
-            "The intent: every ticket is re-validated against reality "
-            "before a single line is written",
-        ],
-    ),
-    "investigate-existing-first": (
-        "modules/quality/investigate-existing-first.md",
-        [
-            "Before recommending custom development, you MUST investigate",
-            "If you catch yourself listing items in a \"custom layer\" "
-            "without having read the existing solution's source for each "
-            "item — STOP.",
-            "The bar is the same: investigate, then propose. Not the other "
-            "way around.",
-        ],
-    ),
-    "post-deploy-verification": (
-        "modules/deploy/post-deploy-verification.md",
-        [
-            "**Verification has THREE mandatory layers — liveness, version "
-            "match, AND functional.**",
-            # #1137: Výstup moved into the report's ONE `✅ Overené:` line
-            "token of the completion report's `✅ Overené:` line MUST "
-            "include the version read from the DOM",
-            "Curl proves the server is running. Playwright proves the "
-            "feature works.",
-        ],
-    ),
-    "regression-test-first": (
-        "modules/quality/regression-test-first.md",
-        [
-            "**Every user-reported bug is proof that a test was missing.**",
-            "RED-before-GREEN, in commit order, in the same PR, every time.",
-            "Applies to all rewordings and semantic equivalents of the "
-            "patterns above.",
-        ],
-    ),
-    "ci-push-discipline": (
-        "modules/core/ci-push-discipline.md",
-        [
-            "**Every push triggers a 15-20 min CI run. Wasted runs cost "
-            "time.**",
-            "**Do NOT assume a concurrency group exists.**",
-            "The rule: sync base → one push → one logical CI cycle → "
-            "cancel superseded runs → monitor to completion.",
-        ],
-    ),
-    "comprehensive-logging": (
-        "modules/quality/comprehensive-logging.md",
-        [
-            "These projects are MVPs and bug-prone.",
-            "When in doubt: **DB row**. Disk is cheap. Investigation time "
-            "is not.",
-            "Write logs as if that's the only tool you'll have.",
-        ],
-    ),
-    "verify-launched-work-liveness": (
-        "modules/quality/verify-launched-work-liveness.md",
-        [
-            "**Anything long-running you LAUNCH",
-            "compaction",
-            "Every wait has an expected duration.",
-            "The intent: every long thing you launch is polled for real "
-            "liveness on a bounded cadence",
-        ],
-    ),
-    "pr-merge-policy": (
-        "modules/core/pr-merge-policy.md",
-        [
-            "**DEFAULT: when every gate is green, MERGE — do not ask.**",
-            "airuleset.py authority",
-            "UNSTABLE ≠ clean. \"Functionally ready\" ≠ ready.",
-        ],
-    ),
-    "deliver-files-as-urls": (
-        "modules/core/deliver-files-as-urls.md",
-        [
-            "receive-files-via-upload-url",
-            "python3 ~/devel/airuleset/airuleset.py share <path-to-file>",
-            "The intent: every file the user needs lands in their hands as "
-            "one clickable public link",
-        ],
-    ),
+    "verify-issue-still-valid": "modules/quality/verify-issue-still-valid.md",
+    "investigate-existing-first": "modules/quality/investigate-existing-first.md",
+    "post-deploy-verification": "modules/deploy/post-deploy-verification.md",
+    "regression-test-first": "modules/quality/regression-test-first.md",
+    "ci-push-discipline": "modules/core/ci-push-discipline.md",
+    "comprehensive-logging": "modules/quality/comprehensive-logging.md",
+    "verify-launched-work-liveness": "modules/quality/verify-launched-work-liveness.md",
+    "pr-merge-policy": "modules/core/pr-merge-policy.md",
+    "deliver-files-as-urls": "modules/core/deliver-files-as-urls.md",
 }
 
 
@@ -135,16 +45,9 @@ class TestWave2SkillConversions(TestCase):
             self.assertIn("user-invocable: false", head, name)
             self.assertIn("name: " + name, head, name)
 
-    def test_skill_contains_the_full_original_text_verbatim(self):
-        for name, (stub, anchors) in NEW_SKILLS.items():
-            skill_text = read(f"skills/{name}/SKILL.md")
-            for anchor in anchors:
-                self.assertIn(anchor, skill_text,
-                               f"{name}: missing anchor {anchor!r}")
-
     def test_stub_remains_at_old_path_short_and_points_to_the_skill(self):
         profile = read("profiles/universal.profile")
-        for name, (stub, _anchors) in NEW_SKILLS.items():
+        for name, stub in NEW_SKILLS.items():
             self.assertTrue((ROOT / stub).exists(), stub)
             t = read(stub)
             self.assertIn(name, t, f"{stub} must point to skill {name}")
@@ -156,7 +59,7 @@ class TestWave2SkillConversions(TestCase):
     def test_stub_never_shorter_than_a_bare_pointer_would_allow_content_loss(self):
         # Sanity: a stub must not be EMPTY / a single line with nothing else —
         # it should carry at minimum the heading + pointer paragraph.
-        for name, (stub, _anchors) in NEW_SKILLS.items():
+        for name, stub in NEW_SKILLS.items():
             t = read(stub)
             self.assertGreater(len(t.strip()), 80, stub)
 
@@ -195,19 +98,15 @@ class TestMilestoneNotificationsPartialSplit(TestCase):
         head = read(self.SKILL)[:700]
         self.assertIn("user-invocable: false", head)
 
-    def test_moved_sections_present_verbatim_in_skill(self):
+    def test_mechanism_sections_present_in_skill(self):
         s = read(self.SKILL)
         for anchor in [
-            # #546: the api-error PING was retired; the skill now documents the
-            # suppression mechanism instead of the old sanctioned-ping wording.
-            "These automated alert classes are owner-suppressed at "
-            "`notify.send()` and no longer ping the device.",
-            "Each project runs in a tmux session grouped `zbynek` or "
-            "`marek`.",
-            "**Parallel mirror recipients (`DISCORD_MIRROR_<OWNER>`).**",
-            "header **🎫 #N** (number only — the technical title is "
-            "dropped)",
-            "**Deduped on repo-name#issue**",
+            "`SUPPRESSED_ALERT_PREFIXES`",
+            "`notify.OWNER_PING_ALLOW`",
+            "`DISCORD_NOTIFICATION_CHANNEL_<OWNER>_Q`",
+            "`DISCORD_MIRROR_<OWNER>=<other>`",
+            "header `🎫 #N` (no technical title)",
+            "deduplicated on repo name and issue number",
         ]:
             self.assertIn(anchor, s, f"missing anchor {anchor!r}")
 
@@ -223,7 +122,7 @@ class TestMilestoneNotificationsPartialSplit(TestCase):
         deep = read("skills/milestone-notifications-deep/DEEP.md")
         self.assertIn("Mobile-App Model", t)
         self.assertIn(
-            "do NOT call the discord `reply` tool or `PushNotification`",
+            "do not call the discord `reply` tool or `PushNotification`",
             deep)
         self.assertIn("⏳", t)
         self.assertIn("FULL completion", t)

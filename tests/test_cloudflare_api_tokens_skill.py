@@ -54,17 +54,17 @@ class TestLoadBearingIncidentKnowledge(TestCase):
         self.assertIn("/user/tokens/verify", t)
         # the load-bearing insight: it 401s on a VALID zone-scoped token
         self.assertIn("401", t)
-        self.assertIn("for a perfectly VALID", t)
+        self.assertIn("for a valid zone-scoped token", t)
 
     def test_never_validate_by_length(self):
-        self.assertIn("Never validate by length", read(SKILL))
+        self.assertIn("**Length and prefix are not a verdict**", read(SKILL))
 
     def test_which_token_for_which_job(self):
         t = read(SKILL)
         self.assertIn("Zone → DNS → Edit", t)
         self.assertIn("User → API Tokens → Edit", t)
         # the trap: that permission is under the USER group, not Account
-        self.assertIn("under the **User** group", t)
+        self.assertIn("in the **User** group", t)
 
     def test_naming_convention(self):
         self.assertIn("<project>-<purpose> · claude", read(SKILL))
@@ -100,7 +100,7 @@ class TestCredentialTaxonomy480(TestCase):
     def test_taxonomy_table_covers_all_four_artifacts(self):
         t = read(SKILL)
         self.assertIn("cfat_", t)            # account-owned token prefix
-        self.assertIn("account-owned", t)
+        self.assertIn("Account-owned", t)
         self.assertIn("X-Auth-Email", t)     # Global API Key auth (NEVER Bearer)
         self.assertIn("X-Auth-Key", t)
         self.assertIn("Origin CA key", t)
@@ -109,14 +109,14 @@ class TestCredentialTaxonomy480(TestCase):
         self.assertIn("~53", t)              # account-owned cfat_ length
         self.assertIn("~40", t)              # legacy user token length
         self.assertIn("37 hex", t)           # Global API Key length
-        self.assertIn("NEVER `Bearer`", t)   # Global API Key must NEVER use Bearer
+        self.assertIn("not `Bearer`", t)     # Global API Key must NEVER use Bearer
 
     def test_verify_endpoint_lies_for_account_tokens_by_design(self):
         # the core #480 trap: /user/tokens/verify returns `Invalid API Token`
         # for a VALID account-owned token, BY DESIGN.
         t = read(SKILL)
         self.assertIn("Invalid API Token", t)
-        self.assertIn("BY DESIGN", t)
+        self.assertIn("because it needs user-level rights", t)
         self.assertIn("/accounts/{account_id}/tokens/verify", t)
 
     def test_capability_probe_is_the_correct_check(self):
@@ -127,8 +127,7 @@ class TestCredentialTaxonomy480(TestCase):
 
     def test_never_reject_on_shape_never_escalate_to_global_key(self):
         t = read(SKILL)
-        self.assertIn("never REJECT on shape", t)
-        self.assertIn("Never escalate to a Global API Key", t)
+        self.assertIn("**Don't ask for the Global API Key**", t)
 
     def test_trim_whitespace_before_use(self):
         self.assertIn("tr -d '[:space:]'", read(SKILL))

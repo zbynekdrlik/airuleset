@@ -96,38 +96,32 @@ class TestBatchSkillGate(TestCase):
 
     def setUp(self):
         self.t = _read(self.SKILL)
-        self.gate = _window(self.t, "#### Bundling gate", "**Cumulative ceiling")
-        self.model = _window(self.t, "#### The model", "#### Bundling gate")
+        self.gate = _window(self.t, "#### When to bundle", "#### Working through it")
+        self.phases = _window(self.t, "#### One feature is one PR", "Two exceptions")
 
     def test_related_means_same_area(self):
-        self.assertIn("Related = the same AREA", self.model)
-        self.assertIn("a generic type label like `bug` is not an area", self.model)
-        self.assertIn("an unrelated small issue is not a bundle partner", self.model)
+        self.assertIn("Related means the same area", self.gate)
+        self.assertIn("a generic type label like `bug` is not an area", self.gate)
+        self.assertIn("An unrelated small ticket is not a bundle partner", self.gate)
 
-    def test_dependent_phases_replace_independence(self):
-        self.assertIn("No issue waits on a design decision still open with the owner",
+    def test_only_an_open_owner_decision_blocks_a_member(self):
+        self.assertIn("does not wait for a decision that is still open with the owner",
                       self.gate)
-        self.assertIn("dependent PHASES of one feature / ticket family may share the PR",
-                      self.gate)
-        self.assertIn("never one PR per phase", self.gate)
-        self.assertIn("over the ceilings that ticket gets its OWN single PR", self.gate)
-        self.assertIn("only the rare Acceptable splits below may separate them", self.gate)
-
-    def test_ceiling_split_is_at_a_ticket_boundary(self):
-        ceiling = _window(self.t, "**Cumulative ceiling", "\n")
-        self.assertIn("splits into two PRs at a ticket boundary (one ticket's phases never split)",
-                      ceiling)
-        self.assertNotIn("Issues are independent", self.t)
         self.assertIsNone(re.search(r"\bindependent\b", self.gate))
 
-    def test_split_order_is_the_agents_call(self):
-        split = _window(self.t, "If ANY selected issue fails the gate", "\n")
-        self.assertIn("(agent's choice)", split)
-        self.assertNotIn("AskUserQuestion", split)
+    def test_phases_of_one_ticket_ship_in_one_pr(self):
+        self.assertIn("the planned phases of one ticket", self.phases)
+        self.assertIn("over the size limits the ticket gets its own single PR, still one",
+                      self.phases)
+
+    def test_split_is_at_a_ticket_boundary(self):
+        self.assertIn("split into two PRs at a ticket boundary", self.gate)
+        self.assertIn("gets its own PR, before or after the bundle", self.gate)
 
     def test_ceilings_are_kept(self):
-        for kept in ("≤ 300 LoC", "No DB schema change", "No public API breaking change",
-                     "No security boundary modification", "No cross-cutting refactor"):
+        for kept in ("≤ 300 LoC", "≤ 600 LoC", "≤ 4 issues", "no DB schema change",
+                     "no breaking change of a public API", "no change of a security boundary",
+                     "no cross-cutting refactor"):
             self.assertIn(kept, self.gate, kept)
 
 

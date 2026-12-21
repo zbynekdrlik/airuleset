@@ -99,7 +99,7 @@ class TestReceiveFilesRetieringAnchors(unittest.TestCase):
 
     def test_companion_has_vault_persistence(self):
         t = _read("skills/receive-files-credentials/DEEP.md")
-        self.assertIn("DELIVERY CHANNEL", t)
+        self.assertIn("The vault is a delivery channel, not a store", t)
         self.assertIn("~/.secrets/", t)
 
     def test_companion_has_secret_show(self):

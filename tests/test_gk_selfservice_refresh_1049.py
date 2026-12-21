@@ -338,8 +338,8 @@ class DoctrineLock(TestCase):
         deep = (REPO_ROOT / "skills" / "autonomous-verification-deep"
                 / "DEEP.md").read_text(encoding="utf-8")
         self.assertIn(
-            "A copy older than the event is a reason to REFRESH, never a reason "
-            "to escalate.", deep)
+            "If your copy is older than the event you are looking at, refresh it.",
+            deep)
 
     def test_always_on_module_untouched_for_byte_headroom(self):
         # the doctrine must NOT be in the always-on module (2 B headroom).

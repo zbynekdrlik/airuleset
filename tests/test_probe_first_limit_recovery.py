@@ -60,63 +60,47 @@ class TestSkillProbeFirstSection(unittest.TestCase):
 
     def test_section_header_present(self):
         self.assertTrue(
-            "A LIMIT-death is NOT a reason to idle-park" in self.text,
+            "#### After a usage limit (429)" in self.text,
             "the probe-first recovery section header must exist in the skill")
 
     def test_own_working_turn_is_proof_of_capacity(self):
-        w = _window(self.text, "A LIMIT-death is NOT a reason to idle-park")
+        w = _window(self.text, "#### After a usage limit (429)")
         self.assertTrue(
-            "own working turn is direct proof capacity exists RIGHT NOW" in w,
+            "Your own working turn shows that there is capacity now" in w,
             "the core insight — your own working turn proves capacity now — "
             "must be stated (#520)")
 
     def test_printed_reset_is_a_hint_not_a_wall(self):
-        w = _window(self.text, "A LIMIT-death is NOT a reason to idle-park")
-        self.assertTrue("printed reset time is a HINT" in w,
+        w = _window(self.text, "#### After a usage limit (429)")
+        self.assertTrue("the printed time is only a hint" in w,
                         "the printed reset must be framed as a hint, not a wall")
 
     def test_bounded_periodic_reprobe_not_a_hammer(self):
         # The governing constraint reconcile: bounded ~10-15 min re-probe, never
         # a tight continue-hammer (the job-6 frozen rationale).
-        w = _window(self.text, "If the probe ITSELF returns 429", span=700)
-        self.assertTrue("bounded PERIODIC re-probes" in w,
-                        "must mandate a bounded periodic re-probe")
-        self.assertTrue("min cadence" in w and "10" in w and "15" in w,
-                        "must name the ~10-15 min cadence")
-        self.assertTrue("continue`-hammer" in w,
+        w = _window(self.text, "If that call gets a 429 too", span=300)
+        self.assertTrue("every 10 to 15 minutes" in w,
+                        "must name the 10-15 min cadence")
+        self.assertTrue("not in a tight loop" in w,
                         "must forbid a tight continue-hammer (the frozen "
                         "rationale reconcile)")
 
-    def test_wont_work_until_reset_is_banned(self):
-        w = _window(self.text, "BANNED: declaring", span=500)
-        self.assertTrue("won't work until the reset" in w
-                        or "robiť nebudem" in w,
-                        "declaring 'won't work until the reset' must be banned")
-        self.assertTrue("staying parked AFTER the limit has released" in w,
-                        "the worst form — parked after release — must be banned")
 
     def test_two_classes_distinguished(self):
         # Session limit vs monthly spend cap, handled differently.
-        idx = self.text.index("Two limit CLASSES")
-        w = _norm(self.text[idx:idx + 1600])
+        w = _window(self.text, "#### After a usage limit (429)")
         self.assertTrue("Session limit" in w, "session-limit class named")
         self.assertTrue("Monthly spend cap" in w, "monthly-spend class named")
         self.assertTrue("raise it at claude.ai/settings/usage" in w,
                         "the monthly-spend banner (no reset clock) named")
-        self.assertTrue("STOP dispatching" in w and "ONE" in w,
+        self.assertTrue("Stop dispatching, send one `❓`" in w,
                         "monthly-spend behaviour: stop dispatch + one owner ping")
 
     def test_reconciles_with_watchdog_classifiers_not_a_parallel_one(self):
-        w = _window(self.text, "Two limit CLASSES", span=900)
+        w = _window(self.text, "#### After a usage limit (429)", span=900)
         self.assertTrue("is_usage_cap" in w and "is_account_dispatch_block" in w,
                         "the skill must point at the watchdog's existing "
                         "classifiers, never a parallel classification")
-
-    def test_anti_patterns_cover_the_idle_park(self):
-        w = _window(self.text, "Reading a 429 limit banner", span=500)
-        self.assertTrue("idle-park" in w and "#520" in w,
-                        "the anti-pattern list must forbid idle-parking a "
-                        "limit-death on the printed clock")
 
 
 class TestModuleStubPointer(unittest.TestCase):
