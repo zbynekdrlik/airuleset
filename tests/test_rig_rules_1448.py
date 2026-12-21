@@ -260,7 +260,6 @@ class TestRegistryAndRule(unittest.TestCase):
     RIG = {"camera-box", "presenter", "dcontroller", "dstack", "dasio", "dsync", "vstack",
            "obs", "fohmixer", "iemmixer", "reaperiem", "songplayer", "restreamer", "shading",
            "intercom", "wall-bridge", "wall-songs", "companion-updater",
-           "rig",   # #1411: the rig orchestration project (owner 8.12.2026)
            "tally",   # #1482: the camera tally lamps + the strih service (owner 14.12.2026)
            "autofocus",   # #1495: camera autofocus (owner 18.12.2026)
            "dfb"}   # #1496: live PA feedback removal (owner 18.12.2026)

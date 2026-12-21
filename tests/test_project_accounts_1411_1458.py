@@ -1,5 +1,7 @@
 """#1411 + #1458 (owner ROZHODNUTÉ 8.12.2026): two brand-new projects get their own
-project accounts on dev1, declared PENDING before their root bootstrap (#1267):
+project accounts on dev1, declared PENDING before their root bootstrap (#1267).
+`rig` was retired 21.12.2026 (the rig went to dcontroller, see
+`test_rig_retired_1411.py`); only `blinderkitten` stays declared here:
 
   * `rig` -- SNV + PP rig orchestration split out of camera-box (an AV rig
     project, so its registry row carries `domain: av-rig`, #1448);
@@ -33,7 +35,7 @@ import cli_webterm as w
 import cli_webterm_profiles as profiles
 
 ROOT = Path(__file__).resolve().parent.parent
-ACCTS = {"rig": 8926, "blinderkitten": 8927}
+ACCTS = {"blinderkitten": 8927}
 INFRA_TOPIC = ("airuleset infra: accounts, permissions, peer links, tooling. Ask or "
                "report here; airuleset decides and a ticket alone wakes no session")
 
@@ -120,8 +122,6 @@ class TestNewProjectAccountsPending(unittest.TestCase):
                         "branch_model": "2-branch", "default_branch": "main",
                         "work_branch": "dev", "overrides": [], "onboarded": None,
                         "account": acct, "stack": "house"}
-                if acct == "rig":
-                    want["domain"] = "av-rig"   # #1448: an AV rig project
                 self.assertEqual(row, want)
                 self.assertFalse(cli_accounts.is_legacy_account(acct))
                 self.assertNotIn(acct, [r["name"] for r in cli_accounts.legacy_inventory(reg)])
