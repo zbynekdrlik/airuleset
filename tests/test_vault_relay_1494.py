@@ -121,8 +121,13 @@ class Relay(unittest.TestCase):
         sys.stdout.flush()
         sys.stderr.flush()
         saved = os.dup(1), os.dup(2)
+        streams = sys.stdout, sys.stderr
         os.dup2(out_f.fileno(), 1)
         os.dup2(err_f.fileno(), 2)
+        # pytest swaps sys.stdout for its own object, so the Python level is
+        # pointed at the same files as fd 1/2.
+        sys.stdout = open(1, "w", closefd=False)
+        sys.stderr = open(2, "w", closefd=False)
         try:
             try:
                 rc = cli_vault.cmd_secret(_ns(cmd, **kw))
@@ -131,6 +136,7 @@ class Relay(unittest.TestCase):
             sys.stdout.flush()
             sys.stderr.flush()
         finally:
+            sys.stdout, sys.stderr = streams
             os.dup2(saved[0], 1)
             os.dup2(saved[1], 2)
             os.close(saved[0])
