@@ -466,13 +466,13 @@ SERVICE_ACCOUNTS = {
         "project_dir": "devel/remoteos-mcp", "tmux_session": "remoteos-mcp",
         "webterm_sessions": {h: {"preferred": "remoteos-mcp", "start_dir_chain": ["devel/remoteos-mcp"]} for h in ("zbynek", "marek")},
     },
-    # New private repos, baseline tools, owner tab only: #1411 rig (SNV + PP rig orchestration, out of
-    # camera-box), #1458 blinderkitten, #1482 tally (camera tally lights; arduino-cli only in GitHub CI).
+    # New private repos, baseline tools, owner tab only: #1458 blinderkitten, #1482 tally (camera tally
+    # lights; arduino-cli only in GitHub CI). #1411 rig was retired 21.12.2026 (the rig went to dcontroller).
     **{a: {"host": "dev1", "sudo": False, "repo": "zbynekdrlik/" + a,
            "github_app": True, "repo_secrets": [], "tools": [], "secrets": [],
            "project_dir": "devel/" + a, "tmux_session": a,
            "webterm_sessions": {"zbynek": {"preferred": a, "start_dir_chain": ["devel/" + a]}}}
-       for a in ("rig", "blinderkitten", "tally", "autofocus", "dfb")},   # #1495 autofocus, #1496 dfb (owner 18.12.)
+       for a in ("blinderkitten", "tally", "autofocus", "dfb")},   # #1495 autofocus, #1496 dfb (owner 18.12.)
     # #1488 (owner 16.12.): eft5000, fiscal terminal (GitLab code) out of `newlevel`; issues-only App token.
     "eft5000": {"host": "dev1", "sudo": False, "repo_less": True, "github_app": True, "secrets": ["gitlab_token", "clickup_api_token", "gitlab_api_token", "gitlab_com_token", "gh_gist_token"],
                 "project_dir": "devel/varos/eft5000", "tmux_session": "eft5000",

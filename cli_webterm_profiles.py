@@ -559,7 +559,6 @@ def zbynek_inventory():
         dev1_project_entry("mikrotik-nlm", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1401
         dev1_project_entry("akcie", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1430
         dev1_project_entry("remoteos-mcp", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1431
-        dev1_project_entry("rig", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1411
         dev1_project_entry("blinderkitten", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1458
         dev1_project_entry("tally", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1482 (hidden while pending)
         dev1_project_entry("autofocus", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1495

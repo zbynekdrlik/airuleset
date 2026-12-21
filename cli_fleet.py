@@ -532,7 +532,6 @@ REMOTE_HOSTS += [
         ("mikrotik-nlm", "dev1", "100.104.8.125", False),  # #1401, live 27.11.
         ("akcie", "dev1", "100.104.8.125", False),  # #1430, live 4.12.
         ("remoteos-mcp", "dev1", "100.104.8.125", False),  # #1431, live 5.12.
-        ("rig", "dev1", "100.104.8.125", False),  # #1411, live 8.12.
         ("blinderkitten", "dev1", "100.104.8.125", False),  # #1458, live 8.12.
         ("tally", "dev1", "100.104.8.125", False),  # #1482, live 14.12.
         ("autofocus", "dev1", "100.104.8.125", False),  # #1495, live 18.12.
@@ -1018,7 +1017,7 @@ AUTHORITY_BY_USER = {
 FULL_AUTHORITY_USERS = frozenset(
     {"newlevel", "gatekeeper", "admin", "stepan", "airuleset", "claudy",
      "fohmixer", "varos", "wall-bridge", "songplayer",
-     "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "pz-server", "sn-patrik", "sn-david", "akcie", "remoteos-mcp", "rig", "blinderkitten", "tally", "eft5000", "autofocus", "dfb"})
+     "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "pz-server", "sn-patrik", "sn-david", "akcie", "remoteos-mcp", "blinderkitten", "tally", "eft5000", "autofocus", "dfb"})
 
 
 # Webterm OBSERVER accounts (airuleset#867). An account that exists ONLY to run a
