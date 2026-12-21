@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 The goal is that every open issue this box is obliged to action ends up merged, deployed, verified and closed, without the user supervising. He makes the decisions only he can make; everything else runs without him. A backlog full of tickets that need input is still workable: work them, and ask when a ticket reaches the point where it needs his answer.
 
-How you get there is your judgement: inline or through subagents, how many at once, worktrees or not. The one encouragement: put related tickets into one branch, one PR and one CI cycle when their focus allows, because CI here is long.
+How you get there is your judgement: inline or through subagents, how many at once, worktrees or not. One encouragement: related tickets go into one branch, one PR and one CI cycle when their focus allows, because CI here is long.
 
 **Usage** — `/autopilot [status] [manual] [dialog]`
 
@@ -87,7 +87,7 @@ Only the user can type `/goal`, so print the line that matches the authority pro
 python3 ~/devel/airuleset/airuleset.py goal-arm --self
 ```
 
-It records the request for this session and tries to deliver it at once; if the pane is busy, the watchdog delivers it at the next quiet moment. The loop is armed only when `Goal set:` appears in the transcript or `◎ /goal` in the footer. A printed line proves nothing, so do not claim more. A goal exists only because the owner typed `/autopilot` in that session; nothing re-arms it after a reboot.
+It records the request for this session and delivers it at once, or through the watchdog as soon as the pane is quiet. The loop is armed only when `Goal set:` appears in the transcript or `◎ /goal` in the footer; do not claim more than that. A goal exists only because the owner typed `/autopilot` in that session, and nothing re-arms it after a reboot.
 
 In a declared role window print none of the blocks below; the window has its own variant (`references/role-windows.md`).
 
@@ -135,8 +135,8 @@ Only where `~/.claude/airuleset-model-backend.json` exists. The implementer is a
 > DUAL dispatch (model-backend marker present) — dispatch each unit to the IMPLEMENTER window, NEVER an in-session Agent(autopilot-worker): ListAgents → SendMessage(to the impl session) the SAME per-ticket prompt; the wait = the implementer's return message OR a ticket poll for LANE-RETURN (the Approach-3 fallback); everything after the return (main review, integrate, run-card) is UNCHANGED; no impl session → journal `dual: implementer session missing — dispatch left on the ticket` and continue other work — NEVER fall back to an in-session Opus autopilot-worker on a dual box (that breaks the pilot's per-alias measurement).
 
 1. **Choose the unit.**
-   - **Wait debt first.** Before starting a new unit, read the `# W-summary:` line of `--ops-wait`. If it says `OVER-THRESHOLD` (more than 8 members) or its `oldest=` member has clearly been parked too long, go through the members first: close the ones whose event or confirmation has landed, unpark the ones that can move, and push the rest with a cited blocker. If the bucket cannot be reduced, propose a consolidation to the owner before he finds the number in the footer.
-   - **Seed.** The oldest open `prio:bounce` ticket goes first; it means a reviewer returned the ticket to the stream that owns it. Get it with `core-quals --list --extra "label:prio:bounce"` (reduced: `slice-quals`), not a raw query, because the action column decides whether you implement it. Without a bounce, take a priority label first, then the oldest. A running unit is never preempted. A bounce tagged `round3!` in `slice-quals --bounces` has failed three times: collect all earlier reviewer findings and rework the DESIGN before anyone writes code again.
+   - **Wait debt first.** Before starting a new unit, read the `# W-summary:` line of `--ops-wait`. If it says `OVER-THRESHOLD` (more than 8 members) or its `oldest=` member has clearly been parked too long, go through the members first: close those whose event or confirmation has landed, unpark those that can move, push the rest with a cited blocker. If that does not reduce the bucket, propose a consolidation to the owner.
+   - **Seed.** The oldest open `prio:bounce` ticket goes first; it means a reviewer returned the ticket to the stream that owns it. Get it with `core-quals --list --extra "label:prio:bounce"` (reduced: `slice-quals`), not a raw query, because the action column decides whether you implement it. Without a bounce, take a priority label first, then the oldest. A running unit is never preempted. A bounce that `slice-quals --bounces` tags `round3!` is in its third round or later: collect all earlier reviewer findings and rework the DESIGN before anyone writes code again.
    - **Grow by area.** Add open tickets from the seed's own area (the same `.claude/rules` area, module or files; a type label like `bug` is not an area) as long as each is at most about 300 LoC, the unit at most about 600 LoC and 4 issues, and none of them brings a schema migration, a public API break, a security-boundary change, a cross-cutting refactor or a design decision still open with the owner. Dependent phases of one feature belong in one unit as sequential commits, never one PR per phase (barring a live-DB backfill split). A ticket that breaks a limit ships alone, still as one PR. A small seed ships alone only when no open ticket of its area fits; do not fill up with unrelated ones.
 
 1b. **Validate every member** before work starts: dispatch the read-only `ticket-validator` (`Validate issue #<N> in <repo>`), in parallel for independent tickets. If a validator dies, go on without its verdict; the worker validates again anyway. Per member:
@@ -227,7 +227,7 @@ The gatekeeper or the watchdog may inject a one-line prompt that names a fresh `
 
 A finished merge is not a stop, and neither is an unanswered question while other tickets are workable.
 
-**Asking the owner.** Ask the moment a ticket needs him, day or night, in the block form of `user-questions-slovak.md`: self-contained, one decision, a `❓` text block and not an `AskUserQuestion` dialog, which continues by itself after a minute.
+**Asking the owner.** Ask the moment a ticket needs him, day or night: a self-contained `❓` text block with one decision (`user-questions-slovak.md`), not an `AskUserQuestion` dialog, which continues by itself after a minute.
 
 - **Other work exists: ask and continue.** `❓ ASKED: <question>`, the question as a comment on the ticket with the label `needs-answer`, and `⏳ WORKING: <what continues>` as the last line. Ask it once; the footer's `U` carries it from then on. If the ticket turns on his taste, give him about ten minutes before you go on with it. Resume it from its branch and comments when he answers.
 - **Nothing else is workable: block** with `❓ NEEDS YOU: <question>` as the last line. While the footer's `I` is above 0, `gates.loopquestion` refuses that form; if every remaining row only waits on a dependency, a line `Dispatchable: 0 — <why>` lets it through. Poked again with nothing new, repeat only that one line, byte for byte. After his answer, resolve the ticket and print the `/goal` line again if issues remain.
