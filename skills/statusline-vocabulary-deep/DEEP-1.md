@@ -16,6 +16,8 @@ One classifier (`cli_ticket_state.classify`, behind `_partition_workable`) puts 
 4. `P`: a linked PR is in CI. `M`: merged and not on main yet, or on main and not on PROD yet.
 5. `gk` on a sub-dev box: handed over. Everything else is `I`.
 
+Tickets labelled `autopilot-skip` (shown as `skip N`) or `ops-channel` (a permanent operations ticket, shown nowhere) are in no bucket.
+
 `--count` is `I` plus `C`; it does not include `P`, `U` or `W`. When `gh` fails, the segment is left out instead of showing a wrong number.
 
 #### `I`
@@ -39,3 +41,15 @@ One classifier (`cli_ticket_state.classify`, behind `_partition_workable`) puts 
 - After the deploy the gatekeeper replaces its labels with `verify-on-copy` and comments the deployed version and the `REFRESH-DEV-BOX-FROM-PROD: <stream>` to run. That is the stream's `I`: refresh the copy, check the change there and post `Verified-on-copy: refresh <id> at <ISO-UTC> — <what was checked>`. Only then can the ticket close or go to acceptance. After 24 hours without that comment the Stop hook blocks the session's turn.
 - Exception: on odoo-erp the stream that delivered the ticket closes it itself after its own check (`pr-merge-policy`).
 - `python3 ~/devel/airuleset/airuleset.py labels --ensure` creates these labels in a repo.
+
+#### Segments about the box
+
+Each reads a local file that the watchdog writes and is left out when that file is old. A red segment needs an action, the others inform.
+
+- `disk NN%`: the disk is at 95 % or more, or the disk guard could free nothing twice in a row. Below that the guard works by itself (`~/.claude/disk-guard/status.json`).
+- `quota NN%`: this account is at 90 % of its disk quota or more and has less than 1 GiB left.
+- `auth!`: a session's login is dead; it has to log in again. `stuck! <project>`: the watchdog cannot resume a session that stopped on an API error. `rel Nh`: the last production deploy is 3 hours old or more.
+- `shrink NM`: this transcript has at least 100 MiB. Exit, run `airuleset.py session-shrink --over 100 --apply`, start again with `claude -c`.
+- `nudges <profile>` with `+N` or `-N`: the declared set of automatic nudges and how many kinds differ from it now (`airuleset.py nudges status`). `recovery on`: resuming a stopped session and re-arming its goal always work.
+- `no-repo`: this directory is not a repository.
+- On a narrow terminal the account e-mail is dropped first.
