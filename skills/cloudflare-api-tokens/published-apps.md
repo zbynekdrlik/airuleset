@@ -19,4 +19,6 @@ Reference: fohmixer#17 and #26, also iemmixer. The aim is that nobody has to kee
 python3 airuleset.py publish-app <host>.newlevel.media --tunnel <uuid> --origin https://127.0.0.1:443 [--venue-bypass] [--apply]
 ```
 
+**Who may log in:** the owner's own addresses, plus the extra people of that host in the controller's private `~/.config/airuleset/access-people.json`. Edit the file, then `publish-app --sync-people` (plan) and `--sync-people --apply`. No address goes into git or a ticket.
+
 **A project asks airuleset** (`gh issue create -R zbynekdrlik/airuleset` or a peer message) for the tunnel and Access, the token and the router entry. It does not build the Cloudflare side itself and does not ask the owner how; airuleset asks them only to confirm that app.

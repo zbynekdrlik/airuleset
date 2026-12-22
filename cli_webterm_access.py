@@ -202,12 +202,12 @@ class AccessClient:
             with urllib.request.urlopen(req, timeout=30) as r:
                 return r.status, json.load(r)
         except urllib.error.HTTPError as e:
+            raw = e.read()                    # once: a parse attempt consumes it
             try:
-                return e.code, json.load(e)
-            except Exception:
-                return e.code, {"success": False,
-                                "errors": [{"message":
-                                            e.read().decode("utf-8", "replace")[:300]}]}
+                return e.code, json.loads(raw)
+            except ValueError:
+                return e.code, {"success": False, "errors": [
+                    {"message": _cut(raw.decode("utf-8", "replace"), 300)}]}
 
     def _call(self, method, path, body=None):
         self.calls.append((method, path))
@@ -312,11 +312,19 @@ def _ok(status, body):
     return status in (200, 201) and bool(body.get("success"))
 
 
+def _cut(text, limit):
+    """`text` cut to `limit` chars at a whitespace boundary: no token (an address,
+    a key) is kept as a fragment a later redaction misses (issue 1442)."""
+    text = str(text)
+    return text if len(text) <= limit else " ".join(text[:limit + 1].split()[:-1])
+
+
 def _first_err(body):
     errs = (body or {}).get("errors") or []
     if errs and isinstance(errs, list):
-        return errs[0].get("message", str(errs[0]))
-    return str(body)[:200]
+        first = errs[0]
+        return first.get("message", str(first)) if isinstance(first, dict) else str(first)
+    return _cut(body, 200)
 
 
 def _load_token(path=WEBTERM_ACCESS_TOKEN_FILE):
