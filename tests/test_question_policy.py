@@ -122,7 +122,9 @@ class TestQuestionPolicy(TestCase):
         # wait + phone ping), NOT a 60-second AskUserQuestion dialog (auto-continues).
         # #859 batch 4b: user-questions-slovak stub + SKILL carry the full detail
         uqs = read("modules/core/user-questions-slovak.md") + "\n" + read("skills/user-questions-slovak/SKILL.md")
-        for t in [uqs, read("modules/core/message-status-marker.md")]:
+        self.assertIn("It waits without a limit", uqs)
+        self.assertIn("continues by itself after about 60 seconds", uqs)
+        for t in [read("modules/core/message-status-marker.md")]:
             self.assertIn("60", t)
             self.assertIn("UNLIMITED", t)
             self.assertIn("AskUserQuestion", t)
@@ -200,14 +202,11 @@ class TestUnansweredQuestionReaskedFull(TestCase):
         # #859 batch 4b: stub keeps the enforcement-core; SKILL carries the full detail
         stub = read("modules/core/user-questions-slovak.md")
         skill = read("skills/user-questions-slovak/SKILL.md")
-        t = stub + "\n" + skill
-        self.assertIn("NANOVO", t)
-        self.assertIn("zákaz odvolávok do histórie", t)
-        self.assertIn("VERBATIM, byte-identical", t)
-        self.assertIn("ANY conversation happened in between", t)
-        self.assertIn("pýtal som sa skôr", t)
-        self.assertIn("jediné otvorené rozhodnutie je X", t)
-        self.assertIn("stop-check-question-quality.sh", t)
+        self.assertIn("byte-identical", skill)
+        self.assertIn("After any other conversation: the whole block again",
+                      skill)
+        self.assertIn('A pointer such as "pýtal som sa skôr"', skill)
+        self.assertIn("stop-check-question-quality.sh", skill)
         # stub itself carries re-poke discipline + hook ref
         self.assertIn("NANOVO", stub)
         self.assertIn("stop-check-question-quality.sh", stub)

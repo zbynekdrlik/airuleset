@@ -31,7 +31,6 @@ from _hook_state_cleanup import MODULE_HOOK_HOME, sweep_session_files  # noqa: E
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / "hooks" / "stop-check-prose-violations.sh"
-UQS = ROOT / "modules" / "core" / "user-questions-slovak.md"
 VOCAB = ROOT / "modules" / "core" / "statusline-vocabulary.md"
 # #859 batch 3: the deep U state-machine detail (incl. the #606 step-by-step
 # clause this class locks) moved to this companion.
@@ -212,12 +211,10 @@ class USummaryDoctrine(TestCase):
 
     def test_user_questions_slovak_carries_the_step_by_step_rule(self):
         # #859 batch 4b: deep content in SKILL; stub keeps the enforcement pointer
-        text = UQS.read_text(encoding="utf-8") + "\n" + (ROOT / "skills" / "user-questions-slovak" / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("#606", text)
-        self.assertIn("STATUS query", text)
-        self.assertIn("step-by-step", text)
-        self.assertIn("MACHINE context", text,
-                      "the --waiting table must be named machine context")
+        text = (ROOT / "skills" / "user-questions-slovak" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn('"U N?": go through the waiting questions step by step, '
+                      "each as a full block", text)
+        self.assertIn("the `--waiting` table is only for you", text)
 
     def test_statusline_vocabulary_U_bullet_carries_the_rule(self):
         # #859 batch 3: the U bullet's deep #606 clause moved to companion

@@ -214,7 +214,7 @@ class DoctrineLock(unittest.TestCase):
         # #859 batch 4b: stub + SKILL carry the full detail
         t = self._read("modules/core/user-questions-slovak.md") + "\n" + self._read("skills/user-questions-slovak/SKILL.md")
         self.assertNotIn("SOFT allowance to re-show", t)
-        self.assertIn("emitted ONCE", t)
+        self.assertIn("An `❓ ASKED` question is not repeated", t)
 
 
 if __name__ == "__main__":
