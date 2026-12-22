@@ -27,7 +27,7 @@ class _Core(unittest.TestCase):
     def setUp(self):
         self.out = {"list_dispatchable": "", "ops_wait": "",
                     "explain": "# explain: I=0 M=0 U=0 W=0 gk=0 count=0"}
-        self.refs, self.waits = {}, []
+        self.refs, self.waits, self.refreshed = {}, [], []
 
         def core(args):
             text = self.out[next(k for k in self.out if getattr(args, k, False))]
@@ -43,7 +43,7 @@ class _Core(unittest.TestCase):
                 (airuleset, "_repo_root", lambda: "/r"),
                 (cli_quals_cmd, "cmd_core_quals", core),
                 (sw, "closed_blockers", lambda numbers, root: dict(self.refs)),
-                (sw, "wait_for_change", wait), (sw, "_default_backoff", lambda: 0),
+                (sw, "wait_for_change", wait), (sw, "_refresh_facts", self.refreshed.append), (sw, "_default_backoff", lambda: 0),
                 (sw, "close_owed_rows", mock.Mock(side_effect=AssertionError("a stream's job")))):
             p = mock.patch.object(target, name, value)
             p.start()
@@ -87,6 +87,37 @@ class Waiting(_Core):
         self.assertIn("close it", text)
         self.out["ops_wait"] = W % (7, "ops-wait converge!", "vendor reply")
         self.assertEqual(self._run()[0], 0)
+
+    def test_a_release_that_is_out_adds_to_a_due_push_only(self):
+        """odoo-erp#9632 waits for tonight's window: main had the version since morning and no
+        push cleared `unpark?`, so the waiter refused all day (review)."""
+        self.out["ops_wait"] = W % (7, "ops-wait unpark?", "live on PROD")
+        self.assertEqual(self._run()[0], 0)
+        self.out["ops_wait"] = W % (7, "ops-wait stale! unpark?", "live on PROD")
+        rc, text = self._run()
+        self.assertEqual(rc, 3)
+        self.assertIn("read PROD", text)
+
+    def test_a_pr_in_ci_is_named_and_looked_at_soon(self):
+        """The end of a CI run changes no ticket, so the waiter would sleep six hours (review)."""
+        self.out["explain"] = "8\tP\tits PR is open\tThe fix\n# explain: I=0 M=0 U=0 W=0 gk=0 P=1 count=0"
+        rc, text = self._run()
+        self.assertEqual((rc, self.waits), (0, [(300, 900)]))
+        self.assertIn("#8 The fix", text)
+        self.out["explain"] = "8\tM\tmerged\tThe fix\n# explain: I=0 M=1 U=0 W=0 gk=0 count=0"
+        self.assertEqual((self._run()[0], self.waits[-1]), (0, (300, 3600)))
+
+    def test_facts_are_read_again_before_a_labelled_ticket_refuses(self):
+        """A ticket dated a minute ago was refused with "it waits 11 days" (review)."""
+        row = "5\tI\tops-wait: it waits 11 days\tWebterm\n# explain: I=1 M=0 U=0 W=0 gk=0 count=1"
+        self.out.update(list_dispatchable="5\tWebterm", explain=row)
+
+        def refresh(root):
+            self.refreshed.append(root)
+            self.out.update(list_dispatchable="", explain="# explain: I=0 M=0 U=0 W=1 gk=0 count=0")
+        with mock.patch.object(sw, "_refresh_facts", refresh):
+            self.assertEqual(self._run()[0], 0)
+        self.assertEqual(self.refreshed, ["/r"])
 
     def test_the_refusal_says_why_a_labelled_ticket_is_work_again(self):
         """Without the reason the natural reaction is one more comment (review)."""

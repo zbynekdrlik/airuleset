@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -97,6 +98,13 @@ class QuestionGate(unittest.TestCase):
             self.assertIn("stream-wait", reason)
             self.assertIn("❓ ASKED", reason)
             self.assertNotIn("Dispatchable: 0", reason)
+
+    def test_a_goal_far_back_in_a_long_transcript_is_known_from_the_watchdog(self):
+        """After 40 MB without a marker the scan finds nothing (review)."""
+        mark = {"off": 1, "mark": {"state": "set", "payload": gr.render("full")[6:]}}
+        with mock.patch("watchdog.goal_scan.seed_goal_marker", return_value=(0, None, "unknown-past-cap")), \
+                mock.patch("watchdog.goal_scan.persisted_goal_mark", lambda sid: mark if sid == "sid" else None):
+            self.assertTrue(self._decide("x")[0])
 
     def test_another_goal_or_none_may(self):
         self.assertFalse(self._decide("all tests pass")[0])
