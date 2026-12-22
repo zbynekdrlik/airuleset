@@ -4,6 +4,7 @@ each subagent on its row is a Claude Code mod, linked by install, and the deprec
 import contextlib
 import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -29,7 +30,8 @@ console.log(JSON.stringify({ count: hooks.length, event: hooks[0].event, matcher
 def row(**props):
     r = subprocess.run(["node", "--input-type=module", "-e", HARNESS, (MOD / "hooks" / "register.js").as_uri(),
                         json.dumps({"id": "a1", "label": "Reading files", **props})],
-                       capture_output=True, text=True, timeout=30, check=True)
+                       capture_output=True, text=True, timeout=30, check=True,
+                       env={"PATH": os.environ["PATH"], "HOME": "/nonexistent"})
     return json.loads(r.stdout)
 
 
