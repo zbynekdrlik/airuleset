@@ -559,7 +559,7 @@
     "tests/test_subagent_bg_work.py": 958,
     "tests/test_subagent_statusline.py": 254,
     "tests/test_subagent_stop_check_design.py": 327,
-    "tests/test_subagent_stop_check_lane_return_844.py": 158,
+    "tests/test_subagent_stop_check_lane_return_844.py": 161,
     "tests/test_subdev_cross_stream_validation.py": 73,
     "tests/test_subdev_handoff_match.py": 418,
     "tests/test_sudo_hosted_pane.py": 91,
