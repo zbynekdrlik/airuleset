@@ -138,6 +138,18 @@ ASKED_RX='❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:'
 # (notify-discord-pending.sh) reads the marker from the same text, line for line.
 MARK_MSG=$(sed -E 's/`[^`]*`//g' <<<"$MSG")
 
+# #1531: the owner answers in the chat, also when he is at the terminal and in any
+# message, not only a question (gates.answerplace; the words below only save a start).
+if [ "$RETRIES" -lt "$MAX_RETRIES" ] && grep -qiE 'ti(c?)ket|issue|github|#[0-9]' <<<"$MSG"; then
+    _AP_RC=0
+    env PYTHONPATH="$(dirname "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")${PYTHONPATH:+:$PYTHONPATH}" \
+        python3 -P -m gates.answerplace <<<"$INPUT" || _AP_RC=$?
+    if [ "$_AP_RC" -eq 2 ]; then
+        echo "$((RETRIES+1))" > "$RETRY_FILE"
+        exit 2
+    fi
+fi
+
 # Which line is the ❓ marker? Mirrors notify-discord-pending.sh precedence:
 # an ❓ ASKED body line first, else a ❓ starting the last non-blank line.
 # MARKER_RAW = the marker line's content (same extraction as the pending
