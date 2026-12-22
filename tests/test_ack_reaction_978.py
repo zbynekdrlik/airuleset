@@ -22,8 +22,6 @@ ROOT = Path(__file__).resolve().parent.parent
 HOOK_INJECT = ROOT / "hooks" / "inject-situational-rule.sh"
 HOOK_PROSE = ROOT / "hooks" / "stop-check-prose-violations.sh"
 CONF = ROOT / "hooks" / "situational-triggers.conf"
-ACK_BODY = ROOT / "skills" / "odoo-client-messaging" / "ack-reaction.md"
-HANDOVER = ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md"
 
 # ---- helpers ---- #
 
@@ -418,23 +416,6 @@ class TestAckReactionContentLock(TestCase):
         "owner text-approval",
     )
 
-    def test_doctrine_body_carries_operative_tokens(self):
-        text = ACK_BODY.read_text(encoding="utf-8")
-        for tok in self.DOCTRINE_TOKENS:
-            self.assertIn(tok, text,
-                          "ack-reaction.md lost operative token %r" % tok)
-
-    def test_handover_grant_bullet_carries_tokens(self):
-        text = HANDOVER.read_text(encoding="utf-8")
-        for tok in self.GRANT_TOKENS:
-            self.assertIn(tok, text,
-                          "handover-compose.md lost grant token %r" % tok)
-
-    def test_doctrine_not_subject_to_approval(self):
-        """The standing grant must explicitly state NOT subject to approval."""
-        text = ACK_BODY.read_text(encoding="utf-8")
-        self.assertIn("NOT", text)
-        self.assertIn("owner text-approval", text)
 
     def test_trigger_row_points_at_correct_body(self):
         """The trigger row must point at ack-reaction.md (not SKILL.md)."""

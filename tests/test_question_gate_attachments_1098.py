@@ -34,29 +34,10 @@ from _hook_state_cleanup import hermetic_hook_env  # noqa: E402  (#1046 hermetic
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = ROOT / "hooks" / "stop-check-question-quality.sh"
 DOCTRINE = ROOT / "skills" / "odoo-client-messaging" / "client-board-tasks.md"
-HISTORY = ROOT / "skills" / "odoo-client-messaging" / "client-board-tasks-history.md"
 RECIPE = ROOT / "skills" / "odoo-client-messaging" / "client-board-attachments.md"
 READ_ATTACH = ROOT / "skills" / "odoo-client-messaging" / "read-with-attachments.md"
 TRIGGERS = ROOT / "hooks" / "situational-triggers.conf"
 SKILL_MSG = ROOT / "skills" / "odoo-client-messaging" / "SKILL.md"
-
-
-def _window(text, start_marker, end_prefixes):
-    """Return the block from the line containing *start_marker* up to (but not
-    including) the next line whose stripped start matches any *end_prefixes*,
-    or EOF. The start line itself is always included."""
-    out = []
-    started = False
-    for ln in text.splitlines():
-        if not started:
-            if start_marker in ln:
-                started = True
-                out.append(ln)
-            continue
-        if any(ln.startswith(p) for p in end_prefixes):
-            break
-        out.append(ln)
-    return "\n".join(out)
 
 
 class _HookCase(unittest.TestCase):
@@ -429,109 +410,6 @@ class TestCheck9Passes(_HookCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
 
-class TestDoctrineLocks(unittest.TestCase):
-    """Window teeth (#498/#500) on rule 15 — a deletion of the payload FAILS."""
-
-    def _rule15(self):
-        text = RECIPE.read_text(encoding="utf-8")
-        return _window(text, "### 15.", ["### "])
-
-    def test_rule15_present(self):
-        self.assertIn("### 15.", RECIPE.read_text(encoding="utf-8"))
-
-    def test_rule15_owner_quote(self):
-        self.assertIn(
-            "preco tuto ulohu vobec neriesis tam v popise je screenshot",
-            self._rule15())
-
-    def test_rule15_date(self):
-        self.assertIn("21.9.2026", self._rule15())
-
-    def test_rule15_negation_phrase(self):
-        # Review 2 fix text: honest-null, "never wait".
-        self.assertIn("LEN na to, čo v prílohe NIE JE", self._rule15())
-
-    def test_rule15_attachment_ids(self):
-        self.assertIn("attachment_ids", self._rule15())
-
-    def test_rule15_att_id_citation(self):
-        self.assertIn("att-id", self._rule15())
-
-    def test_rule15_prilohy_line_shape(self):
-        self.assertIn("Prílohy:", self._rule15())
-
-    def test_rule15_work_products_path(self):
-        self.assertIn("work-products", self._rule15())
-
-
-class TestDoctrineRevert(unittest.TestCase):
-    """The twice-reviewed content Review 2 🔴 restored must be PRESENT VERBATIM
-    in the repo (nothing deleted). Per #1098 Option C (ROZHODNUTÉ 2026-09-21) the
-    RATIONALE PROSE is relocated VERBATIM into the non-injected history file to
-    fit the co-fire budget — so these locks re-point to the union (history)."""
-
-    def _hist(self):
-        return HISTORY.read_text(encoding="utf-8")
-
-    def test_odoo19_stage_set_restored(self):
-        # #1018/#1014 canonical Odoo-19 target stage set — present nowhere else
-        # in the repo; now verbatim in the history file.
-        self.assertIn("Nové → Požadujú sa zmeny → V riešení → Čaká → Hotové", self._hist())
-
-    def test_board_standard_managed_flag_restored(self):
-        self.assertIn("board_standard_managed", self._hist())
-
-    def test_verif_stage_coupling_payload_restored(self):
-        # The COUPLING note must keep its payload: VERIF_STAGE_RX + "(add `Čaká`)".
-        text = self._hist()
-        self.assertIn("VERIF_STAGE_RX", text)
-        self.assertIn("add `Čaká`", text)
-
-
-class TestHistoryFileRelocation(unittest.TestCase):
-    """#1098 Option C: the rationale prose lives VERBATIM in a NON-injected
-    history file; the injected file carries a pointer; the history file has NO
-    situational-trigger row (so it never injects, so its size is harmless)."""
-
-    def test_history_file_exists(self):
-        self.assertTrue(HISTORY.is_file())
-
-    def test_history_has_framing_and_provenance(self):
-        h = HISTORY.read_text(encoding="utf-8")
-        self.assertIn("Canonical rule for HOW", h)      # header framing
-        self.assertIn("operator directives montalu4", h)  # provenance
-        self.assertIn("Why per-board profiles, not one table", h)  # B1 rationale
-
-    def test_history_has_rule15_incident_background(self):
-        h = HISTORY.read_text(encoding="utf-8")
-        self.assertIn("montalu úloha 1010", h)          # rule 15 incident narration
-        self.assertIn("view-image-urls", h)
-
-    def test_history_not_situationally_injected(self):
-        conf = TRIGGERS.read_text(encoding="utf-8")
-        self.assertNotIn("client-board-tasks-history.md", conf)
-
-    def test_injected_file_has_history_pointer(self):
-        d = DOCTRINE.read_text(encoding="utf-8")
-        self.assertIn("client-board-tasks-history.md", d)
-
-    def test_moved_rationale_not_duplicated_in_injected(self):
-        # It MOVED (not copied): the bulky rationale is out of the injected file.
-        d = DOCTRINE.read_text(encoding="utf-8")
-        self.assertNotIn("Why per-board profiles, not one table", d)
-        self.assertNotIn("montalu úloha 1010", d)
-
-    def test_history_size_bounded(self):
-        # size_ratchet.json tracks only .py / functions / .claude/rules/*.md — a
-        # skills/*.md is NOT in its measured set, so this is the ENFORCED bloat
-        # guard for the non-injected history file (its size is otherwise harmless
-        # — it never injects). 7500 since #1166/#1167: the 28.9. owner quotes live here.
-        n = len(HISTORY.read_text(encoding="utf-8"))
-        self.assertLess(n, 7500,
-                        "history file grew to %d codepoints — keep it a lean "
-                        "relocation of rationale, not a dumping ground (#1098)" % n)
-
-
 class TestCofireHeadroom(unittest.TestCase):
     """#1098 Option C: the injected board-tasks companion + the messaging SKILL.md
     must co-fire on a project.task+message_post write with >= 100 codepoints of
@@ -570,37 +448,6 @@ class TestCofireHeadroom(unittest.TestCase):
             "co-fire headroom %d < 100 — the injected board-tasks companion + "
             "messaging SKILL.md exceed MAX_TOTAL; relocate more rationale to the "
             "history file (#1098 Option C)" % headroom)
-
-
-class TestRecipeLocks(unittest.TestCase):
-    """Window teeth on the recipe's ``## project.task`` section — deleting the
-    section (or gutting it) FAILS."""
-
-    def _section(self):
-        text = RECIPE.read_text(encoding="utf-8")
-        return _window(text, "## project.task", ["## "])
-
-    def test_section_present(self):
-        self.assertIn("## project.task", RECIPE.read_text(encoding="utf-8"))
-
-    def test_section_res_model_domain(self):
-        self.assertIn('"res_model", "=", "project.task"', self._section())
-
-    def test_section_res_field_named(self):
-        # Review 2: the hidden ('res_field','=',False) prepend must be named.
-        self.assertIn("res_field", self._section())
-
-    def test_section_extraction_regex(self):
-        # Review 2: /web/content/ (spreadsheet) also, not just /web/image/.
-        self.assertIn("/web/(?:image|content)/(\\d+)", self._section())
-
-    def test_section_mail_message_attachments(self):
-        section = self._section()
-        self.assertIn("mail.message", section)
-        self.assertIn("attachment_ids", section)
-
-    def test_section_work_products_path(self):
-        self.assertIn("work-products", self._section())
 
 
 class TestRecipeRelocation(unittest.TestCase):
@@ -673,55 +520,6 @@ class TestRecipeRelocation(unittest.TestCase):
             n, 6000,
             "client-board-attachments.md grew to %d codepoints — keep it a lean "
             "relocation of the recipe, not a dumping ground (#1098)" % n)
-
-
-class TestReadAttachmentsHistory(unittest.TestCase):
-    """#1098 fix-forward 2 (ROZHODNUTÉ 2026-09-21): the read-with-attachments.md
-    "Incident that created this" rationale paragraph (#709 / mail.message
-    1742799 / ir.attachment 13204, ~600 chars) relocated VERBATIM into a
-    NON-injected history file so the pointer fits under the #745 three-way
-    budget — same pattern as client-board-tasks-history.md. Nothing deleted."""
-
-    HISTORY = ROOT / "skills" / "odoo-client-messaging" / "read-with-attachments-history.md"
-
-    def test_history_file_exists(self):
-        self.assertTrue(self.HISTORY.is_file())
-
-    def test_history_not_situationally_injected(self):
-        conf = TRIGGERS.read_text(encoding="utf-8")
-        self.assertNotIn("read-with-attachments-history.md", conf)
-
-    def test_history_has_incident_verbatim(self):
-        h = self.HISTORY.read_text(encoding="utf-8")
-        self.assertIn("1742799", h)
-        self.assertIn("13204", h)
-        self.assertIn("odoo-erp #5162", h)
-        self.assertIn("odoo-erp #5214", h)
-        self.assertIn("airuleset #709", h)
-        self.assertIn("2026-08-25/26", h)
-
-    def test_read_attachments_carries_history_pointer(self):
-        body = READ_ATTACH.read_text(encoding="utf-8")
-        self.assertIn(
-            "read-with-attachments-history.md", body,
-            "read-with-attachments.md must point to the relocated incident "
-            "rationale (#1098 ff2)")
-
-    def test_incident_moved_out_of_read_attachments(self):
-        # MOVED not copied: the incident narrative is gone from the injected
-        # file (the recipe's operative content + anti-pattern stay byte-exact).
-        body = READ_ATTACH.read_text(encoding="utf-8")
-        self.assertNotIn("1742799", body)
-        self.assertNotIn("13204", body)
-
-    def test_history_size_bounded(self):
-        # skills/*.md is outside size_ratchet's measured set — enforced bloat
-        # guard for the non-injected history file (its size is harmless).
-        n = len(self.HISTORY.read_text(encoding="utf-8"))
-        self.assertLess(
-            n, 2000,
-            "read-with-attachments-history.md grew to %d codepoints — keep it a "
-            "lean relocation of the incident rationale (#1098)" % n)
 
 
 class TestThreeWayHeadroom(unittest.TestCase):

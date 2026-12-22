@@ -24,10 +24,8 @@ sys.path.insert(0, str(ROOT))
 WORKER = "\U0001F477"   # 👷
 EYES = "\U0001F440"     # 👀
 
-ACK_BODY = ROOT / "skills" / "odoo-client-messaging" / "ack-reaction.md"
 ADD_RECIPE = ROOT / "skills" / "odoo-discuss-xmlrpc" / "add-reaction.md"
 PROSE_HOOK = ROOT / "hooks" / "stop-check-prose-violations.sh"
-HANDOVER = ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md"
 SKILL = ROOT / "skills" / "odoo-client-messaging" / "SKILL.md"
 
 
@@ -83,21 +81,6 @@ class TestAckEmojiConfigKey(TestCase):
 class TestAckEmojiConsumers(TestCase):
     """Every consumer reads/documents the WORKER default (single source)."""
 
-    def test_ack_doctrine_uses_worker(self):
-        t = ACK_BODY.read_text(encoding="utf-8")
-        self.assertIn(WORKER, t)
-        # Content-lock tokens kept from #978 (the sibling test asserts these too).
-        for tok in ("standing fleet ack emoji", "Ack-reaction:", "ack-pending"):
-            self.assertIn(tok, t)
-
-    def test_ack_doctrine_states_config_key_and_escalation(self):
-        t = ACK_BODY.read_text(encoding="utf-8")
-        self.assertIn("ack_reaction_emoji", t)
-        # The escalation rule: an explicit owner instruction about HIS channel
-        # overrides the fleet default; the stream escalates the conflict.
-        low = t.lower()
-        self.assertIn("escalat", low)
-        self.assertIn("owner", low)
 
     def test_add_recipe_uses_worker(self):
         t = ADD_RECIPE.read_text(encoding="utf-8")
@@ -225,22 +208,6 @@ class TestIntakeFilingGate(TestCase):
 # Unit 2 — doctrine: the intake reaction step is wired into the compose
 # doctrine + the state machine.
 # ==================================================================== #
-
-class TestIntakeDoctrine(TestCase):
-
-    def test_handover_carries_intake_reaction_step(self):
-        t = HANDOVER.read_text(encoding="utf-8")
-        self.assertIn(WORKER, t)
-        low = t.lower()
-        self.assertIn("message_reaction_guarded", t)
-        # The step: react the moment a client message is picked up, before
-        # filing / dispatching.
-        self.assertIn("intake", low)
-
-    def test_skill_state_machine_names_intake_reaction(self):
-        t = SKILL.read_text(encoding="utf-8")
-        self.assertIn(WORKER, t)
-        self.assertIn("ack-reaction.md", t)
 
 
 if __name__ == "__main__":

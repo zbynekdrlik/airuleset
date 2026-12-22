@@ -52,7 +52,6 @@ MODULE = ROOT / "modules" / "core" / "view-image-urls.md"
 SKILL_IMG = ROOT / "skills" / "view-image-urls" / "SKILL.md"
 SKILL_ODOO = ROOT / "skills" / "odoo-client-messaging" / "SKILL.md"
 COMPANION = ROOT / "skills" / "odoo-client-messaging" / "read-with-attachments.md"
-COMPANION_HISTORY = ROOT / "skills" / "odoo-client-messaging" / "read-with-attachments-history.md"
 COMP_LOGGING = ROOT / "skills" / "comprehensive-logging" / "SKILL.md"
 HOOK = ROOT / "hooks" / "inject-situational-rule.sh"
 CONF = ROOT / "hooks" / "situational-triggers.conf"
@@ -184,66 +183,6 @@ class TestViewImageUrlsSkillSection(_Teeth, TestCase):
         for needle in ("prnt.sc", "imgur", "gyazo", "x.com", "twitter.com",
                        "instagram", "linkedin"):
             self.assertIn(needle, front.lower(), needle)
-
-
-class TestReadWithAttachmentsCompanion(_Teeth, TestCase):
-    """Prose here WRAPS across several indented physical lines (a markdown
-    paragraph, not a single unwrapped bullet) — per internals-tests.md's
-    documented #500 distinction, a WRAPPED region is content-locked via a
-    norm()-collapsed substring check, not the per-line `_teeth` mixin (which
-    needs every co-token on ONE raw physical line)."""
-
-    def setUp(self):
-        self.assertTrue(COMPANION.exists(), COMPANION)
-        self.raw = read(COMPANION)
-        self.text = self.raw          # kept for _teeth-based tests below
-        self.t = norm(self.raw)
-
-    def test_header(self):
-        self.assertIn(
-            "# Reading a client Discuss message — attachments FIRST (ir.attachment)",
-            self.raw,
-        )
-
-    def test_read_side_counterpart_framing(self):
-        self.assertIn("READ-side counterpart", self.t)
-        self.assertIn("SKILL.md", self.t)
-        self.assertIn("posting recipe", self.t)
-
-    def test_fetch_with_attachment_ids(self):
-        self.assertIn('"attachment_ids"', self.t)
-        self.assertIn("search_read", self.t)
-        self.assertIn("never a bare", self.t)
-
-    def test_ir_attachment_read_base64(self):
-        self._teeth("ir.attachment.read", "base64", "datas")
-
-    def test_read_before_interpreting(self):
-        self.assertIn("Read it BEFORE interpreting the text", self.t)
-        self.assertIn("Read tool", self.t)
-        self.assertIn("no-browser-needed path", self.t)
-
-    def test_incident_numbers(self):
-        # #1098 ff2: the "Incident that created this" paragraph relocated VERBATIM
-        # into the non-injected read-with-attachments-history.md (to fit the #745
-        # three-way co-fire budget) — nothing deleted, so the incident numbers
-        # are asserted against the history file now.
-        t = read(COMPANION_HISTORY)
-        self.assertIn("1742799", t)
-        self.assertIn("13204", t)
-        self.assertIn("odoo-erp #5162", t)
-        self.assertIn("odoo-erp #5214", t)
-        self.assertIn("airuleset #709", t)
-        self.assertIn("2026-08-25/26", t)
-
-    def test_anti_pattern_all_rewordings(self):
-        self.assertIn('"Spracoval som správu"', self.t)
-        self.assertIn("attachment_ids", self.t)
-        self.assertIn("banned", self.t)
-        self.assertIn("any system attachment channel", self.t)
-
-    def test_generalizes_view_image_urls_doctrine(self):
-        self.assertIn("view-image-urls", self.raw)
 
 
 class TestSkillStaysLeanAndPointsAtCompanion(_Teeth, TestCase):

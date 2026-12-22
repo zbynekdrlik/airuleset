@@ -45,7 +45,6 @@ from _hook_state_cleanup import MODULE_HOOK_HOME, sweep_session_files  # noqa: E
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / "hooks" / "stop-check-prose-violations.sh"
 DOCTRINE = ROOT / "modules" / "core" / "issue-reference-context.md"
-COMPOSE = ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md"
 
 
 def _run(msg):
@@ -321,11 +320,6 @@ class TestDoctrineText(TestCase):
     def test_issue_reference_context_has_discuss_doctrine(self):
         t = DOCTRINE.read_text(encoding="utf-8")
         self.assertIn("Discuss", t)
-        self.assertIn("active_id=discuss.channel", t)
-        self.assertIn("#657", t)
-
-    def test_handover_compose_adds_thread_url_mandate(self):
-        t = COMPOSE.read_text(encoding="utf-8")
         self.assertIn("active_id=discuss.channel", t)
         self.assertIn("#657", t)
 

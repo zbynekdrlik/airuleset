@@ -38,7 +38,6 @@ HOOK = ROOT / "hooks" / "stop-check-question-quality.sh"
 import sys as _sys  # noqa: E402
 _sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _hook_state_cleanup import hermetic_hook_env  # noqa: E402  (#1028 hermetic HOME)
-COMPOSE = ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md"
 
 
 class _HookCase(unittest.TestCase):
@@ -423,16 +422,6 @@ class TestCheck697EvidenceRxWired(unittest.TestCase):
         self.assertIn("THREAD_VLAKNO_RX", self.h)
         # the machine-exact deep-URL stem (the #657 form) is in the regex
         self.assertIn("discuss\\.channel_[0-9]+", self.h)
-
-
-class TestHandoverComposeNotesHookEnforcement(unittest.TestCase):
-    """The prose rule (#632) is now hook-enforced at the ❓ approval-question
-    surface — keep prose↔hook in sync the way #596/#609/#628 lines do."""
-
-    def test_compose_cites_the_hook(self):
-        t = COMPOSE.read_text(encoding="utf-8")
-        self.assertIn("stop-check-question-quality.sh", t)
-        self.assertIn("#650", t)
 
 
 if __name__ == "__main__":

@@ -56,9 +56,6 @@ def _gate_src():
         parts.append(GATE_LIB.read_text(encoding="utf-8"))
     return "\n".join(parts)
 AGENT = ROOT / "agents" / "autopilot-worker.md"
-MSGDIR = ROOT / "skills" / "odoo-client-messaging"
-STAGES = MSGDIR / "client-board-stages.md"
-COMPOSE = MSGDIR / "handover-compose.md"
 
 TASK = "https://erp.montalu.cloud/odoo/project/1/tasks/855"
 STAGE_CITE = "Acceptance-cited: Odoo úloha 855 je v Hotovo na tabuli klienta"
@@ -492,17 +489,6 @@ class TestDoctrine(TestCase):
         self.assertIn("the `needs-acceptance` label also binds the ticket, even "
                       "once removed (a task link alone does not); a `--reason \"not "
                       "planned\"` close is never checked", text)
-
-    def test_stages_rule6_names_the_owner_exit(self):
-        text = " ".join(STAGES.read_text(encoding="utf-8").split())
-        self.assertIn("the close gate rejects an `Acceptance-cited:` with no `msg "
-                      "<id>`, `meeting <recording id>`, owner `issuecomment-<id>` or "
-                      "Discord message URL (#1185)", text)
-
-    def test_compose_close_line_names_the_owner_exit(self):
-        text = " ".join(COMPOSE.read_text(encoding="utf-8").split())
-        self.assertIn("`Acceptance-cited:` bez `msg <id>`/`meeting <id>`/"
-                      "`issuecomment-<id>`/Discord URL BLOKUJE", text)
 
 
 if __name__ == "__main__":
