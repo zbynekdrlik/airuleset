@@ -57,7 +57,7 @@ class TestToolsGrammar(unittest.TestCase):
 
     def test_fohmixer_declares_its_repo_pins(self):
         tools = bootstrap.account_spec("fohmixer")["tools"]
-        for t in ("rust-toolchain:1.98.1", "rust-component:llvm-tools-preview",
+        for t in ("rust-toolchain:1.98.1",
                   "rust-target:wasm32-unknown-unknown", "pipx:ruff==0.16.2",
                   "playwright:1.58.2/chromium", "playwright:1.58.2/webkit"):
             self.assertIn(t, tools)
@@ -101,14 +101,14 @@ class TestPlan(unittest.TestCase):
     def test_baseline_for_an_account_without_tools(self):
         p = tc.plan(_spec())
         self.assertEqual(p["pipx"], [("ruff", None)])
-        self.assertEqual(p["rust"], [("stable", ["rustfmt", "clippy"], [])])
+        self.assertEqual(p["rust"], [("stable", ["rustfmt", "clippy", "llvm-tools-preview"], [])])
         self.assertEqual(p["playwright"], [(pw.PLAYWRIGHT_PW_VERSION, ["chromium"])])
 
     def test_fohmixer_pins_ride_on_top_of_the_baseline(self):
         p = tc.plan(bootstrap.account_spec("fohmixer"))
         self.assertEqual(p["pipx"], [("ruff", "0.16.2")])
         self.assertEqual(p["rust"], [
-            ("stable", ["rustfmt", "clippy"], []),
+            ("stable", ["rustfmt", "clippy", "llvm-tools-preview"], []),
             ("1.98.1", ["rustfmt", "clippy", "llvm-tools-preview"],
              ["wasm32-unknown-unknown"])])
         self.assertIn(("1.58.2", ["chromium", "webkit"]), p["playwright"])
@@ -117,7 +117,7 @@ class TestPlan(unittest.TestCase):
     def test_components_without_a_toolchain_go_to_stable(self):
         p = tc.plan(_spec(tools=["rust-component:rust-src",
                                  "rust-target:wasm32-unknown-unknown"]))
-        self.assertEqual(p["rust"], [("stable", ["rustfmt", "clippy", "rust-src"],
+        self.assertEqual(p["rust"], [("stable", ["rustfmt", "clippy", "llvm-tools-preview", "rust-src"],
                                       ["wasm32-unknown-unknown"])])
 
 
