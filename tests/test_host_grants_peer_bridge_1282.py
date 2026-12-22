@@ -48,6 +48,38 @@ class TestDeclaration(unittest.TestCase):
         self.assertIs(spec["sudo"], True)
 
 
+class TestRenderNode(unittest.TestCase):
+    """vstack #131: its picture-sharing and encoder tests need the graphics card of dev1."""
+
+    def test_vstack_alone_gets_the_render_node(self):
+        for acct, spec in bootstrap.SERVICE_ACCOUNTS.items():
+            self.assertEqual("renderD128" in spec.get("devices", []), acct == "vstack", acct)
+        self.assertEqual(policy.validate_host_grants({"devices": ["renderD128"]}), [])
+        for bad in ("card0", "dri/card0", "renderD129"):
+            self.assertTrue(policy.validate_host_grants({"devices": [bad]}), bad)
+
+    def test_the_node_in_a_subfolder_is_granted_probed_and_taken_back(self):
+        script = hardening.render_host_grants_step("vstack", {"devices": ["renderD128"]})
+        self.assertIn('KERNEL=="renderD128", RUN+="/usr/bin/setfacl -m u:vstack:rw /dev/dri/%k"', script)
+        self.assertIn("--name-match=dri/renderD128", script)
+        self.assertIn("getfacl -cp /dev/dri/renderD128", script)
+        self.assertIn("dri/renderD128", verify.render_probe("vstack", bootstrap.account_spec("vstack")))
+        with tempfile.TemporaryDirectory() as tmp:       # the next render without it finds the node
+            rules = Path(tmp, "90-vstack-devices.rules")
+            rules.write_text('KERNEL=="kvm", RUN+="/usr/bin/setfacl -m u:vstack:rw /dev/%k"\n'
+                             'KERNEL=="renderD128", RUN+="/usr/bin/setfacl -m u:vstack:rw /dev/dri/%k"\n')
+            calls = Path(tmp, "calls")
+            Path(tmp, "setfacl").write_text('#!/bin/sh\necho "$*" >> %s\n' % calls)
+            Path(tmp, "udevadm").write_text("#!/bin/sh\n")
+            for name in ("setfacl", "udevadm"):
+                Path(tmp, name).chmod(0o755)
+            step = hardening.render_host_grants_step("vstack", {}).replace(hardening.UDEV_RULES_DIR, tmp)
+            subprocess.run(["bash", "-euo", "pipefail", "-c", step], check=True, capture_output=True,
+                           env=dict(os.environ, ACCOUNT="vstack", PATH="%s:%s" % (tmp, os.environ["PATH"])))
+            self.assertEqual(calls.read_text().splitlines(),
+                             ["-x u:vstack /dev/kvm", "-x u:vstack /dev/dri/renderD128"])
+
+
 class TestRender(unittest.TestCase):
     def _run(self, step, tmp, stubs=("setfacl", "udevadm", "tc", "getfacl", "nmcli")):
         bin_dir = Path(tmp, "bin")
