@@ -109,7 +109,7 @@ if ! gi_has "$GI_EXCLUDE" \
          || { gi_has "$GI_WHICH" && gi_has "$GI_FUTURE"; }; }; then
     # ADVISORY, never a block (#1196 area review): a wrongly blocked real question is
     # worse than a repeated harmless one. Same non-blocking PreToolUse context shape
-    # as inject-situational-rule.sh / nudge-poll-loop-timeout.sh.
+    # as inject-situational-rule.sh.
     jq -cn --arg c "Pre-answered (#1196): keep old history as is, noreply from now on — do not ask the owner; proceed. (airuleset install / onboard-project already set the noreply identity on every public checkout; never rewrite or force-push old history.)" \
         '{hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $c}}'
     exit 0

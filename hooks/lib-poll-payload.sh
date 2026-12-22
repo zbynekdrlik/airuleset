@@ -2,10 +2,10 @@
 # for the poll-loop detectors, which already run under `set -euo pipefail`;
 # re-declaring shell options here would silently reach into every caller.)
 #
-# One classifier shared by every poll-loop detector (nudge-poll-loop-timeout.sh,
-# block-ci-poll-repeat.sh, block-local-poll-repeat.sh): given a Bash command,
+# One classifier shared by every poll-loop detector (block-ci-poll-repeat.sh,
+# block-local-poll-repeat.sh): given a Bash command,
 # return the part of it that is CONTROL FLOW, with provably-inert PAYLOAD blanked
-# out. A private copy in any consumer is how the three would drift apart.
+# out. A private copy in any consumer is how they would drift apart.
 #
 # WHY. Both shipped detectors match a normalised token stream of the WHOLE
 # command (`tr -c 'A-Za-z0-9_' ' '`), which has no notion of what the shell

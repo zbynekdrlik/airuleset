@@ -456,7 +456,7 @@ class ModulePointerTest(unittest.TestCase):
         self.assertIn("Foreground bounded poll loop", text)
         # the FIRST pointer sits in the foreground bullet's own paragraph
         head, _, tail = text.partition("block-ci-poll-repeat.sh")
-        self.assertIn("nudge-poll-loop-timeout.sh", head[-600:])
+        self.assertIn("Raise the Bash tool's own `timeout`", head[-600:])
 
 
 class JobLevelFailFastTest(unittest.TestCase):

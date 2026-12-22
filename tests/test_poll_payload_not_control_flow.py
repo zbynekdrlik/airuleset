@@ -52,7 +52,12 @@ REPO = Path(airuleset.__file__).resolve().parent
 HOOKS = REPO / "hooks"
 LIB = HOOKS / "lib-poll-payload.sh"
 LIBPY = HOOKS / "lib_poll_payload.py"
-NUDGE = HOOKS / "nudge-poll-loop-timeout.sh"
+# What a consumer of the library does with it: strip, then look for the loop shape.
+NUDGE_SRC = r'''. "$1/lib-poll-payload.sh"; C=$(cat)
+loop() { printf ' %s ' "$1" | tr -c 'A-Za-z0-9_' ' ' | tr -s ' ' | grep -qE ' do( .*)? sleep( .*)? done '; }
+loop "$C" || exit 0
+if poll_payload_carrier "$C"; then loop "$(poll_payload_strip "$C")" || exit 0; fi
+echo LOOP'''
 CIBLOCK = HOOKS / "block-ci-poll-repeat.sh"
 
 sys.path.insert(0, str(HOOKS))
@@ -99,22 +104,14 @@ class _HookRunner(unittest.TestCase):
         self.state = self._tmp.name
         self.addCleanup(self._tmp.cleanup)
 
-    def nudges(self, command, hook=None, **kw):
-        """True iff nudge-poll-loop-timeout.sh injects its corrective context.
-
-        `timeout` is left UNSET so the nudge fires iff the loop-shape detector
-        matched — the threshold branch is not what this ticket is about.
-        """
-        out = subprocess.run(
-            ["bash", str(hook or NUDGE)], input=payload(command, **kw),
-            text=True, capture_output=True, timeout=60, env=hermetic_hook_env(self))
+    def nudges(self, command, hooks=HOOKS):
+        """True iff the command, stripped by the library, still holds a poll loop."""
+        out = subprocess.run(["bash", "-c", NUDGE_SRC, "_", str(hooks)], input=command,
+                             text=True, capture_output=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
-        # the library's own header credits exactly this assertion with catching
-        # the unterminated-heredoc-in-$() bug, and this file exercises the
-        # library hardest — a hook that pollutes stderr while exiting 0 is
-        # otherwise invisible
-        self.assertEqual(out.stderr.strip(), "", "hook must be silent on stderr")
-        return "additionalContext" in out.stdout
+        # a library that pollutes stderr while exiting 0 is otherwise invisible
+        self.assertEqual(out.stderr.strip(), "", "the library must be silent on stderr")
+        return "LOOP" in out.stdout
 
     def ci_rc(self, command, hook=None, **kw):
         env = hermetic_hook_env(self)
@@ -132,7 +129,7 @@ class WiringTest(_HookRunner):
         """One classifier, N consumers — a private copy in any of them is how
         they drift apart. (#119's new guard asserts the same for itself, in its
         own test file, so each commit stays green on its own.)"""
-        for h in (NUDGE, CIBLOCK):
+        for h in (HOOKS / "block-local-poll-repeat.sh", CIBLOCK):
             self.assertIn("lib-poll-payload.sh", h.read_text(),
                           "%s must source the shared stripper" % h.name)
 
@@ -341,7 +338,7 @@ class FailOpenWithoutTheLibraryTest(_HookRunner):
     Every other dependency here (jq, python3, md5sum, the state dir) is
     fail-open; the library must be too."""
 
-    def test_all_three_hooks_exit_zero_when_the_library_is_missing(self):
+    def test_the_hooks_exit_zero_when_the_library_is_missing(self):
         d = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: shutil.rmtree(d, ignore_errors=True))
         (d / "hooks").mkdir()
@@ -352,8 +349,7 @@ class FailOpenWithoutTheLibraryTest(_HookRunner):
         env = hermetic_hook_env(self)
         env["AIRULESET_CIPOLL_STATE_DIR"] = self.state
         env["AIRULESET_LOCALPOLL_STATE_DIR"] = self.state
-        for name in ("nudge-poll-loop-timeout.sh", "block-ci-poll-repeat.sh",
-                     "block-local-poll-repeat.sh"):
+        for name in ("block-ci-poll-repeat.sh", "block-local-poll-repeat.sh"):
             out = subprocess.run(
                 ["bash", str(d / "hooks" / name)],
                 input=payload(BARE_LOCAL), text=True, env=env,
@@ -382,7 +378,7 @@ class StripperTeethTest(_HookRunner):
             out, src, "the mutation did not apply to the shipped stripper "
                       "(its shape changed?) — this test would certify nothing")
         lib.write_text(out)
-        return d / "hooks" / NUDGE.name
+        return d / "hooks"
 
     def test_stripping_every_heredoc_body_lets_a_real_loop_through(self):
         """#112's own rejected proposal, and the broad-exemption failure the
@@ -396,7 +392,7 @@ class StripperTeethTest(_HookRunner):
         cmd = (heredoc("cat > /tmp/poll.sh", BARE_LOCAL, "EOF")
                + "\nbash /tmp/poll.sh")
         self.assertTrue(self.nudges(cmd), "shipped stripper keeps this")
-        self.assertFalse(self.nudges(cmd, hook=mut),
+        self.assertFalse(self.nudges(cmd, hooks=mut),
                          "the over-broad mutant must lose it — proving the "
                          "shipped narrowing is what keeps it")
 
@@ -410,7 +406,7 @@ class StripperTeethTest(_HookRunner):
             1))
         doc = heredoc("cat > /tmp/body.md", BARE_WAITER, "DEOF")
         self.assertFalse(self.nudges(doc), "shipped stripper drops this")
-        self.assertTrue(self.nudges(doc, hook=mut),
+        self.assertTrue(self.nudges(doc, hooks=mut),
                         "a no-op stripper must reproduce the #124 bug")
 
 
@@ -540,10 +536,9 @@ class ShellWordContinuationDiscriminatorTest(unittest.TestCase):
 
 class FailOpenTest(_HookRunner):
     def test_unparseable_payload_is_silent_and_exit_zero(self):
-        out = subprocess.run(["bash", str(NUDGE)], input="not json at all",
+        out = subprocess.run(["bash", str(CIBLOCK)], input="not json at all",
                              text=True, capture_output=True, timeout=60, env=hermetic_hook_env(self))
-        self.assertEqual(out.returncode, 0)
-        self.assertNotIn("additionalContext", out.stdout)
+        self.assertEqual((out.returncode, out.stdout), (0, ""))
 
     def test_a_command_with_no_loop_at_all_is_silent(self):
         self.assertFalse(self.nudges("gh run list --limit 5"))
