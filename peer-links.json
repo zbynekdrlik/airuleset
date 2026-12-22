@@ -382,6 +382,54 @@
         [
           "dfb",
           "fohmixer"
+        ],
+        [
+          "airuleset",
+          "vswitcher"
+        ],
+        [
+          "autofocus",
+          "vswitcher"
+        ],
+        [
+          "camera-box",
+          "vswitcher"
+        ],
+        [
+          "dasio",
+          "vswitcher"
+        ],
+        [
+          "dcontroller",
+          "vswitcher"
+        ],
+        [
+          "dstack",
+          "vswitcher"
+        ],
+        [
+          "intercom",
+          "vswitcher"
+        ],
+        [
+          "obs",
+          "vswitcher"
+        ],
+        [
+          "presenter",
+          "vswitcher"
+        ],
+        [
+          "shading",
+          "vswitcher"
+        ],
+        [
+          "tally",
+          "vswitcher"
+        ],
+        [
+          "vstack",
+          "vswitcher"
         ]
       ],
       "topics": {
@@ -479,7 +527,19 @@
         "airuleset|dfb": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "dasio|dfb": "the FOH PC's audio devices and ASIO: where dfb's live feedback-removal module runs and which device it takes mic/PA from (owner 18.12., airuleset#1496)",
         "dfb|dstack": "the Dante side: the mic and PA channels dfb's feedback-removal module reads and returns, clock and latency budget (owner 18.12., airuleset#1496)",
-        "dfb|fohmixer": "the FOH mix: where dfb's live feedback removal sits in the mic-to-PA chain and how fohmixer sees it (owner 18.12., airuleset#1496)"
+        "dfb|fohmixer": "the FOH mix: where dfb's live feedback removal sits in the mic-to-PA chain and how fohmixer sees it (owner 18.12., airuleset#1496)",
+        "airuleset|vswitcher": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "autofocus|vswitcher": "which camera is in program and preview, so that autofocus does not hunt on a picture that is on air (owner 22.12., airuleset#1508)",
+        "camera-box|vswitcher": "the strih boxes: camera-box owns their images, the deploy and the release E2E and pins what runs there; vswitcher is to replace OBS on them (owner 22.12., airuleset#1508)",
+        "dasio|vswitcher": "audio in and out of the switcher where it runs next to an application with a dasio Dante device; dasio owns its devices (owner 22.12., airuleset#1508)",
+        "dcontroller|vswitcher": "the strih on the rig: its layouts, status and settings on dcontroller's map, the rig test and the lease; dcontroller owns the rig, vswitcher its app (owner 22.12., airuleset#1508)",
+        "dstack|vswitcher": "the switcher's Dante audio: a Dante need or bug goes to dstack, vswitcher only moves the stack version (owner 22.12., airuleset#1508)",
+        "intercom|vswitcher": "the intercom at the strih: what it needs from the switcher (program audio, which camera is live); intercom owns the hub (owner 22.12., airuleset#1508)",
+        "obs|vswitcher": "vswitcher is to replace the forked OBS on the strih; obs knows how the strih works today and keeps running it until the takeover (owner 22.12., airuleset#1508)",
+        "presenter|vswitcher": "what presenter puts into the program and what it reads from the strih; presenter owns its app (owner 22.12., airuleset#1508)",
+        "shading|vswitcher": "the camera pictures the switcher shows: shading sets exposure and colour, vswitcher says which camera is in program and preview (owner 22.12., airuleset#1508)",
+        "tally|vswitcher": "the program and preview state the tally lamps show, today read from the strih's OBS; tally owns the lamps (owner 22.12., airuleset#1508)",
+        "vstack|vswitcher": "the shared video libraries (JPEG XS, capture, rig core): a need or bug goes to vstack, vswitcher only moves the pinned tag (owner 22.12., airuleset#1508)"
       }
     },
     "subdev": {
