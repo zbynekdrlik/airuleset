@@ -40,7 +40,7 @@ class TestRenderGoalLine(TestCase):
         line = gr.render_goal_line("full", "infra")
         self.assertIn("INFRA ROLE", line)
         self.assertIn("only tickets labelled", line)
-        self.assertIn("box-maintenance steps stop", line)
+        self.assertIn("box-maintenance steps wait for my yes", line)   # a stop no longer ends the loop (#1522)
         # the infra clause follows the bundle clause
         self.assertLess(line.index(BUNDLE), line.index("INFRA ROLE"))
 
