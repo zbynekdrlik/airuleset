@@ -1,7 +1,7 @@
 ---
 name: playbook-review
 description: Record what a ticket taught about a project when the code cannot show it, or correct a note that turned out wrong.
-user-invocable: true
+user-invocable: false
 ---
 
 # Playbook review

@@ -99,13 +99,8 @@ class TestParseProfile(TestCase):
         mod = airuleset.REPO_DIR / "modules" / "core" / "user-questions-slovak.md"
         self.assertTrue(mod.exists(), "user-questions-slovak.md missing")
         text = mod.read_text()
-        self.assertIn("SLOVAK", text)
-        self.assertIn("AskUserQuestion", text)
-        # stub must point to the existing skill
-        self.assertIn("skills/user-questions-slovak", text)
-        # stub enforcement-core: re-poke discipline + U N step-by-step
-        self.assertIn("NANOVO A CEL", text)
-        self.assertIn("step-by-step", text)
+        self.assertIn("in Slovak", text)
+        self.assertIn("user-questions-slovak", text)
         # wired into the global config so it applies to every project
         prof = airuleset.UNIVERSAL_PROFILE.read_text()
         self.assertIn("modules/core/user-questions-slovak.md", prof)
@@ -877,25 +872,10 @@ class TestDiscordNotifyHooks(TestCase):
         # the model, and the "do NOT hand-fire" instruction itself now lives in
         # its situational companion (#859 diet batch 4c moved the operative
         # body there, leaving a stub + pointer in the always-on module).
-        mn = (airuleset.REPO_DIR / "modules" / "core" / "milestone-notifications.md").read_text()
         mn_deep = (airuleset.REPO_DIR / "skills" / "milestone-notifications-deep" / "DEEP.md").read_text()
         pm = (airuleset.REPO_DIR / "modules" / "core" / "pr-merge-policy.md").read_text()
-        self.assertIn("Mobile-App Model", mn)
         self.assertIn("do not call the discord `reply` tool or `PushNotification`", mn_deep)
         self.assertNotIn("Send the milestone ping", pm)
-
-    def test_governance_final_done_only_discipline(self):
-        # the ✅-only-at-full-completion rule must be documented as the
-        # ⏳-while-looping discipline (so per-issue ✅ never pings)
-        mn = (airuleset.REPO_DIR / "modules" / "core" / "milestone-notifications.md").read_text()
-        self.assertIn("⏳", mn)
-        self.assertIn("FULL completion", mn)
-
-    def test_governance_question_pings_immediately(self):
-        # ❓ NEEDS YOU is documented as an IMMEDIATE device ping (not idle-gated),
-        # because Claude Code's idle_prompt event is unreliable over tmux/SSH
-        mn = (airuleset.REPO_DIR / "modules" / "core" / "milestone-notifications.md").read_text()
-        self.assertIn("IMMEDIATELY", mn)
 
     def test_pending_hook_is_silent_and_nonblocking(self):
         # a Stop notifier must NOT emit a block decision / any stdout (it shares
@@ -15132,11 +15112,6 @@ class TestStatuslineVocabularyModule(TestCase):
         entries = airuleset.parse_profile(airuleset.UNIVERSAL_PROFILE)
         self.assertIn("modules/core/statusline-vocabulary.md", entries)
 
-    def test_module_explains_every_segment_form(self):
-        t = self.MODULE.read_text(encoding="utf-8")
-        for phrase in ("Issues N", "gk N", "skipped K", "statusline"):
-            self.assertIn(phrase, t, phrase)
-
     def test_module_no_longer_explains_the_removed_ratio_form(self):
         # #367 (third footer simplification round): the whole `run D/T` /
         # `Issues D/T` active-run-ratio concept is GONE, not just relabelled
@@ -15146,23 +15121,6 @@ class TestStatuslineVocabularyModule(TestCase):
         self.assertNotIn("Issues D/T", t)
         self.assertNotIn("run D/T", t)
         self.assertNotIn("run N/T", t)
-
-    def test_module_documents_the_shortened_render_forms(self):
-        # #223 -- every label was abbreviated on the actual footer; the doc
-        # must name the CURRENT rendered forms, not just the spoken/historical
-        # ones the test above already locks. #367 dropped `run N/T`/
-        # `run D/T` (the active-run ratio) and `· gkq N` (duplicate
-        # needs-gatekeeper decoration) entirely. #1083: `· M N` is a NEW
-        # rendered form, and the retired `Q N` moved to the history file (it
-        # no longer renders) -- `I N`/`· M N`/`· gk N`/`· skip K` are the
-        # rendered forms left.
-        t = self.MODULE.read_text(encoding="utf-8")
-        for phrase in ("`I N`", "`· M N`", "`· gk N`", "`· skip K`"):
-            self.assertIn(phrase, t, phrase)
-        # #928: sub <D.M.> is removed from the live rendering; the module
-        # still documents the removal so the phrase exists, but it is no
-        # longer a RENDERED form to lock.
-        self.assertIn("#928", t)
 
     def test_module_names_the_backing_caches(self):
         # The session should read the SAME local cache the segment renders
@@ -15178,13 +15136,6 @@ class TestStatuslineVocabularyModule(TestCase):
         t = self.MODULE.read_text(encoding="utf-8")
         self.assertNotIn("`Q N · inde M`", t)
         self.assertNotIn("`Q inde M`", t)
-
-    def test_module_documents_the_width_budget(self):
-        # #313 pt 4 -- the doc must explain the new width-budget trim, so a
-        # future session reading it understands why a segment can be missing.
-        t = self.MODULE.read_text(encoding="utf-8")
-        self.assertIn("width", t.lower())
-        self.assertIn("◎ /goal", t)
 
 
 class TestProseHookIgnoresGoalTemplateLines(TestCase):

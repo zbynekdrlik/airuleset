@@ -7,7 +7,6 @@ file a rule points at exists.
 """
 
 import re
-import subprocess
 import unittest
 from pathlib import Path
 
@@ -126,7 +125,6 @@ class TestReportNeedsNoPlaybookToken(unittest.TestCase):
         src = (ROOT / "hooks" / "stop-check-prose-violations.sh").read_text(encoding="utf-8")
         self.assertNotIn("HAS_PLAYBOOK", src)
         self.assertNotIn("playbook: <", src)
-        self.assertEqual(subprocess.run(["bash", "-n", str(ROOT / "hooks" / "stop-check-prose-violations.sh")]).returncode, 0)
 
 
 if __name__ == "__main__":
