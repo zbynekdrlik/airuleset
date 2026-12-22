@@ -56,16 +56,21 @@ class Copies(_Home):
                                  if len(self.running) > 1 else self.running[0])
         look.start()
         self.addCleanup(look.stop)
-        self.note(quiet=3 * HOUR)
+        self.look(quiet=3 * HOUR)
         full = mock.patch.object(tc, "disk_full", return_value=True)
         self.full = full.start()
         self.addCleanup(full.stop)
 
-    def note(self, quiet, polled=60):
+    def look(self, quiet, polled=60):
         """What the polls noted: no Cargo for ``quiet`` seconds, last look ``polled`` ago."""
         p = Path(tc._quiet_path(str(self.home)))
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps({"since": NOW - quiet, "polled": NOW - polled}))
+
+    def run_target(self, cap, rec=None, dry_run=False):
+        rec = {} if rec is None else rec
+        return tc.enforce_target(str(self.t), cap, NOW, rec, self.note, dry_run=dry_run,
+                                 quiet=tc.cargo_quiet(self.home, NOW)), rec
 
     def left(self, fps):
         return [i for i, fp in enumerate(fps) if fp.exists()]
@@ -130,7 +135,7 @@ class Copies(_Home):
         """A script that starts the built programs itself has no Cargo process (review)."""
         fps, self.running = self._read_an_hour_ago(), [False]
         for quiet, polled in ((HOUR, 60), (3 * HOUR, HOUR)):      # too short; nobody looked for an hour
-            self.note(quiet, polled)
+            self.look(quiet, polled)
             self.run_target(BIG)
             self.assertEqual(len(self.left(fps)), 8)
 
@@ -146,6 +151,16 @@ class Copies(_Home):
         self.running = [False]
         tc.note_cargo(home, NOW + 7320)
         self.assertFalse(tc.cargo_quiet(home, NOW + 7320))        # it starts again
+
+    def test_the_poll_does_the_noting_on_a_full_disk_only(self):
+        home, self.running = str(self.home), [False]
+        tc.save_state(home, dict(tc.load_state(home), list=[str(self.t)], listed=NOW))
+        for full in (False, True):
+            self.look(quiet=3 * HOUR)
+            self.full.return_value = full
+            logs = []
+            tc.run_pass(home, NOW + 30, False, logs, is_root=False, launch_fn=lambda h: (True, ""))
+            self.assertEqual((tc._quiet(home)[1], logs), (NOW + 30 if full else NOW - 60, []))
 
     def test_the_two_last_used_stay_whatever_their_age(self):
         """A project went back to version 2 and used it an hour ago (review): "the last working

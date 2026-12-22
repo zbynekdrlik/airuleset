@@ -36,7 +36,7 @@ Two halves share the parse:
   push, or whose own `Ops-wait-target: <event> by <date>` date has passed, or
   that carries the label for more than 7 days (`label_since`; the first valid
   line where the label's events are not known) counts in I, not W. While such
-  a date is ahead (moved once at most) it stays W with no further push
+  a date is ahead (for one event moved once at most) it stays W with no further push
   (#1522) (`cli_ticket_state.classify`, fact `wait_unbacked`, read
   by `cli_ticket_facts` from the W comment prefetch).
 
@@ -62,7 +62,7 @@ BYPASS_MARKER = "airuleset:opswait-ok"
 FRESH_S = 30 * 60               # a ticket comment counts this long at label time
 STALE_S = 3 * 24 * 3600         # read time: an older line needs a newer cited push (#1404)
 MAX_WAIT_S = 7 * 24 * 3600      # a wait without a dated event ends here, however fresh its comment (#1522)
-MAX_TARGETS = 2                 # a date may move once; the third date holds nothing
+MAX_TARGETS = 2                 # the date of one event may move once; its third holds nothing
 LABEL_GAP_S = 24 * 3600         # the label off for less than this is the same wait
 # The label's events in a GraphQL issue node, for `label_since`.
 LABEL_EVENTS_GQL = ("timelineItems(last: 60, itemTypes: [LABELED_EVENT, UNLABELED_EVENT]) { nodes { "
@@ -195,6 +195,26 @@ def target_ahead(target, now):
                 and not _target_passed(target, now))
 
 
+def step_words(text):
+    """What a wait line or a target's event is about: its longer words, cut to six
+    letters (Slovak endings), and its `#N`; numbers and versions change with each try."""
+    text = "".join(ch for ch in unicodedata.normalize("NFKD", (text or "").lower())
+                   if not unicodedata.combining(ch))
+    return {w[:6] for w in re.findall(r"[a-z]{4,}|#\d+", text)}
+
+
+def step_of(body):
+    """The party and the event of the body's last valid wait line."""
+    lines = [rest for rest, problem in waiting_on_lines(body) if not problem]
+    return " ".join(_SEP_RE.split(lines[-1])[:2]) if lines else ""
+
+
+def same_step(a, b):
+    """True when two waits are about one event (tuned on 32 live tickets,
+    22.12.2026). Without words on a side nothing tells them apart."""
+    return not a or not b or len(a & b) >= 0.6 * min(len(a), len(b))
+
+
 def label_since(events):
     """When the current wait began, from the ticket's `ops-wait` label events
     `[(ts, on)]`, or None. Off for less than LABEL_GAP_S does not end a wait."""
@@ -223,8 +243,14 @@ def unbacked_reason(ages, now, max_age=STALE_S):
     if passed and not (_ts(tgt_ts) and _ts(line_ts) and tgt_ts < line_ts):
         # a target posted BEFORE the newest wait line never overrides it
         return "its `Ops-wait-target:` date %s has passed" % passed
+    # of a long thread only the newest comments were read: complete all the same
+    # when they go back beyond the label, else a line or a date may lie before them
+    partial = ages.get("partial") and not (
+        _ts(ages.get("label_since")) and ages["label_since"] >= (ages.get("read_from") or 0))
+    if partial and not ages.get("own_target"):
+        return None
     if not isinstance(line_ts, (int, float)) or isinstance(line_ts, bool):
-        return (None if ages.get("partial") else
+        return (None if partial else
                 "no valid `Waiting-on: <third party> — <event> — <check>` line")
     if target_ahead(ages.get("own_target"), now) \
             and (ages.get("wait_targets") or 1) <= MAX_TARGETS:
@@ -253,8 +279,8 @@ def _too_long(ages, now):
         return ""
     waits = "it waits %d days and a new comment does not extend that" % ((now - since) // 86400)
     if target_ahead(ages.get("own_target"), now):
-        return waits + ("; its date moved more than once: ask the owner whether it still "
-                        "matters, or close it")
+        return waits + ("; the date of the same event moved %d times: find another way "
+                        "(another contact, a workaround), or close it" % ages.get("wait_targets"))
     return waits + ("%s: find another way (another contact, a workaround), close it, or name "
                     "the day it ends with `Ops-wait-target: <event> by <YYYY-MM-DD>`"
                     % _date_hint(ages))

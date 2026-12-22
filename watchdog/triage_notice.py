@@ -462,10 +462,11 @@ def fetch_rows(root, w_numbers, i_numbers, runner=None, budget_left=None):
         rows = parse_rows(data, chunk)
         if rows is None:
             return None
-        out.update(rows)
-        # an unbacked `ops-wait` ticket already counts in I: read it like a W row
+        # an unbacked `ops-wait` ticket already counts in I: read it like a W row, and
+        # judge it by that read only (its date may lie before these 10 comments)
         more = [n for n, r in rows.items() if last == I_COMMENTS and opswait.OPS_WAIT_LABEL in r["labels"]
                 and (_num(r["total"]) or 0) > len(r["comments"])]
+        out.update({n: r for n, r in rows.items() if n not in more})
         chunks += [(more[i:i + W_CHUNK], COMMENT_CAP) for i in range(0, len(more), W_CHUNK)]
     return out
 

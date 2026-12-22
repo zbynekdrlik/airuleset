@@ -123,7 +123,8 @@ class WaitAge(unittest.TestCase):
 
     def test_of_a_long_thread_only_the_newest_comments_are_read(self):
         """What they show is certain, a line they do not show is not missing."""
-        self.assertIn("days old", _reason(_wait(5), labels=[_label(9)], partial=True))
+        self.assertIn("has passed", _reason(_comment(5, "Ops-wait-target: x by 2026-12-20"),
+                                            labels=[_label(9)], partial=True))
         self.assertIsNone(_reason(_comment(1, "text"), labels=[_label(9)], partial=True))
 
     def test_a_label_newer_than_what_was_read_makes_it_complete(self):

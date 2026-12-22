@@ -539,7 +539,7 @@ def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecov
     then READS BACK (cap, logrotate, timers) → exit 4 on mismatch."""
     cap = journal_max or JOURNAL_MAX_USE
     files = guard_files(drain, journal_max, tmp_scratch) + (  # #1224 memory caps, #1497
-        host_memory_guard.guard_files(cargo_jobs) if memory_guard else []) + (
+        host_memory_guard.guard_files(cargo_jobs, memory_guard) if memory_guard else []) + (
         syslog_quiet_leaf.guard_files() if syslog_quiet else [])
     parts = ["set -uo pipefail", 'JOURNALD_CHANGED=""', 'LR_FAIL=""', "",
              render_install_fn(), ""]
@@ -649,7 +649,7 @@ def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecov
     if tmp_scratch is not None:
         parts.append(tmp_scratch_rung.build_readback())
     if memory_guard:
-        parts.append(host_memory_guard.build_readback())
+        parts.append(host_memory_guard.build_readback(memory_guard))
     if syslog_quiet:
         parts.append(syslog_quiet_leaf.build_readback())
     # NON-FATAL: the report JSON existing on day 0 depends on the bounded seed
@@ -721,7 +721,7 @@ def provision_disk_guard_root(hosts=None, run=None, control_opts=None):
         rung = tmp_scratch_rung.accounts_on_host(name) if h.get("tmp_scratch") else None
         remote_cmd = (("sudo -n " if h.get("sudo") else "") + "bash -c " + shlex.quote(
             build_apply_script(h.get("drain", not h.get("sudo")), h.get("journal_max"), rung,
-                               host_autorecover.profile_for(name), bool(h.get("memory_guard")),
+                               host_autorecover.profile_for(name), h.get("memory_guard"),
                                bool(h.get("syslog_quiet")), h.get("cargo_jobs"))))
         argv = ssh_prefix + list(control_opts or []) + [
             "%s@%s" % (h.get("admin_user", "root"), host), remote_cmd]

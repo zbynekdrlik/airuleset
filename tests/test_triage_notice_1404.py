@@ -75,10 +75,10 @@ class Candidates(unittest.TestCase):
 
     def test_a_long_thread_is_judged_by_what_its_newest_comments_show(self):
         row = dict(ROWS[10], total=tn.COMMENT_CAP + 1)
-        w, _u = tn.candidates({10: row}, set(), ME, NOW)
-        self.assertEqual([n for n, _ in w], [10])        # its line is there, and old
-        bare = dict(row, comments=[_c("2026-11-27T08:00:00Z", "text")])
-        self.assertEqual(tn.candidates({10: bare}, set(), ME, NOW)[0], [])   # none seen: unknown
+        self.assertEqual(tn.candidates({10: row}, set(), ME, NOW)[0], [])    # a date may lie before
+        label = {"__typename": "LabeledEvent", "createdAt": "2026-11-20T09:00:00Z", "label": {"name": "ops-wait"}}
+        w, _u = tn.candidates({10: dict(row, events=[label])}, set(), ME, NOW)
+        self.assertEqual([n for n, _ in w], [10])        # labelled after the oldest one read: complete
 
     def test_a_w_number_outside_i_is_not_read_as_i(self):
         _w, u = tn.candidates({127: ROWS[127]}, set(), ME, NOW)
@@ -447,10 +447,11 @@ class LongThreads(unittest.TestCase):
             repo = {"i20": {"state": "OPEN", "labels": {"nodes": [{"name": "ops-wait"}]},
                             "comments": {"totalCount": 40, "nodes": [{"body": "x"}] * tn.I_COMMENTS}}}
             return 0, json.dumps({"data": {"repository": repo}}), ""
-        clock = iter([0, 0, 10 ** 6, 10 ** 6, 10 ** 6])
+        left = iter([1000, 0])
         with mock.patch("gates.ghread.canonical_slug", lambda *a, **k: "o/r"), \
-                mock.patch("gates.ghread._run", run), mock.patch.object(tn.time, "monotonic", lambda: next(clock)):
-            self.assertNotIn(20, tn.fetch_rows("/d/x", [], [20], runner=object(), budget_s=5))
+                mock.patch("gates.ghread._run", run):
+            rows = tn.fetch_rows("/d/x", [], [20], runner=object(), budget_left=lambda: next(left))
+        self.assertFalse(rows)
 
 
 class ProductionWiring(unittest.TestCase):
