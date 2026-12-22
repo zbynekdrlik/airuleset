@@ -436,27 +436,13 @@ class Issue127CiSideGapTest(unittest.TestCase):
 
 
 class ModulePointerTest(unittest.TestCase):
-    """The ONLY prose change permitted: one line on the foreground bullet.
-
-    #859 diet batch 4c moved the operative foreground-loop recipe (and its
-    own `block-ci-poll-repeat.sh` pointer) out of the always-on
-    ci-monitoring.md module into its situational companion — the module
-    itself keeps a SEPARATE, shorter pointer of its own, so the "exactly
-    one pointer" shape is now locked on the companion, where the recipe
-    text this test is actually about lives.
-    """
+    """The companion names the hook once, in the paragraph of the foreground loop."""
 
     def test_foreground_bullet_names_the_hook(self):
         text = (REPO / "skills" / "ci-monitoring-deep" / "DEEP.md").read_text()
-        # #986: the hook is named twice — once in the original foreground
-        # bullet and once in the worker-long-wait paragraph.
-        self.assertEqual(
-            text.count("block-ci-poll-repeat.sh"), 2,
-            "expected exactly 2 pointers to block-ci-poll-repeat.sh")
-        self.assertIn("Foreground bounded poll loop", text)
-        # the FIRST pointer sits in the foreground bullet's own paragraph
-        head, _, tail = text.partition("block-ci-poll-repeat.sh")
-        self.assertIn("nudge-poll-loop-timeout.sh", head[-600:])
+        self.assertEqual(text.count("block-ci-poll-repeat.sh"), 1)
+        start = text.index("Foreground bounded poll loop")
+        self.assertIn("block-ci-poll-repeat.sh", text[start:].split("\n- **", 1)[0])
 
 
 class JobLevelFailFastTest(unittest.TestCase):
