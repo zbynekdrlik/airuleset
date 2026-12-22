@@ -1,44 +1,33 @@
-"""presenter /healthz.ai EXTERNAL health-check — watchdog job 47 (#1005).
+"""External health checks of other boxes — watchdog job 47 (#1005, #1391, #1507).
 
-presenter's AI login was dead 14 days on the SNV prod and nobody found out: the
-only signals (journal WARN, operator chip, deploy ``::warning::``) never left the
-box. presenter#760 added a backend-agnostic ``/healthz.ai = {connected, error,
-model}`` field precisely so an EXTERNAL watchdog could detect the outage. This
-job is that watchdog — no new daemon, no new notify channel: one cadence-gated
-registry job (``watchdog/__init__.py``) that reuses the existing owner-routed
-``send()`` alert path and the fleet declaration accessor pattern.
+A failure that only its own box knows about reaches nobody: presenter's AI login
+was dead for 14 days, and a dead box cannot report itself. A box declares
+``health_probes`` on its ``cli_fleet.REMOTE_HOSTS`` entry (today dev2, the one
+box that reaches both venues) and this job looks every 5 minutes. Three kinds:
 
-WHICH boxes run it is a FLEET DECLARATION: a box declares ``health_probes`` on
-its ``cli_fleet.REMOTE_HOSTS`` entry, read at runtime via ``box_health_probes``,
-which scopes the declaration to its OWN box by unix user AND hostname — the unix
-user ``newlevel`` is shared by dev2/dev1/spinbike-vps, so the hostname gate is
-what keeps the probes running on dev2 alone (see ``box_health_probes``). The
-declaration's SHAPE is locked by the fleet-symmetry test via
-``validate_health_probes`` (a test-time shape check, the sibling of
-``validate_windows``; there is no runtime validation call — a malformed body is
-handled as ``unmeasurable``). ``cmd_watchdog`` hands this job the box's own
-declaration + an injected HTTP fetcher. dev2 is the only managed box that reaches
-BOTH presenter prod instances (STEP-0 probe, 2026-09-14: SNV is LAN-only, PP is
-on tailscale), so today the declaration lives there; another box/monitor is one
-more declaration entry (whose entry ``name`` must equal that box's hostname
-first-label — see ``box_health_probes``), no code change.
+- ``url`` + ``path``: a JSON status whose ``<path>.connected`` / ``.error`` it reads;
+- ``ssh``: ``ip:port[,ip:port]``, up when any path sends an SSH banner;
+- ``file`` + ``max_age_s``: ``user@ip:/path``, the state file of a job that writes it
+  on every run; older or missing = that job does not run.
 
-Dedup is BY STATE, not by notify TTL alone: an outage alerts the owner ONCE when
-``.ai.connected`` reads false for >= 2 consecutive samples, then stays silent
-until the state changes — recovery fires one "AI back" line, and a NEW ``.error``
-text while still down fires a fresh re-alert. An UNMEASURABLE read (HTTP error /
-timeout / non-JSON / bad schema) journals only and NEVER alerts, and leaves the
-down streak untouched (fail-safe: unmeasurable != down). Every decision is
-journaled. Best-effort: the caller wraps the whole job in one try/except too, but
-this function itself never raises on a probe failure.
+``box`` names the ssh probe of the machine a probe's target runs on: while that one
+is down, what runs there is not counted as unreadable, so one outage is one message.
+The looks run side by side, so a round takes as long as its slowest one.
 
-Per-probe state lives in ``state["healthz_probes"][name] = {consec_down,
-alerted, last_error, down_since}``. The run_once gate owns the ~5-min cadence
-stamp (``_sweep_due`` on ``state["healthz_probe_last_ts"]``); this function owns
-only the per-probe dedup state.
+One alarm per outage: after ``down_samples`` looks in a row (default 2) the owner
+gets one message, one more when the error text changes, one when it is over. A
+look that cannot be judged (HTTP error, timeout, not JSON, a failed ssh login)
+is not "down" and leaves the streak alone; after UNREAD_SAMPLES of them in a row
+the probe itself is reported, because a check nobody can read watches nothing.
+
+State: ``state["healthz_probes"][name]``. The run_once gate owns the cadence
+(``state["healthz_probe_last_ts"]``). A probe failure never raises.
 """
 import json
+import shlex
+import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import notify
 
@@ -165,6 +154,46 @@ def _read_ssh(probe_fn, targets):
     return "down", "nedostupný cez ssh", "; ".join(seen)
 
 
+UNREAD_SAMPLES = 12     # an hour of looks that say nothing (#1507)
+FILE_TIMEOUT_S = 15
+
+
+def _ssh_run(argv, timeout):
+    r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    return r.returncode, r.stdout
+
+
+def _read_file(run, target, max_age_s):
+    """#1507: the age of a job's state file on another box, by that box's clock
+    -> (verdict, detail, journal). The detail is stable, so a growing age never
+    re-alarms."""
+    login, path = target.split(":", 1)
+    remote = "sudo -n true && date +%%s && { sudo -n stat -c %%Y -- %s 2>/dev/null || echo missing; }" % shlex.quote(path)
+    try:
+        rc, out = run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", login, remote], FILE_TIMEOUT_S)
+        there, written = out.split() if rc == 0 else (None, None)
+        if written == "missing":
+            return "down", "stavový súbor chýba", "missing"
+        age = int(there) - int(written)
+    except Exception as e:                       # login, timeout or an odd reply
+        return "unmeasurable", "file read failed: %s" % e.__class__.__name__, "no answer"
+    if age > max_age_s:
+        return "down", "posledný beh je starší ako %d min" % (max_age_s // 60), "%d s old" % age
+    return "up", None, "%d s old" % age
+
+
+def _down_text(host, error, since_text):
+    return "🛑 **%s** — nebeží (od %s): %s" % (host, since_text, error)
+
+
+def _unread_text(host, error, since_text):
+    return "🛑 **%s** — kontrola nič nevidí (od %s): %s" % (host, since_text, error)
+
+
+def _again_text(host):
+    return "✅ **%s** — opäť beží" % host
+
+
 def _host_down_text(host, error, since_text):
     """#1391: Slovak one-line alarm (send() prepends the @mention)."""
     return "🛑 **%s** — box nedostupný (od %s): %s" % (
@@ -183,8 +212,21 @@ def _fmt_since(epoch):
         return "?"
 
 
+def _fresh():
+    return {"consec_down": 0, "alerted": False, "last_error": None, "down_since": None, "unread": 0}
+
+
+def _look(probe, fetch, ssh_probe, file_run):
+    """One network look -> (verdict, detail, journal). Touches no state."""
+    if probe.get("file"):
+        return _read_file(file_run or _ssh_run, probe["file"], probe["max_age_s"])
+    if probe.get("ssh"):                         # #1391: host reachability probe
+        return _read_ssh(ssh_probe or _ssh_banner, probe["ssh"])
+    return (*_read_ai(fetch, probe.get("url"), probe.get("path")), None)
+
+
 def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
-                      persist=None, ssh_probe=None):
+                      persist=None, ssh_probe=None, file_run=None):
     """Poll each declared /healthz probe and alert the owner on an outage.
 
     See the module docstring for the full contract. Returns a list of
@@ -195,24 +237,32 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
     if not probes:
         return ["healthz-probe: no probes declared on this box — skip"]
     logs = []
-    for probe in probes:
+    with ThreadPoolExecutor(max_workers=len(probes)) as pool:
+        looks = list(pool.map(lambda p: _look(p, fetch, ssh_probe, file_run), probes))
+    down = {p.get("name") for p, look in zip(probes, looks) if look[0] == "down"}
+    for probe, (verdict, detail, journal) in zip(probes, looks):
         name = probe.get("name") or "?"
-        is_ssh = bool(probe.get("ssh"))           # #1391: host reachability probe
-        journal = ""
-        if is_ssh:
-            verdict, detail, journal = _read_ssh(ssh_probe or _ssh_banner, probe["ssh"])
-            journal = " [%s]" % journal
-        else:
-            verdict, detail = _read_ai(fetch, probe.get("url"), probe.get("path"))
+        is_ssh = bool(probe.get("ssh"))
+        journal = " [%s]" % journal if journal else ""
         need = probe.get("down_samples")            # #1391: outlast a self-reboot
         if not isinstance(need, int) or isinstance(need, bool) or need < 1:
             need = 2
         alert = _host_down_text if is_ssh else notify.compose_healthz_alert
         recovery = _host_back_text if is_ssh else notify.compose_healthz_recovery
+        if probe.get("file"):
+            alert, recovery = _down_text, _again_text
         if verdict == "unmeasurable":
-            # fail-safe: unmeasurable != down — journal only, streak untouched.
             logs.append("healthz-probe %s -> unmeasurable (%s)%s" % (name, detail, journal))
-            continue
+            if is_ssh or dry_run:                # an ssh look fails here only on this box's own network
+                continue
+            st = state.setdefault("healthz_probes", {}).setdefault(name, _fresh())
+            if probe.get("box") in down:         # that machine's own probe reports it
+                continue
+            st["unread"] = st.get("unread", 0) + 1
+            st["down_since"] = st["down_since"] or now
+            if st["unread"] < UNREAD_SAMPLES:
+                continue
+            verdict, detail, alert, need = "down", "stav sa nedá prečítať", _unread_text, 1
         if dry_run:
             # touch NO persistent alert state and send NOTHING (run_once's final
             # save_state is unconditional, so a dry-run must not mutate state).
@@ -220,8 +270,9 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
             continue
         owner = probe.get("owner") or None
         store = state.setdefault("healthz_probes", {})
-        st = store.setdefault(name, {"consec_down": 0, "alerted": False,
-                                     "last_error": None, "down_since": None})
+        st = store.setdefault(name, _fresh())
+        if alert is not _unread_text:
+            st["unread"] = 0
         if verdict == "up":
             if st["alerted"]:
                 st.update(consec_down=0, alerted=False, last_error=None,

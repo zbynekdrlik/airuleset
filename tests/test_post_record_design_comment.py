@@ -435,6 +435,18 @@ class TestClassifiesEveryKindFromOneComment(_Base):
         self.assertIsNotNone(self.marker(41, "design"))
         self.assertIsNone(self.marker(41, "validated"))
 
+    def test_a_validation_that_uses_the_design_words_keeps_its_marker(self):
+        """#1461: "cause", "decision" and "rejected" alone claim no design."""
+        body = GOOD_VALIDATED_BODY + "\n\nCause: the margin. Decision: keep the ticket. Rejected: closing it."
+        self.assertTrue(dg.classify_design_comment(body)[0])
+        comments = _comments_json([{
+            "body": body, "createdAt": _iso(5), "viewerDidAuthor": True,
+            "url": "https://github.com/zbynekdrlik/airuleset/issues/41#issuecomment-23",
+        }])
+        self.run_hook('gh issue comment 41 --body "x"', comments)
+        self.assertIsNotNone(self.marker(41, "validated"))
+        self.assertIsNone(self.marker(41, "design"))
+
     def test_a_bad_body_writes_neither_kind(self):
         comments = _comments_json([{
             "body": BAD_BODY, "createdAt": _iso(5), "viewerDidAuthor": True,

@@ -32,3 +32,11 @@ If a credential lands in the chat by accident, don't repeat it. Ask for it again
 #### Delivering a CREDENTIAL TO the Owner
 
 `python3 ~/devel/airuleset/airuleset.py secret show <NAME>` for a value in the vault, or `secret show --file ~/.secrets/<name>` for a stored one (refused when it is readable by others, a symlink or inside a git repo). It prints one public URL that shows the value once and then closes. The session never sees the value. The owner has to click it, so send it in a `❓` block with the `needs-owner-action` label and `--ttl 3600`. Don't print the value into the chat and don't ask the owner to `cat` a file.
+
+#### From a stream to gatekeeper
+
+A stream cannot open gatekeeper's `secret request` page (Cloudflare Access). It keeps the value in a mode-600 `~/.secrets/<file>` and asks with `airuleset.py gk-request --repo zbynekdrlik/airuleset --title "..."`, naming that file and the target name, never the value. The airuleset session then runs on the controller:
+
+`python3 ~/devel/airuleset/airuleset.py secret relay --from <fleet name>:~/.secrets/<file> --to gatekeeper:~/.secrets/<target>`
+
+A fleet name is one of `cli_fleet.REMOTE_HOSTS`, e.g. `david7@subdev`. The bytes go from ssh to ssh and are never printed or stored on the way. It never overwrites and never moves a private ssh key. It prints the `secret inspect` facts of both sides; they go on the ticket as the proof.

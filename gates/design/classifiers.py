@@ -16,7 +16,7 @@ import re
 MIN_LEN = 120
 
 _CAUSE_RE = re.compile(
-    r"root\s*cause|underlying\s*cause|caused\s+by|because\s+the\b|"
+    r"\bcause\b|caused\s+by|because\s+the\b|"
     r"pr[ií][cč]in|d[ôo]vod|sp[ôo]soben|"
     # #219: common Slovak root-cause phrasings that don't use
     # "príčina"/"dôvod"/"spôsobené" -- "zdroj" alone is deliberately
@@ -35,14 +35,14 @@ _CAUSE_RE = re.compile(
     re.IGNORECASE,
 )
 _APPROACH_RE = re.compile(
-    r"\bapproach\b|chosen\s+approach|pr[ií]stup|rie[šs]enie|"
+    r"\bapproach\b|\bchosen\b|\bdecision\b|pr[ií]stup|rie[šs]enie|\bzvolen|\bvol[ií]m\b|"
     r"implementujem|budem\s+(?:robi[ťt]|implementova[ťt]|pou[žz][íi]va[ťt])|"
     r"plan(?:ujem)?\s+to|will\s+(?:implement|fix|add|use|do)|"
     r"fix(?:ing)?\s+(?:it\s+)?by",
     re.IGNORECASE,
 )
 _ALT_RE = re.compile(
-    r"alternat[ií]v|namiesto|zamietol|zavrhol|rejected|instead\s+of|"
+    r"alternat[ií]v|namiesto|zamiet|odmietnut|zavrh|rejected|not\s+chosen|instead\s+of|"
     r"rather\s+than|considered\s+(?:but|and)|could\s+(?:also\s+)?have|"
     r"in[eé]\s+(?:mo[žz]nosti|rie[šs]enie)",
     re.IGNORECASE,

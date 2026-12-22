@@ -495,11 +495,11 @@ SERVICE_ACCOUNTS = {
         "project_dir": "devel/bazos", "tmux_session": "bazos",
         "webterm_sessions": {h: {"preferred": "bazos", "start_dir_chain": ["devel/bazos"]} for h in ("zbynek", "marek")},
     },
-    # #1348 (owner 17.11.): pz-server leaves `newlevel`. Notes + PC setup scripts that may carry
-    # credentials: repo-less, App token issues-only. Owner 4.12.: on subdev, never dev1 (the
-    # owner's private dev server). pz_forecast stays in newlevel@dev1 (owner 4.12., not separated).
+    # #1348 (owner 17.11.): pz-server leaves `newlevel`. On subdev (owner 21.12., #1501).
+    # pz_forecast stays in newlevel@dev1 (owner 4.12., not separated).
     "pz-server": {
-        "host": "subdev", "sudo": False, "secrets": [], "repo_less": True, "github_app": True,
+        "host": "subdev", "sudo": False, "secrets": [],
+        "repo": "zbynekdrlik/pz-server", "repo_secrets": [], "github_app": True,   # private (#1513)
         "toolchain": False,   # #1432: skip root step 12 (shared rust/Playwright/ruff)
         "project_dir": "devel/pz-server", "tmux_session": "pz-server",
         # owner 4.12. (answer "1"): remoteos-mcp sync-configs (newlevel@dev1) reads/writes the MCP config only

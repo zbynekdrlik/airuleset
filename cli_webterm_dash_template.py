@@ -124,10 +124,9 @@ const WT_TAB_LAYOUT = /*wt-tab-layout*/null;
 // GoTTY both expose `window.term`) — never baked into a ttyd -t theme= flag.
 const CAMPBELL_THEME = @@THEME_JSON@@;
 const TERM_FONT_STACK = '"Cascadia Mono", "Cascadia Code", Consolas, "DejaVu Sans Mono", Menlo, Monaco, "Liberation Mono", monospace';
-// #655: dynamic document title from the ACTUAL serving host. The old hardcoded
-// legacy domain was NXDOMAIN; the live hosts are zbynek/david.newlevel.media, and
-// this static file is served across BOTH. location.hostname is the honest
-// per-viewer value, so the PWA/browser window title always names the real domain.
+// #655: dynamic document title from the ACTUAL serving host: this static file is
+// served across several domains, and location.hostname is the honest per-viewer
+// value, so the PWA/browser window title always names the real domain.
 try { document.title = location.hostname + ' — fleet terminal'; } catch (e) {}
 // #678: caps that BOUND the residual NATIVE-cell fill in fillFixedGrid. The fixed
 // 176x51 grid letterboxes on any viewport whose aspect != the grid's; fillFixedGrid
@@ -157,6 +156,7 @@ function themeTerminal(term) {           // idempotent: applied once per termina
   if (!term || term.__wtThemed) return;
   term.options.theme = CAMPBELL_THEME;
   term.options.fontFamily = TERM_FONT_STACK;
+  term.options.linkHandler = { activate: (e, uri) => window.open(uri, '_blank', 'noopener') };   // #1515: no dialog
   term.__wtThemed = true;
 }
 const frames = document.getElementById('frames');
@@ -210,7 +210,7 @@ function activate(idx) {
     if (on) t.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
   });
   current = idx;
-  syncTabMenu();                             // #1269: menu item label/active + rows
+  noteTabUse(s.id); syncTabMenu();           // #1512, #1269: menu order, item label/active + rows
   // #1164 superseded the #886 fontSize kick: xterm stays paused until shown, so the
   // fit waits for the show signal instead (fitShown / watchShown below).
   made[idx].__wtFitDirty = true;             // #1164: every activation re-fits, once SHOWN

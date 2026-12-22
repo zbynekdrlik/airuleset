@@ -172,7 +172,7 @@ class TestRegistry(unittest.TestCase):
         self.assertEqual((rows["pz-server"]["account"], rows["pz-server"]["host"],
                           rows["pz-server"]["path"]),
                          ("pz-server", "subdev", "/home/pz-server/devel/pz-server"))
-        self.assertIn("no-git", rows["pz-server"]["overrides"])
+        self.assertNotIn("no-git", rows["pz-server"]["overrides"])      # a private repository since #1513
         # owner 4.12.: pz_forecast was NOT to be separated; it stays in newlevel@dev1,
         # which never had a registry row (617dd37e added the first one).
         self.assertNotIn("pz_forecast", rows)

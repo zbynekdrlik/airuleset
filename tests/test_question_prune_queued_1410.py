@@ -80,6 +80,41 @@ class QueuedAnswerPrunes(unittest.TestCase):
         self.assertEqual(self._run([_queued(self.qts - 600, "1", "human")]), [])
         self.assertIn("888410", notify.load_questions(self.qpath))
 
+    # #1511: the owner answered 28 s after the ping and the footer still counted it.
+    def _sent(self, at, text="1", source="typed"):
+        return {"type": "user", "timestamp": _iso(at), "promptSource": source,
+                "message": {"role": "user", "content": text}}
+
+    def _enqueue(self, at, text="1"):
+        return {"type": "queue-operation", "operation": "enqueue", "timestamp": _iso(at),
+                "content": text}
+
+    def test_a_quick_answer_prunes(self):
+        for entry in (self._sent(self.qts + 4), _queued(self.qts + 4, "1", "human")):
+            with self.subTest(type=entry["type"]):
+                notify.record_question("888410", "777410", SID, CWD, now=self.qts,
+                                       path=self.qpath, question="Preniesť súbory?")
+                self.assertTrue(any("pruned" in ln for ln in self._run([entry])))
+
+    def test_a_prompt_typed_before_the_ping_and_delivered_after_it_keeps_it(self):
+        typed, sent = self.qts - 3, self.qts + 45
+        self.assertEqual(self._run([self._enqueue(typed), self._sent(sent, source="queued")]), [])
+        self.assertEqual(self._run([self._enqueue(typed), self._sent(sent, source=None)]), [])
+
+    def test_a_queued_answer_counts_from_the_moment_it_was_typed(self):
+        entries = [self._enqueue(self.qts + 6), self._sent(self.qts + 9, source="queued")]
+        self.assertTrue(any("pruned" in ln for ln in self._run(entries)))
+
+    def test_the_same_text_queued_earlier_does_not_date_a_typed_answer(self):
+        entries = [self._enqueue(self.qts - 900), self._sent(self.qts + 9)]
+        self.assertEqual(len(self._run(entries)), 1)
+
+    def test_an_interrupt_is_no_answer(self):
+        self.assertEqual(self._run([self._sent(self.qts + 7, text="[Request interrupted by user]")]), [])
+
+    def test_a_queued_prompt_of_unknown_typing_time_never_counts(self):
+        self.assertEqual(self._run([self._sent(self.qts + 45, source="queued")]), [])
+
 
 class SiblingPredicateAgrees(unittest.TestCase):
     """The per-entry `_is_genuine_human_prompt` (streak breaks, own-queue

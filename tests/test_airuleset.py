@@ -5019,7 +5019,7 @@ class TestTmuxHistoryLimit(TestCase):
             # emitted right after default-size, before the bind-keys.
             "# #646: mouse on -- scroll-wheel reaches tmux's scrollback over ssh. Native\n"
             "# text selection then needs Shift+drag (a plain drag goes to tmux copy-mode).\n"
-            "set-option -g mouse on\n"
+            "set-option -g mouse on\nset-option -s terminal-features[90] *:hyperlinks\n"
             'bind-key -n S-PageUp if -F '
             '"#{==:#{pane_current_command},claude}" '
             '"send-keys C-o" "copy-mode -eu"\n'
@@ -5105,11 +5105,11 @@ class TestTmuxHistoryLimit(TestCase):
         # keep their positions), before the keybinds.
         # #649: the prefix+w native `choose-tree -ZwG` bind is live-applied too,
         # grouped with the binds AFTER the popup bind (calls[9]), so the unbind
-        # cleanups stay at calls[10]/[11]. So 1 probe + 11 live = 12 calls.
+        # cleanups stay at calls[10]/[11]; #1515 hyperlinks last: 13 calls.
         p = self._tmp()
         calls = []
         airuleset.apply_tmux_history_limit(p, run=calls.append)
-        self.assertEqual(len(calls), 12)
+        self.assertEqual(len(calls), 13)
         self.assertEqual(calls[0], ["tmux", "-V"])
         self.assertEqual(calls[1], ["tmux", "set-option", "-g", "history-limit", "50000"])
         self.assertEqual(calls[2], ["tmux", "set-option", "-gu", "destroy-unattached"])
@@ -5151,7 +5151,7 @@ class TestTmuxHistoryLimit(TestCase):
             return None
 
         airuleset.apply_tmux_history_limit(p, run=_runner)
-        self.assertEqual(len(calls), 12)
+        self.assertEqual(len(calls), 13)
 
     def test_a_nonzero_rc_keybind_call_does_not_skip_the_remaining_ones(self):
         # ADVERSARIAL-REVIEW FINDING (#267, MAJOR -- F1): the RAISING case
@@ -5183,7 +5183,7 @@ class TestTmuxHistoryLimit(TestCase):
             return None
 
         airuleset.apply_tmux_history_limit(p, run=_runner)
-        self.assertEqual(len(calls), 12)
+        self.assertEqual(len(calls), 13)
 
     def test_live_apply_failure_is_silently_ignored(self):
         # "ignore failure when no server" -- a raising run() must not

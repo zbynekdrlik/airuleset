@@ -209,26 +209,18 @@ def _foreign_drop_question(user, qid):
         return False
 
 
-def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=()):
-    """Epoch of the NEWEST human-typed prompt in the transcript tail, or None.
-    Machine-typed prompts (the list above), tool_result user entries, meta
-    entries and a /compact continuation summary don't count — only something
-    the USER actually wrote.
+def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=(), typed=False):
+    """Epoch of the newest prompt the USER wrote in the transcript tail, or None.
+    Machine-typed prompts, tool results, meta entries and a /compact summary
+    don't count (`_is_genuine_human_prompt`).
 
-    `extra_human_prefixes` (#377-review MINOR-1, optional): every entry in
-    `_MACHINE_PROMPT_PREFIXES` NAMED HERE is treated as human-typed instead
-    of machine-injected for THIS call only — mirrors #350's own established
-    "opposite exclusion set" precedent (`_GOAL_BLOCKED_ANSWER_TRANSPARENT_
-    PREFIXES`, ~8000 lines below) for the identical two Discord-relay
-    prefixes ("Odpoveď z Discordu:"/"Odpoveď užívateľa na tvoju otázku"):
-    this function's OWN default question is "did a human type this
-    DIRECTLY" (job 9's `_goal_autoarm_recent_human_activity` needs exactly
-    that, unchanged, so its own callers never pass this), while a DIFFERENT
-    caller can genuinely need "is the user actively engaging right now" —
-    for which a Discord-relayed answer counts just as much as a directly
-    typed one (`_compact_recent_human_activity`, #377). The default `()`
-    is a complete no-op (`p not in ()` is always True), so every existing
-    caller's behavior is byte-for-byte unchanged."""
+    `extra_human_prefixes`: entries of `_MACHINE_PROMPT_PREFIXES` that this call
+    counts as human. A relayed Discord answer matters to a caller that asks "is
+    the user engaged right now" (`_compact_recent_human_activity`), not to one
+    that asks "was this typed here" (the default).
+
+    `typed` (#1511): the moment the prompt was TYPED: the `enqueue` row of one
+    typed during a turn; a queued prompt without that row does not count."""
     from datetime import datetime
     try:
         with open(tpath, "rb") as f:
@@ -239,17 +231,29 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=()):
             raw = f.read()
     except OSError:
         return None
-    best = None
+    best, enqueued = None, {}
     for ln in raw.splitlines():
         try:
             e = json.loads(ln)
         except Exception:
             continue
+        if typed and isinstance(e, dict) and e.get("operation") == "enqueue":
+            enqueued[str(e.get("content") or "").strip()] = e.get("timestamp")
         if not _is_genuine_human_prompt(e, extra_human_prefixes):
             continue
+        stamp = e.get("timestamp")
+        if typed and e.get("type") == "user":
+            c = e["message"]["content"]
+            if isinstance(c, list):
+                c = " ".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
+            if c.startswith(INTERRUPT_PREFIX):          # Esc answers nothing
+                continue
+            queued = None if e.get("promptSource") == "typed" else enqueued.pop(c.strip(), None)
+            if queued is None and e.get("promptSource") == "queued":
+                continue
+            stamp = queued or stamp
         try:
-            ep = datetime.fromisoformat(
-                str(e.get("timestamp")).replace("Z", "+00:00")).timestamp()
+            ep = datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
         except Exception:
             continue
         if best is None or ep > best:
@@ -263,7 +267,7 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=()):
 # `_compact_recent_human_activity`'s own `extra_human_prefixes` choice. This is
 # the OPPOSITE of `_goal_autoarm_recent_human_activity`'s stricter "typed
 # DIRECTLY at the terminal" question (which deliberately excludes them).
-from machine_prompts import DISCORD_ANSWER_PREFIXES as _DISCORD_ANSWER_PREFIXES  # noqa: E402,E501 (#1379)
+from machine_prompts import DISCORD_ANSWER_PREFIXES as _DISCORD_ANSWER_PREFIXES, INTERRUPT_PREFIX  # noqa: E402,E501 (#1379)
 
 
 def _is_genuine_human_prompt(entry, extra_human_prefixes=_DISCORD_ANSWER_PREFIXES):
@@ -404,7 +408,7 @@ def _transcript_for_session(projects_dir, sid, cwd):
 
 def prune_answered_questions(now, projects_dir=PROJECTS_DIR, dry_run=False):
     """MOVE question-map entries whose asking session received a HUMAN prompt
-    AFTER the ❓ was pinged out of the MAIN map — the question was PRESUMED
+    typed AFTER the ❓ was recorded (#1511) out of the MAIN map — the question was PRESUMED
     answered at the terminal, so the entry would otherwise linger and
     inflate the statusline 'otazky' badge (user complaint 2026-07-22: 14
     stale questions shown in a project with zero). #368: the map no longer
@@ -424,11 +428,7 @@ def prune_answered_questions(now, projects_dir=PROJECTS_DIR, dry_run=False):
     map is what statusbar + reping read), but job 7 keeps merging grace
     entries for reply matching, so a phone answer inside the window still
     routes normally. Grace EXPIRY is enforced by job 7 at load time — NOT
-    here — so a bare run_once test without a Discord fetcher never touches
-    the store, and the store's only consumer owns its lifecycle. The old
-    "safe by design: the loop re-asks" note only ever covered the re-ask,
-    never a reply already sent to the pruned card — that is the gap grace
-    closes."""
+    here, so the store's only consumer owns its lifecycle."""
     from notify import ask_generation, grace_question, load_questions
     logs = []
     try:
@@ -496,8 +496,8 @@ def prune_answered_questions(now, projects_dir=PROJECTS_DIR, dry_run=False):
         tpath = watchdog._transcript_for_session(projects_dir, sid, cwd)
         if tpath is None:
             continue
-        hts = watchdog._last_human_prompt_ts(tpath)
-        if hts and hts > qts + 30:       # grace: never race the ping's own turn
+        hts = watchdog._last_human_prompt_ts(tpath, typed=True)
+        if hts and hts > qts:
             if not dry_run:
                 grace_question(qid)     # #449: routable for 24h, never lost
             logs.append("question answered in-session — pruned %s [%s]"

@@ -588,7 +588,7 @@ def _handle_authdead_episode(state, key, cred_mtime_fn, now, idle, project, pid,
         from watchdog import resurrect as _resurrect
         human = _goal_mod._recovery_recent_human(key, cwd, tpath, now, pid=pid,
                                                  run=run)
-        cmd = "claude-continue"
+        cmd = managed_launcher("new", "--resume", key)   # #1434: this session, not the newest
         if human:
             logs.append("auth: would relaunch %s -> skip:recent-human HARD veto — "
                         "never keystroke a human-active pane [%s]"
@@ -610,7 +610,7 @@ def _handle_authdead_episode(state, key, cred_mtime_fn, now, idle, project, pid,
         elif dry_run:
             logs.append("auth: would relaunch %s (%s) -- dry-run [%s]"
                         % (pid, cmd, project or key))
-        elif relaunch_pane(pid, run, launcher=cmd):
+        elif relaunch_pane(pid, run, launcher=cmd, cwd=cwd):
             ad["relaunched"] = True
             ad["relaunched_ts"] = int(now)
             # a `resume`-class RECOVERY action (respawn-pane is a tmux management
@@ -762,7 +762,7 @@ from watchdog.tmux_io import (  # noqa: E402
     RECOVERY_KINDS as RECOVERY_KINDS,
     _keystroke_suppressed as _keystroke_suppressed,
     keys as keys,
-    relaunch_pane as relaunch_pane,                       # #1075 credential-dead
+    relaunch_pane as relaunch_pane, managed_launcher as managed_launcher,  # #1075, #1434
     impl_window_presence as impl_window_presence,         # #1060 L3b dual-agent
     send_continue as send_continue,
     send_verified as send_verified,
@@ -2057,7 +2057,7 @@ _BUDGET_MIN_GK_ORPHAN_S = 45     # == cross_stream._GKORPHAN_SWEEP_BUDGET_S (15)
 _BUDGET_MIN_BOUNCEFLIP_S = 45    # == cross_stream._BOUNCEFLIP_BUDGET_S (15) + _BOUNCEFLIP_OVERSHOOT_S (30)
 _BUDGET_MIN_SSH_FLEET_S = 65      # ssh fanout across fleet hosts (per-host ~60), hour-gated, coordinator-only
 _BUDGET_MIN_HTTP_PROBE_S = 15     # a single HTTP GET (usage timeout 12 / healthz 8) + margin
-_BUDGET_MIN_HEALTHZ_S = 30        # job 47: 2 HTTP (8 s) + an ssh probe on 2 paths (5 s) (#1391)
+_BUDGET_MIN_HEALTHZ_S = 30        # job 47: the slowest look (15 s, they run side by side) + sends
 _BUDGET_MIN_PS_REAPER_S = 10      # a ps read + targeted kill / a per-pane tmux round-trip (fast subprocess)
 _BUDGET_MIN_DISK_DRAIN_S = 30     # the du-heavy disk-guard drain ladder, cadence-gated (10 min)
 _BUDGET_MIN_MDREVIEW_S = 30       # the daily mdreview fleet audit + gh view/comment
@@ -2337,6 +2337,7 @@ from watchdog import checkout_freshness as checkout_freshness  # noqa: E402,F401
 from watchdog import model_restore as model_restore  # noqa: E402,F401  (#1203 Job 54)
 from watchdog import triage_notice as triage_notice  # noqa: E402,F401  (#1404 Job 55)
 from watchdog import close_released_job as close_released_job  # noqa: E402,F401  (#1435 Job 56)
+from watchdog import auto_shrink as auto_shrink  # noqa: E402,F401  (#1434 Job 57)
 
 
 # #535 — job 34, per-box cross-target conformance check. Extracted to
@@ -2616,8 +2617,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              gh_rate_fetch=None,
              bounceflip_fetch=None, cred_mtime_fn=None, proc_start_fn=None,
              erp_heartbeat_enabled=False, watch_triggers_enabled=False, checkout_freshness_enabled=False,
-             model_restore_enabled=False, triage_notice_enabled=False, close_released_enabled=False):
-    """Scan every `claude` pane once. 56 numbered jobs per poll — 47 LIVE and 9
+             model_restore_enabled=False, triage_notice_enabled=False, close_released_enabled=False, auto_shrink_enabled=False):
+    """Scan every `claude` pane once. 57 numbered jobs per poll — 48 LIVE and 9
     RETIRED (12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
     #1137; 49 in #1306; 14 in #1084 — the slot stays registered as a
     journal-only tombstone), whose numbers are kept addressable so historical log lines
@@ -2668,7 +2669,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           footer badge, and ONE owner ping (`credential-dead:`, a NEW un-suppressed
           alert key) after `AUTH_STALE_OWNER_S`; FRESH (file newer) → exactly ONE
           enriched continue (#602), then on a persisting 401 a VERIFIED RELAUNCH
-          (`relaunch_pane`, `tmux respawn-pane -k … claude-continue`) guarded by
+          (`relaunch_pane`, `tmux respawn-pane -k …` the managed launcher) guarded by
           the recent-human veto + the bare-shell (stopped-session) check + a
           once-per-episode latch, the destructive keystroke opt-in behind
           `AIRULESET_AUTHDEAD_ACTION` (default OFF, journalled when off — the #947
@@ -3472,6 +3473,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           RESTORED journal line naming the fallback window (#1137: no ticket). `model_restore.run_job` SSOT.
       (56) CLOSE-RELEASED (#1435) — `close_released_enabled`, not on a paused box: hourly per checkout with fresh footer facts, ONE detached `close-released --apply` (no /goal loop needed). `close_released_job.py` SSOT.
       (55) W/I RE-TRIAGE (#1404) — `triage_notice_enabled`, not on a paused box: an unarmed project pane gets one `w-triage` notice per 3 days naming its rotting W / hidden-U I tickets. `triage_notice.py` SSOT.
+      (57) AUTO-SHRINK (#1434) — `auto_shrink_enabled`, not on a paused box: an idle session (every gate fail-closed, one line per candidate) whose transcript is >= the session-shrink floor is reported, and on the accounts in `RESTART_ACCOUNTS` respawned into `cli_session_restart.py` (wait, shrink, resume its own id). `auto_shrink.py` SSOT.
 
     PAUSED BOX (#851/#1032): when `box_paused` is True — the box's OWN fleet entry
     carries `paused` (a stream the owner froze), resolved once in `cmd_watchdog`
@@ -5704,6 +5706,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
          "model-restore error", min_budget=model_restore.MIN_BUDGET_S)
     _add("triage_notice", lambda: triage_notice_enabled and not box_paused, lambda: triage_notice.run_job(now, state, panes, run=run, sleep_fn=sleep_fn, projects_dir=projects_dir, dry_run=dry_run, handled=compact_handled_this_sweep, budget_left=remaining_budget_s), "triage-notice error", min_budget=triage_notice.MIN_BUDGET_S)   # Job 55 (#1404)
     _add("close_released", lambda: close_released_enabled and not box_paused, lambda: close_released_job.run_job(now, state, dry_run=dry_run), "close-released error")   # Job 56 (#1435)
+    _add("auto_shrink", lambda: auto_shrink_enabled and not box_paused, lambda: auto_shrink.run_job(now, state, panes, run=run, projects_dir=projects_dir, dry_run=dry_run, persist=lambda: save_state(state_path, state)), "auto-shrink error", min_budget=auto_shrink.MIN_BUDGET_S)   # Job 57 (#1434)
 
     # --- EXECUTE THE STANDALONE REGISTRY (#433 step 16) — literal order. ONE
     # try/except = the SAME per-job isolation boundary; `err` logs a raise with

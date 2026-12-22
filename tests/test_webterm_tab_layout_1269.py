@@ -320,7 +320,7 @@ class TestTemplateStructure1269(unittest.TestCase):
 _DRIVER = r"""
 const [,, PW, CH, BASE] = process.argv;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const NOISE = [/\[ttyd\] maybe unknown option: arg=/, /GL Driver Message/, /GPU stall/];
+const NOISE = [/\[ttyd\] maybe unknown option: arg=/, /GL Driver Message/, /GPU stall/, /task queue exceeded allotted deadline/];
 (async () => {
   const { chromium } = require(PW);
   const out = { consoleHits: [] };

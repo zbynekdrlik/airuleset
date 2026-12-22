@@ -552,14 +552,16 @@ def _tmux_conf_quote(word):
     return '"' + escaped + '"'
 
 
+# #1515: without it tmux drops the address of a link behind words (OSC 8). A fixed
+# index: an append would add an entry at every deploy.
+TMUX_HYPERLINK_ARGVS = [["set-option", "-s", "terminal-features[90]", "*:hyperlinks"]]
+
+
 def render_tmux_history_block(limit=TMUX_HISTORY_LIMIT,
                                default_size=TMUX_DEFAULT_SIZE,
                                window_size_manual=False):
-    # #338: per-token _tmux_conf_quote (not a bare " ".join) -- required
-    # the moment the S-PageUp entry's `"send-keys C-o"`/`"copy-mode -eu"`
-    # nested-command tokens (each ONE tmux argv element, containing a
-    # space) need to survive as single words in the rendered conf line.
-    # No-op for the two S-PageDown entries (no token there needs quoting).
+    # #338: per-token _tmux_conf_quote (not a bare " ".join): the S-PageUp
+    # entry's nested commands contain spaces and must stay single words.
     keybind_lines = "\n".join(
         " ".join(_tmux_conf_quote(tok) for tok in argv)
         for argv in TMUX_SCROLLBACK_KEYBINDS)
@@ -580,17 +582,13 @@ def render_tmux_history_block(limit=TMUX_HISTORY_LIMIT,
     # `default-size` so the two size options sit together. CONF-ONLY.
     window_size_line = (
         f"set-option -g window-size {TMUX_WINDOW_SIZE}\n" if window_size_manual else "")
-    # #591: NO `destroy-unattached` line -- the global option is removed; the
-    # base session must inherit tmux's default `off` (see the module comment
-    # above), and the webterm clone self-cleans per-session instead.
+    # #591: NO `destroy-unattached` line: the base session must inherit tmux's
+    # default `off` (module comment above); the webterm clone self-cleans.
     # #646: `mouse on` is the managed FLEET-WIDE default -- the owner wants the
-    # scroll-wheel to reach tmux's copy-mode scrollback over ssh (`kolieskom cez
-    # ssh sa to blbo pouziva`; #267 built the Shift+PgUp keybind for the SAME
-    # complaint, this adds the wheel). The `#`-comment records the ONE caveat
-    # (native text selection then needs Shift+drag) right by the line, per the
-    # ticket. UNLIKE window-size this is a plain server/session option toggle --
-    # it also carries a live-apply (below), safe for the same reason as
-    # history-limit / the bind-keys.
+    # scroll-wheel to reach tmux's copy-mode scrollback over ssh. UNLIKE
+    # window-size it also carries a live-apply (below), safe for the same
+    # reason as history-limit / the bind-keys.
+    hyperlink_line = " ".join(_tmux_conf_quote(tok) for tok in TMUX_HYPERLINK_ARGVS[0])
     return (
         f"{TMUX_MARK_START}\n"
         f"set-option -g history-limit {limit}\n"
@@ -599,6 +597,7 @@ def render_tmux_history_block(limit=TMUX_HISTORY_LIMIT,
         "# #646: mouse on -- scroll-wheel reaches tmux's scrollback over ssh. Native\n"
         "# text selection then needs Shift+drag (a plain drag goes to tmux copy-mode).\n"
         "set-option -g mouse on\n"
+        f"{hyperlink_line}\n"
         f"{keybind_lines}\n"
         f"{popup_lines}\n"
         f"{choose_tree_lines}\n"
@@ -997,7 +996,7 @@ def apply_tmux_history_limit(tmux_conf_path: Path = None, limit: int = TMUX_HIST
     # bound is a documented tmux no-op (rc 0), so this is safe to run
     # unconditionally on every box, whether or not it ever had them.
     live_argvs += [["tmux", "unbind-key", "-n", "S-F1"],
-                   ["tmux", "unbind-key", "-n", "S-DC"]]
+                   ["tmux", "unbind-key", "-n", "S-DC"], ["tmux", *TMUX_HYPERLINK_ARGVS[0]]]
     for argv in live_argvs:
         try:
             result = runner(argv)

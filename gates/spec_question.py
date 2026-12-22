@@ -49,16 +49,40 @@ def _resolve_slug(cwd):
 
 # --------------------------------------------------------------------------- #
 # #1250 -- `--acceptance`: a client acceptance question reads its ticket's
-# newest READY-FOR-REVIEW `Spec-trace:` (gates.spec.trace_verdict). WARN during
-# the 7-day soak: every verdict is ONE decision-log line and nothing is printed
-# while ENFORCE is False (a stderr line would reach the model whenever a later
-# check in the same hook exits 2). The enforce flip is a dated checklist line
-# on the ticket. Fail-open on any read error, with its cause logged.
+# newest READY-FOR-REVIEW `Spec-trace:` (gates.spec.trace_verdict). ENFORCED
+# since 21.12.2026 (the ticket's ROZHODNUTÉ after a 10-day WARN soak): a bad
+# verdict exits 2 with the reason on STDOUT and the hook blocks the Stop. Every
+# verdict is ONE decision-log line; nothing goes to stderr (a later check's
+# exit 2 would carry it to the model). Fail-open on any read error or crash,
+# with its cause logged. ENFORCE = False is the kill switch (log only).
+#
+# The read runs INSIDE the Stop hook, so its budget is measured from the hook's
+# own start (`--hook-start`): it must END by hook start + 4 s, the last second of
+# the hook's 5 s left for python's exit and the block line (the hook runs this
+# check LAST, so no other check waits behind the read). Stop hooks run in
+# parallel and notify-discord-pending.sh reads the question gate's block marker
+# after its 3 s settle; the hook holds a pending marker while it decides and the
+# notifier waits on it, so a block landing after the settle still keeps the
+# rejected draft off the phone (a 2.5 s cut alone failed open on a loaded box).
 # --------------------------------------------------------------------------- #
-ENFORCE = False
+ENFORCE = True
 _BAD = ("missing", "fail-row", "stale")
 _LOG_MAX = 512000
-_BUDGET_S = 2.5         # every gh read of one check (the hook's timeout is 5 s)
+_BUDGET_S = 2.5         # every gh read of one check, at most
+# settings/hooks.json timeout of stop-check-question-quality.sh; the env is for tests,
+# where a loaded box starts bash and python in more than that
+_HOOK_TIMEOUT_S = float(os.environ.get("AIRULESET_QQ_HOOK_TIMEOUT_S") or 5)
+_HOOK_TAIL_S = 1.0      # never read in: python's exit + the hook's block line
+
+
+def _hook_start(value):
+    """The hook's start as epoch seconds, or None. bash's $EPOCHREALTIME prints
+    the locale's decimal point (a comma under sk_SK), so both are read."""
+    try:
+        t = float(str(value).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+    return t if 0 < t < float("inf") else None
 
 
 def _default_log_path():
@@ -96,20 +120,30 @@ def _read_comments(number, slug, cwd, runner, timeout):
         tail = [ln for ln in (err or "").splitlines() if ln.strip()]
         return None, "gh rc=%d %s" % (rc, (tail[-1] if tail else "")[-120:])
     rows = []
-    for line in out.splitlines():
+    lines = out.split("\n")            # splitlines() also cuts at U+0085 inside a comment
+    for i, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
         try:
             obj = json.loads(line)
         except ValueError:
-            continue
-        if isinstance(obj, dict):
-            rows.append(obj)
+            obj = None
+        if not isinstance(obj, dict):
+            # a garbled line may be the RFR carrying the trace: judging the
+            # rest would turn a read error into a block
+            return None, "unparsable gh output (line %d of %d)" % (i, len(lines))
+        rows.append(obj)
     return rows, ""
 
 
-def acceptance_check(msg, cwd, block=None, sid="", runner=None, log_path=None):
+def acceptance_check(msg, cwd, block=None, sid="", runner=None, log_path=None,
+                     hook_start=None, capped=False):
     """(rc, message). rc 2 only when ENFORCE and a named ticket's trace is
-    bad. `msg` is the whole final message (a client draft may sit above the
-    question head); ticket numbers come from the ❓ `block` first."""
+    bad; a good ticket, or one nobody could read, excuses a missing or stale
+    trace beside it (a related older ticket), never a FAIL row. `msg` is the whole final message (a client draft may sit above the
+    question head); ticket numbers come from the ❓ `block` first. `hook_start`
+    (epoch s) caps the reads at what the hook has left; `capped` = the hook's
+    shared retry cap is reached: log the skip, read nothing."""
     import gates.spec as spec
     if not spec.is_acceptance_question(msg):
         return 0, ""
@@ -120,12 +154,18 @@ def acceptance_check(msg, cwd, block=None, sid="", runner=None, log_path=None):
     stamp = "%s project=%s slug=%s sid=%s word=%s" % (
         audit.iso_now(), os.path.basename(cwd or "") or "?", slug or "?", sid or "?",
         (spec.acceptance_word(msg) or "?").replace(" ", "_"))
+    if capped:
+        _log(log_path, "%s #- verdict=skipped mode=%s retry cap" % (stamp, mode))
+        return 0, ""
     refs = spec.acceptance_refs(block or "") or spec.acceptance_refs(msg)
     if not refs:
         _log(log_path, "%s #- verdict=no-ticket mode=%s" % (stamp, mode))
         return 0, ""
-    bad = []
-    deadline = time.monotonic() + _BUDGET_S
+    bad, failed, excused = [], False, False
+    budget = _BUDGET_S
+    if hook_start is not None:
+        budget = min(budget, hook_start + _HOOK_TIMEOUT_S - _HOOK_TAIL_S - time.time())
+    deadline = time.monotonic() + budget
     for n in refs:
         left = deadline - time.monotonic()
         cid = None
@@ -140,11 +180,14 @@ def acceptance_check(msg, cwd, block=None, sid="", runner=None, log_path=None):
             else:
                 res = spec.trace_verdict(comments)
                 verdict, detail, cid = res[0], res[1], res.comment_id
-        _log(log_path, "%s #%d verdict=%s mode=%s comment=%s %s"
-             % (stamp, n, verdict, mode, cid or "-", detail))
+        _log(log_path, "%s #%d verdict=%s mode=%s comment=%s %s%s"
+             % (stamp, n, verdict, mode, cid or "-", detail,
+                "" if hook_start is None else " t=+%.2fs" % (time.time() - hook_start)))
+        failed = failed or verdict == "fail-row"
+        excused = excused or verdict in ("ok", "unreadable")
         if verdict in _BAD:
             bad.append("#%d: %s" % (n, detail))
-    if not bad:
+    if not bad or (excused and not failed):
         return 0, ""
     text = ("Spec-trace (#1250, %s): a client acceptance question waits for a "
             "current passing Spec-trace in the ticket's newest READY-FOR-REVIEW -- "
@@ -159,6 +202,8 @@ def main(argv=None):
     parser.add_argument("--cwd", default=None)
     parser.add_argument("--acceptance", action="store_true")
     parser.add_argument("--sid", default="")
+    parser.add_argument("--hook-start", default=None)
+    parser.add_argument("--capped", action="store_true")
     args = parser.parse_args(argv)
     try:
         block = sys.stdin.read()
@@ -171,9 +216,14 @@ def main(argv=None):
         try:
             rc, text = acceptance_check(
                 block, args.cwd or "", block=os.environ.get("AIRULESET_QQ_BLOCK"),
-                sid=args.sid)
-        except Exception as e:  # airuleset:script-ok fail-open Stop gate, reported
-            sys.stderr.write("spec-trace-gate: error (fail-open): %s\n" % e)
+                sid=args.sid, hook_start=_hook_start(args.hook_start),
+                capped=args.capped)
+        except Exception as e:  # airuleset:script-ok fail-open Stop gate, logged
+            why = " ".join(("%s: %s" % (type(e).__name__, e)).split())[:200]
+            _log(_default_log_path(), "%s sid=%s #- verdict=error mode=%s %s" % (
+                time.strftime("%Y-%m-%dT%H:%M:%S"), args.sid or "?",
+                "enforce" if ENFORCE else "warn", why))
+            sys.stderr.write("spec-trace-gate: error (fail-open): %s\n" % why)
             return 0
         if rc == 2 and text:
             sys.stdout.write(text + "\n")

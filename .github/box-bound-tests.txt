@@ -36,6 +36,10 @@ tests/test_janitor_clear_narrow_1340.py::JanitorClearNarrowRealTmux
 tests/test_airuleset.py::TestSessionStartFetchHook::test_unmeasurable_status_refuses_rather_than_guesses_clean
 #
 # --- environment-dependent (subprocess/tooling) ---
+# #1509: runs the mod's hook in node, as Claude Code does (no node in the container)
+tests/test_agent_model_1509.py::TestMod::test_it_hooks_the_agent_rows_only
+tests/test_agent_model_1509.py::TestMod::test_the_model_and_a_set_effort_stand_before_the_words_of_the_row
+tests/test_agent_model_1509.py::TestMod::test_a_row_without_a_model_is_left_as_it_is
 tests/test_watchdog.py::TestBurnSnapshotJob::test_failure_never_raises
 #
 # --- ROOT-user artifacts (container runs as uid 0: sudo / EACCES semantics differ) ---
@@ -60,3 +64,8 @@ tests/test_disk_guard_cargo_sweep_1318.py::TestIncremental::test_one_failed_crat
 tests/test_measure_gate_1419.py::TestReviewRegistry::test_unprovisioned_dir_is_a_clear_refusal
 # #1424: a real tmux server (the python:3.12 image has no tmux)
 tests/test_pane_respawn_1310.py::TestRealTmux
+# #1434: a real private `-L` tmux server (respawn-pane -c, the Job 57 shell shape)
+tests/test_relaunch_default_1434.py::RealTmuxRespawn
+tests/test_auto_shrink_failsafe_1434.py::RealTmuxRestart
+tests/test_auto_shrink_review_1434.py::RealTmuxDeath
+tests/test_auto_shrink_review_1434.py::RealTmuxLoginShell

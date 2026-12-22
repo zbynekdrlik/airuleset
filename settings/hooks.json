@@ -656,7 +656,7 @@
           {
             "type": "command",
             "command": "bash ~/devel/airuleset/hooks/notify-discord-pending.sh",
-            "timeout": 15
+            "timeout": 20
           },
           {
             "type": "command",

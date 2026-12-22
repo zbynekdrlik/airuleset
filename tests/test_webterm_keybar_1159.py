@@ -430,11 +430,13 @@ def _find_node_playwright():
 
 
 def _find_chromium():
-    for pat in ("~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell",
-                "~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome"):
-        hits = sorted(glob.glob(os.path.expanduser(pat)))
-        if hits:
-            return hits[-1]
+    # the per-user cache, then the browsers root installs for project accounts
+    for pat in ("chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell",
+                "chromium-*/chrome-linux64/chrome"):
+        for base in ("~/.cache/ms-playwright/", "/opt/ms-playwright/"):
+            hits = sorted(glob.glob(os.path.expanduser(base + pat)))
+            if hits:
+                return hits[-1]
     return None
 
 

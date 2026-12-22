@@ -643,6 +643,9 @@ def _judge(parsed):
     return "ok", ""
 
 
+TRACE_RULE_SINCE = 1797030000          # 12.12.2026: handover-compose.md asks for a trace
+
+
 def trace_verdict(comments):
     """`(verdict, detail, comment_id)` -> read as `(verdict, detail)` too.
 
@@ -650,8 +653,9 @@ def trace_verdict(comments):
     no trace). The NEWEST RFR decides: its own block, or -- for a follow-up
     `Spec-trace: n/a — … issuecomment-<id>` pointer -- that earlier RFR's
     block (one hop). A newest RFR without a block while an older RFR has one
-    is `stale` (the trace predates the last hand-off round); no RFR / no block
-    at all is `missing`."""
+    is `stale` (the trace predates the last hand-off round); no block at all is
+    `missing`. No RFR is `no-rfr`: nothing was delivered, so a question there is
+    a clarification, not an acceptance."""
     rfrs = []
     for c in comments or []:
         c = c or {}
@@ -659,7 +663,7 @@ def trace_verdict(comments):
         if ts is not None and _is_rfr(c.get("body")):
             rfrs.append((ts, c))
     if not rfrs:
-        return _Verdict("missing", "no READY-FOR-REVIEW comment on the ticket", None)
+        return _Verdict("no-rfr", "no READY-FOR-REVIEW comment on the ticket", None)
     rfrs.sort(key=lambda x: x[0])
     newest = rfrs[-1][1]
     parsed = spec_trace_rows(newest.get("body"))
@@ -676,6 +680,8 @@ def trace_verdict(comments):
         if any(spec_trace_rows(c.get("body")) for _ts, c in rfrs[:-1]):
             return _Verdict("stale", "the newest READY-FOR-REVIEW carries no "
                             "Spec-trace (an older round's trace only)", cid)
+        if rfrs[-1][0] < TRACE_RULE_SINCE:
+            return _Verdict("before-rule", "delivered before the handover asked for a trace", cid)
         return _Verdict("missing", "no `Spec-trace:` block in the newest "
                         "READY-FOR-REVIEW", cid)
     verdict, detail = _judge(parsed)

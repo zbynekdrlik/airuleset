@@ -146,10 +146,10 @@ class PruneAnsweredQuestions(unittest.TestCase):
         self.assertEqual(self._prune(), [])
         self.assertIn("888001", notify.load_questions(self.qpath))
 
-    def test_prompt_within_grace_window_keeps_it(self):
-        # never race the ❓ turn's own machinery — 30s grace
+    def test_the_prompt_that_started_the_asking_turn_keeps_it(self):
+        # #1511: a quick answer counts, so only the typing time decides
         self._record()
-        self._transcript([_user(self.qts + 10, "ano")])
+        self._transcript([_user(self.qts - 1, "ano")])
         self.assertEqual(self._prune(), [])
 
     def test_missing_transcript_keeps_the_entry(self):

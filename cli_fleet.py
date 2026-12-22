@@ -53,32 +53,26 @@ REMOTE_HOSTS = [
         # meeting-analysis box gets the key the same way -- one line, no
         # parallel mechanism.
         "soniox": True,
-        # #1005 — dev2 is the ONLY managed box that reaches BOTH presenter prod
-        # instances (STEP-0 probe 2026-09-14): SNV is a LAN-only address the
-        # controller cannot see, PP is reachable via tailscale from either box.
-        # dev2 also hosts the presenter runner + runs the api-watchdog timer, so
-        # its watchdog job 47 (watchdog/healthz_probe.py) reads these declared
-        # /healthz endpoints, checks .ai.connected/.ai.error, and alerts the
-        # owner on a >=2-sample outage. PP addressed by tailscale IP (stable,
-        # address-by-tailscale) rather than the LAN DNS name companion-pp.lan.
-        # `owner` routes the alert to zbynek (presenter owner) regardless of
-        # dev2's own box owner. Any future external /healthz monitor = one more
-        # entry here, no code change — BUT: box_health_probes scopes a declaration
-        # to the box whose entry `name` equals that box's OS hostname first-label
-        # (the unix user `newlevel` is shared by dev2/dev1/spinbike-vps). So a
-        # health_probes declaration is only ever run by the box it lives on when
-        # `name` == that box's hostname; declaring probes on a box whose `name`
-        # differs from its hostname (e.g. a subdev `<user>@subdev` entry) would
-        # silently never run. See #1005 followup on hardening that invariant.
+        # #1005 — dev2 reaches both venues (SNV is LAN-only, PP over tailscale), so
+        # its watchdog job 47 (watchdog/healthz_probe.py, the probe kinds) runs these.
+        # `owner` gets the alarm. A declaration runs only on the box whose hostname
+        # equals this entry's `name` (box_health_probes).
         "health_probes": [
-            {"name": "presenter-snv", "url": "http://10.77.9.205/healthz",
-             "path": ".ai", "owner": "zbynek"},
+            {"name": "presenter-snv", "url": "http://presenter.lan/healthz",
+             "path": ".ai", "owner": "zbynek", "box": "companion-snv"},
             {"name": "presenter-pp", "url": "http://100.101.72.101/healthz",
-             "path": ".ai", "owner": "zbynek"},
+             "path": ".ai", "owner": "zbynek", "box": "companion-pp"},
             # #1391: dev1 unreachable on tailnet AND LAN for 4 samples (~15-20 min,
             # longer than a hung-task panic + reboot) -> owner
             {"name": "dev1", "ssh": "100.104.8.125:22,10.77.9.195:22", "down_samples": 4,
              "owner": "zbynek"},
+            # #1507: the venue boxes judge the production's failures and dev1's
+            # rig-alarm-watch (every 30 s) tells them; here their own death is seen
+            {"name": "companion-snv", "ssh": "10.77.9.25:22,100.122.204.47:22",
+             "down_samples": 4, "owner": "zbynek"},
+            {"name": "companion-pp", "ssh": "100.101.72.101:22", "down_samples": 4, "owner": "zbynek"},
+            {"name": "rig-alarm-watch-dev1", "max_age_s": 600, "owner": "zbynek", "box": "dev1",
+             "file": "newlevel@100.104.8.125:/home/dcontroller/.local/state/rig-alarm-watch/state.json"},
         ],
     },
     {
@@ -802,11 +796,9 @@ def managed_health_probes(remote):
 
 
 def validate_health_probes(probes):
-    """Return a list of human-readable error strings for a ``health_probes``
-    declaration (``[]`` == valid) — the sibling of ``validate_windows``. A SHAPE
-    check only: name present + token-safe + unique; url present + http(s); path
-    present + dotted + no ``..``; ``owner`` (if present) token-safe. Used by the
-    fleet-symmetry test + the watchdog wiring that hands these to a network GET."""
+    """Human-readable errors of a ``health_probes`` declaration (``[]`` == valid), the
+    sibling of ``validate_windows``. A SHAPE check only. Used by the fleet-symmetry
+    test + the watchdog wiring that hands these to a network GET."""
     import re
     errs = []
     if not isinstance(probes, list):
@@ -824,7 +816,13 @@ def validate_health_probes(probes):
         else:
             seen.add(name)
         url = p.get("url")
-        if "ssh" in p:          # #1391: {"ssh": "<ipv4>:<port>[,...]", "down_samples"?}
+        if "file" in p:         # #1507: {"file": "<user>@<ipv4>:</path>", "max_age_s"}
+            age = p.get("max_age_s")
+            if not re.fullmatch(r"[a-z][a-z0-9-]*@\d{1,3}(?:\.\d{1,3}){3}:/[\w./-]+", str(p["file"])):
+                errs.append("health_probe[%d] file %r is not <user>@<ipv4>:</path>" % (i, p["file"]))
+            if not isinstance(age, int) or isinstance(age, bool) or age < 1 or set(p) & {"url", "path", "ssh"}:
+                errs.append("health_probe[%d] needs max_age_s and no url/path/ssh" % i)
+        elif "ssh" in p:          # #1391: {"ssh": "<ipv4>:<port>[,...]", "down_samples"?}
             for t in str(p.get("ssh")).split(","):
                 m = re.fullmatch(r"([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3}):([0-9]{1,5})", t)
                 if not m or max(map(int, m.groups()[:4])) > 255 or not 0 < int(m.group(5)) < 65536:
@@ -845,6 +843,8 @@ def validate_health_probes(probes):
         owner = p.get("owner")
         if owner is not None and (not isinstance(owner, str) or not _window_name_ok(owner)):
             errs.append("health_probe[%d] owner %r is not token-safe" % (i, owner))
+        if "box" in p and p["box"] not in [q.get("name") for q in probes if isinstance(q, dict) and "ssh" in q]:
+            errs.append("health_probe[%d] box %r is no ssh probe of this list" % (i, p["box"]))
     return errs
 
 

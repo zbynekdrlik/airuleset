@@ -375,42 +375,37 @@ def resolve_dir(tok, base):
     return os.path.normpath(os.path.join(base, tok)) if base else None
 
 
-def _home_like(prefix):
-    """An account home (or a glob that can be one) as a `/`-joined prefix."""
-    return (prefix == HOME or bool(HOME_DIR_RE.match(prefix))
-            or bool(set(prefix) & GLOB_META))
+def _glob_is(comp, name):
+    """Can one path component, after globbing, be `name` (None = any name)?"""
+    pat = re.sub(r"\[\[:\w+:\]\]", "?", comp).replace("[^", "[!")      # fnmatch knows only `!`
+    return name is None or comp == name or (
+        bool(set(comp) & GLOB_META) and fnmatch.fnmatchcase(name, pat))
+
+
+def _can_reach(comps, target):
+    """Can the path be an ancestor of `target`, `target` itself or inside it?
+    `**` stands for any number of folders."""
+    if not comps or not target or comps[0] == "**":
+        return True
+    return _glob_is(comps[0], target[0]) and _can_reach(comps[1:], target[1:])
 
 
 def path_reaches_store(t, comps, base):
     """Does a recursive read rooted at path token `t` reach a store?
 
-    Issue 1137 B1 + review A1/B1: the root is the store, inside it, or an
-    ancestor of it (an account home, `/home`, `/`); or it names `<home>/.claude`
-    itself; or a component right after `<home>/.claude` is the store or a glob
-    that can be it (`~/.claude/*`, `[s]ecrets`, `*/*`); or it is a glob
-    straight under an account home (`~/*`). A repo's own `.claude/` is
-    ordinary work (19 of 48 sampled subdev blocks). An unresolvable token
-    (`~user/…`, `$VAR/…`, a relative one with no known cwd) decides on its
-    text: any `.claude` component not followed by a deeper literal one."""
+    True when, after globbing, the root can be an ancestor of any account's store
+    (`/`, `/home`, a home, `~/.claude`), the store or inside it (issue 1137, issue
+    1461). A repo's own `.claude/` is ordinary work, and so is a glob inside a
+    project. An unresolvable token (`~user/…`, `$VAR/…`, a relative one with no
+    known cwd) decides on its text: any `.claude` component not followed by a
+    deeper literal one."""
     p = resolve_dir(t, base)
     if p is None:
         return any(can_be(c, CLAUDE_DIR) and (k == len(comps) - 1 or set(comps[k + 1]) & GLOB_META)
                    for k, c in enumerate(comps))
-    store = os.path.join(HOME, CLAUDE_DIR, STORE_DIR)
-    if p == "/" or p == store or store.startswith(p + "/") or p.startswith(store + "/"):
-        return True
     parts = [c for c in p.split("/") if c]
-    if HOME_DIR_RE.match(p) or p == "/home":
-        return True
-    for k, c in enumerate(parts):
-        if not (can_be(c, CLAUDE_DIR) and _home_like("/" + "/".join(parts[:k]))):
-            continue
-        nxt = parts[k + 1] if k + 1 < len(parts) else None
-        if nxt is None or nxt == STORE_DIR or (
-                set(nxt) & GLOB_META and fnmatch.fnmatchcase(STORE_DIR, nxt)):
-            return True
-    return bool(parts) and bool(set(parts[-1]) & GLOB_META) and _home_like(
-        "/" + "/".join(parts[:-1]))
+    return any(_can_reach(parts, home + [CLAUDE_DIR, STORE_DIR])
+               for home in (HOME.strip("/").split("/"), ["home", None], ["root"]))
 
 
 def grep_reads_the_parent(segment, base):

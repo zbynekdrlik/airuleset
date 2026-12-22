@@ -63,7 +63,7 @@ class TestDsyncAccount(unittest.TestCase):
         self.assertEqual(pairs, [["airuleset", "vstack"], ["autofocus", "vstack"], ["camera-box", "vstack"],
                                  ["dcontroller", "vstack"], ["dstack", "vstack"],
                                  ["obs", "vstack"], ["songplayer", "vstack"],   # owner 15.12.2026, autofocus 18.12. (#1495)
-                                 ["vstack", "vswitcher"]])   # owner 22.12.2026, #1508
+                                 ["vstack", "vswitcher"], ["vstack", "wall-bridge"]])   # owner 22.12.2026, #1508, #1514
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "vstack")], 8905)
         self.assertEqual(bootstrap.validate_account("vstack", bootstrap.account_spec("vstack")), [])
 
