@@ -25,7 +25,8 @@ class _Core(unittest.TestCase):
     """A full-authority box; `self.out` = {flag: printed text} of core-quals."""
 
     def setUp(self):
-        self.out = {"count": "0", "list_dispatchable": "", "waiting": "", "ops_wait": ""}
+        self.out = {"list_dispatchable": "", "ops_wait": "",
+                    "explain": "# explain: I=0 M=0 U=0 W=0 gk=0 count=0"}
         self.refs, self.waits = {}, []
 
         def core(args):
@@ -58,7 +59,6 @@ class _Core(unittest.TestCase):
 class Waiting(_Core):
     def test_only_u_and_w_left_waits_up_to_six_hours(self):
         self.out["ops_wait"] = W % (7, "ops-wait", "vendor reply")
-        self.out["waiting"] = "9\t2026-12-01T10:00:00Z\timplement\tanswer\tquestion"
         rc, _text = self._run()
         self.assertEqual((rc, self.waits), (0, [(300, 6 * 3600)]))
 
@@ -78,14 +78,32 @@ class Waiting(_Core):
         self.assertNotIn("#8", text)
         self.assertIn("still waiting", text)          # is named as not a push
 
-    def test_a_wait_of_weeks_and_an_unanswered_acceptance_refuse(self):
-        """`converge!` replaces `stale!` on a ticket older than two weeks: 13 of 17 sent
-        acceptances had no push for 21 to 75 days and none was a debt (review)."""
-        for tag, word in (("ops-wait converge!", "no date"), ("acceptance tacit-close?", "close it")):
-            self.out["ops_wait"] = W % (7, tag, "vendor reply")
-            rc, text = self._run()
-            self.assertEqual((rc, self.waits), (3, []), tag)
-            self.assertIn(word, text)
+    def test_an_unanswered_acceptance_refuses_an_old_ticket_alone_does_not(self):
+        """`converge!` goes by the ticket's age: a push never clears it, so it is no debt
+        (fleet-backup#42 was parked for a few hours and would refuse forever, review)."""
+        self.out["ops_wait"] = W % (7, "acceptance tacit-close?", "vendor reply")
+        rc, text = self._run()
+        self.assertEqual((rc, self.waits), (3, []))
+        self.assertIn("close it", text)
+        self.out["ops_wait"] = W % (7, "ops-wait converge!", "vendor reply")
+        self.assertEqual(self._run()[0], 0)
+
+    def test_the_refusal_says_why_a_labelled_ticket_is_work_again(self):
+        """Without the reason the natural reaction is one more comment (review)."""
+        self.out["list_dispatchable"] = "5\tWebterm\n6\tfix the thing"
+        self.out["explain"] = ("5\tI\tops-wait: it waits 9 days\tWebterm\n6\tI\tno parking label: workable\tfix"
+                               "\n7\tC\tlive\tClose me\n# explain: I=2 M=0 U=0 W=0 gk=0 C=1 count=3")
+        rc, text = self._run()
+        self.assertEqual(rc, 3)
+        self.assertIn("#5 Webterm (ops-wait: it waits 9 days)", text)
+        self.assertIn("#6 fix the thing\n", text)
+        self.assertIn("#7 Close me (live)", text)          # an owed close-out is work too
+
+    def test_a_gatekeeper_window_looks_every_hour(self):
+        """Its early reviews are due within an hour of a push and no ticket changes then."""
+        with mock.patch.object(sw, "window_role", lambda: "review"):
+            self.assertEqual(self._run()[0], 0)
+        self.assertEqual(self.waits, [(300, 3600)])
 
     def test_a_blocker_that_is_already_closed_refuses(self):
         self.out["ops_wait"] = W % (7, "ops-wait", "vendor reply")
@@ -95,33 +113,43 @@ class Waiting(_Core):
         self.assertIn("camera-box#1567", text)
 
     def test_unreadable_lists_wait_anyway(self):
-        self.out["ops_wait"] = self.out["list_dispatchable"] = None
+        self.out = dict.fromkeys(self.out)
         self.assertEqual(self._run()[0], 0)
         self.assertEqual(len(self.waits), 1)
 
 
 class Left(_Core):
+    """One read of all buckets: three lists read one after another once lost a ticket that
+    moved from W to I in between (review)."""
+
+    def _left(self, totals, rows=""):
+        self.out["explain"] = rows + "# explain: " + totals
+        return self._run(left=True)
+
     def test_the_three_numbers(self):
-        self.out.update(count="4", waiting="9\tx\n10\tx", ops_wait=W % (7, "ops-wait", "a") + "\n# W-summary: total=1")
-        self.assertEqual(self._run(left=True), (0, "I=4 U=2 W=1\n"))
+        self.assertEqual(self._left("I=3 M=0 U=2 W=1 gk=0 C=1 count=4"), (0, "I=4 U=2 W=1\n"))
         self.assertEqual(self.waits, [])
 
     def test_all_empty(self):
-        self.assertEqual(self._run(left=True), (0, "I=0 U=0 W=0\n"))
+        self.assertEqual(self._left("I=0 M=0 U=0 W=0 gk=0 count=0"), (0, "I=0 U=0 W=0\n"))
 
-    def test_a_ticket_that_moves_from_w_to_i_meanwhile_is_not_lost(self):
-        """The three lists are three reads; a facts refresh in between moved a ticket (review)."""
-        counts = iter(("0", "1", "1", "1"))
-        with mock.patch.object(cli_quals_cmd, "cmd_core_quals",
-                               lambda args: print(next(counts) if getattr(args, "count", False) else "")):
-            self.assertEqual(self._run(left=True), (0, "I=1 U=0 W=0\n"))
+    def test_a_pr_in_ci_or_not_yet_live_is_not_the_end(self):
+        """The branch check can still show the run before it."""
+        self.assertEqual(self._left("I=0 M=2 U=0 W=0 gk=0 P=1 count=0"), (0, "I=0 U=0 W=0 P=1 M=2\n"))
+
+    def test_a_question_without_a_ticket_is_named(self):
+        """Only its own line tells the loop which old question keeps U above 0."""
+        rc, text = self._left("I=0 M=0 U=1 W=0 gk=0 count=0",
+                              "-\tU\tticketless question ping, no ticket to label (#512)\tdelete the old box?\n")
+        self.assertEqual(rc, 0)
+        self.assertIn("I=0 U=1 W=0\n", text)
+        self.assertIn("delete the old box?", text)
 
     def test_a_failed_read_is_never_a_zero(self):
-        for part in ("count", "waiting", "ops_wait"):
-            keep, self.out[part] = self.out[part], None
+        for bad in (None, "", "unmeasurable:meta", "# explain: I=0 U=0"):
+            self.out["explain"] = bad
             rc, text = self._run(left=True)
-            self.out[part] = keep
-            self.assertEqual(rc, 1, part)
+            self.assertEqual(rc, 1, bad)
             self.assertNotIn("=0", text)
 
 
@@ -130,7 +158,7 @@ class WindowRole(_Core):
         seen = []
         with mock.patch.object(sw, "window_role", lambda: "infra"), \
                 mock.patch.object(cli_quals_cmd, "cmd_core_quals",
-                                  lambda args: seen.append(args.role) or print("0")):
+                                  lambda args: seen.append(args.role) or print("# explain: I=0 M=0 U=0 W=0 count=0")):
             self._run(left=True)
         self.assertEqual(set(seen), {"infra"})
 

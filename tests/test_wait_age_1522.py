@@ -79,6 +79,13 @@ class WaitAge(unittest.TestCase):
         for line in ("Ops-wait-target: after the holidays", "Ops-wait-target: release by 2026-13-45"):
             self.assertIn("has no date like", _reason(*old, _comment(1, line)), line)
 
+    def test_a_link_to_the_request_is_a_source(self):
+        """The refusal asks for "its link on the ticket"; these two did not count (review)."""
+        for body in ("https://github.com/zbynekdrlik/mikrotik-nlm/issues/20 asked again",
+                     "asked by mail: https://mail.google.com/mail/u/0/#inbox/abc"):
+            self.assertTrue(cli_quals._comment_has_citation(body), body)
+        self.assertFalse(cli_quals._comment_has_citation("still waiting"))
+
     def test_a_date_set_by_another_login_counts(self):
         """The wait line counts from any author, so its date does too."""
         old = [_wait(d) for d in range(12, -1, -2)]
