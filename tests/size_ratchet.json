@@ -341,7 +341,7 @@
     "tests/test_janitor_park_reclaim.py": 548,
     "tests/test_job20_nudge_busy_cap_714.py": 247,
     "tests/test_key_rotation.py": 817,
-    "tests/test_labelled_box_border.py": 276,
+    "tests/test_labelled_box_border.py": 285,
     "tests/test_lane_dormant_cleanup_729.py": 76,
     "tests/test_lane_liveness_1103.py": 477,
     "tests/test_lane_liveness_998.py": 74,

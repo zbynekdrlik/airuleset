@@ -1059,7 +1059,7 @@ def pane_width(run=None):
         return None
 
 
-def fit_statusline(segs, identity, ctx_full, ctx_short, width):
+def fit_statusline(segs, identity, *rest):
     """Join `segs` (never trimmed) with the trailing account-identity block
     (email only since #928), using the segment separator
     '  ' -- dropping the LEAST important pieces first once the visible width
@@ -1073,7 +1073,12 @@ def fit_statusline(segs, identity, ctx_full, ctx_short, width):
     full, untrimmed line; a statusline segment must never guess. `ctx_full`
     must be one of the elements of `segs` (or absent) -- it is matched by
     identity, never by position, so the caller doesn't need to track its
-    index."""
+    index.
+
+    `rest` is `ctx_full, ctx_short, width`. A script installed before 0.1.766
+    puts the caveman tag in front of them, and it calls this module until its
+    account's install has rewritten it; the tag is ignored."""
+    ctx_full, ctx_short, width = rest[-3:]
     def _join(show_identity, ctx_text):
         parts = [ctx_text if s == ctx_full else s for s in segs]
         if show_identity and identity:

@@ -1229,6 +1229,25 @@ class TestHealOrderingBeforePluginInstall(TestCase):
     stale marketplace entry from before an account rename cannot break it."""
 
 
+    def test_a_stale_marketplace_is_gone_before_the_first_plugin_command(self):
+        d = Path(tempfile.mkdtemp())
+        _write_marketplace_registry(d, {"claude-plugins-official": "/nonexistent/old-home/marketplaces/x"})
+        (d / "plugins" / "installed_plugins.json").write_text('{"plugins":{}}')
+        mp_path, seen = d / "plugins" / "known_marketplaces.json", []
+
+        def tracking_run(argv, **kwargs):
+            if list(argv)[:2] == ["claude", "plugin"]:
+                seen.append("claude-plugins-official" in json.loads(mp_path.read_text()))
+            return m.Mock(returncode=0, stdout="", stderr="")
+
+        with m.patch.object(airuleset, "CLAUDE_DIR", d), \
+                m.patch.object(airuleset, "SETTINGS_JSON", d / "settings.json"), \
+                m.patch("subprocess.run", side_effect=tracking_run):
+            airuleset.heal_stale_plugin_registries()
+            airuleset.setup_managed_plugins()
+        self.assertTrue(seen, "no plugin command ran")
+        self.assertFalse(any(seen), "the stale entry was still there")
+
     def test_heal_idempotent_second_run_prints_nothing(self):
         """After a successful heal, a second call to
         heal_stale_plugin_registries() must print nothing and change

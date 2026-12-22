@@ -59,7 +59,7 @@ It runs unattended on every account, so: design comment first, a failing test be
 
 ## Before closing a ticket
 
-Tell a project's session only when it has to act or its behaviour changes: `python3 cli_peer_channel.py tell --to <project> --file <text>`, one message with the ask and the link. A ticket comment wakes nobody.
+Tell a project's session only when it has to act or its behaviour changes: `peer_send` (the CLI `cli_peer_channel.py tell` has no links on the controller), one message with the ask and the link. A ticket comment wakes nobody.
 
 ## Skill Ownership
 
