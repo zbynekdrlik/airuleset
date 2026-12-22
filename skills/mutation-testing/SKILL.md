@@ -39,7 +39,7 @@ In the repo:
 
 #### Full sweep
 
-A `workflow_dispatch` workflow (for example `.github/workflows/mutation-full.yml`), with no `schedule`, `push` or `pull_request` trigger, because a job of several hours would block development on shared runners. It runs sharded (`cargo mutants --shard ${{ matrix.shard }}/8 --baseline=skip`), on GitHub-hosted runners; a repo bound to special hardware uses its own runner label, not the development runner. Survivors go into one ticket per area with the label `test-quality`. The job fails only when the tool itself could not run.
+A `workflow_dispatch` workflow (for example `.github/workflows/mutation-full.yml`), with no `schedule`, `push` or `pull_request` trigger, because a job of several hours would block development on shared runners. It runs sharded (`cargo mutants --shard ${{ matrix.shard }}/8 --baseline=skip`), on GitHub-hosted runners; a repo bound to special hardware uses its own runner label, not the development runner. Survivors go into one `test-quality` ticket per sweep, with one `- [ ]` line per area. The job fails only when the tool itself could not run.
 
 Only the owner starts it, with `/mutation-sweep`. Never start it yourself.
 
