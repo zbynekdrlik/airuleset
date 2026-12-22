@@ -57,12 +57,14 @@ class TestDcontroller(unittest.TestCase):
         # driven from dcontroller (vstack#51 vdisplay); 7.12.2026 the intercom
         # on dcontroller's map (intercom#69, airuleset 1449); 9.12.2026 mikrotik-nlm,
         # the network side of the SNV Dante devices (dcontroller#224, airuleset 1468);
-        # 14.12.2026 tally, the lamps on dcontroller's map (dcontroller#202, airuleset 1482)
+        # 14.12.2026 tally, the lamps on dcontroller's map (dcontroller#202, airuleset 1482);
+        # 22.12.2026 wall-songs, the playback the map drives (airuleset 1390)
         doc = cpc.load_links()
         self.assertEqual(cpc.validate_links(doc, cpc.load_registry()), [])
         pairs = [p for p in doc["hosts"]["dev1"]["links"] if "dcontroller" in p]
         self.assertEqual(pairs, [["dcontroller", "dstack"], ["airuleset", "dcontroller"],
                                  ["dasio", "dcontroller"], ["camera-box", "dcontroller"],
+                                 ["dcontroller", "wall-songs"],
                                  ["dcontroller", "iemmixer"], ["dcontroller", "fohmixer"],
                                  ["dcontroller", "presenter"], ["dcontroller", "songplayer"],
                                  ["dcontroller", "vstack"], ["dcontroller", "intercom"],
