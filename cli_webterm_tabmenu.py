@@ -8,6 +8,7 @@ scrolling strip of tabs (`#tabs`) plus a last item (`#tabmore`) whose drop-down
 * drag a tab (mouse at once; touch after a short hold, a plain swipe still
   scrolls the strip) to reorder it; drop it on `#tabmore`, or right-click it,
   to hide it in place;
+* the menu is sorted by name, or by last use at the press of a button (#1512);
 * a menu row opens its tab (`#tabmore` then shows its name as the active item);
   the row's arrow puts the tab back into the bar at its old spot;
 * Ctrl+Alt+1..9 follow the visible bar; a hidden tab's U reddens `#tabmore`.
@@ -44,6 +45,9 @@ TABMENU_CSS = """.tab[hidden] { display: none; }
   max-height: 70vh; overflow-y: auto; padding: 4px 0;
   background: #1b1b1b; border: 1px solid #3f3f3f; border-radius: 0 0 7px 7px; }
 #tabmenu[hidden] { display: none; }
+#tabmenu .msort { display: flex; gap: 4px; padding: 2px 8px 6px; border-bottom: 1px solid #3f3f3f; }
+#tabmenu .msort button { padding: 4px 8px; border-radius: 5px; font-size: 12px; }
+#tabmenu .msort button[aria-pressed="true"] { background: #333333; color: #F2F2F2; }
 #tabmenu .mrow { display: flex; align-items: center; padding-left: 12px; }
 #tabmenu .mrow:hover { background: #262626; }
 #tabmenu button { background: none; border: 0; color: #CCCCCC; font: inherit;
@@ -105,6 +109,27 @@ function setTabHidden(idx, hide) {
   applyTabLayout(tabLayout);
   saveTabLayout();
 }
+// #1512: the menu's order, by name or by last use. A view of this browser, so it
+// lives here and not in the layout every device shares.
+function tabStore(key, value) {
+  try {
+    if (value !== undefined) localStorage.setItem(key, JSON.stringify(value));
+    return JSON.parse(localStorage.getItem(key));
+  } catch (err) { return value === undefined ? null : value; }
+}
+let tabSort = tabStore('wtTabSort') === 'recent' ? 'recent' : 'name';
+let tabRecent = [].concat(tabStore('wtTabRecent') || []);       // session ids, last used first
+function sortedHidden() {
+  const alias = {};
+  CFG.sessions.forEach((s) => { alias[s.id] = s.alias; });
+  const used = (id) => { const i = tabRecent.indexOf(id); return i < 0 ? tabRecent.length : i; };
+  return [...tabLayout.hidden].sort((a, b) => (tabSort === 'recent' ? used(a) - used(b) : 0)
+    || alias[a].localeCompare(alias[b], 'sk', { numeric: true, sensitivity: 'base' }));
+}
+function noteTabUse(id) {                    // from activate(): the tab was opened
+  tabRecent = [id].concat(tabRecent.filter((other) => other !== id)).slice(0, 200);
+  tabStore('wtTabRecent', tabRecent);
+}
 function syncTabMenu() {
   if (!moreEl) return;
   const cur = CFG.sessions[current];
@@ -113,21 +138,31 @@ function syncTabMenu() {
   moreEl.querySelector('.al').textContent = curHidden ? cur.alias : '';
   moreEl.title = curHidden ? cur.title : '';
   moreEl.classList.toggle('has-u', !!tabsEl.querySelector('.tab[hidden].has-u'));
-  const hiddenIds = tabLayout.order.filter((id) => tabLayout.hidden.includes(id));
+  const hiddenIds = sortedHidden();
   // rebuild the rows only when the hidden set changes, so a U poll never swaps
   // a row out from under a press (the click would land on #tabmenu)
-  if (menuEl.dataset.key !== hiddenIds.join(' ')) buildTabMenu(hiddenIds);
-  [...menuEl.children].forEach((row) => {
+  const key = tabSort + ' ' + hiddenIds.join(' ');
+  if (menuEl.dataset.key !== key) { buildTabMenu(hiddenIds); menuEl.dataset.key = key; }
+  menuEl.querySelectorAll('.mrow').forEach((row) => {
     const idx = +row.dataset.idx;
     const t = tabsEl.querySelector('.tab[data-idx="' + idx + '"]');
     row.classList.toggle('active', idx === current);
     row.classList.toggle('has-u', !!(t && t.classList.contains('has-u')));
   });
-  if (!menuEl.children.length) closeTabMenu();
+  if (!hiddenIds.length) closeTabMenu();
 }
 function buildTabMenu(hiddenIds) {
   menuEl.textContent = '';
-  menuEl.dataset.key = hiddenIds.join(' ');
+  const head = document.createElement('div');
+  head.className = 'msort';
+  [['name', 'A\u2013Z'], ['recent', 'naposledy']].forEach(([sort, text]) => {
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.textContent = text; btn.dataset.sort = sort;
+    btn.setAttribute('aria-pressed', String(tabSort === sort));
+    btn.addEventListener('click', () => { tabSort = sort; tabStore('wtTabSort', sort); syncTabMenu(); });
+    head.appendChild(btn);
+  });
+  menuEl.appendChild(head);
   hiddenIds.forEach((id) => {
     const idx = CFG.sessions.findIndex((s) => s.id === id);
     const s = CFG.sessions[idx];
@@ -157,7 +192,7 @@ tabsEl.addEventListener('click', (e) => {
 }, true);
 function closeTabMenu() { menuEl.hidden = true; moreEl.classList.remove('open'); }
 moreEl.addEventListener('click', () => {
-  if (!menuEl.hidden || !menuEl.children.length) { closeTabMenu(); return; }
+  if (!menuEl.hidden || !tabLayout.hidden.length) { closeTabMenu(); return; }
   menuEl.hidden = false; moreEl.classList.add('open');
 });
 document.addEventListener('pointerdown', (e) => {

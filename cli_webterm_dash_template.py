@@ -210,7 +210,7 @@ function activate(idx) {
     if (on) t.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
   });
   current = idx;
-  syncTabMenu();                             // #1269: menu item label/active + rows
+  noteTabUse(s.id); syncTabMenu();           // #1512, #1269: menu order, item label/active + rows
   // #1164 superseded the #886 fontSize kick: xterm stays paused until shown, so the
   // fit waits for the show signal instead (fitShown / watchShown below).
   made[idx].__wtFitDirty = true;             // #1164: every activation re-fits, once SHOWN

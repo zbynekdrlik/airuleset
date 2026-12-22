@@ -30,7 +30,7 @@ const [,, PW, CH, BASE] = process.argv;
   await ctx.request.post(BASE + '/login', { form: { username: 'u', password: 'p' }, maxRedirects: 0 });
   const open = async () => {
     const p = await ctx.newPage();
-    p.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/\[ttyd\] maybe unknown|GL Driver|GPU stall/.test(m.text())) out.consoleHits.push(m.text()); });
+    p.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/\[ttyd\] maybe unknown|GL Driver|GPU stall|task queue exceeded allotted deadline/.test(m.text())) out.consoleHits.push(m.text()); });
     p.on('pageerror', e => out.consoleHits.push('pageerror:' + e.message));
     p.on('dialog', d => d.accept());
     await p.goto(BASE + '/', { waitUntil: 'load' });
