@@ -35,11 +35,11 @@ In the repo:
 - `Cargo.toml`: `[profile.mutants]` with `inherits = "test"` and `debug = "none"`;
 - slow integration and E2E tests stay out of the per-mutant suite, because they would run for every mutant. nextest does not run doctests, which is wanted here.
 
-**Over 15 minutes** is a fault in the setup: add the missing settings above, split into 2–4 matrix jobs (`--shard 1/2`, `--shard 2/2`), narrow the scope. Don't raise the timeout and don't remove the gate. A long-lived branch grows its diff towards the full tree, so merge small PRs often.
+**Over 15 minutes** is a fault in the setup: add the missing settings above, split into 2–4 matrix jobs (`--shard 0/2`, `--shard 1/2`; cargo-mutants counts from 0), narrow the scope. Don't raise the timeout and don't remove the gate. A long-lived branch grows its diff towards the full tree, so merge small PRs often.
 
 #### Full sweep
 
-A `workflow_dispatch` workflow (for example `.github/workflows/mutation-full.yml`), with no `schedule`, `push` or `pull_request` trigger, because a job of several hours would block development on shared runners. It runs sharded (`cargo mutants --shard ${{ matrix.shard }}/8 --baseline=skip`), on GitHub-hosted runners; a repo bound to special hardware uses its own runner label, not the development runner. Survivors go into one `test-quality` ticket per sweep, with one `- [ ]` line per area. The job fails only when the tool itself could not run.
+A `workflow_dispatch` workflow (for example `.github/workflows/mutation-full.yml`), with no `schedule`, `push` or `pull_request` trigger, because a job of several hours would block development on shared runners. It runs sharded (`cargo mutants --shard ${{ matrix.shard }}/8 --baseline=skip`, `matrix.shard` 0 to 7), on GitHub-hosted runners; a repo bound to special hardware uses its own runner label, not the development runner. Survivors go into one `test-quality` ticket per sweep, with one `- [ ]` line per area. The job fails only when the tool itself could not run.
 
 Only the owner starts it, with `/mutation-sweep`. Never start it yourself.
 

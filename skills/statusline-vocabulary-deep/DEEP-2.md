@@ -28,6 +28,7 @@ Ops-wait-target: <event> by <YYYY-MM-DD>
 - Read the source again (the thread, the ticket, the version) and either change the state or push. A push is a concrete request: the question, the named blocker, what you need from them. It cites its source (a version, `msg <id>`, `#N`); a bare "still waiting" does not count.
 - An emoji reaction on our question or acceptance message is a full answer. Check it before you write "no answer" or remind anyone (`skills/odoo-client-messaging/read-reactions.md`).
 - A client who has been silent for 24 working hours (weekends do not count) gets one concrete reminder in the thread.
+- **The owner approves the exact text** of every message to a client before it is posted, a reminder and a push included, also in a board task, where no hook checks it. Only the templates `final-reminder` and `closing-note` are approved in advance (`skills/odoo-client-messaging/handover-compose.md`).
 - **A release or deploy** is over when the new version is live on PROD: the deploy jobs are green and the version was read from the target, not when the whole run ends. Check release-parked tickets in every working cycle, at least hourly.
 - Removing `ops-wait` is always your act, with the evidence in a comment. The watchdog (job 20, prompts that start with `stuck-check:`) only reminds you.
 

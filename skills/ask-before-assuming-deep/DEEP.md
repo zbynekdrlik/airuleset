@@ -31,7 +31,7 @@ If the owner has a stake in a layout (a page, a wizard step, a dashboard, where 
 | Subagent or sequential/inline? Worktree? | Your call. |
 | Should I monitor CI? Verify with Playwright? | Yes, always. |
 | Continue with the next step, phase or issue? "Say go"? Review the spec or plan first? "If it looks right, I'll commit"? | Continue. Write the design on the ticket and go on to the implementation. |
-| Is a green PR to be merged? | Merge, deploy and verify (`pr-merge-policy`). Only a project with `<!-- airuleset:merge=manual -->` stops with `❓ NEEDS YOU: schváliš merge PR #N?`. |
+| Is a green PR to be merged? | Merge, deploy and verify (`pr-merge-policy`). Only a project with `<!-- airuleset:merge=manual -->` stops with `❓ NEEDS YOU: schváliš merge PR #N (<názov>) do main a nasadenie?`. |
 | CI is red or the PR is UNSTABLE: merge anyway, skip the check, or investigate? | Find the cause and fix it. |
 | Bundle these issues or separate PRs? Split one feature into several PRs? | Apply the limits in `batch-issue-development`; one feature is one PR. |
 | Small cleanup now or in a follow-up issue? | Now, in the same PR (`complete-planned-work-deep`). |

@@ -16,7 +16,7 @@ A project session reaches a Windows machine through the `fleet` gateway (`ListMa
 
 ## Desktop work over SSH
 
-Only for unattended code (CI, a watchdog) or a machine with no gateway. An ssh session runs in session 0 and does not see the desktop: a GUI app starts invisibly, a screenshot is empty and `EnumWindows` returns nothing, on a healthy machine too. Task Scheduler with `/it` runs the command as the logged-in user:
+Only for a machine with no gateway, and for starting a GUI app from a CI deploy (`rules/windows-deploy.md`). Screenshots, clicks and window checks go through the gateway. An ssh session runs in session 0 and does not see the desktop: a GUI app starts invisibly, a screenshot is empty and `EnumWindows` returns nothing, on a healthy machine too. Task Scheduler with `/it` runs the command as the logged-in user:
 
 ```bash
 ssh USER@HOST "schtasks /create /tn TempTask /tr \"\\\"APP_PATH\\\"\" /sc once /st 00:00 /ru DESKTOP_USER /it /f && schtasks /run /tn TempTask && schtasks /delete /tn TempTask /f"

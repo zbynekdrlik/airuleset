@@ -23,17 +23,17 @@ After his approval, record it on the ticket and post with `airuleset:owner-appro
 
 - **First react to the client's last answer**, then ask or report the next thing.
 - **Greeting** („Dobrý deň…“, „Ahoj…“) only in the first message of a thread. A reply starts with the content.
-- **Address.** Vykanie for everyone, unless the owner told you otherwise about that person; then add the person to this line (rule 12 in `client-board-tasks.md`).
-- **Mentions.** Every client addressee gets a mention anchor in the body and is in `partner_ids`. `partner_ids` delivers the message; only the anchor triggers a mention notification. The owner is in `partner_ids` as a silent control recipient, without an anchor and never as the first name.
+- **Address.** Vykanie for everyone („Ahoj“ only for a person the owner put on tykanie), unless the owner told you otherwise about that person; then add the person to this line (rule 12 in `client-board-tasks.md`).
+- **Mentions.** In a Discuss thread every client addressee gets a mention anchor in the body and is in `partner_ids`; a handover note on a board task has neither (`client-board-stages.md` rule 3). `partner_ids` delivers the message; only the anchor triggers a mention notification. The owner is in `partner_ids` as a silent control recipient, without an anchor and never as the first name.
   `<a href="/odoo/res.partner/<id>" class="o_mail_redirect" data-oe-id="<id>" data-oe-model="res.partner">@Meno</a>`
 - **What it is.** For a non-technical client say in one sentence what the thing is and how it helps, before the link.
 - **Links.** Everything the reader could open (feature, record, report) has its own deep link to that exact place on the client's PROD, opened by you before sending. A menu path or the home page is not enough.
 - **Only what works now.** List what the reader can use today and changes to what they already used. Leave out merged but undeployed work, our rework history and the removal of something never delivered.
 - **What we lack** („chýba nám X“, „nemáme prístup k Y“, „nestihli sme Z“) does not go to the client. Fix it first and report the result, or wait. If you need something from the client, ask for it: „Potrebovali by sme od vás X“.
 - **No promises on the client's behalf**: no calls, live demos or walkthroughs in anybody's name.
-- **Signature.** The last line of every message is `ZbynekAI <N>`, with the thread's number. The word comes from the owner of the stream in `notify.STREAM_NOTIFY_OWNER` (`MarekAI <N>` for marek).
+- **Signature.** The last line of every message is `ZbynekAI <N>`, with the thread's number.
 
-> Ahoj `<mená>`, funkcia `<čo>` je už nasadená na vašom systéme — `<deep link>`.
+> Dobrý deň `<mená>`, funkcia `<čo>` je už nasadená na vašom systéme — `<deep link>`.
 > `<jedna veta: čo to je a ako pomôže>`
 >
 > ZbynekAI `<N>`
@@ -84,5 +84,5 @@ Each tenant has one „Introduction / Začíname“ guide in the product, from w
 - **What counts.** `Acceptance-cited:` needs `msg <id>`, `meeting <recording id>`, the owner's `issuecomment-<id>` or a Discord message URL. A Hotovo set by a stream is not acceptance (`client-board-stages.md` rule 6). A ticket that ever had the `needs-acceptance` label needs this evidence at close; the gate reads the label history.
 - **Client is silent after a verified delivery.** Send one factual reminder in working hours and write `Acceptance-reminder: msg <id>` on the ticket. No message and no reaction for 3 working days means accepted: post the closing note, write `Acceptance-tacit: msg <delivery id> / msg <reminder id>` and `Discuss-closed: msg <note id>`, and close. If the client answers in the meantime, go on with the answer; a new topic goes to its own thread.
 - **Standing templates.** These two messages post with `airuleset:owner-approved template:final-reminder <ref>` and `template:closing-note <ref>`. No other template name is accepted.
-- **Closing note.** A ticket bound to a thread closes only after a closing note, which is the last message there („Ahoj `<mená>`, téma je vyriešená, vlákno uzatváram.“, with `partner_ids` and signature), recorded as `Discuss-closed: msg <id>`. With several tickets on one thread it goes in at the last one. The stream that owns the thread posts it, at hand-off if the gatekeeper closes the ticket later; the gatekeeper does not post into client threads. `block-fork-no-merge-issue-close.sh` checks the close; bypass for a ticket without a client: `airuleset:discuss-close-ok`.
+- **Closing note.** A ticket bound to a thread closes only after a closing note, which is the last message there („`<mená>`, téma je vyriešená, vlákno uzatváram.“, with `partner_ids` and signature), recorded as `Discuss-closed: msg <id>`. With several tickets on one thread it goes in at the last one. The stream that owns the thread posts it, at hand-off if the gatekeeper closes the ticket later; the gatekeeper does not post into client threads. `block-fork-no-merge-issue-close.sh` checks the close; bypass for a ticket without a client: `airuleset:discuss-close-ok`.
 - **Hide the thread, don't archive it.** After the closing note arm the self-hide: `schedule_close_hide_guarded(channel_id, hours=None)` over `/json/2` (default `mail.closed_thread_hide_hours`, 10 h; it sets `unpin_dt`). Where the instance has not released it, ask with `GATEKEEPER-ACTION:`. When the client replies, disarm it explicitly and arm it again after the next close. Archiving (`active=False`, `action_archive`) is blocked by `block-discuss-archive.sh`; bypass `# airuleset:discuss-archive-ok <reason>`. In your sweep of old threads: finished with a note → arm; finished without → note, then arm; live → leave.

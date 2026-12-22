@@ -56,7 +56,7 @@ For an owner who is away use the `❓` text line. It waits without a limit. An `
 
 #### Questions about a client's Odoo task
 
-This applies where the client has a task board (montalu, miva; slovnormal has none). The block adds:
+This applies where the client has a task board (miva; slovnormal has none). The block adds:
 
 - the Odoo task: its name, its current stage and a working link `https://<instancia>/odoo/project/<pid>/tasks/<tid>` (or `/odoo/action-<xmlid>/<id>`). A raw model-form link (`/odoo/project.task/<id>`) opens a form without the custom tabs and buttons. A GitHub `#N` only stands next to it;
 - the origin: which thread or meeting it came from and what the client asked for;
@@ -81,9 +81,9 @@ The same question, understandable:
 
 A question about a client's task:
 
-> **Otázka — projekt odoo-erp (Odoo pre Montalu: objednávky, sklad, faktúry):** Klient vo vlákne „IT-Vyroba 1" nahlásil, že sa pri výrobe neprenáša číslo šarže na hotový výrobok. Oprava je pripravená, ale dá sa spraviť užšie alebo širšie.
+> **Otázka — projekt odoo-erp (Odoo pre výrobnú firmu: objednávky, sklad, faktúry):** Klient vo vlákne „IT-Vyroba 1" nahlásil, že sa pri výrobe neprenáša číslo šarže na hotový výrobok. Oprava je pripravená, ale dá sa spraviť užšie alebo širšie.
 >
-> Úloha: „Číslo šarže v IT-Výroba" (V riešení) — https://erp.montalu.cloud/odoo/project/4/tasks/503
+> Úloha: „Číslo šarže v IT-Výroba" (V riešení) — https://erp.klient.example/odoo/project/4/tasks/503
 > Prílohy: att 812 prečítané (snímka výrobného príkazu bez šarže)
 >
 > • **Len výrobky so sledovaním šarží (odporúčam)** — ostatné objednávky sa nezmenia.

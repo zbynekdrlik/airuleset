@@ -8,7 +8,7 @@ airuleset holds the infrastructure rights for all projects. Never ask the owner 
 
 A file they send you to read goes through `upload`; a value you will only hand to a program goes here.
 
-1. `python3 ~/devel/airuleset/airuleset.py secret request <NAME>` prints one public one-time URL, or none and exit 1 when the lane is down. The owner pastes the value there; you learn only that `<NAME>` is ready. Several names after each other share one page. The name has letters, digits and underscores only. A submitted URL is used up; to ask again run `secret forget <NAME>` first, or `--replace` while it is still pending. `--private` (tailscale/LAN) only when the owner asks for it; a plain-text LAN URL needs `--allow-plain` too.
+1. `python3 ~/devel/airuleset/airuleset.py secret request <NAME>` prints one public one-time URL, or none and exit 1 when the lane is down. The link closes after 10 minutes; for an owner who is away add `--ttl 3600` (the maximum). The owner pastes the value there; you learn only that `<NAME>` is ready. Several names after each other share one page. The name has letters, digits and underscores only. A submitted URL is used up; to ask again run `secret forget <NAME>` first, or `--replace` while it is still pending. `--private` (tailscale/LAN) only when the owner asks for it; a plain-text LAN URL needs `--allow-plain` too.
 2. `python3 ~/devel/airuleset/airuleset.py secret exec <NAME> -- <cmd>` runs the command with the value in the environment variable `<NAME>` (or `--env KEY`, or `--stdin`). Its stdout and stderr are filtered; a file it writes is not.
 
 `secret list` and `secret status <NAME>` show only metadata.

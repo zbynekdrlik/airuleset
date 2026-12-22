@@ -29,7 +29,7 @@ When the client opens a new topic inside a task, create a new task for it at onc
 
 ### 11. Stream account name — `ZbynekAI <N>`
 
-The stream's Odoo display name (`res.users`) and its message signature are the same: `ZbynekAI <N>`, where N is the stream number; a stream owned by marek uses `MarekAI <N>`. Renaming an account is its own odoo-erp task.
+The stream's Odoo display name (`res.users`) and its message signature are the same: `ZbynekAI <N>`, where N is the stream number. Renaming an account is its own odoo-erp task.
 
 ### 12. Owner corrections change THIS rule, not a memory
 

@@ -29,7 +29,7 @@ If a gate or a cache is missing, show which jobs are affected and an estimate of
 gh issue list --state open --limit 200 --json number,title,labels,assignees,createdAt,updatedAt
 ```
 
-Dispatch the read-only `ticket-validator` for every ticket on the list, several at once (`subagent_type: ticket-validator`, prompt `Validate issue #<N> in <repo>`). Without the subagent do the same check yourself (`verify-issue-still-valid`). Its verdict decides:
+Dispatch the read-only `ticket-validator` for the tickets you will offer, at most 30, highest priority first and several at once, and say how many you did not check (`subagent_type: ticket-validator`, prompt `Validate issue #<N> in <repo>`). Without the subagent do the same check yourself (`verify-issue-still-valid`). Its verdict decides:
 
 | Verdict | Do |
 |---|---|

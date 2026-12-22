@@ -15,7 +15,7 @@ A mobile app is verified on the emulator (`adb`) or the simulator. The owner's p
 
 Decision tree for a prod-STATE READ (is user X in group Y, a count, a setting, the text of a sent mail):
 
-1. **The stream's own read-only channel**, where the project has one (odoo-erp montalu: the read-only handover API account; the Money read-only tunnel). When a call fails, read the error body and try a narrower method: a 500 on a broad `users` read is a permission limit on one field, and `has_group` for the one user still answers the question.
+1. **The stream's own read-only channel**, where the project has one (for example a read-only API account). When a call fails, read the error body and try a narrower method: a 500 on a broad `users` read is a permission limit on one field, and `has_group` for the one user still answers the question.
 2. **A fresh copy of prod**, the universal fallback for data, groups, settings and mail content. Post `REFRESH-DEV-BOX-FROM-PROD: <stream>` on the repo's tracking ticket; in 20–40 minutes the stream box has the current prod data with full `psql` and `odoo shell`. The copy is minutes old, which is authoritative for state. If your copy is older than the event you are looking at, refresh it.
 3. `UNVERIFIED` or a hand-off to the gatekeeper is the last choice for a prod read, after 1 and 2 have failed.
 

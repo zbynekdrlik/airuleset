@@ -21,7 +21,7 @@ user-invocable: false
 
 A red gate has a cause to fix, also when the check calls itself informational. `gh pr merge --admin` is never used. If the owner said to hold a PR, that wins for that PR.
 
-**Manual projects.** With `<!-- airuleset:merge=manual -->` in the project's `CLAUDE.md` (only the owner adds or removes it), stop at the green PR. Send its URL in the question block (`user-questions-slovak.md`) ending `❓ NEEDS YOU: schváliš merge PR #N?`, and wait for the answer. The marker covers the merge and the deploy after it. An old `airuleset:autopilot=auto-merge` marker has no meaning any more; remove it when you edit that file.
+**Manual projects.** With `<!-- airuleset:merge=manual -->` in the project's `CLAUDE.md` (only the owner adds or removes it), stop at the green PR. Send its URL in the question block (`user-questions-slovak.md`) ending `❓ NEEDS YOU: schváliš merge PR #N (<názov>) do main a nasadenie?`, and wait for the answer. The marker covers the merge and the deploy after it. An old `airuleset:autopilot=auto-merge` marker has no meaning any more; remove it when you edit that file.
 
 **Reduced-authority streams** (`python3 ~/devel/airuleset/airuleset.py authority` prints something other than `full`) do not merge to main or deploy:
 
