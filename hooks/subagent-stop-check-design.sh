@@ -135,8 +135,7 @@ catches a missing DESIGN comment in-band; validated/reviewed have no
 in-band equivalent, so this SubagentStop backstop is their only gate:
 
 ${LINES}
-Post the missing comment(s) NOW, per autonomous-batch-issue-development.md
-+ agents/autopilot-worker.md STEP 0 / CYCLE step 6:
+Post the missing comment(s) now (agents/autopilot-worker.md, steps 2, 3 and 5):
 
   design    -- gh issue comment <N> --body \"<root cause> ... <chosen approach> ... <rejected alternative> ...\"
   validated -- gh issue comment <N> --body \"<what you checked/reproduced> ... <what you observed, e.g. still valid / already fixed> ...\"

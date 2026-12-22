@@ -156,7 +156,7 @@ def _worktree_sweep_base_branch(repo_root, git_run=None):
     if none of the three exist (caller skips the whole repo).
 
     Deliberately NOT the ticket's own literal "ahead of main" wording --
-    `skills/autopilot/SKILL.md`'s ROUND INTEGRATION step 2 documents a
+    `skills/autopilot/SKILL.md`'s step 4 documents a
     worktree worker as forked from "local main for a local-merge repo,
     local dev for a dev->main PR repo" -- most fleet repos use the
     two-branch dev+main flow (two-branch-workflow.md), where dev is
