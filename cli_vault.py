@@ -23,6 +23,7 @@ import sys
 from pathlib import Path
 
 from cli_vault_inspect import cmd_inspect as _secret_inspect
+from cli_vault_relay import cmd_relay as _secret_relay  # issue 1494
 from cli_vault_keyfile import cmd_exec_file as _secret_exec_file
 from cli_vault_keyfile import emit_store_exec as _emit_store_exec
 import cli_vault_delivery
@@ -69,7 +70,8 @@ def _pick_free_port(ips, ports):
     return None
 
 
-SECRET_ACTIONS = ("request", "status", "list", "exec", "forget", "purge", "show", "inspect")
+SECRET_ACTIONS = ("request", "status", "list", "exec", "forget", "purge", "show", "inspect",
+                  "relay")
 # Both lifetimes are CLAMPED, not merely defaulted. `int(args.ttl or DEFAULT)`
 # let a negative value through (0 is falsy and fell back; -1 is truthy), and the
 # server armed its shutdown timer only for a positive TTL — so `--ttl -1` gave a
@@ -929,8 +931,9 @@ def cmd_secret(args):
             sys.exit(2)
         return name
 
-    if action in ("show", "inspect") or (action == "exec" and getattr(args, "file", None)):  # #1153
-        return {"show": _secret_show, "inspect": _secret_inspect, "exec": _secret_exec_file}[action](args)
+    if action in ("show", "inspect", "relay") or (action == "exec" and getattr(args, "file", None)):  # #1153
+        return {"show": _secret_show, "inspect": _secret_inspect, "exec": _secret_exec_file,
+                "relay": _secret_relay}[action](args)  # relay: issue 1494
 
     if action == "purge":
         print("purged: %s" % (", ".join(expired) if expired else "nothing"))

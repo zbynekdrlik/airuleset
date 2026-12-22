@@ -174,7 +174,8 @@ MAX_TOTAL = 14000
 RAW_BASH_MATCH_TOPICS = {"cloudflare-api-tokens", "odoo-client-board-stages",
                          "linux-box-swap", "house-stack", "dante-naming",
                          "measurement-gate",   # #1419: ssh-quoted remote commands
-                         "shared-box-tuning"}  # #1490: the same, for tuning verbs
+                         "shared-box-tuning",  # #1490: the same, for tuning verbs
+                         "receive-files-credentials-ask"}  # 1494: the quoted title
 
 # #1333 ROZHODNUTÉ 2: these topics reach only a checkout whose registry `stack`
 # is `house` -- or an unregistered repo, the moment a new app's stack is chosen.
