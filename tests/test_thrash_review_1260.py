@@ -179,12 +179,12 @@ class SettingsWriterReviewFixes(TestCase):
 
 
 class EverySelfReviewPathReadsTheLenses(TestCase):
-    """The exclude glob covers index, prevencia AND quality parts; every review
-    surface names the same glob and says to read each file in full."""
+    """The stream accounts exclude the lenses from the automatic rules, so every
+    review surface names the main file and says to read it in full."""
 
     def test_worker_implementer_and_main_review_gate(self):
         for rel in ("agents/autopilot-worker.md", "agents/implementer.md",
                     "skills/autopilot/SKILL.md"):
             text = " ".join((REPO / rel).read_text().split())
-            self.assertIn("gk-review-lenses*.md", text, rel)
+            self.assertIn("gk-review-lenses.md", text, rel)
             self.assertIn("in full", text, rel)

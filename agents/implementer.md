@@ -26,7 +26,7 @@ Then, for each issue:
 2. **Version bump** as the first commit.
 3. **Tests.** Bug: a failing test commit first (RED), then the fix (GREEN). Feature: tests on the same branch. UI: a Playwright test. Cite the issue as `(#<n>)` or `ref issue <n>`; `block-worker-close-trigger.sh` refuses a close keyword, because the main closes the ticket after its review.
 4. **Back up after every commit:** `git push origin HEAD:refs/autopilot-wip/<branch>`. The ref triggers no CI and no pre-push gate, and finished work survives even if the box is lost.
-5. **Review.** Dispatch two fresh `general-purpose` reviewers with the diff, the requirements, every `.claude/rules/gk-review-lenses*.md` read in full (they are not loaded automatically), and the task to refute the structure too: missing structure, error paths or tests in production code, re-implemented machinery, oversized files. Fix every finding on this branch, RED before GREEN, and post the result as a comment on each issue.
+5. **Review.** Dispatch two fresh `general-purpose` reviewers with the diff, the requirements, the repo's `.claude/rules/gk-review-lenses.md`, read in full and followed (it is not loaded automatically), and the task to refute the structure too: missing structure, error paths or tests in production code, re-implemented machinery, oversized files. Fix every finding on this branch, RED before GREEN, and post the result as a comment on each issue.
 6. **Local gates green:** lint, tests, and in airuleset `ruff`, `scripts/size_ratchet.py --check`, `airuleset.py context-baseline --check` and `airuleset.py goal-inventory --check`.
 
 ## Hand over

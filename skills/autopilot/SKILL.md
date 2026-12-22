@@ -177,7 +177,7 @@ Only where `~/.claude/airuleset-model-backend.json` exists. The implementer is a
 
    The mutex keeps two sessions from pushing the same repo at once. It covers only this cycle, never dispatch or waiting for CI. The next `acquire` takes over the lock of a dead holder. For a worker without isolation, acquire before you dispatch it and release after its PR merged. Integrate what is ready; never hold a finished branch for an unfinished one.
 
-   1. **Review the diff yourself before merging.** You hold the whole context, so this is the review of record; the worker's own review is a pre-filter. Read `git diff <target>...<branch>` and the `LANE-RETURN:` comment, plus every `.claude/rules/gk-review-lenses*.md` in full where the repo has them (stream accounts do not load them automatically). Check that:
+   1. **Review the diff yourself before merging.** You hold the whole context, so this is the review of record; the worker's own review is a pre-filter. Read `git diff <target>...<branch>` and the `LANE-RETURN:` comment. Where the repo has `.claude/rules/gk-review-lenses.md`, read it in full and do what it says about its detail and prevention files (stream accounts do not load it automatically). Check that:
       - the diff follows the posted design;
       - there is no patchwork: no shim, retired stub, commented-out block, or second mechanism where a deletion was due;
       - `git log` shows each RED test commit before its GREEN fix;
