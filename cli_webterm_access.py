@@ -202,12 +202,12 @@ class AccessClient:
             with urllib.request.urlopen(req, timeout=30) as r:
                 return r.status, json.load(r)
         except urllib.error.HTTPError as e:
+            raw = e.read()                    # once: a parse attempt consumes it
             try:
-                return e.code, json.load(e)
-            except Exception:
-                return e.code, {"success": False,
-                                "errors": [{"message": _cut(
-                                    e.read().decode("utf-8", "replace"), 300)}]}
+                return e.code, json.loads(raw)
+            except ValueError:
+                return e.code, {"success": False, "errors": [
+                    {"message": _cut(raw.decode("utf-8", "replace"), 300)}]}
 
     def _call(self, method, path, body=None):
         self.calls.append((method, path))
@@ -322,7 +322,8 @@ def _cut(text, limit):
 def _first_err(body):
     errs = (body or {}).get("errors") or []
     if errs and isinstance(errs, list):
-        return errs[0].get("message", str(errs[0]))
+        first = errs[0]
+        return first.get("message", str(first)) if isinstance(first, dict) else str(first)
     return _cut(body, 200)
 
 

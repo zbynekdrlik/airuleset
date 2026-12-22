@@ -502,10 +502,29 @@ def _policy_path(client, app_id, policy_id):
     return client._base("/apps/%s/policies/%s" % (app_id, policy_id))
 
 
+class _ObjectReplies:
+    """The client, but a reply that is not a JSON object (null, a list) raises
+    ValueError, a transport-class failure its host reports, instead of an
+    AttributeError deep in a helper that stops the whole run."""
+
+    def __init__(self, client):
+        self._client = client
+
+    def _base(self, suffix):
+        return self._client._base(suffix)
+
+    def _call(self, method, path, body=None):
+        st, reply = self._client._call(method, path, body)
+        if not isinstance(reply, dict):
+            raise ValueError("the API reply is not a JSON object")
+        return st, reply
+
+
 def _read_policy(client, app_id, policy_id):
     """`(policy | None, http_status, body)` for one app-scoped policy."""
     st, body = client._call("GET", _policy_path(client, app_id, policy_id))
-    return ((body.get("result") or None) if wa._ok(st, body) else None), st, body
+    pol = body.get("result") if wa._ok(st, body) else None
+    return (pol if isinstance(pol, dict) and pol else None), st, body
 
 
 def _guarded(fn, *args):
@@ -566,7 +585,10 @@ def sync_people_host(client, app, host, extras, *, dry_run, out):
         return False
     st, body = res
     if not wa._ok(st, body):
-        print("  [ERROR] %s FAILED (HTTP %s): %s" % (line, st, _safe_err(body)), file=out)
+        # A 5xx can come from the edge after the API took the write.
+        maybe = " — it may have landed; check by hand" if st >= 500 else ""
+        print("  [ERROR] %s FAILED (HTTP %s): %s%s" % (line, st, _safe_err(body), maybe),
+              file=out)
         return False
     res, broke = _guarded(_read_policy, client, app.get("id"), listed["id"])
     got, st, body = res or (None, None, None)
@@ -589,10 +611,11 @@ def sync_people_host(client, app, host, extras, *, dry_run, out):
 
 
 def sync_people(client, people, *, dry_run=True, out=None):
-    """Reconcile every host of `people`; a host that fails, its transport
-    included, never stops the others. Returns the exit code (1 when any
-    host failed)."""
+    """Reconcile every host of `people`; a host that fails, its transport or
+    a malformed reply included, never stops the others. Returns the exit
+    code (1 when any host failed)."""
     out = out if out is not None else sys.stdout
+    client = _ObjectReplies(client)
     print("publish-app --sync-people [%s]: %d host(s) from %s"
           % ("DRY-RUN (no writes)" if dry_run else "APPLY", len(people),
              ACCESS_PEOPLE_FILE), file=out)
