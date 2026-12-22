@@ -996,8 +996,7 @@ def apply_tmux_history_limit(tmux_conf_path: Path = None, limit: int = TMUX_HIST
     # bound is a documented tmux no-op (rc 0), so this is safe to run
     # unconditionally on every box, whether or not it ever had them.
     live_argvs += [["tmux", "unbind-key", "-n", "S-F1"],
-                   ["tmux", "unbind-key", "-n", "S-DC"]]
-    live_argvs += [["tmux"] + argv for argv in TMUX_HYPERLINK_ARGVS]
+                   ["tmux", "unbind-key", "-n", "S-DC"], ["tmux", *TMUX_HYPERLINK_ARGVS[0]]]
     for argv in live_argvs:
         try:
             result = runner(argv)
