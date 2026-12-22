@@ -6,47 +6,17 @@ paths:
   - "playwright.config.*"
 ---
 
-### E2E Tests Must Simulate Real Users (MANDATORY)
+### E2E tests act like a real user
 
-**An E2E test that curls an API and checks for 200 is NOT an E2E test — it's an API smoke test.** Real E2E opens a browser and interacts with the UI like a user.
+A curl that returns 200 proves that the server runs, not that the button works. The E2E test of a UI feature:
 
-#### Install Playwright if missing
+1. opens the page in Playwright,
+2. uses the interface (click, drag, type, select),
+3. checks the visible result (text, element, value),
+4. checks the effect behind it (database, API state, the controlled device).
 
-```bash
-npm init -y && npm install -D @playwright/test && npx playwright install chromium
-```
+Each feature has its own test, for example: change a setting, save, reload, and see that it stayed. "The dashboard loads" is not a feature test. The test is committed and runs in CI on every push. After a deploy, repeat the changed workflow on the live app in Playwright and report what you saw.
 
-"Playwright isn't installed" is NOT a reason to write curl tests.
+If Playwright is missing, install it: `npm init -y && npm install -D @playwright/test && npx playwright install chromium`.
 
-#### The rule
-
-A UI feature's E2E test MUST:
-1. Open the page in Playwright (real browser, not curl)
-2. Interact with UI elements (click, drag, type, select)
-3. Verify the visible result (text changed, element appeared, value updated)
-4. Verify the backend effect (DB updated, API state propagated, target system confirmed)
-
-A 200 response proves the server runs. It does NOT prove the button works, the slider drags, or the value reaches the target.
-
-#### Per-feature, committed, in CI
-
-- Each feature gets its OWN Playwright test exercising THAT feature — not a shared "dashboard loads" test.
-- Must be committed to the repo and run on every push in CI.
-- A 15-min CI run is cheaper than a week of you acting as tester.
-
-Examples:
-- playlist sync → test syncs, verifies songs in UI
-- play/pause → test clicks play, verifies state change
-- settings form → test edits, saves, reloads, verifies persistence
-
-**"Dashboard loads" is a liveness test, not a feature test.** Every shipped feature needs its own.
-
-#### Post-deploy verification
-
-After CI deploys, open the live app in Playwright, click through the changed feature, verify UI + backend. Report what Playwright observed, not what curl returned.
-
-#### When curl/API tests ARE appropriate
-
-Pure API endpoints (health checks, WebSocket protocols) and backend integration tests. Label them as unit/integration tests, NOT E2E.
-
-**If you're writing curl where Playwright should be — STOP. Any shortcut that passes CI but fails a real user click is not a test.**
+A curl or API test fits a pure API endpoint, a WebSocket protocol or backend integration. Call it an integration test, not E2E.

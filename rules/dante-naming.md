@@ -4,13 +4,13 @@ paths:
   - "**/*Dante*"
 ---
 
-### Dante Names and Patching Belong to dcontroller (#1402, owner 27.11.2026)
+### Dante Names and Patching Belong to dcontroller
 
-**dcontroller owns every Dante device and channel name, their grouping, the fleet name/connection map, renames and subscriptions (patching).** Its policy lives in `zbynekdrlik/dcontroller#164`. Owner, 27.11.2026: "nech sa nedeje že každý subprojekt claude si v týchto veciach robí čo chce a čo ho napadne".
+dcontroller owns the names of all Dante devices and channels, their grouping, the map of names and connections, renames and subscriptions (patching). Its policy is in `zbynekdrlik/dcontroller#164`. A rename made elsewhere breaks the subscriptions of other devices.
 
-Every other project (dasio, iemmixer, fohmixer, camera-box, dstack, restreamer, songplayer, …):
+In every other project:
 
-- **Never invent or change** a Dante device name, a channel label (`free 01`, bare numbers, ad-hoc words), a grouping, or another device's subscription on its own.
-- **Ask dcontroller**: a ticket in `zbynekdrlik/dcontroller` (`Requested by owner/repo#N`), plus `peer_send` to `dcontroller` when its session is live. It is owner-started, so a ticket alone is the record when it is not running.
-- **Apply only your own device's layout** exactly as dcontroller gives it. Your device config keeps the names dcontroller set.
-- **A needed deviation is a dcontroller ticket**, never a local choice. Reading names or subscriptions, and debugging your own device's audio path, needs no ticket.
+- Do not choose or change a device name, a channel label, a grouping or another device's subscription yourself. `block-dante-change-outside-dcontroller.sh` stops such `netaudio` commands.
+- When you need a name, a patch or an exception, open a ticket in `zbynekdrlik/dcontroller` (`Requested by owner/repo#N`) and `peer_send` to `dcontroller` when its session is live. The owner starts that session, so otherwise the ticket is the record.
+- Apply the layout dcontroller gives you, exactly and only on your own device. The hook lets such a command through, one change per command, when it ends with the comment `# airuleset:dante-ok dcontroller#<N>`.
+- Reading names and subscriptions, and debugging your own device's audio path, needs no ticket.
