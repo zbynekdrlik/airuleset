@@ -530,7 +530,7 @@ def render_install_fn():
 
 
 def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecover=None,
-                       memory_guard=False, syslog_quiet=False):
+                       memory_guard=False, syslog_quiet=False, cargo_jobs=None):
     """The ``bash -c`` apply script (root, or ``sudo -n`` on a #1223 host):
     installs every drop-in atomically (identical content is left alone; btmp/
     wtmp only where no other logrotate file rotates them, #1244), fail2ban
@@ -539,7 +539,7 @@ def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecov
     then READS BACK (cap, logrotate, timers) → exit 4 on mismatch."""
     cap = journal_max or JOURNAL_MAX_USE
     files = guard_files(drain, journal_max, tmp_scratch) + (  # #1224 memory caps, #1497
-        host_memory_guard.guard_files() if memory_guard else []) + (
+        host_memory_guard.guard_files(cargo_jobs) if memory_guard else []) + (
         syslog_quiet_leaf.guard_files() if syslog_quiet else [])
     parts = ["set -uo pipefail", 'JOURNALD_CHANGED=""', 'LR_FAIL=""', "",
              render_install_fn(), ""]
@@ -722,7 +722,7 @@ def provision_disk_guard_root(hosts=None, run=None, control_opts=None):
         remote_cmd = (("sudo -n " if h.get("sudo") else "") + "bash -c " + shlex.quote(
             build_apply_script(h.get("drain", not h.get("sudo")), h.get("journal_max"), rung,
                                host_autorecover.profile_for(name), bool(h.get("memory_guard")),
-                               bool(h.get("syslog_quiet")))))
+                               bool(h.get("syslog_quiet")), h.get("cargo_jobs"))))
         argv = ssh_prefix + list(control_opts or []) + [
             "%s@%s" % (h.get("admin_user", "root"), host), remote_cmd]
         try:
