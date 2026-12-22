@@ -27,6 +27,11 @@ class TestOnlyTheQuestionCounts(unittest.TestCase):
         self.assertTrue(self.refused(self.ASK.replace("zresetoval.", "zresetoval (#38).")))
         self.assertTrue(self.refused("Hotovo.\n\n❓ ASKED: zavrieť #38?\n\n⏳ WORKING: testy"))
 
+    def test_a_plain_or_lowercase_head_opens_the_question_too(self):
+        for head in ("Otázka — projekt", "**otázka — projekt"):
+            msg = self.ASK.replace("**Otázka — projekt", head).replace("zresetoval.", "zresetoval (#38).")
+            self.assertTrue(self.refused("Hotovo.\n\n" + msg), head)
+
     def test_release_words_in_a_status_line_are_not_a_release_question(self):
         self.assertFalse(self.refused(self.ASK + "\n\n⏳ WORKING: beží deploy-prod pre odoo"))
         self.assertTrue(self.refused("❓ ASKED: deploy-prod padol na startup_failure, čo teraz?"))

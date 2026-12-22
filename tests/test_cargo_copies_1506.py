@@ -21,8 +21,10 @@ HOUR, DAY, BIG = 3600, 86400, 1 << 40
 BUILD, TEST = 11, 22                            # Cargo's `profile` hash differs per mode
 
 
-def copy(profile, i, built_s, pkg="app", mode=BUILD, read_s=0, old_layout=False, settings=True):
-    """Copy number ``i`` of one program, built ``built_s`` ago and last read ``read_s`` ago."""
+def copy(profile, i, built_s, pkg="app", mode=BUILD, read_s=0, old_layout=False, settings=True,
+         cargo_s=None, other=()):
+    """Copy number ``i`` of one program, built ``built_s`` ago; a search read all its files
+    ``read_s`` ago and Cargo used it ``cargo_s`` ago (it reads the hash file, never the JSON)."""
     h = "%016x" % (i + (mode << 32))
     unit = profile / "build" / pkg / h
     fp = profile / ".fingerprint" / ("%s-%s" % (pkg, h)) if old_layout else unit / "fingerprint"
@@ -31,12 +33,15 @@ def copy(profile, i, built_s, pkg="app", mode=BUILD, read_s=0, old_layout=False,
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(b"x" * 1000)
     data = {"path": 7, "features": "[]", "profile": mode, "target": 1, "config": 2,
-            "compile_kind": 0, "rustflags": [], "rustc": i}
+            "compile_kind": 0, "rustflags": [], "rustc": i, **dict(other)}
     (fp / "bin-app.json").write_text(json.dumps(data if settings else {"path": 7}))
+    (fp / "bin-app").write_text(h)
     (fp / "invoked.timestamp").write_text("")
     _age(fp, built_s)
     for f in fp.iterdir():
         os.utime(f, (NOW - min(read_s, built_s), NOW - built_s))
+    if cargo_s is not None:
+        os.utime(fp / "bin-app", (NOW - cargo_s, NOW - built_s))
     return fp
 
 
@@ -69,10 +74,66 @@ class Copies(_Home):
         self.run_target(BIG)
         self.assertEqual((self.left(b), self.left(t)), ([1, 2, 3, 4], [0, 1, 2, 3]))
 
+    def test_every_setting_cargo_keeps_apart_is_its_own_program(self):
+        for n, key in enumerate(tc._SETTINGS):
+            pkg = "s%d" % n
+            a = [copy(self.p, i, (20 - i) * DAY, pkg=pkg) for i in range(3)]
+            b = [copy(self.p, i + 50, (10 - i) * DAY, pkg=pkg, other={key: "else"}) for i in range(3)]
+            self.run_target(BIG)
+            self.assertEqual((len(self.left(a)), len(self.left(b))), (3, 3), key)
+
     def test_a_day_of_version_bumps_is_kept_till_it_settles(self):
-        fps = [copy(self.p, i, (11 - i) * HOUR) for i in range(10)]
+        fps = [copy(self.p, 0, 9 * DAY)] + [copy(self.p, i, (11 - i) * HOUR) for i in range(1, 10)]
         self.run_target(BIG)
         self.assertEqual(len(self.left(fps)), 10)
+
+    def test_a_copy_cargo_used_or_built_in_the_last_three_days_stays(self):
+        """review 2: seven crates tested one by one keep seven live copies of what they share, and
+        a return to an old version compiles nothing, so the build time alone says "old"."""
+        fps = [copy(self.p, i, (20 - i) * DAY, cargo_s=u) for i, u in
+               enumerate((DAY, 71 * HOUR, 73 * HOUR, 9 * DAY))]
+        fps += [copy(self.p, 10 + i, (60 - i) * HOUR) for i in range(6)]
+        self.run_target(BIG)
+        self.assertEqual(self.left(fps), [0, 1, 4, 5, 6, 7, 8, 9])
+
+    def test_a_rebuilt_copy_goes_once_it_was_left_alone_for_two_weeks(self):
+        fps = [copy(self.p, i, (40 - 9 * i) * DAY) for i in range(2)] + \
+              [copy(self.p, 10 + i, (9 - i) * DAY) for i in range(5)]
+        keys = {os.path.relpath(f.parent, self.t): NOW for f in fps[:3]}
+        copies = [copy(self.p, 30, 13 * DAY)]
+        keys[os.path.relpath(copies[0].parent, self.t)] = NOW
+        self.run_target(BIG, rec={"protected": keys})
+        self.assertEqual((self.left(fps), self.left(copies)), ([2, 3, 4, 5, 6], [0]))
+
+    def test_an_old_unit_named_twice_is_not_counted(self):
+        fps = [copy(self.p, i, (10 - i) * DAY, old_layout=True) for i in range(6)]
+        for i in range(6):
+            (self.p / ".fingerprint" / ("other-%016x" % (i + (BUILD << 32)))).mkdir()
+        self.run_target(BIG)
+        self.assertEqual(len(self.left(fps)), 6)
+
+    def test_a_held_lock_is_reported_and_noted_once_a_day(self):
+        for i in range(10):
+            copy(self.p, i, (20 - i) * DAY)
+        with mock.patch.object(tc, "_hold_build_locks", return_value=None):
+            row, rec = self.run_target(BIG)
+            self.assertEqual((row["state"], row["retry"]), ("reducing", True))
+            for n in range(12):
+                tc._settle(rec, dict(row), str(self.t), BIG, NOW + n * 600, self.note)
+        self.assertEqual([a[0] for a in self.lines], ["CAP-SKIP"])
+
+    def test_copies_that_bring_it_under_the_cap_are_enough(self):
+        for i in range(10):
+            copy(self.p, i, (20 - i) * DAY)
+        size = tc.target_size(str(self.t))
+        row, _ = self.run_target(size - 100)
+        self.assertEqual(row["state"], "reduced")
+        self.assertGreater(row["bytes"], 0.3 * size)
+
+    def test_over_the_cap_check_and_build_keep_their_own_newest(self):
+        b, t = copy(self.p, 1, 5 * DAY, read_s=5 * DAY), copy(self.p, 2, 0, mode=TEST)
+        self.run_target(1)
+        self.assertEqual((b.exists(), t.exists()), (True, True))
 
     def test_unknown_settings_a_rebuilt_copy_and_a_running_one_stay(self):
         plain = [copy(self.p, i, (10 - i) * DAY, pkg="plain", settings=False) for i in range(6)]
@@ -103,6 +164,12 @@ class Reach(unittest.TestCase):
             (other / "debug" / ".cargo-lock").unlink()
             self.assertEqual(sb._cargo_targets(home, any_name=True), [])
 
+    def test_the_cap_pass_asks_for_every_name(self):
+        with tempfile.TemporaryDirectory() as home:
+            other = Path(home) / "ci-target"
+            _target(home).rename(other)
+            self.assertEqual(tc._targets(home, NOW, {}, True), [str(other)])
+
     def test_no_rung_sweeps_single_units_by_time_any_more(self):
         names = [n for n, _f in dg._default_planners("/nonexistent", NOW)]
         self.assertIn("stale-build", names)
@@ -128,6 +195,7 @@ class RealCargo(unittest.TestCase):
         (self.root / "app/src/main.rs").write_text("fn main() { dep::x(); println!(\"{}\", dep::d()) }\n")
         (self.root / "app/tests/it.rs").write_text("#[test] fn it() { assert_eq!(dep::d(), 1) }\n")
         self.env["CARGO_HOME"] = str(Path(tmp.name) / "cargo-home")
+        self.rec = {}
 
     def version(self, n):
         (self.root / "dep/Cargo.toml").write_text(
@@ -136,29 +204,75 @@ class RealCargo(unittest.TestCase):
             '[package]\nname = "app"\nversion = "0.1.%d"\nedition = "2021"\n'
             '[dependencies]\ndep = { path = "../dep", features = ["x"] }\n' % n)
 
-    def compiled(self):
-        """The packages Cargo compiles again over the four usual commands."""
+    def later(self, hours):
+        """Time passes: every file of the project and its target gets that much older."""
+        back = hours * HOUR * 10 ** 9
+        for root, dirs, files in os.walk(self.root, topdown=False):
+            for p in (os.path.join(root, n) for n in files + dirs):
+                st = os.stat(p, follow_symlinks=False)
+                os.utime(p, ns=(st.st_atime_ns - back, st.st_mtime_ns - back), follow_symlinks=False)
+
+    def cap_pass(self):
+        """One pass now; how many units it removed."""
+        notes = []
+        with mock.patch.object(tc, "COPIES_FROM_GB", 0):
+            tc.enforce_target(str(self.root / "target"), BIG, time.time(), self.rec,
+                              lambda *a: notes.append(a))
+        return len([a for a in notes if a[0] == "CAP-REMOVE"])
+
+    def compiled(self, cmds=CMDS):
+        """The packages Cargo compiles again over the usual commands."""
         out = []
-        for cmd in self.CMDS:
+        for cmd in cmds:
             r = subprocess.run([self.cargo, *cmd, "--offline"], cwd=self.root, env=self.env,
                                capture_output=True, text=True, timeout=300)
             self.assertEqual(r.returncode, 0, r.stderr)
             out += [ln.strip() for ln in r.stderr.splitlines() if "Compiling" in ln or "Checking" in ln]
         return out
 
-    def test_the_current_and_the_previous_version_stay_fresh(self):
+    def test_old_versions_go_and_the_current_and_previous_one_stay_fresh(self):
         for n in range(7):
             self.version(n)
             self.assertTrue(self.compiled())
-        notes = []
-        with mock.patch.object(tc, "COPIES_FROM_GB", 0):
-            for hours in (13, 80):
-                tc.enforce_target(str(self.root / "target"), BIG, time.time() + hours * HOUR, {},
-                                  lambda *a: notes.append(a))
-                self.assertEqual(self.compiled(), [])
-        self.assertGreater(len([a for a in notes if a[0] == "CAP-REMOVE"]), 10)
+            self.later(1)
+        self.assertEqual(self.cap_pass(), 0)                  # all of it is from today
+        self.later(80)                                        # a long weekend
+        self.assertEqual(self.compiled((("check",),)), [])    # one command, then the pass
+        self.assertGreater(self.cap_pass(), 10)
+        self.assertEqual(self.compiled(), [])
         self.version(5)
         self.assertEqual(self.compiled(), [])
+
+    def test_a_return_to_an_old_version_is_not_taken_from_under_the_work(self):
+        for n in range(6):
+            self.version(n)
+            self.compiled()
+            self.later(24)
+        self.version(0)
+        self.assertEqual(self.compiled(), [])
+        self.cap_pass()
+        self.assertEqual(self.compiled(), [])
+
+    def test_crates_tested_one_by_one_are_never_built_twice(self):
+        """Six crates ask ``base`` for a different feature each, so ``mid`` has six live copies."""
+        names = ["c%d" % i for i in range(6)]
+        feats = "".join("f%d = []\n" % i for i in range(6))
+        for name, deps in [("base", ""), ("mid", 'base = { path = "../base" }\n')] + [
+                (n, 'mid = { path = "../mid" }\nbase = { path = "../base", features = ["f%s"] }\n' % n[1])
+                for n in names]:
+            (self.root / name / "src").mkdir(parents=True)
+            (self.root / name / "src/lib.rs").write_text("#[test] fn t() {}\n")
+            (self.root / name / "Cargo.toml").write_text(
+                '[package]\nname = "%s"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\n%s%s' % (
+                    name, deps, "[features]\n" + feats if name == "base" else ""))
+        (self.root / "Cargo.toml").write_text(
+            '[workspace]\nmembers = ["base", "mid", %s]\nresolver = "2"\n' % ", ".join('"%s"' % n for n in names))
+        cmds = [("test", "--no-run", "-p", n) for n in names]
+        self.assertTrue(self.compiled(cmds))
+        for _day in range(5):
+            self.later(24)
+            self.assertEqual(self.compiled(cmds), [])
+            self.assertEqual(self.cap_pass(), 0)
 
 
 if __name__ == "__main__":
