@@ -20,6 +20,7 @@ Details of each area are in `.claude/rules/internals-<area>.md`, which load when
 - `rules/` — rules with `paths:`, loaded with matching files
 - `skills/` — procedures, and companion texts that `hooks/situational-triggers.conf` injects on an action
 - `hooks/` + `settings/hooks.json` — checks that must hold every time
+- `mods/` — Claude Code mods, linked into `~/.claude/skills/` by install
 - `agents/`, `airuleset.py` and `cli_*.py` (stdlib only)
 
 ## Commands

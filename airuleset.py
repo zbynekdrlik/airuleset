@@ -2187,19 +2187,7 @@ def cmd_install(args):
     except Exception as e:
         print(f"  peer channel setup error (non-fatal): {e}", file=sys.stderr)
     install_failed |= not __import__("cli_account_moves").install_step()  # 6b-4 (#1493): no switch dialog
-
-    # --- 6c. subagent status line: model+effort in the agent strip (#538) ---
-    # Native subagentStatusLine (CC v2.1.205+): surfaces each inline
-    # subagent's RESOLVED model per strip row. Runs AFTER caveman's settings
-    # write (step 6) so it reconciles the already-updated settings.json.
-    # Non-fatal — a status-line shim must never fail the whole install (a
-    # broken one just leaves CC's default rows), matching the discord-check
-    # step below.
-    try:
-        import subagent_statusline
-        subagent_statusline.setup(REPO_DIR, CLAUDE_DIR, str(SETTINGS_JSON))
-    except Exception as e:
-        print(f"  subagent status line setup error (non-fatal): {e}", file=sys.stderr)
+    install_failed |= not __import__("cli_agent_model").install_step(REPO_DIR, CLAUDE_DIR, SETTINGS_JSON)  # 6c (#1509)
 
     # --- 7. Discord notify config: warn LOUDLY if this host has no .env ---
     try:
@@ -2538,7 +2526,7 @@ def cmd_status(args):
     # Other skills present
     if SKILLS_DIR.exists():
         all_skills = {p.name for p in SKILLS_DIR.iterdir()}
-        managed = set(SKILL_NAMES)
+        managed = {*SKILL_NAMES, "agent-model"}     # the mod linked by cli_agent_model
         unmanaged = all_skills - managed - stale_owned
         if unmanaged:
             print(f"\n  Unmanaged skills: {', '.join(sorted(unmanaged))}")

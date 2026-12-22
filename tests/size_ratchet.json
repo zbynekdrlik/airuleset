@@ -1,6 +1,6 @@
 {
   "files": {
-    "airuleset.py": 11146,
+    "airuleset.py": 11113,
     "backlog_marker_gate.py": 90,
     "burn/__init__.py": 2413,
     "cli_account_bootstrap.py": 958,
@@ -112,7 +112,6 @@
     "notify/__init__.py": 3434,
     "ratchet_counts.py": 264,
     "statusbar.py": 1097,
-    "subagent_statusline.py": 300,
     "tests/_goal_arm_helpers.py": 369,
     "tests/_hook_state_cleanup.py": 229,
     "tests/_tmux_reaper.py": 124,
@@ -553,7 +552,6 @@
     "tests/test_stuck_alert_suppression_688.py": 133,
     "tests/test_stuckcheck_sensitivity.py": 114,
     "tests/test_subagent_bg_work.py": 958,
-    "tests/test_subagent_statusline.py": 254,
     "tests/test_subagent_stop_check_design.py": 327,
     "tests/test_subagent_stop_check_lane_return_844.py": 161,
     "tests/test_subdev_cross_stream_validation.py": 73,
