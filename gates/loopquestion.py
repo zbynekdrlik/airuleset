@@ -63,13 +63,16 @@ def question_holds(goal_text):
 
 
 def _armed_goal(transcript_path, home):
-    """The text of the session's newest `Goal set:` marker, "" when unknown."""
+    """The text of the session's newest `Goal set:` marker, "" when unknown. The scan
+    reads the last 32 MB; behind them the watchdog's stored mark answers."""
     if not transcript_path:
         return ""
     try:
         from pathlib import Path
-        from watchdog.goal_scan import seed_goal_marker
-        mark = seed_goal_marker(Path(transcript_path))[1]
+        from watchdog import goal_scan
+        path = Path(transcript_path)
+        mark = goal_scan.seed_goal_marker(path)[1] or (
+            goal_scan.persisted_goal_mark(path.stem) or {}).get("mark")
         return (mark or {}).get("payload") or "" if (mark or {}).get("state") == "set" else ""
     except Exception as e:  # noqa: BLE001 -- a Stop gate falls back to the count
         _log(home, "goal text unreadable (%s)" % type(e).__name__)

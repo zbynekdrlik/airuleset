@@ -56,9 +56,16 @@ class Copies(_Home):
                                  if len(self.running) > 1 else self.running[0])
         look.start()
         self.addCleanup(look.stop)
+        self.note(quiet=3 * HOUR)
         full = mock.patch.object(tc, "disk_full", return_value=True)
         self.full = full.start()
         self.addCleanup(full.stop)
+
+    def note(self, quiet, polled=60):
+        """What the polls noted: no Cargo for ``quiet`` seconds, last look ``polled`` ago."""
+        p = Path(tc._quiet_path(str(self.home)))
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"since": NOW - quiet, "polled": NOW - polled}))
 
     def left(self, fps):
         return [i for i, fp in enumerate(fps) if fp.exists()]
@@ -115,7 +122,40 @@ class Copies(_Home):
         fps = self._read_an_hour_ago() + [copy(self.p, 20 + i, (30 - i) * HOUR, read_s=HOUR) for i in range(5)]
         self.running = [False]
         row, _ = self.run_target(BIG)
-        self.assertEqual((self.left(fps), row["state"]), ([8, 9, 10, 11, 12], "reduced"))
+        # the four newest, the one younger than 36 h; all reads look alike, so any two more
+        left = self.left(fps)
+        self.assertEqual((left[-5:], len(left) <= 7, row["state"]), ([8, 9, 10, 11, 12], True, "reduced"))
+
+    def test_a_read_counts_until_two_hours_without_cargo(self):
+        """A script that starts the built programs itself has no Cargo process (review)."""
+        fps, self.running = self._read_an_hour_ago(), [False]
+        for quiet, polled in ((HOUR, 60), (3 * HOUR, HOUR)):      # too short; nobody looked for an hour
+            self.note(quiet, polled)
+            self.run_target(BIG)
+            self.assertEqual(len(self.left(fps)), 8)
+
+    def test_every_poll_notes_whether_cargo_runs(self):
+        home, self.running = str(self.home), [False]
+        os.unlink(tc._quiet_path(home))
+        self.assertFalse(tc.cargo_quiet(home, NOW))
+        for i in range(0, 121):
+            tc.note_cargo(home, NOW + 60 * i)
+        self.assertTrue(tc.cargo_quiet(home, NOW + 7200))
+        self.running = [True]
+        tc.note_cargo(home, NOW + 7260)
+        self.running = [False]
+        tc.note_cargo(home, NOW + 7320)
+        self.assertFalse(tc.cargo_quiet(home, NOW + 7320))        # it starts again
+
+    def test_the_two_last_used_stay_whatever_their_age(self):
+        """A project went back to version 2 and used it an hour ago (review): "the last working
+        state is never deleted"."""
+        for running in ([True], [False]):
+            fps = [copy(self.p, i, (20 - i) * DAY, pkg="w%d" % len(running) + str(running[0])[0],
+                        read_s=HOUR if i == 2 else (18 - i) * DAY) for i in range(10)]
+            self.running = running
+            self.run_target(BIG)
+            self.assertIn(2, self.left(fps))
 
     def test_a_read_still_counts_while_the_disk_has_room(self):
         """A return to an old version then compiles nothing."""
@@ -144,6 +184,8 @@ class Copies(_Home):
         (proc / "12" / "comm").write_text("cargo-nextest\n")
         self.assertTrue(real(proc))
         self.assertFalse(real(proc, uid=os.getuid() + 1))        # another account's build
+        with mock.patch.object(tc, "_owner", lambda st: 0):
+            self.assertTrue(real(proc))                          # root builds in anyone's tree
         self.assertTrue(real(proc / "missing"))                  # unreadable: assume it runs
 
     def test_a_rebuilt_copy_goes_once_it_was_left_alone_for_two_weeks(self):

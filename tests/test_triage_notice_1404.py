@@ -441,6 +441,18 @@ class LongThreads(unittest.TestCase):
         self.assertEqual((len(rows[20]["comments"]), len(rows[21]["comments"])), (40, 10))
 
 
+    def test_a_cut_before_the_full_read_names_nobody(self):
+        """Its date may be in a comment that was not read yet (review)."""
+        def run(cmd, *a, **k):
+            repo = {"i20": {"state": "OPEN", "labels": {"nodes": [{"name": "ops-wait"}]},
+                            "comments": {"totalCount": 40, "nodes": [{"body": "x"}] * tn.I_COMMENTS}}}
+            return 0, json.dumps({"data": {"repository": repo}}), ""
+        clock = iter([0, 0, 10 ** 6, 10 ** 6, 10 ** 6])
+        with mock.patch("gates.ghread.canonical_slug", lambda *a, **k: "o/r"), \
+                mock.patch("gates.ghread._run", run), mock.patch.object(tn.time, "monotonic", lambda: next(clock)):
+            self.assertNotIn(20, tn.fetch_rows("/d/x", [], [20], runner=object(), budget_s=5))
+
+
 class ProductionWiring(unittest.TestCase):
     def test_run_job_threads_the_real_gates(self):
         logs, seen = self._run_job(armed=False, kinds=None)

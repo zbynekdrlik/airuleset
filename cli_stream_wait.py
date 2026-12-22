@@ -50,6 +50,7 @@ import time
 
 DEFAULT_INTERVAL_S = 300
 DEFAULT_MAX_S = 3600
+IN_CI_MAX_S = 900               # a PR is in CI: its end changes no ticket
 CORE_MAX_S = 6 * 3600           # a push falls due once a day, so four launches a day see it
 OWNER = "zbynekdrlik"
 _REF_RE = re.compile(r"(?<![\w/.#-])(?:(?:([\w-]+)/)?([A-Za-z][\w.-]*))?#(\d{1,6})\b")
@@ -341,8 +342,9 @@ def closed_blockers(numbers, root):
 
 
 # `--ops-wait` tags that mean "not simply waiting", in the words the loop acts on.
-# `converge!` is none of them: it goes by the ticket's age and no push clears it.
-_DEBTS = (("unpark?", "its release is out"), ("stale!", "today's push is due"),
+# `converge!` (the ticket's age) and `unpark?` (main has the release, PROD may wait
+# for its window) are none: no push clears them. The second one only adds its hint.
+_DEBTS = (("stale!", "today's push is due"),
           ("tacit-close?", "no answer came after the last reminder: read it again and close it"))
 
 
@@ -355,6 +357,8 @@ def wait_debts(root, core):
     for n, (tags, title) in rows.items():
         why = ["what it waits for is closed (%s)" % ", ".join(closed[n])] if n in closed else []
         why += [text for tag, text in _DEBTS if tag in tags]
+        if why and "unpark?" in tags:
+            why.append("its release may be out: read PROD")
         if why:
             out.append("%d\t%s: %s" % (n, title, "; ".join(why)))
     return out
@@ -390,6 +394,17 @@ def left(root):
     return 0
 
 
+def _refresh_facts(root):
+    """Rewrite the ticket facts the buckets are read with. A failure is logged and
+    leaves the older ones."""
+    import subprocess
+    r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "airuleset.py"),
+                        "tickets-status", "--refresh", "--cwd", root or os.getcwd()],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        sys.stderr.write("stream-wait: facts not refreshed (%s)\n" % (r.stderr or "").strip()[-160:])
+
+
 def _with_reasons(work, root, core):
     """The workable tickets, each still labelled `ops-wait` with the reason it is
     work again (without it the natural reaction is one more comment, which
@@ -405,6 +420,15 @@ def _with_reasons(work, root, core):
                   if core and bucket == "C"]
 
 
+def in_flight(root, core):
+    """`(seconds, lines)`: how long to wait at most while a PR is in CI or a merged
+    fix is not live, and their names. Neither end changes a ticket."""
+    rows, totals = explained(root, core)
+    cap = IN_CI_MAX_S if (totals or {}).get("P") else DEFAULT_MAX_S if core and (totals or {}).get("M") else None
+    return cap, ["#%s %s" % (n, title) for n, bucket, _r, title in rows or []
+                 if cap and bucket in ("P", "M")]
+
+
 def idle_gate(root, backoff_fn=_default_backoff, core=False):
     """(dispatchable lines, unhandled-bounce lines) from the SAME
     `slice-quals --list-dispatchable` / `--bounces --unhandled` derivation the
@@ -415,7 +439,12 @@ def idle_gate(root, backoff_fn=_default_backoff, core=False):
     if backoff_fn() > 0:
         sys.stderr.write("stream-wait: gh-rate backoff, idle gate skipped\n")
         return [], []
-    work = _with_reasons(_gate_part({"list_dispatchable": True}, "dispatchable", core), root, core)
+    def workable():
+        return _with_reasons(_gate_part({"list_dispatchable": True}, "dispatchable", core), root, core)
+    work = workable()
+    if any("ops-wait" in ln for ln in work):     # its comment may be newer than the facts
+        _refresh_facts(root)
+        work = workable()
     bounces = [] if core else _gate_part({"bounces": True, "unhandled": True}, "bounce")
     return work + wait_debts(root, core), bounces
 
@@ -474,6 +503,10 @@ def run(args):
         dispatchable, bounces = idle_gate(root, core=core)
         if dispatchable or bounces:
             return _refuse(dispatchable, bounces)
+        cap, lines = in_flight(root, core)
+        if lines:
+            print("stream-wait: in CI or merged and not live yet, look at them yourself: " + "; ".join(lines))
+        max_s = min(max_s, cap or max_s)
         path = state_path(root or os.getcwd())
         verdict, lines, stats = wait_for_change(
             make_fetch(root), interval, max_s, baseline=load_baseline(path),

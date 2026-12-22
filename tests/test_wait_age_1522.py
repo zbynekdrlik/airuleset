@@ -62,8 +62,20 @@ class WaitAge(unittest.TestCase):
         moved = [_comment(d, "Ops-wait-target: release by 2026-12-%d" % day)
                  for d, day in ((12, 14), (8, 18), (4, 28))]
         self.assertIn("waits 12 days", _reason(*old, *moved))
-        self.assertIn("ask the owner", _reason(*old, *moved))
+        self.assertIn("same event moved 3 times", _reason(*old, *moved))
         self.assertEqual(_reason(*old, *moved[1:]), "")          # moved once
+
+    def test_the_date_of_a_new_step_is_not_a_moved_one(self):
+        """shading#41 waited for a router name, then for the PP rig: another event. Nine live
+        tickets went back to I for it (review, 22.12.2026)."""
+        steps = [("dcontroller — the router name for shading.newlevel.media — DNS", "2026-12-15"),
+                 ("restreamer — stream-pp on 0.29.76 — its version", "2026-12-18"),
+                 ("camera-box — the PP rig is switched on — its page", "2026-12-27")]
+        comments = [_comment(9 - 3 * i, "Waiting-on: %s\nOps-wait-target: %s" % s) for i, s in enumerate(steps)]
+        self.assertEqual(_reason(*comments), "")
+        same = [_comment(9 - 2 * i, "Waiting-on: Marcel — PP router v7.%d is installed — phone\n"
+                         "Ops-wait-target: PP router v7.%d by 2026-12-%d" % (i, i, 24 + i)) for i in range(4)]
+        self.assertIn("same event moved 4 times", _reason(*same))
 
     def test_a_dated_event_needs_no_new_line_every_three_days(self):
         """The bucket and the `stale!` tag must agree (review)."""
@@ -76,6 +88,9 @@ class WaitAge(unittest.TestCase):
                      "**Ops-wait-target: release by 2026-12-27** (was 2026-12-20)",
                      "Ops-wait-target: release by 2026-12-27, then the read-back"):
             self.assertEqual(_reason(*old, _comment(1, line)), "", line)
+        two = "Ops-wait-target: read the run of 2026-12-20 on PROD by 2026-12-30"
+        self.assertEqual(cli_quals._comment_ops_wait_target(two), "2026-12-30")
+        self.assertEqual(cli_quals._comment_ops_wait_target("Ops-wait-target: 2026-12-20 -> 2026-12-31"), "2026-12-31")
         for line in ("Ops-wait-target: after the holidays", "Ops-wait-target: release by 2026-13-45"):
             self.assertIn("has no date like", _reason(*old, _comment(1, line)), line)
 
@@ -108,8 +123,16 @@ class WaitAge(unittest.TestCase):
 
     def test_of_a_long_thread_only_the_newest_comments_are_read(self):
         """What they show is certain, a line they do not show is not missing."""
-        self.assertIn("waits 9 days", _reason(_wait(1), labels=[_label(9)], partial=True))
+        self.assertIn("days old", _reason(_wait(5), labels=[_label(9)], partial=True))
         self.assertIsNone(_reason(_comment(1, "text"), labels=[_label(9)], partial=True))
+
+    def test_a_label_newer_than_what_was_read_makes_it_complete(self):
+        """odoo-erp 11252 (132 comments) stayed "unknown" with an invalid line (review)."""
+        self.assertIn("no valid", _reason(_comment(9, "x"), _comment(1, "Waiting-on: gatekeeper"),
+                                          labels=[_label(5)], partial=True))
+
+    def test_a_date_older_than_what_was_read_is_not_called_missing(self):
+        self.assertIsNone(_reason(_wait(2), _wait(1), labels=[_label(40)], partial=True))
 
     def test_a_dated_event_ahead_needs_no_daily_push(self):
         """An on-site day in six days is not moved by asking every day."""

@@ -57,6 +57,17 @@ class InstalledOnWorkstations(unittest.TestCase):
         self.assertLess(s.index("systemctl daemon-reload"), s.index("memory guard read-back"))
         self.assertLess(s.index("memory guard read-back"), s.index('if [ "$fail" -ne 0 ]'))
 
+    def test_a_box_with_one_big_account_gives_it_more(self):
+        """dev2, 22.12.2026: `newlevel` holds the CI runners, a VM and the sessions there; at 40 %
+        of 15.8 GB the kernel killed 285 of its processes with 9 GB free (nlch-finances CI)."""
+        by_name = {h["name"]: h.get("memory_guard") for h in cli_fleet.DISK_GUARD_ROOT_HOSTS}
+        self.assertEqual((by_name["dev1"], by_name["dev2"]), (True, 60))
+        s = g.build_apply_script(memory_guard=60)
+        self.assertIn("MemoryMax=60%\n", s)
+        self.assertNotIn("MemoryMax=40%", s)
+        self.assertIn("accounts MemoryMax 60%", s)
+        self.assertIn("MemoryMax=40%\n", g.build_apply_script(memory_guard=True))
+
     def test_one_cargo_build_never_takes_the_whole_box(self):
         """#1523 (dev1, 22.12.2026): no job limit anywhere, eight builds of 16 compilers each,
         load 133 on 16 cores, another project's CI ran out of time."""
