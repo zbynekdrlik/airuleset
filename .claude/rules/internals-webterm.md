@@ -4,308 +4,90 @@ paths:
   - "tests/test_webterm*.py"
 ---
 
-### airuleset internals — webterm dashboard + tmux client sizing
+The full text of this rule is in `.claude/rules-reference/internals-webterm.md`, which is not loaded automatically: before you change this area, grep that file for the topic, or take the line number from the index, and read that section there.
 
-The webterm sizing area has been reopened many times (#584/#586/#613×3/#615/#648/#661/#672).
-Non-obvious, hard-won invariants (deep detail lives in the code comments of the named symbols,
-which auto-load when you read `cli_webterm.py`):
+## Index of the full text (line number: section)
 
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the #984 51200-byte cap, 2026-09-10 — grep "#736" there]** **#736 (incident 2026-08-27, 2× dev1 fleet-kill) — the LOCAL connect must scope-detach the tmux server from th…
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1016 ff cap, 2026-09-23 — grep "#985 —" there]** break-glass SSH password login for the `airuleset` user (controller-only).
+- 3: airuleset internals — webterm dashboard + tmux client sizing
+- 9: ttyd/gateway bind invariant — loopback or UNIX socket, NEVER 0.0.0.0 (#681)
+  - 11: **THE INVARIANT.** Every webterm ttyd (owner replica AND each lane) and the same-origin gateway binds LOOPBACK `127.0.0.1` (password mode)…
+  - 23: MITIGATION IN CODE (#681).
+  - 36: TEST HARNESS = loopback too, never 0.0.0.0.
+  - 45: #661 rework — extending a per-human LANE SET (Marek: montalu2/miva1/montalu4 + dev1/dev2 + gatekeeper + forestshop)
+    - 49: #1457 (owner 8.12.2026): Marek's set is DERIVED, never hand-edited.
+    - 66: The set lives in `cli_webterm_profiles.<human>_inventory()` — a zero-import leaf.
+    - 71: Every ssh entry MUST carry an explicit `identity`
+    - 79: Do NOT grow the prereq gate a new key requirement for a LIVE lane
+    - 82: Tab order/exclusivity for a lane = `LaneSpec.dashboard_human` → the lane render consumes `WEBTERM_DASHBOARD_TABS[human]`
+    - 89: "Marek's tmux sessions on box X" = an entry with `preferred="marek"`
+    - 92: Forestshop verdict (verified, not guessed):
+  - 98: #867 webterm — adding a WHOLE NEW human lane (dominika), not just extending an existing one
+    - 105: **`cli_webterm_<name>.py`** — a THIN module: per-user constants + `_spec()` + wrappers.
+    - 110: `cli_webterm_profiles.py`
+    - 115: **`cli_webterm.py`** — a `webterm_inventory` branch, a `maybe_setup_webterm` dispatch branch, and a `WEBTERM_DASHBOARD_TABS["<name>"]` list…
+    - 118: **`cli_webterm_access.py`** — a `WEBTERM_ACCESS_APPS["<name>"]` entry (hostname + owner-provided `allowed_emails` — deny-by-default, a…
+    - 120: **`cli_fleet.py`** — a `REMOTE_HOSTS` `<name>@subdev` entry (marek shape: same VPS + operator `gatekeeper_access` key, so `push` reaches…
+    - 123: Non-obvious decisions #867 settled, reusable for the next lane:
+    - 125: `identity_key=None` for an ssh-only OBSERVER lane too.
+    - 132: Fleet classification of an OBSERVE-only, non-dev human.
+    - 141: BUT `AUTHORITY_BY_USER` membership ALSO triggers INSTALL/PUSH-time STREAM provisioning — NOT just the ticket-path — so an observer needs a…
+    - 155: `u_tenant` is decided by TENANT, never by "it's a tab" (#703).
+    - 160: Tests: a whole new `test_webterm_<name>.py` (mirror `test_webterm_marek.py`) + extend the shared files
+    - 168: #661 go-live (supervisor, 2026-08-25):
+  - 169: #700 webterm — exact viewport fill: the integer-cell residual is killed at the IFRAME boundary, never inside the xterm document
+    - 176: The "dead row" was a MISDIAGNOSIS — do the screenshot row-math before touching geometry.
+    - 184: The ONE mouse-safe place for an EXACT fill is a transform on the IFRAME in the PARENT document
+    - 203: **Harness gotcha:** extracted dashboard functions reference top-level consts — every shipping cap needs a matching `const` in…
+  - 208: #703 webterm — per-tenant U-dot for lanes: scope at READ+SERVE, opt-in per entry, never in client JS
+    - 213: Tenant scoping is enforced where data is READ and SERVED, never in the browser.
+    - 218: "A lane's own sessions" = an explicit per-entry `u_tenant: True` OPT-IN in the profiles leaf, never "everything the lane can connect to".
+    - 227: The owner/lane split is TWO DIFFERENT FLAGS, not one flag with account-conditional scope:
+    - 236: A prefix-builder that can RAISE must sit INSIDE the per-item guard.
+    - 240: The design-gate hook classifies your LAST comment only, by keyword shape
+    - 245: A per-tenant lane feature that reuses the #680 host-key pin (marek's forestshop is pinned) raises the cadence of the `cli_remote` "shared…
+  - 256: #694 webterm — the dashboard template lives in `cli_webterm_dash_template.py`, NOT inline
+    - 258: Where the HTML/CSS/JS is:
+    - 265: Sentinel set == subst keys, exactly.
+    - 270: **Ratchet after a split:** the extracted-from file's ceiling is LOWERED and the new module enrolled in the SAME green commit…
+    - 275: #798 REOPEN + #886 webterm fit — two gotchas from the 9th fit-area reopening (2026-09-05).
+    - 276: #882 scope correction — stream removal is NOT lane removal.
+    - 277: #870 F4a webterm controller consolidation — three reusable gotchas from the hermetic code phase.
+    - 278: #938 — adding a new entry to `zbynek_inventory()` ALSO needs `WEBTERM_DASHBOARD_TABS["zbynek"]`.
+    - 279: #958 — a declarative leaf duplicating fleet values MUST drift-lock EVERY duplicated field (host AND host_keys), not just the host.
+    - 280: #870 incident 2 — a declarative desired-set builder mapping users to their OWN category misses CROSS-CATEGORY connections.
+    - 281: #869 lane 2 — wiring the key manager into `cmd_install` + the hook: three reusable gotchas.
+    - 282: #961 — a forced command `new-session -A -s "$P"` without `-c` creates the session in `$HOME` after reboot.
+    - 283: #974 — `_webterm_apply_restarts` only checks file-change, NEVER live-argv; a unit started from a stale worktree path keeps running with the…
+    - 284: #984 — serve `/` with `Cache-Control: no-store, max-age=0` + `Pragma: no-cache`.
+    - 286: #983 — `cli_cloudflare_dns.py` replaces manual DNS runbook: idempotent upsert via `MANAGED_RECORDS` + `ensure_managed_records` in…
+    - 287: #961 follow-on (verified live 2026-09-09) — an append-only key writer that is idempotent ONLY on the blob never picks up an options/comment…
+    - 288: #1159 touch key bar (`cli_webterm_keybar.py`, sentinels `@@KEYBAR_CSS@@`/`@@KEYBAR_HTML@@`).
+    - 289: #1164 — xterm PAUSES while its frame is hidden and QUEUES resizes until shown (its own IntersectionObserver), so never measure a…
+    - 290: #1269 — tab reorder + hide menu (`cli_webterm_tabmenu.py`, sentinels `@@TABMENU_CSS@@`/`@@TABMENU_JS@@` INSIDE the main `<script>`).
+    - 291: #1183/#1184 — a lane BORN on the controller + a tab to a PROJECT account.
+    - 292: #1189 — never plain-restart a managed cloudflared tunnel; `cli_tunnel_apply` owns the provisioner's restart
+    - 294: #1202 — a forced command baked into `authorized_keys` OUTLIVES the code that rendered it; `push` never re-bakes it.
+    - 295: #1205 — a tab to a STREAM account needs its own key install.
+    - 296: #1426 — retiring a lane = the inverse #867 touch set + the 85a8687f palo shape, and the account is NOT the lane.
+    - 297: #1220 — a tab to a PROJECT account is ONE `project_account_entry(...)` wrapper (`fohmixer_entry`, `varos_entry`).
+    - 298: #1256 — a deleted tmux socket must REVIVE the running server, never fork a second one.
+    - 305: #1287 phone text view — Claude panes have NO tmux history; read the transcript.
+    - 306: #1287 round 2 — `capture-pane -e`: tmux carries SGR state ACROSS lines
+    - 307: #1341 — a new david-family stream is a DATA change in ~10 hand lists; `grep -rn david4` finds them.
+    - 308: #1287 r3 — phone swipe = PC wheel.
+    - 309: #1347 — the overlap saves the hostname, never a websocket; ingress goes remote.
+    - 310: #1359 — NoNewPrivileges on what never needs sudo; a "safe no-op" setup test is not safe on the box it targets.
 
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1159 51200-byte cap, 2026-09-26 — grep "#672 REWORK (owner ruling 2026-08-25) — ONE canonical grid" there]** the one-canonical-grid-for-every-tab lesson.
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the 51200-byte cap, 2026-10-01 — grep "#672 client sizing lessons" there]** the four #672 client-sizing lessons (cropped client, fill region, getter/clamp race, empirical proof method).
+<!-- rules-split 6817c74b 0d4ed69f 9ce6bc9e e9fc08f0 a5d08ab2 e1e78801 4db685e4 5646a458 e100f7c6 a910f2cf fbb82891 d4a7602f 8c086b50 4d63ee35 07110af8 4590ac50 9565006d 240cd066 -->
+
+## Newest sections, in full
 
 ## ttyd/gateway bind invariant — loopback or UNIX socket, NEVER 0.0.0.0 (#681)
 
-- **THE INVARIANT.** Every webterm ttyd (owner replica AND each lane) and the
-  same-origin gateway binds LOOPBACK `127.0.0.1` (password mode) or a mode-0700
-  UNIX-domain socket in the account's `/run/user/<uid>` runtime dir (Access mode,
-  #663) — NEVER a wildcard / interface-any bind (`0.0.0.0`, `::`). A wildcard bind
-  exposes an unauthenticated, WRITABLE terminal on every interface incl. the
-  tailnet. The real spawn sites: `WEBTERM_TTYD_BIND = "127.0.0.1"` (cli_webterm.py),
-  `_LAUNCH_TEMPLATE` (`exec ttyd -p … -i 127.0.0.1 …`) and `_LAUNCH_TEMPLATE_SOCKET`
-  (`exec ttyd -i "$SOCK" …`); the gateway binds either a `--bind` TCP interface (the
-  real install passes a `_tailscale_ip`-validated IP) or a `--socket` UNIX socket,
-  and `main()` fail-closes to exactly one of them (#663) AND rejects a wildcard
-  `--bind` outright (#681, below). IP-validation of `--bind` happens at render/
-  provision time (`_tailscale_ip`); `main()` itself only rejects the wildcard forms.
-- **MITIGATION IN CODE (#681).** `_reject_wildcard_bind(bind, where)` (cli_webterm.py,
-  backed by `_bind_is_wildcard` — an ipaddress/inet_aton parse that catches EVERY
-  interface-any spelling: `0.0.0.0`, `::`, `::0`, `0:0:0:0:0:0:0:0`, the legacy
-  shorthands `0`/`0.0`/`0.0.0`, `""`, `*`) fails closed at the two TCP-render
-  chokepoints (`render_webterm_launch_script` password branch +
-  `_render_webterm_gateway_unit`). The gateway `main()` carries its OWN local
-  `_bind_is_wildcard` (the module is standalone) and refuses a wildcard `--bind` at
-  runtime — closing the #671 class where an agent HAND-RUNS `--bind 0.0.0.0
-  --trust-access-header …` (a forgeable header + all-interfaces bind), which no
-  render would ever emit. Locked by `tests/test_webterm_ttyd_wildcard_bind_681.py`
-  (scans the rendered spawn argv/units — a hand-enumerated list, so enrol any new
-  renderer there — + asserts the guard raises) and `TestWildcardBindMainGuard681`.
-  The UNIX-socket path is not a TCP interface and needs no guard.
-- **TEST HARNESS = loopback too, never 0.0.0.0.** To live-verify webterm in Playwright
-  MCP, bind the throwaway ttyd LOOPBACK `-i 127.0.0.1` and navigate
-  `http://127.0.0.1:<port>/`. Playwright MCP DOES reach 127.0.0.1 on dev1 —
-  EMPIRICALLY confirmed #681 (a loopback ttyd rendered its marker in the browser)
-  AND #678; this SUPERSEDES the earlier #661 harness claim ("Playwright MCP can't
-  reach the host 127.0.0.1 → bind 0.0.0.0"), which a review agent literally executed
-  → an unauthenticated writable terminal on the tailnet, killed by hand (#671). The
-  `internals-tests.md` #661/#678 harness bullets now agree on loopback-only.
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the 51200-byte cap, 2026-10-01 (#1205) — grep "#681 review lessons" there]** parse-based wildcard-bind guards, runtime chokepoint, regex empty-arm trap, verify cited `#N`.
-
-### #661 rework — extending a per-human LANE SET (Marek: montalu2/miva1/montalu4 + dev1/dev2 + gatekeeper + forestshop)
-
-Reusable shape for growing ANY lane's session set (the next "add X to <human>'s dashboard"):
-
-- **#1457 (owner 8.12.2026): Marek's set is DERIVED, never hand-edited.**
-  `cli_webterm_profiles.DASHBOARD_DERIVED_FROM = {"marek": "zbynek"}` drives four places:
-  `marek_inventory()` (every owner entry through `_marek_entry`: his key, no `u_tenant`/
-  `collect_identity`, dev1/dev2 in his `marek` group) + `MAREK_EXTRA_TAB_IDS` (forestshop),
-  `WEBTERM_DASHBOARD_TABS["marek"]`, `_CONTROLLER_LANE_WEBTERM_ONLY_TARGETS["marek"]` and
-  `cli_account_policy.add_derived_webterm_sessions`. A new owner tab needs NO Marek edit; a
-  Marek-only tab goes in `MAREK_EXTRA_TAB_IDS`. Live per new target: bootstrap re-render
-  (project account) or a hand `append_controller_lane_pubkey_command` (dev1/dev2/gk/
-  spinbike). Aliases come from the SINGLE #592 `cli_aliases` source. **u_tenant is
-  decided by TENANT, not by "it's a tab":** an entry marked `u_tenant:True` only when the
-  target ACCOUNT is within the lane's tenant (marek's own montalu streams — montalu2/4);
-  `miva1` (a SEPARATE developer's stream, notify-routed to the OWNER) and `gatekeeper`/`dev1`/
-  `dev2` (owner-realm accounts) are OBSERVE-only → OMIT the field (cross-tenant, #703). An
-  owner-realm ssh tab (dev1/dev2/gatekeeper) carries TRANSITIVE fleet reach, so the go-live
-  forced-command default is `restrict,pty,command="tmux ..."` — keep `pty`, `restrict` ALONE
-  kills the PTY.
-
-- **The set lives in `cli_webterm_profiles.<human>_inventory()` — a zero-import leaf.** A
-  public-DNS target's #679 host-key pin is DUPLICATED verbatim into the leaf (CODEX_HOST
-  precedent) + tied to `cli_fleet` by a drift-lock test — never an import. `write_artifacts`
-  json-dumps the entries, so `host_keys` rides into the inventory JSON and the connect child
-  takes the strict-pin branch (#680) with no code change.
-- **Every ssh entry MUST carry an explicit `identity`** — `identity=None` on a non-local entry
-  makes `_ssh_interactive_prefix` take the `sshpass -f` fleet-shared-password branch
-  FROM THE LANE GATEWAY (a cross-tenant leak). PROBE the lane account's existing keys first
-  (read-only ssh, one attempt); no existing access ⇒ a NEW dedicated `WEBTERM_<HUMAN>_IDENTITY`
-  (the david shape), never the gatekeeper key. Key+authorized_keys distribution = go-live
-  owner-action; for a target that is an OWNER account (newlevel@dev1/dev2) the go-live must
-  RECOMMEND a forced-command `restrict,command="tmux ..."` entry and the SECURITY NOTE must
-  name the transitive reach honestly (an unrestricted key there is a full owner shell).
-- **Do NOT grow the prereq gate a new key requirement for a LIVE lane** (`identity_key` stays
-  None): gating would no-op `write_artifacts` re-renders until the key lands — a #684 parity
-  regression. The ssh tabs degrade to a VISIBLE ssh failure instead.
-- **Tab order/exclusivity for a lane = `LaneSpec.dashboard_human` → the lane render consumes
-  `WEBTERM_DASHBOARD_TABS[human]`** (write_artifacts omits the `human` kwarg entirely when the
-  field is None — david stays unfiltered, its scoped ids differ from the policy dict's fleet
-  ids; the #684 `assertNotIn("human", kwargs)` lock stays green via getattr+conditional).
-  Marek's policy ids are LANE-namespace: `dev1`/`dev2` deliberately reuse the fleet id
-  spellings (load-bearing — they buy the right aliases from the single #592 source) but name
-  MAREK's entries (preferred=`marek` group); the two namespaces meet only in tests.
-- **"Marek's tmux sessions on box X" = an entry with `preferred="marek"`** — `_ATTACH_BODY`
-  resolves exact-name → session_group → single-session → create, i.e. the SAME owner-group
-  (zbynek/marek) session mechanism notify/statusbar use. Never a hardcoded session list.
-- **Forestshop verdict (verified, not guessed):** the fleet's ONE forestshop box is
-  `forestshop-dev.newlevel.media`; Marek's tab connects as `admin` (the principal
-  forestshop-app account; notify #572 routes the whole box to marek's realm), NEVER `stepan`
-  (StepanDK's own isolated personal account — a third person's account on someone's dashboard
-  is the original #661 sin). Box-keyed alias `fs` (like spinbike `sb`) at `cli_aliases`.
-
-### #867 webterm — adding a WHOLE NEW human lane (dominika), not just extending an existing one
-
-The #661 section above grows an EXISTING lane's session set; #867 is the sibling recipe for a
-BRAND-NEW per-human lane (owner + david + marek → + dominika). It is a config-only add over the
-`cli_webterm_lane.LaneSpec` engine (#665) — no new engine, no copied render/setup body. The exact
-touch set (each a near-verbatim mirror of the marek lane), in one commit:
-
-- **`cli_webterm_<name>.py`** — a THIN module: per-user constants + `_spec()` + wrappers. Pick a
-  fresh port pair (owner 7682/8080, david 7683/8081, marek 7684/8082 → next 7685/8083), fresh
-  socket basenames / `~/.claude/webterm-<name>-*` paths / `webterm-<name>-{ttyd,gateway,tunnel}.service`
-  units / a DEDICATED `~/.cloudflared/webterm-<name>.yml`, the supervisor-created tunnel UUID, the
-  hostname, and a `_<NAME>_GO_LIVE` checklist. `render_lane_unit_note(...)` supplies the honesty-bar.
-- **`cli_webterm_profiles.py`** — `PROFILE = "<name>"` constant, `<NAME>_GATEWAY_USER`,
-  `WEBTERM_<NAME>_IDENTITY = "~/.secrets/webterm_<name>_ed25519"` (NEVER the fleet gatekeeper key),
-  a `<name>_inventory()` leaf (zero airuleset import), a `profile_for_host` account branch, and a
-  `profile_inventory` branch. `allowed_ids`/`u_tenant_entries` need NO edit — they route through
-  `profile_inventory`.
-- **`cli_webterm.py`** — a `webterm_inventory` branch, a `maybe_setup_webterm` dispatch branch, and a
-  `WEBTERM_DASHBOARD_TABS["<name>"]` list (its ids ARE the lane inventory ids; consumed via
-  `LaneSpec.dashboard_human="<name>"`).
-- **`cli_webterm_access.py`** — a `WEBTERM_ACCESS_APPS["<name>"]` entry (hostname + owner-provided
-  `allowed_emails` — deny-by-default, a wrong address only LOCKS OUT).
-- **`cli_fleet.py`** — a `REMOTE_HOSTS` `<name>@subdev` entry (marek shape: same VPS + operator
-  `gatekeeper_access` key, so `push` reaches the account) AND a classification row (see below).
-
-Non-obvious decisions #867 settled, reusable for the next lane:
-
-- **`identity_key=None` for an ssh-only OBSERVER lane too.** dominika has NO local attach (both tabs
-  are ssh), so marek's "keyless local core tab" reason does not apply — but `None` STILL wins:
-  gating the whole lane on the dedicated key (as david's `_spec()` does — a day-1 legacy choice)
-  would no-op every `write_artifacts` re-render until the key lands, a #684 parity regression. With
-  `None` the gateway+tunnel+Access front+dashboard come up as soon as the account+ttyd exist, and
-  only the ssh TABS fail VISIBLY until the go-live key+authorized_keys land. Prefer `None` for any
-  NEW lane; david's key-gate is not the pattern to copy.
-- **Fleet classification of an OBSERVE-only, non-dev human.** `test_every_remote_hosts_user_is_classified`
-  forces every `REMOTE_HOSTS` user into `AUTHORITY_BY_USER` (reduced) XOR `FULL_AUTHORITY_USERS`.
-  An observer must NEVER be `full` (merge/deploy/close), so she goes in `AUTHORITY_BY_USER` at the
-  LEAST-privilege `fork-no-merge` (the safe fail-direction; `AUTHORITY_BY_USER` may hold no `full`
-  value — `test_authority_profiles`). She is not a real hand-off stream, so the
-  `_own_handoff_label`/`_ticket_is_stream_labeled` "membership == is-a-stream" TICKET-path consumers
-  may see her as one — harmless, because she authors/works no ticket. `skill_names_for_user` gives
-  her NO full-authority/maintainer skills (not in FULL_AUTHORITY_USERS/MAINTAINER_USERS) and NO
-  dev-stream extras (not in SKILLS_EXTRA_BY_USER).
-- **BUT `AUTHORITY_BY_USER` membership ALSO triggers INSTALL/PUSH-time STREAM provisioning — NOT just
-  the ticket-path — so an observer needs a dedicated exclusion set (#867 review 🟡, the gap the first
-  cut MISSED).** Five consumers key on `user in AUTHORITY_BY_USER` at every install/push, regardless
-  of tickets: `ensure_stream_tmux_session` (auto-creates a tmux session and TYPES `claude` into it —
-  a live Claude session burning tokens on a viewer account), `report_stream_dev_env` (dev-env/
-  TODO-PROVISIONING gap noise), `provision_subdev_soniox_key` (writes `~/.soniox.env` — a needless
-  credential footprint), `is_single_session_box_user` (ssh-auto-attach + per-window naming), and
-  watchdog `_REDUCED_STREAM_USERS` (bounce/gkreq sweeps). An observer wants NONE of these. FIX = a
-  HAND-MAINTAINED `cli_fleet.WEBTERM_OBSERVER_USERS` frozenset (+ `is_webterm_observer`, facade
-  re-exported), a strict SUBSET of `AUTHORITY_BY_USER` (test-locked), that each consumer excludes.
-  So "check that install does not deploy dev-stream extras" (the ticket's own phrasing) means the
-  FULL consumer list, not only `skill_names_for_user` — grep `AUTHORITY_BY_USER` across airuleset.py
-  / cli_remote.py / cli_bashrc_appliers.py / watchdog for every membership test before claiming an
-  observer is inert.
-- **`u_tenant` is decided by TENANT, never by "it's a tab" (#703).** Both dominika tabs are
-  CROSS-TENANT OBSERVE (montalu5 is marek's montalu-family stream; miva1 is a separate stream
-  notify-routed to the OWNER), so NEITHER carries `u_tenant` → `u_tenant_entries("dominika") == []`
-  (her lane U-dot poll is on but reads an empty scoped map — harmless). A NEW lane only opts a tab
-  into `u_tenant` when the target ACCOUNT is genuinely within that lane's tenant.
-- **Tests: a whole new `test_webterm_<name>.py` (mirror `test_webterm_marek.py`) + extend the shared
-  files** — `test_webterm_lane.py` rule-of-N (all non-owner lanes' skeletons byte-identical mod
-  params), `test_webterm_per_human_tabs.py` (`<NAME>_ORDER` + alias order from the #592 source),
-  `test_webterm_u_tenant_703.py` (the empty/negative case for an observer), and
-  `test_webterm_lane_parity_684.py` (u_status false on a direct lane render). New source/test files
-  under 1000 lines pass the ratchet on the default cap, but ENROLL them + hand-raise the ceilings of
-  the files you grew (`--update` sweeps unrelated main-landed enrollments — hand-edit your own only).
-
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1256 51200-byte cap, 2026-10-19 — grep "#686 webterm U-dot" there]** the per-box U-dot freshness filter (`_U_FRESH_MAX_AGE_S`, both readers).
-
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1189 51200-byte cap, 2026-09-29 — grep "#691 (2026-08-25) — two process gotchas" there]** hex colours in commit messages + the dashboard visual-verify recipe.
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1341 cap, 2026-11-16 — grep "#691 REWORK (owner rejected" there]** keep-the-data-channel / move-the-render + retiring a UI element.
-
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1287 cap, 2026-11-03 — grep "#685 tmux — a CONF-ONLY geometry pin" there]** live tmux window-size convergence (`converge_tmux_window_geometry`).
-- **#661 go-live (supervisor, 2026-08-25):** authorized_keys forced-command tvar je `restrict,pty,command="…"` — samotné `restrict` vypína aj PTY a interaktívny tmux attach by zlyhal; `pty` ho musí explicitne vrátiť. Overenie živosti restrict línie bez interakcie: BatchMode probe (`ssh -T … true`) — forced command IGNORUJE `true` a padne na `open terminal failed: not a terminal` = auth OK + forced command beží. Presný remote command renderuj z `cli_webterm._remote_command(preferred)` (escape `\` a `"` pre authorized_keys), nikdy ručne prepísaný.
-### #700 webterm — exact viewport fill: the integer-cell residual is killed at the IFRAME boundary, never inside the xterm document
-
-The #678 native fill (integer px/cell `letterSpacing`/`lineHeight`) quantizes the
-WHOLE grid in steps of `cols`/`rows` px per axis (176 px horizontally!), so up to
-~176+~102 px of centered letterbox remained BY DESIGN — the owner's #700 report:
-side margins + an "empty row" under the status bar. Three reusable lessons:
-
-- **The "dead row" was a MISDIAGNOSIS — do the screenshot row-math before touching
-  geometry.** Client grid (176x51) = window (176x50, `TMUX_DEFAULT_SIZE`) + 1
-  status row; the status bar OCCUPIES grid row 51 (measure: first-row top + N×cell
-  height against the bar's position; mind DPR — a 2879-px-wide PWA screenshot at
-  Windows 150% is a 1920-CSS-px viewport, all JS math is CSS px). Forcing all
-  sources to ONE literal would crop: window 176x51 → the owner's own 176x51 WT
-  client loses the last row (#613 class); browser grid 176x50 → CC footer crop
-  (#672). Lock: `TestGeometryCanonDecision700`.
-- **The ONE mouse-safe place for an EXACT fill is a transform on the IFRAME in the
-  PARENT document** (`stretchFrameToFill`, capped `WT_FRAME_FILL_MAX_STRETCH`
-  1.25/axis, `#frames{overflow:hidden}` clips the spill). A SAME-document ancestor
-  transform of the xterm screen is the #678 mouse regression (getBoundingClientRect
-  scales, cssCellHeight doesn't); a PARENT-document transform never enters the
-  child's coordinate space — child rect AND pointer clientX/Y stay in child layout
-  px (the browser inverse-maps events through ancestor transforms), and
-  `win.innerWidth/innerHeight` stay layout-sized → no feedback loop, and a
-  parent-side style change cannot re-fire the child ResizeObserver. Proven LIVE
-  (2026-08-25, review 🟡 fix): real ttyd 1.7.4 + headless Chromium + REAL
-  `page.mouse` input through a parent-scaled iframe — 9/9 drags at scale
-  1.15x1.22 and at the 1.25 cap selected exactly the pointed row's text (rows
-  6/26/42 of 52; the #678 proof method re-run for the cross-document variant).
-  Rig gotcha: the fleet conf sets `mouse on`, under which xterm does NO local
-  selection (drags go to tmux copy-mode and `term.getSelection()` stays empty
-  even untransformed) — set `mouse off` on the sandbox tmux server to exercise
-  xterm's own pixel→cell mapping, and drag INTERIOR cells (a rig xterm fills
-  the whole iframe, so an arbitrary test scale clips the outer cell band —
-  unlike the real page, whose scale is exactly the letterbox residual).
-- **Harness gotcha:** extracted dashboard functions reference top-level consts —
-  every shipping cap needs a matching `const` in `_FIT_HARNESS` PLUS a caps-match
-  source lock (the #655 pattern), or the node run dies on ReferenceError only
-  AFTER the source lands (a RED test can't see it).
-
-### #703 webterm — per-tenant U-dot for lanes: scope at READ+SERVE, opt-in per entry, never in client JS
-
-The david/marek lanes now have their own U-dot (owner ruling 2026-08-25) without touching the
-#677/#684 cross-tenant boundary. Reusable shapes for ANY future per-tenant feature on a lane:
-
-- **Tenant scoping is enforced where data is READ and SERVED, never in the browser.** The dash
-  cfg `u_status` stays a plain BOOLEAN (poll on/off — a client-side "boundary" is no boundary);
-  the real boundary is (a) the collector's entry set (`cli_webterm_profiles.u_tenant_entries`)
-  and (b) the served file living under the LANE account's own $HOME
-  (`webterm-<lane>-u-status.json` — the unix account boundary IS the tenant boundary, #663).
-- **"A lane's own sessions" = an explicit per-entry `u_tenant: True` OPT-IN in the profiles
-  leaf, never "everything the lane can connect to".** The lane inventories contain OWNER-account
-  targets (david's codex-bridge, marek's dev1/dev2 = `newlevel@…`) whose per-cwd tickets-status
-  caches aggregate the OWNER's sessions — a per-cwd cache carries NO per-tenant discrimination
-  within a unix account, so any read there is cross-tenant. Opt-in fails closed (a new tab never
-  silently joins U collection); a `user=="newlevel"` deny-list was rejected as the frailer shape.
-  `u_tenant_entries` ALSO drops identity-less non-local entries, so the `_ssh_read_prefix`
-  sshpass shared-password branch is structurally unreachable from a lane collector — and the
-  scoped set is a SUBSET of the lane's connect allowlist (same dedicated keys) = zero new reach.
-- **The owner/lane split is TWO DIFFERENT FLAGS, not one flag with account-conditional scope:**
-  owner unit `--u-collect` (fleet map), lane units `--u-lane <profile>` (per-tenant map + scoped
-  `webterm-u-collect --lane` spawn). The existing read-only locks (`assertNotIn("--u-collect",
-  lane_unit)`, `"u_status": false` for a no-opt-in lane render) stay green untouched — pick a new
-  flag name that is NOT a substring-superset of the locked one. Charset-gate the profile at EVERY
-  entry point (gateway argparse AND the collector's own argv parse): it names the served FILE, so
-  an unvalidated value is a path traversal; and gate with `is not None`, never truthiness — an
-  EMPTY `--u-lane ""` is falsy and would silently fall through as feature-off (caught live: the
-  charset test hung on a gateway that started SERVING instead of erroring).
-- **A prefix-builder that can RAISE must sit INSIDE the per-item guard.** `_ssh_read_prefix` now
-  honors a #680 `host_keys` pin via `cli_remote.host_key_check_opts`, which RAISES fail-closed on
-  a present-but-empty pin — built outside `_read_box_u`'s try it would have zeroed the WHOLE U
-  map for one bad entry instead of omitting one box (self-review catch, regression-locked).
-- **The design-gate hook classifies your LAST comment only, by keyword shape** (`design_gate.py`:
-  numbered `Prístup 1..3`, a literal `alternatíva`/`rejected` word, `Architektúra:` naming a
-  `framework`/`knižnic`/why-none-fits token). Posting a rich free-form design comment that fails
-  the classifier 3× costs a round-trip each — read the regexes once, then write ONE consolidated
-  comment carrying every marker.
-- **A per-tenant lane feature that reuses the #680 host-key pin (marek's forestshop is pinned)
-  raises the cadence of the `cli_remote` "shared deterministic pin file" race (review 🔵).** The
-  scoped `webterm-u-collect --lane` collector is a NORMAL-exit process (returns 0, not
-  `os.execvp` like the webterm connect leg), so its atexit unlinks the shared deterministic
-  `_pinned_known_hosts_path` — and the gateway now respawns it every ~60–90 s while a lane
-  dashboard is open, so a concurrent interactive forestshop tab connect can find its pin file
-  unlinked mid-connect. It stays the documented narrow/LOUD/self-healing race (a
-  `StrictHostKeyChecking=yes` miss = a visible rc-255 the connect retry heals; NEVER a silent
-  TOFU downgrade — a missing pin file refuses, it does not fall back to `=no`), only more often.
-  Known residual, acceptable as-is.
-
 ### #694 webterm — the dashboard template lives in `cli_webterm_dash_template.py`, NOT inline
 
-- **Where the HTML/CSS/JS is:** every dashboard markup/style/script edit (the #643/#661/#672/
-  #677/#678/#691/#700 class of ticket) goes into `cli_webterm_dash_template.py` —
-  `DASHBOARD_TEMPLATE`, a PURE CONSTANT LEAF (zero imports, zero defs; both locked by
-  `tests/test_webterm_template_extraction_694.py`). `cli_webterm.py` stays the LOGIC module and
-  merely aliases the constant (`… import DASHBOARD_TEMPLATE as _DASHBOARD_TEMPLATE`); the
-  `@@…@@` single-pass substitution contract stays in `render_dashboard_html` THERE. Never paste
-  HTML back into `cli_webterm.py` — the invariant test hard-fails on any inline `<!DOCTYPE`.
-- **Sentinel set == subst keys, exactly.** Live sentinels are `@@BUTTONS@@`/`@@CFG_JSON@@`/
-  `@@THEME_JSON@@`; `@@COUNT@@` was a VESTIGE (absent from the template since #671/#674,
-  removed from the subst dict+regex in #694). Adding a new sentinel means BOTH sides in one
-  commit — template token AND subst entry + regex alternative — or the 694 test fails
-  (template-side-only would otherwise ship an unsubstituted `@@X@@` to the browser silently).
-- **Ratchet after a split:** the extracted-from file's ceiling is LOWERED and the new module
-  enrolled in the SAME green commit (`tests/size_ratchet.json`). A worktree lane hand-edits
-  ONLY its own entries — a full `size_ratchet.py --update` also sweeps in ~25 unrelated
-  main-landed enrollments/tightenings (conflict surface for sibling lanes; the supervisor's
-  merge-side ratchet pass owns those).
-- **#798 REOPEN + #886 webterm fit — two gotchas from the 9th fit-area reopening (2026-09-05).** (1) **A parent-document iframe `transform: scale()` with `transformOrigin: '50% 50%'` places the grid visual top at EXACTLY 0px margin at medium viewports (a cancellation of two large centered terms) — sub-pixel font metric rounding clips row 0.** Fix: `transformOrigin: '0 0'` + explicit `translate(tx, ty)` that pins the grid top at y=0 by construction (a single product, not a cancellation). Sub-pixel error moves to the BOTTOM (a hairline letterbox — the safe failure direction). Both `stretchFrameToFill` (layer 3) and `reconcileFrameFit` (layer 4) now share origin `'0 0'`. (2) **A preloaded hidden tab (`display:none`) has xterm with stale zero-layout cell metrics. On activation, `term.resize(176,51)` and `fontSize=F` may be no-ops → xterm never re-measures → the fill pipeline runs on stale dimensions → transform stays `none` (the "shrunk terminal").** Fix: a genuine `fontSize` double-set kick (fs+1 then fs) in `activate()` before `applyFixedGrid` forces xterm to re-measure. `term.refresh()` is wrong (repaints only, no metric re-measure); `requestAnimationFrame` is a timing hope, not a signal. The node harness `screenEl.getBoundingClientRect()` must return `top`/`left` (centered layout model) for any transform computation that reads grid position.
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1359 cap, 2026-12-03 — grep "#869 webterm-only key mana" there]**
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1359 cap, 2026-12-03 — grep "#869 lane 3 — filling" there]**
-- **#882 scope correction — stream removal is NOT lane removal.** Cancelling a dev STREAM (no stream:marek slice, no soniox, no tmux session, no notify routing) does NOT cancel the HUMAN's webterm OBSERVE lane (dashboard/gateway/tunnel/Access/PWA/connect-allowlist). The lane surfaces live in `cli_webterm_marek.py` + `cli_webterm_profiles.marek_inventory()` + `WEBTERM_DASHBOARD_TABS["marek"]` + `WEBTERM_ACCESS_APPS["marek"]` + `APP_NAMES[MAREK]`; the observer classification lives in `WEBTERM_OBSERVER_USERS` + `WEBTERM_ONLY_USERS` + `AUTHORITY_BY_USER["marek"]="fork-no-merge"` (dominika model, #867). A decommission ticket that names "remove from ALL" must distinguish the two; the re-introduction lock test classifies each surface as STREAM (absent) vs LANE (present).
-- **#870 F4a webterm controller consolidation — three reusable gotchas from the hermetic code phase.** (1) **An options-aware authorized_keys parser must SCAN left-to-right for the first `SSH_KEY_TYPES` field, never assume field 0 or 1 is the key type.** A `command="tmux new -A -s test"` option contains spaces, so `line.split()` breaks it into N parts; the parser (`parse_authorized_key`, cli_webterm_only.py) iterates `parts` and returns the first match as key_type, everything before it as options. (2) **A declarative inventory leaf for the controller (`zbynek_inventory()`) must carry `identity=<explicit key>` on EVERY non-local entry — `identity=None` triggers `_ssh_interactive_prefix`'s `sshpass -f` branch, and the controller has no shared password → fail2ban ban → push outage (the design RED-2).** The sshpass branch now raises `ValueError` when `default_box_class() == "controller"`. (3) **The LANE_HOST table pattern: a per-human dict mapping each human to the box hosting their lane, readable by BOTH the old host and the controller — so flipping one human (F4c) cannot re-install a retired lane on the old box.** `profile_for_host_set()` returns the full lane frozenset on the controller; dev1/subdev branches read the same table.
-- **#938 — adding a new entry to `zbynek_inventory()` ALSO needs `WEBTERM_DASHBOARD_TABS["zbynek"]`.** The #661 lane-extension shape documents this for lanes ("add in inventory AND in DASHBOARD_TABS"); the OWNER inventory has the same requirement. #870 F4a added `ar` (local controller tab) to `zbynek_inventory()` but never to the EXCLUSIVE filter list, so the tab silently vanished from the rendered dashboard while the inventory JSON kept it. Secondary: `_short_alias`'s `local and not user → "dev1"` shortcircuit assumed ONE such entry (dev1) — with `ar` (also local, no user) it mislabelled the tab; fix: `and entry.get("id") == "dev1"`.
-- **#958 — a declarative leaf duplicating fleet values MUST drift-lock EVERY duplicated field (host AND host_keys), not just the host.** #870 D4's `zbynek_inventory()` leaf duplicated the spinbike-vps entry with a non-existent DNS name (`spinbike-vps.newlevel.media` — no such record; fleet uses raw IP `167.233.245.147`, box has no tailscale) AND a wrong host-key pin (the ed25519 blob matched nothing on the box). The existing drift-lock tests covered only subdev (SUBDEV_TAILSCALE_HOST) and marek's gk/forestshop hosts — NOT any of the zbynek-profile constants (dev1/dev2/gk/spinbike). Reusable: (1) when adding a new duplicated-from-fleet constant to the profiles leaf, add its drift-lock test in the SAME commit — host AND host_keys (when present). (2) A DNS name that is not in `cli_fleet.REMOTE_HOSTS` as a host value is a latent ssh 255 — the generic `TestNoBareDnsHostOutsideFleet` test catches this class.
-- **#870 incident 2 — a declarative desired-set builder mapping users to their OWN category misses CROSS-CATEGORY connections.** `desired_keys_for_user` mapped david1 → "david" controller key only; zbynek's dashboard ALSO tabs to david1 → zbynek key quarantined as "foreign". Fix: `_CONTROLLER_LANE_WEBTERM_ONLY_TARGETS` (human → frozenset of webterm-only targets), test-locked against `WEBTERM_DASHBOARD_TABS` drift. Reusable: when adding a new dashboard tab to a webterm-only target, update the TARGETS mapping too.
-- **#869 lane 2 — wiring the key manager into `cmd_install` + the hook: three reusable gotchas.** (1) **Identity gate MUST use `pwd.getpwuid(os.getuid()).pw_name`, NEVER `getpass.getuser()`** — getpass reads `$USER`/`$LOGNAME` first and is env-spoofable (the exact #839 incident class). A leaked `USER=david1` in an owner install would make the key manager rewrite the OWNER's authorized_keys with webterm-only content. Lane 1 used getpass; the Fable review caught it as CRITICAL. (2) **A conf file that REPLACES a hardcoded security allowlist must only NARROW, never WIDEN** — the #828 cap-not-override pattern applied to hook data: intersect the conf with the hardcoded fallback so a poisoned conf cannot add users or weaken key requirements. (3) **A file written by `cmd_install` and consumed by a hook must be ATOMIC** (`tmp + os.replace`) — a mid-write hook read of a plain `write_text` yields a partial/corrupt dict (the hook runs on every Bash tool call, so a concurrent install + tool use is real).
-- **#961 — a forced command `new-session -A -s "$P"` without `-c` creates the session in `$HOME` after reboot.** The bashrc auto-attach (#264/#563) never fires from a forced command (runs inside tmux), and the install-time bootstrap (#263) only runs at `install`. Fix: (1) `_ATTACH_BODY` carries `-c "$C"` on BOTH `new-session` AND `attach-session`; `_remote_command(preferred, start_dir_chain=None)` computes `C` from the chain (default `STREAM_DEV_CWD_CHAIN`, per-entry `start_dir_chain`; `ar` tab uses `("devel/airuleset",)`). (2) `airuleset-tmux-bootstrap.service` — systemd `--user` oneshot (WantedBy=default.target) running `ensure_stream_tmux_session` at boot. Hotfix for idle bare shells: `tmux respawn-pane -k -t <pane> -c <dir>`.
-- **#974 — `_webterm_apply_restarts` only checks file-change, NEVER live-argv; a unit started from a stale worktree path keeps running with the broken argv across unlimited installs.** Fix = `cli_webterm_reconcile.py` (stdlib-only leaf, `proc_root` test seam) called AFTER `_webterm_apply_restarts` in BOTH `setup_webterm_service` (owner) and `cli_webterm_lane.setup_service` (lanes). `cmd_status` shows per-unit OK/STALE/NOT RUNNING rows. No watchdog webterm liveness job exists to extend (followup candidate). **Reopened (2026-09-10, v0.1.249 incident):** a CODE change inside `cli_webterm_gateway.py` (same argv) was invisible to the argv predicate. Fix = `compute_gateway_code_hash` derives the code set via `ast.parse` (programmatic, never hand-typed), embeds `Environment=AIRULESET_GATEWAY_CODE_HASH=<sha256>` in the rendered unit (a code change changes the hash then changes the unit then triggers `_file_content_differs` PRIMARY; the reconcile reads `/proc/<pid>/environ` as BACKUP), status rows show `OK (live argv + code hash match)` / `STALE (code hash ...)`. Pre-existing units with no hash are treated as stale ONCE (first upgrade).
-- **#984 — serve `/` with `Cache-Control: no-store, max-age=0` + `Pragma: no-cache`.** Without caching headers browsers/edge cache the HTML; a tab added by inventory change stays invisible until hard refresh. Matches the existing `no-store` on `/u-status`.
-  - **MEDIUM-4 fix-forward: `cmd_status` must enumerate ALL webterm units, not just the owner-box pair.** `is_webterm_gateway()` (True only on dev1) gated the whole webterm block — the controller (4 lane profiles x 2 = 8 units) showed ZERO rows. Fix = `enumerate_status_units()` in `cli_webterm_reconcile.py`, reusing `LANE_HOST` + `_HUMAN_TO_MODULE` + `mod._spec()` (the _setup_controller_webterm derivation); `cmd_status` calls it instead of the is_webterm_gateway guard.
-- **#983 — `cli_cloudflare_dns.py` replaces manual DNS runbook: idempotent upsert via `MANAGED_RECORDS` + `ensure_managed_records` in `cmd_install` (controller).**
-- **#961 follow-on (verified live 2026-09-09) — an append-only key writer that is idempotent ONLY on the blob never picks up an options/comment change; refresh by REPLACING the one matching line, never a desired-set rewrite.** `append_controller_lane_pubkey_command` printed "already in $AK — no-op" forever once a blob was present, so montalu1-8/miva1/gk zbynek+marek kept the PRE-#961 forced command (missing `-c`) even after the fix merged. Fix: compare the EXISTING matching line (captured once, guarded by `if [ -f "$AK" ] && grep -qF "$BLOB" "$AK"`, never a bare `| grep -q` under `set -euo pipefail`) to the DESIRED line — identical -> no-op; absent -> append; differs -> backup (`authorized_keys.airuleset-prev-<ts>`, 0600) then a `python3 -c` one-liner copies every OTHER line verbatim and swaps in the desired one, `mv` atomically, `chmod 600`. Test-authoring gotcha: the secret-entropy hook flags a 32+ char digit-bearing base64-ish run in a NEW file's diff, incl. a fake test ssh-key blob AND a 32+ char contiguous CamelCase test-class name (#604 recurrence) — keep fake blobs digit-free (the entropy regex requires a digit) and test class names short.
-- **[Moved to `.claude/rules-reference/internals-archive.md` at the #1269 cap, 2026-10-30 — grep "#1016 — plain Alt+drag" there]** Alt+drag column selection + its `detail` fix-forward.
-- **#1159 touch key bar (`cli_webterm_keybar.py`, sentinels `@@KEYBAR_CSS@@`/`@@KEYBAR_HTML@@`).** Typed input: ttyd 1.7.7 has `term.input(d,true)`, 1.7.4 does NOT → `term._core.coreService.triggerDataEvent(d,true)`; never `paste()` (bracketed paste hides the tmux prefix). Cursor mode: `term.modes.applicationCursorKeysMode` (both). Read a bundle: run the ttyd binary on 127.0.0.1, fetch `/` gzip, grep. Phone keyboard: NOT `interactive-widget` (iOS ignores it, WebKit logs a console error) → size body to `visualViewport` (`keybarFitViewport`).
+[… the earlier parts of this section are in the reference file]
+
 - **#1164 — xterm PAUSES while its frame is hidden and QUEUES resizes until shown (its own IntersectionObserver), so never measure a just-unhidden frame (the #886 fontSize kick never fixed it and was removed).** `fitShown(f)` is the one fit entry (dirty flag when not shown); `watchShown(f)` = our IO on `.xterm-screen`, fit one parent rAF later; the `#frames` observer goes through `applyFixedGrid` (re-attach). Wait past the 2000 ms `scheduleFill` pass before a slot-change test, or that pass re-fits and hides a broken observer. Proof harness: real gateway (`--cred`, 127.0.0.1) + throwaway loopback real ttyd, `tests/test_webterm_first_view_fit_1164.py`. Touch-only gate is `not (any-hover: hover)`: Chromium matches `(any-hover: none)` when ANY pointer can't hover; emulate a touchscreen laptop with `--blink-settings=primaryPointerType=2,primaryHoverType=1,availablePointerTypes=6,availableHoverTypes=3`.
 - **#1269 — tab reorder + hide menu (`cli_webterm_tabmenu.py`, sentinels `@@TABMENU_CSS@@`/`@@TABMENU_JS@@` INSIDE the main `<script>`).** The layout is stored by the gateway (`POST /tab-layout`: auth + `origin_allowed` + JSON-only, ids `fullmatch`) and INLINED into `/` at serve time (`/*wt-tab-layout*/null` mark), never a load-time GET: a static-server test (keybar 1159) logs the 404 as a console error, and the bar would flash. Drag gotcha: `setPointerCapture` on the DRAGGED tab is dropped the moment `insertBefore` moves it, and a release over a terminal iframe then never reaches the parent (drag stuck, tab follows the cursor) — capture on the never-moving strip and end a mouse drag on `!(e.buttons & 1)`. Touch: a non-passive `touchmove` `preventDefault` after a hold stops the pan without a `pointercancel`. A test fixture's tab alias comes from the ssh USER (8-char cap via `cli_aliases`).
 - **#1183/#1184 — a lane BORN on the controller + a tab to a PROJECT account.** Copy the zbynek lane shape, not dominika's: `shared_tunnel=True` with dummy tunnel fields, `LANE_HOST[h]="controller"`, no REMOTE_HOSTS account for the human. DNS is a `MANAGED_RECORDS` CNAME to the controller tunnel, gated by `requires_access_hostname`. A tab to a project account (`fohmixer_entry`) is drift-locked to `cli_account_bootstrap.SERVICE_ACCOUNTS`. Its forced-command keys come from that declaration's bootstrap, and a render with a missing lane pubkey REFUSES. The bootstrap's uid boundary (`cli_account_hardening`: `pam_wheel deny use_uid`, polkit; the tcp/22 nft rule was removed by #1232) must land BEFORE authorized_keys.

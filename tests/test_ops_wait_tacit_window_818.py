@@ -370,15 +370,20 @@ class DoctrineNamesTacitMechanism(unittest.TestCase):
         # operative physical line there instead.
         text = STATUS_DEEP2.read_text(encoding="utf-8")
         for ln in text.splitlines():
-            if "#818 mechanika" in ln:
+            if "tacit acceptance.**" in ln:
                 return ln
         self.fail("W bullet not found in statusline-vocabulary-deep/DEEP-2.md")
 
     def test_marker_and_tags_and_negation(self):
         line = self._w_line()
-        for tok in ("Acceptance-reminder:", "tacit-wait", "tacit-close?",
-                    "#818", "NEpripomínaj", "acceptance-scoped", "N=3"):
+        for tok in ("`Acceptance-reminder: msg <id>`", "on its own line",
+                    "No message and no reaction for 3 working days",
+                    "No second reminder"):
             self.assertIn(tok, line, "statusline W bullet missing %r" % tok)
+        text = STATUS_DEEP2.read_text(encoding="utf-8")
+        self.assertIn("| `tacit-wait` | inside the 3-day window: wait, "
+                      "no reminder |", text)
+        self.assertIn("| `tacit-close?` |", text)
 
 
 if __name__ == "__main__":

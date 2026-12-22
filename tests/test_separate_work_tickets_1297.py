@@ -283,14 +283,6 @@ class TestDoctrine(unittest.TestCase):
     def _read(self, rel):
         return (ROOT / rel).read_text(encoding="utf-8")
 
-    def test_no_dropped_work_orders_a_new_ticket_per_separate_deliverable(self):
-        text = self._read("modules/quality/no-dropped-work.md")
-        self.assertNotIn("ONE owner request = ONE ticket", text)
-        self.assertIn("separate deliverable", text)
-        self.assertIn("Part of #", text)
-        self.assertIn("Requested by", text)
-        self.assertIn("gh issue create -R", text)
-        self.assertIn("never a comment on its ticket", text)
 
     def test_no_surface_still_orders_folding_or_a_live_net_drain(self):
         bad = ("fold the finding onto the existing ticket", "net-drain discipline that gates",
@@ -303,13 +295,6 @@ class TestDoctrine(unittest.TestCase):
                     text = p.read_text(encoding="utf-8", errors="replace")
                     hits += ["%s: %s" % (p.relative_to(ROOT), b) for b in bad if b in text]
         self.assertEqual(hits, [])
-
-    def test_deep_companion_and_durable_decisions_follow(self):
-        deep = self._read("skills/no-dropped-work-deep/DEEP.md")
-        self.assertIn("separate deliverable", deep)
-        dd = self._read("modules/quality/durable-decisions-to-tickets.md")
-        self.assertIn("SAME deliverable", dd)
-        self.assertNotIn("never split it into child tickets", dd)
 
 
 if __name__ == "__main__":

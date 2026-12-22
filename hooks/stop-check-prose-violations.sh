@@ -566,7 +566,7 @@ if msg_has "$MSG_MENTION" -qiE "(can|could|would) you (please )?(test|verify|con
         echo "    • 'MCP is down. Want to verify manually?' — WRONG. Ask for MCP restart, not manual verify." >&2
         echo "    • 'Playwright not installed. Could you click through?' — WRONG. Ask for install." >&2
         echo "" >&2
-        echo "  See autonomous-verification.md → 'Before giving up — ASK FOR THE TOOL, not the test'." >&2
+        echo "  See skills/autonomous-verification-deep/DEEP.md → 'When something blocks the check'." >&2
         add_hard "Tester-handoff phrase (user-as-tester) — ask for the TOOL/ACCESS/MCP, not for the test. Or write 'UNVERIFIED:' after attempting tool-request."
     fi
 fi
@@ -744,7 +744,7 @@ if LC_ALL=C.UTF-8 msg_has "$SK_TH_FLAT" -qiE "$SK_TH_MAIN_ALT" || \
         echo "    2. Chýba ti nástroj/prístup? → POŽIADAJ O NÁSTROJ, nie o test." >&2
         echo "    3. Je to naozaj len na fyzickom zariadení používateľa? → AŽ POTOM: UNVERIFIED: <čo> — <prečo>." >&2
         echo "" >&2
-        echo "  See autonomous-verification.md → 'Nainštaluj si APK a povedz či funguje' (mobile-app anti-pattern)." >&2
+        echo "  See skills/autonomous-verification-deep/DEEP.md (mobile app: test it in an emulator yourself)." >&2
         add_hard "Slovak tester-handoff phrase (mobile-app user-as-tester) — over si to sám na emulátore, alebo si vypýtaj nástroj. Or write 'UNVERIFIED:' after attempting tool-request."
     fi
 fi
@@ -1291,7 +1291,7 @@ if [ "$PC_MATCH" = "1" ]; then
     if LC_ALL=C.UTF-8 msg_missing "$PC_FLAT" -qiE "$PC_ESCAPE"; then
         echo "VIOLATION: Povedal si OWNEROVI, že sa niečo na PRODE nedá zistiť/overiť/pozrieť/nevidíš — bez akéhokoľvek dôkazu, že si skúsil self-service cestu. Toto je tretí výskyt triedy #500 (montalu3 2026-08-21). 'Neviem na prode X zistiť' NIE JE poctivé UNVERIFIED pre prod-STATE READ — má self-service odpoveď. Decision tree (autonomous-verification.md → 'What''s on PROD?'): 1. vlastný read-only kanál (RO handover účet, has_group/search_read — pri 500 ČÍTAJ telo a skús užšiu metódu, nikdy sa nevzdaj po jednom 500); 2. ČERSTVÁ KÓPIA produ na vlastnom boxe (REFRESH-DEV-BOX-FROM-PROD → priame čítanie mail_mail/mail_message/DB, ~20-40 min); 3. UNVERIFIED až posledné, a LEN po vyčerpaní 1 aj 2. Sprav to a napíš čo si zistil — alebo, ak si cesty naozaj vyčerpal, napíš 'UNVERIFIED: <čo> — <vyčerpaná self-service cesta>'." >&2
         echo "" >&2
-        echo "  See autonomous-verification.md → '\"What's on PROD?\" is a SELF-SERVICE question' (decision tree)." >&2
+        echo "  See skills/autonomous-verification-deep/DEEP.md → 'What is on PROD?' (decision tree)." >&2
         add_hard "Owner-chat prod-read capitulation ('neviem na prode zistiť/overiť' / 'cannot verify on PROD') with NO self-service evidence — try the RO channel, then a fresh prod copy (REFRESH-DEV-BOX-FROM-PROD); UNVERIFIED only after both. Or write 'UNVERIFIED:' with the exhausted self-service path. (#608 / #500 class)"
     fi
 fi
@@ -1301,7 +1301,7 @@ fi
 # session declared it invalid, and Cloudflare never shows a token value twice —
 # so it is gone. The claim was wrong: `GET /user/tokens/verify` returns
 # `Invalid API Token` for account-owned `cfat_` tokens BY DESIGN. The knowledge
-# (skills/cloudflare-api-tokens §0/§2) existed and did not reach the moment of
+# (skills/cloudflare-api-tokens §2) existed and did not reach the moment of
 # decision. This makes the owner-chat claim mechanical — the structural sibling
 # of the #608 prod-read capitulation gate above.
 #
@@ -1506,7 +1506,7 @@ if [ "$CF_MATCH" = "1" ]; then
     if [ "$CF_DO_BLOCK" = "1" ]; then
         echo "VIOLATION: Vyhlásil si Cloudflare credential (token/kľúč) za neplatný/nefunkčný v správe pre OWNERA — BEZ doloženého CAPABILITY PROBE. Presne takto sa dnes STRATIL master token: owner ho zmazal z Bitwardenu na základe tohto tvrdenia a Cloudflare hodnotu tokenu už nikdy nezobrazí. \`GET /user/tokens/verify\` vracia \`Invalid API Token\` pre účtovo-viazané \`cfat_\` tokeny BY DESIGN — jeho odpoveď NIE JE verdikt (brať ju ako verdikt JE tá chyba). Než vyhlásiš token za neplatný, MUSÍŠ v tej istej správe ukázať CAPABILITY PROBE proti reálnemu zdroju: \`GET https://api.cloudflare.com/client/v4/zones\` (success:true + zóny = token funguje) ALEBO \`GET /accounts/<account_id>/tokens/verify\`. Ak probe naozaj zlyhal, ukáž ho + jeho výstup; ak ho nevieš spustiť, napíš \`UNVERIFIED: <čo> — <čo si skúsil>\`. NIKDY neber odpoveď z \`/user/tokens/verify\` ako verdikt." >&2
         echo "" >&2
-        echo "  See skills/cloudflare-api-tokens §0/§2 (the verify endpoint LIES for cfat_ tokens; the /zones capability probe is the only verdict)." >&2
+        echo "  See skills/cloudflare-api-tokens §2 (the verify endpoint LIES for cfat_ tokens; the /zones capability probe is the only verdict)." >&2
         add_hard "Owner-chat Cloudflare credential-invalid claim ('token je neplatný/nefunguje' / 'the Cloudflare token is invalid') with NO capability probe — show a GET /zones (or /accounts/<account_id>/tokens/verify) probe + its output, or write 'UNVERIFIED:'. NEVER treat /user/tokens/verify as a verdict (it returns Invalid API Token for cfat_ tokens BY DESIGN). (#631 / #500 class — the owner lost his master token this way)"
     fi
 fi
@@ -1588,7 +1588,7 @@ if [ "$IS_COMPLETION_SIGNAL" = "1" ] && [ "$IS_COMPLETION_HEADING" = "0" ]; then
     echo "    ## ✅ Work Complete" >&2
     echo "    **Úloha:** <čo sa chcelo>" >&2
     echo "    **Riešenie:** <ako sa to vyriešilo>  🌐 <url ak má práca UI>" >&2
-    echo "    ✅ Overené: plan N/N · review 0 🔴 0 🟡 0 🔵 · deep 0 🔴 0 🟡 0 🔵 · arch <oblasť> OK · Výstup: <hodnoty | n/a — prečo> · playbook: <lekcia | none>" >&2
+    echo "    ✅ Overené: plan N/N · review 0 🔴 0 🟡 0 🔵 · deep 0 🔴 0 🟡 0 🔵 · arch <oblasť> OK · Výstup: <hodnoty | n/a — prečo>" >&2
     echo "    ✅ DONE: <jeden riadok>" >&2
     echo "  Hand-off streams: Riešenie names the READY-FOR-REVIEW hand-off (+ --handoff karta)." >&2
     add_hard "Prose completion report missing canonical '## ✅ Work Complete' heading — use the full template, not a prose summary"
@@ -1598,7 +1598,7 @@ fi
 # was and how it was solved, so the report is four lines; every gate behind it
 # stays). ONE `✅ Overené:` line carries the verification tokens, separated by ` · `:
 #   plan N/N · review 0 🔴 0 🟡 0 🔵 · deep 0 🔴 0 🟡 0 🔵 · arch <area> OK|REWORK fixed|REWORK #N
-#   · Výstup: <observed values | n/a — why> · playbook: <lesson | none>
+#   · Výstup: <observed values | n/a — why>
 # The LAST such line (optional `- ` / `> ` / `**` prefix) is the report's own, so a
 # template quoted above it is never read. A token the line CARRIES is judged on
 # its own segment only; the pre-#1137 forms (the `/plan-check` audit line,
@@ -1698,17 +1698,6 @@ if [ "$IS_COMPLETION" = "1" ]; then
         ARCH_RX='🏛('"$_ARCH_VS16"')?[[:space:]]*\**[[:space:]]*(architekt(ú|u)ra|architecture)[[:space:]]*\**[[:space:]]*:'
         HAS_ARCH=$(LC_ALL=C.UTF-8 msg_has "$MSG_OLD" -qiE "$ARCH_RX" && echo 1 || echo 0)
     fi
-    # Playbook proof (folded in from the retired stop-check-playbook-review.sh,
-    # same scope: heading reports only).
-    HAS_PLAYBOOK=1
-    if [ "$IS_COMPLETION_HEADING" = "1" ]; then
-        if _ovr_seg '/?playbook[[:space:]]*:' >/dev/null; then
-            HAS_PLAYBOOK=1
-        else
-            HAS_PLAYBOOK=$(msg_has "$MSG_OLD" -qE "📔 Playbook:" && echo 1 || echo 0)
-        fi
-    fi
-
     # Výstup (#446, montalu3 0 € emails): the value after `Výstup:` up to the
     # next ` · ` (its own segment), else the old `✅ Výstup:` line (line-anchored
     # first, so a backticked MENTION of the template earlier is not judged).
@@ -1741,11 +1730,10 @@ if [ "$IS_COMPLETION" = "1" ]; then
     [ "$HAS_RCR" = "1" ] || _MISS+=("deep 0 🔴 0 🟡 0 🔵 (superpowers:requesting-code-review, every finding fixed)")
     [ "$HAS_ARCH" = "1" ] || _MISS+=("arch <oblasť> OK / REWORK fixed / REWORK #N (area-review verdict, #993; old form 🏛 Architektúra: <oblasť> — REWORK fixed)")
     [ "$HAS_VYSTUP" = "1" ] || _MISS+=("Výstup: <values read back from the real artifact> or n/a — <why> (#446)")
-    [ "$HAS_PLAYBOOK" = "1" ] || _MISS+=("playbook: <lesson | none> (run the playbook-review skill; a lesson goes to the project's .claude/rules/<area>.md; 📔 Playbook: also accepted)")
     if [ "${#_MISS[@]}" -gt 0 ]; then
         echo "VIOLATION: Work Complete report is missing required fields. Template (completion-report.md):" >&2
         echo "    **Úloha:** <čo sa chcelo>  /  **Riešenie:** <ako sa to vyriešilo>  🌐 <url ak UI>" >&2
-        echo "    ✅ Overené: plan N/N · review 0 🔴 0 🟡 0 🔵 · deep 0 🔴 0 🟡 0 🔵 · arch <oblasť> OK · Výstup: <hodnoty | n/a — prečo> · playbook: <lekcia | none>" >&2
+        echo "    ✅ Overené: plan N/N · review 0 🔴 0 🟡 0 🔵 · deep 0 🔴 0 🟡 0 🔵 · arch <oblasť> OK · Výstup: <hodnoty | n/a — prečo>" >&2
         for _m in "${_MISS[@]}"; do
             echo "  - MISSING: $_m" >&2
             add_hard "Missing $_m"

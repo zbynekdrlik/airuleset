@@ -180,16 +180,6 @@ class TestCliWiring(unittest.TestCase):
         self.assertIsNone(p.parse_args(["fetch", URL]).dest)
 
 
-class TestDoctrinePointer(unittest.TestCase):
-    def test_owner_is_never_the_courier(self):
-        root = Path(__file__).resolve().parent.parent
-        text = (root / "modules/core/receive-files-via-upload-url.md").read_text()
-        line = next((ln for ln in text.splitlines() if "#1299" in ln), "")
-        self.assertIn("airuleset.py fetch", line)
-        self.assertIn("share", line)
-        self.assertIn("never", line.lower())
-
-
 if __name__ == "__main__":
     unittest.main()
 

@@ -345,34 +345,5 @@ class TestHookTextShapeWiring(TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
 
-class TestRule5DoctrineLock(TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.raw = MODULE.read_text(encoding="utf-8")
-        cls.win = _rule5_window(cls.raw)
-
-    def test_rule5_present(self):
-        self.assertTrue(self.win, "rule 5 bullet ('5. **…') not found")
-
-    def test_infra_caused_anchor(self):
-        self.assertRegex(self.win.lower(), r"infra-caused|infra-vyvolan")
-
-    def test_owner_informed_never_asked_negation(self):
-        # The operative negation, as ONE ordered phrase (#1026 review 🔵3 — a
-        # swap-inversion "asked, never informed" breaks the contiguous match,
-        # so the lock has teeth on the negation itself, not just the nouns).
-        low = self.win.lower()
-        self.assertIn("informed (✅/⏳), never asked", low)
-
-    def test_gatekeeper_action_hub_routing(self):
-        self.assertIn("GATEKEEPER-ACTION", self.win)
-
-    def test_rider_reference(self):
-        self.assertIn("#1029", self.win)
-
-    def test_ticket_cited(self):
-        self.assertIn("#1026", self.raw)
-
-
 if __name__ == "__main__":
     main()

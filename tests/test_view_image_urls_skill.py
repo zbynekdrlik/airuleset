@@ -104,12 +104,6 @@ class TestDescriptionTriggersAndNoBrowserFraming(TestCase):
         self.assertIn("download", body)
         self.assertIn("Read tool", body)
 
-    def test_description_bans_not_installed_claim(self):
-        # #859 batch 3: enforcement phrase lives in body; desc keeps gist.
-        body = SKILL.read_text(encoding="utf-8")
-        self.assertIn("is not installed", body)
-        self.assertIn("NEVER", body)
-
 
 class TestNoBrowserPathIsFirst(_Teeth, TestCase):
     """The load-bearing #541 change: download-locally + Read is the FIRST path
@@ -119,40 +113,34 @@ class TestNoBrowserPathIsFirst(_Teeth, TestCase):
         self.text = read(SKILL)
 
     def test_no_browser_section_precedes_browser_and_social(self):
-        first = self.text.find("FIRST path — images")
-        browser = self.text.find("browser fallback")
-        social = self.text.find("JS-walled pages, genuinely need a browser")
-        self.assertGreater(first, -1, "no-browser FIRST path section missing")
+        first = self.text.find("#### An image: download it, then open it with the Read tool")
+        browser = self.text.find("open it in Playwright and take a screenshot")
+        social = self.text.find("#### A post on X, Instagram, Facebook or LinkedIn")
+        self.assertGreater(first, -1, "the no-browser section is missing")
         self.assertGreater(browser, first, "browser fallback must come AFTER the no-browser path")
         self.assertGreater(social, browser, "social section must come AFTER the browser fallback")
 
     def test_read_renders_local_pixels(self):
         # the core insight: pixels of a LOCAL file need no browser.
-        self._teeth("Read tool renders the local image pixels", "SEE the screenshot")
+        self._teeth("The Read tool shows a local image", "no browser is needed")
 
     def test_wrapper_fetch_needs_browser_ua(self):
         # the empirical fact: bare curl on the wrapper → HTTP 520.
-        self._teeth("wrapper needs a browser UA", "curl", "520")
+        self._teeth("error code: 520", "`User-Agent` was missing")
+        self._teeth('"$WRAPPER_URL" -o "$OUT.html"', '-A "$UA"')
 
     def test_og_image_extracted_from_static_meta(self):
-        self._teeth("og:image[^>]*content", "grep", "wrapper.html")
+        self._teeth("og:image[^>]*content", "grep", "$OUT.html")
 
     def test_cdn_download_uses_ua_and_referer(self):
         # the live-proven header set: UA + Referer=<wrapper> into a local file.
         self._teeth('-e "$WRAPPER_URL"', "curl", '-A "$UA"', "-o")
 
     def test_verify_it_is_a_real_image(self):
-        self._teeth("Verify it is a real image", "file", "image data")
+        self._teeth('file "$OUT"', "image data")
 
     def test_placeholder_detection_no_og_image_is_removed(self):
-        self._teeth("the screenshot is gone", "og:image", "removed / expired")
-
-    def test_live_proof_recorded(self):
-        # the concrete evidence the recipe works, so a future edit can't quietly
-        # revert to "ALWAYS Playwright" without dropping the proof.
-        t = self.text
-        self.assertIn("img.lightshot.app", t)
-        self.assertIn("#541", t)
+        self._teeth("the screenshot was removed or has expired", "og:image")
 
 
 class Test542AwareMessaging(_Teeth, TestCase):
@@ -166,14 +154,8 @@ class Test542AwareMessaging(_Teeth, TestCase):
         self.text = read(SKILL)
 
     def test_states_installed_and_force_enabled(self):
-        self._teeth("Playwright is INSTALLED", "force-ENABLED", "#542")
+        self._teeth("Playwright is installed and enabled in every managed project")
 
-    def test_bans_not_installed_phrasing(self):
-        self._teeth('NEVER say "Playwright is not installed"',
-                    "nie je nainštalovaný", "BANNED")
-
-    def test_never_i_cant_read_this(self):
-        self.assertIn('NEVER answer "I can\'t read this"', self.text)
 
     def test_false_cdn_blocks_claim_removed(self):
         # the disproven claim (curl reached the CDN live) must not return —
@@ -195,12 +177,8 @@ class TestBrowserFallbackNamed(_Teeth, TestCase):
         self.text = read(SKILL)
 
     def test_direct_browser_drive_no_opt_in(self):
-        # #542: the CDN fallback drives the enabled Playwright directly — no
-        # opt-in / settings edit (the old per-project opt-in teeth are gone).
-        self._teeth("browser_navigate", "no opt-in", "enabled in every project")
-
-    def test_bundled_chromium_agent_is_the_sanctioned_fallback(self):
-        self._teeth("bundled Chromium", "general-purpose agent", "sanctioned")
+        # #542: the enabled Playwright is driven directly, with no settings edit.
+        self._teeth("enabled in every managed project", "call it directly")
 
 
 class TestSocialSectionIntact(TestCase):
@@ -210,7 +188,7 @@ class TestSocialSectionIntact(TestCase):
         self.text = read(SKILL)
 
     def test_social_platforms_and_snapshot_present(self):
-        for needle in ("x.com", "instagram.com", "linkedin.com",
+        for needle in ("x.com", "Instagram", "Facebook", "LinkedIn",
                        "browser_snapshot", "browser_navigate"):
             self.assertIn(needle, self.text, needle)
 

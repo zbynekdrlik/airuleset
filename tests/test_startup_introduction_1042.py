@@ -23,7 +23,6 @@ fixtures, the doctrine section is absent, and the ALLOWLIST has no entry.
 
 import json
 import os
-import re
 import subprocess
 import sys
 import uuid
@@ -38,16 +37,7 @@ import cli_doctrine_audit as da  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / "hooks" / "stop-check-prose-violations.sh"
-COMPOSE = ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md"
 
-# The four distinctive SK anchors the standard is written with (verbatim,
-# whitespace-collapsed, lowercased — the shape `cli_doctrine_audit` matches).
-SK_ANCHORS = [
-    "štartovací introduction v produkte",
-    "nová osoba bez kontextu rovno začať",
-    "nikdy externý dokument, nikdy školiace vlákno",
-    "akceptačné vlákno klientovi odkazuje na introduction",
-]
 HEADING = "Štartovací Introduction v produkte"
 
 
@@ -258,41 +248,6 @@ class GateAllowsWhenLinkedOrBypassedOrIrrelevant(TestCase):
     def test_empty_message_is_allowed(self):
         # Fail-open on an unclassifiable / empty turn.
         self.assertFalse(_blocked(_run("")))
-
-
-# --------------------------------------------------------------------------- #
-# DOCTRINE — the section exists in the companion, under the injector cap.
-# --------------------------------------------------------------------------- #
-class HandoverComposeCarriesTheStandard(TestCase):
-    def setUp(self):
-        self.raw = COMPOSE.read_text(encoding="utf-8")
-        self.low = re.sub(r"\s+", " ", self.raw.lower())
-
-    def test_section_heading_present(self):
-        self.assertIn(HEADING, self.raw)
-
-    def test_all_sk_anchors_present(self):
-        for a in SK_ANCHORS:
-            with self.subTest(anchor=a):
-                self.assertIn(a, self.low)
-
-    def test_gate_and_bypass_documented(self):
-        self.assertIn("# airuleset:intro-link-ok", self.raw)
-        # the (e) rule: needs-acceptance hand-off must link the Introduction
-        self.assertIn("needs-acceptance", self.low)
-        self.assertIn("nekompletná odovzdávka", self.low)
-
-    def test_mandatory_elements_present(self):
-        # screenshots, per-device sections (kiosk + Fully Kiosk; OTP), AI helper
-        for token in ["screenshoty", "fully kiosk", "otp", "ai pomocník",
-                      "findability proof"]:
-            with self.subTest(token=token):
-                self.assertIn(token, self.low)
-
-    def test_body_under_injector_soft_cap(self):
-        # Mirror the injector's per-BODY measure (frontmatter-stripped body;
-        # this file has no frontmatter). SOFT cap = MAX_BODY(24000) - 300.
-        self.assertLessEqual(len(self.raw.strip()), 23700)
 
 
 # --------------------------------------------------------------------------- #

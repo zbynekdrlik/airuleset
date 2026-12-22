@@ -31,7 +31,6 @@ from _hook_state_cleanup import MODULE_HOOK_HOME, sweep_session_files  # noqa: E
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / "hooks" / "stop-check-prose-violations.sh"
-UQS = ROOT / "modules" / "core" / "user-questions-slovak.md"
 VOCAB = ROOT / "modules" / "core" / "statusline-vocabulary.md"
 # #859 batch 3: the deep U state-machine detail (incl. the #606 step-by-step
 # clause this class locks) moved to this companion.
@@ -210,14 +209,6 @@ class USummaryDoctrine(TestCase):
     """#606 doctrine on the three surfaces (unique operative anchors, so a
     partial revert of the clause loses the test's teeth too)."""
 
-    def test_user_questions_slovak_carries_the_step_by_step_rule(self):
-        # #859 batch 4b: deep content in SKILL; stub keeps the enforcement pointer
-        text = UQS.read_text(encoding="utf-8") + "\n" + (ROOT / "skills" / "user-questions-slovak" / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("#606", text)
-        self.assertIn("STATUS query", text)
-        self.assertIn("step-by-step", text)
-        self.assertIn("MACHINE context", text,
-                      "the --waiting table must be named machine context")
 
     def test_statusline_vocabulary_U_bullet_carries_the_rule(self):
         # #859 batch 3: the U bullet's deep #606 clause moved to companion
@@ -226,21 +217,11 @@ class USummaryDoctrine(TestCase):
         # (it is one physical line in the companion).
         u_line = next(
             (ln for ln in text.splitlines()
-             if "KROK-ZA-KROKOM" in ln), "")
+             if 'When the owner asks "U N?"' in ln), "")
         self.assertTrue(u_line, "could not locate the U bullet line")
-        self.assertIn("#606", u_line,
-                      "the U bullet must carry the #606 clause")
-        self.assertIn("KROK-ZA-KROKOM", u_line,
-                      "the U bullet must state step-by-step delivery")
-
-    def test_autopilot_skill_527_bullet_carries_the_pointer(self):
-        text = SKILL.read_text(encoding="utf-8")
-        self.assertIn("#606", text,
-                      "autopilot SKILL.md must reference #606")
-        self.assertIn("status query is itself answered by STARTING this "
-                      "step-by-step delivery", text,
-                      "the #527 bullet must carry the #606 step-by-step "
-                      "pointer")
+        self.assertIn("one at a time", u_line)
+        self.assertIn("the next after the answer", u_line)
+        self.assertIn("The `--waiting` table is for you", u_line)
 
 
 if __name__ == "__main__":

@@ -65,8 +65,10 @@ class TestSwapRule(unittest.TestCase):
 
     def test_rule_says_what_the_owner_ruled(self):
         body = " ".join(RULE.read_text().split())
-        for phrase in ("MUST have active swap", "/etc/fstab", "swapon --show",
-                       "FAILS", "defect", "never", "#1235", "2-8 GB", "container"):
+        for phrase in ("Every Linux box has active swap", "/etc/fstab",
+                       "when `swapon --show` is empty, the step fails",
+                       "A box without swap is a defect", "#1235",
+                       "at least 2 GB and at most 8 GB", "A container uses its host's swap"):
             self.assertIn(phrase, body)
 
 
@@ -118,7 +120,7 @@ class TestSwapTriggers(unittest.TestCase):
     """review B of 1235: a path rule loads only on a Read in the main session;
     the trigger rows reach Write/Edit and Bash, workers included."""
 
-    BODY = "Every Linux box MUST have active swap"
+    BODY = "Every Linux box has active swap"
 
     def _fires(self, tool, tool_input):
         with tempfile.TemporaryDirectory() as tmp:

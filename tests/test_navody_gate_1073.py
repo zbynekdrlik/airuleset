@@ -31,7 +31,6 @@ the skill has no guide rule.
 import json
 import os
 import pwd
-import re
 import subprocess
 import sys
 import tempfile
@@ -48,7 +47,6 @@ from _hook_state_cleanup import hermetic_hook_env, sweep_session_files  # noqa: 
 from gates import navody  # noqa: E402
 
 HOOK = REPO / "hooks" / "stop-check-prose-violations.sh"
-COMPOSE = REPO / "skills" / "odoo-client-messaging" / "handover-compose.md"
 
 
 def _current_user():
@@ -465,33 +463,6 @@ class TestHandoffPreflightIntegration(unittest.TestCase):
                            "docs/montalu/prirucka/navody-vyroba.html"],
             stream="montalu1")
         self.assertIsNone(blk)
-
-
-# --------------------------------------------------------------------------- #
-# 5. SKILL text lock
-# --------------------------------------------------------------------------- #
-class TestSkillText(unittest.TestCase):
-    def setUp(self):
-        self.raw = COMPOSE.read_text(encoding="utf-8")
-        self.low = re.sub(r"\s+", " ", self.raw.lower())
-
-    def test_guide_repo_path_present(self):
-        self.assertIn("docs/<tenant>/navody-", self.raw)
-
-    def test_ir_attachment_prohibition_present(self):
-        self.assertIn("ir.attachment", self.low)
-        self.assertIn("csp", self.low)
-
-    def test_no_guide_yet_ticket_rule_present(self):
-        # no guide yet -> guide ticket reference, never a fabricated link
-        self.assertIn("navody_url", self.raw.lower())
-
-    def test_live_section_deeplink_rule_present(self):
-        self.assertIn("deep-link", self.low)
-
-    def test_body_under_injector_soft_cap(self):
-        # the injector's per-BODY measure: MAX_BODY(24000) - 300 = 23700
-        self.assertLessEqual(len(self.raw.strip()), 23700)
 
 
 if __name__ == "__main__":

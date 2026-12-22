@@ -6,9 +6,9 @@ continuation — same verbatim-move + facade-re-export pattern as the H/I/J/K/L1
 L2 CLI leaves, the A-F watchdog leaves, and the L cli_tmux_provisioning.py /
 cli_binary_installers.py leaves). airuleset.py keeps a single
 `from cli_deployer_glue import (...)` re-export at the old definition site, so
-`setup_caveman`'s `render_caveman_shim()` write, `setup_managed_plugins`'
+`setup_statusline`'s `render_caveman_shim()` write, `setup_managed_plugins`'
 `_marketplace_names_for` / `MARKETPLACE_SOURCES` / `ensure_marketplace_registered`
-/ `CAVEMAN_MARKETPLACE_REPO` calls, `install`/`diff`'s `skill_names_for_user()`
+calls, `install`/`diff`'s `skill_names_for_user()`
 per-box subset, and every test's `airuleset.render_caveman_shim(...)` /
 `airuleset.CAVEMAN_SHIM_CONTENT` / `airuleset.ensure_marketplace_registered(...)`
 / `airuleset.skill_names_for_user(...)` reference all keep working unchanged.
@@ -19,7 +19,7 @@ formed the cleanest contiguous L region: (1) the per-box skill SUBSET selector
 (`ensure_marketplace_registered` + `MARKETPLACE_SOURCES` and their sources), and
 (3) the caveman statusline-shim RENDERING (`CAVEMAN_SHIM_CONTENT` +
 `render_caveman_shim`). The caveman/plugin-management WIRING that CONSUMES these
-(`setup_caveman`, `reconcile_managed_plugins`, `MANAGED_PLUGINS`,
+(`setup_statusline`, `reconcile_managed_plugins`, `MANAGED_PLUGINS`,
 the caveman-mode toggles, `CAVEMAN_SHIM_DEST` + `CAVEMAN_STATUSLINE_COMMAND`)
 stays resident in airuleset.py — it is #433 step L-C, and `CAVEMAN_SHIM_DEST` /
 `CAVEMAN_STATUSLINE_COMMAND` in particular derive from the resident `CLAUDE_DIR`
@@ -86,7 +86,6 @@ def skill_names_for_user(user=None):
     return __import__("cli_office_profile").filter_skills(user, names)  # #1432
 
 
-CAVEMAN_MARKETPLACE_REPO = "JuliusBrussee/caveman"
 
 # Marketplace SOURCES for `claude plugin marketplace add` (issue: push:
 # plugin installs fail on fresh stream accounts — marketplace not
@@ -109,7 +108,6 @@ CAVEMAN_MARKETPLACE_REPO = "JuliusBrussee/caveman"
 # marketplace add` accepts directly (confirmed live for both).
 OFFICIAL_MARKETPLACE_SOURCE = "anthropics/claude-plugins-official"
 MARKETPLACE_SOURCES = {
-    "caveman": CAVEMAN_MARKETPLACE_REPO,
     "claude-plugins-official": OFFICIAL_MARKETPLACE_SOURCE,
 }
 
@@ -151,46 +149,14 @@ def ensure_marketplace_registered(name: str) -> bool:
     return False
 
 
-# Hash-independent entry to caveman's statusline + the usage-limit/ticket/
-# account meter line (the standalone context-fill BAR was dropped, #223 --
-# the context size stays visible via the 'ctx <size> ~$<cost>' segment).
-# Must NEVER error (a broken statusline would break the prompt render).
-# Caveman's real script lives under a content-hashed cache dir that changes
-# on every `claude plugin update`; `ls -dt ... | head -1` resolves the
-# newest hash at runtime so the path can't rot. BOTH cache layouts are
-# globbed below: pre-2026-07 releases shipped <hash>/hooks/…, newer ones
-# ship <hash>/src/hooks/… (a fresh install produces ONLY the new layout —
-# the migrated gatekeeper box surfaced it: an old single-glob check saw
-# "not built" forever and re-installed the plugin on every run). This is
-# the ONLY place these two paths live -- _caveman_plugin_built() (#279)
-# decides "installed" from claude's own installed_plugins.json registry,
-# never from a cache-file glob; a former CAVEMAN_CACHE_GLOBS constant
-# duplicating these same two strings was removed as dead code once nothing
-# read it any more. A custom statusLine occupies
-# the whole footer row, so the native context-fill indicator is unreliable —
-# Claude Code pipes the session JSON on stdin (context_window.used_percentage
-# etc., CC v2.1.132+) and caveman's script reads only its flag file, so the
-# shim consumes stdin and renders the meter line itself, right next to the
-# badge. Must NOT `exec` caveman (it has to keep running to append the
-# meter). Prints nothing it can't safely render.
+# The managed statusline script (the file keeps its old name, because running
+# sessions have it in their settings). A custom statusLine occupies the whole
+# footer row; Claude Code pipes the session JSON on stdin. It must never error:
+# a broken statusline breaks the prompt render.
 CAVEMAN_SHIM_CONTENT = r"""#!/usr/bin/env bash
-# airuleset-managed (do NOT edit) — caveman badge + usage/ticket/account meter.
-# caveman's real statusline lives under a content-hashed cache dir resolved at
-# runtime (ls -dt ... | head -1) so a `claude plugin update` can never rot it.
+# airuleset-managed (do NOT edit) — usage/ticket/account meter.
 in=$(cat)
-real=$(ls -dt "$HOME"/.claude/plugins/cache/caveman/caveman/*/hooks/caveman-statusline.sh \
-       "$HOME"/.claude/plugins/cache/caveman/caveman/*/src/hooks/caveman-statusline.sh 2>/dev/null | head -1)
-badge=""
-if [ -n "$real" ] && [ -f "$real" ]; then badge=$(bash "$real" </dev/null 2>/dev/null); fi
-# de-emphasize caveman (least-important info): strip its bright color, lowercase,
-# drop the brackets, render faint so it stops grabbing attention.
-cm=""
-if [ -n "$badge" ]; then
-  plain=$(printf '%s' "$badge" | sed 's/\x1b\[[0-9;]*m//g' | tr 'A-Z' 'a-z')
-  plain=${plain#[}; plain=${plain%]}
-  [ -n "$plain" ] && cm=$(printf '\033[2m%s\033[0m' "$plain")
-fi
-meter=$(CTX_JSON="$in" CM_TAG="$cm" python3 2>/dev/null <<'PY'
+meter=$(CTX_JSON="$in" python3 2>/dev/null <<'PY'
 import os, json, time
 try:
     d = json.loads(os.environ.get("CTX_JSON") or "{}")
@@ -355,13 +321,11 @@ try:
     # --- account identity: email only (#928 removed the 'sub <D.M.>(<Nd>)'
     # renewal anchor — owner directive 2026-09-07). ---
     identity = statusbar.account_email_segment()
-    # --- caveman's own (already faint-toned) tag, composed in bash above ---
-    cm_tag = os.environ.get("CM_TAG") or ""
     # --- width budget (#313 pt 4): fit inside the pane MINUS a reserve for
     # Claude Code's own right-edge indicators (the armed-'/goal' glyph --
     # live evidence: a 176-col row fully consumed truncated it clean off,
     # twice misread as "the goal died"). Trims least-important segments
-    # FIRST -- the account email, then the caveman tag -- dynamically,
+    # FIRST -- the account email -- dynamically,
     # before ever overflowing. An unmeasurable pane width (no TMUX_PANE,
     # tmux missing, any failure) never trims -- a statusline segment must
     # never guess. ---
@@ -371,7 +335,7 @@ try:
     # negative (review MINOR-3 + its round-2 follow-up).
     budget = max(0, width - statusbar.STATUSLINE_RESERVE_COLS) \
         if width is not None else None
-    line = statusbar.fit_statusline(segs, identity, cm_tag, cc_full, cc_short, budget)
+    line = statusbar.fit_statusline(segs, identity, cc_full, cc_short, budget)
 except Exception:
     pass
 if not line:
@@ -379,26 +343,6 @@ if not line:
 print(line)
 PY
 )
-# adversarial review MAJOR-3 (round 1) + round-2 re-review: moving `cm`
-# into the python block via CM_TAG dropped the bash-side "no meter at all
-# -> at least show the caveman badge" fallback the shim always had -- an
-# early `raise SystemExit` (malformed stdin, a broken {{REPO_DIR}} import,
-# a missing python3) used to still degrade to just the badge. The FIRST
-# fix here only restored it for a totally-empty `$meter`, which is
-# unreachable for the REALISTIC failure the comment names: `line` is
-# pre-seeded from the rate-limit segments BEFORE the `try:` block ever
-# runs, so `meter` is already non-empty on almost every render (Claude
-# Code sends `rate_limits` on essentially every prompt) even when the
-# python block's LATER statusbar-dependent half throws -- the
-# `[ -z "$meter" ]` guard then never fires and the badge is silently lost.
-# Fixed to be ADDITIVE instead of exclusive: append `$cm` whenever it
-# is not ALREADY part of `$meter` (the happy path, where python composed
-# it itself), covering every early-exit shape regardless of whether
-# anything else rendered first.
-case "$meter" in
-  *"$cm"*) ;;
-  *) [ -n "$cm" ] && meter="${meter:+$meter  }$cm" ;;
-esac
 printf '%s' "$meter"
 exit 0
 """

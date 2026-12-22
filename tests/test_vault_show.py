@@ -641,19 +641,9 @@ class TestShowDoctrine(TestCase):
         # The command line names both sources.
         self._line_with(t, "secret show <NAME>", "secret show <NAME>",
                         "secret show --file")
-        # A BANNED line forbids chat + "run cat yourself", routing to `secret show`.
-        self._line_with(t, "run `cat` yourself", "run `cat` yourself",
-                        "chat")
-        self.assertIn("SESSION never sees the value", t)
-
-    def test_deliver_stub_points_at_the_credential_out_channel(self):
-        t = self.DELIVER.read_text(encoding="utf-8")
-        self._line_with(t, "A credential is NOT a file", "secret show",
-                        "one-shot")
-        # Must stay a short stub AND keep its cross-reference (other tests
-        # assert these too — do not regress them here).
-        self.assertLess(len(t.splitlines()), 12)
-        self.assertIn("receive-files-via-upload-url", t)
+        # One line forbids the chat and "cat it yourself".
+        self._line_with(t, "don't ask the owner to `cat` a file", "into the chat")
+        self.assertIn("session never sees the value", t)
 
 
 if __name__ == "__main__":

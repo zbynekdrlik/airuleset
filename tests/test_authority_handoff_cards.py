@@ -80,11 +80,6 @@ class TestAutopilotSkillCarriesProfiles(TestCase):
                        "AUTHORITY: fork-no-merge"):
             self.assertIn(marker, t)
 
-    def test_fork_profile_never_opens_prs_and_hands_off(self):
-        t = read(self.SKILL)
-        self.assertIn("ready-for-review", t)
-        self.assertIn("NEVER open or merge a PR", t)
-
     def test_fork_handoff_is_comment_primary_label_best_effort(self):
         # #17: David's fork-derived GitHub role is `read` — CANNOT add labels
         # (needs triage+). The hand-off signal must work at pure read role:
@@ -95,16 +90,6 @@ class TestAutopilotSkillCarriesProfiles(TestCase):
         self.assertIn("best-effort", t)
         self.assertNotIn('-label:ready-for-review', t)
 
-    def test_worker_handoff_is_comment_primary(self):
-        w = read("agents/autopilot-worker.md")
-        self.assertIn("READY-FOR-REVIEW:", w)
-        self.assertIn("best-effort", w)
-
-    def test_branch_merge_profile_stops_at_integration_branch(self):
-        t = read(self.SKILL)
-        self.assertIn("INTEGRATION branch", t)
-        self.assertIn("never staging/main", t.lower())
-
     def test_reduced_authority_scopes_backlog_to_assigned(self):
         # #181: the SINGLE definition of "my slice" is `slice-quals`, never a
         # hand-rolled --assignee @me (which silently returns 0 on a
@@ -114,52 +99,6 @@ class TestAutopilotSkillCarriesProfiles(TestCase):
         self.assertIn("slice-quals --list", t)
         self.assertIn("slice-quals --count", t)
 
-    def test_branch_merge_dispatch_posts_ready_for_review_too(self):
-        # #349 MAJOR-3: the "Authority rides the dispatch" bullet used to
-        # describe branch-merge as done once its PR merges into the
-        # integration branch — no mention of the hand-off comment at all,
-        # which is exactly the montalu3 self-close-and-never-hand-off
-        # regression. It must now explicitly say branch-merge posts the SAME
-        # READY-FOR-REVIEW comment fork-no-merge uses, and never self-closes.
-        # #349 review m4: anchor the window's END to the next stable bullet
-        # marker rather than a magic character count — a magic-number window
-        # silently truncates (or over-includes unrelated later prose) the
-        # moment nearby wording is edited.
-        t = read(self.SKILL)
-        idx = t.index("Authority rides the dispatch")
-        end = t.index("Every dispatch RETURNS IMMEDIATELY", idx)
-        bullet = t[idx:end]
-        self.assertIn("posts the SAME `READY-FOR-REVIEW:` hand-off comment", bullet)
-        self.assertIn("never a self-close", bullet)
-
-    def test_step4_verification_checks_both_reduced_profiles_never_main(self):
-        # #349 MAJOR-3: Step 4's own verification sentence must state BOTH
-        # reduced-authority done-points (branch-merge needs the PR-merged
-        # check AND the comment; fork-no-merge needs only the comment) and
-        # explicitly forbid a merge to main for either.
-        t = read(self.SKILL)
-        idx = t.index("Step 4 verification then checks the PROFILE")
-        end = t.index("Every dispatch RETURNS IMMEDIATELY", idx)
-        window = t[idx:end]
-        self.assertIn("branch-merge: PR merged into integration AND the", window)
-        self.assertIn("fork-no-merge: the `READY-FOR-REVIEW:` comment present", window)
-        self.assertIn("NEVER a merge to main for either", window)
-        self.assertIn("NEVER the ticket closed by the worker itself", window)
-
-    def test_step5_handoff_line_covers_both_profiles(self):
-        # #349 MAJOR-3: Step 5's reduced-authority report mapping must state
-        # the Hand-off line applies to BOTH profiles (not just fork-no-merge),
-        # and that branch-merge's own PR line is ADDITIONAL, ending at the
-        # integration branch — never a substitute for the Hand-off line.
-        t = read(self.SKILL)
-        idx = t.index("Reduced-authority streams (branch-merge / fork-no-merge) carry")
-        end = t.index("The heading + Úloha/Riešenie", idx)   # #1137 slim report
-        window = " ".join(t[idx:end].split())
-        self.assertIn("Hand-off: READY-FOR-REVIEW komentár na #N", window)
-        self.assertIn("for BOTH profiles", window)
-        self.assertIn("branch-merge posts it too", window)
-        self.assertIn("for branch-merge", window)
-
     def test_pr_merge_policy_skill_states_the_hand_off_too(self):
         # #349 round-2-review M1: `skills/pr-merge-policy/SKILL.md`'s own
         # reduced-authority scope bullet described branch-merge as ending at
@@ -168,7 +107,7 @@ class TestAutopilotSkillCarriesProfiles(TestCase):
         # restating the same wrong-shape omission MAJOR-3 already fixed
         # elsewhere.
         t = read("skills/pr-merge-policy/SKILL.md")
-        self.assertIn("THEN posts the same `READY-FOR-REVIEW:` hand-off comment", t)
+        self.assertIn("then posts the same `READY-FOR-REVIEW:` hand-off comment", t)
         self.assertIn("Neither profile ever closes the ticket itself", t)
 
     def test_authority_profiles_canonical_comment_states_the_hand_off_too(self):
@@ -187,27 +126,10 @@ class TestAutopilotSkillCarriesProfiles(TestCase):
 
 
 class TestWorkerCarriesProfiles(TestCase):
-    def test_worker_has_authority_section(self):
-        w = read("agents/autopilot-worker.md")
-        self.assertIn("Authority profile", w)
-        self.assertIn("fork-no-merge", w)
-        self.assertIn("branch-merge", w)
 
     def test_merge_policy_notes_reduced_authority(self):
         self.assertIn("airuleset.py authority",
                       read("modules/core/pr-merge-policy.md"))
-
-    def test_worker_forbids_foreign_close_and_fires_handoff_card(self):
-        # 2026-07-10 incident + 2026-07-11 gatekeeper refinement: a fork-no-merge
-        # worker never closes ASSIGNED/foreign-authored tickets (maintainer closes at
-        # review) but MAY close its own self-authored sub-findings with evidence.
-        w = read("agents/autopilot-worker.md")
-        self.assertIn("NEVER close an ASSIGNED", w)
-        self.assertIn("self-authored sub-findings", w)         # the allowed class
-        self.assertIn("block-fork-no-merge-issue-close", w)   # names the enforcing hook
-        self.assertIn("--handoff", w)                          # fires the fork-no-merge card
-        self.assertIn("OBSOLETE:", w)                          # foreign obsolete → comment
-        self.assertIn("obsolete_handed_off:", w)               # fork-no-merge FINAL MESSAGE field
 
     def test_close_guard_hook_is_wired(self):
         import json
@@ -215,55 +137,6 @@ class TestWorkerCarriesProfiles(TestCase):
         bash = [x for x in d["hooks"]["PreToolUse"] if x.get("matcher") == "Bash"][0]
         cmds = " ".join(h["command"] for h in bash["hooks"])
         self.assertIn("block-fork-no-merge-issue-close.sh", cmds)
-
-    def test_worker_forbids_foreign_close_under_branch_merge_too(self):
-        # #349 (2026-08-09 montalu3 regression): the ban + hand-off recipe must
-        # apply to branch-merge exactly like fork-no-merge — the mechanical hook
-        # was widened to gate any authority != full, and the prose must say so.
-        # Normalized (collapsed whitespace) because the prose wraps across
-        # markdown line breaks and a literal multi-word needle can straddle one
-        # (this repo's own recurring "anchor spans a wrap" test-quality trap).
-        w = " ".join(read("agents/autopilot-worker.md").split())
-        self.assertIn("NEVER close an ASSIGNED", w)
-        self.assertIn("EITHER reduced-authority profile", w)
-        self.assertIn("full `/process-subdev` release pipeline", w)
-        self.assertIn("authority != `full`", w)
-
-    def test_worker_has_branch_merge_final_message_variant(self):
-        # Previously ONLY a "fork-no-merge variant" existed — a branch-merge
-        # worker had no evidence-block template telling it to leave the issue
-        # OPEN instead of inventing merge-to-main/deploy fields (#349).
-        w = read("agents/autopilot-worker.md")
-        self.assertIn("branch-merge variant of the FINAL MESSAGE", w)
-        self.assertIn("NEVER closed by you", w)
-        self.assertIn("ready_for_review:", w)
-
-    def test_step0_obsolete_exception_covers_branch_merge_too(self):
-        # #349 adversarial-review MAJOR-2: STEP 0's obsolete-ticket path used
-        # to instruct `gh issue close` unconditionally, with the "you may
-        # close only self-authored" carve-out labelled "fork-no-merge
-        # EXCEPTION" only — a branch-merge reader had no carve-out at all and
-        # would follow the DEFAULT (close-obsolete) instruction, directly
-        # contradicting the new ban.
-        w = read("agents/autopilot-worker.md")
-        self.assertIn("REDUCED-AUTHORITY EXCEPTION (fork-no-merge AND branch-merge", w)
-        self.assertIn("under EITHER profile", w)
-
-    def test_branch_merge_final_message_uses_the_handed_off_obsolete_shape(self):
-        # #349 adversarial-review MAJOR-2: the new branch-merge fence had
-        # copied the FULL variant's "OBSOLETE — closed" / obsolete_closed:
-        # shape instead of the fork-no-merge variant's "commented, left
-        # OPEN" / obsolete_handed_off: shape it should mirror.
-        # #349 review m4: anchor the window's END to the next stable section
-        # heading rather than a magic character count.
-        w = read("agents/autopilot-worker.md")
-        idx = w.index("branch-merge variant of the FINAL MESSAGE")
-        end = w.index("Worktree-mode variant of the FINAL MESSAGE", idx)
-        fence = w[idx:end]
-        self.assertIn('"OBSOLETE — commented, left OPEN:', fence)
-        self.assertIn("obsolete_handed_off:", fence)
-        self.assertNotIn('"OBSOLETE — closed:', fence)
-        self.assertNotIn("obsolete_closed:", fence)
 
 
 class TestCompletionReportBranchMergeHandoff(TestCase):

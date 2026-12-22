@@ -132,12 +132,6 @@ class TestDoctrine(TestCase):
         self.assertIsNotNone(allowed)
         self.assertNotIn("fable", allowed.group(1).lower())
 
-    def test_fable_named_banned_with_the_reason(self):
-        ban = self.text[self.text.index("BANNED"):]
-        self.assertIn("**Fable**", ban)
-        self.assertIn("worse than Opus 5.5", ban)
-        self.assertIn("#1248", ban)
-
 
 class TestReviewFixes(TestCase):
     """#1248 review round: the Workflow scan reads only a real `model` option,

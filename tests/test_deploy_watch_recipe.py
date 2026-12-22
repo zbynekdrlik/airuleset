@@ -176,7 +176,7 @@ class TestRecipeDocumentsDeployedStateSemantics(unittest.TestCase):
 
     def test_names_deployed_state_not_run_terminal(self):
         text = self._text()
-        self.assertIn("DEPLOYED-STATE, not run-terminal", text)
+        self.assertIn('the version is live, not "the run ended"', text)
 
     def test_carries_the_deploy_job_re_parameter(self):
         self.assertIn("DEPLOY_JOB_RE", self._text())
@@ -199,15 +199,6 @@ class TestWDoctrineNamesVersionLive(unittest.TestCase):
     W_FINDER = "Deploy/release re-entry event = verzia ŽIVÁ na PROD (#588)"
     W_TOKENS = ("DEPLOYED-STATE", "run-terminal", "deploy-watch recept")
 
-    def test_statusline_W_bullet_names_deployed_state_re_entry(self):
-        text = STATUSLINE.read_text(encoding="utf-8")
-        line = _line_with(text, self.W_FINDER)
-        self.assertTrue(line, "the W bullet must carry the #588 deploy/release "
-                              "re-entry clause")
-        for tok in self.W_TOKENS:
-            self.assertEqual(
-                line.count(tok), 1,
-                "W bullet token %r must be whole-line-unique for #578 teeth" % tok)
 
     def test_ops_wait_nudge_names_version_live_not_run_terminal(self):
         """The job-20 W->I re-check nudge tells a parked-W session the release

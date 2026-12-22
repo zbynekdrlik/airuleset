@@ -1,63 +1,36 @@
-# Client Board Tasks — Stages, Assignee & "Done" (#1102)
+# Client Board Tasks — Stages, Assignee & "Done"
 
-Topic companion of `client-board-tasks.md` (CORE): its profile table holds each board's stages.
+The profile table in `client-board-tasks.md` holds each board's stages. On **miva**, Čaká is the awaiting client verification stage, Požadujú sa zmeny is the client-question stage, the owner alone moves a task to Hotové, and Zrušené is never set by a stream. slovnormal has no board.
 
-On the **miva** profile: awaiting client verification = **Čaká** (rule 3's handover note posts there), the client-question stage = **Požadujú sa zmeny** (rule 4/8 answers), **Hotové** moved by the OWNER only after client confirmation (rule 6), **Zrušené** never set by a stream. slovnormal has NO board (#1258).
+### 3. Handover chatter note on the move to "awaiting verification"
 
----
+Moving a task to the board's verification stage (Verifikácia, Na overenie or Čaká) needs a chatter note with these four sections in this order; `stop-check-prose-violations.sh` checks them:
 
-### 3. Handover chatter note — MANDATORY on the "awaiting verification" transition
+1. **Čo** — one sentence: what was delivered.
+2. **Kde** — the menu path and an `https://` deep link to the exact page, record or action on the client's PROD, opened before you post.
+3. **Čo skúsiť** — one sentence: what the employee should try.
+4. **stačí 👍** — the literal closing line; the reaction is the confirmation (`read-reactions.md`).
 
-Moving a task to the profile's **awaiting-client-verification** stage
-(**Verifikácia** / **Na overenie** / **Čaká**) REQUIRES a chatter note
-(`message_post`) with exactly these sections, in order:
+List only what the reader can use now, plus changes to what they already used. Our rework history and the removal of something never delivered stay out. The text is plain prose without mention anchors and without `partner_ids`; the transport still sets `body_is_html=True`.
 
-1. **Čo** — one sentence: what was delivered
-2. **Kde** — the menu path AND a functional `https://` deep-link URL to the exact
-   page/record/action on the client's PROD, verified 200 before posting
-   (`handover-compose.md`: never a bare menu path or homepage)
-3. **Čo skúsiť** — one sentence: what the employee should try / verify
-4. **`stačí 👍`** — literal closing line (a 👍 reaction confirms acceptance;
-   `read-reactions.md` detects it)
-
-**Content — every profile (owner 28.9.2026, #1166):** list only what the reader
-can use NOW, plus changes to what they ALREADY used; internal rework history and
-the removal of a never-delivered feature stay OUT.
-
-The note CONTENT is **PLAIN PROSE** (no rich formatting, no `@`-mention anchors,
-no `partner_ids`); the TRANSPORT uses `body_is_html=True` per
-`handover-compose.md`. The shape is Stop-checked.
-
-**ONE step (#1180):** post it via `odoo_post.py --handover` (odoo-erp#8606:
-post + move, plus an assignee only where rule 5 names one). A handover or `Acceptance-thread:` leaving a task unmoved is Stop-blocked.
+Post it with `odoo_post.py --handover`, which posts, moves the task and reads it back in one step (and sets an assignee where rule 5 names one). `gates/handover.py` stops a turn that posted a handover or an `Acceptance-thread:` line and left a covered task unmoved.
 
 ### 5. Assignee — per profile
 
-On the **miva** profile a client task carries **NO assignee**
-(`user_ids` empty). Never add an assignee a profile does not name.
+On miva a client task has no assignee (`user_ids` empty): every assignee gets a notification e-mail, and the stage already shows the status. Do not add an assignee the profile does not name.
 
 ### 6. "Done" stage — per profile
 
-A task reaches the profile's terminal stage (**Hotovo** / **Hotové**) ONLY after
-the client confirms acceptance — a 👍 reaction, a reply, or an explicit "OK" —
-never on the stream's own judgment. WHO moves it: the **OWNER** on miva.
-Record it on the GitHub issue as
-`Acceptance-cited: msg <message_id> task <task_id>` (`handover-compose.md`
-family acceptance: one confirmation closes the family).
-A Hotovo/Hotové a STREAM account set is never acceptance evidence — acceptance
-is a client message or reaction (`msg <id>`), the owner's own move after a
-confirmation or the client's own move (its tracking `msg <id>`); the close
-gate rejects an `Acceptance-cited:` with no `msg <id>`, `meeting <recording id>`,
-owner `issuecomment-<id>` or Discord message URL (#1185).
+A task reaches Hotovo/Hotové only after the client confirmed (a 👍, a reply, an explicit OK), not on the stream's own judgment. On miva the owner moves it. Record on the GitHub ticket `Acceptance-cited: msg <message_id> task <task_id>`; one confirmation can cover a whole feature family (`handover-compose.md`).
 
-### 14. Udalosť → fáza (#1036)
+A Hotovo set by a stream account is not acceptance evidence. Evidence is a client message or reaction (`msg <id>`), the client's own stage move (its tracking `msg <id>`), or the owner's move or ruling after a confirmation. The close gate rejects an `Acceptance-cited:` line without `msg <id>`, `meeting <recording id>`, the owner's `issuecomment-<id>` or a Discord message URL.
 
-👷 ACK + presun fázy = OKAMŽITÉ na každý komentár klienta; text pre klienta čaká na schválenie ownera (#606 U flow).
+### 14. Udalosť → fáza
 
-The phase names below are the miva stages; a new board maps them to its own profile row.
+React 👷 and move the stage at once on every client comment; only the text of the reply waits for the owner's approval. The stage names are the miva ones; another board maps them to its own profile row.
 
-| Udalosť klienta | Fáza + akcia |
+| Client event | Stage and action |
 |---|---|
-| Výhrada k dodanému | V riešení + ticket (bounce) |
-| Otázka | Požadujú sa zmeny (rule 4) |
-| Dodané na PROD | Čaká so správou + návrat späť (rule 3) |
+| Objection to delivered work | V riešení + ticket (bounce) |
+| Question | Požadujú sa zmeny (rule 4) |
+| Delivered on PROD | Čaká with the handover note (rule 3) |

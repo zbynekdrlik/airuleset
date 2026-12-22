@@ -35,7 +35,7 @@ sys.path.insert(0, str(REPO))
 import watchdog as wd  # noqa: E402
 import statusbar  # noqa: E402
 
-VOCAB = REPO / "modules" / "core" / "statusline-vocabulary.md"
+VOCAB = REPO / "skills" / "statusline-vocabulary-deep" / "DEEP-1.md"
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
@@ -154,7 +154,7 @@ class TestVocabularyClause(unittest.TestCase):
 
     def _bullet(self):  # #1174: the bullet names the declared profile now
         lines = VOCAB.read_text(encoding="utf-8").splitlines()
-        return [ln for ln in lines if ln.startswith("- `nudges <profile> · recovery on`")]
+        return [ln for ln in lines if ln.startswith("- `nudges <profile>`")]
 
     def test_clause_bullet_present(self):
         bullets = self._bullet()
@@ -166,7 +166,7 @@ class TestVocabularyClause(unittest.TestCase):
         b = self._bullet()[0]
         self.assertIn("recovery", b.lower())
         self.assertTrue(
-            any(k in b for k in ("resume", "compact", "goal-arm")),
+            any(k in b for k in ("resuming", "re-arming")),
             "clause must name at least one always-on recovery kind")
 
     def test_clause_carries_no_off_word(self):

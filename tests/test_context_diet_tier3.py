@@ -28,58 +28,37 @@ class TestStatuslineRetieringAnchors(unittest.TestCase):
     def test_deep1_has_i_n_drift_marker(self):
         t = _read("skills/statusline-vocabulary-deep/DEEP-1.md")
         self.assertIn("I N\u25b2", t)  # ▲
-        self.assertIn("#842", t)
-        self.assertIn("net-drain", t)
 
     def test_deep1_has_u_state_machine(self):
         t = _read("skills/statusline-vocabulary-deep/DEEP-1.md")
         self.assertIn("_partition_workable", t)
-        self.assertIn("#654", t)
-        self.assertIn("stream ownership", t.lower())
+        self.assertIn("Another stream's owner question is hidden there and "
+                      "counts on that stream's box", t)
 
     def test_deep1_has_gk_timeline(self):
         t = _read("skills/statusline-vocabulary-deep/DEEP-1.md")
-        self.assertIn("#589", t)
-        self.assertIn("TIMELINE", t)
+        self.assertIn("newer gatekeeper action follows it in the timeline", t)
 
     def test_deep2_has_w_state_machine(self):
         t = _read("skills/statusline-vocabulary-deep/DEEP-2.md")
         self.assertIn("OPS_WAIT_WDRAIN_THRESHOLD", t)
-        self.assertIn("#754", t)
-        self.assertIn("#818", t)
-        self.assertIn("tacit", t.lower())
+        self.assertIn("Acceptance-cited:", t)
+        self.assertIn("Acceptance-tacit:", t)
 
     def test_deep2_has_stale_freshness(self):
         t = _read("skills/statusline-vocabulary-deep/DEEP-2.md")
         self.assertIn("stale!", t)
-        self.assertIn("#570", t)
 
     def test_deep2_has_emoji_reaction(self):
         t = _read("skills/statusline-vocabulary-deep/DEEP-2.md")
-        self.assertIn("#745", t)
-        self.assertIn("mail.message.reaction", t)
+        self.assertIn("An emoji reaction on our question", t)
 
-    def test_stub_has_pointer_to_deep1(self):
-        t = _read("modules/core/statusline-vocabulary.md")
-        self.assertIn("skills/statusline-vocabulary-deep/DEEP-1.md", t)
-
-    def test_stub_has_pointer_to_deep2(self):
-        t = _read("modules/core/statusline-vocabulary.md")
-        self.assertIn("skills/statusline-vocabulary-deep/DEEP-2.md", t)
-
-    def test_stub_keeps_5_segment_legend(self):
-        t = _read("modules/core/statusline-vocabulary.md")
-        # #1083: the legend gained the M segment (I \u00b7 M \u00b7 U \u00b7 W \u00b7 gk \u00b7 skip).
-        self.assertIn("I \u00b7 M \u00b7 U \u00b7 W \u00b7 gk \u00b7 skip", t)
 
     def test_stub_keeps_cache_path(self):
         t = _read("modules/core/statusline-vocabulary.md")
         self.assertIn("tickets-status/<cwd-key>.json", t)
         self.assertIn("tickets-status --refresh", t)
 
-    def test_stub_keeps_never_rederive(self):
-        t = _read("modules/core/statusline-vocabulary.md")
-        self.assertIn("never guess, never re-derive", t)
 
     def test_deep_not_in_stub(self):
         """Deep state-machine detail must NOT be in the always-on stub."""
@@ -99,7 +78,7 @@ class TestReceiveFilesRetieringAnchors(unittest.TestCase):
 
     def test_companion_has_vault_persistence(self):
         t = _read("skills/receive-files-credentials/DEEP.md")
-        self.assertIn("DELIVERY CHANNEL", t)
+        self.assertIn("The vault is a delivery channel, not a store", t)
         self.assertIn("~/.secrets/", t)
 
     def test_companion_has_secret_show(self):
@@ -109,11 +88,6 @@ class TestReceiveFilesRetieringAnchors(unittest.TestCase):
     def test_stub_has_pointer(self):
         t = _read("modules/core/receive-files-via-upload-url.md")
         self.assertIn("skills/receive-files-credentials/DEEP.md", t)
-
-    def test_stub_keeps_banned_scp(self):
-        t = _read("modules/core/receive-files-via-upload-url.md")
-        self.assertIn("BANNED", t)
-        self.assertIn("scp", t)
 
 
 # --- A2: claude-code-tooling re-tiering content locks ---
@@ -135,14 +109,6 @@ class TestClaudeCodeToolingRetieringAnchors(unittest.TestCase):
     def test_stub_has_pointer(self):
         t = _read("modules/core/claude-code-tooling.md")
         self.assertIn("skills/claude-code-workflows/DEEP.md", t)
-
-    def test_stub_keeps_effort_levels(self):
-        t = _read("modules/core/claude-code-tooling.md")
-        self.assertIn("Effort levels", t)
-
-    def test_stub_keeps_autonomous_goals(self):
-        t = _read("modules/core/claude-code-tooling.md")
-        self.assertIn("Autonomous Goals", t)
 
 
 # --- A2: situational-triggers binding locks ---
@@ -284,13 +250,6 @@ class TestNudgeModuleContextCost(unittest.TestCase):
 
 
 # --- A4: CLAUDE.md context-cost paragraph ---
-
-class TestContextCostParagraph(unittest.TestCase):
-    def test_rule_intake_gate_has_context_cost(self):
-        t = _read("CLAUDE.md")
-        self.assertIn("Context-cost", t)
-        self.assertIn("nudge-module-context-cost.sh", t)
-        self.assertIn("context-baseline", t)
 
 
 # --- Functional injector tests for new batch-3 rows (🔴1 + 🟡7) ---

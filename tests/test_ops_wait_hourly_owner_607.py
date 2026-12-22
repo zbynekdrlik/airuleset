@@ -33,9 +33,8 @@ import watchdog.ops_wait_recheck as owr  # noqa: E402
 STATUS = REPO / "modules" / "core" / "statusline-vocabulary.md"
 STATUS_DEEP2 = REPO / "skills" / "statusline-vocabulary-deep" / "DEEP-2.md"
 
-FLEET_FINDER = "24h-push kontrakt (#607)"
-# co-tokens UNIQUE to the #607 fleet sentence within the W bullet's single line:
-FLEET_TOKENS = ("1×/hodinu", "pracovných dní", "OWNER-DECISION")
+FLEET_FINDER = "silent for 24 working hours"
+FLEET_TOKENS = ("weekends do not count", "one concrete reminder")
 
 
 def _line_with(text, finder):
@@ -55,6 +54,7 @@ class FleetRuleContentLock(unittest.TestCase):
         for tok in FLEET_TOKENS:
             self.assertIn(tok, line,
                           "W bullet lost the #607 operative token %r" % tok)
+        self.assertIn("check for an answer at least every hour", text)
 
     def test_607_finder_is_unique_on_the_line(self):
         # #578 teeth rule: the finder must occur exactly once across the whole

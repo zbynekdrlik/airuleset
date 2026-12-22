@@ -252,11 +252,6 @@
           },
           {
             "type": "command",
-            "command": "bash ~/devel/airuleset/hooks/nudge-poll-loop-timeout.sh",
-            "timeout": 5
-          },
-          {
-            "type": "command",
             "command": "bash ~/devel/airuleset/hooks/block-commit-without-design.sh",
             "timeout": 10
           },

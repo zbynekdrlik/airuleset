@@ -19,7 +19,7 @@ class TestRuleReachesTheMoment(TestCase):
     def test_cloudflare_skill_refuses_a_new_token_before_the_taxonomy(self):
         text = flat("skills/cloudflare-api-tokens/SKILL.md")
         rule = text.index("A project never gets a new token for a rare change")
-        self.assertLess(rule, text.index("## 0. Which credential"))
+        self.assertLess(rule, text.index("## 2. Which credential"))
         self.assertIn("--label infra-request", text)
 
     def test_credential_companion_asks_first_whether_it_is_needed(self):
@@ -34,7 +34,7 @@ class TestRuleReachesTheMoment(TestCase):
 class TestStreamRouting(TestCase):
     def test_odoo_goes_to_gk_and_other_infra_to_airuleset(self):
         text = flat("skills/autopilot/references/cross-stream-protocol.md")
-        start = text.index("Which side takes the request (#1241")
+        start = text.index("Which side takes the request")
         window = text[start:start + 560]
         self.assertRegex(window, r"client board\) go to \*\*gk\*\*")
         self.assertRegex(window, r"own tooling\) goes to \*\*airuleset\*\*")

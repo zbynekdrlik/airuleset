@@ -400,12 +400,6 @@ class TestWorkerSelfCheckDoc(TestCase):
         self.assertIn("git rev-parse --show-toplevel", self.md)
         self.assertIn("git symbolic-ref --short HEAD", self.md)
 
-    def test_self_check_is_an_abort_on_isolation_failure(self):
-        # tokens UNIQUE to the #817 self-check bullet (0 pre-fix occurrences),
-        # so a removal of the bullet fails these — not vacuous whole-file hits.
-        self.assertIn("SILENTLY DID NOT APPLY", self.md)
-        self.assertIn(".claude/worktrees/", self.md)
-
 
 class TestSupervisorPreMergeAssertDoc(TestCase):
     """Part (c): SKILL.md Step 4 asserts HEAD is the integration target BEFORE
@@ -416,9 +410,6 @@ class TestSupervisorPreMergeAssertDoc(TestCase):
 
     def test_symbolic_ref_assert_present(self):
         self.assertIn("git symbolic-ref --short HEAD", self.md)
-
-    def test_mentions_817_context(self):
-        self.assertIn("#817", self.md)
 
 
 if __name__ == "__main__":

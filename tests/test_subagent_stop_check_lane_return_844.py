@@ -130,6 +130,16 @@ class TestLaneReturnGate844(_Base):
         r = self.run_gate(msg)
         self.assertFalse(self.blocked(r), (r.stdout, r.stderr))
 
+    def test_the_templates_unverified_field_does_not_switch_the_gate_off(self):
+        # agents/autopilot-worker.md asks for `unverified: <… | none>` in every
+        # return, so a worker that follows the template was never checked. The
+        # signal of a return that is not complete is an UNVERIFIED: line in capitals.
+        for n, line in enumerate(("unverified: none", "UNVERIFIED: none",
+                                  "unverified: HDMI on cam2, the box is off")):
+            r = self.run_gate(WORKTREE_RETURN + "\n" + line, sid="%s-%d" % (self.sid, n))
+            self.addCleanup(Path("/tmp/airuleset-lanereturn-%s-%d" % (self.sid, n)).unlink, missing_ok=True)
+            self.assertTrue(self.blocked(r), (line, r.stdout))
+
     def test_a_blocked_or_failed_worktree_return_is_not_gated(self):
         # A return carrying a branch: line but a NOT-COMPLETED signal (❓-blocked /
         # ISOLATION FAILED / UNVERIFIED) must NOT be forced to post a green
@@ -137,7 +147,10 @@ class TestLaneReturnGate844(_Base):
         for signal in (
                 "\n❓ NEEDS YOU: which reset behaviour?",
                 "\nISOLATION FAILED: /home/x main",
-                "\nUNVERIFIED: could not reach the rig"):
+                "\nUNVERIFIED: could not reach the rig",
+                "\nblocked: box (refresh owed)",
+                "\nDesign-question: the helper named in the design does not exist",
+                "\nready_for_review: #41 ✓"):
             r = self.run_gate(WORKTREE_RETURN + signal)
             self.assertFalse(self.blocked(r),
                              "a not-completed return must not be gated: %r"

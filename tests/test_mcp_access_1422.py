@@ -224,11 +224,6 @@ class TestWiring(unittest.TestCase):
         self.assertIn("mcp-access-record.sh", cmds("PostToolUseFailure", "mcp__.*"))
         self.assertIn("stop-check-mcp-access.sh", cmds("Stop"))
 
-    def test_rule_states_the_blocker_and_the_hiding_ban(self):
-        t = (ROOT / "modules/deploy/mcp-error-handling.md").read_text()
-        for s in ("#1422", "BLOCKER", "remoteos-mcp", "relay", "❓", "stop-check-mcp-access.sh"):
-            self.assertIn(s, t)
-
 
 if __name__ == "__main__":
     unittest.main()

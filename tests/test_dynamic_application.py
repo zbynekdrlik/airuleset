@@ -56,27 +56,6 @@ class TestSkillConversions(TestCase):
             self.assertLess(len(t.splitlines()), 8, f"{stub} must stay a stub")
             self.assertIn(stub, read("profiles/universal.profile"))
 
-    def test_merge_conversion_stubs_keep_the_critical_core(self):
-        # mcp-error-handling -> windows-remote-gui: STOP-on-unreachable survives inline
-        t = read("modules/deploy/mcp-error-handling.md")
-        self.assertIn("STOP", t)
-        self.assertIn("windows-remote-gui", t)
-        self.assertIn("Windows MCP Server Error Handling",
-                      read("skills/windows-remote-gui/SKILL.md"))
-        # #249: the module states the TWO-CONTEXT model, not the old
-        # absolute "never ssh" the codebase itself had to violate for
-        # headless CI/watchdog ssh paths — and points at the mechanical
-        # enforcement (never leaves the two-context rule as prose alone).
-        self.assertIn("session 0", t.lower())
-        self.assertIn("EnumWindows", t)
-        self.assertIn("block-destructive-remote.sh", t)
-        # deploy-from-clean-tree -> deploy-ssh: clean-tree gate survives inline
-        t = read("modules/deploy/deploy-from-clean-tree.md")
-        self.assertIn("git status --porcelain", t)
-        self.assertIn("deploy-ssh", t)
-        self.assertIn("Never rsync/scp a Dirty Working Directory",
-                      read("skills/deploy-ssh/SKILL.md"))
-
 
 class TestPathRuleConversions(TestCase):
     def test_rules_exist_with_paths_frontmatter_and_in_profile(self):
@@ -120,12 +99,6 @@ class TestPathRuleConversions(TestCase):
 
 
 class TestModelCombinationFixes(TestCase):
-    def test_main_session_is_users_model_choice_not_hardcoded_opus(self):
-        t = read("modules/core/model-awareness.md")
-        # #991: the MAIN session model is the user's call (Fable 5.1); the
-        # subagent model is the working model's native choice, never hardcoded.
-        self.assertIn("the user's call", t)
-        self.assertNotIn("The primary Claude Code agent runs **Opus 4.8**", t)
 
     def test_subagent_model_is_native_default_not_a_pinned_tier(self):
         # #991/#1173: agents pin NO tier; only `model: inherit` (the main's

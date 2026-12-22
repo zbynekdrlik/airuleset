@@ -6,39 +6,19 @@ user-invocable: false
 
 # Odoo Client Messaging — Channel-Agnostic Guidance
 
-**airuleset boundary (#891):** airuleset owns the STATE MACHINE + FORMAT; the
-project owns the CHANNEL + MECHANISM. This skill is the fleet-level, channel-
-agnostic compose + delivery doctrine — never prescribing Discuss vs task chatter.
+airuleset defines what a stream writes to a client, when, and which markers it records. The project defines the channel and the tool. In odoo-erp that is `.claude/rules/odoo-task-sync.md`: client acceptance runs in the task chatter through the repo's poster, and Discuss is for free conversation. Elsewhere it is the project's own `.claude/rules/`.
 
-## Channel specifics — POINTER to the project
+## Order of work on a client message
 
-- **odoo-erp:** `.claude/rules/odoo-task-sync.md` — task chatter via
-  `scripts/odoo-task-sync.py`, `/json/2` bearer-key transport (odoo-erp issues
-  6222, 3693). Discuss is free conversation only (IT-support sub-threads), NOT
-  client acceptance.
-- **Other projects:** the project's own `.claude/rules/`.
+1. Read the text and every attachment: `read-with-attachments.md`. An emoji reaction on our message is an answer too: `read-reactions.md`.
+2. React 👷 (`ack_reaction_emoji`) before you file a ticket or start the work, so the client sees it was picked up: `ack-reaction.md`.
+3. While the fix is in flight, send no interim workaround. Reply once, when the fix is on PROD.
+4. Compose the reply and get the owner's approval of its exact text: `handover-compose.md`.
+5. Writing to a client's board (`project.task`): `client-board-tasks.md`.
 
-## Intake reaction FIRST (#1027/#1033)
+## Acceptance markers on the GitHub ticket
 
-First transition when a stream picks up a client message it will act on: react
-👷 (`ack_reaction_emoji`; legacy 👀 selectable) BEFORE filing a ticket or
-dispatching a lane — the owner's "being worked on" signal; recipe
-`ack-reaction.md`. While a fix lane is in flight: NO interim workaround reply —
-reply ONCE after the fix is on PROD (full rule in `handover-compose.md`).
+The close gate (`discuss_close_guard.py`) reads these lines:
 
-## Acceptance markers (channel-agnostic)
-
-Recognised by the close gate (`discuss_close_guard.py`):
-- **Binding:** `Acceptance-thread: <ref>` (generic) / `Discuss-thread:
-  <channel-id>` / `discuss.channel_<N>` deep URL (both legacy, kept).
-- **Disposition:** `Acceptance-cited: msg <id> [task <id>|thread <id>]` /
-  `Acceptance-defer: <reason — siblings #A #B still open>` / legacy
-  `Discuss-closed:` / `Discuss-defer:`.
-
-## Companions
-
-- The cross-stream rules for COMPOSE + APPROVAL (what a message must contain;
-  owner-approved before posting): `handover-compose.md`.
-- Client board `project.task` formatting (name language, description,
-  Verifikácia notes, stages, assignee/@mention):
-  `client-board-tasks.md`.
+- Binding: `Acceptance-thread: <ref>`, `Discuss-thread: <channel-id>`, or a `discuss.channel_<N>` deep URL.
+- Disposition: `Acceptance-cited: msg <id> [task <id>|thread <id>]`, `Acceptance-defer: siblings #A #B still open`. The older `Discuss-closed:` and `Discuss-defer:` also count.

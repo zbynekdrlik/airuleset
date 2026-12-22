@@ -1,27 +1,8 @@
-### Test-Driven Development — Calibrated
+### Tests
 
-**Context gate — related rules that also apply here:**
-- `regression-test-first.md` — bug fixes: failing test committed BEFORE the fix (RED→GREEN order, hook-enforced)
-- `e2e-real-user-testing.md` (path-scoped rule — auto-loads on E2E/Playwright files) — UI features need Playwright (browser), not curl
-- `test-strictness.md` — no `#[ignore]`, no `skip`, no `assume()`, no mocked internal code
-- `browser-console-zero-errors.md` — Playwright tests must assert zero console errors
+Every change ships with a test that can fail on the behaviour it claims to check, in the same PR.
 
-**Tests are the agent's verification target: every change ships with tests that can FAIL on the behavior they claim to verify, in the same PR.**
-
-#### Bug fixes — STRICT test-first (unchanged)
-
-RED commit (failing test reproducing the bug) BEFORE GREEN commit (the fix), same PR, per `regression-test-first.md`. Verify the test fails before the fix and passes after. A bug fix without a reproducing test is a guess. This is the best-evidenced agentic practice — never relax it.
-
-#### Features — tests mandatory, order flexible
-
-1. Every feature plan has to include tests for the feature — same PR, no exceptions.
-2. Test-first is RECOMMENDED; implement-then-test within the same PR is acceptable for greenfield features.
-3. Tests must verify BEHAVIOR and be able to fail: no tautologies, no assertion-free tests, no tests that never call the code under test.
-4. **UI features:** Playwright E2E through the real browser (the user workflow) plus unit tests for business logic. API/curl-only coverage of a UI feature is NOT tested (`e2e-real-user-testing.md`).
-5. After implementing: run ALL existing tests to catch regressions, then push and monitor CI.
-
-#### Anti-cheat hardening (ALL test work)
-
-- **No hard-coding test cases.** Never special-case test inputs in implementation code, never return memorized expected values. If a task seems impossible or unreasonable, SAY SO instead of gaming the test.
-- **Tests are read-only during GREEN.** While making a failing test pass, existing test files are read-only — never edit, weaken, or delete a test to make it pass. A genuinely wrong test gets fixed in its OWN commit with stated justification.
-- Applies to all rewordings and semantic equivalents (deleting asserts, loosening tolerances, marking flaky, swapping expected values).
+- **Bug fix:** commit the failing test before the fix (`regression-test-first.md`), because a test written afterwards never proved that it catches the bug.
+- **Feature:** test first or in the same PR. A UI feature gets a Playwright test through the real browser.
+- **While fixing, existing tests are read-only.** A test that is wrong is corrected in its own commit with the reason. Don't special-case test inputs in the code; if a test looks impossible, say so.
+- **How much to run:** the tests for what you changed, once, and the full suite once at the end or in CI. Don't re-run passing tests or benchmark unless asked. For a bug that is hard to reproduce, or a risky change such as a migration, check as much as you need.

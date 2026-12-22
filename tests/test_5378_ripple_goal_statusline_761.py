@@ -32,7 +32,7 @@ import goal_registry as gr  # noqa: E402
 
 SKILL = "skills/autopilot/SKILL.md"
 STATUSLINE = "modules/core/statusline-vocabulary.md"
-STATUSLINE_DEEP2 = "skills/statusline-vocabulary-deep/DEEP-2.md"
+STATUSLINE_DEEP1 = "skills/statusline-vocabulary-deep/DEEP-1.md"
 MIN_HEADROOM_AIM = 180  # #621/#730 aim (150 is the hard floor)
 
 
@@ -108,22 +108,11 @@ class TestUncappedProseCarriesTheOdooErpHow(TestCase):
     loop's authority) + the statusline #636 clause -- verbatim-consistent with
     round 1 so the four surfaces cannot drift apart."""
 
-    def test_fork_header_annotation_carries_the_exception(self):
-        t = read(SKILL)
-        idx = t.index("**AUTHORITY: fork-no-merge**")
-        end = t.index("```", idx)  # up to the goal fence that follows
-        header = t[idx:end]
-        self.assertIn("odoo-erp#5378", header)
-        self.assertIn("delivering STREAM", header)
-
     def test_statusline_636_clause_carries_the_exception(self):
-        t = read(STATUSLINE_DEEP2)  # #859 batch 3: moved to companion
-        idx = t.index("GK-blocked ops-wait = post-release limbo (#636")
-        window = t[idx:idx + 2500]
-        # the stale routing-outcome phrase stays (it is still where the ticket
-        # goes) but is now scope-qualified for odoo-erp.
-        self.assertIn("gatekeeper ho zavrie", window)
-        self.assertIn("odoo-erp#5378", window)
+        t = read(STATUSLINE_DEEP1)
+        gk = t[t.index("#### `gk`"):]
+        self.assertIn("on odoo-erp the stream that delivered the ticket "
+                      "closes it itself", gk)
 
 
 if __name__ == "__main__":

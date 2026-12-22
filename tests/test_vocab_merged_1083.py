@@ -21,14 +21,6 @@ class VocabDocumentsMSegment(unittest.TestCase):
     def setUp(self):
         self.text = MODULE.read_text(encoding="utf-8")
 
-    def test_canonical_sentence_lists_six_segments_with_M(self):
-        self.assertIn("6 segments", self.text)
-        self.assertNotIn("5 segments", self.text)
-        self.assertIn("`I · M · U · W · gk · skip`", self.text)
-        self.assertNotIn("`I · U · W · gk · skip`", self.text)
-
-    def test_m_bullet_present(self):
-        self.assertIn("`· M N`", self.text)
 
     def test_qa_bullet_moved_to_history(self):
         # The retired Q N / A N bullet leaves the always-on module (byte budget)

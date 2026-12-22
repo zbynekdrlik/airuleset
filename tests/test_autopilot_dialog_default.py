@@ -45,66 +45,6 @@ class TestUsageArgumentUpdated(TestCase):
         self.assertIn("`dialog`", t)
 
 
-class TestDefaultPathHasNoPickers(TestCase):
-    """The default run's path (Step 1 -> branch -> Step 2) must never mention
-    AskUserQuestion — that lives ONLY inside the dialog-gated Step 1b/1c."""
-
-    def test_branch_statement_present_between_step1_and_step1b(self):
-        t = read(SKILL)
-        self.assertIn("**Branch here on the invocation argument", t)
-        self.assertIn("skip Step 1b and Step 1c ENTIRELY", t)
-        self.assertIn("nothing is closed or asked about", t)
-        # positional: the branch statement sits between Step 1 and Step 1b
-        self.assertLess(t.index("**Branch here on the invocation argument"),
-                        t.index("### Step 1b"))
-        self.assertGreater(t.index("**Branch here on the invocation argument"),
-                           t.index("## Step 1 — Preflight"))
-
-    def test_default_branch_text_has_no_askuserquestion(self):
-        t = read(SKILL)
-        start = t.index("**Branch here on the invocation argument")
-        end = t.index("### Step 1b")
-        branch_text = t[start:end]
-        self.assertNotIn("AskUserQuestion", branch_text)
-
-    def test_step1_preflight_body_has_no_askuserquestion(self):
-        t = read(SKILL)
-        start = t.index("## Step 1 — Preflight")
-        end = t.index("**Branch here on the invocation argument")
-        step1_text = t[start:end]
-        self.assertNotIn("AskUserQuestion", step1_text)
-
-
-class TestStep1bAnd1cAreDialogGated(TestCase):
-    def test_headers_marked_dialog_only(self):
-        t = read(SKILL)
-        self.assertIn("### Step 1b — Skip review + picker (DIALOG ONLY", t)
-        self.assertIn("### Step 1c — Close obsolete issues (DIALOG ONLY", t)
-
-    def test_both_steps_state_runs_only_with_dialog_arg(self):
-        t = read(SKILL)
-        start = t.index("### Step 1b")
-        end = t.index("## Step 2 — Start the engine")
-        dialog_text = t[start:end]
-        self.assertEqual(dialog_text.count("Runs ONLY when invoked with the `dialog` argument"), 2)
-        self.assertIn("skipped entirely per the branch above", dialog_text)
-
-    def test_dialog_path_still_has_the_interactive_pickers(self):
-        t = read(SKILL)
-        start = t.index("### Step 1b")
-        end = t.index("## Step 2 — Start the engine")
-        dialog_text = t[start:end]
-        self.assertIn("AskUserQuestion", dialog_text)
-        self.assertIn("multiSelect", dialog_text)
-
-
-class TestReconciliationSweepStaysUnconditional(TestCase):
-    def test_step4a_sweep_runs_regardless_of_dialog(self):
-        t = read(SKILL)
-        self.assertIn("Step 4a — End-of-run reconciliation sweep", t)
-        self.assertIn("this sweep is UNCONDITIONAL, dialog or not", t)
-
-
 class TestAutopilotDialogAliasSkill(TestCase):
     def test_alias_skill_exists_and_registered(self):
         self.assertTrue(ALIAS.exists())

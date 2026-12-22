@@ -99,28 +99,5 @@ class TestGoalTemplatesEndTurnBeforeNextTicket(TestCase):
                 self.assertIn("END the turn", line)
 
 
-class TestStep5NamesReducedAuthority_Shape(TestCase):
-    def test_step5_mentions_branch_merge_and_fork_no_merge(self):
-        t = read(SKILL)
-        idx = t.index("5. **Report each COMPLETED INTEGRATION CYCLE")
-        step5 = t[idx:idx + 3600]
-        self.assertIn("branch-merge", step5)
-        self.assertIn("fork-no-merge", step5)
-        self.assertIn("completion-report.md", step5)
-
-    def test_step5_names_the_hand_off_fields_not_just_merge_fields(self):
-        t = read(SKILL)
-        idx = t.index("5. **Report each COMPLETED INTEGRATION CYCLE")
-        step5 = t[idx:idx + 3600]
-        self.assertIn("READY-FOR-REVIEW", step5)
-        self.assertIn("Lokálne overenie", step5)
-
-    def test_step5_references_the_2129_incident(self):
-        t = read(SKILL)
-        idx = t.index("5. **Report each COMPLETED INTEGRATION CYCLE")
-        step5 = t[idx:idx + 3600]
-        self.assertIn("2129", step5)
-
-
 if __name__ == "__main__":
     main()

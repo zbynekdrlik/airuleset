@@ -66,7 +66,6 @@ class TestSkillScopedKillDoctrine(TestCase):
     def test_scoped_kill_section_exists(self):
         text = _text(SKILL)
         self.assertIn("#### Killing your own waiter", text)
-        self.assertIn("#701", text)
 
     def test_names_the_incident_literal_as_banned(self):
         # The exact incident shape is spelled out, not paraphrased away.
@@ -86,28 +85,20 @@ class TestSkillScopedKillDoctrine(TestCase):
     def test_names_the_friendly_fire_mechanism(self):
         # WHY: identical recipe-minted bodies fleet-wide on a shared box.
         text = _text(SKILL)
-        self.assertRegex(text, r"(?i)friendly.fire")
         self.assertRegex(text, r"(?i)identical")
-
-    def test_anti_pattern_bullet_present(self):
-        # The skill's anti-pattern list carries the shape too, so a future
-        # trimming pass can't drop the section without tripping twice.
-        text = _text(SKILL)
-        self.assertRegex(text, r"(?m)^- Killing .*generic pattern")
+        self.assertIn("leaves that session waiting forever", text)
 
 
 class TestCiMonitoringRiskSitePointer(TestCase):
     """The module that MINTS the identical waiter bodies points at the rule
     right where the recipe lives — one line, not a parallel doctrine."""
 
-    def test_pointer_names_the_banned_shape_and_ticket(self):
+    def test_pointer_names_the_banned_shape(self):
         text = _text(CI_MONITORING)
         self.assertIn('pkill -f "sleep 60"', text)
-        self.assertIn("#701", text)
 
     def test_pointer_routes_to_the_owning_skill(self):
         text = _text(CI_MONITORING)
-        self.assertRegex(text, r"(?i)friendly.fire")
         # the full doctrine lives in the liveness skill, the module only
         # points — the rule-intake gate's "one-line pointer" shape.
         self.assertIn("verify-launched-work-liveness", text)

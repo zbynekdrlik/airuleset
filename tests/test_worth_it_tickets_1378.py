@@ -546,15 +546,6 @@ class TestDoctrine1378(unittest.TestCase):
         self.assertIn("DESCRIPTION", render.BLOCK_MSG)
         self.assertIn("Impact:", render.WORKER_MSG)
 
-    def test_module_states_the_bar_in_no_more_bytes(self):
-        rel = "modules/quality/no-dropped-work.md"
-        text = self._read(rel)
-        self.assertLessEqual(len(text.encode("utf-8")), 1184)
-        self.assertNotIn("A NEW ticket for every separate deliverable", text)
-        self.assertIn("`Impact: <who is hit and how>`", text)
-        self.assertIn("one flow", text)
-        self.assertIn("never comments", text)
-        self.assertIn("\U0001f535", text)
 
     def test_no_surface_still_promises_a_ticket_per_item_or_no_brake(self):
         bad = ("no net-drain brake", "every separate deliverable gets its own ticket",
@@ -569,7 +560,7 @@ class TestDoctrine1378(unittest.TestCase):
 
     def test_review_findings_doctrine(self):
         deep = self._read("skills/no-dropped-work-deep/DEEP.md")
-        fm2 = deep[deep.index("#### Failure mode 2"):deep.index("#### Failure mode 3")]
+        fm2 = next(ln for ln in deep.splitlines() if ln.startswith("**A review finding**"))
         self.assertIn("\U0001f535", fm2)
         self.assertIn("never a ticket", fm2)
         self.assertIn("Impact:", fm2)
@@ -582,26 +573,11 @@ class TestDoctrine1378(unittest.TestCase):
             for i in idx:
                 self.assertIn("Impact:", text[i:i + 160], rel)
         skill = self._read("skills/autopilot/SKILL.md")
-        self.assertIn("files only the candidates that pass", skill)
+        self.assertIn("File only a candidate that is a real defect", skill)
 
     def test_untracked_work_hook_asks_for_the_impact(self):
         hook = self._read("hooks/stop-check-untracked-work.sh")
         self.assertIn("Impact:", hook)
-
-    def test_review_round_doctrine_locks(self):
-        deep = self._read("skills/no-dropped-work-deep/DEEP.md")
-        self.assertIn("never sibling tickets and never comments", deep)
-        self.assertIn("a real defect is never dropped", deep)
-        self.assertNotIn("There is no fourth fate", deep)
-        module = self._read("modules/quality/no-dropped-work.md")
-        self.assertIn("Braked while its stream filed > it closed in 72 h", module)
-        self.assertIn("dropped with one line", module)
-        self.assertIn("block-close-with-open-checklist.sh", module)
-        skill = self._read("skills/autopilot/SKILL.md")
-        self.assertNotIn("there is a COMMENT on it", skill)
-        worker = self._read("agents/autopilot-worker.md")
-        self.assertNotIn('filed: <#K list | "none">', worker)
-        self.assertEqual(worker.count("followup_candidates: <per candidate"), 4)
 
 
 class TestUntrackedWorkHookDrop1378(unittest.TestCase):

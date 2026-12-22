@@ -22,7 +22,6 @@ Locked here (RED against the pre-#702 tree):
 """
 
 import json
-import re
 import subprocess
 import sys
 import unittest
@@ -37,11 +36,6 @@ from _hook_state_cleanup import hermetic_hook_env  # noqa: E402  (#1046 hermetic
 
 HOOK = ROOT / "hooks" / "block-discuss-thread-name.sh"
 SKILL = ROOT / "skills" / "odoo-client-messaging" / "SKILL.md"
-COMPOSE = ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md"
-
-
-def norm(s):
-    return re.sub(r"\s+", " ", s)
 
 
 # The composer-emitted mention anchor (single-quoted HTML attrs so the fixture
@@ -213,75 +207,6 @@ class TestHookMention(_HookBase):
         r = self.run_hook(command="python3 -c '" + NOANCHOR_MP + "'",
                           user="newlevel")
         self.assertEqual(r.returncode, 0, r.stderr)
-
-
-class TestDoctrineSkill(unittest.TestCase):
-    """#500/#532-style window teeth on the mention-anchor mandate.
-    #891: the mandate lives in handover-compose.md (the compose companion),
-    not the pointer SKILL.md."""
-
-    def _bullet(self):
-        # #891: mention-anchor doctrine lives in the compose companion
-        text = COMPOSE.read_text(encoding="utf-8")
-        idx = text.find("mention anchor")
-        self.assertGreater(idx, -1,
-                           "handover-compose.md is missing the #702 mandate "
-                           "(mention anchor)")
-        nxt = text.find("\n- **", idx + 10)
-        return norm(text[idx:nxt if nxt != -1 else len(text)])
-
-    def test_bullet_names_both_halves_and_the_mandate(self):
-        b = self._bullet()
-        # handover-compose uses Slovak — KAŽDEJ not EVERY
-        self.assertIn("partner_ids", b)
-        self.assertIn('data-oe-model="res.partner"', b)
-
-    def test_bullet_keeps_the_real_composer_caveat(self):
-        b = self._bullet()
-        self.assertIn("19.0", b)
-        # The compose uses Slovak "composeru" not English "Discuss composer"
-        self.assertIn("composer", b)
-
-    def test_compose_example_is_compliant(self):
-        # the #697 lesson: the doctrine's own canonical example must pass the
-        # gate it teaches — the compose carries a real mention anchor example
-        text = COMPOSE.read_text(encoding="utf-8")
-        self.assertIn("o_mail_redirect", text)
-
-
-class TestDoctrineCompose(unittest.TestCase):
-    def _mention_bullet(self):
-        text = COMPOSE.read_text(encoding="utf-8")
-        idx = text.find("REÁLNE označený")
-        self.assertGreater(idx, -1,
-                           "handover-compose.md is missing the #702 bullet "
-                           "(Každý adresát je REÁLNE označený)")
-        nxt = text.find("\n- **", idx)
-        return norm(text[idx:nxt if nxt != -1 else len(text)])
-
-    def test_bullet_names_incident_hook_and_bypass(self):
-        b = self._mention_bullet()
-        self.assertIn("#702", b)
-        self.assertIn("partner_ids", b)
-        self.assertIn("o_mail_redirect", b)
-        self.assertIn("1742837", b)
-        self.assertIn("block-discuss-thread-name.sh", b)
-        self.assertIn("airuleset:discuss-mention-ok", b)
-
-    def _greeting_bullet(self):
-        text = COMPOSE.read_text(encoding="utf-8")
-        idx = text.find("The greeting (oslovenie")
-        self.assertGreater(idx, -1)
-        nxt = text.find("\n- **", idx)
-        return norm(text[idx:nxt if nxt != -1 else len(text)])
-
-    def test_178_contradiction_is_revised_in_place(self):
-        gb = self._greeting_bullet()
-        # the pre-#702 wording was the OPPOSITE of the mandate — it must be gone
-        self.assertNotIn("only where it genuinely belongs", gb)
-        self.assertIn("EVERY addressee", gb)
-        # the #573-locked delivery clause stays intact
-        self.assertIn("for delivery ALWAYS, on every message", gb)
 
 
 if __name__ == "__main__":

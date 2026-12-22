@@ -424,19 +424,6 @@ class TestWiring(unittest.TestCase):
         self.assertIn("set -euo pipefail", HOOK.read_text(encoding="utf-8"))
 
 
-class TestDoctrine(unittest.TestCase):
-    def test_every_owner_message_is_slovak(self):
-        text = MODULE.read_text(encoding="utf-8")
-        for phrase in ("Every message to the owner is SLOVAK", "not only questions",
-                       "stop-check-owner-language.sh", "peer messages",
-                       # review round 1: the operative restriction + every
-                       # keyword the hooks key on (#799: lock the rule, not nouns)
-                       "English only in code, commands, paths, exact error strings",
-                       "`NEEDS YOU`", "`ASKED`", "`WORKING`", "`DONE`",
-                       "`Work Complete`"):
-            self.assertIn(phrase, text)
-
-
 # --------------------------------------------------------------------------- #
 # Review round 1 (two fresh-context adversarial reviews): every finding with a
 # behaviour gets a fixture here. The probe texts are the reviewers' own.
@@ -722,7 +709,6 @@ class _NotifyBase(unittest.TestCase):
                   "/tmp/claude-discord-pending-" + self.sid,
                   "/tmp/claude-discord-cardchk-" + self.sid):
             self.addCleanup(lambda p=p: os.path.exists(p) and os.remove(p))
-
 
 
 class TestRound1Notify(_NotifyBase):

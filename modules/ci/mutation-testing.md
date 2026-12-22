@@ -1,3 +1,3 @@
-### Mutation Testing → on-demand skill `mutation-testing`
+### Mutation testing → skill `mutation-testing`
 
-The full policy moved VERBATIM to the `mutation-testing` skill — load it BEFORE adding/auditing/debugging any mutation CI job or when a gate overruns budget. The core rules: PR gate is diff-scoped and HARD-BOUNDED (≤20 min; overrun = setup bug, never a bigger timeout); the full-tree sweep is ON-DEMAND via `/mutation-sweep` (user-fired, never cron); surviving mutants in YOUR diff = work not done.
+The PR gate covers only the diff and stays under 20 minutes; an overrun is a setup bug, not a reason for a longer timeout. The full sweep runs only when the owner starts `/mutation-sweep`. A surviving mutant in your diff is unfinished work.

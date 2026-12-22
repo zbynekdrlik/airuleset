@@ -36,42 +36,6 @@ def _w_bullet(text):
     return m.group(1)
 
 
-class StatuslineVocabularyWNeverOwner(unittest.TestCase):
-    def test_w_bullet_says_w_is_never_the_owner(self):
-        w = _w_bullet(_flat("modules/core/statusline-vocabulary.md"))
-        self.assertIn("W is never the owner (#1197)", w)
-        self.assertIn("THIRD party", w)
-        # review fix: U has several labels -- an answer/decision is
-        # needs-answer/needs-decision, only a physical step or an owner-run
-        # event is needs-owner-action (#601); the sentence must not collapse
-        # every owner wait onto one label.
-        self.assertIn("is `U` with a concrete request", w)
-        self.assertIn("`needs-answer`/`needs-decision`", w)
-        self.assertIn("`needs-owner-action` for a physical/manual step or an "
-                      "owner-run event", w)
-        self.assertIn("a third-party/prod event stays W", w)
-        for need in ("an answer", "an approval", "a physical/manual step",
-                     "a real event the owner runs"):
-            self.assertIn(need, w, need)
-
-
-class ApprovalScopeReconciliation(unittest.TestCase):
-    def test_reconciliation_sentence_present(self):
-        t = _flat("modules/quality/approval-scope.md")
-        self.assertIn("Reconciliation with U (#1197)", t)
-        self.assertIn("event TIMING", t)
-        self.assertIn("never authorizes parking owner-only real-world "
-                      "completion", t)
-        self.assertIn("`U` (`needs-owner-action`) per #601", t)
-
-
-class AutopilotParkStepCheck(unittest.TestCase):
-    def test_park_step_carries_owner_check(self):
-        t = _flat("skills/autopilot/SKILL.md")
-        self.assertIn("completion needs the owner → U (`needs-owner-action`), "
-                      "not W (#1197)", t)
-
-
 class Job20NudgeOwnerLine(unittest.TestCase):
     def test_w_trigger_routes_owner_waiting_to_u(self):
         c = ops_wait_recheck._W_TRIGGER

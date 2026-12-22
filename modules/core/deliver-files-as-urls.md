@@ -1,11 +1,8 @@
-### Delivering Files to the User — a Clickable URL, Not a /tmp Path → on-demand skill `deliver-files-as-urls`
+### Files for the owner → skill `deliver-files-as-urls`
 
-Protocol: the `deliver-files-as-urls` skill — load it when producing a file the user needs to open or download. The core rule: the user has no filesystem access to the dev machines — a `/tmp/...` path is USELESS to them. Every deliverable file goes through `python3 ~/devel/airuleset/airuleset.py share <path-to-file>` — it prints ONE public HTTPS URL, or NO URL + exit 1 when the public lane is dead/missing. Don't hand the owner a tailscale/LAN URL (owner 30.9., #1192: tailscale opens boxes that must not be reachable); `--private` exists only when he explicitly asks for one.
+The owner cannot open paths on these machines. Send a file with `python3 ~/devel/airuleset/airuleset.py share <path>`, which prints one public HTTPS URL, or none and exit 1 when the public lane is down. Don't hand out a tailscale or LAN URL; `--private` is only for when the owner asks for it.
 
-**A design for owner approval (#1226):** `docs/mockups/<topic>-vN.html`, sent as a `raw.githack.com` URL pinned to the SHA. Never a claude.ai URL.
-
-**A credential is NOT a file** — deliver via `secret show` (one-shot URL, `❓`/`needs-owner-action` #879), never `share`/chat/`cat`. See `receive-files-via-upload-url.md`.
-
-**A message that REFERENCES an openable thing carries its functional URL** (owner 2026-08-20, #595). EVERY message a reader can act on — a client handover / Odoo Discuss message, a Discord ping, a completion-report line — that names something the reader could OPEN (a feature, record, screen, report, dashboard) has to carry the direct functional URL — the deep link to that exact action/record/screen, verified live (loads) before sending — never only a prose menu path (`Predaj ▸ Objednávky ▸ …`) and never only the bare homepage. Incident: montalu Discuss msg 1723308, menu path only, rejected. This generalizes `completion-report.md`'s 🌐-line rule to client-facing messages, not just the report. Applies to all rewordings.
-
-**Web UI = fohmixer standard** (#1414): tunnel + Cloudflare Access outside, router CNAME on the LAN once the OWNER confirms, cert renews itself (`publish-app`); ask airuleset, not the owner.
+- A design for approval is `docs/mockups/<topic>-vN.html`, sent as a `raw.githack.com` URL pinned to the commit.
+- A password or key is not a file: use `secret show` (`receive-files-via-upload-url.md`).
+- A message about something the reader could open (a screen, record, report) carries its direct link, checked that it loads. A menu path alone is not enough.
+- A web UI for the owner is published the fohmixer way: tunnel and Cloudflare Access outside, router CNAME on the LAN once the owner confirms it (`publish-app`). Ask airuleset about it, not the owner.

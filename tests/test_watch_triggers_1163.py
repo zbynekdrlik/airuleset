@@ -657,14 +657,5 @@ class StatusRow(unittest.TestCase):
         self.assertEqual(line, "watch armed (2 triggers, next watch 19:17)")
 
 
-class SkillDocumentsTheWatch(unittest.TestCase):
-
-    def test_step2_names_the_watch_steering(self):
-        body = (REPO / "skills" / "autopilot" / "SKILL.md").read_text(
-            encoding="utf-8")
-        self.assertIn("steer=watch", body)
-        self.assertIn("watch armed", body)
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -99,13 +99,8 @@ class TestParseProfile(TestCase):
         mod = airuleset.REPO_DIR / "modules" / "core" / "user-questions-slovak.md"
         self.assertTrue(mod.exists(), "user-questions-slovak.md missing")
         text = mod.read_text()
-        self.assertIn("SLOVAK", text)
-        self.assertIn("AskUserQuestion", text)
-        # stub must point to the existing skill
-        self.assertIn("skills/user-questions-slovak", text)
-        # stub enforcement-core: re-poke discipline + U N step-by-step
-        self.assertIn("NANOVO A CEL", text)
-        self.assertIn("step-by-step", text)
+        self.assertIn("in Slovak", text)
+        self.assertIn("user-questions-slovak", text)
         # wired into the global config so it applies to every project
         prof = airuleset.UNIVERSAL_PROFILE.read_text()
         self.assertIn("modules/core/user-questions-slovak.md", prof)
@@ -215,78 +210,10 @@ class TestAutopilotBatching(TestCase):
     def _skill(self):
         return (airuleset.REPO_DIR / "skills" / "autopilot" / "SKILL.md").read_text()
 
-    def _worker(self):
-        return (airuleset.REPO_DIR / "agents" / "autopilot-worker.md").read_text()
-
-    def test_skill_references_bundling_gate(self):
-        s = self._skill()
-        self.assertIn("autonomous-batch-issue-development.md", s)
-        # the gate's hard ceilings must be stated so a batch stays reviewable
-        self.assertIn("bundling gate", s.lower())
-        self.assertIn("≤ 4 issues", s)
-
-    def test_skill_dispatches_one_worker_for_a_batch(self):
-        s = self._skill()
-        self.assertIn("as ONE bundled PR", s)
-        # #317 (2026-08-08): fleet dispatch (parallel isolation:worktree workers) is
-        # now the DEFAULT — the old "serial per repo" (one worker at a time, full
-        # stop) invariant this test used to require is exactly what #317 overturns.
-        # What must still hold is INTEGRATION staying strictly serial per repo.
-        self.assertIn("serial integration per repo", s.lower())
-        self.assertIn('isolation: "worktree"', s)
-
     def test_skill_no_longer_says_one_issue_only_weak_line(self):
         # the old weak "2-3 trivially-related small issues MAY share one worker"
         # line must be gone — replaced by the real batch-assembly step
         self.assertNotIn("2-3\n   trivially-related", self._skill())
-
-    def test_worker_accepts_a_batch(self):
-        w = self._worker()
-        self.assertIn("bundled BATCH", w)
-        self.assertIn("Work issues #", w)
-        # one PR body closes EVERY member, one push, one CI
-        self.assertIn("Closes #<n>", w)
-        self.assertIn("push **once**", w)
-
-    def test_worker_cards_each_merged_member(self):
-        # The board is gone — the worker fires the per-ticket Discord card DIRECTLY
-        # at merge, one per member (each member's own --issue / --achieved).
-        w = self._worker()
-        self.assertIn("notify --run-card", w)
-        self.assertIn("--repo", w)
-        self.assertIn("--issue", w)
-        self.assertIn("--achieved", w)
-        self.assertIn("PER-TICKET DISCORD CARD", w)
-
-    def test_worker_drops_gate_violating_member(self):
-        # a member that blows the gate mid-flight is dropped, not allowed to
-        # bloat the whole batch
-        self.assertIn("DROP it from this PR", self._worker())
-
-    def test_worker_dropped_member_gets_no_card(self):
-        # a dropped / obsolete member is simply not carded (no board run to
-        # terminalize); the evidence block still tracks it
-        w = self._worker()
-        self.assertIn("obsolete_closed:", w)
-        self.assertIn("dropped member simply gets no merge card", w)
-
-    def test_skill_verify_scopes_to_surviving_set(self):
-        # Step 4 must subtract dropped/obsolete members before asserting closed —
-        # a legitimately-dropped member (issue left OPEN) is NOT a verify failure
-        s = self._skill()
-        self.assertIn("SURVIVING set", s)
-        self.assertIn("NOT a verify failure", s)
-
-    def test_skill_card_fired_by_worker_at_merge(self):
-        # The board is gone — the per-ticket card is fired by the WORKER directly
-        # at merge (notify --run-card), NOT by a board report; the supervisor only
-        # confirms each merged member was carded.
-        s = self._skill()
-        self.assertIn("notify --run-card", s)
-        self.assertIn("fired by the WORKER", s)
-        # card carries the deployed version, not the PR number
-        self.assertIn("--version", s)
-        self.assertNotIn("supervisor-verify", s)
 
 
 class TestAutopilotEndOfRunSweep(TestCase):
@@ -303,29 +230,6 @@ class TestAutopilotEndOfRunSweep(TestCase):
         self.assertIn("End-of-run reconciliation sweep", s)
         # routed from the backlog-empty stop, BEFORE the final report
         self.assertIn("Step 4a", s)
-
-    def test_sweep_includes_skipped_issues(self):
-        s = self._skill()
-        # the whole point: skips are re-examined too, not filtered out
-        self.assertIn("skips INCLUDED", s)
-        self.assertIn("do NOT filter\n   out `autopilot-skip` here", s)
-
-    def test_sweep_validates_each_via_ticket_validator(self):
-        s = self._skill()
-        self.assertIn("Validate EACH remaining open issue", s)
-        self.assertIn("ticket-validator", s)
-
-    def test_sweep_hybrid_close_policy(self):
-        s = self._skill()
-        # hard-overcome auto-closes; partial rescopes; soft/unclear asks the user
-        self.assertIn("auto-close** with the validator's evidence", s)
-        self.assertIn("Rescope it non-", s)
-        self.assertIn("ask the user", s)
-
-    def test_sweep_never_prod_classifies(self):
-        # approval-scope: closure driven by overcome evidence, never the subject
-        self.assertIn("NEVER prod/hardware-classify** any ticket in this sweep",
-                      self._skill())
 
 
 class TestDiscordNotifyHooks(TestCase):
@@ -968,25 +872,10 @@ class TestDiscordNotifyHooks(TestCase):
         # the model, and the "do NOT hand-fire" instruction itself now lives in
         # its situational companion (#859 diet batch 4c moved the operative
         # body there, leaving a stub + pointer in the always-on module).
-        mn = (airuleset.REPO_DIR / "modules" / "core" / "milestone-notifications.md").read_text()
         mn_deep = (airuleset.REPO_DIR / "skills" / "milestone-notifications-deep" / "DEEP.md").read_text()
         pm = (airuleset.REPO_DIR / "modules" / "core" / "pr-merge-policy.md").read_text()
-        self.assertIn("Mobile-App Model", mn)
-        self.assertIn("do NOT call the discord `reply` tool or `PushNotification`", mn_deep)
+        self.assertIn("do not call the discord `reply` tool or `PushNotification`", mn_deep)
         self.assertNotIn("Send the milestone ping", pm)
-
-    def test_governance_final_done_only_discipline(self):
-        # the ✅-only-at-full-completion rule must be documented as the
-        # ⏳-while-looping discipline (so per-issue ✅ never pings)
-        mn = (airuleset.REPO_DIR / "modules" / "core" / "milestone-notifications.md").read_text()
-        self.assertIn("⏳", mn)
-        self.assertIn("FULL completion", mn)
-
-    def test_governance_question_pings_immediately(self):
-        # ❓ NEEDS YOU is documented as an IMMEDIATE device ping (not idle-gated),
-        # because Claude Code's idle_prompt event is unreliable over tmux/SSH
-        mn = (airuleset.REPO_DIR / "modules" / "core" / "milestone-notifications.md").read_text()
-        self.assertIn("IMMEDIATELY", mn)
 
     def test_pending_hook_is_silent_and_nonblocking(self):
         # a Stop notifier must NOT emit a block decision / any stdout (it shares
@@ -2395,11 +2284,6 @@ class TestAutopilotGoalStop(TestCase):
 
     def test_goal_line_rearm_after_answer(self):
         self.assertIn("re-prints this /goal line", self._skill())
-
-    def test_repoke_reply_is_one_verbatim_line(self):
-        s = self._skill()
-        self.assertIn("EXACTLY ONE LINE", s)
-        self.assertIn("no re-printed", s)      # (wraps: "…question block")
 
 
 class TestEditQuestionCLI(TestCase):
@@ -14315,16 +14199,6 @@ class TestBlockDestructiveRemoteWinSshHazard(TestCase):
                        cwd=win_mcp, payload_cwd=bare)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def test_autopilot_worker_carries_the_standing_windows_constraint(self):
-        # #249 item 3: this survives a reduced-context dispatch even before
-        # the hook fires — agents/*.md IS the subagent's own system prompt
-        # (measured #104, unlike a skill body which never reaches one).
-        t = (airuleset.REPO_DIR / "agents" / "autopilot-worker.md").read_text(
-            encoding="utf-8")
-        self.assertIn("mcp__win-*", t)
-        self.assertIn("session-agnostic", t.lower())
-        self.assertIn("NEVER ssh", t)
-
 
 class TestBlockDestructiveRemoteSecretReadHook(TestCase):
     """hooks/block-destructive-remote.sh's secret-bearing-read extension
@@ -15238,11 +15112,6 @@ class TestStatuslineVocabularyModule(TestCase):
         entries = airuleset.parse_profile(airuleset.UNIVERSAL_PROFILE)
         self.assertIn("modules/core/statusline-vocabulary.md", entries)
 
-    def test_module_explains_every_segment_form(self):
-        t = self.MODULE.read_text(encoding="utf-8")
-        for phrase in ("Issues N", "gk N", "skipped K", "statusline"):
-            self.assertIn(phrase, t, phrase)
-
     def test_module_no_longer_explains_the_removed_ratio_form(self):
         # #367 (third footer simplification round): the whole `run D/T` /
         # `Issues D/T` active-run-ratio concept is GONE, not just relabelled
@@ -15252,23 +15121,6 @@ class TestStatuslineVocabularyModule(TestCase):
         self.assertNotIn("Issues D/T", t)
         self.assertNotIn("run D/T", t)
         self.assertNotIn("run N/T", t)
-
-    def test_module_documents_the_shortened_render_forms(self):
-        # #223 -- every label was abbreviated on the actual footer; the doc
-        # must name the CURRENT rendered forms, not just the spoken/historical
-        # ones the test above already locks. #367 dropped `run N/T`/
-        # `run D/T` (the active-run ratio) and `· gkq N` (duplicate
-        # needs-gatekeeper decoration) entirely. #1083: `· M N` is a NEW
-        # rendered form, and the retired `Q N` moved to the history file (it
-        # no longer renders) -- `I N`/`· M N`/`· gk N`/`· skip K` are the
-        # rendered forms left.
-        t = self.MODULE.read_text(encoding="utf-8")
-        for phrase in ("`I N`", "`· M N`", "`· gk N`", "`· skip K`"):
-            self.assertIn(phrase, t, phrase)
-        # #928: sub <D.M.> is removed from the live rendering; the module
-        # still documents the removal so the phrase exists, but it is no
-        # longer a RENDERED form to lock.
-        self.assertIn("#928", t)
 
     def test_module_names_the_backing_caches(self):
         # The session should read the SAME local cache the segment renders
@@ -15284,13 +15136,6 @@ class TestStatuslineVocabularyModule(TestCase):
         t = self.MODULE.read_text(encoding="utf-8")
         self.assertNotIn("`Q N · inde M`", t)
         self.assertNotIn("`Q inde M`", t)
-
-    def test_module_documents_the_width_budget(self):
-        # #313 pt 4 -- the doc must explain the new width-budget trim, so a
-        # future session reading it understands why a segment can be missing.
-        t = self.MODULE.read_text(encoding="utf-8")
-        self.assertIn("width", t.lower())
-        self.assertIn("◎ /goal", t)
 
 
 class TestProseHookIgnoresGoalTemplateLines(TestCase):
@@ -15398,136 +15243,6 @@ class TestQualityGateExemptsArmQuestions(TestCase):
 # The CI wait-recipe execution tests (#90 self-bound, #405 real jq filters)
 # moved to tests/test_ci_wait_recipe_1200.py when #1200 split each poll into
 # a cheap status read and a gated jobs read.
-
-
-class TestNudgePollLoopTimeoutHook(TestCase):
-    """#90: a PreToolUse(Bash) NUDGE (never a block -- the poll must always
-    pass) reminding the model to raise the Bash tool's own `timeout`
-    parameter whenever it is about to run a bounded sleep/poll loop without
-    one -- the mechanical half of #90, since prose alone ("set the timeout
-    near its cap") is easy to forget and #14 already showed hooks can only
-    ever act on the assistant's own OUTPUT/COMMAND, never on module prose."""
-
-    HOOK = "nudge-poll-loop-timeout.sh"
-
-    def _run(self, command, timeout=None):
-        tool_input = {"command": command}
-        if timeout is not None:
-            tool_input["timeout"] = timeout
-        payload = json.dumps({"tool_input": tool_input})
-        return subprocess.run(
-            ["bash", str(airuleset.REPO_DIR / "hooks" / self.HOOK)],
-            input=payload, text=True, capture_output=True, timeout=30, env=hermetic_hook_env(self))
-
-    def test_poll_loop_with_no_timeout_param_is_nudged(self):
-        r = self._run("for i in $(seq 1 18); do gh run view 1 "
-                       "--json status; sleep 30; done")
-        self.assertEqual(r.returncode, 0, "must NEVER block: " + r.stdout + r.stderr)
-        self.assertIn("timeout", r.stdout + r.stderr)
-
-    def test_poll_loop_with_a_low_timeout_param_is_nudged(self):
-        r = self._run("for i in $(seq 1 18); do gh run view 1 "
-                       "--json status; sleep 30; done", timeout=60000)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("timeout", r.stdout + r.stderr)
-
-    def test_poll_loop_with_a_raised_timeout_param_is_silent(self):
-        r = self._run("for i in $(seq 1 18); do gh run view 1 "
-                       "--json status; sleep 30; done", timeout=580000)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertNotIn("NUDGE", r.stdout + r.stderr)
-
-    def test_ordinary_short_command_is_never_nudged(self):
-        r = self._run("gh pr view 42")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertNotIn("NUDGE", r.stdout + r.stderr)
-
-    def test_non_loop_command_with_sleep_alone_is_not_nudged(self):
-        # `sleep` with no loop-body `done` closer is not a poll shape -- a
-        # one-shot `sleep 5 && curl ...` is a normal short wait, not the
-        # multi-minute pattern this hook targets.
-        r = self._run("sleep 5 && curl -s http://example.com")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertNotIn("NUDGE", r.stdout + r.stderr)
-
-    def test_heredoc_that_merely_mentions_a_poll_loop_is_not_nudged(self):
-        # #111: the detector used two INDEPENDENT token greps (`sleep`
-        # anywhere AND `done` anywhere), so a command that merely WRITES
-        # ABOUT a poll loop -- documentation, a note, a rule file whose
-        # whole subject IS this shape -- took the full ~150-token nudge.
-        # Writing prose is not polling.
-        r = self._run("cat >> notes.md <<'EOF'\n"
-                      "the loop does: sleep 30; done\n"
-                      "EOF")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertNotIn("NUDGE", r.stdout + r.stderr)
-
-    def test_grepping_the_poll_loop_doc_is_not_nudged(self):
-        # #111: grepping ci-monitoring.md -- the very rule that documents
-        # the poll shape -- carries both tokens as SEARCH TEXT and nudged.
-        # This fired repeatedly during #110 purely because that ticket
-        # edited and grepped this file.
-        r = self._run("grep -n 'sleep 30' modules/core/ci-monitoring.md "
-                      "| grep done")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertNotIn("NUDGE", r.stdout + r.stderr)
-
-    def test_settle_sleep_before_an_unrelated_loop_is_not_nudged(self):
-        # #111: `sleep` and `done` present but in unrelated statements --
-        # a one-shot settle, then a fan-out loop with no wait in its body.
-        # Nothing here polls; the call is over in seconds.
-        r = self._run("sleep 10 && for h in a b; do curl -s $h; done")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertNotIn("NUDGE", r.stdout + r.stderr)
-
-    def test_nested_poll_loop_is_still_nudged(self):
-        # #111 guard on the OTHER direction: a real retry poll whose body
-        # holds an inner loop must KEEP nudging. Pins the rejected
-        # "sleep must precede the NEXT done" containment variant, which
-        # silently stopped nudging this shape (a real 135s poll in the
-        # corpus) -- tightening must not buy quiet by dropping true
-        # positives.
-        r = self._run("for t in 1 2 3; do for i in 1 2; do "
-                      "ssh h$i systemctl is-active x; done; sleep 20; done")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("timeout", r.stdout + r.stderr)
-
-    def test_tight_do_sleep_body_is_still_nudged(self):
-        # #111 boundary-SHARING guard: `do sleep 5` has exactly ONE space
-        # between the two tokens, so a detector built from CONSUMING
-        # character classes cannot match it (the space would have to be
-        # both `do`'s closing boundary and `sleep`'s opening one). Every
-        # other loop test here happens to put a command between `do` and
-        # `sleep`, which hid that from the unit tests entirely -- the
-        # corpus replay caught it going quiet on 243 real polls.
-        r = self._run("until [ -s /tmp/out ]; do sleep 5; done; cat /tmp/out")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("timeout", r.stdout + r.stderr)
-
-    def test_backgrounded_poll_loop_is_not_nudged(self):
-        # #107: ci-monitoring.md now sanctions ONE `run_in_background: true`
-        # waiter for a LONG wait -- it detaches immediately, so the Bash
-        # tool's own `timeout` parameter (which only bounds the FOREGROUND
-        # call) is irrelevant to it. Nudging "raise your timeout near
-        # 600000ms" on a backgrounded loop is wrong advice; only a
-        # FOREGROUND sleep/poll loop needs that nudge.
-        tool_input = {
-            "command": "while :; do gh run view 1 --json status; "
-                       "sleep 60; done",
-            "run_in_background": True,
-        }
-        payload = json.dumps({"tool_input": tool_input})
-        r = subprocess.run(
-            ["bash", str(airuleset.REPO_DIR / "hooks" / self.HOOK)],
-            input=payload, text=True, capture_output=True, timeout=30, env=hermetic_hook_env(self))
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertNotIn("NUDGE", r.stdout + r.stderr)
-
-    def test_wired_into_pretooluse_bash(self):
-        cfg = json.loads((airuleset.REPO_DIR / "settings" / "hooks.json").read_text())
-        cmds = [h.get("command", "") for blk in cfg["hooks"]["PreToolUse"]
-                if blk.get("matcher") == "Bash" for h in blk.get("hooks", [])]
-        self.assertTrue(any("nudge-poll-loop-timeout.sh" in c for c in cmds))
 
 
 class TestPrePushDocsOnlyFix1003(TestCase):

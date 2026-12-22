@@ -428,14 +428,14 @@ class TestItem95_Item12NewSkillTriggers(TestCase):
         )
         ctx = self._injected_prompt(r)
         self.assertIsNotNone(ctx, "an explicit playbook-cleanup request must load the skill")
-        self.assertIn("Playbook Cleanup", ctx)
+        self.assertIn("# Playbook cleanup", ctx)
 
     def test_unrelated_prompt_injects_neither_new_userpromptsubmit_skill(self):
         r = self._prompt("Ako sa mas, aky je dnes den?")
         ctx = self._injected_prompt(r)
         if ctx is not None:
             self.assertNotIn("Multimodal Meeting Analysis", ctx)
-            self.assertNotIn("Playbook Cleanup", ctx)
+            self.assertNotIn("# Playbook cleanup", ctx)
 
 
 class TestItem95_RootCauseNewSkillTriggers(TestCase):

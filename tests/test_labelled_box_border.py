@@ -130,6 +130,15 @@ class ManagedStatuslineIsChromeInAnySegmentOrder(unittest.TestCase):
         self.assertEqual(
             wd._classify_boundary(BORDERLESS_NEW_STATUSLINE), ("input", ""))
 
+    def test_a_narrow_footer_before_the_first_reply_is_chrome(self):
+        # No limits, no ctx and no room for the email: the model and `I N` are left.
+        self.assertTrue(wd._is_bottom_chrome(
+            "opus5.6  I 13▲ · U 4 · W 6  nudges stream · recovery on"))
+
+    def test_a_draft_that_names_a_model_is_never_chrome(self):
+        for draft in ("skús to na opus5.6 a I 13 nechaj tak", "opus5.6 je nový default"):
+            self.assertFalse(wd._is_bottom_chrome(draft), draft)
+
     def test_a_draft_quoting_the_statusline_is_never_chrome(self):
         # fail-safe direction: a row carrying the prompt glyph is the box, so
         # it must never be peeled away as chrome however it reads — even when

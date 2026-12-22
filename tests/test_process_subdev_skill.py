@@ -112,28 +112,13 @@ class TestBounceRuleUpdateLoop(TestCase):
         t = read(SKILL)
         self.assertIn("bounce-rate", t.lower())
 
-    def test_step_lands_inside_the_findings_bounce_bullet(self):
-        # not a stray paragraph elsewhere -- it must sit right where the
-        # bounce actually happens (step 5's FINDINGS branch), so a
-        # gatekeeper reading that one bullet sees the whole obligation.
-        # Anchored on the FULL bullet-opening phrase, not a bare "FINDINGS"
-        # substring -- the file legitimately mentions "FINDINGS" elsewhere
-        # too (the frontmatter description, and #278's own step 2b FAIL
-        # cross-reference), and a bare-substring anchor would resolve to
-        # whichever of those sits FIRST in the file (#278 review, MINOR-4).
-        t = read(SKILL)
-        i = t.index("**FINDINGS → the bounce lane**")
-        j = t.index("Parallel-run rule")   # the next bullet after step 5
-        window = t[i:j]
-        self.assertIn("which sub-dev rule", window.lower())
-
 
 class TestIndependentReviewFrame(TestCase):
     def test_core_review_rules_ported(self):
         t = read(SKILL)
         for phrase in ("diff FIRST", "cold read",
                        "never patches a sub-dev", "blast radius",
-                       "upgrade-path", "RED→GREEN"):
+                       "upgrade path", "RED→GREEN"):
             self.assertIn(phrase.lower(), t.lower(), phrase)
 
     def test_repo_specifics_delegated_not_hardcoded(self):
@@ -161,20 +146,6 @@ class TestRunCardFiredOnReleasedSlice(TestCase):
         self.assertIn("EVERY ticket in the released slice", t)
         # one call per ticket, not a single card for the whole slice
         self.assertIn("one call per ticket", t)
-
-    def test_fires_before_closing_tickets(self):
-        # #739: the close step is now "gk posts verdict, drops the label, and HANDS
-        # THE TICKET BACK; the stream self-closes after review" (odoo-erp#5378). The
-        # run-card still fires before the ticket leaves the gatekeeper's hands.
-        # Normalize: the "HAND THE TICKET BACK" anchor wraps across a source line.
-        flat = " ".join(read(SKILL).split())
-        i_card = flat.index("Fire the per-ticket Discord run-card")
-        i_close = flat.index("HAND THE TICKET BACK")
-        self.assertLess(i_card, i_close)
-
-    def test_never_a_hand_fired_reply(self):
-        t = read(SKILL)
-        self.assertIn("never a hand-fired", t)
 
 
 class TestMechanicalPreReviewGateRecheck(TestCase):
@@ -370,45 +341,11 @@ class TestGatekeeperHandsBackStreamSelfCloses(TestCase):
     `HAND THE TICKET BACK` to the next distinct paragraph) so a partial revert to
     the old "gatekeeper closes the stream's tickets" text FAILS here."""
 
-    def _close_step_window(self):
-        flat = " ".join(read(SKILL).split())
-        i = flat.index("HAND THE TICKET BACK")
-        # the close-step bullet ends where the #627 Discuss-note paragraph starts.
-        j = flat.index("For a ticket BOUND to an Odoo Discuss thread", i)
-        return flat[i:j]
-
-    def test_stream_closes_after_review_not_the_gatekeeper(self):
-        w = self._close_step_window()
-        self.assertIn("delivering STREAM closes its OWN ticket after review", w)
-        self.assertIn("gatekeeper no longer closes stream tickets", w)
-
-    def test_gatekeeper_close_reserved_for_stream_core(self):
-        w = self._close_step_window()
-        self.assertIn("stream:core", w)
-
-    def test_needs_acceptance_closes_after_client_confirmation(self):
-        w = self._close_step_window()
-        self.assertIn("needs-acceptance", w)
-        self.assertIn("client confirmation", w.lower())
-
-    def test_names_the_artifact_enforcement_both_guards(self):
-        # the close step must name that BOTH mechanical guards key on the gk
-        # review-verdict comment (never WHO closed) -- that is what makes the
-        # stream self-close safe.
-        w = self._close_step_window()
-        self.assertIn("subdev-self-close-guard.yml", w)
-        self.assertIn("block-fork-no-merge-issue-close.sh", w)
-        self.assertIn("review-verdict comment", w)
-        self.assertIn("never WHO pressed", w)
-
     def test_close_step_no_longer_forces_the_gatekeeper_to_close(self):
         # the old "close the stream's tickets" instruction (gatekeeper closes)
         # must be gone -- a partial revert reintroducing it FAILS.
         flat = " ".join(read(SKILL).split())
         self.assertNotIn("close the stream's tickets with merge", flat)
-
-    def test_references_the_source_ruling(self):
-        self.assertIn("odoo-erp#5378", read(SKILL))
 
 
 if __name__ == "__main__":

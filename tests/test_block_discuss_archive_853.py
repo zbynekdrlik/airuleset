@@ -174,50 +174,5 @@ class TestHookWired(unittest.TestCase):
         )
 
 
-class TestDoctrineUpdates(unittest.TestCase):
-    """handover-compose.md carries the issue 5946 recipe and the mis-shape naming."""
-
-    def test_self_service_recipe_present(self):
-        compose = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "skills", "odoo-client-messaging", "handover-compose.md",
-        )
-        with open(compose) as f:
-            text = f.read()
-        self.assertIn("schedule_close_hide_guarded", text)
-
-    def test_archive_named_as_mis_shape(self):
-        compose = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "skills", "odoo-client-messaging", "handover-compose.md",
-        )
-        with open(compose) as f:
-            text = f.read()
-        self.assertIn("mis-shape", text.lower().replace("mis shape", "mis-shape"))
-
-    def test_hide_arming_mandatory(self):
-        compose = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "skills", "odoo-client-messaging", "handover-compose.md",
-        )
-        with open(compose) as f:
-            text = f.read()
-        # The bullet must state hide arming is mandatory
-        self.assertIn("POVINNÝ", text)
-
-    def test_per_stream_sweep_line(self):
-        compose = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "skills", "odoo-client-messaging", "handover-compose.md",
-        )
-        with open(compose) as f:
-            text = f.read()
-        # The per-stream own-thread sweep doctrine line
-        self.assertTrue(
-            "sweep" in text.lower() or "auditne" in text.lower() or "audit" in text.lower(),
-            "per-stream sweep/audit doctrine line missing",
-        )
-
-
 if __name__ == "__main__":
     unittest.main()

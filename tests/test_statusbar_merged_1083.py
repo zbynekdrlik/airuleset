@@ -71,17 +71,16 @@ class WidthDropOrderUnchanged(unittest.TestCase):
     """The M badge lives INSIDE the atomic tickets segment, so fit_statusline's
     drop order (identity → caveman → ctx) is byte-identical to today."""
 
-    def test_drop_order_still_email_then_caveman_then_ctx(self):
+    def test_drop_order_still_email_then_ctx(self):
         tickets = "\033[38;5;75mI 5\033[0m \033[38;5;245m· M 3\033[0m"
         ctx = "ctx 20%"
         segs = [tickets, ctx]
         # Wide enough: nothing dropped.
-        full = statusbar.fit_statusline(segs, "me@x", "cave", ctx, ctx, 200)
+        full = statusbar.fit_statusline(segs, "me@x", ctx, ctx, 200)
         self.assertIn("me@x", full)
-        self.assertIn("cave", full)
         self.assertIn("· M 3", full)
         # Narrow: identity dropped FIRST, the tickets segment (incl. M) survives.
-        narrow = statusbar.fit_statusline(segs, "me@x", "cave", ctx, ctx, 25)
+        narrow = statusbar.fit_statusline(segs, "me@x", ctx, ctx, 20)
         self.assertNotIn("me@x", narrow)
         self.assertIn("· M 3", narrow)
 

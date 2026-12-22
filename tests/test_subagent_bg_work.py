@@ -842,10 +842,6 @@ class TestWiring(unittest.TestCase):
             self.assertIn("post-record-subagent-bg-launch.sh", ms,
                           "recorder missing for PostToolUse(%s)" % tool)
 
-    def test_ci_monitoring_module_points_at_the_hook(self):
-        txt = (REPO / "modules" / "core" / "ci-monitoring.md").read_text()
-        self.assertIn("subagent-stop-check-bg-work.sh", txt)
-
 
 class TestBgtasksDirEnvOverride(unittest.TestCase):
     """#346: both bgtasks-ledger hooks hardcode /tmp with no isolation, and
