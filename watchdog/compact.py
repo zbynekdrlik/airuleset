@@ -14,9 +14,7 @@ ONLY compaction left.
 WHAT SURVIVES, and WHY — every symbol below is read by a job OTHER than the
 retired job 14:
   * `compact_sweep(now, ...)` — the job-14 slot stays ADDRESSABLE (the #132/#102/
-    #402 kept-number precedent) and journals ONE removed line each sweep, so
-    `journalctl` proves the fleet-wide guarantee on every box with no per-box
-    marker to miss (the forestshop-dev slip that filed #1084).
+    #402 kept-number precedent) and does nothing.
   * `pending_compact_hold(sid, ...)` — the bounded hold gate the work-pushing
     riders (`watchdog/goal.py`, `lane_reconcile.py`, `u_freshness.py`,
     `queue_arrival_recheck.py`, `ops_wait_recheck.py`) consult before pushing

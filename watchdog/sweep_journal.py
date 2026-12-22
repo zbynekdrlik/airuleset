@@ -8,15 +8,20 @@ one small file of the runtime directory (memory, gone at a reboot):
 
 - a finished sweep removes it (`close`);
 - a killed one leaves it, and the next sweep writes one line with that job's name;
-- a job of SLOW_S and more gets a line of its own.
+- a job of SLOW_S and more gets a line of its own, and so does the work before
+  the first job (the pane loop).
 
-Without a usable runtime directory the lines go to the journal as before.
+The mark belongs to one sweep at a time: while the process that wrote it lives, a
+second sweep leaves it alone. That sweep, a dry run and an account without a runtime
+directory print their job starts as before.
 """
 import os
 import re
+import time
 
 MARK_NAME = "airuleset-watchdog-job"
 SLOW_S = 5
+BEFORE_JOBS = "before-the-jobs"
 _START_RE = re.compile(r"^job start: (\S+) at (-?\d+)s$")
 
 
@@ -33,37 +38,44 @@ def _alive(pid):
 class SweepJournal:
     """The `log_fn` of one sweep; `out` prints a line to the journal."""
 
-    def __init__(self, out, runtime_dir=None):
-        self._out = out
+    def __init__(self, out, runtime_dir=None, dry_run=False, clock=time.monotonic):
+        self._out, self._clock = out, clock
+        self._job, self._since = BEFORE_JOBS, clock()
         base = runtime_dir or os.environ.get("XDG_RUNTIME_DIR")
-        self._path = os.path.join(base, MARK_NAME) if base and os.path.isdir(base) else None
-        self._job = None                          # (name, second it started at)
-        self._report_killed()
+        self._path = None
+        if base and os.path.isdir(base) and not dry_run:
+            self._take(os.path.join(base, MARK_NAME))
 
-    def _report_killed(self):
-        if self._path is None:
-            return
+    def _take(self, path):
+        """Use the mark at `path`, after naming the job a killed sweep left in it."""
         try:
-            with open(self._path, encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 pid, name, at = f.read().split()
-        except (OSError, ValueError):             # airuleset:script-ok no mark, or half a one: nothing to report
-            return
-        if int(pid) == os.getpid() or not _alive(int(pid)):
+            if int(pid) != os.getpid() and _alive(int(pid)):
+                return                            # another sweep's: hands off
             self._out("previous sweep ended inside job %s (started at %ss)" % (name, at))
-            self.close()
+        except FileNotFoundError:                 # airuleset:script-ok the previous sweep ended by itself
+            pass
+        except (OSError, ValueError, OverflowError) as e:
+            self._out("sweep journal: unreadable mark %s: %r" % (path, e))
+        self._path = path
+        self._remove()
+
+    def _job_ended(self):
+        took = int(self._clock() - self._since)
+        if took >= SLOW_S:
+            self._out("slow job: %s %ds" % (self._job, took))
 
     def __call__(self, line):
         m = _START_RE.match(line)
         if m is None or self._path is None:
             self._out(line)
             return
-        name, at = m.group(1), int(m.group(2))
-        if self._job is not None and at - self._job[1] >= SLOW_S:
-            self._out("slow job: %s %ds" % (self._job[0], at - self._job[1]))
-        self._job = (name, at)
+        self._job_ended()
+        self._job, self._since = m.group(1), self._clock()
         try:
             with open(self._path, "w", encoding="utf-8") as f:
-                f.write("%d %s %d" % (os.getpid(), name, at))
+                f.write("%d %s %s" % (os.getpid(), m.group(1), m.group(2)))
         except OSError:                           # airuleset:script-ok the journal takes the line instead
             self._path = None
             self._out(line)
@@ -71,7 +83,14 @@ class SweepJournal:
     def close(self):
         """The sweep ended by itself."""
         if self._path is not None:
-            try:
-                os.unlink(self._path)
-            except FileNotFoundError:             # airuleset:script-ok no job started
-                pass
+            self._job_ended()
+            self._remove()
+
+    def _remove(self):
+        try:
+            os.unlink(self._path)
+        except FileNotFoundError:                 # airuleset:script-ok no job started
+            pass
+        except OSError as e:
+            self._out("sweep journal: cannot remove the mark: %r" % e)
+            self._path = None

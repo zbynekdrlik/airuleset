@@ -123,6 +123,12 @@ def _redirect_tempdir_per_run():
 
 
 @pytest.fixture(autouse=True)
+def _isolate_sweep_mark(monkeypatch):
+    """#1523: a test that runs `cmd_watchdog` must not take the mark of this account's real sweep."""
+    monkeypatch.setattr("watchdog.sweep_journal.MARK_NAME", "airuleset-watchdog-job-test-%d" % os.getpid())
+
+
+@pytest.fixture(autouse=True)
 def _isolate_draft_rescue():
     with TemporaryDirectory() as d:
         rescue_dir = Path(d) / "draft-rescue"

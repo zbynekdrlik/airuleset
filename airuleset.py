@@ -7978,7 +7978,7 @@ def cmd_watchdog(args):
                          if _is_coordinator and SHARED_FLEET_DIR.is_dir()
                          else None)
     import cli_concurrency  # #1029 — resolve_role for the role-aware queue rider
-    _journal = __import__("watchdog.sweep_journal", fromlist=["x"]).SweepJournal(lambda ln: print(ln, flush=True))
+    _journal = __import__("watchdog.sweep_journal", fromlist=["x"]).SweepJournal(lambda ln: print(ln, flush=True), dry_run=getattr(args, "dry_run", False))
     run_once(dry_run=getattr(args, "dry_run", False), usage_fetch=fetch_usage,
                     discord_fetch=fetch_channel_messages,
                     bounce_fetch=_watchdog_bounce_fetch,

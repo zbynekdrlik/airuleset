@@ -2798,15 +2798,13 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (14) /COMPACT AT TICKET BOUNDARIES — REMOVED (#1084, 2026-09-19, owner
           ROZHODNUTÉ: "už tie compacty vôbec nechcem … samotné deploye na
           targety by to mali zabezpečiť"). Machine-triggered compacts are gone
-          for good: `watchdog.compact.compact_sweep` now early-returns a single
-          removed journal line and delivers NOTHING — no request is read, no
+          for good: `watchdog.compact.compact_sweep` delivers NOTHING and says
+          nothing (#1523) — no request is read, no
           owner flag is consulted, no enable path exists. Claude Code's own
           threshold autocompact is the ONLY compaction left. The slot stays
           addressable and is ALWAYS dispatched (the number is kept so prior
           comments/logs referencing "job 14" resolve — the #132/#102/#402
-          precedent), and journals the removed line each sweep so `journalctl`
-          proves the fleet-wide guarantee with no per-box marker to miss (the
-          forestshop-dev slip that filed this ticket). The #911 per-box
+          precedent). The #911 per-box
           `~/.claude/watchdog-disable-compact` flag it used to honour is gone —
           `install` deletes any stale copy. L2 (#1084) DELETED the orphaned
           `deliver_compact`, the whole request store, and the `compact-request`
@@ -5063,18 +5061,16 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     # Job 14 — /COMPACT AT TICKET BOUNDARIES — REMOVED (#1084, 2026-09-19, owner
     # ROZHODNUTÉ). The slot stays addressable and ALWAYS dispatched (the number is
     # kept — the #132/#102/#402 kept-slot precedent), but `compact_sweep` now
-    # early-returns the removed journal line and delivers NOTHING — machine
-    # compacts are gone in code, native autocompact only. L2 (#1084) deleted the
-    # request store, so the former `compact_requests_path` "wired = on" gate is
-    # gone; the slot is unconditionally on so `journalctl` proves the guarantee
-    # on every box each sweep.
+    # delivers NOTHING — machine compacts are gone in code, native autocompact
+    # only. L2 (#1084) deleted the request store, so the former
+    # `compact_requests_path` "wired = on" gate is gone.
     def _job_compact_sweep():
         from watchdog import compact as _compact
         return _compact.compact_sweep(now, run=run, dry_run=dry_run,
                                       projects_dir=projects_dir)
     _add("compact_sweep", lambda: True,
          _job_compact_sweep, "compact-request error",
-         calm_ok=True)   # #1084: journals the removed line each sweep, ≤60s
+         calm_ok=True)
 
     # Job 15 — REMOVED (#102, 2026-07-27). Used to fire /compact off context
     # size + idle duration alone; see run_once's own docstring paragraph
@@ -5812,14 +5808,12 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
         # the job-start elapsed anchor is derived from it (`elapsed == SOFT_CAP -
         # left`), so attribution and the budget guard below share that single read.
         _left = remaining_budget_s()
-        # ATTRIBUTION: journal the job ABOUT to run, flushed IMMEDIATELY by the
-        # existing `_FlushList(log_fn)` (cmd_watchdog wires log_fn to a flushing
-        # print), so a systemd `TimeoutStartSec=2min` kill DURING a job leaves that
-        # job's name as the LAST `job start:` line in the journal — the culprit,
-        # instead of a bare `Failed with result 'timeout'`. One line per registered
-        # job (the gk 15:13:32 kill printed nothing about which job hung); the per-
-        # sweep volume (~one line/job) is absorbed by the box's journald SystemMaxUse
-        # cap (#841). Measured against SWEEP_SOFT_CAP_S (the registry reference frame;
+        # ATTRIBUTION: name the job ABOUT to run, handed on IMMEDIATELY by the
+        # existing `_FlushList(log_fn)`. `watchdog.sweep_journal` (#1523) keeps it in
+        # a file in memory, so after a systemd `TimeoutStartSec=2min` kill DURING a
+        # job the next sweep writes that job's name — the culprit, instead of a bare
+        # `Failed with result 'timeout'` (the gk 15:13:32 kill named no job).
+        # Measured against SWEEP_SOFT_CAP_S (the registry reference frame;
         # job 20's goal-lane riders measure against tail_deadline (110), ~10s more
         # permissive — see their own `_budget_left_fn`).
         logs.append("job start: %s at %ds" % (_label, int(SWEEP_SOFT_CAP_S - _left)))
