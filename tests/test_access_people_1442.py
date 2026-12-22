@@ -261,8 +261,20 @@ class TestSync(_NoNetwork):
         ok, log = self._step(app, pa.WholeList((PAIR[0], READER)))
         self.assertFalse(ok)
         self.assertIn("--sync-people", log)
+        self.assertTrue(self._step(app, None)[0])
         self.assertTrue(self._step(app, ())[0])
         self.assertTrue(self._step(_app(SNV, _allow("p1", [PAIR[0], READER])), pa.WholeList((PAIR[0], READER)))[0])
+        self.assertFalse(self._step(_app(SNV, _allow("p1", [*PAIR, OLD])), ())[0])
+
+    def test_an_existing_app_that_lets_in_others_stops_the_chain(self):
+        only = pa.WholeList((PAIR[0], READER))
+        wide = _allow("p1", list(only))
+        wide["include"].append({"everyone": {}})
+        everyone = {"id": "p2", "name": "all", "decision": "allow", "precedence": 3, "include": [{"everyone": {}}]}
+        for app in (_app(SNV, wide), _app(SNV, _allow("p1", list(only)), everyone), _app(SNV, _allow("p1", list(only)), _bypass("p3"))):
+            ok, log = self._step(app, only)
+            self.assertFalse(ok, log)
+            self.assertIn("lets in others", log)
 
     def test_a_refused_new_app_never_echoes_an_address(self):
         ok, log = self._step(None, (READER,), create=(400, {"errors": [{"message": "invalid email: " + READER}]}))
@@ -634,8 +646,8 @@ class TestConfig(_NoNetwork):
         self.assertEqual(pa.allowed(people[SNV]), (PAIR[0], READER))
         self.assertEqual(pa.allowed(people[BA]), (*PAIR, HELPER))
         self.assertEqual(pa.extras_of(SNV, str(path)), (PAIR[0], READER))
-        self.assertEqual(pa.extras_of(PP, str(path)), ())
-        self.assertEqual(pa.extras_of(SNV, str(path) + ".none"), ())
+        self.assertIsNone(pa.extras_of(PP, str(path)))
+        self.assertIsNone(pa.extras_of(SNV, str(path) + ".none"))
 
     def test_a_new_app_opens_to_its_list_and_to_nobody_else(self):
         path = self._load(json.dumps({SNV: {"only": [PAIR[0], READER]}}))
@@ -770,11 +782,14 @@ class TestCli(_NoNetwork):
         self.assertIn("pytest", log)
 
     def test_a_host_with_a_list_is_never_published_without_a_login(self):
-        path = self._people({SNV: {"only": [READER]}})
-        rc, log = self._run(self._args(path, sync_people=False, host=SNV, public=True, origin="http://127.0.0.1:1",
-                                       tunnel="00000000-0000-0000-0000-000000000000", _clients=(None, None, None)))
-        self.assertEqual(rc, 2, log)
-        self.assertIn("people config", log)
+        for entry, flag in (({"only": [READER]}, "public"), ([READER], "public"), ([], "public"),
+                            ({"only": [READER]}, "venue_bypass")):
+            path = self._people({SNV: entry})
+            with mock.patch.object(pa.table, "VENUE_BYPASS_APPS", {SNV: "x"}):
+                rc, log = self._run(self._args(path, sync_people=False, host=SNV, origin="http://127.0.0.1:1", **{flag: True},
+                                               tunnel="00000000-0000-0000-0000-000000000000", _clients=(None, None, None)))
+            self.assertEqual(rc, 2, (entry, flag, log))
+            self.assertIn("people config", log)
 
     def test_publish_without_tunnel_or_origin_is_refused(self):
         args = types.SimpleNamespace(host="newapp.newlevel.media", tunnel=None,
