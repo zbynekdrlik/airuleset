@@ -1,9 +1,10 @@
 """Files that belong to one box (issues 1528, 1529): `host-files/<name>/` mirrors its root.
 
 The root step of a push (`cli_disk_guard_root`, through `cli_host_autorecover`) writes
-each file when it differs, applies a changed `sysctl.d` file, and enables and restarts a
-changed service. It never reboots: a `modprobe.d` or udev file counts from the next boot.
-The read-back fails the push when a service of the tree is not active or a value differs.
+each file when it differs, applies a `sysctl.d` file when it changed or a value differs, and
+enables and restarts a service that changed, stopped or is not enabled. It never reboots: a
+`modprobe.d` or udev file counts from the next boot. The read-back fails the push when one
+of these is still not as declared.
 """
 import re
 import shlex
@@ -28,6 +29,17 @@ def _is_sysctl(path):
     return path.startswith("/etc/sysctl.d/")
 
 
+def _values_differ(text):
+    """Shell condition: a value of this sysctl.d file is not in force."""
+    return " || ".join('[ "$(sysctl -n %s 2>/dev/null)" != %s ]' % (k, shlex.quote(v))
+                       for k, v in _VALUE_RE.findall(text)) or "false"
+
+
+def _service_down(name):
+    """Shell condition: this service does not run or would not start at boot."""
+    return "! systemctl is-active -q %s || ! systemctl is-enabled -q %s" % ((shlex.quote(name),) * 2)
+
+
 def build_step(host, heredoc_mark, root=""):
     """The apply-script step; a failure is kept in HF_FAIL for the read-back."""
     parts = ['HF_FAIL=""', 'hf_units=""']
@@ -36,9 +48,12 @@ def build_step(host, heredoc_mark, root=""):
         parts.append("DGROOT_WROTE=\"\"\n_install %s 0644 <<'%s' || HF_FAIL=1\n%s%s"
                      % (dest, heredoc_mark, text, heredoc_mark))
         if _is_service(path):
-            parts.append('[ -z "$DGROOT_WROTE" ] || hf_units="$hf_units %s"' % shlex.quote(Path(path).name))
+            name = Path(path).name
+            parts.append('if [ -n "$DGROOT_WROTE" ] || %s; then hf_units="$hf_units %s"; fi'
+                         % (_service_down(name), shlex.quote(name)))
         elif _is_sysctl(path):
-            parts.append('[ -z "$DGROOT_WROTE" ] || sysctl -p %s >/dev/null || HF_FAIL=1' % dest)
+            parts.append('if [ -n "$DGROOT_WROTE" ] || %s; then sysctl -p %s >/dev/null || HF_FAIL=1; fi'
+                         % (_values_differ(text), dest))
     parts.append('if [ -n "$hf_units" ]; then\n'
                  "    { systemctl daemon-reload && systemctl enable $hf_units && systemctl restart $hf_units; } "
                  "|| HF_FAIL=1\nfi")
@@ -53,7 +68,7 @@ def build_readback(host):
     for path, text in files:
         if _is_service(path):
             name = Path(path).name
-            parts.append("systemctl is-active -q %s || %s" % (shlex.quote(name), fail % (name + " is not active")))
+            parts.append("if %s; then %s; fi" % (_service_down(name), fail % (name + " is not active and enabled")))
         elif _is_sysctl(path):
             parts += ['[ "$(sysctl -n %s 2>/dev/null)" = %s ] || %s' % (k, shlex.quote(v), fail % (k + " is not " + v))
                       for k, v in _VALUE_RE.findall(text)]

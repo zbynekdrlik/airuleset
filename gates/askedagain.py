@@ -4,7 +4,7 @@
 answered. The stored question goes when the owner writes (`clear-question-dedup.sh`),
 but it is stored some seconds after its message, so a prompt sent in between clears
 nothing, and the next answer was refused as a repeat (22.12.2026, "U 6?"). The order in
-the transcript decides instead: when Claude said nothing between the owner's newest
+the transcript decides instead: when Claude asked nothing between the owner's newest
 prompt and the moment of storing, the stored question is older than that prompt.
 
 `python3 -m gates.askedagain <stored question file>`, the Stop payload on stdin.
@@ -24,8 +24,8 @@ BUDGET_S = 3
 _ASSISTANT_RE = re.compile(rb'"type"\s*:\s*"assistant"')
 
 
-def _said_at(raw):
-    """When Claude wrote this line's text to the owner (epoch), or None for any other line."""
+def _asked_at(raw):
+    """When Claude asked the owner in this line (epoch), or None for any other line."""
     if not _ASSISTANT_RE.search(raw):
         return None
     try:
@@ -35,7 +35,7 @@ def _said_at(raw):
     if not isinstance(entry, dict) or entry.get("type") != "assistant" or entry.get("isSidechain"):
         return None
     content = (entry.get("message") or {}).get("content")
-    if not any(isinstance(b, dict) and b.get("type") == "text" for b in content or ()):
+    if not any(isinstance(b, dict) and "❓" in str(b.get("text")) for b in content or ()):
         return None
     return datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp()
 
@@ -46,8 +46,8 @@ def owner_wrote_since(transcript, stored_at):
         turn = ownerlang.turn_of(raw)
         if turn and turn[0] == "prompt" and turn[1].strip():    # "" is a machine's text or a bare image
             return True
-        said = _said_at(raw)
-        if said is not None and said < stored_at:
+        asked = _asked_at(raw)
+        if asked is not None and asked < stored_at:
             return False
     return False
 

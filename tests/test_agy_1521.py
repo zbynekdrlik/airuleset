@@ -6,13 +6,16 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 
 import airuleset  # noqa: E402
 import cli_agy  # noqa: E402
+from _hook_state_cleanup import sweep_session_files  # noqa: E402
 import cli_office_profile  # noqa: E402
 
 MODULES, _ = airuleset.categorize_entries(cli_office_profile.profile_entries(None, airuleset.UNIVERSAL_PROFILE))
@@ -104,6 +107,8 @@ class Adapter(unittest.TestCase):
     def setUp(self):
         self.dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (self.dir / "home").mkdir()
+        self.sid = "agy1521-%s" % uuid.uuid4().hex[:10]      # the scripts count refusals per session
+        self.addCleanup(sweep_session_files, self.sid)
 
     def raw(self, event, stdin, program=ROOT / "agy/hook_adapter.py", state=None):
         p = subprocess.run([sys.executable, "-I", str(program), event], input=stdin, text=True, capture_output=True,
@@ -113,7 +118,7 @@ class Adapter(unittest.TestCase):
         return json.loads(p.stdout)
 
     def call(self, event, program=ROOT / "agy/hook_adapter.py", **agy):
-        return self.raw(event, json.dumps({"conversationId": "c1", "rootConversationId": "c1", "cwd": str(self.dir),
+        return self.raw(event, json.dumps({"conversationId": self.sid, "rootConversationId": self.sid, "cwd": str(self.dir),
                                            "workspacePaths": [str(self.dir)], **agy}), program)
 
     def tool(self, name, program=ROOT / "agy/hook_adapter.py", **args):
@@ -192,7 +197,7 @@ class Adapter(unittest.TestCase):
         call = json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}}})
         self.assertEqual(self.raw("PreToolUse", call, adapter, state=wall / "s"), {"decision": "allow"})
         (self.dir / "s").mkdir()
-        (self.dir / "s/notes-c1.jsonl").write_text('"first"\n"cut of')
+        (self.dir / ("s/notes-%s.jsonl" % self.sid)).write_text('"first"\n"cut of')
         self.assertIn("first", json.dumps(self.call("PreInvocation", adapter, invocationNum=1)))
 
     def test_a_checkout_that_cannot_be_imported_refuses(self):
@@ -211,12 +216,14 @@ class Adapter(unittest.TestCase):
     def test_parts_sent_as_text_are_read(self):
         bad = {"Target": "x", "Replacement": "try:\n    f()\nexcept Exception:\n    pass"}
         self.assertIn("except", self.tool("edit_file", Path="/srv/project/a.py", Edits=json.dumps([bad]))["reason"])
-        self.assertEqual(self.tool("call_mcp_tool", ServerName="x", ToolName="y", Arguments='{"a": 1}')["decision"], "allow")
+        for given in ('{"a": 1}', "null", "", None):
+            self.assertEqual(self.tool("call_mcp_tool", ServerName="x", ToolName="y", Arguments=given)["decision"], "allow", given)
 
     def test_an_odd_row_does_not_switch_the_stop_checks_off(self):
         odd = {"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "",
                "tool_calls": [{"name": "run_command", "args": "x"}, "y", {"name": "edit_file", "args": {"Edits": "x"}}]}
-        self.assertEqual(self.stop("Mám to teraz nasadiť?", before=[odd])["decision"], "continue")
+        for row in (odd, {**odd, "tool_calls": 5}, {**odd, "content": "\ud83d"}):
+            self.assertEqual(self.stop("Mám to teraz nasadiť?", before=[row])["decision"], "continue", row)
         self.assertEqual([f.name for f in (self.dir / "s").glob("turn-*")], [])
 
     def test_a_failed_machine_call_reaches_the_owner(self):

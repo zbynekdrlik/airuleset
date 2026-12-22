@@ -75,6 +75,20 @@ class FallbackInForce(unittest.TestCase):
         self.assertIsNone(mf.verdict(mf.tail_state(p, max_bytes=4096), MANAGED))
         self.assertEqual(os.listdir(os.path.dirname(p)), ["sess.jsonl"])
 
+    def test_a_choice_counts_before_its_first_reply(self):
+        """A pasted picture between `/model` and the reply is one row larger than the tail."""
+        p = _write(self, [_marker(), _assistant(FELL, uuid="b")])
+        self.assertIsNotNone(mf.verdict(mf.tail_state(p, max_bytes=4096), MANAGED))
+        self.add(p, _model_cmd(FELL))
+        self.assertIsNone(mf.verdict(mf.tail_state(p, max_bytes=4096), MANAGED))
+        self.add(p, _user("x" * 9000), _assistant(FELL, uuid="c"))
+        self.assertIsNone(mf.verdict(mf.tail_state(p, max_bytes=4096), MANAGED))
+
+    def test_a_fallback_onto_the_managed_model_stops_no_work(self):
+        entries = [_marker(frm="claude-fable-5-2", to=MANAGED), _assistant(MANAGED, uuid="b")]
+        self.assertIsNone(self.verdict(entries))
+        self.assertTrue(mf.transcript_model(_write(self, entries))[1])          # the footer still tells it
+
     def add(self, path, *entries):
         with open(path, "a", encoding="utf-8") as fh:
             fh.write("".join(json.dumps(e) + "\n" for e in entries))

@@ -81,6 +81,7 @@ class Question(unittest.TestCase):
         """22.12.2026: "U 6?" came before the question was stored, and the answer was refused as a repeat."""
         owner, now = ("user", 3, "U 6?"), ("assistant", 28, "tu je otázka")
         for rows, stored in (([owner, now], 4), ([owner, now], 2), ([owner], 4),
+                             ([owner, ("assistant", 4, "Pozriem sa."), now], 5),
                              ([owner, now, ("user", 29, "<task-notification>x</task-notification>")], 4)):
             self.assertEqual(self.repeat(self.ASKED, *rows, stored=stored), "", (rows, stored))
 
@@ -118,7 +119,8 @@ class AskPile(unittest.TestCase):
                       ["- PR #70 (oprava #1%d): nasadiť?" % n for n in (1, 2, 3)],
                       ["- %s#11: nasadiť?" % r for r in ("presenter", "camera-box", "iemmixer")],
                       ["- #1%d: schváliš https://x.sk/a?" % n for n in (1, 2, 3)],
-                      ["- #1%d: schváliš https://x.sk/a?b=1&c=2?" % n for n in (1, 2, 3)]):
+                      ["- #1%d: schváliš https://x.sk/a?b=1&c=2?" % n for n in (1, 2, 3)],
+                      ["- #1%d: schváliš **https://x.sk/a?**" % n for n in (1, 2, 3)]):
             self.assertIn("#606", stop_hook(self.HOOK, "\n".join(lines) + "\n\n❓ NEEDS YOU: čo s nimi?"), lines[0])
 
 
@@ -161,7 +163,8 @@ class DesignStamp(unittest.TestCase):
     def test_a_file_written_by_a_heredoc_is_no_post(self):
         """22.12.2026: writing the test above was refused, because one of its lines names `gh issue comment`."""
         body = " <<'EOF'\nrun('gh issue comment 5')\nDesign-by: main x\nEOF"
-        for cmd in ("cat > t.py" + body, "mkdir -p a && cat > a/t.py" + body, "cd /r && cat > t.py" + body):
+        for cmd in ("cat > t.py" + body, "mkdir -p a && cat > a/t.py" + body, "cd /r && cat > t.py" + body,
+                    "cat > t.py" + body.replace("<<'EOF'", "<<-'EOF'"), "cat > t.py" + body.replace("'EOF'", "EOF")):
             self.assertEqual(designbypost.evaluate(cmd, LANE)[0], "allow", cmd)
 
     def test_a_forged_stamp_is_found_in_every_shape_of_a_post(self):
@@ -175,6 +178,7 @@ class DesignStamp(unittest.TestCase):
                     "cat > \"$D/p.sh\" <<'EOF'\ngh issue comment 5 -b '%s'\nEOF\nbash -e \"$D/p.sh\"" % s,
                     "cat > p.sh <<'EOF'\ngh issue comment 5 -b '%s'\nEOF\ncat p.sh | bash" % s,
                     "cat > a.md <<EOF\n$(gh issue comment 5 -b '%s')\nEOF" % s,
+                    "cat > a.md <<-EOF\n`gh issue comment 5 -b '%s'`\nEOF" % s,
                     "cat > >(bash) <<'EOF'\ngh issue comment 5 -b '%s'\nEOF" % s):
             self.assertEqual(designbypost.evaluate(cmd, LANE)[0], "block", cmd)
 

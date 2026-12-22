@@ -214,6 +214,8 @@ def tail_state(path, max_bytes=TAIL_BYTES, sidechain=False):
         model_cmd = None
     if last is None:
         return None
+    if model_cmd is not None:                  # not answered yet, and already a decision
+        chosen, marker = model_cmd, None
     last["marker"] = _recorded_marker(path, last, marker, chosen)
     last["model_cmd"] = model_cmd
     return last
@@ -238,12 +240,13 @@ def transcript_model(path, max_bytes=TAIL_BYTES):
 def verdict(state, managed):
     """None, or the fallback Claude Code made and nobody undid: `{kind, model, short,
     managed, managed_short}`; `kind` is `marker` (the last entry IS the marker) or
-    `model` (work went on after it). A `/model` after the last reply ends it."""
+    `model` (work went on after it). A `/model` after the last reply ends it, and a
+    fallback onto the managed model itself stops no work (the footer still shows it)."""
     if not isinstance(state, dict) or not state.get("marker") or state.get("model_cmd"):
         return None
-    if not (short_name(managed) or norm_model_id(managed)):
-        return None
     model = state.get("model") or ""
+    if not (short_name(managed) or norm_model_id(managed)) or same_model(model, managed):
+        return None
     return {"kind": "marker" if state.get("fallback") else "model",
             "model": model, "short": short_name(model) or model,
             "managed": managed, "managed_short": short_name(managed) or managed}

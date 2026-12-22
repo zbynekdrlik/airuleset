@@ -1177,7 +1177,7 @@ fi
 # false-positive-prone heuristic. #1461: links do not count, and lines that name
 # the same tickets count once.
 if [ "$HAS_QMARKER" = "1" ]; then
-    U_ASK_LINES=$({ msg_lines "$(sed -E 's#https?://[^[:space:])>?]*([?][^[:space:])>?]+)*##g' <<<"$MSG_MENTION")" -E '#[0-9]+.{0,120}\?' || true; } | awk '{k = ""; while (match($0, /[A-Za-z0-9_.\/-]*#[0-9]+/)) {k = k " " substr($0, RSTART, RLENGTH); $0 = substr($0, RSTART + RLENGTH)} if (!(k in s)) {s[k]; n++}} END {print n + 0}' || true)
+    U_ASK_LINES=$({ msg_lines "$(sed -E 's#https?://[^[:space:])>?]*([?][[:alnum:]_%][^[:space:])>?]*)*##g' <<<"$MSG_MENTION")" -E '#[0-9]+.{0,120}\?' || true; } | awk '{k = ""; while (match($0, /[A-Za-z0-9_.\/-]*#[0-9]+/)) {k = k " " substr($0, RSTART, RLENGTH); $0 = substr($0, RSTART + RLENGTH)} if (!(k in s)) {s[k]; n++}} END {print n + 0}' || true)
     case "$U_ASK_LINES" in
         '' | *[!0-9]*) : ;;  # '?' (undeterminable) or non-numeric — fail OPEN, no block
         *)

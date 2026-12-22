@@ -86,7 +86,7 @@ def take_notes(sid):
 
 def decoded(value, empty):
     """A part of a tool call that agy may send as JSON text; `empty` for nothing."""
-    value = json.loads(value) if isinstance(value, str) and value.strip() else value or empty
+    value = (json.loads(value) if isinstance(value, str) and value.strip() else value) or empty
     if not isinstance(value, type(empty)):
         raise ValueError("a tool call has %s where %s belongs" % (type(value).__name__, type(empty).__name__))
     return value
@@ -108,8 +108,8 @@ def calls(call):
 
 def past_calls(row):
     """The tool calls of a transcript row; an odd one is left out, so the row still counts."""
-    out = []
-    for call in row.get("tool_calls") or []:
+    out, given = [], row.get("tool_calls")
+    for call in given if isinstance(given, list) else []:
         try:
             out += calls(call)
         except Exception as e:  # noqa: BLE001 -- the call is long over, only the checks of the turn read it
@@ -173,7 +173,7 @@ def payloads(event, agy):
     elif event == "Stop":
         rows = claude_rows(agy.get("transcriptPath") or "")
         copy = state_file("turn", sid)
-        copy.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        copy.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8", errors="replace")
         base.update(transcript_path=str(copy), last_assistant_message=last_message(rows),
                     stop_hook_active=bool(agy.get("continuationActive")),
                     background_tasks=[] if agy.get("fullyIdle", True) else [{"status": "running"}])
