@@ -17,8 +17,8 @@ from test_webterm_first_view_fit_1164 import _free_port, _stop, _wait_http  # no
 from test_webterm_keybar_1159 import _find_chromium, _find_node_playwright  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
-NAMES = ["ar", "obs", "node10", "vstack", "node2", "Bazos", "čaj"]
-BY_NAME = ["Bazos", "čaj", "node2", "node10", "obs", "vstack"]
+NAMES = ["ar", "obs", "node10", "vstack", "node2", "Bazos", "čaj", "restreamer"]
+BY_NAME = ["Bazos", "čaj", "node2", "node10", "obs", "restreamer", "vstack"]      # a tab is cut to 8 letters, a row is not
 
 _DRIVER = r"""
 const [,, PW, CH, BASE] = process.argv;
@@ -40,7 +40,7 @@ const [,, PW, CH, BASE] = process.argv;
   const menu = (p) => p.locator('#tabmenu .mrow .mopen').allTextContents();
   const pick = async (p, name) => { await p.click('#tabmore'); await p.click('#tabmenu .mopen:text-is("' + name + '")'); };
   let p = await open();
-  for (const n of ['vstack', 'node10', 'obs', 'čaj', 'node2', 'Bazos'])
+  for (const n of ['restream', 'vstack', 'node10', 'obs', 'čaj', 'node2', 'Bazos'])
     await p.click('#tabs .tab:has(.al:text-is("' + n + '"))', { button: 'right' });
   await p.click('#tabmore');
   out.byName = await menu(p);
@@ -79,7 +79,7 @@ class TestTabMenuSortRealBrowser(unittest.TestCase):
             raise unittest.SkipTest("node + playwright + chromium + ttyd not all available")
         d = Path(tempfile.mkdtemp())
         cls.addClassCleanup(shutil.rmtree, str(d), True)
-        inv = [{"id": "s%d" % i, "label": n, "kind": "owner", "local": False, "host": "10.0.0.%d" % (i + 1),
+        inv = [{"id": "s%d" % i, "label": n + " (dev1)", "kind": "owner", "local": False, "host": "10.0.0.%d" % (i + 1),
                 "user": n} for i, n in enumerate(NAMES)]
         (d / "index.html").write_text(w.render_dashboard_html(inv, ttyd_base="/t"), encoding="utf-8")
         pwa.write_pwa_assets(d, "zbynek")
@@ -106,7 +106,7 @@ class TestTabMenuSortRealBrowser(unittest.TestCase):
         self.assertEqual(self.out["stillByName"], BY_NAME)
 
     def test_a_button_puts_the_last_used_first_and_the_choice_survives_a_reload(self):
-        recent = ["node2", "obs", "Bazos", "čaj", "node10", "vstack"]
+        recent = ["node2", "obs", "Bazos", "čaj", "node10", "restreamer", "vstack"]
         self.assertTrue(self.out["openAfterSwitch"])
         self.assertEqual(self.out["recent"], recent)
         self.assertEqual(self.out["pressed"], ["naposledy"])
