@@ -61,7 +61,7 @@ class InstalledOnWorkstations(unittest.TestCase):
         """dev2, 22.12.2026: `newlevel` holds the CI runners, a VM and the sessions there; at 40 %
         of 15.8 GB the kernel killed 285 of its processes with 9 GB free (nlch-finances CI)."""
         by_name = {h["name"]: h.get("memory_guard") for h in cli_fleet.DISK_GUARD_ROOT_HOSTS}
-        self.assertEqual((by_name["dev1"], by_name["dev2"]), (True, 60))
+        self.assertEqual((by_name["dev1"], by_name["dev2"]), (True, 75))
         s = g.build_apply_script(memory_guard=60)
         self.assertIn("MemoryMax=60%\n", s)
         self.assertNotIn("MemoryMax=40%", s)
