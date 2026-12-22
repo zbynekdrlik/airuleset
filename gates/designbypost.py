@@ -50,9 +50,13 @@ def _signed_main(body):
     return any(m.group("role").lower() == "main" for m in _DESIGN_BY_RE.finditer(body))
 
 
+_RUNS_RE = re.compile(r"\$\(|`|[<>]\(|<<-?\s*[^\s'\"\\<]")
+
+
 def _only_writes_files(cmd):
-    """The call does nothing but write heredocs to files, so it posts nothing, whatever they name."""
-    return all(re.match(r"(?:cat|tee|cd|mkdir)\b", seg.strip()) and "$(" not in seg and "`" not in seg
+    """The call does nothing but write heredocs to files, so it posts nothing, whatever they name.
+    An unquoted delimiter lets the shell run `$(...)` in the text, and `>(...)` is a program."""
+    return all(re.match(r"(?:cat|tee|cd|mkdir)\b", seg.strip()) and not _RUNS_RE.search(seg)
                for seg in split_top_level(_capture_heredocs(cmd)[2]) if seg.strip())
 
 

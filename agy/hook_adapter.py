@@ -7,7 +7,8 @@ answers each event, so two answers never compete; it also hands over the peer in
 
 - PreToolUse: exit 2 or a deny decision of any script refuses the tool call. So does a
   script that is missing (a renamed guard must not switch itself off) and any error in
-  this program: agy lets the call go on when a hook gives no answer.
+  this program: agy lets the call go on when a hook gives no answer. At Stop a missing
+  script is only told, because nothing would end the refusals.
 - A script that crashes or runs too long lets the action go on, as in Claude Code, and
   the model reads about it before its next step.
 - agy takes a script's added context only before a model call, so it waits in a file
@@ -28,10 +29,14 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "agy"))
 
-import cli_agy  # noqa: E402
+try:
+    import cli_agy
+except Exception as e:  # noqa: BLE001 -- main() still has to answer
+    cli_agy = None
+    BROKEN = e
 
 STATE = Path(os.environ.get("AIRULESET_AGY_STATE") or Path.home() / ".gemini/state/airuleset")
-TAIL = 1024 * 1024
+TAIL = 8 * 1024 * 1024
 LOG_MAX = 512_000
 
 
@@ -54,8 +59,12 @@ def state_file(kind, sid):
 
 
 def add_note(sid, text):
-    with state_file("notes", sid).open("a", encoding="utf-8") as f:
-        f.write(json.dumps(text, ensure_ascii=False) + "\n")
+    """Best effort, like the log: a full disk must not refuse every call."""
+    try:
+        with state_file("notes", sid).open("a", encoding="utf-8") as f:
+            f.write(json.dumps(text, ensure_ascii=False) + "\n")
+    except OSError as e:
+        log("note-lost", repr(e))
 
 
 def take_notes(sid):
@@ -65,23 +74,47 @@ def take_notes(sid):
         path.replace(taken)
     except FileNotFoundError:             # airuleset:script-ok nothing was noted
         return []
-    out = [json.loads(ln) for ln in taken.read_text(encoding="utf-8").splitlines()]
+    out = []
+    for line in taken.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            log("note-cut", line[:80])
     taken.unlink()
     return out
 
 
+def decoded(value, empty):
+    """A part of a tool call that agy may send as JSON text; `empty` for nothing."""
+    value = json.loads(value) if isinstance(value, str) and value.strip() else value or empty
+    if not isinstance(value, type(empty)):
+        raise ValueError("a tool call has %s where %s belongs" % (type(value).__name__, type(empty).__name__))
+    return value
+
+
 def calls(call):
     """[(Claude's tool, its input)] of one agy tool call; an edit with several parts gives one each."""
-    name, args = call.get("name") or "", call.get("args") or {}
+    name, args = call.get("name") or "", decoded(call.get("args"), {})
     if name == "call_mcp_tool":
         server = {"peer": "plugin_peer_peer"}.get(args.get("ServerName"), args.get("ServerName"))
-        return [("mcp__%s__%s" % (server, args.get("ToolName")), dict(args.get("Arguments") or {}))]
+        return [("mcp__%s__%s" % (server, args.get("ToolName")), decoded(args.get("Arguments"), {}))]
     if name not in cli_agy.TOOLS:
         return [(name, dict(args))]
     tool, names = cli_agy.TOOLS[name]
-    parts = args.get("Edits") or args.get("ReplacementChunks") or [{}]
+    parts = decoded(args.get("Edits"), []) or decoded(args.get("ReplacementChunks"), []) or [{}]
     return [(tool, {k: next((src[n] for n in theirs for src in (part, args) if src.get(n) is not None), "")
                     for k, theirs in names.items()}) for part in parts]
+
+
+def past_calls(row):
+    """The tool calls of a transcript row; an odd one is left out, so the row still counts."""
+    out = []
+    for call in row.get("tool_calls") or []:
+        try:
+            out += calls(call)
+        except Exception as e:  # noqa: BLE001 -- the call is long over, only the checks of the turn read it
+            log("odd-call", repr(e))
+    return out
 
 
 def claude_rows(path):
@@ -108,7 +141,7 @@ def claude_rows(path):
         elif row.get("source") == "MODEL" and row.get("type") == "PLANNER_RESPONSE":
             blocks = [{"type": "text", "text": text}] if text else []
             blocks += [{"type": "tool_use", "name": tool, "input": given}
-                       for call in row.get("tool_calls") or [] for tool, given in calls(call)]
+                       for tool, given in past_calls(row)]
             out.append({"type": "assistant", "timestamp": row.get("created_at"),
                         "message": {"role": "assistant", "content": blocks}})
     return out
@@ -160,8 +193,8 @@ def run(name, seconds, payload, project):
     """(refusal, added context, trouble) of one script, each a text or None."""
     script = REPO / "hooks" / (name + ".sh")
     if not script.is_file():
-        return "The airuleset check %s is missing in %s. Tell the owner; do not work around it." % (
-            name, script.parent), None, None
+        gone = "The airuleset check %s is missing in %s. Tell the owner; do not work around it." % (name, script.parent)
+        return (None, None, gone) if payload["hook_event_name"] == "Stop" else (gone, None, None)
     cwd = payload["cwd"] if os.path.isdir(payload["cwd"]) else str(Path.home())
     try:
         p = subprocess.run(["bash", str(script)], input=json.dumps(payload), capture_output=True, cwd=cwd,
@@ -202,9 +235,7 @@ def checks(event, agy):
         for kind, text in (("refused", refusal), ("trouble", trouble)):
             if text:
                 log(kind, event, name, text.splitlines()[0][:160])
-    if refusals and event == "PreToolUse":
-        return refusals                   # nothing ran; the notes come with the next try
-    for _refusal, context, trouble in results:
+    for _refusal, context, trouble in results:    # also of a refused call: a rule is handed over once
         for text in (context, trouble):
             if text:
                 add_note(sid, text)
@@ -236,6 +267,7 @@ def answer(event, agy):
         if agy.get("terminationReason") != "NO_TOOL_CALL" or is_subagent(agy):
             return {"decision": "stop"}   # an error, or the owner stopped it
         go_on = checks(event, agy) or peer_messages(agy)
+        state_file("turn", agy.get("conversationId")).unlink(missing_ok=True)
         return {"decision": "continue", "reason": "\n\n".join(go_on)} if go_on else {"decision": "stop"}
     texts = []
     if event == "SessionStart" or not (agy.get("invocationNum") or is_subagent(agy)):
@@ -249,6 +281,8 @@ def answer(event, agy):
 def main():
     event = sys.argv[1]
     try:
+        if cli_agy is None:
+            raise BROKEN
         agy = json.loads(sys.stdin.read())
         if not isinstance(agy, dict):
             raise ValueError("payload is no object")

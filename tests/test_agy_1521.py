@@ -178,16 +178,57 @@ class Adapter(unittest.TestCase):
         adapter = self.copy(one="printf '\\xff'\n", two="echo no >&2; exit 2\n")
         self.assertEqual(self.tool("run_command", adapter, CommandLine="ls")["reason"], "no")
 
+    def test_a_rule_of_a_refused_call_is_not_lost(self):
+        """The scripts hand a rule over once per session, so the corrected call would come without it."""
+        adapter = self.copy(one="""echo '{"hookSpecificOutput": {"additionalContext": "read this"}}'\n""",
+                            two="echo no >&2; exit 2\n")
+        self.assertEqual(self.tool("run_command", adapter, CommandLine="ls")["decision"], "deny")
+        self.assertIn("read this", json.dumps(self.call("PreInvocation", adapter, invocationNum=1)))
+
+    def test_trouble_of_the_adapter_locks_nobody_out(self):
+        adapter = self.copy(one="echo bad >&2; exit 1\n", two="exit 0\n")
+        wall = self.dir / "file"
+        wall.write_text("")
+        call = json.dumps({"toolCall": {"name": "run_command", "args": {"CommandLine": "ls"}}})
+        self.assertEqual(self.raw("PreToolUse", call, adapter, state=wall / "s"), {"decision": "allow"})
+        (self.dir / "s").mkdir()
+        (self.dir / "s/notes-c1.jsonl").write_text('"first"\n"cut of')
+        self.assertIn("first", json.dumps(self.call("PreInvocation", adapter, invocationNum=1)))
+
+    def test_a_checkout_that_cannot_be_imported_refuses(self):
+        adapter = self.copy(one="exit 0\n", two="exit 0\n")
+        (adapter.parent.parent / "cli_agy.py").write_text("raise RuntimeError('broken')\n")
+        self.assertIn("broken", self.tool("run_command", adapter, CommandLine="ls")["reason"])
+        self.assertEqual(self.call("Stop", adapter, terminationReason="NO_TOOL_CALL"), {"decision": "stop"})
+
+    def test_a_script_missing_at_stop_is_told_and_ends(self):
+        adapter = self.copy()
+        (adapter.parent.parent / "settings/hooks.json").write_text(json.dumps(
+            {"Stop": [{"hooks": [{"command": "bash ~/x/hooks/three.sh", "timeout": 5}]}]}))
+        self.assertEqual(self.call("Stop", adapter, terminationReason="NO_TOOL_CALL"), {"decision": "stop"})
+        self.assertIn("three is missing", json.dumps(self.call("PreInvocation", adapter, invocationNum=1)))
+
+    def test_parts_sent_as_text_are_read(self):
+        bad = {"Target": "x", "Replacement": "try:\n    f()\nexcept Exception:\n    pass"}
+        self.assertIn("except", self.tool("edit_file", Path="/srv/project/a.py", Edits=json.dumps([bad]))["reason"])
+        self.assertEqual(self.tool("call_mcp_tool", ServerName="x", ToolName="y", Arguments='{"a": 1}')["decision"], "allow")
+
+    def test_an_odd_row_does_not_switch_the_stop_checks_off(self):
+        odd = {"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "",
+               "tool_calls": [{"name": "run_command", "args": "x"}, "y", {"name": "edit_file", "args": {"Edits": "x"}}]}
+        self.assertEqual(self.stop("Mám to teraz nasadiť?", before=[odd])["decision"], "continue")
+        self.assertEqual([f.name for f in (self.dir / "s").glob("turn-*")], [])
+
     def test_a_failed_machine_call_reaches_the_owner(self):
         call = {"name": "call_mcp_tool", "args": {"ServerName": "fleet", "ToolName": "Call", "Arguments": {"machine": "a"}}}
         self.assertEqual(self.call("PostToolUse", toolCall=call, error="ConnectError"), {})
         self.assertIn("MCP access to fleet:a FAILED", json.dumps(self.call("PreInvocation", invocationNum=1)))
         self.assertIn("fleet:a", self.stop("Hotovo.\n\n✅ DONE: hotovo")["reason"])
 
-    def stop(self, *replies, prompt="ahoj, oprav to prosím", **agy):
+    def stop(self, *replies, prompt="ahoj, oprav to prosím", before=(), **agy):
         t = self.dir / "transcript.jsonl"
         rows = [{"source": "USER_EXPLICIT", "type": "USER_INPUT", "content": prompt, "created_at": "2026-12-22T17:00:00Z"}]
-        rows += [{"source": "MODEL", "type": "PLANNER_RESPONSE", "content": r} for r in replies]
+        rows += [*before, *({"source": "MODEL", "type": "PLANNER_RESPONSE", "content": r} for r in replies)]
         t.write_text("".join(json.dumps(r) + "\n" for r in rows))
         return self.call("Stop", transcriptPath=str(t), **{"terminationReason": "NO_TOOL_CALL", "fullyIdle": True, **agy})
 

@@ -236,18 +236,12 @@ fi
 # this whole pipeline exists to kill (camera-box chat wall, 2026-07-05).
 # LASTQ holds the delivered question's dedup key (same derivation as the
 # pending hook's strip_md + codepoint cap).
-# The notifier runs beside this hook at the same Stop and may have stored this very
-# message already: only a question stored before the message was written is an old one.
+# A question the owner wrote after is no repeat, also when it was stored late (gates.askedagain).
 LASTQF="/tmp/claude-discord-lastq-${SID}"
 LASTQ_OLD=0
-if [ -f "$LASTQF" ]; then
-    LASTQ_OLD=1
-    _TP=$(echo "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null || echo "")
-    if [ -n "$_TP" ] && [ -f "$_TP" ]; then
-        _SAID=$({ tail -c 1000000 "$_TP" | grep '"type":"assistant"' | tail -n 1 | jq -r '.timestamp // empty'; } 2>/dev/null || true)
-        _SAID=$(date -d "${_SAID:-x}" +%s 2>/dev/null || echo "")
-        if [ -n "$_SAID" ] && [ "$(stat -c %Y "$LASTQF" 2>/dev/null || echo 0)" -ge "$_SAID" ]; then LASTQ_OLD=0; fi
-    fi
+if [ -n "$MARKER_RAW" ] && [ -f "$LASTQF" ]; then
+    env PYTHONPATH="$(dirname "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")${PYTHONPATH:+:$PYTHONPATH}" \
+        python3 -P -m gates.askedagain "$LASTQF" <<<"$INPUT" 2>/dev/null || LASTQ_OLD=1
 fi
 if [ -n "$MARKER_RAW" ]; then
     if [ "$LASTQ_OLD" = 1 ]; then

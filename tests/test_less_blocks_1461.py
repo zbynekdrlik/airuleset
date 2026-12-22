@@ -57,28 +57,42 @@ class Question(unittest.TestCase):
         for h in (self.HOOK, "notify-discord-pending.sh"):
             self.assertIn("sed -E 's/`[^`]*`//g' <<<\"$MSG\"", (ROOT / "hooks" / h).read_text(), h)
 
-    def repeat(self, stored_s):
-        """The same question again; the stored one was written `stored_s` seconds after this message."""
+    def repeat(self, *rows, stored):
+        """The same question again; `rows` = (type, second, text), the first one asked it, stored at `stored`."""
         with tempfile.TemporaryDirectory() as d:
             t = Path(d) / "t.jsonl"
-            t.write_text(json.dumps({"type": "assistant", "timestamp": "2026-12-22T17:12:00.000Z"},
-                                    separators=(",", ":")) + "\n")
-            said = datetime(2026, 12, 22, 17, 12, tzinfo=timezone.utc).timestamp()
+            t.write_text("".join(json.dumps({
+                "type": kind, "timestamp": "2026-12-22T17:12:%02d.000Z" % second,
+                "message": {"role": kind, "content": [{"type": "text", "text": text}]}}) + "\n"
+                for kind, second, text in rows))
+            at = datetime(2026, 12, 22, 17, 12, tzinfo=timezone.utc).timestamp() + stored
 
             def store(sid):
                 f = Path("/tmp/claude-discord-lastq-" + sid)
                 f.write_text("mám to teraz spraviť aj pre druhý projekt?")
-                os.utime(f, (said + stored_s,) * 2)
+                os.utime(f, (at, at))
             msg = question("Hra má nový level.").replace(
                 "❓ NEEDS YOU: mám to spraviť?", "❓ ASKED: mám to teraz spraviť aj pre druhý projekt?\n\n⏳ WORKING: x")
             return stop_hook(self.HOOK, msg, store, transcript_path=str(t))
 
-    def test_a_question_the_notifier_stored_a_moment_ago_is_not_a_repeat(self):
-        """22.12.2026: "U 6?" from the owner, and the answer was refused as a repeat: both hooks run at once."""
-        self.assertEqual(self.repeat(1), "")
+    ASKED = ("assistant", 1, "❓ ASKED: mám to teraz spraviť aj pre druhý projekt?")
 
-    def test_a_question_from_an_earlier_message_is_one(self):
-        self.assertIn("NEOPAKUJ", self.repeat(-60))
+    def test_a_question_the_owner_wrote_after_is_no_repeat(self):
+        """22.12.2026: "U 6?" came before the question was stored, and the answer was refused as a repeat."""
+        owner, now = ("user", 3, "U 6?"), ("assistant", 28, "tu je otázka")
+        for rows, stored in (([owner, now], 4), ([owner, now], 2), ([owner], 4),
+                             ([owner, now, ("user", 29, "<task-notification>x</task-notification>")], 4)):
+            self.assertEqual(self.repeat(self.ASKED, *rows, stored=stored), "", (rows, stored))
+
+    def test_a_question_nobody_answered_is_a_repeat(self):
+        wake = ("user", 20, "<task-notification>x</task-notification>")
+        big = ("user", 10, "<task-notification>%s</task-notification>" % ("x" * 1_200_000))
+        for rows in ([], [wake], [wake, ("assistant", 28, "tu je otázka")], [big]):
+            self.assertIn("NEOPAKUJ", self.repeat(("user", 0, "sprav to"), self.ASKED, *rows, stored=4), rows[:1])
+
+    def test_a_transcript_that_cannot_be_read_leaves_the_check_on(self):
+        self.assertIn("NEOPAKUJ", self.repeat(stored=4))
+        self.assertIn("NEOPAKUJ", self.repeat(("assistant", 1, "a"), stored=4))
 
     def test_a_briefing_a_few_letters_over_the_limit_passes_a_wall_does_not(self):
         self.assertEqual(stop_hook(self.HOOK, question("Hra má nový level. " * 33)), "")
@@ -102,7 +116,9 @@ class AskPile(unittest.TestCase):
         link = "vlákno „Tabula objednavok“ https://erp.example.sk/odoo/discuss?active_id=discuss.channel_21%d&menu_id=123456"
         for lines in (["- #1%d (faktúry) — %s — pošleme klientovi opravený návrh?" % (n, link % n) for n in (1, 2, 3)],
                       ["- PR #70 (oprava #1%d): nasadiť?" % n for n in (1, 2, 3)],
-                      ["- %s#11: nasadiť?" % r for r in ("presenter", "camera-box", "iemmixer")]):
+                      ["- %s#11: nasadiť?" % r for r in ("presenter", "camera-box", "iemmixer")],
+                      ["- #1%d: schváliš https://x.sk/a?" % n for n in (1, 2, 3)],
+                      ["- #1%d: schváliš https://x.sk/a?b=1&c=2?" % n for n in (1, 2, 3)]):
             self.assertIn("#606", stop_hook(self.HOOK, "\n".join(lines) + "\n\n❓ NEEDS YOU: čo s nimi?"), lines[0])
 
 
@@ -157,7 +173,9 @@ class DesignStamp(unittest.TestCase):
                     "python3 - <<'PY'\nopen('b.md', 'w').write('%s')\nPY\n%sb.md" % (s, post),
                     "cat > p.sh <<'EOF'\n%sb.md\n# %s\nEOF\nchmod +x p.sh && ./p.sh" % (post, s),
                     "cat > \"$D/p.sh\" <<'EOF'\ngh issue comment 5 -b '%s'\nEOF\nbash -e \"$D/p.sh\"" % s,
-                    "cat > p.sh <<'EOF'\ngh issue comment 5 -b '%s'\nEOF\ncat p.sh | bash" % s):
+                    "cat > p.sh <<'EOF'\ngh issue comment 5 -b '%s'\nEOF\ncat p.sh | bash" % s,
+                    "cat > a.md <<EOF\n$(gh issue comment 5 -b '%s')\nEOF" % s,
+                    "cat > >(bash) <<'EOF'\ngh issue comment 5 -b '%s'\nEOF" % s):
             self.assertEqual(designbypost.evaluate(cmd, LANE)[0], "block", cmd)
 
 
