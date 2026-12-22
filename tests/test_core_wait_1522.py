@@ -108,6 +108,16 @@ class Left(_Core):
             self.assertNotIn("=0", text)
 
 
+class WindowRole(_Core):
+    def test_a_gatekeeper_window_counts_its_own_tickets(self):
+        seen = []
+        with mock.patch.object(sw, "window_role", lambda: "infra"), \
+                mock.patch.object(cli_quals_cmd, "cmd_core_quals",
+                                  lambda args: seen.append(args.role) or print("0")):
+            self._run(left=True)
+        self.assertEqual(seen, ["infra"] * 3)
+
+
 class Blockers(unittest.TestCase):
     ROWS = [{"number": 7, "comments": [
         {"createdAt": "2026-12-01T00:00:00Z", "body": "Waiting-on: dstack — dstack#1 — its ticket"},

@@ -10,13 +10,9 @@ tickets-status cache field `[{"number": N, "verdict_ts": <epoch>}, ...]`) and
      `slice-quals --bounces --unhandled` and states a `bounce K` BLOCKS 🏁
      until it prints nothing; the FULL profile does NOT (a bare sub-dev bounce
      is not gk's obligation).
-  (item 2) render_goal_line — the FULL gk-infra window's proof is role-scoped
-     (`core-quals --role infra --count`). The substitution is FULL-only
-     (documented in the Anchors-confirmed comment): applying it to the
-     lock-only reduced+infra defensive variants would breach the design's
-     explicit ≥ 20-headroom invariant, and finding (a) is about the
-     full-authority gk-infra window (core-quals). Non-infra variants are
-     unaffected by the item-2 substitution.
+  (item 2) the gk-infra window proves its OWN slice: since #1522 the proof
+     command `stream-wait --left` reads the window's declared role itself
+     (tests/test_core_wait_1522.py), so the goal text carries no `--role`.
   (item 3) watchdog/bounce_verdict_recheck.py — a new goal-lane rider (the
      faithful #733 queue-arrival sibling on goal_lane_sweep's EXISTING armed
      pane loop, ZERO new pane walk): per armed REDUCED-authority pane it reads
@@ -93,39 +89,6 @@ class TestBounceProofClauseReduced(unittest.TestCase):
         for prof in ("branch-merge", "fork-no-merge"):
             line = gr.render_goal_line(prof, None)
             self.assertNotIn("gatekeeper-owned/user-parked/ops-wait", line)
-
-
-# --------------------------------------------------------------------------- #
-# (b) — the FULL infra proof is role-scoped; the item-2 substitution is isolated
-# --------------------------------------------------------------------------- #
-
-class TestInfraRoleScopedProof(unittest.TestCase):
-    def test_full_infra_proof_names_role_infra(self):
-        line = gr.render_goal_line("full", "infra")
-        self.assertIn("core-quals --role infra --count", line)
-
-    def test_full_non_infra_proof_stays_plain_core_quals(self):
-        line = gr.render_goal_line("full", None)
-        self.assertIn("core-quals --count", line)
-        self.assertNotIn("--role infra --count", line)
-
-    def test_the_item2_substitution_never_leaks_to_a_non_infra_variant(self):
-        for a, role in gr.variant_specs():   # the review variant included
-            if role == "infra":
-                continue
-            line = gr.render_goal_line(a, role)
-            self.assertNotIn("--role infra --count", line,
-                             "%s/%s must not carry the infra substitution"
-                             % (a, role))
-
-    def test_reduced_infra_keeps_plain_slice_quals_count(self):
-        # documented HOW-decision (Anchors-confirmed): item 2 is FULL-only, so
-        # the lock-only reduced+infra defensive variants keep the plain command
-        # and hold the ≥ 20-headroom invariant.
-        for prof in ("branch-merge", "fork-no-merge"):
-            line = gr.render_goal_line(prof, "infra")
-            self.assertIn("slice-quals --count", line)
-            self.assertNotIn("--role infra --count", line)
 
 
 # --------------------------------------------------------------------------- #

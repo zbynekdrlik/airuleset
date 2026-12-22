@@ -57,6 +57,16 @@ class WaitAge(unittest.TestCase):
         self.assertIn("waited 12 days", _reason(*old, *moved))
         self.assertEqual(_reason(*old, *moved[1:]), "")          # moved once
 
+    def test_a_dated_event_ahead_needs_no_daily_push(self):
+        """An on-site day in six days is not moved by asking every day."""
+        def stale(*comments):
+            return cli_quals._stale_ops_wait_flagged(
+                {7: {}}, now=NOW.timestamp(), self_login=ME,
+                ages_fn=lambda n: cli_quals._ages_from_comments(list(comments), ME))
+        self.assertEqual(stale(_wait(4)), {7})
+        self.assertEqual(stale(_wait(4), _comment(4, "Ops-wait-target: service by 2026-12-24")), set())
+        self.assertEqual(stale(_wait(4), _comment(4, "Ops-wait-target: service by 2026-12-21")), {7})
+
     def test_unread_comments_accuse_nobody(self):
         self.assertIsNone(opswait.unbacked_reason(None, NOW.timestamp()))
 

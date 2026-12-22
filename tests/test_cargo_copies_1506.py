@@ -1,7 +1,7 @@
 """#1506 (dev1, 22.12.2026): 467 GB of Cargo targets, most of it copies of the same test programs, one per
 version bump. The cap pass keeps the newest KEEP_COPIES of each program and settings. It counts, because
 a window of days failed: after a weekend one ``cargo check`` made the whole last build "old" (review).
-Beyond the count a copy goes only when nothing read it for three days. The owner: "nemaju odmazavat
+Beyond the count a copy goes only when nothing read it for 36 hours. The owner: "nemaju odmazavat
 pod rukami"."""
 import json
 import os
@@ -85,11 +85,13 @@ class Copies(_Home):
         self.run_target(BIG)
         self.assertEqual(len(self.left(fps)), 10)
 
-    def test_a_copy_read_or_built_in_the_last_three_days_stays(self):
-        """review 2: seven crates tested one by one keep seven live copies of what they share, and
+    def test_a_copy_read_or_built_in_the_last_36_hours_stays(self):
+        """relatime hides a read for a day at most, so 36 h without one proves 12 h of rest (dev1,
+        22.12.2026: at 3 days nothing went while 35 GB of such copies filled the disk).
+        review 2: seven crates tested one by one keep seven live copies of what they share, and
         a return to an old version compiles nothing, so the build time alone says "old"."""
         fps = [copy(self.p, i, (20 - i) * DAY, read_s=u) for i, u in
-               enumerate((DAY, 71 * HOUR, 73 * HOUR, 9 * DAY))]
+               enumerate((DAY, 35 * HOUR, 37 * HOUR, 9 * DAY))]
         fps += [copy(self.p, 10 + i, (60 - i) * HOUR) for i in range(6)]
         self.run_target(BIG)
         self.assertEqual(self.left(fps), [0, 1, 4, 5, 6, 7, 8, 9])

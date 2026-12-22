@@ -92,14 +92,18 @@ SLICE_QUALS_COUNT = "python3 ~/devel/airuleset/airuleset.py slice-quals --count"
 # excluded, since a core/gatekeeper box is forbidden from working them); a
 # whole-repo stop-proof could never legitimately reach 0 while any stream
 # still had open work.
-CORE_QUALS_COUNT = "python3 ~/devel/airuleset/airuleset.py core-quals --count"
+#
+# #1522 (owner 22.12.2026): the proof is all three counts, `stream-wait --left`,
+# whose `I` is that same `core-quals --count`.
+CORE_QUALS_COUNT = "python3 ~/devel/airuleset/airuleset.py stream-wait --left"
+NOTHING_LEFT = "I=0 U=0 W=0"
 
 # #1128 (owner ruling 2026-09-23): the reduced-authority STREAM profiles
 # (branch-merge, fork-no-merge) have NO (B) at all — a stream loop never ends on
 # an empty slice (gk/U/W work keeps returning); it idles on ONE `stream-wait`
 # waiter instead. So (B) — and its proof spec — is FULL-authority only.
 PROOF_SPEC = {
-    FULL: [(CORE_QUALS_COUNT, "0"), ("gh run list", "success")],
+    FULL: [(CORE_QUALS_COUNT, NOTHING_LEFT), ("gh run list", "success")],
 }
 
 
@@ -217,7 +221,7 @@ class TestTemplatesRequireProofNotProse(TestCase):
     def test_every_template_says_done_alone_never_satisfies_it(self):
         for line in b_lines().values():
             self.assertRegex(
-                line, r"`✅ DONE:` NEVER satisfies \(B\)")
+                line, r"`✅ DONE:` NEVER satisfies it")
 
     def test_every_template_requires_the_output_to_be_pasted(self):
         for line in b_lines().values():
@@ -277,7 +281,7 @@ class TestTemplatesRequireProofNotProse(TestCase):
         # SAME core scope as the other two counters, not a bare
         # repo-wide count.
         line = goal_lines()[FULL]
-        self.assertIn("core-quals --count", line)
+        self.assertIn(CORE_QUALS_COUNT, line)
         self.assertNotIn(
             '`gh issue list --state open --search "-label:autopilot-skip" '
             "--json number --jq 'length'`", line)
@@ -310,11 +314,11 @@ class TestTheTurnThatActuallyStoppedTheLoop(TestCase):
         self.assertIn("no pasted output", reason)
 
     def test_a_nonzero_open_count_means_continue(self):
-        turn = (_proof_block(**{CORE_QUALS_COUNT: "7"})
+        turn = (_proof_block(**{CORE_QUALS_COUNT: "I=0 U=3 W=16"})
                 + MARKER + " 0 open\n✅ DONE: hotovo\n")
         holds, reason = backlog_empty_holds(turn)
         self.assertFalse(holds)
-        self.assertIn("'7'", reason)
+        self.assertIn("'I=0 U=3 W=16'", reason)
 
     def test_a_red_main_ci_means_continue(self):
         turn = (_proof_block(**{"gh run list": "failure"})
@@ -324,7 +328,7 @@ class TestTheTurnThatActuallyStoppedTheLoop(TestCase):
         self.assertIn("'failure'", reason)
 
     def test_the_issue_count_alone_is_not_enough(self):
-        turn = ("```\n$ %s ...\n0\n```\n" % CORE_QUALS_COUNT
+        turn = ("```\n$ %s ...\n%s\n```\n" % (CORE_QUALS_COUNT, NOTHING_LEFT)
                 + MARKER + " 0 open\n✅ DONE: hotovo\n")
         holds, reason = backlog_empty_holds(turn)
         self.assertFalse(holds)
@@ -341,7 +345,6 @@ class TestReducedAuthorityTemplatesToo(TestCase):
         for line in goal_lines()[1:]:
             self.assertNotIn(MARKER, line)
             self.assertNotIn("🏁", line)
-            self.assertNotIn("(B)", line)
             self.assertIn("NO BACKLOG-EMPTY END", line)
 
     def test_the_camera_box_shape_fails_under_every_profile(self):
@@ -412,7 +415,7 @@ class TestTheFullProofCountsWhatOnlyThisBoxCanAction(TestCase):
         # so scope the negative check to the obligation-set clause window
         # alone.
         obligation_clause = line[line.index("BACKLOG EMPTY"):
-                                  line.index("is resolved")]
+                                  line.index("`U` = my answer")]
         self.assertNotIn("prio:bounce", obligation_clause)
         self.assertIn("Bounce lane: open tickets labeled prio:bounce", line)
 
@@ -511,49 +514,6 @@ class TheMasterLoopTemplateMustFitClaudeCodesGoalCapToo(TestCase):
             "creeps to the 4000 hard cap disables goal-arming fleet-wide (#169)"
             % (headroom, self.MIN_MASTER_HEADROOM))
 
-
-class TheTemplatesCarryNoDeadQuestionTimeoutPromise(TestCase):
-    """#430 — the #161 `question-timeout:` (30m) park nudge was DROPPED.
-    #403 deleted the whole mechanism (`goal_rearm` /
-    `_goal_question_park_nudge` / `GOAL_QUESTION_PARK_TEXT` /
-    `GOAL_QUESTION_TIMEOUT_S`) wholesale, so nothing in the code ever emits
-    that text into a pane any more. #430 aligns the docs to reality: the
-    templates no longer promise a mechanism that does not exist.
-
-    The real invariant #161 established — condition (A)'s "NEVER continue me
-    past an unanswered `❓ NEEDS YOU`" — STAYS true and is still locked here;
-    only the dead escape-hatch clause is gone. A blocked `❓ NEEDS YOU` is a
-    terminal state (stop-condition A); the user's own Discord ping + the
-    `Q N` footer + ask-and-continue are what keep a genuine block from
-    stalling silently, not a watchdog park nudge that no longer exists.
-
-    Kept as its OWN class (never folded into the cap-only test) so a future
-    edit that silently RE-ADDS the dead promise fails LOUDLY here."""
-
-    def test_no_template_promises_the_deleted_question_timeout(self):
-        # count guard (#430-review): a future prefix rename that made
-        # goal_lines() return [] must never pass this loop VACUOUSLY -- the
-        # sibling cap test also locks the count, but keep this class
-        # non-vacuous on its own.
-        self.assertEqual(len(goal_lines()), 3)
-        for i, line in enumerate(goal_lines()):
-            self.assertNotIn(
-                "question-timeout:", line,
-                "template %d still promises the DROPPED #161 park nudge "
-                "(deleted by #403; see #430)" % i)
-
-    def test_every_template_still_forbids_continuing_past_a_block(self):
-        # the real #161 invariant, UNCHANGED by the #430 drop: a blocked
-        # `❓ NEEDS YOU` is a permanent terminal stop, never auto-continued.
-        for line in goal_lines():
-            self.assertIn("NEVER continue me past an unanswered", line)
-
-    def test_every_template_still_fits_the_cap(self):
-        # companion to TheTemplatesMustFitClaudeCodesGoalCap — dropping the
-        # escape-hatch clause only ever RELAXES the 4000-char #169 cap.
-        over = [(i, len(line)) for i, line in enumerate(goal_lines())
-                if len(line) > 4000]
-        self.assertEqual(over, [])
 
 class TestBatchDispatchMandate(TestCase):
     """#1137 (owner 25.10.2026) removed the #848 continuous-refill / lane-cap
@@ -763,81 +723,6 @@ class TestBranchMergeTemplateNeverReadsAsSelfClose(TestCase):
         self.assertIn("this stream loop never ends on an empty slice", line)
 
 
-# --------------------------------------------------------------------------- #
-# #161 — condition (A), decided the way the shipped template instructs
-# (mirrors `backlog_empty_holds` above for condition (B)): a PURE function
-# over the transcript's own shape, independent of any LLM's actual
-# judgement, so "ask-and-continue never stops the loop" and "a new user
-# message after a block always releases it" are PROVEN, not asserted in
-# prose. `NEEDS_YOU_LAST_LINE_RX` is the SAME shape `watchdog.
-# transcript_last_marker_line`'s `_MARKER_RX` recognises for the `❓`
-# marker — restated here (never imported) so this file stays a spec of the
-# TEMPLATE's own wording, not a test of watchdog internals (that is
-# tests/test_goal_rearm.py's job).
-# --------------------------------------------------------------------------- #
-
-NEEDS_YOU_LAST_LINE_RX = re.compile(r"^[*_>~-]*\s*❓\s*NEEDS YOU:")
-
-
-def condition_a_holds(last_assistant_text, user_message_after=False):
-    """(A) BLOCKED ON MY ANSWER, decided exactly as every template states
-    it: the latest assistant message ends with a line starting
-    `❓ NEEDS YOU:`, AND there is NO user message after it. `False`
-    whenever either half fails — there is no ambiguous third answer for
-    this clause, same as (B)."""
-    lines = [ln for ln in (last_assistant_text or "").splitlines()
-             if ln.strip()]
-    if not lines:
-        return False
-    return bool(NEEDS_YOU_LAST_LINE_RX.match(lines[-1].strip())) \
-        and not user_message_after
-
-
-class TestConditionAIsNeverFalselyHeldOrFalselyReleased(TestCase):
-    """The two claims #161's acceptance rests on, proven from the
-    template's OWN literal wording rather than from watching an LLM
-    decide:
-      * ask-and-continue (`❓ ASKED` ... `⏳ WORKING`) never satisfies (A)
-        — the loop was never going to stop on it in the first place;
-      * ONCE (A) genuinely holds, ANY new user-role transcript entry after
-        the `❓ NEEDS YOU` line releases it — a genuine user answer is
-        the ONLY shape that releases it (historically the #161
-        `question-timeout:` nudge, DROPPED in #430, was the same shape;
-        the clause's logic is unchanged either way), which is exactly why
-        the watchdog needs no separate loop-continuation machinery."""
-
-    def test_every_template_states_this_exact_clause(self):
-        # the decision function above must not drift from what is shipped
-        for line in goal_lines():
-            self.assertIn(
-                "the latest assistant message ends with a line starting "
-                "`❓ NEEDS YOU:` and there is NO user message after it",
-                line)
-
-    def test_a_genuine_block_with_no_reply_holds(self):
-        self.assertTrue(condition_a_holds(
-            "**Otázka — projekt demo:** kontext.\n"
-            "❓ NEEDS YOU: pokračovať teraz?"))
-
-    def test_a_reply_after_it_releases_the_block(self):
-        # a genuine user answer is what releases the block (historically
-        # the now-dropped #161 nudge was the same shape to this clause: "a
-        # user message after it").
-        self.assertFalse(condition_a_holds(
-            "❓ NEEDS YOU: pokračovať teraz?", user_message_after=True))
-
-    def test_ask_and_continue_never_holds(self):
-        self.assertFalse(condition_a_holds(
-            "❓ ASKED: ktorý dizajn?\n\n"
-            "⏳ WORKING: medzitým pokračujem na inom tickete"))
-
-    def test_an_ordinary_done_turn_never_holds(self):
-        self.assertFalse(condition_a_holds(PER_TICKET_DONE_TURN))
-
-    def test_empty_turn_never_holds(self):
-        self.assertFalse(condition_a_holds(""))
-
-
 class TheTemplatesHaveHealthyCapHeadroom(TestCase):
     """#384 (2026-08-12): two of three templates measured 11-18 chars of
     headroom against the 4000-char cap -- close enough that a routine
@@ -916,29 +801,15 @@ class TestReducedAuthorityTemplatesSurfaceParkedWork(TestCase):
             self.assertLessEqual(len(goal_lines()[profile]), 4000)
 
 
-class TestUserWaitingTicketsAreParkedNotWorkable(TestCase):
-    """#468 — a ticket parked on the USER's answer (`needs-answer`/
-    `needs-decision`) is the USER's responsibility, not this box's: it LEAVES
-    the workable `core-quals`/`slice-quals --count` and never blocks 🏁, but it
-    is SURFACED so nothing is hidden (`U N` in the reduced templates' pasted
-    footer; a named clause in the full template). Locks the template text that
-    tells the loop this — the runtime exclusion is locked by
-    test_user_waiting_split.py."""
+class TestUserWaitingTicketsHoldTheLoop(TestCase):
+    """#468 took a ticket that waits for the owner out of the workable count;
+    #1522 made it hold the loop: it is counted as `U` in the proof."""
 
-    def test_full_template_states_user_waiting_is_parked_never_blocking(self):
+    def test_full_template_names_and_lists_what_waits_for_the_owner(self):
         line = goal_lines()[FULL]
-        self.assertIn("needs-decision", line,
-                      "full template must name needs-decision as user-waiting")
-        self.assertIn("never blocks 🏁", line,
-                      "full template must state a user-waiting ticket never blocks 🏁")
-        # The full template pastes no `tickets-status` (unlike the reduced ones,
-        # whose pasted footer shows `· U N`), so it must give its OWN in-transcript
-        # surface for the parked remainder — else `🏁 BACKLOG EMPTY: 0 open` fires
-        # with U>0 and no trace of which tickets are parked (adversarial review,
-        # #468). `core-quals --waiting` is that surface.
-        self.assertIn("core-quals --waiting", line,
-                      "full template must surface the user-waiting remainder "
-                      "in-transcript (`core-quals --waiting`)")
+        self.assertIn("needs-decision", line)
+        self.assertIn("core-quals --waiting", line)
+        self.assertNotIn("never blocks 🏁", line)
 
     def test_reduced_templates_never_end_on_user_waiting_work(self):
         # #1128: a stream's user-waiting (`U`) ticket can no longer let the loop

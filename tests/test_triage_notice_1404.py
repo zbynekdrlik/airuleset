@@ -131,7 +131,7 @@ class _Job(unittest.TestCase):
 
 
 class Job(_Job):
-    def test_tells_once_then_holds_three_days(self):
+    def test_tells_once_a_day(self):            # owner 22.12.2026, was every 3 days
         state = {}
         logs = self._run(state)
         self.assertEqual(len(self.sent), 1, logs)
@@ -139,9 +139,9 @@ class Job(_Job):
         self.assertIn("#127", self.sent[0][1])
         self.assertEqual(self.marks, [("sid-%1", "w-triage")])
         self.assertEqual(state[tn.STATE_KEY]["/d/dasio"], {"at": NOW})
-        self._run(state, now=NOW + 3 * DAY - 60)
-        self.assertEqual(len(self.reads), 1)            # no second read inside 3 days
-        self._run(state, now=NOW + 3 * DAY + 60)
+        self._run(state, now=NOW + DAY - 60)
+        self.assertEqual(len(self.reads), 1)
+        self._run(state, now=NOW + DAY + 60)
         self.assertEqual(len(self.reads), 2)
 
     def test_kind_off_reads_nothing(self):
@@ -419,6 +419,20 @@ class Fetch(unittest.TestCase):
 
 class ProductionWiring(unittest.TestCase):
     def test_run_job_threads_the_real_gates(self):
+        logs, seen = self._run_job(armed=False, kinds=None)
+        self.assertEqual(seen.get("kind"), "w-triage", logs)
+        self.assertIn("#127", seen.get("text", ""), logs)
+        self.assertEqual(seen.get("mark"), ("s1", "w-triage"))
+
+    def test_an_armed_pane_is_told_where_job_20_never_checks_w(self):
+        """#1522: on the project accounts `partition-audit` is off, so nobody looked at W
+        while autopilot ran."""
+        logs, seen = self._run_job(armed=True, kinds=cli_fleet.NUDGE_PROFILES["workstation"])
+        self.assertIn("text", seen, logs)
+        logs, seen = self._run_job(armed=True, kinds=cli_fleet.NUDGE_PROFILES["gk"])
+        self.assertNotIn("text", seen, logs)
+
+    def _run_job(self, armed, kinds):
         from unittest import mock
         from watchdog import idle_pane
         seen = {}
@@ -441,16 +455,14 @@ class ProductionWiring(unittest.TestCase):
         with mock.patch.object(idle_pane, "production_deps", deps), \
                 mock.patch.object(tn, "cache_of", lambda cwd, **kw: ("/d/dasio", I_NUMS, {10})), \
                 mock.patch.object(tn, "fetch_rows", lambda root, w, i, **kw: ROWS), \
-                mock.patch.object(tn, "_armed", lambda state, pdir, cwd: False), \
-                mock.patch("watchdog.nudges_enabled", lambda kind: True), \
+                mock.patch.object(tn, "_armed", lambda state, pdir, cwd: armed), \
+                mock.patch("watchdog.nudges_enabled", lambda kind: kinds is None or kind in kinds), \
                 mock.patch("watchdog.nudge_gate.pre_send_hold", lambda *a, **k: None), \
                 mock.patch("cli_quals._stream_self_login", lambda: ME), \
                 mock.patch("watchdog.thrash.held", lambda t: False):
             logs = tn.run_job(NOW, {}, [("%1", "/d/dasio")], run=None, sleep_fn=None,
                               projects_dir="/p")
-        self.assertEqual(seen.get("kind"), "w-triage", logs)
-        self.assertIn("#127", seen.get("text", ""), logs)
-        self.assertEqual(seen.get("mark"), ("s1", "w-triage"))
+        return logs, seen
 
 
 class Wiring(unittest.TestCase):

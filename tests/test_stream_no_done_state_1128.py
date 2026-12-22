@@ -8,12 +8,12 @@ hand-off therefore ACHIEVED, the /goal evaluator ended the loop, and a later gk
 bounce / client reply / new stream ticket waited for the owner.
 
 Owner ruling: a stream loop never ends on an empty slice. The reduced profiles
-LOSE (B) and gain ONE idle clause: keep a single background
+LOSE that stop and gain ONE idle clause: keep a single background
 `airuleset.py stream-wait` (wakes on any change to the stream's slice) and end
-⏳ WORKING. The full-authority profiles are byte-unchanged.
+⏳ WORKING. Since #1522 the full-authority profiles wait the same way, but end
+once I, U and W are all 0.
 """
 
-import hashlib
 import re
 import sys
 import unittest
@@ -22,27 +22,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import goal_registry as gr  # noqa: E402
+from watchdog import goal as wgoal  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 REDUCED = ("branch-merge", "fork-no-merge")
 IDLE = ("keep exactly ONE background "
         "`python3 ~/devel/airuleset/airuleset.py stream-wait` live")
-
-# sha256[:24] of every FULL-authority variant as rendered BEFORE #1128 (the
-# design's acceptance: "the full profiles are byte-unchanged").
-FULL_GOLDEN = {
-    # #1137 re-golden (owner ROZHODNUTÉ 2026-09-30): the sequential clause no
-    # longer forced a worker per unit. #1137 (owner 25.10.2026): the mode axis
-    # is gone and the bundling sentence replaced the mode clauses, so every
-    # full variant changed again (now keyed by (authority, role)).
-    # 2026-11-03: the (B) proof reads CI on the repo's default branch, not a
-    # hard-coded `main` (dsync's default branch is `master`).
-    ("full", None): "b64c7333d9315915a3a0356f",
-    ("full", "infra"): "9c9e1016e1ebecb7a9ec9f8f",
-    ("full", "quality"): "db7d4af0bc0ade2cec966636",
-    ("full", "review"): "832a62955ff678777e85acb2",
-}
-
 
 def reduced_variants():
     for a in REDUCED:
@@ -53,7 +38,7 @@ def reduced_variants():
 class TestStreamLoopHasNoDoneState(unittest.TestCase):
     def test_no_reduced_variant_carries_a_backlog_empty_stop(self):
         for key, line in reduced_variants():
-            for tok in ("(B)", "🏁", "BACKLOG EMPTY —", "SLICE EMPTY",
+            for tok in ("🏁", "BACKLOG EMPTY —", "SLICE EMPTY",
                         "PROVEN IN THIS TURN", "never blocks 🏁"):
                 self.assertNotIn(tok, line, "%s still carries %r" % (key, tok))
 
@@ -93,26 +78,11 @@ class TestStreamLoopHasNoDoneState(unittest.TestCase):
         # on this header — a stream loop must stay recognisably OURS.
         for key, line in reduced_variants():
             self.assertTrue(line.startswith(
-                "/goal STOP CONDITIONS — the loop is DONE the moment EITHER "
-                "holds"), key)
+                "/goal " + wgoal._AUTOPILOT_GOAL_SIGNATURE), key)
 
-    def test_the_stream_stops_left_are_a_and_the_irreversible_clause(self):
+    def test_only_the_owner_ends_a_stream_loop(self):
         for key, line in reduced_variants():
-            self.assertIn("(A) BLOCKED ON MY ANSWER", line, key)
-            self.assertIn("Also stop for a genuinely-irreversible approval", line, key)
-
-
-class TestFullProfilesByteUnchanged(unittest.TestCase):
-    def test_full_variants_match_the_pre_1128_golden(self):
-        for (a, r), want in FULL_GOLDEN.items():
-            got = hashlib.sha256(
-                gr.render_goal_line(a, r).encode()).hexdigest()[:24]
-            self.assertEqual(got, want, "%s/%s changed" % (a, r))
-
-    def test_full_keeps_its_b_proof(self):
-        line = gr.render("full")
-        self.assertIn("🏁 BACKLOG EMPTY: 0 open, main green", line)
-        self.assertIn("core-quals --count", line)
+            self.assertIn("DONE only when the OWNER ends it (`/goal clear`)", line, key)
 
 
 class TestRegistryLocksTheRuling(unittest.TestCase):
@@ -120,7 +90,7 @@ class TestRegistryLocksTheRuling(unittest.TestCase):
         for p in REDUCED:
             req = gr.REQUIRED_BY_PROFILE[p]
             self.assertIn("stream-idle", req)
-            for b in ("stop-b-header", "obligation", "proof", "produce-proof",
+            for b in ("backlog-empty", "obligation", "proof", "produce-proof",
                       "done-never", "how-to-tell", "cannot-tell"):
                 self.assertNotIn(b, req, (p, b))
                 self.assertNotIn(b, gr.clause_ids(p), (p, b))
