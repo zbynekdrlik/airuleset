@@ -60,13 +60,12 @@ import os
 import re
 import secrets
 import shlex
-import signal
 import subprocess
 import sys
 import time
 
-from cli_session_restart import _signal, proc_identity, same_process, session_pids
-from cli_session_restart import pid_alive as _pid_alive  # noqa: F401  (re-export)
+from cli_session_live import session_pids
+from cli_session_live import pid_alive as _pid_alive  # noqa: F401  (re-export)
 
 MIB = 1024 * 1024
 NATIVE_MIN_BYTES = 5 * MIB           # Claude Code's own floor (d6a = 5242880)
@@ -179,10 +178,8 @@ def _is_claude(cmdline):
     return False
 
 
-def live_reason(path, home=None, proc_dir="/proc", now=None, min_idle_min=DEFAULT_MIN_IDLE_MIN,
-                but=0):
-    """Why ``path`` is (or may be) in live use by a process other than ``but``, or
-    ``""``. Undeterminable = live. A Claude Code is named before a mere reader."""
+def live_reason(path, home=None, proc_dir="/proc", now=None, min_idle_min=DEFAULT_MIN_IDLE_MIN):
+    """Why ``path`` is (or may be) in live use by another process, or ``""``. Undeterminable = live. A Claude Code is named before a mere reader."""
     real = os.path.realpath(path)
     sid = session_id(path)
     now = time.time() if now is None else now
@@ -193,7 +190,7 @@ def live_reason(path, home=None, proc_dir="/proc", now=None, min_idle_min=DEFAUL
     if age < min_idle_min * 60:
         return "modified %.0f s ago (< %g min idle)" % (age, min_idle_min)
     try:
-        running = session_pids(home or os.path.expanduser("~"), sid, but, proc_dir)
+        running = session_pids(home or os.path.expanduser("~"), sid, proc_dir)
     except OSError as e:
         return "cannot read the session records (%s)" % e
     if running:
@@ -204,7 +201,7 @@ def live_reason(path, home=None, proc_dir="/proc", now=None, min_idle_min=DEFAUL
         return "cannot list %s (%s)" % (proc_dir, e)
     reader = ""
     for pid in pids:
-        if pid in (str(os.getpid()), str(but)):
+        if pid == str(os.getpid()):
             continue
         try:
             with open(os.path.join(proc_dir, pid, "cmdline"), "rb") as fh:
@@ -231,10 +228,10 @@ def live_reason(path, home=None, proc_dir="/proc", now=None, min_idle_min=DEFAUL
     return reader
 
 
-def claude_reason(path, home=None, proc_dir="/proc", but=0):
+def claude_reason(path, home=None, proc_dir="/proc"):
     """#1434: `live_reason` for Claude Code only. A process that merely has the
     file open (a grep, a pager) harms neither a restore nor a resume."""
-    why = live_reason(path, home=home, proc_dir=proc_dir, min_idle_min=0, but=but)
+    why = live_reason(path, home=home, proc_dir=proc_dir, min_idle_min=0)
     return "" if READER.match(why) else why
 
 
@@ -430,51 +427,6 @@ def _give_up(path, backup_path, st, problem, ran, home, proc_dir):
         raise Limited("%s: %s; the original is restored" % (path, problem))
     raise Refused("%s: %s; the original is restored, backup kept at %s"
                   % (path, problem, _mark_failed(backup_path)))
-
-
-def _end_orphans(sid, proc_dir="/proc", wait_s=5):
-    """End the compactor or load probe a killed run left behind; both carry
-    ISOLATION_ARGS, which no session a person started has."""
-    left = []
-    for pid in (p for p in os.listdir(proc_dir) if p.isdigit()):
-        try:
-            with open(os.path.join(proc_dir, pid, "cmdline"), "rb") as fh:
-                cmd = fh.read()
-        except OSError:
-            continue
-        argv = cmd.decode("utf-8", "replace").split("\0")
-        if _is_claude(cmd) and sid in argv and "-p" in argv and ISOLATION_ARGS[1] in argv:
-            ident = proc_identity(pid, proc_dir)
-            if ident:
-                _signal(pid, ident[1], signal.SIGKILL, proc_dir)
-                left.append((pid, ident[1]))
-    end = time.monotonic() + wait_s
-    while any(same_process(pid, start, proc_dir) for pid, start in left):
-        if time.monotonic() > end:
-            raise Refused("the compactor of the first run does not end")
-        time.sleep(0.05)
-
-
-def undo(path, stamp, home=None):
-    """#1434: after a run that was killed, put the original back. ``stamp`` = its
-    size and mtime, which its backup carries too. Returns ``(restored, why)``."""
-    _end_orphans(session_id(path))
-    d, base = os.path.dirname(path), os.path.basename(path)
-    for n in os.listdir(d):
-        if n.endswith(".tmp") and n.startswith((".%s.shrink-" % base, ".%s.restore-" % base)):
-            os.unlink(os.path.join(d, n))
-    clean_native_temps(path)
-    if _stamp(path) == tuple(stamp):
-        return False, "the transcript is untouched"
-    why = claude_reason(path, home=home) if os.path.exists(path) else ""
-    if why:
-        return False, "the transcript changed and is not restored: %s" % why
-    for n in reversed(_siblings(path, ".shrink-")):
-        full = os.path.join(d, n)
-        if n.endswith(".gz") and os.stat(full).st_mtime_ns == stamp[1]:
-            _restore(path, full, os.stat(full))
-            return True, "the original is restored from %s" % n
-    return False, "the transcript changed and there is no backup of that run"
 
 
 def unloadable(path):

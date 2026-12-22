@@ -7,11 +7,7 @@ command is installed anywhere (`cli_claude_scripts` installs
 pane the moment `AIRULESET_AUTHDEAD_ACTION` was switched on.
 
 Now the default is the managed launcher, resolved at call time (a test HOME
-works), and `cwd=` adds `-c <cwd>` so the automatic shrink (Job 57) restarts a
-session in its own project dir. The restart command Job 57 respawns runs its
-wrapper under `bash --norc --noprofile -ic '…; exec bash -l'`: an interactive
-shell gives the child its own foreground process group, so tmux reports the
-child (not `bash`) as the pane's command, and the pane ends in a login shell.
+works), and `cwd=` adds `-c <cwd>`, so a session comes back in its own project dir.
 """
 import os
 import shlex
@@ -114,8 +110,7 @@ class DefaultLauncher(unittest.TestCase):
 
 class RealTmuxRespawn(unittest.TestCase):
     """A private `tmux -L` server (never the real one): the respawn lands in the
-    asked cwd, and the Job 57 shell shape reports the child as the pane command.
-    Box-bound (`.github/box-bound-tests.txt`)."""
+    asked cwd. Box-bound (`.github/box-bound-tests.txt`)."""
 
     def setUp(self):
         self.assertIsNotNone(shutil.which("tmux"), "tmux binary required (box-bound test)")
@@ -181,24 +176,6 @@ class RealTmuxRespawn(unittest.TestCase):
         self.assertTrue(self._until(lambda: os.path.exists(out) and os.path.getsize(out)))
         with open(out) as fh:
             self.assertEqual(os.path.realpath(fh.read().strip()), os.path.realpath(where))
-
-    def test_the_job57_shell_reports_the_child_and_ends_in_a_login_shell(self):
-        from watchdog import auto_shrink
-        flag = os.path.join(self.tmp, "go")
-        child ="python3 -c %s" % shlex.quote(
-            "import os,time\nwhile not os.path.exists(%r): time.sleep(0.1)" % flag)
-        self.assertTrue(tmux_io.relaunch_pane(self.pane, run=self._run,
-                                              launcher=auto_shrink.pane_shell(child),
-                                              cwd=self.tmp))
-        self.assertTrue(self._until(lambda: self._fmt("#{pane_current_command}")
-                                    .startswith("python")),
-                        self._fmt("#{pane_current_command}"))
-        self.assertEqual(os.path.realpath(self._fmt("#{pane_current_path}")),
-                         os.path.realpath(self.tmp))
-        with open(flag, "w"):
-            pass
-        self.assertTrue(self._until(lambda: self._fmt("#{pane_current_command}") == "bash"),
-                        self._fmt("#{pane_current_command}"))
 
 
 if __name__ == "__main__":

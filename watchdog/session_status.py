@@ -10,7 +10,7 @@ wrote it — so the watchdog can read a session's liveness / armed / marker
 state from DATA instead of scraping the rendered tmux footer (the render-parse
 blindness #486 exists to end).
 
-Readers: `one_glance` (G3), Job 57 auto-shrink (#1434: `bg_tasks`/`crons`).
+Reader: `one_glance` (G3).
 
 FRESHNESS = the file's mtime (``write_heartbeat`` replaces it atomically on
 every event); ``read_status`` reads mtime, never the stored ``ts`` (a debug
@@ -177,17 +177,6 @@ def status_path(sid, agent_id=None, base_dir=None):
 # producer
 # --------------------------------------------------------------------------- #
 
-def stop_background(payload):
-    """#1434: `(bg_tasks, crons)` of a main Stop payload — only type + status of
-    each `background_tasks` entry (a shell command may hold a secret) and the
-    `session_crons` count; None for a key that is absent or not a list."""
-    tasks, crons = payload.get("background_tasks"), payload.get("session_crons")
-    bg = None if not isinstance(tasks, list) else [
-        {"type": str(t.get("type") or "?"), "status": str(t.get("status") or "?")}
-        if isinstance(t, dict) else {"type": "?", "status": "?"} for t in tasks]
-    return bg, (len(crons) if isinstance(crons, list) else None)
-
-
 def build_heartbeat(payload, event, goal_armed=None, now=None):
     """Pure builder: the heartbeat dict from a hook payload + event. No I/O."""
     ts = int(now if now is not None else time.time())
@@ -204,8 +193,6 @@ def build_heartbeat(payload, event, goal_armed=None, now=None):
         "goal_armed": goal_armed,
         "_note": _NOTE,
     }
-    if event == "stop":
-        data["bg_tasks"], data["crons"] = stop_background(payload)
     if kind == "subagent":
         data["agent_id"] = payload.get("agent_id") or "unknown"
         agent_type = payload.get("agent_type")
