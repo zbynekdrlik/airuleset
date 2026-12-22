@@ -87,8 +87,8 @@ class TestOwnTargetExtraction(unittest.TestCase):
         self.assertEqual(result["own_target"], "2026-09-15",
                          "newer comment (2026-09-03) must win")
 
-    def test_foreign_author_ignored(self):
-        """A marker by a different author is NOT extracted."""
+    def test_a_date_of_another_author_counts(self):
+        """Like its `Waiting-on:` line, which counts from any author (#1522)."""
         import cli_quals
         comments = [
             {"createdAt": "2026-09-01T10:00:00Z",
@@ -100,8 +100,7 @@ class TestOwnTargetExtraction(unittest.TestCase):
         raw = '{"comments": %s}' % __import__("json").dumps(comments)
         with mock.patch.object(airuleset, "_gh_out", return_value=raw):
             result = cli_quals._issue_comment_ages(1, "me", None)
-        self.assertIsNone(result["own_target"],
-                          "foreign author marker must be ignored")
+        self.assertEqual(result["own_target"], "2026-12-01")
 
 
 class TestConvergeFlagged(unittest.TestCase):

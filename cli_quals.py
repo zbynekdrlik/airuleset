@@ -1231,10 +1231,15 @@ _FINAL_REMINDER_RX = re.compile(r"(?im)^[ \t]*Acceptance-reminder[ \t]*:")
 # derivative (`Ops-wait-target-draft:`) does NOT match because the regex
 # requires `[ \t]*:` immediately after the name (no `-`). Mid-line prose
 # mentions are excluded by `^`. Matched case-insensitively.
+# #1522: sessions write it as a list item, in bold, with a bare date or with text
+# after the date, so the line is found by its key and the date anywhere in it.
 _OPS_WAIT_TARGET_RX = re.compile(
-    r"(?im)^[ \t]*Ops-wait-target[ \t]*:[ \t]*(?P<event>\S[^\n]*?)"
-    r"[ \t]+by[ \t]+(?P<date>\d{4}-\d{2}-\d{2})[ \t.]*$"
+    r"(?im)^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?Ops-wait-target(?:\*\*|__)?[ \t]*:"
+    r"(?:\*\*|__)?[ \t]*(?=\S)(?P<event>(?:(?!\bby[ \t]+\d{4}-\d{2}-\d{2})[^\n])*?)"
+    r"[ \t]*(?:\bby[ \t]+)?(?P<date>\d{4}-\d{2}-\d{2})\b[^\n]*$"
 )
+_OPS_WAIT_TARGET_KEY_RX = re.compile(
+    r"(?im)^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?Ops-wait-target(?:\*\*|__)?[ \t]*:")
 
 # #881 — the age ceiling: a W member older than this many calendar days with
 # no valid FUTURE-dated target tags `converge!`. 14 days halves the observed
@@ -1453,7 +1458,7 @@ def _stream_self_login():
     return airuleset._gh_login()
 
 
-def _ages_from_comments(comments, self_login):
+def _ages_from_comments(comments, self_login, label_nodes=None):
     """The PURE parse half of `_issue_comment_ages` (#1067 (a)): turn a gh
     `comments` list into the `{own, any, own_cited, own_oldest,
     own_final_reminder, own_target, own_target_event}` dict, or None when
@@ -1462,7 +1467,9 @@ def _ages_from_comments(comments, self_login):
     `comments` of `gh issue list --json number,comments` (the batched prefetch),
     so both feed the SAME parse → byte-identical ages. This parse never depends
     on the clock, so it takes no `now` (its caller `_issue_comment_ages` keeps a
-    `now` param only for the injectable-seam signature symmetry)."""
+    `now` param only for the injectable-seam signature symmetry).
+    `label_nodes` = the ticket's Labeled / UnlabeledEvent nodes (#1522): the wait
+    then counts from its label instead of its first line."""
     if not isinstance(comments, list):
         return None
     own_ts = any_ts = own_cited = own_oldest = own_final_reminder = None
@@ -1471,6 +1478,7 @@ def _ages_from_comments(comments, self_login):
     own_target_ts = 0                                # comment ts of the winning target
     waiting_on = None                                # #1298: newest valid Waiting-on:
     since, target_dates = None, []                   # #1522: first wait line, re-dated how often
+    unread_ts = 0                                    # the newest target line without a date
     for c in comments:
         if not isinstance(c, dict):
             continue
@@ -1486,6 +1494,16 @@ def _ages_from_comments(comments, self_login):
         if opswait.has_valid_waiting_on(c.get("body")):
             waiting_on = ts if waiting_on is None else max(waiting_on, ts)
             since = ts if since is None else min(since, ts)
+        # #881: the newest comment (of any author, like the line above, #1522)
+        # with a valid `Ops-wait-target: <event> by <date>`. Newest comment-ts
+        # wins (revising a target = posting a newer comment), not the date in it.
+        tgt_event, tgt_date = _comment_ops_wait_target_full(c.get("body"))
+        if tgt_date is not None:
+            target_dates.append((ts, tgt_date))
+            if own_target is None or ts > own_target_ts:
+                own_target, own_target_event, own_target_ts = tgt_date, tgt_event, ts
+        elif isinstance(c.get("body"), str) and _OPS_WAIT_TARGET_KEY_RX.search(c["body"]):
+            unread_ts = max(unread_ts, ts)
         if self_login and _is_own_login(login, self_login):
             body = c.get("body")
             if own_ts is None or ts > own_ts:
@@ -1500,19 +1518,15 @@ def _ages_from_comments(comments, self_login):
             if _comment_is_final_reminder(body) and (
                     own_final_reminder is None or ts > own_final_reminder):
                 own_final_reminder = ts
-            # #881: the newest own comment (by ts) carrying a valid
-            # `Ops-wait-target: <event> by <date>` marker. Newest
-            # comment-ts wins (revising a target = posting a newer
-            # comment), NOT the date inside the marker.
-            tgt_event, tgt_date = _comment_ops_wait_target_full(body)
-            if tgt_date is not None:
-                target_dates.append((ts, tgt_date))
-                if own_target is None or ts > own_target_ts:
-                    own_target = tgt_date
-                    own_target_event = tgt_event
-                    own_target_ts = ts
+    events = [(_parse_iso_ts(n.get("createdAt")), n.get("__typename") == "LabeledEvent")
+              for n in label_nodes or [] if isinstance(n, dict)
+              and (n.get("label") or {}).get("name") == opswait.OPS_WAIT_LABEL]
+    since = opswait.label_since([e for e in events if e[0] is not None]) or since
     return {"own": own_ts, "any": any_ts, "wait_since": since,
-            "wait_targets": len({d for t, d in target_dates if since is not None and t >= since}),
+            # the comment comes before its label, so a day earlier still belongs to this wait
+            "wait_targets": len({d for t, d in target_dates
+                                 if since is not None and t >= since - opswait.LABEL_GAP_S}),
+            "target_unread": unread_ts > own_target_ts,
             "own_cited": own_cited, "own_oldest": own_oldest,
             "own_final_reminder": own_final_reminder,
             "own_target": own_target,
@@ -1572,14 +1586,14 @@ _OPS_WAIT_PREFETCH_GQL = (
     "query($q: String!, $cursor: String) {"
     " search(query: $q, type: ISSUE, first: %d, after: $cursor) {"
     " pageInfo { hasNextPage endCursor }"
-    " nodes { ... on Issue { number"
+    " nodes { ... on Issue { number " + opswait.LABEL_EVENTS_GQL.replace("%", "%%") +
     " comments(last: %d) { totalCount nodes {"
     " author { login } createdAt body } } } } }"
     " rateLimit { cost remaining } }"
 ) % (OPS_WAIT_PREFETCH_PAGE_SIZE, OPS_WAIT_PREFETCH_COMMENT_CAP)
 
 
-def _ops_wait_prefetch_comments(member_quals, root, limit=None):
+def _ops_wait_prefetch_comments(member_quals, root, limit=None, waits=None):
     """#1067 slice 1b: ONE paginated `gh api graphql` search per member-defining
     qual, returning `{number: comments}` — the newest comments of every W
     member. Replaces the per-member `gh issue view --json comments` loop behind
@@ -1625,7 +1639,11 @@ def _ops_wait_prefetch_comments(member_quals, root, limit=None):
     an empty `member_quals`, or an unresolvable repo slug, returns `{}`
     (everything falls back — byte-identical to today's failure mode). Over-fetch
     (a qual that also matches non-W tickets) is harmless: only members present in
-    the `ops_wait` set are ever consumed."""
+    the `ops_wait` set are ever consumed.
+
+    `waits` (#1522): a dict filled for EVERY row, the over-cap ones too, with
+    `{number: (newest comments, label event nodes, partial)}` for the wait
+    verdict, which older comments could not change to "no reason"."""
     import airuleset
     import cli_gh_rate_cost
     from gates import ghread
@@ -1689,8 +1707,12 @@ def _ops_wait_prefetch_comments(member_quals, root, limit=None):
                 # A row with MORE than the cap comments carries only its newest
                 # 100 -> possibly missing an OLD anchor -> exclude, fall back to
                 # the fully-paginated per-issue read (never a false `stale!`).
-                if (isinstance(nodes, list) and isinstance(total, int)
-                        and total <= OPS_WAIT_PREFETCH_COMMENT_CAP):
+                if not isinstance(nodes, list) or not isinstance(total, int):
+                    continue
+                partial = total > OPS_WAIT_PREFETCH_COMMENT_CAP
+                if waits is not None:
+                    waits.setdefault(num, (nodes, (node.get("timelineItems") or {}).get("nodes"), partial))
+                if not partial:
                     out.setdefault(num, nodes)
             page_info = search_res.get("pageInfo") or {}
             if not page_info.get("hasNextPage"):

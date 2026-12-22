@@ -73,10 +73,12 @@ class Candidates(unittest.TestCase):
         _w, u = tn.candidates(ROWS, I_NUMS, None, NOW)
         self.assertEqual(u, [])
 
-    def test_a_long_thread_w_is_unknown(self):
+    def test_a_long_thread_is_judged_by_what_its_newest_comments_show(self):
         row = dict(ROWS[10], total=tn.COMMENT_CAP + 1)
         w, _u = tn.candidates({10: row}, set(), ME, NOW)
-        self.assertEqual(w, [])
+        self.assertEqual([n for n, _ in w], [10])        # its line is there, and old
+        bare = dict(row, comments=[_c("2026-11-27T08:00:00Z", "text")])
+        self.assertEqual(tn.candidates({10: bare}, set(), ME, NOW)[0], [])   # none seen: unknown
 
     def test_a_w_number_outside_i_is_not_read_as_i(self):
         _w, u = tn.candidates({127: ROWS[127]}, set(), ME, NOW)
