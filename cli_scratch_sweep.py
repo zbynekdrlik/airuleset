@@ -48,6 +48,7 @@ from cli_target_purge import (
 )
 from cli_scratch_children import expand_live_children, refused_at_act  # #1355
 from cli_scratch_use import child_in_use, scratch_use_stat
+import cli_scratch_names  # #1506: which session a scratch folder belongs to
 import cli_volume_session  # #1393: every per-uid scratch root (legacy /tmp + the data volume)
 
 CLAUDE_DIR = Path.home() / ".claude"
@@ -199,29 +200,23 @@ def _discover_scratch_root(root, uid, now, min_age_days, proc_dir, home,
             # unreadable cwd-key dir -> fall back to whole-entry handling
             out.append(_classify_scratch_entry(p, now, min_age_days, proc_dir))
             continue
-        if not any(_SESSION_UUID_RE.match(c) for c in children):
-            # no session-uuid subdirs -> today's exact whole-cwd-key handling
+        sessions = {cp.name: (key, uuid) for cp, key, uuid in cli_scratch_names.sessions_in(p, home)}
+        if not sessions and not cli_scratch_names.is_short_dir(p):
+            # no session subdirs -> today's exact whole-cwd-key handling
             out.append(_classify_scratch_entry(p, now, min_age_days, proc_dir))
             continue
         for c in children:
-            cp = p / c
-            if _SESSION_UUID_RE.match(c):
+            if c in sessions:
                 out.append(_classify_scratch_session(
-                    cp, cwd_key=name, uuid=c, now=now,
+                    p / c, cwd_key=sessions[c][0], uuid=sessions[c][1], now=now,
                     min_age_days=min_age_days, proc_dir=proc_dir, home=home,
                     child_min_age_days=child_min_age_days))
             else:
-                # a non-uuid entry directly under a cwd-key -> whole-entry
-                out.append(_classify_scratch_entry(cp, now, min_age_days, proc_dir))
+                # another entry directly under a cwd-key -> whole-entry
+                out.append(_classify_scratch_entry(p / c, now, min_age_days, proc_dir))
 
     return out
 
-
-# A standard v4-shaped session uuid, the harness's own `<cwd-key>/<session-id>`
-# directory name (#863).
-_SESSION_UUID_RE = re.compile(
-    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
-    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 # A session whose transcript jsonl was written within this many seconds is
 # treated as LIVE regardless of any process-fd signal (#863).
@@ -329,6 +324,8 @@ def _session_liveness(cp, cwd_key, uuid, home, now, proc_dir) -> str:
     proc_ok = _proc_readable(proc_dir)
     if proc_ok and _target_in_live_use(cp, proc_dir=proc_dir):
         return _SESS_LIVE
+    if not uuid:                   # a short name of no known session (#1506)
+        return _SESS_UNDET
     sig = _session_registry_signal(cwd_key, uuid, home, now, proc_dir)
     if sig == _SESS_LIVE:
         return _SESS_LIVE
@@ -465,19 +462,20 @@ def scratch_session_live_recheck(path, home=None, now=None, proc_dir=None,
     now = _time.time() if now is None else now
     try:
         p = Path(path)
-        if p.parent.name == "scratchpad" and _SESSION_UUID_RE.match(p.parent.parent.name):
+        if p.parent.name == "scratchpad" and cli_scratch_names.session_of(p.parent.parent, home):
             floor = (child_min_age_days if child_min_age_days is not None
                      else SCRATCHPAD_CHILD_MIN_AGE_DAYS)
             return child_in_use(p, now, floor * 86400,
                                 lambda c: _target_in_live_use(c, proc_dir=proc_dir))
-        if not _SESSION_UUID_RE.match(p.name):
+        session = cli_scratch_names.session_of(p, home)
+        if session is None:
             return False
     except Exception:
         # Fable review 2 blue 2: a path we cannot even classify should
         # refuse the delete (fail-safe KEEP), not allow it.
         return True
     try:
-        return _session_liveness(p, p.parent.name, p.name, home, now, proc_dir) != _SESS_DEAD
+        return _session_liveness(p, *session, home, now, proc_dir) != _SESS_DEAD
     except Exception:
         return True
 
