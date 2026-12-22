@@ -303,14 +303,14 @@ class TestWindow(_Registry):
         rc, out = self.run_cli("window", "list")
         self.assertIn("strih", out)
         self.assertIn(ME, out)
-        rc, out = self.run_cli("window", "close", "strih", "--verdict", "clean")
+        rc, out = self.run_cli("window", "close", "strih", "--verdict", "clean", "--compared", "same with and without")
         self.assertEqual(rc, 0, out)
         win = json.loads(Path(self.root, ME, "windows", "strih.json").read_text())
         self.assertEqual((win["state"], win["verdict"]), ("closed", "clean"))
         self.assertNotIn("strih", self.run_cli("window", "list")[1])
 
     def test_close_without_open_window(self):
-        rc, out = self.run_cli("window", "close", "strih", "--verdict", "external")
+        rc, out = self.run_cli("window", "close", "strih", "--verdict", "external", "--compared", "same with and without")
         self.assertEqual(rc, 2, out)
 
 
@@ -613,7 +613,7 @@ class TestReviewRegistry(_Registry):
             self.clean_preflight()
             rc, out = self.run_cli(*self.open_args())
             self.assertEqual(rc, 0, "attempt %d: %s" % (attempt, out))
-            self.run_cli("window", "close", "strih", "--verdict", "external")
+            self.run_cli("window", "close", "strih", "--verdict", "external", "--compared", "same with and without")
         self.clean_preflight()
         rc, out = self.run_cli(*self.open_args())
         self.assertEqual(rc, 2, out)
@@ -741,8 +741,11 @@ class TestRuleAndTrigger(unittest.TestCase):
                       "measure check", "--method-fixed", "one-off read",
                       "more than one sample", "jobs.json"):
             self.assertIn(token, text, token)
-        for case in ("1.11.", "29.11.", "565 ssh logins", "12 GB in 14 h", "ethtool -C",
-                     "loss cap", "nobody listed", "what each would change"):
+        for case in ("Reading a large log over ssh from several watchdogs made a program link drop",
+                     "A logger that kept every sample filled the memory", "`ethtool -C`",
+                     "the effect you measure can trigger a stop rule",
+                     "neither MCP calls through the remoteos gateway nor jobs on other hosts",
+                     "Without a decision there is no measurement"):
             self.assertIn(case, text, case)
 
     def test_not_always_on(self):

@@ -252,11 +252,6 @@
           },
           {
             "type": "command",
-            "command": "bash ~/devel/airuleset/hooks/nudge-poll-loop-timeout.sh",
-            "timeout": 5
-          },
-          {
-            "type": "command",
             "command": "bash ~/devel/airuleset/hooks/block-commit-without-design.sh",
             "timeout": 10
           },
@@ -487,7 +482,7 @@
         ]
       },
       {
-        "matcher": "mcp__win-.*",
+        "matcher": "mcp__win-.*|mcp__fleet__Call",
         "hooks": [
           {
             "type": "command",

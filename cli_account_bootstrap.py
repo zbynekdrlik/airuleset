@@ -269,7 +269,7 @@ SERVICE_ACCOUNTS = {
         "repo": "zbynekdrlik/dcontroller",   # public: site facts stay out of git
         "github_app": True, "repo_secrets": [],
         "tools": ["rust-toolchain:1.98.1", "rust-target:wasm32-unknown-unknown", "cargo:trunk",
-                  "playwright:1.64.1/chromium"], "secrets": ["cloudflared-dcontroller-token", "cloudflared-dcontroller-pp-token", "cloudflare-dcontroller-acme", "rig-obs-websocket.env", "rig-lease-token", "rig-cam-login"],   # #1366, #1476, #1485
+                  "playwright:1.64.1/chromium"], "secrets": ["cloudflared-dcontroller-token", "cloudflared-dcontroller-pp-token", "cloudflare-dcontroller-acme", "rig-obs-websocket.env", "rig-lease-token", "rig-cam-login", "pp-mikrotik-ro"],   # #1366, #1476, #1485 (pp-mikrotik-ro: a copy, camera-box keeps its own)
         "project_dir": "devel/dcontroller", "tmux_session": "dcontroller",
         "userns": True,   # #1337: E2E inside a private user+net namespace (dcontroller #95); dev1's sysctl stays 1
         "handover": "docs/HANDOVER.md", "system_packages": ["python3-websocket"],   # #1485: rig test drives OBS
@@ -466,13 +466,13 @@ SERVICE_ACCOUNTS = {
         "project_dir": "devel/remoteos-mcp", "tmux_session": "remoteos-mcp",
         "webterm_sessions": {h: {"preferred": "remoteos-mcp", "start_dir_chain": ["devel/remoteos-mcp"]} for h in ("zbynek", "marek")},
     },
-    # New private repos, baseline tools, owner tab only: #1411 rig (SNV + PP rig orchestration, out of
-    # camera-box), #1458 blinderkitten, #1482 tally (camera tally lights; arduino-cli only in GitHub CI).
+    # New private repos, baseline tools, owner tab only: #1458 blinderkitten, #1482 tally (camera tally
+    # lights; arduino-cli only in GitHub CI). #1411 rig was retired 21.12.2026 (the rig went to dcontroller).
     **{a: {"host": "dev1", "sudo": False, "repo": "zbynekdrlik/" + a,
            "github_app": True, "repo_secrets": [], "tools": [], "secrets": [],
            "project_dir": "devel/" + a, "tmux_session": a,
            "webterm_sessions": {"zbynek": {"preferred": a, "start_dir_chain": ["devel/" + a]}}}
-       for a in ("rig", "blinderkitten", "tally", "autofocus", "dfb")},   # #1495 autofocus, #1496 dfb (owner 18.12.)
+       for a in ("blinderkitten", "tally", "autofocus", "dfb", "vswitcher")},   # #1495, #1496 (owner 18.12.), #1508 (owner 22.12.)
     # #1488 (owner 16.12.): eft5000, fiscal terminal (GitLab code) out of `newlevel`; issues-only App token.
     "eft5000": {"host": "dev1", "sudo": False, "repo_less": True, "github_app": True, "secrets": ["gitlab_token", "clickup_api_token", "gitlab_api_token", "gitlab_com_token", "gh_gist_token"],
                 "project_dir": "devel/varos/eft5000", "tmux_session": "eft5000",
@@ -538,7 +538,7 @@ SERVICE_ACCOUNTS = {
     "songplayer": {
         "host": "dev1",
         "sudo": False,
-        "secrets": ["songplayer_peer_api_key", "songplayer_pp_cf_service_token.json", "soniox-api-key"],   # #1392
+        "secrets": ["songplayer_peer_api_key", "songplayer_pp_cf_service_token.json", "soniox-api-key", "cloudflare-spsnv-acme", "cloudflare-sppp-acme"],   # #1392, #1489 (ACME per box)
         "repo": "zbynekdrlik/songplayer",
         "github_app": True, "repo_secrets": [],   # GEMINI_API_KEY is set already
         "tools": ["rust-target:wasm32-unknown-unknown", "playwright:1.59.1/chromium"],

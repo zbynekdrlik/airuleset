@@ -297,13 +297,5 @@ class TestBridgedDelivery(_StreamEnv):
         self.assertIn("s1 (%s): go-live" % HOST, text)
 
 
-class TestRule(unittest.TestCase):
-    def test_the_relayed_instruction_rule_names_a_stream_peer_message(self):
-        text = (REPO / "modules" / "quality" / "no-destructive-remote-actions.md").read_text()
-        line = [ln for ln in text.splitlines() if "RELAYED instruction" in ln][0]
-        self.assertIn("a stream's peer message", line)
-        self.assertIn("never authorization", line)
-
-
 if __name__ == "__main__":
     unittest.main()

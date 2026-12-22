@@ -51,7 +51,6 @@ _ROW = {"id": "board-tasks-no-assignee", "scope": r"montalu",
 
 INJECT = REPO / "hooks" / "inject-situational-rule.sh"
 PROSE = REPO / "hooks" / "stop-check-prose-violations.sh"
-STAGES = REPO / "skills" / "odoo-client-messaging" / "client-board-stages.md"
 
 TASK_URL = "https://erp.montalu.cloud/odoo/project/5/tasks/%s"
 HANDOVER_BODY = ("<p>Čo: nový export faktúr.</p><p>Kde: Účtovníctvo ▸ Export — "
@@ -119,17 +118,6 @@ class TestTrigger(unittest.TestCase):
         self.assertFalse(_inject("Bash", {"command": (
             "gh issue comment 5 --body \"LANE-RETURN: branch x head abc\"")},
             self.tmp))
-
-
-# --------------------------------------------------------------------------- #
-# (b) rule text
-# --------------------------------------------------------------------------- #
-class TestRuleText(unittest.TestCase):
-    def test_rule3_names_the_one_step_handover_mode(self):
-        text = STAGES.read_text(encoding="utf-8")
-        self.assertIn("odoo_post.py --handover", text)
-        self.assertIn("odoo-erp#8606", text)
-        self.assertIn("Acceptance-thread:", text)
 
 
 # --------------------------------------------------------------------------- #

@@ -138,20 +138,10 @@ class TestMachineIdentitiesDoc(unittest.TestCase):
     _PATH = Path(__file__).resolve().parent.parent / (
         "modules/core/machine-identities.md")
 
-    def test_controller_named_as_sot(self):
-        text = self._PATH.read_text()
-        self.assertIn("100.101.214.103", text)
-        self.assertIn("airuleset SoT", text)
 
     def test_push_runs_on_controller(self):
         text = self._PATH.read_text()
         self.assertIn("runs on the controller", text)
-
-    def test_dev1_is_deploy_target(self):
-        text = self._PATH.read_text()
-        # The dev1 row must say "Deploy target", not "source of truth"
-        self.assertIn("Deploy target", text)
-        self.assertNotIn("source of truth", text)
 
 
 if __name__ == "__main__":

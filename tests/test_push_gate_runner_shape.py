@@ -11,6 +11,7 @@ calls it would make, then assert the runner-shape pass's argv and env.
 """
 # airuleset:script-ok test file — SystemExit catches are expected test behavior
 
+import argparse
 import os
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import airuleset
 import cli_remote
 
 REPO = Path(cli_remote.__file__).resolve().parent
@@ -75,14 +77,12 @@ class TestPassAArgvMatchesCI(unittest.TestCase):
                                        return_value=(True, "clean", "  Tests passed.")):
                     with mock.patch.object(cli_remote, "_check_push_tmpdir_litter",
                                            return_value=(True, 0)):
-                        with mock.patch.object(cli_remote, "_deploy_to_all_remotes"):
+                        with mock.patch.object(cli_remote, "_deploy_to_all_remotes"), \
+                                mock.patch.object(airuleset, "cmd_install"):
                             try:
-                                import argparse
                                 cli_remote.cmd_push(argparse.Namespace())
                             except SystemExit:
-                                # cmd_push may exit on install/deploy steps —
-                                # the captured calls are what we need
-                                pass  # noqa: expected in test harness
+                                pass  # the captured calls are what we need
 
         # Find the Pass A call — it should be the one with pytest in the argv
         pass_a_calls = [
@@ -135,12 +135,12 @@ class TestPassAEnvHomeIsFreshTmp(unittest.TestCase):
                                        return_value=(True, "clean", "  Tests passed.")):
                     with mock.patch.object(cli_remote, "_check_push_tmpdir_litter",
                                            return_value=(True, 0)):
-                        with mock.patch.object(cli_remote, "_deploy_to_all_remotes"):
+                        with mock.patch.object(cli_remote, "_deploy_to_all_remotes"), \
+                                mock.patch.object(airuleset, "cmd_install"):
                             try:
-                                import argparse
                                 cli_remote.cmd_push(argparse.Namespace())
                             except SystemExit:
-                                pass  # noqa: expected in test harness
+                                pass  # expected in test harness
 
         self.assertIn("env", captured, "No Pass A pytest call captured")
         env = captured["env"]
@@ -198,9 +198,9 @@ class TestPassAFailureBlocksPush(unittest.TestCase):
 
         with mock.patch("subprocess.run", side_effect=_capture):
             with mock.patch.object(cli_remote, "_deploy_to_all_remotes",
-                                   side_effect=_deploy):
+                                   side_effect=_deploy), \
+                    mock.patch.object(airuleset, "cmd_install"):
                 with self.assertRaises(SystemExit) as ctx:
-                    import argparse
                     cli_remote.cmd_push(argparse.Namespace())
 
         self.assertEqual(ctx.exception.code, 1,

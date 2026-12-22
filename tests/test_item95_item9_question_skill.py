@@ -2,22 +2,18 @@
 (~4344 tok always-on, per issue #95's own audit).
 
 User decision (comment 5230653165): shrink the always-on module to a short
-core (Slovak requirement + the self-contained gate — the QUALITATIVE half
-nothing mechanically checks) and move the long examples/rationale VERBATIM
-(conversion, never deletion) to a new skill wired into the ALREADY-registered
-`AskUserQuestion` PreToolUse matcher (extending `settings/hooks.json` +
-`hooks/situational-triggers.conf` — no new hook, FREEZE-compatible).
+core and keep the template and the examples in a skill wired into the
+`AskUserQuestion` PreToolUse matcher.
 
-Every phrase the PRE-EXISTING tests already lock in
-`modules/core/user-questions-slovak.md` (test_airuleset.py,
-test_question_policy.py) MUST still be present after the shrink — this file
-re-asserts the same set defensively, so a future trim of the core doesn't
-silently break those tests without an obvious local failure first.
+Issue 1505 rewrote the skill: the locks assert the limits and the re-ask rules,
+and the skill's own examples are run through the real Stop hook, instead of
+pinning the old sentences and owner quotes.
 """
 
 import json
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 from unittest import TestCase, main
 
@@ -54,70 +50,69 @@ class TestCoreModuleShrunk(TestCase):
             f"core module is {size} bytes, still not a short always-on core",
         )
 
-    def test_core_module_still_carries_every_pre_existing_locked_phrase(self):
-        # #859 batch 4b: stub + SKILL carry the full detail
-        t = read(CORE) + "\n" + read(SKILL)
-        for phrase in [
-            "SLOVAK",
-            "AskUserQuestion",
-            "NEVER a bare number or range",
-            "one decision at a time",
-            "ZERO context",
-            "cross-reference",
-            "restreamer",
-            "60",
-            "UNLIMITED",
-            "NANOVO",
-            "zákaz odvolávok do histórie",
-            "VERBATIM, byte-identical",
-            "ANY conversation happened in between",
-            "pýtal som sa skôr",
-            "jediné otvorené rozhodnutie je X",
-            "stop-check-question-quality.sh",
-        ]:
-            self.assertIn(phrase, t, f"core module lost locked phrase: {phrase!r}")
-
     def test_core_module_points_at_the_skill(self):
         t = read(CORE)
         self.assertIn("user-questions-slovak", t)
 
-    def test_core_module_still_carries_the_final_rewordings_clause(self):
-        # #859 batch 4b: stub + SKILL carry the full detail
-        t = read(CORE) + "\n" + read(SKILL)
-        self.assertIn("Applies to all rewordings and semantic equivalents", t)
 
-
-class TestSkillCarriesTheMovedContentVerbatim(TestCase):
-    def test_skill_file_exists(self):
-        self.assertTrue(SKILL.is_file(), "skills/user-questions-slovak/SKILL.md missing")
-
-    def test_skill_has_the_hook_enforced_template_section(self):
+class TestSkillCarriesTheQuestionRules(TestCase):
+    def test_template_and_limits(self):
         t = read(SKILL)
-        self.assertIn("Povinná ŠTRUKTÚRA otázky", t)
-        self.assertIn("**Otázka — projekt <meno>", t)
-        self.assertIn("ONE ❓ ping = ONE decision", t)
+        self.assertIn("**Otázka — projekt <meno> (<čo projekt robí>):**", t)
+        self.assertIn("(odporúčam)", t)
+        self.assertIn("at most 600 characters", t)
+        self.assertIn("under about 1500", t)
+        self.assertIn("at least 25 characters", t)
+        self.assertIn("• iné — napíš vlastnú odpoveď", t)
 
-    def test_skill_has_both_worked_anti_pattern_pairs(self):
+    def test_one_decision_and_explained_tickets(self):
         t = read(SKILL)
-        self.assertIn("Anti-pattern #2", t)
-        self.assertIn("Correct #2", t)
-        self.assertIn("Anti-pattern — English + jargon", t)
-        # the restreamer worked example's own reaction quote, moved verbatim
-        self.assertIn("nerozumiem!!!", t)
-        # the FB-push jargon worked example, moved verbatim
-        self.assertIn("FB-push E2E gate", t)
+        self.assertIn("#### One question, one decision", t)
+        self.assertIn("#### Everything named is explained", t)
+        self.assertIn("name the few that matter or describe the group", t)
 
-    def test_skill_has_tickets_and_small_parts_sections_verbatim(self):
+    def test_asking_again_and_channel(self):
         t = read(SKILL)
-        self.assertIn("Tickets in a question — explain EACH", t)
-        self.assertIn("Ask in SMALL parts", t)
-        self.assertIn("#684", t)  # the range worked example
+        self.assertIn("only the bare `❓ NEEDS YOU:` line, byte-identical", t)
+        self.assertIn("the whole block again, as if for the first time", t)
+        self.assertIn("It waits without a limit", t)
+        self.assertIn("continues by itself after about 60 seconds", t)
 
-    def test_skill_has_the_away_user_delivery_section_verbatim(self):
-        t = read(SKILL)
-        self.assertIn("60-second", t)
-        self.assertIn("UNLIMITED", t)
-        self.assertIn("codex-bridge", t)
+
+class TestSkillExamplesPassTheRealHook(TestCase):
+    """The skill's own examples must be questions the Stop hook lets through."""
+
+    HOOK = ROOT / "hooks" / "stop-check-question-quality.sh"
+
+    def _examples(self):
+        blocks, cur = [], []
+        for line in read(SKILL).splitlines() + [""]:
+            if line.startswith(">"):
+                cur.append(line[1:].removeprefix(" "))
+            elif cur:
+                blocks.append("\n".join(cur) + "\n")
+                cur = []
+        return blocks
+
+    def _blocked(self, msg):
+        sid = "uqs1505-%s" % uuid.uuid4().hex[:12]
+        for f in ("/tmp/airuleset-question-quality-block-" + sid,
+                  "/tmp/claude-discord-lastq-" + sid,
+                  "/tmp/claude-lastq-refs-" + sid):
+            self.addCleanup(lambda p=f: Path(p).unlink(missing_ok=True))
+        out = subprocess.run(
+            ["bash", str(self.HOOK)], capture_output=True, text=True,
+            input=json.dumps({"session_id": sid, "last_assistant_message": msg}),
+            env=hermetic_hook_env(self), timeout=60)
+        return out.returncode != 0 or '"block"' in out.stdout, out
+
+    def test_good_examples_pass_and_the_bad_one_is_blocked(self):
+        bad, *good = self._examples()
+        self.assertEqual(len(good), 2)
+        for ex in good:
+            blocked, out = self._blocked(ex)
+            self.assertFalse(blocked, out.stdout + out.stderr)
+        self.assertTrue(self._blocked(bad + "\n❓ NEEDS YOU: Čo s #137?\n")[0])
 
 
 class TestAskUserQuestionWiring(TestCase):
@@ -207,7 +202,7 @@ class TestAskUserQuestionWiring(TestCase):
         self.assertTrue(r.stdout.strip(), "AskUserQuestion call injected nothing")
         data = json.loads(r.stdout)
         ctx = data["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("Povinná ŠTRUKTÚRA otázky", ctx)
+        self.assertIn("**Otázka — projekt <meno> (<čo projekt robí>):**", ctx)
 
 
 if __name__ == "__main__":

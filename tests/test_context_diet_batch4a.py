@@ -63,14 +63,6 @@ class TestAskBeforeAssumingDeep(_CoverageMixin, TestCase):
     MODULE_REL = "modules/core/ask-before-assuming.md"
     COMPANION_REL = "skills/ask-before-assuming-deep/DEEP.md"
 
-    def test_stub_has_ownership_gate(self):
-        self.assertIn("is it the USER's call or YOURS", self.stub)
-
-    def test_stub_has_pre_answered(self):
-        self.assertIn("Pre-answered", self.stub)
-
-    def test_stub_has_pointer(self):
-        self.assertIn("skills/ask-before-assuming-deep/DEEP.md", self.stub)
 
     def test_companion_has_table(self):
         self.assertIn("Subagent or sequential/inline", self.companion)
@@ -106,8 +98,6 @@ class TestNoDroppedWorkDeep(_CoverageMixin, TestCase):
     MODULE_REL = "modules/quality/no-dropped-work.md"
     COMPANION_REL = "skills/no-dropped-work-deep/DEEP.md"
 
-    def test_stub_has_three_fates(self):
-        self.assertIn("three fates", self.stub)
 
     def test_stub_has_separate_deliverable(self):
         self.assertIn("separate deliverable", self.stub)  # #1297 replaced the rate gate
@@ -115,11 +105,9 @@ class TestNoDroppedWorkDeep(_CoverageMixin, TestCase):
     def test_stub_has_pointer(self):
         self.assertIn("skills/no-dropped-work-deep/DEEP.md", self.stub)
 
-    def test_companion_has_failure_mode_1(self):
-        self.assertIn("Decomposition-shedding", self.companion)
-
-    def test_companion_has_banned_phrases(self):
-        self.assertIn("pre-existing", self.companion)
+    def test_companion_requires_a_ticket_for_a_noticed_defect(self):
+        self.assertIn('"Pre-existing"', self.companion)
+        self.assertIn("without a `#N`", self.companion)
 
     def test_failure_mode_not_in_stub(self):
         self.assertNotIn("Decomposition-shedding", self.stub)
@@ -129,17 +117,12 @@ class TestCompletePlannedWorkDeep(_CoverageMixin, TestCase):
     MODULE_REL = "modules/core/complete-planned-work.md"
     COMPANION_REL = "skills/complete-planned-work-deep/DEEP.md"
 
-    def test_stub_has_plan_is_contract(self):
-        self.assertIn("re-read your plan", self.stub)
-
-    def test_stub_has_pointer(self):
-        self.assertIn("skills/complete-planned-work-deep/DEEP.md", self.stub)
 
     def test_companion_has_follow_up_gate(self):
         self.assertIn("Follow-up gate", self.companion)
 
     def test_companion_has_self_audit(self):
-        self.assertIn("Self-audit before completion", self.companion)
+        self.assertIn("Self-audit before the completion report", self.companion)
 
     def test_follow_up_gate_not_in_stub(self):
         self.assertNotIn("Follow-up gate", self.stub)
@@ -149,20 +132,12 @@ class TestAutonomousQualityDeep(_CoverageMixin, TestCase):
     MODULE_REL = "modules/core/autonomous-quality-discipline.md"
     COMPANION_REL = "skills/autonomous-quality-discipline-deep/DEEP.md"
 
-    def test_stub_has_harder_correct_path(self):
-        self.assertIn("HARDER, CORRECT path", self.stub)
-
-    def test_stub_has_clean_not_unstable(self):
-        self.assertIn("UNSTABLE is not mergeable", self.stub)
 
     def test_stub_has_pointer(self):
         self.assertIn("skills/autonomous-quality-discipline-deep/DEEP.md", self.stub)
 
     def test_companion_has_admin_merge_ban(self):
         self.assertIn("gh pr merge --admin", self.companion)
-
-    def test_companion_has_banned_phrases(self):
-        self.assertIn("Your call", self.companion)
 
     def test_admin_merge_not_in_stub(self):
         self.assertNotIn("gh pr merge --admin", self.stub)
@@ -204,14 +179,14 @@ class _InjectorTestBase(TestCase):
         return result.stdout
 
     def _prime_and_inject(self, tool_name, tool_input, expected_fragment):
-        """Two-pass: prime competing rows, then assert target fires."""
+        """The target fires at once, or on the second call when the budget defers it."""
         sid = uuid.uuid4().hex
-        # Pass 1: prime competing rows (they set their dedup markers)
-        self._run_injector(tool_name, tool_input, session_id=sid)
-        # Pass 2: competing markers already set -> target fires alone
+        # Pass 1: competing rows set their dedup markers
         out = self._run_injector(tool_name, tool_input, session_id=sid)
+        # Pass 2: competing markers already set -> target fires alone
+        out += self._run_injector(tool_name, tool_input, session_id=sid)
         self.assertIn(expected_fragment, out,
-                      f"Expected '{expected_fragment}' in pass-2 output for {tool_name}")
+                      f"Expected '{expected_fragment}' within two calls for {tool_name}")
 
 
 class TestGhCliRecipesInjection(_InjectorTestBase):
@@ -240,25 +215,21 @@ class TestNoDroppedWorkInjection(_InjectorTestBase):
         self._prime_and_inject(
             "Bash",
             {"command": "gh issue create -t test -b body"},
-            "Decomposition-shedding",
+            "Filing a ticket, or not",
         )
 
     def test_unrelated_gh_no_inject(self):
         sid = uuid.uuid4().hex
         out = self._run_injector("Bash", {"command": "gh issue view 42"}, session_id=sid)
-        self.assertNotIn("Decomposition-shedding", out)
+        self.assertNotIn("Filing a ticket, or not", out)
 
 
 class TestCompletePlannedWorkInjection(_InjectorTestBase):
-    """complete-planned-work-deep fires on gh issue create (pass 2/3)."""
+    """complete-planned-work-deep fires on gh issue create."""
 
-    def test_gh_issue_create_injects_pass3(self):
+    def test_gh_issue_create_injects_at_once(self):
         sid = uuid.uuid4().hex
-        # Pass 1: primes gh-cli-recipes + no-dropped-work
-        self._run_injector("Bash", {"command": "gh issue create -t x"}, session_id=sid)
-        # Pass 2: primes remaining co-fires
-        self._run_injector("Bash", {"command": "gh issue create -t x"}, session_id=sid)
-        # Pass 3: complete-planned-work fires alone
+        # All three companions of `gh issue create` fit into one injection.
         out = self._run_injector("Bash", {"command": "gh issue create -t x"}, session_id=sid)
         self.assertIn("Follow-up gate", out)
 

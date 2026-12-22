@@ -44,7 +44,7 @@ _is_banned() {
 _block() {
     echo "BLOCKED: dispatch model \"$1\" is a BANNED model (Opus 5 off-lineup, #991, + its" >&2
     echo "  opus/opusplan alias; Fable, #1248: owner 2026-10-15, worse than Opus 5.5). Pick" >&2
-    echo "  sonnet/haiku/claude-opus-5-5, or omit the param (native default = claude-opus-5-5)." >&2
+    echo "  sonnet/haiku/claude-opus-5-6, or omit the param (native default = claude-opus-5-6)." >&2
     exit 2
 }
 

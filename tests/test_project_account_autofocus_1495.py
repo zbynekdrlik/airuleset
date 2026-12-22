@@ -67,7 +67,8 @@ class TestAutofocusAccount(unittest.TestCase):
         links = _json("peer-links.json")
         dev1 = links["hosts"]["dev1"]
         self.assertEqual(sorted(sorted(p) for p in dev1["links"] if ACCT in p),
-                         [["airuleset", ACCT], [ACCT, "camera-box"], [ACCT, "shading"], [ACCT, "vstack"]])
+                         [["airuleset", ACCT], [ACCT, "camera-box"], [ACCT, "shading"], [ACCT, "vstack"],
+                          [ACCT, "vswitcher"]])   # vswitcher: owner 22.12.2026, #1508
         self.assertEqual(dev1["topics"]["airuleset|autofocus"], INFRA_TOPIC)
         for other in ("camera-box", "shading", "vstack"):
             self.assertIn("autofocus", dev1["topics"]["autofocus|" + other])

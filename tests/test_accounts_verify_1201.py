@@ -96,7 +96,11 @@ class _World:
               '  show) echo "$RUSTUP_HOME_OUT" ;;\n'
               '  which) echo /opt/rust/rustup/toolchains/1.98.1/bin/rustfmt ;;\n'
               'esac\n')
-        _stub(s / "gh", 'echo "$VISIBILITY"\n')
+        # 1501: the write probe on each linked repo answers 422, an empty body
+        _stub(s / "gh", 'case "$*" in *"-X POST repos/"*) echo "gh: Validation Failed (HTTP ${ISSUES_HTTP:-422})" >&2; exit 1 ;; esac\n'
+              'echo "$VISIBILITY"\n')
+        # 1500: one per box; fohmixer declares an MCP config (remote_writers)
+        _stub(s / "remoteos-call", '[ "$1" = --version ] && echo "remoteos-call, version 9" || echo win-x\n')
         _stub(s / "systemctl", '[ -n "$XDG_RUNTIME_DIR" ] || { echo "Failed to connect to bus"; exit 1; }\n'
               'echo "$FILEDROP"; [ "$FILEDROP" = active ]\n')  # 1237: #826 bus env
         drop = self.home / ".cloudflared"                   # 1237 go-live marker
@@ -136,6 +140,7 @@ class _World:
         (self.home / ".claude.json").write_text(
             '{"oauthAccount": {"emailAddress": "acct@example.com"}}\n')
         subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        (self.project / ".mcp.json").write_text('{"mcpServers": {"fleet": {}}}')
         ssh = self.home / ".ssh"
         ssh.mkdir()
         lines = bootstrap.desired_keys_for_service_account("fohmixer")
@@ -505,7 +510,7 @@ class TestCli(unittest.TestCase):
 class TestPlaybook(unittest.TestCase):
 
     def test_migration_recipe_makes_verify_the_last_step(self):
-        text = (ROOT / ".claude" / "rules" / "internals-accounts.md").read_text()
+        text = (ROOT / ".claude" / "rules-reference" / "internals-accounts.md").read_text()
         self.assertIn("accounts verify <acct>", text)
         self.assertIn("LAST", text)
 

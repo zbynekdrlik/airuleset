@@ -242,10 +242,9 @@ class Worksheet(unittest.TestCase):
 class GkDoctrine(unittest.TestCase):
     def test_accept_leaves_no_blue_nit_lines_and_routes_gk_owed_checks(self):
         text = (REPO / "skills/process-subdev/SKILL.md").read_text()
-        start = text.index("Open lines at ACCEPT (#1435)")
+        start = text.index("Open lines at ACCEPT")
         window = " ".join(text[start:start + 1400].split())
         self.assertIn("never a `- [ ]` line", window)
-        self.assertIn("#1378", window)
         self.assertIn("never in the stream's I", window)
 
 

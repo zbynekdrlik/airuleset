@@ -260,10 +260,10 @@ class TestRegistryAndRule(unittest.TestCase):
     RIG = {"camera-box", "presenter", "dcontroller", "dstack", "dasio", "dsync", "vstack",
            "obs", "fohmixer", "iemmixer", "reaperiem", "songplayer", "restreamer", "shading",
            "intercom", "wall-bridge", "wall-songs", "companion-updater",
-           "rig",   # #1411: the rig orchestration project (owner 8.12.2026)
            "tally",   # #1482: the camera tally lamps + the strih service (owner 14.12.2026)
            "autofocus",   # #1495: camera autofocus (owner 18.12.2026)
-           "dfb"}   # #1496: live PA feedback removal (owner 18.12.2026)
+           "dfb",   # #1496: live PA feedback removal (owner 18.12.2026)
+           "vswitcher"}   # #1508: replaces OBS on the strih (owner 22.12.2026)
 
     def test_registry_rig_set_is_exactly_the_declared_one(self):
         rows = json.loads((ROOT / "projects-registry.json").read_text(encoding="utf-8"))
@@ -283,10 +283,11 @@ class TestRegistryAndRule(unittest.TestCase):
         self.assertTrue(text.startswith("---\npaths:"))
         # #1484 (owner 14.12.2026): dcontroller defines the contract; the rule points at its
         # one published text instead of duplicating it
-        for token in ("#1448", "#1484", "dcontroller/blob/main/docs/rig-service-contract.md",
-                      "never restates its fields", "new and existing", "FLOOR",
-                      "rules/dante-naming.md", "who, before, after", "when its session is live",
-                      "Never invent a parallel shape"):
+        for token in ("dcontroller/blob/main/docs/rig-service-contract.md",
+                      "Its fields are described only there", "new or existing",
+                      "The contract is a minimum; a service keeps its full API",
+                      "rules/dante-naming.md", "logs who made it and the value before and after",
+                      "when its session is live", "Do not make your own format"):
             self.assertIn(token, text)
         # no field-level copy that would drift from dcontroller's versioned text
         for field in ("/api/", "contract: ", "If-Match"):

@@ -541,19 +541,6 @@
     "stack": "config"
   },
   {
-    "name": "rig",
-    "host": "dev1",
-    "path": "/home/rig/devel/rig",
-    "branch_model": "2-branch",
-    "default_branch": "main",
-    "work_branch": "dev",
-    "overrides": [],
-    "onboarded": null,
-    "account": "rig",
-    "stack": "house",
-    "domain": "av-rig"
-  },
-  {
     "name": "blinderkitten",
     "host": "dev1",
     "path": "/home/blinderkitten/devel/blinderkitten",
@@ -615,6 +602,19 @@
     "overrides": [],
     "onboarded": null,
     "account": "dfb",
+    "stack": "house",
+    "domain": "av-rig"
+  },
+  {
+    "name": "vswitcher",
+    "host": "dev1",
+    "path": "/home/vswitcher/devel/vswitcher",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": null,
+    "account": "vswitcher",
     "stack": "house",
     "domain": "av-rig"
   }

@@ -348,8 +348,7 @@ class TestDoctrineContentLock(unittest.TestCase):
                  "is a scope question to the owner, never an implementation")
     NOUNS = ("Epic: #N", "Epic-rehearsal:", "REFRESH-DEV-BOX-FROM-PROD",
              "pass/fail row per epic acceptance item", "Defect-of: #N",
-             "AIRULESET_EPIC_REHEARSAL_GATE=enforce", "--post-release",
-             "airuleset #1161")
+             "AIRULESET_EPIC_REHEARSAL_GATE=enforce", "--post-release")
 
     @staticmethod
     def _norm(s):

@@ -48,7 +48,7 @@ from cli_worktree_orphans import (
 # leaves the worktree registered (locked forever, so even `git branch -D`
 # refuses) with nothing that ever deletes its branch once someone removes
 # the directory by hand. A round's own close-out
-# (`skills/autopilot/SKILL.md` ROUND INTEGRATION step 5) only ever cleans
+# (`skills/autopilot/SKILL.md` step 4, "Clean up") only ever cleans
 # branches it actually merged -- never a sibling round's dead leftovers.
 # Dead workers therefore leak one worktree + one branch each, unboundedly,
 # fleet-wide. This reuses #315's (retired, #1137) target-purge shape

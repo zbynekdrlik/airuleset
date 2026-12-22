@@ -67,8 +67,11 @@ if ev["merged"]:
 # LANE-RETURN with green evidence would manufacture a false completion signal.
 # The completed worktree stop-point is a clean local-green return; a blocked/
 # failed one carries one of these signals instead.
-if re.search(r"ISOLATION FAILED|^\s*UNVERIFIED\s*:|❓\s*(?:NEEDS YOU|ASKED)",
-             msg, re.I | re.M):
+# `unverified:` in lower case is a field of every evidence block, not that signal.
+# A reduced-authority hand-off (`ready_for_review:`) has its own comment.
+if (re.search(r"ISOLATION FAILED|❓\s*(?:NEEDS YOU|ASKED)", msg, re.I)
+        or re.search(r"^\W*(?:blocked|ready_for_review|Design-question)\s*:", msg, re.I | re.M)
+        or re.search(r"^\s*UNVERIFIED\s*:(?!\s*none\b)", msg, re.M)):
     sys.exit(0)
 
 # It must claim a WORKTREE branch (the worktree-mode return's `branch:` line

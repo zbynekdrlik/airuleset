@@ -76,7 +76,7 @@ class TestReconcile(unittest.TestCase):
         out, _ = bp.reconcile({}, "bazos", "dev1")
         merged = cli_config.apply_managed_settings_defaults(
             cli_config.merge_hooks_into_settings(cli_config.load_hooks_json(), out))
-        merged = cav.reconcile_managed_plugins(airuleset.reconcile_caveman_settings(merged))
+        merged = cav.reconcile_managed_plugins(airuleset.reconcile_statusline_settings(merged))
         self.assertIs(merged["enabledPlugins"][KEY], False)
         again, _ = bp.reconcile(merged, "bazos", "dev1")
         self.assertEqual(again, merged)

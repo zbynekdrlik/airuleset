@@ -1,5 +1,3 @@
-### GitHub CLI (`gh`) — Canonical Recipes, Never Trial-and-Error Flags
+### GitHub CLI
 
-**A `gh` flag you GUESSED and that just failed will fail again — do NOT retry the same invented flag.** The `block-gh-invalid-json-flag.sh` hook hard-blocks the invalid flag and prints the recipes.
-
-**Body with backticks / `$` / `%` → write a file and pass `-F`/`--body-file`, never an inline `--body`.** For `gh api`: lowercase `-f` is a literal string, uppercase `-F` reads a file (`@filename`). The full recipe set (create+capture, read fields, labels, PR title/body edit via API, auto-close negation awareness) is in the situational companion `skills/gh-cli-recipes-deep/DEEP.md` — loaded automatically on `gh` commands.
+A guessed `gh` flag that failed will fail again; `block-gh-invalid-json-flag.sh` prints the valid recipes. Text with backticks, `$` or `%` goes through a file: `--body-file <file>`, and in `gh api` `-F key=@file` (lowercase `-f` sends the literal string). More recipes load with `gh` commands from `skills/gh-cli-recipes-deep/DEEP.md`.

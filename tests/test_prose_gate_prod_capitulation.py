@@ -345,10 +345,8 @@ class ProdCapitulationDoctrinePointer(TestCase):
     def test_autonomous_verification_names_the_owner_chat_gate(self):
         # #859 batch 4b: deep content in companion
         text = AV.read_text(encoding="utf-8") + "\n" + (AV.parent.parent.parent / "skills" / "autonomous-verification-deep" / "DEEP.md").read_text(encoding="utf-8")
-        self.assertIn("#608", text,
-                      "autonomous-verification stub+companion must reference #608")
-        self.assertIn("OWNER-CHAT path is now ALSO hook-gated", text,
-                      "the #608 owner-chat gate pointer must be present")
+        self.assertIn('blocks a "cannot verify on PROD" message to the owner', text,
+                      "the owner-chat gate pointer must be present")
         self.assertIn("stop-check-prose-violations.sh", text,
                       "the pointer must name the enforcing hook")
 

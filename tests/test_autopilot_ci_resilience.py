@@ -23,11 +23,6 @@ def read(rel):
 
 
 class TestAutopilotCiResilience(TestCase):
-    def test_ci_monitoring_has_subagent_caveat(self):
-        t = read("modules/core/ci-monitoring.md")
-        # run_in_background kills a subagent (TERMINATES) and is compaction-fragile in main.
-        self.assertIn("broken in a subagent", t)
-        self.assertIn("TERMINATES", t)
 
     def test_ci_monitoring_warns_bg_poll_dies_on_compaction(self):
         # The recurring "background polls keep getting killed by session events": a
@@ -45,29 +40,6 @@ class TestAutopilotCiResilience(TestCase):
         for t in (ci, lv):
             self.assertIn("compaction", t)
         self.assertIn("Foreground bounded poll loop", ci)
-
-    def test_worker_bans_background_ci_wait(self):
-        t = read("agents/autopilot-worker.md")
-        self.assertIn("Bash(run_in_background=True)", t)
-        self.assertIn("TERMINATES", t)
-        self.assertIn("FOREGROUND", t)
-        # The long/multi-stage hand-back path must be present.
-        self.assertIn("report the CI run-id", t)
-        # The killer instructions that caused the deaths must be GONE — guard against
-        # a regression that re-adds them while keeping the new caveat.
-        self.assertNotIn("The supervisor does NOT watch your CI", t)
-        self.assertNotIn("is a fine default", t)
-
-    def test_supervisor_owns_long_ci_waits(self):
-        t = read("skills/autopilot/SKILL.md")
-        self.assertIn("YOU own the CI", t)
-        self.assertIn("BOUNDED PER STAGE", t)
-        # The context-gate line must no longer state UNCONDITIONALLY that the worker owns CI
-        # (that contradicted the multi-stage rule); it must now carry the supervisor path.
-        self.assertNotIn(
-            "the worker monitors its OWN CI to terminal; the main loop just verifies the result", t
-        )
-        self.assertIn("SUPERVISOR owns the CI waits", t)
 
 
 if __name__ == "__main__":

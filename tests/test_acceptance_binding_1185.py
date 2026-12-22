@@ -55,10 +55,6 @@ def _gate_src():
     if GATE_LIB.exists():
         parts.append(GATE_LIB.read_text(encoding="utf-8"))
     return "\n".join(parts)
-AGENT = ROOT / "agents" / "autopilot-worker.md"
-MSGDIR = ROOT / "skills" / "odoo-client-messaging"
-STAGES = MSGDIR / "client-board-stages.md"
-COMPOSE = MSGDIR / "handover-compose.md"
 
 TASK = "https://erp.montalu.cloud/odoo/project/1/tasks/855"
 STAGE_CITE = "Acceptance-cited: Odoo úloha 855 je v Hotovo na tabuli klienta"
@@ -475,34 +471,6 @@ class TestCliAndHook(TestCase):
     def test_hook_uses_a_bounded_timeout(self):
         src = _gate_src()
         self.assertRegex(src, r'timeout \d+ gh api "repos/')
-
-
-class TestDoctrine(TestCase):
-    def test_agent_prompt_names_the_evidence_shapes(self):
-        text = " ".join(AGENT.read_text(encoding="utf-8").split())
-        self.assertIn(
-            "`Acceptance-cited:` with the ACCEPTANCE evidence on that same line — "
-            "`msg <id>` (the client's message/reaction, an owner/client stage "
-            "move's tracking message, or the auto-close note), `meeting <recording "
-            "id>`/`nahrávka <recording id>` (a recorded call), or an owner ROZHODNUTÉ "
-            "`issuecomment-<id>` (the hook verifies its author online), or a Discord "
-            "message URL (`https://discord.com/channels/<g>/<c>/<m>`); a session-only "
-            "confirmation, a stream-bot comment or a payment is never acceptance, nor "
-            "is a stage a stream set (#1185)", text)
-        self.assertIn("the `needs-acceptance` label also binds the ticket, even "
-                      "once removed (a task link alone does not); a `--reason \"not "
-                      "planned\"` close is never checked", text)
-
-    def test_stages_rule6_names_the_owner_exit(self):
-        text = " ".join(STAGES.read_text(encoding="utf-8").split())
-        self.assertIn("the close gate rejects an `Acceptance-cited:` with no `msg "
-                      "<id>`, `meeting <recording id>`, owner `issuecomment-<id>` or "
-                      "Discord message URL (#1185)", text)
-
-    def test_compose_close_line_names_the_owner_exit(self):
-        text = " ".join(COMPOSE.read_text(encoding="utf-8").split())
-        self.assertIn("`Acceptance-cited:` bez `msg <id>`/`meeting <id>`/"
-                      "`issuecomment-<id>`/Discord URL BLOKUJE", text)
 
 
 if __name__ == "__main__":

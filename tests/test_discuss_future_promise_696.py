@@ -21,7 +21,6 @@ Locked here (RED against the pre-#696 tree):
 """
 
 import json
-import re
 import subprocess
 import sys
 import unittest
@@ -35,7 +34,6 @@ import discuss_thread_guard as g  # noqa: E402
 from _hook_state_cleanup import hermetic_hook_env  # noqa: E402  (#1046 hermetic HOME)
 
 HOOK = ROOT / "hooks" / "block-discuss-thread-name.sh"
-COMPOSE = ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md"
 
 # The incident shape: signed, future-promise body ("Od zajtrajšieho…" carries
 # BOTH the `zajtrajš` stem and `bude pri`).
@@ -201,36 +199,6 @@ class TestHookPromise(_HookBase):
         r = self.run_hook(command="python3 -c '" + PROMISE_MP + "'",
                           user="newlevel")
         self.assertEqual(r.returncode, 0, r.stderr)
-
-
-class TestDoctrineSection(unittest.TestCase):
-    """#500/#532-style window teeth on the new handover-compose.md section."""
-
-    def _section(self):
-        text = COMPOSE.read_text(encoding="utf-8")
-        idx = text.find("Len minulé, overené udalosti")
-        self.assertGreater(idx, -1,
-                           "handover-compose.md is missing the #696 section "
-                           "„Len minulé, overené udalosti“")
-        nxt = text.find("- **", idx)
-        return text[idx:nxt if nxt != -1 else len(text)]
-
-    def test_section_names_the_two_legal_paths(self):
-        sec = self._section()
-        # run NOW (own authority or a gk action) + verify by read-back …
-        self.assertIn("GATEKEEPER-ACTION", sec)
-        self.assertIn("read-back", sec)
-        # … or wait for the scheduled run — then write in the PAST tense.
-        self.assertRegex(sec, r"minulom\s+čase")
-
-    def test_section_names_the_evidence_marker_and_hook(self):
-        sec = self._section()
-        self.assertIn("airuleset:artifact-verified", sec)
-        self.assertIn("block-discuss-thread-name.sh", sec)
-
-    def test_section_cites_the_owner_ruling_incident(self):
-        sec = self._section()
-        self.assertRegex(sec, re.compile(r"zajtraj", re.IGNORECASE))
 
 
 if __name__ == "__main__":

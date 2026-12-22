@@ -39,7 +39,6 @@ MOVED_NAMES = (
     "render_caveman_shim",
     "_marketplace_names_for",
     "MARKETPLACE_SOURCES",
-    "CAVEMAN_MARKETPLACE_REPO",
     "OFFICIAL_MARKETPLACE_SOURCE",
     "CAVEMAN_SHIM_CONTENT",
 )
@@ -53,7 +52,7 @@ class TestStandaloneImport(unittest.TestCase):
             "import sys; import cli_deployer_glue as g; "
             "assert 'airuleset' not in sys.modules, 'leaf pulled in airuleset at import'; "
             "assert callable(g.render_caveman_shim); "
-            "assert g.MARKETPLACE_SOURCES['caveman'] == 'JuliusBrussee/caveman'; "
+            "assert 'claude-plugins-official' in g.MARKETPLACE_SOURCES; "
             "print('OK')"
         )
         r = subprocess.run([sys.executable, "-c", code], cwd=str(REPO),
@@ -78,7 +77,7 @@ class TestFacadeReexportIdentity(unittest.TestCase):
 
     def test_rendering_wiring_boundary_stays_resident(self):
         # #433 L-A moved the shim RENDERING; the shim WIRING (dest path +
-        # statusline command, consumed by L-C setup_caveman) stays resident.
+        # statusline command, consumed by setup_statusline) stays resident.
         self.assertFalse(hasattr(g, "CAVEMAN_SHIM_DEST"),
                          "CAVEMAN_SHIM_DEST leaked into the leaf — it must stay resident")
         self.assertFalse(hasattr(g, "CAVEMAN_STATUSLINE_COMMAND"),
@@ -113,7 +112,7 @@ class TestDeferredBackRefsAreLive(unittest.TestCase):
 
         with m.patch.object(airuleset, "_claude_cli_env", return_value=sentinel_env), \
                 m.patch("subprocess.run", side_effect=fake_run):
-            ok = airuleset.ensure_marketplace_registered("caveman")
+            ok = airuleset.ensure_marketplace_registered("claude-plugins-official")
         self.assertTrue(ok)
         self.assertEqual(captured["env"], sentinel_env,
                          "ensure_marketplace_registered did not pass "

@@ -4,58 +4,16 @@ description: Three-layer post-deploy check (liveness, version-match via DOM read
 user-invocable: false
 ---
 
-### Post-Deploy Verification
+### After a deploy
 
-**Context gate — related rules you MUST also apply:**
-- `autonomous-verification.md` — YOU have Playwright; never ask the user to test or screenshot
-- `e2e-real-user-testing.md` — functional verification must use browser, not curl
-- `no-localhost-urls.md` — use the real IP, never localhost
-- `approval-scope.md` — deploy follows merge automatically in the default flow; destructive/out-of-flow actions still ask
-- `version-on-dashboard.md` — every web dashboard MUST show the deployed version label; verification reads it from the live DOM
+Three checks on the live target, in this order. A deploy step that exited cleanly is not one of them, because the app may have crashed at start.
 
-After every deployment, verify the target machine responds correctly before reporting success. **Verification has THREE mandatory layers — liveness, version match, AND functional.**
+1. **Liveness.** The process runs (`pgrep`; on Windows `tasklist | findstr app`) and the health endpoint answers.
+2. **Version.** Open the page in Playwright, read the version label from the DOM (for example `[data-testid="version"]`) and compare it with what you deployed (`git describe`, `package.json`, `/api/version`). Curl reads the API, the user sees the page, so curl does not replace this. Frontend and backend show the same version. If it is wrong, the deploy failed silently: look at the CDN cache, a stale service worker, a skipped build or a wrong host. A page without a version label gets one first (`version-on-dashboard`).
+3. **Function.** In Playwright go through the feature you changed as a user would, at the real address (not localhost): the page shows the right state, the effect reached the backend or the target system, and the browser console has no errors or warnings.
 
-**Verify on the LIVE / prod target without asking permission and without asking about events.** Testing the deployed change on prod is part of the standing-approved deploy flow — never gate it on "is there a live event / is prod in use / is it safe now". Guarding prod-event timing is the user's job (`approval-scope.md` → "NEVER gate on events / prod-usage"); they stop you in the moment. Just deploy, test on the live target, report what you observed.
+Write the values you saw into the report's `Výstup:` token, for example `Výstup: dev frontend shows v1.0.97-dev.9 (matches /api/version)`.
 
-**If the target is a prod-snapshot SHADOW box, not the real prod, a claim about current PROD DATA needs a fresh refresh first.** A stale idle snapshot has drifted from prod (the client renames/edits records meanwhile), so verifying a DATA-dependent effect against an old snapshot proves nothing about live prod. Refresh the shadow from PROD right before (the repo names its own trigger, e.g. odoo-erp's `REFRESH-DEV-BOX-FROM-PROD: <stream>`), and state the SOURCE + TIME of any PROD-state claim (PROD API / fresh refresh at HH:MM). A fast snapshot RECREATE is fine for a code-only check from committed HEAD, never for a claim about current prod data. This is only about DATA-state claims — the version-label read (Layer 2) and functional flow (Layer 3) below are CODE-state, which a shadow reflects correctly and which need no data refresh.
+**Shadow boxes.** A stream box runs on a snapshot of prod that ages. Version and function can be checked there. For any statement about current PROD data refresh it first (odoo-erp: `REFRESH-DEV-BOX-FROM-PROD: <stream>`) and state source and time ("fresh refresh at 14:20"); a quick recreate of the old snapshot does not count.
 
-#### Layer 1: Liveness (necessary but NOT sufficient)
-
-- Process running: `ssh USER@HOST "tasklist | findstr app"` or `pgrep`
-- Health endpoint responds: `curl` or API call returns 200
-- NEVER claim "deployed successfully" based on the deploy step exiting cleanly — the app may have crashed on startup
-
-#### Layer 2: Version match — read from the live DOM (MANDATORY for web UIs)
-
-After liveness passes and BEFORE functional E2E, confirm the deployed version is actually live:
-
-1. Open the dashboard in Playwright (real browser, not curl)
-2. Read the version label from the DOM (e.g. `[data-testid="version"]`, footer, navbar)
-3. Compare against the version that was just deployed (`git describe`, `package.json`, or the backend `/api/version`)
-4. Frontend AND backend versions must match — they share a single git-tag source per `version-on-dashboard.md`
-5. If they don't match → the deploy failed silently. Causes to investigate: CDN cache, build skipped, wrong target host, stale service worker. Fix before claiming done.
-
-**Anti-patterns:**
-- "curl returned the new version, deploy verified" → **WRONG.** Curl hits the API; the user sees the DOM. Read the DOM.
-- "Frontend shows v1.0.5, backend serves v1.0.7 — close enough" → **WRONG.** That's frontend/backend drift; investigate.
-- "Dashboard has no version label" → **WRONG.** That's a foundation gap. File the foundation issue per `version-on-dashboard.md` before further work.
-
-The `Výstup:` token of the completion report's `✅ Overené:` line MUST include the version read from the DOM, e.g. `Výstup: dev frontend shows v1.0.97-dev.9 (matches backend /api/version)` — deploy evidence merges into Výstup (#940, #1137).
-
-#### Layer 3: Functional — Playwright E2E against live system (MANDATORY)
-
-**After deploy, you MUST open the deployed app in Playwright and test the SPECIFIC feature you changed:**
-
-1. Navigate to the deployed app URL in Playwright (real IP, not localhost)
-2. Click through the feature you implemented or fixed — the same workflow a user would
-3. Verify the UI shows correct state (elements visible, values correct)
-4. Verify the backend effect (data saved, action propagated to target system)
-5. Check browser console for zero errors/warnings
-
-**A deploy verified only with curl/health checks is NOT verified.** Curl proves the server is running. Playwright proves the feature works.
-
-#### When a verification tool fails
-
-- If ECONNREFUSED: try alternative tools (curl, MCP tools, SSH) before concluding unreachable
-- If Playwright cannot reach the URL: check the deploy actually completed, check firewall/network
-- If post-deploy verification fails: investigate and fix immediately — a deploy is not done until verified working
+When a tool cannot connect, try another one (curl, MCP, SSH) and check that the deploy finished and the port is open before you call the target unreachable. A failed check is fixed at once; until then the deploy is not done.

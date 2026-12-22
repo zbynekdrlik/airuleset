@@ -46,37 +46,13 @@ def _line_with(text, finder):
     return ""
 
 
-def _norm_window(text, start_token, end_marker="\n- **"):
-    i = text.index(start_token)
-    j = text.find(end_marker, i)
-    return " ".join(text[i:(j if j > 0 else len(text))].split())
-
-
 class ConcreteAskDoctrineContentLock(unittest.TestCase):
     def test_statusline_W_bullet_carries_568_clause(self):
-        text = STATUS_DEEP2.read_text(encoding="utf-8")  # #859 batch 3
-        line = _line_with(text, FINDER)
-        self.assertTrue(line, "the W bullet must carry the #568 concrete-ask clause")
-        for tok in TOKENS:
-            self.assertIn(tok, line,
-                          "W bullet lost the #568 operative token %r" % tok)
-
-    def test_autopilot_skill_carries_568_clause(self):
-        text = SKILL.read_text(encoding="utf-8")
-        self.assertTrue(FINDER in text,
-                        "autopilot SKILL must carry the #568 concrete-ask clause")
-        win = _norm_window(text, FINDER)
-        for tok in TOKENS:
-            self.assertIn(tok, win,
-                          "autopilot SKILL lost the #568 token %r" % tok)
-
-    def test_568_clause_lives_inside_the_570_W_push_block(self):
-        # provenance guard: the #568 clause must sit next to the #570
-        # stale!/tlač-dopredu mechanism it guards, not float off elsewhere.
-        for path in (STATUS_DEEP2, SKILL):  # #859 batch 3: W moved to companion
-            text = path.read_text(encoding="utf-8")
-            self.assertIn("stale! freshness tag is MECHANICAL (#570)", text,
-                          "%s lost the #570 anchor the #568 clause guards" % path.name)
+        line = _line_with(STATUS_DEEP2.read_text(encoding="utf-8"),
+                          "A push is a concrete request")
+        self.assertTrue(line, "the companion must say what a push is")
+        self.assertIn("cites its source", line)
+        self.assertIn("does not count", line)
 
 
 if __name__ == "__main__":

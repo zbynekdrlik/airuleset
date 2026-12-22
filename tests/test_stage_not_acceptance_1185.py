@@ -33,9 +33,6 @@ from _hook_state_cleanup import hermetic_hook_env  # noqa: E402  (#1046 hermetic
 
 MODULE = ROOT / "discuss_close_guard.py"
 HOOK = ROOT / "hooks" / "block-fork-no-merge-issue-close.sh"
-MSGDIR = ROOT / "skills" / "odoo-client-messaging"
-STAGES = MSGDIR / "client-board-stages.md"
-COMPOSE = MSGDIR / "handover-compose.md"
 
 BOUND = "Acceptance-thread: task 1102"
 AUTO_CLOSE = ("Acceptance-cited: auto-close after 21 days without reaction "
@@ -71,13 +68,6 @@ def _issue(body="", comments=()):
 
 def _norm(text):
     return " ".join(text.split())
-
-
-def _section(text, header):
-    if header not in text:
-        return ""
-    rest = text.split(header, 1)[1]
-    return rest.split("\n### ", 1)[0]
 
 
 class TestGateStageOnlyCitation(TestCase):
@@ -232,30 +222,6 @@ class TestHook(TestCase):
         self.assertNotIn("never acceptance evidence", r.stderr)
 
 
-class TestDoctrine(TestCase):
-    def test_stages_rule6_states_the_rule(self):
-        sec = _norm(_section(STAGES.read_text(encoding="utf-8"),
-                             '### 6. "Done" stage'))
-        for phrase in (
-            "A Hotovo/Hotové a STREAM account set is never acceptance evidence",
-            "a client message or reaction (`msg <id>`)",
-            "the owner's own move after a confirmation",
-            # #1306: the montalu-only odoo-erp#8507 auto-close note left the
-            # doctrine with its client; the gate still accepts a cited msg id
-            # ROZHODNUTÉ issuecomment-5894541407: the owner-ruling exit joins msg <id>
-            "the close gate rejects an `Acceptance-cited:` with no `msg <id>`, "
-            "`meeting <recording id>`, owner `issuecomment-<id>` or Discord message "
-            "URL (#1185)",
-        ):
-            with self.subTest(phrase=phrase):
-                self.assertIn(phrase, sec)
-
-    def test_compose_close_line_states_the_rule(self):
-        text = _norm(COMPOSE.read_text(encoding="utf-8"))
-        self.assertIn("`Acceptance-cited:` bez `msg <id>`/`meeting <id>`/`issuecomment-<id>`/Discord URL BLOKUJE — Hotovo "
-                      "nastavené streamom nie je akceptácia (#1185)", text)
-
-
 class TestReviewFindings(TestCase):
     """Fresh-context review of the #1185 lane (F2/F3/F5/F6)."""
 
@@ -280,11 +246,6 @@ class TestReviewFindings(TestCase):
             with self.subTest(line=line):
                 self.assertFalse(g.has_disposition(line))
 
-    def test_stages_rule6_names_the_clients_own_move(self):
-        # F2: slovnormal's client moves the task himself — cite its tracking msg
-        sec = _norm(_section(STAGES.read_text(encoding="utf-8"),
-                             '### 6. "Done" stage'))
-        self.assertIn("or the client's own move (its tracking `msg <id>`)", sec)
 
     def test_hook_cited_text_rejects_stream_authored_evidence(self):
         # F3: a msg/move authored by a stream account is not acceptance either

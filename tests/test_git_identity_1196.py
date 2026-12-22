@@ -775,7 +775,6 @@ class TestDeepRow(unittest.TestCase):
         self.assertEqual(len(row), 1, "exactly one pre-answered noreply row")
         self.assertIn("old history", row[0])
         self.assertIn("never ask", row[0].lower())
-        self.assertIn("#1196", row[0])
 
 
 if __name__ == "__main__":

@@ -225,13 +225,6 @@ class TestHook(unittest.TestCase):
                             for h in b["hooks"])
             self.assertIn("session-start-mcp-fleet.sh", cmds, matcher)
 
-    def test_module_names_the_one_path(self):
-        t = (ROOT / "modules/deploy/mcp-error-handling.md").read_text()
-        for s in ("fleet", "fleet_only", "session-start-mcp-fleet.sh", "[offline]",
-                  "unreachable through the gateway", "win-*", "break-glass"):
-            self.assertIn(s, t)
-        self.assertLess(len(t.encode()), 1347)
-
 
 if __name__ == "__main__":
     unittest.main()

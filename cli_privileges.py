@@ -293,6 +293,19 @@ PRIVILEGES: List[Privilege] = [
         must_move=False,
         used_by=("restreamer@dev1 (same path, its own account)",),
     ),
+    # #1489: SongPlayer's DNS-01 renewal, one token per box, written into its
+    # acme_cf_token setting there; same two permissions as restreamer-acme.
+    *(Privilege(
+        name="cloudflare-%s-acme" % site, kind=KIND_API_TOKEN,
+        local_path="~/.secrets/cloudflare-%s-acme" % site,
+        reach="Cloudflare newlevel.media account token `%s-acme · claude`: DNS Write + "
+              "Zone Read on the newlevel.media zone only. SongPlayer's DNS-01 certificate "
+              "renewal on %s (issue 1489). The controller keeps the recovery copy; "
+              "songplayer@dev1 holds the working one." % (site, box),
+        rotation="Re-mint from the account-tokens token with the same two permissions, "
+                 "then replace the file on songplayer@dev1 (mode 600) and the setting.",
+        must_move=False, used_by=("songplayer@dev1 (same path, its own account)",))
+      for site, box in (("spsnv", "resolume-snv"), ("sppp", "resolume-pp"))),
     Privilege(
         name="cloudflare-dcontroller-acme",
         kind=KIND_API_TOKEN,

@@ -1,0 +1,5 @@
+{
+  "name": "agent-model",
+  "version": "1.0.0",
+  "description": "Shows the model and effort of each subagent on its row in the agent panel"
+}

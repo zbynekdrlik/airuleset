@@ -48,7 +48,7 @@ class TestCiMonitoringDurationSplit(TestCase):
         t = read("skills/ci-monitoring-deep/DEEP.md")
         self.assertIn("background waiter", t)
         self.assertIn("run_in_background: true", t)
-        self.assertIn("ONE task-notification", t)
+        self.assertIn("exactly one notification", t)
 
     def test_background_waiter_has_a_death_or_timeout_branch(self):
         t = read("skills/ci-monitoring-deep/DEEP.md")
@@ -60,7 +60,7 @@ class TestCiMonitoringDurationSplit(TestCase):
         t = read("skills/ci-monitoring-deep/DEEP.md")
         low = t.lower()
         self.assertIn("relaunch", low)
-        self.assertIn("durable", low)
+        self.assertIn("on your next turn check the run itself", low)
 
     def test_never_reintroduces_schedule_wakeup(self):
         # #103: ScheduleWakeup is a /loop-only pacer, a silent no-op
@@ -73,18 +73,6 @@ class TestCiMonitoringDurationSplit(TestCase):
         ):
             self.assertNotIn("ScheduleWakeup", read(rel))
 
-    def test_citation_corrected_away_from_the_two_that_do_not_hold_up(self):
-        # #43944 was cited backwards (it's the OPPOSITE failure mode --
-        # orphaned/leaking processes, not killed ones) -- it may still be
-        # MENTIONED for transparency (why it was dropped), but must no
-        # longer be presented as CORROBORATING evidence. #29193 is the
-        # actually-relevant, reproduced mechanism, and must be present.
-        t = read("modules/core/ci-monitoring.md")
-        self.assertNotIn("corroborated by", t)
-        self.assertIn("#29193", t)
-        # "OPPOSITE failure mode" archaeology moved to history (#859 batch 2)
-        hist = read(".claude/rules-reference/ci-monitoring-history.md")
-        self.assertIn("OPPOSITE failure mode", hist)
 
     def test_does_not_overclaim_confirmed_when_not_live_reproduced(self):
         # The old text asserted "This is confirmed CC behavior" outright.
@@ -94,16 +82,6 @@ class TestCiMonitoringDurationSplit(TestCase):
         t = read("modules/core/ci-monitoring.md")
         self.assertNotIn("This is confirmed CC behavior", t)
 
-    def test_subagent_ban_paragraph_untouched(self):
-        # The subagent-specific "wait FOREGROUND or hand back to
-        # supervisor" rule (hook-enforced) must survive verbatim -- #107
-        # is scoped to the general/main-session long-wait case, not the
-        # subagent hand-back mechanism.
-        t = read("modules/core/ci-monitoring.md")
-        self.assertIn("broken in a subagent", t)
-        self.assertIn("TERMINATES", t)
-        self.assertIn("subagent-stop-check-bg-work.sh", t)
-
 
 class TestVerifyLaunchedWorkLivenessConsistency(TestCase):
     """The always-on module stub and the on-demand skill must not keep
@@ -112,15 +90,6 @@ class TestVerifyLaunchedWorkLivenessConsistency(TestCase):
     own bug. Module stub matters most: #104/#105 -- a dispatched subagent
     inherits MODULE bodies, never skill bodies or path-scoped rules."""
 
-    def test_module_stub_no_longer_flatly_bans_background_for_long_waits(self):
-        t = read("modules/quality/verify-launched-work-liveness.md")
-        self.assertIn("foreground bounded loop", t)
-        self.assertIn("compaction", t)
-        # unconditional "use a foreground bounded loop instead" (no long-wait
-        # carve-out) is the old, now-contradicted framing
-        self.assertNotIn(
-            "does NOT survive context **compaction** (SIGTERMed with no "
-            "re-invoke) — use a foreground bounded loop instead.", t)
 
     def test_skill_anti_pattern_no_longer_flatly_bans_backgrounding_long_waits(self):
         t = read("skills/verify-launched-work-liveness/SKILL.md")

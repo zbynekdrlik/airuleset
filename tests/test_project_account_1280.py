@@ -33,7 +33,8 @@ class TestDsyncAccount(unittest.TestCase):
         hosts = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))["hosts"]
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "intercom" in p)
         self.assertEqual(pairs, [["airuleset", "intercom"], ["camera-box", "intercom"],
-                                 ["dcontroller", "intercom"], ["dstack", "intercom"]])
+                                 ["dcontroller", "intercom"], ["dstack", "intercom"],
+                                 ["intercom", "vswitcher"]])   # owner 22.12.2026, #1508
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "intercom")], 8902)
         self.assertEqual(bootstrap.validate_account("intercom", bootstrap.account_spec("intercom")), [])
 
@@ -41,7 +42,8 @@ class TestDsyncAccount(unittest.TestCase):
         hosts = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))["hosts"]
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "obs" in p)
         self.assertEqual(pairs, [["airuleset", "obs"], ["camera-box", "obs"], ["dcontroller", "obs"],
-                                 ["dstack", "obs"], ["obs", "vstack"]])   # dcontroller: owner 14.12.2026, #1485
+                                 ["dstack", "obs"], ["obs", "vstack"],   # dcontroller: owner 14.12.2026, #1485
+                                 ["obs", "vswitcher"]])   # owner 22.12.2026, #1508
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "obs")], 8903)
         self.assertEqual(bootstrap.validate_account("obs", bootstrap.account_spec("obs")), [])
 
@@ -50,7 +52,8 @@ class TestDsyncAccount(unittest.TestCase):
         hosts = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))["hosts"]
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "shading" in p)
         self.assertEqual(pairs, [["airuleset", "shading"], ["autofocus", "shading"], ["camera-box", "shading"],
-                                 ["companion-updater", "shading"], ["dcontroller", "shading"]])   # #1485, #1495
+                                 ["companion-updater", "shading"], ["dcontroller", "shading"],
+                                 ["shading", "vswitcher"]])   # #1485, #1495, #1508
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "shading")], 8904)
         self.assertEqual(bootstrap.validate_account("shading", bootstrap.account_spec("shading")), [])
 
@@ -59,7 +62,8 @@ class TestDsyncAccount(unittest.TestCase):
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "vstack" in p)
         self.assertEqual(pairs, [["airuleset", "vstack"], ["autofocus", "vstack"], ["camera-box", "vstack"],
                                  ["dcontroller", "vstack"], ["dstack", "vstack"],
-                                 ["obs", "vstack"], ["songplayer", "vstack"]])   # owner 15.12.2026, autofocus 18.12. (#1495)
+                                 ["obs", "vstack"], ["songplayer", "vstack"],   # owner 15.12.2026, autofocus 18.12. (#1495)
+                                 ["vstack", "vswitcher"]])   # owner 22.12.2026, #1508
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "vstack")], 8905)
         self.assertEqual(bootstrap.validate_account("vstack", bootstrap.account_spec("vstack")), [])
 

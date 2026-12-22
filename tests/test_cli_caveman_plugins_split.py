@@ -8,7 +8,7 @@ the SPLIT's own invariants with mutation teeth:
      sys.modules) — proves zero module-level `import airuleset`;
   2. airuleset.X IS cli_caveman_plugins.X for all 19 re-exported names (facade
      identity) + `_claude_cli_env` IS cli_binary_installers' (direct leaf import);
-  3. reconcile_caveman_settings + CAVEMAN_MODE_FILE stayed RESIDENT (the two
+  3. reconcile_statusline_settings stayed RESIDENT (the two
      deliberate non-moves — default-arg anchor / CLAUDE_DIR-derived+test-patched);
   4. the deferred `airuleset.X` back-refs genuinely read airuleset's live value
      (patch airuleset.CLAUDE_DIR / airuleset.MARKETPLACE_SOURCES -> the moved fn
@@ -37,11 +37,10 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 REEXPORTED = [
-    "caveman_mode_or_default", "_caveman_plugin_built", "setup_caveman",
-    "maybe_setup_caveman", "reconcile_managed_plugins", "_plugin_registry_keys",
+    "setup_statusline", "reconcile_managed_plugins", "_plugin_registry_keys",
     "_managed_plugin_built", "_playwright_browsers_installed",
     "ensure_playwright_browsers", "_reconcile_settings_file", "setup_managed_plugins",
-    "CAVEMAN_PLUGIN_KEY", "CAVEMAN_DEFAULT_MODE", "VALID_CAVEMAN_MODES",
+    "CAVEMAN_PLUGIN_KEY",
     "MANAGED_PLUGINS", "MANAGED_DISABLED_PLUGINS",
     "PLAYWRIGHT_PLUGIN_KEY", "PLAYWRIGHT_BROWSER_CACHE",
 ]
@@ -81,13 +80,10 @@ class TestFacadeIdentity(TestCase):
         self.assertIs(leaf._claude_cli_env, cli_binary_installers._claude_cli_env)
 
     def test_deliberate_non_moves_stayed_resident(self):
-        # reconcile_caveman_settings: default-arg anchored to resident
-        # CAVEMAN_STATUSLINE_COMMAND; CAVEMAN_MODE_FILE: CLAUDE_DIR-derived +
-        # directly test-patched -> both stay in airuleset, NOT in the leaf.
-        self.assertTrue(hasattr(airuleset, "reconcile_caveman_settings"))
-        self.assertFalse(hasattr(leaf, "reconcile_caveman_settings"))
-        self.assertTrue(hasattr(airuleset, "CAVEMAN_MODE_FILE"))
-        self.assertFalse(hasattr(leaf, "CAVEMAN_MODE_FILE"))
+        # reconcile_statusline_settings: default-arg anchored to the resident
+        # CAVEMAN_STATUSLINE_COMMAND -> stays in airuleset, NOT in the leaf.
+        self.assertTrue(hasattr(airuleset, "reconcile_statusline_settings"))
+        self.assertFalse(hasattr(leaf, "reconcile_statusline_settings"))
 
 
 class TestDeferredBackRefsReadAiruleset(TestCase):

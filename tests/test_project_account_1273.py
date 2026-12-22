@@ -29,7 +29,8 @@ class TestDcontroller(unittest.TestCase):
                                            "cloudflared-dcontroller-pp-token",  # #1366
                                            "cloudflare-dcontroller-acme",  # #1476
                                            "rig-obs-websocket.env", "rig-lease-token",
-                                           "rig-cam-login"])  # #1485: the rig moves from camera-box
+                                           "rig-cam-login",  # #1485: the rig moves from camera-box
+                                           "pp-mikrotik-ro"])  # #1485: PP read-only counters (a copy)
 
     def test_rig_test_drives_obs_with_the_distro_websocket_module(self):
         # dcontroller#259: the on-demand rig test runs camera-box's obs_phase2.py
@@ -67,7 +68,8 @@ class TestDcontroller(unittest.TestCase):
                                  ["dcontroller", "vstack"], ["dcontroller", "intercom"],
                                  ["dcontroller", "mikrotik-nlm"], ["dcontroller", "tally"],
                                  ["dcontroller", "obs"], ["dcontroller", "restreamer"],
-                                 ["dcontroller", "shading"]])   # #1485: the rig moves to dcontroller
+                                 ["dcontroller", "shading"],   # #1485: the rig moves to dcontroller
+                                 ["dcontroller", "vswitcher"]])   # owner 22.12.2026, #1508
         topics = doc["hosts"]["dev1"]["topics"]
         self.assertIn("dstack", topics["dcontroller|dstack"])
         self.assertIn("dasio asks", topics["dasio|dcontroller"])

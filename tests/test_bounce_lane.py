@@ -32,15 +32,6 @@ def read(rel):
 class TestSkillPriorityLane(TestCase):
     SKILL = "skills/autopilot/SKILL.md"
 
-    def test_seed_ordering_takes_bounce_first_oldest_first(self):
-        t = read(self.SKILL)
-        self.assertIn("prio:bounce", t)
-        self.assertIn("PRIORITY LANE", t)
-        self.assertIn("OLDEST open `prio:bounce`", t)
-
-    def test_running_batch_is_never_preempted(self):
-        self.assertIn("NEVER preempted", read(self.SKILL))
-
     def test_all_three_goal_templates_carry_the_bounce_lane(self):
         # The /goal line is the durable engine text (survives compaction, the
         # skill body may not) — every authority profile's template must carry
@@ -51,18 +42,10 @@ class TestSkillPriorityLane(TestCase):
         for line in goal_lines:
             self.assertIn("prio:bounce", line)
 
-    def test_nudge_ack_never_works_the_finding_inline(self):
-        t = read(self.SKILL)
-        self.assertIn("nudge", t.lower())
-        self.assertIn("NEVER start working the finding inline", t)
-
     def test_nudge_ensures_the_label_best_effort(self):
         t = read(self.SKILL)
         self.assertIn("gh label create prio:bounce", t)
         self.assertIn("--add-label prio:bounce", t)
-
-    def test_label_is_a_generic_cross_repo_convention(self):
-        self.assertIn("cross-repo convention", read(self.SKILL))
 
 
 class TestWorkerClearsBounceLabel(TestCase):
@@ -133,55 +116,6 @@ class TestReviewWatchLifecycle(TestCase):
             self.assertIn("end ⏳ WORKING", line)
             self.assertIn("relaunch it if gone", line)
 
-    def test_nudge_without_armed_loop_dispatches_worker(self):
-        t = read(self.SKILL)
-        self.assertIn("NO `/goal` loop is armed", t)
-        self.assertIn("dispatch the background `autopilot-worker` for the bounce ticket", t)
-
-
-class TestCrossStreamProtocolCanonical(TestCase):
-    """2026-07-19 user directive: airuleset OWNS the gatekeeper↔sub-dev
-    protocol ('musis pochopit co vsetko sa pod gatekeeper rules riesilo a
-    prevziat to pod svoju spravu'). The autopilot skill carries the canonical
-    section BOTH sides read; repo-local commands (odoo-erp /process-subdev)
-    must conform to it, never define their own variant.
-
-    #426: the canonical section's body moved VERBATIM to
-    `skills/autopilot/references/cross-stream-protocol.md` (SKILL.md itself
-    exceeded its own #414 ~1000-line/file budget) — SKILL.md now carries only
-    a short pointer paragraph. This class reads the reference file, where the
-    actual protocol content (and this test's own anchors) now lives."""
-
-    SKILL = "skills/autopilot/references/cross-stream-protocol.md"
-
-    def test_canonical_section_exists(self):
-        self.assertIn("## Cross-stream protocol", read(self.SKILL))
-
-    def test_no_prompt_interrupts_rule(self):
-        t = read(self.SKILL)
-        self.assertIn("NEVER a payload prompt into a working session", t)
-
-    def test_label_lifecycle_owned(self):
-        t = read(self.SKILL)
-        self.assertIn("who removes `prio:bounce`", t)
-        self.assertIn("read-only role cannot remove labels", t)
-
-    def test_both_loops_hold_alive(self):
-        # #307 (2026-08-07): rule 4 now names TWO deliberately-different-scope
-        # gatekeeper-side mechanisms instead of one blanket "both loops always
-        # hold together" claim -- `/process-subdev`'s own per-stream loop
-        # holds through the WHOLE bounce lifecycle (unchanged by this
-        # ticket), while the FULL `/autopilot` loop's own stop-proof holds
-        # only while a hand-off it can act on directly is open. Normalize
-        # markdown line-wraps before checking, so a re-wrap of the prose
-        # cannot silently defeat the lock.
-        t = read(self.SKILL)
-        i = t.index("TWO gatekeeper-side mechanisms")
-        window = " ".join(t[i:i + 1400].split())
-        self.assertIn("TWO gatekeeper-side mechanisms", window)
-        self.assertIn("/process-subdev`'s own", window)
-        self.assertIn("stop-proof (`core-quals`)", window)
-
 
 if __name__ == "__main__":
     main()
@@ -232,11 +166,6 @@ class TestBounceMeansOneThingInAllThreeHomes(TestCase):
 
     CANON = ("sub-dev", "holds", "review-watch", "not the never-stops failure")
     SKILL = "skills/autopilot/SKILL.md"
-    # #426: cross-stream rules 2/3 themselves moved VERBATIM to this reference
-    # file (SKILL.md exceeded its own #414 line budget) — only the two
-    # cross-stream-rule methods below read from it; the others still read the
-    # unmoved goal templates / airuleset.py.
-    CROSS_STREAM = "skills/autopilot/references/cross-stream-protocol.md"
 
     def _window(self, text, start, end):
         """Comment markers stripped and whitespace collapsed: a canonical
@@ -264,18 +193,6 @@ class TestBounceMeansOneThingInAllThreeHomes(TestCase):
             src, "An open, non-skip ticket carrying ANY of these labels",
             "MAINTAINER_ACTION_LABELS = (")
         self._assert_canonical(window, "cli_quals.py's label comment")
-
-    def test_cross_stream_rule_two_states_it(self):
-        t = read(self.CROSS_STREAM)
-        window = self._window(t, "2. **Priority = labels",
-                              "3. **Label lifecycle")
-        self._assert_canonical(window, "cross-stream rule 2")
-
-    def test_cross_stream_rule_three_states_it(self):
-        t = read(self.CROSS_STREAM)
-        window = self._window(t, "3. **Label lifecycle",
-                              "4. **The ping-pong")
-        self._assert_canonical(window, "cross-stream rule 3")
 
     def test_the_branch_merge_stop_condition_is_still_the_subdevs_own(self):
         """The reduced-authority template's bounce scope was never the

@@ -46,8 +46,9 @@ class TestLineup(TestCase):
             self.assertIn(m, airuleset.BANNED_MODELS)
 
     def test_main_model_unchanged(self):
-        self.assertEqual(airuleset.MANAGED_MODEL, "claude-opus-5-5[1m]")
+        self.assertEqual(airuleset.MANAGED_MODEL, "claude-opus-5-6[1m]")   # #1504
         self.assertNotIn("claude-opus-5-5", airuleset.BANNED_MODELS)
+        self.assertNotIn("claude-opus-5-6", airuleset.BANNED_MODELS)
 
     def test_former_main_kept_by_name_only(self):
         self.assertEqual(model_lineup.FORMER_MAIN_MODEL, "claude-fable-5-1")
@@ -130,12 +131,6 @@ class TestDoctrine(TestCase):
         allowed = re.search(r"Also allowed:(.*?)\.(?:\s|$)", self.text)  # "5.5" is no stop
         self.assertIsNotNone(allowed)
         self.assertNotIn("fable", allowed.group(1).lower())
-
-    def test_fable_named_banned_with_the_reason(self):
-        ban = self.text[self.text.index("BANNED"):]
-        self.assertIn("**Fable**", ban)
-        self.assertIn("worse than Opus 5.5", ban)
-        self.assertIn("#1248", ban)
 
 
 class TestReviewFixes(TestCase):

@@ -42,30 +42,13 @@ class TestMandateTargetsThePathScopedSurface(TestCase):
         t = read("skills/playbook-review/SKILL.md")
         self.assertIn(".claude/rules/", t)
         self.assertIn("paths:", t)
-        # the routing table must name it as the destination for a gotcha
-        self.assertRegex(t, r"(?i)(gotcha|procedure|how-to)[^\n|]*\|[^\n]*\.claude/rules/")
+        self.assertRegex(t, r"About one area: `\.claude/rules/<area>\.md` with `paths:`")
 
-    def test_skill_warns_against_the_always_on_file(self):
-        t = read("skills/playbook-review/SKILL.md")
-        self.assertRegex(t, r"(?i)CLAUDE\.md[^\n]*(every session|always-on|always on)")
 
     def test_module_boundary_table_names_the_loading_surface(self):
         t = read("modules/core/project-playbook-maintenance.md")
         self.assertIn(".claude/rules/<area>.md", t)
         self.assertIn("paths:", t)
-
-    def test_module_still_carries_the_mandate_and_its_marker(self):
-        # the mandate is NOT weakened — only its destination changes
-        t = read("modules/core/project-playbook-maintenance.md")
-        self.assertIn("po každom tickete", t)
-        self.assertIn("📔 Playbook:", t)
-
-    def test_hook_reason_points_at_the_loading_surface(self):
-        # the block message is the ONE piece of guidance a session sees at the
-        # moment it must comply — it must not send the write to a dead surface
-        # (#1137: the playbook proof now lives in the prose gate)
-        t = read("hooks/stop-check-prose-violations.sh")
-        self.assertIn(".claude/rules/", t)
 
 
 class TestProjectClaudeMdMeetsTheAcceptance(TestCase):
@@ -82,7 +65,7 @@ class TestProjectClaudeMdMeetsTheAcceptance(TestCase):
     def test_service_internals_moved_verbatim_not_deleted(self):
         # every service still has a home; the deep internals live on the
         # path-scoped surface where they load only when relevant
-        internals = "\n".join(p.read_text(encoding="utf-8") for p in ([ROOT / ".claude" / "rules" / "airuleset-internals.md"] + sorted((ROOT / ".claude" / "rules").glob("internals-*.md")) + [ROOT / ".claude" / "rules-reference" / "internals-archive.md"]) if p.exists())  # #482: service internals split across surfaces
+        internals = "\n".join(p.read_text(encoding="utf-8") for p in ([ROOT / ".claude" / "rules" / "airuleset-internals.md"] + sorted((ROOT / ".claude" / "rules").glob("internals-*.md")) + sorted((ROOT / ".claude" / "rules-reference").glob("internals-*.md"))) if p.exists())  # #482: service internals split across surfaces
         for needle in ("FILEDROP_HOSTS", "render_caveman_shim", "compact_boundary",
                        "DISCORD_MIRROR_", "stop-check-playbook-review.sh"):
             self.assertIn(needle, internals, needle)

@@ -6,28 +6,27 @@ paths:
   - "**/*loadtest*"
 ---
 
-### Measurement gate for rig / broadcast boxes (#1419)
+### Measurement gate for rig and broadcast boxes (#1419)
 
-**Owner 30.11.2026:** "kazdy vymysli nejake meranie potom par hodin mera a potom povie ze chyby sposobil sam!!!" Our own watchdogs and loops kept ruining measurements. The gate is `python3 ~/devel/airuleset/airuleset.py measure …`, shared by every project on the host.
+Our own watchdogs and loops have repeatedly caused the errors that a measurement then reported. `python3 ~/devel/airuleset/airuleset.py measure …` is the gate shared by all projects on the host.
 
-**What is a measurement:** recording data over time (more than one sample, or longer than 60 s) on or against a rig / broadcast box, to decide something. NOT gated: a one-off read (one command, no loop), and a product's own normal counters and logs. Both still obey the hook: no ssh/scp/rsync polling of a rig box (a loop, `watch`, a remote loop, 3+ calls with sleeps; a deploy chain passes), and no touching a box another project holds a window on.
+**A measurement** records data over time (more than one sample, or longer than 60 s) on or against a rig or broadcast box in order to decide something. A one-off read and a product's own counters and logs are not measurements. For those too, the hook refuses polling a rig box over ssh, scp or rsync (a loop, `watch`, three or more calls with sleeps; a deploy chain passes) and touching a box on which another project holds a window.
 
 **Before any data, in this order:**
-1. `measure boxes list`: the box must be declared (`measure boxes declare <box> --address A [--address B] --owner <project>`, by the project that owns or maintains it).
-2. `measure burned list <box>`: read the methods that already ruined a measurement.
-3. Your standing jobs that touch the box are declared in your `jobs.json` (`measure jobs declare <name> --box <box> --every 60s --in-window skip|passive|"keep: <what it protects>"`). A `skip` job runs `airuleset.py measure check <box> || exit 0` before it touches the box; a `passive` job switches to its passive read; a `keep:` job does NOT exit, it keeps protecting real use and is counted as accepted background. Nothing that protects real use is silently turned off.
-4. `measure preflight <box> --seconds 60`: a passive count on this host, no login on the box (`ss -tan` connections incl. finished logins, and every account's ssh/scp/rsync processes naming the box), plus every project's jobs, windows and burned methods. It does NOT see remoteos MCP calls (Shell, FileRead, Snapshot through the gateway) or jobs on other hosts: a clean result means "no SSH background from this host", not "nothing touches the box"; list MCP-based jobs in `jobs.json` too. Exit 3 = background: find and stop it, or record why it stays with `--accept "<why>"`.
-5. `measure window open <box> --until HH:MM --decision "<which decision the result changes>" --max-attempts N --stop-rules-checked "<…>" (--tool-memory <cap> | --no-box-tool)`. Only a project that declared the box opens a window. No decision, no measurement; the attempts are counted per decision.
-6. `measure window close <box> --verdict clean|self-disturbed|external`. Self-disturbed records `--burned-method/--found/--instead`, and your next window needs `--method-fixed "<evidence>"`: fix and prove the method, never start another variant.
 
-**Limits:** check BEFORE any data whether the measured effect can trigger a stop or invalid rule; if it can, the run ends without a verdict but is reported in full. A tool on the box has a memory bound. Prefer a passive read on this host over a login loop on the box. A write to a live device (`ethtool -C`, a sysctl) is a change, not a measurement. The hook reads only the Bash command a Claude session types: scripts, CI, timers and an E2E run started as `bash e2e.sh` are not blocked, so their own loops are your declaration's job; repeated MCP calls are not blocked either, so treat them like an ssh loop by hand.
+1. `measure boxes list`. The project that owns or maintains the box declares it: `measure boxes declare <box> --address A [--address B] --owner <project>`.
+2. `measure burned list <box>` shows the methods that already spoiled a measurement.
+3. Declare your standing jobs that touch the box in `jobs.json`: `measure jobs declare <name> --box <box> --every 60s --in-window skip|passive|"keep: <what it protects>"`. A `skip` job starts with `airuleset.py measure check <box> || exit 0`. A `passive` job switches to its passive read. A `keep:` job goes on, because it protects real use, and counts as accepted background.
+4. `measure preflight <box> --seconds 60` counts passively on this host, without a login on the box: ssh connections including finished ones, processes naming the box, and every project's jobs, windows and burned methods. Exit 3 means background; stop it, or say why it stays with `--accept "<why>"`. It sees neither MCP calls through the remoteos gateway nor jobs on other hosts, so declare MCP jobs in `jobs.json` too. It does not see the monitors of the system or a vendor on the box either: list the running trace sessions and monitoring services there (`logman query -ets` on Windows) and check whether the effect follows their rhythm. Windows' own `GraphicsPerfSvc` opened a trace every 10 000 refreshes and stopped the GPU for about 12 ms each time.
+5. `measure window open <box> --until HH:MM --decision "<which decision the result changes>" --max-attempts N --stop-rules-checked "<…>" (--tool-memory <cap> | --no-box-tool)`. Only a project that declared the box can open a window. Without a decision there is no measurement; attempts are counted per decision.
+6. **Compare the effect with the measuring tool and without it:** a run with the tool on against one with it off, or for polls the periods with a poll against those without. Only this shows that the tool does not cause what it measures. Nothing measured, or no tool of yours ran: write that instead.
+7. `measure window close <box> --verdict clean|self-disturbed|external --compared "<with the tool / without it>"`. With `self-disturbed` add `--burned-method/--found/--instead`; the next window then needs `--method-fixed "<evidence>"`. Fix the method and prove it instead of trying another variant.
 
-**Burned methods (worked examples):**
-- camera-box 1.11.: ~10 watchdogs on dev1 logged in to strih over ssh and read its 78 MB OBS log; the program link dropped frames. "akekolvek meranie ktore sposobuje vypadky je zle meranie."
-- camera-box 29.11.: stream-pp got ~0.86 ssh logins a minute during the service; nobody had listed who logs in.
-- camera-box 30.11.: load test 1 made most of 565 ssh logins in 23 min; test 2 still had ≥ 10 of 35 logins from its own standing watchdogs. Neither was a pass.
-- dstack 22.11.: a 1 ms NIC logger kept every sample, 12 GB in 14 h, OOM, OBS stalled ~28 s. Instead: fixed-size state, a memory cap, low priority, a long test on fake data.
-- dstack 18.11.: `ethtool -C` rx-usecs on a running r8152 reset its receive path, ~2 s gap. Instead: read the driver code first.
-- dstack 30.11.: a bit-rate change and a loss cap would have invalidated exactly the runs that show the problem. Instead: check stop rules against the measured effect first.
-- dstack 30.11.: ≥ 10 logins in a test window from standing watchdogs nobody listed. Instead: `preflight` + `jobs.json`.
-- dstack: two days of rules before asking what each would change. Instead: `--decision` first.
+**How to measure without disturbing the box:**
+
+- Prefer a passive read on this host to logins on the box. Reading a large log over ssh from several watchdogs made a program link drop frames.
+- A tool on the box has fixed-size state, a memory cap and low priority, and has run for a long time on fake data first. A logger that kept every sample filled the memory and stalled OBS.
+- Writing to a live device (`ethtool -C`, a sysctl) is a change, not a measurement. Read the driver first: on a running r8152, `ethtool -C` interrupts receiving for about 2 s.
+- Check before the first sample whether the effect you measure can trigger a stop rule or an invalid rule. If it can, the run ends without a verdict and is still reported in full.
+
+The hook reads only the Bash command that a Claude session types. Polls over HTTP, loops in scripts, CI, timers and `bash e2e.sh`, and repeated MCP calls, are yours to declare and keep out of the window.

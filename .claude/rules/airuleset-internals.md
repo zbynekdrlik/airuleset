@@ -20,15 +20,11 @@ paths:
 
 ### airuleset Internals — Development Rules
 
-Hard-won gotchas for airuleset's own code. Claude Code loads this automatically
-when a matching file is read, so it costs nothing in a session that never
-touches the internals. Moved here VERBATIM from the project CLAUDE.md (#92);
-nothing was summarised or dropped.
-
+Hard-won gotchas for airuleset's own code, loaded when a matching file is read.
 
 ## Kde čo žije (router)
 
-Pôvodný 973 KB monolit bol rozbitý (#482) — dotyk súboru už neinjektuje ~240k tokenov. Lekcie oblasti nájdeš v jej path-scoped súbore, hlbší archív v on-demand referencii:
+Lekcie oblasti sú v jej súbore, ktorý sa načíta sám; plný text oblasti a starý archív sú v `.claude/rules-reference/` (grep):
 
 - `watchdog/**` → `.claude/rules/internals-watchdog.md`
 - `hooks/**` → `.claude/rules/internals-hooks.md`
@@ -46,4 +42,4 @@ Pôvodný 973 KB monolit bol rozbitý (#482) — dotyk súboru už neinjektuje ~
 - `cli_account*.py cli_accounts.py cli_project_gh_token.py cli_project_ci_sync.py cli_project_toolchain.py hooks/*project*account* tests/test_project_account*.py tests/test_project_gh_token*.py tests/test_project_ci_sync*.py tests/test_*1201.py peer_channel.py cli_peer_channel.py peer-links.json` → `.claude/rules/internals-accounts.md`
 - **hlbší archív / staré lekcie (on-demand, grep):** `.claude/rules-reference/internals-archive.md`
 
-**Playbook (nová lekcia po tickete):** pridaj ju do príslušného `internals-<area>.md` (nie do archívu, nie sem). Keď ten súbor prekročí ~50 KB ratchet strop, presuň jeho najstaršie lekcie do archívu a nechaj inline len tie aktuálne.
+**Nová poznámka** patrí do príslušného `internals-<area>.md`, a len keď ju kód, testy ani git neukážu. Nahraď starý riadok, nepridávaj druhý. Keď súbor prekročí 40 000 znakov, spusti `python3 airuleset.py rules-split . --apply`: plný text ostane v `.claude/rules-reference/internals-<area>.md`, v pravidle ostane prehľad tém.

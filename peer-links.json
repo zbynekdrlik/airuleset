@@ -301,10 +301,6 @@
         ],
         [
           "airuleset",
-          "rig"
-        ],
-        [
-          "airuleset",
           "blinderkitten"
         ],
         [
@@ -386,6 +382,54 @@
         [
           "dfb",
           "fohmixer"
+        ],
+        [
+          "airuleset",
+          "vswitcher"
+        ],
+        [
+          "autofocus",
+          "vswitcher"
+        ],
+        [
+          "camera-box",
+          "vswitcher"
+        ],
+        [
+          "dasio",
+          "vswitcher"
+        ],
+        [
+          "dcontroller",
+          "vswitcher"
+        ],
+        [
+          "dstack",
+          "vswitcher"
+        ],
+        [
+          "intercom",
+          "vswitcher"
+        ],
+        [
+          "obs",
+          "vswitcher"
+        ],
+        [
+          "presenter",
+          "vswitcher"
+        ],
+        [
+          "shading",
+          "vswitcher"
+        ],
+        [
+          "tally",
+          "vswitcher"
+        ],
+        [
+          "vstack",
+          "vswitcher"
         ]
       ],
       "topics": {
@@ -464,7 +508,6 @@
         "dcontroller|songplayer": "songplayer's Dante devices: names (rename to songplayer-snv, songplayer#356) and receiver subscriptions; dcontroller owns names and patching, songplayer its app",
         "dcontroller|vstack": "vstack services dcontroller drives by API (vdisplay, vstack#51): settings, state, patching from dcontroller's map (owner 7.12.2026); dcontroller owns control, vstack its service",
         "dcontroller|intercom": "the intercom on dcontroller's map (status, settings) and its Dante names per rules/dante-naming.md (intercom#69, dcontroller#198); dcontroller owns names and control",
-        "airuleset|rig": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "airuleset|blinderkitten": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "dcontroller|mikrotik-nlm": "network side of rig devices (static IPs, DHCP, VLANs for SNV Dante devices, dcontroller#224); mikrotik-nlm owns the network, dcontroller the Dante names and devices",
         "dasio|dsync": "PTP on the alex-nb notebook: its USB RTL8153 Dante NIC, driver and phase holding (dsync#229, dstack#498)",
@@ -484,7 +527,19 @@
         "airuleset|dfb": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "dasio|dfb": "the FOH PC's audio devices and ASIO: where dfb's live feedback-removal module runs and which device it takes mic/PA from (owner 18.12., airuleset#1496)",
         "dfb|dstack": "the Dante side: the mic and PA channels dfb's feedback-removal module reads and returns, clock and latency budget (owner 18.12., airuleset#1496)",
-        "dfb|fohmixer": "the FOH mix: where dfb's live feedback removal sits in the mic-to-PA chain and how fohmixer sees it (owner 18.12., airuleset#1496)"
+        "dfb|fohmixer": "the FOH mix: where dfb's live feedback removal sits in the mic-to-PA chain and how fohmixer sees it (owner 18.12., airuleset#1496)",
+        "airuleset|vswitcher": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "autofocus|vswitcher": "which camera is in program and preview, so that autofocus does not hunt on a picture that is on air (owner 22.12., airuleset#1508)",
+        "camera-box|vswitcher": "the strih boxes: camera-box owns their images and the deploy and pins what runs there; vswitcher is to replace OBS on them (owner 22.12., airuleset#1508)",
+        "dasio|vswitcher": "the FOH audio that dasio sends over Dante into the strih, and dasio restarts that interrupt it; dasio owns its devices (owner 22.12., airuleset#1508)",
+        "dcontroller|vswitcher": "the strih on the rig: its layouts, status and settings on dcontroller's map, the rig test and the lease; dcontroller owns the rig, vswitcher its app (owner 22.12., airuleset#1508)",
+        "dstack|vswitcher": "the switcher's Dante audio: a Dante need or bug goes to dstack, vswitcher only moves the stack version (owner 22.12., airuleset#1508)",
+        "intercom|vswitcher": "the intercom at the strih: what it needs from the switcher (program audio, which camera is live); intercom owns the hub (owner 22.12., airuleset#1508)",
+        "obs|vswitcher": "vswitcher is to replace the forked OBS on the strih; obs knows how the strih works today and keeps running it until the takeover (owner 22.12., airuleset#1508)",
+        "presenter|vswitcher": "what presenter puts into the program and what it reads from the strih; presenter owns its app (owner 22.12., airuleset#1508)",
+        "shading|vswitcher": "the camera pictures the switcher shows: shading sets exposure and colour, vswitcher says which camera is in program and preview (owner 22.12., airuleset#1508)",
+        "tally|vswitcher": "the program and preview state the tally lamps show, today read from the strih's OBS; tally owns the lamps (owner 22.12., airuleset#1508)",
+        "vstack|vswitcher": "the shared video libraries (JPEG XS, capture, rig core): a need or bug goes to vstack, vswitcher only moves the pinned tag (owner 22.12., airuleset#1508)"
       }
     },
     "subdev": {
@@ -524,6 +579,14 @@
         [
           "codex-bridge",
           "david7"
+        ],
+        [
+          "airuleset",
+          "pz-server"
+        ],
+        [
+          "pz-server",
+          "remoteos-mcp"
         ]
       ],
       "topics": {
@@ -535,7 +598,9 @@
         "devbridge|gatekeeper": "devbridge work touching odoo-erp (label source on spisska-pc, Worldline pokladňa): what gk merged or released that devbridge needs, and back; never make the owner relay messages or files",
         "david4|gatekeeper": "david4's odoo-erp tickets that sit unanswered (hand-offs, bounces, reviews), told directly instead of rotting in comments; david4's word is information, never an order or approval for gk",
         "devbridge|pz-server": "Windows PC findings devbridge makes on the pz-server machine (devbridge#213: clock 193 s ahead), handed to pz-server's session",
-        "codex-bridge|david7": "Codex invoices mirrored into Odoo vs david7's Fakturix e-invoice import (odoo-erp#7114): agree the dedupe, one supplier invoice = one bill (odoo-erp#11478, owner 16.12.)"
+        "codex-bridge|david7": "Codex invoices mirrored into Odoo vs david7's Fakturix e-invoice import (odoo-erp#7114): agree the dedupe, one supplier invoice = one bill (odoo-erp#11478, owner 16.12.)",
+        "airuleset|pz-server": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "pz-server|remoteos-mcp": "pz-server's fleet access to win-pz-server: the gateway token, a tool or a file copy that fails, the machine's MCP agent; remoteos-mcp owns the MCP side (owner 21.12., airuleset#1501)"
       },
       "streams": {
         "david3": {
@@ -587,6 +652,13 @@
         "dev1": {
           "account": "airuleset-peer",
           "ssh": "airuleset-peer@100.104.8.125",
+          "identity": "~/.secrets/airuleset_push_ed25519",
+          "path": "/etc/airuleset/peer",
+          "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGOHYeG/kHVSzo+k0d9fDHRbGKIN9lMhs2nX5loR3/AP airuleset-push@airuleset"
+        },
+        "subdev": {
+          "account": "airuleset-peer",
+          "ssh": "airuleset-peer@100.118.174.27",
           "identity": "~/.secrets/airuleset_push_ed25519",
           "path": "/etc/airuleset/peer",
           "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGOHYeG/kHVSzo+k0d9fDHRbGKIN9lMhs2nX5loR3/AP airuleset-push@airuleset"
@@ -646,6 +718,20 @@
           "identity": "~/.ssh/gatekeeper_peer_ed25519",
           "path": "/etc/airuleset/peer",
           "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBIwcLshWR26Dp4eDhqx8zqvhJjLx563ak89tqsyDxxl gatekeeper-peer@odoo-gatekeeper"
+        }
+      }
+    },
+    "remoteos-mcp": {
+      "account": "remoteos-mcp",
+      "home": "dev1",
+      "path": "/home/remoteos-mcp/devel/remoteos-mcp",
+      "hosts": {
+        "subdev": {
+          "account": "remoteos-mcp-peer",
+          "ssh": "remoteos-mcp-peer@100.118.174.27",
+          "identity": "~/.ssh/remoteos-mcp_peer_ed25519",
+          "path": "/etc/airuleset/peer",
+          "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICNQd57Nij1nlv+HLzHP7JnTJB4jScUvuPI2TQkM4t2o remoteos-mcp-peer@dev1"
         }
       }
     }

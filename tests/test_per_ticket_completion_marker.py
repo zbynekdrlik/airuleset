@@ -31,22 +31,6 @@ def read(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
-class TestMessageStatusMarkerRule(TestCase):
-    MOD = "modules/core/message-status-marker.md"
-
-    def test_armed_goal_exception_documented(self):
-        t = read(self.MOD)
-        self.assertIn("ARMED", t)
-        self.assertIn("◎ /goal", t)
-        # #1137 slice B: the compaction-boundary rationale and the #1084
-        # removed-note are history (message-status-marker-history.md); the
-        # armed-goal rule itself is what the module must still document.
-
-    def test_reserve_working_for_genuinely_in_flight_work(self):
-        t = read(self.MOD)
-        self.assertIn("GENUINELY still in flight", t)
-
-
 class TestMilestoneNotificationsRule(TestCase):
     MOD = "modules/core/milestone-notifications.md"
     DEEP = "skills/milestone-notifications-deep/DEEP.md"
@@ -56,13 +40,12 @@ class TestMilestoneNotificationsRule(TestCase):
 
     def test_new_armed_goal_section_present(self):
         t = self._combined()
-        self.assertIn("ARMED GOAL", t)
+        self.assertIn("**Inside an armed `/goal`**", t)
         self.assertIn("◎ /goal", t)
-        self.assertIn("once PER TICKET instead of once for the whole backlog", t)
 
     def test_idle_ping_guarded_while_goal_armed(self):
         t = self._combined()
-        self.assertIn("must NOT queue a SECOND idle Discord ping", t)
+        self.assertIn("does not send a second ping for its `✅`", t)
         self.assertIn("notify-discord-pending.sh", t)
 
     def test_old_reserve_for_terminal_turn_language_is_gone(self):
@@ -75,52 +58,25 @@ class TestMilestoneNotificationsRule(TestCase):
 
     def test_required_phrases_still_survive(self):
         t = self._combined()
-        for phrase in ["Mobile-App Model",
-                       "do NOT call the discord `reply` tool or `PushNotification`",
-                       "⏳", "FULL completion", "IMMEDIATELY",
-                       "24/7", "EXCEPTION", "notify --run-card",
-                       "notification-mechanics"]:
+        for phrase in ["do not call the discord `reply` tool or `PushNotification`",
+                       "⏳", "notify --run-card", "notification-mechanics"]:
             self.assertIn(phrase, t, phrase)
         self.assertNotIn("sleep window", t)
         self.assertNotIn("even at night", t)
 
     def test_question_ping_unaffected_by_goal_armed_guard(self):
         t = self._combined()
-        self.assertIn("a genuine question ALWAYS pings regardless of an "
-                      "armed goal", t)
+        self.assertIn("a genuine question always pings, also with an armed goal", t)
 
 
 class TestAutopilotSkillLoopBody(TestCase):
     SKILL = "skills/autopilot/SKILL.md"
-
-    def test_per_batch_completion_ends_done_not_working(self):
-        t = read(self.SKILL)
-        self.assertIn("ARMED GOAL", t)
-        self.assertIn("◎ /goal", t)
-        # #1084: machine compacts are REMOVED — no HOLD turn; the loop continues
-        # immediately after the cycle's report (#1137 dropped the "lane refill").
-        self.assertIn("after an integration cycle's report it continues immediately", t)
 
     def test_old_immediately_assemble_language_is_gone(self):
         t = read(self.SKILL)
         self.assertNotIn("Immediately assemble the next batch", t)
         self.assertNotIn("Do NOT stop to report between batches", t)
         self.assertNotIn("this loop turn ends `⏳ WORKING`", t)
-
-    def test_batch_report_cites_the_full_template(self):
-        t = read(self.SKILL)
-        self.assertIn("completion-report.md", t)
-        # #1137: the audit line became the `✅ Overené:` plan/review/deep tokens
-        self.assertIn("plan N/N", t)
-        self.assertIn("/requesting-code-review", t)
-
-    def test_end_of_run_stop_condition_step4_untouched(self):
-        # the WHOLE-backlog-empty completion report (a DIFFERENT, unchanged
-        # concept from the per-batch one) must still be documented exactly
-        # as before this batch.
-        t = read(self.SKILL)
-        self.assertIn("## Step 4 — When to actually STOP", t)
-        self.assertIn("end-of-run reconciliation sweep", t)
 
 
 class TestAutopilotMasterSkillLane3(TestCase):

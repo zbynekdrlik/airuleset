@@ -4,11 +4,7 @@ paths:
   - ".github/workflows/*.yaml"
 ---
 
-### No continue-on-error in CI
+### CI steps pass or fail
 
-**Every CI step must be binary: succeed and continue, or fail and stop the build.**
-
-- `continue-on-error: true` is FORBIDDEN without explicit written user approval.
-- No steps that "check" something but always pass regardless of the result.
-- No informational-only CI steps. If a check cannot be made reliable, remove the step entirely rather than hiding the gap behind a fake green checkmark.
-- Enforced by test-integrity checks in CI.
+- `continue-on-error: true` needs the owner's written consent; CI's test-integrity check looks for it.
+- No step that checks something and passes whatever the result, and no step that only informs. When a check cannot be made reliable, remove it, so that a green build means what it says.

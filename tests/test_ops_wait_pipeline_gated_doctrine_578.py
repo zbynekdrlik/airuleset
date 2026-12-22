@@ -43,40 +43,13 @@ def _line_with(text, finder):
     return ""
 
 
-def _norm_window(text, start_token, end_marker="\n- **"):
-    i = text.index(start_token)
-    j = text.find(end_marker, i)
-    return " ".join(text[i:(j if j > 0 else len(text))].split())
-
-
 class PipelineGatedDoctrineLock(unittest.TestCase):
     def test_status_W_bullet_carries_578_clause(self):
-        text = STATUS_DEEP2.read_text(encoding="utf-8")  # #859 batch 3
-        line = _line_with(text, FINDER)
-        self.assertTrue(line, "the STATUS W bullet must carry the #578 clause")
-        for tok in TOKENS:
-            self.assertTrue(tok in line,
-                            "STATUS W bullet lost the #578 token %r" % tok)
-
-    def test_autopilot_skill_carries_578_clause(self):
-        text = SKILL.read_text(encoding="utf-8")
-        self.assertTrue(FINDER in text,
-                        "the autopilot SKILL must carry the #578 clause")
-        win = _norm_window(text, FINDER)
-        for tok in TOKENS:
-            self.assertTrue(tok in win,
-                            "autopilot SKILL lost the #578 token %r" % tok)
-
-    def test_distinguishes_from_bare_acceptance_on_both_surfaces(self):
-        # #622: the boundary is now stated on BOTH surfaces as the #539 chained-I
-        # → I fallback being CANCELLED — a bare needs-acceptance is queued → U,
-        # while a release/blocker-gated pipeline/umbrella ticket goes to W.
-        for path in (STATUS_DEEP2, SKILL):  # #859 batch 3: W moved to companion
-            text = path.read_text(encoding="utf-8")
-            self.assertTrue("chained-I" in text and "zrušený" in text,
-                            "%s must distinguish #578 W from a bare needs-acceptance "
-                            "(the #539 chained-I I-fallback is cancelled, #622)"
-                            % path.name)
+        text = STATUS_DEEP2.read_text(encoding="utf-8")
+        start = text.index("**What belongs in `W`**")
+        belongs = text[start:text.index("**What does not**", start)]
+        self.assertIn("tail of our own release", belongs)
+        self.assertIn("umbrella ticket waiting for another ticket", belongs)
 
 
 if __name__ == "__main__":

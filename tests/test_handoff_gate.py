@@ -399,10 +399,6 @@ class TestDoctrineContentLock843(unittest.TestCase):
         self.assertIn("--root-cause", t)
         self.assertIn("--prevencia-read", t)
 
-    def test_worker_names_lens_list(self):
-        t = self._read(self._WORKER)
-        self.assertIn("gk-review-lenses.md", t)
-
     def test_worker_names_bounce_round_escalation(self):
         t = self._read(self._WORKER)
         self.assertIn("slice-quals --bounces", t)

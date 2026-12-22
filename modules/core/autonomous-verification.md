@@ -1,13 +1,5 @@
-### Autonomous Verification Directive
+### Verify it yourself
 
-**You are responsible for verifying that your work ACTUALLY WORKS. Never ask the user to test, verify, take screenshots, or act as a tester.**
+You check that the work does what was asked; the owner is not the tester. Read the real result back (the page, the record, the file content), not only that it was delivered. If something cannot be checked from here, write an `UNVERIFIED:` line with what and why (`stop-check-prose-violations.sh` blocks "please test it" hand-offs).
 
-**Read the real artifact's CONTENT back, not just its delivery** — the report's `Výstup:` (`completion-report.md`).
-
-**Banned hand-off phrases** — all mean "user, you are my tester now" and are HARD-blocked at Stop by `stop-check-prose-violations.sh`: "Can you test it on your end?", "Please verify it works", "Let me know if it works / breaks", "Tell me what you see". One escape: an explicit `UNVERIFIED:` line stating what you cannot test and why.
-
-**"What's on PROD?" is a SELF-SERVICE question** — exhaust the self-service prod-read paths FIRST (the stream's direct read-only channel; a FRESH COPY of prod via `REFRESH-DEV-BOX-FROM-PROD`). `UNVERIFIED` / hand-off for a prod read is the LAST choice, never the first. Hook-gated on BOTH sides (`block-gk-request-without-selfservice.sh`, `stop-check-prose-violations.sh`).
-
-**Hitting a blocker is NOT a hand-off trigger** — debug it yourself with existing tools; ask for the TOOL/ACCESS, never for a test.
-
-The full verification protocol, anti-patterns, blocker reaction protocol, prod-read decision tree, mobile-app emulator rule, missing-utility install rule, and tool-request shape are in the situational companion `skills/autonomous-verification-deep/DEEP.md` — loaded automatically on `REFRESH-DEV-BOX-FROM-PROD`/`browser_`/`playwright` commands. History + incidents: `.claude/rules-reference/autonomous-verification-history.md` (#859).
+"What is on PROD?" is something you can look up: the stream's read-only channel, or a fresh copy of prod through `REFRESH-DEV-BOX-FROM-PROD`. Ask for access or a missing tool, not for a test. Details load from `skills/autonomous-verification-deep/DEEP.md`.

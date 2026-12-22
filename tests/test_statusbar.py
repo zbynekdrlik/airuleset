@@ -2422,16 +2422,20 @@ class WidthBudget(unittest.TestCase):
 
     def test_fit_statusline_untrimmed_when_it_fits(self):
         segs = ["\033[38;5;75mI 5\033[0m"]
-        line = statusbar.fit_statusline(segs, "user@x.com", "cm", "", "", 999)
+        line = statusbar.fit_statusline(segs, "user@x.com", "", "", 999)
         self.assertIn("I 5", line)
         self.assertIn("user@x.com", line)
-        self.assertIn("cm", line)
+
+    def test_fit_statusline_takes_the_call_of_the_installed_older_script(self):
+        # The script in ~/.claude is rewritten late in an install, so for a while
+        # it calls this module with the caveman tag as a third argument.
+        self.assertEqual(statusbar.fit_statusline(["I 5"], "user@x.com", "tag", "", "", 999),
+                         statusbar.fit_statusline(["I 5"], "user@x.com", "", "", 999))
 
     def test_fit_statusline_none_width_never_trims(self):
         segs = ["I 5"]
-        line = statusbar.fit_statusline(segs, "user@x.com", "cm", "", "", None)
+        line = statusbar.fit_statusline(segs, "user@x.com", "", "", None)
         self.assertIn("user@x.com", line)
-        self.assertIn("cm", line)
 
     def test_shim_clamps_the_budget_at_zero_for_a_measured_width_this_small(self):
         # #313 pt 4 adversarial review round 2, THEORETICAL F7: `width` is
@@ -2447,27 +2451,17 @@ class WidthBudget(unittest.TestCase):
     def test_fit_statusline_drops_identity_first(self):
         segs = ["I 5"]
         identity = "drlik.marek@gmail.com"
-        # width fits segs+cm but not segs+identity+cm
-        width = statusbar.visible_len("  ".join(["I 5", "cm"]))
-        line = statusbar.fit_statusline(segs, identity, "cm", "", "", width)
+        width = statusbar.visible_len("I 5")   # only the core segment fits
+        line = statusbar.fit_statusline(segs, identity, "", "", width)
         self.assertIn("I 5", line)
-        self.assertIn("cm", line)
         self.assertNotIn("drlik.marek", line)
 
-    def test_fit_statusline_drops_caveman_tag_next(self):
-        segs = ["I 5"]
-        identity = "drlik.marek@gmail.com"
-        width = statusbar.visible_len("I 5")   # only the core segment fits
-        line = statusbar.fit_statusline(segs, identity, "cm", "", "", width)
-        self.assertIn("I 5", line)
-        self.assertNotIn("cm", line)
-        self.assertNotIn("drlik.marek", line)
 
     def test_fit_statusline_gives_up_gracefully_when_nothing_fits(self):
         # Even the core segments alone don't fit -- returns the smallest
         # composed form it has (never raises, never returns garbage).
         segs = ["a very very very long core segment that does not fit"]
-        line = statusbar.fit_statusline(segs, "identity", "cm", "", "", 3)
+        line = statusbar.fit_statusline(segs, "identity", "", "", 3)
         self.assertIsInstance(line, str)
 
 
@@ -2544,7 +2538,7 @@ class ModelSegment(unittest.TestCase):
     def test_default_managed_model_resolves_via_real_airuleset_constant(self):
         seg = statusbar.model_segment({"model": {"id": airuleset.MANAGED_MODEL}})
         self.assertIn(self.GREEN, seg)
-        self.assertIn("opus5.5", seg)
+        self.assertIn("opus5.6", seg)   # #1504
 
     def test_shim_renders_the_model_segment(self):
         self.assertIn("model_segment", airuleset.CAVEMAN_SHIM_CONTENT)

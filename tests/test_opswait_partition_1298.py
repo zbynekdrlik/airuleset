@@ -7,7 +7,6 @@ Read side: `gates.opswait.unbacked_reason` (pure) over the comment ages
 `wait_unbacked` read by `cli_ticket_facts.refresh` from the W comment prefetch
 → `cli_ticket_state.classify`. Unknown (comments not read) keeps W.
 """
-import re
 import sys
 import tempfile
 import unittest
@@ -227,17 +226,6 @@ class Facts(unittest.TestCase):
         self.assertEqual(seen["wait"], [5])
         self.assertIn(5, buckets["I"])
         self.assertIn(6, buckets["W"])
-
-
-class Doctrine(unittest.TestCase):
-    def test_w_bullet_points_at_the_rule(self):
-        text = (REPO_ROOT / "modules" / "core" /
-                "statusline-vocabulary.md").read_text(encoding="utf-8")
-        bullet = re.search(r"(?m)^- `· W N`.*$", text).group(0)
-        self.assertIn("`Waiting-on: <3rd party> — <event> — <check>`", bullet)
-        self.assertIn("#1298", bullet)
-        self.assertIn(">3 d old", bullet)   # #1404: was >7 d
-        self.assertNotIn("own tracking", bullet)   # our own wait is no W
 
 
 if __name__ == "__main__":

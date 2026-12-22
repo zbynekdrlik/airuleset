@@ -29,7 +29,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-INTERNALS = REPO / ".claude" / "rules" / "internals-notify.md"  # #482: #418 decision moved here
+INTERNALS = REPO / ".claude" / "rules-reference" / "internals-notify.md"  # #482: #418 decision moved here
 NOTIFY = REPO / "notify" / "__init__.py"
 # #433 step 6 relocated the job-7 reply parser (parse_discord_reply) OUT of
 # watchdog/__init__.py into watchdog/discord_api.py (re-exported into the

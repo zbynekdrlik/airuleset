@@ -42,6 +42,9 @@ Checks (``CHECKS``):
                    one: ``<acct>@<host>`` in BOTH claudy files, read on the
                    controller as claudy (unreadable = FAIL);
   handover         (#1270) the declared handover file has every section;
+  peer-issues / fleet-call
+                   (#1501, cli_account_verify_reach) a ticket can be filed on
+                   every linked repo; ``remoteos-call`` reaches the machines;
   old-checkout     (#1270) no copy of the account's repos is left in the
                    host's ``newlevel`` ``~/devel``: its branches and stashes
                    are checked and saved, then it moves to an archive.
@@ -58,8 +61,14 @@ import sys
 
 CHECKS = ("tmux", "gh-token", "secret-sync", "ruff", "rust", "playwright",
           "home-duplicates", "git-identity", "webterm", "session", "drop",
-          "login", "handover", "rtprio", "memory", "host-grants", "userns", "old-checkout")
+          "login", "handover", "rtprio", "memory", "host-grants", "userns",
+          "peer-issues", "fleet-call", "old-checkout")
 CLAUDY_CONFIG_DIR = "/home/claudy/.config/claudy"
+# claudy serves its OWN account as the LOCAL box `controller`
+# (claudy.service: CLAUDY_LOCAL_BOX=controller; refresh.fetch_box reads it
+# without ssh), so that box is in auto_switch.json only, never hosts.json.
+CLAUDY_ACCOUNT = "claudy"
+CLAUDY_LOCAL_BOX = "controller"
 NOREPLY_SUFFIX = "@users.noreply.github.com"
 PROBE_TIMEOUT_S = 180
 # A per-account toolchain copy the shared one replaces (#1201 cleanup).
@@ -189,6 +198,7 @@ for title, body in zip(parts[1::2], parts[2::2]):
 else
   echo missing=yes
 fi
+__REACH__
 echo @@end
 """
 
@@ -231,7 +241,8 @@ def render_probe(account, spec):
         "__SINCE__": shlex.quote(LAUNCHER_SINCE_NAME),
         "__USERNS__": shlex.quote("%s/%s" % (USERNS_DIR, account)),
     }
-    out = _PROBE
+    import cli_account_verify_reach as reach
+    out = _PROBE.replace("__REACH__\n", reach.render_probe(reach.linked_repos(account), project))
     for k, v in subs.items():
         out = out.replace(k, v)
     return out
@@ -624,10 +635,11 @@ def read_claudy_file(name, *, run=None):
     return r.stdout
 
 
-def _claudy_registration(box, user, address, claudy_read):
+def _claudy_registration(box, user, address, claudy_read, local=False):
     """Why claudy would NOT hand ``box`` a login, or ``[]``. claudy pushes
     credentials only to a box in BOTH ``hosts.json`` (where to ssh) and
-    ``auto_switch.json`` (which boxes get a lease)."""
+    ``auto_switch.json`` (which boxes get a lease). Its ``local`` box needs
+    no ssh, so only ``auto_switch.json`` counts for it (#1316)."""
     try:
         hosts = json.loads(claudy_read("hosts.json"))
         auto = json.loads(claudy_read("auto_switch.json"))
@@ -637,19 +649,22 @@ def _claudy_registration(box, user, address, claudy_read):
     bad = []
     entries = [e for e in (hosts if isinstance(hosts, list) else [])
                if isinstance(e, dict) and e.get("name") == box]
-    if not entries:
+    if not local and not entries:
         bad.append("%s is not in claudy's hosts.json" % box)
-    elif len(entries) > 1:
+    elif not local and len(entries) > 1:
         bad.append("%s has %d duplicate entries in claudy's hosts.json" % (
             box, len(entries)))
-    elif (entries[0].get("user"), entries[0].get("host")) != (user, address):
+    elif not local and (entries[0].get("user"), entries[0].get("host")) != (user, address):
         bad.append("claudy's hosts.json entry %s points at %s@%s, not %s@%s" % (
             box, entries[0].get("user"), entries[0].get("host"), user, address))
     boxes = auto.get("boxes") if isinstance(auto, dict) else None
     if not any(isinstance(b, dict) and b.get("box") == box
                for b in (boxes if isinstance(boxes, list) else [])):
         bad.append("%s is not in claudy's auto_switch.json boxes" % box)
-    if bad:
+    if bad and local:
+        bad.append("fix: add {box: %s, priority: 50} to %s/auto_switch.json "
+                   "(claudy's local box, never a hosts.json row)" % (box, CLAUDY_CONFIG_DIR))
+    elif bad:
         bad.append("fix: add it to both %s/hosts.json + auto_switch.json, same "
                    "shape as fohmixer@dev1 ({name, host, user, identity} + "
                    "{box, priority: 10})" % CLAUDY_CONFIG_DIR)
@@ -665,15 +680,16 @@ def _check_login(account, spec, s, claudy_read):
     email = _one(s, "login", "email")
     if not email:
         bad.append("~/.claude.json has no oauthAccount.emailAddress")
-    box = "%s@%s" % (account, spec["host"])
+    local = account == CLAUDY_ACCOUNT
+    box = CLAUDY_LOCAL_BOX if local else "%s@%s" % (account, spec["host"])
     address = bootstrap.fleet_boxes().get(spec["host"])
     if address is None:
         bad.append("host %r is not a fleet box (cli_account_bootstrap.fleet_boxes)"
                    % spec["host"])
     else:
-        bad += _claudy_registration(box, account, address, claudy_read)
-    return (not bad), "; ".join(bad) or "logged in as %s, %s leased by claudy" % (
-        email, box)
+        bad += _claudy_registration(box, account, address, claudy_read, local=local)
+    return (not bad), "; ".join(bad) or "logged in as %s, %s leased by claudy%s" % (
+        email, box, " (its local box)" if local else "")
 
 
 def _check_rtprio(spec, s):
@@ -751,6 +767,7 @@ def evaluate(account, spec, sections, *, gh_rc, no_transfer=False,
              claudy_read=None, old_checkout=(True, "not checked"),
              old_session_counts=({}, None)):
     """``[(check, ok, detail)]`` in ``CHECKS`` order."""
+    import cli_account_verify_reach as reach
     home = _Home(_one(sections, "env", "home") or "/home/" + account)
     s = sections
     ruff_pin, pw_pins = declared_pins(spec)
@@ -780,6 +797,8 @@ def evaluate(account, spec, sections, *, gh_rc, no_transfer=False,
         "memory": _check_memory(spec, s),
         "host-grants": _check_host_grants(spec, s),
         "userns": _check_userns(spec, s),
+        "peer-issues": reach.check_peer_issues(account, s),
+        "fleet-call": reach.check_fleet_call(spec, s, home.home),
         "old-checkout": old_checkout,
     }
     return [(name,) + tuple(results[name]) for name in CHECKS]
@@ -898,7 +917,8 @@ def verify_account(account, *, run=None, gh_verify=None, no_transfer=False,
     results = evaluate(account, spec, sections, gh_rc=gh_rc, no_transfer=no_transfer,
                        claudy_read=claudy_read, old_checkout=old, old_session_counts=olds)
     remote = {"tmux", "ruff", "rust", "playwright", "home-duplicates",
-              "git-identity", "webterm", "session", "drop", "login", "handover", "rtprio", "memory", "host-grants", "userns"}
+              "git-identity", "webterm", "session", "drop", "login", "handover", "rtprio", "memory", "host-grants", "userns",
+              "peer-issues", "fleet-call"}
     failed = 0
     for name, ok, detail in results:
         if err and name in remote:

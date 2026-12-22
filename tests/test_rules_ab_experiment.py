@@ -853,7 +853,7 @@ def test_write_architecture_ablated_claude_md_returns_touched_and_stripped_count
     cfg.mkdir()
     touched, stripped = ab.write_architecture_ablated_claude_md(real, cfg)
     assert touched == 1  # only tdd-workflow.md -- architecture-first.md was dropped
-    assert stripped >= 1  # tdd-workflow.md carries at least one genuine use
+    assert stripped == 0  # the modules no longer carry the clause (#1505)
 
 
 def _fake_home(tmp_path):

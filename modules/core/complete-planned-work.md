@@ -1,7 +1,5 @@
-### Complete Planned Work
+### Finish what was planned
 
-**Before reporting "done", re-read your plan. Check every step. Did you actually do it?**
+Before reporting done, go through the plan and the original request point by point. Done means every step is finished, all CI jobs are green, the PR is clean and the deployed result is checked. A part you leave for later is an open `- [ ]` line on its ticket or its own ticket, cited as `#N`.
 
-**You do not decide when to stop. The work decides.** Done = ALL plan steps completed + CI green (ALL jobs) + PR mergeable and clean + post-deploy verified. If ANY is not true, keep working.
-
-**A deferral phrase has to cite a `#N`** (else the work is lost): the current ticket's open `- [ ]` item, or a separate ticket. The six follow-up criteria (>300 LoC, schema, API break, security, cross-cutting, user decision), the self-audit checklist and the banned stopping phrases: `skills/complete-planned-work-deep/DEEP.md` — loaded automatically on `gh issue create`.
+Do what was asked. What else you noticed: a real defect gets its ticket (`no-dropped-work.md`); the rest goes in a short list at the end as `Dropped: <what> — <why>`, and you leave that code alone.

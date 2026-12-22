@@ -28,7 +28,7 @@ class TestManagedMainIsOpus55(TestCase):
     def test_managed_model_is_opus_5_5_with_1m_suffix(self):
         # Opus 5.5 supports the 1M variant; the `[1m]` tag keeps the 1M window
         # exactly as the Fable id did (real `lastModelUsage` id shape).
-        self.assertEqual(airuleset.MANAGED_MODEL, "claude-opus-5-5[1m]")
+        self.assertEqual(airuleset.MANAGED_MODEL, "claude-opus-5-6[1m]")   # #1504
 
     def test_main_tier_id_present(self):
         self.assertIn("claude-opus-5-5", set(airuleset.MODEL_TIERS.values()))
@@ -48,7 +48,7 @@ class TestSelfHeal(TestCase):
         return cli_config.apply_managed_settings_defaults(base or {})
 
     def test_model_healed_to_opus_5_5_1m(self):
-        self.assertEqual(self._settings()["model"], "claude-opus-5-5[1m]")
+        self.assertEqual(self._settings()["model"], "claude-opus-5-6[1m]")   # #1504
 
     def test_no_forced_subagent_model(self):
         # #1173 (owner 2026-09-28) superseded the #1119 forced subagent default:
@@ -62,7 +62,7 @@ class TestSelfHeal(TestCase):
         # (airuleset's own write) is removed (#1173).
         out = self._settings({"model": "claude-fable-5-1[1m]",
                               "env": {"CLAUDE_CODE_SUBAGENT_MODEL": "claude-opus-4-8"}})
-        self.assertEqual(out["model"], "claude-opus-5-5[1m]")
+        self.assertEqual(out["model"], "claude-opus-5-6[1m]")   # #1504
         self.assertNotIn("CLAUDE_CODE_SUBAGENT_MODEL", out["env"])
 
 
@@ -70,7 +70,7 @@ class TestLauncherModel(TestCase):
     def test_launcher_bakes_opus_5_5(self):
         import cli_claude_scripts
         rendered = cli_claude_scripts.render_claude_launch_script()
-        self.assertIn("_model='claude-opus-5-5[1m]'", rendered)   # #1246 `--model "$_model"`
+        self.assertIn("_model='claude-opus-5-6[1m]'", rendered)   # #1504   # #1246 `--model "$_model"`
         self.assertNotIn("{{MANAGED_MODEL}}", rendered)
 
 

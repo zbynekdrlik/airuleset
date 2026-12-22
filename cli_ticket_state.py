@@ -475,7 +475,7 @@ def classify(row, facts=None, box=None, number=None):
     1. the label partition (`_partition`): an owner question is decided here
        FIRST (U, or HIDDEN on the full-authority box) and no fact moves it;
        a plain `ops-wait` W row with `facts.wait_unbacked` is I (#1298: W
-       needs a valid `Waiting-on:` line no older than 7 days);
+       needs a valid `Waiting-on:` line no older than 3 days);
     2. C — the fix is on main and live (`facts.on_main` DEPLOYED, or RELEASED
        when the repo declares no deploy state), unless `_c_veto` keeps it
        open: a `_C_VETO` label, unreadable labels, or another fix still

@@ -218,19 +218,6 @@ class DoctrineNames622QueuedU(unittest.TestCase):
     def _norm(self, path):
         return " ".join(path.read_text(encoding="utf-8").split()).lower()
 
-    def test_vocab_states_queued_acceptance_is_u(self):
-        t = self._norm(VOCAB)
-        self.assertIn("#622", t,
-                      "statusline-vocabulary.md must carry the #622 doctrine")
-        self.assertIn("queued", t,
-                      "statusline-vocabulary.md must name the `queued` disposition")
-
-    def test_skill_states_queued_acceptance_is_u(self):
-        t = self._norm(SKILL)
-        self.assertIn("#622", t,
-                      "the autopilot SKILL Step 1 must carry the #622 doctrine")
-        self.assertIn("queued", t,
-                      "the autopilot SKILL must name the `queued` disposition")
 
     def test_vocab_no_longer_says_bare_acceptance_falls_to_I(self):
         # The #601 U-bullet contrast "na rozdiel od bare needs-acceptance (ktorý

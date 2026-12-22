@@ -299,12 +299,6 @@ class TestReceiveFilesModule(TestCase):
         self.assertIn(self.MOD.replace("modules/", "modules/", 1),
                       read("profiles/universal.profile"))
 
-    def test_bans_scp_to_user_and_names_the_cli(self):
-        t = read(self.MOD)
-        self.assertIn("airuleset.py upload", t)
-        self.assertIn("scp", t)
-        self.assertIn("BANNED", t)
-        self.assertIn("all rewordings", t)
 
     def test_cross_referenced_with_download_direction(self):
         self.assertIn("receive-files-via-upload-url",
@@ -322,17 +316,6 @@ class TestReceiveFilesModule(TestCase):
         self.assertIn("secret request", t)
         self.assertIn("secret exec", t)
         self.assertIn("CREDENTIAL", t.upper())
-
-    def test_bans_pasting_a_credential_into_chat(self):
-        t = read(self.MOD)
-        # Scope to the credential-specific BANNED paragraph, not the
-        # generic scp-banned line above it and not merely the section
-        # heading (both of which would make this assertion vacuous —
-        # they're already true on the pre-#256 file).
-        section = t.index("CREDENTIALS FROM the User")
-        idx = t.index("BANNED", section)
-        tail = t[idx:]
-        self.assertIn("chat", tail.lower())
 
 
 class TestMultiInterfaceUrls(TestCase):

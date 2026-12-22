@@ -49,7 +49,9 @@ def _apply(settings):
 
 class TestSonnet55Allowlisted(TestCase):
     def test_sonnet_tier_is_5_5(self):
-        self.assertEqual(airuleset.MODEL_TIERS["sonnet"], "claude-sonnet-5-5")
+        # #1504: the sonnet tier moved to Sonnet 5.6; Sonnet 5.5 stays allowed.
+        self.assertEqual(airuleset.MODEL_TIERS["sonnet"], "claude-sonnet-5-6")
+        self.assertEqual(airuleset.MODEL_TIERS["sonnet55"], "claude-sonnet-5-5")
 
     def test_both_sonnet_ids_allowed(self):
         self.assertTrue(airuleset.is_allowed_model("claude-sonnet-5-5"))
@@ -76,7 +78,7 @@ class TestMainPinAndBanUnchanged(TestCase):
     """Step 4 lock: this ticket must not move the main pin or the ban list."""
 
     def test_managed_model_unchanged(self):
-        self.assertEqual(airuleset.MANAGED_MODEL, "claude-opus-5-5[1m]")
+        self.assertEqual(airuleset.MANAGED_MODEL, "claude-opus-5-6[1m]")   # #1504
 
     def test_ban_list_unchanged(self):
         self.assertEqual(airuleset.BANNED_MODELS,  # + Fable since #1248

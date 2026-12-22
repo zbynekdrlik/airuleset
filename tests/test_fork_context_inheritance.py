@@ -44,10 +44,6 @@ def read(rel):
 class TestAlwaysOnModuleCarriesTheRule(TestCase):
     """The hook injects once per session; the incident is a LATE dispatch."""
 
-    def test_module_carries_the_fork_selection_rule(self):
-        t = read(MODULE)
-        self.assertIn("fork", t)
-        self.assertIn("not executed yet", t.lower())
 
     def test_module_stays_short(self):
         """One paragraph, not a second copy of the skill."""

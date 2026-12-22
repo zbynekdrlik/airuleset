@@ -1,11 +1,6 @@
-"""Locks the /mdreview content-axes reframe (user directive, 2026-07-09).
-
-Growth/line count is NOT the indicator — CONTENT is. Every rule originates
-from a concrete development problem; that work is never deleted to chase a
-size number. The review runs along three axes: (1) native-now — what the live
-model generation already does correctly by itself, (2) model-combination
-correctness, (3) dynamic application — rules load context only when needed
-(conversion to skill / path-scoped rule / hook, never bare deletion).
+"""Locks the /mdreview procedure: the review asks whether the current model
+still needs a rule and whether it agrees with the code, never how long it is;
+text needed only sometimes moves to a surface that loads on demand.
 
 Also kills the stale claim ("current models do NOT drop instructions due to
 length") that current official docs contradict, and the three-way size-target
@@ -26,42 +21,27 @@ def read(rel):
 class TestMdreviewContentAxes(TestCase):
     SKILL = "skills/mdreview/SKILL.md"
 
+    def _text(self):
+        return " ".join(read(self.SKILL).split())
+
     def test_content_is_the_indicator_not_line_count(self):
-        t = read(self.SKILL)
-        self.assertIn("CONTENT is the indicator", t)
-        self.assertIn("never a target", t)
-
-    def test_three_axes_present(self):
-        t = read(self.SKILL)
-        # v2 (#858) restructured: axes referenced in Step 6 + Rules section
-        self.assertIn("native-now", t.lower())
-        self.assertIn("model-combination", t.lower())
-        self.assertIn("dynamic-application", t.lower())
-
-    def test_conversion_never_deletion(self):
-        t = read(self.SKILL)
-        # v2 (#858): the principle is "content is reduced by conversion ...
-        # never by deletion" — same intent, restructured phrasing
-        self.assertIn("never by deletion", t)
-
-    def test_stale_length_claim_removed(self):
-        # Official docs (code.claude.com best-practices + memory) say the
-        # opposite; the uncited claim must never return.
-        t = read(self.SKILL)
-        self.assertNotIn("do NOT drop instructions due to length", t)
-
-    def test_generation_shift_check_present(self):
-        # v2 (#858): model-generation check via Step 6 live web research
-        # and the watchdog model-generation trigger
-        t = read(self.SKILL)
-        self.assertIn("model", t.lower())
-        self.assertIn("live model", t.lower())
-
-    def test_ratchet_mechanism_recorded(self):
-        # v2 (#858): the context ratchet replaces the calibration precedent
-        t = read(self.SKILL)
-        self.assertIn("ratchet", t.lower())
+        t = self._text()
+        self.assertIn("whether the current model still needs it and whether it "
+                      "agrees with the code, not how long it is", t)
         self.assertIn("context_ratchet.json", t)
+
+    def test_runs_prompt_audit_against_the_live_model(self):
+        t = self._text()
+        self.assertIn("Read the model name from this session's environment", t)
+        self.assertIn("Run `prompt-audit` from the bundled skill", t)
+        self.assertIn("the targets' own files from `target_governance`", t)
+
+    def test_situational_text_is_moved_and_changes_need_a_source(self):
+        t = self._text()
+        self.assertIn("a `paths:` rule, a companion or a reference file, when "
+                      "it is needed only sometimes", t)
+        self.assertIn("A change needs a source", t)
+        self.assertIn("Nothing is applied without the owner's answer", t)
 
 
 class TestSizeTargetContradictionGone(TestCase):
@@ -83,40 +63,19 @@ class TestRuleIntakeGate(TestCase):
     def test_project_claude_md_carries_the_gate(self):
         t = read("CLAUDE.md")
         self.assertIn("Rule intake gate", t)
-        self.assertIn("Mechanically checkable?", t)
-        self.assertIn("Situational", t)
-        self.assertIn("originating incident + date", t)
+        self.assertIn("A script can check it", t)
+        self.assertIn("hooks/situational-triggers.conf", t)
 
 
-class TestMachineryNativeNowAxis(TestCase):
-    """#423/#858: the native-now axis must cover rules + machinery, plus a
-    standing 'after every CC release' re-audit trigger. v2 restructured the
-    skill to Steps 0-7 and the cadence into a watchdog Job 43."""
+class TestReauditTrigger(TestCase):
+    """#423/#858: rules and hook messages are re-audited on every new model
+    generation and Claude Code release; the owner starts it by hand."""
 
-    SKILL = "skills/mdreview/SKILL.md"
-
-    def test_axis1_native_now_present(self):
-        # v2 Step 6 carries the live web research axes
-        t = read(self.SKILL)
-        self.assertIn("Native-now", t)
-
-    def test_model_combination_axis_present(self):
-        t = read(self.SKILL)
-        self.assertIn("Model-combination", t)
-
-    def test_web_research_step_present(self):
-        # v2 (#858): Step 6 carries the live web research
-        t = read(self.SKILL)
-        self.assertIn("Live web research", t)
-        self.assertIn("WebSearch", t)
-
-    def test_release_reaudit_trigger_present(self):
-        t = read(self.SKILL)
-        self.assertIn("after every Claude Code release", t)
-
-    def test_user_invocable_true(self):
-        # the skill is user-invocable (the owner runs /mdreview by hand)
-        t = read(self.SKILL)
+    def test_trigger_and_invocation(self):
+        t = " ".join(read("skills/mdreview/SKILL.md").split())
+        self.assertIn("on every new model generation and after every Claude "
+                      "Code release", t)
+        self.assertIn("the messages that hooks and gates show to a session", t)
         self.assertIn("user-invocable: true", t)
 
 

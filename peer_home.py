@@ -178,12 +178,22 @@ class BridgeHome:
         finally:
             self.waiting.pop(req["id"], None)
 
+    def _hosts_of(self, to):
+        """#1501: the boxes where ``to`` is linked, so the answer is that box's own and
+        never another's "not linked"; every box when no link is known here."""
+        try:
+            links = pc.load_json(os.path.join(pc.active_config_dir(), pc.LINKS_FILE))
+        except (OSError, ValueError):
+            links = {}
+        return [h for h in sorted(self.hosts)
+                if to in pc.linked_to(pc.host_links(links, h), self.project)] or sorted(self.hosts)
+
     def send(self, to, text):
         if self.local is not None and to in pc.linked_to(self.local._pairs(), self.project):
             return self.local.send(to, text)
         if not self.armed:
             return False, pc.NOT_ARMED
-        results = [self._call(h, {"op": "send", "to": to, "text": text}) for h in sorted(self.hosts)]
+        results = [self._call(h, {"op": "send", "to": to, "text": text}) for h in self._hosts_of(to)]
         return next((r for r in results if r[0]), results[-1] if results else (False, "no bridge"))
 
     def list_peers(self):

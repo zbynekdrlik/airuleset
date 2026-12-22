@@ -63,10 +63,10 @@ _STATUSLINE_SEG_RES = (
     re.compile(r"(?:^|\s)5h \d+%"),
     re.compile(r"(?:^|\s)wk \d+%"),
     re.compile(r"(?:^|\s)sub \d+\.\d+\."),
-    re.compile(r"caveman:"),
+    re.compile(r"caveman:|(?:^|\s\s)[\w.+-]+@[\w-]+(?:\.[\w-]+)+$"),   # old badge / the account email, last
     re.compile(r"(?:^|\s)(?:F|Fable) \d+%"),
-    re.compile(r"~\$\d"),
     re.compile(r"(?:^|\s)(?:I|Issues) \d+"),
+    re.compile(r"(?:^|\s\s)(?:opus|sonnet|haiku|fable)\d+(?:\.\d+)?(?=\s\s|$)"),   # the model, never trimmed
 )
 
 

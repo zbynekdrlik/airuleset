@@ -72,7 +72,19 @@ if [ -r "$_dir/$_tok" ]; then
     echo "gh: project-account token $_tok expired at $_exp — the controller timer (project-gh-token.timer) is not refreshing it (#1190)" >&2
   fi
 else
-  echo "gh: no project-account token at $_dir/primary — run on the controller: airuleset.py project-gh-token mint <account> (#1190)" >&2
+  # #1501: a repo-less account (no `primary`, not even a dangling link) holds only
+  # issues tokens: name the live ones. No live token at all is the mint's fault.
+  _can=""; _now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  for _f in "$_dir"/zbynekdrlik__*.expires; do
+    [ ! -L "$_dir/primary" ] && [ -r "${_f%.expires}" ] || continue
+    [ "$(cat "$_f" 2>/dev/null)" \> "$_now" ] || continue
+    _f="${_f##*/zbynekdrlik__}"; _can="$_can zbynekdrlik/${_f%.expires}"
+  done
+  if [ -n "$_can" ]; then
+    echo "gh: no repo token here; this account reads and files ISSUES on:$_can (name one: -R <repo>). Another repo needs a peer link: ask airuleset with peer_send (#1501)" >&2
+  else
+    echo "gh: no project-account token at $_dir/primary — run on the controller: airuleset.py project-gh-token mint <account> (#1190)" >&2
+  fi
 fi
 # The REAL gh binary: never a #! script (the rate-guard wrapper or this shim),
 # so no exec loop (#1051).

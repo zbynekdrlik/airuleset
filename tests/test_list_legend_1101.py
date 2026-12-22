@@ -155,13 +155,13 @@ class TestDeep1CarriesTheReadingListDoctrine(TestCase):
         # #498/#500 window-teeth: bind the assertions to the #1101 paragraph
         # alone (the tokens recur in sibling DEEP-1 sections, so a whole-file
         # assertIn has no teeth against a paragraph-only revert). Anchor on the
-        # bold lead UNIQUE to this paragraph → the next `### ` section header.
+        # lead of the `--list` bullet → the `N rot` bullet after the label moves.
         text = DEEP1.read_text(encoding="utf-8")
-        anchor = "**Reading `core-quals`/`slice-quals --list`"
+        anchor = "- **`--list`** has the action"
         start = text.find(anchor)
         self.assertNotEqual(start, -1,
                             "the reading-`--list` paragraph is gone from DEEP-1")
-        nxt = text.find("\n### ", start)
+        nxt = text.find("\n- `N rot`", start)
         end = nxt if nxt != -1 else len(text)
         return text[start:end]
 
@@ -177,7 +177,7 @@ class TestDeep1CarriesTheReadingListDoctrine(TestCase):
             self.assertIn(tok, win)
         # names the exact regression: an action-only hand-off is still YOUR I
         self.assertRegex(win.lower(),
-                         r"action-only.{0,400}(oblig|povinnos|your i|tvoj)")
+                         r"action-only.{0,400}your `i`")
 
     def test_always_on_module_unchanged_marker(self):
         # statusline-vocabulary.md must NOT gain the legend (down-only ratchet).
