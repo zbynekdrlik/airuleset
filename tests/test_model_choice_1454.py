@@ -1,9 +1,7 @@
-"""#1454: a model the owner picks with `/model` is his choice, not a fallback.
+"""#1454, #1527: a model somebody picked is a choice; only a switch Claude Code made itself blocks.
 
-tuke, 8.12.2026: the owner typed `/model sonnet`; the first Sonnet reply cleared
-the pending `/model` and the #1203 guard blocked every tool call ("táto session
-beží na Sonnet 5.5, nie na Opus 5.5"). A Claude Code fallback marker AFTER the
-choice still blocks, and the choice survives the bounded tail read.
+tuke, 8.12.2026: the owner typed `/model sonnet`, and the #1203 guard blocked every tool call.
+22.12.2026: all 15 blocks of two months hit a chosen model, so the guard asks for the marker now.
 """
 import json
 import os
@@ -33,68 +31,72 @@ def _write(testcase, entries, prefix=""):
     return p
 
 
-class OwnerChoice(unittest.TestCase):
-    def test_work_on_the_chosen_model_is_not_blocked(self):
-        p = _write(self, [_assistant(MANAGED), _model_cmd("sonnet"),
-                          _assistant(SONNET, uuid="b"), _assistant(SONNET, uuid="c")])
-        self.assertIsNone(mf.verdict(mf.tail_state(p), MANAGED))
+FELL = "claude-opus-4-8"
 
-    def test_full_model_id_choice_counts_too(self):
-        p = _write(self, [_model_cmd(SONNET), _assistant(SONNET)])
-        self.assertIsNone(mf.verdict(mf.tail_state(p), MANAGED))
 
-    def test_a_fallback_after_the_choice_still_blocks(self):
-        p = _write(self, [_model_cmd("sonnet"), _assistant(SONNET),
-                          _marker(frm=SONNET, to="claude-opus-4-8", uuid="m2"),
-                          _assistant("claude-opus-4-8", uuid="d")])
-        v = mf.verdict(mf.tail_state(p), MANAGED)
-        self.assertIsNotNone(v)
-        self.assertTrue(v["proven"])
+class FallbackInForce(unittest.TestCase):
+    def verdict(self, entries, **kw):
+        return mf.verdict(mf.tail_state(_write(self, entries), **kw), MANAGED)
 
-    def test_a_silent_switch_away_from_the_choice_still_blocks(self):
-        p = _write(self, [_model_cmd("sonnet"), _assistant(SONNET),
-                          _assistant("claude-opus-4-8", uuid="d")])
-        self.assertIsNotNone(mf.verdict(mf.tail_state(p), MANAGED))
+    def test_a_model_without_a_marker_is_a_choice(self):
+        for entries in ([_assistant(SONNET)], [_model_cmd("sonnet"), _assistant(SONNET)],
+                        [_assistant(MANAGED), _assistant(FELL, uuid="b")]):
+            self.assertIsNone(self.verdict(entries))
 
-    def test_choosing_after_a_fallback_supersedes_the_marker(self):
-        p = _write(self, [_marker(), _assistant("claude-opus-4-8"), _model_cmd("sonnet"),
-                          _assistant(SONNET, uuid="e")])
-        self.assertIsNone(mf.verdict(mf.tail_state(p), MANAGED))
+    def test_a_marker_blocks_until_another_model_answers(self):
+        self.assertEqual(self.verdict([_marker()])["kind"], "marker")
+        self.assertEqual(self.verdict([_marker(), _assistant(FELL, uuid="b")])["kind"], "model")
+        self.assertIsNone(self.verdict([_marker(), _assistant(MANAGED, uuid="b")]))
 
-    def test_no_choice_keeps_the_1203_block(self):
-        p = _write(self, [_assistant(MANAGED), _assistant(SONNET, uuid="b")])
-        self.assertIsNotNone(mf.verdict(mf.tail_state(p), MANAGED))
+    def test_a_marker_after_the_choice_blocks(self):
+        self.assertIsNotNone(self.verdict([_model_cmd("sonnet"), _assistant(SONNET), _marker(frm=SONNET, uuid="m2"),
+                                           _assistant(FELL, uuid="d")]))
 
-    def test_choice_survives_the_bounded_tail(self):
-        filler = "".join(json.dumps(_user("x" * 500)) + "\n" for _ in range(40))
-        p = _write(self, [_model_cmd("sonnet"), _assistant(SONNET)])
-        # the first read sees the /model line and records it beside the transcript
+    def test_a_chosen_model_after_the_marker_ends_it(self):
+        menu = [_model_cmd(""), _user("<local-command-stdout>Set model to `Opus 4.8` and saved as your default "
+                                      "for new sessions</local-command-stdout>")]
+        for choice in ([_model_cmd("sonnet")], [_model_cmd(MANAGED)], [_model_cmd(FELL)], menu):
+            self.assertIsNone(self.verdict([_marker()] + choice), choice)
+            self.assertIsNone(self.verdict([_marker()] + choice + [_assistant(FELL, uuid="e")]), choice)
+
+    def test_a_typo_or_a_question_is_no_choice(self):
+        for args in ("", "status", "claude-opus-5.6", "?"):
+            self.assertIsNotNone(self.verdict([_marker(), _model_cmd(args), _assistant(FELL, uuid="e")]), args)
+
+    def test_the_marker_outlives_the_tail(self):
+        """One row of 400 KB (real transcripts have them) pushed the marker out, and work went on."""
+        p = _write(self, [_marker(), _assistant(FELL, uuid="b")])
+        self.assertIsNotNone(mf.verdict(mf.tail_state(p, max_bytes=4096), MANAGED))
+        self.add(p, _user("x" * 9000), _assistant(FELL, uuid="c"))
+        self.assertIsNotNone(mf.verdict(mf.tail_state(p, max_bytes=4096), MANAGED))
+        self.add(p, _model_cmd(FELL), _assistant(FELL, uuid="d"))
         self.assertIsNone(mf.verdict(mf.tail_state(p, max_bytes=4096), MANAGED))
-        with open(p, "a", encoding="utf-8") as fh:
-            fh.write(filler)
-            fh.write(json.dumps(_assistant(SONNET, uuid="z")) + "\n")
-        st = mf.tail_state(p, max_bytes=4096)
-        self.assertIsNone(mf.verdict(st, MANAGED))
+        self.add(p, _user("x" * 9000), _assistant(FELL, uuid="e"))
+        self.assertIsNone(mf.verdict(mf.tail_state(p, max_bytes=4096), MANAGED))
+        self.assertEqual(os.listdir(os.path.dirname(p)), ["sess.jsonl"])
 
-    def test_choice_from_the_model_menu_counts(self):
-        # tuke 8.12.: the /model picker writes empty args, then the choice as stdout
-        p = _write(self, [_assistant(MANAGED), _model_cmd(""),
-                          _user("<local-command-stdout>Set model to `Sonnet 5.5` and saved as "
-                                "your default for new sessions</local-command-stdout>"),
-                          _assistant(SONNET, uuid="b")])
-        st = mf.tail_state(p)
-        self.assertTrue(mf.matches_choice(SONNET, st["chosen"]))
-        self.assertIsNone(mf.verdict(st, MANAGED))
+    def test_a_choice_counts_before_its_first_reply(self):
+        """A pasted picture between `/model` and the reply is one row larger than the tail."""
+        p = _write(self, [_marker(), _assistant(FELL, uuid="b")])
+        self.assertIsNotNone(mf.verdict(mf.tail_state(p, max_bytes=4096), MANAGED))
+        self.add(p, _model_cmd(FELL))
+        self.assertIsNone(mf.verdict(mf.tail_state(p, max_bytes=4096), MANAGED))
+        self.add(p, _user("x" * 9000), _assistant(FELL, uuid="c"))
+        self.assertIsNone(mf.verdict(mf.tail_state(p, max_bytes=4096), MANAGED))
 
-    def test_empty_model_command_alone_is_no_choice(self):
-        p = _write(self, [_model_cmd(""), _assistant(SONNET)])
+    def test_a_fallback_onto_the_managed_model_stops_no_work(self):
+        entries = [_marker(frm="claude-fable-5-2", to=MANAGED), _assistant(MANAGED, uuid="b")]
+        self.assertIsNone(self.verdict(entries))
+        self.assertTrue(mf.transcript_model(_write(self, entries))[1])          # the footer still tells it
+
+    def add(self, path, *entries):
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write("".join(json.dumps(e) + "\n" for e in entries))
+
+    def test_a_folder_that_cannot_be_written_leaves_the_tail(self):
+        p = _write(self, [_marker(), _assistant(FELL, uuid="b")])
+        os.mkdir(p + mf.FALLBACK_SUFFIX)
         self.assertIsNotNone(mf.verdict(mf.tail_state(p), MANAGED))
-
-    def test_subagent_reads_never_record_a_choice(self):
-        p = _write(self, [dict(_model_cmd("sonnet"), isSidechain=True),
-                          _assistant(SONNET, sidechain=True)])
-        mf.tail_state(p, sidechain=True)
-        self.assertEqual([f for f in os.listdir(os.path.dirname(p)) if f != "sess.jsonl"], [])
 
 
 if __name__ == "__main__":

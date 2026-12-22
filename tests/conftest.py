@@ -56,13 +56,8 @@ def _per_run_tempdir(base=None):
     without editing a single one, and the wholesale `rmtree` on exit means the
     whole run's litter is gone.
 
-    Composability: the function-scoped isolation fixtures below use their own
-    `TemporaryDirectory()`, which simply nests inside this dir and cleans up as
-    before; a test that patches `$TMPDIR`/`tempfile.tempdir` itself still wins
-    for its own (inner) scope. The per-run dir is named `airuleset-pytest-run-*`
-    so that a KILLED run's one leaked dir is itself reaped by the #548
-    airuleset-* reaper (>3d) — the redirect narrows the leak to one self-healing
-    directory instead of thousands.
+    The dir is named `airuleset-pytest-run-*`, so the #548 reaper removes the one
+    dir a KILLED run leaves behind.
 
     Exposed as a plain context manager (not only the fixture) so it is unit-
     testable directly — the fixture below is a thin session-scoped wrapper."""
@@ -74,9 +69,7 @@ def _per_run_tempdir(base=None):
     # /tmp markers (Job 22), deleting fresh test markers AND live sessions'
     # granted one-shots. A dedicated subdir keeps the marker family off the
     # general tempdir litter; both hooks + the Job 22 sweeper read this same
-    # AIRULESET_MAIN_EXEC_STATE_DIR seam, so they agree by construction. The
-    # push-gate `unittest discover` gate never reads conftest.py, so it gets the
-    # identical seam via `cmd_push`'s own test_env (#385 dual-coverage).
+    # AIRULESET_MAIN_EXEC_STATE_DIR seam; `cmd_push` sets it in its test_env.
     orig_exec_state = os.environ.get("AIRULESET_MAIN_EXEC_STATE_DIR")
     root = base if base is not None else tempfile.gettempdir()
     run_dir = Path(root) / ("airuleset-pytest-run-" + uuid.uuid4().hex)
@@ -120,6 +113,12 @@ def _redirect_tempdir_per_run():
     `test_env["TMPDIR"]` (#385 dual-coverage)."""
     with _per_run_tempdir() as run_dir:
         yield run_dir
+
+
+@pytest.fixture(autouse=True)
+def _isolate_sweep_mark(monkeypatch):
+    """#1523: a test that runs `cmd_watchdog` must not take the mark of this account's real sweep."""
+    monkeypatch.setattr("watchdog.sweep_journal.MARK_NAME", "airuleset-watchdog-job-test-%d" % os.getpid())
 
 
 @pytest.fixture(autouse=True)

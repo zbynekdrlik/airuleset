@@ -275,7 +275,7 @@ class TestWatchdogPath(unittest.TestCase):
         src = inspect.getsource(airuleset.cmd_watchdog)
         self.assertIn("_watchdog_path_fix()", src)
         self.assertLess(src.index("_watchdog_path_fix()"),
-                        src.index("logs = run_once("))
+                        src.index("    run_once("))
 
 
 class TestUndeterminedIsVisible(unittest.TestCase):

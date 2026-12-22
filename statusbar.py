@@ -793,19 +793,6 @@ def context_cost_segment(payload):
     return "\033[38;5;%dmctx %s\033[0m" % (color, _fmt_tokens(ctx))
 
 
-def _managed_model():
-    """Lazy `import airuleset` to read MANAGED_MODEL -- airuleset.py has no
-    module-level `import statusbar` anywhere (only inside function bodies),
-    so this is a deferred import, not a real circular one. Fails silently to
-    None (renders as "no mismatch signal", i.e. treated as a match) rather
-    than raise -- a statusline segment must never crash the render."""
-    try:
-        import airuleset
-        return airuleset.MANAGED_MODEL
-    except Exception:
-        return None
-
-
 def model_segment(payload, managed_model=None):
     """'<model>' -- the versioned short name of the session's CURRENT model
     (#1203; #133 introduced the segment as a bare family word): `opus5.5`,
@@ -815,10 +802,10 @@ def model_segment(payload, managed_model=None):
     `str()`-coerced, #133), overridden by the transcript tail when it names
     another model -- a Claude Code fallback is written only there.
 
-    GREEN on the managed model (short-name compare, so the `[1m]` tag never
-    false-alarms), on its project's declared main (#1246), on an unresolvable
-    comparison and always in the #1060 implementer window (a gateway model on
-    purpose); RED + `FALLBACK` otherwise, so the owner SEES a silent switch."""
+    GREEN on any model somebody chose; RED + `FALLBACK` when Claude Code itself
+    switched to it (#1527), so the owner SEES a silent switch; never in the #1060
+    implementer window (a gateway model on purpose). `managed_model` is not read any
+    more; the installed shim still passes it."""
     if not isinstance(payload, dict):
         return ""
     model = payload.get("model")
@@ -827,9 +814,9 @@ def model_segment(payload, managed_model=None):
     model_id = str(model.get("id") or model.get("display_name") or "")
     try:  # the segment opens the shim's shared try block: never blank the footer
         import model_fallback
-        t_model = model_fallback.transcript_model(payload.get("transcript_path"))
+        t_model, fell_back = model_fallback.transcript_model(payload.get("transcript_path"))
     except Exception:
-        t_model = None
+        t_model, fell_back = None, False
         if "model_fallback" not in sys.modules:
             tier = burn.tier(model_id)
             return "" if tier == "other" else "\033[38;5;40m%s\033[0m" % tier
@@ -838,13 +825,9 @@ def model_segment(payload, managed_model=None):
     label = model_fallback.short_name(model_id) or burn.tier(model_id)
     if label == "other":
         return ""
-    if managed_model is None:
-        managed_model = _managed_model()
-    if (not model_fallback.short_name(managed_model)
-            or os.environ.get("AIRULESET_ROLE") == "implementer"
-            or model_fallback.on_lineup(model_id, managed_model, payload)):
-        return "\033[38;5;40m%s\033[0m" % label
-    return "\033[38;5;196m%s FALLBACK\033[0m" % label
+    if fell_back and os.environ.get("AIRULESET_ROLE") != "implementer":
+        return "\033[38;5;196m%s FALLBACK\033[0m" % label
+    return "\033[38;5;40m%s\033[0m" % label
 
 
 def _question_same_project(here, q):

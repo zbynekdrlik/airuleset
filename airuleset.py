@@ -1492,10 +1492,8 @@ def cmd_install(args):
     CLAUDE_DIR.mkdir(parents=True, exist_ok=True)
     SKILLS_DIR.mkdir(parents=True, exist_ok=True)
 
-    # --- #1084: machine compacts are removed in code — delete any stale
-    # #911 `~/.claude/watchdog-disable-compact` owner flag so the deploy itself
-    # guarantees no box carries a marker (the forestshop-dev slip). LOUD line
-    # when it removed one; a silent no-op otherwise.
+    # --- #1084: machine compacts are removed in code — delete any stale #911
+    # `~/.claude/watchdog-disable-compact` owner flag, with a LOUD line.
     _compact_flag_line = _remove_stale_compact_flag()
     if _compact_flag_line:
         print("  " + _compact_flag_line)
@@ -1541,6 +1539,8 @@ def cmd_install(args):
         print(f"  Created:   {CLAUDE_MD}")
 
     __import__("cli_office_profile").maybe_install_role()  # 1a. #1432 role CLAUDE.md of a work account
+    for _line in __import__("cli_agy").install_step(modules, _current_user()):   # 1b. #1521 the same rules for agy
+        print(_line)
     # --- 1b. Record the conformance baseline ({md5, HEAD}) for job 34 (#535) ---
     _record_conformance_baseline_step(new_claude_md)
 
@@ -7978,7 +7978,8 @@ def cmd_watchdog(args):
                          if _is_coordinator and SHARED_FLEET_DIR.is_dir()
                          else None)
     import cli_concurrency  # #1029 — resolve_role for the role-aware queue rider
-    logs = run_once(dry_run=getattr(args, "dry_run", False), usage_fetch=fetch_usage,
+    _journal = __import__("watchdog.sweep_journal", fromlist=["x"]).SweepJournal(lambda ln: print(ln, flush=True), dry_run=getattr(args, "dry_run", False))
+    run_once(dry_run=getattr(args, "dry_run", False), usage_fetch=fetch_usage,
                     discord_fetch=fetch_channel_messages,
                     bounce_fetch=_watchdog_bounce_fetch,
                     gkreq_fetch=_watchdog_gkreq_fetch,
@@ -8181,7 +8182,7 @@ def cmd_watchdog(args):
                     health_probes=box_health_probes(_current_user()),
                     health_probe_fetch=_watchdog_health_probe_fetch,
                     watch_triggers_enabled=True, checkout_freshness_enabled=True,  # #1163 Job 52 (steer=watch window) + #1176 Job 53 (managed checkouts)
-                    model_restore_enabled=True, triage_notice_enabled=True, close_released_enabled=True, auto_shrink_enabled=True,  # #1203 Job 54 + #1404 Job 55 + #1435 Job 56 + #1434 Job 57
+                    triage_notice_enabled=True, close_released_enabled=True, auto_shrink_enabled=True,  # #1404 Job 55 + #1435 Job 56 + #1434 Job 57
                     # #1040 — one shared gh-rate reading per sweep: refreshes the
                     # 60s-cached `gh api rate_limit` (the FREE, non-counting
                     # endpoint), records the once-per-episode exhaustion alert,
@@ -8197,15 +8198,14 @@ def cmd_watchdog(args):
                     # #172: print each job's decision line AS IT HAPPENS,
                     # not only from the list run_once() returns — a sweep
                     # killed mid-way (systemd TimeoutStartSec=120) used to
-                    # print NOTHING at all, for 14h, because the only print
-                    # path was this loop running AFTER run_once() returned.
+                    # print NOTHING at all, for 14h.
                     # #172 REOPENED finding 1: bare `print` alone is NOT
                     # enough — under systemd's piped, non-tty stdout, an
                     # unflushed print sits in CPython's 8 KiB buffer and a
                     # SIGTERM discards it unread, reproducing the exact
                     # "prints nothing" symptom this fix exists to kill.
-                    log_fn=lambda line: print(line, flush=True))
-    del logs   # already streamed via log_fn above; nothing left to print
+                    log_fn=_journal)
+    _journal.close()   # a sweep killed before this leaves its job's name (#1523)
 
 
 def cmd_goal_arm(args):

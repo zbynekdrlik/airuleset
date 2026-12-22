@@ -26,13 +26,11 @@ from test_scope_gate import body_cmd, run as run_filing_gate  # noqa: E402
 
 import airuleset  # noqa: E402
 import cli_onboard as ob  # noqa: E402
-import model_fallback as mf  # noqa: E402
 import watchdog as wd  # noqa: E402
 import watchdog.disk_guard as dg  # noqa: E402
 import watchdog.disk_guard_escalation as esc  # noqa: E402
-from watchdog import idle_pane, mdreview_cadence as mc, model_restore as mr  # noqa: E402
+from watchdog import mdreview_cadence as mc  # noqa: E402
 from watchdog import resource_guard as rg  # noqa: E402
-from watchdog.send_outcome import SendOutcome  # noqa: E402
 
 
 def _read(rel):
@@ -220,76 +218,6 @@ class DiskGuardSevere(unittest.TestCase):
             second = poll(home, 5600.0)
         self.assertEqual(len([ln for ln in first if " SEVERE " in ln]), 1, first)
         self.assertEqual([ln for ln in second if " SEVERE " in ln], [], second)
-
-
-# --------------------------------------------------------------------------- #
-# 2. Job 54 model restore: the confirmed restore is a journal line
-# --------------------------------------------------------------------------- #
-MANAGED = "claude-opus-5-5[1m]"
-NOW = 1_800_000_000
-
-
-def _assistant(model, content=None, uid="a", ts="2026-09-28T14:51:50Z"):
-    return {"type": "assistant", "uuid": uid, "timestamp": ts,
-            "message": {"model": model, "content": content or [{"type": "text", "text": "x"}]}}
-
-
-def _marker():
-    return _assistant("claude-opus-4-8", [{"type": "fallback",
-                                           "from": {"model": "claude-opus-5-5"},
-                                           "to": {"model": "claude-opus-4-8"}}], "m1")
-
-
-def _model_cmd():
-    return {"type": "user", "message": {"content": "<command-name>/model</command-name>\n"
-            "<command-message>model</command-message>\n<command-args>%s</command-args>"
-            % MANAGED}}
-
-
-class ModelRestoreNoTicket(unittest.TestCase):
-
-    def test_no_filer_surface_is_left(self):
-        self.assertNotIn("file_ticket", inspect.signature(mr.restore_job).parameters)
-        self.assertNotIn("sub_run", inspect.signature(mr.run_job).parameters)
-        for name in ("file_ticket", "compose_ticket", "FILE_MAX_TRIES"):
-            self.assertFalse(hasattr(mr, name), name)
-
-    def test_a_restored_fallback_episode_is_done(self):
-        self.assertTrue(mr._done({"restored_at": NOW, "proven": True}))
-
-    def test_confirmed_restore_journals_the_window(self):
-        with tempfile.TemporaryDirectory() as d:
-            tpath = Path(d) / "sid1.jsonl"
-            cwd = Path(d) / "proj"
-            cwd.mkdir()
-
-            def write(entries, mode="w"):
-                with open(tpath, mode, encoding="utf-8") as fh:
-                    for e in entries:
-                        fh.write(json.dumps(e) + "\n")
-
-            def sweep(state, now):
-                return mr.restore_job(
-                    now, state, [("%1", str(cwd))], managed=MANAGED,
-                    find_transcript=lambda c, ex=None: str(tpath),
-                    read_state=mf.tail_state, verdict=mf.verdict, short_name=mf.short_name,
-                    ready=lambda pid, c, live_ok: (True, "", "sid1", str(tpath)),
-                    deliver=lambda pid, t, text: SendOutcome("submitted"),
-                    outcome_kind=idle_pane.outcome_kind, delivered=idle_pane.DELIVERED,
-                    typed_not_delivered=idle_pane.TYPED_NOT_DELIVERED, handled=set())
-
-            spy = _FilerSpy()
-            state = {}
-            with mock.patch.object(subprocess, "run", spy):
-                write([_marker()])
-                sweep(state, NOW)
-                write([_model_cmd(), _assistant("claude-opus-5-5", uid="new")], "a")
-                logs = sweep(state, NOW + 300)
-        restored = [ln for ln in logs if "RESTORED" in ln]
-        self.assertEqual(len(restored), 1, logs)
-        self.assertIn("2026-09-28T14:51:50Z", restored[0])
-        self.assertIn("re-review", restored[0])
-        self.assertEqual(spy.calls, [])
 
 
 # --------------------------------------------------------------------------- #

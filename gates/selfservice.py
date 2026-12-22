@@ -308,6 +308,11 @@ def _write_log(verdict, kind, reason, ticket, sid):
 _HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1\s*$")
 _ASSIGN_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*=')
 _GK_ACTION_RE = re.compile(r'(?m)^\s*GATEKEEPER-ACTION:')
+# #1461: a GitHub step and nothing else on the line reads nothing on PROD.
+_GITHUB_STEP_RE = re.compile(
+    r'\s*GATEKEEPER-ACTION:\s*(?:close|reopen|merge|zavri|zmerguj)(?:\s+(?:the\s+)?(?:PR|ticket|issue|tiket))?'
+    r'(?:\s+[\w./-]*#?\d+)?(?:,\s*(?:delivered|merged|done)(?:\s+in)?(?:\s+PR)?(?:\s+#?\d+)?)?\s*\.?\s*', re.I)
+_AIRULESET_REPO = "zbynekdrlik/airuleset"
 _READY_REVIEW_RE = re.compile(r'(?m)^\s*READY-FOR-REVIEW:')
 _STREAM_LABEL_RE = re.compile(r'^stream:[A-Za-z0-9_-]+$', re.I)
 _LOOP_BODY_KEYWORDS = ("do", "then", "else", "elif")
@@ -474,6 +479,13 @@ def _ticket_of(tk, body):
 # --------------------------------------------------------------------------- #
 # Classification.
 # --------------------------------------------------------------------------- #
+def _reads_nothing(tk, body):
+    """#1461: a ticket for airuleset, or a body that asks for GitHub steps and nothing else."""
+    lines = [ln for ln in (body or "").splitlines() if ln.strip()]
+    return (_flag_value(tk, ("--repo", "-R")) == _AIRULESET_REPO
+            or bool(lines) and all(_GITHUB_STEP_RE.fullmatch(ln) for ln in lines))
+
+
 def _classify_prod_read(body):
     """Return (verdict, reason) for a line-present gk action request. Only the
     #1049 refresh check; the caller handles the no-line case."""
@@ -528,7 +540,9 @@ def classify_command(cmd, cwd=None):
             kind = "gh-needs-gatekeeper"
         if review_handoff:
             continue
-        if body is None:
+        if _reads_nothing(tk, body):
+            results.append(("PASS", kind, "no-prod-read", ticket))
+        elif body is None:
             results.append(("BLOCK", kind, "no-body", ticket))
         elif not SELFSERVICE_RE.search(body):
             results.append(("BLOCK", kind, "missing-self-service-line", ticket))

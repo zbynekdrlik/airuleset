@@ -2334,7 +2334,6 @@ from watchdog import limit_dialog as limit_dialog  # noqa: E402,F401
 from watchdog import erp_heartbeat as erp_heartbeat  # noqa: E402,F401
 from watchdog import watch_triggers as watch_triggers  # noqa: E402,F401  (#1163 Job 52)
 from watchdog import checkout_freshness as checkout_freshness  # noqa: E402,F401  (#1176 Job 53)
-from watchdog import model_restore as model_restore  # noqa: E402,F401  (#1203 Job 54)
 from watchdog import triage_notice as triage_notice  # noqa: E402,F401  (#1404 Job 55)
 from watchdog import close_released_job as close_released_job  # noqa: E402,F401  (#1435 Job 56)
 from watchdog import auto_shrink as auto_shrink  # noqa: E402,F401  (#1434 Job 57)
@@ -2617,8 +2616,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              gh_rate_fetch=None,
              bounceflip_fetch=None, cred_mtime_fn=None, proc_start_fn=None,
              erp_heartbeat_enabled=False, watch_triggers_enabled=False, checkout_freshness_enabled=False,
-             model_restore_enabled=False, triage_notice_enabled=False, close_released_enabled=False, auto_shrink_enabled=False):
-    """Scan every `claude` pane once. 57 numbered jobs per poll — 48 LIVE and 9
+             triage_notice_enabled=False, close_released_enabled=False, auto_shrink_enabled=False):
+    """Scan every `claude` pane once. 57 numbered jobs per poll — 47 LIVE and 10
     RETIRED (12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
     #1137; 49 in #1306; 14 in #1084 — the slot stays registered as a
     journal-only tombstone), whose numbers are kept addressable so historical log lines
@@ -2798,15 +2797,13 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (14) /COMPACT AT TICKET BOUNDARIES — REMOVED (#1084, 2026-09-19, owner
           ROZHODNUTÉ: "už tie compacty vôbec nechcem … samotné deploye na
           targety by to mali zabezpečiť"). Machine-triggered compacts are gone
-          for good: `watchdog.compact.compact_sweep` now early-returns a single
-          removed journal line and delivers NOTHING — no request is read, no
+          for good: `watchdog.compact.compact_sweep` delivers NOTHING and says
+          nothing (#1523) — no request is read, no
           owner flag is consulted, no enable path exists. Claude Code's own
           threshold autocompact is the ONLY compaction left. The slot stays
           addressable and is ALWAYS dispatched (the number is kept so prior
           comments/logs referencing "job 14" resolve — the #132/#102/#402
-          precedent), and journals the removed line each sweep so `journalctl`
-          proves the fleet-wide guarantee with no per-box marker to miss (the
-          forestshop-dev slip that filed this ticket). The #911 per-box
+          precedent). The #911 per-box
           `~/.claude/watchdog-disable-compact` flag it used to honour is gone —
           `install` deletes any stale copy. L2 (#1084) DELETED the orphaned
           `deliver_compact`, the whole request store, and the `compact-request`
@@ -3468,9 +3465,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (53) CHECKOUT FRESHNESS (#1176) — `checkout_freshness_enabled`, not on a paused box: every managed
           checkout fetched + fast-forwarded (a stale clean detached/merged one reattached) when provably safe
           each ~15 min; the rest in `status` + a `checkout-lag` notice to the stream's own pane. `checkout_freshness.py` SSOT.
-      (54) MODEL RESTORE (#1203) — `model_restore_enabled`, not on a paused box: a pane on a Claude Code model
-          FALLBACK gets `/model <MANAGED_MODEL>` (always-on `model-restore` kind), one resume line, and ONE
-          RESTORED journal line naming the fallback window (#1137: no ticket). `model_restore.run_job` SSOT.
+      (54) REMOVED (#1527): Claude Code no longer switches the model by itself (cli_config).
       (56) CLOSE-RELEASED (#1435) — `close_released_enabled`, not on a paused box: hourly per checkout with fresh footer facts, ONE detached `close-released --apply` (no /goal loop needed). `close_released_job.py` SSOT.
       (55) W/I RE-TRIAGE (#1404) — `triage_notice_enabled`, not on a paused box: a project pane gets one `w-triage` notice a day (per 3 days, and only unarmed, where `partition-audit` is on) naming its rotting W / hidden-U I tickets. `triage_notice.py` SSOT.
       (57) AUTO-SHRINK (#1434) — `auto_shrink_enabled`, not on a paused box: an idle session (every gate fail-closed, one line per candidate) whose transcript is >= the session-shrink floor is reported, and on the accounts in `RESTART_ACCOUNTS` respawned into `cli_session_restart.py` (wait, shrink, resume its own id). `auto_shrink.py` SSOT.
@@ -5063,18 +5058,16 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     # Job 14 — /COMPACT AT TICKET BOUNDARIES — REMOVED (#1084, 2026-09-19, owner
     # ROZHODNUTÉ). The slot stays addressable and ALWAYS dispatched (the number is
     # kept — the #132/#102/#402 kept-slot precedent), but `compact_sweep` now
-    # early-returns the removed journal line and delivers NOTHING — machine
-    # compacts are gone in code, native autocompact only. L2 (#1084) deleted the
-    # request store, so the former `compact_requests_path` "wired = on" gate is
-    # gone; the slot is unconditionally on so `journalctl` proves the guarantee
-    # on every box each sweep.
+    # delivers NOTHING — machine compacts are gone in code, native autocompact
+    # only. L2 (#1084) deleted the request store, so the former
+    # `compact_requests_path` "wired = on" gate is gone.
     def _job_compact_sweep():
         from watchdog import compact as _compact
         return _compact.compact_sweep(now, run=run, dry_run=dry_run,
                                       projects_dir=projects_dir)
     _add("compact_sweep", lambda: True,
          _job_compact_sweep, "compact-request error",
-         calm_ok=True)   # #1084: journals the removed line each sweep, ≤60s
+         calm_ok=True)
 
     # Job 15 — REMOVED (#102, 2026-07-27). Used to fire /compact off context
     # size + idle duration alone; see run_once's own docstring paragraph
@@ -5702,8 +5695,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     _add("checkout_freshness", lambda: checkout_freshness_enabled and not box_paused,   # Job 53 (#1176)
          lambda: checkout_freshness.run_job(now, dry_run=dry_run, budget_left=remaining_budget_s, state=state, panes=panes, run=run, sleep_fn=sleep_fn, projects_dir=projects_dir, handled=compact_handled_this_sweep),
          "checkout-freshness error", min_budget=checkout_freshness.MIN_BUDGET_S)
-    _add("model_restore", lambda: model_restore_enabled and not box_paused, lambda: model_restore.run_job(now, state, panes, run=run, sleep_fn=sleep_fn, projects_dir=projects_dir, dry_run=dry_run, handled=compact_handled_this_sweep, budget_left=remaining_budget_s),   # Job 54 (#1203); full sweeps only
-         "model-restore error", min_budget=model_restore.MIN_BUDGET_S)
     _add("triage_notice", lambda: triage_notice_enabled and not box_paused, lambda: triage_notice.run_job(now, state, panes, run=run, sleep_fn=sleep_fn, projects_dir=projects_dir, dry_run=dry_run, handled=compact_handled_this_sweep, budget_left=remaining_budget_s), "triage-notice error", min_budget=triage_notice.MIN_BUDGET_S)   # Job 55 (#1404)
     _add("close_released", lambda: close_released_enabled and not box_paused, lambda: close_released_job.run_job(now, state, dry_run=dry_run), "close-released error")   # Job 56 (#1435)
     _add("auto_shrink", lambda: auto_shrink_enabled and not box_paused, lambda: auto_shrink.run_job(now, state, panes, run=run, projects_dir=projects_dir, dry_run=dry_run, persist=lambda: save_state(state_path, state)), "auto-shrink error", min_budget=auto_shrink.MIN_BUDGET_S)   # Job 57 (#1434)
@@ -5812,14 +5803,12 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
         # the job-start elapsed anchor is derived from it (`elapsed == SOFT_CAP -
         # left`), so attribution and the budget guard below share that single read.
         _left = remaining_budget_s()
-        # ATTRIBUTION: journal the job ABOUT to run, flushed IMMEDIATELY by the
-        # existing `_FlushList(log_fn)` (cmd_watchdog wires log_fn to a flushing
-        # print), so a systemd `TimeoutStartSec=2min` kill DURING a job leaves that
-        # job's name as the LAST `job start:` line in the journal — the culprit,
-        # instead of a bare `Failed with result 'timeout'`. One line per registered
-        # job (the gk 15:13:32 kill printed nothing about which job hung); the per-
-        # sweep volume (~one line/job) is absorbed by the box's journald SystemMaxUse
-        # cap (#841). Measured against SWEEP_SOFT_CAP_S (the registry reference frame;
+        # ATTRIBUTION: name the job ABOUT to run, handed on IMMEDIATELY by the
+        # existing `_FlushList(log_fn)`. `watchdog.sweep_journal` (#1523) keeps it in
+        # a file in memory, so after a systemd `TimeoutStartSec=2min` kill DURING a
+        # job the next sweep writes that job's name — the culprit, instead of a bare
+        # `Failed with result 'timeout'` (the gk 15:13:32 kill named no job).
+        # Measured against SWEEP_SOFT_CAP_S (the registry reference frame;
         # job 20's goal-lane riders measure against tail_deadline (110), ~10s more
         # permissive — see their own `_budget_left_fn`).
         logs.append("job start: %s at %ds" % (_label, int(SWEEP_SOFT_CAP_S - _left)))

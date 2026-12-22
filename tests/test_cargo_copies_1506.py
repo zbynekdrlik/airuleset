@@ -198,7 +198,8 @@ class Copies(_Home):
         (proc / "12").mkdir()
         (proc / "12" / "comm").write_text("cargo-nextest\n")
         self.assertTrue(real(proc))
-        self.assertFalse(real(proc, uid=os.getuid() + 1))        # another account's build
+        with mock.patch.object(tc, "_owner", lambda st: 1000):   # the suite may run as root
+            self.assertFalse(real(proc, uid=1001))               # another account's build
         with mock.patch.object(tc, "_owner", lambda st: 0):
             self.assertTrue(real(proc))                          # root builds in anyone's tree
         self.assertTrue(real(proc / "missing"))                  # unreadable: assume it runs

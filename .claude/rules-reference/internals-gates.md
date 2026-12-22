@@ -188,33 +188,21 @@ until the ratchet cap, then the oldest move to `.claude/rules-reference/internal
     first. A commit whose Bash text names a foreign `#N` is refused by the design gate; write the
     lesson with the Edit tool and cite foreign tickets without the hash.
 
-- **#1203 — a Claude Code model FALLBACK is read from the transcript, never the payload, and one
-  shared reader (`model_fallback.py`) serves the footer, the gate and the watchdog.** The live shape:
-  an ASSISTANT entry whose `message.content` holds `{"type":"fallback","from":{"model":..},"to":
-  {"model":..}}` and whose `message.model` is already the fallback model; every later reply carries
-  that model; the statusline payload's `model.id` keeps naming the configured one. A typed `/model
-  <id>` is a `user` entry with the `<command-name>/model</command-name> ... <command-args>` composite
-  (a raw-text match never confirms a slash command: `watchdog/slash_command.py`). Skip `<synthetic>`
-  and sidechain entries. `gates/modelfallback.py` (hook `block-model-fallback.sh`, matcher `*`) runs
-  on EVERY tool call, so it must stay cheap: a bounded tail read and the lineup from the stdlib
-  `model_lineup.py` (re-exported by airuleset.py) instead of `import airuleset` (~0.13 s). It fails
-  OPEN on every read error (logged), exempts `agent_id` subagents and `AIRULESET_ROLE=implementer`,
-  and a `/model <managed>` typed after the last reply reads as restored so the next reply's first
-  tool call is never blocked. The CLI's own switch: `CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1` in the
-  managed settings env (2.1.284 `iL()`), not the broader `CLAUDE_CODE_NO_MODEL_FALLBACK`. Watchdog
-  Job 54 (`watchdog/model_restore.py`, kind `model-restore`) skips only the transcript-liveness gate
-  when typing `/model` (the blocked session's /goal loop never goes quiet; `/model` is idempotent,
-  so the #855 type-ahead double-drain harm does not apply), never touches a non-Claude model, and
-  since #1137 journals the confirmed restore instead of filing a re-review ticket.
-  **Two review rounds, reusable:** (1) a plain model MISMATCH is not a fallback — an old-lineup
-  session looks identical — so the word "fallback" needs a marker STILL IN FORCE (no later reply on
-  another model; `find_marker(stop_model=managed)` stops at a later managed reply), else it is
-  OFF-LINEUP: restore, journal. (2) the #1060 implementer window shares the
-  main's cwd, so a cwd→newest-transcript mapping can hand both panes the same sid: skip the
-  implementer BEFORE `seen.add(sid)` and exclude its session id from the lookup, or the main pane is
-  silently dropped.
+- **#1203, #1527: a Claude Code model fallback is read from the transcript, never from the payload.**
+  One reader (`model_fallback.py`) serves the footer and the gate `gates/modelfallback.py` (hook
+  `block-model-fallback.sh`). The live shape: an assistant entry whose `message.content` holds
+  `{"type":"fallback","from":{"model":..},"to":{"model":..}}`; every later reply carries the new model,
+  while the statusline payload keeps naming the configured one. `CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1`
+  in the managed env switches the fallback off (not the broader `CLAUDE_CODE_NO_MODEL_FALLBACK`, which
+  also stops the model swap of a compaction), so the gate is the net below it.
+  Only that marker blocks and turns the footer red. A model that merely differs from the managed one was
+  somebody's choice: all 15 blocks of two months hit one. A marker in force is kept in
+  `<transcript>.airuleset-model-fallback`, because one long row pushes it out of the bounded read; a reply
+  on another model or a `/model` with a real model name ends it. The gate runs on every tool call, so it
+  imports only the stdlib `model_lineup.py`. It lets go on a read error (logged) and exempts
+  `AIRULESET_ROLE=implementer`.
 
-- **#1203 subagent slice — a subagent's OWN transcript is `<session>/subagents/agent-<agent_id>.jsonl` and every entry in it is `isSidechain: true`.** A main-session reader that skips sidechain entries therefore sees nothing there; `model_fallback.tail_state(..., sidechain=True)` reads them. The hook payload's `agent_id` is the bare hash (the worktree pin name). Validate it as 1-64 alphanumerics before building a path, and prefer `agent_transcript_path` when the payload carries it. A subagent blocks only on a PROVEN fallback (a marker in force): per-dispatch models legitimately differ from the managed one. The controller had 12 real fallen-back subagent transcripts (25.9.). A character-class literal like `"abc…XYZ0123456789"` trips `block-sensitive-staging.sh` as a 32+ char blob, so build it from `string.ascii_letters + string.digits`. If a blocked `git add` already staged the literal, `git restore --staged` it first, because the hook re-scans the index on every staging command.
+- **#1203 subagent slice — a subagent's OWN transcript is `<session>/subagents/agent-<agent_id>.jsonl` and every entry in it is `isSidechain: true`.** A main-session reader that skips sidechain entries therefore sees nothing there; `model_fallback.tail_state(..., sidechain=True)` reads them. The hook payload's `agent_id` is the bare hash (the worktree pin name). Validate it as 1-64 alphanumerics before building a path, and prefer `agent_transcript_path` when the payload carries it. The controller had 12 real fallen-back subagent transcripts (25.9.). A character-class literal like `"abc…XYZ0123456789"` trips `block-sensitive-staging.sh` as a 32+ char blob, so build it from `string.ascii_letters + string.digits`. If a blocked `git add` already staged the literal, `git restore --staged` it first, because the hook re-scans the index on every staging command.
 - **#1258/#1259 (owner 24.10.2026) — an exempt filing reason is a decomposition door, and a per-account doctrine exception for a bash hook rides an install-written marker.** (1) `planned-work` was exempt from every cap, so one owner task became a pile of child tickets (david3: 8 of 12 PASS filings in 30 days; odoo-erp 348 issues in 30 days). It is retired: `ALLOWED` drops it, and its block reason (`planned-work-retired`) names the right action (a `- [ ]` checklist item in the parent). A retired criterion keeps a SPECIFIC reason; never let it fall into the generic `invalid-scope-gate`. Closing one exempt door opens the next: both reviews showed `user-request` became the split door (same owner quote on every child), so a child naming a parent is width-capped whatever its criterion and an unattended `user-request` is daily-capped; since #1137 nothing escapes (`architecture-rework` is retired, `architecture-rework-retired`). Retiring a doctrine also means sweeping every hook MESSAGE and deep companion that still orders it (`stop-check-untracked-work.sh` blocked "the rest stays in the #N checklist"). (2) Cap tests derive from `DAILY_CAP`/`CHAIN_WIDTH_CAP`, never hard-coded 8/9 or 2/3. Keep `CHAIN_WIDTH_CAP < DAILY_CAP`: at 2 = 2 the width cap can never fire and the per-parent scope is untestable, which is why width went to 1. (3) The presence quote (`_has_recent_owner_quote`) parses only `D.M.YYYY`; an ISO `2026-10-24` heading next to `verbatim` is still `presence-required`. (4) A client without an Odoo board (slovnormal, david1-4) is a per-user fact (`cli_odoo_board.NO_BOARD_USERS`). `_write_box_class_marker` writes `~/.claude/airuleset-client-board` = `off` (and removes a stale one), the question gate's Check 9 reads it, and `inject-situational-rule.sh` skips every `odoo-client-board*` row, so the board doctrine never reaches that session. Never detect the tenant from question prose.
 - **#1298 — a label-time gate and the read-time rule it feeds must read the SAME evidence (`gates/opswait.py` + `cli_ticket_state.classify` fact `wait_unbacked`).** The first cut let the `ops-wait` gate pass on an issue BODY and an edited old comment (`updated_at`), while the footer reads only comments by `createdAt` — so a gate-passed ticket landed in I at once (review 🔴). Rule: decide the one source first (here: a COMMENT, aged by `created_at`), make the gate refuse every other shape (`create --label` included), and lock both halves with the same line parser. Three test traps: (1) in a FAIL-OPEN gate a fake read that RAISES is swallowed as "unreadable → PASS", so a `_no_read` probe must record calls and fail the test itself, not raise (it hid a missed `$(cat <<EOF)` body); (2) a party word list keyed on prefixes misreads real third parties (`Cloudflare Workers`, `repo owner`, `Marek Novák`) — keep anywhere-matches to names / our own machinery and put pronouns and role words in a WHOLE-party list; (3) the gate reads facts nowhere on the footer route, so a comment-derived fact is read by `cli_ticket_facts.refresh` from the existing batched W prefetch (no per-row gh) and served to the quals commands from the facts cache. A thin adapter for a rare label should exit in bash before python (`case "${PAYLOAD,,}"`): the python import cost ~0.2 s on every Bash call.
 

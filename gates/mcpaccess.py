@@ -61,6 +61,8 @@ FAIL_RE = re.compile(
     r"|unreachable through the gateway|upstream_unreachable|\b50[234]\b"
     r"|No such tool available: mcp__|MCP server .{0,40}(?:failed|not connected)",
     re.IGNORECASE)
+# #1461: the machine answered and ran the command; only the command took too long.
+COMMAND_TIMEOUT_RE = re.compile(r"\bcommand timed out after \d+", re.IGNORECASE)
 GATEWAY_RE = re.compile(r"unreachable through the gateway|upstream_unreachable", re.IGNORECASE)
 # #1443: remoteos-mcp#158 tags a machine that gives no answer (switched off) [offline].
 # Only the sentence HEAD is cut out; its wording after the tag holds no fault word,
@@ -168,7 +170,7 @@ def failure_text(payload, names_machine):
         rx = GATEWAY_RE
     else:
         return None
-    if rx.search(text):
+    if rx.search(COMMAND_TIMEOUT_RE.sub(" ", text)):
         return " ".join(text.split())
     return None
 

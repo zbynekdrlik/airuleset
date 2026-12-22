@@ -18,7 +18,7 @@ per episode goes to the machine channel (`thrash:` is suppressed at send, the
 NOT held: CC's "after shrinking fallback" variant ("…fell back from X to Y …
 Your next message tries X first"). The cause is a temporary model fallback, the
 next message retries the bigger window, so job 1's ordinary bounded `continue`
-(and model_restore) are the cure there.
+is the cure there.
 """
 import re
 

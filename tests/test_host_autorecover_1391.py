@@ -252,7 +252,9 @@ class TestStepExecution(unittest.TestCase):
             p.write_text("#!/bin/bash\n" + body)
             p.chmod(0o755)
         self.log = self.tmp / "calls.log"
-        prof = ha.profile_for("dev1")
+        # the box's own files have their own test (test_host_files_1528): the stand-in
+        # `systemctl restart` here means the watchdog's unit, whatever unit it gets
+        prof = dict(ha.profile_for("dev1"), files=None)
         self.script = (
             "set -uo pipefail\n" + g.render_install_fn() + "\n"
             + ha.build_step(prof, "AIRULESET_DGROOT_EOF", root=str(self.root)) + "\n"

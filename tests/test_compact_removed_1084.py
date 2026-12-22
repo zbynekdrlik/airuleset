@@ -58,8 +58,6 @@ from watchdog import compact
 
 ROOT = Path(__file__).resolve().parents[1]
 
-REMOVED_LINE = ("compact: machine compacts removed (owner 2026-09-19, #1084) "
-                "— native autocompact only")
 INSTALL_LOUD_LINE = ("compact: stale owner flag removed — machine compacts are "
                      "gone in code (#1084)")
 PUSH_POSTCHECK_LINE = "compact: hard-off (code)"
@@ -71,19 +69,13 @@ PUSH_POSTCHECK_LINE = "compact: hard-off (code)"
 #     construction — it just journals the removed line each sweep).
 # --------------------------------------------------------------------------- #
 class TestCompactSweepRemoved(unittest.TestCase):
-    def test_journals_removed_line_and_issues_no_keystrokes(self):
+    def test_says_nothing_and_issues_no_keystrokes(self):
         keys = []
         logs = compact.compact_sweep(
             1_000_005.0, run=lambda *a, **k: keys.append((a, k)),
             projects_dir=None)
-        self.assertTrue(any("machine compacts removed" in ln and "#1084" in ln
-                            for ln in logs),
-                        "compact_sweep must journal the removed line: %r" % logs)
+        self.assertEqual(logs, [])        # a line a minute on every account said it (#1523)
         self.assertEqual(keys, [], "compact_sweep must issue no keystrokes")
-
-    def test_exact_removed_line(self):
-        logs = compact.compact_sweep(1.0, run=None)
-        self.assertIn(REMOVED_LINE, logs)
 
     def test_no_delivery_symbol_exists_to_call(self):
         # L2: there is no `deliver_compact` left for the sweep to call.

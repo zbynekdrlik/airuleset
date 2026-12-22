@@ -181,6 +181,13 @@ def _registry_entries(host_keys, registry_path=None):
             and e.get("host") in host_keys and e.get("path")]
 
 
+def skip_lines(skipped):
+    """One line for the projects of other accounts: 38 lines a sweep on every
+    account were a quarter of dev1's journal lines (#1523)."""
+    return (["checkout-freshness: %d registry project(s) are not under this account" % len(skipped)]
+            if skipped else [])
+
+
 def discover_checkouts(home=None, user=None, hostname=None, windows=None,
                        registry_path=None, skipped=None):
     """`[{"path", "bases", "source"}]` — every managed checkout of THIS box and
@@ -722,7 +729,7 @@ def _run_checks(now, dry_run, budget_left, home, checkouts, clock, fetch_timeout
     if checkouts is None:
         skipped = []
         checkouts = discover_checkouts(home, skipped=skipped)
-        logs += ["checkout-freshness: skip %s" % s for s in skipped]
+        logs += skip_lines(skipped)
     status = cf.read_status(home) or {}
     prev_all = status.get("checkouts") if isinstance(status.get("checkouts"), dict) else {}
     live = {c["path"] for c in checkouts}

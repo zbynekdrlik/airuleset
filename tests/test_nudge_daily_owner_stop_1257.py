@@ -344,7 +344,7 @@ class LatchBlocksEveryKind(_Latched):
         kinds = [("send", "release-gap"), ("send", "resume"),
                  ("continue", "resume"), ("goal", "goal-arm"),
                  ("goal", "goal-disarm"), ("send", "watch-trigger"),
-                 ("send", "model-restore"), ("janitor", None), ("undo", None),
+                 ("janitor", None), ("undo", None),
                  ("wedge", None), ("user-draft", None)]
         for kind, nudge in kinds:
             self.assertFalse(wd.keys(self.PID, "Enter", kind=kind, nudge=nudge,

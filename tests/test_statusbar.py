@@ -2469,37 +2469,15 @@ class ModelSegment(unittest.TestCase):
     """The session-model segment (#133, versioned by #1203): the VERSIONED short
     name of the CURRENT session's model (`opus5.5`, `opus4.8`, `fable5.1`,
     `sonnet5.5`), source `payload["model"]["id"]` (fallback `display_name`),
-    overridden by the transcript tail when it names another model. GREEN when it
-    is the managed model (compared by short name, so MANAGED_MODEL's `[1m]` tag
-    never false-alarms) or the comparison is unresolvable; RED + `FALLBACK` when
-    it differs (#1203 — the owner must SEE a silent model switch)."""
+    overridden by the transcript tail when it names another model. RED + `FALLBACK`
+    only when Claude Code itself switched (#1203, #1527): the owner must SEE that."""
 
     GREEN = "\033[38;5;40m"
     RED = "\033[38;5;196m"
 
-    def test_matches_managed_model_renders_green(self):
-        seg = statusbar.model_segment({"model": {"id": "claude-opus-5-5"}},
-                                       managed_model="claude-opus-5-5[1m]")
-        self.assertEqual(seg, self.GREEN + "opus5.5\033[0m")
-
-    def test_mismatch_renders_red_fallback(self):
-        seg = statusbar.model_segment({"model": {"id": "claude-opus-4-8"}},
-                                       managed_model="claude-opus-5-5[1m]")
-        self.assertEqual(seg, self.RED + "opus4.8 FALLBACK\033[0m")
-
-    def test_same_family_other_version_is_a_fallback(self):
-        # the #1203 incident: 5.5 -> 4.8 is the SAME family word ("opus"), which
-        # the pre-#1203 tier compare rendered as a green match.
-        seg = statusbar.model_segment({"model": {"id": "claude-opus-4-8"}},
-                                       managed_model="claude-opus-5-5[1m]")
-        self.assertIn("FALLBACK", seg)
-
-    def test_suffix_agnostic_managed_comparison(self):
-        # MANAGED_MODEL carries a `[1m]` tag that never appears in what a session
-        # reports for its own model id (#132) — never a false alarm.
-        seg = statusbar.model_segment({"model": {"id": "claude-opus-5-5"}},
-                                       managed_model="claude-opus-5-5[1m]")
-        self.assertIn(self.GREEN, seg)
+    def test_a_chosen_model_is_green_whatever_it_is(self):
+        for mid, short in (("claude-opus-5-6[1m]", "opus5.6"), ("claude-opus-4-8", "opus4.8")):
+            self.assertEqual(statusbar.model_segment({"model": {"id": mid}}), self.GREEN + short + "\033[0m")
 
     def test_empty_on_missing_model_field(self):
         self.assertEqual(statusbar.model_segment({}), "")
@@ -2511,28 +2489,20 @@ class ModelSegment(unittest.TestCase):
 
     def test_empty_on_unknown_model_tier(self):
         seg = statusbar.model_segment(
-            {"model": {"id": "some-other-vendor-model"}},
-            managed_model="claude-opus-5-5[1m]")
+            {"model": {"id": "some-other-vendor-model"}})
         self.assertEqual(seg, "")
 
     def test_falls_back_to_display_name_when_id_missing(self):
         seg = statusbar.model_segment(
-            {"model": {"display_name": "Fable 5.1"}}, managed_model="claude-opus-5-5[1m]")
+            {"model": {"display_name": "Fable 5.1"}})
         self.assertIn("fable5.1", seg)
-
-    def test_unresolvable_managed_model_never_false_alarms(self):
-        # An explicit empty override (mirrors a failed lazy `import airuleset`)
-        # must render as a plain match, never a manufactured mismatch.
-        seg = statusbar.model_segment({"model": {"id": "claude-sonnet-5"}},
-                                       managed_model="")
-        self.assertEqual(seg, self.GREEN + "sonnet5\033[0m")
 
     def test_label_is_the_versioned_short_name_no_prefix(self):
         # #223 fits-on-one-line discipline: no redundant "m " label.
         for mid, short in (("claude-opus-5-5[1m]", "opus5.5"),
                            ("claude-fable-5-1", "fable5.1"),
                            ("claude-sonnet-5-5", "sonnet5.5")):
-            seg = statusbar.model_segment({"model": {"id": mid}}, managed_model=mid)
+            seg = statusbar.model_segment({"model": {"id": mid}})
             self.assertEqual(seg, self.GREEN + short + "\033[0m")
 
     def test_default_managed_model_resolves_via_real_airuleset_constant(self):
@@ -2547,40 +2517,12 @@ class ModelSegment(unittest.TestCase):
         # Adversarial review MAJOR-1 (#133): a truthy non-string `id` must never
         # crash the shared shim try block.
         for hostile_id in (123, 4.5, [1, 2], {"nested": "opus"}, True):
-            seg = statusbar.model_segment({"model": {"id": hostile_id}},
-                                           managed_model="claude-opus-5-5[1m]")
+            seg = statusbar.model_segment({"model": {"id": hostile_id}})
             self.assertIsInstance(seg, str)
 
     def test_non_string_display_name_does_not_crash(self):
-        seg = statusbar.model_segment({"model": {"display_name": 9}},
-                                       managed_model="claude-opus-5-5[1m]")
+        seg = statusbar.model_segment({"model": {"display_name": 9}})
         self.assertIsInstance(seg, str)
-
-    def test_unrecognized_managed_model_never_false_alarms(self):
-        # Adversarial review MAJOR-2 (#133): an unrecognised MANAGED_MODEL is an
-        # unresolvable comparison, never a manufactured mismatch.
-        for unrecognized in ("default", "gpt-5", "claude-5-titan"):
-            seg = statusbar.model_segment(
-                {"model": {"id": "claude-opus-5-5"}}, managed_model=unrecognized)
-            self.assertIn(self.GREEN, seg,
-                          "managed_model=%r must never manufacture a "
-                          "mismatch" % unrecognized)
-
-    def test_managed_model_lazy_import_failure_falls_back_to_no_alarm(self):
-        import builtins
-        real_import = builtins.__import__
-
-        def _hostile_import(name, *a, **kw):
-            if name == "airuleset":
-                raise ImportError("simulated: airuleset unimportable")
-            return real_import(name, *a, **kw)
-
-        with unittest.mock.patch("builtins.__import__", side_effect=_hostile_import):
-            self.assertIsNone(statusbar._managed_model())
-            seg = statusbar.model_segment({"model": {"id": "claude-sonnet-5"}})
-        self.assertIn(self.GREEN, seg)
-        self.assertIn("sonnet5", seg)
-
 
 class FmtTokens(unittest.TestCase):
     def test_formats_thousands_and_millions(self):

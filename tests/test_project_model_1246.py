@@ -1,5 +1,5 @@
 """#1246 — an owner-declared per-PROJECT main model (pz-server@dev1 runs Opus 4.6)
-must pass every #1203 model surface, and watchdog Job 54 must not crash.
+must pass every #1203 model surface.
 
 The live incident (14.10.2026, dev1): the owner typed `/model claude-opus-4-6`
 in the pz-server session and the #1203 PreToolUse gate blocked every tool call
@@ -24,12 +24,9 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests"))
 
 import airuleset  # noqa: E402
-import model_fallback as mf  # noqa: E402
 import model_lineup  # noqa: E402
 import statusbar  # noqa: E402
 from _hook_state_cleanup import hermetic_hook_env  # noqa: E402
-from watchdog import idle_pane, model_restore as mr  # noqa: E402
-from watchdog.send_outcome import SendOutcome  # noqa: E402
 
 MANAGED = "claude-opus-5-6[1m]"   # #1504: Opus 5.6 is the managed main
 OWN = model_lineup.OWNER_SELECTABLE_MAIN_MODELS  # #1314: every project may also run these
@@ -104,25 +101,6 @@ class Resolver(unittest.TestCase):
             self.assertEqual(model_lineup.main_models_for_transcript(v), (MANAGED, (MANAGED,) + OWN))
 
 
-class Verdict(unittest.TestCase):
-    def _v(self, entries, key=PZ_KEY):
-        p = _transcript(self, key, entries)
-        target, allowed = model_lineup.main_models_for_transcript(p)
-        return mf.verdict(mf.tail_state(p), target, allowed=allowed)
-
-    def test_pz_server_on_its_model_is_on_lineup(self):
-        self.assertIsNone(self._v([_assistant("claude-opus-5-5"), _model_cmd(PZ), _assistant(PZ)]))
-
-    def test_pz_server_may_switch_back_to_the_managed_model(self):
-        self.assertIsNone(self._v([_assistant(PZ), _assistant("claude-opus-5-5")]))
-        self.assertIsNone(self._v([_assistant(PZ), _model_cmd(MANAGED)]))
-
-    def test_a_third_model_in_pz_server_is_off_lineup_and_restores_to_its_model(self):
-        v = self._v([_assistant("claude-sonnet-5-5")])
-        self.assertEqual((v["kind"], v["managed"]), ("model", PZ))
-        self.assertEqual(v["managed_short"], "opus4.6")
-
-
 class GateDecide(unittest.TestCase):
     def setUp(self):
         from gates import modelfallback
@@ -139,18 +117,9 @@ class GateDecide(unittest.TestCase):
         p = _transcript(self, PZ_KEY, [_assistant("claude-opus-5-5")])
         self.assertEqual(self._decide(p), (None, None, ""))
 
-    def test_pz_server_on_a_third_model_is_blocked_naming_opus_4_6(self):
-        p = _transcript(self, PZ_KEY, [_assistant("claude-sonnet-5-5")])
-        msg, kind, _ = self._decide(p)
-        self.assertEqual(kind, "block")
-        self.assertIn("`%s`" % PZ, msg)
-        self.assertIn("opus4.6", msg)
-
-    def test_another_project_on_opus_4_6_is_still_blocked(self):
-        p = _transcript(self, "-home-newlevel-devel-restreamer", [_assistant(PZ)])
-        msg, kind, _ = self._decide(p)
-        self.assertEqual(kind, "block")
-        self.assertIn(MANAGED, msg)
+    def test_a_chosen_model_is_never_blocked(self):                  # #1527
+        for key, model in ((PZ_KEY, "claude-sonnet-5-5"), ("-home-newlevel-devel-restreamer", PZ)):
+            self.assertIsNone(self._decide(_transcript(self, key, [_assistant(model)]))[0], key)
 
     def test_a_proven_fallback_in_pz_server_still_blocks(self):
         p = _transcript(self, PZ_KEY, [_assistant(PZ), _marker()])
@@ -185,74 +154,10 @@ class Footer(unittest.TestCase):
             self.assertEqual(statusbar.model_segment(payload, managed_model=MANAGED),
                              self.GREEN, payload)
 
-    def test_another_project_on_opus_4_6_stays_red(self):
-        p = _transcript(self, "-home-newlevel-devel-restreamer", [_assistant(PZ)])
-        seg = statusbar.model_segment({"model": {"id": PZ}, "transcript_path": p},
-                                      managed_model=MANAGED)
-        self.assertEqual(seg, "\033[38;5;196mopus4.6 FALLBACK\033[0m")
-
-
-class Job54RunJob(unittest.TestCase):
-    """`run_job` itself (the production wiring), with the REAL find_marker."""
-
-    def _run(self, tpath, state=None):
-        typed = []
-
-        def deliver(pid, tp, text):
-            typed.append(text)
-            return SendOutcome("submitted")
-
-        state = {} if state is None else state
-        with unittest.mock.patch.object(idle_pane, "production_deps",
-                                        lambda *a, **k: ({}, deliver, None)), \
-                unittest.mock.patch.object(idle_pane, "pane_ready",
-                                           lambda pid, cwd, kind, **d: (True, "", "sid1", tpath)), \
-                unittest.mock.patch.object(mr, "newest_transcript",
-                                           lambda pd, cwd, ex=None: tpath), \
-                unittest.mock.patch.object(mr, "pane_is_implementer",
-                                           lambda pid, run=None: False):
-            logs = mr.run_job(NOW, state, [("%1", "/home/newlevel/devel/x")], run=None,
-                              sleep_fn=lambda s: None, projects_dir="/nonexistent",
-                              budget_left=lambda: 300)
-        return logs, typed, state
-
-    def test_an_off_lineup_pane_is_restored_without_a_type_error(self):
-        p = _transcript(self, "-home-newlevel-devel-restreamer", [_assistant("claude-opus-4-8")])
-        logs, typed, _ = self._run(p)
-        self.assertEqual(typed, ["/model " + MANAGED], logs)
-
-    def test_pz_server_on_opus_4_6_is_left_alone(self):
-        p = _transcript(self, PZ_KEY, [_model_cmd(PZ), _assistant(PZ)])
-        logs, typed, state = self._run(p)
-        self.assertEqual(typed, [], logs)
-        self.assertFalse(any("OFF-LINEUP" in ln or "FALLBACK" in ln for ln in logs), logs)
-        self.assertEqual(state.get("model_restore"), {})
-
-    def test_pz_server_on_a_third_model_is_restored_to_opus_4_6(self):
-        p = _transcript(self, PZ_KEY, [_assistant("claude-sonnet-5-5")])
-        logs, typed, state = self._run(p)
-        self.assertEqual(typed, ["/model " + PZ], logs)
-        with open(p, "a", encoding="utf-8") as fh:          # the switch, then a reply
-            fh.write(json.dumps(_model_cmd(PZ)) + "\n" + json.dumps(_assistant(PZ)) + "\n")
-        logs, _typed, state = self._run(p, state)
-        self.assertTrue(state["model_restore"]["sid1"].get("restored_at"), logs)
-
-    def test_the_wired_deep_scan_reads_a_real_transcript(self):
-        p = _transcript(self, "-home-newlevel-devel-restreamer",
-                        [_assistant("claude-opus-5-5"), _marker("claude-opus-5-5", "claude-opus-4-8"),
-                         _assistant("claude-opus-4-8")])
-        seen = {}
-
-        def fake_restore_job(now, state, panes, **kw):
-            seen.update(kw)
-            return []
-
-        with unittest.mock.patch.object(mr, "restore_job", fake_restore_job), \
-                unittest.mock.patch.object(idle_pane, "production_deps",
-                                           lambda *a, **k: ({}, None, None)):
-            mr.run_job(NOW, {}, [], run=None, sleep_fn=None, projects_dir="/x")
-        marker = seen["find_marker"](p, MANAGED)
-        self.assertEqual((marker["from"], marker["to"]), ("claude-opus-5-5", "claude-opus-4-8"))
+    def test_a_switch_claude_code_made_is_red(self):
+        p = _transcript(self, PZ_KEY, [_marker(PZ, "claude-opus-4-8"), _assistant("claude-opus-4-8")])
+        seg = statusbar.model_segment({"model": {"id": PZ}, "transcript_path": p})
+        self.assertEqual(seg, "\033[38;5;196mopus4.8 FALLBACK\033[0m")
 
 
 class Launcher(unittest.TestCase):

@@ -2,7 +2,7 @@
 
 Owner, 21.12.2026: "surne povol opus 5.6 a sonnet 5.6!" and "opus .5.6 nech je
 novy default". Opus 5.5 and Sonnet 5.5 stay allowed, so a main session that still
-runs 5.5 is not blocked mid-turn by the #1203 model gate, Job 54 does not type into
+runs 5.5 is not blocked mid-turn by the #1203 model gate, nothing types into
 it, and a design comment it stamped still passes the design-by gate.
 """
 import json
@@ -76,7 +76,7 @@ class Lineup(unittest.TestCase):
 
 
 class RunningSessionOnOpus55(unittest.TestCase):
-    """The #1203 gate and Job 54 leave a main session on the previous main alone."""
+    """The #1203 gate leaves a main session on the previous main alone."""
 
     def setUp(self):
         from gates import modelfallback
@@ -92,16 +92,8 @@ class RunningSessionOnOpus55(unittest.TestCase):
     def test_a_main_session_on_opus_5_6_is_not_blocked(self):
         self.assertEqual(self._decide(OPUS56), (None, None, ""))
 
-    def test_an_off_lineup_main_is_still_blocked(self):
-        msg, kind, _ = self._decide("claude-opus-4-8")
-        self.assertEqual(kind, "block")
-        self.assertIn(OPUS56 + "[1m]", msg)     # the block names the new managed main
-
-    def test_job54_sees_opus_5_5_as_on_lineup(self):
-        managed, allowed = model_lineup.main_models(None)
-        self.assertEqual(managed, OPUS56 + "[1m]")
-        state = {"model": "claude-opus-5-5", "fallback": False, "marker": None}
-        self.assertIsNone(mf.verdict(state, managed, allowed=allowed))
+    def test_a_main_on_an_older_model_is_a_choice(self):             # #1527
+        self.assertIsNone(self._decide("claude-opus-4-8")[0])
 
 
 class FallbackOntoOpus55(unittest.TestCase):
@@ -119,16 +111,15 @@ class FallbackOntoOpus55(unittest.TestCase):
         return self.g.decide(json.dumps({"tool_name": "Bash", "transcript_path": p}), env={})[1]
 
     def _verdict(self, entries):
-        managed, allowed = model_lineup.main_models(None)
-        return mf.verdict(mf.tail_state(_write(self, entries)), managed, allowed=allowed)
+        return mf.verdict(mf.tail_state(_write(self, entries)), model_lineup.main_models(None)[0])
 
     def test_work_after_a_fallback_onto_5_5_is_blocked(self):
         self.assertEqual(self._kind(self.fell), "block")
 
-    def test_job54_restores_it_as_a_proven_fallback(self):
+    def test_a_switch_to_it_by_claude_code_is_a_proven_fallback(self):
         v = self._verdict(self.fell)
         self.assertIsNotNone(v)
-        self.assertEqual((v["kind"], v["managed"], v["proven"]), ("model", OPUS56 + "[1m]", True))
+        self.assertEqual((v["kind"], v["managed"]), ("model", OPUS56 + "[1m]"))
 
     def test_a_typed_model_command_makes_5_5_the_owners_choice(self):
         typed = self.fell + [_model_cmd("claude-opus-5-5")]

@@ -401,6 +401,22 @@ def _user_turn(entry):
     return "prompt", "" if _is_machine(lead) else text
 
 
+def turn_of(raw):
+    """``(kind, text)`` when the raw transcript line is a main-thread owner-side turn, else None."""
+    queued = b'"queued_command"' in raw
+    if not queued and (not _USER_LINE_RE.search(raw) or _TOOL_RESULT_RE.search(raw)):
+        return None
+    try:
+        entry = json.loads(raw)
+    except ValueError:
+        return None                                   # torn line / junk
+    if not isinstance(entry, dict) or entry.get("isSidechain"):
+        return None
+    kind = entry.get("type")
+    return (_user_turn(entry) if kind == "user"
+            else _queued_turn(entry) if kind == "attachment" else None)
+
+
 def user_turns(path, max_bytes=None, deadline=None):
     """``(kind, text)`` of each main-thread owner-side turn in the transcript
     tail, newest first. Raises OSError / ``_OverBudget`` (the caller fails open)."""
@@ -408,18 +424,7 @@ def user_turns(path, max_bytes=None, deadline=None):
                              deadline=deadline)
     try:
         for raw in lines:
-            queued = b'"queued_command"' in raw
-            if not queued and (not _USER_LINE_RE.search(raw) or _TOOL_RESULT_RE.search(raw)):
-                continue
-            try:
-                entry = json.loads(raw)
-            except ValueError:
-                continue                              # torn line / junk
-            if not isinstance(entry, dict) or entry.get("isSidechain"):
-                continue
-            kind = entry.get("type")
-            turn = (_user_turn(entry) if kind == "user"
-                    else _queued_turn(entry) if kind == "attachment" else None)
+            turn = turn_of(raw)
             if turn is not None:
                 yield turn
     finally:

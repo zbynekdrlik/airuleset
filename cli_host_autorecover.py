@@ -1,6 +1,6 @@
 """Per-host boot/recovery settings for the #841 disk-guard ROOT apply (#1391).
 
-A zero-import leaf: `cli_disk_guard_root.build_apply_script` embeds the step
+`cli_disk_guard_root.build_apply_script` embeds the step
 and the read-back on every ``DISK_GUARD_ROOT_HOSTS`` box that has a profile in
 ``HOST_PROFILES`` (today dev1 only); every other host's apply is unchanged.
 
@@ -48,6 +48,8 @@ full apply composes it next to the other leaves (no shared names).
 import re
 import shlex
 
+import cli_host_files
+
 SYSCTL_PATH = "/etc/sysctl.d/90-airuleset-autorecover.conf"
 WATCHDOG_CONF_PATH = "/etc/systemd/system.conf.d/90-airuleset-watchdog.conf"
 GRUB_DROPIN_PATH = "/etc/default/grub.d/90-airuleset-cmdline.cfg"
@@ -76,6 +78,7 @@ HOST_PROFILES = {
         "watchdog_module": "sp5100_tco",
         # struct watchdog_info .identity in drivers/watchdog/sp5100_tco.c
         "watchdog_identity": "SP5100 TCO timer",
+        "files": "dev1",                # host-files/dev1 (#1528, #1529)
     },
 }
 # A watchdog that did not arm at boot is only a finding once the boot has
@@ -326,6 +329,7 @@ def build_step(profile, heredoc_mark, root=""):
         _sysctl_part(root + SYSCTL_PATH, heredoc_mark),
         _grub_part(root, tokens, heredoc_mark),
         _watchdog_part(root, module, identity, heredoc_mark),
+        cli_host_files.build_step(profile["files"], heredoc_mark, root) if profile.get("files") else "",
     ])
 
 
@@ -362,4 +366,5 @@ def build_readback(profile, root=""):
         "(kernel.panic=10 hung_task_panic=1 hardlockup_panic=1; grub.cfg carries %s; "
         '%s active, systemd watchdog %s / %s)"; fi'
         % (" ".join(tokens), module, RUNTIME_WATCHDOG, REBOOT_WATCHDOG),
+        cli_host_files.build_readback(profile["files"]) if profile.get("files") else "",
     ])
