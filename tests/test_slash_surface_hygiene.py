@@ -64,21 +64,16 @@ class TestPlaybookReviewHiddenFromPicker(TestCase):
 
 
 class TestMdreviewCommandSurfaceAxis(TestCase):
-    """#447/#858: v2 restructured the skill to Steps 0-7. The slash-command
-    surface audit (zero-caller skills, user-invocable:false checks) is now
-    in Step 5 (zero-caller skills) + Step 7 (score/apply with user review)."""
+    """#447/#858: the review covers skills nobody calls, and the owner decides."""
 
     def _skill_text(self):
         return (REPO / "skills" / "mdreview" / "SKILL.md").read_text()
 
-    def test_step_5_carries_zero_caller_audit(self):
-        # v2 (#858): Step 5 covers zero-caller skills explicitly
+    def test_zero_caller_audit(self):
         t = self._skill_text()
-        self.assertIn("Zero-caller skills", t)
-        self.assertIn("user-invocable: false", t.lower())
+        self.assertIn("`zero_caller_skills` (no call in the fleet in 90 days)", t)
 
     def test_findings_route_through_user_review(self):
-        # v2 (#858): Step 7 routes ALL findings through user review
         t = self._skill_text()
-        self.assertIn("AskUserQuestion", t)
-        self.assertIn("Never apply silently", t)
+        self.assertIn("Present the changes with `AskUserQuestion`", t)
+        self.assertIn("Nothing is applied without the owner's answer", t)
