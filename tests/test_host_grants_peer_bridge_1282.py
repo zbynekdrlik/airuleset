@@ -112,7 +112,7 @@ class TestRender(unittest.TestCase):
     def test_a_dropped_key_removes_grant_and_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "90-dstack-devices.rules").write_text(
-                'KERNEL=="cpu_dma_latency", RUN+="x"\n')
+                'KERNEL=="cpu_dma_latency", RUN+="/usr/bin/setfacl -m u:dstack:rw /dev/%k"\n')
             Path(tmp, "90-dstack-noqueue").write_text("x")
             r = self._run(hardening.render_host_grants_step("dstack", {}), tmp)
             self.assertEqual(r.returncode, 0, r.stderr)

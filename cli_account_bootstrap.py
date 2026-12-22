@@ -346,6 +346,7 @@ SERVICE_ACCOUNTS = {
         "sudo": False,
         "repo": "zbynekdrlik/vstack",   # public: obs and camera-box pin its tags keyless
         "github_app": True, "repo_secrets": [], "rtprio": 10,   # its NDI test sender on a busy dev1
+        "devices": ["renderD128"], "system_packages": ["vulkan-validationlayers"],   # vstack #131: pictures shared on the card
         # #1440: CI's toolchain + its coverage gate (cargo llvm-cov nextest) run locally
         "tools": ["rust-toolchain:1.99.1", "rust-component:llvm-tools-preview",
                   "cargo:cargo-llvm-cov@0.9.3", "cargo:cargo-nextest@0.9.150"],

@@ -437,15 +437,17 @@ def render_host_grants_step(account, spec):
     """Step 3d-hw (#1282): declared device and NIC grants. A per-uid ACL, because
     a group would never reach a running tmux server. A dropped key removes its
     file and its effect. Names come from the policy allow-lists."""
+    from cli_account_policy import device_node
     rules = "".join(
-        'KERNEL=="%s", RUN+="/usr/bin/setfacl -m u:%s:rw /dev/%%k"\n' % (d, account)
+        'KERNEL=="%s", RUN+="/usr/bin/setfacl -m u:%s:rw /dev/%s%%k"\n'
+        % (d, account, device_node(d)[:-len(d)])
         for d in spec.get("devices", []))
     device_part = textwrap.dedent("""\
 
         # 3d-hw. Declared device and NIC grants (#1282)
         rules="{rules_path}"
         if [ -f "$rules" ]; then
-          sed -n 's/^KERNEL=="\\([a-z_]*\\)".*/\\1/p' "$rules" | while read -r d; do
+          sed -n 's|^KERNEL=="\\([A-Za-z0-9_]*\\)".* /dev/\\(.*\\)%k"$|\\2\\1|p' "$rules" | while read -r d; do
             setfacl -x "u:$ACCOUNT" "/dev/$d" 2>/dev/null || true
           done
         fi
@@ -459,7 +461,7 @@ def render_host_grants_step(account, spec):
         device_part += "".join(
             'udevadm trigger --action=add --settle --name-match=%s\n'
             'echo "  device: $(getfacl -cp /dev/%s | grep "^user:$ACCOUNT")"\n' % (d, d)
-            for d in spec.get("devices", []))
+            for d in map(device_node, spec.get("devices", [])))
     else:
         device_part += 'if [ -f "$rules" ]; then rm -f "$rules"; udevadm control --reload; fi\n'
     return device_part + _render_noqueue(account, spec.get("nic_noqueue"))
