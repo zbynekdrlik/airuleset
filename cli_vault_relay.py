@@ -58,7 +58,7 @@ _OTHER_SWITCHES = ("stdin", "replace", "allow_plain", "public", "private")
 # The PEM header is assembled, so no scanner reads a key shape in this file.
 # It is searched in the whole file, not only line 1: a BOM or a blank first
 # line must not hide a key.
-_PKEY_HEADER_ERE = "-----BEGIN [A-Z0-9 ]*PRIV" + "ATE KEY-----"
+_PKEY_HEADER_ERE = "-----BEGIN [A-Z0-9 ]*PRIV" + "ATE KEY( BLOCK)?-----|^PuTTY-User-Key-File-"
 
 # Every account-side script starts here. The path enters ONLY as the
 # shlex-quoted value of `n` and every message expands "$n" inside double

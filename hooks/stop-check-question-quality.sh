@@ -566,8 +566,10 @@ _trace_check_1250() {
         --sid "$SID" --hook-start "$_QQ_T0" ${capped:+--capped} \
         <<<"$MSG" 2>/dev/null) && rc=0 || rc=$?
     if [ "$rc" = 2 ] && [ -n "$reason" ] && [ -z "$capped" ]; then
+        # the marker silences the notifier, so it is written when the block is ready
+        reason=$(jq -n --arg reason "$reason" '{decision: "block", reason: $reason}') || return 0
         echo "$((RETRIES+1))" > "$RETRY_FILE"
-        jq -n --arg reason "$reason" '{decision: "block", reason: $reason}'
+        printf '%s\n' "$reason"
         exit 0
     fi
     return 0

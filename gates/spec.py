@@ -643,6 +643,9 @@ def _judge(parsed):
     return "ok", ""
 
 
+TRACE_RULE_SINCE = 1796943600          # 11.12.2026: handover-compose.md asks for a trace
+
+
 def trace_verdict(comments):
     """`(verdict, detail, comment_id)` -> read as `(verdict, detail)` too.
 
@@ -677,6 +680,8 @@ def trace_verdict(comments):
         if any(spec_trace_rows(c.get("body")) for _ts, c in rfrs[:-1]):
             return _Verdict("stale", "the newest READY-FOR-REVIEW carries no "
                             "Spec-trace (an older round's trace only)", cid)
+        if rfrs[-1][0] < TRACE_RULE_SINCE:
+            return _Verdict("before-rule", "delivered before the handover asked for a trace", cid)
         return _Verdict("missing", "no `Spec-trace:` block in the newest "
                         "READY-FOR-REVIEW", cid)
     verdict, detail = _judge(parsed)

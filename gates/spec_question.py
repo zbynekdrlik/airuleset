@@ -69,7 +69,9 @@ ENFORCE = True
 _BAD = ("missing", "fail-row", "stale")
 _LOG_MAX = 512000
 _BUDGET_S = 2.5         # every gh read of one check, at most
-_HOOK_TIMEOUT_S = 5     # settings/hooks.json timeout of stop-check-question-quality.sh
+# settings/hooks.json timeout of stop-check-question-quality.sh; the env is for tests,
+# where a loaded box starts bash and python in more than that
+_HOOK_TIMEOUT_S = float(os.environ.get("AIRULESET_QQ_HOOK_TIMEOUT_S") or 5)
 _HOOK_TAIL_S = 1.0      # never read in: python's exit + the hook's block line
 
 
@@ -118,7 +120,7 @@ def _read_comments(number, slug, cwd, runner, timeout):
         tail = [ln for ln in (err or "").splitlines() if ln.strip()]
         return None, "gh rc=%d %s" % (rc, (tail[-1] if tail else "")[-120:])
     rows = []
-    lines = out.splitlines()
+    lines = out.split("\n")            # splitlines() also cuts at U+0085 inside a comment
     for i, line in enumerate(lines, 1):
         if not line.strip():
             continue
@@ -136,8 +138,8 @@ def _read_comments(number, slug, cwd, runner, timeout):
 
 def acceptance_check(msg, cwd, block=None, sid="", runner=None, log_path=None,
                      hook_start=None, capped=False):
-    """(rc, message). rc 2 only when ENFORCE and a named ticket's trace is
-    bad. `msg` is the whole final message (a client draft may sit above the
+    """(rc, message). rc 2 only when ENFORCE, a named ticket's trace is bad
+    and none is ok (a related older ticket may be named beside it). `msg` is the whole final message (a client draft may sit above the
     question head); ticket numbers come from the ❓ `block` first. `hook_start`
     (epoch s) caps the reads at what the hook has left; `capped` = the hook's
     shared retry cap is reached: log the skip, read nothing."""
@@ -158,7 +160,7 @@ def acceptance_check(msg, cwd, block=None, sid="", runner=None, log_path=None,
     if not refs:
         _log(log_path, "%s #- verdict=no-ticket mode=%s" % (stamp, mode))
         return 0, ""
-    bad = []
+    bad, good = [], False
     budget = _BUDGET_S
     if hook_start is not None:
         budget = min(budget, hook_start + _HOOK_TIMEOUT_S - _HOOK_TAIL_S - time.time())
@@ -180,9 +182,10 @@ def acceptance_check(msg, cwd, block=None, sid="", runner=None, log_path=None,
         _log(log_path, "%s #%d verdict=%s mode=%s comment=%s %s%s"
              % (stamp, n, verdict, mode, cid or "-", detail,
                 "" if hook_start is None else " t=+%.2fs" % (time.time() - hook_start)))
+        good = good or verdict == "ok"
         if verdict in _BAD:
             bad.append("#%d: %s" % (n, detail))
-    if not bad:
+    if good or not bad:
         return 0, ""
     text = ("Spec-trace (#1250, %s): a client acceptance question waits for a "
             "current passing Spec-trace in the ticket's newest READY-FOR-REVIEW -- "

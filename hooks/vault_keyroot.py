@@ -1083,19 +1083,26 @@ def text_is_clean(text):
                    for seg, term in effective_terms(segs))
 
 
+READ_BACK_RE = re.compile(r"\$(?:\{[#!]?)?(?:_|BASH_COMMAND)(?![A-Za-z0-9_])")
+
+
 def redefined_heads(segments):
     """Command names this command (re)defines before using them — a shell
     function (`name() …`, `function name`) or an alias — plus `"*"` for a
     PATH-like rebind (`PATH=…`, `export PATH=…`) or a `hash` / `enable` call
     (`hash -p /bin/cat python3`, `enable -f x.so python3` bind any name to
-    any program, issue 1494 review). A redefined head accounts for nothing: a
+    any program, issue 1494 review) and for `$_` / `$BASH_COMMAND`, which hand a
+    later command the path an allowed one named. A redefined head accounts for nothing: a
     function named `ls` or `grep` can `cat` its argument (issue 1137 B1
     review, found while letting a grep PATTERN name the root)."""
     out = set()
     for k, (seg, term) in enumerate(segments):
         words = seg.split()
-        head = words[1:2] if words[:1] in (["builtin"], ["command"]) else words[:1]
-        if head and head[0].strip("'\"\\") in ("hash", "enable"):
+        rest = words[next((i for i, w in enumerate(words) if not ASSIGN_RE.match(w)), len(words)):]
+        rest = rest[1:] if rest[:1] in (["builtin"], ["command"]) else rest
+        name = rest[0].strip("'\"\\") if rest else ""
+        if (name == "enable" or READ_BACK_RE.search(seg)
+                or name == "hash" and any(w.startswith("-") and "p" in w for w in rest[1:])):
             out.add("*")
         nxt = segments[k + 1] if k + 1 < len(segments) else ("x", "")
         if (term == "(" and len(words) == 1 and not nxt[0].strip()
