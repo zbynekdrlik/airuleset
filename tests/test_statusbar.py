@@ -2426,6 +2426,12 @@ class WidthBudget(unittest.TestCase):
         self.assertIn("I 5", line)
         self.assertIn("user@x.com", line)
 
+    def test_fit_statusline_takes_the_call_of_the_installed_older_script(self):
+        # The script in ~/.claude is rewritten late in an install, so for a while
+        # it calls this module with the caveman tag as a third argument.
+        self.assertEqual(statusbar.fit_statusline(["I 5"], "user@x.com", "tag", "", "", 999),
+                         statusbar.fit_statusline(["I 5"], "user@x.com", "", "", 999))
+
     def test_fit_statusline_none_width_never_trims(self):
         segs = ["I 5"]
         line = statusbar.fit_statusline(segs, "user@x.com", "", "", None)
