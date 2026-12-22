@@ -142,7 +142,7 @@ FACTS = {
           "Do not name the main checkout path",
           "Your scratchpad subdirectory for this dispatch (already created)",
           "mkdir -p", "before dispatch", "Workers cannot file tickets",
-          "is a real defect", "goes back to the lane"]),
+          "Scope-gate: separate-work", "is a real defect", "goes back to the lane"]),
         ("CI waits, test box", "3. **What happens in the lane**",
          "4. **Integrate",
          ["is terminated", "reports the run id", "you poll that run",
