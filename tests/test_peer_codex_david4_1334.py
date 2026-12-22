@@ -93,7 +93,7 @@ class TestCommitted(unittest.TestCase):
     def test_subdev_links_and_streams(self):
         self.assertEqual(sorted(sorted(p) for p in self.sub["links"]),
                          [["airuleset", "pz-server"], ["codex-bridge", "david3"], ["codex-bridge", "david7"], ["david1", "devbridge"],
-                          ["david3", "devbridge"], ["david3", "gatekeeper"],
+                          ["david3", "devbridge"], ["david3", "gatekeeper"], ["david3", "sn-patrik"],   # sn-patrik: #1520
                           ["david4", "devbridge"], ["david4", "gatekeeper"],
                           ["devbridge", "gatekeeper"], ["devbridge", "pz-server"],
                           ["pz-server", "remoteos-mcp"]])   # + #1501, + #1330, #1350, owner 1.12., #1465, #1473, odoo-erp#11478
@@ -112,19 +112,19 @@ class TestCommitted(unittest.TestCase):
     def test_no_other_stream_is_linked(self):
         linked = {n for p in self.sub["links"] for n in p}
         self.assertEqual(linked, {"airuleset", "codex-bridge", "david1", "david3", "david4", "david7",
-                                  "devbridge", "gatekeeper", "pz-server", "remoteos-mcp"})          # + #1330, #1350, #1473, odoo-erp#11478
+                                  "devbridge", "gatekeeper", "pz-server", "remoteos-mcp", "sn-patrik"})          # + #1330, #1350, #1473, odoo-erp#11478
         for other in ("simap1", "david2", "dominika", "montalu1", "miva1"):
             self.assertNotIn(other, self.sub["streams"])
 
     def test_subdev_root_leg_names_the_linked_accounts(self):
         accounts = cpc.accounts_for_host("subdev", self.doc, self.reg)
         self.assertEqual(accounts, ["airuleset-peer", "codex-bridge-peer", "david1", "david3", "david4", "david7",
-                                    "devbridge-peer", "gatekeeper-peer", "pz-server", "remoteos-mcp-peer"])   # + #1330, #1350, #1473, odoo-erp#11478
+                                    "devbridge-peer", "gatekeeper-peer", "pz-server", "remoteos-mcp-peer", "sn-patrik"])   # + #1330, #1350, #1473, odoo-erp#11478
         script = cpc.render_root_script(accounts, self.doc, self.reg, "subdev")
         acl = [ln for ln in script.splitlines() if ln.startswith("a /run/claude-peers")]
         self.assertEqual(acl, ["a /run/claude-peers - - - - u::rwx,g::---,o::---,"
                                "u:airuleset-peer:r-x,u:codex-bridge-peer:r-x,u:david1:r-x,u:david3:r-x,u:david4:r-x,u:david7:r-x,"
-                               "u:devbridge-peer:r-x,u:gatekeeper-peer:r-x,u:pz-server:r-x,u:remoteos-mcp-peer:r-x,m::r-x"])  # + #1473
+                               "u:devbridge-peer:r-x,u:gatekeeper-peer:r-x,u:pz-server:r-x,u:remoteos-mcp-peer:r-x,u:sn-patrik:r-x,m::r-x"])  # + #1473
         key = self.doc["bridges"]["codex-bridge"]["hosts"]["subdev"]["key"]
         self.assertIn('restrict,command="exec python3 -I /etc/airuleset/peer/peer_channel.py '
                       'bridge --project codex-bridge" ' + key, script)
@@ -160,7 +160,7 @@ class TestCommitted(unittest.TestCase):
         self.assertEqual(projects["david4"]["account"], "david4")
         pairs = pc.host_links(self.doc, "subdev")
         self.assertEqual(pc.linked_to(pairs, "david3"),
-                         ["codex-bridge", "devbridge", "gatekeeper"])           # + #1330
+                         ["codex-bridge", "devbridge", "gatekeeper", "sn-patrik"])           # + #1330
         self.assertEqual(pc.linked_to(pairs, "david4"), ["devbridge", "gatekeeper"])   # + owner 9.12. (#1465)
         self.assertEqual(pc.linked_to(pairs, "devbridge"), ["david1", "david3", "david4", "gatekeeper", "pz-server"])  # + owner 1.12., #1473
 
