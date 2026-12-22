@@ -4,31 +4,67 @@ report. The template is asked for only when the line claims work."""
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 import uuid
 from pathlib import Path
 
-HOOK = Path(__file__).resolve().parents[1] / "hooks" / "stop-check-prose-violations.sh"
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
-# shapes of the lines refused on dev1 in the 14 days before the change
+from gates import doneline  # noqa: E402
+
+HOOK = ROOT / "hooks" / "stop-check-prose-violations.sh"
+
+# the first ones are shapes of lines refused on dev1 in the 14 days before
 STATUS = (
-    "✅ DONE: #6 a #10 zavreté, #33 a #34 čakajú na tlač a na návrat switcha, v pätičke je 0",
-    "✅ DONE: #7 je uzavretý, ostáva len #8 so zapojením routrov",
-    "✅ DONE: mapa zelená, #94 zavretý, meranie zapísané na #92",
-    "✅ DONE: #45 a #46 sú zavreté, #41 čaká na nasadenie v nedeľu",
-    "✅ DONE: #45 je nenasadené, čaká na okno",
-    "✅ DONE: #12 vyriešený, #13 closed as a duplicate",
+    "#6 a #10 zavreté, #33 a #34 čakajú na tlač a na návrat switcha, v pätičke je 0",
+    "#7 je uzavretý, ostáva len #8 so zapojením routrov",
+    "mapa zelená, #94 zavretý, meranie zapísané na #92",
+    "#237 je hotový lokálne na dev, push od 18.12.; #228 čaká tiež",
+    "#45 a #46 sú zavreté, Poprad (#41 a služba 0.2.43) čaká na zapnutie",
+    "#45 a #46 sú zavreté, #41 čaká na nasadenie v nedeľu",
+    "#45 je nenasadené, čaká na okno",
+    "#45 ešte nie je nasadené, čaká na okno",
+    "#45 bude nasadené v nedeľu ráno",
+    "#41 zavretý, #42 čaká na odovzdanie",
+    "#41 čaká na zmergovanie PR",
+    "#41 zavretý, vetva ostáva nezmergovaná",
+    "#41 neopravené, čaká na dodávateľa",
+    "#41 ešte nie je opravené",
+    "#33 čaká, kým bude hotový kábel",
+    "#88 rieši pohotovostný režim",
+    "#41 čaká na zhotoviteľa",
+    "#12 vyriešený, #13 closed as a duplicate",
+    "#41 closed, not implemented",
+    "#41 not deployed yet, waits for Sunday",
+    "#41 will be deployed on Sunday",
+    "#41 is still unmerged",
+    "#77 needs a fixed IP from the provider",
+    "#10 zavretý, meranie z 22.12.2026 je na tikete",
+    "#10 zavretý, router je 10.77.9.21",
+    "na PROD beží v1.2.3 (#41)",
+    "odpovedané na otázku o #123",
 )
 DELIVERED = (
-    "✅ DONE: #1400 a #1408 hotové",
-    "✅ DONE: #41 opravené",
-    "✅ DONE: #6 zavretý a nasadený vo verzii 1.2.3",
-    "✅ DONE: #6 a #10 nasadené",
-    "✅ DONE: #41 zmergnuté -> v1.2.3",
-    "✅ DONE: #41 zmergované do main",
-    "✅ DONE: #41 merged and deployed",
-    "✅ DONE: #1393 odovzdané gatekeeperovi",
+    "#1400 a #1408 hotové, ako v poslednom súhrne",
+    "#6 zavretý a nasadený vo verzii 1.2.3",
+    "#41 zmergnuté -> v1.2.3",
+    "#41 merged and deployed",
+    "#1393 (kiosk) odovzdané na review, nič ďalšie nečaká",
+    "#41 opravené",
+    "#41 opravene",
+    "#6 a #10 nasadené, #11 čaká",
+    "#11 ešte nie je nasadené, #10 je hotové",
+    "5 tiketov nasadených: #6, #7, #8, #9, #10",
+    "#41 s nasadenou opravou beží na PROD",
+    "nasadenie #41 dokončené, PROD ukazuje v1.2.3",
+    "#41 vyriešený, oprava beží na PROD",
+    "#41 closed, the fix is live in v1.2.3",
+    "#41 zmergované do main",
+    "#41 zmergol som do main",
+    "#41 fixed",
 )
 
 
@@ -45,17 +81,22 @@ class ReportOnlyOnDelivery(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-300:])
         return "canonical '## ✅ Work Complete' heading" in r.stdout
 
-    def test_a_ticket_status_is_not_a_report(self):
-        for line in STATUS:
-            for locale in ("C.UTF-8", "C"):
-                with self.subTest(line=line, locale=locale):
-                    self.assertFalse(self._refused(line, locale))
+    def test_the_hook_lets_a_status_pass_and_refuses_bare_delivery(self):
+        for lines, refused in ((STATUS[:3] + STATUS[7:8], False), (DELIVERED[:5], True)):
+            for line in lines:
+                for locale in ("C.UTF-8", "C"):
+                    with self.subTest(line=line, locale=locale):
+                        self.assertIs(self._refused("✅ DONE: " + line, locale), refused)
 
-    def test_delivered_work_still_needs_the_report(self):
+    def test_a_ticket_status_claims_no_work(self):
+        for line in STATUS:
+            with self.subTest(line=line):
+                self.assertFalse(doneline.claims_work("✅ DONE: " + line))
+
+    def test_delivered_work_is_claimed(self):
         for line in DELIVERED:
-            for locale in ("C.UTF-8", "C"):
-                with self.subTest(line=line, locale=locale):
-                    self.assertTrue(self._refused(line, locale))
+            with self.subTest(line=line):
+                self.assertTrue(doneline.claims_work("✅ DONE: " + line))
 
 
 if __name__ == "__main__":
