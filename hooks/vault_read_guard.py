@@ -376,9 +376,20 @@ def resolve_dir(tok, base):
 
 
 def _home_like(prefix):
-    """An account home (or a glob that can be one) as a `/`-joined prefix."""
-    return (prefix == HOME or bool(HOME_DIR_RE.match(prefix))
-            or bool(set(prefix) & GLOB_META))
+    """Can this `/`-joined prefix, after globbing, be an account home? A glob
+    deeper than a home (`<repo>/crates/*`) cannot (#1461); `**` stands for any
+    number of folders."""
+    if prefix == HOME or HOME_DIR_RE.match(prefix):
+        return True
+    comps = [c for c in prefix.split("/") if c]
+    for home in (HOME.strip("/").split("/"), ["home", None], ["root"]):
+        n = comps.index("**") if "**" in comps else len(comps)
+        if n > len(home) or (n == len(comps) and n != len(home)):
+            continue
+        if all(h is None or c == h or (set(c) & GLOB_META and fnmatch.fnmatchcase(h, c))
+               for c, h in zip(comps[:n], home)):
+            return True
+    return False
 
 
 def path_reaches_store(t, comps, base):
@@ -409,8 +420,11 @@ def path_reaches_store(t, comps, base):
         if nxt is None or nxt == STORE_DIR or (
                 set(nxt) & GLOB_META and fnmatch.fnmatchcase(STORE_DIR, nxt)):
             return True
-    return bool(parts) and bool(set(parts[-1]) & GLOB_META) and _home_like(
-        "/" + "/".join(parts[:-1]))
+    while parts and set(parts[-1]) & GLOB_META:      # `~/*`, `~/*/*`
+        parts.pop()
+        if _home_like("/" + "/".join(parts)):
+            return True
+    return False
 
 
 def grep_reads_the_parent(segment, base):
