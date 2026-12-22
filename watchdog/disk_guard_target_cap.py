@@ -10,10 +10,13 @@ transient user unit UNIT_NAME (niced, idle I/O), never inside the poll budget:
 - **copies** (#1506): a version bump gives every workspace program a new hash and Cargo
   leaves the old one (dev1, 22.12.: up to 59 copies of one test program, 467 GB of
   targets). In a target over COPIES_FROM_GB a unit goes once KEEP_COPIES newer copies of
-  the same program with the same settings have existed for COPIES_SETTLED_S and nothing
-  has read it for COPY_IDLE_S. The count is what a resting project keeps, however long it
-  rests. A ``grep -r`` counts as a use: relatime then hides Cargo's own reads for a day,
-  so the two cannot be told apart (reviews 2 and 3 broke a running ``cargo test``);
+  the same program with the same settings have existed for COPIES_SETTLED_S and it is
+  older than COPY_IDLE_S. The count is what a resting project keeps, however long it
+  rests. A copy read within COPY_IDLE_S stays too: a return to an old version compiles
+  nothing then, and ``cargo test`` frees the build lock before it runs its programs
+  (reviews 2 and 3 broke one). But a search over the tree reads everything (22.12.: all
+  3091 copies of obs, back to November), so on a disk over FULL_PCT a read keeps a copy
+  only while this account runs a Cargo; the price is one rebuild on such a return;
 - the cap is ``SERVICE_ACCOUNTS[acct]["target_cap_gb"]`` (validated in
   ``cli_account_policy.validate_build_budget``), default DEFAULT_CAP_GB GiB, sized from
   the measured clean builds on dev1 with headroom, so a normal build never trips it;
@@ -61,6 +64,7 @@ DAY = 86400
 COPIES_FROM_GB = 4                # a smaller target is not worth the walk
 KEEP_COPIES = 4                   # two versions, each built alone and with the workspace
 COPIES_SETTLED_S = 12 * 3600      # a day of many version bumps keeps all of them till the next
+FULL_PCT = 85                     # a disk fuller than this: a read alone keeps no old copy
 COPY_IDLE_S = 36 * 3600           # relatime hides up to a day, so 12 hours surely without a use
 TARGET_FRACTION = 0.8
 MIN_IDLE_S = cs.MAX_AGE_DAYS * DAY   # owner's 24 h; relatime makes 1 day unsafe
@@ -187,9 +191,10 @@ def _built(fp_dir):
 
 class Unit:
     """One removable thing: a unit or an incremental crate dir. ``program`` and ``built``
-    (None when unknown) are for the copies rule, ``copy`` marks what that rule chose."""
+    (None when unknown) are for the copies rule, ``copy`` marks what that rule chose,
+    ``read`` a chosen copy that must stay if a Cargo of this account runs by then."""
     __slots__ = ("key", "group", "last", "entries", "fp_dirs", "incremental", "profile",
-                 "program", "built", "copy")
+                 "program", "built", "copy", "read")
 
     def __init__(self, key, group, last, entries, fp_dirs, incremental, profile,
                  program=None, built=None):
@@ -197,6 +202,7 @@ class Unit:
         self.entries, self.fp_dirs = entries, fp_dirs
         self.incremental, self.profile = incremental, profile
         self.program, self.built, self.copy = program, built, False
+        self.read = False              # an old copy chosen although read lately
 
     def paths(self):
         return self.entries + self.fp_dirs
@@ -312,10 +318,37 @@ def _freeable(unit):
 # --------------------------------------------------------------------------- #
 # planning
 # --------------------------------------------------------------------------- #
-def _old_copies(units, now):
-    """The units unread for COPY_IDLE_S that have KEEP_COPIES newer copies of
-    the same program, all of them there for COPIES_SETTLED_S. Oldest first."""
-    programs = {}
+def cargo_running(proc="/proc", uid=None):
+    """True while this account runs a Cargo (``cargo``, ``cargo-nextest``,
+    ``cargo-mutants`` ...), and when /proc cannot be read."""
+    uid = os.getuid() if uid is None else uid
+    try:
+        pids = [e for e in os.scandir(proc) if e.name.isdigit()]
+    except OSError:
+        return True
+    for e in pids:
+        try:
+            if e.stat().st_uid == uid:
+                with open(os.path.join(e.path, "comm"), encoding="utf-8", errors="replace") as f:
+                    if f.read().startswith("cargo"):
+                        return True
+        except OSError:                # airuleset:script-ok it ended between the two reads
+            continue
+    return False
+
+
+def disk_full(path):
+    """True when the disk of ``path`` is over FULL_PCT (``df``'s own percentage)."""
+    v = os.statvfs(path)
+    used = v.f_blocks - v.f_bfree
+    return used * 100 > FULL_PCT * (used + v.f_bavail)
+
+
+def _old_copies(units, now, reads_count=True):
+    """The units older than COPY_IDLE_S that have KEEP_COPIES newer copies of the
+    same program, all of them there for COPIES_SETTLED_S; with ``reads_count`` only
+    those also unread for COPY_IDLE_S. Oldest first."""
+    programs, limit = {}, now - COPY_IDLE_S
     for u in units:
         if u.program is not None and u.built is not None:
             programs.setdefault(u.program, []).append(u)
@@ -324,7 +357,7 @@ def _old_copies(units, now):
         copies.sort(key=lambda u: -u.built)
         out += [u for i, u in enumerate(copies)
                 if i >= KEEP_COPIES and copies[i - KEEP_COPIES].built <= now - COPIES_SETTLED_S
-                and u.last < now - COPY_IDLE_S]
+                and (u.last if reads_count else u.built) < limit]
     return sorted(out, key=lambda u: u.built)
 
 
@@ -339,12 +372,12 @@ def plan(target, cap, now, exclude=(), size=None, deadline=None, rebuilt=()):
     if size <= min(cap, COPIES_FROM_GB * GIB):
         return size, [], size
     units, projected, chosen = collect(target, deadline), size, []
-    for u in _old_copies(units, now):
+    for u in _old_copies(units, now, not disk_full(target) or cargo_running()):
         _check(deadline)
         stays = u.key in exclude or (u.key in rebuilt and u.last >= now - NEWEST_KEEP_S)
         freed = 0 if stays else _freeable(u)
         if freed:
-            u.copy = True
+            u.copy, u.read = True, u.last >= now - COPY_IDLE_S
             chosen.append(u)
             projected -= freed
     if projected <= cap:
@@ -529,10 +562,12 @@ def _act_profile(target, profile, units, now, deadline, note, removed, kept):
             if snapshot is None:
                 note("CAP-SKIP", profile, 0, "/proc unusable, nothing removed")
                 return freed, False, False
+            running = any(u.read for u in units[i:]) and cargo_running()
             hold_end = min(time.monotonic() + HOLD_S, deadline)
             start = i              # at least one unit per hold: a slow snapshot never spins
             while i < len(units) and (i == start or time.monotonic() <= hold_end):
-                freed += _one(units[i], target, snapshot, now, note, removed, kept)
+                if not (running and units[i].read):      # else: tried again next pass
+                    freed += _one(units[i], target, snapshot, now, note, removed, kept)
                 i += 1
         finally:
             for fd in fds:

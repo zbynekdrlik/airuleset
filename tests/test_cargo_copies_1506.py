@@ -1,8 +1,8 @@
 """#1506 (dev1, 22.12.2026): 467 GB of Cargo targets, most of it copies of the same test programs, one per
 version bump. The cap pass keeps the newest KEEP_COPIES of each program and settings. It counts, because
 a window of days failed: after a weekend one ``cargo check`` made the whole last build "old" (review).
-Beyond the count a copy goes once it is 36 hours old; while the account runs Cargo, only when nothing
-read it for 36 hours. The owner: "nemaju odmazavat
+Beyond the count a copy goes when nothing read it for 36 hours, and on a full disk with no Cargo running
+once it is 36 hours old. The owner: "nemaju odmazavat
 pod rukami"."""
 import json
 import os
@@ -20,7 +20,7 @@ from watchdog import disk_guard_stale_build as sb
 from watchdog import disk_guard_target_cap as tc
 
 HOUR, DAY, BIG = 3600, 86400, 1 << 40
-_REAL_CARGO_RUNNING = getattr(tc, "cargo_running", None)
+_REAL_CARGO_RUNNING = tc.cargo_running
 BUILD, TEST = 11, 22                            # Cargo's `profile` hash differs per mode
 
 
@@ -52,10 +52,13 @@ class Copies(_Home):
         floor.start()
         self.addCleanup(floor.stop)
         self.running = [True]                    # what each look for a running Cargo sees; the last repeats
-        look = mock.patch.object(tc, "cargo_running", create=True, side_effect=lambda: self.running.pop(0)
+        look = mock.patch.object(tc, "cargo_running", side_effect=lambda: self.running.pop(0)
                                  if len(self.running) > 1 else self.running[0])
         look.start()
         self.addCleanup(look.stop)
+        full = mock.patch.object(tc, "disk_full", return_value=True)
+        self.full = full.start()
+        self.addCleanup(full.stop)
 
     def left(self, fps):
         return [i for i, fp in enumerate(fps) if fp.exists()]
@@ -113,6 +116,12 @@ class Copies(_Home):
         self.running = [False]
         row, _ = self.run_target(BIG)
         self.assertEqual((self.left(fps), row["state"]), ([8, 9, 10, 11, 12], "reduced"))
+
+    def test_a_read_still_counts_while_the_disk_has_room(self):
+        """A return to an old version then compiles nothing."""
+        fps, self.running, self.full.return_value = self._read_an_hour_ago(), [False], False
+        self.run_target(BIG)
+        self.assertEqual(len(self.left(fps)), 8)
 
     def test_a_cargo_that_started_since_the_plan_keeps_them(self):
         """`cargo test` frees the build lock before it runs the programs it built."""
@@ -227,6 +236,9 @@ class RealCargo(unittest.TestCase):
             self.fail("cargo not found (PATH or /opt/rust): this test needs a real Cargo")
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        room = mock.patch.object(tc, "disk_full", return_value=False)
+        room.start()
+        self.addCleanup(room.stop)
         self.root = Path(tmp.name) / "ws"
         for d in ("dep/src", "app/src", "app/tests"):
             (self.root / d).mkdir(parents=True)
