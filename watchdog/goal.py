@@ -515,7 +515,7 @@ def goal_template_for(authority, cwd, role=None, path=None, logs=None):
 # --------------------------------------------------------------------------- #
 
 _GOAL_LINE_PREFIX = "/goal "
-_AUTOPILOT_GOAL_SIGNATURE = "STOP CONDITIONS — the loop is DONE the moment EITHER holds"
+_AUTOPILOT_GOAL_SIGNATURE = "STOP CONDITIONS — the loop is DONE "   # opens every release's line
 
 
 def _goal_condition_norm(s):

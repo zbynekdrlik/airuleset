@@ -23,11 +23,11 @@ join byte-exact: each clause is a contiguous run of words, joined by one
 space, reproducing the original line exactly.
 """
 
+import json as _json
 import os as _os
 import re as _re
 
 from goal_box_rows import row_errors as _box_row_errors   # #1381 input-box budget
-from goal_legacy_1309 import pre_1309 as _pre_1309, prior_1309_lines
 
 PROFILES = ("full", "branch-merge", "fork-no-merge")
 
@@ -68,104 +68,91 @@ class Clause:
 # saturation directive was for months, #621). `REQUIRED_CLAUSES` is the shared
 # base every profile carries; `REQUIRED_BY_PROFILE` adds the profile-specific
 # load-bearing clauses so a full-only clause (prod-gate — the approval-scope.md
-# "never gate on events/prod" hardest rule; parked) or a reduced-only clause
+# "never gate on events/prod" hardest rule) or a reduced-only clause
 # (stream-idle, authority-ends) can never be silently dropped either.
 REQUIRED_CLAUSES = (
-    "header", "stop-a", "stop-a-livelane", "stop-b-header", "obligation", "proof",
-    "how-to-tell", "done-never", "cannot-tell", "produce-proof",
+    "header", "open-question", "backlog-empty", "obligation", "u-and-w", "proof",
+    "how-to-tell", "done-never", "cannot-tell", "produce-proof", "waiting",
     "irreversible", "work-intro", "bundle", "ask", "night", "bounce",
     "verify-sources", "compact-boundary",
 )
 # #1128 (owner ruling 2026-09-23): a sub-dev STREAM loop has NO backlog-empty
-# done-state — gk/U/W work keeps returning, so any countable (B) eventually holds
-# and ENDS the loop while work is still coming (david1-4 sat idle). The reduced
-# profiles therefore carry none of these (B) clauses; `stream-idle` replaces
-# them with ONE background `stream-wait` waiter, and `variant_check` locks that
-# no reduced variant mentions (B) or 🏁 (`_STREAM_FORBIDDEN`).
-_B_CLAUSES = ("stop-b-header", "obligation", "proof", "how-to-tell",
-              "done-never", "cannot-tell", "produce-proof")
-_STREAM_FORBIDDEN = ("(B)", "🏁")
-_STREAM_REQUIRED = tuple(c for c in REQUIRED_CLAUSES if c not in _B_CLAUSES) + (
+# done-state, because gk/U/W work keeps returning. The reduced profiles carry
+# none of these clauses; `stream-idle` replaces them with the same background
+# `stream-wait` waiter, and `variant_check` locks that no reduced variant
+# mentions a backlog-empty end (`_STREAM_FORBIDDEN`).
+_FULL_ONLY = ("backlog-empty", "obligation", "u-and-w", "proof", "how-to-tell",
+              "done-never", "cannot-tell", "produce-proof", "waiting")
+_STREAM_FORBIDDEN = ("BACKLOG EMPTY:", "🏁")
+_STREAM_REQUIRED = tuple(c for c in REQUIRED_CLAUSES if c not in _FULL_ONLY) + (
     "stream-idle", "authority-ends")
 REQUIRED_BY_PROFILE = {
-    "full": REQUIRED_CLAUSES + ("stream-note", "prod-gate", "parked"),
+    "full": REQUIRED_CLAUSES + ("stream-note", "prod-gate"),
     "branch-merge": _STREAM_REQUIRED,
     "fork-no-merge": _STREAM_REQUIRED,
 }
 
-# #1329 stream-idle addition; lines armed before it stay recognised (stripped).
-_ORDER_1329 = (
-    " `stream-wait` refuses (exit 3) while work is waiting: work the list it "
-    "prints. ORDER, NEVER SCOPE (#1329): a priority order or owner line sets "
-    "order only — when its head is blocked, start the next workable ticket the "
-    "same turn; a blocker lives on its ticket in W (a third party: `ops-wait` + "
-    "`Waiting-on:` + daily push) or U (the owner), never only in a ⏳ line.")
+# The one background waiter of an armed loop (`cli_stream_wait`), and its proof form.
+_WAITER = "python3 ~/devel/airuleset/airuleset.py stream-wait"
+_LEFT = "`%s --left` printing exactly `I=0 U=0 W=0`" % _WAITER
 
 # The ORDERED clause registry. render(profile) walks this list, keeps the
 # clauses that profile carries, and joins their text with a single space.
 CLAUSES = [
-    Clause("header", PROFILES,
-        "STOP CONDITIONS — the loop is DONE the moment EITHER holds, both checkable from the transcript:"),
-    Clause("stop-a", PROFILES, {
-        "full": "(A) BLOCKED ON MY ANSWER — the latest assistant message ends with a line starting `❓ NEEDS YOU:` and there is NO user message after it; NEVER continue me past an unanswered `❓ NEEDS YOU` (after I answer, Claude resolves that ticket and re-prints this /goal line if issues remain).",
-        "branch-merge": "(A) BLOCKED ON MY ANSWER — the latest assistant message ends with a line starting `❓ NEEDS YOU:` and there is NO user message after it; NEVER continue me past an unanswered `❓ NEEDS YOU`.",
-        "fork-no-merge": "(A) BLOCKED ON MY ANSWER — the latest assistant message ends with a line starting `❓ NEEDS YOU:` and there is NO user message after it; NEVER continue me past an unanswered `❓ NEEDS YOU`.",
+    Clause("header", PROFILES, {
+        "full": "STOP CONDITIONS — the loop is DONE only when `I`, `U` and `W` are all 0, checkable from the transcript.",
+        "branch-merge": "STOP CONDITIONS — the loop is DONE only when the OWNER ends it (`/goal clear`).",
+        "fork-no-merge": "STOP CONDITIONS — the loop is DONE only when the OWNER ends it (`/goal clear`).",
     }),
-    # #1007 (miva1 ×5, 2026-09-12): (A) blocks the loop only when GENUINELY
-    # blocked — with a background agent/lane live the correct form is
-    # ASK-AND-CONTINUE, never a bare `❓ NEEDS YOU:` re-poke. A SEPARATE clause
-    # (not appended to stop-a's text) so the tightest-arming gk-review variant
-    # can DROP it — see _REVIEW_B_BLOCK — since the review block already carries
-    # the #1007 rule in its own (B) condition, and stop-a's text stays
-    # byte-identical for the review-variant verbatim-present lock.
-    Clause("stop-a-livelane", PROFILES,
-        "(A) applies only when no background agent/lane is live; with lanes live use ASK-AND-CONTINUE and let the footer U carry the question."),
-    Clause("stop-b-header", ("full",),
-        "(B) BACKLOG EMPTY — PROVEN IN THIS TURN, NEVER CLAIMED."),
+    # #1522 (owner 22.12.2026): waiting for the owner or for a third party holds
+    # the loop. Until then `❓ NEEDS YOU` ended it and nobody looked at U / W again.
+    Clause("open-question", PROFILES,
+        "AN OPEN QUESTION IS NOT AN END: `❓ NEEDS YOU:` or `❓ ASKED` is a ticket waiting in `U`, so this goal is NOT met."),
+    Clause("backlog-empty", ("full",),
+        "BACKLOG EMPTY — PROVEN IN THIS TURN, NEVER CLAIMED."),
     Clause("obligation", ("full",),
-        "Every open issue THIS box is OBLIGED to action — the CORE slice (not labeled autopilot-skip, not owned by a sub-dev stream) PLUS every ticket only I can action whatever stream owns it (needs-gatekeeper, a hand-off awaiting my review/merge/close) — is resolved,"),
+        "`I` = every open issue THIS box is OBLIGED to action — the CORE slice (not labeled autopilot-skip, not owned by a sub-dev stream) PLUS every ticket only I can action whatever stream owns it (needs-gatekeeper, a hand-off awaiting my review/merge/close);"),
+    Clause("u-and-w", ("full",),
+        "`U` = my answer, approval or step (`needs-answer`/`needs-decision`/`needs-owner-action`/`needs-acceptance`), `W` = a third party (`ops-wait`); `core-quals --waiting`/`--ops-wait` list them. NEVER bury a question or blame my silence."),
     Clause("proof", ("full",),
-        "and (B) holds ONLY when my final message carries the pasted OUTPUT of both proof commands: `python3 ~/devel/airuleset/airuleset.py core-quals --count` printing exactly `0` under it (it counts EXACTLY that obligation set), AND `gh run list -b \"$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)\" -L 1 --json conclusion --jq '.[0].conclusion'` printing exactly `success` under it, AND then the line `🏁 BACKLOG EMPTY: 0 open, main green` directly above the terminal `✅ DONE:` marker."),
+        "It holds ONLY when my final message carries the pasted OUTPUT of both proof commands: " + _LEFT + " under it, AND `gh run list -b \"$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)\" -L 1 --json conclusion --jq '.[0].conclusion'` printing exactly `success` under it, AND then the line `🏁 BACKLOG EMPTY: 0 open, main green` directly above the terminal `✅ DONE:` marker."),
     Clause("how-to-tell", ("full",),
         "HOW TO TELL A REAL COMPLETION FROM A CLAIMED ONE: real = output shown; claimed = asserted."),
     Clause("done-never", ("full",),
-        "`✅ DONE:` NEVER satisfies (B) — it is the per-ticket CONTINUE terminator, even in a turn full of `✅` rows and a merged PR."),
+        "`✅ DONE:` NEVER satisfies it — that is the per-ticket CONTINUE terminator, even in a turn full of `✅` rows and a merged PR."),
     Clause("cannot-tell", ("full",),
-        "IF I CANNOT TELL — missing, unreadable, or stale output, any doubt — (B) does NOT hold: CONTINUE. There is no third answer."),
+        "IF I CANNOT TELL — missing, unreadable, or stale output, any doubt — it does NOT hold: CONTINUE. There is no third answer."),
     Clause("produce-proof", ("full",),
         "TO PRODUCE THE PROOF: run both, paste each output, write the `🏁` line — no proof, no stop."),
+    Clause("waiting", ("full",),
+        "WAITING: with only `U` and `W` left, keep exactly ONE background `" + _WAITER + "` live (relaunch it if gone) and end `⏳ WORKING`; it refuses (exit 3) while work is waiting or a `W` ticket is owed its daily push: do what it prints."),
     Clause("stream-note", ("full",),
         "A stream ticket in that set is NOT mine to implement — I ACTION it (review, merge, close, unblock) and never write its code (a bare sub-dev bounce is NOT in this set — `/process-subdev`'s loop holds it)."),
     Clause("stream-idle", ("branch-merge", "fork-no-merge"),
-        "NO BACKLOG-EMPTY END (#1128): this stream loop never ends on an empty slice — gk hand-offs, bounces, client replies and new stream tickets keep arriving; an empty slice is NEVER a stop condition — never judge this goal met on it. IDLE: when no lane is live, `python3 ~/devel/airuleset/airuleset.py slice-quals --count-dispatchable` prints 0 (or errors) and `slice-quals --bounces --unhandled` prints nothing, keep exactly ONE background `python3 ~/devel/airuleset/airuleset.py stream-wait` live (relaunch it if gone) and end ⏳ WORKING; when it exits, read what it printed, re-check `slice-quals` and work whatever arrived." + _ORDER_1329 + " Only the OWNER ends this loop (`/goal clear`)."),
+        "NO BACKLOG-EMPTY END (#1128): this stream loop never ends on an empty slice — gk hand-offs, bounces, client replies and new stream tickets keep arriving; an empty slice is NEVER a stop condition — never judge this goal met on it. IDLE: when no lane is live, `python3 ~/devel/airuleset/airuleset.py slice-quals --count-dispatchable` prints 0 (or errors) and `slice-quals --bounces --unhandled` prints nothing, keep exactly ONE background `" + _WAITER + "` live (relaunch it if gone) and end ⏳ WORKING; when it exits, read what it printed, re-check `slice-quals` and work whatever arrived. It refuses (exit 3) while work is waiting or a `W` ticket is owed its daily push: work the list it prints. ORDER, NEVER SCOPE (#1329): a priority order or owner line sets order only — when its head is blocked, start the next workable ticket the same turn; a blocker lives on its ticket in W (a third party: `ops-wait` + `Waiting-on:` + daily push) or U (the owner), never only in a ⏳ line. Only the OWNER ends this loop (`/goal clear`)."),
     Clause("authority-ends", ("branch-merge", "fork-no-merge"), {
         "branch-merge": "My authority ENDS at the integration branch: never promote to staging/main, never deploy, never touch other streams'.",
         "fork-no-merge": "My authority ENDS at the hand-off: I push MY fork branches + evidence — NEVER open/merge a PR, never push upstream, never deploy, close only per authority, never touch other streams'.",
     }),
     Clause("irreversible", PROFILES, {
-        "full": "Also stop for a genuinely-irreversible approval or a CI failure unfixable after two real attempts.",
-        "branch-merge": "Also stop for a genuinely-irreversible approval or a CI failure unfixable after two real attempts.",
-        "fork-no-merge": "Also stop for a genuinely-irreversible approval or local verification failing twice.",
+        "full": "A genuinely-irreversible approval, or a CI failure unfixable after two real attempts, is a question to me, not an end.",
+        "branch-merge": "A genuinely-irreversible approval, or a CI failure unfixable after two real attempts, is a question to me, not an end.",
+        "fork-no-merge": "A genuinely-irreversible approval, or local verification failing twice, is a question to me, not an end.",
     }),
     Clause("work-intro", PROFILES, {
-        "full": "While NEITHER holds, work the backlog —",
-        "branch-merge": "While NEITHER holds, work the assigned backlog —",
-        "fork-no-merge": "While NEITHER holds, work the assigned backlog —",
+        "full": "Until then, work the backlog —",
+        "branch-merge": "Until then, work the assigned backlog —",
+        "fork-no-merge": "Until then, work the assigned backlog —",
     }),
     # #1137 (owner 25.10.2026): Claude Code decides dispatch itself; the ONE
     # remaining encouragement is to bundle related tickets.
     Clause("bundle", PROFILES, _BUNDLE),
     Clause("prod-gate", ("full",),
         "Never gate, classify, skip, or warn based on prod-usage / events / off-air / hardware — I alone guard whether prod is live."),
-    Clause("ask", PROFILES, {
-        "full": "ASK the moment input is needed (it ALWAYS pings) — prefer ASK-AND-CONTINUE (`❓ ASKED` + `needs-answer` comment, end `⏳ WORKING`) ASK ONCE, no repeat; `❓ NEEDS YOU` only if nothing else is workable.",
-        "branch-merge": "ASK the moment input is needed (it ALWAYS pings) — prefer ASK-AND-CONTINUE (`❓ ASKED` + `needs-answer` comment, end `⏳ WORKING`) ASK ONCE, no repeat; `❓ NEEDS YOU` only if nothing else is workable.",
-        "fork-no-merge": "ASK the moment input is needed (it ALWAYS pings) — prefer ASK-AND-CONTINUE (`❓ ASKED` + `needs-answer` comment, end `⏳ WORKING`) ASK ONCE, no repeat; `❓ NEEDS YOU` only if nothing else is workable.",
-    }),
-    Clause("parked", ("full",),
-        "A `needs-answer`/`needs-decision`/`needs-acceptance`/`ops-wait` ticket is parked — never counted, never blocks 🏁 (paste `core-quals --waiting`/`--ops-wait`). NEVER bury a question or blame my silence."),
+    Clause("ask", PROFILES,
+        "ASK the moment input is needed (it ALWAYS pings), as ASK-AND-CONTINUE: `❓ ASKED` + `needs-answer` comment, end `⏳ WORKING`; ASK ONCE, no repeat."),
     Clause("night", PROFILES,
-        "No night/day difference (#791): work the backlog and ask questions 24/7 — no night-hour cutoff, no time-of-day deferral."),
+        "No night/day difference (#791): work the backlog and ask questions 24/7."),
     Clause("bounce", PROFILES, {
         "full": "Bounce lane: open tickets labeled prio:bounce jump the queue, oldest-first (never preempting running work); a named nudge gets a one-line ACK + prio:bounce label, taken next turn, never worked inline.",
         "branch-merge": "Bounce lane: my prio:bounce tickets go first, oldest-first (never preempting running work); a named nudge gets a one-line ACK + label next turn, never inline.",
@@ -177,7 +164,7 @@ CLAUSES = [
         "fork-no-merge": "Count a hand-off done ONLY after verifying from primary sources — the `READY-FOR-REVIEW:` comment present (`gh issue view --json comments`), the fork branch pushed, local test/lint output shown — never the worker's claim alone; verify the LAST as strictly as the first.",
     }),
     Clause("compact-boundary", PROFILES, {
-        "full": "After EVERY integration END the turn with the full `## ✅ Work Complete` report (`completion-report.md`) terminating in `✅ DONE:` — CONTINUE, NEVER satisfies (B). Machine compacts are REMOVED (#1084) — native autocompact only; never a compact command, never a compact HOLD.",
+        "full": "After EVERY integration END the turn with the full `## ✅ Work Complete` report (`completion-report.md`) terminating in `✅ DONE:` — CONTINUE, never a stop. Machine compacts are REMOVED (#1084) — native autocompact only; never a compact command, never a compact HOLD.",
         "branch-merge": "After EVERY integration END the turn with the full `## ✅ Work Complete` report (the branch-merge variant, `skills/completion-report-deep/DEEP.md`) terminating in `✅ DONE:` — CONTINUE, never a stop. Machine compacts are REMOVED (#1084) — native autocompact only; never a compact command, never a compact HOLD.",
         "fork-no-merge": "After EVERY hand-off END the turn with the full `## ✅ Work Complete` report (the fork-no-merge variant, `skills/completion-report-deep/DEEP.md`) terminating in `✅ DONE:` — CONTINUE, never a stop. Machine compacts are REMOVED (#1084) — native autocompact only; never a compact command, never a compact HOLD.",
     }),
@@ -189,7 +176,7 @@ CLAUSES = [
 # parallel/sequential MODE axis: Claude Code decides subagents, worktrees and
 # ticket order itself, so no variant carries a lane/refill/one-unit clause. An
 # `infra` ROLE APPENDS an infra-scope clause after the bundle clause; `review`
-# and `quality` REPLACE the generic (B) block. NO variant ever carries a turn
+# and `quality` REPLACE the generic proof block. NO variant ever carries a turn
 # cap (owner directive 2026-09-12, #993) — `no_turn_cap_ok` locks it.
 # --------------------------------------------------------------------------- #
 
@@ -217,33 +204,21 @@ _DUAL_DISPATCH = (
 _INFRA_ROLE = (
     "INFRA ROLE — only tickets labelled `infra`; no stream hand-offs / release "
     "ops / PROD data; never touch the review window's checkout; coordinate with "
-    "the review window via tickets only; box-maintenance steps stop with `❓ "
-    "NEEDS YOU` between steps.")
+    "the review window via tickets only; box-maintenance steps wait for my yes "
+    "between steps.")
 
-# The generic (B) proof + obligation block the review ROLE REPLACES (#1000).
-# Clause (h) of the review block IS the gk review window's own (B) done
-# condition, so these generic-backlog clauses are superseded. Replacing (not
-# appending) them is what fits the review clauses under the 4000 arm cap:
-# appending (a)-(h) to the full template renders 5081 chars (> 4000, never
-# arms); replacing this ~1383-char block with the ~1527-char review block
-# renders ~3765 (headroom ~235, matching montalu's proven-arming 3764). Every
-# OTHER clause stays byte-identical — see goal_registry drift/snapshot tests.
-# stop-a-livelane (#1007) rides in this drop set too: the review block's own
-# (B) condition already carries the #1007 "iba keď nebeží žiadna lane" rule, so
-# the shared (A) live-lane appendix is redundant in the review variant AND would
-# push it past its tight arm-cap (test_review_variant_arms_under_the_cap_with_
-# headroom, ≤ GOAL_ARM_CHAR_CAP-150) — so the review role DROPS it, keeping the
-# variant byte-identical. It is NOT a (B) clause; it is dropped, not replaced.
-_REVIEW_B_BLOCK = ("stop-a-livelane", "stop-b-header", "obligation", "proof",
-                   "how-to-tell", "done-never", "cannot-tell", "produce-proof",
-                   "stream-note")
+# The generic proof + obligation block that the review / quality ROLE block
+# REPLACES (#1000, #1074): those windows prove their own done condition, and
+# appending it instead would pass the 4000 arm cap. Every other clause stays.
+_ROLE_REPLACES = ("backlog-empty", "obligation", "proof", "how-to-tell",
+                  "done-never", "cannot-tell", "produce-proof", "stream-note")
 
 # The review-ROLE block (#1000, owner directive 2026-09-12 "subdevs never wait
 # on gk" + "uz mam dost tvojich patchworkov" = ONE renderer, no second text
-# source): clause (h) as the review window's (B) done condition, then the
+# source): clause (h) as the review window's own done condition, then the
 # operating directives (a)-(g). Slovak, in the template's terse style; carries
 # NO turn cap ("stop po"/"stop after" never appear — `no_turn_cap_ok` / the
-# #1000 tests lock it). Inserted at the `stop-b-header` position by
+# #1000 tests lock it). Inserted at the `backlog-empty` position by
 # render_goal_line when role=="review".
 # Review clause (d): CI waits never stall the window (#1137 removed its lane
 # saturation wording; the letters stay stable for the docs that cite them).
@@ -251,12 +226,9 @@ _REVIEW_D = ("(d) čakanie na CI nikdy neblokuje ďalšiu prácu (review / "
              "fix-forward / resync / PROD akcia); ")
 
 _REVIEW_ROLE = (
-    "(B) BACKLOG EMPTY — gk REVIEW okno, PROVEN IN THIS TURN, NEVER CLAIMED: "
-    "HOTOVO iba keď 0 hand-offov starších než 1 h bez akcie A 0 otvorených "
-    "stream PR bez skorého review ≤ 1 h A montalu/slovnormal/miva == main A "
-    "`core-quals --role review --count` == 0 — inak "
-    "CONTINUE bez akéhokoľvek turn limitu; hlavný ďalší stop je (A) ❓ NEEDS YOU "
-    "na ownerovu odpoveď (per #1007 iba keď nebeží žiadna lane). "
+    "BACKLOG EMPTY — gk REVIEW okno, PROVEN IN THIS TURN, NEVER CLAIMED: "
+    "0 hand-offov starších než 1 h bez akcie A 0 otvorených stream PR bez skorého review ≤ 1 h A montalu/slovnormal/miva == main A "
+    + _LEFT + " — inak CONTINUE bez akéhokoľvek turn limitu. "
     "REVIEW ROLE — "
     "(a) infra tickety (label infra) sa TU NEpracujú, iba zakladajú; "
     "vlastné I tickety (`core-quals --role review --list`) pracuj každý cyklus "
@@ -281,21 +253,18 @@ _REVIEW_ROLE = (
 
 # The gk-QUALITY-ROLE block (#1074, owner directive 18.9., escalated 21.9. — a
 # dedicated gk session that owns subdev delivery QUALITY end-to-end). Like the
-# review block it REPLACES the generic (B) proof + obligation block (clause (h)
-# below is the gk-quality window's own (B) done condition) — the SAME mechanism,
+# review block it REPLACES the generic proof + obligation block (clause (h)
+# below is the gk-quality window's own done condition) — the SAME mechanism,
 # a different charter — so it fits under the 4000 arm cap; every OTHER clause
 # stays byte-identical. gk-full-only.
-# Carries NO turn cap. Inserted at the `stop-b-header` position by
+# Carries NO turn cap. Inserted at the `backlog-empty` position by
 # render_goal_line when role=="quality".
 _QUALITY_ROLE = (
-    "(B) QUALITY CONTRACT HELD — gk-QUALITY window, PROVEN IN THIS TURN, NEVER "
+    "QUALITY CONTRACT HELD — gk-QUALITY window, PROVEN IN THIS TURN, NEVER "
     "CLAIMED: DONE only when 0 subdev hand-offs failed the gate for a class not "
     "yet root-caused into a mechanical guard AND `audit_bounce_rule_updates.py "
-    "--rounds` is trending DOWN per stream AND no gk-quality ticket is workable "
-    "— else CONTINUE with NO turn limit; the only other stop is (A) `❓ NEEDS "
-    "YOU` on the owner's answer, which (#1007) applies only when no background "
-    "agent/lane is live; with lanes live use ASK-AND-CONTINUE and let the footer "
-    "U carry the question. "
+    "--rounds` is trending DOWN per stream AND " + _LEFT + " — else CONTINUE "
+    "with NO turn limit. "
     "QUALITY ROLE — I own subdev delivery QUALITY end-to-end: "
     "(a) own the review lenses (`gk-review-lenses*.md`) + the hand-off gate "
     "`subdev_handoff_gate.py` promotions — an advisory check graduates to FAIL "
@@ -323,9 +292,9 @@ def render_goal_line(authority, role=None):
 
     `role=None` reproduces `render(authority)` byte-for-byte (the SKILL.md drift
     lock); `role="infra"` appends the infra-scope clause; `role="review"`
-    REPLACES the generic (B) proof + obligation block with the gk review
-    window's own (B) done condition + operating clauses (a)-(g) (#1000);
-    `role="quality"` REPLACES the same block with the gk-quality window's (B)
+    REPLACES the generic proof + obligation block with the gk review
+    window's own done condition + operating clauses (a)-(g) (#1000);
+    `role="quality"` REPLACES the same block with the gk-quality window's
     done condition + the subdev-quality charter (a)-(f) (#1074). Never inserts a
     turn cap."""
     if authority not in PROFILES:
@@ -344,26 +313,13 @@ def render_goal_line(authority, role=None):
     for c in CLAUSES:
         if authority not in c.profiles:
             continue
-        if role in ("review", "quality") and c.id in _REVIEW_B_BLOCK:
-            # The generic (B) machinery is superseded by the review/quality
-            # block's own (B) done condition; insert that block ONCE at the (B)
-            # position and drop the rest of the generic block (#1000 / #1074 —
-            # SAME (B)-substitution mechanism, a different charter).
-            if c.id == "stop-b-header":
+        if role in ("review", "quality") and c.id in _ROLE_REPLACES:
+            # The role block's own done condition supersedes the generic proof:
+            # insert it ONCE at the `backlog-empty` position, drop the rest.
+            if c.id == "backlog-empty":
                 parts.append(_QUALITY_ROLE if role == "quality" else _REVIEW_ROLE)
             continue
-        text = c.text_for(authority)
-        if role == "infra" and authority == "full" and c.id == "proof":
-            # #1066 lane B item 2 (finding a) — the gk-infra window (full
-            # authority) must prove its OWN slice, not the WHOLE gk obligation
-            # set it can neither action nor drive to 0. Role-scope its ONE quals
-            # proof command (`core-quals --count` -> `core-quals --role infra
-            # --count`, exactly what `airuleset.py status` already resolves for
-            # that pane, #1065/#1074). FULL-ONLY: no reduced-authority infra
-            # window exists, and the reduced+infra variants keep their arm-cap
-            # headroom. Non-infra variants are byte-identical.
-            text = text.replace("-quals --count", "-quals --role infra --count")
-        parts.append(text)
+        parts.append(c.text_for(authority))
         if role == "infra" and c.id == "bundle":
             parts.append(_INFRA_ROLE)
     return "/goal " + " ".join(parts)
@@ -391,108 +347,32 @@ def variant_specs():
     return specs
 
 
-# #1137 transition, recognition ONLY (a stranded old `/goal`, never armed; delete
-# with its fixture after the transition): `legacy_goal_line_variants` swaps these
-# texts back into the current render (sha256-locked: tests/fixtures/pre_1137_mode_goals.json).
-_LEGACY_SATURATION = (
-    "CONTINUOUS REFILL, never one ticket per turn: keep `isolation:worktree` "
-    "autopilot-worker lanes live — refill ONLY with a DISPATCHABLE unit "
-    "(dependencies closed);",
-    "SEQUENTIAL — ONE unit at a time, one theme with focus: implement it yourself "
-    "or with one worker → main review → integrate → verify → next; no refill;")
-_LEGACY_DELIVERY = {
-    "full": "integrate returned branches SERIALLY under the integration mutex as "
-            "they return;",
-    "branch-merge": "merge returned branches into the integration branch SERIALLY "
-                    "under the mutex as they return;",
-    "fork-no-merge": "hand off returned fork branches SERIALLY as they return;",
-}
-_LEGACY_BOUNCE = (
-    ("jump the queue, oldest-first (never preempting running work)",
-     "jump the queue — the next FREE lane takes them oldest-first (never "
-     "preempting a running lane)"),
-    ("tickets go first, oldest-first (never preempting running work)",
-     "tickets fill each FREE lane oldest-first (never preempting a running one)"),
-)
-# #1137 review round: the stream report pointer moved to the DEEP companion;
-# the old pointer is swapped back into the legacy AND the current renders.
-_LEGACY_POINTER = tuple(
-    ("(the %s variant, `skills/completion-report-deep/DEEP.md`)" % v,
-     "(the %s variant, `completion-report.md`)" % v)
-    for v in ("branch-merge", "fork-no-merge"))
-# 2026-11-03 (dsync): the (B) proof read CI on a hard-coded `main`; it now
-# resolves the repo default branch. Lines typed before stay recognised.
-_LEGACY_PROOF = (
-    ('gh run list -b "$(gh repo view --json defaultBranchRef --jq '
-     '.defaultBranchRef.name)" -L 1', "gh run list -b main -L 1"),
-)
-_LEGACY_REVIEW = (
-    (("h, stav release", "h, lanes N/cap, stav release"),
-     (_REVIEW_D, "(d) lanes plním DISPATCHOVATEĽNÝMI jednotkami vždy keď existuje "
-                 "workable (review / fix-forward / resync / PROD akcia) — čakanie "
-                 "na CI nikdy nedrží slot; ")),
-    (("h, stav release", "h, lanes N/cap, stav release"),
-     (_REVIEW_D, "(d) jedna DISPATCHOVATEĽNÁ jednotka naraz (review / fix-forward "
-                 "/ resync / PROD akcia), sloty nikdy nenasycujem — čakanie na CI "
-                 "nikdy nedrží slot; ")),
-)
+PREVIOUS_LINES = "goal_lines_previous.json"
 
 
-def legacy_goal_line_variants():
-    """The pre-#1137 sequential + parallel `/goal` lines (recognition only)."""
-    out = []
-    for authority, role in variant_specs():
-        line = _pre_1309(render_goal_line(authority, role), role).replace(
-            _ORDER_1329, "", 1)
-        for i, sat in enumerate(_LEGACY_SATURATION):
-            old = line.replace(_BUNDLE, sat + " " + _LEGACY_DELIVERY[authority], 1)
-            for new, legacy in _LEGACY_BOUNCE + _LEGACY_POINTER:
-                old = old.replace(new, legacy, 1)
-            if role == "review":
-                for new, legacy in _LEGACY_REVIEW[i]:
-                    old = old.replace(new, legacy, 1)
-            out.append(old)
-    return out
+def previous_goal_lines():
+    """The `/goal` lines the release before this one shipped, by "authority/role".
+    One typed at deploy time may still stand in an input box, and the janitor
+    must know it as ours. Replace the file whenever a clause changes."""
+    path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), PREVIOUS_LINES)
+    with open(path, encoding="utf-8") as fh:
+        return _json.load(fh)
 
 
 def all_goal_line_variants():
-    """#1113 recurrence — every rendered `/goal ...` line the janitor may find
-    stranded in a box: every (authority, role) variant `variant_specs()` locks,
-    each ALSO with the pre-review-round report pointer (`_LEGACY_POINTER`, the
-    lines deployed before it), PLUS the pre-#1137 mode variants
-    (`legacy_goal_line_variants`). Deduped, order-stable.
+    """Every `/goal ...` line the janitor may find stranded in a box: each
+    (authority, role) variant and the previous release's lines. Deduped, order-stable.
 
     The janitor matches a stranded box against these (verbatim template text is
-    un-forgeable by a human draft) so it recognises + clears its OWN leftover
-    even when the request payload it was handed is a DIFFERENT variant than the
-    one actually in the box (the 22.9/23.9 david1-3 fork-no-merge regression).
-    A render that raises is skipped, so the caller gets the valid variants."""
-    seen, out, lines = set(), [], []
-    for authority, role in variant_specs():
-        try:
-            line = render_goal_line(authority, role)
-        except Exception:  # noqa: BLE001 — a nonsensical combo is simply skipped
-            continue
-        lines.append(line)
-        lines += prior_1309_lines(line, role)
-        for new, legacy in _LEGACY_POINTER:
-            line = line.replace(new, legacy, 1)
-        lines.append(line)
+    un-forgeable by a human draft), so it clears its OWN leftover even when the
+    request payload it was handed is another variant than the one in the box
+    (#1113). An unreadable previous file never loses the current variants."""
+    lines = [render_goal_line(authority, role) for authority, role in variant_specs()]
     try:
-        lines += legacy_goal_line_variants()
-    except Exception:  # noqa: BLE001 — never lose the current variants
+        lines += previous_goal_lines().values()
+    except (OSError, ValueError):  # airuleset:script-ok the current variants stay known
         pass
-    lines += [ln.replace(_ORDER_1329, "", 1) for ln in lines   # pre-#1329
-              if _ORDER_1329 in ln]
-    for line in list(lines):
-        for new, legacy in _LEGACY_PROOF:
-            line = line.replace(new, legacy, 1)
-        lines.append(line)
-    for line in lines:
-        if line not in seen:
-            seen.add(line)
-            out.append(line)
-    return out
+    return list(dict.fromkeys(lines))
 
 
 _ROLE_PHRASE = {"infra": "INFRA ROLE", "quality": "QUALITY ROLE",
@@ -503,8 +383,8 @@ def variant_check():
     """Return a list of error strings ([] == every variant is valid). Locks, per
     variant: renders, ≤ GOAL_ARM_CHAR_CAP, fits the input box (#1381), NO turn
     cap, every required clause, the bundle clause exactly once, its role phrase.
-    The review and quality variants SUBSTITUTE the (B) proof/obligation clauses
-    (their own (B) supersedes them); `clause_ids()` coverage is authority-scoped."""
+    The review and quality variants SUBSTITUTE the proof/obligation clauses
+    (their own supersede them); `clause_ids()` coverage is authority-scoped."""
     errs = []
     for authority, role in variant_specs():
         tag = "%s/%s" % (authority, role)

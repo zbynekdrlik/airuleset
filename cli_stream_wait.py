@@ -128,6 +128,13 @@ def is_core(root):
     return airuleset.resolve_authority(cwd=root) == "full"
 
 
+def window_role():
+    """The declared role of this window (the gatekeeper's review / infra /
+    quality windows each hold their own I, U and W), else None."""
+    import cli_concurrency
+    return cli_concurrency.resolve_role(os.getcwd())
+
+
 def _repo_root():
     import airuleset
     return airuleset._repo_root() or None
@@ -245,6 +252,8 @@ def _read_part(flags, label, core=False):
     import contextlib
     import io
     import cli_quals_cmd
+    if core:
+        flags = dict(flags, role=window_role())
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
