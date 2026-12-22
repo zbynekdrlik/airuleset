@@ -1174,10 +1174,10 @@ fi
 # A pure SUMMARY status list with NO per-ticket `?` and NO ❓ marker is
 # indistinguishable from a legitimate backlog enumeration and is left to the
 # doctrine (and to message-status-marker.md's own marker gate) rather than a
-# false-positive-prone heuristic. Non-distinct tickets (the SAME `#N …?` on 3
-# lines) still count 3 — still a "pile" shape, so this is intended, not a gap.
+# false-positive-prone heuristic. #1461: a `?` ends a word (not `…?id=5` in a
+# link) and one ticket counts once, however many of its lines ask.
 if [ "$HAS_QMARKER" = "1" ]; then
-    U_ASK_LINES=$(msg_count "$MSG_MENTION" -iE '#[0-9]+.{0,120}\?')
+    U_ASK_LINES=$({ msg_lines "$MSG_MENTION" -E '#[0-9]+.{0,120}\?([^[:alnum:]_%&=]|$)' || true; } | sed -E 's/^[^#]*#([0-9]+).*/\1/' | sort -u | grep -c . || true)
     case "$U_ASK_LINES" in
         '' | *[!0-9]*) : ;;  # '?' (undeterminable) or non-numeric — fail OPEN, no block
         *)

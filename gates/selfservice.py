@@ -308,6 +308,10 @@ def _write_log(verdict, kind, reason, ticket, sid):
 _HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1\s*$")
 _ASSIGN_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*=')
 _GK_ACTION_RE = re.compile(r'(?m)^\s*GATEKEEPER-ACTION:')
+# #1461: a GitHub step reads nothing on PROD; a hook report goes to airuleset, not to gk.
+_GITHUB_STEP_RE = re.compile(
+    r'GATEKEEPER-ACTION:\s*(?:close|reopen|merge|label|unlabel|zavri\w*|zmerguj\w*)\b', re.I)
+_AIRULESET_REPO = "zbynekdrlik/airuleset"
 _READY_REVIEW_RE = re.compile(r'(?m)^\s*READY-FOR-REVIEW:')
 _STREAM_LABEL_RE = re.compile(r'^stream:[A-Za-z0-9_-]+$', re.I)
 _LOOP_BODY_KEYWORDS = ("do", "then", "else", "elif")
@@ -474,6 +478,16 @@ def _ticket_of(tk, body):
 # --------------------------------------------------------------------------- #
 # Classification.
 # --------------------------------------------------------------------------- #
+def _reads_nothing(tk, body):
+    """#1461: the request is a ticket for airuleset, or every action in it is a
+    GitHub step and nothing in it names a read or PROD."""
+    if _AIRULESET_REPO in (_flag_value(tk, ("--repo", "-R")) or ""):
+        return True
+    actions = len(_GK_ACTION_RE.findall(body or ""))
+    return bool(actions and actions == len(_GITHUB_STEP_RE.findall(body))
+                and not PROD_TOKEN_RE.search(body) and not PROD_READ_VERB_RE.search(body))
+
+
 def _classify_prod_read(body):
     """Return (verdict, reason) for a line-present gk action request. Only the
     #1049 refresh check; the caller handles the no-line case."""
@@ -528,7 +542,9 @@ def classify_command(cmd, cwd=None):
             kind = "gh-needs-gatekeeper"
         if review_handoff:
             continue
-        if body is None:
+        if _reads_nothing(tk, body):
+            results.append(("PASS", kind, "no-prod-read", ticket))
+        elif body is None:
             results.append(("BLOCK", kind, "no-body", ticket))
         elif not SELFSERVICE_RE.search(body):
             results.append(("BLOCK", kind, "missing-self-service-line", ticket))

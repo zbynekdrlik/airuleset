@@ -133,7 +133,8 @@ RETRIES=$(cat "$RETRY_FILE" 2>/dev/null || echo 0)
 MAX_RETRIES=3
 
 LAST_LINE=$(printf '%s\n' "$MSG" | grep -vE '^[[:space:]]*$' | tail -1 || true)
-ASKED_RX='❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:'
+# #1461: at the start of its line; a report that names `❓ ASKED:` asks nothing.
+ASKED_RX='^[[:space:]]*(•|[*_>~0-9.)-])*[[:space:]]*\**❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:'
 
 # Which line is the ❓ marker? Mirrors notify-discord-pending.sh precedence:
 # an ❓ ASKED body line first, else a ❓ starting the last non-blank line.
@@ -647,7 +648,9 @@ if [ -z "$VIOLATION" ]; then
         /^[[:space:]]*[*_>~-]*[[:space:]]*❓/ { exit }
         { print }' <<<"$BLOCK")
     BRIEF_LEN=$(printf '%s' "$BRIEF" | jq -Rrs 'rtrimstr("\n") | length')
-    if [ "${BRIEF_LEN:-0}" -gt 600 ]; then
+    # #1461: 600 is the advice, a wall is half as much again (a 614-character
+    # briefing cost a turn and read no better after it).
+    if [ "${BRIEF_LEN:-0}" -gt 900 ]; then
         VIOLATION="briefwall"
     fi
 fi

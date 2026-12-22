@@ -21,6 +21,8 @@ import re
 import time
 
 from gates import read_payload, command_of, field_of, emit_block_stderr, allow
+from gates.designdispatch import _DESIGN_BY_RE
+from gates.selfservice import _capture_heredocs
 from gates.shellcmd import split_top_level
 
 DESIGN_BY_LOG = "design-by-gate.log"
@@ -44,10 +46,28 @@ def _posts_comment(cmd):
     return any(_API_WRITE_RE.search(cmd[m.start():].split("\n", 1)[0])
                for m in _GH_API_COMMENTS_RE.finditer(cmd))
 
-# `Design-by: main` (bold/bullet tolerant), the spoof signature. Deliberately
-# does NOT match `Design-by: worker` (an honest worker stamp is fine).
+# `Design-by: main` (bold/bullet tolerant) in the text of a command, whose line
+# starts are hidden by the shell's quoting. Deliberately does NOT match
+# `Design-by: worker` (an honest worker stamp is fine) nor a code span.
 _DESIGN_BY_MAIN_RE = re.compile(
-    r"Design-?by\**\s*:\s*\**\s*main\b", re.IGNORECASE)
+    r"(?<!`)Design-?by\**\s*:\s*\**\s*main\b", re.IGNORECASE)
+
+
+def _signed_main(body):
+    """#1461: True when the dispatch gate would read a main stamp in this comment
+    body, so a stamp quoted in a sentence ("comment 77 (Design-by: main ...)") is none."""
+    return any(m.group("role").lower() == "main" for m in _DESIGN_BY_RE.finditer(body))
+
+
+def _without_written_files(cmd):
+    """`cmd` without the heredoc bodies it only writes to files: a test or a note that
+    names `gh issue comment` posts nothing. A script that the same call runs stays in."""
+    files, _direct, skeleton = _capture_heredocs(cmd)
+    for path, body in files.items():
+        if body and not re.search(r"(?:\b(?:ba|z|da)?sh|\bsource|(?:^|\s)\.)\s+\S*%s\b"
+                                  % re.escape(os.path.basename(path)), skeleton):
+            cmd = cmd.replace(body, "", 1)
+    return cmd
 
 _BYPASS_RE = re.compile(r"airuleset:design-by-ok\s*(?P<reason>.*)", re.IGNORECASE)
 
@@ -87,12 +107,19 @@ def _is_lane_worker(cwd):
                 or os.environ.get("AIRULESET_ROLE") == "implementer")
 
 
-def _body_texts(cmd, cwd):
-    """The command text itself (covers an inline --body/-b/-m) PLUS the content
-    of any readable `-F`/`--body-file` literal file (best-effort). Yields each
-    text to scan for the spoof signature."""
-    yield cmd or ""
-    for m in _BODY_FILE_RE.finditer(cmd or ""):
+def _spoofs(cmd, cwd):
+    """Whether the command text (an inline --body/-b/-m), a heredoc or a readable
+    `-F`/`--body-file` literal file (best-effort) carries the main's stamp."""
+    files, direct, skeleton = _capture_heredocs(cmd)
+    bodies = []
+    for b in list(files.values()) + list(direct.values()):
+        if _posts_comment(b):
+            skeleton += "\n" + b            # a script: judged like the command itself
+        else:
+            bodies.append(b)
+    if _DESIGN_BY_MAIN_RE.search(skeleton) or any(_signed_main(b) for b in bodies):
+        return True
+    for m in _BODY_FILE_RE.finditer(cmd):
         p = m.group("path")
         if p == "-":
             continue
@@ -100,24 +127,25 @@ def _body_texts(cmd, cwd):
             p = os.path.join(cwd or ".", p)
         try:
             with open(p, encoding="utf-8", errors="replace") as fh:
-                yield fh.read(200000)
+                if _signed_main(fh.read(200000)):
+                    return True
         except OSError:
             continue
+    return False
 
 
 def evaluate(cmd, cwd):
     """('allow'|'block', reason). Pure of process exit for tests."""
-    if not cmd or not _posts_comment(cmd):
+    if not cmd or not _posts_comment(_without_written_files(cmd)):
         return "allow", "not a comment post (gh issue comment / gh api …/comments)"
     if _BYPASS_RE.search(cmd):
         _log("BYPASS", cwd, _BYPASS_RE.search(cmd).group("reason").strip())
         return "allow", "design-by-ok bypass (logged)"
     if not _is_lane_worker(cwd):
         return "allow", "not a lane worktree cwd (main may stamp Design-by: main)"
-    for text in _body_texts(cmd, cwd):
-        if _DESIGN_BY_MAIN_RE.search(text):
-            return "block", ("a lane author (worker/implementer) comment post "
-                             "carries `Design-by: main`")
+    if _spoofs(cmd, cwd):
+        return "block", ("a lane author (worker/implementer) comment post "
+                         "carries `Design-by: main`")
     return "allow", "no Design-by: main in a lane-author comment"
 
 
