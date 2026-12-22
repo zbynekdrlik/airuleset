@@ -547,8 +547,8 @@ class ReviewRoundText(unittest.TestCase):
         self.assertIn("add it in that same work", vod)
         self.assertIn("add it in that web work", _norm(_read("skills/autopilot/SKILL.md")))
         ip = _norm(_read("skills/issue-planner/SKILL.md"))
-        self.assertNotIn("per `version-on-dashboard.md` template", ip)
-        self.assertIn("the issue body template below", ip)
+        self.assertIn("first commit of the next web work; it needs no "
+                      "question and no ticket of its own", ip)
 
     def test_hook_cites_a_real_heading(self):
         hook = _read("hooks/stop-check-prose-violations.sh")
