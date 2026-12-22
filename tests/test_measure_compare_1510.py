@@ -39,6 +39,10 @@ class TestVerdictNeedsTheComparison(_Registry):
                 self.assertEqual(rc, 2, out)
                 self.assertIn("--compared", out)
                 self.assertEqual(self.window()["state"], "open")
+        self.assertIn("--compared", self.run_cli("window", "close", "strih")[1])
+        self.now += 2 * 3600
+        self.clean_preflight()
+        self.assertIn("--compared", self.run_cli(*self.open_args())[1], "the hint for an expired window")
 
     def test_the_two_numbers_are_kept_with_the_verdict(self):
         rc, out = self.close("external", "--compared", "0.605 missed per window with a poll, 0.599 without")
@@ -65,22 +69,33 @@ class TestTheRuleReachesTheSession(unittest.TestCase):
         self.assertTrue(self.fires("Bash", {"command": LOOP}))
         self.assertTrue(self.fires("Write", {"file_path": "/tmp/x/poll.sh", "content": "#!/bin/bash\n" + LOOP}))
         self.assertTrue(self.fires("Write", {"file_path": "/tmp/x/poll.py", "content": py}))
+        for ending in ("    if time.time() > end: break\n", "    except KeyboardInterrupt: break\n"):
+            self.assertTrue(self.fires("Write", {"file_path": "/tmp/x/poll.py", "content": py + ending}), ending)
 
     def test_not_on_a_single_read_a_wait_or_another_host(self):
         for command in ("curl -s http://10.77.9.201:8920/api/status",
                         "for h in 10.77.9.21 10.77.9.22; do curl -s http://$h/version; done",
                         "for i in $(seq 30); do curl -sf http://10.77.9.21/health && break; sleep 2; done",
+                        "for i in $(seq 30); do if curl -sf http://10.77.9.21/health; then exit 0; fi; sleep 2; done",
                         "until curl -sf http://10.77.9.21/health; do sleep 2; done",
+                        "while ! curl -sf http://10.77.9.21/health; do sleep 2; done",
+                        "sleep 5; curl -s http://10.77.9.21/health  # wait for the restart",
                         LOOP.replace("10.77.9.201", "app.example.com")):
             with self.subTest(command=command):
                 self.assertFalse(self.fires("Bash", {"command": command}))
         self.assertFalse(self.fires("Write", {"file_path": "/tmp/x/notes.md", "content": LOOP}))
+        wait = "for i in $(seq 30); do\n  curl -sf http://10.77.9.21/health && break\n  sleep 2\ndone\n"
+        self.assertFalse(self.fires("Write", {"file_path": "/tmp/x/deploy.sh", "content": wait}))
 
     def test_on_a_trace_or_counter_tool_through_the_fleet(self):
         def call(command):
             return self.fires("mcp__fleet__Call", {"machine": "win-resolume", "tool": "Shell",
                                                    "arguments": {"command": command}})
+        poll = "while ($true) { Invoke-RestMethod http://127.0.0.1:8920/api/status; Start-Sleep 10 }"
         for command in ("logman start gpu -p Microsoft-Windows-DxgKrnl -ets", "cd C:\\t\nwpr -start GPU",
+                        "logman.exe create trace x", "& 'C:\\wpt\\wpr.exe' -start GPU", "xperf -on base", poll,
+                        "typeperf '\\Memory\\*' -sc 60", "PresentMon.exe -timed 60", "tcpdump -i eth0 -c 100",
+                        "iperf3 -c 10.77.9.21", "strace -c -p 1", "perf stat -a sleep 10",
                         "Get-Counter '\\GPU Engine(*)\\*' -Continuous", "nvidia-smi dmon -c 600", "vmstat 1 60"):
             with self.subTest(command=command):
                 self.assertTrue(call(command))
@@ -106,7 +121,8 @@ class TestTheRuleReachesTheSession(unittest.TestCase):
 
     def test_the_rule_asks_for_the_comparison_and_the_boxs_own_monitors(self):
         text = RULE.read_text(encoding="utf-8")
-        for words in ("--compared", "GraphicsPerfSvc", "logman query -ets"):
+        for words in ("--compared", "GraphicsPerfSvc", "logman query -ets", "the tool on against one with it off",
+                      "Nothing measured"):
             self.assertIn(words, text)
 
 
