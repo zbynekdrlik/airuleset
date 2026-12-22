@@ -1552,16 +1552,16 @@ fi
 # hand-off stream NEVER produces a PR URL, so the PR-anchored route above never fired
 # there and bare '✅ DONE: #1400 a #1408 hotové' one-liners sailed through — the user
 # never saw a proper Work Complete report on that box. A ✅ DONE marker line that
-# names ticket(s) #N with a word that claims work (SK/EN), or is paired with a
-# READY-FOR-REVIEW hand-off, IS a ticket completion. "Closed" is a ticket's state (#1461).
-# (A conversational '✅ DONE: odpovedané na otázku o #123' has no done-vocab → clean.)
+# names ticket(s) #N and claims work (gates.doneline, #1461), or is paired with a
+# READY-FOR-REVIEW hand-off, IS a ticket completion.
 DONE_LINE=""
 if _DONE_LINES=$(msg_lines "$MSG" -E "^✅ DONE:"); then
     DONE_LINE=$(tail -1 <<<"$_DONE_LINES")
 fi
 if [ "$IS_COMPLETION_SIGNAL" = "0" ] && [ -n "$DONE_LINE" ]; then
-    if msg_has "$DONE_LINE" -qE "#[0-9]+" \
-       && LC_ALL=C.UTF-8 msg_has "$DONE_LINE" -qiE "hotov|opraven|implementovan|(^|[^[:alpha:]])nasaden(é|e|ý|y|á|a|í|i)([^[:alpha:]]|$)|zmerg|zl[uú][cč]en|odovzdan|merged|deployed|fixed|implemented|shipped|handed.?off"; then
+    # exit 3 = the line claims work; a check that failed accuses nobody
+    DONE_RC=0; env PYTHONPATH="${_PROSE_REPO_ROOT}${PYTHONPATH:+:$PYTHONPATH}" python3 -P -m gates.doneline <<<"$DONE_LINE" || DONE_RC=$?
+    if [ "$DONE_RC" = "3" ]; then
         IS_COMPLETION_SIGNAL=1
     elif LC_ALL=C.UTF-8 msg_has "$MSG" -qiE "READY-FOR-REVIEW|odovzdan[eéáý]?[^.]{0,40}review|ready for (the )?(gatekeeper|maintainer) review"; then
         IS_COMPLETION_SIGNAL=1
