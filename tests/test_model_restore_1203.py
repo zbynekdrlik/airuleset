@@ -373,7 +373,8 @@ class RunJobWiring(unittest.TestCase):
         self.assertIn('_add("model_restore", lambda: model_restore_enabled and not box_paused', src)
         self.assertIn("model_restore_enabled=False", src)
         cli = (REPO / "airuleset.py").read_text(encoding="utf-8")
-        self.assertIn("model_restore_enabled=True", cli)
+        # off since 0.1.773: it would answer the owner's question and undo their /model (#1527)
+        self.assertIn("model_restore_enabled=False", cli)
 
 
 if __name__ == "__main__":
