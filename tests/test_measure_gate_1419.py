@@ -303,14 +303,14 @@ class TestWindow(_Registry):
         rc, out = self.run_cli("window", "list")
         self.assertIn("strih", out)
         self.assertIn(ME, out)
-        rc, out = self.run_cli("window", "close", "strih", "--verdict", "clean")
+        rc, out = self.run_cli("window", "close", "strih", "--verdict", "clean", "--compared", "same with and without")
         self.assertEqual(rc, 0, out)
         win = json.loads(Path(self.root, ME, "windows", "strih.json").read_text())
         self.assertEqual((win["state"], win["verdict"]), ("closed", "clean"))
         self.assertNotIn("strih", self.run_cli("window", "list")[1])
 
     def test_close_without_open_window(self):
-        rc, out = self.run_cli("window", "close", "strih", "--verdict", "external")
+        rc, out = self.run_cli("window", "close", "strih", "--verdict", "external", "--compared", "same with and without")
         self.assertEqual(rc, 2, out)
 
 
@@ -613,7 +613,7 @@ class TestReviewRegistry(_Registry):
             self.clean_preflight()
             rc, out = self.run_cli(*self.open_args())
             self.assertEqual(rc, 0, "attempt %d: %s" % (attempt, out))
-            self.run_cli("window", "close", "strih", "--verdict", "external")
+            self.run_cli("window", "close", "strih", "--verdict", "external", "--compared", "same with and without")
         self.clean_preflight()
         rc, out = self.run_cli(*self.open_args())
         self.assertEqual(rc, 2, out)

@@ -671,7 +671,11 @@ def _window_close(args, now, me):
         _append_line(own_dir() / "burned.jsonl", {
             "at": now, "box": args.box, "account": me, "method": args.burned_method.strip(),
             "found": args.found.strip(), "instead": args.instead.strip()})
-    win.update(state="closed", verdict=args.verdict, closed_at=now)
+    elif not args.compared.strip():     # #1510: without it nobody knows whether the tool caused the effect
+        print("REFUSED: %s needs --compared \"<the effect with the measuring tool / without it>\"; "
+              "nothing measured = say so there" % args.verdict)
+        return 2
+    win.update(state="closed", verdict=args.verdict, compared=args.compared.strip(), closed_at=now)
     _write_json(_window_path(me, args.box), win)
     print("window closed: %s (%s)" % (args.box, args.verdict))
     return 0
@@ -877,7 +881,7 @@ def _add_arguments(p):
     w.add_argument("w_action", choices=["open", "close", "list"])
     w.add_argument("box", nargs="?", type=_box_arg)
     for flag in ("--until", "--decision", "--stop-rules-checked", "--tool-memory",
-                 "--accept", "--method-fixed", "--burned-method", "--found", "--instead"):
+                 "--accept", "--method-fixed", "--burned-method", "--found", "--instead", "--compared"):
         w.add_argument(flag, default="")
     w.add_argument("--max-attempts", type=int, default=0)
     w.add_argument("--new-decision", default="", help="why this window serves a new decision")

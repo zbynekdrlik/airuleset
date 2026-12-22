@@ -33,7 +33,7 @@ class TestRound2Registry(_Registry):
         for _ in (1, 2):
             self.clean_preflight()
             self.assertEqual(self.run_cli(*self.open_args())[0], 0)
-            self.run_cli("window", "close", "strih", "--verdict", "external")
+            self.run_cli("window", "close", "strih", "--verdict", "external", "--compared", "same with and without")
         for argv in (self.open_args("--max-attempts", "99"),):
             self.clean_preflight()
             rc, out = self.run_cli(*argv)
@@ -52,10 +52,10 @@ class TestRound2Registry(_Registry):
     def test_raising_max_attempts_midway_does_not_extend_the_limit(self):
         self.clean_preflight()
         self.assertEqual(self.run_cli(*self.open_args())[0], 0)           # max 2
-        self.run_cli("window", "close", "strih", "--verdict", "external")
+        self.run_cli("window", "close", "strih", "--verdict", "external", "--compared", "same with and without")
         self.clean_preflight()
         self.assertEqual(self.run_cli(*self.open_args("--max-attempts", "99"))[0], 0)
-        self.run_cli("window", "close", "strih", "--verdict", "external")
+        self.run_cli("window", "close", "strih", "--verdict", "external", "--compared", "same with and without")
         self.clean_preflight()
         rc, out = self.run_cli(*self.open_args("--max-attempts", "99"))
         self.assertEqual(rc, 2, out)

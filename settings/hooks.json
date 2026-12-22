@@ -482,7 +482,7 @@
         ]
       },
       {
-        "matcher": "mcp__win-.*",
+        "matcher": "mcp__win-.*|mcp__fleet__Call",
         "hooks": [
           {
             "type": "command",

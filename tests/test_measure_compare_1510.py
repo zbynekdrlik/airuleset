@@ -91,7 +91,7 @@ class TestTheRuleReachesTheSession(unittest.TestCase):
     def test_the_injector_runs_on_fleet_calls(self):
         rows = json.loads((ROOT / "settings" / "hooks.json").read_text(encoding="utf-8"))
         rows = (rows.get("hooks") or rows)["PreToolUse"]
-        self.assertTrue([r for r in rows if re.fullmatch(r.get("matcher", ""), "mcp__fleet__Call")
+        self.assertTrue([r for r in rows if "mcp__fleet__Call" in r.get("matcher", "").split("|")
                          and any("inject-situational-rule.sh" in h["command"] for h in r["hooks"])])
 
     def test_the_patterns_are_fast_on_large_files(self):
