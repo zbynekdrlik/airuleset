@@ -38,7 +38,8 @@ nudge of kind `w-triage` (`send_verified` makes it the #1157 `nudge:` pointer
 row, a registered machine prefix, never read as the owner). Any outcome other
 than a delivery holds the root for FAIL_S, so nothing re-reads gh every sweep;
 a hold is journalled once per reason (`nudge_gate.first_hold`). An armed (or
-unknown) `/goal` pane is left to Job 20. The leaf only SURFACES: setting /
+unknown) `/goal` pane is left to Job 20 where Job 20 looks at W at all
+(`partition-audit` on); on the project accounts it is told here (#1522). The leaf only SURFACES: setting /
 clearing labels stays the session's judgment (#547). Known limit: an armed
 session's hidden-U check is not run here (Job 20 covers its W only). A dry run
 reads (so `watchdog --once --dry-run` shows what it would name) but types and
@@ -51,7 +52,7 @@ import re
 NUDGE_KIND = "w-triage"
 STATE_KEY = "triage_notice"
 DAY_S = 24 * 3600
-REPEAT_S = 3 * DAY_S          # a project told once is told again after 3 days at the earliest
+REPEAT_S = DAY_S              # a project is told once a day (owner 22.12.2026, #1522)
 CHECK_S = DAY_S               # a read that found nothing is repeated daily at most
 FAIL_S = 3600                 # a failed read / an undelivered notice waits an hour
 KEEP_S = 7 * DAY_S            # records older than this (and no live pane) are pruned
@@ -226,15 +227,16 @@ def _join_capped(head, nums, budget):
     return out + (" +%d more" % rest if rest else "")
 
 
-_TAIL = (" For EACH ticket do ONE now: work it; or move it to U with a concrete owner "
-         "ask (`needs-owner-action` / `needs-answer` + a comment saying what he must do); "
-         "or post a fresh `Waiting-on: <3rd party> — <event> — <check>` line (+ "
-         "`Ops-wait-target: <event> by <YYYY-MM-DD>` when a date is known).")
+_TAIL = (" For EACH ticket do ONE now: work it or find another way; ask the third party "
+         "today and link the request in a `Waiting-on: <3rd party> — <event> — <check>` "
+         "comment (+ `Ops-wait-target: <event> by <YYYY-MM-DD>` when a date is known); "
+         "move it to U with a concrete owner ask (`needs-owner-action` / `needs-answer`); "
+         "or close it. A comment that only says it still waits changes nothing.")
 
 
 def notice_text(w, u):
     """The ONE notice (<= NUDGE_MAX_CHARS): counts + numbers, never reasons."""
-    head = "w-triage: this project's tickets look stuck (#1404, re-checked every 3 days)."
+    head = "w-triage: this project's tickets look stuck (#1404, re-checked every day)."
     budget = NUDGE_MAX_CHARS - len(head) - len(_TAIL)
     parts = []
     if w:
@@ -504,11 +506,13 @@ def run_job(now, state, panes, *, run, sleep_fn, projects_dir, dry_run=False, ha
         import cli_quals
         return cli_quals._stream_self_login()
 
+    def armed(cwd):       # #1522: Job 20's W check is its `partition-audit` kind
+        return _armed(state, projects_dir, cwd) if watchdog.nudges_enabled("partition-audit") else False
+
     refresh = None if dry_run else (lambda path: kick_refresh(state, path, now, None))
     return triage_job(
         now, state, panes, scope=lambda cwd: cache_of(cwd, now=now, refresh=refresh),
-        ready=ready, armed=lambda cwd: _armed(state, projects_dir, cwd),   # #1435: Job 20 runs under the goal flag
-        held=held,
+        ready=ready, armed=armed, held=held,
         fetch=lambda root, w, i: fetch_rows(root, w, i, budget_left=budget_left),
         self_login=self_login, deliver=deliver, mark_sent=mark_sent,
         nudges_enabled=watchdog.nudges_enabled, handled=handled, dry_run=dry_run) + jl

@@ -2,7 +2,7 @@
 
 The owner and the notifier read the last line, so end every message with exactly one of:
 
-- `❓ NEEDS YOU: <question / decision>` — nothing else can be done without the answer.
+- `❓ NEEDS YOU: <question / decision>` — nothing else can be done without the answer. In an armed `/goal` use `❓ ASKED` below.
 - `⏳ WORKING: <what runs>` — something is really in flight and will wake you (background Bash, CI poll, subagent), with a bounded re-check (`verify-launched-work-liveness.md`).
 - `✅ DONE: <one-line outcome>` — nothing runs. In an armed `/goal` a finished, verified unit also ends `✅ DONE`.
 

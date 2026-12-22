@@ -387,7 +387,8 @@ def _refuse(dispatchable, bounces):
           "ticket below is worked or parked in W/U. Work it now (a priority "
           "order sets ORDER, never SCOPE). A push on a W ticket is a request "
           "sent today to whoever can move it, with its link on the ticket; "
-          "\"still waiting\" is not one:")
+          "\"still waiting\" is not one. A wait whose blocker is closed goes "
+          "back to work, or its `Waiting-on:` line names what is left:")
     for ln in dispatchable:
         num, _, title = ln.partition("\t")
         print("  #%s %s" % (num, title))

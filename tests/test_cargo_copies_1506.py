@@ -92,7 +92,7 @@ class Copies(_Home):
         a return to an old version compiles nothing, so the build time alone says "old"."""
         fps = [copy(self.p, i, (20 - i) * DAY, read_s=u) for i, u in
                enumerate((DAY, 35 * HOUR, 37 * HOUR, 9 * DAY))]
-        fps += [copy(self.p, 10 + i, (60 - i) * HOUR) for i in range(6)]
+        fps += [copy(self.p, 10 + i, (34 - i) * HOUR) for i in range(6)]
         self.run_target(BIG)
         self.assertEqual(self.left(fps), [0, 1, 4, 5, 6, 7, 8, 9])
 

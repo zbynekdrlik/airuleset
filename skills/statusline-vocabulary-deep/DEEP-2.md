@@ -9,7 +9,7 @@ Waiting-on: <third party> — <the concrete event> — <how it is checked>
 Ops-wait-target: <event> by <YYYY-MM-DD>
 ```
 
-`gates/opswait.py` refuses the label without the first line. The third party is never the owner, us, the gatekeeper or "time". A `Waiting-on:` line older than 3 days with no newer push that cites a source, or a target date that has passed, puts the ticket back into `I`.
+`gates/opswait.py` refuses the label without the first line. The third party is never the owner, us, the gatekeeper or "time". A `Waiting-on:` line older than 3 days with no newer push that cites a source, or a target date that has passed, puts the ticket back into `I`. So do 7 days since the first line, however fresh the last comment is and whoever it now names, unless an `Ops-wait-target:` date is still ahead; that date may move once. Then take another way: another contact, a workaround, a question to the owner, closing.
 
 **What belongs in `W`**
 

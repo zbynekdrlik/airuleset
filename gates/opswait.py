@@ -183,6 +183,12 @@ def _target_passed(target, now):
     return target if target < today else ""
 
 
+def target_ahead(target, now):
+    """True for a valid `YYYY-MM-DD` target of today or later (#1522)."""
+    return bool(isinstance(target, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", target)
+                and not _target_passed(target, now))
+
+
 def unbacked_reason(ages, now, max_age=STALE_S):
     """The READ-TIME verdict for one plain ops-wait ticket from its comment
     ages (`cli_quals._ages_from_comments`: `waiting_on` = newest comment with a
@@ -218,8 +224,7 @@ def _too_long(ages, now):
     since, target = ages.get("wait_since"), ages.get("own_target")
     if not _ts(since) or now - since <= MAX_WAIT_S:
         return ""
-    ahead = isinstance(target, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", target) \
-        and not _target_passed(target, now)
+    ahead = target_ahead(target, now)
     if ahead and (ages.get("wait_targets") or 1) <= MAX_TARGETS:
         return ""
     return ("it first waited %d days ago%s and a new comment does not extend that: "

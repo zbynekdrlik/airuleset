@@ -52,7 +52,7 @@ If the `autopilot-worker` subagent is missing, run `python3 ~/devel/airuleset/ai
 
 **Backlog.** `core-quals --list` (reduced authority: `slice-quals --list`) is the single definition of what this box owes. The stop proof and the footer's `I` use the same derivation, so take every selection from it. A raw `gh issue list` has no ownership column, and `--assignee @me` returns nothing on stream boxes that share the maintainer's gh account. Its action column decides your role: `implement` means write the code; `action-only` means a stream owns the code and you review, merge, release, close or unblock it, never implement it. Only the labels `autopilot-skip` and `ops-channel` take a ticket out of the backlog completely; `needs-design`, `question` and `blocked` do not.
 
-**Tickets that wait on someone** leave `I` and do not block the end of the backlog:
+**Tickets that wait on someone** leave `I`, but the loop holds until `U` and `W` are 0 too (owner, 22.12.2026: W tickets rotted while loops ended as achieved):
 
 | Bucket | Waits on | Labels | List with |
 |---|---|---|---|
@@ -61,7 +61,7 @@ If the `autopilot-worker` subagent is missing, run `python3 ~/devel/airuleset/ai
 
 - The owner is never a third party. If completion needs him, the ticket is `U`, never `W`.
 - To park in `W`: ask the third party, comment `Waiting-on: <party> — <event> — <check>` (the label gate refuses `ops-wait` without it), then add `ops-wait`. That also covers merged work waiting for a named release stage, an umbrella ticket waiting for another ticket, a client thread deferred to go-live, and a close without a thread that the owner ruled and that waits on an outside event. You set and clear the label, with evidence; nothing does it for you.
-- A `W` ticket gets pushed every day: a concrete ask to the third party and a fresh look at the blocker's source, recorded in a comment that cites the source (a version, a message id, a `#N`). Only a citing comment clears the `stale!` tag. For a ticket waiting on a release, read the deployed version every working cycle, at least hourly (`recheck!` marks an overdue one).
+- A `W` ticket gets pushed every day: a concrete ask to the third party and a fresh look at the blocker's source, recorded in a comment that cites the source (a version, a message id, a `#N`). Only a citing comment clears the `stale!` tag. A wait for a dated event carries `Ops-wait-target: <event> by <YYYY-MM-DD>` and needs no push until then. Without such a date a ticket stays in `W` for 7 days from its first `Waiting-on:` line; after that it is `I` again and needs another way: another contact, a workaround, a question to the owner, or closing. For a ticket waiting on a release, read the deployed version every working cycle, at least hourly (`recheck!` marks an overdue one).
 - Every `U` ticket needs a question the owner has actually received. `--waiting` tags one without it `no-question!`; ask it now, one question at a time. A `queued` acceptance draft waits its turn and is no defect.
 - When the owner asks "U N?" or "otázky na mňa?", ask the first `U` ticket as its own complete question block, and the next one after his answer. The `--waiting` table is for you; he cannot decide from a compressed list, and `stop-check-prose-violations.sh` blocks three or more per-ticket questions in one message.
 
@@ -222,17 +222,20 @@ The gatekeeper or the watchdog may inject a one-line prompt that names a fresh `
 
 ## Step 4 — When to actually STOP
 
-- The backlog is empty: first the reconciliation sweep of Step 4a, then the final report. (Full authority; a stream loop ends only when the owner clears it.)
-- A worker met a genuinely irreversible action that needs approval (`approval-scope.md` lists them).
-- The same CI failure survived two real fix attempts. Show it to the user; never bypass a gate, no `--admin`, no "merge despite".
-- Nothing is workable without an owner's answer.
+Only when nothing is left: `stream-wait --left` prints `I=0 U=0 W=0` and the default branch is green. Then do the reconciliation sweep of Step 4a and the final report. (Full authority; a stream loop ends only when the owner clears it.)
 
-A finished merge is not a stop, and neither is an unanswered question while other tickets are workable.
+These are questions to the owner and keep the loop open: a genuinely irreversible action (`approval-scope.md` lists them), and a CI failure that survived two real fix attempts. Never bypass a gate, no `--admin`, no "merge despite".
+
+**Only `U` and `W` left: wait in the background.** Run `python3 ~/devel/airuleset/airuleset.py stream-wait` with `run_in_background: true` and end the turn with `⏳ WORKING: <what is waited for>`. Keep one, and start it again on the next turn if it is gone.
+
+- It ends when a ticket changes (an answer, a comment, a label), or after six hours. Then work what arrived and start it again.
+- It refuses (exit 3) while something can move: a ticket in `I`, a `W` ticket whose daily push is due, or one that waits for tickets that are all closed. Do what it lists first. "Still waiting" is not a push.
+- Claude Code checks the goal only now and then while it runs, so waiting for days costs a few short turns a day.
 
 **Asking the owner.** Ask the moment a ticket needs him, day or night: a self-contained `❓` text block with one decision (`user-questions-slovak.md`), not an `AskUserQuestion` dialog, which continues by itself after a minute.
 
-- **Other work exists: ask and continue.** `❓ ASKED: <question>`, the question as a comment on the ticket with the label `needs-answer`, and `⏳ WORKING: <what continues>` as the last line. Ask it once; the footer's `U` carries it from then on. If the ticket turns on his taste, give him about ten minutes before you go on with it. Resume it from its branch and comments when he answers.
-- **Nothing else is workable: block** with `❓ NEEDS YOU: <question>` as the last line. While the footer's `I` is above 0, `gates.loopquestion` refuses that form; if every remaining row only waits on a dependency, a line `Dispatchable: 0 — <why>` lets it through. Poked again with nothing new, repeat only that one line, byte for byte. After his answer, resolve the ticket and print the `/goal` line again if issues remain.
+- **Ask and continue, always.** `❓ ASKED: <question>`, the question as a comment on the ticket with the label `needs-answer`, and `⏳ WORKING: <what continues>` as the last line. Ask it once; the footer's `U` carries it from then on. If the ticket turns on his taste, give him about ten minutes before you go on with it. Resume it from its branch and comments when he answers.
+- **Never end on `❓ NEEDS YOU` in an armed loop.** With nothing else workable the background waiter above is what continues; it wakes you when he answers on the ticket.
 
 ## Step 4a — End-of-run reconciliation sweep
 

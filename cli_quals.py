@@ -1773,6 +1773,8 @@ def _stale_ops_wait_flagged(rows, cwd=None, now=None, self_login=None, ages_fn=N
       - `any` — the newest comment of ANY author (the pre-#753 untouched-park
         fallback: the stream never engaged and even the newest comment is old).
 
+    A wait with its own `Ops-wait-target:` date still ahead needs no daily push.
+
     Never a false accusation ("nikdy falošný", the #539 no-question! pattern):
     a gh failure / unusable read (ages_fn → None or `_norm_ages` → None), zero
     comments at all (every anchor None), or a member beyond
@@ -1811,6 +1813,8 @@ def _stale_ops_wait_flagged(rows, cwd=None, now=None, self_login=None, ages_fn=N
         res = _norm_ages(res)
         if res is None:
             continue                             # gh failed / unusable -> no flag
+        if opswait.target_ahead(res.get("own_target"), now):
+            continue                             # #1522: a dated event comes by itself
         own_cited = res.get("own_cited")
         own_oldest = res.get("own_oldest")
         any_ts = res.get("any")
