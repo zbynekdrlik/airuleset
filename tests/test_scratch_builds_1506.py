@@ -13,7 +13,8 @@ HOUR = 3600
 
 def cargo_dir(path, age_h, tag=True):
     (path / "debug").mkdir(parents=True)
-    files = {".rustc_info.json": '{"rustc_fingerprint": 1}', "debug/lib.rlib": "x" * 100}
+    files = {".rustc_info.json": '{"rustc_fingerprint": 1}', "debug/lib.rlib": "x" * 100,
+             "debug/.cargo-lock": ""}
     if tag:
         files["CACHEDIR.TAG"] = sb._TAG_SIGNATURE + "\n"
     for name, text in files.items():
@@ -43,6 +44,28 @@ class ScratchBuilds(unittest.TestCase):
         cargo_dir(self.pad / "notes", 160, tag=False)
         self.assertEqual(self.rows(), {p: None for p in old})
         self.assertTrue(all(sb.still_stale(p, NOW, roots=[str(self.root)]) for p in old))
+
+    def test_a_folder_with_anything_cargo_does_not_write_stays(self):
+        """`cargo build --target-dir <review folder>`: the notes and checkouts beside the output stay."""
+        notes = Path(cargo_dir(self.pad / "review", 100))
+        (notes / "notes.md").write_text("finding", encoding="utf-8")
+        os.utime(notes / "notes.md", (NOW - 100 * HOUR,) * 2)
+        tree = Path(cargo_dir(self.pad / "review2", 100)) / "checkout"
+        tree.mkdir()
+        (tree / "main.rs").write_text("x", encoding="utf-8")
+        os.utime(tree / "main.rs", (NOW - 100 * HOUR,) * 2)
+        self.assertEqual(self.rows(), {})
+
+    def test_a_cross_build_with_docs_and_reports_goes(self):
+        out = Path(cargo_dir(self.pad / "wintarget", 100))
+        cross = out / "x86_64-pc-windows-gnu" / "release"
+        cross.mkdir(parents=True)
+        for f in (cross / ".cargo-lock", out / ".future-incompat-report.json"):
+            f.write_text("", encoding="utf-8")
+            os.utime(f, (NOW - 100 * HOUR,) * 2)
+        for d in ("doc", "tmp", "package", "flycheck0"):
+            (out / d).mkdir()
+        self.assertEqual(self.rows(), {str(out): None})
 
     def test_one_in_use_stays(self):
         used = cargo_dir(self.pad / "wintarget", 100)

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from gates import spec_question
-from test_spec_trace_acceptance_1250 import ACCEPT_MSG, TRACE_PASS, _c
+from test_spec_trace_acceptance_1250 import ACCEPT_MSG, TRACE_FAIL, TRACE_PASS, _c
 
 
 class Verdicts(unittest.TestCase):
@@ -29,10 +29,32 @@ class Verdicts(unittest.TestCase):
                     ACCEPT_MSG, str(self.tmp), block=block, runner=run, log_path=str(self.log))
                 self.assertEqual(want, rc)
 
+    def test_a_good_ticket_never_excuses_a_failed_row(self):
+        def run(argv):
+            if argv[0] != "gh":
+                return 0, "https://github.com/o/r.git\n", ""
+            body = TRACE_PASS if "/4242/" in " ".join(argv) else TRACE_FAIL
+            return 0, json.dumps(_c(body, "2099-01-01T00:00:00Z")), ""
+        rc, text = spec_question.acceptance_check(ACCEPT_MSG, str(self.tmp), block="#4242 a #4300", runner=run,
+                                                  log_path=str(self.log))
+        self.assertEqual(2, rc)
+        self.assertIn("#4300", text)
+
+    def test_a_ticket_nobody_could_read_may_be_the_good_one(self):
+        def run(argv):
+            if argv[0] != "gh":
+                return 0, "https://github.com/o/r.git\n", ""
+            if "/4242/" in " ".join(argv):
+                return 1, "", "HTTP 502"
+            return 0, json.dumps(_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")), ""
+        rc, _ = spec_question.acceptance_check(ACCEPT_MSG, str(self.tmp), block="#4242 a #4300", runner=run,
+                                               log_path=str(self.log))
+        self.assertEqual(0, rc)
+
     def test_a_delivery_older_than_the_trace_rule_passes(self):
         """The handover text asks for a trace since 11.12.2026."""
         def run(argv):
-            return 0, json.dumps(_c("READY-FOR-REVIEW no trace", "2026-12-10T10:00:00Z")) if argv[0] == "gh" \
+            return 0, json.dumps(_c("READY-FOR-REVIEW no trace", "2026-12-11T20:00:00Z")) if argv[0] == "gh" \
                 else "https://github.com/o/r.git\n", ""
         rc, _ = spec_question.acceptance_check(ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log))
         self.assertEqual(0, rc)

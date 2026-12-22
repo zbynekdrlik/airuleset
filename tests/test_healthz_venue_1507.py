@@ -124,6 +124,12 @@ class OneOutageOneMessage(Base):
         self.assertIn("presenter-pp", self.sent[-1])
         self.assertEqual(len(self.sent), 3)
 
+    def test_a_missed_banner_now_and_then_does_not_hide_a_dead_service(self):
+        for k in range(3 * hp.UNREAD_SAMPLES):
+            self.both(up=k % 5 != 0)
+        self.assertEqual(len(self.sent), 1, self.sent)
+        self.assertIn("presenter-pp", self.sent[0])
+
     def test_the_looks_run_side_by_side(self):
         """The job may start late in a poll, so its time is the slowest look, not their sum."""
         import threading

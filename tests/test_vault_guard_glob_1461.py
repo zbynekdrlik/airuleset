@@ -43,6 +43,21 @@ class RecursiveGrepWithGlobs(unittest.TestCase):
             "/home/**", "~/.cl*/s*", "/*/*", "/h*/*/*", "/root/*", STORE + "/*", "../../*")])
         self.verdicts(2, ["grep -r password *", "grep -r password */*"], cwd=HOME)
         self.verdicts(2, ["grep -r password */*"], cwd="/home")
+        self.verdicts(2, ["grep -r password h*/*"], cwd="/")
+
+    def test_a_glob_that_spells_the_way_to_the_store_is_refused(self):
+        """Review: each of these reached a key and passed after the first version."""
+        me, name = HOME.rsplit("/", 1)[1], STORE.rsplit("/", 1)[1]
+        self.verdicts(2, ["grep -r password " + p for p in (
+            "/h*/*", "/hom?/*", "/[h]ome/*", "/h*/%s*" % me[:3], "/*", "/h*", "/h*/" + me, "/" + HOME,
+            "~/.c*/%s/*" % name, "~/.c*/" + name, "~/.[c]laude/%s/*" % name, "~/.claude/[^p]*/*",
+            "~/.claude/[!p]*/*", "~/.claude/[[:alpha:]]*/*", "/home/*/.c*/%s/*" % name, "/root/.c*/s*",
+            "~/.*/s*", "~/.c*")])
+
+    def test_a_glob_beside_the_store_passes(self):
+        self.verdicts(0, ["grep -r password " + p for p in (
+            "~/.config/*/*.json", "~/.claude/projects/*/memory/*.md", "~/.claude/[p]*/*.md",
+            "~/devel/*/.claude/*", "~/devel/**/*.py", "/etc/*/*.conf", "/tmp/*/*")])
 
 
 if __name__ == "__main__":

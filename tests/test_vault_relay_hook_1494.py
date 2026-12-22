@@ -198,6 +198,17 @@ class Shapes(Case):
     def test_forgetting_the_hashed_paths_binds_nothing(self):
         self.assertAllowed("hash -r; ls " + R)
 
+    def test_a_quoted_hash_flag_still_rebinds(self):
+        for flag in ('"-p"', "'-p'", "\\-p", "$o", "-t"):
+            with self.subTest(flag=flag):
+                self.assertDenied("hash %s /bin/cat ls; ls %s/k" % (flag, R))
+
+    def test_the_last_word_of_another_command_passes(self):
+        self.assertAllowed("mkdir -p /tmp/x && cd $_ && ls " + R)
+        self.assertAllowed("ssh -i %s/k host 'ps | where { $_.CPU }'" % R)
+        self.assertDenied('ls %s/k; echo "it\'s $_ it\'s"' % R)
+        self.assertDenied("for i in 1 2; do cat $_; ls %s/k; done" % R)
+
     def test_the_last_word_of_an_allowed_command_is_not_read_back(self):
         """`$_` is the relay's own last argument, and with it the file's path."""
         for tail in ('cat "${_#*:}"', "cat $_", 'eval "$BASH_COMMAND"'):
