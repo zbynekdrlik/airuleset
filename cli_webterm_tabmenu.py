@@ -119,12 +119,13 @@ function tabStore(key, value) {
 }
 let tabSort = tabStore('wtTabSort') === 'recent' ? 'recent' : 'name';
 let tabRecent = [].concat(tabStore('wtTabRecent') || []);       // session ids, last used first
+function tabName(s) { return s.title.replace(/[@ ].*$/, ''); }    // whole: a tab's alias is cut short
 function sortedHidden() {
-  const alias = {};
-  CFG.sessions.forEach((s) => { alias[s.id] = s.alias; });
+  const name = {};
+  CFG.sessions.forEach((s) => { name[s.id] = tabName(s); });
   const used = (id) => { const i = tabRecent.indexOf(id); return i < 0 ? tabRecent.length : i; };
   return [...tabLayout.hidden].sort((a, b) => (tabSort === 'recent' ? used(a) - used(b) : 0)
-    || alias[a].localeCompare(alias[b], 'sk', { numeric: true, sensitivity: 'base' }));
+    || name[a].localeCompare(name[b], 'sk', { numeric: true, sensitivity: 'base' }));
 }
 function noteTabUse(id) {                    // from activate(): the tab was opened
   tabRecent = [id].concat(tabRecent.filter((other) => other !== id)).slice(0, 200);
@@ -172,7 +173,7 @@ function buildTabMenu(hiddenIds) {
     const ico = document.createElement('span');
     ico.className = 'ico'; ico.textContent = '\u25B8';
     const open = document.createElement('button');
-    open.type = 'button'; open.className = 'mopen'; open.textContent = s.alias; open.title = s.title;
+    open.type = 'button'; open.className = 'mopen'; open.textContent = tabName(s); open.title = s.title;
     open.addEventListener('click', () => { closeTabMenu(); activate(idx); });
     const pin = document.createElement('button');
     pin.type = 'button'; pin.className = 'mpin'; pin.textContent = '\u2191';
