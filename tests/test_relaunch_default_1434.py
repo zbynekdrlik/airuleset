@@ -182,24 +182,6 @@ class RealTmuxRespawn(unittest.TestCase):
         with open(out) as fh:
             self.assertEqual(os.path.realpath(fh.read().strip()), os.path.realpath(where))
 
-    def test_the_job57_shell_reports_the_child_and_ends_in_a_login_shell(self):
-        from watchdog import auto_shrink
-        flag = os.path.join(self.tmp, "go")
-        child ="python3 -c %s" % shlex.quote(
-            "import os,time\nwhile not os.path.exists(%r): time.sleep(0.1)" % flag)
-        self.assertTrue(tmux_io.relaunch_pane(self.pane, run=self._run,
-                                              launcher=auto_shrink.pane_shell(child),
-                                              cwd=self.tmp))
-        self.assertTrue(self._until(lambda: self._fmt("#{pane_current_command}")
-                                    .startswith("python")),
-                        self._fmt("#{pane_current_command}"))
-        self.assertEqual(os.path.realpath(self._fmt("#{pane_current_path}")),
-                         os.path.realpath(self.tmp))
-        with open(flag, "w"):
-            pass
-        self.assertTrue(self._until(lambda: self._fmt("#{pane_current_command}") == "bash"),
-                        self._fmt("#{pane_current_command}"))
-
 
 if __name__ == "__main__":
     unittest.main()

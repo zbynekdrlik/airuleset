@@ -2336,7 +2336,6 @@ from watchdog import watch_triggers as watch_triggers  # noqa: E402,F401  (#1163
 from watchdog import checkout_freshness as checkout_freshness  # noqa: E402,F401  (#1176 Job 53)
 from watchdog import triage_notice as triage_notice  # noqa: E402,F401  (#1404 Job 55)
 from watchdog import close_released_job as close_released_job  # noqa: E402,F401  (#1435 Job 56)
-from watchdog import auto_shrink as auto_shrink  # noqa: E402,F401  (#1434 Job 57)
 
 
 # #535 — job 34, per-box cross-target conformance check. Extracted to
@@ -2616,9 +2615,9 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              gh_rate_fetch=None,
              bounceflip_fetch=None, cred_mtime_fn=None, proc_start_fn=None,
              erp_heartbeat_enabled=False, watch_triggers_enabled=False, checkout_freshness_enabled=False,
-             triage_notice_enabled=False, close_released_enabled=False, auto_shrink_enabled=False):
-    """Scan every `claude` pane once. 57 numbered jobs per poll — 47 LIVE and 10
-    RETIRED (12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
+             triage_notice_enabled=False, close_released_enabled=False):
+    """Scan every `claude` pane once. 57 numbered jobs per poll — 46 LIVE and 11
+    RETIRED (57 in #1434; 12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
     #1137; 49 in #1306; 14 in #1084 — the slot stays registered as a
     journal-only tombstone), whose numbers are kept addressable so historical log lines
     and code comments still resolve.
@@ -3468,7 +3467,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (54) REMOVED (#1527): Claude Code no longer switches the model by itself (cli_config).
       (56) CLOSE-RELEASED (#1435) — `close_released_enabled`, not on a paused box: hourly per checkout with fresh footer facts, ONE detached `close-released --apply` (no /goal loop needed). `close_released_job.py` SSOT.
       (55) W/I RE-TRIAGE (#1404) — `triage_notice_enabled`, not on a paused box: a project pane gets one `w-triage` notice a day (per 3 days, and only unarmed, where `partition-audit` is on) naming its rotting W / hidden-U I tickets. `triage_notice.py` SSOT.
-      (57) AUTO-SHRINK (#1434) — `auto_shrink_enabled`, not on a paused box: an idle session (every gate fail-closed, one line per candidate) whose transcript is >= the session-shrink floor is reported, and on the accounts in `RESTART_ACCOUNTS` respawned into `cli_session_restart.py` (wait, shrink, resume its own id). `auto_shrink.py` SSOT.
+      (57) REMOVED (#1434): Claude Code 2.1.352 stopped the growth of the session files that it restarted sessions for.
 
     PAUSED BOX (#851/#1032): when `box_paused` is True — the box's OWN fleet entry
     carries `paused` (a stream the owner froze), resolved once in `cmd_watchdog`
@@ -5697,7 +5696,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
          "checkout-freshness error", min_budget=checkout_freshness.MIN_BUDGET_S)
     _add("triage_notice", lambda: triage_notice_enabled and not box_paused, lambda: triage_notice.run_job(now, state, panes, run=run, sleep_fn=sleep_fn, projects_dir=projects_dir, dry_run=dry_run, handled=compact_handled_this_sweep, budget_left=remaining_budget_s), "triage-notice error", min_budget=triage_notice.MIN_BUDGET_S)   # Job 55 (#1404)
     _add("close_released", lambda: close_released_enabled and not box_paused, lambda: close_released_job.run_job(now, state, dry_run=dry_run), "close-released error")   # Job 56 (#1435)
-    _add("auto_shrink", lambda: auto_shrink_enabled and not box_paused, lambda: auto_shrink.run_job(now, state, panes, run=run, projects_dir=projects_dir, dry_run=dry_run, persist=lambda: save_state(state_path, state)), "auto-shrink error", min_budget=auto_shrink.MIN_BUDGET_S)   # Job 57 (#1434)
 
     # --- EXECUTE THE STANDALONE REGISTRY (#433 step 16) — literal order. ONE
     # try/except = the SAME per-job isolation boundary; `err` logs a raise with

@@ -65,8 +65,8 @@ import subprocess
 import sys
 import time
 
-from cli_session_restart import _signal, proc_identity, same_process, session_pids
-from cli_session_restart import pid_alive as _pid_alive  # noqa: F401  (re-export)
+from cli_session_live import _signal, proc_identity, same_process, session_pids
+from cli_session_live import pid_alive as _pid_alive  # noqa: F401  (re-export)
 
 MIB = 1024 * 1024
 NATIVE_MIN_BYTES = 5 * MIB           # Claude Code's own floor (d6a = 5242880)
