@@ -143,10 +143,10 @@ class TraceRows(unittest.TestCase):
 
 
 class Verdict(unittest.TestCase):
-    def test_no_rfr_is_missing(self):
-        v, _ = spec.trace_verdict([_c(TRACE_PASS.replace("READY-FOR-REVIEW", "Note"),
-                                      "2027-01-01T00:00:00Z")])
-        self.assertEqual("missing", v)
+    def test_a_ticket_without_rfr_has_nothing_to_accept(self):
+        for comments in ([], [_c(TRACE_PASS.replace("READY-FOR-REVIEW", "Note"),
+                                 "2027-01-01T00:00:00Z")]):
+            self.assertEqual("no-rfr", spec.trace_verdict(comments)[0])
 
     def test_fail_row(self):
         v, detail = spec.trace_verdict([_c(TRACE_FAIL, "2027-01-01T00:00:00Z")])
@@ -861,6 +861,11 @@ class HookWiring(unittest.TestCase):
         self.assertIn("#4242", reason)
         self.assertIn("#4242 verdict=missing mode=enforce", self._log())
 
+    def test_a_question_before_any_delivery_passes_and_is_logged(self):
+        r = self._run(ACCEPT_MSG, [_c("Design: one paragraph", "2099-01-01T00:00:00Z")])
+        self.assertEqual((0, ""), (r.returncode, r.stdout.strip()), r.stderr)
+        self.assertIn("#4242 verdict=no-rfr mode=enforce", self._log())
+
     def test_decision_is_marked_pending_while_the_trace_is_read(self):
         """notify-discord-pending.sh waits on this marker, so a block that lands
         after its settle still suppresses the rejected draft's ping."""
@@ -984,7 +989,8 @@ class HookWiring(unittest.TestCase):
             src = shutil.which(name)
             if src:
                 (tools / name).symlink_to(src)
-        self.comments.write_text("")
+        self.comments.write_text(json.dumps(
+            _c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")) + "\n")
         sid = new_hook_sid(self, "test-1250", ["*test-1250-*"])
         payload = {"last_assistant_message": ACCEPT_MSG, "session_id": sid,
                    "cwd": str(self.repo)}
