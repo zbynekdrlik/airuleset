@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The hook's own start: the #1250 Spec-trace read below measures its budget from it.
+_QQ_T0="${EPOCHREALTIME:-}"
 
 # Hook: Stop — HARD gate on the SHAPE of every ❓ question turn.
 #
@@ -76,6 +78,17 @@ SID=$(echo "$INPUT" | jq -r '.session_id // "unknown"' 2>/dev/null || echo "unkn
 SID=$(printf '%s' "$SID" | tr -cd 'A-Za-z0-9._-')
 [ -z "$SID" ] && SID="unknown"
 [ -z "$MSG" ] && exit 0
+
+# #1250: notify-discord-pending.sh (a PARALLEL Stop hook) waits while this
+# marker exists before it reads RETRY_FILE, so a block decided after its 3 s
+# settle (the synchronous Spec-trace read below, a slow #1027 read) still keeps
+# the rejected draft's ping off the phone. Held from here until the hook exits;
+# a hook killed at its timeout leaves one the notifier ignores by age.
+_PENDING_QQ="/tmp/airuleset-question-quality-pending-${SID}"
+if [ "$SID" != "unknown" ] && [[ "$MSG" == *❓* ]] && [ ! -L "$_PENDING_QQ" ] \
+        && { : > "$_PENDING_QQ"; } 2>/dev/null; then
+    trap 'rm -f "$_PENDING_QQ" 2>/dev/null' EXIT
+fi
 
 # _qhash for the delivery-log fingerprint, shared with notify-discord-pending.sh
 # via hooks/lib-qhash.sh (#740) — a repeat-asked-question BLOCK below logs the
@@ -453,33 +466,6 @@ if [ -n "$BLOCK" ] && [ "$RETRIES" -lt "$MAX_RETRIES" ]; then
     fi
 fi
 
-# --- #1250: a CLIENT ACCEPTANCE question waits for a current passing
-# `Spec-trace:` in its ticket's newest READY-FOR-REVIEW (missing / a FAIL row /
-# only an older round's trace = bad). WARN during the 7-day soak, so it runs
-# DETACHED (setsid, stdin/stdout/stderr off the hook's pipes): its gh read (up
-# to 2.5 s) costs the hook's shared 5 s budget nothing, and the enforced
-# #1006/#1025/#1027 checks below keep their time (review round 3). It writes ONE
-# line to ~/.claude/spec-trace-gate.log. The ENFORCE flip (dated line on #1250)
-# must make this call synchronous again and block on rc 2. It reads the WHOLE
-# message (a client draft may sit above the question head), the ❓ block in
-# AIRULESET_QQ_BLOCK. The pre-screen (a quoted line naming our signature word)
-# is a superset of the python check's quoted-signature condition.
-if [ -n "$BLOCK" ] && grep -qE '^[[:space:]]*>.*(ZbynekAI|MarekAI)' <<<"$MSG"; then
-    if command -v setsid >/dev/null 2>&1; then
-        _HOOK_DIR_1250="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
-        _CWD_1250=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
-        ( env AIRULESET_QQ_BLOCK="$BLOCK" \
-            PYTHONPATH="$(dirname "$_HOOK_DIR_1250")${PYTHONPATH:+:$PYTHONPATH}" \
-            setsid python3 -P -m gates.spec_question --acceptance --cwd "$_CWD_1250" \
-            --sid "$SID" <<<"$MSG" >/dev/null 2>&1 & ) || true
-    else
-        # never a silent skip: the soak counts must show the box that cannot run it
-        { mkdir -p "$HOME/.claude" && printf '%s sid=%s #- verdict=skipped mode=warn no setsid\n' \
-            "$(date -Iseconds 2>/dev/null || echo '?')" "$SID" >>"$HOME/.claude/spec-trace-gate.log"; } \
-            2>/dev/null || true
-    fi
-fi
-
 # --- #1006 / #1177 (montalu 2026-09-12, montalu4 2026-09-29): ONE ❓ approval
 # question = ONE client text. Owner rule „jedna správa / jedna otázka a potom
 # ďalšia, nie naraz": show the FIRST draft, queue the rest on their tickets
@@ -547,6 +533,46 @@ if [ "$RETRIES" -lt "$MAX_RETRIES" ] && grep -qiE '#[0-9]|deploy-prod|startup_fa
     fi
 fi
 
+# --- #1250: a CLIENT ACCEPTANCE question waits for a current passing
+# `Spec-trace:` in its ticket's newest READY-FOR-REVIEW (missing / a FAIL row /
+# only an older round's trace = bad). ENFORCED since 21.12.2026 (the ticket's
+# ROZHODNUTÉ after a 10-day WARN soak that ran it detached): synchronous, rc 2 +
+# the module's reason = block; every other rc and every read error = FAIL-OPEN
+# with its cause in ~/.claude/spec-trace-gate.log (one line per verdict). ORDER
+# (measured with a sleeping fake gh): LAST, so nothing waits behind its gh read
+# -- after #1006/#1025/#1027 above and after the shape checks below (a block
+# there exits before any trace read); a present user skips the shape checks but
+# still gets this one (an untraced acceptance question is wrong whoever is at
+# the terminal, like #1006). Its read budget is measured from the hook's start
+# (`--hook-start`) and ends by +4 s, the last second of the 5 s timeout left for
+# python's exit and the block line. A block can land after
+# notify-discord-pending.sh's 3 s settle (measured 3.2-3.3 s with all Stop hooks
+# running on a loaded box): the notifier waits on the PENDING marker this hook
+# holds from its start (see the top). It reads the WHOLE message (a client
+# draft may sit above the question head), the ❓ block in AIRULESET_QQ_BLOCK. The
+# pre-screen (a quoted line naming our signature word) is a superset of the
+# python check's quoted-signature condition. Shared RETRY_FILE cap (never
+# wedges): once capped the module logs the skip and reads nothing.
+_trace_check_1250() {
+    [ -n "$BLOCK" ] || return 0
+    grep -qE '^[[:space:]]*>.*(ZbynekAI|MarekAI)' <<<"$MSG" || return 0
+    local hook_dir cwd capped="" reason rc
+    hook_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+    cwd=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
+    [ "$RETRIES" -lt "$MAX_RETRIES" ] || capped=1
+    reason=$(env AIRULESET_QQ_BLOCK="$BLOCK" \
+        PYTHONPATH="$(dirname "$hook_dir")${PYTHONPATH:+:$PYTHONPATH}" \
+        python3 -P -m gates.spec_question --acceptance --cwd "$cwd" \
+        --sid "$SID" --hook-start "$_QQ_T0" ${capped:+--capped} \
+        <<<"$MSG" 2>/dev/null) && rc=0 || rc=$?
+    if [ "$rc" = 2 ] && [ -n "$reason" ] && [ -z "$capped" ]; then
+        echo "$((RETRIES+1))" > "$RETRY_FILE"
+        jq -n --arg reason "$reason" '{decision: "block", reason: $reason}'
+        exit 0
+    fi
+    return 0
+}
+
 # PRESENT USER → no shape enforcement. The template exists for the AWAY
 # user's phone ping (zero context, cold read). When the user typed a REAL
 # prompt within the last 10 min they are AT the terminal, mid-conversation —
@@ -557,6 +583,7 @@ ACTIVE="/tmp/claude-user-active-${SID}"
 if [ -f "$ACTIVE" ]; then
     AM=$(stat -c %Y "$ACTIVE" 2>/dev/null || echo 0)
     if [ $(( $(date +%s) - AM )) -lt 600 ]; then
+        _trace_check_1250
         rm -f "$RETRY_FILE" 2>/dev/null || true
         exit 0
     fi
@@ -913,6 +940,8 @@ if [ -n "$VIOLATION" ] && [ "$RETRIES" -lt "$MAX_RETRIES" ]; then
     jq -n --arg reason "$REASON" '{decision: "block", reason: $reason}'
     exit 0
 fi
+
+_trace_check_1250
 
 [ -z "$VIOLATION" ] && rm -f "$RETRY_FILE" 2>/dev/null || true
 
