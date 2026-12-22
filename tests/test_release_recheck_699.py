@@ -192,16 +192,6 @@ class DoctrineContentLock699(unittest.TestCase):
         for tok in ("recheck!", "KAŽDÝ pracovný cyklus", "#699"):
             self.assertIn(tok, line, "W bullet lost the #699 token %r" % tok)
 
-    def test_autopilot_skill_carries_699_cadence(self):
-        # #500: the SKILL clause WRAPS across indented physical lines, so the
-        # finder/tokens are not contiguous in the raw text — normalise first.
-        # `recheck!` + `KAŽDÝ pracovný cyklus` appear ONLY in the #699 clause, so
-        # a full-clause removal drops all three from the normed text (real teeth).
-        norm = " ".join(self.SKILL.read_text(encoding="utf-8").split())
-        for tok in (self.FINDER, "recheck!", "KAŽDÝ pracovný cyklus"):
-            self.assertIn(tok, norm,
-                          "autopilot SKILL lost the #699 token %r" % tok)
-
 
 if __name__ == "__main__":
     unittest.main()

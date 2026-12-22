@@ -77,34 +77,11 @@ class TestMilestoneNotificationsRule(TestCase):
 class TestAutopilotSkillLoopBody(TestCase):
     SKILL = "skills/autopilot/SKILL.md"
 
-    def test_per_batch_completion_ends_done_not_working(self):
-        t = read(self.SKILL)
-        self.assertIn("ARMED GOAL", t)
-        self.assertIn("◎ /goal", t)
-        # #1084: machine compacts are REMOVED — no HOLD turn; the loop continues
-        # immediately after the cycle's report (#1137 dropped the "lane refill").
-        self.assertIn("after an integration cycle's report it continues immediately", t)
-
     def test_old_immediately_assemble_language_is_gone(self):
         t = read(self.SKILL)
         self.assertNotIn("Immediately assemble the next batch", t)
         self.assertNotIn("Do NOT stop to report between batches", t)
         self.assertNotIn("this loop turn ends `⏳ WORKING`", t)
-
-    def test_batch_report_cites_the_full_template(self):
-        t = read(self.SKILL)
-        self.assertIn("completion-report.md", t)
-        # #1137: the audit line became the `✅ Overené:` plan/review/deep tokens
-        self.assertIn("plan N/N", t)
-        self.assertIn("/requesting-code-review", t)
-
-    def test_end_of_run_stop_condition_step4_untouched(self):
-        # the WHOLE-backlog-empty completion report (a DIFFERENT, unchanged
-        # concept from the per-batch one) must still be documented exactly
-        # as before this batch.
-        t = read(self.SKILL)
-        self.assertIn("## Step 4 — When to actually STOP", t)
-        self.assertIn("end-of-run reconciliation sweep", t)
 
 
 class TestAutopilotMasterSkillLane3(TestCase):

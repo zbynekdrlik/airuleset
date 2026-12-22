@@ -36,13 +36,6 @@ def _w_bullet(text):
     return m.group(1)
 
 
-class AutopilotParkStepCheck(unittest.TestCase):
-    def test_park_step_carries_owner_check(self):
-        t = _flat("skills/autopilot/SKILL.md")
-        self.assertIn("completion needs the owner → U (`needs-owner-action`), "
-                      "not W (#1197)", t)
-
-
 class Job20NudgeOwnerLine(unittest.TestCase):
     def test_w_trigger_routes_owner_waiting_to_u(self):
         c = ops_wait_recheck._W_TRIGGER

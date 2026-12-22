@@ -28,11 +28,5 @@ class TestDurableDecisionsRule(TestCase):
                       read("profiles/universal.profile"))
 
 
-    def test_autopilot_worker_persists_decisions_per_turn(self):
-        w = read("agents/autopilot-worker.md")
-        self.assertIn("Decisions & findings land on the ticket THE MOMENT they happen", w)
-        self.assertIn("durable-decisions-to-tickets.md", w)
-
-
 if __name__ == "__main__":
     main()

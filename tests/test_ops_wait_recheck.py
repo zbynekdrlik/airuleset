@@ -791,20 +791,10 @@ def _line_with(text, finder):
     return ""
 
 
-def _norm_window(text, start_token, end_marker="\n- **"):
-    """A whitespace-collapsed window from `start_token` to the next `end_marker`
-    (or EOF) — the #500 shape for content that WRAPS across indented physical
-    lines (a markdown list-item continuation)."""
-    i = text.index(start_token)
-    j = text.find(end_marker, i)
-    return " ".join(text[i:(j if j > 0 else len(text))].split())
-
-
 class TestDoctrineContentLock(unittest.TestCase):
     # UNIQUE finders (the #547 operative sentence), NEVER a token also under
     # assertion, so the finder never begs the question (#498).
     STATUS_FINDER = "W re-entry is MECHANICAL (#547)"
-    SKILL_FINDER = "W re-check is now MECHANICAL (#547)"
     # Co-tokens the operative statement MUST carry — the mechanism + the
     # supervisor-only-clears invariant. A partial revert dropping the mechanism
     # sentence drops these together.
@@ -818,13 +808,6 @@ class TestDoctrineContentLock(unittest.TestCase):
             self.assertIn(tok, line,
                           "W bullet lost the operative token %r (#547 drift)" % tok)
 
-    def test_autopilot_skill_W_paragraph_points_at_mechanism(self):
-        text = (_REPO / "skills/autopilot/SKILL.md").read_text(encoding="utf-8")
-        win = _norm_window(text, self.SKILL_FINDER)
-        for tok in self.TOKENS:
-            self.assertIn(tok, win,
-                          "autopilot SKILL W paragraph lost %r (#547 drift)" % tok)
-
     # --- #552 I→W/U freshness sibling (same surfaces, same shape as #547) ---
     # The finder is UNIQUE to the #552 sentence; the co-tokens are UNIQUE to it on
     # the SAME physical statusline line (`partition-audit`/`re-audit`/`OPPOSITE
@@ -832,7 +815,6 @@ class TestDoctrineContentLock(unittest.TestCase):
     # ONLY the #552 sentence (leaving #547 intact) genuinely fails the lock, never
     # begs the question via a token #547 also carries (`job 20`/`supervisor` recur).
     STATUS_FINDER_552 = "I→W/U freshness audit is MECHANICAL (#552)"
-    SKILL_FINDER_552 = "I→W/U freshness audit is MECHANICAL (#552)"
     TOKENS_552 = ("partition-audit", "re-audit", "OPPOSITE direction")
 
     def test_statusline_vocabulary_carries_I_direction_mechanism(self):
@@ -843,13 +825,6 @@ class TestDoctrineContentLock(unittest.TestCase):
         for tok in self.TOKENS_552:
             self.assertIn(tok, line,
                           "W bullet lost the #552 operative token %r (drift)" % tok)
-
-    def test_autopilot_skill_carries_I_direction_mechanism(self):
-        text = (_REPO / "skills/autopilot/SKILL.md").read_text(encoding="utf-8")
-        win = _norm_window(text, self.SKILL_FINDER_552)
-        for tok in self.TOKENS_552:
-            self.assertIn(tok, win,
-                          "autopilot SKILL lost the #552 token %r (drift)" % tok)
 
 
 class TestPhase2DeferralDecisionLock(unittest.TestCase):

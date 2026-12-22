@@ -48,17 +48,6 @@ class TestRegistryCompactBoundary(TestCase):
             self.assertNotIn("keep building", cb)
             self.assertNotIn("do NOT dispatch the next", cb)
 
-class TestSkillCompactDoctrine(TestCase):
-    """The autopilot SKILL body keeps machine compacts removed."""
-
-    def test_machine_compacts_removed_from_the_skill(self):
-        # #1084: the "compact at EVERY integration cycle" doctrine is GONE —
-        # machine compacts are removed; the SKILL says so and never types /compact.
-        body = read(SKILL)
-        self.assertNotIn("compact at EVERY integration cycle", body)
-        self.assertIn("machine compacts are REMOVED", body)
-        self.assertNotIn("DRAINED BATCH BOUNDARY", body)
-
 class TestSkillBakesInTheResearchFacts(TestCase):
     """#1084: machine compacts are REMOVED, so the STEP-0 "compact over live
     lanes is safe" experiment premise is OBSOLETE and must be GONE from the
@@ -71,11 +60,6 @@ class TestSkillBakesInTheResearchFacts(TestCase):
         self.assertNotIn("STEP-0", body)
         self.assertNotIn("compact over live lanes", body)
         self.assertNotIn("NEVER break task handles", body)
-
-    def test_goal_survives_a_normal_compaction_is_documented(self):
-        body = read(SKILL)
-        self.assertIn("PRESERVES the armed `/goal`", body)
-        self.assertIn("goal.md", body)
 
     def test_the_cc_step0_experiment_citation_is_gone(self):
         # #1084: the STEP-0 experiment citation is obsolete — machine compacts

@@ -34,7 +34,7 @@ class TestRuleReachesTheMoment(TestCase):
 class TestStreamRouting(TestCase):
     def test_odoo_goes_to_gk_and_other_infra_to_airuleset(self):
         text = flat("skills/autopilot/references/cross-stream-protocol.md")
-        start = text.index("Which side takes the request (#1241")
+        start = text.index("Which side takes the request")
         window = text[start:start + 560]
         self.assertRegex(window, r"client board\) go to \*\*gk\*\*")
         self.assertRegex(window, r"own tooling\) goes to \*\*airuleset\*\*")

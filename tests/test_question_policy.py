@@ -28,41 +28,6 @@ def read(rel):
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
-class TestQuestionPolicy(TestCase):
-
-
-    def test_autopilot_skill_ask_and_continue_with_ping(self):
-        t = read("skills/autopilot/SKILL.md")
-        # New model: ASK NOW (it pings) + ask-and-continue OR block.
-        self.assertIn("ASK NOW", t)
-        self.assertIn("ASK-AND-CONTINUE", t)
-        self.assertIn("❓ ASKED", t)
-        self.assertIn("needs-answer", t)
-        # #791: NO night/day difference — 24/7, no sleep window, no hour gate.
-        self.assertIn("24/7", t)
-        self.assertNotIn("sleep window", t)
-        self.assertNotIn("00..05", t)
-        # The reproach / false-stop must be explicitly banned.
-        self.assertIn("čakajú na tvoje odpovede", t)
-        # The old "ASK NOW and HOLD, block the whole loop" wording must be gone.
-        self.assertNotIn("ASK NOW and HOLD", t)
-        self.assertNotIn("loop nemá stáť na čakaní", t)
-
-    def test_worker_asks_the_moment_and_pings(self):
-        t = read("agents/autopilot-worker.md")
-        self.assertIn("ASK THE MOMENT", t)
-        self.assertIn("MUST ping the phone", t)
-        self.assertIn("❓ ASKED", t)
-        # #791: NO night/day difference — 24/7, no sleep window, no hour gate.
-        self.assertIn("24/7", t)
-        self.assertNotIn("sleep window", t)
-        self.assertNotIn("00..05", t)
-
-
-if __name__ == "__main__":
-    main()
-
-
 class TestNoNightDayDifference(TestCase):
     """#791 (owner directive 2026-09-01: "Nech nie je rozdiel medzi nocou a
     dnom. Claude ma robit 24/7"). ALL night/sleep-window restrictions are
@@ -75,24 +40,12 @@ class TestNoNightDayDifference(TestCase):
     NIGHT_TOKENS = ("sleep window", "sleep-window", "00..05", "00:00-05:59",
                     "00:00–05:59", "even at night", "05:59")
 
-    def _assert_no_night_gate(self, rel):
-        t = read(rel)
-        for tok in self.NIGHT_TOKENS:
-            self.assertNotIn(tok, t, f"{rel}: night gate token {tok!r} must be gone (#791)")
-        self.assertIn("24/7", t, f"{rel}: must state the 24/7 doctrine")
-
-
-    def test_autopilot_skill_no_night_gate(self):
-        t = read("skills/autopilot/SKILL.md")
-        for tok in ("00..05", "00:00-05:59", "even at night"):
-            self.assertNotIn(tok, t, f"night gate token {tok!r} must be gone (#791)")
-        self.assertIn("24/7", t)
-        # The idle-park ban survives, now decoupled from night.
-        self.assertIn("idle-park", t)
-
-    def test_worker_no_night_gate(self):
-        self._assert_no_night_gate("agents/autopilot-worker.md")
-
+    def test_no_night_gate_in_any_rule_or_prompt(self):
+        for d in ("modules", "skills", "agents", "rules"):
+            for f in (ROOT / d).rglob("*.md"):
+                t = f.read_text(encoding="utf-8")
+                for tok in self.NIGHT_TOKENS:
+                    self.assertNotIn(tok, t, f"{f}: night gate token {tok!r}")
 
     def test_master_skill_no_night_gate(self):
         # The autopilot-master LANE 4 must not carry a sleep-window deferral;
@@ -118,3 +71,7 @@ class TestUnansweredQuestionReaskedFull(TestCase):
         self.assertIn("HISTORY ALLUSION", h)
         self.assertIn('VIOLATION="reference"', h)
         self.assertIn("pýtal som sa skôr", h)
+
+
+if __name__ == "__main__":
+    main()

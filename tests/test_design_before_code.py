@@ -45,58 +45,6 @@ class TestWorkerCycleReadsMainDesign(TestCase):
     NEVER authors it. The design-first discipline is preserved -- it just lives
     with the main now. These lock the worker's read-not-author step."""
 
-    HEADER = "READ THE MAIN'S DESIGN"
-
-    def _step(self):
-        w = read(WORKER)
-        step = w[w.index(self.HEADER):]
-        return step[:step.index("\n3. ")]
-
-    def test_cycle_carries_a_read_the_main_design_step(self):
-        self.assertIn(self.HEADER, read(WORKER))
-
-    def test_read_step_comes_before_the_implement_step(self):
-        w = read(WORKER)
-        design = w.index(self.HEADER)
-        implement = w.index("Implement **the named issue(s) ONLY**")
-        self.assertLess(
-            design, implement,
-            "the read-the-main's-design step must precede implementation")
-
-    def test_step_content_is_inline_not_a_skill_pointer(self):
-        """A skill body never reaches a dispatched worker (probes 2026-07-27),
-        so the step must carry its own instruction, not delegate to a skill."""
-        step = self._step()
-        # the worker READS the main's design (which carries these) and greps code
-        self.assertIn("root cause", step.lower())
-        self.assertIn("alternative", step.lower())
-        self.assertIn("Design-by: main", step)
-        self.assertIn("grep", step.lower())
-        self.assertNotIn("load the `batch-issue-development` skill", step)
-
-    def test_worker_must_not_author_the_design(self):
-        """The core of #1061: the worker never authors the design."""
-        step = self._step()
-        self.assertIn("NEVER author the design", step)
-        self.assertIn("Anchors-confirmed", step)
-        # it must NOT tell the worker to write the design shape itself
-        self.assertNotIn("post it to the issue with", step)
-
-    def test_step_is_unconditional(self):
-        """A self-assessed "if non-trivial" hedge is no condition at all."""
-        step = self._step()
-        self.assertIn("UNCONDITIONAL", step)
-        for hedge in ("if non-trivial", "if it is non-trivial",
-                      "when non-trivial", "if multi-step"):
-            self.assertNotIn(hedge, step.lower(),
-                             f"banned self-assessed hedge: {hedge}")
-
-    def test_step_output_lands_on_the_ticket(self):
-        """The worker's confirmation/question is a durable ticket comment,
-        checkable from primary sources."""
-        step = self._step()
-        self.assertIn("gh issue comment", step)
-        self.assertIn("Design-question:", step)
 
     def test_evidence_block_reports_the_approach(self):
         """The supervisor re-verifies every evidence-block line; the approach

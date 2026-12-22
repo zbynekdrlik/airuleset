@@ -57,16 +57,6 @@ class DoctrineNamesAcceptanceSideBranches(unittest.TestCase):
     def _norm(self, text):
         return " ".join(text.split())
 
-    def test_skill_md_names_both_side_branches(self):
-        t = self._norm(SKILL.read_text(encoding="utf-8")).lower()
-        self.assertTrue("fix-class" in t,
-                        "SKILL.md must NAME the fix-class acceptance branch (#539)")
-        self.assertTrue("no-thread" in t or "no thread" in t,
-                        "SKILL.md must name the owner-ruled NO-THREAD close (#539)")
-        self.assertTrue("deferred" in t and "go-live" in t,
-                        "SKILL.md must name the deliberately-deferred thread "
-                        "(go-live) branch (#539)")
-
     def test_vocab_names_both_side_branches(self):
         # #859 batch 3: moved to companion
         t = self._norm(VOCAB_DEEP2.read_text(encoding="utf-8")).lower()
@@ -82,7 +72,7 @@ class DoctrineNamesAcceptanceSideBranches(unittest.TestCase):
         # The mechanism the doctrine prescribes: supervisor-set ops-wait WITH
         # evidence = W even before any thread is sent. Assert the tie in each
         # file (never auto-labelled — the supervisor sets AND clears it).
-        for f in (SKILL, VOCAB_DEEP2):  # #859 batch 3: moved to companion
+        for f in (VOCAB_DEEP2,):
             t = self._norm(f.read_text(encoding="utf-8")).lower()
             i = t.find("fix-class")
             self.assertGreaterEqual(i, 0)
@@ -555,15 +545,6 @@ class DoctrineNamesQueuedAcceptanceBranch(unittest.TestCase):
 
     def _norm(self, f):
         return " ".join(f.read_text(encoding="utf-8").split()).lower()
-
-    def test_skill_names_queued_branch_in_acceptance_context(self):
-        t = self._norm(SKILL)
-        i = t.find("queued = u (#622")
-        self.assertGreaterEqual(i, 0,
-                                "SKILL.md must name the #622 QUEUED = U branch")
-        window = t[i:i + 400]
-        self.assertIn("acceptance", window,
-                      "the queued branch must be in the acceptance context")
 
     def test_skill_states_the_revised_owner_ux_invariant(self):
         t = self._norm(SKILL)

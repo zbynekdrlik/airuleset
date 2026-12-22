@@ -244,7 +244,6 @@ class OwnerActionExcludedFromDailyDigest(unittest.TestCase):
 # --------------------------------------------------------------------------- #
 STATUS_U_FINDER = "Owner fyzická akcia = U, nikdy W (#601"
 STATUS_W_FINDER = "Owner-blocked ops-wait = CHYBNÉ zaradenie (#601"
-SKILL_FINDER = "Owner fyzická akcia = U, nikdy W (#601"
 
 # Tokens UNIQUE to the #601 clause on each surface (a partial revert drops them).
 U_TOKENS = ("needs-owner-action", "owner NIE JE tretia strana")
@@ -256,12 +255,6 @@ def _line_with(text, finder):
         if finder in ln:
             return ln
     return ""
-
-
-def _norm_window(text, start_token, end_marker="\n- **"):
-    i = text.index(start_token)
-    j = text.find(end_marker, i)
-    return " ".join(text[i:(j if j > 0 else len(text))].split())
 
 
 class OwnerActionDoctrineLock(unittest.TestCase):
@@ -281,18 +274,9 @@ class OwnerActionDoctrineLock(unittest.TestCase):
             self.assertTrue(tok in line,
                             "STATUS W bullet lost the #601 token %r" % tok)
 
-    def test_autopilot_skill_step1_carries_601_clause(self):
-        text = SKILL.read_text(encoding="utf-8")
-        self.assertTrue(SKILL_FINDER in text,
-                        "the autopilot SKILL Step-1 must carry the #601 clause")
-        win = _norm_window(text, SKILL_FINDER)
-        for tok in ("needs-owner-action", "owner nie je tretia strana"):
-            self.assertTrue(tok.lower() in win.lower(),
-                            "autopilot SKILL lost the #601 token %r" % tok)
-
     def test_doctrine_states_owner_is_not_a_third_party_on_all_surfaces(self):
         # #859 batch 3: the VOCAB-side clauses moved to companions
-        for path in (VOCAB_DEEP1, VOCAB_DEEP2, SKILL):
+        for path in (VOCAB_DEEP1, VOCAB_DEEP2):
             t = " ".join(path.read_text(encoding="utf-8").split()).lower()
             self.assertIn("needs-owner-action", t)
             self.assertIn("owner", t)

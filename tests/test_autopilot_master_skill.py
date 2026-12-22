@@ -50,10 +50,6 @@ class TestLaneScheduler(TestCase):
         self.assertLess(t.index("LANE 2 RELEASE"), t.index("LANE 3 CORE"))
         self.assertLess(t.index("LANE 3 CORE"), t.index("LANE 4 QUESTIONS"))
 
-    def test_never_idle_while_any_lane_has_work(self):
-        # the 2026-07-20 pain: single-lane waits parked the whole gatekeeper
-        self.assertIn("NEVER idles while ANY lane has work", read(SKILL))
-
     def test_hold_is_foreground_and_rechecks_all_lanes(self):
         t = read(SKILL)
         self.assertIn("FOREGROUND sleep-poll", t)

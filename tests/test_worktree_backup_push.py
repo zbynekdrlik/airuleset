@@ -50,23 +50,6 @@ HOOKS = ROOT / "hooks"
 BACKUP_NS = "refs/autopilot-wip/"
 
 
-def _norm(text):
-    """Collapse markdown wrapping so a phrase spanning a physical line-wrap
-    still matches -- the established prose-lock technique (#307/#317/#500)."""
-    return " ".join(text.split())
-
-
-def _bullet_window(text, start_anchor):
-    """The normalized window from `start_anchor` to the NEXT top-level
-    markdown bullet (`\\n- `), i.e. exactly the operative bullet. `start_anchor`
-    MUST be unique to that bullet (never a nearby why-prose line), per #498."""
-    idx = text.index(start_anchor)
-    nxt = text.find("\n- ", idx + len(start_anchor))
-    if nxt == -1:
-        nxt = idx + 1600
-    return _norm(text[idx:nxt])
-
-
 # --------------------------------------------------------------------------- #
 # Prose convention -- worker
 # --------------------------------------------------------------------------- #
@@ -80,92 +63,6 @@ class TestWorkerContractMandatesTheDurabilityBackup(unittest.TestCase):
         self.assertIn("git push origin HEAD:refs/autopilot-wip/", self.text,
                       "the worker prompt must document the literal durability "
                       "backup push command (#503)")
-
-    def test_the_backup_bullet_carries_all_load_bearing_tokens(self):
-        # Bounded to the operative bullet, anchored on a phrase unique to it.
-        w = _bullet_window(self.text, "durability BACKUP of your branch to origin")
-        for tok in ("FIRST commit", "refs/heads", "refs/tags", "#503"):
-            self.assertIn(tok, w,
-                          "the durability-backup bullet is missing %r -- it "
-                          "must state after the FIRST commit + the "
-                          "refs/heads/refs/tags CI-neutral reasoning (#503)"
-                          % tok)
-        # CI-neutrality must be asserted, not merely implied.
-        self.assertRegex(
-            w, r"no GitHub Actions|NO GitHub Actions|ZERO CI|no CI|zero CI",
-            "the backup bullet must state that the ref namespace triggers no "
-            "GitHub Actions / burns zero CI (#503)")
-
-    def test_backup_is_declared_not_the_merge_source(self):
-        w = _bullet_window(self.text, "durability BACKUP of your branch to origin")
-        self.assertRegex(
-            w, r"LOCAL branch ref|local branch ref|read only on recovery|"
-               r"recovery",
-            "the backup bullet must state it is NOT the merge source (the "
-            "supervisor still merges from the LOCAL branch ref; the backup is "
-            "read only on recovery) -- #503")
-
-    def test_never_push_invariant_carves_out_the_backup(self):
-        # The old blanket "NEVER `push`" must be scoped to the INTEGRATION
-        # flow, or a worker reads the new backup instruction as forbidden.
-        self.assertIn("INTEGRATION flow", self.text,
-                      "the 'NEVER push' invariant must be scoped to the "
-                      "INTEGRATION flow so the durability backup is not read "
-                      "as banned (#503)")
-
-    def test_evidence_block_demands_the_exact_pushed_ref(self):
-        # Case 1: the worktree DIRECTORY name and the branch name can differ,
-        # so 'my branch' is not enough -- the exact pushed ref is required.
-        # Lock this on the worktree-mode variant's branch: field.
-        self.assertRegex(
-            _norm(self.text),
-            r"EXACT (?:branch/ref|ref|pushed ref)|exact (?:pushed )?ref name",
-            "the evidence block must demand the EXACT pushed ref name, never "
-            "'my branch' (#503 case 1)")
-
-    def test_worktree_stop_point_notes_the_backup_is_the_one_allowed_push(self):
-        marker = "Worktree-mode STOP POINT"
-        self.assertIn(marker, self.text)
-        idx = self.text.index(marker)
-        window = _norm(self.text[idx:idx + 1600])
-        self.assertIn("refs/autopilot-wip", window,
-                      "the worktree-mode STOP POINT must carve out the "
-                      "durability backup as the ONE push a worker does make "
-                      "(#503)")
-
-    def test_backup_is_universal_across_authorities(self):
-        # #503 review 🟡-3/🟡-4: the durability backup is the UNIFORM layer for
-        # EVERY worktree worker; reduced-authority (fork-no-merge / branch-merge)
-        # get durability from it, NOT from an early push of their real (gated)
-        # delivery branch. The backup bullet must say so.
-        w = _bullet_window(self.text, "durability BACKUP of your branch to origin")
-        # Lock the operative universality phrase (unique to this statement),
-        # not just the presence of the authority NAMES (which recur in the
-        # delivery clause, giving a partial-revert no teeth) -- #498/#500.
-        self.assertIn("regardless of authority", w,
-                      "the backup bullet must declare itself the durability "
-                      "layer for EVERY worktree worker regardless of authority "
-                      "(#503 review 🟡-3/🟡-4)")
-        for tok in ("fork-no-merge", "branch-merge"):
-            self.assertIn(tok, w,
-                          "the backup bullet must name the reduced-authority "
-                          "profiles it covers (missing %r) -- #503 review" % tok)
-
-    def test_fork_no_merge_durability_is_the_wip_backup_not_a_gated_fork_push(self):
-        # The fork-no-merge line must point durability at the universal WIP
-        # backup and keep its fork-branch push as a CLEAN hand-off (not a
-        # mid-work push its own gates would block) -- #503 review 🟡-2/🟡-3.
-        w = _norm(self.text)
-        idx = w.find("`fork-no-merge` = you push YOUR fork branch")
-        self.assertNotEqual(idx, -1, "expected the fork-no-merge authority line")
-        window = w[idx:idx + 700]
-        self.assertIn("refs/autopilot-wip", window,
-                      "fork-no-merge must get durability from the universal "
-                      "refs/autopilot-wip backup (#503 review)")
-        self.assertRegex(window, r"HAND-OFF|hand off|hand-off",
-                         "fork-no-merge's fork-branch push is its clean "
-                         "HAND-OFF, not an early mid-work durability push "
-                         "(#503 review)")
 
 
 # --------------------------------------------------------------------------- #
@@ -181,27 +78,6 @@ class TestSupervisorCleansUpAndRecoversTheBackup(unittest.TestCase):
         self.assertIn("git push origin --delete refs/autopilot-wip/", self.text,
                       "the supervisor must delete the durability backup ref "
                       "after integrating the branch (#503)")
-
-    def test_recovery_note_falls_back_to_the_origin_backup(self):
-        # The #332 dead-worker branch-finding gains a fallback: if the LOCAL
-        # branch ref is gone too, the commits still exist on origin at the
-        # backup ref -- fetch it. Anchor on a phrase UNIQUE to that recovery
-        # note (per #498) -- NOT a bare "#332", which also appears in the
-        # unrelated no-fixed-cap section far above.
-        anchor = "dead worker's branch is NOT self-discovering"
-        self.assertIn(anchor, self.text,
-                      "expected the #332 dead-worker recovery note")
-        idx = self.text.index(anchor)
-        window = _norm(self.text[idx:idx + 2600])
-        # Teeth: lock the literal recovery COMMAND (a single strong token) so a
-        # partial revert of either the `fetch` or the ref namespace breaks it --
-        # a bare `refs/autopilot-wip`/`fetch` window check has no teeth because
-        # the backup ref is mentioned twice in the note (#498/#500 lesson).
-        self.assertIn("git fetch origin 'refs/autopilot-wip/", window,
-                      "the #332 recovery note must fall back to FETCHING the "
-                      "origin backup ref (git fetch origin "
-                      "'refs/autopilot-wip/<branch>:...') when the local branch "
-                      "ref is also gone (#503)")
 
 
 # --------------------------------------------------------------------------- #

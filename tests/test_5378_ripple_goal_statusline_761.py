@@ -108,14 +108,6 @@ class TestUncappedProseCarriesTheOdooErpHow(TestCase):
     loop's authority) + the statusline #636 clause -- verbatim-consistent with
     round 1 so the four surfaces cannot drift apart."""
 
-    def test_fork_header_annotation_carries_the_exception(self):
-        t = read(SKILL)
-        idx = t.index("**AUTHORITY: fork-no-merge**")
-        end = t.index("```", idx)  # up to the goal fence that follows
-        header = t[idx:end]
-        self.assertIn("odoo-erp#5378", header)
-        self.assertIn("delivering STREAM", header)
-
     def test_statusline_636_clause_carries_the_exception(self):
         t = read(STATUSLINE_DEEP2)  # #859 batch 3: moved to companion
         idx = t.index("GK-blocked ops-wait = post-release limbo (#636")

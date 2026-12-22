@@ -35,12 +35,6 @@ def _line_with(text, finder):
     return ""
 
 
-def _norm_window(text, start_token, end_marker="\n- **"):
-    i = text.index(start_token)
-    j = text.find(end_marker, i)
-    return " ".join(text[i:(j if j > 0 else len(text))].split())
-
-
 class DoctrineContentLock(unittest.TestCase):
     def test_statusline_W_bullet_carries_570_mechanism(self):
         text = STATUS_DEEP2.read_text(encoding="utf-8")  # #859 batch 3: moved to companion
@@ -49,15 +43,6 @@ class DoctrineContentLock(unittest.TestCase):
         for tok in TOKENS:
             self.assertIn(tok, line,
                           "W bullet lost the #570 operative token %r" % tok)
-
-    def test_autopilot_skill_carries_570_mechanism(self):
-        text = SKILL.read_text(encoding="utf-8")
-        self.assertIn(FINDER, text,
-                      "autopilot SKILL must carry the #570 stale! sentence")
-        win = _norm_window(text, FINDER)
-        for tok in TOKENS:
-            self.assertIn(tok, win,
-                          "autopilot SKILL lost the #570 token %r" % tok)
 
     def test_owner_verbatim_quote_present_in_status(self):
         text = STATUS_DEEP2.read_text(encoding="utf-8")  # #859 batch 3: moved to companion

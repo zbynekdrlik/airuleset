@@ -573,7 +573,7 @@ class TestDoctrine1378(unittest.TestCase):
             for i in idx:
                 self.assertIn("Impact:", text[i:i + 160], rel)
         skill = self._read("skills/autopilot/SKILL.md")
-        self.assertIn("files only the candidates that pass", skill)
+        self.assertIn("File only a candidate that is a real defect", skill)
 
     def test_untracked_work_hook_asks_for_the_impact(self):
         hook = self._read("hooks/stop-check-untracked-work.sh")
