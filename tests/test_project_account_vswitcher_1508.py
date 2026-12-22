@@ -43,7 +43,7 @@ class TestVswitcherAccount(unittest.TestCase):
     def test_fleet_entry_is_full_authority(self):
         (entry,) = [h for h in cli_fleet.REMOTE_HOSTS if h.get("user") == ACCT]
         self.assertEqual((entry["name"], entry["host"]), ("vswitcher@dev1", "100.104.8.125"))
-        self.assertIs(entry["pending"], False)
+        self.assertIs(entry["pending"], False)   # live 22.12.2026 (root bootstrap rc 0, uid 1034)
         self.assertFalse(bootstrap.is_pending(ACCT))
         self.assertIn(ACCT, cli_fleet.FULL_AUTHORITY_USERS)
         self.assertNotIn(ACCT, cli_fleet.AUTHORITY_BY_USER)
