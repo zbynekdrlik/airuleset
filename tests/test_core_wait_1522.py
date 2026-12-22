@@ -16,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import airuleset  # noqa: E402
 import cli_quals_cmd  # noqa: E402
 import cli_stream_wait as sw  # noqa: E402
+import notify  # noqa: E402
+import question_attribution  # noqa: E402
 
 W = "%d\t2026-12-01T10:00:00Z\timplement\t%s\t%s"
 LIST = "# columns: number  created  action  title"
@@ -182,6 +184,47 @@ class Left(_Core):
             rc, text = self._run(left=True)
             self.assertEqual(rc, 1, bad)
             self.assertNotIn("=0", text)
+
+
+class Track(_Core):
+    """A question asked in the chat and kept on a ticket counted twice: once by the ticket's
+    label, once as a question without a ticket."""
+
+    ASKED = {"q1": {"cwd": "/r/.claude/worktrees/w", "session": "s", "question": "Otázka — projekt intercom: kto smie dnu?"},
+             "q2": {"cwd": "/r", "session": "s", "question": "Otázka — projekt dstack: prepojiť?"},
+             "q3": {"cwd": "/other", "session": "s", "question": "projekt intercom inde"},
+             "q4": {"cwd": "/r", "session": "notice:x", "question": "oznam o intercom"}}
+
+    def _track(self, number, words, labels=("needs-decision",)):
+        saved = {}
+        with mock.patch.object(notify, "load_questions", lambda: json.loads(json.dumps(self.ASKED))), \
+                mock.patch.object(notify, "_save_questions", lambda d: saved.update(d) or True), \
+                mock.patch.object(sw, "open_labels", lambda n, root: labels):
+            rc, text = self._run(track=[number, words])
+        return rc, text, saved
+
+    def test_the_question_counts_with_its_ticket_from_then_on(self):
+        rc, _text, saved = self._track("1372", "projekt intercom")
+        self.assertEqual(rc, 0)
+        self.assertEqual(question_attribution.attribute(saved["q1"], question_attribution.QuestionCover({1372}, {1372})),
+                         (question_attribution.TRACKED, frozenset({1372})))
+        self.assertEqual({k: v for k, v in saved.items() if k != "q1"}, {k: v for k, v in self.ASKED.items() if k != "q1"})
+
+    def test_words_that_fit_none_or_several_change_nothing(self):
+        for words in ("projekt neexistuje", "Otázka", ""):
+            rc, text, saved = self._track("1372", words)
+            self.assertEqual((rc, saved), (2, {}), words)
+            self.assertIn("exactly one", text)
+
+    def test_a_ticket_that_does_not_wait_for_the_owner_would_hide_the_question(self):
+        for labels in (None, (), ("ops-wait",)):
+            rc, text, saved = self._track("1372", "projekt intercom", labels)
+            self.assertEqual((rc, saved), (2, {}), labels)
+            self.assertIn("#1372", text)
+
+    def test_left_names_the_command(self):
+        self.out["explain"] = "-\tU\tticketless question ping\tprojekt intercom\n# explain: I=0 M=0 U=1 W=0 gk=0 count=0"
+        self.assertIn("stream-wait --track", self._run(left=True)[1])
 
 
 class WindowRole(_Core):
