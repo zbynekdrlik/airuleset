@@ -440,7 +440,7 @@
     "tests/test_playwright_mcp_1048.py": 616,
     "tests/test_plugin_marketplace_payload_defer_419.py": 194,
     "tests/test_poll_payload_not_control_flow.py": 553,
-    "tests/test_post_record_design_comment.py": 1572,
+    "tests/test_post_record_design_comment.py": 1584,
     "tests/test_pre_push_lint_identical_bypass.py": 172,
     "tests/test_pre_push_lint_merge_range.py": 169,
     "tests/test_pre_push_lint_nested_repo.py": 96,
