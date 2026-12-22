@@ -209,7 +209,7 @@ def _foreign_drop_question(user, qid):
         return False
 
 
-def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=()):
+def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=(), typed=False):
     """Epoch of the NEWEST human-typed prompt in the transcript tail, or None.
     Machine-typed prompts (the list above), tool_result user entries, meta
     entries and a /compact continuation summary don't count — only something
@@ -228,7 +228,11 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=()):
     for which a Discord-relayed answer counts just as much as a directly
     typed one (`_compact_recent_human_activity`, #377). The default `()`
     is a complete no-op (`p not in ()` is always True), so every existing
-    caller's behavior is byte-for-byte unchanged."""
+    caller's behavior is byte-for-byte unchanged.
+
+    `typed` (#1511): the moment the prompt was TYPED instead of delivered. A
+    prompt typed during a turn is delivered after it; its `enqueue` row has the
+    typing time, and without that row a queued prompt does not count."""
     from datetime import datetime
     try:
         with open(tpath, "rb") as f:
@@ -239,17 +243,25 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=()):
             raw = f.read()
     except OSError:
         return None
-    best = None
+    best, enqueued = None, {}
     for ln in raw.splitlines():
         try:
             e = json.loads(ln)
         except Exception:
             continue
+        if typed and isinstance(e, dict) and e.get("operation") == "enqueue":
+            enqueued[str(e.get("content") or "").strip()] = e.get("timestamp")
         if not _is_genuine_human_prompt(e, extra_human_prefixes):
             continue
+        stamp = e.get("timestamp")
+        if typed and e.get("type") == "user":
+            queued = enqueued.pop(_prompt_text(e).strip(), None)
+            if queued is None and e.get("promptSource") == "queued":
+                continue
+            stamp = queued or stamp
         try:
             ep = datetime.fromisoformat(
-                str(e.get("timestamp")).replace("Z", "+00:00")).timestamp()
+                str(stamp).replace("Z", "+00:00")).timestamp()
         except Exception:
             continue
         if best is None or ep > best:
@@ -264,6 +276,14 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=()):
 # the OPPOSITE of `_goal_autoarm_recent_human_activity`'s stricter "typed
 # DIRECTLY at the terminal" question (which deliberately excludes them).
 from machine_prompts import DISCORD_ANSWER_PREFIXES as _DISCORD_ANSWER_PREFIXES  # noqa: E402,E501 (#1379)
+
+
+def _prompt_text(entry):
+    """The text of a `user` entry, "" for anything else."""
+    c = (entry.get("message") or {}).get("content")
+    if isinstance(c, list):
+        c = " ".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
+    return c if isinstance(c, str) else ""
 
 
 def _is_genuine_human_prompt(entry, extra_human_prefixes=_DISCORD_ANSWER_PREFIXES):
@@ -496,8 +516,8 @@ def prune_answered_questions(now, projects_dir=PROJECTS_DIR, dry_run=False):
         tpath = watchdog._transcript_for_session(projects_dir, sid, cwd)
         if tpath is None:
             continue
-        hts = watchdog._last_human_prompt_ts(tpath)
-        if hts and hts > qts + 30:       # grace: never race the ping's own turn
+        hts = watchdog._last_human_prompt_ts(tpath, typed=True)
+        if hts and hts > qts:
             if not dry_run:
                 grace_question(qid)     # #449: routable for 24h, never lost
             logs.append("question answered in-session — pruned %s [%s]"
