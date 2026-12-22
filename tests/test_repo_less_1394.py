@@ -80,11 +80,10 @@ class FakeGitHub(base.FakeGitHub):
 class TestDeclaration(unittest.TestCase):
 
     def test_the_repo_less_accounts_are_exactly_these(self):
-        # #1348: pz-server's notes may carry PC credentials, so it stays off GitHub too.
         # #1432: the Slovnormal business users work in Odoo, never in a repo.
         # #1488: eft5000's code lives in GitLab.
         self.assertEqual({a for a, raw in bootstrap.SERVICE_ACCOUNTS.items()
-                          if raw.get("repo_less")}, {ACCT, "pz-server", "sn-patrik", "sn-david", "eft5000"})
+                          if raw.get("repo_less")}, {ACCT, "sn-patrik", "sn-david", "eft5000"})
 
     def test_bazos_declares_repo_less_with_its_airuleset_token(self):
         raw = bootstrap.SERVICE_ACCOUNTS[ACCT]

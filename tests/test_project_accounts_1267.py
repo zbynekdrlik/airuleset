@@ -225,7 +225,7 @@ class TestMinterSkipsPending(unittest.TestCase):
                                   side_effect=lambda a: a == "varos"):
             ci_sync.sync_all(run=lambda *a, **k: None)
         self.assertEqual([c.args[0] for c in s.call_args_list],
-                         ["akcie", "autofocus", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "remoteos-mcp", "restreamer", "shading", "songplayer", "tally", "tuke", "vstack", "vswitcher",
+                         ["akcie", "autofocus", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "songplayer", "tally", "tuke", "vstack", "vswitcher",
                           "wall-bridge", "wall-songs"])
 
 
