@@ -55,9 +55,6 @@ def _gate_src():
     if GATE_LIB.exists():
         parts.append(GATE_LIB.read_text(encoding="utf-8"))
     return "\n".join(parts)
-MSGDIR = ROOT / "skills" / "odoo-client-messaging"
-STAGES = MSGDIR / "client-board-stages.md"
-COMPOSE = MSGDIR / "handover-compose.md"
 
 TASK = "https://erp.montalu.cloud/odoo/project/1/tasks/855"
 STAGE_CITE = "Acceptance-cited: Odoo úloha 855 je v Hotovo na tabuli klienta"
@@ -474,20 +471,6 @@ class TestCliAndHook(TestCase):
     def test_hook_uses_a_bounded_timeout(self):
         src = _gate_src()
         self.assertRegex(src, r'timeout \d+ gh api "repos/')
-
-
-class TestDoctrine(TestCase):
-
-    def test_stages_rule6_names_the_owner_exit(self):
-        text = " ".join(STAGES.read_text(encoding="utf-8").split())
-        self.assertIn("the close gate rejects an `Acceptance-cited:` with no `msg "
-                      "<id>`, `meeting <recording id>`, owner `issuecomment-<id>` or "
-                      "Discord message URL (#1185)", text)
-
-    def test_compose_close_line_names_the_owner_exit(self):
-        text = " ".join(COMPOSE.read_text(encoding="utf-8").split())
-        self.assertIn("`Acceptance-cited:` bez `msg <id>`/`meeting <id>`/"
-                      "`issuecomment-<id>`/Discord URL BLOKUJE", text)
 
 
 if __name__ == "__main__":

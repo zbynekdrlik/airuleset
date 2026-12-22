@@ -183,20 +183,5 @@ class TestOdooReadbackNonPostingPass(TestCase):
         self.assertFalse(_blocked(p), p.stderr)
 
 
-class TestCompanionBullet(TestCase):
-    """The 'chatter = helper only' doctrine bullet exists in handover-compose.md."""
-
-    def test_chatter_helper_bullet_present(self):
-        hc = ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md"
-        text = hc.read_text()
-        self.assertIn("helper", text.lower())
-        self.assertIn("915", text)
-
-    def test_body_is_html_pointer(self):
-        hc = ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md"
-        text = hc.read_text()
-        self.assertIn("body_is_html", text)
-
-
 if __name__ == "__main__":
     main()

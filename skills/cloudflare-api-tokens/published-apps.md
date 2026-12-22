@@ -1,17 +1,22 @@
-# Our web UIs — fohmixer's standard (#1414, #1370)
+# Publishing our web UIs — the fohmixer standard
 
-Owner 1.12.2026 (issue 1414): "cloudflare a lokalny pristup mame na fohmixeri, iemmixeri ... to je nas standard a ma to byt airuleset pravidlo"; things must not need someone to keep fixing them.
+Reference: fohmixer#17 and #26, also iemmixer. The aim is that nobody has to keep repairing it.
 
-**Every web UI we build** (reference: fohmixer#17/#26):
-1. One name `<app>.newlevel.media` on the LAN and the internet.
-2. Internet: a Cloudflare tunnel on the app's box (token in a file) behind a Cloudflare Access app (Access app FIRST, then ingress, then DNS).
-3. Church LAN: ONE router entry, a CNAME to a local-only name (`<app>-lan.lan.`), never a plain A record, never public DNS to a private IP. mikrotik / mikrotik-nlm adds it after the owner confirms that app.
-4. The app serves TLS on :443 with a Let's Encrypt cert by DNS-01, renewed in-process (12 h check, renew under 30 days, old cert keeps serving). Port fohmixer's modules. After every deploy: `check_lan_dns.py`.
-5. Plain `http://<IP>:<port>` stays as the emergency path. Cert state in the app's own status endpoint. No external probe, no alert, no ticket: nobody watches it.
-6. ACME token `<app>-acme · claude` (DNS Write + Zone Read, newlevel.media), sealed on the box; airuleset mints and declares it.
+**Every web UI we build**
 
-**Apps without own TLS (shading):** tunnel + Access + the venue-LAN bypass, an opt-in PER APP that only the OWNER confirms; Default = Access only; listed in `VENUE_BYPASS_APPS`; IPs synced by `venue-bypass-sync` every 3 min. New apps use the standard.
+1. One name `<app>.newlevel.media`, on the LAN and on the internet.
+2. Internet: a Cloudflare tunnel on the app's box (token in a file) behind a Cloudflare Access app. Order: Access app first, then ingress, then DNS, so the app is never open.
+3. Church LAN: one router entry, a CNAME to a local-only name (`<app>-lan.lan.`), never a plain A record and never public DNS to a private IP. mikrotik / mikrotik-nlm adds it after the owner confirms that app.
+4. The app serves TLS on :443 with a Let's Encrypt certificate over DNS-01, renewed in-process (check every 12 h, renew under 30 days, the old one keeps serving). Port fohmixer's modules. Run `check_lan_dns.py` after every deploy.
+5. Plain `http://<IP>:<port>` stays as the emergency path. The certificate state is in the app's own status endpoint; no external probe, alert or ticket, because nobody watches one.
+6. The ACME token is `<app>-acme · claude` (DNS Write and Zone Read on newlevel.media), sealed on the box; airuleset mints and declares it.
 
-**Tool:** `python3 airuleset.py publish-app <host>.newlevel.media --tunnel <uuid> --origin https://127.0.0.1:443 [--venue-bypass] [--apply]` (controller; dry run by default).
+**Apps without their own TLS** (shading): tunnel, Access and the venue-LAN bypass. The bypass is an opt-in per app that only the owner confirms; the default is Access only. Apps are listed in `VENUE_BYPASS_APPS`, and `venue-bypass-sync` updates the addresses every 3 minutes. New apps use the standard above.
 
-**A project never builds the Cloudflare side itself and never asks the owner how:** it asks airuleset (`gh issue create -R zbynekdrlik/airuleset` or peer) for the tunnel + Access, the token and the router entry; airuleset asks the owner only to confirm that app.
+**Tool** (on the controller, prints the plan without `--apply`):
+
+```bash
+python3 airuleset.py publish-app <host>.newlevel.media --tunnel <uuid> --origin https://127.0.0.1:443 [--venue-bypass] [--apply]
+```
+
+**A project asks airuleset** (`gh issue create -R zbynekdrlik/airuleset` or a peer message) for the tunnel and Access, the token and the router entry. It does not build the Cloudflare side itself and does not ask the owner how; airuleset asks them only to confirm that app.

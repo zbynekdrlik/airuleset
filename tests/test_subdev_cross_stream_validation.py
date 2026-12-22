@@ -49,19 +49,13 @@ class TestVerifySkillDocumentsTheProtocol(unittest.TestCase):
         self.t = read(VERIFY_SKILL)
         self.n = norm(self.t)
 
-    def test_original_verbatim_anchors_survive(self):
-        # the skill is a VERBATIM-converted module (test_ruleset_conversion_wave2);
-        # my addition must not disturb its locked anchors.
-        self.assertIn("**Tickets rot.**", self.t)
-        self.assertIn(
-            "read-only **`ticket-validator`** subagent, and its verdict "
-            "gates the work", self.t)
+    def test_validator_verdict_gates_the_work(self):
+        self.assertIn("must run the read-only `ticket-validator` first; its verdict "
+                      "decides whether the ticket is worked", self.t)
 
     def test_cross_stream_section_present_and_scoped(self):
-        self.assertIn(
-            "Cross-stream + governing-design validation (multi-stream repos)",
-            self.t)
-        self.assertIn("scan OTHER streams' in-flight work", self.n)
+        self.assertIn("Repos with several streams (`stream:*` labels)", self.t)
+        self.assertIn("Other streams' work in flight", self.n)
 
     def test_governing_epic_and_two_verdict_fields_named(self):
         self.assertIn("governing epic", self.n)

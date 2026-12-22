@@ -40,7 +40,7 @@ class TestUiMetricsTrigger(unittest.TestCase):
     def test_tsx_gets_rule_and_version_skill(self):
         out = _inject(self, "/x/src/App.tsx", "export const A = () => <div/>;")
         self.assertIn(MARK, out)
-        self.assertIn("Version Display", out)
+        self.assertIn("The version label in a web UI", out)
 
     def test_markdown_quoting_leptos_does_not(self):
         self.assertNotIn(MARK, _inject(self, "/x/notes.md", "the trigger matches view! { and #[component]"))
@@ -50,7 +50,8 @@ class TestUiMetricsTrigger(unittest.TestCase):
 
     def test_rule_names_every_control_and_read_endpoint(self):
         text = (ROOT / "rules" / "web-frontend.md").read_text(encoding="utf-8")
-        for token in ("#1450", "EVERY control", "Leptos", "read endpoint returns the usage per control",
+        for token in ("#1450", "the use of every control from the day it ships", "Leptos",
+                      "read endpoint returns the usage per control",
                       "is not done", '"*.tsx"'):
             self.assertIn(token, text)
 

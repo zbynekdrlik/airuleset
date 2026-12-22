@@ -48,7 +48,7 @@ class TestCiMonitoringDurationSplit(TestCase):
         t = read("skills/ci-monitoring-deep/DEEP.md")
         self.assertIn("background waiter", t)
         self.assertIn("run_in_background: true", t)
-        self.assertIn("ONE task-notification", t)
+        self.assertIn("exactly one notification", t)
 
     def test_background_waiter_has_a_death_or_timeout_branch(self):
         t = read("skills/ci-monitoring-deep/DEEP.md")
@@ -60,7 +60,7 @@ class TestCiMonitoringDurationSplit(TestCase):
         t = read("skills/ci-monitoring-deep/DEEP.md")
         low = t.lower()
         self.assertIn("relaunch", low)
-        self.assertIn("durable", low)
+        self.assertIn("on your next turn check the run itself", low)
 
     def test_never_reintroduces_schedule_wakeup(self):
         # #103: ScheduleWakeup is a /loop-only pacer, a silent no-op

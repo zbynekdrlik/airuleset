@@ -45,7 +45,6 @@ from _hook_state_cleanup import MODULE_HOOK_HOME, sweep_session_files  # noqa: E
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / "hooks" / "stop-check-prose-violations.sh"
 DOCTRINE = ROOT / "modules" / "core" / "issue-reference-context.md"
-COMPOSE = ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md"
 
 
 def _run(msg):
@@ -318,11 +317,6 @@ class TestDoctrineText(TestCase):
     """#657 still_to_do (3): doctrine in issue-reference-context.md + the URL
     mandate added to handover-compose.md's name-only rule."""
 
-
-    def test_handover_compose_adds_thread_url_mandate(self):
-        t = COMPOSE.read_text(encoding="utf-8")
-        self.assertIn("active_id=discuss.channel", t)
-        self.assertIn("#657", t)
 
 
 if __name__ == "__main__":

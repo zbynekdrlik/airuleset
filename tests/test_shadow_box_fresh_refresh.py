@@ -41,18 +41,17 @@ class TestVerifySkillShadowBoxCaveat(unittest.TestCase):
         self.n = norm(self.t)
 
     def test_reproduce_live_step_names_the_stale_snapshot_hazard(self):
-        self.assertIn("A stale idle snapshot is NOT current prod", self.t)
-        self.assertIn("prod-snapshot shadow box", self.n.lower())
+        self.assertIn("works on a snapshot that ages while the client renames", self.n)
 
     def test_fresh_refresh_required_before_a_prod_data_claim(self):
-        self.assertIn("FRESH refresh from PROD right before", self.n)
+        self.assertIn("Before any statement about current PROD data refresh the copy", self.n)
         self.assertIn(REFRESH_TRIGGER, self.t)
 
     def test_recreate_carve_out_and_source_time_labelling(self):
         # a fast RECREATE is only for code iteration, never a prod-data claim
-        self.assertIn("committed-HEAD code iteration", self.n)
+        self.assertIn("is enough only for testing code", self.n)
         # every prod-state claim states its source + time
-        self.assertIn("SOURCE + TIME", self.t)
+        self.assertIn("state source and time", self.t)
 
 
 class TestTicketValidatorShadowBoxCaveat(unittest.TestCase):
@@ -75,23 +74,19 @@ class TestPostDeployShadowBoxCaveat(unittest.TestCase):
         self.t = read(POST_DEPLOY)
         self.n = norm(self.t)
 
-    def test_verbatim_anchor_survives(self):
-        # post-deploy-verification is a VERBATIM-converted skill; my added
-        # paragraph must not disturb the locked three-layer contract.
-        self.assertIn(
-            "Verification has THREE mandatory layers", self.t)
+    def test_three_layers(self):
+        for layer in ("1. **Liveness.**", "2. **Version.**", "3. **Function.**"):
+            self.assertIn(layer, self.t)
 
     def test_shadow_data_claim_needs_refresh(self):
-        self.assertIn(
-            "prod-snapshot SHADOW box, not the real prod", self.t)
-        self.assertIn("needs a fresh refresh", self.n.lower())
+        self.assertIn("**Shadow boxes.**", self.t)
+        self.assertIn("For any statement about current PROD data refresh it first", self.n)
         self.assertIn(REFRESH_TRIGGER, self.t)
 
     def test_rule_is_scoped_to_data_state_not_code_state(self):
         # the caveat must NOT over-broaden onto the version-label / functional
         # (code-state) layers — those a shadow reflects correctly.
-        self.assertIn("only about DATA-state claims", self.n)
-        self.assertIn("need no data refresh", self.n)
+        self.assertIn("Version and function can be checked there", self.n)
 
 
 if __name__ == "__main__":

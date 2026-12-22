@@ -881,7 +881,7 @@ class TestDiscordNotifyHooks(TestCase):
         mn_deep = (airuleset.REPO_DIR / "skills" / "milestone-notifications-deep" / "DEEP.md").read_text()
         pm = (airuleset.REPO_DIR / "modules" / "core" / "pr-merge-policy.md").read_text()
         self.assertIn("Mobile-App Model", mn)
-        self.assertIn("do NOT call the discord `reply` tool or `PushNotification`", mn_deep)
+        self.assertIn("do not call the discord `reply` tool or `PushNotification`", mn_deep)
         self.assertNotIn("Send the milestone ping", pm)
 
     def test_governance_final_done_only_discipline(self):

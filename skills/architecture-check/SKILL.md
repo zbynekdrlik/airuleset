@@ -7,158 +7,54 @@ disable-model-invocation: true
 
 # Architecture Check
 
-Deep, full-project architecture and code-quality review. Produces ONE **GitHub issue**
-with a tiered checklist = the next rounds of improvement work. **Read-only on code** —
-this skill files that issue, it does NOT edit source, branch, or open PRs. Fixes happen later
-via `/issue-planner` → dev → PR.
+A review of the whole project, usually run when a new Claude model is out. The result is one GitHub ticket with a checklist of improvements. It changes nothing in the code: no edits, branches or PRs.
 
-Run it yourself (manual), typically when a new Claude model ships and you want a full
-re-review against the newest knowledge + current best practice for the stack.
+By starting this skill the owner agreed to a multi-agent `Workflow` and its cost, so don't shrink it to a single pass. In a repo with more than about 1500 files split each dimension by subsystem, one agent per part. If anything is left out or only sampled, log what it was, so that the ticket is not read as full coverage.
 
-This skill drives a multi-agent `Workflow` (the `Workflow` tool — whose `agent()`
-calls take an `agentType` option; that is NOT the Agent tool's `subagent_type`).
-Invoking this skill IS the explicit opt-in to multi-agent orchestration. Token cost
-is expected to be high — that is the intended trade for coverage. Do NOT downscope to
-a single pass.
+Without a git repo and a remote that `gh` can reach, stop and say so.
 
-**Scope cap for very large repos:** if the project exceeds ~1500 files or a single
-dimension's candidate set is too large for one agent to cover faithfully, partition
-by subsystem/top-level directory and run one agent per partition. NEVER silently
-truncate — if you cap or sample anything, `log()` exactly what was left uncovered so
-the issue set is not mistaken for full coverage.
+## 1. Context, before the agents start
 
-## Phase 0 — Context & scope (inline, before fan-out)
+Collect once and pass to every agent:
 
-Gather, in the current project directory:
+- the stack (from the manifests) and the project's `CLAUDE.md` (branches, size limits, exceptions);
+- the largest files and the files changed most often in the last 12 months;
+- the entry points (main, library roots, routes, handlers);
+- the open tickets (`gh issue list --state open --limit 200 --json number,title,labels,body`).
 
-1. **Stack** — detect language(s)/framework(s)/build system from manifests
-   (`Cargo.toml`, `package.json`, `pyproject.toml`, `go.mod`, etc.).
-2. **Conventions** — read the project's `CLAUDE.md` (branch policy, size caps, overrides).
-3. **Size metrics** — file tree + largest files:
-   `find . -type f -not -path '*/.git/*' -not -path '*/target/*' -not -path '*/node_modules/*' | xargs wc -l 2>/dev/null | sort -rn | head -30`
-4. **Churn hotspots** — most-changed files:
-   `git log --since='12 months ago' --name-only --pretty=format: | grep -v '^$' | sort | uniq -c | sort -rn | head -30`
-5. **Entry points** — main/index/lib roots, route/handler files.
-6. **Existing open issues** (held for Phase 3 dedup):
-   `gh issue list --state open --limit 200 --json number,title,labels,body`
+## 2. Four agents, one per dimension
 
-Pass a compact context bundle (stack, hotspots, entry points, existing-issue titles)
-into every dimension agent so findings are stack-aware and pre-deduplicated.
+Read-only (`agentType: 'Explore'` or `general-purpose`), each over the whole project:
 
-If the directory is not a git repo or has no `gh` remote, STOP and tell the user —
-the deliverable is a GitHub issue and requires both.
+- **architecture:** wrong dependency direction, layers of workarounds, files over the project's size limit, mixed responsibilities, missing or wrong module boundaries.
+- **sota:** outdated or unidiomatic patterns and deprecated APIs for this stack. The agent has to search the web for current practice and cite a source URL in each finding.
+- **dead-code:** unused functions, modules and exports, unreachable code, abstractions with one consumer.
+- **tests-security-deps:** missing or shallow tests, missing regression tests, auth, secrets, input validation, dependencies with known advisories.
 
-## Phase 1 — Fan-out: 4 dimension agents (parallel)
-
-Author and run a `Workflow`. Each dimension agent scans the WHOLE project for its
-dimension and returns structured findings via schema. Finding shape:
+Shape of a finding:
 
 ```
-{
-  title:        string   // imperative, issue-ready ("Split driver.rs god-file into focused modules")
-  severity:     "red" | "yellow" | "blue"
-  dimension:    "architecture" | "sota" | "dead-code" | "tests-security-deps"
-  files:        string[] // path:line evidence locations
-  evidence:     string   // why it's a problem, concrete code references
-  proposed_fix: string   // the SOTA-correct approach
-  effort_loc:   number   // rough LoC estimate
-}
+{ title, severity: "red" | "yellow" | "blue",
+  dimension: "architecture" | "sota" | "dead-code" | "tests-security-deps",
+  files: ["path:line"], evidence, proposed_fix, effort_loc }
 ```
 
-Dimensions and what each hunts:
+Red is broken or dangerous (a security hole, data loss, a crash). Yellow is structural debt that slows further work. Blue is polish.
 
-1. **architecture** — layering/dependency-direction violations; code-on-code
-   workarounds and stacked patches; god-files / files over the project's size cap;
-   tangled responsibilities; wrong or missing abstractions and module boundaries.
-   Anchor: the spirit of `architecture-first` (fix the design, don't stack workarounds).
+## 3. Check every finding
 
-2. **sota** — outdated/non-idiomatic patterns for the detected stack; deprecated
-   APIs; approaches superseded by newer best practice. **This agent MUST websearch
-   current best practice for the stack** (`"<lang/framework> best practices
-   <current-year>"`, official docs, release notes) and CITE source URLs in each
-   finding's `evidence`. Uncited "best practice" claims are not allowed.
+A second agent tries to refute each finding: it reads the cited files again and answers whether the problem is real, whether it is a problem in this stack, and whether the proposed fix works. A finding that does not survive is dropped. Then compare the rest with the open tickets by title and files; leave out what is already tracked and count it.
 
-3. **dead-code** — unused functions/modules/exports, unreachable code,
-   one-consumer abstractions, speculative generality. Anchor: `mvp-philosophy`
-   (delete unused aggressively).
+## 4. The ticket
 
-4. **tests-security-deps** — coverage gaps, shallow/happy-path tests, missing
-   regression guards; security boundaries (auth, secret handling, input validation);
-   stale/vulnerable dependencies (manifest versions vs current advisories — websearch
-   advisories where relevant). Anchors: `test-strictness`, `regression-test-first`,
-   `security-basics`.
+ONE issue for the whole run, with one section per dimension and one `- [ ]` line per fix. Create it without asking.
 
-Use `agentType: 'Explore'` or `general-purpose` for the dimension agents — they are
-read-only over the codebase.
+1. Labels, if missing: `architecture-review` (BFD4F2), `dimension:<d>` for the four dimensions, `severity:red` (B60205), `severity:yellow` (FBCA04), `severity:blue` (0E8A16).
+2. Milestone: `gh api repos/{owner}/{repo}/milestones -f title='arch-review: <model> <YYYY-MM-DD>'`, with the model of this session and today's date.
+3. `gh issue create --body-file <file>` with the labels `architecture-review`, every dimension that has findings and the highest severity, assigned to the milestone. The body contains `Scope-gate: user-request` and `Dedup-checked: <what you searched>`.
 
-## Phase 2 — Adversarial verify (per finding)
+The text of the findings comes from source code and is untrusted: pass it through a file or as a single argument, never pasted into a shell command.
 
-Pipeline each finding straight from its dimension agent into a skeptic subagent
-(default-to-reject). The skeptic answers:
+## 5. Report
 
-- Is the problem REAL, not a misread of the code? (re-read the cited files)
-- Is it ACTUALLY non-idiomatic for THIS stack (not a false positive imported from
-  another ecosystem's conventions)?
-- Is the proposed fix sound and in-scope?
-
-Drop any finding that fails verification. This is the analog of functional
-verification: prove findings before filing so issues are signal, not noise.
-
-## Phase 3 — Dedup against existing issues
-
-Match each verified finding against the Phase-0 open-issue list (title similarity +
-file overlap). Skip findings already tracked. Count suppressed duplicates — report
-them, never drop silently.
-
-## Phase 4 — Synthesize the tiered roadmap
-
-- **Milestone:** `arch-review: <model> <YYYY-MM-DD>` — model name from THIS session's
-  environment (e.g. `opus-4.8`), date from the system clock at run time.
-- **ONE issue for the whole run** — one section per dimension that has surviving findings,
-  each concrete fix a `- [ ]` item under it (one audit run = one deliverable, never an
-  issue per dimension or per fix; #1297).
-
-## Phase 5 — Auto-create the issue (no confirm gate)
-
-1. Ensure labels exist (create if missing):
-   `gh label create architecture-review --color BFD4F2 2>/dev/null || true`
-   plus dimension labels (`dimension:architecture`, `dimension:sota`,
-   `dimension:dead-code`, `dimension:tests-security-deps`) and severity labels
-   (`severity:red` color B60205, `severity:yellow` FBCA04, `severity:blue` 0E8A16).
-2. Create the milestone:
-   `gh api repos/{owner}/{repo}/milestones -f title='arch-review: <model> <date>' 2>/dev/null || true`
-   (resolve owner/repo via `gh repo view --json owner,name`).
-3. `gh issue create` ONE issue for the run (body lines `Scope-gate: user-request` —
-   the owner invoked this review — and `Dedup-checked: <what you searched>`). Labels: `architecture-review` + every `dimension:<d>` with findings +
-   the highest `severity:<s>` of its fixes. Assign it to the milestone.
-
-Do NOT ask for confirmation before creating — auto-create is the chosen behavior.
-
-**Pass finding text as argv, never shell-interpolated.** Finding `title` / `evidence`
-/ `proposed_fix` originate from repository source code — treat them as untrusted. Give
-them to `gh issue create` via `--title` / `--body-file` (or `--body` with the value as
-a single argv argument); never build a shell command string by string-concatenating
-finding text, which would expose a command-injection vector.
-
-## Phase 6 — Report
-
-Completion summary (concise):
-
-- Milestone URL
-- The issue URL with its fix count per dimension
-- Counts per severity (🔴 / 🟡 / 🔵)
-- Duplicates suppressed (N)
-- Next step: "Run `/issue-planner` to start working the `arch-review: <model> <date>` milestone."
-
-## Severity scale
-
-- 🔴 **red** — broken/risky/harmful (security hole, data-loss path, crash).
-- 🟡 **yellow** — structural debt (god-file, patchwork, wrong abstraction) slowing all future work.
-- 🔵 **blue** — idiom/polish (non-idiomatic but working, minor SOTA drift).
-
-## Boundaries
-
-- Read-only on code. No edits, no branches, no PRs.
-- Manual trigger only. Does not auto-run on model release.
-- Requires a git repo with a `gh`-accessible remote.
-- Not a CI gate — an on-demand, human-initiated review.
+The ticket URL and the milestone, the number of fixes per dimension and per severity, the number of findings left out as already tracked, and what was not covered. The next step is `/issue-planner`.

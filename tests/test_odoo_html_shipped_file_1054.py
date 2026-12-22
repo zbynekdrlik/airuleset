@@ -447,40 +447,6 @@ class TestExistingUnchanged(unittest.TestCase):
         self.assertEqual(rc, 0)
 
 
-# --------------------------------------------------------------------------- #
-# (f-doctrine) handover-compose.md gk "no ad-hoc driver" bullet -- window teeth
-# (#498/#500): the operative negation must live INSIDE the new bullet, not just
-# somewhere in the file.
-# --------------------------------------------------------------------------- #
-COMPOSE = ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md"
-
-
-class TestDoctrine1054(unittest.TestCase):
-    def _bullet(self):
-        text = COMPOSE.read_text(encoding="utf-8")
-        idx = text.find("ad-hoc driver")
-        self.assertGreater(
-            idx, -1,
-            "handover-compose.md is missing the #1054 gk no-ad-hoc-driver bullet",
-        )
-        start = text.rfind("- **", 0, idx)
-        self.assertGreater(start, -1, "no bullet start before the ad-hoc anchor")
-        nxt = text.find("\n- **", idx)
-        return text[start:nxt if nxt != -1 else len(text)]
-
-    def test_operative_negation_in_bullet(self):
-        b = " ".join(self._bullet().split())
-        self.assertIn("NIKDY ad-hoc driver", b)
-
-    def test_points_at_stream_approved_poster_and_readback(self):
-        b = " ".join(self._bullet().split())
-        self.assertRegex(b, r"stream")
-        self.assertIn("read-back", b)
-
-    def test_cites_hook_and_ticket(self):
-        b = self._bullet()
-        self.assertIn("block-odoo-message-post-without-html.sh", b)
-        self.assertIn("#1054", b)
 
 
 if __name__ == "__main__":

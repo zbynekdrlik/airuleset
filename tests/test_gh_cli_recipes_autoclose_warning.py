@@ -24,7 +24,7 @@ class TestAutoCloseNegationWarningIsDocumented(TestCase):
     def test_warns_that_negation_does_not_protect_against_auto_close(self):
         t = read()
         self.assertIn("does NOT close #N", t)
-        self.assertIn("negation awareness", t.lower())
+        self.assertIn("ignores negation", t.lower())
 
     def test_names_the_concrete_trigger_substrings(self):
         t = read()
@@ -35,7 +35,6 @@ class TestAutoCloseNegationWarningIsDocumented(TestCase):
     def test_gives_the_safe_phrasing_to_use_instead(self):
         t = read()
         self.assertIn("leaves #N open", t)
-        self.assertIn("#N remains open", t)
 
 
 class TestBareGhApiFileFlagCaseIsDocumented(TestCase):
@@ -47,13 +46,13 @@ class TestBareGhApiFileFlagCaseIsDocumented(TestCase):
         t = read()
         self.assertIn("-f", t)
         self.assertIn("--raw-field", t)
-        self.assertIn("ALWAYS a literal string", t)
+        self.assertIn("always sends the literal string", t)
 
     def test_names_the_uppercase_f_magic_file_read(self):
         t = read()
         self.assertIn("-F", t)
         self.assertIn("--field", t)
-        self.assertIn("magic `@filename` file-read", t)
+        self.assertIn("reads the file when the value starts with `@`", t)
 
     def test_gives_a_bad_and_good_example(self):
         t = read()

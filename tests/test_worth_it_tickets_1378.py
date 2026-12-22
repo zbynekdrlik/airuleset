@@ -560,7 +560,7 @@ class TestDoctrine1378(unittest.TestCase):
 
     def test_review_findings_doctrine(self):
         deep = self._read("skills/no-dropped-work-deep/DEEP.md")
-        fm2 = deep[deep.index("#### Failure mode 2"):deep.index("#### Failure mode 3")]
+        fm2 = next(ln for ln in deep.splitlines() if ln.startswith("**A review finding**"))
         self.assertIn("\U0001f535", fm2)
         self.assertIn("never a ticket", fm2)
         self.assertIn("Impact:", fm2)

@@ -232,28 +232,18 @@ class TestAuditArtifactIncludesSlimming(unittest.TestCase):
 class TestSkillBodySlimmingStep(unittest.TestCase):
     """The /mdreview skill body includes the slimming step."""
 
-    def test_skill_has_slimming_step(self):
-        skill_path = REPO / "skills" / "mdreview" / "SKILL.md"
-        text = skill_path.read_text(encoding="utf-8")
-        self.assertIn("Step 5c", text)
-        self.assertIn("SLIMMING PASS", text)
+    TEXT = " ".join((REPO / "skills" / "mdreview" / "SKILL.md")
+                    .read_text(encoding="utf-8").split())
 
-    def test_skill_slimming_mandatory_rule(self):
-        skill_path = REPO / "skills" / "mdreview" / "SKILL.md"
-        text = skill_path.read_text(encoding="utf-8")
-        self.assertIn("Slimming pass is MANDATORY", text)
-        self.assertIn("model-generation", text)
+    def test_every_candidate_gets_a_verdict(self):
+        self.assertIn("`slimming.candidates`", self.TEXT)
+        self.assertIn("Every slimming candidate and every finding gets a "
+                      "verdict with its reason", self.TEXT)
+        self.assertIn("lists what was reviewed and why it stays", self.TEXT)
 
     def test_skill_measurability_rule(self):
-        skill_path = REPO / "skills" / "mdreview" / "SKILL.md"
-        text = skill_path.read_text(encoding="utf-8")
-        self.assertIn("context-baseline bytes BEFORE/AFTER", text)
-
-    def test_skill_artifact_description_includes_slimming(self):
-        skill_path = REPO / "skills" / "mdreview" / "SKILL.md"
-        text = skill_path.read_text(encoding="utf-8")
-        self.assertIn("Slimming candidates", text)
-        self.assertIn("Context snapshot", text)
+        self.assertIn("context-baseline --check", self.TEXT)
+        self.assertIn("bytes BEFORE and AFTER", self.TEXT)
 
 
 class TestRealTreeSlimmingCandidates(unittest.TestCase):

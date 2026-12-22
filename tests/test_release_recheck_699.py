@@ -187,10 +187,11 @@ class DoctrineContentLock699(unittest.TestCase):
 
     def test_statusline_W_bullet_carries_699_cadence(self):
         text = self.STATUS_DEEP2.read_text(encoding="utf-8")  # #859 batch 3
-        line = self._line_with(text, self.FINDER)
-        self.assertTrue(line, "the W bullet must carry the #699 recheck! sentence")
-        for tok in ("recheck!", "KAŽDÝ pracovný cyklus", "#699"):
-            self.assertIn(tok, line, "W bullet lost the #699 token %r" % tok)
+        line = self._line_with(text, "**A release or deploy**")
+        self.assertIn("live on PROD", line)
+        self.assertIn("in every working cycle, at least hourly", line)
+        self.assertIn("not checked in the last hour",
+                      self._line_with(text, "| `recheck!` |"))
 
 
 if __name__ == "__main__":

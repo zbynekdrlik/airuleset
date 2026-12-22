@@ -29,13 +29,12 @@ def read(rel):
 class TestWorkflowCostDiscipline(TestCase):
     def test_ground_once_and_right_size_fanout(self):
         t = read("skills/claude-code-workflows/DEEP.md")  # #859 batch 3: moved to companion
-        # Ground-once rule + the residual-uncertainty sizing + the ultracode clarification.
-        self.assertIn("Ground ONCE", t)
-        self.assertIn("RESIDUAL UNCERTAINTY", t)
-        self.assertIn("Ultracode buys DEPTH, never REDUNDANCY", t)
+        # Ground-once rule + sizing to what is still uncertain.
+        self.assertIn("Ground once", t)
+        self.assertIn("what is still uncertain", t)
         # Per-item fan-out multiplication bound.
-        self.assertIn("O(findings × context)", t)
-        # The anti-patterns line must name the kill-and-discard waste + point at the module.
+        self.assertIn("findings × context", t)
+        # Harvesting a stopped run points at the module.
         self.assertIn("salvage-before-discarding-work.md", t)
 
 

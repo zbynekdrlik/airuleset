@@ -31,7 +31,6 @@ from _hook_state_cleanup import MODULE_HOOK_HOME, sweep_session_files  # noqa: E
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / "hooks" / "stop-check-prose-violations.sh"
-UQS = ROOT / "modules" / "core" / "user-questions-slovak.md"
 VOCAB = ROOT / "modules" / "core" / "statusline-vocabulary.md"
 # #859 batch 3: the deep U state-machine detail (incl. the #606 step-by-step
 # clause this class locks) moved to this companion.
@@ -218,12 +217,11 @@ class USummaryDoctrine(TestCase):
         # (it is one physical line in the companion).
         u_line = next(
             (ln for ln in text.splitlines()
-             if "KROK-ZA-KROKOM" in ln), "")
+             if 'When the owner asks "U N?"' in ln), "")
         self.assertTrue(u_line, "could not locate the U bullet line")
-        self.assertIn("#606", u_line,
-                      "the U bullet must carry the #606 clause")
-        self.assertIn("KROK-ZA-KROKOM", u_line,
-                      "the U bullet must state step-by-step delivery")
+        self.assertIn("one at a time", u_line)
+        self.assertIn("the next after the answer", u_line)
+        self.assertIn("The `--waiting` table is for you", u_line)
 
 
 if __name__ == "__main__":

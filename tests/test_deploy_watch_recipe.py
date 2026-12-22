@@ -176,7 +176,7 @@ class TestRecipeDocumentsDeployedStateSemantics(unittest.TestCase):
 
     def test_names_deployed_state_not_run_terminal(self):
         text = self._text()
-        self.assertIn("DEPLOYED-STATE, not run-terminal", text)
+        self.assertIn('the version is live, not "the run ended"', text)
 
     def test_carries_the_deploy_job_re_parameter(self):
         self.assertIn("DEPLOY_JOB_RE", self._text())
