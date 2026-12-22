@@ -556,7 +556,7 @@ def step_remote(path, name, host=None, run=None, dry_run=False, account=None, vi
     url = remote_url(path, host=host, run=run)
     if url:
         return _step("remote", "satisfied", "origin: " + url)
-    target = "%s/%s" % (GITHUB_OWNER, name)
+    target = _acct.declared_repo(account, name)
     if visibility not in _vis.CHOICES:
         return _step("remote", "skipped", _vis.ASK % target)
     if dry_run:

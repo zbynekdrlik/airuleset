@@ -111,6 +111,8 @@ class CommitIdentity(unittest.TestCase):
 class ReviewRound1(unittest.TestCase):
     def test_an_existing_repo_still_gets_origin(self):
         def gh(argv):
+            if "view" in argv:   # #1518: reused only with the visibility the owner chose
+                return subprocess.CompletedProcess(argv, 0, '{"visibility": "PRIVATE"}', "")
             return subprocess.CompletedProcess(argv, 1, "", "GraphQL: Name already exists on this account")
         run = Fake(gh)
         ob.step_remote("/home/mikrotik-nlm/devel/mikrotik", "mikrotik-nlm",

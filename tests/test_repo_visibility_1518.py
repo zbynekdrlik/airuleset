@@ -42,6 +42,21 @@ class NewRepository(unittest.TestCase):
                 self.assertIn("--" + choice, cmd)
                 self.assertNotIn(other, cmd)
 
+    def test_an_existing_repository_of_the_other_kind_is_never_used(self):
+        for answer in ((0, '{"visibility": "PUBLIC"}'), (1, "")):
+            def gh(argv, answer=answer):
+                rc, out = answer if "view" in argv else (1, "")
+                return subprocess.CompletedProcess(argv, rc, out, "Name already exists on this account")
+            run = Fake(gh)
+            st = ob.step_remote("/home/x/devel/x", "x", run=run, visibility="private", **ACCOUNT)
+            self.assertEqual(st["status"], "skipped", st)
+            self.assertIn("ask the owner", st["detail"])
+            self.assertFalse([s for s in run.ssh_text() if "remote add" in s])
+
+    def test_the_refusal_names_the_declared_repository(self):
+        st = ob.step_remote("/home/x/devel/mikrotik", "mikrotik", run=Fake(), **ACCOUNT)
+        self.assertIn("zbynekdrlik/mikrotik-nlm not created", st["detail"])
+
     def test_an_existing_remote_needs_no_choice(self):
         with TemporaryDirectory() as d:
             _repo(d)
@@ -72,14 +87,16 @@ class PaidMachines(unittest.TestCase):
 
     def test_a_private_project_on_githubs_machines_is_reported(self):
         for line in ("    runs-on: ubuntu-latest", "    runs-on: [windows-2022]",
-                     "        os: [ubuntu-latest, macos-15]", "    runs-on: 'macos-latest'"):
+                     "        os: [ubuntu-latest, macos-15]", "    runs-on: 'macos-latest'",
+                     "      - ubuntu-latest", '      - "windows-2022"  # x', "    runs-on: ubuntu-slim"):
             drift, _run = self._drift("jobs:\n  a:\n%s\n" % line)
             self.assertEqual(drift["kind"], "private-on-paid-runner", line)
             self.assertIn("ci.yml:3", drift["detail"])
 
     def test_own_runners_and_comments_are_fine_and_cost_no_question(self):
         drift, run = self._drift("jobs:\n  a:\n    runs-on: [self-hosted, dev2-ci]  # never ubuntu-latest\n"
-                                 "    # runs-on: ubuntu-latest\n")
+                                 "    # runs-on: ubuntu-latest\n    runs-on: [self-hosted, ubuntu-22.04]\n"
+                                 "    key: ubuntu-latest-cargo\n")
         self.assertIsNone(drift)
         self.assertEqual([c for c in run.calls if c[0] == "gh"], [])
 

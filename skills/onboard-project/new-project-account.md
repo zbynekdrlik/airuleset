@@ -22,7 +22,7 @@ Mirror the tuke commit in every place:
 
 #### 2. GitHub repo (controller, airuleset session only; a hook blocks it elsewhere)
 ```
-gh repo create zbynekdrlik/<acct> --public|--private --add-readme --description "..."
+gh repo create zbynekdrlik/<acct> --<public or private> --add-readme --description "..."
 gh api repos/zbynekdrlik/<acct>/git/refs -f ref=refs/heads/dev \
   -f sha=$(gh api repos/zbynekdrlik/<acct>/git/ref/heads/main --jq .object.sha)
 ```
