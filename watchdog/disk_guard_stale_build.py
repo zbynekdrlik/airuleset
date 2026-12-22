@@ -169,18 +169,53 @@ def _scratch_roots(roots):
     return [str(r) for r in own_scratch_roots()]
 
 
+_CARGO_FILES = {".rustc_info.json", "CACHEDIR.TAG", ".future-incompat-report.json", ".cargo-lock"}
+_CARGO_DIRS = {"doc", "package", "tmp", "cargo-timings", "nextest", "criterion"}
+
+
+def _only_cargo(target):
+    """Every entry of ``target`` is one Cargo or its known tools write: a review that
+    builds into its own folder keeps notes and checkouts beside the output."""
+    try:
+        for e in os.scandir(target):
+            if not e.is_dir(follow_symlinks=False):
+                if e.name not in _CARGO_FILES:
+                    return False
+            elif not (e.name in _CARGO_DIRS or e.name.startswith("flycheck") or _is_profile_dir(e.path)):
+                subs = _subdirs(e.path)                 # a target triple holds only profiles
+                if not subs or not all(_is_profile_dir(d) for d in subs):
+                    return False
+    except OSError:
+        return False
+    return True
+
+
+def _same_device(path, dev):
+    try:
+        return os.lstat(path).st_dev == dev
+    except OSError:
+        return False
+
+
 def _scratch_targets(roots):
-    """Cargo output under the own scratch roots, by Cargo's tag and rustc cache, not by name."""
+    """Cargo output under the own scratch roots, by Cargo's tag and rustc cache, not by
+    name. A mount inside a scratchpad is not entered."""
     found = []
     for root in roots:
+        try:
+            dev = os.lstat(root).st_dev
+        except OSError:
+            continue
         for dirpath, dirnames, files in os.walk(root):
             if ".rustc_info.json" in files and _has_cargo_tag(dirpath):
-                found.append(dirpath)
+                if _only_cargo(dirpath):
+                    found.append(dirpath)
                 dirnames[:] = []
             elif dirpath.count(os.sep) - root.count(os.sep) >= SCRATCH_MAX_DEPTH:
                 dirnames[:] = []
             else:
-                dirnames[:] = [d for d in dirnames if d not in _PRUNE and d != ".git"]
+                dirnames[:] = [d for d in dirnames if d not in _PRUNE and d != ".git"
+                               and _same_device(os.path.join(dirpath, d), dev)]
     return found
 
 

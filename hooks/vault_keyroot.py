@@ -1083,6 +1083,26 @@ def text_is_clean(text):
                    for seg, term in effective_terms(segs))
 
 
+HASH_PLAIN_RE = re.compile(r"-r|[A-Za-z0-9_][\w.+/-]*")
+LOOP_HEADS = {"for", "while", "until", "do", "select"}
+
+
+def _expanded(seg):
+    """`seg` without its single-quoted parts, which the shell does not expand."""
+    out, quote, i = [], "", 0
+    while i < len(seg):
+        c = seg[i]
+        if c == "\\" and quote != "'":
+            i += 2
+            continue
+        if c in "'\"" and quote in ("", c):
+            quote = "" if quote else c
+        elif quote != "'":
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
 READ_BACK_RE = re.compile(r"\$(?:\{[#!]?)?(?:_|BASH_COMMAND)(?![A-Za-z0-9_])")
 
 
@@ -1101,8 +1121,10 @@ def redefined_heads(segments):
         rest = words[next((i for i, w in enumerate(words) if not ASSIGN_RE.match(w)), len(words)):]
         rest = rest[1:] if rest[:1] in (["builtin"], ["command"]) else rest
         name = rest[0].strip("'\"\\") if rest else ""
-        if (name == "enable" or READ_BACK_RE.search(seg)
-                or name == "hash" and any(w.startswith("-") and "p" in w for w in rest[1:])):
+        if name == "enable" or name == "hash" and not all(HASH_PLAIN_RE.fullmatch(w) for w in rest[1:]):
+            out.add("*")
+        before = segments if any(s.split()[:1] and s.split()[0] in LOOP_HEADS for s, _t in segments) else segments[:k]
+        if READ_BACK_RE.search(_expanded(seg)) and any(key_ref(s) for s, _t in before):
             out.add("*")
         nxt = segments[k + 1] if k + 1 < len(segments) else ("x", "")
         if (term == "(" and len(words) == 1 and not nxt[0].strip()

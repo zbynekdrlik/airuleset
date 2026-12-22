@@ -506,6 +506,8 @@ try:
                 # #877 -- Shared-benefit: unconditional (no trivial
                 # exemption -- the incident WAS a trivial ticket).
                 sb_ok, sb_reason = dg.classify_shared_benefit(body)
+                if not re.search(r"(?im)^\W*(?:triage|architekt[uú]ra|shared-benefit)\W*:", body):
+                    continue
                 if not (arch_ok and triage_ok and sb_ok):
                     parts = [r for ok2, r in
                              ((arch_ok, arch_reason), (triage_ok, triage_reason),

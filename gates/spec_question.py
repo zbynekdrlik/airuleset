@@ -138,8 +138,9 @@ def _read_comments(number, slug, cwd, runner, timeout):
 
 def acceptance_check(msg, cwd, block=None, sid="", runner=None, log_path=None,
                      hook_start=None, capped=False):
-    """(rc, message). rc 2 only when ENFORCE, a named ticket's trace is bad
-    and none is ok (a related older ticket may be named beside it). `msg` is the whole final message (a client draft may sit above the
+    """(rc, message). rc 2 only when ENFORCE and a named ticket's trace is
+    bad; a good ticket, or one nobody could read, excuses a missing or stale
+    trace beside it (a related older ticket), never a FAIL row. `msg` is the whole final message (a client draft may sit above the
     question head); ticket numbers come from the ❓ `block` first. `hook_start`
     (epoch s) caps the reads at what the hook has left; `capped` = the hook's
     shared retry cap is reached: log the skip, read nothing."""
@@ -160,7 +161,7 @@ def acceptance_check(msg, cwd, block=None, sid="", runner=None, log_path=None,
     if not refs:
         _log(log_path, "%s #- verdict=no-ticket mode=%s" % (stamp, mode))
         return 0, ""
-    bad, good = [], False
+    bad, failed, excused = [], False, False
     budget = _BUDGET_S
     if hook_start is not None:
         budget = min(budget, hook_start + _HOOK_TIMEOUT_S - _HOOK_TAIL_S - time.time())
@@ -182,10 +183,11 @@ def acceptance_check(msg, cwd, block=None, sid="", runner=None, log_path=None,
         _log(log_path, "%s #%d verdict=%s mode=%s comment=%s %s%s"
              % (stamp, n, verdict, mode, cid or "-", detail,
                 "" if hook_start is None else " t=+%.2fs" % (time.time() - hook_start)))
-        good = good or verdict == "ok"
+        failed = failed or verdict == "fail-row"
+        excused = excused or verdict in ("ok", "unreadable")
         if verdict in _BAD:
             bad.append("#%d: %s" % (n, detail))
-    if good or not bad:
+    if not bad or (excused and not failed):
         return 0, ""
     text = ("Spec-trace (#1250, %s): a client acceptance question waits for a "
             "current passing Spec-trace in the ticket's newest READY-FOR-REVIEW -- "

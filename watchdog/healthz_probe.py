@@ -257,7 +257,6 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
                 continue
             st = state.setdefault("healthz_probes", {}).setdefault(name, _fresh())
             if probe.get("box") in down:         # that machine's own probe reports it
-                st["unread"] = 0
                 continue
             st["unread"] = st.get("unread", 0) + 1
             st["down_since"] = st["down_since"] or now

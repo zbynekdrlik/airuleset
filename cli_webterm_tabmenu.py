@@ -128,7 +128,8 @@ function sortedHidden() {
     || name[a].localeCompare(name[b], 'sk', { numeric: true, sensitivity: 'base' }));
 }
 function noteTabUse(id) {                    // from activate(): the tab was opened
-  tabRecent = [id].concat(tabRecent.filter((other) => other !== id)).slice(0, 200);
+  const known = [].concat(tabStore('wtTabRecent') || tabRecent);    // another window may have written
+  tabRecent = [id].concat(known.filter((other) => other !== id)).slice(0, 200);
   tabStore('wtTabRecent', tabRecent);
 }
 function syncTabMenu() {

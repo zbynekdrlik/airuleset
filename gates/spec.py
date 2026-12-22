@@ -643,7 +643,7 @@ def _judge(parsed):
     return "ok", ""
 
 
-TRACE_RULE_SINCE = 1796943600          # 11.12.2026: handover-compose.md asks for a trace
+TRACE_RULE_SINCE = 1797030000          # 12.12.2026: handover-compose.md asks for a trace
 
 
 def trace_verdict(comments):
