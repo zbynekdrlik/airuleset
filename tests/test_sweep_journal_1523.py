@@ -112,10 +112,10 @@ class ModelChoice(unittest.TestCase):
         """`model-restore error: TypeError(PosixPath + str)` on 20 accounts since #1454."""
         with tempfile.TemporaryDirectory() as d:
             t = Path(d) / "s.jsonl"
-            t.write_text('{"type": "assistant", "message": {"model": "claude-opus-5-6", "content": []}}\n')
-            Path(str(t) + model_fallback.CHOICE_SUFFIX).write_text("claude-opus-5-5\n")
+            t.write_text('{"type": "assistant", "message": {"model": "claude-opus-4-8", "content": []}}\n')
+            Path(str(t) + model_fallback.FALLBACK_SUFFIX).write_text('{"to": "claude-opus-4-8"}')
             self.assertEqual(model_fallback.tail_state(t), model_fallback.tail_state(str(t)))
-            self.assertEqual(model_fallback.tail_state(t)["chosen"], "claude-opus-5-5")
+            self.assertEqual(model_fallback.tail_state(t)["marker"], {"to": "claude-opus-4-8"})
 
 
 if __name__ == "__main__":

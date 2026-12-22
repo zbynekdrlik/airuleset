@@ -3465,7 +3465,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (53) CHECKOUT FRESHNESS (#1176) — `checkout_freshness_enabled`, not on a paused box: every managed
           checkout fetched + fast-forwarded (a stale clean detached/merged one reattached) when provably safe
           each ~15 min; the rest in `status` + a `checkout-lag` notice to the stream's own pane. `checkout_freshness.py` SSOT.
-      (54) REMOVED (#1527): Claude Code asks before it switches the model (`switchModelsOnFlag`, cli_config).
+      (54) REMOVED (#1527): Claude Code no longer switches the model by itself (cli_config).
       (56) CLOSE-RELEASED (#1435) — `close_released_enabled`, not on a paused box: hourly per checkout with fresh footer facts, ONE detached `close-released --apply` (no /goal loop needed). `close_released_job.py` SSOT.
       (55) W/I RE-TRIAGE (#1404) — `triage_notice_enabled`, not on a paused box: a project pane gets one `w-triage` notice a day (per 3 days, and only unarmed, where `partition-audit` is on) naming its rotting W / hidden-U I tickets. `triage_notice.py` SSOT.
       (57) AUTO-SHRINK (#1434) — `auto_shrink_enabled`, not on a paused box: an idle session (every gate fail-closed, one line per candidate) whose transcript is >= the session-shrink floor is reported, and on the accounts in `RESTART_ACCOUNTS` respawned into `cli_session_restart.py` (wait, shrink, resume its own id). `auto_shrink.py` SSOT.

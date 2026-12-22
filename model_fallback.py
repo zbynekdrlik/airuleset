@@ -8,9 +8,11 @@ and then continue the session on `claude-opus-4-8` for two days. The footer
 showed only the model FAMILY (`opus`), and nothing compared the session's
 current model with `MANAGED_MODEL`, so the switch was invisible.
 
-Since #1527 the setting `switchModelsOnFlag: false` makes Claude Code ask first.
-This module is the ONE shared reader of the statusline model token
-(`statusbar.model_segment`) and of the PreToolUse gate `gates.modelfallback`.
+Since 30.9. `CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1` (cli_config) turns that switch
+off, and none was seen since; this reader is the net below it. Only a switch Claude
+Code made itself counts (#1527): any other model was somebody's choice. It serves the
+statusline model token (`statusbar.model_segment`) and the PreToolUse gate
+`gates.modelfallback`.
 
 Shape of the evidence (verified on live transcripts, 2026-09-30):
   * the marker is a CONTENT BLOCK of an ASSISTANT entry, and that entry's
@@ -92,40 +94,28 @@ def same_model(a, b):
     return bool(na) and na == nb
 
 
-def matches_choice(model, chosen):
-    """#1454: True when `model` is what a typed `/model <chosen>` picked: the
-    same model, or (a bare family alias like `sonnet`) a model of that family."""
-    if not chosen or not model:
-        return False
-    if same_model(model, chosen):
-        return True
-    fam = short_name(chosen)
-    return fam in FAMILIES and short_name(model).startswith(fam)
+FALLBACK_SUFFIX = ".airuleset-model-fallback"      # beside the transcript
 
 
-CHOICE_SUFFIX = ".airuleset-model-choice"   # #1454: beside the main transcript
-
-
-def _recorded_choice(path, chosen):
-    """Persist the owner's `/model` choice beside the transcript when the tail
-    shows one, else read the recorded one, so it outlives the bounded tail.
-    Every I/O error is silent: the guard then works from the tail alone."""
-    side = os.fspath(path) + CHOICE_SUFFIX     # the watchdog hands over a Path
+def _recorded_marker(path, last, marker, chosen):
+    """The fallback in force for `last`, also when its marker is no longer in the tail
+    (one long row can push it out): it is kept in a file beside the transcript until a
+    reply on another model or a `/model` ends it. Without that file the tail alone counts."""
+    side = os.fspath(path) + FALLBACK_SUFFIX
     try:
-        if chosen:
-            try:
-                with open(side, encoding="utf-8") as fh:
-                    if fh.read().strip() == chosen:
-                        return chosen
-            except OSError:
-                pass
-            with open(side, "w", encoding="utf-8") as fh:
-                fh.write(chosen + "\n")
-            return chosen
-        with open(side, encoding="utf-8") as fh:
-            return fh.read().strip()[:80] or None
-    except OSError:
-        return chosen
+        if marker is None and not chosen and os.path.exists(side):
+            with open(side, encoding="utf-8") as fh:
+                marker = json.load(fh)
+        if marker is not None and same_model(last["model"], marker.get("to")):
+            if not os.path.exists(side):
+                with open(side, "w", encoding="utf-8") as fh:
+                    json.dump(marker, fh)
+            return marker
+        if os.path.exists(side):
+            os.unlink(side)
+        return None
+    except (OSError, ValueError, AttributeError):   # airuleset:script-ok no file: the tail alone counts
+        return marker if isinstance(marker, dict) else None
 
 
 def _read_tail(path, max_bytes):
@@ -153,9 +143,9 @@ _MODEL_SET_RE = re.compile(r"<local-command-stdout>\s*Set model to `([^`]{1,80})
 
 
 def _model_cmd_args(content):
-    """The args of a typed `/model <args>` local command, or None. The `/model`
-    MENU writes empty args and then `Set model to `<Name>`` as the command's
-    stdout (#1454, tuke 8.12.): that name is returned too."""
+    """The model a local command `/model` picked, or None: the name Claude Code confirms
+    (`Set model to `<Name>``, also from the menu, #1454), or typed args that name a model.
+    A typo or `/model status` picks nothing."""
     if isinstance(content, list):
         content = " ".join(b.get("text", "") for b in content
                            if isinstance(b, dict) and isinstance(b.get("text"), str))
@@ -167,7 +157,7 @@ def _model_cmd_args(content):
     if "/model" not in content:
         return None
     hit = _MODEL_CMD_RE.search(content)
-    return hit.group(1).strip() if hit else None
+    return hit.group(1).strip() if hit and short_name(hit.group(1)) else None
 
 
 def tail_state(path, max_bytes=TAIL_BYTES, sidechain=False):
@@ -213,7 +203,7 @@ def tail_state(path, max_bytes=TAIL_BYTES, sidechain=False):
         if not isinstance(model, str) or not model or model == SYNTHETIC_MODEL:
             continue
         if model_cmd is not None:
-            chosen, marker = model_cmd, None   # #1454: the owner chose; older markers are moot
+            chosen, marker = model_cmd, None   # the owner chose; older markers are moot
         fb = _fallback_block(msg.get("content"))
         if fb is not None:
             marker = dict(fb, uuid=e.get("uuid"), timestamp=e.get("timestamp"))
@@ -224,97 +214,36 @@ def tail_state(path, max_bytes=TAIL_BYTES, sidechain=False):
         model_cmd = None
     if last is None:
         return None
-    last["marker"] = marker
+    last["marker"] = _recorded_marker(path, last, marker, chosen)
     last["model_cmd"] = model_cmd
-    last["chosen"] = chosen if sidechain else _recorded_choice(path, chosen)
     return last
 
 
 def transcript_model(path, max_bytes=TAIL_BYTES):
-    """The model the transcript tail says the MAIN session runs on, or None (no
-    path, unreadable, no main reply): a `/model` typed after the last reply
-    wins, then the fallback marker's target, then the last reply's model."""
+    """(the model the transcript says the MAIN session runs on or None, whether Claude
+    Code switched to it): a `/model` after the last reply wins, then the fallback
+    marker's target, then the last reply's model."""
     if not path or not isinstance(path, str):
-        return None
+        return None, False
     try:
         st = tail_state(path, max_bytes)
     except OSError:
-        return None
+        return None, False
     if not st:
-        return None
-    return st.get("model_cmd") or (st.get("fallback") or {}).get("to") or st.get("model")
+        return None, False
+    return (st["model_cmd"] or (st["fallback"] or {}).get("to") or st["model"],
+            bool(st["marker"]) and not st["model_cmd"])
 
 
-def on_lineup(model, managed, payload=None):
-    """True when `model` is `managed`, the main model the session's project
-    declares (#1246, `model_lineup.main_models`), or an owner-selectable main
-    (#1314, #1504) that Claude Code itself did not switch to: with a fallback
-    marker in force it is off-lineup, as in `verdict`. The project comes from
-    the statusline payload's `transcript_path` dir, else its cwd
-    (`workspace.current_dir` / `cwd`)."""
-    if same_model(model, managed):
-        return True
-    import model_lineup
-    p = payload if isinstance(payload, dict) else {}
-    tpath = p.get("transcript_path")
-    if isinstance(tpath, str) and tpath:
-        target = model_lineup.main_models_for_transcript(tpath)[0]
-    else:
-        ws = p.get("workspace")
-        cwd = (ws.get("current_dir") if isinstance(ws, dict) else None) or p.get("cwd")
-        key = model_lineup.dir_key(cwd) if isinstance(cwd, str) else None
-        target = model_lineup.main_models(model_lineup.project_of_key(key))[0]
-    if same_model(model, target):
-        return True
-    if not _owner_selectable(model):
-        return False
-    try:
-        st = tail_state(tpath) if isinstance(tpath, str) and tpath else None
-    except OSError:
-        st = None                  # no transcript to prove a fallback with
-    return not (st or {}).get("marker")
-
-
-def _owner_selectable(model):
-    """True for a main the owner may pick with `/model` (#1314, #1504)."""
-    import model_lineup
-    return any(same_model(model, m) for m in model_lineup.OWNER_SELECTABLE_MAIN_MODELS)
-
-
-def verdict(state, managed, allowed=()):
-    """None when the session runs the managed model (or the comparison cannot
-    be made), else a dict `{kind, model, short, managed, managed_short}` where
-    `kind` is `marker` (the last entry IS the fallback marker) or `model` (the
-    last entry's model is not the managed one).
-
-    `allowed` (#1246) names further models that count as on-lineup, e.g. a
-    project's own main (`model_lineup.main_models`); `managed` stays the model
-    the verdict names. While a fallback marker is in
-    force, an owner-selectable main does not count (#1504): the owner did not
-    pick it, Claude Code did.
-
-    Any `/model` typed after the last assistant entry gives None: the owner
-    decided, and the next reply will carry it (#1527)."""
-    if not isinstance(state, dict) or not managed:
+def verdict(state, managed):
+    """None, or the fallback Claude Code made and nobody undid: `{kind, model, short,
+    managed, managed_short}`; `kind` is `marker` (the last entry IS the marker) or
+    `model` (work went on after it). A `/model` after the last reply ends it."""
+    if not isinstance(state, dict) or not state.get("marker") or state.get("model_cmd"):
         return None
     if not (short_name(managed) or norm_model_id(managed)):
         return None
-    ok = (managed,) + tuple(m for m in (allowed or ()) if m)
-    if state.get("model_cmd"):
-        return None
     model = state.get("model") or ""
-    if state.get("marker") is not None:
-        ok = tuple(m for m in ok if not _owner_selectable(m))
-    if state.get("fallback"):
-        kind = "marker"
-    elif not any(same_model(model, m) for m in ok):
-        if state.get("marker") is None and matches_choice(model, state.get("chosen")):
-            return None    # #1454: the owner picked this model with /model
-        kind = "model"
-    else:
-        return None
-    # `proven`: a Claude Code fallback marker is in the tail -- the switch is
-    # Claude Code's own, not a session that simply runs another model.
-    return {"kind": kind, "model": model, "short": short_name(model) or model,
-            "managed": managed, "managed_short": short_name(managed) or managed,
-            "proven": state.get("marker") is not None}
+    return {"kind": "marker" if state.get("fallback") else "model",
+            "model": model, "short": short_name(model) or model,
+            "managed": managed, "managed_short": short_name(managed) or managed}

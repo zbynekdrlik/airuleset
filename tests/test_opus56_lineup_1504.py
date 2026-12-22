@@ -95,12 +95,6 @@ class RunningSessionOnOpus55(unittest.TestCase):
     def test_a_main_on_an_older_model_is_a_choice(self):             # #1527
         self.assertIsNone(self._decide("claude-opus-4-8")[0])
 
-    def test_opus_5_5_is_on_lineup(self):
-        managed, allowed = model_lineup.main_models(None)
-        self.assertEqual(managed, OPUS56 + "[1m]")
-        state = {"model": "claude-opus-5-5", "fallback": False, "marker": None}
-        self.assertIsNone(mf.verdict(state, managed, allowed=allowed))
-
 
 class FallbackOntoOpus55(unittest.TestCase):
     """Opus 5.5 is allowed when the OWNER runs it, never when Claude Code itself
@@ -117,8 +111,7 @@ class FallbackOntoOpus55(unittest.TestCase):
         return self.g.decide(json.dumps({"tool_name": "Bash", "transcript_path": p}), env={})[1]
 
     def _verdict(self, entries):
-        managed, allowed = model_lineup.main_models(None)
-        return mf.verdict(mf.tail_state(_write(self, entries)), managed, allowed=allowed)
+        return mf.verdict(mf.tail_state(_write(self, entries)), model_lineup.main_models(None)[0])
 
     def test_work_after_a_fallback_onto_5_5_is_blocked(self):
         self.assertEqual(self._kind(self.fell), "block")
@@ -126,7 +119,7 @@ class FallbackOntoOpus55(unittest.TestCase):
     def test_a_switch_to_it_by_claude_code_is_a_proven_fallback(self):
         v = self._verdict(self.fell)
         self.assertIsNotNone(v)
-        self.assertEqual((v["kind"], v["managed"], v["proven"]), ("model", OPUS56 + "[1m]", True))
+        self.assertEqual((v["kind"], v["managed"]), ("model", OPUS56 + "[1m]"))
 
     def test_a_typed_model_command_makes_5_5_the_owners_choice(self):
         typed = self.fell + [_model_cmd("claude-opus-5-5")]

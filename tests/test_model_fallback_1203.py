@@ -124,7 +124,7 @@ class TailState(unittest.TestCase):
         self.assertIsNone(mf.verdict(st, MANAGED))
 
     def test_model_command_before_a_fallback_reply_does_not_count(self):
-        p = _write(self, [_model_cmd(MANAGED), _assistant("claude-opus-4-8")])
+        p = _write(self, [_model_cmd(MANAGED), _marker(), _assistant("claude-opus-4-8")])
         st = mf.tail_state(p)
         self.assertIsNone(st["model_cmd"])
         self.assertIsNotNone(mf.verdict(st, MANAGED))
@@ -138,10 +138,10 @@ class TailState(unittest.TestCase):
         prefix = json.dumps(_marker()) + "\n" + (("x" * 400) + "\n") * 2000
         # (the late reply stays on the fallback model, so the marker is in force)
         p = _write(self, [_assistant("claude-opus-4-8", uuid="late")], prefix=prefix)
-        self.assertIsNotNone(mf.tail_state(p, max_bytes=10 ** 7)["marker"])
         st = mf.tail_state(p, max_bytes=64 * 1024)
         self.assertEqual(st["uuid"], "late")
         self.assertIsNone(st["marker"])
+        self.assertIsNotNone(mf.tail_state(p, max_bytes=10 ** 7)["marker"])
 
     def test_no_assistant_entry_is_none(self):
         p = _write(self, [_user("hi")])
@@ -153,7 +153,7 @@ class TailState(unittest.TestCase):
             mf.tail_state("/nonexistent/sess.jsonl")
 
     def test_unresolvable_managed_never_blocks(self):
-        p = _write(self, [_assistant("claude-opus-4-8")])
+        p = _write(self, [_marker()])
         self.assertIsNone(mf.verdict(mf.tail_state(p), ""))
 
 
@@ -196,7 +196,7 @@ class StatuslineTranscriptWins(unittest.TestCase):
         seg = statusbar.model_segment(
             {"model": {"id": "claude-opus-4-8"}, "transcript_path": "/nope/x.jsonl"},
             managed_model=MANAGED)
-        self.assertEqual(seg, "\033[38;5;196mopus4.8 FALLBACK\033[0m")
+        self.assertEqual(seg, "\033[38;5;40mopus4.8\033[0m")       # nothing proves a switch
 
     def test_a_reader_crash_keeps_the_footer(self):
         with unittest.mock.patch.object(mf, "tail_state", side_effect=RecursionError):
@@ -270,12 +270,6 @@ class GateDecide(unittest.TestCase):
                 self.assertEqual(self.g.decide(self._payload(q), env=env), (None, None, ""), model)
         p = _write(self, [_marker()])
         self.assertEqual(self.g.decide(self._payload(p), env={"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"})[1], "block")
-
-    def test_claude_code_is_told_to_ask_before_it_switches(self):
-        """#1203, the owner: it must not switch the model by itself. An owner's own value stays (#1492)."""
-        import cli_config
-        self.assertIs(cli_config.apply_managed_settings_defaults({})["switchModelsOnFlag"], False)
-        self.assertIs(cli_config.apply_managed_settings_defaults({"switchModelsOnFlag": True})["switchModelsOnFlag"], True)
 
     def test_log_is_capped(self):
         home = tempfile.mkdtemp(prefix="mf1203-home-")

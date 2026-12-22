@@ -5,9 +5,8 @@ off the managed model (#1203). Entry for hooks/block-model-fallback.sh
 The incident: an Opus 5.5 safeguard stop switched an iemmixer session onto
 `claude-opus-4-8`, and it kept working for two days (78 commits, 4 PRs) with
 nobody noticing. The owner's ruling: work must NOT continue on a fallback
-model. Since #1527 Claude Code asks before it switches (`switchModelsOnFlag:
-false`); this gate stays for an older Claude Code and for a switch taken in that
-question. When the transcript tail (`model_fallback.tail_state`, a bounded read)
+model. `CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1` (cli_config) turns the switch off;
+this gate stays for a session without it. When the transcript tail (`model_fallback.tail_state`, a bounded read)
 holds Claude Code's own fallback marker, every tool call is blocked with a Slovak
 + English reason naming both models. Any typed `/model` clears it: the owner chose.
 
@@ -113,11 +112,11 @@ def _decide_subagent(obj, env):
         return None, "read-error", "%s %r" % (path, exc)
     try:
         import model_lineup
-        managed, allowed = model_lineup.main_models_for_transcript(obj.get("transcript_path"))
+        managed = model_lineup.main_models_for_transcript(obj.get("transcript_path"))[0]
     except Exception as exc:  # noqa: BLE001 -- an unresolvable lineup fails open
         return None, "lineup-error", repr(exc)
-    v = model_fallback.verdict(st, managed, allowed=allowed)
-    if v is None or not v["proven"]:
+    v = model_fallback.verdict(st, managed)
+    if v is None:
         return None, None, ""
     if (env.get("AIRULESET_MODEL_GUARD") or "").strip().lower() == "off":
         return None, "bypass", "%s %s" % (path, v["model"])
@@ -149,11 +148,11 @@ def decide(payload_text, env=None):
         import model_lineup
         # #1246: a project with a declared main model (pz-server) runs it or
         # MANAGED_MODEL; the verdict names the project's model
-        managed, allowed = model_lineup.main_models_for_transcript(tpath)
+        managed = model_lineup.main_models_for_transcript(tpath)[0]
     except Exception as exc:  # noqa: BLE001 -- an unresolvable lineup fails open
         return None, "lineup-error", repr(exc)
-    v = model_fallback.verdict(st, managed, allowed=allowed)
-    if v is None or not v["proven"]:
+    v = model_fallback.verdict(st, managed)
+    if v is None:
         return None, None, ""                      # somebody chose this model (#1527)
     if (env.get("AIRULESET_MODEL_GUARD") or "").strip().lower() == "off":
         return None, "bypass", "%s %s" % (tpath, v["model"])

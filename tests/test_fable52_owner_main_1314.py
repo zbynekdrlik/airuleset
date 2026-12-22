@@ -12,7 +12,6 @@ import subprocess
 from unittest import TestCase
 
 import airuleset
-import model_fallback
 import model_lineup
 from _hook_state_cleanup import MODULE_HOOK_HOME  # noqa: E402  (#1046 hermetic HOME)
 
@@ -39,18 +38,6 @@ class TestMainModels(TestCase):
     def test_target_stays_managed(self):
         self.assertEqual(model_lineup.main_models(None)[0], model_lineup.MANAGED_MODEL)
         self.assertEqual(model_lineup.main_models("pz-server")[0], "claude-opus-4-6")
-
-    def test_gate_verdict_allows_fable52_main(self):
-        managed, allowed = model_lineup.main_models_for_transcript(TRANSCRIPT)
-        for served in (FABLE52, FABLE52 + "[1m]"):
-            st = {"model": served, "fallback": False}
-            self.assertIsNone(model_fallback.verdict(st, managed, allowed=allowed), served)
-
-    def test_gate_still_blocks_other_fable_and_fallback(self):
-        managed, allowed = model_lineup.main_models_for_transcript(TRANSCRIPT)
-        for served in ("claude-fable-5-1", "claude-opus-4-8"):
-            v = model_fallback.verdict({"model": served, "fallback": False}, managed, allowed=allowed)
-            self.assertIsNotNone(v, served)
 
     def test_not_a_fleet_dispatch_tier(self):
         self.assertNotIn(FABLE52, airuleset.MODEL_TIERS.values())

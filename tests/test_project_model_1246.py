@@ -24,7 +24,6 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "tests"))
 
 import airuleset  # noqa: E402
-import model_fallback as mf  # noqa: E402
 import model_lineup  # noqa: E402
 import statusbar  # noqa: E402
 from _hook_state_cleanup import hermetic_hook_env  # noqa: E402
@@ -102,25 +101,6 @@ class Resolver(unittest.TestCase):
             self.assertEqual(model_lineup.main_models_for_transcript(v), (MANAGED, (MANAGED,) + OWN))
 
 
-class Verdict(unittest.TestCase):
-    def _v(self, entries, key=PZ_KEY):
-        p = _transcript(self, key, entries)
-        target, allowed = model_lineup.main_models_for_transcript(p)
-        return mf.verdict(mf.tail_state(p), target, allowed=allowed)
-
-    def test_pz_server_on_its_model_is_on_lineup(self):
-        self.assertIsNone(self._v([_assistant("claude-opus-5-5"), _model_cmd(PZ), _assistant(PZ)]))
-
-    def test_pz_server_may_switch_back_to_the_managed_model(self):
-        self.assertIsNone(self._v([_assistant(PZ), _assistant("claude-opus-5-5")]))
-        self.assertIsNone(self._v([_assistant(PZ), _model_cmd(MANAGED)]))
-
-    def test_a_third_model_in_pz_server_is_off_lineup_and_restores_to_its_model(self):
-        v = self._v([_assistant("claude-sonnet-5-5")])
-        self.assertEqual((v["kind"], v["managed"]), ("model", PZ))
-        self.assertEqual(v["managed_short"], "opus4.6")
-
-
 class GateDecide(unittest.TestCase):
     def setUp(self):
         from gates import modelfallback
@@ -174,11 +154,10 @@ class Footer(unittest.TestCase):
             self.assertEqual(statusbar.model_segment(payload, managed_model=MANAGED),
                              self.GREEN, payload)
 
-    def test_another_project_on_opus_4_6_stays_red(self):
-        p = _transcript(self, "-home-newlevel-devel-restreamer", [_assistant(PZ)])
-        seg = statusbar.model_segment({"model": {"id": PZ}, "transcript_path": p},
-                                      managed_model=MANAGED)
-        self.assertEqual(seg, "\033[38;5;196mopus4.6 FALLBACK\033[0m")
+    def test_a_switch_claude_code_made_is_red(self):
+        p = _transcript(self, PZ_KEY, [_marker(PZ, "claude-opus-4-8"), _assistant("claude-opus-4-8")])
+        seg = statusbar.model_segment({"model": {"id": PZ}, "transcript_path": p})
+        self.assertEqual(seg, "\033[38;5;196mopus4.8 FALLBACK\033[0m")
 
 
 class Launcher(unittest.TestCase):

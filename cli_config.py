@@ -315,9 +315,6 @@ def apply_managed_settings_defaults(settings: dict) -> dict:
       default treatment as effortLevel/disableAgentView/tui; the user can
       still switch per session with `/model`.
 
-    - `switchModelsOnFlag = false` only when absent (#1527): when a safety check
-      flags a request, Claude Code asks instead of going on with an older model.
-
     - `promptSuggestionEnabled = False` turns OFF Claude Code's predicted-next-
       prompt suggestion in the input box (#189). CC renders that suggestion as
       DIM (SGR 246) text after the `❯` glyph; `tmux capture-pane -p` strips
@@ -371,7 +368,6 @@ def apply_managed_settings_defaults(settings: dict) -> dict:
     result = dict(settings)
     # #1492: a default only when absent; the owner's `/effort` choice is never reset.
     result.setdefault("effortLevel", airuleset.MANAGED_EFFORT_LEVEL)
-    result.setdefault("switchModelsOnFlag", False)
     result["disableAgentView"] = True
     # #439: stop every session attempting an RC connection at startup -- see
     # this function's own docstring bullet above for the full citation.
