@@ -236,11 +236,7 @@ def apply_managed_settings_defaults(settings: dict) -> dict:
     """Ensure airuleset's managed settings defaults are present (non-hook keys).
 
     - `effortLevel = high` ONLY WHEN ABSENT (#1492, owner 16.12.2026: never
-      overwrite the owner's `/effort` choice; was unconditional) (owner directive 2026-08-30, reverses the launch-flag
-      half of #445) — managed sessions no longer launch with ultracode and the
-      effort baseline drops `xhigh` → `high`; the launch script no longer bakes
-      `--settings '{"ultracode":true}'` into any mode (user raises per session with
-      `/effort`). Only the launch flags reversed — the doctrine/tiering are unchanged.
+      overwrite the owner's `/effort` choice).
     - `disableAgentView = true` HARD-disables Claude Code's `claude agents` / fleet /
       `claude --bg` background daemon (the on-demand supervisor that spawns DETACHED
       background sessions which SURVIVE `/exit` and keep running/pinging untracked).
@@ -319,6 +315,9 @@ def apply_managed_settings_defaults(settings: dict) -> dict:
       default treatment as effortLevel/disableAgentView/tui; the user can
       still switch per session with `/model`.
 
+    - `switchModelsOnFlag = false` only when absent (#1527): when a safety check
+      flags a request, Claude Code asks instead of going on with an older model.
+
     - `promptSuggestionEnabled = False` turns OFF Claude Code's predicted-next-
       prompt suggestion in the input box (#189). CC renders that suggestion as
       DIM (SGR 246) text after the `❯` glyph; `tmux capture-pane -p` strips
@@ -372,6 +371,7 @@ def apply_managed_settings_defaults(settings: dict) -> dict:
     result = dict(settings)
     # #1492: a default only when absent; the owner's `/effort` choice is never reset.
     result.setdefault("effortLevel", airuleset.MANAGED_EFFORT_LEVEL)
+    result.setdefault("switchModelsOnFlag", False)
     result["disableAgentView"] = True
     # #439: stop every session attempting an RC connection at startup -- see
     # this function's own docstring bullet above for the full citation.

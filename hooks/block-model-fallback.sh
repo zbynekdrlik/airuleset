@@ -4,13 +4,9 @@ set -euo pipefail
 # Hook: PreToolUse (every tool, matcher "*") -- THIN ADAPTER (#1203).
 #
 # Blocks every tool call of a MAIN session whose transcript tail shows a Claude
-# Code model fallback (the last assistant entry is a `fallback` marker, or its
-# model is not the managed MANAGED_MODEL). All logic lives in
-# gates/modelfallback.py: subagents (payload `agent_id`) and the #1060
-# implementer window are exempt, the transcript read is bounded, and every
-# read error FAILS OPEN (logged to ~/.claude/model-fallback-gate.log). The
-# watchdog recovery kind `model-restore` types `/model <managed>` into the idle
-# pane. Deliberate off-lineup headless runs: `AIRULESET_MODEL_GUARD=off`.
+# Code model fallback (its own `fallback` marker) with no `/model` after it. All
+# logic lives in gates/modelfallback.py: the transcript read is bounded, and every
+# read error FAILS OPEN (logged to ~/.claude/model-fallback-gate.log).
 #
 # Exit 2 = block; the module writes its reason to STDERR (emit_block_stderr) and
 # the `1>&2` below routes any stray stdout there too. A python MALFUNCTION fails

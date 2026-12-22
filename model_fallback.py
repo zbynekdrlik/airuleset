@@ -8,10 +8,9 @@ and then continue the session on `claude-opus-4-8` for two days. The footer
 showed only the model FAMILY (`opus`), and nothing compared the session's
 current model with `MANAGED_MODEL`, so the switch was invisible.
 
-This module is the ONE shared reader three consumers use:
-  * the statusline model token (`statusbar.model_segment`),
-  * the PreToolUse gate `gates.modelfallback` (hooks/block-model-fallback.sh),
-  * the watchdog recovery kind `model-restore` (`watchdog/model_restore.py`).
+Since #1527 the setting `switchModelsOnFlag: false` makes Claude Code ask first.
+This module is the ONE shared reader of the statusline model token
+(`statusbar.model_segment`) and of the PreToolUse gate `gates.modelfallback`.
 
 Shape of the evidence (verified on live transcripts, 2026-09-30):
   * the marker is a CONTENT BLOCK of an ASSISTANT entry, and that entry's
@@ -33,11 +32,8 @@ import os
 import re
 
 TAIL_BYTES = 256 * 1024
-DEEP_BYTES = 64 * 1024 * 1024      # find_marker: the watchdog's once-per-episode scan
-_CHUNK = 1024 * 1024
 FAMILIES = ("opus", "sonnet", "haiku", "fable")
 SYNTHETIC_MODEL = "<synthetic>"
-_MARKER_NEEDLE = b'"fallback"'    # a cheap pre-filter; the JSON parse decides
 
 _SUFFIX_RE = re.compile(r"\[[^\]]*\]$")
 # The ONE provider-prefix / served-date pair: airuleset.py's audit predicates
@@ -151,59 +147,6 @@ def _fallback_block(content):
             return {"from": frm if isinstance(frm, str) else "",
                     "to": to if isinstance(to, str) else ""}
     return None
-
-
-def _marker_of(line):
-    """The fallback marker dict of one raw transcript line, or None."""
-    try:
-        e = json.loads(line)
-    except ValueError:
-        return None
-    if not isinstance(e, dict) or e.get("type") != "assistant" or e.get("isSidechain"):
-        return None
-    msg = e.get("message") if isinstance(e.get("message"), dict) else {}
-    fb = _fallback_block(msg.get("content"))
-    return None if fb is None else dict(fb, uuid=e.get("uuid"), timestamp=e.get("timestamp"))
-
-
-def find_marker(path, max_bytes=DEEP_BYTES, stop_model=None):
-    """The LAST main-session fallback marker within the last `max_bytes` of the
-    transcript (`{"from","to","uuid","timestamp"}`), or None. Reads backwards
-    in 1 MiB chunks and parses only lines carrying the marker text, so the
-    watchdog can date a fallback whose marker scrolled out of `TAIL_BYTES`.
-    With `stop_model`, a main reply on that model met FIRST (i.e. later in the
-    file) means any older marker was already undone: None. Raises OSError."""
-    stop = norm_model_id(stop_model).encode() if stop_model else b""
-    size = os.path.getsize(path)
-    end, carry = size, b""
-    with open(path, "rb") as fh:
-        while end > 0 and size - end < max_bytes:
-            start = max(0, end - _CHUNK)
-            fh.seek(start)
-            buf = fh.read(end - start) + carry
-            end = start
-            lines = buf.split(b"\n")
-            carry = lines.pop(0) if start > 0 else b""
-            for line in reversed(lines):
-                if _MARKER_NEEDLE in line:
-                    marker = _marker_of(line)
-                    if marker is not None:
-                        return marker
-                if stop and stop in line and _main_reply_model(line, stop_model):
-                    return None
-    return None
-
-
-def _main_reply_model(line, model):
-    """True iff raw `line` is a main-session reply on `model`."""
-    try:
-        e = json.loads(line)
-    except ValueError:
-        return False
-    if not isinstance(e, dict) or e.get("type") != "assistant" or e.get("isSidechain"):
-        return False
-    msg = e.get("message") if isinstance(e.get("message"), dict) else {}
-    return same_model(msg.get("model"), model)
 
 
 _MODEL_SET_RE = re.compile(r"<local-command-stdout>\s*Set model to `([^`]{1,80})`")
@@ -346,7 +289,7 @@ def verdict(state, managed, allowed=()):
 
     `allowed` (#1246) names further models that count as on-lineup, e.g. a
     project's own main (`model_lineup.main_models`); `managed` stays the model
-    the verdict names and Job 54 restores to. While a fallback marker is in
+    the verdict names. While a fallback marker is in
     force, an owner-selectable main does not count (#1504): the owner did not
     pick it, Claude Code did.
 

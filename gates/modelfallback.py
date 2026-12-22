@@ -5,17 +5,15 @@ off the managed model (#1203). Entry for hooks/block-model-fallback.sh
 The incident: an Opus 5.5 safeguard stop switched an iemmixer session onto
 `claude-opus-4-8`, and it kept working for two days (78 commits, 4 PRs) with
 nobody noticing. The owner's ruling: work must NOT continue on a fallback
-model. So when the transcript tail (`model_fallback.tail_state`, a bounded
-read) shows that the MAIN session's last assistant entry is a fallback marker,
-or that its model is not `model_lineup.MANAGED_MODEL` (nor, #1246, the main
-model its project declares in `model_lineup.PROJECT_MAIN_MODELS`), every tool
-call is blocked with a Slovak + English reason naming both models. The watchdog kind
-`model-restore` types `/model <managed>` into the idle pane; a `/model
-<managed>` typed after the last reply already reads as restored.
+model. Since #1527 Claude Code asks before it switches (`switchModelsOnFlag:
+false`); this gate stays for an older Claude Code and for a switch taken in that
+question. When the transcript tail (`model_fallback.tail_state`, a bounded read)
+holds Claude Code's own fallback marker, every tool call is blocked with a Slovak
++ English reason naming both models. Any typed `/model` clears it: the owner chose.
 
-A SUBAGENT (the payload carries `agent_id`) legitimately runs a per-dispatch
-model, so a model that merely differs never blocks it. Only a PROVEN fallback
-in its OWN transcript (`agent_transcript_path`, else
+A model that merely differs is the owner's or the dispatcher's choice and never
+blocks. A SUBAGENT (the payload carries `agent_id`) is judged by its OWN
+transcript (`agent_transcript_path`, else
 `<session>/subagents/agent-<agent_id>.jsonl`, sidechain entries) blocks it,
 with a message telling it to end and return (decision 30.9., 12 live cases).
 
@@ -23,10 +21,7 @@ Exempt (ALLOW):
   * the #1060 implementer window (`AIRULESET_ROLE=implementer`), which pilots
     a gateway model on purpose;
   * `AIRULESET_MODEL_GUARD=off` in the environment (a deliberate headless run
-    on another model, e.g. scripts/rules_ab_experiment.py) -- logged;
-  * a headless run (`CLAUDE_CODE_ENTRYPOINT` other than `cli`, i.e. `claude -p`)
-    whose model merely differs: it chose that model. A PROVEN fallback (a
-    Claude Code marker in the tail) still blocks it -- logged.
+    on another model, e.g. scripts/rules_ab_experiment.py) -- logged.
 FAIL-OPEN on everything else that is not a proven fallback: no transcript path,
 an unreadable transcript (logged), no main assistant entry in the tail, an
 unresolvable managed model. A hook bug must never wedge every session.
@@ -59,29 +54,19 @@ def _log(kind, extra=""):
 
 
 def message(v):
-    """The block reason (Slovak first, then English) for verdict `v`. Only a
-    PROVEN fallback (a Claude Code marker in the tail) claims that Claude Code
-    switched the model; a plain mismatch says only what is observed."""
-    if v.get("proven"):
-        why_sk = ("Claude Code prepol model sám (safeguard fallback) a práca na "
-                  "náhradnom modeli nesmie pokračovať.")
-        why_en = "Claude Code switched models on its own (a fallback marker is in the transcript)."
-    else:
-        why_sk = ("Session nebeží na spravovanom modeli (starší model alebo fallback, "
-                  "ktorého značka už nie je v konci transkriptu).")
-        why_en = "The session is not on the managed model (an older model, or an earlier fallback)."
+    """The block reason (Slovak first, then English) for verdict `v`."""
     return (
         "BLOCKED (#1203): model -- táto hlavná session beží na {short} (`{model}`), "
-        "nie na spravovanom {mshort} (`{managed}`). {why_sk}\n"
-        "  Čo teraz: ukonči tento turn HNEĎ, bez ďalších tool callov. Watchdog "
-        "(kind `model-restore`) napíše `/model {managed}` do nečinného panelu a "
-        "overí, že ďalšia odpoveď je na {mshort}; ručne: napíš `/model {managed}`.\n"
-        "EN: this MAIN session is running on `{model}`, not the managed "
-        "`{managed}`. {why_en} Every tool call is blocked until the model is "
-        "restored: end the turn now; the watchdog types `/model {managed}` into the "
-        "idle pane (or type it yourself)."
+        "nie na spravovanom {mshort} (`{managed}`), lebo ju Claude Code prepol "
+        "(safeguard fallback).\n"
+        "  Čo teraz: ukonči tento turn bez ďalších tool callov a povedz to "
+        "vlastníkovi. Späť: vlastník napíše `/model {managed}`; ak chce ostať na "
+        "{short}, napíše `/model {model}`.\n"
+        "EN: Claude Code switched this MAIN session to `{model}` (a fallback marker "
+        "is in the transcript). Every tool call is blocked until the owner types "
+        "`/model {managed}`, or `/model {model}` to stay: end the turn and say so."
     ).format(short=v["short"], model=v["model"], mshort=v["managed_short"],
-             managed=v["managed"], why_sk=why_sk, why_en=why_en)
+             managed=v["managed"])
 
 
 _AGENT_ID_CHARS = frozenset(string.ascii_letters + string.digits)
@@ -168,12 +153,8 @@ def decide(payload_text, env=None):
     except Exception as exc:  # noqa: BLE001 -- an unresolvable lineup fails open
         return None, "lineup-error", repr(exc)
     v = model_fallback.verdict(st, managed, allowed=allowed)
-    if v is None:
-        return None, None, ""
-    if not v["proven"] and env.get("CLAUDE_CODE_ENTRYPOINT", "cli") != "cli":
-        # a headless `claude -p --model <x>` run (entrypoint sdk-cli) chose its
-        # model; only a proven Claude Code fallback stops it
-        return None, "headless-allow", "%s %s" % (tpath, v["model"])
+    if v is None or not v["proven"]:
+        return None, None, ""                      # somebody chose this model (#1527)
     if (env.get("AIRULESET_MODEL_GUARD") or "").strip().lower() == "off":
         return None, "bypass", "%s %s" % (tpath, v["model"])
     return message(v), "block", "%s %s %s" % (v["kind"], v["model"], tpath)

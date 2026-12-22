@@ -8182,7 +8182,7 @@ def cmd_watchdog(args):
                     health_probes=box_health_probes(_current_user()),
                     health_probe_fetch=_watchdog_health_probe_fetch,
                     watch_triggers_enabled=True, checkout_freshness_enabled=True,  # #1163 Job 52 (steer=watch window) + #1176 Job 53 (managed checkouts)
-                    model_restore_enabled=False, triage_notice_enabled=True, close_released_enabled=True, auto_shrink_enabled=True,  # #1203 Job 54 (off, #1527) + #1404 Job 55 + #1435 Job 56 + #1434 Job 57
+                    triage_notice_enabled=True, close_released_enabled=True, auto_shrink_enabled=True,  # #1404 Job 55 + #1435 Job 56 + #1434 Job 57
                     # #1040 — one shared gh-rate reading per sweep: refreshes the
                     # 60s-cached `gh api rate_limit` (the FREE, non-counting
                     # endpoint), records the once-per-episode exhaustion alert,

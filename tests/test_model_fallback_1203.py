@@ -157,70 +157,6 @@ class TailState(unittest.TestCase):
         self.assertIsNone(mf.verdict(mf.tail_state(p), ""))
 
 
-class DeepMarker(unittest.TestCase):
-    def test_finds_a_marker_far_outside_the_tail(self):
-        filler = (json.dumps(_assistant("claude-opus-4-8", uuid="f")) + "\n") * 20000
-        p = _write(self, [_assistant("claude-opus-4-8", uuid="late")],
-                   prefix=json.dumps(_marker(uuid="deep")) + "\n" + filler)
-        self.assertGreater(os.path.getsize(p), 3 * mf.TAIL_BYTES)
-        self.assertIsNone(mf.tail_state(p)["marker"])
-        self.assertEqual(mf.find_marker(p)["uuid"], "deep")
-
-    def test_last_marker_wins_and_bound_is_respected(self):
-        filler = ("x" * 1000 + "\n") * 3000
-        p = _write(self, [_marker(uuid="new")], prefix=json.dumps(_marker(uuid="old")) + "\n" + filler)
-        self.assertEqual(mf.find_marker(p)["uuid"], "new")
-        q = _write(self, [_assistant("claude-opus-4-8")],
-                   prefix=json.dumps(_marker(uuid="old")) + "\n" + filler)
-        self.assertIsNone(mf.find_marker(q, max_bytes=1024 * 1024))
-        self.assertEqual(mf.find_marker(q)["uuid"], "old")
-
-    def test_quoted_marker_in_a_tool_result_is_not_a_marker(self):
-        quoted = {"type": "user", "message": {"content": [{"type": "tool_result",
-                  "content": '{"type":"fallback","from":{"model":"a"}}'}]}}
-        p = _write(self, [quoted, _assistant("claude-opus-5-6")])
-        self.assertIsNone(mf.find_marker(p))
-
-    def test_a_marker_line_straddling_a_chunk_boundary_is_found(self):
-        line = json.dumps(_marker(uuid="edge")) + "\n"
-        post = "y" * (mf._CHUNK - len(line) // 2 - 1) + "\n"
-        p = _write(self, [], prefix=("z" * 5000 + "\n") + line + post)
-        size = os.path.getsize(p)
-        start = size - len(post) - len(line)
-        self.assertLess(start, size - mf._CHUNK)                  # really straddles
-        self.assertGreater(start + len(line), size - mf._CHUNK)
-        self.assertEqual(mf.find_marker(p)["uuid"], "edge")
-
-    def test_a_sidechain_marker_is_not_a_main_fallback(self):
-        side = dict(_marker(uuid="side"), isSidechain=True)
-        p = _write(self, [side, _assistant("claude-opus-4-8")])
-        self.assertIsNone(mf.find_marker(p))
-
-    def test_an_undone_marker_is_no_proof(self):
-        # the round-2 finding: marker -> 4.8 -> back on 5.6 -> the owner's sonnet
-        p = _write(self, [_marker(uuid="old"), _assistant("claude-opus-4-8"),
-                          _assistant("claude-opus-5-6"), _assistant("claude-sonnet-5")])
-        v = mf.verdict(mf.tail_state(p), MANAGED)
-        self.assertEqual(v["kind"], "model")
-        self.assertFalse(v["proven"])
-        self.assertIsNone(mf.find_marker(p, stop_model=MANAGED))
-        self.assertEqual(mf.find_marker(p)["uuid"], "old")         # without the stop
-
-    def test_a_marker_still_in_force_is_proof(self):
-        p = _write(self, [_assistant("claude-opus-5-6"), _marker(uuid="now"),
-                          _assistant("claude-opus-4-8")])
-        self.assertTrue(mf.verdict(mf.tail_state(p), MANAGED)["proven"])
-        self.assertEqual(mf.find_marker(p, stop_model=MANAGED)["uuid"], "now")
-
-    def test_bedrock_global_prefix_is_the_same_model(self):
-        self.assertEqual(mf.short_name("global.anthropic.claude-opus-5-6"), "opus5.6")
-        self.assertTrue(mf.same_model("global.anthropic.claude-opus-5-6", MANAGED))
-
-    def test_airuleset_shares_the_provider_and_date_patterns(self):
-        self.assertIs(airuleset._PROVIDER_PREFIX_RE, mf.PROVIDER_PREFIX_RE)
-        self.assertIs(airuleset._SERVED_DATE_SUFFIX_RE, mf.SERVED_DATE_SUFFIX_RE)
-
-
 class ModelLineup(unittest.TestCase):
     def test_airuleset_re_exports_the_one_source(self):
         self.assertIs(airuleset.MODEL_TIERS, model_lineup.MODEL_TIERS)
@@ -295,7 +231,8 @@ class GateDecide(unittest.TestCase):
         self.assertIn("opus4.8", msg)
         self.assertIn("claude-opus-5-6[1m]", msg)
         self.assertIn("ukonči tento turn", msg)      # Slovak
-        self.assertIn("end the turn now", msg)       # English
+        self.assertIn("end the turn", msg)           # English
+        self.assertIn("`/model claude-opus-4-8`", msg)   # how the owner stays on it
 
     def test_blocks_continued_work_on_the_fallback_model(self):
         p = _write(self, [_marker(), _assistant("claude-opus-4-8", uuid="b")])
@@ -307,9 +244,11 @@ class GateDecide(unittest.TestCase):
         p = _write(self, [_assistant("claude-opus-5-6")])
         self.assertEqual(self.g.decide(self._payload(p), env=self.env), (None, None, ""))
 
-    def test_allows_after_a_typed_model_restore(self):
-        p = _write(self, [_marker(), _model_cmd(MANAGED)])
-        self.assertEqual(self.g.decide(self._payload(p), env=self.env), (None, None, ""))
+    def test_allows_after_any_typed_model(self):
+        """The owner decided: back to the managed model, or to stay where the switch led (#1527)."""
+        for model in (MANAGED, "claude-opus-4-8", "claude-sonnet-5-6"):
+            p = _write(self, [_marker(), _model_cmd(model)])
+            self.assertEqual(self.g.decide(self._payload(p), env=self.env), (None, None, ""), model)
 
     def test_subagents_are_exempt(self):
         p = _write(self, [_marker()])
@@ -322,23 +261,21 @@ class GateDecide(unittest.TestCase):
                                        env={"AIRULESET_ROLE": "implementer"}),
                          (None, None, ""))
 
-    def test_only_a_proven_fallback_claims_claude_code_switched(self):
+    def test_a_model_nobody_switched_to_is_somebodys_choice(self):
+        """#1527: all 15 blocks of two months hit a model the owner had picked, among them a
+        session after `/clear`, whose new transcript has no `/model` row."""
+        for model in ("claude-sonnet-5-6", "claude-opus-4-8", "claude-fable-5-2", "claude-haiku-5-5"):
+            q = _write(self, [_assistant(model)])
+            for env in ({}, {"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}):
+                self.assertEqual(self.g.decide(self._payload(q), env=env), (None, None, ""), model)
         p = _write(self, [_marker()])
-        msg, _k, _e = self.g.decide(self._payload(p), env=self.env)
-        self.assertIn("Claude Code prepol model sám", msg)
-        q = _write(self, [_assistant("claude-fable-5-1")])
-        msg, kind, _e = self.g.decide(self._payload(q), env=self.env)
-        self.assertEqual(kind, "block")
-        self.assertNotIn("Claude Code prepol model sám", msg)
-        self.assertIn("Session nebeží na spravovanom modeli", msg)
+        self.assertEqual(self.g.decide(self._payload(p), env={"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"})[1], "block")
 
-    def test_headless_run_on_its_own_model_is_allowed_but_a_fallback_is_not(self):
-        env = {"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}
-        q = _write(self, [_assistant("claude-haiku-4-5")])
-        self.assertEqual(self.g.decide(self._payload(q), env=env)[:2],
-                         (None, "headless-allow"))
-        p = _write(self, [_marker()])
-        self.assertEqual(self.g.decide(self._payload(p), env=env)[1], "block")
+    def test_claude_code_is_told_to_ask_before_it_switches(self):
+        """#1203, the owner: it must not switch the model by itself. An owner's own value stays (#1492)."""
+        import cli_config
+        self.assertIs(cli_config.apply_managed_settings_defaults({})["switchModelsOnFlag"], False)
+        self.assertIs(cli_config.apply_managed_settings_defaults({"switchModelsOnFlag": True})["switchModelsOnFlag"], True)
 
     def test_log_is_capped(self):
         home = tempfile.mkdtemp(prefix="mf1203-home-")
@@ -352,7 +289,7 @@ class GateDecide(unittest.TestCase):
         self.assertTrue(Path(str(log) + ".1").exists())
 
     def test_guard_off_bypasses_and_logs(self):
-        p = _write(self, [_assistant("claude-sonnet-5-5")])
+        p = _write(self, [_marker()])
         msg, kind, _ = self.g.decide(self._payload(p), env={"AIRULESET_MODEL_GUARD": "off"})
         self.assertIsNone(msg)
         self.assertEqual(kind, "bypass")

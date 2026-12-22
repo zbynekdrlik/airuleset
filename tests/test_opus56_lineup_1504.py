@@ -92,12 +92,10 @@ class RunningSessionOnOpus55(unittest.TestCase):
     def test_a_main_session_on_opus_5_6_is_not_blocked(self):
         self.assertEqual(self._decide(OPUS56), (None, None, ""))
 
-    def test_an_off_lineup_main_is_still_blocked(self):
-        msg, kind, _ = self._decide("claude-opus-4-8")
-        self.assertEqual(kind, "block")
-        self.assertIn(OPUS56 + "[1m]", msg)     # the block names the new managed main
+    def test_a_main_on_an_older_model_is_a_choice(self):             # #1527
+        self.assertIsNone(self._decide("claude-opus-4-8")[0])
 
-    def test_job54_sees_opus_5_5_as_on_lineup(self):
+    def test_opus_5_5_is_on_lineup(self):
         managed, allowed = model_lineup.main_models(None)
         self.assertEqual(managed, OPUS56 + "[1m]")
         state = {"model": "claude-opus-5-5", "fallback": False, "marker": None}

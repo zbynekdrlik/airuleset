@@ -2334,7 +2334,6 @@ from watchdog import limit_dialog as limit_dialog  # noqa: E402,F401
 from watchdog import erp_heartbeat as erp_heartbeat  # noqa: E402,F401
 from watchdog import watch_triggers as watch_triggers  # noqa: E402,F401  (#1163 Job 52)
 from watchdog import checkout_freshness as checkout_freshness  # noqa: E402,F401  (#1176 Job 53)
-from watchdog import model_restore as model_restore  # noqa: E402,F401  (#1203 Job 54)
 from watchdog import triage_notice as triage_notice  # noqa: E402,F401  (#1404 Job 55)
 from watchdog import close_released_job as close_released_job  # noqa: E402,F401  (#1435 Job 56)
 from watchdog import auto_shrink as auto_shrink  # noqa: E402,F401  (#1434 Job 57)
@@ -2617,7 +2616,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              gh_rate_fetch=None,
              bounceflip_fetch=None, cred_mtime_fn=None, proc_start_fn=None,
              erp_heartbeat_enabled=False, watch_triggers_enabled=False, checkout_freshness_enabled=False,
-             model_restore_enabled=False, triage_notice_enabled=False, close_released_enabled=False, auto_shrink_enabled=False):
+             triage_notice_enabled=False, close_released_enabled=False, auto_shrink_enabled=False):
     """Scan every `claude` pane once. 57 numbered jobs per poll — 48 LIVE and 9
     RETIRED (12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
     #1137; 49 in #1306; 14 in #1084 — the slot stays registered as a
@@ -3466,9 +3465,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (53) CHECKOUT FRESHNESS (#1176) — `checkout_freshness_enabled`, not on a paused box: every managed
           checkout fetched + fast-forwarded (a stale clean detached/merged one reattached) when provably safe
           each ~15 min; the rest in `status` + a `checkout-lag` notice to the stream's own pane. `checkout_freshness.py` SSOT.
-      (54) MODEL RESTORE (#1203) — `model_restore_enabled`, not on a paused box: a pane on a Claude Code model
-          FALLBACK gets `/model <MANAGED_MODEL>` (always-on `model-restore` kind), one resume line, and ONE
-          RESTORED journal line naming the fallback window (#1137: no ticket). `model_restore.run_job` SSOT.
+      (54) REMOVED (#1527): Claude Code asks before it switches the model (`switchModelsOnFlag`, cli_config).
       (56) CLOSE-RELEASED (#1435) — `close_released_enabled`, not on a paused box: hourly per checkout with fresh footer facts, ONE detached `close-released --apply` (no /goal loop needed). `close_released_job.py` SSOT.
       (55) W/I RE-TRIAGE (#1404) — `triage_notice_enabled`, not on a paused box: a project pane gets one `w-triage` notice a day (per 3 days, and only unarmed, where `partition-audit` is on) naming its rotting W / hidden-U I tickets. `triage_notice.py` SSOT.
       (57) AUTO-SHRINK (#1434) — `auto_shrink_enabled`, not on a paused box: an idle session (every gate fail-closed, one line per candidate) whose transcript is >= the session-shrink floor is reported, and on the accounts in `RESTART_ACCOUNTS` respawned into `cli_session_restart.py` (wait, shrink, resume its own id). `auto_shrink.py` SSOT.
@@ -5698,8 +5695,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     _add("checkout_freshness", lambda: checkout_freshness_enabled and not box_paused,   # Job 53 (#1176)
          lambda: checkout_freshness.run_job(now, dry_run=dry_run, budget_left=remaining_budget_s, state=state, panes=panes, run=run, sleep_fn=sleep_fn, projects_dir=projects_dir, handled=compact_handled_this_sweep),
          "checkout-freshness error", min_budget=checkout_freshness.MIN_BUDGET_S)
-    _add("model_restore", lambda: model_restore_enabled and not box_paused, lambda: model_restore.run_job(now, state, panes, run=run, sleep_fn=sleep_fn, projects_dir=projects_dir, dry_run=dry_run, handled=compact_handled_this_sweep, budget_left=remaining_budget_s),   # Job 54 (#1203); full sweeps only
-         "model-restore error", min_budget=model_restore.MIN_BUDGET_S)
     _add("triage_notice", lambda: triage_notice_enabled and not box_paused, lambda: triage_notice.run_job(now, state, panes, run=run, sleep_fn=sleep_fn, projects_dir=projects_dir, dry_run=dry_run, handled=compact_handled_this_sweep, budget_left=remaining_budget_s), "triage-notice error", min_budget=triage_notice.MIN_BUDGET_S)   # Job 55 (#1404)
     _add("close_released", lambda: close_released_enabled and not box_paused, lambda: close_released_job.run_job(now, state, dry_run=dry_run), "close-released error")   # Job 56 (#1435)
     _add("auto_shrink", lambda: auto_shrink_enabled and not box_paused, lambda: auto_shrink.run_job(now, state, panes, run=run, projects_dir=projects_dir, dry_run=dry_run, persist=lambda: save_state(state_path, state)), "auto-shrink error", min_budget=auto_shrink.MIN_BUDGET_S)   # Job 57 (#1434)

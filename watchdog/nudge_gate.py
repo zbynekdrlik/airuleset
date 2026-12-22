@@ -27,7 +27,7 @@ ONE `nudge:` batch. Two bounds carry it:
 
 EXEMPT: RECOVERY identities (`RECOVERY_NUDGE_KINDS`: resume/`continue` after an
 API error, oauth-resume, compact, the owner's own `/autopilot` goal-arm,
-wake-parked, goal-disarm, model-restore) skip both bounds and never count — a
+wake-parked, goal-disarm) skip both bounds and never count — a
 revival of a dead session is not a prompt interruption; a re-arm spends the
 day only for a budgeted WORK origin (`deliver_goal`'s `_rearm_budgeted`).
 A liveness question is NOT a revival: job 4's stuck-check is the capped
@@ -84,11 +84,11 @@ NUDGE_TOTAL_GAP_S = DAY_S            # #913/#1023 cross-kind TOTAL cap
 NUDGE_TOTAL_GAP_MIN_S = DAY_S
 
 # RECOVERY revival identities (#1023 addendum; #1038/#1181/#1260/#1324
-# goal-arm = the owner's own `/autopilot` arm only; #1063 goal-disarm; #1084 the inert `compact`; #1203 model-restore).
+# goal-arm = the owner's own `/autopilot` arm only; #1063 goal-disarm; #1084 the inert `compact`).
 # MUST mirror tmux_io.RECOVERY_NUDGE_KINDS (a drift-lock test asserts identity);
 # duplicated so nudge_gate stays an import-safe LEAF module.
-RECOVERY_NUDGE_KINDS = frozenset(  # #1203 model-restore: watchdog/model_restore.py
-    {"resume", "compact", "goal-arm", "wake-parked", "goal-disarm", "model-restore"})
+RECOVERY_NUDGE_KINDS = frozenset(
+    {"resume", "compact", "goal-arm", "wake-parked", "goal-disarm"})
 
 # #1163 — the owner's DECLARED watch-trigger slots (Job 52) are exempt from the
 # day: they neither block nor count toward the total cap or the pane budget and
