@@ -106,7 +106,7 @@ def validate(host, tunnel_id, origin, zone=ZONE):
     return None
 
 
-def access_payload(host, allow_precedence=1, extras=()):
+def access_payload(host, allow_precedence=1, extras=None):
     """The new app with its allow policy inline. With a venue bypass to follow,
     the allow takes precedence 2 so the bypass gets 1 (like the live apps)."""
     allow = {"name": table.PUBLISH_ALLOW_POLICY_NAME, "decision": "allow",
@@ -148,7 +148,7 @@ def plan_ingress(ingress, rule):
 # Steps (each returns True on ok and prints its line)
 # --------------------------------------------------------------------------- #
 
-def step_access(client, host, *, dry_run, out, allow_precedence=1, extras=()):
+def step_access(client, host, *, dry_run, out, allow_precedence=1, extras=None):
     app, (st, body) = client.find_app_by_domain(host)
     if st != 200:
         print("  [ERROR] access: cannot read Access apps (HTTP %s): %s"
@@ -161,9 +161,13 @@ def step_access(client, host, *, dry_run, out, allow_precedence=1, extras=()):
                   % host, file=out)
             return False, app
         have = set().union(*(_email_keys(p.get("include")) for p in allows))
-        if extras and have != {e.casefold() for e in allowed(extras)}:
+        if extras is not None and have != {e.casefold() for e in allowed(extras)}:
             print("  [ERROR] access: app %s exists with another list of people than the "
                   "people config — run --sync-people --apply first" % host, file=out)
+            return False, app
+        if isinstance(extras, WholeList) and (wide := lets_in_others(app, people_policy(app)[0] or {})):
+            print("  [ERROR] access: app %s: %s lets in others than the `only` list — fix "
+                  "by hand" % (host, wide), file=out)
             return False, app
         print("  [ok] access: app %s exists (id %s) — unchanged" % (host, app.get("id")),
               file=out)
@@ -298,7 +302,7 @@ def step_dns(client, host, tunnel_id, *, dry_run, out, zone=ZONE):
 
 def publish(host, tunnel_id, origin, *, origin_server_name=None, venue_bypass=False,
             dry_run=True, access_client, tunnel_client, dns_client, out=None,
-            apps_table=None, public=False, public_table=None, extras=()):
+            apps_table=None, public=False, public_table=None, extras=None):
     """Run the four steps in order; returns the exit code. `extras`: the host's
     entry of the people config, so a new app never opens to anybody else."""
     out = out if out is not None else sys.stdout
@@ -367,7 +371,7 @@ class WholeList(tuple):
 def allowed(extras):
     """Every address of a host's allow list."""
     pair = () if isinstance(extras, WholeList) else tuple(table.PUBLISH_ALLOWED_EMAILS)
-    return pair + tuple(extras)
+    return pair + tuple(extras or ())
 
 
 class _JsonObject(list):
@@ -475,16 +479,16 @@ def load_people(path=ACCESS_PEOPLE_FILE):
 
 
 def extras_of(host, path=ACCESS_PEOPLE_FILE):
-    """The entry of one host, `()` when there is no config or no entry. An
+    """The entry of one host, None when there is no config or no entry. An
     unusable config raises: publishing must not guess who may log in."""
     real = os.path.expanduser(path)
     try:
         os.lstat(real)
     except FileNotFoundError:
-        return ()
+        return None
     except OSError as e:
         raise PeopleConfigError("cannot read %s: %s" % (path, e.strerror)) from None
-    return load_people(path).get(host, ())
+    return load_people(path).get(host)
 
 
 def _email_of(include):
@@ -774,9 +778,10 @@ def cmd_publish_app(args):
     except PeopleConfigError as e:
         print("publish-app: %s" % e)
         return 1
-    if extras and getattr(args, "public", False):
+    if (extras is not None and getattr(args, "public", False)
+            or isinstance(extras, WholeList) and getattr(args, "venue_bypass", False)):
         print("publish-app: REFUSED: %s has a list of people in the people config, so it "
-              "is never published without a login" % host)
+              "is never opened without a login" % host)
         return 2
     clients = getattr(args, "_clients", None) or _clients()
     if clients is None:
