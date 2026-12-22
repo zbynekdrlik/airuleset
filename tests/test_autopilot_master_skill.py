@@ -138,10 +138,10 @@ class TestGoalTemplate(TestCase):
         # honestly satisfied while one sits open.
         self.assertIn("-label:ops-channel", self._goal_line())
 
-    def test_goal_carries_rearm_and_stop_conditions(self):
-        g = self._goal_line()
-        self.assertIn("re-print", g)
-        self.assertIn("❓ NEEDS YOU", g)
+    def test_an_open_question_holds_the_loop(self):
+        g = self._goal_line()       # #1522: the watchdog and the gate know a goal by this clause
+        clause = next(c for c in __import__("goal_registry").CLAUSES if c.id == "open-question")
+        self.assertIn(clause.text, g)
         self.assertIn("two real attempts", g)
 
     def test_goal_never_gates_beyond_declared_params(self):

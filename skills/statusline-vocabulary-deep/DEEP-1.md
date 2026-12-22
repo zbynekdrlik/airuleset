@@ -33,7 +33,7 @@ Tickets labelled `autopilot-skip` (shown as `skip N`) or `ops-channel` (a perman
 - The owner is not a third party. A physical step, their presence at a rig or an event they run is `needs-owner-action`, also when `ops-wait` is set. You remove the label with evidence that the step was done.
 - **When the owner asks "U N?"**, deliver the questions one at a time, each as its own full block (`user-questions-slovak`), the next after the answer. The `--waiting` table is for you.
 - Acceptance drafts of one feature family are one question (DEEP-2).
-- A `U` ticket never blocks the loop and is never reported as "backlog empty". Once a day the watchdog asks an armed session to check that every `U` is still an open question; remove the label and the question entry of an answered one, then run `tickets-status --refresh`.
+- A `U` ticket holds the loop open (the goal ends at `I=0 U=0 W=0`), but never keeps you from other work. Once a day the watchdog asks an armed session to check that every `U` is still an open question; remove the label and the question entry of an answered one, then run `tickets-status --refresh`.
 
 #### `gk`: the gatekeeper has it
 

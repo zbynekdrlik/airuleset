@@ -122,7 +122,7 @@ class EveryVariantFitsTheBox(unittest.TestCase):
     def test_a_growing_clause_fails_variant_check(self):
         night = next(c for c in goal_registry.CLAUSES if c.id == "night")
         old = night.text
-        night.text = old + " " + "word " * 140      # ~4 more rows at 176 cols
+        night.text = old + " " + "word " * 240      # ~7 more rows at 176 cols
         try:
             errs = [e for e in goal_registry.variant_check() if "input box" in e]
         finally:

@@ -11,10 +11,12 @@ idle-pane gates, ONE batched read only when a notice could go now.
 import inspect
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -71,10 +73,12 @@ class Candidates(unittest.TestCase):
         _w, u = tn.candidates(ROWS, I_NUMS, None, NOW)
         self.assertEqual(u, [])
 
-    def test_a_long_thread_w_is_unknown(self):
+    def test_a_long_thread_is_judged_by_what_its_newest_comments_show(self):
         row = dict(ROWS[10], total=tn.COMMENT_CAP + 1)
-        w, _u = tn.candidates({10: row}, set(), ME, NOW)
-        self.assertEqual(w, [])
+        self.assertEqual(tn.candidates({10: row}, set(), ME, NOW)[0], [])    # a date may lie before
+        label = {"__typename": "LabeledEvent", "createdAt": "2026-11-20T09:00:00Z", "label": {"name": "ops-wait"}}
+        w, _u = tn.candidates({10: dict(row, events=[label])}, set(), ME, NOW)
+        self.assertEqual([n for n, _ in w], [10])        # labelled after the oldest one read: complete
 
     def test_a_w_number_outside_i_is_not_read_as_i(self):
         _w, u = tn.candidates({127: ROWS[127]}, set(), ME, NOW)
@@ -131,7 +135,7 @@ class _Job(unittest.TestCase):
 
 
 class Job(_Job):
-    def test_tells_once_then_holds_three_days(self):
+    def test_tells_once_a_day(self):            # owner 22.12.2026, was every 3 days
         state = {}
         logs = self._run(state)
         self.assertEqual(len(self.sent), 1, logs)
@@ -139,9 +143,9 @@ class Job(_Job):
         self.assertIn("#127", self.sent[0][1])
         self.assertEqual(self.marks, [("sid-%1", "w-triage")])
         self.assertEqual(state[tn.STATE_KEY]["/d/dasio"], {"at": NOW})
-        self._run(state, now=NOW + 3 * DAY - 60)
-        self.assertEqual(len(self.reads), 1)            # no second read inside 3 days
-        self._run(state, now=NOW + 3 * DAY + 60)
+        self._run(state, now=NOW + DAY - 60)
+        self.assertEqual(len(self.reads), 1)
+        self._run(state, now=NOW + DAY + 60)
         self.assertEqual(len(self.reads), 2)
 
     def test_kind_off_reads_nothing(self):
@@ -305,7 +309,6 @@ class Scope(unittest.TestCase):
         self.assertEqual(len(spawned), 2)
 
     def test_the_real_kick_refuses_under_pytest(self):
-        from unittest import mock
         from watchdog import disk_guard_escalation as dge
         spawned = []
         with mock.patch.object(dge, "running_under_pytest", return_value=True):
@@ -385,7 +388,6 @@ class Fetch(unittest.TestCase):
         def rec(argv, cwd, timeout, env, runner):
             calls.append(argv)
             return 0, "{}", ""
-        from unittest import mock
         from watchdog import disk_guard_escalation as dge
         with mock.patch.object(dge, "running_under_pytest", return_value=True), \
                 mock.patch("gates.ghread._run", rec):
@@ -417,9 +419,57 @@ class Fetch(unittest.TestCase):
                       "comments(last: %d)" % tn.I_COMMENTS, q)
 
 
+class LongThreads(unittest.TestCase):
+    def test_an_ops_wait_ticket_counted_in_i_is_read_in_full(self):
+        """The footer has already moved an unbacked wait to I, and I rows are read with their
+        newest 10 comments only: 60 of 63 such tickets were skipped (review, 22.12.2026)."""
+        asked = []
+
+        def run(cmd, *a, **k):
+            q = next((x for x in cmd if x.startswith("query=")), "")
+            last = int(re.search(r"last: (\d+)\) \{ totalCount", q).group(1)) if q else 0
+            nums = [int(x) for x in re.findall(r"i(\d+): issue", q)]
+            asked.append((nums, last))
+            repo = {"i%d" % n: {"state": "OPEN", "labels": {"nodes": [{"name": "ops-wait"}] if n == 20 else []},
+                                "comments": {"totalCount": 40, "nodes": [{"body": "x"}] * min(last, 40)}}
+                    for n in nums}
+            return 0, json.dumps({"data": {"repository": repo}}), ""
+        with mock.patch("gates.ghread.canonical_slug", lambda *a, **k: "o/r"), \
+                mock.patch("gates.ghread._run", lambda cmd, *a, **k: run(cmd)):
+            rows = tn.fetch_rows("/d/x", [], [20, 21], runner=object())
+        self.assertEqual(asked, [([20, 21], tn.I_COMMENTS), ([20], tn.COMMENT_CAP)])
+        self.assertEqual((len(rows[20]["comments"]), len(rows[21]["comments"])), (40, 10))
+
+
+    def test_a_cut_before_the_full_read_names_nobody(self):
+        """Its date may be in a comment that was not read yet (review)."""
+        def run(cmd, *a, **k):
+            repo = {"i20": {"state": "OPEN", "labels": {"nodes": [{"name": "ops-wait"}]},
+                            "comments": {"totalCount": 40, "nodes": [{"body": "x"}] * tn.I_COMMENTS}}}
+            return 0, json.dumps({"data": {"repository": repo}}), ""
+        left = iter([1000, 0])
+        with mock.patch("gates.ghread.canonical_slug", lambda *a, **k: "o/r"), \
+                mock.patch("gates.ghread._run", run):
+            rows = tn.fetch_rows("/d/x", [], [20], runner=object(), budget_left=lambda: next(left))
+        self.assertFalse(rows)
+
+
 class ProductionWiring(unittest.TestCase):
     def test_run_job_threads_the_real_gates(self):
-        from unittest import mock
+        logs, seen = self._run_job(armed=False, kinds=None)
+        self.assertEqual(seen.get("kind"), "w-triage", logs)
+        self.assertIn("#127", seen.get("text", ""), logs)
+        self.assertEqual(seen.get("mark"), ("s1", "w-triage"))
+
+    def test_an_armed_pane_is_told_where_job_20_never_checks_w(self):
+        """#1522: on the project accounts `partition-audit` is off, so nobody looked at W
+        while autopilot ran."""
+        logs, seen = self._run_job(armed=True, kinds=cli_fleet.NUDGE_PROFILES["workstation"])
+        self.assertIn("text", seen, logs)
+        logs, seen = self._run_job(armed=True, kinds=cli_fleet.NUDGE_PROFILES["gk"])
+        self.assertNotIn("text", seen, logs)
+
+    def _run_job(self, armed, kinds):
         from watchdog import idle_pane
         seen = {}
 
@@ -441,16 +491,14 @@ class ProductionWiring(unittest.TestCase):
         with mock.patch.object(idle_pane, "production_deps", deps), \
                 mock.patch.object(tn, "cache_of", lambda cwd, **kw: ("/d/dasio", I_NUMS, {10})), \
                 mock.patch.object(tn, "fetch_rows", lambda root, w, i, **kw: ROWS), \
-                mock.patch.object(tn, "_armed", lambda state, pdir, cwd: False), \
-                mock.patch("watchdog.nudges_enabled", lambda kind: True), \
+                mock.patch.object(tn, "_armed", lambda state, pdir, cwd: armed), \
+                mock.patch("watchdog.nudges_enabled", lambda kind: kinds is None or kind in kinds), \
                 mock.patch("watchdog.nudge_gate.pre_send_hold", lambda *a, **k: None), \
                 mock.patch("cli_quals._stream_self_login", lambda: ME), \
                 mock.patch("watchdog.thrash.held", lambda t: False):
             logs = tn.run_job(NOW, {}, [("%1", "/d/dasio")], run=None, sleep_fn=None,
                               projects_dir="/p")
-        self.assertEqual(seen.get("kind"), "w-triage", logs)
-        self.assertIn("#127", seen.get("text", ""), logs)
-        self.assertEqual(seen.get("mark"), ("s1", "w-triage"))
+        return logs, seen
 
 
 class Wiring(unittest.TestCase):

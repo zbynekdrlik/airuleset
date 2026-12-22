@@ -105,15 +105,15 @@ class TestClauseCoverage(TestCase):
     def test_profile_specific_load_bearing_clauses_are_required(self):
         # the coverage guard must protect NON-shared load-bearing clauses too:
         # full's prod-gate (approval-scope.md "never gate on events/prod" hardest
-        # rule) + parked, and the reduced stream-idle/authority-ends (#1128:
+        # rule) + waiting, and the reduced stream-idle/authority-ends (#1128:
         # stream-idle replaced review-watch, and the reduced profiles no longer
-        # require any (B) clause — a stream loop has no done-state).
+        # require any proof clause — a stream loop has no done-state).
         self.assertIn("prod-gate", gr.REQUIRED_BY_PROFILE["full"])
-        self.assertIn("parked", gr.REQUIRED_BY_PROFILE["full"])
+        self.assertIn("waiting", gr.REQUIRED_BY_PROFILE["full"])
         for p in ("branch-merge", "fork-no-merge"):
             self.assertIn("stream-idle", gr.REQUIRED_BY_PROFILE[p])
             self.assertIn("authority-ends", gr.REQUIRED_BY_PROFILE[p])
-            for b in gr._B_CLAUSES:
+            for b in gr._FULL_ONLY:
                 self.assertNotIn(b, gr.REQUIRED_BY_PROFILE[p])
 
     def test_dropping_a_full_only_clause_is_a_red_coverage_result(self):
@@ -225,11 +225,11 @@ class TestLoadBearingInvariantsSurviveTheRefactor(TestCase):
     edit can never silently drop one."""
 
     SHARED = ("🏁 BACKLOG EMPTY:", "pasted OUTPUT", "HOW TO TELL A REAL COMPLETION",
-              "TO PRODUCE THE PROOF", "`✅ DONE:` NEVER satisfies (B)",
+              "TO PRODUCE THE PROOF", "`✅ DONE:` NEVER satisfies it",
               "CONTINUE", "no third answer", "❓ NEEDS YOU")
 
     def test_shared_tokens_present_in_every_profile(self):
-        # #1128: the (B) tokens are FULL-only now (a stream loop has no
+        # #1128: the proof tokens are FULL-only now (a stream loop has no
         # done-state); ❓ NEEDS YOU and CONTINUE stay in every profile.
         for p in gr.PROFILES:
             r = gr.render(p)
@@ -241,17 +241,17 @@ class TestLoadBearingInvariantsSurviveTheRefactor(TestCase):
 
     def test_full_profile_specific_invariants(self):
         r = gr.render("full")
-        for tok in ("core-quals --count", "printing exactly `0`",
+        for tok in ("stream-wait --left", "printing exactly `I=0 U=0 W=0`",
                     "printing exactly `success`", "OBLIGED to action",
                     "needs-gatekeeper", "NOT mine to implement",
                     "Bounce lane: open tickets labeled prio:bounce"):
             self.assertIn(tok, r)
         # obligation clause must not carry prio:bounce (#307)
-        oc = r[r.index("BACKLOG EMPTY"):r.index("is resolved")]
+        oc = r[r.index("BACKLOG EMPTY"):r.index("`U` = my answer")]
         self.assertNotIn("prio:bounce", oc)
 
     def test_reduced_profile_specific_invariants(self):
-        # #1128: the RELEASED containment proof left with the reduced (B); the
+        # #1128: the RELEASED containment proof left with the reduced proof; the
         # slice scoping (slice-quals, never `--assignee @me`) stays, now as the
         # idle gate in front of the stream-wait waiter.
         for p in ("branch-merge", "fork-no-merge"):
@@ -359,18 +359,6 @@ class TestGoalInventoryCLI(TestCase):
         r = self._run("--check")
         expected = 0 if not gr.drift(skill_text()) else 1
         self.assertEqual(r.returncode, expected, r.stdout + r.stderr)
-
-
-class TestBlockedClause878(TestCase):
-    """#878 — every profile's rendered condition must contain the (A)
-    BLOCKED ON MY ANSWER clause and the ❓ NEEDS YOU: detection token,
-    so a `/goal` evaluator can hold a loop blocked on an unanswered question."""
-
-    def test_every_profile_contains_blocked_question_stop_clause(self):
-        for p in gr.PROFILES:
-            line = gr.render(p)
-            self.assertIn("(A) BLOCKED ON MY ANSWER", line, p)
-            self.assertIn("`❓ NEEDS YOU:`", line, p)
 
 
 if __name__ == "__main__":

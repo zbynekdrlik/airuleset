@@ -262,7 +262,7 @@ class FlagSetsSubtractsTacitFromStale(unittest.TestCase):
         ow = _acc_rows(42, 43)
         ages = {
             42: _ages(cited=base - VERY_OLD, final_reminder=base - VERY_OLD),
-            43: _ages(cited=base - VERY_OLD, final_reminder=None),
+            43: _ages(cited=base - VERY_OLD, final_reminder=None, own_target=None),   # a date ahead needs no push
         }
         with mock.patch.object(airuleset, "_stream_self_login", lambda: "me"), \
                 mock.patch.object(airuleset, "_issue_comment_ages",

@@ -3472,7 +3472,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           FALLBACK gets `/model <MANAGED_MODEL>` (always-on `model-restore` kind), one resume line, and ONE
           RESTORED journal line naming the fallback window (#1137: no ticket). `model_restore.run_job` SSOT.
       (56) CLOSE-RELEASED (#1435) — `close_released_enabled`, not on a paused box: hourly per checkout with fresh footer facts, ONE detached `close-released --apply` (no /goal loop needed). `close_released_job.py` SSOT.
-      (55) W/I RE-TRIAGE (#1404) — `triage_notice_enabled`, not on a paused box: an unarmed project pane gets one `w-triage` notice per 3 days naming its rotting W / hidden-U I tickets. `triage_notice.py` SSOT.
+      (55) W/I RE-TRIAGE (#1404) — `triage_notice_enabled`, not on a paused box: a project pane gets one `w-triage` notice a day (per 3 days, and only unarmed, where `partition-audit` is on) naming its rotting W / hidden-U I tickets. `triage_notice.py` SSOT.
       (57) AUTO-SHRINK (#1434) — `auto_shrink_enabled`, not on a paused box: an idle session (every gate fail-closed, one line per candidate) whose transcript is >= the session-shrink floor is reported, and on the accounts in `RESTART_ACCOUNTS` respawned into `cli_session_restart.py` (wait, shrink, resume its own id). `auto_shrink.py` SSOT.
 
     PAUSED BOX (#851/#1032): when `box_paused` is True — the box's OWN fleet entry

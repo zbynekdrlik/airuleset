@@ -174,7 +174,7 @@ class Facts(unittest.TestCase):
         with mock.patch.object(cli_quals, "_obligation_quals",
                                return_value=["q"]), \
                 mock.patch.object(cli_quals, "_ops_wait_prefetch_comments",
-                                  return_value={5: []}) as pre, \
+                                  side_effect=lambda q, r, waits: waits.update({5: ([], None, False)})) as pre, \
                 mock.patch.object(cli_quals, "_stream_self_login",
                                   return_value="me"), \
                 mock.patch.object(cli_quals, "_issue_comment_ages",
@@ -182,7 +182,7 @@ class Facts(unittest.TestCase):
             ages_of = cli_ticket_facts._default_wait_ages("/r", None, {5, 6})
             self.assertIsNone(ages_of(5)["waiting_on"])
             self.assertIsNone(ages_of(6))                # not prefetched
-        pre.assert_called_once_with(["q"], "/r")
+        self.assertEqual(pre.call_args.args, (["q"], "/r"))
 
     def test_the_slice_box_reads_its_own_slice(self):
         with mock.patch.object(cli_quals, "_slice_quals",
@@ -195,7 +195,7 @@ class Facts(unittest.TestCase):
                                   return_value="me"):
             cli_ticket_facts._default_wait_ages("/r", "david1", {5})
         sq.assert_called_once_with("david1", "/r")
-        pre.assert_called_once_with(["s"], "/r")
+        self.assertEqual(pre.call_args.args, (["s"], "/r"))
 
     def test_footer_hands_its_own_stream_to_the_read(self):
         seen = {}

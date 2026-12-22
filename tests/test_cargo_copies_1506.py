@@ -1,7 +1,8 @@
 """#1506 (dev1, 22.12.2026): 467 GB of Cargo targets, most of it copies of the same test programs, one per
 version bump. The cap pass keeps the newest KEEP_COPIES of each program and settings. It counts, because
 a window of days failed: after a weekend one ``cargo check`` made the whole last build "old" (review).
-Beyond the count a copy goes only when nothing read it for three days. The owner: "nemaju odmazavat
+Beyond the count a copy goes when nothing read it for 36 hours, and on a full disk with no Cargo running
+once it is 36 hours old. The owner: "nemaju odmazavat
 pod rukami"."""
 import json
 import os
@@ -19,6 +20,7 @@ from watchdog import disk_guard_stale_build as sb
 from watchdog import disk_guard_target_cap as tc
 
 HOUR, DAY, BIG = 3600, 86400, 1 << 40
+_REAL_CARGO_RUNNING = tc.cargo_running
 BUILD, TEST = 11, 22                            # Cargo's `profile` hash differs per mode
 
 
@@ -49,6 +51,26 @@ class Copies(_Home):
         floor = mock.patch.object(tc, "COPIES_FROM_GB", 0)
         floor.start()
         self.addCleanup(floor.stop)
+        self.running = [True]                    # what each look for a running Cargo sees; the last repeats
+        look = mock.patch.object(tc, "cargo_running", side_effect=lambda: self.running.pop(0)
+                                 if len(self.running) > 1 else self.running[0])
+        look.start()
+        self.addCleanup(look.stop)
+        self.look(quiet=3 * HOUR)
+        full = mock.patch.object(tc, "disk_full", return_value=True)
+        self.full = full.start()
+        self.addCleanup(full.stop)
+
+    def look(self, quiet, polled=60):
+        """What the polls noted: no Cargo for ``quiet`` seconds, last look ``polled`` ago."""
+        p = Path(tc._quiet_path(str(self.home)))
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"since": NOW - quiet, "polled": NOW - polled}))
+
+    def run_target(self, cap, rec=None, dry_run=False):
+        rec = {} if rec is None else rec
+        return tc.enforce_target(str(self.t), cap, NOW, rec, self.note, dry_run=dry_run,
+                                 quiet=tc.cargo_quiet(self.home, NOW)), rec
 
     def left(self, fps):
         return [i for i, fp in enumerate(fps) if fp.exists()]
@@ -85,14 +107,101 @@ class Copies(_Home):
         self.run_target(BIG)
         self.assertEqual(len(self.left(fps)), 10)
 
-    def test_a_copy_read_or_built_in_the_last_three_days_stays(self):
-        """review 2: seven crates tested one by one keep seven live copies of what they share, and
+    def test_a_copy_read_or_built_in_the_last_36_hours_stays(self):
+        """relatime hides a read for a day at most, so 36 h without one proves 12 h of rest (dev1,
+        22.12.2026: at 3 days nothing went while 35 GB of such copies filled the disk).
+        review 2: seven crates tested one by one keep seven live copies of what they share, and
         a return to an old version compiles nothing, so the build time alone says "old"."""
         fps = [copy(self.p, i, (20 - i) * DAY, read_s=u) for i, u in
-               enumerate((DAY, 71 * HOUR, 73 * HOUR, 9 * DAY))]
-        fps += [copy(self.p, 10 + i, (60 - i) * HOUR) for i in range(6)]
+               enumerate((DAY, 35 * HOUR, 37 * HOUR, 9 * DAY))]
+        fps += [copy(self.p, 10 + i, (34 - i) * HOUR) for i in range(6)]
         self.run_target(BIG)
         self.assertEqual(self.left(fps), [0, 1, 4, 5, 6, 7, 8, 9])
+
+    def _read_an_hour_ago(self):
+        """obs, 22.12.2026: 3091 copies back to November, all read in one minute by a search over
+        the tree the evening before, so not one counted as old."""
+        return [copy(self.p, i, (20 - i) * DAY, read_s=HOUR) for i in range(8)]
+
+    def test_a_search_over_the_tree_keeps_nothing_while_no_cargo_runs(self):
+        fps = self._read_an_hour_ago() + [copy(self.p, 20 + i, (30 - i) * HOUR, read_s=HOUR) for i in range(5)]
+        self.running = [False]
+        row, _ = self.run_target(BIG)
+        # the four newest, the one younger than 36 h; all reads look alike, so any two more
+        left = self.left(fps)
+        self.assertEqual((left[-5:], len(left) <= 7, row["state"]), ([8, 9, 10, 11, 12], True, "reduced"))
+
+    def test_a_read_counts_until_two_hours_without_cargo(self):
+        """A script that starts the built programs itself has no Cargo process (review)."""
+        fps, self.running = self._read_an_hour_ago(), [False]
+        for quiet, polled in ((HOUR, 60), (3 * HOUR, HOUR)):      # too short; nobody looked for an hour
+            self.look(quiet, polled)
+            self.run_target(BIG)
+            self.assertEqual(len(self.left(fps)), 8)
+
+    def test_every_poll_notes_whether_cargo_runs(self):
+        home, self.running = str(self.home), [False]
+        os.unlink(tc._quiet_path(home))
+        self.assertFalse(tc.cargo_quiet(home, NOW))
+        for i in range(0, 121):
+            tc.note_cargo(home, NOW + 60 * i)
+        self.assertTrue(tc.cargo_quiet(home, NOW + 7200))
+        self.running = [True]
+        tc.note_cargo(home, NOW + 7260)
+        self.running = [False]
+        tc.note_cargo(home, NOW + 7320)
+        self.assertFalse(tc.cargo_quiet(home, NOW + 7320))        # it starts again
+
+    def test_the_poll_does_the_noting_on_a_full_disk_only(self):
+        home, self.running = str(self.home), [False]
+        tc.save_state(home, dict(tc.load_state(home), list=[str(self.t)], listed=NOW))
+        for full in (False, True):
+            self.look(quiet=3 * HOUR)
+            self.full.return_value = full
+            logs = []
+            tc.run_pass(home, NOW + 30, False, logs, is_root=False, launch_fn=lambda h: (True, ""))
+            self.assertEqual((tc._quiet(home)[1], logs), (NOW + 30 if full else NOW - 60, []))
+
+    def test_the_two_last_used_stay_whatever_their_age(self):
+        """A project went back to version 2 and used it an hour ago (review): "the last working
+        state is never deleted"."""
+        for running in ([True], [False]):
+            fps = [copy(self.p, i, (20 - i) * DAY, pkg="w%d" % len(running) + str(running[0])[0],
+                        read_s=HOUR if i == 2 else (18 - i) * DAY) for i in range(10)]
+            self.running = running
+            self.run_target(BIG)
+            self.assertIn(2, self.left(fps))
+
+    def test_a_read_still_counts_while_the_disk_has_room(self):
+        """A return to an old version then compiles nothing."""
+        fps, self.running, self.full.return_value = self._read_an_hour_ago(), [False], False
+        self.run_target(BIG)
+        self.assertEqual(len(self.left(fps)), 8)
+
+    def test_a_cargo_that_started_since_the_plan_keeps_them(self):
+        """`cargo test` frees the build lock before it runs the programs it built."""
+        fps = self._read_an_hour_ago()
+        self.running = [False, True]
+        _row, rec = self.run_target(BIG)
+        self.assertEqual((len(self.left(fps)), rec.get("kept")), (8, {}))   # tried again next pass
+
+    def test_a_running_cargo_is_seen_by_its_name_and_account(self):
+        tc.cargo_running.side_effect = None
+        proc = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        real = _REAL_CARGO_RUNNING
+        self.assertFalse(real(proc))
+        (proc / "self").mkdir()
+        for pid, comm in (("10", "bash"), ("11", "rustc")):
+            (proc / pid).mkdir()
+            (proc / pid / "comm").write_text(comm + "\n")
+        self.assertFalse(real(proc))
+        (proc / "12").mkdir()
+        (proc / "12" / "comm").write_text("cargo-nextest\n")
+        self.assertTrue(real(proc))
+        self.assertFalse(real(proc, uid=os.getuid() + 1))        # another account's build
+        with mock.patch.object(tc, "_owner", lambda st: 0):
+            self.assertTrue(real(proc))                          # root builds in anyone's tree
+        self.assertTrue(real(proc / "missing"))                  # unreadable: assume it runs
 
     def test_a_rebuilt_copy_goes_once_it_was_left_alone_for_two_weeks(self):
         fps = [copy(self.p, i, (40 - 9 * i) * DAY) for i in range(2)] + \
@@ -184,6 +293,9 @@ class RealCargo(unittest.TestCase):
             self.fail("cargo not found (PATH or /opt/rust): this test needs a real Cargo")
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        room = mock.patch.object(tc, "disk_full", return_value=False)
+        room.start()
+        self.addCleanup(room.stop)
         self.root = Path(tmp.name) / "ws"
         for d in ("dep/src", "app/src", "app/tests"):
             (self.root / d).mkdir(parents=True)

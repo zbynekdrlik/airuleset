@@ -185,7 +185,7 @@ if [ -e __USERNS__ ]; then echo present=yes; else echo present=no; fi
 if cmp -s /usr/bin/unshare __USERNS__/unshare; then echo same=yes; else echo same=no; fi
 if [ -x __USERNS__/unshare ]; then __USERNS__/unshare --user --map-root-user --net true >/dev/null 2>&1; echo "rc=$?"; else echo rc=none; fi
 echo @@grants
-for d in __DEVICES__; do if [ -w "/dev/$d" ]; then echo "writable=$d"; fi; done
+for d in __DEVICES__; do if [ -w "/dev/$d" ]; then echo "writable=${d##*/}"; fi; done
 nq=$(nmcli -g GENERAL.DEVICES connection show __NOQUEUE__ 2>/dev/null)
 if [ -n "$nq" ]; then echo "dev=$nq"; echo "qdisc=$(tc qdisc show dev "$nq" | awk 'NR==1{print $2}')"; fi
 echo @@handover
@@ -218,7 +218,7 @@ def render_probe(account, spec):
     """The bash probe run AS the account (in a login shell)."""
     from cli_account_session import project_key
     from cli_bashrc_appliers import LAUNCHER_SINCE_NAME, ULTRACODE_BASHRC_BLOCK
-    from cli_account_policy import GRANTABLE_DEVICES
+    from cli_account_policy import GRANTABLE_DEVICES, device_node
     from cli_playwright_mcp import PLAYWRIGHT_CHROMIUM_BUILD
     from cli_account_hardening import USERNS_DIR
     project = spec.get("project_dir") or "."
@@ -229,7 +229,7 @@ def render_probe(account, spec):
         "__SESS__": shlex.quote(spec.get("tmux_session") or ""),
         "__PROJECT__": shlex.quote(project),
         "__HANDOVER__": shlex.quote(spec.get("handover") or "-"),
-        "__DEVICES__": " ".join(GRANTABLE_DEVICES),
+        "__DEVICES__": " ".join(map(device_node, GRANTABLE_DEVICES)),
         "__NOQUEUE__": shlex.quote(spec.get("nic_noqueue") or "-"),
         "__BUILD__": shlex.quote(PLAYWRIGHT_CHROMIUM_BUILD),
         "__DUPS__": " ".join(shlex.quote(d) for d in HOME_DUPLICATES),

@@ -9,7 +9,7 @@ Waiting-on: <third party> — <the concrete event> — <how it is checked>
 Ops-wait-target: <event> by <YYYY-MM-DD>
 ```
 
-`gates/opswait.py` refuses the label without the first line. The third party is never the owner, us, the gatekeeper or "time". A `Waiting-on:` line older than 3 days with no newer push that cites a source, or a target date that has passed, puts the ticket back into `I`.
+`gates/opswait.py` refuses the label without the first line. The third party is never the owner, us, the gatekeeper or "time". With an `Ops-wait-target: <event> by <YYYY-MM-DD>` still ahead the ticket stays in `W` without a push; the date of one event may move once, a new step brings its own date. Back into `I` go a date that has passed and, without a date ahead, a `Waiting-on:` line older than 3 days with no newer push that cites a source (a link, a `#N`, a version, a message id) or 7 days since the label, however fresh the last comment is. Then take another way: another contact, a workaround, a question to the owner, closing.
 
 **What belongs in `W`**
 
@@ -50,4 +50,4 @@ Ops-wait-target: <event> by <YYYY-MM-DD>
 | `no-target!` | no `Ops-wait-target:` line |
 | `deploy-target!` | the target is a deploy: check the live version |
 
-The last line starting with `#` sums up the bucket. `OVER-THRESHOLD >8` (`OPS_WAIT_WDRAIN_THRESHOLD`) means: go through all of `W` before you start new `I` work and give every ticket a verdict (close, unpark, or a cited blocker). If it stays above 8, send the owner a `❓` with a proposal how to consolidate. The aim is `I 0`, `U 0`, `W 0`; a `W` ticket does not block the loop, but it is debt.
+The last line starting with `#` sums up the bucket. `OVER-THRESHOLD >8` (`OPS_WAIT_WDRAIN_THRESHOLD`) means: go through all of `W` before you start new `I` work and give every ticket a verdict (close, unpark, or a cited blocker). If it stays above 8, send the owner a `❓` with a proposal how to consolidate. The aim is `I 0`, `U 0`, `W 0`; a `W` ticket holds the loop open until it moves.

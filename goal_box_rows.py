@@ -43,7 +43,7 @@ GOAL_BOX_MAX_ROWS = box_max_rows(GOAL_BOX_ROWS, FOOTER_ROWS)   # 20
 # DOWN-ONLY ratchet (the #1381 decision: no operative clause is dropped to fit;
 # the collapsed-box reader makes a collapse harmless). Growth fails here; a
 # shorter text must lower its pin, and the test freezes these values as maxima.
-OVER_BUDGET_ROWS = {("full", None): 22, ("full", "infra"): 23,
+OVER_BUDGET_ROWS = {("full", None): 21, ("full", "infra"): 23,
                     ("full", "review"): 22, ("full", "quality"): 21}
 
 

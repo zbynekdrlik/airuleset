@@ -644,8 +644,8 @@ def _ops_wait_flag_sets(ops_wait, root, member_quals=None):
     verdict_in_flight = unpark | gk_handoff | tacit
     converge = converge - verdict_in_flight
     no_target = no_target - verdict_in_flight - converge
-    # converge! suppresses stale! — the verdict is strictly stronger
-    stale = stale - converge
+    # converge! and stale! show together (#1522): "decide now" never hides that nobody
+    # was asked today (sent acceptances went 21 to 75 days without a push)
     return (stale, recheck, gk_handoff, unpark, tacit_wait, tacit_close,
             converge, no_target, deploy_target)
 

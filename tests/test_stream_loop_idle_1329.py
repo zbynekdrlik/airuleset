@@ -140,8 +140,8 @@ class TestIdleGateReusesSliceQuals(unittest.TestCase):
         self.assertEqual(disp, ["5\tA"])
         self.assertEqual(bounces, ["7\t1794700000"])
         self.assertIs(calls[0].list_dispatchable, True)
-        self.assertIs(calls[1].bounces, True)
-        self.assertIs(calls[1].unhandled, True)
+        bounce = [c for c in calls if getattr(c, "bounces", False)]
+        self.assertEqual([c.unhandled for c in bounce], [True])
 
     def test_unmeasurable_dispatchable_fails_open_and_logs(self):
         (disp, bounces), _, err = self._gate(

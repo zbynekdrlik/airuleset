@@ -23,6 +23,12 @@ This leaf closes that category, not one account:
   ``MemoryMin``: their pages are never reclaimed, so ssh answers while users
   thrash (owner 15.12.: "ssh má bežať v pamäti").
 
+* ``/.cargo/config.toml`` limits ONE Cargo build to the host's ``cargo_jobs``
+  (#1523). Cargo reads the config of every parent folder, so this one covers
+  /home and /tmp. Without it each build starts a compiler per core, and eight
+  builds at once gave dev1 a load of 133 on 16 cores. A project overrides it
+  with ``CARGO_BUILD_JOBS`` or its own ``.cargo/config.toml``.
+
 Installed by ``cli_disk_guard_root`` on every host that sets ``memory_guard``.
 """
 
@@ -30,8 +36,9 @@ USER_TEMPLATE_PATH = "/etc/systemd/system/user-.slice.d/50-airuleset-memcap.conf
 ROOT_EXEMPT_PATH = "/etc/systemd/system/user-0.slice.d/50-airuleset-memcap.conf"
 USER_SLICE_PATH = "/etc/systemd/system/user.slice.d/50-airuleset-memcap.conf"
 PROTECTED_SERVICES = ("ssh", "tailscaled")
+CARGO_CONFIG_PATH = "/.cargo/config.toml"
 
-ACCOUNT_MAX_PCT = 40      # same ceiling as the project accounts (#1416) and subdev (#1321)
+ACCOUNT_MAX_PCT = 40      # a host's `memory_guard` may name another share; same ceiling as the project accounts (#1416) and subdev (#1321)
 ACCOUNT_SWAP_MAX = "2G"   # same as #1416
 ALL_USERS_MAX_PCT = 90    # leaves ~10 % of RAM to system.slice (sshd, tailscale, journald)
 PROTECT_MEMORY_MIN = "128M"
@@ -41,11 +48,16 @@ def protect_path(service):
     return "/etc/systemd/system/%s.service.d/50-airuleset-protect.conf" % service
 
 
-def render_user_template():
+def _pct(memory_guard):
+    """``True`` = the default share, a number = this host's own."""
+    return ACCOUNT_MAX_PCT if memory_guard is True else memory_guard
+
+
+def render_user_template(memory_guard=True):
     return ("# Managed by airuleset (#1224). Caps EVERY account, so one account never\n"
             "# takes the box. A project account's own user-<uid>.slice.d drop-in wins.\n"
             "[Slice]\nMemoryHigh=infinity\nMemoryMax=%d%%\nMemorySwapMax=%s\n"
-            % (ACCOUNT_MAX_PCT, ACCOUNT_SWAP_MAX))
+            % (_pct(memory_guard), ACCOUNT_SWAP_MAX))
 
 
 def render_root_exempt():
@@ -66,16 +78,24 @@ def render_protect():
             "[Service]\nOOMScoreAdjust=-1000\nMemoryMin=%s\n" % PROTECT_MEMORY_MIN)
 
 
-def guard_files():
+def render_cargo_config(jobs):
+    return ("# Managed by airuleset (#1523). This box is shared: one build may not take all cores.\n"
+            "# A project overrides it with CARGO_BUILD_JOBS or its own .cargo/config.toml.\n"
+            "[build]\njobs = %d\n" % jobs)
+
+
+def guard_files(cargo_jobs=None, memory_guard=True):
     """(path, content, mode) triples for ``cli_disk_guard_root``'s installer."""
-    files = [(USER_TEMPLATE_PATH, render_user_template(), "0644"),
+    files = [(USER_TEMPLATE_PATH, render_user_template(memory_guard), "0644"),
              (ROOT_EXEMPT_PATH, render_root_exempt(), "0644"),
              (USER_SLICE_PATH, render_user_slice(), "0644")]
     files += [(protect_path(s), render_protect(), "0644") for s in PROTECTED_SERVICES]
+    if cargo_jobs:
+        files.append((CARGO_CONFIG_PATH, render_cargo_config(cargo_jobs), "0644"))
     return files
 
 
-def build_readback():
+def build_readback(memory_guard=True):
     """Shell read-back run after ``daemon-reload``: every live account cgroup
     (the kernel's ``memory.max``, not the unit config) is capped below
     ``ALL_USERS_MAX_PCT`` of RAM, at least one is checked, and ssh (always) and
@@ -84,7 +104,7 @@ def build_readback():
     return "\n".join([
         "# memory guard read-back (#1224)",
         'mg_total=$(awk \'/^MemTotal:/ {print $2*1024}\' /proc/meminfo)',
-        'mg_exp=$((mg_total * %d / 100)); mg_n=0' % ACCOUNT_MAX_PCT,
+        'mg_exp=$((mg_total * %d / 100)); mg_n=0' % _pct(memory_guard),
         'for mg_f in "${MG_CGROOT:-/sys/fs/cgroup}"/user.slice/user-*.slice/memory.max; do',
         '    mg_s=$(basename "$(dirname "$mg_f")"); [ -f "$mg_f" ] && [ "$mg_s" != user-0.slice ] '
         '|| continue',
@@ -101,5 +121,5 @@ def build_readback():
         '{ echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: $mg_u not OOM-protected" >&2; fail=1; }',
         'done',
         'echo "  memory-guard: accounts MemoryMax %d%% (~$((mg_exp / 1073741824)) GB), '
-        'user.slice %d%%, ssh+tailscaled protected"' % (ACCOUNT_MAX_PCT, ALL_USERS_MAX_PCT),
+        'user.slice %d%%, ssh+tailscaled protected"' % (_pct(memory_guard), ALL_USERS_MAX_PCT),
     ])

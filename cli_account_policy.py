@@ -232,7 +232,16 @@ def validate_sudo(spec, account, declared=()):
 
 # #1282: the device nodes an account may declare; never a disk or memory node.
 # #1296 (owner 10.11.2026): kvm too, so a project runs its own VM (tuke: the OS lab VM).
-GRANTABLE_DEVICES = ("cpu_dma_latency", "kvm")
+# vstack #131: the render node of dev1's graphics card (Vulkan, NVENC), no display access.
+GRANTABLE_DEVICES = ("cpu_dma_latency", "kvm", "renderD128")
+_DEVICE_FOLDERS = {"renderD128": "dri/"}
+
+
+def device_node(name):
+    """The path of a grantable device below ``/dev``."""
+    return _DEVICE_FOLDERS.get(name, "") + name
+
+
 _CONNECTION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 
 

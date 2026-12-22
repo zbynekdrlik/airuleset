@@ -33,8 +33,11 @@ Two halves share the parse:
   <reason>` (the reason is logged).
 - READ TIME (`unbacked_reason`): a plain ops-wait row whose newest valid line
   is missing, or older than `STALE_S` (3 days, #1404) with no newer cited own
-  push, or whose own `Ops-wait-target: <event> by <date>` date has passed,
-  counts in I, not W (`cli_ticket_state.classify`, fact `wait_unbacked`, read
+  push, or whose own `Ops-wait-target: <event> by <date>` date has passed, or
+  that carries the label for more than 7 days (`label_since`; the first valid
+  line where the label's events are not known) counts in I, not W. While such
+  a date is ahead (for one event moved once at most) it stays W with no further push
+  (#1522) (`cli_ticket_state.classify`, fact `wait_unbacked`, read
   by `cli_ticket_facts` from the W comment prefetch).
 
 STDLIB only; no airuleset import at module import time.
@@ -58,6 +61,13 @@ OPS_WAIT_LABEL = "ops-wait"
 BYPASS_MARKER = "airuleset:opswait-ok"
 FRESH_S = 30 * 60               # a ticket comment counts this long at label time
 STALE_S = 3 * 24 * 3600         # read time: an older line needs a newer cited push (#1404)
+MAX_WAIT_S = 7 * 24 * 3600      # a wait without a dated event ends here, however fresh its comment (#1522)
+MAX_TARGETS = 2                 # the date of one event may move once; its third holds nothing
+LABEL_GAP_S = 24 * 3600         # the label off for less than this is the same wait
+# The label's events in a GraphQL issue node, for `label_since`.
+LABEL_EVENTS_GQL = ("timelineItems(last: 60, itemTypes: [LABELED_EVENT, UNLABELED_EVENT]) { nodes { "
+                    "__typename ... on LabeledEvent { createdAt label { name } } "
+                    "... on UnlabeledEvent { createdAt label { name } } } }")
 
 # The line: start of a line (indent, a `- ` bullet and `**` bold allowed, never
 # a `>` quote), the key (`Waiting-on` / `Waiting on`), a colon.
@@ -179,14 +189,52 @@ def _target_passed(target, now):
     return target if target < today else ""
 
 
+def target_ahead(target, now):
+    """True for a valid `YYYY-MM-DD` target of today or later (#1522)."""
+    return bool(isinstance(target, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", target)
+                and not _target_passed(target, now))
+
+
+def step_words(text):
+    """What a wait line or a target's event is about: its longer words, cut to six
+    letters (Slovak endings), and its `#N`; numbers and versions change with each try."""
+    text = "".join(ch for ch in unicodedata.normalize("NFKD", (text or "").lower())
+                   if not unicodedata.combining(ch))
+    return {w[:6] for w in re.findall(r"[a-z]{4,}|#\d+", text)}
+
+
+def step_of(body):
+    """The party and the event of the body's last valid wait line."""
+    lines = [rest for rest, problem in waiting_on_lines(body) if not problem]
+    return " ".join(_SEP_RE.split(lines[-1])[:2]) if lines else ""
+
+
+def same_step(a, b):
+    """True when two waits are about one event (tuned on 32 live tickets,
+    22.12.2026). Without words on a side nothing tells them apart."""
+    return not a or not b or len(a & b) >= 0.6 * min(len(a), len(b))
+
+
+def label_since(events):
+    """When the current wait began, from the ticket's `ops-wait` label events
+    `[(ts, on)]`, or None. Off for less than LABEL_GAP_S does not end a wait."""
+    start = off = None
+    for ts, on in sorted(events):
+        if not on:
+            off = ts
+        elif start is None or (off is not None and ts - off >= LABEL_GAP_S):
+            start, off = ts, None
+    return start
+
+
 def unbacked_reason(ages, now, max_age=STALE_S):
     """The READ-TIME verdict for one plain ops-wait ticket from its comment
     ages (`cli_quals._ages_from_comments`: `waiting_on` = newest comment with a
     valid line, `own_cited` = newest cited own push, `own_target` /
     `own_target_ts` = the newest own `Ops-wait-target:` date and its comment
-    time, #1404). None = unknown (the
-    comments were not read: the row keeps W), "" = backed (stays W), else the
-    one-line reason it counts in I."""
+    time, #1404; `partial` = only the newest comments were read, so a line they
+    do not show is not proven missing). None = unknown (the row keeps W), "" =
+    backed (stays W), else the one-line reason it counts in I."""
     if not isinstance(ages, dict):
         return None
     line_ts = ages.get("waiting_on")
@@ -195,18 +243,47 @@ def unbacked_reason(ages, now, max_age=STALE_S):
     if passed and not (_ts(tgt_ts) and _ts(line_ts) and tgt_ts < line_ts):
         # a target posted BEFORE the newest wait line never overrides it
         return "its `Ops-wait-target:` date %s has passed" % passed
+    # of a long thread only the newest comments were read: complete all the same
+    # when they go back beyond the label, else a line or a date may lie before them
+    partial = ages.get("partial") and not (
+        _ts(ages.get("label_since")) and ages["label_since"] >= (ages.get("read_from") or 0))
+    if partial and not ages.get("own_target"):
+        return None
     if not isinstance(line_ts, (int, float)) or isinstance(line_ts, bool):
-        return "no valid `Waiting-on: <third party> — <event> — <check>` line"
+        return (None if partial else
+                "no valid `Waiting-on: <third party> — <event> — <check>` line")
+    if target_ahead(ages.get("own_target"), now) \
+            and (ages.get("wait_targets") or 1) <= MAX_TARGETS:
+        return ""                                  # a dated event comes by itself
     anchor = line_ts
     cited = ages.get("own_cited")
     if isinstance(cited, (int, float)) and not isinstance(cited, bool) \
             and cited > anchor:
         anchor = cited
     if now - anchor <= max_age:
-        return ""
+        return _too_long(ages, now)
     return ("the newest `Waiting-on:` line is %d days old and no cited push "
-            "is newer than %d days" % ((now - line_ts) // 86400,
-                                       max_age // 86400))
+            "is newer than %d days%s" % ((now - line_ts) // 86400, max_age // 86400,
+                                         _date_hint(ages)))
+
+
+def _date_hint(ages):
+    return ("; its newest `Ops-wait-target:` line has no date like 2026-12-31"
+            if ages.get("target_unread") else "")
+
+
+def _too_long(ages, now):
+    """The reason a freshly commented wait is over all the same, or "" (#1522)."""
+    since = ages.get("wait_since")
+    if not _ts(since) or now - since <= MAX_WAIT_S:
+        return ""
+    waits = "it waits %d days and a new comment does not extend that" % ((now - since) // 86400)
+    if target_ahead(ages.get("own_target"), now):
+        return waits + ("; the date of the same event moved %d times: find another way "
+                        "(another contact, a workaround), or close it" % ages.get("wait_targets"))
+    return waits + ("%s: find another way (another contact, a workaround), close it, or name "
+                    "the day it ends with `Ops-wait-target: <event> by <YYYY-MM-DD>`"
+                    % _date_hint(ages))
 
 
 # --------------------------------------------------------------------------- #
@@ -454,7 +531,8 @@ def block_message(blocks):
         "Waiting on the OWNER is U: `--add-label needs-owner-action` (his manual "
         "step) or `needs-answer` (his answer). Work you can do yourself stays in "
         "I: no parking label. The line is re-read later: none or >3 d old, "
-        "or a passed `Ops-wait-target:` date, counts in I.",
+        "a passed date, or 7 days of waiting counts in I. When the day is known add "
+        "`Ops-wait-target: <event> by <YYYY-MM-DD>`: it then stays W until that day.",
         "Bypass (rare, logged): `# %s <reason>`." % BYPASS_MARKER,
     ]
     return "\n".join(lines)

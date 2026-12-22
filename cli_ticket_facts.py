@@ -366,14 +366,22 @@ def _default_wait_ages(root, own_stream, numbers):
     """`ages_of(n)` over ONE batched comment prefetch of the box's W members
     (the quals that produced them: the stream's slice or the full box's
     obligation union). A row absent from the prefetch reads None (unknown):
-    no per-row gh call is ever made here."""
+    no per-row gh call is ever made here. A thread over the comment cap is judged
+    by its newest comments (`partial`, #1522)."""
     import cli_quals
     quals = (cli_quals._slice_quals(own_stream, root) if own_stream
              else cli_quals._obligation_quals())
-    prefetch = cli_quals._ops_wait_prefetch_comments(quals, root)
+    waits = {}
+    cli_quals._ops_wait_prefetch_comments(quals, root, waits=waits)
     login = cli_quals._stream_self_login()
-    return lambda n: (cli_quals._ages_from_comments(prefetch[n], login)
-                      if n in prefetch else None)
+
+    def ages_of(n):
+        if n not in waits:
+            return None
+        comments, labels, partial = waits[n]
+        ages = cli_quals._ages_from_comments(comments, login, labels)
+        return ages and dict(ages, partial=partial)
+    return ages_of
 
 
 def _default_wait_stamps(root, slug, numbers):

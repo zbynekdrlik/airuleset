@@ -14,8 +14,8 @@ What it does, per project checkout (the footer cache root of a live Claude
 pane), at most once per REPEAT_S and only when there is something to triage:
 
 - W rot: a plain `ops-wait` ticket whose wait is unbacked — no valid
-  `Waiting-on:` line, one older than 3 days with no newer cited push, or a
-  passed own `Ops-wait-target:` date not older than that line
+  `Waiting-on:` line, one older than 3 days with no newer cited push, a
+  passed `Ops-wait-target:` date, or 7 days without a date still ahead
   (`gates.opswait.unbacked_reason`, the SAME predicate and the same comment
   parse `cli_quals._ages_from_comments` the footer fact `wait_unbacked` uses);
 - a hidden owner step: an I ticket with no U label whose newest OWN comment
@@ -38,7 +38,8 @@ nudge of kind `w-triage` (`send_verified` makes it the #1157 `nudge:` pointer
 row, a registered machine prefix, never read as the owner). Any outcome other
 than a delivery holds the root for FAIL_S, so nothing re-reads gh every sweep;
 a hold is journalled once per reason (`nudge_gate.first_hold`). An armed (or
-unknown) `/goal` pane is left to Job 20. The leaf only SURFACES: setting /
+unknown) `/goal` pane is left to Job 20 where Job 20 looks at W at all
+(`partition-audit` on); on the project accounts it is told here (#1522). The leaf only SURFACES: setting /
 clearing labels stays the session's judgment (#547). Known limit: an armed
 session's hidden-U check is not run here (Job 20 covers its W only). A dry run
 reads (so `watchdog --once --dry-run` shows what it would name) but types and
@@ -48,10 +49,12 @@ import json
 import os
 import re
 
+from gates import opswait
+
 NUDGE_KIND = "w-triage"
 STATE_KEY = "triage_notice"
 DAY_S = 24 * 3600
-REPEAT_S = 3 * DAY_S          # a project told once is told again after 3 days at the earliest
+REPEAT_S = DAY_S              # a project account is told once a day (owner 22.12.2026, #1522)
 CHECK_S = DAY_S               # a read that found nothing is repeated daily at most
 FAIL_S = 3600                 # a failed read / an undelivered notice waits an hour
 KEEP_S = 7 * DAY_S            # records older than this (and no live pane) are pruned
@@ -187,7 +190,7 @@ def candidates(rows, i_numbers, self_login, now):
     skipped (never a false "U?")."""
     import cli_quals
     import cli_ticket_state
-    from gates import opswait, ownerdep
+    from gates import ownerdep
     w, u = [], []
     for n in sorted(rows or {}):
         row = rows[n]
@@ -199,10 +202,11 @@ def candidates(rows, i_numbers, self_login, now):
         comments = row.get("comments") if isinstance(row.get("comments"), list) else []
         if cli_ticket_state.plain_ops_wait({"labels": [{"name": x} for x in names]}):
             total = _num(row.get("total"))
-            if total is None or total > COMMENT_CAP or len(comments) < min(total, COMMENT_CAP):
-                continue                               # an old anchor may be missing: unknown
-            reason = opswait.unbacked_reason(cli_quals._ages_from_comments(
-                comments, self_login), now)
+            if total is None:
+                continue
+            ages = cli_quals._ages_from_comments(comments, self_login, row.get("events"))
+            # of a longer thread only what its newest comments prove (#1522)
+            reason = opswait.unbacked_reason(ages and dict(ages, partial=total > len(comments)), now)
             if reason:
                 w.append((n, reason))
         elif opswait.OPS_WAIT_LABEL not in names and n in i_numbers and self_login:
@@ -226,15 +230,16 @@ def _join_capped(head, nums, budget):
     return out + (" +%d more" % rest if rest else "")
 
 
-_TAIL = (" For EACH ticket do ONE now: work it; or move it to U with a concrete owner "
-         "ask (`needs-owner-action` / `needs-answer` + a comment saying what he must do); "
-         "or post a fresh `Waiting-on: <3rd party> — <event> — <check>` line (+ "
-         "`Ops-wait-target: <event> by <YYYY-MM-DD>` when a date is known).")
+_TAIL = (" For EACH ticket do ONE now: work it or find another way; ask the third party "
+         "today and link the request in a `Waiting-on: <3rd party> — <event> — <check>` "
+         "comment (+ `Ops-wait-target: <event> by <YYYY-MM-DD>` when a date is known); "
+         "move it to U with a concrete owner ask (`needs-owner-action` / `needs-answer`); "
+         "or close it. A comment that only says it still waits changes nothing.")
 
 
 def notice_text(w, u):
     """The ONE notice (<= NUDGE_MAX_CHARS): counts + numbers, never reasons."""
-    head = "w-triage: this project's tickets look stuck (#1404, re-checked every 3 days)."
+    head = "w-triage: this project's tickets look stuck (#1404)."
     budget = NUDGE_MAX_CHARS - len(head) - len(_TAIL)
     parts = []
     if w:
@@ -249,11 +254,11 @@ def notice_text(w, u):
 # --------------------------------------------------------------------------- #
 # The job.
 # --------------------------------------------------------------------------- #
-def _hold(rec, now):
+def _hold(rec, now, repeat=REPEAT_S):
     """None when the root may be judged now, else why not."""
     if not isinstance(rec, dict):
         return None
-    for key, window in (("at", REPEAT_S), ("checked", CHECK_S), ("failed", FAIL_S)):
+    for key, window in (("at", repeat), ("checked", CHECK_S), ("failed", FAIL_S)):
         t = _num(rec.get(key))
         if t is not None and 0 <= now - t < window:
             return "%s %d min ago" % ({"at": "told", "checked": "checked",
@@ -285,7 +290,7 @@ def _pick_pane(own, ready, armed, held):
 
 
 def triage_job(now, state, panes, *, scope, ready, armed, held, fetch, self_login, deliver,
-               mark_sent, nudges_enabled, handled=None, dry_run=False):
+               mark_sent, nudges_enabled, handled=None, dry_run=False, repeat=REPEAT_S):
     """One pass; returns journal lines. Injected deps (wiring in `run_job`):
       scope(cwd) -> (root, i_numbers, w_numbers) | None   the footer cache
       armed(cwd) -> True | False | None                     an armed /goal (Job 20's)
@@ -318,7 +323,7 @@ def triage_job(now, state, panes, *, scope, ready, armed, held, fetch, self_logi
     store = dict(state.get(STATE_KEY) if isinstance(state.get(STATE_KEY), dict) else {})
     for root in sorted(groups):
         (root, i_nums, w_nums), own = groups[root]
-        if _hold(store.get(root), now):
+        if _hold(store.get(root), now, repeat):
             continue                                   # quiet: holds would journal every sweep
         pick, why = _pick_pane(own, ready, armed, held)
         if pick is None:
@@ -387,7 +392,8 @@ def _deliver(state, store, root, pick, w, u, deliver, mark_sent, handled, now, i
 # Production reads.
 # --------------------------------------------------------------------------- #
 _ISSUE_GQL = ("i%d: issue(number: %d) { state labels(first: 50) { nodes { name } } "
-              "comments(last: %d) { totalCount nodes { author { login } createdAt body } } }")
+              "comments(last: %d) { totalCount nodes { author { login } createdAt body } } "
+              + opswait.LABEL_EVENTS_GQL + " }")
 
 
 def _query(numbers, last):
@@ -414,7 +420,8 @@ def parse_rows(data, numbers):
         out[n] = {"state": node.get("state"),
                   "labels": [lb.get("name") for lb in labels if isinstance(lb, dict)],
                   "comments": cconn.get("nodes") if isinstance(cconn.get("nodes"), list) else [],
-                  "total": cconn.get("totalCount")}
+                  "total": cconn.get("totalCount"),
+                  "events": (node.get("timelineItems") or {}).get("nodes")}
     return out
 
 
@@ -439,7 +446,8 @@ def fetch_rows(root, w_numbers, i_numbers, runner=None, budget_left=None):
     chunks = [(w_numbers[i:i + W_CHUNK], COMMENT_CAP) for i in range(0, len(w_numbers), W_CHUNK)]
     chunks += [(i_numbers[i:i + CHUNK], I_COMMENTS) for i in range(0, len(i_numbers), CHUNK)]
     out = {}
-    for chunk, last in chunks:
+    while chunks:
+        chunk, last = chunks.pop(0)
         left = budget_left() if budget_left is not None else None
         if left is not None and left < CHUNK_BUDGET_S:
             return Partial(out) if out else None     # keep what was read (#1404 r2)
@@ -454,7 +462,12 @@ def fetch_rows(root, w_numbers, i_numbers, runner=None, budget_left=None):
         rows = parse_rows(data, chunk)
         if rows is None:
             return None
-        out.update(rows)
+        # an unbacked `ops-wait` ticket already counts in I: read it like a W row, and
+        # judge it by that read only (its date may lie before these 10 comments)
+        more = [n for n, r in rows.items() if last == I_COMMENTS and opswait.OPS_WAIT_LABEL in r["labels"]
+                and (_num(r["total"]) or 0) > len(r["comments"])]
+        out.update({n: r for n, r in rows.items() if n not in more})
+        chunks += [(more[i:i + W_CHUNK], COMMENT_CAP) for i in range(0, len(more), W_CHUNK)]
     return out
 
 
@@ -504,11 +517,17 @@ def run_job(now, state, panes, *, run, sleep_fn, projects_dir, dry_run=False, ha
         import cli_quals
         return cli_quals._stream_self_login()
 
+    job20 = watchdog.nudges_enabled("partition-audit")   # Job 20's own W check (#1522)
+
+    def armed(cwd):
+        return _armed(state, projects_dir, cwd) if job20 else False
+
     refresh = None if dry_run else (lambda path: kick_refresh(state, path, now, None))
     return triage_job(
         now, state, panes, scope=lambda cwd: cache_of(cwd, now=now, refresh=refresh),
-        ready=ready, armed=lambda cwd: _armed(state, projects_dir, cwd),   # #1435: Job 20 runs under the goal flag
-        held=held,
+        ready=ready, armed=armed, held=held,
         fetch=lambda root, w, i: fetch_rows(root, w, i, budget_left=budget_left),
         self_login=self_login, deliver=deliver, mark_sent=mark_sent,
-        nudges_enabled=watchdog.nudges_enabled, handled=handled, dry_run=dry_run) + jl
+        nudges_enabled=watchdog.nudges_enabled, handled=handled, dry_run=dry_run,
+        # a pane gets one machine nudge a day: where bounces and arrivals need it, W waits
+        repeat=3 * DAY_S if job20 else REPEAT_S) + jl

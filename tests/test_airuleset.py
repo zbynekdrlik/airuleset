@@ -2268,22 +2268,18 @@ class TestQuestionQualityGate(TestCase):
 
 
 class TestAutopilotGoalStop(TestCase):
-    """The /goal line must make BLOCKED-ON-USER an explicit transcript-provable
-    STOP condition — the evaluator kept continuing a ❓-blocked session every
-    ~40s and each re-poke re-printed the whole question into the chat
-    (camera-box, 2026-07-05)."""
+    """An open question no longer ends the loop (owner 22.12.2026, #1522): the loop
+    waits in `stream-wait`, so the evaluator does not re-poke a blocked session
+    every ~40 s and the question is asked once (camera-box, 2026-07-05)."""
 
     def _skill(self):
         return (airuleset.REPO_DIR / "skills" / "autopilot" / "SKILL.md").read_text()
 
-    def test_goal_line_stops_on_unanswered_needs_you(self):
+    def test_an_open_question_is_not_an_end(self):
         s = self._skill()
-        self.assertIn("ends with a line starting `❓ NEEDS YOU:` and there is "
-                      "NO user message after it", s)
-        self.assertIn("NEVER continue me past an unanswered", s)
-
-    def test_goal_line_rearm_after_answer(self):
-        self.assertIn("re-prints this /goal line", self._skill())
+        self.assertIn("AN OPEN QUESTION IS NOT AN END", s)
+        self.assertIn("ASK ONCE, no repeat", s)
+        self.assertIn("stream-wait` live", s)
 
 
 class TestEditQuestionCLI(TestCase):

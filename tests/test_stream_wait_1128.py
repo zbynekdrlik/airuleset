@@ -306,14 +306,6 @@ class TestFetchSliceReusesTheSliceQualsSearch(unittest.TestCase):
         self.assertIsNone(rows)
         self.assertIn("gh api user failed", err)
 
-    def test_a_full_authority_box_is_refused(self):
-        with unittest.mock.patch.object(airuleset, "resolve_authority",
-                                        return_value="full"), \
-                unittest.mock.patch.object(airuleset, "_repo_root",
-                                           return_value="/r"):
-            with self.assertRaises(sw.NotStreamBox):
-                sw.fetch_slice()
-
 
 class TestUnionOpenIssuesFieldsParameter(unittest.TestCase):
     """`_union_open_issues(fields=...)` — the default row shape is unchanged;
@@ -466,22 +458,6 @@ class TestCli(unittest.TestCase):
             rc = sw.run(self._args())
         self.assertEqual(rc, 0)
         self.assertIn("HEARTBEAT", out.getvalue())
-
-    def test_full_authority_box_exits_two(self):
-        err = io.StringIO()
-        waited = []
-        with unittest.mock.patch.object(airuleset, "resolve_authority",
-                                        return_value="full"), \
-                unittest.mock.patch.object(airuleset, "_repo_root",
-                                           return_value="/r"), \
-                unittest.mock.patch.object(
-                    sw, "wait_for_change",
-                    side_effect=lambda *a, **k: waited.append(1)), \
-                redirect_stderr(err):
-            rc = sw.run(self._args())
-        self.assertEqual(rc, 2)
-        self.assertEqual(waited, [], "a full box never starts the wait loop")
-        self.assertIn("stream-wait", err.getvalue())
 
     def test_invalid_bounds_exit_two(self):
         err = io.StringIO()

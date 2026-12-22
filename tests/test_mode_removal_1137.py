@@ -11,7 +11,6 @@ condition, the account-block owner ping, and ONE short encouragement to bundle
 related tickets in the `/goal` text.
 """
 
-import hashlib
 import inspect
 import json
 import subprocess
@@ -42,8 +41,6 @@ from _goal_arm_helpers import (  # noqa: E402
 BUNDLE = "one branch, one PR and one CI cycle"
 MONTHLY = "You've hit your monthly spend limit · raise it at claude.ai/settings/usage"
 WEEKLY = "You've hit your weekly limit · resets Aug 20, 1am (Europe/Bratislava)"
-_OLD = json.loads((Path(__file__).resolve().parent / "fixtures"
-                   / "pre_1137_mode_goals.json").read_text(encoding="utf-8"))
 
 
 def _read(rel):
@@ -78,39 +75,29 @@ class TestRegistryHasNoModes(unittest.TestCase):
             self.assertEqual(line.count(BUNDLE), 1, spec)
             self.assertLessEqual(len(line), goal_registry.GOAL_ARM_CHAR_CAP)
 
-    def test_lines_are_net_shorter(self):
-        old = _OLD["full/sequential/None"]
-        self.assertLess(len(goal_registry.render("full")), len(old))
-
     def test_inventory_check_is_clean(self):
         self.assertEqual(goal_registry.variant_check(), [])
         skill = _read("skills/autopilot/SKILL.md")
         self.assertEqual(goal_registry.drift(skill), [])
 
 
-class TestJanitorKnowsLegacyGoals(unittest.TestCase):
-    """A box may still hold a stranded pre-removal `/goal`: the janitor must keep
-    recognising it as our own text during the transition."""
+class TestJanitorKnowsDeployedGoals(unittest.TestCase):
+    """A box may still hold the previous release's `/goal`, typed at deploy time:
+    the janitor must recognise it as our own text."""
 
     def setUp(self):
         self._memo = stash._GOAL_TEMPLATE_VARIANTS
         stash._GOAL_TEMPLATE_VARIANTS = None
         self.addCleanup(setattr, stash, "_GOAL_TEMPLATE_VARIANTS", self._memo)
 
-    def test_every_old_variant_is_still_listed(self):
-        have = {hashlib.sha256(v.encode()).hexdigest()[:16]
-                for v in goal_registry.all_goal_line_variants()}
-        missing = {k for k, h in _OLD["sha256"].items() if h not in have}
-        self.assertEqual(missing, set())
-
     def test_current_variants_are_listed(self):
         variants = goal_registry.all_goal_line_variants()
         for spec in goal_registry.variant_specs():
             self.assertIn(goal_registry.render_goal_line(*spec), variants)
 
-    def test_old_sequential_box_is_own_leftover(self):
-        old = _OLD["full/sequential/None"]
-        cut = old.index("no refill;") + len("no refill;")
+    def test_a_previous_release_box_is_own_leftover(self):
+        old = goal_registry.previous_goal_lines()["full/-"]
+        cut = old.index("focus allows;") + len("focus allows;")
         rows, i = [], 0
         while i < cut:
             rows.append(("" if not rows else "  ") + old[i:i + 174])
@@ -345,43 +332,6 @@ class TestRetiredHelpersGone(unittest.TestCase):
         from watchdog import transcripts
         self.assertFalse(hasattr(transcripts, "lane_has_live_evidence"))
         self.assertFalse(hasattr(wd, "lane_has_live_evidence"))
-
-
-def _main_registry_source():
-    """main's goal_registry.py — the `/goal` lines deployed on every box today."""
-    for ref in ("main", "origin/main"):
-        r = subprocess.run(["git", "-C", str(REPO), "show", ref + ":goal_registry.py"],
-                           capture_output=True, text=True, timeout=30)
-        if r.returncode == 0 and r.stdout:
-            return r.stdout
-    raise AssertionError("neither main nor origin/main carries goal_registry.py")
-
-
-class TestDeployedGoalsKept(unittest.TestCase):
-    """Verification V1: a `/goal` typed from main's CURRENT template (the
-    stream report pointer still names `completion-report.md`) and stranded in a
-    box at deploy time must stay recognised, or the janitor declines it (the
-    #1113-recurrence class)."""
-
-    def test_every_main_variant_is_listed(self):
-        import importlib.util
-        with TemporaryDirectory() as d:
-            src = Path(d) / "main_goal_registry_v1.py"
-            src.write_text(_main_registry_source(), encoding="utf-8")
-            spec = importlib.util.spec_from_file_location("main_goal_registry_v1", src)
-            main_gr = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(main_gr)
-        have = set(goal_registry.all_goal_line_variants())
-        missing = [v[:60] for v in main_gr.all_goal_line_variants() if v not in have]
-        self.assertEqual(missing, [])
-
-    def test_current_render_with_old_pointer_is_listed(self):
-        have = goal_registry.all_goal_line_variants()
-        for authority, role in goal_registry.variant_specs():
-            line = goal_registry.render_goal_line(authority, role)
-            old = line.replace("variant, `skills/completion-report-deep/DEEP.md`)",
-                               "variant, `completion-report.md`)")
-            self.assertIn(old, have, (authority, role))
 
 
 if __name__ == "__main__":

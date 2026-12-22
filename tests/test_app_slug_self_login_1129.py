@@ -134,7 +134,7 @@ class TestOwnTargetVisibleEndToEnd(_TokenDirCase):
         ages = cli_quals._ages_from_comments(
             self.COMMENTS, cli_quals._stream_self_login())
         self.assertIsNone(ages["own"])
-        self.assertIsNone(ages["own_target"])
+        self.assertIsNotNone(ages["own_target"])      # a date counts from any author (#1522)
 
 
 class TestSidecarReaderHardening(_TokenDirCase):
