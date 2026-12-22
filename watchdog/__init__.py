@@ -2057,7 +2057,7 @@ _BUDGET_MIN_GK_ORPHAN_S = 45     # == cross_stream._GKORPHAN_SWEEP_BUDGET_S (15)
 _BUDGET_MIN_BOUNCEFLIP_S = 45    # == cross_stream._BOUNCEFLIP_BUDGET_S (15) + _BOUNCEFLIP_OVERSHOOT_S (30)
 _BUDGET_MIN_SSH_FLEET_S = 65      # ssh fanout across fleet hosts (per-host ~60), hour-gated, coordinator-only
 _BUDGET_MIN_HTTP_PROBE_S = 15     # a single HTTP GET (usage timeout 12 / healthz 8) + margin
-_BUDGET_MIN_HEALTHZ_S = 30        # job 47: 2 HTTP (8 s) + an ssh probe on 2 paths (5 s) (#1391)
+_BUDGET_MIN_HEALTHZ_S = 30        # job 47: the slowest look (15 s, they run side by side) + sends
 _BUDGET_MIN_PS_REAPER_S = 10      # a ps read + targeted kill / a per-pane tmux round-trip (fast subprocess)
 _BUDGET_MIN_DISK_DRAIN_S = 30     # the du-heavy disk-guard drain ladder, cadence-gated (10 min)
 _BUDGET_MIN_MDREVIEW_S = 30       # the daily mdreview fleet audit + gh view/comment

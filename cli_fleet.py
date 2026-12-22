@@ -59,9 +59,9 @@ REMOTE_HOSTS = [
         # equals this entry's `name` (box_health_probes).
         "health_probes": [
             {"name": "presenter-snv", "url": "http://presenter.lan/healthz",
-             "path": ".ai", "owner": "zbynek"},
+             "path": ".ai", "owner": "zbynek", "box": "companion-snv"},
             {"name": "presenter-pp", "url": "http://100.101.72.101/healthz",
-             "path": ".ai", "owner": "zbynek"},
+             "path": ".ai", "owner": "zbynek", "box": "companion-pp"},
             # #1391: dev1 unreachable on tailnet AND LAN for 4 samples (~15-20 min,
             # longer than a hung-task panic + reboot) -> owner
             {"name": "dev1", "ssh": "100.104.8.125:22,10.77.9.195:22", "down_samples": 4,
@@ -71,7 +71,7 @@ REMOTE_HOSTS = [
             {"name": "companion-snv", "ssh": "10.77.9.25:22,100.122.204.47:22",
              "down_samples": 4, "owner": "zbynek"},
             {"name": "companion-pp", "ssh": "100.101.72.101:22", "down_samples": 4, "owner": "zbynek"},
-            {"name": "rig-alarm-watch-dev1", "max_age_s": 600, "down_samples": 1, "owner": "zbynek",
+            {"name": "rig-alarm-watch-dev1", "max_age_s": 600, "owner": "zbynek", "box": "dev1",
              "file": "newlevel@100.104.8.125:/home/dcontroller/.local/state/rig-alarm-watch/state.json"},
         ],
     },
@@ -796,11 +796,9 @@ def managed_health_probes(remote):
 
 
 def validate_health_probes(probes):
-    """Return a list of human-readable error strings for a ``health_probes``
-    declaration (``[]`` == valid) — the sibling of ``validate_windows``. A SHAPE
-    check only: name present + token-safe + unique; url present + http(s); path
-    present + dotted + no ``..``; ``owner`` (if present) token-safe. Used by the
-    fleet-symmetry test + the watchdog wiring that hands these to a network GET."""
+    """Human-readable errors of a ``health_probes`` declaration (``[]`` == valid), the
+    sibling of ``validate_windows``. A SHAPE check only. Used by the fleet-symmetry
+    test + the watchdog wiring that hands these to a network GET."""
     import re
     errs = []
     if not isinstance(probes, list):
@@ -845,6 +843,8 @@ def validate_health_probes(probes):
         owner = p.get("owner")
         if owner is not None and (not isinstance(owner, str) or not _window_name_ok(owner)):
             errs.append("health_probe[%d] owner %r is not token-safe" % (i, owner))
+        if "box" in p and p["box"] not in [q.get("name") for q in probes if isinstance(q, dict) and "ssh" in q]:
+            errs.append("health_probe[%d] box %r is no ssh probe of this list" % (i, p["box"]))
     return errs
 
 

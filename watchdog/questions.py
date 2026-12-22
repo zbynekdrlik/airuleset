@@ -219,9 +219,8 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=(), 
     the user engaged right now" (`_compact_recent_human_activity`), not to one
     that asks "was this typed here" (the default).
 
-    `typed` (#1511): the moment the prompt was TYPED instead of delivered. A
-    prompt typed during a turn is delivered after it; its `enqueue` row has the
-    typing time, and without that row a queued prompt does not count."""
+    `typed` (#1511): the moment the prompt was TYPED: the `enqueue` row of one
+    typed during a turn; a queued prompt without that row does not count."""
     from datetime import datetime
     try:
         with open(tpath, "rb") as f:
@@ -247,13 +246,14 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=(), 
             c = e["message"]["content"]
             if isinstance(c, list):
                 c = " ".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
-            queued = enqueued.pop(c.strip(), None)
+            if c.startswith(INTERRUPT_PREFIX):          # Esc answers nothing
+                continue
+            queued = None if e.get("promptSource") == "typed" else enqueued.pop(c.strip(), None)
             if queued is None and e.get("promptSource") == "queued":
                 continue
             stamp = queued or stamp
         try:
-            ep = datetime.fromisoformat(
-                str(stamp).replace("Z", "+00:00")).timestamp()
+            ep = datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
         except Exception:
             continue
         if best is None or ep > best:
@@ -267,7 +267,7 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=(), 
 # `_compact_recent_human_activity`'s own `extra_human_prefixes` choice. This is
 # the OPPOSITE of `_goal_autoarm_recent_human_activity`'s stricter "typed
 # DIRECTLY at the terminal" question (which deliberately excludes them).
-from machine_prompts import DISCORD_ANSWER_PREFIXES as _DISCORD_ANSWER_PREFIXES  # noqa: E402,E501 (#1379)
+from machine_prompts import DISCORD_ANSWER_PREFIXES as _DISCORD_ANSWER_PREFIXES, INTERRUPT_PREFIX  # noqa: E402,E501 (#1379)
 
 
 def _is_genuine_human_prompt(entry, extra_human_prefixes=_DISCORD_ANSWER_PREFIXES):

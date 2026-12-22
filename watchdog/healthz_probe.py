@@ -10,6 +10,10 @@ box that reaches both venues) and this job looks every 5 minutes. Three kinds:
 - ``file`` + ``max_age_s``: ``user@ip:/path``, the state file of a job that writes it
   on every run; older or missing = that job does not run.
 
+``box`` names the ssh probe of the machine a probe's target runs on: while that one
+is down, what runs there is not counted as unreadable, so one outage is one message.
+The looks run side by side, so a round takes as long as its slowest one.
+
 One alarm per outage: after ``down_samples`` looks in a row (default 2) the owner
 gets one message, one more when the error text changes, one when it is over. A
 look that cannot be judged (HTTP error, timeout, not JSON, a failed ssh login)
@@ -23,6 +27,7 @@ import json
 import shlex
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import notify
 
@@ -150,6 +155,7 @@ def _read_ssh(probe_fn, targets):
 
 
 UNREAD_SAMPLES = 12     # an hour of looks that say nothing (#1507)
+FILE_TIMEOUT_S = 15
 
 
 def _ssh_run(argv, timeout):
@@ -164,7 +170,7 @@ def _read_file(run, target, max_age_s):
     login, path = target.split(":", 1)
     remote = "sudo -n true && date +%%s && { sudo -n stat -c %%Y -- %s 2>/dev/null || echo missing; }" % shlex.quote(path)
     try:
-        rc, out = run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", login, remote], 15)
+        rc, out = run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", login, remote], FILE_TIMEOUT_S)
         there, written = out.split() if rc == 0 else (None, None)
         if written == "missing":
             return "down", "stavový súbor chýba", "missing"
@@ -210,6 +216,15 @@ def _fresh():
     return {"consec_down": 0, "alerted": False, "last_error": None, "down_since": None, "unread": 0}
 
 
+def _look(probe, fetch, ssh_probe, file_run):
+    """One network look -> (verdict, detail, journal). Touches no state."""
+    if probe.get("file"):
+        return _read_file(file_run or _ssh_run, probe["file"], probe["max_age_s"])
+    if probe.get("ssh"):                         # #1391: host reachability probe
+        return _read_ssh(ssh_probe or _ssh_banner, probe["ssh"])
+    return (*_read_ai(fetch, probe.get("url"), probe.get("path")), None)
+
+
 def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
                       persist=None, ssh_probe=None, file_run=None):
     """Poll each declared /healthz probe and alert the owner on an outage.
@@ -222,18 +237,13 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
     if not probes:
         return ["healthz-probe: no probes declared on this box — skip"]
     logs = []
-    for probe in probes:
+    with ThreadPoolExecutor(max_workers=len(probes)) as pool:
+        looks = list(pool.map(lambda p: _look(p, fetch, ssh_probe, file_run), probes))
+    down = {p.get("name") for p, look in zip(probes, looks) if look[0] == "down"}
+    for probe, (verdict, detail, journal) in zip(probes, looks):
         name = probe.get("name") or "?"
-        is_ssh = bool(probe.get("ssh"))           # #1391: host reachability probe
-        journal = ""
-        if probe.get("file"):
-            verdict, detail, journal = _read_file(file_run or _ssh_run, probe["file"], probe["max_age_s"])
-            journal = " [%s]" % journal
-        elif is_ssh:
-            verdict, detail, journal = _read_ssh(ssh_probe or _ssh_banner, probe["ssh"])
-            journal = " [%s]" % journal
-        else:
-            verdict, detail = _read_ai(fetch, probe.get("url"), probe.get("path"))
+        is_ssh = bool(probe.get("ssh"))
+        journal = " [%s]" % journal if journal else ""
         need = probe.get("down_samples")            # #1391: outlast a self-reboot
         if not isinstance(need, int) or isinstance(need, bool) or need < 1:
             need = 2
@@ -246,6 +256,9 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
             if is_ssh or dry_run:                # an ssh look fails here only on this box's own network
                 continue
             st = state.setdefault("healthz_probes", {}).setdefault(name, _fresh())
+            if probe.get("box") in down:         # that machine's own probe reports it
+                st["unread"] = 0
+                continue
             st["unread"] = st.get("unread", 0) + 1
             st["down_since"] = st["down_since"] or now
             if st["unread"] < UNREAD_SAMPLES:
