@@ -490,10 +490,8 @@ class TestRecipeRelocation(unittest.TestCase):
         self.assertLessEqual(
             n, 3093,
             "read-with-attachments.md stripped body is %d codepoints (> 3093) — "
-            "the project.task recipe (client-board-attachments.md) AND the "
-            "incident rationale (read-with-attachments-history.md) must both live "
-            "outside the injected file so the #745 three-way co-fire keeps >= 100 "
-            "headroom under MAX_TOTAL (#1098 ff2)" % n)
+            "the project.task recipe lives in client-board-attachments.md, so that "
+            "the three-way co-fire keeps >= 100 headroom under MAX_TOTAL" % n)
 
     def test_read_attachments_carries_pointer(self):
         body = READ_ATTACH.read_text(encoding="utf-8")
