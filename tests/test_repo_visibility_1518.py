@@ -72,6 +72,39 @@ class NewRepository(unittest.TestCase):
         self.assertIn("'public', 'private'", r.stderr.replace("public, private", "'public', 'private'"))
 
 
+class OutsideRuns(unittest.TestCase):
+    URL = "https://github.com/zbynekdrlik/x.git"
+
+    def test_a_new_public_repository_asks_for_each_outside_run(self):
+        for where in (ACCOUNT, HOST_LOGIN):
+            for choice, want in (("public", 1), ("private", 0)):
+                run = Fake()
+                ob.step_remote("/home/x/devel/x", "x", run=run, visibility=choice, **where)
+                sets = [c for c in run.calls if "approval_policy=all_external_contributors" in c]
+                self.assertEqual(len(sets), want, (where, choice))
+
+    def test_a_refused_setting_is_said(self):
+        def gh(argv):
+            return subprocess.CompletedProcess(argv, int("PUT" in argv), "", "HTTP 403")
+        st = ob.step_remote("/home/x/devel/x", "x", run=Fake(gh), visibility="public", **ACCOUNT)
+        self.assertIn("NOT SET", st["detail"])
+
+    def _drift(self, answer, workflow="    runs-on: [self-hosted, dev1-x]\n"):
+        run = Fake(lambda argv: subprocess.CompletedProcess(argv, *answer, ""))
+        with TemporaryDirectory() as d:
+            w = Path(d) / ".github" / "workflows"
+            w.mkdir(parents=True)
+            (w / "ci.yml").write_text(workflow)
+            return vis.approval_drift(d, self.URL, run=run)
+
+    def test_the_audit(self):
+        self.assertIsNone(self._drift((0, '{"approval_policy": "all_external_contributors"}')))
+        self.assertIsNone(self._drift((1, '{"errors": "Fork PR approval is not allowed for private repos"}')))
+        self.assertIsNone(self._drift((1, "unused"), "    runs-on: ubuntu-latest\n"))
+        for answer in ((0, '{"approval_policy": "first_time_contributors"}'), (1, "{}")):
+            self.assertEqual(self._drift(answer)["kind"], "outside-runs-unapproved")
+
+
 class PaidMachines(unittest.TestCase):
     URL = "https://github.com/zbynekdrlik/x.git"
 

@@ -45,6 +45,7 @@ Every web UI of a house app is Leptos compiled to WASM and served by axum: the w
 
 - **CSR** is the default: `trunk build --release` gives a static `dist/`.
 - **SSR** (cargo-leptos on axum) only when the project needs server functions or server-side HTML; write the reason down.
+- Integration tests of a crate are one program: `tests/<name>/main.rs` with the test files as its modules. Every file directly in `tests/` links the whole crate again, and each version bump builds them all once more (vstack: 164 programs to 53, a clean test build from 7 to 4 GB). A test that needs its own process stays a separate file.
 - Every UI feature has three tiers of tests: business logic in plain Rust types with `cargo test`, component behaviour with `wasm-bindgen-test`, and the user's workflow with Playwright against the running app, with zero console errors.
 
 #### Tray

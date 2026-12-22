@@ -66,8 +66,9 @@ def create_account_remote(path, name, visibility, host, run=None, account=None):
     a = _git(path, ["remote", "add", "origin", url], host=host, run=run)
     if a.returncode != 0:
         return "skipped", "%s; origin not set: %s" % (target, (a.stderr or "").strip())
-    return "applied", "%s %s, origin set" % (
-        "reused" if r.returncode else "created", target)
+    return "applied", "%s %s, origin set%s" % (
+        "reused" if r.returncode else "created", target,
+        cli_onboard_visibility.guard_outside_runs(target, visibility, run))
 
 
 def step_push(path, host, run=None, dry_run=False):
