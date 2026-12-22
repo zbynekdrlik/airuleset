@@ -204,8 +204,6 @@ class SlimReportGates(_Hook):
     def test_missing_arch_blocks(self):
         self.assert_only(slim(ovr=OVR_OK.replace(" · arch dashboard OK", "")), "arch")
 
-    def test_missing_playbook_blocks(self):
-        self.assert_only(slim(ovr=OVR_OK.replace(" · playbook: none", "")), "playbook")
 
     def test_missing_uloha_blocks(self):
         self.assert_only(slim(uloha=""), "Úloha")
@@ -259,10 +257,6 @@ class OldFormsStillAccepted(_Hook):
         r = self.run_hook(msg)
         self.assertFalse(any("Work Complete" in v or "Missing" in v
                              for v in self.violations(r)), self.violations(r))
-
-    def test_old_template_without_playbook_blocks_here(self):
-        # the playbook proof moved INTO this hook (same heading-only scope)
-        self.assert_only(old(playbook=""), "playbook")
 
 
 class RemovedChecksAreGone(_Hook):

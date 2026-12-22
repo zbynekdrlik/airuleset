@@ -203,7 +203,6 @@
     "tests/test_content_dedup_687.py": 251,
     "tests/test_context_diet_batch4a.py": 362,
     "tests/test_context_diet_tier1.py": 199,
-    "tests/test_context_diet_tier2.py": 438,
     "tests/test_context_diet_tier3.py": 378,
     "tests/test_context_ratchet.py": 921,
     "tests/test_controller_cutover.py": 470,

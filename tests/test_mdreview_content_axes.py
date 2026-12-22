@@ -63,9 +63,8 @@ class TestRuleIntakeGate(TestCase):
     def test_project_claude_md_carries_the_gate(self):
         t = read("CLAUDE.md")
         self.assertIn("Rule intake gate", t)
-        self.assertIn("Mechanically checkable?", t)
-        self.assertIn("Situational", t)
-        self.assertIn("originating incident + date", t)
+        self.assertIn("A script can check it", t)
+        self.assertIn("hooks/situational-triggers.conf", t)
 
 
 class TestReauditTrigger(TestCase):

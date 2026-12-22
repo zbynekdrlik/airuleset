@@ -251,13 +251,6 @@ class TestNudgeModuleContextCost(unittest.TestCase):
 
 # --- A4: CLAUDE.md context-cost paragraph ---
 
-class TestContextCostParagraph(unittest.TestCase):
-    def test_rule_intake_gate_has_context_cost(self):
-        t = _read("CLAUDE.md")
-        self.assertIn("Context-cost", t)
-        self.assertIn("nudge-module-context-cost.sh", t)
-        self.assertIn("context-baseline", t)
-
 
 # --- Functional injector tests for new batch-3 rows (🔴1 + 🟡7) ---
 

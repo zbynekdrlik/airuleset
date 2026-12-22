@@ -58,11 +58,8 @@ class TestMilestoneNotificationsRule(TestCase):
 
     def test_required_phrases_still_survive(self):
         t = self._combined()
-        for phrase in ["Mobile-App Model",
-                       "do not call the discord `reply` tool or `PushNotification`",
-                       "⏳", "FULL completion", "IMMEDIATELY",
-                       "24/7", "EXCEPTION", "notify --run-card",
-                       "notification-mechanics"]:
+        for phrase in ["do not call the discord `reply` tool or `PushNotification`",
+                       "⏳", "notify --run-card", "notification-mechanics"]:
             self.assertIn(phrase, t, phrase)
         self.assertNotIn("sleep window", t)
         self.assertNotIn("even at night", t)

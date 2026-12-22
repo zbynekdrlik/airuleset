@@ -225,17 +225,11 @@ class TestHouseStackRule(unittest.TestCase):
 # 2) The always-on pointer: inside the framework-first bullet, one sentence.
 # --------------------------------------------------------------------------- #
 class TestArchitectureFirstPointer(unittest.TestCase):
-    def test_pointer_sits_in_the_framework_first_bullet(self):
-        raw = (REPO / "modules" / "quality" / "architecture-first.md").read_text(
-            encoding="utf-8")
-        bullet = next(ln for ln in raw.splitlines()
-                      if ln.startswith("- **Framework-first for new components"))
-        self.assertIn("**House stack (#1333):** a NEW standalone app/deployable (a "
-                      "new repo, or a new deployable inside a house project) defaults "
-                      "to `~/.claude/rules/house-stack.md` (read it first; a deviation "
-                      "needs its owner-approved marker)", bullet)
-        self.assertIn("an existing project keeps its stack (the `stack` of its "
-                      "airuleset registry row)", bullet)
+    def test_architecture_module_points_at_the_house_stack(self):
+        raw = (REPO / "modules" / "quality" / "architecture-first.md").read_text(encoding="utf-8")
+        line = next(ln for ln in raw.splitlines() if "house-stack.md" in ln)
+        for need in ("new standalone app", "owner approved", "keeps its stack"):
+            self.assertIn(need, line)
         self.assertEqual(raw.count("house-stack.md"), 1)
 
 
