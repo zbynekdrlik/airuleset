@@ -248,6 +248,10 @@
           "wall-songs"
         ],
         [
+          "dcontroller",
+          "wall-songs"
+        ],
+        [
           "fohmixer",
           "wall-songs"
         ],
@@ -526,6 +530,7 @@
         "fleet-backup|mikrotik-nlm": "backup access on network devices: the fleetbackup user and key per device, host keys, network-collect results; mikrotik-nlm owns the devices, fleet-backup owns the backups",
         "airuleset|wall-songs": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "dasio|wall-songs": "the songs PC at SNV (songs-snv): dasio's Dante sound card and Windows settings there, installs, restarts and measurements by either side",
+        "dcontroller|wall-songs": "Dante name and patch for wall-songs' own device on songs-snv; dcontroller owns the names (owner 22.12.2026)",
         "fohmixer|wall-songs": "playback in Ableton and AbleSet outside events: wall-songs asks, fohmixer plays and makes sure nothing happens in the hall (owner 22.12.2026, wall-songs#4)",
         "wall-bridge|wall-songs": "sibling LED-wall projects at SNV: wall-bridge owns the bridge PC's Spout-to-wall path, wall-songs the songs PC's song visuals; coordinate wall output, never each other's code",
         "camera-box|mikrotik-nlm": "the SNV network: camera-box needs read-only switch/router data (port counters, drops/pause on the stream port, netcfg drift); mikrotik-nlm owns the devices and their credentials",
