@@ -13,7 +13,7 @@ user-invocable: true
 ## Onboard one project
 
 ```bash
-python3 ~/devel/airuleset/airuleset.py onboard-project <path> [--host dev1|dev2] [--name <repo-name>] [--override 3-branch] [--override merge=manual]
+python3 ~/devel/airuleset/airuleset.py onboard-project <path> [--host dev1|dev2] [--name <repo-name>] [--visibility public|private] [--override 3-branch] [--override merge=manual]
 ```
 
 - `<path>` — the project directory. Repo name is derived deterministically from the path (leaf dir, `_`→`-`; a nested path under a client-cluster dir like `montalu/` gets the `montalu-<leaf>` prefix). Pass `--name` for an exception.
@@ -26,7 +26,7 @@ What it ensures (each step: detect → act only if absent → report `satisfied`
 1. git repo (`git init` if missing)
 2. `.gitignore` hygiene — append-only, never overwrites; untracks already-tracked build artifacts
 3. `CLAUDE.md` skeleton + `## Playbook router` — ONLY if missing (existing file never overwritten); a house candidate (Rust, or nothing yet) also gets `## Stack` (`rules/house-stack.md`, #1333)
-4. GitHub remote (`gh repo create zbynekdrlik/<name> --private --source . --push` if none)
+4. GitHub remote if none. Ask the owner first whether the project is public or private and pass the answer as `--visibility public|private`; without it nothing is created. A private project runs its checks only on our own runners, because GitHub bills its machines there (the audit reports it).
 5. two/three-branch work branch per existing convention — NEVER changes the existing default branch
 6. foundation-gap tickets — no CI, web-without-version-label, or a Rust web app without a tray icon (`rules/house-stack.md`, #1198) → files a tracked ticket (Scope-gate line; never auto-generates CI)
 7. registry entry in `projects-registry.json`. Its `stack` field (`house` or a platform id from `cli_stack_scope.STACK_IDS`) is recorded by airuleset right after onboarding (a new app = `house`; a repo whose kind matches any existing platform id = that id); re-onboarding keeps it

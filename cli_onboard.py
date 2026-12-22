@@ -83,6 +83,7 @@ from cli_onboard_exec import (  # noqa: E402
 )
 import cli_onboard_tray as _tray  # noqa: E402  (#1198 Rust web app tray gap)
 import cli_onboard_stack as _stack  # noqa: E402  (#1333 house-stack pin)
+import cli_onboard_visibility as _vis  # noqa: E402  (#1518 public or private: the owner)
 FOUNDATION_TRAY_TITLE = _tray.FOUNDATION_TRAY_TITLE
 import cli_accounts  # noqa: E402  (#1184 per-project account gate)
 import cli_git_identity  # noqa: E402  (#1196 public repo → noreply identity)
@@ -547,25 +548,25 @@ def step_claude_md(path, name, host=None, run=None, dry_run=False, stack="unknow
         path, "chore: onboard — CLAUDE.md skeleton + Playbook router (#569)",
         ["CLAUDE.md"], host=host, run=run)
     if cr.returncode != 0:
-        return _step("claude_md", "skipped",
-                     "commit failed: " + (cr.stderr or "").strip())
+        return _step("claude_md", "skipped", "commit failed: " + (cr.stderr or "").strip())
     return _step("claude_md", "applied", "created CLAUDE.md skeleton + Playbook router")
 
 
-def step_remote(path, name, host=None, run=None, dry_run=False, account=None):
+def step_remote(path, name, host=None, run=None, dry_run=False, account=None, visibility=None):
     url = remote_url(path, host=host, run=run)
     if url:
         return _step("remote", "satisfied", "origin: " + url)
     target = "%s/%s" % (GITHUB_OWNER, name)
+    if visibility not in _vis.CHOICES:
+        return _step("remote", "skipped", _vis.ASK % target)
     if dry_run:
-        return _step("remote", "would-apply", "would create private repo " + target)
+        return _step("remote", "would-apply", "would create %s repo %s" % (visibility, target))
     if _acct.is_account_host(host, account):   # #1425: create here, push as the account
-        return _step("remote", *_acct.create_account_remote(path, name, host, run, account))
-    r = _exec(["gh", "repo", "create", target, "--private", "--source",
+        return _step("remote", *_acct.create_account_remote(path, name, visibility, host, run, account))
+    r = _exec(["gh", "repo", "create", target, "--" + visibility, "--source",
                str(path), "--push"], host=host, run=run)
     ok = r.returncode == 0
-    return _step("remote", "applied" if ok else "skipped",
-                 "gh repo create " + target
+    return _step("remote", "applied" if ok else "skipped", "gh repo create " + target
                  + ("" if ok else ": " + (r.stderr or "").strip()))
 
 
@@ -780,7 +781,7 @@ def _remote_preflight(orig_path, host, run=None):
 
 def onboard_project(path, host=None, name=None, overrides=None,
                     registry_path=None, run=None, dry_run=False,
-                    onboarded_date=None, legacy_ok=None):
+                    onboarded_date=None, legacy_ok=None, visibility=None):
     orig_path = str(path)
     registry_path = registry_path or default_registry_path()
     entries = load_registry(registry_path)
@@ -821,7 +822,7 @@ def onboard_project(path, host=None, name=None, overrides=None,
         step_gitignore(target_path, stack, host, run, dry_run),
         step_claude_md(target_path, name, host, run, dry_run,
                        (existing or {}).get("stack") or stack),
-        step_remote(target_path, name, host, run, dry_run, account),
+        step_remote(target_path, name, host, run, dry_run, account, visibility),
         step_branches(target_path, eff_overrides, host, run, dry_run),
         step_foundation_tickets(target_path, name, host, run, dry_run,
                                 stack=stack),
@@ -870,12 +871,12 @@ def audit_project(entry, host=None, run=None):
     if not has_git_repo(path, host=host, run=run):
         drift.append({"kind": "missing-repo", "detail": path or "(no path)"})
         return drift
-    if remote_url(path, host=host, run=run) is None:
+    if (url := remote_url(path, host=host, run=run)) is None:
         drift.append({"kind": "missing-remote", "detail": "no origin remote"})
+    drift += filter(None, [_vis.audit_drift(path, url, host=host, run=run)])
     arts = _tracked_ignored_artifacts(path, host=host, run=run)
     if arts:
-        drift.append({"kind": "tracked-artifact",
-                      "detail": ", ".join(arts[:5])})
+        drift.append({"kind": "tracked-artifact", "detail": ", ".join(arts[:5])})
     actual = detect_default_branch(path, host=host, run=run)
     want = entry.get("default_branch")
     if want and actual and actual != want:
@@ -886,8 +887,7 @@ def audit_project(entry, host=None, run=None):
     if cm_content is None:
         drift.append({"kind": "missing-claude-md", "detail": "CLAUDE.md absent"})
     elif "## Playbook router" not in cm_content:
-        drift.append({"kind": "missing-router",
-                      "detail": "CLAUDE.md has no Playbook router"})
+        drift.append({"kind": "missing-router", "detail": "CLAUDE.md has no Playbook router"})
     if tray := _tray.audit_drift(path, host=host, run=run, claude_md=cm_content or ""):
         drift.append(tray)
     drift += _stack.audit_drift(path, host=host, run=run, claude_md=cm_content, entry=entry)
@@ -1014,8 +1014,8 @@ def cmd_onboard_project(args):
         return 2
     try:
         result = onboard_project(
-            path, host=host,
-            name=getattr(args, "name", None),
+            path, host=host, name=getattr(args, "name", None),
+            visibility=getattr(args, "visibility", None),
             overrides=getattr(args, "override", None) or [],
             registry_path=registry_path,
             dry_run=getattr(args, "dry_run", False),

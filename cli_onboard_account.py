@@ -3,7 +3,7 @@
 `onboard-project <path> --host <account>@<box>` reaches the project dir as the
 account (#1184). Three things differ from a host-login onboarding:
 
-  * the private repo is created HERE, with the owner's gh: the account has no
+  * the repo is created HERE, with the owner's gh: the account has no
     gh login over a non-login ssh, and its App bot cannot create an owner repo.
     The account only gets `origin` and pushes with its own App token;
   * the onboarding commits use the owner's noreply identity when the repo has
@@ -48,11 +48,11 @@ def declared_repo(account, name):
     return repo or "%s/%s" % (GITHUB_OWNER, name)
 
 
-def create_account_remote(path, name, host, run=None, account=None):
-    """Create the private repo with this box's gh (an existing one is reused)
+def create_account_remote(path, name, visibility, host, run=None, account=None):
+    """Create the repo, public or private as the owner chose, with this box's gh (an existing one is reused)
     and give the account `origin`; `step_push` pushes later. `(status, detail)`."""
     target = declared_repo(account, name)
-    r = _gh(["repo", "create", target, "--private"], run=run)
+    r = _gh(["repo", "create", target, "--" + visibility], run=run)
     if r.returncode != 0 and "already exists" not in (r.stderr or ""):
         return "skipped", "gh repo create %s: %s" % (target, (r.stderr or "").strip())
     url = "https://github.com/%s.git" % target
