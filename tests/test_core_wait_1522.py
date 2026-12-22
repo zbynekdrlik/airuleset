@@ -199,7 +199,7 @@ class Track(_Core):
         saved = {}
         with mock.patch.object(notify, "load_questions", lambda: json.loads(json.dumps(self.ASKED))), \
                 mock.patch.object(notify, "_save_questions", lambda d: saved.update(d) or True), \
-                mock.patch.object(sw, "open_labels", lambda n, root: labels):
+                mock.patch.object(sw, "open_labels", lambda n, root: labels and [{"name": x} for x in labels]):
             rc, text = self._run(track=[number, words])
         return rc, text, saved
 
