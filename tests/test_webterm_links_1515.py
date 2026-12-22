@@ -62,8 +62,10 @@ const [,, PW, CH, BASE] = process.argv;
 class ManagedBlock(unittest.TestCase):
     def test_the_block_and_the_live_apply_set_the_feature_at_a_fixed_index(self):
         """A plain append would add one more entry at every deploy."""
-        self.assertIn("\nset-option -s terminal-features[90] '*:hyperlinks'\n", tp_mod.render_tmux_history_block())
-        self.assertIn(FEATURE, [list(a) for a in tp_mod.TMUX_HYPERLINK_ARGVS])
+        import shlex
+        lines = [shlex.split(ln) for ln in tp_mod.render_tmux_history_block().splitlines() if "hyperlinks" in ln]
+        self.assertEqual(lines, [FEATURE])
+        self.assertEqual(tp_mod.TMUX_HYPERLINK_ARGVS, [FEATURE])
 
 
 class ClickRealBrowser(unittest.TestCase):
