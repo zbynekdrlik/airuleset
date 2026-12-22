@@ -124,7 +124,7 @@ class TestTallyAccountPending(unittest.TestCase):
         dev1 = links["hosts"]["dev1"]
         pairs = sorted(sorted(p) for p in dev1["links"] if ACCT in p)
         self.assertEqual(pairs, [["airuleset", "tally"], ["camera-box", "tally"],
-                                 ["dcontroller", "tally"]])
+                                 ["dcontroller", "tally"], ["tally", "vswitcher"]])   # vswitcher: owner 22.12.2026, #1508
         for key, topic in TOPICS.items():
             self.assertEqual(dev1["topics"][key], topic, key)
         self.assertEqual(cpc.validate_links(links, _json("projects-registry.json")), [])

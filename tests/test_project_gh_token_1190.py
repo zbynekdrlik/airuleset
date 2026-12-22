@@ -405,7 +405,7 @@ class TestMintAccount(_Base):
         # since 21.11.; #1394 bazos (repo-less) since 23.11.; #1401
         # mikrotik-nlm since 27.11.
         self.assertEqual(pgt.github_app_accounts(),
-                         ["akcie", "autofocus", "bazos", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack",
+                         ["akcie", "autofocus", "bazos", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
                           "wall-bridge", "wall-songs"])
         with mock.patch.object(pgt, "mint_account", return_value=0) as m:
             rc = pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None,
@@ -413,19 +413,19 @@ class TestMintAccount(_Base):
                                                     key=None))
         self.assertEqual(rc, 0)
         self.assertEqual([c.args[0] for c in m.call_args_list],
-                         ["akcie", "autofocus", "bazos", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack",
+                         ["akcie", "autofocus", "bazos", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
                           "wall-bridge", "wall-songs"])
 
     def test_mint_all_fails_when_any_account_fails(self):
         with mock.patch.dict(bootstrap.SERVICE_ACCOUNTS["camera-box"],
                              {"github_app": True}), \
                 mock.patch.object(pgt, "mint_account",
-                                  side_effect=[1] + [0] * 34) as m:   # #1411: -rig (retired 21.12.), #1432 + #1348 + #1430 + #1431 + #1411/#1458 + #1316 + #1488 + #1495 + #1496: 35 mints
+                                  side_effect=[1] + [0] * 35) as m:   # #1508: +vswitcher, #1411: -rig (retired 21.12.), #1432 + #1348 + #1430 + #1431 + #1411/#1458 + #1316 + #1488 + #1495 + #1496: 35 mints
             rc = pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None,
                                                     all=True, dry_run=False,
                                                     key=None))
         self.assertEqual(rc, 1)
-        self.assertEqual(m.call_count, 35)   # one failure never skips the rest (#1411: -rig, #1496: +dfb, #1432: +4, #1348: -1, #1430: +1, #1431: +1, #1411/#1458: +2, #1316: +claudy, #1488: +eft5000, #1495: +autofocus)
+        self.assertEqual(m.call_count, 36)   # one failure never skips the rest (#1508: +vswitcher, #1411: -rig, #1496: +dfb, #1432: +4, #1348: -1, #1430: +1, #1431: +1, #1411/#1458: +2, #1316: +claudy, #1488: +eft5000, #1495: +autofocus)
 
     def test_cli_usage(self):
         for ns in (mock.Mock(action="mint", account=None, all=False),

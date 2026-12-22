@@ -262,7 +262,8 @@ class TestRegistryAndRule(unittest.TestCase):
            "intercom", "wall-bridge", "wall-songs", "companion-updater",
            "tally",   # #1482: the camera tally lamps + the strih service (owner 14.12.2026)
            "autofocus",   # #1495: camera autofocus (owner 18.12.2026)
-           "dfb"}   # #1496: live PA feedback removal (owner 18.12.2026)
+           "dfb",   # #1496: live PA feedback removal (owner 18.12.2026)
+           "vswitcher"}   # #1508: replaces OBS on the strih (owner 22.12.2026)
 
     def test_registry_rig_set_is_exactly_the_declared_one(self):
         rows = json.loads((ROOT / "projects-registry.json").read_text(encoding="utf-8"))
