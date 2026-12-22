@@ -7287,9 +7287,8 @@ def gk_watch_issue(issue, *, cwd=None, repo_slug=None, gk_login=None,
 
 
 def cmd_stream_wait(args):
-    """`airuleset.py stream-wait [--interval S] [--max S]` (#1128) — the ONE idle
-    waiter a sub-dev stream loop keeps live instead of ending on an empty
-    slice. Impl in the `cli_stream_wait` leaf."""
+    """`airuleset.py stream-wait [--interval S] [--max S] [--left]` (#1128, #1522)
+    — the ONE idle waiter of an armed loop. Impl in the `cli_stream_wait` leaf."""
     import cli_stream_wait
     sys.exit(cli_stream_wait.run(args))
 
@@ -10144,9 +10143,10 @@ def main():
                              "nothing, so the hook's fail-safe refuses the "
                              "exemption.")
 
-    p_sw = sub.add_parser("stream-wait", help="#1128 stream idle waiter: exit on the first slice change, or at --max")
+    p_sw = sub.add_parser("stream-wait", help="The idle waiter of an armed loop: exit on the first ticket change, or at --max")
     p_sw.add_argument("--interval", type=int, default=300, help="Seconds between polls (default 300)")
-    p_sw.add_argument("--max", type=int, default=3600, help="Heartbeat exit after this many seconds (default 3600)")
+    p_sw.add_argument("--max", type=int, help="Heartbeat exit after this many seconds (default 3600, full authority 21600)")
+    p_sw.add_argument("--left", action="store_true", help="Only print I=<n> U=<n> W=<n>: what the loop still has open (#1522)")
 
     p_slice = sub.add_parser(
         "slice-quals",

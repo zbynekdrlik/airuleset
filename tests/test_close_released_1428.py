@@ -151,7 +151,8 @@ class CloseOutOwed(unittest.TestCase):
     def test_stream_wait_refuses_while_close_out_is_owed(self):
         import cli_stream_wait as sw
         args = mock.Mock(interval=60, max=120)
-        with mock.patch.object(sw, "check_stream_box", return_value="/r"), \
+        with mock.patch.object(sw, "_repo_root", return_value="/r"), \
+                mock.patch.object(sw, "is_core", return_value=False), \
                 mock.patch.object(sw, "close_owed_rows",
                                   return_value=([(2, "Fix")], ["#2 close-out owed"])), \
                 mock.patch.object(sw, "idle_gate", return_value=(0, [])), \
@@ -181,9 +182,10 @@ class StreamWaitPaysOffFirst(unittest.TestCase):
         import cli_stream_wait as sw
         order = []
         args = mock.Mock(interval=60, max=120)
-        with mock.patch.object(sw, "check_stream_box", return_value="/r"), \
+        with mock.patch.object(sw, "_repo_root", return_value="/r"), \
+                mock.patch.object(sw, "is_core", return_value=False), \
                 mock.patch.object(sw, "close_owed_rows", side_effect=lambda root: order.append("close") or ([], [])), \
-                mock.patch.object(sw, "idle_gate", side_effect=lambda root: order.append("gate") or (1, [])), \
+                mock.patch.object(sw, "idle_gate", side_effect=lambda root, core: order.append("gate") or (1, [])), \
                 mock.patch.object(sw, "_refuse", return_value=3):
             sw.run(args)
         self.assertEqual(order, ["close", "gate"])

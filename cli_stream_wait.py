@@ -1,5 +1,12 @@
-"""cli_stream_wait -- `airuleset.py stream-wait`, the ONE idle waiter a sub-dev
-STREAM `/goal` loop keeps live instead of ending on an empty slice (#1128).
+"""cli_stream_wait -- `airuleset.py stream-wait`, the ONE idle waiter an armed
+`/goal` loop keeps live while nothing is workable (#1128 streams, #1522 all).
+
+On a FULL-authority box the loop ends only with I, U and W at 0 (owner
+22.12.2026), so with only U and W left it waits here, on the box's own
+`core-quals` set. Every launch first refuses (exit 3) what is not waiting at
+all: work in I, a W ticket whose daily push is due, and a W ticket whose named
+blockers (`owner/repo#N` in its newest `Waiting-on:` line) are all closed.
+`--left` prints `I=<n> U=<n> W=<n>`, the loop's proof, and exits.
 
 Root cause it serves: the reduced-authority (fork-no-merge / branch-merge)
 `/goal` templates used to carry a (B) SLICE EMPTY stop, so a stream whose own
@@ -27,8 +34,7 @@ the price is one extra wake after the loop's own writes.
 Failure posture: a gh error, an unresolvable identity or any exception inside
 a poll is NEVER a change -- it is counted and retried next poll; a gh-rate
 backoff (#1040/#1067, read from the CACHED status only, no gh call) skips the
-poll. A full-authority box has no stream slice and is refused (exit 2) before
-any wait starts. #1329: so is a stream with work waiting (exit 3, the
+poll. #1329: a stream with work waiting is refused (exit 3, the
 dispatchable tickets and unhandled bounces printed) -- the waiter never idles
 a loop that has work (david3 sat 9 h on it with 28 dispatchable tickets). A waiter killed from outside (a memory-pressure reap, a
 compaction) exits silently -- the loop's own liveness checks relaunch it, not
@@ -38,19 +44,19 @@ fetch/clock/sleep/backoff/baseline/record seams so tests drive it with fakes.
 
 import json
 import os
+import re
 import sys
 import time
 
 DEFAULT_INTERVAL_S = 300
 DEFAULT_MAX_S = 3600
+CORE_MAX_S = 6 * 3600           # a push falls due once a day, so four launches a day see it
+OWNER = "zbynekdrlik"
+_REF_RE = re.compile(r"(?<![\w/.#-])(?:(?:([\w-]+)/)?([A-Za-z][\w.-]*))?#(\d{1,6})\b")
 # The fingerprint fields -- `_union_open_issues(fields=...)` fetches exactly
 # these through the slice search (the ETag snapshot already carries updatedAt).
 FIELDS = ("number", "updatedAt", "labels")
 STATE_DIR = os.path.expanduser("~/.claude/stream-wait")
-
-
-class NotStreamBox(Exception):
-    """This box resolves to FULL authority -- it has no stream slice to watch."""
 
 
 def fingerprint(rows):
@@ -116,26 +122,34 @@ def save_baseline(path, fp):
         sys.stderr.write("stream-wait: baseline not saved (%s)\n" % exc)
 
 
-def check_stream_box():
-    """Raise NotStreamBox on a FULL-authority box (the same refusal
-    `slice-quals` makes, #181 C1); return the repo root otherwise."""
+def is_core(root):
+    """True on a FULL-authority box: its set is `core-quals`, not a slice."""
     import airuleset
-    root = airuleset._repo_root() or None
-    if airuleset.resolve_authority(cwd=root) == "full":
-        raise NotStreamBox("this box resolves to FULL authority -- there is "
-                           "no stream slice to wait on")
-    return root
+    return airuleset.resolve_authority(cwd=root) == "full"
+
+
+def _repo_root():
+    import airuleset
+    return airuleset._repo_root() or None
+
+
+def _own_quals(root):
+    """The search quals of what this box watches (may raise SliceUnresolved)."""
+    import airuleset
+    if is_core(root):
+        return airuleset._obligation_quals()
+    return airuleset._slice_quals(airuleset._current_user(), cwd=root)
 
 
 def fetch_slice(root=None, quals=None):
-    """(rows, None) for this stream's open, non-skip slice, or (None, err) on
+    """(rows, None) for this box's open, non-skip set, or (None, err) on
     ANY gh failure / unresolvable identity -- never an empty slice on error."""
     import airuleset
     if root is None:
-        root = check_stream_box()
+        root = _repo_root()
     if quals is None:
         try:
-            quals = airuleset._slice_quals(airuleset._current_user(), cwd=root)
+            quals = _own_quals(root)
         except airuleset.SliceUnresolved as exc:
             return None, str(exc)
     rows, failed = airuleset._union_open_issues(
@@ -154,8 +168,7 @@ def make_fetch(root):
     def fetch():
         if "quals" not in cache:
             try:
-                cache["quals"] = airuleset._slice_quals(
-                    airuleset._current_user(), cwd=root)
+                cache["quals"] = _own_quals(root)
             except airuleset.SliceUnresolved as exc:
                 return None, str(exc)
         return fetch_slice(root, cache["quals"])
@@ -224,11 +237,10 @@ def wait_for_change(fetch, interval, max_s, now_fn=time.monotonic,
         sleep_fn(min(interval, remaining))
 
 
-def _gate_part(flags, label):
-    """One `cmd_slice_quals` run with `flags` -> its member lines, or [] when
-    it could not measure (a gh failure exit, an `unmeasurable:` line, any
-    exception) -- logged, never a refusal: the gate fails OPEN, like the IDLE
-    clause's "prints 0 (or errors)"."""
+def _read_part(flags, label, core=False):
+    """One `core-quals` / `slice-quals` run with `flags` -> its member lines, or
+    None when it could not measure (a gh failure exit, an `unmeasurable:` line,
+    any exception), logged."""
     import argparse
     import contextlib
     import io
@@ -236,21 +248,115 @@ def _gate_part(flags, label):
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
-            cli_quals_cmd.cmd_slice_quals(argparse.Namespace(**flags))
-    except (SystemExit, Exception) as exc:  # noqa: BLE001 -- fail open, logged
-        sys.stderr.write("stream-wait: %s gate unreadable (%s), waiting "
-                         "anyway\n" % (label, type(exc).__name__))
-        return []
+            (cli_quals_cmd.cmd_core_quals if core else
+             cli_quals_cmd.cmd_slice_quals)(argparse.Namespace(**flags))
+    except (SystemExit, Exception) as exc:  # noqa: BLE001 -- the caller decides, logged
+        sys.stderr.write("stream-wait: %s gate unreadable (%s)\n"
+                         % (label, type(exc).__name__))
+        return None
     lines = [ln for ln in buf.getvalue().splitlines()
              if ln.strip() and not ln.startswith("#")]
     if any(ln.startswith("unmeasurable") for ln in lines):
-        sys.stderr.write("stream-wait: %s gate %s, waiting anyway\n"
-                         % (label, lines[0]))
-        return []
+        sys.stderr.write("stream-wait: %s gate %s\n" % (label, lines[0]))
+        return None
     return lines
 
 
-def idle_gate(root, backoff_fn=_default_backoff):
+def _gate_part(flags, label, core=False):
+    """`_read_part`, where an unreadable list never refuses the wait: the gate
+    fails OPEN, like the IDLE clause's "prints 0 (or errors)"."""
+    return _read_part(flags, label, core) or []
+
+
+def named_blockers(rows, slug):
+    """`{ticket: [(owner/repo, number)]}` from the newest valid `Waiting-on:`
+    line of each row (`gh issue list --json number,comments`)."""
+    from gates import opswait
+    out = {}
+    for row in rows:
+        lines = [rest for c in sorted(row.get("comments") or [], key=lambda c: c.get("createdAt") or "")
+                 for rest, problem in opswait.waiting_on_lines(c.get("body")) if not problem]
+        refs = []
+        for m in _REF_RE.finditer(lines[-1] if lines else ""):
+            ref = ("%s/%s" % (m.group(1) or OWNER, m.group(2)) if m.group(2) else slug, int(m.group(3)))
+            if ref != (slug, row.get("number")) and ref not in refs:
+                refs.append(ref)
+        if refs:
+            out[row["number"]] = refs
+    return out
+
+
+def all_closed(named, states):
+    """The tickets whose every named blocker is known to be closed."""
+    return {n: ["%s#%d" % r for r in refs] for n, refs in named.items()
+            if all(states.get(r) in ("CLOSED", "MERGED") for r in refs)}
+
+
+def closed_blockers(numbers, root):
+    """`{W ticket: [blockers]}` that wait on closed tickets only. Two gh calls;
+    any failure is {} (logged): it never keeps the waiter from starting."""
+    import airuleset
+    from gates import ghread
+    if not numbers:
+        return {}
+    try:
+        slug = ghread.canonical_slug(root)
+        rows = json.loads(airuleset._gh_out(
+            "issue", "list", "--label", "ops-wait", "--state", "open", "-L", "100",
+            "--json", "number,comments", cwd=root, timeout=60) or "[]")
+        named = named_blockers([r for r in rows if r.get("number") in numbers], slug)
+        refs = sorted({r for v in named.values() for r in v})
+        if not refs:
+            return {}
+        query = "query={%s}" % " ".join(
+            'r%d: repository(owner:"%s",name:"%s"){issueOrPullRequest(number:%d)'
+            '{... on Issue{state} ... on PullRequest{state}}}'
+            % ((i,) + tuple(repo.split("/", 1)) + (n,)) for i, (repo, n) in enumerate(refs))
+        # a repository this account may not see makes gh exit non-zero with the rest answered
+        rc, out, err = ghread._run(["gh", "api", "graphql", "-f", query], root, 30, None, None)
+        data = (json.loads(out or "{}").get("data") or {})
+        if rc != 0 and not data:
+            raise ValueError((err or "no answer").strip()[:120])
+        states = {r: ((data.get("r%d" % i) or {}).get("issueOrPullRequest") or {}).get("state")
+                  for i, r in enumerate(refs)}
+        return all_closed(named, states)
+    except Exception as exc:  # noqa: BLE001 -- a hint, never a wedge; logged
+        sys.stderr.write("stream-wait: blockers unreadable (%s: %s)\n" % (type(exc).__name__, exc))
+        return {}
+
+
+def wait_debts(root, core):
+    """The W tickets that are not simply waiting: `["<n>\\t<title>: <why>"]`."""
+    rows = [ln.split("\t") for ln in _gate_part({"ops_wait": True}, "ops-wait", core)]
+    rows = {int(r[0]): (r[3], r[4]) for r in rows if len(r) >= 5 and r[0].isdigit()}
+    closed = closed_blockers(set(rows), root)
+    out = []
+    for n, (tags, title) in rows.items():
+        why = []
+        if n in closed:
+            why.append("what it waits for is closed (%s)" % ", ".join(closed[n]))
+        if "unpark?" in tags.split():
+            why.append("its release is out")
+        if "stale!" in tags.split():
+            why.append("today's push is due")
+        if why:
+            out.append("%d\t%s: %s" % (n, title, ", ".join(why)))
+    return out
+
+
+def left(root):
+    """`--left`: `I=<n> U=<n> W=<n>`; an unreadable part is exit 1, never a 0."""
+    core = is_core(root)
+    parts = [_read_part({flag: True}, label, core)
+             for flag, label in (("count", "I"), ("waiting", "U"), ("ops_wait", "W"))]
+    if any(p is None for p in parts) or len(parts[0]) != 1 or not parts[0][0].strip().isdigit():
+        print("stream-wait: the counts are unreadable, this is no proof", file=sys.stderr)
+        return 1
+    print("I=%d U=%d W=%d" % (int(parts[0][0]), len(parts[1]), len(parts[2])))
+    return 0
+
+
+def idle_gate(root, backoff_fn=_default_backoff, core=False):
     """(dispatchable lines, unhandled-bounce lines) from the SAME
     `slice-quals --list-dispatchable` / `--bounces --unhandled` derivation the
     IDLE clause names (#1329, never a parallel derivation, #367). The process
@@ -260,16 +366,19 @@ def idle_gate(root, backoff_fn=_default_backoff):
     if backoff_fn() > 0:
         sys.stderr.write("stream-wait: gh-rate backoff, idle gate skipped\n")
         return [], []
-    return (_gate_part({"list_dispatchable": True}, "dispatchable"),
-            _gate_part({"bounces": True, "unhandled": True}, "bounce"))
+    work = _gate_part({"list_dispatchable": True}, "dispatchable", core)
+    bounces = [] if core else _gate_part({"bounces": True, "unhandled": True}, "bounce")
+    return work + wait_debts(root, core), bounces
 
 
 def _refuse(dispatchable, bounces):
     """#1329: print the waiting work and the refusal; exit code 3."""
-    print("stream-wait: REFUSED -- work is waiting, the stream loop is not "
+    print("stream-wait: REFUSED -- work is waiting, the loop is not "
           "idle; exit 3 is not 'gone', relaunching refuses again until each "
           "ticket below is worked or parked in W/U. Work it now (a priority "
-          "order sets ORDER, never SCOPE):")
+          "order sets ORDER, never SCOPE). A push on a W ticket is a request "
+          "sent today to whoever can move it, with its link on the ticket; "
+          "\"still waiting\" is not one:")
     for ln in dispatchable:
         num, _, title = ln.partition("\t")
         print("  #%s %s" % (num, title))
@@ -294,33 +403,38 @@ def close_owed_rows(root):
 
 def run(args):
     """The `stream-wait` command body -> exit code (0 changed/heartbeat,
-    2 refused: a full-authority box or invalid bounds, 3 refused: work is
-    dispatchable or a bounce is unhandled, #1329)."""
+    2 refused: invalid bounds, 3 refused: work is dispatchable, a bounce is
+    unhandled (#1329) or a W ticket is not simply waiting (#1522))."""
     interval = getattr(args, "interval", DEFAULT_INTERVAL_S)
-    max_s = getattr(args, "max", DEFAULT_MAX_S)
     try:
-        root = check_stream_box()
+        root = _repo_root()
+        core = is_core(root)
+        if getattr(args, "left", False) is True:
+            return left(root)
+        max_s = getattr(args, "max", None)
+        max_s = max_s if max_s is not None else CORE_MAX_S if core else DEFAULT_MAX_S
         _check_bounds(interval, max_s)
-        closeout, lines = close_owed_rows(root)   # #1428: pay owed C off first
+        # #1428: a stream pays its owed C off first; a full box closes its own by hand
+        closeout, lines = ([], []) if core else close_owed_rows(root)
         for line in lines:
             print("stream-wait: " + line)
         if closeout:   # live fixes whose close-out steps are the stream's work
             return _refuse(["%d\tclose-out owed" % n for n, _l in closeout], [])
-        dispatchable, bounces = idle_gate(root)
+        dispatchable, bounces = idle_gate(root, core=core)
         if dispatchable or bounces:
             return _refuse(dispatchable, bounces)
         path = state_path(root or os.getcwd())
         verdict, lines, stats = wait_for_change(
             make_fetch(root), interval, max_s, baseline=load_baseline(path),
             record_fn=lambda fp: save_baseline(path, fp))
-    except (NotStreamBox, ValueError) as exc:
+    except ValueError as exc:
         print("stream-wait: %s" % exc, file=sys.stderr)
         return 2
     tally = "%d polls, %d gh errors, %d rate holds" % (
         stats["polls"], stats["errors"], stats["holds"])
     if verdict == "changed":
-        print("stream-wait: CHANGED (%s) -- re-check `slice-quals` and work "
-              "what arrived:" % tally)
+        print("stream-wait: CHANGED (%s) -- re-check `%s-quals` and work "
+              "what arrived:" % (tally, "core" if core else "slice"))
         for ln in lines:
             print("  " + ln)
     else:
