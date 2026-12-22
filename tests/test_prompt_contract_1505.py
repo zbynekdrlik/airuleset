@@ -294,7 +294,7 @@ FACTS = {
           "subagent-stop-check-run-card.sh"]),
         ("wrap up", "**7. Wrap up.**", "### Cards",
          ["docs/autopilot-log.md", "`playbook-review` skill",
-          "`📔 Playbook:` line"]),
+          "most tickets add nothing"]),
         ("test box", "### Shared test box", "### Windows machines",
          ["box-queue take --box <box>", "box-queue renew",
           "stop using it", "leaves the box dirty",

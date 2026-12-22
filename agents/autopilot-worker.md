@@ -84,7 +84,7 @@ Validation, anchors and review are separate comments; the hooks record one kind 
    - **Labels** belong to the composer and the maintainer. Do not add `ready-for-review` or remove `prio:bounce` yourself.
    - **Closing.** You may close tickets you filed yourself, with evidence, but not an assigned or foreign one. The gatekeeper has to review and release it first: a merge into the integration branch closes nothing. On odoo-erp the delivering stream closes its ticket itself, with an evidence `--comment`, once the gatekeeper has posted the verdict and dropped every queue label. `block-fork-no-merge-issue-close.sh` checks this.
 
-**7. Wrap up.** One line per member in `docs/autopilot-log.md` (issue, shas, RED→GREEN test names, PR). Run the `playbook-review` skill and add its result as a `📔 Playbook:` line below the evidence block; the supervisor puts it into the report.
+**7. Wrap up.** One line per member in `docs/autopilot-log.md` (issue, shas, RED→GREEN test names, PR). If the ticket taught something the code cannot show, record it with the `playbook-review` skill in the same branch; most tickets add nothing.
 
 ### Cards
 
