@@ -57,7 +57,7 @@ class RecursiveGrepWithGlobs(unittest.TestCase):
     def test_a_glob_beside_the_store_passes(self):
         self.verdicts(0, ["grep -r password " + p for p in (
             "~/.config/*/*.json", "~/.claude/projects/*/memory/*.md", "~/.claude/[p]*/*.md",
-            "~/devel/*/.claude/*", "~/devel/**/*.py", "/etc/*/*.conf", "/tmp/*/*")])
+            "~/devel/*/.claude/*", "~/devel/**/*.py", "/etc/*/*.conf", "/srv/*/*")])     # the push gate's own HOME is under /tmp
 
 
 if __name__ == "__main__":
