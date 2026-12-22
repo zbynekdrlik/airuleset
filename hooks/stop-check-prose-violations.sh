@@ -1552,8 +1552,8 @@ fi
 # hand-off stream NEVER produces a PR URL, so the PR-anchored route above never fired
 # there and bare '✅ DONE: #1400 a #1408 hotové' one-liners sailed through — the user
 # never saw a proper Work Complete report on that box. A ✅ DONE marker line that
-# names ticket(s) #N together with done-vocab (SK/EN), or is paired with a
-# READY-FOR-REVIEW hand-off, IS a ticket completion — same template obligations.
+# names ticket(s) #N with a word that claims work (SK/EN), or is paired with a
+# READY-FOR-REVIEW hand-off, IS a ticket completion. "Closed" is a ticket's state (#1461).
 # (A conversational '✅ DONE: odpovedané na otázku o #123' has no done-vocab → clean.)
 DONE_LINE=""
 if _DONE_LINES=$(msg_lines "$MSG" -E "^✅ DONE:"); then
@@ -1561,7 +1561,7 @@ if _DONE_LINES=$(msg_lines "$MSG" -E "^✅ DONE:"); then
 fi
 if [ "$IS_COMPLETION_SIGNAL" = "0" ] && [ -n "$DONE_LINE" ]; then
     if msg_has "$DONE_LINE" -qE "#[0-9]+" \
-       && LC_ALL=C.UTF-8 msg_has "$DONE_LINE" -qiE "hotov|opraven|zavret|uzavret|vyrie[sš]en|dokon[cč]en|implementovan|nasaden|zmerg|zl[uú][cč]en|odovzdan|merged|deployed|fixed|closed|resolved|implemented|shipped|handed.?off"; then
+       && LC_ALL=C.UTF-8 msg_has "$DONE_LINE" -qiE "hotov|opraven|implementovan|(^|[^[:alpha:]])nasaden(é|e|ý|y|á|a|í|i)([^[:alpha:]]|$)|zmerg|zl[uú][cč]en|odovzdan|merged|deployed|fixed|implemented|shipped|handed.?off"; then
         IS_COMPLETION_SIGNAL=1
     elif LC_ALL=C.UTF-8 msg_has "$MSG" -qiE "READY-FOR-REVIEW|odovzdan[eéáý]?[^.]{0,40}review|ready for (the )?(gatekeeper|maintainer) review"; then
         IS_COMPLETION_SIGNAL=1
