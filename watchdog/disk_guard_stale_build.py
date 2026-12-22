@@ -43,11 +43,12 @@ def _is_cargo_target(path):
     """CACHEDIR.TAG is a generic convention, so Cargo's own marker must sit beside it.
     Cargo writes the tag only when IT creates the root, so a root a script made first
     (``mkdir -p target/release``, dev2 presenter, #1436: 62 G no rung saw) carries
-    none: there Cargo's rustc cache plus a profile's own ``.cargo-lock`` prove it."""
-    if os.path.basename(path) != "target":
-        return False
+    none: there Cargo's rustc cache plus a profile's own ``.cargo-lock`` prove it. A
+    root under another name (CARGO_TARGET_DIR, #1506) needs all three marks."""
     if not os.path.isfile(os.path.join(path, ".rustc_info.json")):
         return False
+    if os.path.basename(path) != "target":
+        return _has_cargo_tag(path) and _has_profile_lock(path)
     return _has_cargo_tag(path) or (_rustc_info_is_cargos(path) and _has_profile_lock(path))
 
 

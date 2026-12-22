@@ -13,7 +13,8 @@ the guard holds Cargo's own build lock while it deletes:
 - a unit hash is the 16-hex suffix of ``<name>-<hash>``; its last use is the newest
   ``max(atime, mtime)`` of the files in its ``.fingerprint/<name>-<hash>/`` dirs
   (Cargo reads them on every build, relatime bumps the atime daily);
-- a hash is stale when every fingerprint dir with it is older than MAX_AGE_DAYS.
+- a hash is stale when every fingerprint dir with it was last used MAX_AGE_DAYS
+  before the profile's own last use.
   A unit goes WHOLE (``deps/``, ``build/`` entries, then its fingerprint dirs);
   a file whose hash has no fingerprint dir is never guessed at.
 
@@ -141,6 +142,13 @@ def _fingerprints(profile):
             for h, paths in _grouped(fp).items()}
 
 
+def _limit(fps, now):
+    """Older than this is stale: MAX_AGE_DAYS before the profile's own last use, so a
+    resting project keeps the units of its last build (#1506)."""
+    newest = max((_last_use(d) for dirs in fps.values() for d in dirs), default=now)
+    return min(now, newest) - MAX_AGE_DAYS * 86400
+
+
 def _is_stale(dirs, limit):
     return bool(dirs) and max(_last_use(d) for d in dirs) < limit
 
@@ -199,8 +207,8 @@ def plan_profile(profile, now, snapshot):
     dirs)`` and incremental crate dirs a sweep may remove, and how many stale ones
     stay because a process uses them or a rustc session lock is held. The plan row
     and the act both come from here, so they never disagree."""
-    limit = now - MAX_AGE_DAYS * 86400
     fps = _fingerprints(profile)
+    limit = _limit(fps, now)
     stale = {h for h, dirs in fps.items() if _is_stale(dirs, limit)}
     entries = {}
     for sub in _UNIT_DIRS:
@@ -324,9 +332,9 @@ def _sweep_locked(profile, now, snapshot, units, crates):
     crate dir is re-checked here (age, use, session lock); the work under the lock
     is bounded by SWEEP_BUDGET_S between units."""
     deadline = time.monotonic() + SWEEP_BUDGET_S
-    limit = now - MAX_AGE_DAYS * 86400
     freed, done = 0, 0
     fps_now = _fingerprints(profile)
+    limit = _limit(fps_now, now)
     for h, entries, _dirs in units:
         if done and time.monotonic() > deadline:
             return freed

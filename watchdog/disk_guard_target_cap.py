@@ -8,16 +8,17 @@ is due (each at most once per MEASURE_INTERVAL_S); a due pass runs DETACHED as t
 transient user unit UNIT_NAME (niced, idle I/O), never inside the poll budget:
 
 - the cap is ``SERVICE_ACCOUNTS[acct]["target_cap_gb"]`` (validated in
-  ``cli_account_policy.validate_build_budget``), default DEFAULT_CAP_GB GiB, sized from
-  the measured clean builds on dev1 with headroom, so a normal build never trips it;
+  ``cli_account_policy.validate_build_budget``), default DEFAULT_CAP_GB GiB. It only says
+  when to look; what must stay is decided below (with 40, dev1 held 467 GB, #1506);
 - over the cap, whole STALE units and ``incremental/`` crate dirs go, least recently
   used first, until the target is under TARGET_FRACTION of the cap;
 - a unit is the old layout's ``<name>-<hash>`` (``deps/``, ``build/``,
   ``.fingerprint/`` entries) or Cargo 1.100's ``<profile>/build/<pkg>/<hash>/`` dir;
   its last use is the newest ``max(atime, mtime)`` in its fingerprint dir;
 - never a candidate (owner 15.11.: the cap must never disturb development): anything
-  used within MIN_IDLE_S (the owner's 24 h, doubled because relatime bumps an atime
-  at most once a day), the newest unit of each group while used within 14 days
+  used within MIN_IDLE_S before the target's LAST use, so a resting project keeps its
+  last build (the owner's 24 h, doubled because relatime bumps an atime at most once a
+  day), the newest unit of each group while used within 14 days
   (package + its source id + the unit kinds its fingerprint names, so one clean
   build stays whole; a superseded dependency version ages out), the newest
   incremental dir of a crate, a unit found in use at the last act (KEEP_S), and
@@ -48,7 +49,7 @@ from watchdog.disk_guard_stale_build import (_cargo_targets, _hold_build_locks, 
                                              read_small_json)
 
 CLS = "target-cap"
-DEFAULT_CAP_GB = 40
+DEFAULT_CAP_GB = 10
 GIB = 1 << 30
 DAY = 86400
 TARGET_FRACTION = 0.8
@@ -295,15 +296,17 @@ def plan(target, cap, now, exclude=(), size=None, deadline=None):
     size = target_size(target, deadline) if size is None else size
     if size <= cap:
         return size, [], size
-    by_group = {}
+    by_group, newest = {}, 0
     for u in collect(target, deadline):
         by_group.setdefault(u.group, []).append(u)
+        newest = max(newest, u.last)
+    idle = min(now, newest) - MIN_IDLE_S      # from the last build, not from now (#1506)
     cands = []
     for units in by_group.values():
         units.sort(key=lambda u: u.last)
         keep = 1 if units[-1].last >= now - NEWEST_KEEP_S else 0
         cands += [u for u in units[:len(units) - keep]
-                  if u.last < now - MIN_IDLE_S and u.key not in exclude]
+                  if u.last < idle and u.key not in exclude]
     cands.sort(key=lambda u: u.last)
     goal = cap * TARGET_FRACTION
     projected, chosen = size, []
@@ -541,7 +544,7 @@ def enforce_target(target, cap, now, rec, note, dry_run=False, act_s=CAP_BUDGET_
         row["state"] = "reducing"
     else:
         row["state"] = "over"
-        row["why"] = "everything else was used within %d h or is kept" % (MIN_IDLE_S // 3600)
+        row["why"] = "everything else belongs to the last %d h of work or is kept" % (MIN_IDLE_S // 3600)
     return row
 
 

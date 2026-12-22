@@ -5,27 +5,18 @@ A THIN ADAPTER over ``cli_quals.question_ticket_in_u`` (plus a small local
 lane-state check for #1027). When an assistant turn ends with a ``❓ ASKED`` /
 ``❓ NEEDS YOU`` marker it enforces THREE things:
 
-#1027 — NO INTERIM WORKAROUND (owner directive, miva1 2026-09-14): a ❓ proposing
-a client reply whose inline text carries workaround phrasing (``zatiaľ`` /
-``medzitým`` / ``dovtedy`` / ``obísť`` / ``ručne`` / ``workaround``) while a
-referenced same-repo ``#N`` still has an open implementation lane (the ticket is
-OPEN — the lane closes it when the fix is on PROD) is BLOCKED: the stream replies
-ONCE, after the fix is on PROD and verified. Fix-forward (23.9.): the token
-search runs ONLY over the ``> `` quoted region — the proposed client text the
-#977 rule already requires inline — so an OWNER question that merely contains
-"zatiaľ" (no ``> `` block, no proposed client reply) is never a workaround
-proposal and is allowed. Bypass ``airuleset:client-reply-ok``
-for the sanctioned exception (a yes/no question the client explicitly asked that
-the fix does not answer). When workaround phrasing is present this branch owns
-the one-gh-call budget and the #1025 U-membership check is not additionally run.
+#1027 — NO INTERIM WORKAROUND: a ❓ whose proposed client text (the ``> `` quoted
+region, #977) carries workaround phrasing (``zatiaľ`` / ``obísť`` / ``ručne`` …)
+while a referenced same-repo ``#N`` is still OPEN is BLOCKED: the stream replies
+ONCE, after the fix is on PROD and verified. Bypass ``airuleset:client-reply-ok``
+for a yes/no question the client explicitly asked that the fix does not answer.
+This branch then owns the one-gh-call budget and #1025 is not run.
 
-#1025 — when the turn names a same-repo ``#N``, at least one of those tickets
-must be in THIS box's ``U`` (owner-court) surface — the owner's ONLY question
-surface since the #795 re-ask retirement. If none is (the ``needs-answer``/
-``needs-decision``/``needs-owner-action`` label never landed on ``#N``, or
-``#N`` is out of this box's scope / closed), the owner sees ``U 0`` / ``U N``
-without the ticket and has nowhere to click — the exact defect airuleset #1025
-(odoo-erp#6883) fixes.
+#1025 — when the QUESTION names a same-repo ``#N``, at least one of those tickets
+must be in THIS box's ``U`` (owner-court) surface, or the owner sees ``U 0`` and
+has nowhere to click (the owner label never landed, or ``#N`` is out of scope /
+closed). The question is the text from its ``**Otázka`` head to the end of the ❓
+line; a ticket in the report above it or in the status line below is not its subject.
 
 #1026 — an INFRA-caused release block is NEVER an owner question. Two triggers,
 both blocking with the infra-routing reason (open/update the infra ticket + tag
@@ -124,6 +115,16 @@ def _bare_refs(msg):
             continue
         out.add(int(m.group(1)))
     return out
+
+
+def _question(msg):
+    """The question itself: from its ``**Otázka`` head (only the ❓ line without one) to
+    the end of the ❓ line. A ticket in the report above or in the status line below is
+    not its subject (dev1, 30 days: 197 of 279 refusals named one only there)."""
+    marker = list(_MARKER_RE.finditer(msg))[-1].start()
+    end = msg.find("\n", marker)
+    head = msg.rfind("**Otázka", 0, marker)
+    return msg[head if head >= 0 else marker:end if end >= 0 else len(msg)]
 
 
 def _quoted_region(msg):
@@ -342,7 +343,8 @@ def decide(payload, question_fn=None, u_count_fn=None, lane_fn=None,
     # question text is NEVER an owner question — block regardless of U, ZERO gh.
     # Runs BEFORE the ref/U checks so it fires even on a ticketless / cross-repo
     # release-block question (the FLOW session's own release-2.288 case).
-    if _is_release_block_shape(msg):
+    question = _question(msg)
+    if _is_release_block_shape(question):
         return True, _INFRA_REASON
     refs = _bare_refs(msg)
     if not refs:
@@ -355,11 +357,7 @@ def decide(payload, question_fn=None, u_count_fn=None, lane_fn=None,
     # OWNS the one-gh-call ceiling and returns — the #1025 U-membership gh call is
     # NOT additionally made (skipping it here fails toward allow, the safe
     # direction). Independent of U (fires regardless of the owner-court count).
-    # #1027 fix-forward: the token search runs ONLY over the `> ` quoted region
-    # (the proposed client text, per the #977 inline-quote rule). An OWNER
-    # question that merely contains "zatiaľ" with no `> ` block is not a
-    # client-reply proposal, so there is no quoted region → no match → no gh
-    # call — fixing the live 23.9. false-block of owner cutover questions.
+    # The token search runs ONLY over the `> ` quoted region (the proposed client text).
     wm = _WORKAROUND_RE.search(_quoted_region(msg))
     if wm:
         if _WORKAROUND_BYPASS in msg:
@@ -374,6 +372,7 @@ def decide(payload, question_fn=None, u_count_fn=None, lane_fn=None,
             sys.stderr.write("questionscope: workaround lane-state unmeasurable "
                              "(gh error) — allowing (fail-open, #1027)\n")
         return False, ""                     # shipped / unmeasurable → allow
+    refs = _bare_refs(question)
     # (3) owner court EMPTY per the cache? Only then is a named #N's absence the
     # reported "❓ but U 0" defect; U>0 (owner has clickable questions) or no
     # cache (unmeasurable) → allow.
@@ -387,7 +386,7 @@ def decide(payload, question_fn=None, u_count_fn=None, lane_fn=None,
         sys.stderr.write("questionscope: U-count read errored (%s) — allowing "
                          "(fail-open)\n" % e)
         return False, ""
-    if u_count != 0:                         # None (no cache) or >0 → allow
+    if u_count != 0 or not refs:             # None (no cache), >0, or no ticket asked about
         return False, ""
     if question_fn is None:
         import cli_quals

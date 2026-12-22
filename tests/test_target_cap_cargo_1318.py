@@ -77,8 +77,8 @@ class TestRealCargo(unittest.TestCase):
 
     def test_a_capped_target_still_builds_both_feature_sets(self):
         self.assertEqual(self.cargo_run(), "extra=false")
+        self.age_everything(6)               # the project went on with the other set (#1506)
         self.assertEqual(self.cargo_run("--features", "extra"), "extra=true")
-        self.age_everything(3)
         units = tc.collect(str(self.target))
         self.assertGreaterEqual(len([u for u in units if not u.incremental]), 4)
         notes = []
@@ -91,8 +91,8 @@ class TestRealCargo(unittest.TestCase):
 
     def test_a_cut_after_the_fingerprint_leaves_a_unit_cargo_rebuilds(self):
         self.assertEqual(self.cargo_run(), "extra=false")
+        self.age_everything(6)               # the project went on with the other set (#1506)
         self.assertEqual(self.cargo_run("--features", "extra"), "extra=true")
-        self.age_everything(3)
         real = tc.cs._remove
 
         def killed_after_fingerprint(path):
@@ -100,7 +100,9 @@ class TestRealCargo(unittest.TestCase):
                 raise OSError(4, "killed mid-unit")
             return real(path)
         with mock.patch.object(tc.cs, "_remove", side_effect=killed_after_fingerprint):
-            tc.enforce_target(str(self.target), 1, time.time(), {}, lambda *a: None)
+            rec = {}
+            tc.enforce_target(str(self.target), 1, time.time(), rec, lambda *a: None)
+        self.assertTrue(rec["removed"])
         self.assertEqual(self.cargo_run(), "extra=false")
         self.assertEqual(self.cargo_run("--features", "extra"), "extra=true")
 

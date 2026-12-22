@@ -10,7 +10,7 @@ from unittest import mock
 
 import cli_account_bootstrap
 from tests.test_disk_guard_cargo_sweep_1318 import DAY, IDLE, NEW, NOW, OLD, SIGNATURE, _unit
-from tests.test_target_cap_1318 import _new_unit
+from tests.test_target_cap_1318 import NOW as CAP_NOW, _new_unit
 from watchdog import disk_guard_cargo_sweep as cs
 from watchdog import disk_guard_stale_build as sb
 from watchdog import disk_guard_target_cap as tc
@@ -34,7 +34,7 @@ class Case(unittest.TestCase):
 
 class RestingProject(Case):
     def chosen(self, t):
-        return sorted(u.key.split("/")[-1] for u in tc.plan(str(t), 1, NOW)[1])
+        return sorted(u.key.split("/")[-1] for u in tc.plan(str(t), 1, CAP_NOW)[1])
 
     def test_the_cap_keeps_every_unit_of_the_last_build(self):
         t = self.target()

@@ -82,6 +82,7 @@ class _Home(unittest.TestCase):
         self.home = tmp.name
         self.t = _target(self.home)
         self.p = self.t / "debug"
+        _inc(self.p, "current", "now0", 0)       # the project is in work (#1506: idle counts from here)
         snap = mock.patch("watchdog.disk_guard_cargo_sweep._snapshot", return_value=IDLE)
         snap.start()
         self.addCleanup(snap.stop)
@@ -129,9 +130,9 @@ class TestCapRule(_Home):
         row, _ = self.run_target(cap=10)
         for h in H[:5]:
             self.assertTrue(any(h in f.name for f in (self.p / "deps").iterdir()), h)
-        self.assertEqual(len(list((self.p / "incremental").iterdir())), 2)
+        self.assertEqual(len(list((self.p / "incremental").iterdir())), 3)
         self.assertEqual(row["state"], "over")
-        self.assertIn("used within 48 h", row["why"])
+        self.assertIn("last 48 h of work", row["why"])
 
     def test_cargo_1100_layout_units_go_whole(self):
         for i in range(4):
@@ -491,7 +492,7 @@ class TestNoThrash(_Home):
 
 class TestDeclaration(unittest.TestCase):
     def test_default_cap_and_declared_cap(self):
-        self.assertEqual(tc.cap_bytes("x", {}), 40 * tc.GIB)
+        self.assertEqual(tc.cap_bytes("x", {}), tc.DEFAULT_CAP_GB * tc.GIB)
         self.assertEqual(tc.cap_bytes("x", {"x": {"target_cap_gb": 80}}), 80 * tc.GIB)
 
     def test_the_policy_validates_the_keys(self):
@@ -580,7 +581,7 @@ class TestPollWiring(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             t = _target(home, "dstack")
             for i in range(3):
-                _old_unit(t / "debug", "serde", H[i], (10 - i) * DAY)
+                _old_unit(t / "debug", "serde", H[i], (10 - 4 * i) * DAY)
             launches = []
             logs = self._poll(home, launches)
             self.assertEqual(launches, [home])
@@ -680,7 +681,7 @@ class TestPollWiring(unittest.TestCase):
             a = _target(home, "a")
             b = _target(home, "b")
             for i in range(2):
-                _old_unit(a / "debug", "serde", H[i], (10 - i) * DAY)
+                _old_unit(a / "debug", "serde", H[i], (10 - 4 * i) * DAY)
             real = tc.enforce_target
             calls = []
 
