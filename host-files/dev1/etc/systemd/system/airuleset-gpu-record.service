@@ -1,0 +1,12 @@
+[Unit]
+Description=airuleset 1528: temperature, power and load of the NVIDIA card every 10 s
+After=airuleset-gpu-limit.service
+
+[Service]
+ExecStart=/usr/bin/nvidia-smi --query-gpu=timestamp,temperature.gpu,power.draw,clocks.sm,utilization.gpu,memory.used,pcie.link.gen.current,pcie.link.width.current --format=csv,noheader -l 10
+StandardOutput=append:/var/log/airuleset-gpu.csv
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

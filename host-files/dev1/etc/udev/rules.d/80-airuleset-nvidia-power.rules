@@ -1,0 +1,2 @@
+# airuleset 1528: every function of the NVIDIA card stays awake.
+ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{d3cold_allowed}="0", ATTR{power/control}="on"

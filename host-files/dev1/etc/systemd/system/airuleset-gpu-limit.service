@@ -1,0 +1,12 @@
+[Unit]
+Description=airuleset 1528: power limit of the NVIDIA card (default 215 W)
+After=nvidia-persistenced.service
+Wants=nvidia-persistenced.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nvidia-smi -pl 160
+
+[Install]
+WantedBy=multi-user.target
