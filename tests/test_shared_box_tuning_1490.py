@@ -365,7 +365,7 @@ class TestRuleDelivery(unittest.TestCase):
     def test_the_rule_carries_the_three_obligations(self):
         text = " ".join((ROOT / "rules" / "shared-box-tuning.md").read_text().split())
         for phrase in ("measure history <box>", "# tuning-history:",
-                       "never made or requested without the owner's go",
+                       "Reversing an earlier row needs the owner's go",
                        "under real production load", "stays unproven"):
             self.assertIn(phrase, text)
 

@@ -16,6 +16,7 @@ The PreToolUse frontend-framework gate has its own file
 """
 
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -108,36 +109,93 @@ class TestHouseStackRule(unittest.TestCase):
             self.assertIn(needle, self.text, needle)
         self.assertNotIn("iemmixer", self.text)
 
-    def test_web_ui_row_carries_the_customizable_ui_pattern(self):
-        self.assertIn("where the UI shows controls / panels the user arranges, a "
-                      "customizable UI (ARRANGE: reorder + hide/show, saved "
-                      "server-side)", self.text)
-        self.assertIn("(ARRANGE: `crates/fohmixer-ui/src/behave/arrange_drag.rs` + "
-                      "`behave/arrange_edit.rs`)", self.text)
+    # section -> what the rule states there (whitespace collapsed)
+    FACTS = {
+        "### House Stack": (
+            "A new standalone app or deployable (a new repo, or a new deployable inside a "
+            "house project) is built on this stack",
+            "Read it before you choose any technology, in an empty repo too",
+            "An existing project keeps its own stack: the `stack` field of its row in "
+            "airuleset's `projects-registry.json`",
+            "Only airuleset sets that field",
+            "A new repo of a kind that has a platform id follows that platform, and "
+            "airuleset records its `stack` after onboarding",
+            "maintained until its migration ticket lands; new features use the house stack "
+            "or need the marker below",
+            "where the user arranges controls or panels, a customizable UI (ARRANGE: "
+            "reorder + hide/show, saved server-side)",
+            "(ARRANGE: `crates/fohmixer-ui/src/behave/arrange_drag.rs` + "
+            "`behave/arrange_edit.rs`)",
+            "take versions from the \"Last reviewed\" cell, because the reference projects "
+            "may be older",
+            "Not a reference: wall-bridge's dashboard",
+            "release artefacts come from the CI Windows runner; the local check is the dev1 "
+            "cross-build",
+            "`tray-icon` in a `<prefix>-tray` crate, or the Tauri 2 tray (no window needed)",
+        ),
+        "#### Exceptions": (
+            "Another technology in a house project needs the owner's approval, recorded in "
+            "the repo-root `CLAUDE.md` as `" + MARKER + "`",
+            "`<what>` names one technology (React, askama, plain JavaScript, …), one marker "
+            "each",
+            "`<owner ref>` is the `#N` or GitHub URL where the owner approved it; never add "
+            "the marker on your own judgement",
+            "`## Stack` section only restates house rows; anything else in its Technology "
+            "column needs the marker too",
+            "a `package.json` Write or Edit that brings a new JS UI framework is refused",
+            "after a package-manager command the repo is compared with the default branch, so "
+            "committing does not make a framework allowed",
+            "`stack-unpinned` (no known `stack`)",
+            "one `stack-deviation` per technology without a marker: a JS framework, a "
+            "template or UI crate (askama, tera, maud, yew, dioxus, sycamore, actix-web, "
+            "warp, rocket, egui, iced, slint), hand-written JS outside a Trunk or WASM crate",
+        ),
+        "#### Stack evolution": (
+            "**At every design step (`Architektúra:`)** check for each layer you touch",
+            "from release notes, source, docs or benchmarks you read, not from memory",
+            "neither use it silently nor stay silently on the weaker one",
+            "(what, why it is better for this need, cost of moving, affected projects)",
+            "on the one open airuleset ticket labelled `stack-proposal` + `needs-decision`",
+            "`gh issue create -R zbynekdrlik/airuleset -l stack-proposal -l needs-decision`",
+            "`Scope-gate: needs-user-decision`",
+            "`Dedup-checked: label stack-proposal`",
+            "`Requested by <owner>/<repo>#N`",
+            "then `peer_send` it to airuleset",
+            "`python3 ~/devel/airuleset/airuleset.py gk-request --repo zbynekdrlik/airuleset`",
+            "Your design ticket links it and goes on with the current row; the owner decides",
+            "airuleset updates the row and its \"Last reviewed\" cell, and each affected "
+            "project gets an upgrade ticket",
+            "adds a line with the reason under Considered; propose it again only with new "
+            "evidence",
+            "**Considered (rejected, with reason):**",
+        ),
+        "#### Web UI": (
+            "Every web UI of a house app is Leptos compiled to WASM and served by axum",
+            "excludes plain HTML/JS/CSS, React, Vue, Svelte, Angular, Yew, Dioxus, Sycamore, "
+            "server-side templates (Tera, Askama, Maud) and htmx",
+            "A small or simple dashboard is no exception",
+            "`trunk build --release` gives a static `dist/`",
+            "**SSR** (cargo-leptos on axum) only when the project needs server functions",
+            "with `cargo test`, component behaviour with `wasm-bindgen-test`, and the user's "
+            "workflow with Playwright against the running app, with zero console errors",
+        ),
+        "#### Tray": (
+            "Every Rust app that serves a web UI and runs on a desktop machine (Windows or "
+            "Linux) has a tray",
+            "Both variants from the table are accepted",
+            "**Exit:** ends the tray only; the service keeps running",
+            "opts out in its `CLAUDE.md` with `<!-- airuleset:tray=n/a <reason> -->`",
+        ),
+    }
 
-    def test_references_are_shapes_never_old_versions(self):
-        self.assertIn("**never copy a reference project's older version**",
-                      self.text)
-        self.assertIn("Known deviation, never a reference: wall-bridge's dashboard "
-                      "(a static `index.html` from `wb-service`, no WebSocket)",
-                      self.text)
-
-    # --- review round 1, ROZHODNUTÉ 1 + 5 ---------------------------------- #
-    def test_scope_is_a_new_app_and_existing_projects_keep_their_stack(self):
-        for needle in (
-                "**A NEW standalone app or deployable (a new repo, or a new "
-                "deployable inside a house project) is built on the house stack",
-                "**An existing project follows its established stack:** its "
-                "platform is the `stack` field of its row in airuleset's "
-                "`projects-registry.json`",
-                "set by airuleset only, never by a project session",
-                "A new repo whose kind matches ANY existing platform id follows "
-                "that platform, and airuleset records its `stack` right after "
-                "onboarding.",
-                "Until a deviating project's migration ticket lands, keep maintaining "
-                "the deviating component; new features go on the house stack or need "
-                "the marker."):
-            self.assertIn(needle, self.text, needle)
+    def test_every_section_states_its_facts(self):
+        sections = re.split(r"(?m)^(?=#{3,4} )", self.raw)
+        for heading, facts in self.FACTS.items():
+            found = [_norm(s) for s in sections if s.startswith(heading)]
+            self.assertEqual(len(found), 1, heading)
+            for fact in facts:
+                with self.subTest(section=heading, fact=fact):
+                    self.assertIn(fact, found[0])
 
     def test_every_row_says_when_it_applies(self):
         rows = [ln for ln in self.raw.splitlines() if ln.startswith("| ")]
@@ -149,88 +207,8 @@ class TestHouseStackRule(unittest.TestCase):
                          "a UI / API (not a CLI or library)")
         self.assertEqual(applies["Install"], "a Windows desktop app with a UI or video")
         self.assertEqual(applies["Graphics engine"], "a Windows app that renders video")
-        self.assertIn("A headless Linux service is the Workspace + Service + Web UI "
-                      "rows and opts "
-                      "out of the tray with `<!-- airuleset:tray=n/a <reason> -->`.",
-                      self.text)
-
-    def test_both_tray_variants_are_accepted(self):
-        self.assertIn("`tray-icon` in a `<prefix>-tray` crate, or the Tauri 2 tray "
-                      "(no window needed)", self.text)
-        self.assertIn("runs on a desktop machine (Windows or Linux)", self.text)
-        self.assertIn("Both variants are accepted.", self.text)
-
-    def test_windows_release_builds_come_from_ci(self):
-        self.assertIn("release artefacts come from the CI Windows runner; the local "
-                      "check is the dev1 cross-build", self.text)
-
-    def test_stack_section_only_restates_house_rows(self):
-        self.assertIn("A project `## Stack` section may only restate house rows; "
-                      "other technology in its Technology column needs the marker "
-                      "too.", self.text)
-
-    def test_one_marker_per_technology(self):
-        self.assertIn("**One marker per technology:** `<what>` names it (React, "
-                      "askama, plain JavaScript, …), and a marker covers only the "
-                      "technology it names.", self.text)
-
-    def test_enforcement_text_matches_the_gates(self):
-        for needle in ("a PreToolUse gate refuses a `package.json` Write or Edit",
-                       "after a package-manager Bash call (success or failure) a "
-                       "PostToolUse check compares the repo's `package.json` files "
-                       "with the default branch (the merge-base with `origin/HEAD`: "
-                       "committing does not make a framework allowed)",
-                       "Both honour only the repo-root `CLAUDE.md` marker.",
-                       "a template / UI crate (askama, tera, maud, yew, dioxus, "
-                       "sycamore, actix-web, warp, rocket, egui, iced, slint)",
-                       "hand-written JS (incl. inline `<script>`; vendored files and a "
-                       "framework app's own sources excluded) outside a `Trunk.toml` "
-                       "dir or a leptos / wasm-bindgen crate",
-                       "It lists every marker and the gate's `ALLOW-MARKER` lines"):
-            self.assertIn(needle, self.text, needle)
-
-    def test_exception_needs_the_owner_marker(self):
-        self.assertIn("Any other technology in a house project only as an "
-                      "owner-approved exception", self.text)
-        self.assertIn(MARKER, self.raw)
-        self.assertIn("where `<owner ref>` is the `#N` or GitHub URL in which the "
-                      "owner approved it", self.text)
-        self.assertIn("Never add the marker on your own judgement", self.text)
-
-    def test_read_before_choosing_in_an_empty_repo(self):
-        self.assertIn("Read this BEFORE choosing any technology, in an empty "
-                      "repo too", self.text)
-
-    # --- every binding statement of the old rust-web-stack rule ---------- #
-    def test_web_ui_statements_survive_the_merge(self):
-        for needle in (
-                "Every web UI of a house app MUST use Leptos compiled to WASM, "
-                "served by Axum",
-                "No exception without the owner marker above",
-                "a clearly better option goes through Stack evolution, never a "
-                "silent switch",
-                "`trunk build --release` → static `dist/`",
-                "**SSR** (cargo-leptos on Axum) only when the project "
-                "explicitly requires server functions",
-                "**Simplicity alone is no reason to leave WASM; a genuinely better "
-                "option goes through Stack evolution.**"):
-            self.assertIn(needle, self.text, needle)
-
-    def test_forbidden_alternatives_survive_the_merge(self):
-        start = self.text.index("**FORBIDDEN** for a web UI")
-        window = self.text[start:start + 500]
-        for needle in ("plain HTML/JS/CSS", "React / Vue / Svelte / Angular",
-                       "Yew / Dioxus / Sycamore", "Tera, Askama, Maud",
-                       "htmx"):
-            self.assertIn(needle, window, needle)
-
-    def test_three_test_tiers_survive_the_merge(self):
-        start = self.text.index("Tests, all three tiers")
-        window = self.text[start:start + 400]
-        for needle in ("`cargo test`", "`wasm-bindgen-test`", "Playwright",
-                       "zero browser-console errors"):
-            self.assertIn(needle, window, needle)
-
+        self.assertIn("A headless Linux service uses the Workspace, Service and Web UI "
+                      "rows.", self.text)
 
     # --- owner 21.11.: the stack is a living default, never a freeze ------ #
     def test_every_table_row_carries_a_last_reviewed_cell(self):
@@ -241,51 +219,6 @@ class TestHouseStackRule(unittest.TestCase):
         for row in body:
             cell = row.split("|")[-2].strip()
             self.assertRegex(cell, r"^\d{1,2}\.\d{1,2}\.\d{4}", row)
-
-    def _evolution(self):
-        start = self.text.index("#### Stack evolution")
-        return self.text[start:self.text.index("#### Web UI", start)]
-
-    def test_evolution_checks_read_sources_at_every_design_step(self):
-        sec = self._evolution()
-        self.assertIn("At every design step (`Architektúra:`)**, for each layer "
-                      "the work touches", sec)
-        self.assertIn("from READ sources (release notes, the crate's "
-                      "docs/source, benchmarks — never memory)", sec)
-
-    def test_evolution_never_silent_either_way(self):
-        sec = self._evolution()
-        self.assertIn("never silently use it, never silently stay on the "
-                      "weaker one", sec)
-        self.assertIn("(what, why better for this need, cost of moving, "
-                      "affected projects)", sec)
-        self.assertIn("The design ticket links it and keeps working on the current "
-                      "row; the owner decides.", sec)
-
-    def test_evolution_proposal_reaches_the_owner(self):
-        sec = self._evolution()
-        self.assertIn("on the ONE canonical airuleset ticket labelled "
-                      "`stack-proposal` + `needs-decision` (it reaches the owner's "
-                      "`U`", sec)
-        self.assertNotIn("label that ticket", sec)
-        for needle in ("`gh issue create -R zbynekdrlik/airuleset -l stack-proposal "
-                       "-l needs-decision`", "`Scope-gate: needs-user-decision`",
-                       "`Dedup-checked: label stack-proposal`",
-                       "`Requested by <owner>/<repo>#N`",
-                       "then `peer_send` it to airuleset"):
-            self.assertIn(needle, sec)
-        self.assertIn("an app-token stream files through `python3 "
-                      "~/devel/airuleset/airuleset.py gk-request --repo "
-                      "zbynekdrlik/airuleset`", sec)
-
-    def test_evolution_records_both_outcomes(self):
-        sec = self._evolution()
-        self.assertIn("airuleset updates the row and its \"Last reviewed\" "
-                      "cell", sec)
-        self.assertIn("each affected project gets its own upgrade ticket", sec)
-        self.assertIn("one line under **Considered** below with the reason; "
-                      "never re-raise it without new evidence", sec)
-        self.assertIn("**Considered (rejected, with reason):**", sec)
 
 
 # --------------------------------------------------------------------------- #

@@ -741,8 +741,11 @@ class TestRuleAndTrigger(unittest.TestCase):
                       "measure check", "--method-fixed", "one-off read",
                       "more than one sample", "jobs.json"):
             self.assertIn(token, text, token)
-        for case in ("1.11.", "29.11.", "565 ssh logins", "12 GB in 14 h", "ethtool -C",
-                     "loss cap", "nobody listed", "what each would change"):
+        for case in ("Reading a large log over ssh from several watchdogs made a program link drop",
+                     "A logger that kept every sample filled the memory", "`ethtool -C`",
+                     "the effect you measure can trigger a stop rule",
+                     "neither MCP calls through the remoteos gateway nor jobs on other hosts",
+                     "Without a decision there is no measurement"):
             self.assertIn(case, text, case)
 
     def test_not_always_on(self):

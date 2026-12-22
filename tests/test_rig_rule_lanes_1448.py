@@ -23,7 +23,7 @@ from _stack_testlib import git_repo  # noqa: E402
 
 INJECTOR = REPO / "hooks" / "inject-situational-rule.sh"
 RIG_MARK = "Rig Services Follow dcontroller"
-MERGE_MARK = "PR Merge Policy"
+MERGE_MARK = "### Merging a PR"
 
 
 class _Inject(unittest.TestCase):
