@@ -16,5 +16,3 @@ When the owner says "I N", "U N", "W N", "gk N" or "v pätičke", they mean the 
 - Acceptance drafts of one feature are one proposal.
 - `N rot` = fixes that are live but whose open lines nobody touched for 2 days. `disk NN%`, `quota NN%`, `shrink NM` and `nudges …` describe the box.
 - A number that differs from your own `gh` count usually means a stale cache (TTL 120 s) or the per-stream scope. Explain it.
-
-Details load by themselves with these commands: `skills/statusline-vocabulary-deep/`.

@@ -3,7 +3,8 @@
 The root step of a push (`cli_disk_guard_root`, through `cli_host_autorecover`) writes
 each file when it differs, applies a `sysctl.d` file when it changed or a value differs, and
 enables and restarts a service that changed, stopped or is not enabled. It never reboots: a
-`modprobe.d` or udev file counts from the next boot. The read-back fails the push when one
+`modprobe.d` or udev file counts from the next boot, and a `modprobe.d` file newer than the
+boot image is put into it, because a driver loaded from there reads its copy. The read-back fails the push when one
 of these is still not as declared.
 """
 import re
@@ -42,7 +43,7 @@ def _service_down(name):
 
 def build_step(host, heredoc_mark, root=""):
     """The apply-script step; a failure is kept in HF_FAIL for the read-back."""
-    parts = ['HF_FAIL=""', 'hf_units=""']
+    parts = ['HF_FAIL=""', 'hf_units=""', 'hf_boot=""']
     for path, text in tree(host):
         dest = shlex.quote(root + path)
         parts.append("DGROOT_WROTE=\"\"\n_install %s 0644 <<'%s' || HF_FAIL=1\n%s%s"
@@ -51,9 +52,12 @@ def build_step(host, heredoc_mark, root=""):
             name = Path(path).name
             parts.append('if [ -n "$DGROOT_WROTE" ] || %s; then hf_units="$hf_units %s"; fi'
                          % (_service_down(name), shlex.quote(name)))
+        elif path.startswith("/etc/modprobe.d/"):
+            parts.append("[ ! %s -nt %s ] || hf_boot=1" % (dest, shlex.quote(root + "/boot/initrd.img")))
         elif _is_sysctl(path):
             parts.append('if [ -n "$DGROOT_WROTE" ] || %s; then sysctl -p %s >/dev/null || HF_FAIL=1; fi'
                          % (_values_differ(text), dest))
+    parts.append('[ -z "$hf_boot" ] || update-initramfs -u >/dev/null || HF_FAIL=1')
     parts.append('if [ -n "$hf_units" ]; then\n'
                  "    { systemctl daemon-reload && systemctl enable $hf_units && systemctl restart $hf_units; } "
                  "|| HF_FAIL=1\nfi")

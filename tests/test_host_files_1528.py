@@ -43,7 +43,9 @@ class Apply(unittest.TestCase):
         for d in ("bin", "box"):
             (self.dir / d).mkdir()
         (self.dir / "box/value").write_text("6\n")
-        for name, text in (("systemctl", SYSTEMCTL), ("sysctl", SYSCTL)):
+        for name, text in (("systemctl", SYSTEMCTL), ("sysctl", SYSCTL),
+                           ("update-initramfs", '#!/bin/sh\necho "update-initramfs $*" >> "$CALLS"\n'
+                            '[ -z "$BROKEN" ] && mkdir -p "$BOX/../root/boot" && touch "$BOX/../root/boot/initrd.img"\n')):
             (self.dir / "bin" / name).write_text(text)
             (self.dir / "bin" / name).chmod(0o755)
 
@@ -63,7 +65,7 @@ class Apply(unittest.TestCase):
         self.assertEqual((rc, err), (0, ""))
         for path, text in hf.tree("box1"):
             self.assertEqual((self.dir / "root" / path[1:]).read_text(), text)
-        self.assertEqual(calls, ["sysctl -p %s/root/etc/sysctl.d/90-x.conf" % self.dir, "systemctl daemon-reload",
+        self.assertEqual(calls, ["sysctl -p %s/root/etc/sysctl.d/90-x.conf" % self.dir, "update-initramfs -u", "systemctl daemon-reload",
                                  "systemctl enable a.service", "systemctl restart a.service"])
         self.assertEqual(self.apply(), (0, "", []))
 
