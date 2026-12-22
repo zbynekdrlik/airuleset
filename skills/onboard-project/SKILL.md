@@ -13,7 +13,7 @@ user-invocable: true
 ## Onboard one project
 
 ```bash
-python3 ~/devel/airuleset/airuleset.py onboard-project <path> [--host dev1|dev2] [--name <repo-name>] [--override 3-branch] [--override merge=manual]
+python3 ~/devel/airuleset/airuleset.py onboard-project <path> [--host dev1|dev2] [--name <repo-name>] [--visibility public|private] [--override 3-branch] [--override merge=manual]
 ```
 
 - `<path>` — the project directory. Repo name is derived deterministically from the path (leaf dir, `_`→`-`; a nested path under a client-cluster dir like `montalu/` gets the `montalu-<leaf>` prefix). Pass `--name` for an exception.
@@ -26,7 +26,7 @@ What it ensures (each step: detect → act only if absent → report `satisfied`
 1. git repo (`git init` if missing)
 2. `.gitignore` hygiene — append-only, never overwrites; untracks already-tracked build artifacts
 3. `CLAUDE.md` skeleton + `## Playbook router` — ONLY if missing (existing file never overwritten); a house candidate (Rust, or nothing yet) also gets `## Stack` (`rules/house-stack.md`, #1333)
-4. GitHub remote (`gh repo create zbynekdrlik/<name> --private --source . --push` if none)
+4. GitHub remote if none. Ask the owner first whether the project is public or private and pass the answer as `--visibility public|private`; without it nothing is created. A private project runs its checks only on our own runners, because GitHub bills its machines there (the audit reports it).
 5. two/three-branch work branch per existing convention — NEVER changes the existing default branch
 6. foundation-gap tickets — no CI, web-without-version-label, or a Rust web app without a tray icon (`rules/house-stack.md`, #1198) → files a tracked ticket (Scope-gate line; never auto-generates CI)
 7. registry entry in `projects-registry.json`. Its `stack` field (`house` or a platform id from `cli_stack_scope.STACK_IDS`) is recorded by airuleset right after onboarding (a new app = `house`; a repo whose kind matches any existing platform id = that id); re-onboarding keeps it
@@ -40,7 +40,7 @@ python3 ~/devel/airuleset/airuleset.py onboard-project --audit          # whole 
 python3 ~/devel/airuleset/airuleset.py onboard-project <path> --audit   # one project
 ```
 
-`--audit` (alias `--check`) reports drift from the checklist — missing remote, tracked build artifacts, missing Playbook router, branch-model mismatch, missing registry entry, a Rust web app without a tray (`missing-tray`; a server-only app opts out with `<!-- airuleset:tray=n/a <reason> -->` in its CLAUDE.md), a registry row with no known `stack` field (`stack-unpinned`; an unregistered path says so), and for a `house` row one `stack-deviation` per technology — a JS-framework family, a template / UI crate (askama, tera, maud, yew, dioxus, sycamore), hand-written JS (every JS / TS file and inline `<script>`) outside a `Trunk.toml` dir or a leptos / wasm-bindgen crate, minus known non-UI files (wasm-bindgen / Trunk output, generated reports, tooling dirs and `*.config.*` files, Companion modules, vendored and gitignored files, non-JS `type=` blocks), other technology in the `## Stack` table's Technology cells — silenced only by that technology's owner-approved `<!-- airuleset:stack-exception <what> — <#N or GitHub URL> -->`; `unverified-stack` when the tree or a line count could not be read; every marker (`stack-exception`) and the gate's ALLOW-MARKER lines (`stack-exception-use`) print as `·` notes, never drift — and changes NOTHING. A cross-host entry on a known `REMOTE_HOSTS` box is audited OVER SSH (a healthy remote project reads clean); a row with a project `account` is read as its own account (its `<acct>@<host>` entry; a paused or pending account, or a declared one with no REMOTE_HOSTS entry, reads `unreachable`); a host that is neither this box nor a known remote target reads `unreachable`, never a false drift (#583). The fix for drift is an explicit re-run of `onboard-project` on that project, never an auto-fix.
+`--audit` (alias `--check`) reports drift from the checklist — missing remote, tracked build artifacts, missing Playbook router, branch-model mismatch, missing registry entry, a private project on GitHub's paid machines (`private-on-paid-runner`; `unverified-visibility` when GitHub gave no answer), a Rust web app without a tray (`missing-tray`; a server-only app opts out with `<!-- airuleset:tray=n/a <reason> -->` in its CLAUDE.md), a registry row with no known `stack` field (`stack-unpinned`; an unregistered path says so), and for a `house` row one `stack-deviation` per technology — a JS-framework family, a template / UI crate (askama, tera, maud, yew, dioxus, sycamore), hand-written JS (every JS / TS file and inline `<script>`) outside a `Trunk.toml` dir or a leptos / wasm-bindgen crate, minus known non-UI files (wasm-bindgen / Trunk output, generated reports, tooling dirs and `*.config.*` files, Companion modules, vendored and gitignored files, non-JS `type=` blocks), other technology in the `## Stack` table's Technology cells — silenced only by that technology's owner-approved `<!-- airuleset:stack-exception <what> — <#N or GitHub URL> -->`; `unverified-stack` when the tree or a line count could not be read; every marker (`stack-exception`) and the gate's ALLOW-MARKER lines (`stack-exception-use`) print as `·` notes, never drift — and changes NOTHING. A cross-host entry on a known `REMOTE_HOSTS` box is audited OVER SSH (a healthy remote project reads clean); a row with a project `account` is read as its own account (its `<acct>@<host>` entry; a paused or pending account, or a declared one with no REMOTE_HOSTS entry, reads `unreachable`); a host that is neither this box nor a known remote target reads `unreachable`, never a false drift (#583). The fix for drift is an explicit re-run of `onboard-project` on that project, never an auto-fix.
 
 ## Rules
 
@@ -48,7 +48,7 @@ python3 ~/devel/airuleset/airuleset.py onboard-project <path> --audit   # one pr
   1. Declare the account in `cli_account_bootstrap.SERVICE_ACCOUNTS`: host; sudo (default NO); secrets (default none); webterm humans (no network reach rule, #1232).
   2. Have root run `airuleset.py account-bootstrap --render <acct>` on that host.
   3. Add its `<acct>@<box>` `REMOTE_HOSTS` entry (the claudy precedent).
-  4. Run `onboard-project <path> --host <acct>@<box>`.
+  4. Run `onboard-project <path> --host <acct>@<box> --visibility <the owner's choice>`.
 
   `airuleset.py accounts status` lists the frozen legacy inventory (a count that only goes down); airuleset moves them from #1187 with `legacy-newlevel.md` in this skill's directory.
 - Never re-implement onboarding steps in this skill body — the CLI owns all logic.

@@ -141,7 +141,7 @@ class TestStreamValidation(unittest.TestCase):
             self.assertEqual(cpc.validate_links(doc, reg), [])
             self.assertEqual(cpc.accounts_for_host("subdev", doc, reg),
                              ["airuleset-peer", "codex-bridge-peer", "david1", "david4", "david7",
-                              "devbridge-peer", "gatekeeper-peer", "pz-server", "remoteos-mcp-peer"])   # #1334, #1330, #1350, #1473, odoo-erp#11478
+                              "devbridge-peer", "gatekeeper-peer", "pz-server", "remoteos-mcp-peer", "sn-patrik"])   # #1334, #1330, #1350, #1473, odoo-erp#11478
 
     def test_a_partner_reached_both_locally_and_over_a_bridge_is_refused(self):
         # review A: inbound carries only `from`, so the two links could not be told apart
@@ -193,7 +193,7 @@ class TestCommittedLink(unittest.TestCase):
         acl = [ln for ln in script.splitlines() if ln.startswith("a /run/claude-peers")]
         self.assertEqual(acl, ["a /run/claude-peers - - - - u::rwx,g::---,o::---,"
                                "u:airuleset-peer:r-x,u:codex-bridge-peer:r-x,u:david1:r-x,u:david3:r-x,u:david4:r-x,u:david7:r-x,"
-                               "u:devbridge-peer:r-x,u:gatekeeper-peer:r-x,u:pz-server:r-x,u:remoteos-mcp-peer:r-x,m::r-x"])  # #1334, #1473
+                               "u:devbridge-peer:r-x,u:gatekeeper-peer:r-x,u:pz-server:r-x,u:remoteos-mcp-peer:r-x,u:sn-patrik:r-x,m::r-x"])  # #1334, #1473
         far = self.doc["bridges"]["devbridge"]["hosts"]["subdev"]["key"]
         self.assertIn('restrict,command="exec python3 -I /etc/airuleset/peer/peer_channel.py '
                       'bridge --project devbridge" ' + far, script)

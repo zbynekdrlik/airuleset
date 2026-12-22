@@ -106,7 +106,7 @@ class TestSubdevBridges(unittest.TestCase):
         accounts = cpc.accounts_for_host("subdev", self.doc, self.reg)
         for acct in (ACCT, "airuleset-peer", "remoteos-mcp-peer"):
             self.assertIn(acct, accounts)
-        for acct in ("sn-patrik", "sn-david"):
+        for acct in ("sn-david",):   # sn-patrik is linked to david3 since #1520
             self.assertNotIn(acct, accounts)
 
     def test_the_far_end_keys_are_forced_to_their_own_project(self):

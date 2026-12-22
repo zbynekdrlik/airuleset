@@ -3,7 +3,7 @@
 The owner asked for this after `mikrotik-pz` (#1310): "zapis detailne ten postup ako mas vytvarat nove projekty". Follow every step in order. Do not skip one because it looks done. The reference commits are tuke `b72815f1` (#1296) and mikrotik-pz `e6af1635` + `3b22986d` (#1310).
 
 #### 0. Before any code
-- Open a ticket for the request and write the owner's decision on it (ROZHODNUTÉ): account name, box (default dev1), whose webterm gets a tab (zbynek always, marek or others only if asked), and which access the project needs.
+- Open a ticket for the request and write the owner's decision on it (ROZHODNUTÉ): public or private repository (always ask, never choose private yourself; a private one runs its checks only on our own runners), account name, box (default dev1), whose webterm gets a tab (zbynek always, marek or others only if asked), and which access the project needs.
 - One unix account per project, never a window under a shared user. A shared uid lets every Claude read every other one's secrets and keys.
 - No device, network or sudo grant unless the project needs it now. A later need comes over peer as a scoped declaration (#1281, #1282).
 
@@ -22,7 +22,7 @@ Mirror the tuke commit in every place:
 
 #### 2. GitHub repo (controller, airuleset session only; a hook blocks it elsewhere)
 ```
-gh repo create zbynekdrlik/<acct> --private --add-readme --description "..."
+gh repo create zbynekdrlik/<acct> --<public or private> --add-readme --description "..."
 gh api repos/zbynekdrlik/<acct>/git/refs -f ref=refs/heads/dev \
   -f sha=$(gh api repos/zbynekdrlik/<acct>/git/ref/heads/main --jq .object.sha)
 ```

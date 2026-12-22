@@ -68,7 +68,7 @@ class TestVswitcherAccount(unittest.TestCase):
         links = _json("peer-links.json")
         dev1 = links["hosts"]["dev1"]
         self.assertEqual({o for p in dev1["links"] if ACCT in p for o in p} - {ACCT},
-                         {"airuleset", *PEERS})
+                         {"airuleset", "companion-updater", *PEERS})   # its Companion module, owner 22.12.
         self.assertEqual(dev1["topics"]["airuleset|vswitcher"], INFRA_TOPIC)
         for other in PEERS:
             self.assertIn("airuleset#1508", dev1["topics"]["|".join(sorted((other, ACCT)))])

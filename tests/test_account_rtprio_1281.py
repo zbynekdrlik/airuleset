@@ -33,6 +33,11 @@ class TestValidation(unittest.TestCase):
 
 class TestDeclaration(unittest.TestCase):
 
+    def test_vstacks_test_sender_stays_below_dstacks_audio(self):
+        accounts = bootstrap.SERVICE_ACCOUNTS                      # #1516
+        self.assertEqual(accounts["vstack"]["rtprio"], 10)
+        self.assertLess(accounts["vstack"]["rtprio"], accounts["dstack"]["rtprio"])
+
     def test_dstack_declares_49_and_only_the_dante_nmcli_grant(self):
         # owner 10.11.2026: the one sudo grant is nmcli on dante-net / dante-vlan
         spec = bootstrap.account_spec("dstack")

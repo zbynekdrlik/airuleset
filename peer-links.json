@@ -450,6 +450,10 @@
         [
           "dstack",
           "remoteos-mcp"
+        ],
+        [
+          "companion-updater",
+          "vswitcher"
         ]
       ],
       "topics": {
@@ -564,7 +568,8 @@
         "vstack|wall-bridge": "pictures over the network between the wall and vdisplay: what wall-bridge sends to vdisplay on cam3, NDI from songs-snv into Arena, format and frame timing (owner 22.12., airuleset#1514)",
         "iemmixer|remoteos-mcp": "the remoteos agent on linux-iem-gen3: updates, updater holds, access; iemmixer decides when its PC may be touched, remoteos-mcp owns the agent (owner 22.12., airuleset#1514)",
         "fohmixer|remoteos-mcp": "MCP access to the FOH PCs and driving plug-in windows through it (AudioGridder); fohmixer owns the mix, remoteos-mcp the MCP side (owner 22.12., airuleset#1514)",
-        "dstack|remoteos-mcp": "MCP access to the PCs the Dante work runs on: grants and agent failures; dstack owns the Dante stack, remoteos-mcp the MCP side (owner 22.12., airuleset#1514)"
+        "dstack|remoteos-mcp": "MCP access to the PCs the Dante work runs on: grants and agent failures; dstack owns the Dante stack, remoteos-mcp the MCP side (owner 22.12., airuleset#1514)",
+        "companion-updater|vswitcher": "the Companion module for vswitcher: its API v1, commands and feedback for the Stream Deck (vswitcher#2), beside the module for strih-obs (owner 22.12.)"
       }
     },
     "subdev": {
@@ -612,6 +617,10 @@
         [
           "pz-server",
           "remoteos-mcp"
+        ],
+        [
+          "david3",
+          "sn-patrik"
         ]
       ],
       "topics": {
@@ -625,7 +634,14 @@
         "devbridge|pz-server": "Windows PC findings devbridge makes on the pz-server machine (devbridge#213: clock 193 s ahead), handed to pz-server's session",
         "codex-bridge|david7": "Codex invoices mirrored into Odoo vs david7's Fakturix e-invoice import (odoo-erp#7114): agree the dedupe, one supplier invoice = one bill (odoo-erp#11478, owner 16.12.)",
         "airuleset|pz-server": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "pz-server|remoteos-mcp": "pz-server's fleet access to win-pz-server: the gateway token, a tool or a file copy that fails, the machine's MCP agent; remoteos-mcp owns the MCP side (owner 21.12., airuleset#1501)"
+        "pz-server|remoteos-mcp": "pz-server's fleet access to win-pz-server: the gateway token, a tool or a file copy that fails, the machine's MCP agent; remoteos-mcp owns the MCP side (owner 21.12., airuleset#1501)",
+        "david3|sn-patrik": "the shops' move to the Odoo till (odoo-erp#11503): questions david3 has for Patrik, the shop manager; Patrik's own answer goes back, never one the assistant made up (owner 22.12.)"
+      },
+      "locals": {
+        "sn-patrik": {
+          "account": "sn-patrik",
+          "path": "~/devel/sn-patrik"
+        }
       },
       "streams": {
         "david3": {

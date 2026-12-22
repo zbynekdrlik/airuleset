@@ -10255,9 +10255,9 @@ def main():
                                 "checklist; no mutations, no auto-fixes")
     p_onboard.add_argument("--dry-run", dest="dry_run", action="store_true",
                            help="Report would-apply for every step; change nothing")
-    p_onboard.add_argument("--registry", default=None,
-                           help="Registry file path (default: the repo's "
-                                "projects-registry.json)")
+    p_onboard.add_argument("--visibility", choices=("public", "private"),
+                           help="Needed for a new GitHub repo: the owner's choice")
+    p_onboard.add_argument("--registry", help="Default: the repo's projects-registry.json")
 
     p_goalinv = sub.add_parser(
         "goal-inventory",

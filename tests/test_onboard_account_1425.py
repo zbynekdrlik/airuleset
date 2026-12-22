@@ -63,7 +63,7 @@ class AccountRemote(unittest.TestCase):
     def test_repo_is_created_here_and_origin_set_on_the_account(self):
         run = Fake()
         st = ob.step_remote("/home/mikrotik-nlm/devel/mikrotik", "mikrotik-nlm",
-                            host=ACCT_HOST, run=run, account="mikrotik-nlm")
+                            host=ACCT_HOST, run=run, account="mikrotik-nlm", visibility="private")
         gh = [c for c in run.calls if c[0] == "gh"]
         self.assertTrue(any(c[1:5] == ["repo", "create", "zbynekdrlik/mikrotik-nlm", "--private"]
                             for c in gh), gh)
@@ -76,7 +76,7 @@ class AccountRemote(unittest.TestCase):
 
     def test_a_host_login_remote_keeps_the_old_path(self):
         run = Fake()
-        ob.step_remote("/home/newlevel/devel/x", "x", host="dev2", run=run)
+        ob.step_remote("/home/newlevel/devel/x", "x", host="dev2", run=run, visibility="private")
         self.assertTrue(any("gh repo create" in s for s in run.ssh_text()))
 
 
@@ -111,16 +111,18 @@ class CommitIdentity(unittest.TestCase):
 class ReviewRound1(unittest.TestCase):
     def test_an_existing_repo_still_gets_origin(self):
         def gh(argv):
+            if "view" in argv:   # #1518: reused only with the visibility the owner chose
+                return subprocess.CompletedProcess(argv, 0, '{"visibility": "PRIVATE"}', "")
             return subprocess.CompletedProcess(argv, 1, "", "GraphQL: Name already exists on this account")
         run = Fake(gh)
         ob.step_remote("/home/mikrotik-nlm/devel/mikrotik", "mikrotik-nlm",
-                       host=ACCT_HOST, run=run, account="mikrotik-nlm")
+                       host=ACCT_HOST, run=run, account="mikrotik-nlm", visibility="private")
         self.assertTrue(any("remote add origin" in s for s in run.ssh_text()), run.ssh_text())
 
     def test_the_target_is_the_declared_repo_not_the_path_name(self):
         run = Fake()
         ob.step_remote("/home/mikrotik-nlm/devel/mikrotik", "mikrotik",
-                       host=ACCT_HOST, run=run, account="mikrotik-nlm")
+                       host=ACCT_HOST, run=run, account="mikrotik-nlm", visibility="private")
         gh = [c for c in run.calls if c[0] == "gh"]
         self.assertTrue(any("zbynekdrlik/mikrotik-nlm" in c for c in gh), gh)
 
