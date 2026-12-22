@@ -147,7 +147,10 @@ class TestLaneReturnGate844(_Base):
         for signal in (
                 "\n❓ NEEDS YOU: which reset behaviour?",
                 "\nISOLATION FAILED: /home/x main",
-                "\nUNVERIFIED: could not reach the rig"):
+                "\nUNVERIFIED: could not reach the rig",
+                "\nblocked: box (refresh owed)",
+                "\nDesign-question: the helper named in the design does not exist",
+                "\nready_for_review: #41 ✓"):
             r = self.run_gate(WORKTREE_RETURN + signal)
             self.assertFalse(self.blocked(r),
                              "a not-completed return must not be gated: %r"
