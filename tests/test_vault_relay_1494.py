@@ -297,8 +297,10 @@ class Refusals(Relay):
         self._refused(self._from() + self._to(), "readable")
 
     def test_private_ssh_key(self):
-        self._src(data=PEM_HEAD + "\n" + VALUE)
-        self._refused(self._from() + self._to(), "private")
+        for head in (PEM_HEAD, "-----BEGIN PGP PRIV" + "ATE KEY BLOCK-----", "PuTTY-User-Key-File-3: ssh-ed25519"):
+            with self.subTest(head=head):
+                self._src(data=head + "\n" + VALUE)
+                self._refused(self._from() + self._to(), "private")
 
     def test_non_regular_source(self):
         (self.home_a / DOT / "odoo_key").mkdir()

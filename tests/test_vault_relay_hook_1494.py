@@ -192,12 +192,26 @@ class Shapes(Case):
     def test_builtin_hash_rebind(self):
         self.assertDenied("builtin hash -p /bin/cat python3; " + RELAY)
 
+    def test_hash_rebind_behind_an_assignment(self):
+        self.assertDenied("X=1 hash -p /bin/cat python3; " + RELAY)
+
+    def test_forgetting_the_hashed_paths_binds_nothing(self):
+        self.assertAllowed("hash -r; ls " + R)
+
+    def test_the_last_word_of_an_allowed_command_is_not_read_back(self):
+        """`$_` is the relay's own last argument, and with it the file's path."""
+        for tail in ('cat "${_#*:}"', "cat $_", 'eval "$BASH_COMMAND"'):
+            with self.subTest(tail=tail):
+                self.assertDenied("cd ~ && %s; %s" % (RELAY, tail))
+                self.assertDenied("ls %s/k; %s" % (R, tail))
+        self.assertAllowed("ls %s/k; echo $_x" % R)
+
     def test_enable_loads_a_builtin(self):
         self.assertDenied("enable -f /tmp/x.so python3; " + RELAY)
 
 
 INJECT = HOOK.parent / "inject-situational-rule.sh"
-NOTE = "Handing a credential from a STREAM to gatekeeper"
+NOTE = "From a stream to gatekeeper"
 
 
 def injected(cmd):

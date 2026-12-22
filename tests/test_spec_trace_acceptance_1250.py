@@ -635,7 +635,8 @@ class HookBudget(unittest.TestCase):
         nd_timeout = [h.get("timeout") for grp in cfg["hooks"]["Stop"] for h in grp["hooks"]
                       if "notify-discord-pending.sh" in h.get("command", "")]
         self.assertEqual(1, len(nd_timeout))
-        self.assertLessEqual(int(settle.group(1)) + int(age.group(1)) + curl_max,
+        own = 4     # the notifier's own bash, jq and gh start-ups on a loaded box
+        self.assertLessEqual(int(settle.group(1)) + int(age.group(1)) + curl_max + own,
                              nd_timeout[0])
         self.assertGreaterEqual(spec_question._HOOK_TAIL_S, 0.75)
         self.assertGreaterEqual(spec_question._HOOK_TIMEOUT_S - spec_question._HOOK_TAIL_S,
@@ -652,6 +653,34 @@ class HookBudget(unittest.TestCase):
                       self.log.read_text().strip())
         self.assertTrue(m, self.log.read_text())
         self.assertTrue(1.0 <= float(m.group(1)) < 3.0, m.group(1))
+
+    def test_one_good_ticket_is_enough(self):
+        """A question about #4242 that also mentions an older, never delivered or
+        long closed ticket is a question about #4242."""
+        def run(argv):
+            if argv[0] != "gh":
+                return 0, "https://github.com/o/r.git\n", ""
+            body = TRACE_PASS if "/4242/" in " ".join(argv) else "READY-FOR-REVIEW no trace"
+            return 0, json.dumps(_c(body, "2099-01-01T00:00:00Z")), ""
+        for block, want in (("#4242, súvisí s #4300", 0), ("#4300", 2), ("#4300 a #4242", 0)):
+            with self.subTest(block=block):
+                rc, _ = spec_question.acceptance_check(
+                    ACCEPT_MSG, str(self.tmp), block=block, runner=run, log_path=str(self.log))
+                self.assertEqual(want, rc)
+
+    def test_a_delivery_older_than_the_trace_rule_passes(self):
+        """The handover text asks for a trace since 11.12.2026."""
+        def run(argv):
+            return 0, json.dumps(_c("READY-FOR-REVIEW no trace", "2026-12-10T10:00:00Z")) if argv[0] == "gh" \
+                else "https://github.com/o/r.git\n", ""
+        rc, _ = spec_question.acceptance_check(ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log))
+        self.assertEqual(0, rc)
+        self.assertIn("#4242 verdict=before-rule", self.log.read_text())
+
+    def test_a_line_separator_in_a_comment_is_no_line_end(self):
+        row = json.dumps(_c("READY-FOR-REVIEW no\x85trace", "2099-01-01T00:00:00Z"), ensure_ascii=False)
+        rows, cause = spec_question._read_comments(4242, "o/r", str(self.tmp), lambda argv: (0, row + "\n", ""), 5)
+        self.assertEqual((1, ""), (len(rows or []), cause))
 
     def test_no_hook_start_no_time_field(self):
         run, _ = self._runner()
@@ -770,7 +799,9 @@ class HookWiring(unittest.TestCase):
                                   self.seen_view, self.state, self.state))
         gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
 
-    def _run(self, msg, comments, delay="", retries=None, present=False):
+    def _run(self, msg, comments, delay="", retries=None, present=False, hook_timeout="60"):
+        """`hook_timeout`: a loaded box starts bash and python in more than the
+        real 5 s, so only the tests about that budget keep it (None)."""
         self.comments.write_text("\n".join(json.dumps(c) for c in comments))
         self.delay.write_text(delay)
         sid = new_hook_sid(self, "test-1250", ["*test-1250-*"])
@@ -784,6 +815,8 @@ class HookWiring(unittest.TestCase):
                    "cwd": str(self.repo)}
         env = {**os.environ, "HOME": str(self.home),
                "PATH": "%s:%s" % (self.bin, os.environ.get("PATH", ""))}
+        if hook_timeout:
+            env["AIRULESET_QQ_HOOK_TIMEOUT_S"] = hook_timeout
         return subprocess.run(["bash", str(GATE)], input=json.dumps(payload),
                               text=True, capture_output=True, env=env, timeout=60)
 
@@ -822,7 +855,7 @@ class HookWiring(unittest.TestCase):
 
     def test_slow_gh_is_cut_by_the_read_deadline(self):
         t0 = time.monotonic()
-        r = self._run(ACCEPT_MSG, [], delay="10")
+        r = self._run(ACCEPT_MSG, [], delay="10", hook_timeout=None)
         took = time.monotonic() - t0
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertNotIn('"block"', r.stdout)
@@ -948,7 +981,7 @@ class HookWiring(unittest.TestCase):
         self.state.write_text('{"state":"CLOSED"}')
         msg = ACCEPT_MSG.replace("> Sedí to?", "> Zatiaľ to spravte ručne. Sedí to?")
         r = self._run(msg, [_c("READY-FOR-REVIEW no trace", "2099-01-01T00:00:00Z")],
-                      delay="2.5")
+                      delay="2.5", hook_timeout=None)
         self.assertEqual(0, r.returncode, (r.stdout, r.stderr))
         self.assertNotIn('"block"', r.stdout)
         self.assertIn("#4242 verdict=unreadable mode=enforce", self._log())
@@ -994,7 +1027,8 @@ class HookWiring(unittest.TestCase):
         sid = new_hook_sid(self, "test-1250", ["*test-1250-*"])
         payload = {"last_assistant_message": ACCEPT_MSG, "session_id": sid,
                    "cwd": str(self.repo)}
-        env = {**os.environ, "HOME": str(self.home), "PATH": str(tools)}
+        env = {**os.environ, "HOME": str(self.home), "PATH": str(tools),
+               "AIRULESET_QQ_HOOK_TIMEOUT_S": "60"}
         r = subprocess.run([str(tools / "bash"), str(GATE)], input=json.dumps(payload),
                            text=True, capture_output=True, env=env, timeout=60)
         self.assertEqual(0, r.returncode, r.stderr)
