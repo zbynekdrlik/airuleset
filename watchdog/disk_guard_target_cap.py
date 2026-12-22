@@ -10,10 +10,10 @@ transient user unit UNIT_NAME (niced, idle I/O), never inside the poll budget:
 - **copies** (#1506): a version bump gives every workspace program a new hash and Cargo
   leaves the old one (dev1, 22.12.: up to 59 copies of one test program, 467 GB of
   targets). In a target over COPIES_FROM_GB a unit goes once KEEP_COPIES newer copies of
-  the same program with the same settings have existed for COPIES_SETTLED_S and Cargo has
-  neither built nor used it for COPY_IDLE_S (``_cargo_use``). The count is what a resting
-  project keeps, however long it rests; a ``grep -r`` that refreshes every atime does not
-  pass for a use;
+  the same program with the same settings have existed for COPIES_SETTLED_S and nothing
+  has read it for COPY_IDLE_S. The count is what a resting project keeps, however long it
+  rests. A ``grep -r`` counts as a use: relatime then hides Cargo's own reads for a day,
+  so the two cannot be told apart (reviews 2 and 3 broke a running ``cargo test``);
 - the cap is ``SERVICE_ACCOUNTS[acct]["target_cap_gb"]`` (validated in
   ``cli_account_policy.validate_build_budget``), default DEFAULT_CAP_GB GiB, sized from
   the measured clean builds on dev1 with headroom, so a normal build never trips it;
@@ -62,7 +62,6 @@ COPIES_FROM_GB = 4                # a smaller target is not worth the walk
 KEEP_COPIES = 4                   # two versions, each built alone and with the workspace
 COPIES_SETTLED_S = 12 * 3600      # a day of many version bumps keeps all of them till the next
 COPY_IDLE_S = 3 * DAY             # relatime hides up to a day, so two full days without a use
-SEARCH_S = 60                     # one search reads the files of a fingerprint dir this close
 TARGET_FRACTION = 0.8
 MIN_IDLE_S = cs.MAX_AGE_DAYS * DAY   # owner's 24 h; relatime makes 1 day unsafe
 MEMORY_DAYS = 7                   # a protected key gone this long, a target unseen this long
@@ -163,19 +162,8 @@ def _kinds(fp_dir):
     return tuple(sorted(out)), first_json
 
 
-def _cargo_use(json_path):
-    """When Cargo last read the unit, or None. For a fresh unit it reads the hash file
-    (``lib-app``), never ``lib-app.json``; a search reads both within SEARCH_S. A search
-    can hide an earlier use until Cargo's next run."""
-    try:
-        used, other = os.lstat(json_path[:-5]).st_atime, os.lstat(json_path).st_atime
-    except OSError:
-        return None
-    return used if abs(used - other) > SEARCH_S else None
-
-
 def _identity(profile, pkg, fp_dir):
-    """``(group, program, Cargo's last use)``. The group holds the package's source id (the fingerprint
+    """``(group, program)``. The group holds the package's source id (the fingerprint
     JSON's ``path`` hash): ``syn`` 1.x and 2.x share name and kinds but not this. The
     program adds the settings Cargo keeps apart (its ``profile`` hash covers check, test
     and build); None when they cannot be read. Read with O_NOATIME (``read_small_json``),
@@ -185,8 +173,8 @@ def _identity(profile, pkg, fp_dir):
     data = data if isinstance(data, dict) else None
     group = ("u", profile, pkg, str(data.get("path")) if data else None, kinds)
     if not data or not all(k in data for k in _SETTINGS):
-        return group, None, None
-    return group, group + tuple(str(data[k]) for k in _SETTINGS), _cargo_use(first_json)
+        return group, None
+    return group, group + tuple(str(data[k]) for k in _SETTINGS)
 
 
 def _built(fp_dir):
@@ -199,17 +187,16 @@ def _built(fp_dir):
 
 class Unit:
     """One removable thing: a unit or an incremental crate dir. ``program`` and ``built``
-    (None when unknown) and ``used`` (by Cargo) are for the copies rule, ``copy`` marks
-    what that rule chose."""
+    (None when unknown) are for the copies rule, ``copy`` marks what that rule chose."""
     __slots__ = ("key", "group", "last", "entries", "fp_dirs", "incremental", "profile",
-                 "program", "built", "used", "copy")
+                 "program", "built", "copy")
 
     def __init__(self, key, group, last, entries, fp_dirs, incremental, profile,
-                 program=None, built=None, used=None):
+                 program=None, built=None):
         self.key, self.group, self.last = key, group, last
         self.entries, self.fp_dirs = entries, fp_dirs
         self.incremental, self.profile = incremental, profile
-        self.program, self.built, self.used, self.copy = program, built, used, False
+        self.program, self.built, self.copy = program, built, False
 
     def paths(self):
         return self.entries + self.fp_dirs
@@ -230,11 +217,11 @@ def _old_layout(target, profile, deadline=None):
             continue
         pkg = os.path.basename(dirs[0])[:-17]
         try:
-            group, program, used = _identity(profile, pkg, dirs[0])
+            group, program = _identity(profile, pkg, dirs[0])
             units.append(Unit(os.path.relpath(dirs[0], target), group,
                               max(cs._last_use(d) for d in dirs),
                               sorted(entries.get(h, [])), dirs, False, profile,
-                              program if len(dirs) == 1 else None, _built(dirs[0]), used))
+                              program if len(dirs) == 1 else None, _built(dirs[0])))
         except FileNotFoundError:
             continue        # replaced by a running build right now: in use
     return units
@@ -262,10 +249,10 @@ def _new_layout(target, profile, deadline=None):
                         or not os.path.isdir(fp) or os.path.islink(fp)):
                     continue
                 try:
-                    group, program, used = _identity(profile, pkg.name, fp)
+                    group, program = _identity(profile, pkg.name, fp)
                     units.append(Unit(os.path.relpath(h.path, target), group,
                                       cs._last_use(fp), [h.path], [fp], False, profile,
-                                      program, _built(fp), used))
+                                      program, _built(fp)))
                 except FileNotFoundError:
                     continue    # replaced by a running build right now: in use
     return units
@@ -326,7 +313,7 @@ def _freeable(unit):
 # planning
 # --------------------------------------------------------------------------- #
 def _old_copies(units, now):
-    """The units Cargo did not touch for COPY_IDLE_S that have KEEP_COPIES newer copies of
+    """The units unread for COPY_IDLE_S that have KEEP_COPIES newer copies of
     the same program, all of them there for COPIES_SETTLED_S. Oldest first."""
     programs = {}
     for u in units:
@@ -337,21 +324,15 @@ def _old_copies(units, now):
         copies.sort(key=lambda u: -u.built)
         out += [u for i, u in enumerate(copies)
                 if i >= KEEP_COPIES and copies[i - KEEP_COPIES].built <= now - COPIES_SETTLED_S
-                and max(u.built, u.used or 0) < now - COPY_IDLE_S]
+                and u.last < now - COPY_IDLE_S]
     return sorted(out, key=lambda u: u.built)
-
-
-def _settled(u, now):
-    """A copy rebuilt after a removal is kept like any other, but not forever: Cargo has
-    left it alone for NEWEST_KEEP_S."""
-    return max(u.built or 0, u.used or 0) < now - NEWEST_KEEP_S
 
 
 def plan(target, cap, now, exclude=(), size=None, deadline=None, rebuilt=()):
     """``(size, chosen units, projected size)``: the old copies, then over the cap the
     units unused for MIN_IDLE_S. Under COPIES_FROM_GB (and the cap) nothing is chosen.
-    ``rebuilt`` (removed once, built again) stays out as well, an old copy only until it
-    settles. Liveness is NOT asked here: the act asks it under the held lock. A group's
+    ``rebuilt`` (removed once, built again) stays out as well, an old copy only while read
+    within NEWEST_KEEP_S. Liveness is NOT asked here: the act asks it under the held lock. A group's
     newest unit is kept only while used within NEWEST_KEEP_S: a superseded
     dependency version (its own source id, so its own group) must not stay forever."""
     size = target_size(target, deadline) if size is None else size
@@ -360,7 +341,7 @@ def plan(target, cap, now, exclude=(), size=None, deadline=None, rebuilt=()):
     units, projected, chosen = collect(target, deadline), size, []
     for u in _old_copies(units, now):
         _check(deadline)
-        stays = u.key in exclude or (u.key in rebuilt and not _settled(u, now))
+        stays = u.key in exclude or (u.key in rebuilt and u.last >= now - NEWEST_KEEP_S)
         freed = 0 if stays else _freeable(u)
         if freed:
             u.copy = True
