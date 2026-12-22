@@ -8,7 +8,8 @@ cez cloudflare auth"). Never a router change.
         [--origin-server-name X] [--venue-bypass] [--apply]
 
 The order is fixed, and a failed step stops the chain:
-  1. Access app FIRST (self_hosted, 730h, allow = owner + marek). A proxied
+  1. Access app FIRST (self_hosted, 730h, allow = the people list below, owner +
+     marek for a host that is not in it). A proxied
      CNAME before the Access app exists would serve the origin to the whole
      internet (the #983/#1115 exposure class). An existing app is left as is.
   2. `--venue-bypass` only: the host must be in the owner-confirmed table
@@ -38,6 +39,8 @@ every step unchanged.
 policy of every host in the PRIVATE controller config `ACCESS_PEOPLE_FILE`
 (`{"<host>": ["<address>", ...]}`, never in git: the repo is public) gets the
 e-mail includes default pair + that host's extra addresses, nothing else.
+`{"<host>": {"only": ["<address>", ...]}}` is the whole list, without the
+default pair: for an app whose readers the owner named one by one.
 The people policy is the one named `PUBLISH_ALLOW_POLICY_NAME`, or (apps from
 before publish-app) the one allow policy with e-mail includes; not exactly one
 is refused, and so is a host whose allow list another declared table owns
@@ -103,12 +106,12 @@ def validate(host, tunnel_id, origin, zone=ZONE):
     return None
 
 
-def access_payload(host, allow_precedence=1):
+def access_payload(host, allow_precedence=1, extras=()):
     """The new app with its allow policy inline. With a venue bypass to follow,
     the allow takes precedence 2 so the bypass gets 1 (like the live apps)."""
     allow = {"name": table.PUBLISH_ALLOW_POLICY_NAME, "decision": "allow",
              "precedence": allow_precedence,
-             "include": [{"email": {"email": e}} for e in table.PUBLISH_ALLOWED_EMAILS]}
+             "include": [{"email": {"email": e}} for e in allowed(extras)]}
     return {"name": "app — %s" % host, "domain": host, "type": "self_hosted",
             "session_duration": table.PUBLISH_SESSION_DURATION,
             "auto_redirect_to_identity": False, "allowed_idps": [],
@@ -145,7 +148,7 @@ def plan_ingress(ingress, rule):
 # Steps (each returns True on ok and prints its line)
 # --------------------------------------------------------------------------- #
 
-def step_access(client, host, *, dry_run, out, allow_precedence=1):
+def step_access(client, host, *, dry_run, out, allow_precedence=1, extras=()):
     app, (st, body) = client.find_app_by_domain(host)
     if st != 200:
         print("  [ERROR] access: cannot read Access apps (HTTP %s): %s"
@@ -161,10 +164,11 @@ def step_access(client, host, *, dry_run, out, allow_precedence=1):
               file=out)
         return True, app
     if dry_run:
-        print("  [would] access: create app %s (730h, allow %s)"
-              % (host, ", ".join(table.PUBLISH_ALLOWED_EMAILS)), file=out)
+        print("  [would] access: create app %s (730h, allow %d address(es)%s)"
+              % (host, len(allowed(extras)), ", the whole list from the people config"
+                 if isinstance(extras, WholeList) else ", the default pair included"), file=out)
         return True, None
-    st, body = client.create_app(access_payload(host, allow_precedence))
+    st, body = client.create_app(access_payload(host, allow_precedence, extras))
     if not wa._ok(st, body):
         print("  [ERROR] access: create app FAILED (HTTP %s): %s"
               % (st, wa._first_err(body)), file=out)
@@ -289,8 +293,9 @@ def step_dns(client, host, tunnel_id, *, dry_run, out, zone=ZONE):
 
 def publish(host, tunnel_id, origin, *, origin_server_name=None, venue_bypass=False,
             dry_run=True, access_client, tunnel_client, dns_client, out=None,
-            apps_table=None, public=False, public_table=None):
-    """Run the four steps in order; returns the exit code."""
+            apps_table=None, public=False, public_table=None, extras=()):
+    """Run the four steps in order; returns the exit code. `extras`: the host's
+    entry of the people config, so a new app never opens to anybody else."""
     out = out if out is not None else sys.stdout
     apps_table = table.VENUE_BYPASS_APPS if apps_table is None else apps_table
     public_table = table.PUBLIC_APPS if public_table is None else public_table
@@ -314,7 +319,7 @@ def publish(host, tunnel_id, origin, *, origin_server_name=None, venue_bypass=Fa
         ok, app = step_no_access(access_client, host, out=out), None
     else:
         ok, app = step_access(access_client, host, dry_run=dry_run, out=out,
-                              allow_precedence=2 if venue_bypass else 1)
+                              allow_precedence=2 if venue_bypass else 1, extras=extras)
     if ok and venue_bypass:
         ok = step_bypass(access_client, host, app, dry_run=dry_run, out=out)
     if ok:
@@ -348,6 +353,16 @@ _TRANSPORT_ERRORS = (OSError, ValueError, http.client.HTTPException)
 
 class PeopleConfigError(Exception):
     """The people config is unusable. The message never carries an address."""
+
+
+class WholeList(tuple):
+    """The addresses of an `only` entry: all who may log in, no default pair."""
+
+
+def allowed(extras):
+    """Every address of a host's allow list."""
+    pair = () if isinstance(extras, WholeList) else tuple(table.PUBLISH_ALLOWED_EMAILS)
+    return pair + tuple(extras)
 
 
 class _JsonObject(list):
@@ -406,8 +421,14 @@ def _people_entries(path, data):
         if owner:
             raise PeopleConfigError("%s is declared in %s, whose own tool sets its "
                                     "allow list — remove it here" % (name, owner))
+        whole = isinstance(value, _JsonObject) and [k for k, _v in value] == ["only"]
+        if whole:
+            value = value[0][1]
         if type(value) is not list:
-            raise PeopleConfigError("%s: the value must be a list of addresses" % name)
+            raise PeopleConfigError("%s: the value must be a list of addresses, or "
+                                    "{\"only\": [...]} for the whole list" % name)
+        if whole and not value:
+            raise PeopleConfigError("%s: an empty `only` list lets nobody in" % name)
         addresses, seen = [], set()
         for j, raw in enumerate(value, 1):
             address = raw.strip() if isinstance(raw, str) else ""
@@ -415,14 +436,14 @@ def _people_entries(path, data):
             if not _ADDRESS_RE.match(address):
                 raise PeopleConfigError("%s: address #%d is not an e-mail address"
                                         % (name, j))
-            if key_ in pair:
+            if key_ in pair and not whole:
                 raise PeopleConfigError("%s: address #%d is already in the default pair "
                                         "(always included) — remove it" % (name, j))
             if key_ in seen:
                 raise PeopleConfigError("%s: address #%d is listed twice" % (name, j))
             seen.add(key_)
             addresses.append(address)
-        people[host] = tuple(addresses)
+        people[host] = WholeList(addresses) if whole else tuple(addresses)
     return people
 
 
@@ -446,6 +467,14 @@ def load_people(path=ACCESS_PEOPLE_FILE):
         raise PeopleConfigError("%s is not valid JSON (line %d column %d)"
                                 % (path, e.lineno, e.colno)) from None
     return _people_entries(path, data)
+
+
+def extras_of(host, path=ACCESS_PEOPLE_FILE):
+    """The entry of one host, `()` when there is no config or no entry. An
+    unusable config raises: publishing must not guess who may log in."""
+    if not os.path.exists(os.path.expanduser(path)):
+        return ()
+    return load_people(path).get(host, ())
 
 
 def _email_of(include):
@@ -489,8 +518,8 @@ def people_policy(app):
 
 def plan_people(policy, extras):
     """`(new_include, added, removed, kept)`: every non-e-mail include kept as
-    read (`kept` of them), the e-mail includes = the default pair + `extras`."""
-    target = list(table.PUBLISH_ALLOWED_EMAILS) + list(extras)
+    read (`kept` of them), the e-mail includes = `allowed(extras)`."""
+    target = allowed(extras)
     include = policy.get("include") or []
     have, want = _email_keys(include), {e.casefold() for e in target}
     kept = [i for i in include if _email_of(i) is None]
@@ -566,7 +595,7 @@ def sync_people_host(client, app, host, extras, *, dry_run, out):
     new, added, removed, kept = plan_people(fresh, extras)
     line = "%s: allow policy %s %r +%d -%d (%d e-mails%s)" % (
         host, listed["id"], _redact(fresh.get("name")), added, removed,
-        len(table.PUBLISH_ALLOWED_EMAILS) + len(extras),
+        len(allowed(extras)),
         ", %d other include(s) kept" % kept if kept else "")
     if not added and not removed:
         print("  [ok] %s — unchanged" % line, file=out)
@@ -716,6 +745,11 @@ def cmd_publish_app(args):
     if not dry_run and vb.refused_from_worktree(
             "publish-app --apply", getattr(args, "_is_worktree_fn", None)):
         return 1
+    try:
+        extras = extras_of(host, getattr(args, "_people_file", None) or ACCESS_PEOPLE_FILE)
+    except PeopleConfigError as e:
+        print("publish-app: %s" % e)
+        return 1
     clients = getattr(args, "_clients", None) or _clients()
     if clients is None:
         return 1
@@ -725,7 +759,7 @@ def cmd_publish_app(args):
                    venue_bypass=getattr(args, "venue_bypass", False),
                    public=getattr(args, "public", False),
                    dry_run=dry_run, access_client=access, tunnel_client=tunnel,
-                   dns_client=dns_client)
+                   dns_client=dns_client, extras=extras)
 
 
 def register_parser(sub):
@@ -751,8 +785,9 @@ def register_parser(sub):
                         "owner confirms each app, issue 1403)")
     p.add_argument("--sync-people", dest="sync_people", action="store_true",
                    help="issue 1442: set the allow policy of every host in the "
-                        "private %s to the default pair + its extra addresses "
-                        "(prints counts only, never an address)" % ACCESS_PEOPLE_FILE)
+                        "private %s to the default pair + its extra addresses, or "
+                        "to its `only` list (prints counts only, never an address)"
+                        % ACCESS_PEOPLE_FILE)
     p.add_argument("--apply", action="store_true",
                    help="write (default: read and print the plan)")
     return p

@@ -6,8 +6,7 @@ owner sent that work to dcontroller (camera-box#1599 comment 7705426983), and
 airuleset declares no `rig` account anywhere: no SERVICE_ACCOUNTS entry, no
 REMOTE_HOSTS target (push would deploy to it), no authority row, no drop lane,
 no dashboard tab, no registry row, no peer link. The unix user, its home and
-the GitHub repo stay until the owner approves their removal; nothing here
-deletes them.
+the GitHub repo were deleted on 22.12.2026 on the owner's word.
 """
 import json
 import os

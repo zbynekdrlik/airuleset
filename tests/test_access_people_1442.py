@@ -217,6 +217,12 @@ class TestSync(_NoNetwork):
         (_m, _p, body), = fake.writes
         self.assertEqual(body["include"], _emails(PAIR))
 
+    def test_an_only_list_takes_the_default_pair_out(self):
+        rc, fake, log = self._sync([_app(SNV, _allow("p1", [*PAIR, OLD]))], {SNV: pa.WholeList((PAIR[0], READER))})
+        self.assertEqual(rc, 0, log)
+        self.assertEqual([i["email"]["email"] for i in fake.writes[0][2]["include"]], [PAIR[0], READER])
+        self.assertIn("+1 -2 (2 e-mails)", log)
+
     def test_matching_list_is_unchanged_and_never_written(self):
         apps = [_app(SNV, _allow("pol-snv", [READER] + PAIR))]
         rc, fake, log = self._sync(apps, {SNV: (READER,)})
@@ -576,6 +582,21 @@ class TestConfig(_NoNetwork):
         self.assertEqual(pa.load_people(str(path)),
                          {SNV: (READER,), BA: (HELPER, OLD), PP: ()})
 
+    def test_only_is_the_whole_list(self):
+        path = self._load(json.dumps({SNV: {"only": [PAIR[0], READER]}, BA: [HELPER]}))
+        people = pa.load_people(str(path))
+        self.assertEqual(pa.allowed(people[SNV]), (PAIR[0], READER))
+        self.assertEqual(pa.allowed(people[BA]), (*PAIR, HELPER))
+        self.assertEqual(pa.extras_of(SNV, str(path)), (PAIR[0], READER))
+        self.assertEqual(pa.extras_of(PP, str(path)), ())
+        self.assertEqual(pa.extras_of(SNV, str(path) + ".none"), ())
+
+    def test_a_new_app_opens_to_its_list_and_to_nobody_else(self):
+        path = self._load(json.dumps({SNV: {"only": [PAIR[0], READER]}}))
+        for host, want in ((SNV, [PAIR[0], READER]), (PP, list(PAIR))):
+            include = pa.access_payload(host, extras=pa.extras_of(host, str(path)))["policies"][0]["include"]
+            self.assertEqual([i["email"]["email"] for i in include], want)
+
     def test_hosts_another_tool_reconciles_are_refused(self):
         webterm = next(iter(wa.WEBTERM_ACCESS_APPS.values()))["hostname"]
         drop = next(iter(dg.DROP_ACCESS_APPS))
@@ -599,6 +620,9 @@ class TestConfig(_NoNetwork):
             "entry #1": json.dumps({READER: [HELPER]}),
             "a list": json.dumps({SNV: READER}),
             "a list ": json.dumps({SNV: {}}),
+            "a list  ": json.dumps({SNV: {"only": READER}}),
+            " a list": json.dumps({SNV: {"only": [READER], "also": [HELPER]}}),
+            "lets nobody in": json.dumps({SNV: {"only": []}}),
             "address #2": json.dumps({SNV: [READER, "reader.example.org"]}),
             "address #1": json.dumps({SNV: [7]}),
             "twice": json.dumps({SNV: [READER, READER.upper()]}),
