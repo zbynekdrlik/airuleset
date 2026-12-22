@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import airuleset
 import cli_agent_model as badge
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -85,6 +86,18 @@ class TestInstallStep(unittest.TestCase):
         self.assertFalse(self.shim.exists())
         self.assertEqual(self.install(), (True, "", ""), "a second run changes nothing")
 
+    def test_settings_behind_a_link_stay_behind_it(self):
+        real = self.claude.parent / "dotfiles.json"
+        real.write_text(json.dumps({"subagentStatusLine": OURS, "model": "m"}))
+        self.settings.symlink_to(real)
+        self.assertTrue(self.install()[0])
+        self.assertTrue(self.settings.is_symlink())
+        self.assertEqual(json.loads(real.read_text()), {"model": "m"})
+
+    def test_the_link_is_no_unmanaged_skill(self):
+        self.install()
+        self.assertNotIn("agent-model", airuleset.check_skill_parity(self.claude / "skills")["extra"])
+
     def test_a_setting_of_the_user_stays(self):
         own = json.dumps({"subagentStatusLine": {"type": "command", "command": "~/mine.sh"}})
         self.settings.write_text(own)
@@ -115,7 +128,7 @@ class TestInstallStep(unittest.TestCase):
 
     def test_install_runs_the_step_and_the_old_renderer_is_gone(self):
         text = (ROOT / "airuleset.py").read_text(encoding="utf-8")
-        call = '__import__("cli_agent_model").install_step(REPO_DIR, CLAUDE_DIR, SETTINGS_JSON)'
+        call = 'install_failed |= not __import__("cli_agent_model").install_step(REPO_DIR, CLAUDE_DIR, SETTINGS_JSON)'
         self.assertEqual((text.count(call), text.count("subagent_statusline")), (1, 0))
         self.assertFalse((ROOT / "subagent_statusline.py").exists())
 

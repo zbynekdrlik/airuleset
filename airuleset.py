@@ -2396,7 +2396,7 @@ def check_skill_parity(skills_dir=None, user=None):
         installed = {p.name for p in sd.iterdir()}
     return {
         "missing": sorted(expected - installed),
-        "extra": sorted(installed - expected),
+        "extra": sorted(installed - expected - {"agent-model"}),   # the mod, linked by cli_agent_model
     }
 
 
@@ -2522,11 +2522,12 @@ def cmd_status(args):
     # symlink as a row and returns its name, so it is excluded from the foreign
     # "Unmanaged skills" list below (it is airuleset-owned, not foreign).
     stale_owned = _check_skill_symlinks(skill_names_for_user())
+    print(_check_symlink_health(SKILLS_DIR / "agent-model", REPO_DIR / "mods" / "agent-model", "agent-model (mod)"))
 
     # Other skills present
     if SKILLS_DIR.exists():
         all_skills = {p.name for p in SKILLS_DIR.iterdir()}
-        managed = {*SKILL_NAMES, "agent-model"}     # the mod linked by cli_agent_model
+        managed = {*SKILL_NAMES, "agent-model"}
         unmanaged = all_skills - managed - stale_owned
         if unmanaged:
             print(f"\n  Unmanaged skills: {', '.join(sorted(unmanaged))}")
