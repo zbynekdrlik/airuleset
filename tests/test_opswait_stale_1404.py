@@ -57,9 +57,10 @@ class Target(unittest.TestCase):
             self.assertEqual(opswait.unbacked_reason(
                 {"waiting_on": NOW - 3600, "own_target": day}, NOW), "", day)
 
-    def test_future_target_never_extends_the_window(self):
+    def test_a_future_target_backs_an_older_line(self):
+        """#1522: a dated event comes by itself, a new line every 3 days moves nothing."""
         ages = {"waiting_on": NOW - 4 * DAY, "own_target": "2026-12-20"}
-        self.assertTrue(opswait.unbacked_reason(ages, NOW))
+        self.assertEqual(opswait.unbacked_reason(ages, NOW), "")
 
     def test_a_garbage_target_is_ignored(self):
         for bad in (None, 20261127, "", "soon", True):

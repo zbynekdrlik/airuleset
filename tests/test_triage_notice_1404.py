@@ -11,10 +11,12 @@ idle-pane gates, ONE batched read only when a notice could go now.
 import inspect
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -305,7 +307,6 @@ class Scope(unittest.TestCase):
         self.assertEqual(len(spawned), 2)
 
     def test_the_real_kick_refuses_under_pytest(self):
-        from unittest import mock
         from watchdog import disk_guard_escalation as dge
         spawned = []
         with mock.patch.object(dge, "running_under_pytest", return_value=True):
@@ -385,7 +386,6 @@ class Fetch(unittest.TestCase):
         def rec(argv, cwd, timeout, env, runner):
             calls.append(argv)
             return 0, "{}", ""
-        from unittest import mock
         from watchdog import disk_guard_escalation as dge
         with mock.patch.object(dge, "running_under_pytest", return_value=True), \
                 mock.patch("gates.ghread._run", rec):
@@ -417,6 +417,28 @@ class Fetch(unittest.TestCase):
                       "comments(last: %d)" % tn.I_COMMENTS, q)
 
 
+class LongThreads(unittest.TestCase):
+    def test_an_ops_wait_ticket_counted_in_i_is_read_in_full(self):
+        """The footer has already moved an unbacked wait to I, and I rows are read with their
+        newest 10 comments only: 60 of 63 such tickets were skipped (review, 22.12.2026)."""
+        asked = []
+
+        def run(cmd, *a, **k):
+            q = next((x for x in cmd if x.startswith("query=")), "")
+            last = int(re.search(r"last: (\d+)\) \{ totalCount", q).group(1)) if q else 0
+            nums = [int(x) for x in re.findall(r"i(\d+): issue", q)]
+            asked.append((nums, last))
+            repo = {"i%d" % n: {"state": "OPEN", "labels": {"nodes": [{"name": "ops-wait"}] if n == 20 else []},
+                                "comments": {"totalCount": 40, "nodes": [{"body": "x"}] * min(last, 40)}}
+                    for n in nums}
+            return 0, json.dumps({"data": {"repository": repo}}), ""
+        with mock.patch("gates.ghread.canonical_slug", lambda *a, **k: "o/r"), \
+                mock.patch("gates.ghread._run", lambda cmd, *a, **k: run(cmd)):
+            rows = tn.fetch_rows("/d/x", [], [20, 21], runner=object())
+        self.assertEqual(asked, [([20, 21], tn.I_COMMENTS), ([20], tn.COMMENT_CAP)])
+        self.assertEqual((len(rows[20]["comments"]), len(rows[21]["comments"])), (40, 10))
+
+
 class ProductionWiring(unittest.TestCase):
     def test_run_job_threads_the_real_gates(self):
         logs, seen = self._run_job(armed=False, kinds=None)
@@ -433,7 +455,6 @@ class ProductionWiring(unittest.TestCase):
         self.assertNotIn("text", seen, logs)
 
     def _run_job(self, armed, kinds):
-        from unittest import mock
         from watchdog import idle_pane
         seen = {}
 
