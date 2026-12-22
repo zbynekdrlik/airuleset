@@ -7978,7 +7978,8 @@ def cmd_watchdog(args):
                          if _is_coordinator and SHARED_FLEET_DIR.is_dir()
                          else None)
     import cli_concurrency  # #1029 — resolve_role for the role-aware queue rider
-    logs = run_once(dry_run=getattr(args, "dry_run", False), usage_fetch=fetch_usage,
+    _journal = __import__("watchdog.sweep_journal", fromlist=["x"]).SweepJournal(lambda ln: print(ln, flush=True))
+    run_once(dry_run=getattr(args, "dry_run", False), usage_fetch=fetch_usage,
                     discord_fetch=fetch_channel_messages,
                     bounce_fetch=_watchdog_bounce_fetch,
                     gkreq_fetch=_watchdog_gkreq_fetch,
@@ -8197,15 +8198,14 @@ def cmd_watchdog(args):
                     # #172: print each job's decision line AS IT HAPPENS,
                     # not only from the list run_once() returns — a sweep
                     # killed mid-way (systemd TimeoutStartSec=120) used to
-                    # print NOTHING at all, for 14h, because the only print
-                    # path was this loop running AFTER run_once() returned.
+                    # print NOTHING at all, for 14h.
                     # #172 REOPENED finding 1: bare `print` alone is NOT
                     # enough — under systemd's piped, non-tty stdout, an
                     # unflushed print sits in CPython's 8 KiB buffer and a
                     # SIGTERM discards it unread, reproducing the exact
                     # "prints nothing" symptom this fix exists to kill.
-                    log_fn=lambda line: print(line, flush=True))
-    del logs   # already streamed via log_fn above; nothing left to print
+                    log_fn=_journal)
+    _journal.close()   # a sweep killed before this leaves its job's name (#1523)
 
 
 def cmd_goal_arm(args):

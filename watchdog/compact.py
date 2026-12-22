@@ -301,9 +301,7 @@ def compact_sweep(now, run=None, dry_run=False, projects_dir=None):
     targety by to mali zabezpecit". No pending request is ever delivered, no
     owner flag is read, no enable path exists; Claude Code's own threshold
     autocompact is the ONLY compaction left. The job-14 slot stays addressable
-    and journals ONE removed line each sweep, so `journalctl` proves the
-    fleet-wide guarantee on every box with no per-box marker to miss (the
-    forestshop-dev slip that filed this ticket).
+    and says nothing (#1523); the push post-check proves the guarantee per box.
 
     L2 (#1084, this lane) DELETED `deliver_compact` and the whole
     request/delivered/queued store this early return orphaned, and trimmed the
@@ -314,5 +312,4 @@ def compact_sweep(now, run=None, dry_run=False, projects_dir=None):
     records lane-reconcile / the goal jobs read) live in `watchdog/long_turn.py`
     and are untouched.
     """
-    return ["compact: machine compacts removed (owner 2026-09-19, #1084) "
-            "— native autocompact only"]
+    return []

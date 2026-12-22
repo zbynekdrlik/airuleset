@@ -114,7 +114,7 @@ def _recorded_choice(path, chosen):
     """Persist the owner's `/model` choice beside the transcript when the tail
     shows one, else read the recorded one, so it outlives the bounded tail.
     Every I/O error is silent: the guard then works from the tail alone."""
-    side = path + CHOICE_SUFFIX
+    side = os.fspath(path) + CHOICE_SUFFIX     # the watchdog hands over a Path
     try:
         if chosen:
             try:
