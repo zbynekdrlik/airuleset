@@ -46,6 +46,20 @@ STATUS = (
     "#10 zavretý, router je 10.77.9.21",
     "na PROD beží v1.2.3 (#41)",
     "odpovedané na otázku o #123",
+    "#41: oprava je v PR, PROD má stále v1.2.2",
+    "#41: the fix is in the PR, PROD still runs v1.2.2",
+    "#10 zavretý, na PROD sa chyba za 7 dní neukázala",
+    "#13 closed as a duplicate, PROD is healthy",
+    "nasadenie #41 na PROD je naplánované na nedeľu",
+    "#41 nebolo nasadené",
+    "#41 má byť nasadené v nedeľu",
+    "#41 zavretý, #42 príde po nasadení #44",
+    "#41 cannot be merged",
+    "#41 isn’t deployed",
+    "#41 is to be deployed",
+    "#41 ešte nie je opravené a nasadené",
+    "#41 waits to be reviewed and merged",
+    "#45 čaká, kým je #44 nasadený",
 )
 DELIVERED = (
     "#1400 a #1408 hotové, ako v poslednom súhrne",
@@ -65,6 +79,10 @@ DELIVERED = (
     "#41 zmergované do main",
     "#41 zmergol som do main",
     "#41 fixed",
+    "#41 nasadené na PROD. #42 čaká na tlač.",
+    "#41 nasadené na PROD (#42 čaká na tlač)",
+    "#41 closed, the fix is live in production",
+    "#41 redeployed",
 )
 
 
