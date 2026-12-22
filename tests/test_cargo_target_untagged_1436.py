@@ -138,7 +138,8 @@ class TestUntaggedTarget(unittest.TestCase):
     def test_a_deeply_nested_fingerprint_json_gives_no_source_id(self):
         fp = Path(self.home) / "lib-x.json"
         fp.write_text("[" * 200000 + "]" * 200000)
-        self.assertIsNone(tc._source_id(str(fp)))
+        group, program = tc._identity("debug", "x", self.home)
+        self.assertEqual((group[3], program), (None, None))
 
     def test_the_proof_read_never_bumps_the_atime(self):
         d = _untagged(Path(self.home) / "app")

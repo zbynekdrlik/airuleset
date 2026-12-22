@@ -25,10 +25,9 @@ import stat
 
 CLS = "stale-build"
 INCREMENTAL_CLS = "build-incremental"
-SWEEP_CLS = "stale-target-artifacts"      # #1318, watchdog/disk_guard_cargo_sweep.py
 # Classes whose act re-checks a build or test run before it removes anything.
 HOME_TMP_CLS = "home-tmp"                   # #1436/#1451, watchdog/disk_guard_home_tmp.py
-GUARDED_CLASSES = frozenset({CLS, INCREMENTAL_CLS, "tmp-test", SWEEP_CLS, HOME_TMP_CLS})
+GUARDED_CLASSES = frozenset({CLS, INCREMENTAL_CLS, "tmp-test", HOME_TMP_CLS})
 MIN_AGE_DAYS = 14
 SCRATCH_MIN_AGE_DAYS = 2           # #1506: Cargo output in a Claude session's scratchpad
 SCRATCH_MAX_DEPTH = 8              # <root>/s/<session>/scratchpad/<review>/a/b/target
@@ -39,15 +38,18 @@ _PRUNE = {"node_modules"}
 _TAG_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55"
 
 
-def _is_cargo_target(path):
+def _is_cargo_target(path, any_name=False):
     """CACHEDIR.TAG is a generic convention, so Cargo's own marker must sit beside it.
     Cargo writes the tag only when IT creates the root, so a root a script made first
     (``mkdir -p target/release``, dev2 presenter, #1436: 62 G no rung saw) carries
-    none: there Cargo's rustc cache plus a profile's own ``.cargo-lock`` prove it."""
-    if os.path.basename(path) != "target":
+    none: there Cargo's rustc cache plus a profile's own ``.cargo-lock`` prove it.
+    ``any_name``: also a CARGO_TARGET_DIR called otherwise (#1506), all marks required;
+    only for a caller that removes single units, never the whole dir."""
+    named = os.path.basename(path) == "target"
+    if not (named or any_name) or not os.path.isfile(os.path.join(path, ".rustc_info.json")):
         return False
-    if not os.path.isfile(os.path.join(path, ".rustc_info.json")):
-        return False
+    if not named:
+        return _has_cargo_tag(path) and _has_profile_lock(path)
     return _has_cargo_tag(path) or (_rustc_info_is_cargos(path) and _has_profile_lock(path))
 
 
@@ -113,7 +115,7 @@ def _is_profile_dir(parent):
         return False
 
 
-def _cargo_targets(home, _lanes=0):
+def _cargo_targets(home, _lanes=0, any_name=False):
     """Cargo target dirs under ``home``. Never follows a symlink, never enters a
     hidden dir, and never descends into a match."""
     found = []
@@ -124,11 +126,11 @@ def _cargo_targets(home, _lanes=0):
         for name in dirnames:
             full = os.path.join(dirpath, name)
             if name == ".claude" and depth < MAX_DEPTH:   # #1470: lane worktrees
-                found.extend(_lane_targets(full, _lanes))
+                found.extend(_lane_targets(full, _lanes, any_name))
             if (name.startswith(".") or name in _PRUNE or os.path.islink(full)
                     or (depth == 0 and name == "uploads")):     # owner data (#1380)
                 continue
-            if _is_cargo_target(full):
+            if _is_cargo_target(full, any_name):
                 found.append(full)
             elif depth < MAX_DEPTH:
                 keep.append(name)
@@ -136,7 +138,7 @@ def _cargo_targets(home, _lanes=0):
     return found
 
 
-def _lane_targets(claude_dir, lanes=0):
+def _lane_targets(claude_dir, lanes=0, any_name=False):
     """Cargo targets in each ``<claude_dir>/worktrees/<lane>``, every lane its own
     root (fresh depth), at most MAX_LANE_NESTING lanes deep. Symlinks and a lane
     on another device (a bind mount) are never followed."""
@@ -156,7 +158,7 @@ def _lane_targets(claude_dir, lanes=0):
                     continue
     except OSError:
         return []
-    return [t for lane in sorted(roots) for t in _cargo_targets(lane, lanes + 1)]
+    return [t for lane in sorted(roots) for t in _cargo_targets(lane, lanes + 1, any_name)]
 
 
 def _scratch_roots(roots):
@@ -346,10 +348,7 @@ def reclaim_guard(cls, path, now):
 
 def reclaim(a, path, now, nbytes, rm):
     """The act for a GUARDED class: freed bytes, or -1 when a build or a test run
-    started since the plan. A profile sweep (#1318) removes only its stale units."""
-    if a.get("cls") == SWEEP_CLS:
-        from watchdog.disk_guard_cargo_sweep import sweep_profile
-        return sweep_profile(path, now)
+    started since the plan."""
     if a.get("cls") == HOME_TMP_CLS:
         from watchdog.disk_guard_home_tmp import reclaim as reclaim_home_tmp
         return reclaim_home_tmp(path, now, rm, min_age_days=a.get("floor_days"),
