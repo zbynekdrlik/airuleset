@@ -345,12 +345,11 @@ SERVICE_ACCOUNTS = {
         "host": "dev1",
         "sudo": False,
         "repo": "zbynekdrlik/vstack",   # public: obs and camera-box pin its tags keyless
-        "github_app": True, "repo_secrets": [], "rtprio": 10,   # its NDI test sender on a busy dev1
-        "devices": ["renderD128"], "system_packages": ["vulkan-validationlayers"],   # vstack #131: pictures shared on the card
+        "github_app": True, "repo_secrets": [], "rtprio": 10,   # its NDI test sender; next: #131, the card
+        "devices": ["renderD128"], "system_packages": ["vulkan-validationlayers"],
         # #1440: CI's toolchain + its coverage gate (cargo llvm-cov nextest) run locally
-        "tools": ["rust-toolchain:1.99.1", "rust-component:llvm-tools-preview",
-                  "cargo:cargo-llvm-cov@0.9.3", "cargo:cargo-nextest@0.9.150"],
-        "project_dir": "devel/vstack",
+        "tools": ["rust-toolchain:1.99.1", "rust-component:llvm-tools-preview", "cargo:cargo-llvm-cov@0.9.3",
+                  "cargo:cargo-nextest@0.9.150"], "project_dir": "devel/vstack",
         "tmux_session": "vstack",
         "handover": "docs/HANDOVER.md",
         "webterm_sessions": {
