@@ -43,7 +43,8 @@ the same 100 MiB.
    smaller file, and every session-metadata type the file had (except Claude
    Code's reclaimable request/file-history rows). On any failure after the
    run the backup is renamed ``<file>.shrink-<ts>.failed.gz`` (the only clean
-   copy: never pruned, and it blocks the next run until a person looks).
+   copy: never pruned, and it blocks the next run until a person looks), and a
+   file the run changed is put back from it.
 5. Clean this session's native temps (``<file>.compact.tmp.*``) that predate
    the run or that its own child left, and keep only its newest backup.
 
@@ -59,9 +60,13 @@ import os
 import re
 import secrets
 import shlex
+import signal
 import subprocess
 import sys
 import time
+
+from cli_session_restart import _signal, proc_identity, same_process, session_pids
+from cli_session_restart import pid_alive as _pid_alive  # noqa: F401  (re-export)
 
 MIB = 1024 * 1024
 NATIVE_MIN_BYTES = 5 * MIB           # Claude Code's own floor (d6a = 5242880)
@@ -84,11 +89,17 @@ RECLAIMABLE_META = frozenset({"api-request", "api-request-blob", "api-request-sh
                               "api-request-resumed", "file-history-snapshot",
                               "file-history-delta", "attribution-snapshot"})
 _META_HEAD = re.compile(rb'^\{"type":"([A-Za-z0-9_-]+)"')
+READER = re.compile(r"^pid (\d+) holds the file open$")
 _CWD = re.compile(rb'"cwd":"((?:[^"\\]|\\.)*)"')
 
 
 class Refused(Exception):
     """The session must not be shrunk (or the shrink failed); says why."""
+
+
+class Limited(Refused):
+    """The account's usage limit stopped the run. It passes by itself, so no
+    failed backup is left to block the next run."""
 
 
 class _ChangedDuringProbe(Exception):
@@ -154,16 +165,6 @@ def _long_cwd(path, tail=4 * MIB):
     return None
 
 
-def _pid_alive(pid, kill=os.kill):
-    try:
-        kill(int(pid), 0)
-    except PermissionError:
-        return True                     # exists, another uid
-    except (OSError, ValueError, TypeError):
-        return False
-    return True
-
-
 def _is_claude(cmdline):
     """A Claude Code process: ``claude …``, ``…/claude/versions/<v>``, or an npm
     install run by node (``node …/@anthropic-ai/claude-code/cli.js`` /
@@ -178,8 +179,10 @@ def _is_claude(cmdline):
     return False
 
 
-def live_reason(path, home=None, proc_dir="/proc", now=None, min_idle_min=DEFAULT_MIN_IDLE_MIN):
-    """Why ``path`` is (or may be) in live use, or ``""``. Undeterminable = live."""
+def live_reason(path, home=None, proc_dir="/proc", now=None, min_idle_min=DEFAULT_MIN_IDLE_MIN,
+                but=0):
+    """Why ``path`` is (or may be) in live use by a process other than ``but``, or
+    ``""``. Undeterminable = live. A Claude Code is named before a mere reader."""
     real = os.path.realpath(path)
     sid = session_id(path)
     now = time.time() if now is None else now
@@ -189,37 +192,27 @@ def live_reason(path, home=None, proc_dir="/proc", now=None, min_idle_min=DEFAUL
         return "cannot stat (%s)" % e
     if age < min_idle_min * 60:
         return "modified %.0f s ago (< %g min idle)" % (age, min_idle_min)
-    sessions = os.path.join(home or os.path.expanduser("~"), ".claude", "sessions")
     try:
-        names = os.listdir(sessions)
-    except FileNotFoundError:
-        names = []
+        running = session_pids(home or os.path.expanduser("~"), sid, but, proc_dir)
     except OSError as e:
-        return "cannot read %s (%s)" % (sessions, e)
-    for name in names:
-        if not name.endswith(".json"):
-            continue
-        try:
-            with open(os.path.join(sessions, name)) as fh:
-                rec = json.load(fh)
-        except (OSError, ValueError):
-            continue
-        if isinstance(rec, dict) and rec.get("sessionId") == sid and _pid_alive(rec.get("pid")):
-            return "running claude pid %s has this session id" % rec.get("pid")
+        return "cannot read the session records (%s)" % e
+    if running:
+        return "running claude pid %s has this session id" % running[0]
     try:
         pids = [p for p in os.listdir(proc_dir) if p.isdigit()]
     except OSError as e:
         return "cannot list %s (%s)" % (proc_dir, e)
-    me = str(os.getpid())
+    reader = ""
     for pid in pids:
-        if pid == me:
+        if pid in (str(os.getpid()), str(but)):
             continue
         try:
             with open(os.path.join(proc_dir, pid, "cmdline"), "rb") as fh:
                 cmd = fh.read()
         except OSError:
             cmd = b""
-        if sid.encode() in cmd and _is_claude(cmd):
+        claude = _is_claude(cmd)
+        if claude and sid.encode() in cmd:
             return "claude pid %s names this session id on its command line" % pid
         fd_dir = os.path.join(proc_dir, pid, "fd")
         try:
@@ -228,14 +221,39 @@ def live_reason(path, home=None, proc_dir="/proc", now=None, min_idle_min=DEFAUL
             continue
         for fd in fds:
             try:
-                if os.readlink(os.path.join(fd_dir, fd)) == real:
-                    return "pid %s holds the file open" % pid
+                held = os.readlink(os.path.join(fd_dir, fd)) == real
             except OSError:
                 continue
-    return ""
+            if held and claude:
+                return "claude pid %s holds the file open" % pid
+            if held:
+                reader = reader or "pid %s holds the file open" % pid
+    return reader
 
 
-def check(path, home=None, euid=None, min_idle_min=DEFAULT_MIN_IDLE_MIN, proc_dir="/proc"):
+def claude_reason(path, home=None, proc_dir="/proc", but=0):
+    """#1434: `live_reason` for Claude Code only. A process that merely has the
+    file open (a grep, a pager) harms neither a restore nor a resume."""
+    why = live_reason(path, home=home, proc_dir=proc_dir, min_idle_min=0, but=but)
+    return "" if READER.match(why) else why
+
+
+def goal_active(path):
+    """#1434: the newest `/goal` marker in the whole transcript is active. The
+    native compactor drops every goal row (measured on 2.1.353), and Claude Code
+    restores a goal on resume only from them."""
+    from watchdog.goal_scan import seed_goal_marker
+    mark = seed_goal_marker(path, cap_bytes=sys.maxsize)[1]
+    return isinstance(mark, dict) and mark.get("state") == "set"
+
+
+def is_limit(text):
+    from watchdog.decide import is_usage_cap
+    return is_usage_cap(text)
+
+
+def check(path, home=None, euid=None, min_idle_min=DEFAULT_MIN_IDLE_MIN, proc_dir="/proc",
+          drop_goal=False):
     """Refuse an unsafe target; returns ``(stat, cwd)``."""
     if os.path.islink(path):
         raise Refused("%s: a symlink, never followed" % path)
@@ -250,6 +268,10 @@ def check(path, home=None, euid=None, min_idle_min=DEFAULT_MIN_IDLE_MIN, proc_di
     if failed:
         raise Refused("%s: an earlier failed backup %s exists; look at it (it is the clean "
                       "copy) and move it away before another run" % (path, failed[0]))
+    if not drop_goal and goal_active(path):
+        raise Refused("%s: its newest /goal record is ACTIVE; Claude Code's compactor keeps no "
+                      "goal record, so the shrunk session would resume with no goal — end or "
+                      "clear the goal first, or pass --drop-goal" % path)
     why = live_reason(path, home=home, proc_dir=proc_dir, min_idle_min=min_idle_min)
     if why:
         raise Refused("%s: in live use: %s" % (path, why))
@@ -302,23 +324,26 @@ def backup(path, st, now=None):
 
 def native_compact(path, cwd, claude_bin="claude", env=None, timeout=NATIVE_TIMEOUT_S):
     """An isolated ``claude --resume <id> -p /compact`` with the GC env, in ``cwd``:
-    no hooks, no MCP, no tools, a fixed model, no ``CLAUDE*`` env of the caller."""
+    no hooks, no MCP, no tools, a fixed model, no ``CLAUDE*`` env of the caller, and
+    its own session, so a Ctrl-C in the terminal does not cut the rewrite short."""
     e = {k: v for k, v in (os.environ if env is None else env).items()
          if not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR"}
     e[GC_ENV] = "1"
     argv = [claude_bin, "--resume", session_id(path), "-p", "/compact"] + ISOLATION_ARGS
     try:
         r = subprocess.run(argv, cwd=cwd, env=e, stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, timeout=timeout)
+                           text=True, timeout=timeout, start_new_session=True)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return None, str(exc)
-    return r.returncode, (r.stderr or r.stdout or "").strip()[-400:]
+    return r.returncode, ("%s\n%s" % (r.stderr or "", r.stdout or "")).strip()[-400:]
 
 
 def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
-           min_idle_min=DEFAULT_MIN_IDLE_MIN, min_bytes=DEFAULT_MIN_MIB * MIB, proc_dir="/proc"):
+           min_idle_min=DEFAULT_MIN_IDLE_MIN, min_bytes=DEFAULT_MIN_MIB * MIB, proc_dir="/proc",
+           drop_goal=False):
     """Run the native compactor on one idle session. Returns a result dict."""
-    st, cwd = check(path, home=home, euid=euid, min_idle_min=min_idle_min, proc_dir=proc_dir)
+    st, cwd = check(path, home=home, euid=euid, min_idle_min=min_idle_min, proc_dir=proc_dir,
+                    drop_goal=drop_goal)
     res = {"path": path, "before": st.st_size, "after": st.st_size, "cwd": cwd,
            "backup": None, "action": "skip"}
     if st.st_size < min_bytes:
@@ -335,33 +360,121 @@ def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
     # the child has exited (or was killed by the timeout): a temp it left is its
     # own; with no child exit code only the pre-run leftovers are ours to clean
     clean_native_temps(path, None if rc is not None else stale)
+    ran = _stamp(path)
     if rc != 0:
-        raise Refused("%s: claude --resume -p /compact failed (%s): %s; backup kept at %s"
-                      % (path, "exit %s" % rc if rc is not None else "did not run", out,
-                         _mark_failed(res["backup"])))
+        problem = "claude --resume -p /compact failed (%s): %s" % (
+            "exit %s" % rc if rc is not None else "did not run", out)
+        if ran == (st.st_size, st.st_mtime_ns):
+            if is_limit(out):
+                os.unlink(res["backup"])
+                raise Limited("%s: %s; the file is unchanged" % (path, problem))
+            raise Refused("%s: %s; backup kept at %s" % (path, problem, _mark_failed(res["backup"])))
+        _give_up(path, res["backup"], st, problem, ran, home, proc_dir)
+    try:
+        problem = _problem(path, cwd, st, before_types, before_bounds, claude_bin, env)
+        after = os.path.getsize(path)
+    except _ChangedDuringProbe:
+        raise Refused("%s: the session file changed while the load probe ran (resumed in the "
+                      "meantime?); it is not restored, so no new turn is lost; check that it "
+                      "loads; backup kept at %s" % (path, _mark_failed(res["backup"])))
+    except Exception as e:                # noqa: BLE001 -- an unchecked rewrite never stays
+        problem = "the check itself failed: %s: %s" % (type(e).__name__, e)
+    if problem:
+        _give_up(path, res["backup"], st, "after the native compactor " + problem, ran, home,
+                 proc_dir)
+    prune_backups(path, keep=res["backup"])
+    res.update(after=after, action="shrunk")
+    return res
+
+
+def _problem(path, cwd, st, before_types, before_bounds, claude_bin, env):
+    """What is wrong with the rewrite, or ""."""
     after_types, after_bounds = census(path)
     after = os.path.getsize(path)
     lost = sorted((before_types - RECLAIMABLE_META) - after_types)
     if not (after_bounds - before_bounds):
-        problem = "no new compact boundary (the /compact did not run)"
-    elif after >= st.st_size:
-        problem = "the file did not shrink (%d -> %d bytes)" % (st.st_size, after)
-    elif lost:
-        problem = "kept-forever types are gone: %s" % ", ".join(lost)
-    else:
+        return "no new compact boundary (the /compact did not run)"
+    if after >= st.st_size:
+        return "the file did not shrink (%d -> %d bytes)" % (st.st_size, after)
+    if lost:
+        return "kept-forever types are gone: %s" % ", ".join(lost)
+    return unloadable(path) or load_probe(path, cwd, claude_bin=claude_bin, env=env)
+
+
+def _stamp(path):
+    """``(size, mtime)`` or None: what tells one state of the file from another."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
+def _give_up(path, backup_path, st, problem, ran, home, proc_dir):
+    """#1434: never leave a dead session behind. Restore the original, keep the
+    backup as failed and refuse. The restore is left out when somebody works on
+    the session or wrote to it after the compactor (``ran`` = the file then)."""
+    now = _stamp(path)
+    why = claude_reason(path, home=home, proc_dir=proc_dir) if now else ""
+    if why or (now and now != ran):
+        raise Refused("%s: %s; not restored, so no new turn is lost: %s; check that it loads; "
+                      "backup kept at %s" % (path, problem, why or "somebody wrote to it since",
+                                             _mark_failed(backup_path)))
+    try:
+        _restore(path, backup_path, st)
+    except OSError as e:
+        raise Refused("%s: %s; the original could NOT be restored (%s): unpack %s over it"
+                      % (path, problem, e, _mark_failed(backup_path)))
+    if is_limit(problem):
+        os.unlink(backup_path)
+        raise Limited("%s: %s; the original is restored" % (path, problem))
+    raise Refused("%s: %s; the original is restored, backup kept at %s"
+                  % (path, problem, _mark_failed(backup_path)))
+
+
+def _end_orphans(sid, proc_dir="/proc", wait_s=5):
+    """End the compactor or load probe a killed run left behind; both carry
+    ISOLATION_ARGS, which no session a person started has."""
+    left = []
+    for pid in (p for p in os.listdir(proc_dir) if p.isdigit()):
         try:
-            problem = unloadable(path) or load_probe(path, cwd, claude_bin=claude_bin, env=env)
-        except _ChangedDuringProbe:
-            raise Refused("%s: the session file changed while the load probe ran (resumed in the "
-                          "meantime?); it is not restored, so no new turn is lost; check that it "
-                          "loads; backup kept at %s" % (path, _mark_failed(res["backup"])))
-    if problem:
-        _restore(path, res["backup"], st)   # #1434: never leave a dead session behind
-        raise Refused("%s: after the native compactor %s; the original is restored, backup "
-                      "kept at %s" % (path, problem, _mark_failed(res["backup"])))
-    prune_backups(path, keep=res["backup"])
-    res.update(after=after, action="shrunk")
-    return res
+            with open(os.path.join(proc_dir, pid, "cmdline"), "rb") as fh:
+                cmd = fh.read()
+        except OSError:
+            continue
+        argv = cmd.decode("utf-8", "replace").split("\0")
+        if _is_claude(cmd) and sid in argv and "-p" in argv and ISOLATION_ARGS[1] in argv:
+            ident = proc_identity(pid, proc_dir)
+            if ident:
+                _signal(pid, ident[1], signal.SIGKILL, proc_dir)
+                left.append((pid, ident[1]))
+    end = time.monotonic() + wait_s
+    while any(same_process(pid, start, proc_dir) for pid, start in left):
+        if time.monotonic() > end:
+            raise Refused("the compactor of the first run does not end")
+        time.sleep(0.05)
+
+
+def undo(path, stamp, home=None):
+    """#1434: after a run that was killed, put the original back. ``stamp`` = its
+    size and mtime, which its backup carries too. Returns ``(restored, why)``."""
+    _end_orphans(session_id(path))
+    d, base = os.path.dirname(path), os.path.basename(path)
+    for n in os.listdir(d):
+        if n.endswith(".tmp") and n.startswith((".%s.shrink-" % base, ".%s.restore-" % base)):
+            os.unlink(os.path.join(d, n))
+    clean_native_temps(path)
+    if _stamp(path) == tuple(stamp):
+        return False, "the transcript is untouched"
+    why = claude_reason(path, home=home) if os.path.exists(path) else ""
+    if why:
+        return False, "the transcript changed and is not restored: %s" % why
+    for n in reversed(_siblings(path, ".shrink-")):
+        full = os.path.join(d, n)
+        if n.endswith(".gz") and os.stat(full).st_mtime_ns == stamp[1]:
+            _restore(path, full, os.stat(full))
+            return True, "the original is restored from %s" % n
+    return False, "the transcript changed and there is no backup of that run"
 
 
 def unloadable(path):
@@ -401,7 +514,7 @@ def load_probe(path, cwd, claude_bin="claude", env=None, timeout=PROBE_TIMEOUT_S
     st = os.stat(path)
     try:
         r = subprocess.run(argv, cwd=cwd, env=e, stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, timeout=timeout)
+                           text=True, timeout=timeout, start_new_session=True)
     except (OSError, subprocess.TimeoutExpired) as exc:
         # no result names the fork, so it is not deleted (a new file here may be
         # another session's); it is named for the person who looks at the failure
@@ -548,14 +661,16 @@ def _run(a):
         try:
             if a.apply and not a.dry_run:
                 r = shrink(path, home=home, claude_bin=a.claude_bin,
-                           min_idle_min=a.min_idle_min, min_bytes=min_bytes)
+                           min_idle_min=a.min_idle_min, min_bytes=min_bytes,
+                           drop_goal=a.drop_goal)
                 if r["action"] == "skip":
                     print("%s: untouched (%s)" % (path, r["reason"]))
                 else:
                     print("%s: shrunk %d -> %d bytes by Claude Code's compactor; backup %s"
                           % (path, r["before"], r["after"], r["backup"]))
             else:
-                st, cwd = check(path, home=home, min_idle_min=a.min_idle_min)
+                st, cwd = check(path, home=home, min_idle_min=a.min_idle_min,
+                                drop_goal=a.drop_goal)
                 if st.st_size < min_bytes:
                     print("%s: untouched (%d bytes, under the %d-byte floor)"
                           % (path, st.st_size, min_bytes))
@@ -588,6 +703,8 @@ def _add_options(p):
     p.add_argument("--min-mib", dest="min_mib", type=_min_mib, default=DEFAULT_MIN_MIB,
                    help="size floor in MiB (default %d, never below %d)"
                    % (DEFAULT_MIN_MIB, NATIVE_MIN_BYTES // MIB))
+    p.add_argument("--drop-goal", dest="drop_goal", action="store_true",
+                   help="shrink even when the session's /goal is active (the goal is lost)")
     p.add_argument("--claude-bin", dest="claude_bin", default="claude", help=argparse.SUPPRESS)
 
 

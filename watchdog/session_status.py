@@ -10,25 +10,16 @@ wrote it — so the watchdog can read a session's liveness / armed / marker
 state from DATA instead of scraping the rendered tmux footer (the render-parse
 blindness #486 exists to end).
 
-G1 is ONLY the producer + this reader helper + tests. NOTHING consumes the
-reader yet — the render path stays the single authoritative source until the
-G5 parallel-run phase. Do not wire a consumer here.
+Readers: `one_glance` (G3), Job 57 auto-shrink (#1434: `bg_tasks`/`crons`).
 
-FRESHNESS = the file's mtime. ``write_heartbeat`` replaces the file atomically
-(temp + ``os.replace``) on every event, so its mtime is the heartbeat;
-``read_status`` treats mtime (never the stored ``ts``, a debug convenience) as
-the liveness signal and classifies a file older than ``stale_after_s`` as
-STALE.
+FRESHNESS = the file's mtime (``write_heartbeat`` replaces it atomically on
+every event); ``read_status`` reads mtime, never the stored ``ts`` (a debug
+convenience), and calls a file older than ``stale_after_s`` STALE.
 
-COST: the per-turn producer does NO network / gh / subprocess. The whole
-CLI invocation costs ~0.15-0.48 s (typ. ~0.3 s), dominated by Python cold-start
-plus importing ``watchdog/__init__.py`` (a warm ``import watchdog`` alone is
-~0.05 s; the rest is interpreter start + the ``-m`` machinery). That import is
-deliberate: a main Stop reuses the CANONICAL ``scan_goal_markers`` — the single
-source of truth for the ``<local-command-stdout>Goal set:/cleared:`` markers,
-never a re-implemented parser that could drift (#486's own thesis) — plus one
-bounded, byte-prefiltered transcript tail scan. SubagentStop / SessionStart skip
-the goal scan (and are guarded so their cost never blocks the host hook).
+COST: no network / gh / subprocess; ~0.15-0.48 s per call, mostly Python start
+plus importing ``watchdog`` for the CANONICAL ``scan_goal_markers`` (never a
+re-implemented parser, #486) and one bounded tail scan. SubagentStop /
+SessionStart skip the goal scan (guarded so they never block the host hook).
 """
 import argparse
 import json
@@ -41,10 +32,7 @@ from collections import namedtuple
 from pathlib import Path
 
 SCHEMA_VERSION = 1
-# G1 placeholder default. G3's one-glance predicate passes its own idle>N
-# threshold; the reader's staleness verdict is always parameterised, never
-# hard-wired to this number.
-DEFAULT_STALE_AFTER_S = 300
+DEFAULT_STALE_AFTER_S = 300   # G1 default; G3 passes its own threshold
 
 # #486 G3 -- retention for the reaper below. A heartbeat file's mtime is bumped
 # on EVERY turn boundary of its session (Stop / SubagentStop / SessionStart), so
@@ -55,9 +43,7 @@ DEFAULT_STALE_AFTER_S = 300
 # predicate might still read as an active session's idle signal.
 SESSION_STATUS_TTL_S = 7 * 24 * 60 * 60
 
-# Short, per-#486-review (MINOR-5): a ~500-byte prose block in every file was
-# pure redundancy. This keeps only point (d) — staleness semantics in-file — and
-# points at the module for the rest.
+# #486-review MINOR-5: only point (d) in-file, the module has the rest.
 _NOTE = "airuleset session heartbeat (#486 G1); FRESHNESS = this file's mtime, not `ts`."
 
 # Reuse the single source of truth for /goal markers — never a re-implemented
@@ -191,6 +177,17 @@ def status_path(sid, agent_id=None, base_dir=None):
 # producer
 # --------------------------------------------------------------------------- #
 
+def stop_background(payload):
+    """#1434: `(bg_tasks, crons)` of a main Stop payload — only type + status of
+    each `background_tasks` entry (a shell command may hold a secret) and the
+    `session_crons` count; None for a key that is absent or not a list."""
+    tasks, crons = payload.get("background_tasks"), payload.get("session_crons")
+    bg = None if not isinstance(tasks, list) else [
+        {"type": str(t.get("type") or "?"), "status": str(t.get("status") or "?")}
+        if isinstance(t, dict) else {"type": "?", "status": "?"} for t in tasks]
+    return bg, (len(crons) if isinstance(crons, list) else None)
+
+
 def build_heartbeat(payload, event, goal_armed=None, now=None):
     """Pure builder: the heartbeat dict from a hook payload + event. No I/O."""
     ts = int(now if now is not None else time.time())
@@ -207,6 +204,8 @@ def build_heartbeat(payload, event, goal_armed=None, now=None):
         "goal_armed": goal_armed,
         "_note": _NOTE,
     }
+    if event == "stop":
+        data["bg_tasks"], data["crons"] = stop_background(payload)
     if kind == "subagent":
         data["agent_id"] = payload.get("agent_id") or "unknown"
         agent_type = payload.get("agent_type")
