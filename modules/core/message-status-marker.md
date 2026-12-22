@@ -11,5 +11,5 @@ The owner and the notifier read the last line, so end every message with exactly
 - Ask at the moment the question arises, day or night. It reaches the owner's phone or footer by itself (david: Discord, zbynek: footer `U N`).
 - If other work does not depend on the answer, put a `❓ ASKED: <q>` line in the message, track the question on its ticket (`needs-answer` label and a comment), continue, and end `⏳ WORKING`.
 - The question is one self-contained Slovak block (`user-questions-slovak.md`), sent once. Woken again with no new user message, repeat only the bare `❓ NEEDS YOU:` line, byte-identical; an `❓ ASKED`, or anything in an armed `/goal`, never. After any other conversation, ask the whole block again.
-- For an away owner use the `❓` line, not `AskUserQuestion`, which continues by itself after about 60 s.
+- For an away owner use the `❓` line, not `AskUserQuestion`, which continues by itself after 60 s.
 - Never reproach the owner for an open question or stop other work over it.
