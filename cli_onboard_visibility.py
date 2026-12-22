@@ -6,6 +6,11 @@ could cost money or be refused for the account's billing. A new repository now
 needs an explicit choice, with no default: a wrong ``public`` cannot be taken
 back, a wrong ``private`` costs. ``audit_drift`` names a private project whose
 workflows still ask for GitHub's machines; our own runners are free there.
+
+In a public repository anybody can propose a change, and its workflow would run on
+our own runner. GitHub's default asks for an approval only the first time, so every
+public project asks for each outside contributor (`guard_outside_runs` for a new
+one, `approval_drift` for one that became public later).
 """
 import json
 import re
@@ -13,6 +18,7 @@ import re
 from cli_onboard_exec import _exec
 
 CHOICES = ("public", "private")
+APPROVAL = "all_external_contributors"
 ASK = ("%s not created: ask the owner whether it is public or private, then run "
        "again with --visibility public|private")
 
@@ -45,6 +51,40 @@ def visibility_of(slug, run=None):
             r.stderr or "no answer").strip()[:120]
     except (ValueError, KeyError, TypeError, AttributeError):
         return None, "unreadable answer"
+
+
+def _approval(slug, *args, run=None):
+    return _exec(["gh", "api", *args, "repos/%s/actions/permissions/fork-pr-contributor-approval"
+                  % slug], run=run)
+
+
+def guard_outside_runs(slug, visibility, run=None):
+    """Set the approval on a new public repository; the words for its step."""
+    if visibility != "public":
+        return ""
+    r = _approval(slug, "-X", "PUT", "-f", "approval_policy=" + APPROVAL, run=run)
+    return "" if r.returncode == 0 else (
+        "; NOT SET: approval of outside contributors' workflow runs (%s)" % (r.stderr or "").strip()[:120])
+
+
+def approval_drift(path, url, host=None, run=None):
+    """The `--audit` row of a public project whose own runner takes an outside
+    contributor's run without an approval, or None."""
+    slug = _SLUG_RE.search(url or "")
+    if not slug or not (_exec(["grep", "-rl", "self-hosted", "%s/.github/workflows" % path],
+                              host=host, run=run).stdout or "").strip():
+        return None
+    r = _approval(slug.group(1), run=run)
+    if "private repo" in (r.stdout or "") + (r.stderr or ""):
+        return None                     # GitHub has no such setting there: nobody outside sees it
+    try:
+        policy = json.loads(r.stdout)["approval_policy"] if r.returncode == 0 else None
+    except (ValueError, KeyError, TypeError):
+        policy = None
+    return None if policy == APPROVAL else {
+        "kind": "outside-runs-unapproved",
+        "detail": "%s: approval of outside contributors' workflow runs is %s, not %s"
+                  % (slug.group(1), policy or "unreadable", APPROVAL)}
 
 
 def audit_drift(path, url, host=None, run=None):

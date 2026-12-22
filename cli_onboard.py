@@ -567,7 +567,7 @@ def step_remote(path, name, host=None, run=None, dry_run=False, account=None, vi
                str(path), "--push"], host=host, run=run)
     ok = r.returncode == 0
     return _step("remote", "applied" if ok else "skipped", "gh repo create " + target
-                 + ("" if ok else ": " + (r.stderr or "").strip()))
+                 + (_vis.guard_outside_runs(target, visibility, run) if ok else ": " + (r.stderr or "").strip()))
 
 
 def step_branches(path, overrides=None, host=None, run=None, dry_run=False):
@@ -873,7 +873,7 @@ def audit_project(entry, host=None, run=None):
         return drift
     if (url := remote_url(path, host=host, run=run)) is None:
         drift.append({"kind": "missing-remote", "detail": "no origin remote"})
-    drift += filter(None, [_vis.audit_drift(path, url, host=host, run=run)])
+    drift += filter(None, [f(path, url, host=host, run=run) for f in (_vis.audit_drift, _vis.approval_drift)])
     arts = _tracked_ignored_artifacts(path, host=host, run=run)
     if arts:
         drift.append({"kind": "tracked-artifact", "detail": ", ".join(arts[:5])})
