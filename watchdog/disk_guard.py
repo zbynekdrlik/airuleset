@@ -77,7 +77,7 @@ import time
 from pathlib import Path
 
 from watchdog import disk_guard_post as _dgp
-from watchdog import disk_guard_cargo_sweep as _dcs, disk_guard_target_cap as _dtc
+from watchdog import disk_guard_target_cap as _dtc
 from watchdog import disk_guard_stale_build as _dsb, disk_guard_home_tmp as _dht, disk_guard_volume as _dgv
 from watchdog import disk_guard_timing as _dgt, disk_guard_skipcap as _skipcap  # #1497
 from watchdog import disk_guard_npm as _dgn
@@ -127,7 +127,7 @@ RECLAIMABLE_CLASSES = frozenset({
     # #1380 — stale lane worktrees outside .claude/worktrees (same rung):
     "lane-worktree",
     "session-scratch",  # #980 — dead-session <root>/claude-<uid>/ scratchpad dirs (#1393: + volume)
-    "stale-build", "build-incremental", "stale-target-artifacts", "home-tmp",  # #1286/#1318, #1451
+    "stale-build", "build-incremental", "home-tmp",  # #1286, #1451
 })
 
 # #854 — the ROOT-owned cache classes: their deletes go through `sudo -n` when
@@ -2324,7 +2324,6 @@ def _default_planners(home, now, scratch_rows=None, wt_cache=False, level=None):
          lambda: _plan_stale_agent_worktrees(home, now, wt_cache, level=level)),
         ("scratch-worktree", lambda: _plan_scratch_worktrees(home, now)),
         ("stale-build", lambda: _plan_stale_build(home, now)),
-        ("stale-target-artifacts", lambda: _dcs.plan_stale_units(home, now, level, _norm_action)),
         ("build-incremental", lambda: _plan_idle_incremental(home, now, level=level)),
         ("home-tmp", lambda: _dht.plan(home, now, level, _norm_action)),
         ("journal", lambda: _plan_journal(home, now)),
