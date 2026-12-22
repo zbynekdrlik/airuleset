@@ -1,21 +1,24 @@
-"""gates.loopquestion -- `❓ NEEDS YOU` inside an ARMED loop with work left
-(#1329).
+"""gates.loopquestion -- `❓ NEEDS YOU` as the last line of an ARMED loop (#1329).
 
 `❓ NEEDS YOU` means "I stopped, nothing else is workable". On david3
 (15.11.2026) a stream ended on it with 28 dispatchable tickets and the
-evaluator accepted. Since #1522 no autopilot goal ends on a question, but the
-turn would still leave the work lying.
-This gate blocks that turn and forces ASK-AND-CONTINUE (`❓ ASKED` + `⏳
-WORKING`, the question carried by `needs-answer` + the footer U).
+evaluator accepted. This gate blocks that turn and forces ASK-AND-CONTINUE
+(`❓ ASKED` + `⏳ WORKING`, the question carried by `needs-answer` + the footer U).
 
-It blocks only when ALL hold: the last non-blank line is a `❓ NEEDS YOU:`
-marker; a /goal loop is armed for this pane (`◎ /goal` in the pane's bottom
-rows, where the footer renders it -- the signal `notify-discord-pending.sh
-goal_armed` and the watchdog read; `ND_FAKE_PANE_CAPTURE` is the shared test
-seam); the per-cwd footer cache (`statusbar.cwd_key`, the file the footer
-renders) is fresh, not carried forward over a failed refresh (`stale_since`),
-and its owed count `open + done` (I + C, `statusbar.obligation_count`), minus
-the asked ticket while it is still counted there (#1342, `_asked_in_i`), is > 0.
+It looks only when the last non-blank line is a `❓ NEEDS YOU:` marker and a
+/goal loop is armed for this pane (`◎ /goal` in the pane's bottom rows, where
+the footer renders it -- the signal `notify-discord-pending.sh goal_armed` and
+the watchdog read; `ND_FAKE_PANE_CAPTURE` is the shared test seam). Then:
+
+- an autopilot goal since #1522 (`question_holds`, read from the transcript the
+  Stop payload names) is not met by a question, so with nothing running the
+  evaluator would poke again at once, forever: always blocked, the exit is a
+  background `stream-wait`;
+- any other goal: blocked when work is left. The per-cwd footer cache
+  (`statusbar.cwd_key`, the file the footer renders) must be fresh, not carried
+  forward over a failed refresh (`stale_since`), and its owed count `open +
+  done` (I + C, `statusbar.obligation_count`), minus the asked ticket while it
+  is still counted there (#1342, `_asked_in_i`), > 0.
 
 Honest limit: the Stop path has no dispatchable count (`slice-quals
 --count-dispatchable` takes ~20 s against the hook's 5 s budget), so `I` -- a
@@ -48,6 +51,29 @@ _FOOTER_ROWS = 6   # the footer/statusline rows at the bottom of the pane
 _QUESTION_HEAD_RE = re.compile(r"Ot[áa]zka\s*[—–-]\s*projekt", re.IGNORECASE)
 # a same-repo `#N`: not glued to a repo slug (`owner/repo#N`) or a word.
 _BARE_REF_RE = re.compile(r"(?<![\w/.-])#(\d{1,6})\b")
+
+
+# goal_registry's `open-question` clause, in every autopilot goal since #1522
+QUESTION_HOLDS = "AN OPEN QUESTION IS NOT AN END"
+
+
+def question_holds(goal_text):
+    """True when the armed goal stays unmet over an open question (#1522)."""
+    return isinstance(goal_text, str) and QUESTION_HOLDS in goal_text
+
+
+def _armed_goal(transcript_path, home):
+    """The text of the session's newest `Goal set:` marker, "" when unknown."""
+    if not transcript_path:
+        return ""
+    try:
+        from pathlib import Path
+        from watchdog.goal_scan import seed_goal_marker
+        mark = seed_goal_marker(Path(transcript_path))[1]
+        return (mark or {}).get("payload") or "" if (mark or {}).get("state") == "set" else ""
+    except Exception as e:  # noqa: BLE001 -- a Stop gate falls back to the count
+        _log(home, "goal text unreadable (%s)" % type(e).__name__)
+        return ""
 
 
 def _log(home, msg):
@@ -123,6 +149,15 @@ def _asked_in_i(msg, cwd, home):
         return 0
 
 
+HOLDS_REASON = (
+    "Tvoj ťah končí na `❓ NEEDS YOU:`, ale zapnutý autopilot otvorenou otázkou nekončí: nič "
+    "by nebežalo a evaluator by ťa hneď zobudil znova. Otázku polož raz ako `❓ ASKED: "
+    "<otázka>` v tele (celý `**Otázka — projekt …:**` blok; ak už položená bola, neopakuj "
+    "ju), na tiket daj `needs-answer` a komentár a pokračuj ďalším ticketom. Keď už nie je "
+    "na čom robiť, spusti na pozadí `python3 ~/devel/airuleset/airuleset.py stream-wait` "
+    "(`run_in_background: true`) a ťah ukonči `⏳ WORKING: <na čo sa čaká>`. (#1522)")
+
+
 def decide(payload, capture=None, home=None, now=None):
     """Return `(block, reason)` for the Stop payload (JSON text)."""
     msg = gates.field_of(payload, "last_assistant_message", "") or ""
@@ -130,13 +165,15 @@ def decide(payload, capture=None, home=None, now=None):
     if not lines or not _NEEDS_YOU_RE.search(lines[-1]):
         return False, ""
     home = home or os.path.expanduser("~")
-    if _DISPATCHABLE_0_RE.search(msg):
-        return False, ""
     pane = pane_capture() if capture is None else capture
     if "◎ /goal" not in "\n".join(
             [ln for ln in pane.splitlines() if ln.strip()][-_FOOTER_ROWS:]):
         if not pane:
             _log(home, "allow: no pane capture (no tmux)")
+        return False, ""
+    if question_holds(_armed_goal(gates.field_of(payload, "transcript_path", ""), home)):
+        return True, HOLDS_REASON
+    if _DISPATCHABLE_0_RE.search(msg):
         return False, ""
     cwd = gates.field_of(payload, "cwd", "") or os.getcwd()
     n, why = _workable(cwd, home, time.time() if now is None else now)

@@ -1335,7 +1335,8 @@ _CITATION_RX = re.compile(
     r"|\bmsg\b[\s:#-]*\d{3,}|\bmessage\b[\s:#-]*\d{3,}"  # a message id
     r"|\bstage-\d+\b"                             # a release stage (#578/#588)
     r"|\bv\d+\.\d+(?:\.\d+)*\b"                   # a v-prefixed version
-    r"|\b\d{1,3}\.\d{1,3}\.\d{1,3}\b",            # a 3-part semver (date-bounded)
+    r"|\b\d{1,3}\.\d{1,3}\.\d{1,3}\b"             # a 3-part semver (date-bounded)
+    r"|https?://\S+",                             # the link to the request (#1522)
     re.IGNORECASE)
 
 

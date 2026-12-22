@@ -241,12 +241,12 @@ class TestSummaryLineConverge(unittest.TestCase):
         self.assertIn("no-target=1", line)
 
 
-class TestConvergeSuppressesStale(unittest.TestCase):
-    """converge! suppresses stale! — demanding a freshness push alongside
-    a verdict mandate would re-legitimize the push as currency."""
+class TestConvergeAndStale(unittest.TestCase):
+    """converge! says "decide now", stale! says "nobody was asked today": since #1522 both
+    show, because only the push keeps an acceptance of weeks moving."""
 
-    def test_converge_member_not_in_stale(self):
-        """A member tagged converge! must NOT also carry stale!"""
+    def test_a_due_push_shows_next_to_converge(self):
+        """13 of 17 sent acceptances had no push for 21 to 75 days and none showed it (review)."""
         from unittest import mock
         import airuleset
         import cli_quals_cmd
@@ -270,7 +270,7 @@ class TestConvergeSuppressesStale(unittest.TestCase):
             sets = cli_quals_cmd._ops_wait_flag_sets(ow, "/r")
         stale, _recheck, _gkh, _unpark, _tw, _tc, converge, _nt, _dt = sets
         self.assertIn(100, converge, "member should be in converge set")
-        self.assertNotIn(100, stale, "converge! must suppress stale!")
+        self.assertIn(100, stale)
 
     def test_verdict_in_flight_suppresses_converge(self):
         """unpark?/gk-handoff!/tacit suppress converge!"""

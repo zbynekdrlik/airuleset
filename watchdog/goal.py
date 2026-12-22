@@ -516,7 +516,6 @@ def goal_template_for(authority, cwd, role=None, path=None, logs=None):
 
 _GOAL_LINE_PREFIX = "/goal "
 _AUTOPILOT_GOAL_SIGNATURE = "STOP CONDITIONS — the loop is DONE "   # opens every release's line
-_QUESTION_HOLDS = "AN OPEN QUESTION IS NOT AN END"   # goal_registry `open-question`, since #1522
 
 
 def _goal_condition_norm(s):
@@ -2105,6 +2104,7 @@ def _prune_goal_mark_orphans(off_state, visited_sids, now,
         off_state.pop(sid, None)
 
 
+from gates.loopquestion import question_holds  # noqa: E402  #1522
 from watchdog.goal_mark_refresh import refresh_goal_mark as _refresh_goal_mark, lane_goal_mark as _lane_goal_mark  # noqa: E402  #1435
 
 
@@ -2884,8 +2884,10 @@ def goal_question_repoke_watch(now, run=None, state=None, send_fn=None,
         # #1522: a goal of today's text holds over an open question, so clearing it
         # would end the loop the owner wants kept. Only an older goal is cleared; the
         # whole job can go once none is armed any more.
-        mark = (state.get("goal_mark") or {}).get(sid)
-        if isinstance(mark, dict) and _QUESTION_HOLDS in (mark.get("payload") or ""):
+        marks = state.setdefault("goal_mark", {})
+        if not isinstance(marks.get(sid), dict):      # no earlier job of this sweep read it
+            _refresh_goal_mark(marks, sid, tpath, _tmtime, loc)
+        if question_holds(((marks.get(sid) or {}).get("mark") or {}).get("payload")):
             logs.append("qrepoke %s sid=%s -> %d re-pokes, the goal holds over an open "
                         "question (#1522), not cleared" % (loc, sid, streak))
             continue

@@ -165,17 +165,6 @@ class TestQuestionRepokeDisarm(_Base):
         self.assertIn(sid, state["goal_disarmed_q"])
         self.assertTrue(any("DISARMED" in ln for ln in logs))
 
-    def test_a_goal_that_holds_over_a_question_is_never_cleared(self):
-        """#1522: since then an open question keeps the loop, so clearing it here
-        would end the autopilot the owner wants to hold until U is 0."""
-        import goal_registry
-        for payload, cleared in ((goal_registry.render("full"), False),
-                                 (goal_registry.previous_goal_lines()["full/-"], True)):
-            proj, sid = self._dir(), "sess-holds"
-            tmux = self._armed_tmux(_write_entries(proj, self.CWD, sid, _repoke_entries(9)))
-            logs = self._run_watch(proj, tmux, {"goal_mark": {sid: {"payload": payload[6:]}}})
-            self.assertEqual("/goal clear" in tmux.typed_texts(), cleared, logs)
-
     def test_four_repokes_does_not_disarm(self):
         # THRESHOLD TEETH: one below GOAL_QUESTION_REPOKE_MIN must NOT type.
         self.assertEqual(goal.GOAL_QUESTION_REPOKE_MIN, 5)

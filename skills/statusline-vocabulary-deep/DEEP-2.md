@@ -50,4 +50,4 @@ Ops-wait-target: <event> by <YYYY-MM-DD>
 | `no-target!` | no `Ops-wait-target:` line |
 | `deploy-target!` | the target is a deploy: check the live version |
 
-The last line starting with `#` sums up the bucket. `OVER-THRESHOLD >8` (`OPS_WAIT_WDRAIN_THRESHOLD`) means: go through all of `W` before you start new `I` work and give every ticket a verdict (close, unpark, or a cited blocker). If it stays above 8, send the owner a `❓` with a proposal how to consolidate. The aim is `I 0`, `U 0`, `W 0`; a `W` ticket does not block the loop, but it is debt.
+The last line starting with `#` sums up the bucket. `OVER-THRESHOLD >8` (`OPS_WAIT_WDRAIN_THRESHOLD`) means: go through all of `W` before you start new `I` work and give every ticket a verdict (close, unpark, or a cited blocker). If it stays above 8, send the owner a `❓` with a proposal how to consolidate. The aim is `I 0`, `U 0`, `W 0`; a `W` ticket holds the loop open until it moves.

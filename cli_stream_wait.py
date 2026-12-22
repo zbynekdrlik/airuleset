@@ -244,7 +244,7 @@ def wait_for_change(fetch, interval, max_s, now_fn=time.monotonic,
         sleep_fn(min(interval, remaining))
 
 
-def _read_part(flags, label, core=False):
+def _read_part(flags, label, core=False, comments=False):
     """One `core-quals` / `slice-quals` run with `flags` -> its member lines, or
     None when it could not measure (a gh failure exit, an `unmeasurable:` line,
     any exception), logged."""
@@ -264,7 +264,7 @@ def _read_part(flags, label, core=False):
                          % (label, type(exc).__name__))
         return None
     lines = [ln for ln in buf.getvalue().splitlines()
-             if ln.strip() and not ln.startswith("#")]
+             if ln.strip() and (comments or not ln.startswith("#"))]
     if any(ln.startswith("unmeasurable") for ln in lines):
         sys.stderr.write("stream-wait: %s gate %s\n" % (label, lines[0]))
         return None
@@ -341,9 +341,8 @@ def closed_blockers(numbers, root):
 
 
 # `--ops-wait` tags that mean "not simply waiting", in the words the loop acts on.
+# `converge!` is none of them: it goes by the ticket's age and no push clears it.
 _DEBTS = (("unpark?", "its release is out"), ("stale!", "today's push is due"),
-          ("converge!", "it has waited for weeks with no date: name the day with "
-                        "`Ops-wait-target: <event> by <YYYY-MM-DD>` or take another way"),
           ("tacit-close?", "no answer came after the last reminder: read it again and close it"))
 
 
@@ -361,27 +360,49 @@ def wait_debts(root, core):
     return out
 
 
-def left(root):
-    """`--left`: `I=<n> U=<n> W=<n>`; an unreadable part is exit 1, never a 0.
-    The three lists are three reads and a refresh in between can move a ticket
-    from W to I, so I is read again at the end and must agree."""
-    core = is_core(root)
+_TOTAL_RE = re.compile(r"\b(count|I|M|U|W|P|C)=(\d+)")
 
-    def count():
-        part = _read_part({"count": True}, "I", core)
-        return int(part[0]) if part and len(part) == 1 and part[0].strip().isdigit() else None
-    before = count()
-    for _try in range(3):
-        waiting, ops_wait = (_read_part({flag: True}, flag, core) for flag in ("waiting", "ops_wait"))
-        after = count()
-        if None in (before, waiting, ops_wait, after):
-            break
-        if before == after:
-            print("I=%d U=%d W=%d" % (after, len(waiting), len(ops_wait)))
-            return 0
-        before = after
-    print("stream-wait: the counts are unreadable, this is no proof", file=sys.stderr)
-    return 1
+
+def explained(root, core):
+    """`--explain`, ONE read of every bucket: `(rows, totals)` with `rows` =
+    `[(number or "-", bucket, reason, title)]`; `(None, None)` when unreadable."""
+    lines = _read_part({"explain": True}, "explain", core, comments=True)
+    totals = {k: int(v) for ln in lines or [] if ln.startswith("# explain:") for k, v in _TOTAL_RE.findall(ln)}
+    if not {"count", "U", "W", "M"} <= set(totals):
+        return None, None
+    return [tuple(ln.split("\t", 3)) for ln in lines if ln.count("\t") >= 3], totals
+
+
+def left(root):
+    """`--left`: `I=<n> U=<n> W=<n>` (I with the owed close-outs), plus `P=` / `M=`
+    while a PR is in CI or a merged fix is not live; an unreadable count is
+    exit 1, never a 0. A question of no ticket is printed: only its text tells
+    the loop what keeps U above 0."""
+    rows, totals = explained(root, is_core(root))
+    if totals is None:
+        print("stream-wait: the counts are unreadable, this is no proof", file=sys.stderr)
+        return 1
+    print("I=%d U=%d W=%d" % (totals["count"], totals["U"], totals["W"])
+          + "".join(" %s=%d" % (k, totals[k]) for k in ("P", "M") if totals.get(k)))
+    for number, bucket, reason, text in rows:
+        if number == "-":
+            print("  %s without a ticket: %s (%s)" % (bucket, text[:120], reason))
+    return 0
+
+
+def _with_reasons(work, root, core):
+    """The workable tickets, each still labelled `ops-wait` with the reason it is
+    work again (without it the natural reaction is one more comment, which
+    changes nothing), plus a full box's owed close-outs; a stream pays those
+    first (`close_owed_rows`)."""
+    rows, _totals = explained(root, core)
+    why = {n: reason for n, bucket, reason, _t in rows or [] if bucket == "I" and "ops-wait" in reason}
+    out = []
+    for ln in work:
+        num = ln.partition("\t")[0]
+        out.append("%s (%s)" % (ln, why[num]) if num in why else ln)
+    return out + ["%s\t%s (%s)" % (n, title, reason) for n, bucket, reason, title in rows or []
+                  if core and bucket == "C"]
 
 
 def idle_gate(root, backoff_fn=_default_backoff, core=False):
@@ -394,7 +415,7 @@ def idle_gate(root, backoff_fn=_default_backoff, core=False):
     if backoff_fn() > 0:
         sys.stderr.write("stream-wait: gh-rate backoff, idle gate skipped\n")
         return [], []
-    work = _gate_part({"list_dispatchable": True}, "dispatchable", core)
+    work = _with_reasons(_gate_part({"list_dispatchable": True}, "dispatchable", core), root, core)
     bounces = [] if core else _gate_part({"bounces": True, "unhandled": True}, "bounce")
     return work + wait_debts(root, core), bounces
 
@@ -441,7 +462,8 @@ def run(args):
         if getattr(args, "left", False) is True:
             return left(root)
         max_s = getattr(args, "max", None)
-        max_s = max_s if max_s is not None else CORE_MAX_S if core else DEFAULT_MAX_S
+        # a gatekeeper window also owes reviews within an hour of a push, and no ticket shows one
+        max_s = max_s if max_s is not None else CORE_MAX_S if core and not window_role() else DEFAULT_MAX_S
         _check_bounds(interval, max_s)
         # #1428: a stream pays its owed C off first; a full box closes its own by hand
         closeout, lines = ([], []) if core else close_owed_rows(root)

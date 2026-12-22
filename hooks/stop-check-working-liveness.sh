@@ -131,7 +131,8 @@ run_in_background:true, Monitor, or an async Agent dispatch -- THEN end on \
 ⏳ WORKING; the harness will wake you when it completes. (2) if nothing is \
 actually running right now, end honestly instead: finish the work inline, \
 or use ✅ DONE if it is genuinely finished, or ❓ NEEDS YOU if you are \
-blocked on the user. Never end on ⏳ WORKING without a launch the harness \
+blocked on the user (in an armed /goal instead run python3 \
+~/devel/airuleset/airuleset.py stream-wait in the background). Never end on ⏳ WORKING without a launch the harness \
 can see. See message-status-marker.md and verify-launched-work-liveness.md."
 
 jq -n --arg r "$REASON" '{"decision":"block","reason":$r}'
