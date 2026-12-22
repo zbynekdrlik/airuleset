@@ -76,7 +76,7 @@ class GoalRecordWithoutAMark(jobs._Job):
     def test_a_dry_run_does_not_read_the_whole_transcript(self):
         self.mark()
         with mock.patch.object(goal_scan, "seed_goal_marker", side_effect=AssertionError):
-            self.assertEqual(self.decision(dry_run=True), "would restart -- dry-run")
+            self.assertTrue(self.decision(dry_run=True).startswith("would restart -- dry-run"))
 
     def test_an_offset_past_the_end_of_a_rewritten_file_is_reseeded(self):
         self.tpath = self.transcript(base._session(self.cwd) + [jobs._goal(False)])
@@ -171,7 +171,8 @@ class ShellJobs(jobs._Job):
 
 class HeartbeatScan(jobs._Job):
     def test_a_prompt_row_across_a_block_boundary_is_read(self):
-        self.append(jobs._user(self.now - 3400), json.dumps({"type": "system", "x": "y" * 90}))
+        self.append(jobs._user(self.now - 3400), json.dumps({"type": "system", "x": "y" * 90}),
+                    jobs._reply())
         for block in (7, 64, 151):
             with mock.patch.object(job, "USER_BLOCK", block):
                 self.assertEqual(self.decision(), "skip:no-bg-signal", block)
@@ -184,10 +185,14 @@ class HeartbeatScan(jobs._Job):
 class LauncherLine(jobs._Job):
     def test_every_mode_of_the_installed_launcher_is_managed(self):
         script = os.path.join(self.root, "launch.sh")
-        with open(script, "w") as fh:
-            fh.write(cli_claude_scripts.render_claude_launch_script())
+        text = cli_claude_scripts.render_claude_launch_script()
+        for path in (script, self.launcher):
+            with open(path, "w") as fh:
+                fh.write(text)
         bin_dir = os.path.join(self.home, ".local", "bin")
         os.makedirs(bin_dir)
+        pinned = os.path.join(self.root, "devel", "pz-server")      # has its own main model
+        os.makedirs(pinned)
         proc = os.path.join(self.root, "proc", "7")
         os.makedirs(proc)
         with open(os.path.join(bin_dir, "claude"), "w") as fh:
@@ -195,9 +200,14 @@ class LauncherLine(jobs._Job):
         os.chmod(os.path.join(bin_dir, "claude"), 0o755)
         open(os.path.join(self.home, ".claude", "airuleset-peer-channel.on"), "w").close()
         env = {"HOME": self.home, "PATH": bin_dir + ":/usr/bin:/bin"}
+        seen = set()
         for args in (["default"], ["new"], ["new", "--resume", self.sid], ["ultracode"]):
-            subprocess.run(["bash", script] + args, env=env, cwd=self.cwd, check=True, timeout=30)
-            self.assertTrue(job._managed(7, os.path.join(self.root, "proc")), args)
+            for cwd in (self.cwd, pinned):
+                subprocess.run(["bash", script] + args, env=env, cwd=cwd, check=True, timeout=30)
+                flags = job._managed(7, os.path.join(self.root, "proc"))
+                self.assertEqual(flags["--model"], job._launcher_model(self.home, cwd), args)
+                seen.add(flags["--model"])
+        self.assertEqual(len(seen), 2, seen)
 
     def test_an_owner_model_on_top_of_the_managed_one(self):
         self.child = self.spawn({"PATH": "/usr/bin:/bin"},
@@ -365,7 +375,7 @@ class Resume(base._Box):
     def test_a_claude_holding_the_file_blocks(self):
         child = self.holder("claude")
         self.assertEqual(rs.resume_blocker(self.p, self.home),
-                         "pid %d holds the file open" % child.pid)
+                         "claude pid %d holds the file open" % child.pid)
 
     def test_a_passing_reader_does_not_refuse_the_shrink(self):
         self.holder("grep", seconds=1)
@@ -373,9 +383,14 @@ class Resume(base._Box):
             out = rs.run_shrink(self.p, self.home, self.bin, min_bytes=0)
         self.assertEqual(out["result"], "shrunk", out)
 
-    def test_a_check_that_fails_blocks(self):
+    def test_a_check_that_fails_leaves_the_session_records(self):
+        # the old process is gone by then: a dead pane is the worse outcome
         with mock.patch.object(ss, "live_reason", side_effect=ValueError("x")):
-            self.assertIn("cannot tell", rs.resume_blocker(self.p, self.home))
+            self.assertEqual(rs.resume_blocker(self.p, self.home), "")
+            with open(os.path.join(self.home, ".claude", "sessions", "7.json"), "w") as fh:
+                json.dump({"pid": os.getpid(), "sessionId": base.SID}, fh)
+            self.assertIn("running claude pid %d" % os.getpid(),
+                          rs.resume_blocker(self.p, self.home))
 
 
 class ClosedPane(base._Box):
@@ -420,7 +435,7 @@ class RealTmuxRestart(jobs._Job):
                                        "path = os.environ", 1))
         os.chmod(os.path.join(bin_dir, "claude"), 0o755)
         with open(self.launcher, "w") as fh:
-            fh.write("#!/bin/bash\ntimeout 2 cat > %s.typed\nprintf '%%s\\n' \"$PWD\" \"$@\" > "
+            fh.write("#!/bin/bash\n_model='claude-opus-5-5[1m]'\ntimeout 2 cat > %s.typed\nprintf '%%s\\n' \"$PWD\" \"$@\" > "
                      "%s.tmp; mv %s.tmp %s\n" % ((self.resumed,) * 4))
         env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
         self.env = dict(env, HOME=self.home, FAKE_LOG=self.log, FAKE_TRANSCRIPT=self.tpath)

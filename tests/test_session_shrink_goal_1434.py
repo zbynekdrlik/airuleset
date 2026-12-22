@@ -87,20 +87,26 @@ class GoalRefusal(base._Box):
         self.assertEqual(self.shrink(p)["action"], "shrunk")
 
 
-class GoalUnknown(base._Box):
-    """Review round 1: a goal record past the bounded seed scan is UNKNOWN, and
-    the manual tool refuses it like an active one (Job 57 skips it too)."""
+class GoalFarBack(base._Box):
+    """The tool reads the whole transcript for a goal record. It used to stop at
+    the seed cap and refuse a session that never had a goal."""
 
-    def test_an_unknown_goal_state_is_refused(self):
-        p = self.write(base._session(self.cwd, pad=200))
+    def shrink_small_caps(self, p):
         with mock.patch.object(goal_scan, "GOAL_MARK_TAIL_BYTES", 256), \
                 mock.patch.object(goal_scan, "GOAL_MARK_SEED_CAP_BYTES", 512):
-            with self.assertRaises(ss.Refused) as cm:
-                self.shrink(p)
-            self.assertIn("unknown", str(cm.exception))
-            self.assertIn("--drop-goal", str(cm.exception))
-            self.assertEqual(self.backups(), [])
-            self.assertTrue(self.shrink(p, drop_goal=True)["action"] == "shrunk")
+            return self.shrink(p)
+
+    def test_a_session_that_never_had_a_goal_shrinks(self):
+        p = self.write(base._session(self.cwd, pad=200))
+        self.assertEqual(self.shrink_small_caps(p)["action"], "shrunk")
+
+    def test_an_active_goal_beyond_the_seed_cap_is_refused(self):
+        p = self.write([_goal(False)] + base._session(self.cwd, pad=200))
+        with self.assertRaises(ss.Refused) as cm:
+            self.shrink_small_caps(p)
+        self.assertIn("ACTIVE", str(cm.exception))
+        self.assertIn("--drop-goal", str(cm.exception))
+        self.assertEqual(self.backups(), [])
 
 
 class GoalRefusalCli(base._Box):

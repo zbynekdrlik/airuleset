@@ -189,7 +189,8 @@ class Main(base._Box):
         self.execs = []
 
     def main(self, mode="gc", pid=None, start="1"):
-        env = {"FAKE_LOG": self.log, "FAKE_TRANSCRIPT": self.p, "FAKE_MODE": mode}
+        env = {"FAKE_LOG": self.log, "FAKE_TRANSCRIPT": self.p, "FAKE_MODE": mode,
+               "AIRULESET_AUTO_SHRINK_LOCK": os.path.join(self.root, "box.lock")}
         argv = ["--sid", base.SID, "--pid", str(pid or os.getpid()), "--proc-start", start,
                 "--transcript", self.p]
         with mock.patch.dict(os.environ, env), \
@@ -229,7 +230,8 @@ class Main(base._Box):
         seen = os.path.join(self.root, "argv.json")
         launcher.write_text("#!/bin/sh\nprintf '%%s\\n' \"$@\" > %s\n" % seen)
         launcher.chmod(0o755)
-        env = dict(os.environ, HOME=self.home)
+        env = dict(os.environ, HOME=self.home,
+                   AIRULESET_AUTO_SHRINK_LOCK=os.path.join(self.root, "box.lock"))
         r = subprocess.run([sys.executable, str(ROOT / "cli_session_restart.py"),
                             "--sid", base.SID, "--pid", str(os.getpid()), "--proc-start", "1",
                             "--transcript", self.p], env=env, capture_output=True, text=True,
@@ -256,7 +258,8 @@ class Review(base._Box):
     def main(self, shrink=None, exec_fn=None, transcript=None, wait=None):
         argv = ["--sid", base.SID, "--pid", str(os.getpid()), "--proc-start", "1",
                 "--transcript", transcript or self.p]
-        env = {"FAKE_LOG": self.log, "FAKE_TRANSCRIPT": self.p, "FAKE_MODE": "gc"}
+        env = {"FAKE_LOG": self.log, "FAKE_TRANSCRIPT": self.p, "FAKE_MODE": "gc",
+               "AIRULESET_AUTO_SHRINK_LOCK": os.path.join(self.root, "box.lock")}
         with contextlib.ExitStack() as st:
             st.enter_context(mock.patch.dict(os.environ, env))
             st.enter_context(mock.patch.object(rs, "claude_bin", return_value=self.bin))

@@ -58,6 +58,12 @@ def _user(ts=None):
     return json.dumps(rec, separators=(",", ":"))
 
 
+def _reply(model="claude-opus-5-5", **kw):
+    return json.dumps(dict({"type": "assistant", "uuid": str(uuid.uuid4()), "message": {
+        "role": "assistant", "model": model, "content": [{"type": "text", "text": "ok"}]}}, **kw),
+        separators=(",", ":"))
+
+
 def _start(pid):
     with open("/proc/%d/stat" % pid) as fh:
         return fh.read().rsplit(")", 1)[1].split()[19]
@@ -117,13 +123,17 @@ class _Job(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop(job.ENV, None)
+        os.environ["AIRULESET_AUTO_SHRINK_LOCK"] = os.path.join(d.name, "box.lock")
+        listed = mock.patch.object(job, "RESTART_ACCOUNTS", (job.account(),))
+        listed.start()
+        self.addCleanup(listed.stop)
         latch = mock.patch("watchdog.owner_stop.pane_latch", return_value=None)
         latch.start()
         self.addCleanup(latch.stop)
         self.child = self.spawn({"PATH": os.environ.get("PATH", "/usr/bin:/bin")})
         self.launcher = os.path.join(self.home, ".claude", "airuleset-claude-launch.sh")
         with open(self.launcher, "w") as fh:
-            fh.write("#!/bin/sh\n")
+            fh.write("#!/bin/sh\n_model='claude-opus-5-5[1m]'\n")
         os.chmod(self.launcher, 0o755)
         self.tpath = self.transcript(base._session(self.cwd))
         self.record()
@@ -138,12 +148,17 @@ class _Job(unittest.TestCase):
         p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"]
                              + list(flags), env=env)
         self.addCleanup(lambda: (p.poll() is None and p.kill(), p.wait()))
+        # right after the exec the kernel shows an empty command line for a moment
+        deadline = time.monotonic() + 10
+        while not Path("/proc/%d/cmdline" % p.pid).read_bytes():
+            self.assertLess(time.monotonic(), deadline, "the child has no command line")
+            time.sleep(0.01)
         return p
 
     def transcript(self, lines, pad=FLOOR * 2, age=7200):
         p = os.path.join(self.proj, self.sid + ".jsonl")
         # the last prompt row predates the heartbeat's Stop (now - 3500)
-        body = "\n".join(list(lines) + [_user(self.now - 4000)]) + "\n"
+        body = "\n".join(list(lines) + [_user(self.now - 4000), _reply()]) + "\n"
         with open(p, "w") as fh:
             fh.write("\n" * max(0, pad - len(body)) + body)
         os.utime(p, (self.now - age, self.now - age))
@@ -202,10 +217,11 @@ class Restart(_Job):
         (argv,) = self.tmux.respawns()
         self.assertEqual(argv[:7], ["tmux", "respawn-pane", "-k", "-t", self.pane, "-c", self.cwd])
         cmd = argv[7]
-        self.assertTrue(cmd.startswith("bash --norc --noprofile -ic "), cmd)
+        # a login shell: the session gets the exports of the account's profile
+        self.assertTrue(cmd.startswith("bash -lic "), cmd)
         inner = shlex.split(cmd)[-1]
         self.assertTrue(inner.endswith("; exec bash -l"), inner)
-        words = shlex.split(inner[:-len("; exec bash -l")])
+        words = shlex.split(inner.split("; ")[0])
         self.assertEqual(words[0], sys.executable)
         self.assertTrue(words[1].endswith("cli_session_restart.py"))
         self.assertTrue(os.path.isfile(words[1]))
@@ -283,7 +299,11 @@ class Gates(_Job):
         self.state[job.STATE_KEY] = {self.sid: {"ts": self.now - 3600}}
         self.assertEqual(self.decision(), "skip:latched")
         self.state[job.STATE_KEY] = {self.sid: {"ts": self.now - job.LATCH_S - 1}}
-        self.assertTrue(self.decision().startswith("restart"))
+        d = os.path.join(self.home, ".claude", "auto-shrink")
+        os.makedirs(d)
+        with open(os.path.join(d, self.sid + ".json"), "w") as fh:
+            json.dump({"ts": self.now - job.LATCH_S, "result": "shrunk", "after": 1}, fh)
+        self.assertTrue(self.run_job()[-1].split(" -> ")[1].startswith("restart"))
 
     def test_a_failed_backup(self):
         open(self.tpath + ".shrink-20261221T000000Z.failed.gz", "wb").close()
@@ -470,13 +490,13 @@ class Switches(_Job):
     def test_the_env_kill_switch(self):
         for value in ("0", "off", "false", "no", "OFF"):
             with mock.patch.dict(os.environ, {job.ENV: value}):
-                self.assertEqual(self.decision(), "would restart -- disabled")
+                self.assertEqual(self.run_job(), [])
         self.assertEqual(self.tmux.respawns(), [])
         self.assertNotIn(self.sid, self.state.get(job.STATE_KEY, {}))
 
     def test_the_flag_file(self):
         open(os.path.join(self.home, ".claude", "watchdog-disable-auto-shrink"), "w").close()
-        self.assertEqual(self.decision(), "would restart -- disabled")
+        self.assertEqual(self.run_job(), [])
         self.assertEqual(self.tmux.respawns(), [])
 
     def test_on_by_default_and_on_values(self):
@@ -484,7 +504,7 @@ class Switches(_Job):
             self.assertTrue(self.decision().startswith("restart"))
 
     def test_dry_run(self):
-        self.assertEqual(self.decision(dry_run=True), "would restart -- dry-run")
+        self.assertTrue(self.decision(dry_run=True).startswith("would restart -- dry-run"))
         self.assertEqual(self.tmux.respawns(), [])
         self.assertNotIn(self.sid, self.state.get(job.STATE_KEY, {}))
 
@@ -619,7 +639,7 @@ class Launcher(_Job):
         self.assertEqual(self.decision(), "skip:unmanaged-launcher")
 
     def test_a_resumed_session_is_managed(self):
-        self.relaunch(["--dangerously-skip-permissions", "--model=m", "--allowedTools",
+        self.relaunch(["--dangerously-skip-permissions", "--model=claude-opus-5-5[1m]", "--allowedTools",
                        "Grep,Glob", "--resume", self.sid])
         self.assertTrue(self.decision().startswith("restart"))
 
@@ -666,8 +686,11 @@ class OutcomeHold(_Job):
 
     def test_an_aged_out_outcome_is_removed(self):
         path = self.write(result="refused", ts=self.now - job.PRUNE_S - 1)
-        self.assertTrue(self.decision().startswith("restart"))
+        self.record(status="busy")
+        self.assertEqual(self.decision(), "skip:status-busy")
         self.assertFalse(os.path.exists(path))
+        self.record()
+        self.assertTrue(self.decision().startswith("restart"))
 
     def test_a_dry_run_removes_nothing(self):
         path = self.write(result="refused", ts=self.now - job.PRUNE_S - 1)
