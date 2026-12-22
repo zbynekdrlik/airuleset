@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 import uuid
 from pathlib import Path
@@ -24,7 +25,10 @@ class Pattern(unittest.TestCase):
         for text in (PZ, PZ.split("❓")[0], PZ.split("\n\n")[1], "Napíš komentár do issue #12.", "Odpíš mi prosím na tickete #12.",
                      "Potvrď to v #12, potom pokračujem.", "Na tickete #12 mi potvrď, ktorú cenu použiť.",
                      "Stačí napísať áno do ticketu.", "Môžeš to schváliť priamo na tickete devbridge#217?",
-                     "Čaká na tvoj komentár v issue.", "Pridaj komentár na GitHub.", "**Odpovedz** v úlohe zbynekdrlik/x#5."):
+                     "Čaká na tvoj komentár v issue.", "Pridaj komentár na GitHub.", "**Odpovedz** v úlohe zbynekdrlik/x#5.",
+                     "Potvrď, prosím, v tickete #12, že cena platí.", "Daj vedieť v tickete #12.",
+                     "Potvrdíš v úlohe [airuleset#1525](https://github.com/zbynekdrlik/airuleset/issues/1525)?",
+                     "Čaká na tvoje schválenie priamo v tickete #12.", "> citát klienta\n\nPotvrď to v #12."):
             self.assertIsNotNone(sends_to_ticket(text), text)
 
     def test_a_message_that_sends_nowhere(self):
@@ -35,8 +39,21 @@ class Pattern(unittest.TestCase):
                      "Zapíšem to na ticket #5 a odpovedz mi číslom.", "> napíšte nám do úlohy #12\n\n❓ NEEDS YOU: môžem poslať?",
                      "Strop zmeníš na https://github.com/settings/billing/budgets, potom mi napíš.",
                      "Ak ich chceš priamo na tikete, napíš a pridám ich tam.", "Mám to na tickete, odpovedz, keď stihneš.",
-                     "Pokyn `odpovedz na tickete #5` už v pravidlách nie je.", "Nasadiť #12 a #13?"):
+                     "Pokyn `odpovedz na tickete #5` už v pravidlách nie je.", "Nasadiť #12 a #13?",
+                     # the review of 22.12.2026: ordinary sentences the first version refused
+                     "Odpovedz číslom — zapíšem to na ticket.", "Napíš 1 — zapíšem to na ticket #5.", "Odpovedz tu – nie na tickete.",
+                     "Čaká na tvoju odpoveď k airuleset#1525 (adresa stránky).", "Čaká na tvoju odpoveď na #12.",
+                     "Odpovedz na otázku k #12 číslom.", "Napíš mi rozhodnutie k #1515.", "Vyjadri sa k #12.",
+                     "Keď odpovieš na #12, nasadím to.", "Môžeš schváliť text odpovede v tickete #12?",
+                     "Môžeš schváliť odpoveď klientovi do úlohy #1010?", "Môžeš mi potvrdiť cenu v #12?",
+                     "Odpovedz Websupportu na ticket, že súhlasíš s presunom."):
             self.assertIsNone(sends_to_ticket(text), text)
+
+    def test_a_long_message_stays_cheap(self):
+        for text in ("„" * 100_000, "„slovo " * 16_000, '"' * 99_999, "[" * 100_000, "na ticket " * 10_000, "napíš mi " * 11_000):
+            start = time.monotonic()
+            sends_to_ticket(text)
+            self.assertLess(time.monotonic() - start, 2, text[:10])
 
 
 class Hook(unittest.TestCase):
@@ -58,9 +75,15 @@ class Hook(unittest.TestCase):
             self.assertEqual(p.returncode, 2, message)
             self.assertIn("odpovedá len tu v chate", p.stderr)
 
-    def test_it_lets_go_after_three_refusals(self):
+    def test_the_same_words_are_refused_three_times_and_never_again(self):
         sid = self.session()
-        self.assertEqual([self.stop("Potvrď to v #12.\n\n✅ DONE: x", sid).returncode for _ in range(4)], [2, 2, 2, 0])
+        self.assertEqual([self.stop("Potvrď to v #12.\n\n✅ DONE: x", sid).returncode for _ in range(5)], [2, 2, 2, 0, 0])
+
+    def test_a_refusal_does_not_use_up_the_limit_of_the_shape_check(self):
+        sid = self.session()
+        for _ in range(3):
+            self.stop("Potvrď to v #12.\n\n✅ DONE: x", sid)
+        self.assertIn("no briefing", self.stop("❓ NEEDS YOU: mám to nasadiť?", sid).stdout)
 
 
 if __name__ == "__main__":

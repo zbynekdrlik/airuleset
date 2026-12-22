@@ -10,8 +10,9 @@ an issue or a GitHub comment. What passes, because it sends him nowhere:
 - Claude's own writing ("zapíšem to na ticket", "tvoju odpoveď som zapísal na #5");
 - a step GitHub itself needs ("potvrď prihlásenie na GitHube").
 
-`python3 -P -m gates.answerplace`, the Stop payload on stdin. Exit 2 with the reason on
-stderr refuses; any error lets go. The hook owns the limit of three refusals.
+`python3 -P -m gates.answerplace <file of this session>`, the Stop payload on stdin. Exit 2
+with the reason on stderr refuses; any error lets go. The same words are refused at most
+three times in a session, so a question that has to be repeated never wedges.
 """
 import json
 import re
@@ -19,29 +20,35 @@ import sys
 
 from gates import read_payload
 
-_QUOTED_RE = re.compile(r"```.*?(?:```|\Z)|`[^`\n]*`|^[ \t]*>.*$|„[^“”\"\n]*[“”\"]|\"[^\"\n]*\"|“[^”\n]*”", re.S | re.M)
-_TICKET = (r"(?:\w+\s+)?(?:(?:tiket|ticket|issue)\w*|úloh\w+\s+(?:\w+\s+)?(?:[\w./-]*#\d|https://github)"
-           r"|https://github\.com/\S+/(?:issues|pull)/|[\w./-]*#\d)")
-_AT = r"\s+(?:v|vo|na|do|pod|pri|ku?)\s+"
-_WRITE = r"(?:(?:na|od|do|za|v)píš(?:eš|te)?|odpovedz(?:te)?|odpovieš|(?:o|za)komentuj(?:eš|te)?)"
+_LINK_RE = re.compile(r"\[([^\[\]\n]{0,300})\]\(https?://[^\s()]{0,600}\)")
+_QUOTED_RE = re.compile(r"```[\s\S]*?(?:```|\Z)|`[^`\n]*`|^[ \t]*>[^\n]*$|„[^„“”\"\n]{0,600}[“”\"]"
+                        r"|\"[^\"\n]{0,600}\"|“[^“”\n]{0,600}”", re.M)
+# "na #12" names the topic ("odpovedz na #12"), "na tickete" the place
+_NAMED = r"(?:\w+\s+)?(?:tiket|ticket|issue)\w*"
+_PLACE = (r"\s+(?:na\s+" + _NAMED + r"|(?:v|vo|do|pod)\s+(?:" + _NAMED + r"|úloh\w+\s+(?:\w+\s+)?(?:[\w./-]*#\d|https://github)"
+          r"|https://github\.com/\S+/(?:issues|pull)/|[\w./-]*#\d))")
+# only words that carry no other object or person: "schváľ text v tickete" asks about the text
+_SMALL = r"(?:,?\s+prosím,?|\s+(?:sa|to|toto|ho|ju|ich|mi|nám|priamo|len|ešte|teraz|aj|tam))"
+_NOTE = r"(?:" + _SMALL + r"|\s+(?:áno|krátk\w+|jednu|vetu|svoj\w*|komentár\w*|poznámku|odpoveď|rozhodnutie|súhlas|potvrdenie))"
+_WRITE = (r"(?:(?:na|od|do|za|v)píš(?:eš|te)?|odpovedz(?:te)?|odpovieš|(?:o|za)komentuj(?:eš|te)?|daj(?:te)?\s+vedieť"
+          r"|pridaj(?:te)?|pridáš)")
 _AGREE = r"(?:potvr(?:ď(?:te)?|díš)|schvá(?:ľ(?:te)?|liš)|odsúhlas(?:íš|te)?|vyjadri(?:š|te)?)"
-_WORD = r"(?:\s+(?!(?:a|alebo|že|či|aby|ak|keď|čo|ako|potom|ktor\w+)\b)[^\s.,:;!?()]+)"
-_SMALL = r"(?:\s+(?:sa|to|toto|ho|ju|ich|mi|mu|jej|im|prosím|priamo|len|ešte|teraz|aj))"
 _ANSWER = r"(?:komentár\w*|potvrdeni\w+|odpove[dď]\w*|súhlas\w*|schváleni\w+|vyjadreni\w+)"
 _RES = [re.compile(p, re.I) for p in (
-    r"\b" + _WRITE + _WORD + "{0,4}?" + _AT + _TICKET,
-    r"\b" + _AGREE + _SMALL + "{0,3}" + _AT + _TICKET,
-    r"\b(?:v|na|do|pod)\s+" + _TICKET + r"[^\s,.;:!?]*" + _SMALL + r"{0,3}\s+(?:" + _WRITE + "|" + _AGREE + r")\b",
-    r"\b(?:musíš|môžeš|máš|stačí|prosím)" + _WORD + r"{0,3}?\s+(?:(?:na|od|do|za)písať|odpovedať|potvrdiť|schváliť|okomentovať)"
-    + _WORD + "{0,2}?" + _AT + _TICKET,
-    r"\b(?:potrebuj\w+|treba|chýba|čak\w+\s+na|závis\w+\s+od)\s+tvoj\w*\s+" + _ANSWER + _AT + _TICKET,
-    r"\b(?:pridaj|pridáš|napíš|napíšeš|daj|dáš)" + _WORD + r"{0,2}?\s+komentár\w*" + _AT + r"(?:github\w*|" + _TICKET + ")",
+    r"\b" + _WRITE + _NOTE + "{0,4}" + _PLACE,
+    r"\b" + _AGREE + _SMALL + "{0,3}" + _PLACE,
+    r"(?:^|(?<=\s))" + _PLACE[3:] + r"[^\s,.;:!?—–]*(?:\s+[\w./-]*#\d+)?" + _SMALL + r"{0,3}\s+(?:" + _WRITE + "|" + _AGREE + r")\b",
+    r"\b(?:musíš|môžeš|máš|stačí)" + _SMALL + r"{0,3}\s+(?:(?:(?:na|od|do|za)písať|odpovedať|okomentovať)" + _NOTE
+    + r"{0,4}|(?:potvrdiť|schváliť)" + _SMALL + "{0,3})" + _PLACE,
+    r"\b(?:potrebuj\w+|treba|chýba|čak\w+\s+na|závis\w+\s+od)\s+tvoj\w*\s+" + _ANSWER + _SMALL + "{0,2}" + _PLACE,
+    r"\b(?:napíš|napíšeš|daj|dáš|pridaj|pridáš)" + _NOTE + r"{0,3}\s+(?:na|do)\s+github\w*",
 )]
+MAX_SAME = 3
 
 
 def sends_to_ticket(message):
     """The words that send the owner to a ticket, or None."""
-    text = _QUOTED_RE.sub(" ", message).replace("*", "")
+    text = _QUOTED_RE.sub(" ", _LINK_RE.sub(r"\1", message)).replace("*", "")
     for line in text.splitlines():
         for rx in _RES:
             hit = rx.search(line)
@@ -50,9 +57,21 @@ def sends_to_ticket(message):
     return None
 
 
+def refused_enough(found, path):
+    """Counts the refusals of these words in this session's file; True after `MAX_SAME`."""
+    with open(path, "a+", encoding="utf-8") as fh:
+        fh.seek(0)
+        if fh.read().splitlines().count(found) >= MAX_SAME:
+            return True
+        fh.write(found + "\n")
+    return False
+
+
 def main():
     try:
         found = sends_to_ticket(json.loads(read_payload()).get("last_assistant_message") or "")
+        if found and refused_enough(found, sys.argv[1]):
+            return 0
     except Exception as e:  # noqa: BLE001 -- a check that cannot read must not stop the turn
         print("answerplace: %r" % e, file=sys.stderr)
         return 0

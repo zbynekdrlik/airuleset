@@ -140,12 +140,13 @@ MARK_MSG=$(sed -E 's/`[^`]*`//g' <<<"$MSG")
 
 # #1531: the owner answers in the chat, also when he is at the terminal and in any
 # message, not only a question (gates.answerplace; the words below only save a start).
-if [ "$RETRIES" -lt "$MAX_RETRIES" ] && grep -qiE 'ti(c?)ket|issue|github|#[0-9]' <<<"$MSG"; then
+# It counts its own refusals; the touched file only tells the notifier about the block.
+if grep -qiE 'ti(c?)ket|issue|github|#[0-9]' <<<"$MSG"; then
     _AP_RC=0
     env PYTHONPATH="$(dirname "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")${PYTHONPATH:+:$PYTHONPATH}" \
-        python3 -P -m gates.answerplace <<<"$INPUT" || _AP_RC=$?
+        python3 -P -m gates.answerplace "/tmp/airuleset-answer-place-${SID}" <<<"$INPUT" || _AP_RC=$?
     if [ "$_AP_RC" -eq 2 ]; then
-        echo "$((RETRIES+1))" > "$RETRY_FILE"
+        echo "$RETRIES" > "$RETRY_FILE"
         exit 2
     fi
 fi
