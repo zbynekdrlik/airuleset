@@ -376,7 +376,7 @@ def relaunch_pane(pane_id, run=None, launcher=None, cwd=None):
     OAuth token never re-reads it, so a typed `continue` would only 401 again)
     and starts `launcher` in the SAME pane — by default the managed launcher
     (#1434: never the uninstalled `claude-continue`), in `cwd` when given (the
-    Job 57 restart). A tmux MANAGEMENT command, outside the `keys` kill switch
+    session's own project dir). A tmux MANAGEMENT command, outside the `keys` kill switch
     (a `resume`-class recovery #1023 keeps on). The CALLER owns every gate but
     the owner-stop latch (#1257); the next sweep is the confirmation. True iff
     the respawn was issued. Never raises."""

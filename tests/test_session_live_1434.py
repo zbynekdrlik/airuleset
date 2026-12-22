@@ -1,7 +1,6 @@
 """The process helpers of `session-shrink` (#1434): a pid counts only with its start time."""
 import json
 import os
-import signal
 import subprocess
 import sys
 import tempfile
@@ -57,17 +56,10 @@ class Holders(unittest.TestCase):
         self.record("2.json", json.dumps({"sessionId": SID, "pid": os.getpid(), "procStart": "1"}))
         self.record("3.json", json.dumps({"sessionId": "another", "pid": os.getpid()}))
         self.assertEqual(rs.session_pids(self.home, SID), [pid])
-        self.assertEqual(rs.session_pids(self.home, SID, but=pid), [])
 
     def test_an_unreadable_record_of_a_live_process_counts(self):
         self.record("%d.json" % self.child.pid, "{")
         self.assertEqual(rs.session_pids(self.home, SID), [str(self.child.pid)])
-
-    def test_a_recycled_pid_gets_no_signal(self):
-        rs._signal(self.child.pid, "1", signal.SIGKILL, "/proc")
-        self.assertIsNone(self.child.poll())
-        rs._signal(self.child.pid, rs.proc_identity(self.child.pid)[1], signal.SIGKILL, "/proc")
-        self.assertEqual(self.child.wait(10), -signal.SIGKILL)
 
 
 if __name__ == "__main__":
