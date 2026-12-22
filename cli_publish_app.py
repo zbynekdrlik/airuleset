@@ -160,6 +160,11 @@ def step_access(client, host, *, dry_run, out, allow_precedence=1, extras=()):
             print("  [ERROR] access: app %s exists with NO allow policy — fix by hand"
                   % host, file=out)
             return False, app
+        have = set().union(*(_email_keys(p.get("include")) for p in allows))
+        if extras and have != {e.casefold() for e in allowed(extras)}:
+            print("  [ERROR] access: app %s exists with another list of people than the "
+                  "people config — run --sync-people --apply first" % host, file=out)
+            return False, app
         print("  [ok] access: app %s exists (id %s) — unchanged" % (host, app.get("id")),
               file=out)
         return True, app
@@ -171,7 +176,7 @@ def step_access(client, host, *, dry_run, out, allow_precedence=1, extras=()):
     st, body = client.create_app(access_payload(host, allow_precedence, extras))
     if not wa._ok(st, body):
         print("  [ERROR] access: create app FAILED (HTTP %s): %s"
-              % (st, wa._first_err(body)), file=out)
+              % (st, _safe_err(body)), file=out)
         return False, None
     app = body.get("result") or {}
     print("  [changed] access: created app %s (id %s)" % (host, app.get("id")), file=out)
@@ -472,8 +477,13 @@ def load_people(path=ACCESS_PEOPLE_FILE):
 def extras_of(host, path=ACCESS_PEOPLE_FILE):
     """The entry of one host, `()` when there is no config or no entry. An
     unusable config raises: publishing must not guess who may log in."""
-    if not os.path.exists(os.path.expanduser(path)):
+    real = os.path.expanduser(path)
+    try:
+        os.lstat(real)
+    except FileNotFoundError:
         return ()
+    except OSError as e:
+        raise PeopleConfigError("cannot read %s: %s" % (path, e.strerror)) from None
     return load_people(path).get(host, ())
 
 
@@ -514,6 +524,18 @@ def people_policy(app):
     if not pol.get("id"):
         return None, "the allow policy carries no id — refusing"
     return pol, None
+
+
+def lets_in_others(app, policy):
+    """What lets in people outside an `only` list, or None: another allow or
+    bypass policy, or an include that is no address and no service token."""
+    for pol in app.get("policies") or []:
+        if pol.get("id") != policy.get("id") and pol.get("decision") in ("allow", "bypass"):
+            return "policy %s (%s)" % (pol.get("id"), pol.get("decision"))
+    for i in policy.get("include") or []:
+        if _email_of(i) is None and "service_token" not in i:
+            return "the include %s" % "+".join(sorted(i))
+    return None
 
 
 def plan_people(policy, extras):
@@ -589,6 +611,8 @@ def sync_people_host(client, app, host, extras, *, dry_run, out):
                 listed["id"], st, _safe_err(body))
         elif fresh.get("decision") != "allow" or fresh.get("reusable"):
             err = "allow policy %s changed since the listing — re-run" % listed["id"]
+        elif isinstance(extras, WholeList) and lets_in_others(app, fresh):
+            err = "%s lets in others than the `only` list — fix by hand" % lets_in_others(app, fresh)
     if err:
         print("  [ERROR] %s: %s — nothing written" % (host, _redact(err)), file=out)
         return False
@@ -750,6 +774,10 @@ def cmd_publish_app(args):
     except PeopleConfigError as e:
         print("publish-app: %s" % e)
         return 1
+    if extras and getattr(args, "public", False):
+        print("publish-app: REFUSED: %s has a list of people in the people config, so it "
+              "is never published without a login" % host)
+        return 2
     clients = getattr(args, "_clients", None) or _clients()
     if clients is None:
         return 1

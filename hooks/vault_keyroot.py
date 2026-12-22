@@ -857,26 +857,17 @@ def _accounted(tk, term, segment=None, redefined=()):
 
 
 def _jq_args(tk, start):
-    """Words of a jq program where `.secrets` is a FIELD of the answer (`gh api
-    repos/o/r/actions/secrets --jq '.secrets[].name'`, #1461). Such a word names
-    at most a folder, which jq cannot read: no `/` in it, nothing the shell or jq
-    turns into one (`$`, backtick, `~`, an escape), and the name in no string of
-    the program, which it could print for a later command. `-L` and `include` read
-    whole folders."""
-    rest = range(start + 1, len(tk))
-    if tk[start] == "gh":
-        rest = [i for i in rest if tk[i - 1] in ("--jq", "-q") or tk[i].startswith("--jq=")]
-    elif tk[start] != "jq" or any(
-            re.match(r"-[A-Za-z]*L|--library", t) or re.search(r"\b(?:include|import)\b", t)
-            for t in tk[start:]):
+    """Words of a jq program where `.secrets[` is a FIELD of the answer (`gh api
+    repos/o/r/actions/secrets --jq '.secrets[].name'`, #1461). A name with a `[`
+    behind it is never the folder, whatever expands it later: a bracket stands for
+    one more character. The bare name is not let through, a program can hand it on
+    (`--args`, `<<<`, an array); nor is a word with a `/` or anything that expands."""
+    if tk[start] not in ("gh", "jq") or any(ASSIGN_RE.match(t) or t == "env" for t in tk[:start]):
         return set()
-    ok = set()
-    for i in rest:
-        before, name, after = tk[i].rpartition(KEY_DIR)
-        if name and not re.search(r"[\"'/$`~\\]", before) and not re.search(
-                r"[/$`~]|\\(?!\()|^[\"'*?{]", after):
-            ok.add(i)
-    return ok
+    field = KEY_DIR + "["
+    return {i for i in range(start + 1, len(tk))
+            if field in tk[i] and not re.search(r"[/$`~]|\\(?!\()", tk[i])
+            and not key_ref(tk[i].replace(field, "x["))}
 
 
 def _accounted_command(tk, start, head, term, segment=None):

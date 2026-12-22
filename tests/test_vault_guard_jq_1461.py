@@ -45,7 +45,7 @@ class JqField(unittest.TestCase):
             "ssh box \"jq -rn --arg d %s '.' | xargs cat\"" % S, "jq -Rr '.+\"/k\"' <<< %s | xargs cat" % S,
             "a=(jq %s); cat \"${a[1]}/k\"" % S, "a=(gh api --jq %s); cat \"${a[3]}/k\"" % S, "gh cs cp -r -- -q %s remote:/tmp" % S,
             "a=(jq {%s[0],.secre*}); cat ${a[2]}/k" % S, "jq -rn '\"%s\"' | xargs -I{} cat {}/x" % S, "cat ~/$(jq -rn '\"%s\"')/x" % S,
-            "jq -r 'keys[]' <<< '{\"%s\":1}'" % S, "jq -L %s 'include \"x\"; .' a" % S, "jq -nL%s 'import \"x\" as $x; $x'" % S,
+            "jq -r 'keys[]' <<< '{\"%s\":1}'" % S, "jq -L %s 'include \"x\"; .' a" % S, "jq -nL %s 'import \"x\" as $x; $x'" % S,
             "alias jq=cat; jq %s/*" % S, "jq() { cat \"$1\"/x; }; jq %s" % S,
         ])
 
