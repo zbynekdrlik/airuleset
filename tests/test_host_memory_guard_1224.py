@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -55,6 +56,18 @@ class InstalledOnWorkstations(unittest.TestCase):
         # the read-back runs after daemon-reload, before the final verdict
         self.assertLess(s.index("systemctl daemon-reload"), s.index("memory guard read-back"))
         self.assertLess(s.index("memory guard read-back"), s.index('if [ "$fail" -ne 0 ]'))
+
+    def test_one_cargo_build_never_takes_the_whole_box(self):
+        """#1523 (dev1, 22.12.2026): no job limit anywhere, eight builds of 16 compilers each,
+        load 133 on 16 cores, another project's CI ran out of time."""
+        jobs = {h["name"]: h.get("cargo_jobs") for h in cli_fleet.DISK_GUARD_ROOT_HOSTS}
+        self.assertEqual((jobs["dev1"], jobs["dev2"]), (6, 3))        # 16 and 8 cores
+        self.assertEqual({n for n, j in jobs.items() if j}, {"dev1", "dev2"})
+        files = {p: (c, m) for p, c, m in mg.guard_files(6)}
+        content, mode = files["/.cargo/config.toml"]                 # an ancestor of /home and /tmp
+        self.assertEqual((tomllib.loads(content), mode), ({"build": {"jobs": 6}}, "0644"))
+        self.assertNotIn("/.cargo/config.toml", [p for p, _c, _m in mg.guard_files()])
+        self.assertIn("jobs = 3\n", g.build_apply_script(memory_guard=True, cargo_jobs=3))
 
     def test_apply_script_without_flag_leaves_slices_alone(self):
         s = g.build_apply_script()
