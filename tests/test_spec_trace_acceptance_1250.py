@@ -654,12 +654,6 @@ class HookBudget(unittest.TestCase):
         self.assertTrue(m, self.log.read_text())
         self.assertTrue(1.0 <= float(m.group(1)) < 3.0, m.group(1))
 
-    def test_no_hook_start_no_time_field(self):
-        run, _ = self._runner()
-        spec_question.acceptance_check(
-            ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log))
-        self.assertNotIn(" t=+", self.log.read_text())
-
     def test_spent_hook_budget_reads_nothing(self):
         run, calls = self._runner()
         rc, _ = spec_question.acceptance_check(
@@ -701,21 +695,6 @@ class HookBudget(unittest.TestCase):
                 hook_start=time.time())
         self.assertGreater(seen[0], spec_question._BUDGET_S - 0.5)
         self.assertLessEqual(seen[0], spec_question._BUDGET_S)
-
-    def test_hook_start_reads_the_locale_comma(self):
-        # bash's $EPOCHREALTIME uses the locale's decimal point (sk_SK: a comma)
-        self.assertEqual(1734750000.5, spec_question._hook_start("1734750000,5"))
-        self.assertEqual(1734750000.25, spec_question._hook_start("1734750000.25"))
-        for bad in ("", "x", None, "nan", "inf", "-1"):
-            self.assertIsNone(spec_question._hook_start(bad), bad)
-
-    def test_capped_retry_logs_a_skip_and_reads_nothing(self):
-        run, calls = self._runner()
-        rc, _ = spec_question.acceptance_check(
-            ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log), capped=True)
-        self.assertEqual(0, rc)
-        self.assertFalse([a for a in calls if a[0] == "gh"], calls)
-        self.assertIn("#- verdict=skipped mode=enforce retry cap", self.log.read_text())
 
     def test_unexpected_error_is_logged_not_silent(self):
         def boom(*_a, **_k):

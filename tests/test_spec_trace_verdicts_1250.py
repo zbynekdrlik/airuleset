@@ -44,5 +44,37 @@ class Verdicts(unittest.TestCase):
         self.assertEqual((1, ""), (len(rows or []), cause))
 
 
+    def _runner(self):
+        calls = []
+
+        def run(argv):
+            calls.append(argv)
+            if argv[0] == "gh":
+                return 0, json.dumps(_c(TRACE_PASS, "2099-01-01T00:00:00Z")), ""
+            return 0, "https://github.com/o/r.git\n", ""
+        return run, calls
+
+    def test_hook_start_reads_the_locale_comma(self):
+        # bash's $EPOCHREALTIME uses the locale's decimal point (sk_SK: a comma)
+        self.assertEqual(1734750000.5, spec_question._hook_start("1734750000,5"))
+        self.assertEqual(1734750000.25, spec_question._hook_start("1734750000.25"))
+        for bad in ("", "x", None, "nan", "inf", "-1"):
+            self.assertIsNone(spec_question._hook_start(bad), bad)
+
+    def test_capped_retry_logs_a_skip_and_reads_nothing(self):
+        run, calls = self._runner()
+        rc, _ = spec_question.acceptance_check(
+            ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log), capped=True)
+        self.assertEqual(0, rc)
+        self.assertFalse([a for a in calls if a[0] == "gh"], calls)
+        self.assertIn("#- verdict=skipped mode=enforce retry cap", self.log.read_text())
+
+    def test_no_hook_start_no_time_field(self):
+        run, _ = self._runner()
+        spec_question.acceptance_check(
+            ACCEPT_MSG, str(self.tmp), runner=run, log_path=str(self.log))
+        self.assertNotIn(" t=+", self.log.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
