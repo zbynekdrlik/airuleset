@@ -279,7 +279,7 @@ def _gate_part(flags, label, core=False):
 
 def named_blockers(rows, slug):
     """`{ticket: [(owner/repo, number)]}` from the newest valid `Waiting-on:`
-    line of each row (`gh issue list --json number,comments`)."""
+    line of each row (`{"number", "comments"}`)."""
     from gates import opswait
     out = {}
     for row in rows:
@@ -296,73 +296,92 @@ def named_blockers(rows, slug):
 
 
 def all_closed(named, states):
-    """The tickets whose every named blocker is known to be closed."""
+    """The tickets whose every named blocker is known to be closed. A merged PR
+    is not: the wait is usually for the release that carries it."""
     return {n: ["%s#%d" % r for r in refs] for n, refs in named.items()
-            if all(states.get(r) in ("CLOSED", "MERGED") for r in refs)}
+            if all(states.get(r) == "CLOSED" for r in refs)}
 
 
 def closed_blockers(numbers, root):
-    """`{W ticket: [blockers]}` that wait on closed tickets only. Two gh calls;
-    any failure is {} (logged): it never keeps the waiter from starting."""
-    import airuleset
-    from gates import ghread
+    """`{W ticket: [blockers]}` that wait on closed tickets only and have no date
+    ahead. Any failure is {} (logged): it never keeps the waiter from starting."""
+    import cli_gh_rate_cost
+    import cli_quals
+    from gates import ghread, opswait
     if not numbers:
         return {}
     try:
-        slug = ghread.canonical_slug(root)
-        rows = json.loads(airuleset._gh_out(
-            "issue", "list", "--label", "ops-wait", "--state", "open", "-L", "100",
-            "--json", "number,comments", cwd=root, timeout=60) or "[]")
-        named = named_blockers([r for r in rows if r.get("number") in numbers], slug)
+        waits, rows = {}, []
+        cli_quals._ops_wait_prefetch_comments(_own_quals(root), root, waits=waits)
+        for n in sorted(set(numbers) & set(waits)):
+            comments, labels, _partial = waits[n]
+            ages = cli_quals._ages_from_comments(comments, None, labels) or {}
+            if not opswait.target_ahead(ages.get("own_target"), time.time()):
+                rows.append({"number": n, "comments": comments})
+        named = named_blockers(rows, ghread.canonical_slug(root))
         refs = sorted({r for v in named.values() for r in v})
         if not refs:
             return {}
-        query = "query={%s}" % " ".join(
+        query = "query={rateLimit{cost remaining} %s}" % " ".join(
             'r%d: repository(owner:"%s",name:"%s"){issueOrPullRequest(number:%d)'
             '{... on Issue{state} ... on PullRequest{state}}}'
             % ((i,) + tuple(repo.split("/", 1)) + (n,)) for i, (repo, n) in enumerate(refs))
         # a repository this account may not see makes gh exit non-zero with the rest answered
         rc, out, err = ghread._run(["gh", "api", "graphql", "-f", query], root, 30, None, None)
-        data = (json.loads(out or "{}").get("data") or {})
+        payload = json.loads(out or "{}")
+        cli_gh_rate_cost.record_query_cost("stream-wait-blockers", payload)
+        data = payload.get("data") or {}
         if rc != 0 and not data:
             raise ValueError((err or "no answer").strip()[:120])
-        states = {r: ((data.get("r%d" % i) or {}).get("issueOrPullRequest") or {}).get("state")
-                  for i, r in enumerate(refs)}
-        return all_closed(named, states)
+        return all_closed(named, {r: ((data.get("r%d" % i) or {}).get("issueOrPullRequest") or {}).get("state")
+                                  for i, r in enumerate(refs)})
     except Exception as exc:  # noqa: BLE001 -- a hint, never a wedge; logged
         sys.stderr.write("stream-wait: blockers unreadable (%s: %s)\n" % (type(exc).__name__, exc))
         return {}
 
 
+# `--ops-wait` tags that mean "not simply waiting", in the words the loop acts on.
+_DEBTS = (("unpark?", "its release is out"), ("stale!", "today's push is due"),
+          ("converge!", "it has waited for weeks with no date: name the day with "
+                        "`Ops-wait-target: <event> by <YYYY-MM-DD>` or take another way"),
+          ("tacit-close?", "no answer came after the last reminder: read it again and close it"))
+
+
 def wait_debts(root, core):
     """The W tickets that are not simply waiting: `["<n>\\t<title>: <why>"]`."""
     rows = [ln.split("\t") for ln in _gate_part({"ops_wait": True}, "ops-wait", core)]
-    rows = {int(r[0]): (r[3], r[4]) for r in rows if len(r) >= 5 and r[0].isdigit()}
+    rows = {int(r[0]): (r[3].split(), r[4]) for r in rows if len(r) >= 5 and r[0].isdigit()}
     closed = closed_blockers(set(rows), root)
     out = []
     for n, (tags, title) in rows.items():
-        why = []
-        if n in closed:
-            why.append("what it waits for is closed (%s)" % ", ".join(closed[n]))
-        if "unpark?" in tags.split():
-            why.append("its release is out")
-        if "stale!" in tags.split():
-            why.append("today's push is due")
+        why = ["what it waits for is closed (%s)" % ", ".join(closed[n])] if n in closed else []
+        why += [text for tag, text in _DEBTS if tag in tags]
         if why:
-            out.append("%d\t%s: %s" % (n, title, ", ".join(why)))
+            out.append("%d\t%s: %s" % (n, title, "; ".join(why)))
     return out
 
 
 def left(root):
-    """`--left`: `I=<n> U=<n> W=<n>`; an unreadable part is exit 1, never a 0."""
+    """`--left`: `I=<n> U=<n> W=<n>`; an unreadable part is exit 1, never a 0.
+    The three lists are three reads and a refresh in between can move a ticket
+    from W to I, so I is read again at the end and must agree."""
     core = is_core(root)
-    parts = [_read_part({flag: True}, label, core)
-             for flag, label in (("count", "I"), ("waiting", "U"), ("ops_wait", "W"))]
-    if any(p is None for p in parts) or len(parts[0]) != 1 or not parts[0][0].strip().isdigit():
-        print("stream-wait: the counts are unreadable, this is no proof", file=sys.stderr)
-        return 1
-    print("I=%d U=%d W=%d" % (int(parts[0][0]), len(parts[1]), len(parts[2])))
-    return 0
+
+    def count():
+        part = _read_part({"count": True}, "I", core)
+        return int(part[0]) if part and len(part) == 1 and part[0].strip().isdigit() else None
+    before = count()
+    for _try in range(3):
+        waiting, ops_wait = (_read_part({flag: True}, flag, core) for flag in ("waiting", "ops_wait"))
+        after = count()
+        if None in (before, waiting, ops_wait, after):
+            break
+        if before == after:
+            print("I=%d U=%d W=%d" % (after, len(waiting), len(ops_wait)))
+            return 0
+        before = after
+    print("stream-wait: the counts are unreadable, this is no proof", file=sys.stderr)
+    return 1
 
 
 def idle_gate(root, backoff_fn=_default_backoff, core=False):

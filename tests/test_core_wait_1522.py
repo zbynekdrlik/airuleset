@@ -132,7 +132,7 @@ class WindowRole(_Core):
                 mock.patch.object(cli_quals_cmd, "cmd_core_quals",
                                   lambda args: seen.append(args.role) or print("0")):
             self._run(left=True)
-        self.assertEqual(seen, ["infra"] * 3)
+        self.assertEqual(set(seen), {"infra"})
 
 
 class Blockers(unittest.TestCase):
