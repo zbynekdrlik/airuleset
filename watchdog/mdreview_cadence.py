@@ -12,8 +12,7 @@ diffs each project's ``target_governance`` (what a target adds to its OWN
 each with git provenance + a name classifier) against the previous snapshot
 stored in THIS job's own durable state file, and posts a `Target-governance
 delta …` comment on that ticket for the new/changed items (journal-only when
-nothing changed). Blocks the built-in-shadow class BEFORE it lands via
-hooks/block-builtin-command-shadow.sh (gates.commandshadow).
+nothing changed). A command that hides a built-in one shows there within a day.
 
 #1137: the job never creates or reopens a ticket. With no ticket recorded it
 ADOPTS the open ticket titled ``TRACKING_TITLE`` (a read-only search). A

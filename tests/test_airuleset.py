@@ -2304,7 +2304,6 @@ class TestHookScriptsExist(TestCase):
             "stop-check-status-marker.sh",
             "stop-check-question-quality.sh",
             "stop-check-prod-gating.sh",
-            "stop-check-sendmessage-narration.sh",
             "notify-discord-pending.sh",
             "notify-discord.sh",
             "clear-question-dedup.sh",
@@ -3400,59 +3399,6 @@ class TestPreAskAutoAnswerMergeQuestions(TestCase):
         # "merge" about code design (not a PR) must NOT be blocked
         r = self._run("Should I merge these two config structs into one type?")
         self.assertEqual(r.returncode, 0)
-
-
-class TestSendMessageNarrationHook(TestCase):
-    """hooks/stop-check-sendmessage-narration.sh — blocks the "SendMessage isn't
-    available here, so I'll dispatch a fresh worker" narration (subagent-
-    continuation.md), while letting rule-discussion and normal dispatches pass."""
-
-    HOOK = airuleset.REPO_DIR / "hooks" / "stop-check-sendmessage-narration.sh"
-    _n = 0
-
-    def _sid(self):
-        TestSendMessageNarrationHook._n += 1
-        sid = f"test-smn-{uuid.uuid4().hex[:12]}-{TestSendMessageNarrationHook._n}"
-        self.addCleanup(
-            lambda: os.path.exists(f"/tmp/airuleset-sendmessage-narration-block-{sid}")
-            and os.remove(f"/tmp/airuleset-sendmessage-narration-block-{sid}"))
-        return sid
-
-    def _run(self, msg):
-        payload = json.dumps({"last_assistant_message": msg, "session_id": self._sid()})
-        return subprocess.run(["bash", str(self.HOOK)], input=payload, text=True,
-                              capture_output=True, env=hermetic_hook_env(self))
-
-    def _blocked(self, r):
-        return r.returncode == 0 and '"block"' in r.stdout
-
-    def _clean(self, r):
-        return r.returncode == 0 and r.stdout.strip() == ""
-
-    def test_exact_user_phrasing_blocked(self):
-        r = self._run("(SendMessage to that worker isn't available here, so I'm "
-                      "dispatching a fresh worker to execute the decision, with the "
-                      "finding embedded and the restreamer OBS skill enforced.)")
-        self.assertTrue(self._blocked(r), r.stdout)
-
-    def test_short_form_blocked(self):
-        r = self._run("SendMessage isn't available here, dispatching a fresh worker.")
-        self.assertTrue(self._blocked(r), r.stdout)
-
-    def test_rule_discussion_allowed(self):
-        r = self._run("Per subagent-continuation.md, never narrate that SendMessage "
-                      "is unavailable — just dispatch the fresh worker silently.")
-        self.assertTrue(self._clean(r), r.stdout)
-
-    def test_explaining_why_allowed(self):
-        r = self._run("Why isn't SendMessage available? It is gated behind "
-                      "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS — a known CC limitation.")
-        self.assertTrue(self._clean(r), r.stdout)
-
-    def test_normal_dispatch_allowed(self):
-        r = self._run("Dispatched the worker for issue #42 with the OBS skill "
-                      "enforced. CI green, merged. Done.")
-        self.assertTrue(self._clean(r), r.stdout)
 
 
 class TestManagedSettingsDefaults(TestCase):

@@ -8,17 +8,11 @@ The fleet review never inventoried what a TARGET project adds to its OWN
   1. cli_mdreview_audit.target_governance() — per-project inventory with git
      provenance (via an injected git_fn, hermetic) + a name classifier.
   2. the daily target-governance delta on the pinned ticket (watchdog Job 43).
-  3. gates.commandshadow + hooks/block-builtin-command-shadow.sh — a PreToolUse
-     Write|Edit guard that refuses a `.claude/commands/<builtin>.md` /
-     `.claude/skills/<builtin>/SKILL.md` path.
 
 All fixtures are hermetic (temp repos + a fake git_fn + a fake previous
-snapshot + the hook driven through its stdin contract) — never the real
-~/.claude, a real gh call, or a real SSH sweep.
+snapshot) — never the real ~/.claude, a real gh call, or a real SSH sweep.
 """
 import json
-import os
-import subprocess
 import time
 import unittest
 from pathlib import Path
@@ -80,26 +74,6 @@ class TestBuiltinConstant(unittest.TestCase):
         low = {c.lower() for c in a.CLAUDE_CODE_BUILTIN_COMMANDS}
         self.assertIn("continue", low)
         self.assertNotIn("vim", low)
-
-    def test_gate_fallback_in_sync_with_ssot(self):
-        # The gate ships a fallback list for when the SSOT import breaks; it
-        # must stay identical to cli_mdreview_audit.CLAUDE_CODE_BUILTIN_COMMANDS.
-        import builtins
-        import cli_mdreview_audit as a
-        from gates import commandshadow
-        # Force the fallback branch by making the SSOT import fail.
-        real_import = builtins.__import__
-
-        def boom(name, *args, **kwargs):
-            if name == "cli_mdreview_audit":
-                raise ImportError("forced")
-            return real_import(name, *args, **kwargs)
-
-        with mock.patch("builtins.__import__", side_effect=boom):
-            fallback = commandshadow._builtins_lower()
-        ssot = {c.lower() for c in a.CLAUDE_CODE_BUILTIN_COMMANDS}
-        self.assertEqual(fallback, ssot,
-                         "gate fallback list drifted from the SSOT")
 
 
 # ---------------------------------------------------------------------------
@@ -407,129 +381,6 @@ class TestGovernanceDelta(unittest.TestCase):
         delta = a.target_governance_delta(gmap, {}, "2026-09-18")
         self.assertEqual(delta["collisions"], 0)
         self.assertIn("UNREVIEWED", delta["comment"])
-
-
-# ---------------------------------------------------------------------------
-# gates.commandshadow — the mechanical guard
-# ---------------------------------------------------------------------------
-
-class TestCommandShadowGate(unittest.TestCase):
-
-    def _classify(self, file_path, content=""):
-        from gates import commandshadow
-        return commandshadow.classify(file_path, content)
-
-    def test_resume_command_blocked(self):
-        blocked, reason = self._classify(
-            "/home/u/devel/odoo-erp/.claude/commands/resume.md", "# r\n")
-        self.assertTrue(blocked)
-        self.assertIn("resume", reason)
-
-    def test_resume_servers_allowed(self):
-        blocked, _ = self._classify(
-            "/home/u/devel/odoo-erp/.claude/commands/resume-servers.md", "x")
-        self.assertFalse(blocked)
-
-    def test_builtin_skill_blocked(self):
-        blocked, _ = self._classify(
-            "/home/u/devel/proj/.claude/skills/clear/SKILL.md", "x")
-        self.assertTrue(blocked)
-
-    def test_project_skill_allowed(self):
-        blocked, _ = self._classify(
-            "/home/u/devel/proj/.claude/skills/call-review/SKILL.md", "x")
-        self.assertFalse(blocked)
-
-    def test_unrelated_path_allowed(self):
-        blocked, _ = self._classify(
-            "/home/u/devel/proj/src/resume.md", "x")
-        self.assertFalse(blocked)
-
-    def test_bypass_token_allows(self):
-        from gates import commandshadow
-        # mock _log so the bypass path never writes the real ~/.claude log
-        with mock.patch.object(commandshadow, "_log"):
-            blocked, _ = self._classify(
-                "/home/u/devel/proj/.claude/commands/resume.md",
-                "# airuleset:command-shadow-ok legacy alias kept\n# r\n")
-        self.assertFalse(blocked)
-
-    def test_continue_alias_blocked(self):
-        # `continue` is an ALIAS of the built-in `resume` — the SAME incident
-        # class the guard exists for. It MUST be caught (#874 review B).
-        blocked, reason = self._classify(
-            "/home/u/devel/odoo-erp/.claude/commands/continue.md", "x")
-        self.assertTrue(blocked, reason)
-
-    def test_vim_not_blocked_false_positive_removed(self):
-        # `vim` is NOT a real 2.1.268 slash command — must not false-block.
-        blocked, _ = self._classify(
-            "/home/u/devel/proj/.claude/commands/vim.md", "x")
-        self.assertFalse(blocked)
-
-    def test_reason_names_rename_convention(self):
-        _, reason = self._classify(
-            "/home/u/devel/proj/.claude/commands/resume.md", "x")
-        self.assertIn("resume-", reason)
-
-
-# ---------------------------------------------------------------------------
-# the hook, driven through its stdin contract
-# ---------------------------------------------------------------------------
-
-HOOK = REPO / "hooks" / "block-builtin-command-shadow.sh"
-
-
-class TestHookStdinContract(unittest.TestCase):
-
-    def setUp(self):
-        # Redirect the subprocess hook's audit log into a throwaway HOME so the
-        # test never appends to the real ~/.claude/command-shadow-gate.log
-        # (#874 review — hermeticity). Subprocess-local env only; no in-process
-        # HOME mutation (avoids the #732-class leak into sibling modules).
-        self._tmp_home = TemporaryDirectory()
-        self.addCleanup(self._tmp_home.cleanup)
-
-    def _run(self, file_path, content=""):
-        payload = json.dumps({
-            "tool_name": "Write",
-            "cwd": "/home/u/devel/proj",
-            "tool_input": {"file_path": file_path, "content": content},
-        })
-        env = dict(os.environ)
-        env["HOME"] = self._tmp_home.name
-        return subprocess.run(
-            ["bash", str(HOOK)], input=payload,
-            capture_output=True, text=True, timeout=20, env=env)
-
-    def test_hook_exists_and_executable(self):
-        self.assertTrue(HOOK.exists(), f"missing hook: {HOOK}")
-        self.assertTrue(os.access(HOOK, os.X_OK), "hook must be executable")
-
-    def test_hook_blocks_resume_command_reason_on_stderr(self):
-        r = self._run("/home/u/devel/odoo-erp/.claude/commands/resume.md", "# r")
-        self.assertEqual(r.returncode, 2, f"stdout={r.stdout} stderr={r.stderr}")
-        self.assertIn("resume", r.stderr.lower())
-
-    def test_hook_allows_renamed_command(self):
-        r = self._run("/home/u/devel/odoo-erp/.claude/commands/resume-servers.md", "x")
-        self.assertEqual(r.returncode, 0, f"stderr={r.stderr}")
-
-    def test_hook_allows_unrelated_write(self):
-        r = self._run("/home/u/devel/proj/README.md", "x")
-        self.assertEqual(r.returncode, 0)
-
-    def test_hook_registered_write_and_edit(self):
-        cfg = json.loads((REPO / "settings" / "hooks.json").read_text())
-        wired = {"Write": False, "Edit": False}
-        for block in cfg["hooks"]["PreToolUse"]:
-            m = block.get("matcher")
-            if m in wired:
-                for h in block.get("hooks", []):
-                    if "block-builtin-command-shadow.sh" in h.get("command", ""):
-                        wired[m] = True
-        self.assertTrue(wired["Write"], "hook must be wired on Write")
-        self.assertTrue(wired["Edit"], "hook must be wired on Edit")
 
 
 # ---------------------------------------------------------------------------

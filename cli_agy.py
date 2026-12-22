@@ -55,7 +55,7 @@ NOT_FOR_AGY = {
     "block-model-fallback": _CLAUDE, "block-own-transcript-read": _CLAUDE,
     "block-subagent-bg-ci-poll": _CLAUDE, "block-ci-poll-repeat": _CLAUDE,
     "block-local-poll-repeat": _CLAUDE, "block-design-by-spoof": _CLAUDE,
-    "block-worker-close-trigger": _CLAUDE, "block-builtin-command-shadow": _CLAUDE,
+    "block-worker-close-trigger": _CLAUDE,
     "nudge-module-context-cost": _CLAUDE, "post-record-subagent-bg-launch": _CLAUDE,
     "redact-vault-output": "agy does not hand a tool's result to the hook",
     "session-start-mcp-fleet": "reads the MCP servers from Claude Code's settings",
@@ -68,7 +68,7 @@ NOT_FOR_AGY = {
     "stop-check-ci": _CLAUDE, "stop-check-prose-violations": _REPORT,
     "stop-check-untracked-work": _CLAUDE, "stop-check-working-liveness": _CLAUDE,
     "stop-check-prod-gating": _REPORT,
-    "stop-check-sendmessage-narration": _CLAUDE, "stop-check-mcp-access": _CLAUDE,
+    "stop-check-mcp-access": _CLAUDE,
     "notify-discord-pending": "the owner reads agy in its own terminal", "notify-api-error": _CLAUDE,
 }
 _HOOK_RE = re.compile(r"/hooks/([\w-]+)\.sh")

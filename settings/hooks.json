@@ -364,11 +364,6 @@
           },
           {
             "type": "command",
-            "command": "bash ~/devel/airuleset/hooks/block-builtin-command-shadow.sh",
-            "timeout": 5
-          },
-          {
-            "type": "command",
             "command": "bash ~/devel/airuleset/hooks/block-frontend-framework.sh",
             "timeout": 5
           },
@@ -404,11 +399,6 @@
           {
             "type": "command",
             "command": "bash ~/devel/airuleset/hooks/pre-write-script-check.sh",
-            "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "bash ~/devel/airuleset/hooks/block-builtin-command-shadow.sh",
             "timeout": 5
           },
           {
@@ -636,11 +626,6 @@
           {
             "type": "command",
             "command": "bash ~/devel/airuleset/hooks/stop-check-prod-gating.sh",
-            "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "bash ~/devel/airuleset/hooks/stop-check-sendmessage-narration.sh",
             "timeout": 5
           },
           {
