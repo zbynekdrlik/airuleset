@@ -20,8 +20,10 @@ def _link(repo_dir, claude_dir):
     source, link = Path(repo_dir) / "mods" / NAME, Path(claude_dir) / "skills" / NAME
     if link.is_symlink() and Path(os.readlink(link)) == source:
         return
-    if link.exists() and not link.is_symlink():
-        raise OSError("%s is not our link" % link)
+    ours = link.is_symlink() and os.readlink(link).endswith("/mods/" + NAME)
+    if os.path.lexists(link) and not ours:
+        print("  Kept:      %s is not ours; no model badge on subagents" % link)
+        return
     link.unlink(missing_ok=True)
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(source)
