@@ -601,7 +601,8 @@ def _open_refusal(args, now):
     prev = _read_json(_window_path(me, args.box))
     if isinstance(prev, dict) and prev.get("state") == "open":
         return ("your last window on %s expired without a verdict — first: measure window "
-                "close %s --verdict clean|self-disturbed|external" % (args.box, args.box))
+                "close %s --verdict clean|self-disturbed|external --compared \"<with the tool / without it>\""
+                % (args.box, args.box))
     att = _read_json(own_dir() / "attempts" / ("%s.json" % args.box))
     if isinstance(att, dict) and isinstance(att.get("count"), int) \
             and isinstance(att.get("max"), int):
@@ -704,7 +705,8 @@ def cmd_window(args):
             return 2
         return _window_open(args, now, me)
     if not args.verdict:
-        print("REFUSED: window close needs --verdict clean|self-disturbed|external")
+        print("REFUSED: window close needs --verdict clean|self-disturbed|external, and --compared "
+              "\"<with the tool / without it>\" (self-disturbed: --burned-method, --found, --instead)")
         return 2
     return _window_close(args, now, me)
 
