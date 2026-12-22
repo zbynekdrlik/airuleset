@@ -12,4 +12,4 @@ Read this when `airuleset.py status` prints a `role:` line for the pane, or its 
 - `--role quality` — tickets labelled `gk-quality` in odoo-erp.
 - `--role review` — everything else.
 
-Work the slice of your window and list its owner questions only; another window asks its own. The review and quality variants prove an empty backlog with `core-quals --role <role> --count`; the infra variant uses `core-quals --count` without a role.
+Work the slice of your window and list its owner questions only; another window asks its own. Every variant proves an empty backlog with `core-quals --role <role> --count`.

@@ -137,7 +137,7 @@ in-band equivalent, so this SubagentStop backstop is their only gate:
 ${LINES}
 Post the missing comment(s) now (agents/autopilot-worker.md, steps 2, 3 and 5):
 
-  design    -- gh issue comment <N> --body \"<root cause> ... <chosen approach> ... <rejected alternative> ...\"
+  design    -- written by the main session; say in your return that it is missing
   validated -- gh issue comment <N> --body \"<what you checked/reproduced> ... <what you observed, e.g. still valid / already fixed> ...\"
   reviewed  -- gh issue comment <N> --body \"<ran /review + /requesting-code-review> ... <N findings, fixed in commit <sha>> ...\"
 

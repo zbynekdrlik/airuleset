@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 `/autopilot-master` runs on the gatekeeper / full-authority box and takes no argument. One armed `/goal` covers all sub-dev streams, the releases, the gatekeeper's own backlog and the questions for the owner. Waiting then parks only the item that waits (a closed deploy window, a fix that a stream still owes), never the whole session. `/autopilot` and `/process-subdev <stream>` stay available for a deliberate single-lane run.
 
-This file only schedules. The work itself is defined elsewhere, so load the matching skill for the lane you are in: `process-subdev` for review and release, `autopilot` for the backlog, and `skills/autopilot/references/cross-stream-protocol.md` for the labels. Stream matrix, `airuleset:release-window`, `airuleset:prod-approval`, review dimensions and release scripts come from the repo CLAUDE.md, as `process-subdev` describes.
+This file only schedules. Paths that start with `skills/` are under `~/devel/airuleset/`. The work itself is defined elsewhere, so load the matching skill for the lane you are in: `process-subdev` for review and release, `autopilot` for the backlog, and `skills/autopilot/references/cross-stream-protocol.md` for the labels. Stream matrix, `airuleset:release-window`, `airuleset:prod-approval`, review dimensions and release scripts come from the repo CLAUDE.md, as `process-subdev` describes.
 
 ## Step 1 — Print the lane board
 

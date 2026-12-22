@@ -115,7 +115,7 @@ FACTS = {
         ("wait debt, bounce first, the bundling limits",
          "1. **Choose the unit.**", "1b. **Validate",
          ["OVER-THRESHOLD", "--extra \"label:prio:bounce\"",
-          "a priority label first, then the oldest",
+          "take the first `implement` row of `--list`",
           "never preempted", "`round3!`", "rework the DESIGN",
           "a type label like `bug` is not an area", "300 LoC", "600 LoC",
           "4 issues", "schema migration", "public API break",
@@ -457,7 +457,7 @@ FACTS = {
           "this pane resolves to role `<role>`", "`steer=watch`",
           "watch armed", "--role review | infra | quality", "disjoint",
           "core-quals --role <role> --count",
-          "the infra variant uses `core-quals --count` without a role"]),
+          "Every variant proves an empty backlog with `core-quals --role <role> --count`"]),
     ],
 }
 
