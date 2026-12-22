@@ -856,8 +856,31 @@ def _accounted(tk, term, segment=None, redefined=()):
     return assigns | _accounted_command(tk, start, head, term, segment)
 
 
+def _jq_args(tk, start):
+    """Words of a jq program where `.secrets` is a FIELD of the answer (`gh api
+    repos/o/r/actions/secrets --jq '.secrets[].name'`, #1461). Such a word names
+    at most a folder, which jq cannot read: no `/` in it, nothing the shell or jq
+    turns into one (`$`, backtick, `~`, an escape), and the name in no string of
+    the program, which it could print for a later command. `-L` and `include` read
+    whole folders."""
+    rest = range(start + 1, len(tk))
+    if tk[start] == "gh":
+        rest = [i for i in rest if tk[i - 1] in ("--jq", "-q") or tk[i].startswith("--jq=")]
+    elif tk[start] != "jq" or any(
+            re.match(r"-[A-Za-z]*L|--library", t) or re.search(r"\b(?:include|import)\b", t)
+            for t in tk[start:]):
+        return set()
+    ok = set()
+    for i in rest:
+        before, name, after = tk[i].rpartition(KEY_DIR)
+        if name and not re.search(r"[\"'/$`~\\]", before) and not re.search(
+                r"[/$`~]|\\(?!\()|^[\"'*?{]", after):
+            ok.add(i)
+    return ok
+
+
 def _accounted_command(tk, start, head, term, segment=None):
-    ok = _pub_args(tk, start, head, term)
+    ok = _pub_args(tk, start, head, term) | _jq_args(tk, start)
     if head == tk[start] in GREP_FAMILY and not any(
             ASSIGN_RE.match(t) or t == "env" for t in tk[:start]):
         ok |= grep_args(tk, start)[0]          # the pattern is never opened
