@@ -151,7 +151,8 @@ class TestWallSongsAccount(unittest.TestCase):
     def test_peer_links(self):
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
         pairs = sorted(sorted(p) for p in dev1["links"] if ACCT in p)
-        self.assertEqual(pairs, [["airuleset", ACCT], ["dasio", ACCT], ["wall-bridge", ACCT]])
+        self.assertEqual(pairs, [["airuleset", ACCT], ["dasio", ACCT], ["fohmixer", ACCT],
+                                 ["wall-bridge", ACCT]])
         self.assertEqual(dev1["topics"]["airuleset|wall-songs"], INFRA_TOPIC)
         self.assertIn("wall-songs", dev1["topics"]["wall-bridge|wall-songs"])
         self.assertEqual(cpc.validate_links(_json("peer-links.json"),
