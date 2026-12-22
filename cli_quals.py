@@ -1470,7 +1470,7 @@ def _ages_from_comments(comments, self_login):
     own_target_event = None                          # #944: event text of the winning target
     own_target_ts = 0                                # comment ts of the winning target
     waiting_on = None                                # #1298: newest valid Waiting-on:
-    wait_events, target_dates = [], []               # #1522: how long, how often re-dated
+    since, target_dates = None, []                   # #1522: first wait line, re-dated how often
     for c in comments:
         if not isinstance(c, dict):
             continue
@@ -1483,20 +1483,18 @@ def _ages_from_comments(comments, self_login):
         login = author.get("login") if isinstance(author, dict) else None
         # #1298: the newest comment of ANY author with a valid third-party
         # `Waiting-on:` line (the W-membership evidence, gates.opswait).
-        if (waiting_on is None or ts > waiting_on) and \
-                opswait.has_valid_waiting_on(c.get("body")):
-            waiting_on = ts
-        if words := opswait.waiting_parties(c.get("body")):
-            wait_events.append((ts, words))
+        if opswait.has_valid_waiting_on(c.get("body")):
+            waiting_on = ts if waiting_on is None else max(waiting_on, ts)
+            since = ts if since is None else min(since, ts)
         if self_login and _is_own_login(login, self_login):
             body = c.get("body")
             if own_ts is None or ts > own_ts:
                 own_ts = ts
             if own_oldest is None or ts < own_oldest:
                 own_oldest = ts
-            if _comment_has_citation(body):
-                wait_events.append((ts, None))
-                own_cited = ts if own_cited is None else max(own_cited, ts)
+            if _comment_has_citation(body) and (
+                    own_cited is None or ts > own_cited):
+                own_cited = ts
             # #818: the newest own comment carrying the line-anchored
             # `Acceptance-reminder:` marker is the tacit-window opener.
             if _comment_is_final_reminder(body) and (
@@ -1513,7 +1511,6 @@ def _ages_from_comments(comments, self_login):
                     own_target = tgt_date
                     own_target_event = tgt_event
                     own_target_ts = ts
-    since = opswait.wait_since(wait_events)
     return {"own": own_ts, "any": any_ts, "wait_since": since,
             "wait_targets": len({d for t, d in target_dates if since is not None and t >= since}),
             "own_cited": own_cited, "own_oldest": own_oldest,

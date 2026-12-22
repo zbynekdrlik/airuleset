@@ -34,22 +34,16 @@ def _reason(*comments):
 class WaitAge(unittest.TestCase):
     def test_a_renewed_comment_does_not_extend_the_wait(self):
         reason = _reason(*[_wait(d) for d in range(10, -1, -1)])
-        self.assertIn("waits 10 days", reason)
+        self.assertIn("waited 10 days", reason)
         self.assertIn("another way", reason)
-
-    def test_other_words_for_the_same_party_do_not_either(self):
-        parties = ("Marcel", "Marcel (client)", "client Marcel", "Marcel")
-        self.assertTrue(_reason(*[_wait(9 - 3 * i, p, "event %d" % i) for i, p in enumerate(parties)]))
 
     def test_a_week_is_allowed(self):
         self.assertEqual(_reason(*[_wait(d) for d in range(6, -1, -2)]), "")
 
-    def test_another_party_is_a_new_wait(self):
-        self.assertEqual(_reason(_wait(9), _wait(7), _wait(5, "Yamaha support"), _wait(2, "Yamaha support")), "")
-
-    def test_a_ticket_that_came_back_starts_again(self):
-        # a gap longer than the freshness window: it counted in I between
-        self.assertEqual(_reason(_wait(30), _wait(28), _wait(4), _wait(1)), "")
+    def test_neither_another_party_nor_a_quiet_week_starts_it_again(self):
+        # 32 of 36 old tickets did one of the two on 22.12.2026 and nothing moved
+        self.assertTrue(_reason(_wait(9), _wait(7), _wait(5, "Yamaha support"), _wait(2, "Yamaha support")))
+        self.assertTrue(_reason(_wait(30), _wait(28), _wait(4), _wait(1)))
 
     def test_a_dated_event_holds_until_its_date(self):
         old = [_wait(d) for d in range(12, -1, -2)]
@@ -60,7 +54,7 @@ class WaitAge(unittest.TestCase):
         old = [_wait(d) for d in range(12, -1, -2)]
         moved = [_comment(d, "Ops-wait-target: release by 2026-12-%d" % day)
                  for d, day in ((12, 14), (8, 18), (4, 28))]
-        self.assertIn("waits 12 days", _reason(*old, *moved))
+        self.assertIn("waited 12 days", _reason(*old, *moved))
         self.assertEqual(_reason(*old, *moved[1:]), "")          # moved once
 
     def test_unread_comments_accuse_nobody(self):

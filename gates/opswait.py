@@ -34,8 +34,8 @@ Two halves share the parse:
 - READ TIME (`unbacked_reason`): a plain ops-wait row whose newest valid line
   is missing, or older than `STALE_S` (3 days, #1404) with no newer cited own
   push, or whose own `Ops-wait-target: <event> by <date>` date has passed, or
-  that has waited on the same party for more than 7 days without such a date
-  still ahead (`wait_since`, #1522: a new comment does not restart the count),
+  whose first valid line is older than 7 days without such a date still ahead
+  (`wait_since`, #1522: neither a new comment nor a quiet week restarts it),
   counts in I, not W (`cli_ticket_state.classify`, fact `wait_unbacked`, read
   by `cli_ticket_facts` from the W comment prefetch).
 
@@ -61,7 +61,6 @@ BYPASS_MARKER = "airuleset:opswait-ok"
 FRESH_S = 30 * 60               # a ticket comment counts this long at label time
 STALE_S = 3 * 24 * 3600         # read time: an older line needs a newer cited push (#1404)
 MAX_WAIT_S = 7 * 24 * 3600      # a wait without a dated event ends here, however fresh its comment (#1522)
-LINK_S = STALE_S + 24 * 3600    # comments further apart than this are two waits, not one
 MAX_TARGETS = 2                 # a date may move once; the third date holds nothing
 
 # The line: start of a line (indent, a `- ` bullet and `**` bold allowed, never
@@ -169,35 +168,6 @@ def has_valid_waiting_on(text):
     return any(not problem for _rest, problem in waiting_on_lines(text))
 
 
-def waiting_parties(text):
-    """The words naming the third parties of the valid `Waiting-on:` lines."""
-    words = set()
-    for rest, problem in waiting_on_lines(text):
-        if not problem:
-            words.update(t for t in _norm_tokens(_SEP_RE.split(rest, maxsplit=1)[0])
-                         if t not in _FILLER_WORDS)
-    return words
-
-
-def wait_since(events):
-    """When the current wait began, from `[(ts, party words | None)]`: valid
-    `Waiting-on:` comments and (None) own cited pushes. Walks back from the
-    newest line while the party shares a word and no gap is longer than
-    `LINK_S`; a longer gap means the ticket counted in I between (#1522)."""
-    since = party = last = None
-    for ts, words in sorted(events, key=lambda e: e[0], reverse=True):
-        if party is None:
-            if words:
-                since, party, last = ts, set(words), ts
-            continue
-        if last - ts > LINK_S or (words is not None and not (party & set(words))):
-            break
-        last = ts
-        if words:
-            since, party = ts, party | set(words)
-    return since
-
-
 def _ts(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
@@ -252,7 +222,7 @@ def _too_long(ages, now):
         and not _target_passed(target, now)
     if ahead and (ages.get("wait_targets") or 1) <= MAX_TARGETS:
         return ""
-    return ("it waits %d days on the same party%s and a new comment does not extend that: "
+    return ("it first waited %d days ago%s and a new comment does not extend that: "
             "take another way (another contact, a workaround, a question to the owner, "
             "closing), or name the dated event with `Ops-wait-target: <event> by <date>`"
             % ((now - since) // 86400, " with its date moved again and again" if ahead else ""))
@@ -503,7 +473,7 @@ def block_message(blocks):
         "Waiting on the OWNER is U: `--add-label needs-owner-action` (his manual "
         "step) or `needs-answer` (his answer). Work you can do yourself stays in "
         "I: no parking label. The line is re-read later: none or >3 d old, "
-        "a passed `Ops-wait-target:` date, or 7 days on the same party "
+        "a passed `Ops-wait-target:` date, or 7 days since the first line "
         "without such a date ahead, counts in I.",
         "Bypass (rare, logged): `# %s <reason>`." % BYPASS_MARKER,
     ]
