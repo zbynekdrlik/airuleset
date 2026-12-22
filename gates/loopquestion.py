@@ -1,9 +1,10 @@
 """gates.loopquestion -- `❓ NEEDS YOU` inside an ARMED loop with work left
 (#1329).
 
-`❓ NEEDS YOU` means "I stopped, nothing else is workable", and the /goal
-evaluator ends the loop on it (stop condition A). On david3 (15.11.2026) a
-stream ended on it with 28 dispatchable tickets and the evaluator accepted.
+`❓ NEEDS YOU` means "I stopped, nothing else is workable". On david3
+(15.11.2026) a stream ended on it with 28 dispatchable tickets and the
+evaluator accepted. Since #1522 no autopilot goal ends on a question, but the
+turn would still leave the work lying.
 This gate blocks that turn and forces ASK-AND-CONTINUE (`❓ ASKED` + `⏳
 WORKING`, the question carried by `needs-answer` + the footer U).
 
@@ -149,7 +150,7 @@ def decide(payload, capture=None, home=None, now=None):
         "Tvoj ťah končí na `❓ NEEDS YOU:` v zapnutej /goal slučke, ale footer "
         "hlási I %d (workable tickety okrem toho, na ktorý sa pýtaš). "
         "`❓ NEEDS YOU` znamená „nič iné sa nedá "
-        "robiť\" a ukončí slučku. Poradie priorít určuje PORADIE, nikdy ROZSAH: "
+        "robiť\". Poradie priorít určuje PORADIE, nikdy ROZSAH: "
         "keď je hlava poradia zablokovaná, začni ďalší workable ticket v tomto "
         "ťahu. Otázku polož ako ASK-AND-CONTINUE: `❓ ASKED: <otázka>` v tele "
         "(celý `**Otázka — projekt …:**` blok), `needs-answer` + komentár na "

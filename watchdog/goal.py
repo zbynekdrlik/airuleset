@@ -516,6 +516,7 @@ def goal_template_for(authority, cwd, role=None, path=None, logs=None):
 
 _GOAL_LINE_PREFIX = "/goal "
 _AUTOPILOT_GOAL_SIGNATURE = "STOP CONDITIONS — the loop is DONE "   # opens every release's line
+_QUESTION_HOLDS = "AN OPEN QUESTION IS NOT AN END"   # goal_registry `open-question`, since #1522
 
 
 def _goal_condition_norm(s):
@@ -2274,8 +2275,8 @@ def _goal_guard_decide(sid, payload, template_line, state, now, loc,
 
 
 _GOAL_GUARD_TEXT = (
-    "goal-guard: your armed /goal condition lacks the blocked-on-❓ (A) "
-    "clause — a delivered unanswered question will not hold the loop. "
+    "goal-guard: your armed /goal condition does not say what an unanswered "
+    "❓ question means — a delivered one will not hold the loop. "
     "If this is the autopilot loop, re-arm the canonical template via "
     "`python3 ~/devel/airuleset/airuleset.py goal-arm --self`. "
     "If the short goal is deliberate, say so."
@@ -2878,6 +2879,15 @@ def goal_question_repoke_watch(now, run=None, state=None, send_fn=None,
                 logs.append("qrepoke %s sid=%s -> %d/%d re-pokes, accumulating "
                             "(no action)" % (loc, sid, streak,
                                              GOAL_QUESTION_REPOKE_MIN))
+            continue
+
+        # #1522: a goal of today's text holds over an open question, so clearing it
+        # would end the loop the owner wants kept. Only an older goal is cleared; the
+        # whole job can go once none is armed any more.
+        mark = (state.get("goal_mark") or {}).get(sid)
+        if isinstance(mark, dict) and _QUESTION_HOLDS in (mark.get("payload") or ""):
+            logs.append("qrepoke %s sid=%s -> %d re-pokes, the goal holds over an open "
+                        "question (#1522), not cleared" % (loc, sid, streak))
             continue
 
         # (4) CONFIRMED stuck -- gate the keystroke (#731: + the client-input signal).
