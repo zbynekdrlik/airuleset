@@ -134,7 +134,7 @@ SERVICE_ACCOUNTS = {
         "github_app": True,
         "repo_secrets": ["DENYLIST"],   # CI secrets it may sync (#1199)
         # #1201: its repo's pins (rust-toolchain.toml, CI ruff, the e2e lockfile)
-        "tools": ["rust-toolchain:1.98.1", "rust-component:llvm-tools-preview",
+        "tools": ["rust-toolchain:1.98.1",
                   "rust-target:wasm32-unknown-unknown", "pipx:ruff==0.16.2",
                   "playwright:1.58.2/chromium", "playwright:1.58.2/webkit"],
         "project_dir": "devel/fohmixer",
@@ -348,7 +348,7 @@ SERVICE_ACCOUNTS = {
         "github_app": True, "repo_secrets": [], "rtprio": 10,   # its NDI test sender; next: #131, the card
         "devices": ["renderD128"], "system_packages": ["vulkan-validationlayers"],
         # #1440: CI's toolchain + its coverage gate (cargo llvm-cov nextest) run locally
-        "tools": ["rust-toolchain:1.99.1", "rust-component:llvm-tools-preview", "cargo:cargo-llvm-cov@0.9.3",
+        "tools": ["rust-toolchain:1.99.1", "cargo:cargo-llvm-cov@0.9.3",
                   "cargo:cargo-nextest@0.9.150"], "project_dir": "devel/vstack",
         "tmux_session": "vstack",
         "handover": "docs/HANDOVER.md",
@@ -522,7 +522,7 @@ SERVICE_ACCOUNTS = {
         "repo": "zbynekdrlik/iemmixer",
         "extra_repos": ["zbynekdrlik/iemmixer-ops"],   # private site data, its own repo
         "github_app": True, "repo_secrets": ["DENYLIST"],
-        "tools": ["rust-toolchain:1.98.1", "rust-component:llvm-tools-preview",
+        "tools": ["rust-toolchain:1.98.1",
                   "rust-target:wasm32-unknown-unknown", "playwright:1.58.2/chromium",
                   "pipx:netaudio"],
         "project_dir": "devel/iemmixer",
