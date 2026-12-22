@@ -139,11 +139,9 @@ class TestGoalTemplate(TestCase):
         self.assertIn("-label:ops-channel", self._goal_line())
 
     def test_an_open_question_holds_the_loop(self):
-        """#1522 (owner 22.12.2026): U above 0 is not an end, so nothing re-arms it either."""
-        g = self._goal_line()
-        import goal_registry
-        clause = next(c for c in goal_registry.CLAUSES if c.id == "open-question")
-        self.assertIn(clause.text, g)      # the watchdog and the gate know a goal by it
+        g = self._goal_line()       # #1522: the watchdog and the gate know a goal by this clause
+        clause = next(c for c in __import__("goal_registry").CLAUSES if c.id == "open-question")
+        self.assertIn(clause.text, g)
         self.assertIn("two real attempts", g)
 
     def test_goal_never_gates_beyond_declared_params(self):

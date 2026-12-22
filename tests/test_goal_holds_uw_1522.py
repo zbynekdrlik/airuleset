@@ -18,7 +18,9 @@ sys.path.insert(0, str(ROOT / "tests"))
 import goal_registry as gr  # noqa: E402
 from _goal_arm_helpers import _write_goal_marker  # noqa: E402
 from gates import loopquestion  # noqa: E402
+import test_goal_question_repoke as repoke  # noqa: E402
 from watchdog import goal as wgoal  # noqa: E402
+from watchdog.goal_mark_refresh import refresh_goal_mark  # noqa: E402
 
 WAITER = "`python3 ~/devel/airuleset/airuleset.py stream-wait`"
 LEFT = "`python3 ~/devel/airuleset/airuleset.py stream-wait --left`"
@@ -52,6 +54,31 @@ class EveryVariant(unittest.TestCase):
         self.assertEqual(gr.variant_check(), [])
 
 
+def _master_goal():
+    skill = (ROOT / "skills" / "autopilot-master" / "SKILL.md").read_text(encoding="utf-8")
+    return next(ln for ln in skill.splitlines() if ln.startswith("/goal "))
+
+
+class Watchdog(repoke._Base):
+    CWD = "/home/newlevel/devel/holds"
+
+    def test_a_goal_that_holds_over_a_question_is_never_cleared(self):
+        """Clearing it would end the autopilot the owner wants to hold until U is 0."""
+        for payload, cleared in ((gr.render("full"), False), (_master_goal(), False),
+                                 (gr.previous_goal_lines()["full/-"], True)):
+            proj, sid = self._dir(), "sess-holds"
+            tpath = _write_goal_marker(proj, self.CWD, sid, "Goal set: " + payload[6:])
+            with open(tpath, "a", encoding="utf-8") as f:
+                f.writelines(json.dumps(e) + "\n" for e in repoke._repoke_entries(9))
+            for seen in (False, True):      # an earlier job of the sweep may have read the goal already
+                state = {}
+                if seen:                    # the record as production writes it (review)
+                    refresh_goal_mark(state.setdefault("goal_mark", {}), sid, tpath, 0, "x")
+                tmux = self._armed_tmux(tpath)
+                logs = self._run_watch(proj, tmux, state)
+                self.assertEqual("/goal clear" in tmux.typed_texts(), cleared, (seen, logs))
+
+
 class QuestionGate(unittest.TestCase):
     """`❓ NEEDS YOU` as the last line of an armed autopilot: the goal is not met and nothing
     runs, so the evaluator would poke again at once, forever (review)."""
@@ -64,7 +91,7 @@ class QuestionGate(unittest.TestCase):
                                                "transcript_path": str(path)}), capture=capture, home=home)
 
     def test_a_goal_that_holds_never_ends_on_a_question(self):
-        for key, line in variants():
+        for key, line in variants() + [("master", _master_goal())]:
             block, reason = self._decide(line[6:])
             self.assertTrue(block, key)
             self.assertIn("stream-wait", reason)
@@ -78,7 +105,7 @@ class QuestionGate(unittest.TestCase):
     def test_the_marker_hook_does_not_send_an_armed_loop_there(self):
         text = (ROOT / "hooks" / "stop-check-working-liveness.sh").read_text(encoding="utf-8")
         reason = re.sub(r"\\\n", "", text[text.index('REASON="'):])
-        self.assertRegex(reason, r"armed /goal[^.]*stream-wait")
+        self.assertRegex(reason, r"armed /goal(?s:.{0,120})stream-wait")
 
     def test_no_text_says_a_waiting_ticket_does_not_hold_the_loop(self):
         for f in ("DEEP-1.md", "DEEP-2.md"):
@@ -136,7 +163,7 @@ class Recognition(unittest.TestCase):
                           "goal_lines_previous.json when you change a clause" % profile)
         # the role variants are in no skill file: render them with main's own registry
         with tempfile.TemporaryDirectory() as tmp:
-            subprocess.run("git -C '%s' archive %s goal_registry.py goal_box_rows.py cli_concurrency.py | tar x -C '%s'"
+            subprocess.run("git -C '%s' archive %s 'goal_*' cli_concurrency.py | tar x -C '%s'"
                            % (ROOT, ref, tmp), shell=True, check=True, timeout=30)
             code = ("import json, goal_registry as g; print(json.dumps([g.render_goal_line(a, r) "
                     "for a, r in g.variant_specs()]))")

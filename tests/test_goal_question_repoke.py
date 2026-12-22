@@ -23,7 +23,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import watchdog as wd
 from watchdog import goal, transcripts
-from watchdog.goal_mark_refresh import refresh_goal_mark
 
 from _goal_arm_helpers import (  # noqa: E402
     GOAL_ARMED_CAP,
@@ -74,11 +73,6 @@ def _repoke_entries(n, q=Q, human_at=None):
             entries.append(_machine())
         entries.append(_asst(q))
     return entries
-
-
-def _master_goal():
-    skill = Path(__file__).resolve().parent.parent / "skills" / "autopilot-master" / "SKILL.md"
-    return next(ln for ln in skill.read_text(encoding="utf-8").splitlines() if ln.startswith("/goal "))
 
 
 class _Base(unittest.TestCase):
@@ -170,26 +164,6 @@ class TestQuestionRepokeDisarm(_Base):
                       "5 byte-identical re-pokes on an armed pane must be disarmed")
         self.assertIn(sid, state["goal_disarmed_q"])
         self.assertTrue(any("DISARMED" in ln for ln in logs))
-
-    def test_a_goal_that_holds_over_a_question_is_never_cleared(self):
-        """#1522: since then an open question keeps the loop, so clearing it here
-        would end the autopilot the owner wants to hold until U is 0."""
-        import goal_registry
-        for payload, cleared in ((goal_registry.render("full"), False),
-                                 (_master_goal(), False),
-                                 (goal_registry.previous_goal_lines()["full/-"], True)):
-            proj, sid = self._dir(), "sess-holds"
-            _write_goal_marker(proj, self.CWD, sid, "Goal set: " + payload[6:])
-            tpath = Path(proj) / _encode(self.CWD) / (sid + ".jsonl")
-            with open(tpath, "a", encoding="utf-8") as f:
-                f.writelines(json.dumps(e) + "\n" for e in _repoke_entries(9))
-            for seen in (False, True):      # an earlier job of the sweep may have read the goal already
-                state = {}
-                if seen:                    # the record as production writes it (review)
-                    refresh_goal_mark(state.setdefault("goal_mark", {}), sid, tpath, 0, "x")
-                tmux = self._armed_tmux(tpath)
-                logs = self._run_watch(proj, tmux, state)
-                self.assertEqual("/goal clear" in tmux.typed_texts(), cleared, (seen, logs))
 
     def test_four_repokes_does_not_disarm(self):
         # THRESHOLD TEETH: one below GOAL_QUESTION_REPOKE_MIN must NOT type.

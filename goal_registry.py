@@ -125,7 +125,7 @@ CLAUSES = [
     Clause("produce-proof", ("full",),
         "TO PRODUCE THE PROOF: run both, paste each output, write the `🏁` line — no proof, no stop."),
     Clause("waiting", ("full",),
-        "WAITING: with only `U` and `W` left, keep exactly ONE background `" + _WAITER + "` live (relaunch it if gone) and end `⏳ WORKING`; it refuses (exit 3) while work is waiting or a `W` ticket is owed its daily push: do what it prints."),
+        "WAITING: with nothing workable left, keep exactly ONE background `" + _WAITER + "` live (relaunch it if gone) and end `⏳ WORKING`; it refuses (exit 3) while work is waiting or a `W` ticket is owed its daily push: do what it prints."),
     Clause("stream-note", ("full",),
         "A stream ticket in that set is NOT mine to implement — I ACTION it (review, merge, close, unblock) and never write its code (a bare sub-dev bounce is NOT in this set — `/process-subdev`'s loop holds it)."),
     Clause("stream-idle", ("branch-merge", "fork-no-merge"),
