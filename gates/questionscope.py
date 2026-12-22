@@ -53,6 +53,8 @@ import gates
 # mirroring stop-check-question-quality.sh's own ASKED_RX / NEEDS_YOU_RX.
 _MARKER_RE = re.compile(r"❓\s*\**\s*(ASKED|NEEDS\s+YOU)\s*\**\s*:", re.IGNORECASE)
 
+_HEAD_RE = re.compile(r"^\s*\**\s*Ot[áa]zka\b", re.IGNORECASE | re.MULTILINE)
+
 # A bare same-repo `#N` — NOT a cross-repo `owner/repo#N` (a preceding slug
 # char blocks the match, so `odoo-erp#6883` is excluded). 1-6 digits.
 _BARE_REF_RE = re.compile(r"(?<![A-Za-z0-9_./-])#(\d{1,6})\b")
@@ -118,13 +120,12 @@ def _bare_refs(msg):
 
 
 def _question(msg):
-    """The question itself: from its ``**Otázka`` head (only the ❓ line without one) to
-    the end of the ❓ line. A ticket in the report above or in the status line below is
-    not its subject (dev1, 30 days: 197 of 279 refusals named one only there)."""
+    """From the ``**Otázka`` head (only the ❓ line without one) to the end of the ❓ line:
+    on dev1 197 of 279 refusals in 30 days named a ticket only outside of it."""
     marker = list(_MARKER_RE.finditer(msg))[-1].start()
     end = msg.find("\n", marker)
-    head = msg.rfind("**Otázka", 0, marker)
-    return msg[head if head >= 0 else marker:end if end >= 0 else len(msg)]
+    heads = [m.start() for m in _HEAD_RE.finditer(msg, 0, marker)]
+    return msg[heads[-1] if heads else marker:end if end >= 0 else len(msg)]
 
 
 def _quoted_region(msg):
