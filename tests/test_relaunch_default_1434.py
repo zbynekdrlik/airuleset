@@ -99,6 +99,12 @@ class DefaultLauncher(unittest.TestCase):
         tmux_io.relaunch_pane("%3", run=_recorder(calls), launcher="x")
         self.assertNotIn("-c", calls[0])
 
+    def test_a_hash_in_the_cwd_is_literal(self):
+        # tmux expands formats in `-c` (`#W`, `#(cmd)` runs a command): `##` is a `#`
+        calls = []
+        tmux_io.relaunch_pane("%3", run=_recorder(calls), launcher="x", cwd="/srv/a#W#(id)")
+        self.assertEqual(calls[0][5:7], ["-c", "/srv/a##W##(id)"])
+
     def test_the_owner_stop_latch_still_refuses(self):
         calls = []
         with mock.patch("watchdog.owner_stop.pane_latch", return_value={"stop": 1}):
@@ -164,6 +170,17 @@ class RealTmuxRespawn(unittest.TestCase):
         self.assertTrue(self._until(lambda: os.path.exists(out) and os.path.getsize(out)))
         with open(out) as fh:
             self.assertEqual(os.path.realpath(fh.read().strip()), os.path.realpath(self.tmp))
+
+    def test_a_cwd_with_format_characters_is_reached(self):
+        where = os.path.join(self.tmp, "p#S#W")
+        os.makedirs(where)
+        out = os.path.join(self.tmp, "pwd.txt")
+        self.assertTrue(tmux_io.relaunch_pane(
+            self.pane, run=self._run, launcher="pwd > %s; sleep 600" % shlex.quote(out),
+            cwd=where))
+        self.assertTrue(self._until(lambda: os.path.exists(out) and os.path.getsize(out)))
+        with open(out) as fh:
+            self.assertEqual(os.path.realpath(fh.read().strip()), os.path.realpath(where))
 
     def test_the_job57_shell_reports_the_child_and_ends_in_a_login_shell(self):
         from watchdog import auto_shrink

@@ -316,9 +316,12 @@ class Job1CredentialFresh(unittest.TestCase):
         self.assertIn("respawn-pane", argv)
         self.assertIn("-k", argv)
         self.assertIn(self.PANE, argv)
-        # #1434 re-pin: `claude-continue` is installed nowhere; the relaunch
-        # starts the managed launcher in its default mode.
-        self.assertTrue(argv[-1].endswith("airuleset-claude-launch.sh default"), argv)
+        # #1434: `claude-continue` is installed nowhere; the relaunch resumes
+        # THIS session (`new --resume <sid>`) in its own cwd — `default` mode
+        # would `-c` the newest conversation of the pane's start directory.
+        self.assertTrue(argv[-1].endswith("airuleset-claude-launch.sh new --resume %s"
+                                          % self.SID), argv)
+        self.assertEqual(argv[argv.index("-c") + 1], self.CWD)
         # never a fresh `continue` keystroke once we relaunch
         self.assertIsNone(self._typed(keys),
                           "relaunch replaces the continue, never both: %r" % keys)

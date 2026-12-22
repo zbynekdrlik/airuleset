@@ -8,8 +8,11 @@ writes the outcome to `~/.claude/auto-shrink/<sid>.json` (0600), then execs
 the session always comes back on its own id. Real child processes and a real
 fake `claude` (the #1395 fixture), a temp HOME.
 """
+import contextlib
+import io
 import json
 import os
+import select
 import signal
 import stat
 import subprocess
@@ -236,6 +239,94 @@ class Main(base._Box):
             self.assertEqual(fh.read().split(), ["new", "--resume", base.SID])
         with open(rs.outcome_path(self.home, base.SID)) as fh:
             self.assertEqual(json.load(fh)["result"], "untouched")   # under 100 MiB
+
+
+class Review(base._Box):
+    """Review round 1: the outcome carries the size, nothing resumes over a live
+    holder, the pane's keys cannot interrupt the wait or the shrink, typed-ahead
+    keys never reach the resumed session."""
+
+    QUIET = (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP, signal.SIGTSTP)
+
+    def setUp(self):
+        super().setUp()
+        self.p = self.write(base._session(self.cwd))
+        self.execs = []
+
+    def main(self, shrink=None, exec_fn=None, transcript=None, wait=None):
+        argv = ["--sid", base.SID, "--pid", str(os.getpid()), "--proc-start", "1",
+                "--transcript", transcript or self.p]
+        env = {"FAKE_LOG": self.log, "FAKE_TRANSCRIPT": self.p, "FAKE_MODE": "gc"}
+        with contextlib.ExitStack() as st:
+            st.enter_context(mock.patch.dict(os.environ, env))
+            st.enter_context(mock.patch.object(rs, "claude_bin", return_value=self.bin))
+            st.enter_context(mock.patch.object(rs, "MIN_BYTES", 0))
+            if shrink:
+                st.enter_context(mock.patch.object(rs, "run_shrink", side_effect=shrink))
+            if wait:
+                st.enter_context(mock.patch.object(rs, "wait_old_exit", return_value=wait))
+            rc = rs.main(argv, home=self.home,
+                         exec_fn=exec_fn or (lambda f, a: self.execs.append((f, a))))
+        with open(rs.outcome_path(self.home, base.SID)) as fh:
+            return rc, json.load(fh)
+
+    def test_the_outcome_records_the_transcript_size(self):
+        size = os.path.getsize(self.p)
+        _rc, out = self.main()
+        self.assertEqual(out["size"], size)
+
+    def test_a_live_holder_blocks_the_resume(self):
+        holder = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lambda: (holder.poll() is None and holder.kill(), holder.wait()))
+        with open(os.path.join(self.home, ".claude", "sessions", "%d.json" % holder.pid),
+                  "w") as fh:
+            json.dump({"pid": holder.pid, "sessionId": base.SID}, fh)
+        rc, out = self.main(shrink=lambda *a, **k: {"result": "shrunk", "before": 2, "after": 1})
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.execs, [])
+        self.assertEqual(out["result"], "shrunk")
+        self.assertIn("running claude pid %d" % holder.pid, out["resume"])
+
+    def test_signals_are_ignored_until_the_exec(self):
+        before = {s: signal.getsignal(s) for s in self.QUIET}
+        during, at_exec = [], []
+
+        def shrink(*a, **k):
+            during.append({s: signal.getsignal(s) for s in self.QUIET})
+            return {"result": "shrunk", "before": 2, "after": 1}
+        self.main(shrink=shrink,
+                  exec_fn=lambda f, a: at_exec.append({s: signal.getsignal(s) for s in self.QUIET}))
+        self.assertEqual(during, [{s: signal.SIG_IGN for s in self.QUIET}])
+        self.assertEqual(at_exec, [before])
+        self.assertEqual({s: signal.getsignal(s) for s in self.QUIET}, before)
+
+    def test_an_old_process_still_alive_is_never_resumed(self):
+        rc, out = self.main(wait="pid 9 still alive 10 s after SIGKILL")
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.execs, [])
+        self.assertEqual(out["result"], "error")
+        self.assertIn("still alive", out["why"])
+
+    def test_a_transcript_of_another_session_is_never_resumed(self):
+        other = self.write(base._session(self.cwd), name="other")
+        rc, out = self.main(transcript=other)
+        self.assertNotEqual(rc, 0)
+        self.assertEqual(self.execs, [])
+        self.assertEqual(out["result"], "error")
+        self.assertIn("is not the transcript of", out["why"])
+
+    def test_typed_ahead_keys_are_flushed(self):
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        os.write(master, b"typed during the shrink\n")
+        self.assertEqual(select.select([slave], [], [], 2)[0], [slave])
+        with os.fdopen(os.dup(slave), "rb", buffering=0) as stream:
+            rs.flush_typeahead(stream)
+        self.assertEqual(select.select([slave], [], [], 0.2)[0], [])
+
+    def test_a_stream_without_a_tty_is_left_alone(self):
+        rs.flush_typeahead(io.StringIO())
 
 
 if __name__ == "__main__":

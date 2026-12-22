@@ -15,6 +15,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -84,6 +85,22 @@ class GoalRefusal(base._Box):
         p = self.write(base._session(self.cwd))
         self.assertIsNone(goal_scan.seed_goal_marker(p)[1])
         self.assertEqual(self.shrink(p)["action"], "shrunk")
+
+
+class GoalUnknown(base._Box):
+    """Review round 1: a goal record past the bounded seed scan is UNKNOWN, and
+    the manual tool refuses it like an active one (Job 57 skips it too)."""
+
+    def test_an_unknown_goal_state_is_refused(self):
+        p = self.write(base._session(self.cwd, pad=200))
+        with mock.patch.object(goal_scan, "GOAL_MARK_TAIL_BYTES", 256), \
+                mock.patch.object(goal_scan, "GOAL_MARK_SEED_CAP_BYTES", 512):
+            with self.assertRaises(ss.Refused) as cm:
+                self.shrink(p)
+            self.assertIn("unknown", str(cm.exception))
+            self.assertIn("--drop-goal", str(cm.exception))
+            self.assertEqual(self.backups(), [])
+            self.assertTrue(self.shrink(p, drop_goal=True)["action"] == "shrunk")
 
 
 class GoalRefusalCli(base._Box):

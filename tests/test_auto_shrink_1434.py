@@ -9,6 +9,8 @@ fails closed. Fixtures: a temp HOME, a REAL child process as the session's pid
 heartbeat in a temp status dir. The restart itself is the real `relaunch_pane`
 driven through the fake runner, so the respawn argv is what tmux would get.
 """
+import copy
+import datetime
 import json
 import os
 import re
@@ -34,10 +36,26 @@ MIB = 1024 * 1024
 SEP = "─" * 120
 FOOT = "  ⏵⏵ auto mode on (shift+tab to cycle)"
 FLOOR = 2048
+# the fleet launcher's real command line (read from a live `claude` on the controller)
+MANAGED = ["--dangerously-skip-permissions", "-c", "--model", "claude-opus-5-5[1m]",
+           "--allowedTools", "Grep,Glob", "--channels", "plugin:peer@airuleset"]
 
 
 def box(row="", above="● done\n\n"):
     return above + SEP + "\n❯\xa0" + row + "\n" + SEP + "\n" + FOOT + "\n"
+
+
+def _iso(ts):
+    return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+def _user(ts=None):
+    rec = {"type": "user", "message": {"role": "user", "content": "go"},
+           "uuid": str(uuid.uuid4())}
+    if ts is not None:
+        rec["timestamp"] = _iso(ts)
+    return json.dumps(rec, separators=(",", ":"))
 
 
 def _start(pid):
@@ -48,10 +66,12 @@ def _start(pid):
 class FakeTmux:
     """Answers the reads the job makes; records every call."""
 
-    def __init__(self, activity, in_mode="0", capture=None, clients=""):
+    def __init__(self, activity, in_mode="0", capture=None, clients="", pane_pid=None):
         self.activity, self.in_mode = activity, in_mode
         self.capture = box() if capture is None else capture
         self.clients, self.calls = clients, []
+        self.pane_pid = pane_pid or (lambda pane: "")
+        self.on_capture, self.respawn_error = None, False
 
     def __call__(self, argv, timeout=8):
         self.calls.append(list(argv))
@@ -60,8 +80,14 @@ class FakeTmux:
                 return "" if self.activity is None else "%d\n" % self.activity
             if argv[-1] == "#{pane_in_mode}":
                 return self.in_mode + "\n"
+            if argv[-1] == "#{pane_pid}":
+                return "%s\n" % self.pane_pid(argv[argv.index("-t") + 1])
         if argv[:2] == ["tmux", "capture-pane"]:
+            if self.on_capture:
+                self.on_capture()
             return self.capture
+        if argv[:2] == ["tmux", "respawn-pane"] and self.respawn_error:
+            raise OSError("no server running")
         if argv[:2] == ["tmux", "list-clients"]:
             return self.clients
         return ""
@@ -103,16 +129,21 @@ class _Job(unittest.TestCase):
         self.record()
         self.heartbeat()
         self.state = {}
-        self.tmux = FakeTmux(activity=int(self.now) - 7200)
+        self.tmux = FakeTmux(activity=int(self.now) - 7200,
+                             pane_pid=lambda pane: self.child.pid)
 
-    def spawn(self, env):
-        p = subprocess.Popen(["sleep", "600"], env=env)
+    def spawn(self, env, flags=MANAGED):
+        # a python child carrying the launcher's command line: its pid, start
+        # time, environ and cmdline are real; python ignores the flags
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"]
+                             + list(flags), env=env)
         self.addCleanup(lambda: (p.poll() is None and p.kill(), p.wait()))
         return p
 
     def transcript(self, lines, pad=FLOOR * 2, age=7200):
         p = os.path.join(self.proj, self.sid + ".jsonl")
-        body = "\n".join(lines) + "\n"
+        # the last prompt row predates the heartbeat's Stop (now - 3500)
+        body = "\n".join(list(lines) + [_user(self.now - 4000)]) + "\n"
         with open(p, "w") as fh:
             fh.write("\n" * max(0, pad - len(body)) + body)
         os.utime(p, (self.now - age, self.now - age))
@@ -507,6 +538,208 @@ class Outcome(_Job):
         self.state[job.STATE_KEY] = {"gone": {"ts": self.now - job.PRUNE_S - 1}}
         self.run_job()
         self.assertNotIn("gone", self.state[job.STATE_KEY])
+
+
+# --------------------------------------------------------------------------- #
+# review round 1 (#1434)
+# --------------------------------------------------------------------------- #
+class TurnSinceStop(_Job):
+    """A turn that ended without a Stop (an interrupt) leaves an old heartbeat:
+    a prompt row newer than the heartbeat means its fields say nothing."""
+
+    def test_a_prompt_after_the_last_stop(self):
+        self.append(_user(self.now - 3400))
+        self.assertEqual(self.decision(), "skip:no-bg-signal")
+
+    def test_a_newest_user_row_without_a_timestamp(self):
+        self.append(_user())
+        self.assertEqual(self.decision(), "skip:no-bg-signal")
+
+    def test_rows_before_the_stop_pass(self):
+        self.append(_user(self.now - 3600))
+        self.assertTrue(self.decision().startswith("restart"))
+
+
+class LastInstant(_Job):
+    """Right before `respawn-pane -k`: the record, the process, the transcript
+    and the pane's own process are read again."""
+
+    def test_a_turn_starting_during_the_sweep(self):
+        self.tmux.on_capture = lambda: self.record(status="busy")
+        self.assertEqual(self.decision(), "skip:changed")
+        self.assertEqual(self.tmux.respawns(), [])
+
+    def test_a_new_idle_flip_during_the_sweep(self):
+        self.tmux.on_capture = lambda: self.record(
+            statusUpdatedAt=int((self.now - 1900) * 1000))
+        self.assertEqual(self.decision(), "skip:changed")
+
+    def test_a_transcript_written_during_the_sweep(self):
+        self.tmux.on_capture = lambda: self.append('{"type":"system"}')
+        self.assertEqual(self.decision(), "skip:changed")
+
+    def test_the_process_exiting_during_the_sweep(self):
+        def die():
+            self.child.kill()
+            self.child.wait()
+        self.tmux.on_capture = die
+        self.assertEqual(self.decision(), "skip:changed")
+
+    def test_a_pane_hosting_another_process(self):
+        other = self.spawn({"PATH": os.environ.get("PATH", "/usr/bin:/bin")})
+        self.tmux.pane_pid = lambda pane: other.pid
+        self.assertEqual(self.decision(), "skip:pane-mismatch")
+        self.assertEqual(self.tmux.respawns(), [])
+
+    def test_an_unreadable_pane_pid(self):
+        self.tmux.pane_pid = lambda pane: ""
+        self.assertEqual(self.decision(), "skip:pane-mismatch")
+
+    def test_a_shell_hosting_the_session(self):
+        self.tmux.pane_pid = lambda pane: os.getpid()        # the child's parent
+        self.assertTrue(self.decision().startswith("restart"))
+
+
+class Launcher(_Job):
+    """Only the fleet launcher's command line comes back the same through
+    `new --resume`; anything else would change how the session runs."""
+
+    def relaunch(self, flags):
+        self.child = self.spawn({"PATH": os.environ.get("PATH", "/usr/bin:/bin")}, flags=flags)
+        for f in os.listdir(self.sessions):
+            os.unlink(os.path.join(self.sessions, f))
+        self.record()
+
+    def test_a_session_without_skip_permissions(self):
+        self.relaunch(["-c", "--model", "m"])
+        self.assertEqual(self.decision(), "skip:unmanaged-launcher")
+
+    def test_an_owner_flag(self):
+        self.relaunch(MANAGED + ["--add-dir", "/srv"])
+        self.assertEqual(self.decision(), "skip:unmanaged-launcher")
+
+    def test_a_resumed_session_is_managed(self):
+        self.relaunch(["--dangerously-skip-permissions", "--model=m", "--allowedTools",
+                       "Grep,Glob", "--resume", self.sid])
+        self.assertTrue(self.decision().startswith("restart"))
+
+    def test_an_unreadable_cmdline(self):
+        fake = os.path.join(self.root, "proc")
+        os.makedirs(os.path.join(fake, str(self.child.pid)))
+        for name in ("stat", "environ"):
+            with open("/proc/%d/%s" % (self.child.pid, name), "rb") as src, \
+                    open(os.path.join(fake, str(self.child.pid), name), "wb") as dst:
+                dst.write(src.read())
+        self.assertEqual(self.decision(proc_dir=fake), "skip:unmanaged-launcher")
+
+
+class OutcomeHold(_Job):
+    """A restart that did not shrink holds the session until its transcript
+    grew by RETRY_GROWTH or the outcome ages out (then the file is removed)."""
+
+    def write(self, raw=None, **kw):
+        d = os.path.join(self.home, ".claude", "auto-shrink")
+        os.makedirs(d, exist_ok=True)
+        out = {"sid": self.sid, "ts": self.now - 600, "size": os.path.getsize(self.tpath)}
+        out.update(kw)
+        self.state[job.STATE_KEY] = {self.sid: {"seen": out["ts"]}}   # already journalled
+        path = os.path.join(d, self.sid + ".json")
+        with open(path, "w") as fh:
+            fh.write(json.dumps(out) if raw is None else raw)
+        return path
+
+    def test_a_refusal_holds_the_session(self):
+        self.write(result="refused", why="pid 7 holds the file open")
+        self.assertEqual(self.decision(), "skip:held-refused")
+
+    def test_growth_lifts_the_hold(self):
+        self.write(result="restored", size=int(os.path.getsize(self.tpath) / job.RETRY_GROWTH) - 1)
+        self.assertTrue(self.decision().startswith("restart"))
+
+    def test_a_shrunk_outcome_does_not_hold(self):
+        self.write(result="shrunk", before=2, after=1)
+        self.assertTrue(self.decision().startswith("restart"))
+
+    def test_an_unreadable_outcome_holds(self):
+        self.write(raw="{")
+        self.assertEqual(self.decision(), "skip:held-unknown")
+
+    def test_an_aged_out_outcome_is_removed(self):
+        path = self.write(result="refused", ts=self.now - job.PRUNE_S - 1)
+        self.assertTrue(self.decision().startswith("restart"))
+        self.assertFalse(os.path.exists(path))
+
+    def test_a_dry_run_removes_nothing(self):
+        path = self.write(result="refused", ts=self.now - job.PRUNE_S - 1)
+        self.decision(dry_run=True)
+        self.assertTrue(os.path.exists(path))
+
+
+class Persist(_Job):
+    def test_the_latch_is_saved_before_the_respawn(self):
+        seen = []
+        self.decision(persist=lambda: seen.append(
+            (len(self.tmux.respawns()), self.state[job.STATE_KEY][self.sid]["ts"])))
+        self.assertEqual(seen, [(0, self.now)])
+
+    def test_a_failed_save_is_journalled(self):
+        def boom():
+            raise OSError("disk full")
+        d = self.decision(persist=boom)
+        self.assertTrue(d.startswith("restart"), d)
+        self.assertIn("latch not saved: disk full", d)
+
+
+class GateOrder(_Job):
+    def test_a_fresh_transcript_is_read_before_the_goal(self):
+        self.tpath = self.transcript(base._session(self.cwd) + [_goal(False)], age=60)
+        self.assertEqual(self.decision(), "skip:recent-input")
+
+    def test_a_far_behind_offset_falls_back_to_the_bounded_seed(self):
+        self.state["goal_mark"] = {self.sid: {"off": 0, "mark": {"state": "set"}, "tmtime": 0,
+                                              "pv": wgoal._GOAL_MARK_PARSER_VERSION}}
+        with mock.patch.object(goal_scan, "GOAL_MARK_TAIL_BYTES", 256), \
+                mock.patch.object(goal_scan, "GOAL_MARK_SEED_CAP_BYTES", 512):
+            self.assertEqual(self.decision(), "skip:goal-unknown")
+
+
+class Branches(_Job):
+    def test_a_second_session_on_a_restarted_pane(self):
+        other = self.spawn({"PATH": os.environ.get("PATH", "/usr/bin:/bin")})
+        sid2 = str(uuid.uuid4())
+        p2 = os.path.join(self.proj, sid2 + ".jsonl")
+        with open(self.tpath) as src, open(p2, "w") as dst:
+            dst.write(src.read())
+        os.utime(p2, (self.now - 7200, self.now - 7200))
+        rec = dict(json.load(open(os.path.join(self.sessions, "%d.json" % self.child.pid))),
+                   pid=other.pid, sessionId=sid2, procStart=_start(other.pid))
+        with open(os.path.join(self.sessions, "%d.json" % other.pid), "w") as fh:
+            json.dump(rec, fh)
+        hb = os.path.join(self.status, self.sid + ".json")
+        with open(hb) as src, open(os.path.join(self.status, sid2 + ".json"), "w") as dst:
+            dst.write(src.read().replace(self.sid, sid2))
+        os.utime(os.path.join(self.status, sid2 + ".json"), (self.now - 3500, self.now - 3500))
+        self.tmux.pane_pid = lambda pane: os.getpid()        # both children's parent
+        logs = self.run_job()
+        self.assertEqual(len(logs), 2, logs)
+        tails = sorted(ln.split(" -> ", 1)[1].split(" ")[0] for ln in logs)
+        self.assertEqual(tails, ["restart", "skip:pane-restarted"], logs)
+        self.assertEqual(len(self.tmux.respawns()), 1)
+
+    def test_an_error_skips_only_that_candidate(self):
+        with mock.patch.object(job, "_goal", side_effect=ValueError("x")):
+            self.assertEqual(self.decision(), "skip:error ValueError")
+
+    def test_a_failed_respawn_keeps_the_latch(self):
+        self.tmux.respawn_error = True
+        self.assertEqual(self.decision(), "restart FAILED")
+        self.assertEqual(self.state[job.STATE_KEY][self.sid]["ts"], self.now)
+
+    def test_a_dry_run_prunes_nothing(self):
+        self.state[job.STATE_KEY] = {"gone": {"ts": self.now - job.PRUNE_S - 1}}
+        before = copy.deepcopy(self.state)
+        self.run_job(dry_run=True)
+        self.assertEqual(self.state, before)
 
 
 if __name__ == "__main__":
