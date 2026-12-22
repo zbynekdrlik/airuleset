@@ -1,7 +1,8 @@
 """#1506 (dev1, 22.12.2026): 467 GB of Cargo targets, most of it copies of the same test programs, one per
 version bump. The cap pass keeps the newest KEEP_COPIES of each program and settings. It counts, because
 a window of days failed: after a weekend one ``cargo check`` made the whole last build "old" (review).
-Beyond the count a copy goes only when nothing read it for 36 hours. The owner: "nemaju odmazavat
+Beyond the count a copy goes once it is 36 hours old; while the account runs Cargo, only when nothing
+read it for 36 hours. The owner: "nemaju odmazavat
 pod rukami"."""
 import json
 import os
@@ -19,6 +20,7 @@ from watchdog import disk_guard_stale_build as sb
 from watchdog import disk_guard_target_cap as tc
 
 HOUR, DAY, BIG = 3600, 86400, 1 << 40
+_REAL_CARGO_RUNNING = getattr(tc, "cargo_running", None)
 BUILD, TEST = 11, 22                            # Cargo's `profile` hash differs per mode
 
 
@@ -49,6 +51,11 @@ class Copies(_Home):
         floor = mock.patch.object(tc, "COPIES_FROM_GB", 0)
         floor.start()
         self.addCleanup(floor.stop)
+        self.running = [True]                    # what each look for a running Cargo sees; the last repeats
+        look = mock.patch.object(tc, "cargo_running", create=True, side_effect=lambda: self.running.pop(0)
+                                 if len(self.running) > 1 else self.running[0])
+        look.start()
+        self.addCleanup(look.stop)
 
     def left(self, fps):
         return [i for i, fp in enumerate(fps) if fp.exists()]
@@ -95,6 +102,40 @@ class Copies(_Home):
         fps += [copy(self.p, 10 + i, (34 - i) * HOUR) for i in range(6)]
         self.run_target(BIG)
         self.assertEqual(self.left(fps), [0, 1, 4, 5, 6, 7, 8, 9])
+
+    def _read_an_hour_ago(self):
+        """obs, 22.12.2026: 3091 copies back to November, all read in one minute by a search over
+        the tree the evening before, so not one counted as old."""
+        return [copy(self.p, i, (20 - i) * DAY, read_s=HOUR) for i in range(8)]
+
+    def test_a_search_over_the_tree_keeps_nothing_while_no_cargo_runs(self):
+        fps = self._read_an_hour_ago() + [copy(self.p, 20 + i, (30 - i) * HOUR, read_s=HOUR) for i in range(5)]
+        self.running = [False]
+        row, _ = self.run_target(BIG)
+        self.assertEqual((self.left(fps), row["state"]), ([8, 9, 10, 11, 12], "reduced"))
+
+    def test_a_cargo_that_started_since_the_plan_keeps_them(self):
+        """`cargo test` frees the build lock before it runs the programs it built."""
+        fps = self._read_an_hour_ago()
+        self.running = [False, True]
+        _row, rec = self.run_target(BIG)
+        self.assertEqual((len(self.left(fps)), rec.get("kept")), (8, {}))   # tried again next pass
+
+    def test_a_running_cargo_is_seen_by_its_name_and_account(self):
+        tc.cargo_running.side_effect = None
+        proc = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        real = _REAL_CARGO_RUNNING
+        self.assertFalse(real(proc))
+        (proc / "self").mkdir()
+        for pid, comm in (("10", "bash"), ("11", "rustc")):
+            (proc / pid).mkdir()
+            (proc / pid / "comm").write_text(comm + "\n")
+        self.assertFalse(real(proc))
+        (proc / "12").mkdir()
+        (proc / "12" / "comm").write_text("cargo-nextest\n")
+        self.assertTrue(real(proc))
+        self.assertFalse(real(proc, uid=os.getuid() + 1))        # another account's build
+        self.assertTrue(real(proc / "missing"))                  # unreadable: assume it runs
 
     def test_a_rebuilt_copy_goes_once_it_was_left_alone_for_two_weeks(self):
         fps = [copy(self.p, i, (40 - 9 * i) * DAY) for i in range(2)] + \
