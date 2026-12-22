@@ -12,4 +12,4 @@ The owner and the notifier read the last line, so end every message with exactly
 - If other work does not depend on the answer, put a `❓ ASKED: <q>` line in the message, track the question on its ticket (`needs-answer` label and a comment), continue, and end `⏳ WORKING`.
 - The question is one self-contained Slovak block (`user-questions-slovak.md`), sent once. Woken again with no new user message, repeat only the bare `❓ NEEDS YOU:` line, byte-identical; an `❓ ASKED`, or anything in an armed `/goal`, never. After any other conversation, ask the whole block again.
 - For an away owner use the `❓` line, not `AskUserQuestion`, which continues by itself after about 60 s.
-- Never reproach the owner for an unanswered question or stop other work over it.
+- Never reproach the owner for an open question or stop other work over it.
