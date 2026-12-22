@@ -1,27 +1,19 @@
-"""#1506 (dev1, 22.12.2026): newer Cargo writes a unit to ``<profile>/build/<pkg>/<hash>/`` with its
-``fingerprint/`` inside and has no ``.fingerprint/``, so the #1318 rung freed nothing while 214 of 467 GB
-were old copies. The window counts from the profile's own last use: a resting project (the owner:
-"nemaju odmazavat pod rukami ziveho projektu") keeps its last working set."""
+"""#1506 (dev1, 22.12.2026): 467 GB of Cargo builds, most of it test programs left behind by version bumps.
+The size cap let every target grow to 40 GiB. It is 10 now, and "unused" counts from the project's last
+build, so a resting project keeps its last working set (the owner: "nemaju odmazavat pod rukami ziveho
+projektu"). A target under another name (devbridge ``ci-target/ci``, 31 GB) is seen too."""
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.test_disk_guard_cargo_sweep_1318 import DAY, IDLE, NEW, NOW, OLD, SIGNATURE, _age, _unit
+import cli_account_bootstrap
+from tests.test_disk_guard_cargo_sweep_1318 import DAY, IDLE, NEW, NOW, OLD, SIGNATURE, _unit
+from tests.test_target_cap_1318 import _new_unit
 from watchdog import disk_guard_cargo_sweep as cs
-
-
-def unit(profile, pkg, h, age_s, size=1000):
-    """One unit as the new layout has it (read on dev1): ``fingerprint/`` and ``out/`` side by side."""
-    d = profile / "build" / pkg / h
-    (d / "fingerprint").mkdir(parents=True)
-    (d / "fingerprint" / ("test-" + pkg)).write_text(h)
-    (d / "out").mkdir()
-    (d / "out" / ("%s-%s" % (pkg, h))).write_bytes(b"x" * size)
-    _age(d / "fingerprint", age_s)
-    _age(d / "out", age_s)
-    return d
+from watchdog import disk_guard_stale_build as sb
+from watchdog import disk_guard_target_cap as tc
 
 
 class Case(unittest.TestCase):
@@ -29,95 +21,64 @@ class Case(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = tmp.name
-        self.target = Path(self.home) / "devel" / "app" / "target"
-        self.profile = self.target / "debug"
-        (self.profile / "build").mkdir(parents=True)
-        (self.target / "CACHEDIR.TAG").write_text(SIGNATURE)
-        (self.target / ".rustc_info.json").write_text("{}")
-        for lock in (".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"):
-            (self.profile / lock).write_text("")
 
-    def rows(self, snapshot=IDLE):
-        return cs.discover_stale_units(home=self.home, now=NOW, snapshot=snapshot)
-
-    def sweep(self, snapshot=IDLE):
-        with mock.patch.object(cs, "_snapshot", return_value=snapshot):
-            return cs.sweep_profile(str(self.profile), NOW)
-
-
-class NewLayout(Case):
-    def test_an_old_copy_goes_whole_and_the_current_one_stays(self):
-        old, new = unit(self.profile, "app", OLD, 10 * DAY), unit(self.profile, "app", NEW, 3600)
-        (row,) = self.rows()
-        self.assertEqual((row["path"], row["reason"]), (str(self.profile), None))
-        self.assertGreaterEqual(row["bytes"], 1000)
-        self.assertLess(row["bytes"], 1100)
-        self.assertGreaterEqual(self.sweep(), 1000)
-        self.assertFalse(old.exists())
-        self.assertTrue((new / "out" / ("app-" + NEW)).is_file())
-        self.assertEqual(self.rows(), [])
-
-    def test_the_same_hash_in_two_packages_is_two_units(self):
-        old, fresh = unit(self.profile, "app", OLD, 10 * DAY), unit(self.profile, "serde", OLD, 3600)
-        self.sweep()
-        self.assertEqual((old.exists(), fresh.exists()), (False, True))
-
-    def test_a_unit_a_process_uses_stays(self):
-        old = unit(self.profile, "app", OLD, 10 * DAY)
-        unit(self.profile, "app", NEW, 3600)
-        running = os.path.realpath(old / "out" / ("app-" + OLD))
-        above = {str(p) for p in Path(running).parents}
-        self.sweep((frozenset([running]), frozenset(above)))
-        self.assertTrue(old.exists())
-
-    def test_a_delete_that_stops_halfway_leaves_no_fingerprint(self):
-        """Cargo takes a unit with its fingerprint for finished, whatever is left in out/."""
-        old = unit(self.profile, "app", OLD, 10 * DAY)
-        unit(self.profile, "app", NEW, 3600)
-        (old / "out").chmod(0o555)
-        self.addCleanup((old / "out").chmod, 0o755)
-        self.sweep()
-        self.assertFalse((old / "fingerprint").exists())
-
-    def test_a_dir_without_a_fingerprint_or_behind_a_symlink_is_not_a_unit(self):
-        unit(self.profile, "app", NEW, 3600)
-        bare = self.profile / "build" / "bare" / OLD
-        bare.mkdir(parents=True)
-        (bare / "x").write_text("x")
-        _age(bare, 30 * DAY)
-        outside = Path(self.home) / "elsewhere"
-        kept = unit(outside, "far", OLD, 30 * DAY)
-        (self.profile / "build" / "far").symlink_to(outside / "build" / "far")
-        self.sweep()
-        self.assertEqual((bare.exists(), kept.exists()), (True, True))
-
-    def test_the_old_layout_beside_the_new_one_goes_too(self):
-        _unit(self.profile, "serde", OLD, 30 * DAY)
-        new = unit(self.profile, "app", NEW, 3600)
-        self.sweep()
-        self.assertFalse((self.profile / ".fingerprint" / ("serde-" + OLD)).exists())
-        self.assertFalse((self.profile / "deps" / ("libserde-%s.rlib" % OLD)).exists())
-        self.assertTrue(new.exists())
+    def target(self, rel="devel/app/target", tag=True):
+        t = Path(self.home) / rel
+        (t / "debug" / "build").mkdir(parents=True)
+        if tag:
+            (t / "CACHEDIR.TAG").write_text(SIGNATURE)
+        (t / ".rustc_info.json").write_text("{}")
+        (t / "debug" / ".cargo-lock").write_text("")
+        return t
 
 
 class RestingProject(Case):
-    def test_it_keeps_the_set_of_its_last_build(self):
-        last, before = unit(self.profile, "app", NEW, 10 * DAY), unit(self.profile, "app", OLD, 13 * DAY)
-        self.sweep()
-        self.assertEqual((last.exists(), before.exists()), (True, False))
+    def chosen(self, t):
+        return sorted(u.key.split("/")[-1] for u in tc.plan(str(t), 1, NOW)[1])
 
-    def test_the_old_layout_keeps_it_as_well(self):
-        _unit(self.profile, "app", NEW, 10 * DAY)
-        _unit(self.profile, "app", OLD, 13 * DAY)
-        self.sweep()
-        self.assertTrue((self.profile / ".fingerprint" / ("app-" + NEW)).exists())
-        self.assertFalse((self.profile / ".fingerprint" / ("app-" + OLD)).exists())
+    def test_the_cap_keeps_every_unit_of_the_last_build(self):
+        t = self.target()
+        for h, age in ((OLD, 13 * DAY), ("1" * 16, 10 * DAY + 3600), (NEW, 10 * DAY)):
+            _new_unit(t / "debug", "app", h, age)
+        self.assertEqual(self.chosen(t), [OLD])
+
+    def test_a_project_in_work_loses_only_what_two_days_did_not_use(self):
+        t = self.target()
+        for h, age in ((OLD, 3 * DAY), ("1" * 16, DAY), (NEW, 60)):
+            _new_unit(t / "debug", "app", h, age)
+        self.assertEqual(self.chosen(t), [OLD])
 
     def test_a_time_in_the_future_does_not_widen_the_window(self):
-        unit(self.profile, "app", NEW, -30 * DAY)
-        kept = unit(self.profile, "app", OLD, DAY)
-        self.sweep()
-        self.assertTrue(kept.exists())
+        t = self.target()
+        _new_unit(t / "debug", "app", NEW, -30 * DAY)
+        _new_unit(t / "debug", "app", OLD, DAY)
+        self.assertEqual(self.chosen(t), [])
+
+    def test_the_rung_for_a_full_disk_keeps_it_as_well(self):
+        t = self.target()
+        _unit(t / "debug", "app", NEW, 10 * DAY)
+        _unit(t / "debug", "app", OLD, 13 * DAY)
+        with mock.patch.object(cs, "_snapshot", return_value=IDLE):
+            cs.sweep_profile(str(t / "debug"), NOW)
+        left = os.listdir(t / "debug" / ".fingerprint")
+        self.assertEqual(left, ["app-" + NEW])
+
+
+class Reach(Case):
+    def test_the_default_cap_is_ten_and_no_account_asks_for_more(self):
+        self.assertEqual(tc.cap_bytes("x", {}), 10 * tc.GIB)
+        self.assertEqual([a for a, s in cli_account_bootstrap.SERVICE_ACCOUNTS.items()
+                          if isinstance(s, dict) and "target_cap_gb" in s], [])
+
+    def test_a_target_under_another_name_is_found_by_cargos_own_marks(self):
+        t = self.target("ci-target/ci")
+        self.assertEqual(sb._cargo_targets(self.home), [str(t)])
+
+    def test_another_name_needs_the_tag_the_cache_and_a_profile_lock(self):
+        self.target("a/no-tag", tag=False)
+        (self.target("a/no-lock") / "debug" / ".cargo-lock").unlink()
+        (self.target("a/no-cache") / ".rustc_info.json").unlink()
+        self.assertEqual(sb._cargo_targets(self.home), [])
 
 
 if __name__ == "__main__":
