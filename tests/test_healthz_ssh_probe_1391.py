@@ -178,7 +178,7 @@ class TestReviewRound1(unittest.TestCase):
 
     def test_job_budget_covers_the_probes(self):
         import watchdog
-        worst = 2 * hp._FETCH_TIMEOUT_S + 2 * hp.SSH_DEADLINE_S
+        worst = max(hp._FETCH_TIMEOUT_S, 2 * hp.SSH_DEADLINE_S, hp.FILE_TIMEOUT_S)     # side by side
         self.assertGreaterEqual(watchdog._BUDGET_MIN_HEALTHZ_S, worst)
 
 

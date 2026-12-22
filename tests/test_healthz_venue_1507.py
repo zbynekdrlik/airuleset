@@ -94,7 +94,59 @@ class Unreadable(Base):
         self.assertEqual((self.sent, self.state), ([], {}))
 
 
+class OneOutageOneMessage(Base):
+    """Review of #1507: a box without power must not alarm again through what runs on it."""
+    BOX = {"name": "companion-pp", "ssh": "100.101.72.101:22", "down_samples": 4, "owner": "zbynek"}
+    ON_IT = dict(HTTP, name="presenter-pp", box="companion-pp")
+
+    def both(self, up):
+        self.now += STEP
+
+        def banner(host, port, timeout):
+            if not up:
+                raise TimeoutError()
+            return b"SSH-2.0"
+
+        def fetch(url, timeout):
+            raise OSError("no route")
+        hp.healthz_probe_job(self.now, self.state, [self.ON_IT, self.BOX], fetch=fetch,
+                             send_fn=self.send, ssh_probe=banner)
+
+    def test_a_dead_box_alarms_once(self):
+        for _ in range(3 * hp.UNREAD_SAMPLES):
+            self.both(up=False)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("companion-pp", self.sent[0])
+        self.both(up=True)                                  # the box is back, its service still silent
+        self.assertEqual(len(self.sent), 2)
+        for _ in range(hp.UNREAD_SAMPLES):
+            self.both(up=True)
+        self.assertIn("presenter-pp", self.sent[-1])
+        self.assertEqual(len(self.sent), 3)
+
+    def test_the_looks_run_side_by_side(self):
+        """The job may start late in a poll, so its time is the slowest look, not their sum."""
+        import threading
+        meet = threading.Barrier(3, timeout=5)
+
+        def banner(host, port, timeout):
+            meet.wait()
+            return b"SSH-2.0"
+        probes = [dict(self.BOX, name="b%d" % i) for i in range(3)]
+        logs = hp.healthz_probe_job(NOW, self.state, probes, fetch=None, send_fn=self.send, ssh_probe=banner)
+        self.assertEqual([line.split()[1] for line in logs], ["b0", "b1", "b2"])
+        self.assertTrue(all("-> ok" in line for line in logs), logs)
+
+
 class Declaration(unittest.TestCase):
+    def test_what_runs_on_a_watched_box_names_it(self):
+        probes = next(h for h in cli_fleet.REMOTE_HOSTS if h["name"] == "dev2")["health_probes"]
+        self.assertEqual({p["name"]: p["box"] for p in probes if "box" in p},
+                         {"presenter-snv": "companion-snv", "presenter-pp": "companion-pp",
+                          "rig-alarm-watch-dev1": "dev1"})
+        self.assertTrue(cli_fleet.validate_health_probes([dict(HTTP, box="nowhere")]))
+        self.assertTrue(all(p.get("down_samples", 2) > 1 for p in probes))
+
     def test_dev2_watches_the_venue_boxes_and_the_alarm_watch(self):
         probes = {p["name"]: p for p in cli_fleet.box_health_probes("newlevel", hostname="dev2")}
         self.assertIn("10.77.9.25:22", probes["companion-snv"]["ssh"])

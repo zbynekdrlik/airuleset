@@ -105,6 +105,13 @@ class QueuedAnswerPrunes(unittest.TestCase):
         entries = [self._enqueue(self.qts + 6), self._sent(self.qts + 9, source="queued")]
         self.assertTrue(any("pruned" in ln for ln in self._run(entries)))
 
+    def test_the_same_text_queued_earlier_does_not_date_a_typed_answer(self):
+        entries = [self._enqueue(self.qts - 900), self._sent(self.qts + 9)]
+        self.assertEqual(len(self._run(entries)), 1)
+
+    def test_an_interrupt_is_no_answer(self):
+        self.assertEqual(self._run([self._sent(self.qts + 7, text="[Request interrupted by user]")]), [])
+
     def test_a_queued_prompt_of_unknown_typing_time_never_counts(self):
         self.assertEqual(self._run([self._sent(self.qts + 45, source="queued")]), [])
 
