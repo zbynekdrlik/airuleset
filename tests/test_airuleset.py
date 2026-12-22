@@ -2137,11 +2137,11 @@ class TestQuestionQualityGate(TestCase):
         self.assertTrue(self._clean(r), r.stdout)
 
     def test_briefing_wall_of_text_blocked(self):
-        # live 2026-07-05 (camera-box): ~700 chars of thread/lock jargon as
+        # live 2026-07-05 (camera-box): a long intro of thread/lock jargon as
         # the intro — a wall, not "štruktúrované a ľahko čitateľné". Úvod =
         # 2–4 SHORT sentences (~400 chars max); details belong in the ticket.
         long_brief = ("**Otázka — projekt camera-box (ovládanie kamier + OBS):** "
-                      + "veľmi dlhé technické vysvetlenie o vláknach a zámkoch. " * 14)
+                      + "veľmi dlhé technické vysvetlenie o vláknach a zámkoch. " * 19)
         r, _ = self._run(long_brief.rstrip()
                          + "\n• Zavrieť #508 ako splnené (odporúčam) — nič netreba\n"
                            "• Odmerať tvoj scenár — povedz aký\n"

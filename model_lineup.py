@@ -55,9 +55,8 @@ FORMER_MAIN_MODEL = "claude-fable-5-1"
 
 # Per-PROJECT main model (#1246, owner 14.10.2026: "potrebujem aby pz-server
 # projekt na dev1 mohol mat prepnuty model na opus-4.6 a pracovat"). A project
-# listed here LAUNCHES on its own model, is restored to it (watchdog Job 54) and
-# may also run MANAGED_MODEL; every other model is still blocked by the #1203
-# gate. Keyed by the project dir NAME under `devel/`. The exact ids are outside
+# listed here LAUNCHES on its own model and may also run MANAGED_MODEL.
+# Keyed by the project dir NAME under `devel/`. The exact ids are outside
 # MODEL_TIERS on purpose: they are one project's main, never a fleet-wide
 # dispatch choice. An entry is added only by an owner-approved edit.
 PROJECT_MAIN_MODELS = {
@@ -66,13 +65,10 @@ PROJECT_MAIN_MODELS = {
 
 # Owner-SELECTABLE mains (#1314, owner 13.11.2026: "vies doplnit moznost ze si
 # viem aj fable 5.2 model pouzit"). Any project's session may run one of these
-# after the owner types `/model <id>`: the #1203 gate does not block it and
-# Job 54 does not switch it back; a session Claude Code itself moved there (a
-# fallback marker) is still blocked and restored (#1504). Never a launch or
-# restore target. Fable 5.2 is the one exact-id exception to the #1248 Fable ban.
+# after the owner types `/model <id>`; a session Claude Code itself moved there
+# (a fallback marker) is still blocked (#1504). Never a launch target. Fable 5.2 is the one exact-id exception to the #1248 Fable ban.
 # #1504 (owner 21.12.2026): Opus 5.5, the main until Opus 5.6, joins this set,
-# so a session still running 5.5 is not blocked mid-turn by the #1203 gate and
-# Job 54 does not type into it; it moves to 5.6 at its next start (the launcher
+# so a session still running 5.5 keeps its footer clean; it moves to 5.6 at its next start (the launcher
 # passes `--model MANAGED_MODEL`).
 PREVIOUS_MAIN_MODEL = MODEL_TIERS["opus55"]
 OWNER_SELECTABLE_MAIN_MODELS = ("claude-fable-5-2", PREVIOUS_MAIN_MODEL)

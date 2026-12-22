@@ -293,15 +293,14 @@ def verdict(state, managed, allowed=()):
     force, an owner-selectable main does not count (#1504): the owner did not
     pick it, Claude Code did.
 
-    A `/model <managed>` typed after the last assistant entry reads as
-    restored (None): the switch is done and the next reply will carry it."""
+    Any `/model` typed after the last assistant entry gives None: the owner
+    decided, and the next reply will carry it (#1527)."""
     if not isinstance(state, dict) or not managed:
         return None
     if not (short_name(managed) or norm_model_id(managed)):
         return None
     ok = (managed,) + tuple(m for m in (allowed or ()) if m)
-    cmd = state.get("model_cmd")
-    if cmd and any(same_model(cmd, m) for m in ok):
+    if state.get("model_cmd"):
         return None
     model = state.get("model") or ""
     if state.get("marker") is not None:

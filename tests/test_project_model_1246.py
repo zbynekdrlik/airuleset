@@ -1,5 +1,5 @@
 """#1246 — an owner-declared per-PROJECT main model (pz-server@dev1 runs Opus 4.6)
-must pass every #1203 model surface, and watchdog Job 54 must not crash.
+must pass every #1203 model surface.
 
 The live incident (14.10.2026, dev1): the owner typed `/model claude-opus-4-6`
 in the pz-server session and the #1203 PreToolUse gate blocked every tool call

@@ -50,15 +50,10 @@ def _signed_main(body):
     return any(m.group("role").lower() == "main" for m in _DESIGN_BY_RE.finditer(body))
 
 
-def _without_written_files(cmd):
-    """`cmd` without the heredoc bodies it only writes to files: a test or a note that
-    names `gh issue comment` posts nothing. A script that the same call runs stays in."""
-    files, _direct, skeleton = _capture_heredocs(cmd)
-    for path, body in files.items():
-        if body and not re.search(r"(?:\b(?:ba|z|da)?sh|\bsource|(?:^|\s)\.)\s+\S*%s\b"
-                                  % re.escape(os.path.basename(path)), skeleton):
-            cmd = cmd.replace(body, "", 1)
-    return cmd
+def _only_writes_files(cmd):
+    """The call does nothing but write heredocs to files, so it posts nothing, whatever they name."""
+    return all(re.match(r"(?:cat|tee|cd|mkdir)\b", seg.strip()) and "$(" not in seg and "`" not in seg
+               for seg in split_top_level(_capture_heredocs(cmd)[2]) if seg.strip())
 
 
 _BYPASS_RE = re.compile(r"airuleset:design-by-ok\s*(?P<reason>.*)", re.IGNORECASE)
@@ -86,15 +81,8 @@ def _is_lane_worker(cwd):
 
 
 def _spoofs(cmd, cwd):
-    """Whether the command, a heredoc or a readable body file carries the main's stamp."""
-    files, direct, skeleton = _capture_heredocs(cmd)
-    bodies = []
-    for b in list(files.values()) + list(direct.values()):
-        if _posts_comment(b):
-            skeleton += "\n" + b            # a script: judged like the command itself
-        else:
-            bodies.append(b)
-    if _DESIGN_BY_MAIN_RE.search(skeleton) or any(_signed_main(b) for b in bodies):
+    """Whether the command text or a readable body file carries the main's stamp."""
+    if _DESIGN_BY_MAIN_RE.search(cmd):
         return True
     for m in _BODY_FILE_RE.finditer(cmd):
         p = m.group("path")
@@ -113,7 +101,7 @@ def _spoofs(cmd, cwd):
 
 def evaluate(cmd, cwd):
     """('allow'|'block', reason). Pure of process exit for tests."""
-    if not cmd or not _posts_comment(_without_written_files(cmd)):
+    if not cmd or not _posts_comment(cmd) or _only_writes_files(cmd):
         return "allow", "not a comment post (gh issue comment / gh api …/comments)"
     if _BYPASS_RE.search(cmd):
         _log("BYPASS", cwd, _BYPASS_RE.search(cmd).group("reason").strip())
@@ -139,8 +127,8 @@ def _block_message(cmd=""):
         "BLOCKED: a lane author may not post `Design-by: main` -- the main session's\n"
         "  stamp comes from `python3 ~/devel/airuleset/airuleset.py design-record`.\n"
         "\n" + split +
-        "  Cite the main's design by its comment id, or quote the stamp inside a\n"
-        "  sentence; from a worktree design-record stamps `Design-by: worker`.\n"
+        "  Cite the main's design by its comment id, or name the stamp in a code\n"
+        "  span; from a worktree design-record stamps `Design-by: worker`.\n"
         "  Bypass (rare, logged): `# airuleset:design-by-ok <reason>` in the command.")
 
 

@@ -2,7 +2,7 @@
 
 Owner, 21.12.2026: "surne povol opus 5.6 a sonnet 5.6!" and "opus .5.6 nech je
 novy default". Opus 5.5 and Sonnet 5.5 stay allowed, so a main session that still
-runs 5.5 is not blocked mid-turn by the #1203 model gate, Job 54 does not type into
+runs 5.5 is not blocked mid-turn by the #1203 model gate, nothing types into
 it, and a design comment it stamped still passes the design-by gate.
 """
 import json
@@ -76,7 +76,7 @@ class Lineup(unittest.TestCase):
 
 
 class RunningSessionOnOpus55(unittest.TestCase):
-    """The #1203 gate and Job 54 leave a main session on the previous main alone."""
+    """The #1203 gate leaves a main session on the previous main alone."""
 
     def setUp(self):
         from gates import modelfallback
@@ -123,7 +123,7 @@ class FallbackOntoOpus55(unittest.TestCase):
     def test_work_after_a_fallback_onto_5_5_is_blocked(self):
         self.assertEqual(self._kind(self.fell), "block")
 
-    def test_job54_restores_it_as_a_proven_fallback(self):
+    def test_a_switch_to_it_by_claude_code_is_a_proven_fallback(self):
         v = self._verdict(self.fell)
         self.assertIsNotNone(v)
         self.assertEqual((v["kind"], v["managed"], v["proven"]), ("model", OPUS56 + "[1m]", True))

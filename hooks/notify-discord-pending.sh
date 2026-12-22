@@ -629,17 +629,17 @@ if printf '%s\n' "$MSG" | grep -qiE '❓.*(vlož|vloz|pastni|paste).*/goal'; the
     exit 0
 fi
 
-ASKED_LINE=$(printf '%s\n' "$MSG" | grep -iE '❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:' | tail -1 || true)
+# #1461: a marker named in a code span asks nothing (as in stop-check-question-quality.sh).
+ASKED_N=$({ sed -E 's/`[^`]*`//g' <<<"$MSG" | grep -inE '❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:' | tail -1 | cut -d: -f1; } || true)
 
-if [ -n "$ASKED_LINE" ]; then
+if [ -n "$ASKED_N" ]; then
     # ask-and-continue: ping the freshly-raised question NOW; the turn keeps
     # working (⏳). No pending left → idle hook won't re-send. The payload is the
     # question BLOCK ending at the ASKED line (its explanation paragraph rides
     # along when the marker is bare) — never the ⏳ continuation below it.
-    C=$(printf '%s' "$ASKED_LINE" | sed -E 's/.*❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:[[:space:]]*//I')
-    N=$(printf '%s\n' "$MSG" | grep -inE '❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:' | tail -1 | cut -d: -f1)
+    C=$(sed -n "${ASKED_N}p" <<<"$MSG" | sed -E 's/.*❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:[[:space:]]*//I')
     rm -f "$PENDING" "$PENDING_CWD" 2>/dev/null || true
-    send_q "$C" "$(extract_block "${N:-0}")"
+    send_q "$C" "$(extract_block "$ASKED_N")"
 elif printf '%s' "$LAST_LINE" | grep -qE '^[[:space:]]*[*_>~-]*[[:space:]]*❓'; then
     # ❓ NEEDS YOU on the last line, genuinely blocked on the user → fire the device
     # ping IMMEDIATELY (the question must reach the phone even over SSH, where the

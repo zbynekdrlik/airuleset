@@ -308,9 +308,10 @@ def _write_log(verdict, kind, reason, ticket, sid):
 _HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1\s*$")
 _ASSIGN_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*=')
 _GK_ACTION_RE = re.compile(r'(?m)^\s*GATEKEEPER-ACTION:')
-# #1461: a GitHub step reads nothing on PROD; a hook report goes to airuleset, not to gk.
+# #1461: a GitHub step and nothing else on the line reads nothing on PROD.
 _GITHUB_STEP_RE = re.compile(
-    r'GATEKEEPER-ACTION:\s*(?:close|reopen|merge|label|unlabel|zavri\w*|zmerguj\w*)\b', re.I)
+    r'\s*GATEKEEPER-ACTION:\s*(?:close|reopen|merge|zavri|zmerguj)(?:\s+(?:the\s+)?(?:PR|ticket|issue|tiket))?'
+    r'(?:\s+[\w./-]*#?\d+)?(?:,\s*(?:delivered|merged|done)(?:\s+in)?(?:\s+PR)?(?:\s+#?\d+)?)?\s*\.?\s*', re.I)
 _AIRULESET_REPO = "zbynekdrlik/airuleset"
 _READY_REVIEW_RE = re.compile(r'(?m)^\s*READY-FOR-REVIEW:')
 _STREAM_LABEL_RE = re.compile(r'^stream:[A-Za-z0-9_-]+$', re.I)
@@ -479,13 +480,10 @@ def _ticket_of(tk, body):
 # Classification.
 # --------------------------------------------------------------------------- #
 def _reads_nothing(tk, body):
-    """#1461: the request is a ticket for airuleset, or every action in it is a
-    GitHub step and nothing in it names a read or PROD."""
-    if _AIRULESET_REPO in (_flag_value(tk, ("--repo", "-R")) or ""):
-        return True
-    actions = len(_GK_ACTION_RE.findall(body or ""))
-    return bool(actions and actions == len(_GITHUB_STEP_RE.findall(body))
-                and not PROD_TOKEN_RE.search(body) and not PROD_READ_VERB_RE.search(body))
+    """#1461: a ticket for airuleset, or a body that asks for GitHub steps and nothing else."""
+    lines = [ln for ln in (body or "").splitlines() if ln.strip()]
+    return (_flag_value(tk, ("--repo", "-R")) == _AIRULESET_REPO
+            or bool(lines) and all(_GITHUB_STEP_RE.fullmatch(ln) for ln in lines))
 
 
 def _classify_prod_read(body):

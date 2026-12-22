@@ -133,8 +133,10 @@ RETRIES=$(cat "$RETRY_FILE" 2>/dev/null || echo 0)
 MAX_RETRIES=3
 
 LAST_LINE=$(printf '%s\n' "$MSG" | grep -vE '^[[:space:]]*$' | tail -1 || true)
-# #1461: at the start of its line; a report that names `❓ ASKED:` asks nothing.
-ASKED_RX='^[[:space:]]*(•|[*_>~0-9.)-])*[[:space:]]*\**❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:'
+ASKED_RX='❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:'
+# #1461: a report that names `❓ ASKED:` in a code span asks nothing. The notifier
+# (notify-discord-pending.sh) reads the marker from the same text, line for line.
+MARK_MSG=$(sed -E 's/`[^`]*`//g' <<<"$MSG")
 
 # Which line is the ❓ marker? Mirrors notify-discord-pending.sh precedence:
 # an ❓ ASKED body line first, else a ❓ starting the last non-blank line.
@@ -142,9 +144,9 @@ ASKED_RX='^[[:space:]]*(•|[*_>~0-9.)-])*[[:space:]]*\**❓[[:space:]]*\**[[:sp
 # hook's dedup key source) — used for the verbatim-repeat bypass below.
 N=""
 MARKER_RAW=""
-if grep -qiE "$ASKED_RX" <<<"$MSG"; then
-    N=$(printf '%s\n' "$MSG" | grep -inE "$ASKED_RX" | tail -1 | cut -d: -f1)
-    MARKER_RAW=$(printf '%s\n' "$MSG" | grep -iE "$ASKED_RX" | tail -1 \
+if grep -qiE "$ASKED_RX" <<<"$MARK_MSG"; then
+    N=$(printf '%s\n' "$MARK_MSG" | grep -inE "$ASKED_RX" | tail -1 | cut -d: -f1)
+    MARKER_RAW=$(sed -n "${N}p" <<<"$MSG" \
         | sed -E 's/.*❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:[[:space:]]*//I')
 elif grep -qE '^[[:space:]]*[*_>~-]*[[:space:]]*❓' <<<"$LAST_LINE"; then
     N=$(printf '%s\n' "$MSG" | grep -nvE '^[[:space:]]*$' | tail -1 | cut -d: -f1)
@@ -234,9 +236,21 @@ fi
 # this whole pipeline exists to kill (camera-box chat wall, 2026-07-05).
 # LASTQ holds the delivered question's dedup key (same derivation as the
 # pending hook's strip_md + codepoint cap).
+# The notifier runs beside this hook at the same Stop and may have stored this very
+# message already: only a question stored before the message was written is an old one.
+LASTQF="/tmp/claude-discord-lastq-${SID}"
+LASTQ_OLD=0
+if [ -f "$LASTQF" ]; then
+    LASTQ_OLD=1
+    _TP=$(echo "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null || echo "")
+    if [ -n "$_TP" ] && [ -f "$_TP" ]; then
+        _SAID=$({ tail -c 1000000 "$_TP" | grep '"type":"assistant"' | tail -n 1 | jq -r '.timestamp // empty'; } 2>/dev/null || true)
+        _SAID=$(date -d "${_SAID:-x}" +%s 2>/dev/null || echo "")
+        if [ -n "$_SAID" ] && [ "$(stat -c %Y "$LASTQF" 2>/dev/null || echo 0)" -ge "$_SAID" ]; then LASTQ_OLD=0; fi
+    fi
+fi
 if [ -n "$MARKER_RAW" ]; then
-    LASTQF="/tmp/claude-discord-lastq-${SID}"
-    if [ -f "$LASTQF" ]; then
+    if [ "$LASTQ_OLD" = 1 ]; then
         KEYLINE=$(printf '%s' "$MARKER_RAW" \
             | sed -E 's/\*\*//g' \
             | sed -E 's/^[[:space:]]*(NEEDS[[:space:]]+YOU|Question|DONE)[[:space:]]*:?[[:space:]]*//I' \
@@ -285,7 +299,7 @@ if [ -n "$MARKER_RAW" ]; then
             # a `[áa]`/`[—–-]` class splits the multibyte char into raw bytes and
             # silently stops matching (this file's line ~107 convention + the awk
             # at ~215 already use `(á|a)`/`(—|–|-)`); LC_ALL=C.UTF-8 forced.
-            if grep -qiE "$ASKED_RX" <<<"$MSG"; then IS_BARE_REPOKE=0; fi
+            if grep -qiE "$ASKED_RX" <<<"$MARK_MSG"; then IS_BARE_REPOKE=0; fi
             if LC_ALL=C.UTF-8 grep -qiE 'Ot(á|a)zka[[:space:]]*(—|–|-)[[:space:]]*projekt' <<<"$MSG"; then IS_BARE_REPOKE=0; fi
             # #740 review 🔵a — match the STATUS-MARKER KEYWORD (`⏳ WORKING`,
             # `✅ DONE` / `✅ Work Complete`), NOT a bare ✅/⏳ char: a bare
@@ -358,7 +372,7 @@ fi
 # exists (a delivered unanswered question) AND the turn is a full-block /
 # ❓ ASKED shape (not a bare re-poke — those pass at the byte-match above).
 LASTQ_REFS="/tmp/claude-lastq-refs-${SID}"
-if [ -n "$MARKER_RAW" ] && [ -f "$LASTQF" ]; then
+if [ -n "$MARKER_RAW" ] && [ "$LASTQ_OLD" = 1 ]; then
     # 🟡4: capture the full owner/repo#N token when present so odoo-erp#356
     # and bare #356 do NOT conflate to the same key.
     ASKED_REFS=$(printf '%s' "$MARKER_RAW" | { grep -oE '(([A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+)?#[0-9]{1,5}\b' || true; } | sort -u | tr '\n' ' ' | sed 's/ $//')
@@ -366,7 +380,7 @@ if [ -n "$MARKER_RAW" ] && [ -f "$LASTQF" ]; then
         STORED_REFS=$(cat "$LASTQ_REFS" 2>/dev/null || echo "")
         if [ -n "$STORED_REFS" ] && [ "$ASKED_REFS" = "$STORED_REFS" ]; then
             IS_FULL_OR_ASKED=0
-            if grep -qiE "$ASKED_RX" <<<"$MSG"; then IS_FULL_OR_ASKED=1; fi
+            if grep -qiE "$ASKED_RX" <<<"$MARK_MSG"; then IS_FULL_OR_ASKED=1; fi
             if LC_ALL=C.UTF-8 grep -qiE 'Ot(á|a)zka[[:space:]]*(—|–|-)[[:space:]]*projekt' <<<"$MSG"; then IS_FULL_OR_ASKED=1; fi
             if [ "$IS_FULL_OR_ASKED" = 1 ]; then
                 if [ "$RETRIES" -lt "$MAX_RETRIES" ]; then

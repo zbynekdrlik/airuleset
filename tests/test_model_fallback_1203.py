@@ -129,9 +129,9 @@ class TailState(unittest.TestCase):
         self.assertIsNone(st["model_cmd"])
         self.assertIsNotNone(mf.verdict(st, MANAGED))
 
-    def test_model_command_to_another_model_is_still_a_mismatch(self):
+    def test_model_command_to_another_model_is_a_choice(self):          # #1527
         p = _write(self, [_assistant("claude-opus-4-8"), _model_cmd("sonnet")])
-        self.assertIsNotNone(mf.verdict(mf.tail_state(p), MANAGED))
+        self.assertIsNone(mf.verdict(mf.tail_state(p), MANAGED))
 
     def test_read_is_bounded_to_the_tail(self):
         # a marker far before the tail window is not seen; the tail's own entry is

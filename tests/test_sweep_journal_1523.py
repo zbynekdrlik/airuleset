@@ -17,7 +17,7 @@ from watchdog import checkout_freshness, compact, sweep_journal  # noqa: E402
 class Journal(unittest.TestCase):
     def setUp(self):
         self.dir = self.enterContext(tempfile.TemporaryDirectory())
-        self.mark = Path(self.dir) / sweep_journal.MARK_NAME
+        self.mark = Path(self.dir) / (sweep_journal.MARK_NAME + ".999999999")      # a killed sweep's
         self.lines, self.now = [], 0
 
     def sweep(self, *steps, end=True, **kw):
@@ -42,31 +42,49 @@ class Journal(unittest.TestCase):
 
     def test_the_job_a_kill_hit_is_named_by_the_next_sweep(self):
         """systemd ends a sweep after two minutes; "Failed with result 'timeout'" names nobody (#1041)."""
-        self.sweep("job start: a at 0s", "job start: net_drift_alarm at 3s", end=False)
+        self.killed("job start: a at 0s", "job start: net_drift_alarm at 3s")
         self.assertEqual(self.lines, [])
         self.sweep("sweep: calm")
         self.assertEqual(self.lines, ["previous sweep ended inside job net_drift_alarm (started at 3s)", "sweep: calm"])
         self.lines.clear()
         self.assertEqual(self.sweep("sweep: calm"), ["sweep: calm"])
 
-    def test_a_second_sweep_leaves_the_mark_of_a_running_one(self):
+    def killed(self, *steps):
+        """A sweep in a process that is gone afterwards."""
+        self.sweep(*steps, end=False)
+        (Path(self.dir) / ("%s.%d" % (sweep_journal.MARK_NAME, os.getpid()))).rename(self.mark)
+
+    def test_a_sweep_killed_before_its_first_job_is_named_too(self):
+        self.killed()
+        self.assertIn("inside job before-the-jobs", self.sweep()[0])
+
+    def test_two_sweeps_at_once_keep_apart(self):
         """A manual `watchdog --once` next to a hung timer sweep took its mark, and the kill named nobody."""
-        self.mark.write_text("%d hung_job 3" % os.getppid())
-        self.assertEqual(self.sweep("job start: a at 0s"), ["job start: a at 0s"])
-        self.assertEqual(self.mark.read_text(), "%d hung_job 3" % os.getppid())
+        other = Path(self.dir) / ("%s.%d" % (sweep_journal.MARK_NAME, os.getppid()))
+        other.write_text("%s hung_job 3" % sweep_journal._started(os.getppid()))
+        self.assertEqual(self.sweep("job start: a at 0s"), [])
+        self.assertTrue(other.exists())
+
+    def test_a_reused_process_id_is_not_the_old_sweep(self):
+        other = Path(self.dir) / ("%s.%d" % (sweep_journal.MARK_NAME, os.getppid()))
+        other.write_text("1 hung_job 3")
+        self.assertEqual(self.sweep(), ["previous sweep ended inside job hung_job (started at 3s)"])
+        self.assertFalse(other.exists())
 
     def test_a_dry_run_leaves_every_mark(self):
-        self.mark.write_text("999999999 hung_job 3")
+        self.mark.write_text("1 hung_job 3")
         self.assertEqual(self.sweep("job start: a at 0s", dry_run=True), ["job start: a at 0s"])
         self.assertTrue(self.mark.exists())
 
     def test_a_broken_mark_never_stops_the_watchdog(self):
-        for text in ("", "x y z", "9" * 40 + " a 1", "1 2"):
-            self.mark.write_text(text)
+        for text in (b"", b"x", b"1 2", b"\xff \xff \xff", b"1 2 3 4"):
+            self.mark.write_bytes(text)
             self.lines.clear()
             self.assertEqual(self.sweep("sweep: calm")[-1], "sweep: calm", text)
             self.assertFalse(self.mark.exists(), text)
         self.mark.mkdir()
+        self.assertEqual(self.sweep("sweep: calm")[-1], "sweep: calm")
+        (Path(self.dir) / ("%s.%d" % (sweep_journal.MARK_NAME, os.getpid()))).mkdir()       # cannot be written
         self.assertIn("job start: a at 0s", self.sweep("job start: a at 0s"))
 
     def test_without_a_runtime_directory_the_lines_stay_in_the_journal(self):
