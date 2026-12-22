@@ -106,18 +106,23 @@ class TestInstallStep(unittest.TestCase):
 
     def test_a_link_to_another_checkout_is_corrected(self):
         self.link.parent.mkdir()
-        self.link.symlink_to(self.claude / "gone")
+        self.link.symlink_to(self.claude / "old" / "airuleset" / "mods" / "agent-model")
         self.assertTrue(self.install()[0])
         self.assertEqual(self.link.resolve(), MOD)
 
-    def test_a_folder_of_the_user_is_kept_and_the_setting_still_goes(self):
-        self.link.mkdir(parents=True)
-        self.settings.write_text(json.dumps({"subagentStatusLine": OURS}))
-        ok, _, err = self.install()
-        self.assertFalse(ok)
-        self.assertIn("is not our link", err)
-        self.assertTrue(self.link.is_dir() and not self.link.is_symlink())
-        self.assertEqual(json.loads(self.settings.read_text()), {})
+    def test_a_folder_or_link_of_the_user_stays_and_the_setting_still_goes(self):
+        own = self.claude.parent / "mine"
+        own.mkdir()
+        for make in (lambda: self.link.mkdir(parents=True), lambda: self.link.symlink_to(own)):
+            make()
+            before = self.link.is_symlink(), self.link.resolve()
+            self.settings.write_text(json.dumps({"subagentStatusLine": OURS}))
+            ok, out, _ = self.install()
+            self.assertTrue(ok, "a user's own skill never makes the deploy red")
+            self.assertIn("not ours", out)
+            self.assertEqual((self.link.is_symlink(), self.link.resolve()), before)
+            self.assertEqual(json.loads(self.settings.read_text()), {})
+            self.link.unlink() if self.link.is_symlink() else self.link.rmdir()
 
     def test_unreadable_settings_fail_the_step_and_are_kept(self):
         self.settings.write_text("{ not json")
