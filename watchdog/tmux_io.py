@@ -362,12 +362,12 @@ def keys(pane_id, *keystrokes, kind, nudge=None, user_authored=False, run=None,
     return True
 
 
-def managed_launcher(mode="default"):
-    """#1434: the managed launcher command `cli_claude_scripts` installs, shell-
-    quoted and resolved at call time (a test HOME works)."""
+def managed_launcher(*args):
+    """#1434: the launcher `cli_claude_scripts` installs as a shell command,
+    resolved at call time (a test HOME works); no `args` = its default mode."""
     import shlex
     script = os.path.join(os.path.expanduser("~"), ".claude", "airuleset-claude-launch.sh")
-    return "%s %s" % (shlex.quote(script), mode)
+    return " ".join(shlex.quote(a) for a in (script,) + (args or ("default",)))
 
 
 def relaunch_pane(pane_id, run=None, launcher=None, cwd=None):
@@ -384,7 +384,7 @@ def relaunch_pane(pane_id, run=None, launcher=None, cwd=None):
     run = run or watchdog._default_run
     if not pane_id or owner_stop.pane_latch(pane_id):   # #1257
         return False
-    where = ["-c", str(cwd)] if cwd else []
+    where = ["-c", str(cwd).replace("#", "##")] if cwd else []   # tmux expands `#…` in -c
     try:
         run(["tmux", "respawn-pane", "-k", "-t", str(pane_id)] + where
             + [launcher or managed_launcher()])

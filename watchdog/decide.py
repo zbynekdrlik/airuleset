@@ -1026,5 +1026,6 @@ def save_state(state_path, state):
         with open(tmp, "w") as f:
             json.dump(state, f)
         os.replace(tmp, state_path)
+        return True
     except OSError:
-        pass
+        return False

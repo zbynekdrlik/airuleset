@@ -588,7 +588,7 @@ def _handle_authdead_episode(state, key, cred_mtime_fn, now, idle, project, pid,
         from watchdog import resurrect as _resurrect
         human = _goal_mod._recovery_recent_human(key, cwd, tpath, now, pid=pid,
                                                  run=run)
-        cmd = managed_launcher()   # #1434: the installed launcher
+        cmd = managed_launcher("new", "--resume", key)   # #1434: this session, not the newest
         if human:
             logs.append("auth: would relaunch %s -> skip:recent-human HARD veto — "
                         "never keystroke a human-active pane [%s]"
@@ -610,7 +610,7 @@ def _handle_authdead_episode(state, key, cred_mtime_fn, now, idle, project, pid,
         elif dry_run:
             logs.append("auth: would relaunch %s (%s) -- dry-run [%s]"
                         % (pid, cmd, project or key))
-        elif relaunch_pane(pid, run, launcher=cmd):
+        elif relaunch_pane(pid, run, launcher=cmd, cwd=cwd):
             ad["relaunched"] = True
             ad["relaunched_ts"] = int(now)
             # a `resume`-class RECOVERY action (respawn-pane is a tmux management
@@ -5706,7 +5706,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
          "model-restore error", min_budget=model_restore.MIN_BUDGET_S)
     _add("triage_notice", lambda: triage_notice_enabled and not box_paused, lambda: triage_notice.run_job(now, state, panes, run=run, sleep_fn=sleep_fn, projects_dir=projects_dir, dry_run=dry_run, handled=compact_handled_this_sweep, budget_left=remaining_budget_s), "triage-notice error", min_budget=triage_notice.MIN_BUDGET_S)   # Job 55 (#1404)
     _add("close_released", lambda: close_released_enabled and not box_paused, lambda: close_released_job.run_job(now, state, dry_run=dry_run), "close-released error")   # Job 56 (#1435)
-    _add("auto_shrink", lambda: auto_shrink_enabled and not box_paused, lambda: auto_shrink.run_job(now, state, panes, run=run, projects_dir=projects_dir, dry_run=dry_run), "auto-shrink error")   # Job 57 (#1434)
+    _add("auto_shrink", lambda: auto_shrink_enabled and not box_paused, lambda: auto_shrink.run_job(now, state, panes, run=run, projects_dir=projects_dir, dry_run=dry_run, persist=lambda: save_state(state_path, state)), "auto-shrink error", min_budget=auto_shrink.MIN_BUDGET_S)   # Job 57 (#1434)
 
     # --- EXECUTE THE STANDALONE REGISTRY (#433 step 16) — literal order. ONE
     # try/except = the SAME per-job isolation boundary; `err` logs a raise with
