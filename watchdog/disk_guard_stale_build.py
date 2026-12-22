@@ -12,6 +12,8 @@ A project that builds daily never ages out (dev1, 4.11.: 590 GB), so at critical
 a second rung takes only the ``incremental/`` dirs of an idle target: they are
 regenerable and cost one slower rebuild, while ``deps/`` stays. One pass takes the
 largest deletable target, because the ladder rechecks the disk only between rungs.
+A review builds into its session's scratchpad under any name and leaves the output
+there while the session runs on (#1506), so there two idle days are enough.
 Stdlib only at module level; shared helpers are deferred imports.
 """
 import contextlib
@@ -28,6 +30,8 @@ SWEEP_CLS = "stale-target-artifacts"      # #1318, watchdog/disk_guard_cargo_swe
 HOME_TMP_CLS = "home-tmp"                   # #1436/#1451, watchdog/disk_guard_home_tmp.py
 GUARDED_CLASSES = frozenset({CLS, INCREMENTAL_CLS, "tmp-test", SWEEP_CLS, HOME_TMP_CLS})
 MIN_AGE_DAYS = 14
+SCRATCH_MIN_AGE_DAYS = 2           # #1506: Cargo output in a Claude session's scratchpad
+SCRATCH_MAX_DEPTH = 8              # <root>/s/<session>/scratchpad/<review>/a/b/target
 INCREMENTAL_MIN_IDLE_S = 3600      # a session between two builds keeps its cache
 MAX_LANE_NESTING = 2               # #1470: <repo>/.claude/worktrees/<lane>, one lane in a lane
 MAX_DEPTH = 5                      # ~/copy/src-tauri/target, ~/devel/app/plugins/x/ffi/target
@@ -155,6 +159,36 @@ def _lane_targets(claude_dir, lanes=0):
     return [t for lane in sorted(roots) for t in _cargo_targets(lane, lanes + 1)]
 
 
+def _scratch_roots(roots):
+    if roots is not None:
+        return [str(r) for r in roots]
+    from watchdog.disk_guard_escalation import running_under_pytest
+    if running_under_pytest():         # a test names its roots, never the real /tmp
+        return []
+    from cli_volume_session import own_scratch_roots
+    return [str(r) for r in own_scratch_roots()]
+
+
+def _scratch_targets(roots):
+    """Cargo output under the own scratch roots, by Cargo's tag and rustc cache, not by name."""
+    found = []
+    for root in roots:
+        for dirpath, dirnames, files in os.walk(root):
+            if ".rustc_info.json" in files and _has_cargo_tag(dirpath):
+                found.append(dirpath)
+                dirnames[:] = []
+            elif dirpath.count(os.sep) - root.count(os.sep) >= SCRATCH_MAX_DEPTH:
+                dirnames[:] = []
+            else:
+                dirnames[:] = [d for d in dirnames if d not in _PRUNE and d != ".git"]
+    return found
+
+
+def _limit(path, now, roots):
+    scratch = any(path.startswith(os.path.join(r, "")) for r in roots)
+    return now - (SCRATCH_MIN_AGE_DAYS if scratch else MIN_AGE_DAYS) * 86400
+
+
 def _old_size(path, limit):
     """Total bytes of ``path``, or None at the first file newer than ``limit``
     or the first entry that cannot be read: an unseen file may be a fresh one."""
@@ -172,23 +206,23 @@ def _old_size(path, limit):
     return None if unreadable else total
 
 
-def still_stale(path, now):
+def still_stale(path, now, roots=None):
     """The act-time re-check: a build may have run since the plan."""
     from cli_target_purge import _target_in_live_use
-    limit = now - MIN_AGE_DAYS * 86400
+    limit = _limit(path, now, _scratch_roots(roots))
     return _old_size(path, limit) is not None and not _target_in_live_use(path)
 
 
-def discover_stale_build(home=None, now=None, live_fn=None):
+def discover_stale_build(home=None, now=None, live_fn=None, roots=None):
     """Rows ``{cls, path, bytes, reason}``; ``reason`` None means a delete candidate."""
     if live_fn is None:
         from cli_live_snapshot import batch_checker
         live_fn = batch_checker()          # #1216: one /proc pass for the batch
     home = home or os.path.expanduser("~")
-    limit = now - MIN_AGE_DAYS * 86400
+    roots = _scratch_roots(roots)
     rows = []
-    for path in _cargo_targets(home):
-        size = _old_size(path, limit)
+    for path in _cargo_targets(home) + _scratch_targets(roots):
+        size = _old_size(path, _limit(path, now, roots))
         if size is None:
             continue
         rows.append({"cls": CLS, "path": path, "bytes": size,
