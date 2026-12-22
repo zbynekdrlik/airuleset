@@ -2,48 +2,62 @@
 transcript through `airuleset.py session-shrink`, which works only on a session
 that is not running.
 
+It restarts only on the accounts in RESTART_ACCOUNTS. Everywhere else it reports
+which session it would restart and why. `AIRULESET_AUTO_SHRINK=0` or the flag
+file `~/.claude/watchdog-disable-auto-shrink` turns it off completely.
+
 A candidate is a live interactive session of this account in a tmux pane
 (`~/.claude/sessions/<pid>.json`) with a transcript of at least the
 session-shrink floor. Each candidate gets one journal line per sweep,
 `auto-shrink <pane> sid=<8> <N>MiB -> <decision>`. `_decide` holds the gates,
 cheap ones first, and `_instant` reads the pane, the record, the process and the
 transcript again right before the respawn. An input that cannot be read skips.
-Three gates need a reason:
+Four gates need a reason:
 
 - goal: Claude Code's compactor keeps no goal row, so an active goal would be
   lost. Nothing here arms or writes a goal (#1324).
 - background work comes from the heartbeat of the last main Stop (#486), because
   a pending `/loop` wakeup leaves the session record `idle`. A user row newer
   than that Stop means a turn ended without one, so the heartbeat is outdated.
-- launcher: the session comes back through `airuleset-claude-launch.sh new
-  --resume <sid>`, so only a session with that command line is restarted.
+- launcher and model: the session comes back through
+  `airuleset-claude-launch.sh new --resume <sid>`, so only a session with that
+  command line and that launcher's model is restarted.
+- in use: the shrink refuses a session that is also open elsewhere, and its pane
+  would stay empty, so the same check runs before the pane is touched.
 
 The pane is respawned into `cli_session_restart.py`, which waits for the old
 process, shrinks, writes `~/.claude/auto-shrink/<sid>.json` and resumes the same
-session. The next sweep journals that outcome once. A session is restarted at
-most once per LATCH_S, and after an outcome only when its transcript has grown
-by RETRY_GROWTH. The kill switch is `AIRULESET_AUTO_SHRINK=0` or the flag file
-`~/.claude/watchdog-disable-auto-shrink`. Under pytest the job acts only with an
-injected tmux runner and home (#1318).
+session. The job writes `issued` there first, so a restart always leaves an
+outcome. The next sweep journals it once. A session is restarted at most once
+per LATCH_S, and after an outcome only when its transcript has grown by
+RETRY_GROWTH. There is one restart per sweep and one shrink per box. Under
+pytest the job acts only with an injected tmux runner and home (#1318).
 """
+import fnmatch
 import glob
 import json
 import os
+import pwd
 import re
 import shlex
 import shutil
+import socket
 import stat
 import sys
 from pathlib import Path
 
+# "<user>@<hostname>" of the accounts where sessions are really restarted
+RESTART_ACCOUNTS = ()
 STATE_KEY = "auto_shrink"
 LATCH_S = 24 * 3600            # one restart per session per day
 PRUNE_S = 7 * 24 * 3600        # latch / outcome memory
 RETRY_GROWTH = 1.5             # transcript growth that lifts an outcome's hold
 IDLE_S = 30 * 60               # no input for this long
 HB_SLACK_S = 300               # a Stop heartbeat may precede the idle flip
+GRACE_S = 10                   # for the old process, when no wrapper waits for it
+UNSTARTED_S = 600              # an `issued` restart this old never started
 MIN_BUDGET_S = 20              # registry min_budget: a whole-transcript goal scan
-USER_BLOCK = 4 * 1024 * 1024   # backward scan for the newest user row
+USER_BLOCK = 4 * 1024 * 1024   # backward scan for the newest rows
 USER_CAP = 32 * 1024 * 1024
 ENV = "AIRULESET_AUTO_SHRINK"
 OFF_VALUES = ("0", "off", "false", "no")
@@ -54,7 +68,8 @@ SKIP_PERMS = "--dangerously-skip-permissions"
 # the launcher's other options: None = takes no value, "" = any value
 LAUNCH_FLAGS = {"-c": None, "--continue": None, "--model": "", "-r": "", "--resume": "",
                 "--allowedTools": "Grep,Glob", "--channels": "plugin:peer@airuleset"}
-RESULTS = ("shrunk", "untouched", "refused", "restored", "error")
+RESULTS = ("shrunk", "untouched", "refused", "restored", "error", "limit", "busy")
+PASSING = ("limit", "busy")    # over by itself: only the latch holds the session
 DONE_TASK = ("completed", "failed", "killed", "stopped", "cancelled")
 MIB = 1024 * 1024
 REPO = Path(__file__).resolve().parent.parent
@@ -62,6 +77,7 @@ WRAPPER = REPO / "cli_session_restart.py"
 REFUSED = "auto-shrink -> refused: under test"
 _SID_RX = re.compile(r"^[0-9A-Za-z-]{8,64}$")
 _PANE_RX = re.compile(r"^%\d+$")
+_MODEL_RX = re.compile(r"^\s*(?:(\S+)\)\s+)?_model='([^']+)'", re.M)
 
 
 def default_min_bytes():
@@ -69,17 +85,27 @@ def default_min_bytes():
     return css.DEFAULT_MIN_MIB * css.MIB
 
 
+def account():
+    return "%s@%s" % (pwd.getpwuid(os.geteuid()).pw_name, socket.gethostname())
+
+
 def pane_shell(inner):
-    """The respawn command: an interactive bash with no rc files gives `inner`
-    its own foreground process group (tmux names the child as the pane's
-    command), then the pane stays a login shell."""
-    return "bash --norc --noprofile -ic " + shlex.quote(inner + "; exec bash -l")
+    """The respawn command: a login shell, so the session gets the exports of the
+    account's profile, and an interactive one, so `inner` has its own foreground
+    process group (tmux names it as the pane's command)."""
+    return "bash -lic " + shlex.quote(inner + "; exec bash -l")
 
 
-def restart_command(sid, pid, start, tpath):
-    argv = [sys.executable, str(WRAPPER), "--sid", sid, "--pid", str(pid),
-            "--proc-start", str(start), "--transcript", tpath]
-    return pane_shell(" ".join(shlex.quote(a) for a in argv))
+def restart_command(home, sid, pid, start, tpath):
+    """The wrapper, its `--recover` run for a first one that died, and the
+    launcher itself when the outcome shows that no wrapper ever started."""
+    import cli_session_restart as rs
+    run = " ".join(shlex.quote(a) for a in (
+        sys.executable, str(WRAPPER), "--sid", sid, "--pid", str(pid),
+        "--proc-start", str(start), "--transcript", tpath))
+    return pane_shell("%s; %s --recover; grep -qs '\"%s\"' %s && sleep %d && %s" % (
+        run, run, rs.ISSUED, shlex.quote(rs.outcome_path(home, sid)), GRACE_S,
+        " ".join(shlex.quote(a) for a in rs.launch_argv(home, sid))))
 
 
 def _read_json(path):
@@ -141,10 +167,8 @@ def candidates(home, projects_dir, min_bytes, proc_dir="/proc"):
     return out
 
 
-def _newest_user_ts(tpath):
-    """The time of the newest `user` row, read backwards; None when it has no
-    readable time or no such row is within USER_CAP."""
-    from watchdog.transcripts import _jsonl_entry_epoch
+def _rows_back(tpath):
+    """The transcript's rows (bytes) from the newest on, up to USER_CAP back."""
     with open(tpath, "rb") as fh:
         size = pos = fh.seek(0, os.SEEK_END)
         carry = b""
@@ -154,19 +178,36 @@ def _newest_user_ts(tpath):
             fh.seek(pos)
             lines = (fh.read(step) + carry).split(b"\n")
             carry = lines.pop(0) if pos else b""       # may start before this block
-            for raw in reversed(lines):
-                if b'"type":"user"' not in raw:
-                    continue
-                try:
-                    rec = json.loads(raw)
-                except ValueError:
-                    return None
-                if isinstance(rec, dict) and rec.get("type") == "user":
-                    return _jsonl_entry_epoch(raw)
-    return None
+            yield from reversed(lines)
 
 
-def _background(c, now, status_dir):
+def _last_turn(tpath):
+    """`(asked, model)`: the time of the newest `user` row and the model of the
+    newest reply, or what `/model` said after it. None = not found or unreadable."""
+    from watchdog.transcripts import _jsonl_entry_epoch
+    asked, model, user = None, None, False
+    for raw in _rows_back(tpath):
+        if not any(k in raw for k in (b'"type":"user"', b'"type":"assistant"', b">Set model to")):
+            continue
+        try:
+            rec = json.loads(raw)
+        except ValueError:
+            return None, None
+        kind = rec.get("type") if isinstance(rec, dict) else None
+        if kind == "user" and not user:
+            asked, user = _jsonl_entry_epoch(raw), True
+        elif kind == "assistant" and not model and not rec.get("isSidechain"):
+            used = (rec.get("message") or {}).get("model")
+            model = used if isinstance(used, str) and not used.startswith("<") else None
+        elif (kind == "system" and not model
+                and "<local-command-stdout>Set model to" in str(rec.get("content"))):
+            model = "one picked with /model"
+        if user and model:
+            break
+    return asked, model
+
+
+def _background(c, now, status_dir, asked):
     """The background-work gate: "" or the skip reason."""
     from watchdog import session_status
     st = session_status.read_status(sid=c["sid"], base_dir=status_dir, now=now,
@@ -184,7 +225,6 @@ def _background(c, now, status_dir):
         return "skip:bg-tasks"
     if crons:
         return "skip:crons"
-    asked = _newest_user_ts(c["tpath"])
     return "" if asked is not None and asked <= now - st.age_s else "skip:no-bg-signal"
 
 
@@ -222,20 +262,21 @@ def _quiet(now, ts):
     return ts is not None and now - ts >= IDLE_S
 
 
-def _keys_quiet(c, now, run):
-    """No client key or attach lately (tmux does not count `send-keys`)."""
+def _last_key(c, run):
+    """The last client key or attach (tmux does not count `send-keys`), or None."""
     key = _tmux(run, c["pane"], "#{session_activity}")
-    return _quiet(now, int(key) if key.isdigit() else None)
+    return int(key) if key.isdigit() else None
 
 
 def _recent_input(c, now, run):
     from watchdog import goal as wgoal
     flip = _num(c["rec"].get("statusUpdatedAt"))
-    return (not _quiet(now, c["st"].st_mtime)
-            or not _quiet(now, flip / 1000.0 if flip is not None else None)
-            or not _keys_quiet(c, now, run)
-            or bool(wgoal._recovery_recent_human(c["sid"], c["rec"].get("cwd"), c["tpath"], now,
-                                                 pid=c["pane"], run=run)))
+    seen = (c["st"].st_mtime, flip / 1000.0 if flip is not None else None, _last_key(c, run))
+    if not all(_quiet(now, ts) for ts in seen):
+        return True
+    c["idle_min"] = int((now - max(seen)) // 60)
+    return bool(wgoal._recovery_recent_human(c["sid"], c["rec"].get("cwd"), c["tpath"], now,
+                                             pid=c["pane"], run=run))
 
 
 def _proc_items(pid, name, proc_dir):
@@ -253,31 +294,58 @@ def _foreign(pid, proc_dir):
 
 
 def _managed(pid, proc_dir):
-    """The command line is one the fleet launcher writes, each option once."""
+    """The options of a command line the fleet launcher writes, each given once,
+    or None for any other one."""
     argv = _proc_items(pid, "cmdline", proc_dir) or []
     if SKIP_PERMS not in argv:
-        return False
+        return None
     at = argv.index(SKIP_PERMS)
-    rest, seen = argv[at + 1:], set()
+    rest, seen = argv[at + 1:], {}
     if any(a.startswith("-") and a != "-c" for a in argv[1:at]):
-        return False
+        return None
     while rest:
         flag, eq, value = rest.pop(0).partition("=")
         if flag not in LAUNCH_FLAGS or flag in seen:
-            return False
-        seen.add(flag)
+            return None
         want = LAUNCH_FLAGS[flag]
         if want is None:
             if eq:
-                return False
-            continue
-        if not eq:
+                return None
+        elif not eq:
             if not rest:
-                return False
+                return None
             value = rest.pop(0)
         if want and value != want:
-            return False
-    return True
+            return None
+        seen[flag] = value
+    return seen
+
+
+def _launcher_model(home, cwd):
+    """The model the installed launcher starts in `cwd`, or None: its `_model=`
+    line, then the `case` arms for projects with their own main model."""
+    try:
+        with open(os.path.join(home, ".claude", LAUNCHER), encoding="utf-8") as fh:
+            text = fh.read()
+    except (OSError, ValueError):
+        return None
+    key, model = re.sub(r"[/._]", "-", cwd), None
+    for pattern, name in _MODEL_RX.findall(text):
+        if not pattern or fnmatch.fnmatchcase(key, pattern):
+            model = name
+    return model
+
+
+def _other_model(home, cwd, flags, used):
+    """The model gate: "" or the skip reason."""
+    want = _launcher_model(home, cwd)
+    if want:
+        same = re.escape(want.split("[")[0]) + r"(-\d{8})?"
+        if flags.get("--model", want) != want:
+            used = flags["--model"]
+        elif used and re.fullmatch(same, used):
+            return ""
+    return "skip:other-model (%s, the launcher starts %s)" % (used or "unknown", want or "unknown")
 
 
 def _host(pane_pid, pid, proc_dir):
@@ -309,30 +377,36 @@ def _cwd(c):
     return cwd if cwd and cwd == c["rec"].get("cwd") and os.path.isdir(cwd) else None
 
 
-def _held(c, out):
-    """Why the last outcome (None = there is none) still holds the session."""
+def _held(c, out, issued):
+    """Why the last outcome still holds the session. None = there is no outcome,
+    which is a hold too when a restart was `issued`."""
     if out is None:
-        return ""
+        return "skip:held-no-outcome" if issued else ""
     result = out.get("result") if out.get("result") in RESULTS else "unknown"
     base = _num(out.get("after" if result == "shrunk" else "size"))
-    if result != "unknown" and base is not None and c["st"].st_size >= base * RETRY_GROWTH:
+    if result in PASSING or (result != "unknown" and base is not None
+                             and c["st"].st_size >= base * RETRY_GROWTH):
         return ""
     return "skip:held-" + result
 
 
 def _pane(c, run):
-    """The pane gate: a free prompt with nothing typed and no agent running."""
+    """The pane gate: a free prompt, nothing typed or stashed, no agent running."""
     import watchdog
     if _tmux(run, c["pane"], "#{pane_in_mode}") != "0":
         return "skip:in-mode"
     captured = watchdog.capture_pane(c["pane"], run)
     if not watchdog.pane_at_idle_prompt(captured):
         return "skip:draft"
+    if watchdog.STASH_MARKER in captured:
+        return "skip:stashed"
     return "skip:busy-waiting" if watchdog._pane_has_bg_agent(captured) else ""
 
 
 def _decide(c, now, latch, held, state, seen, run, home, status_dir, proc_dir, prove):
     """`(reason, cwd)`: reason "" when every gate passes."""
+    import cli_session_restart as rs
+    import cli_session_shrink as css
     import watchdog
     from watchdog import owner_stop, thrash
     pane, tpath, status = c["pane"], c["tpath"], c["rec"].get("status")
@@ -350,31 +424,46 @@ def _decide(c, now, latch, held, state, seen, run, home, status_dir, proc_dir, p
         return "skip:status-%s" % (re.sub(r"[^a-z_-]", "", str(status or "")) or "none"), None
     if _recent_input(c, now, run):
         return "skip:recent-input", None
-    why = _background(c, now, status_dir)
+    asked, model = _last_turn(tpath)
+    why = _background(c, now, status_dir, asked)
     if why:
         return why, None
     if _foreign(c["pid"], proc_dir):
         return "skip:foreign-launcher", None
-    if not _managed(c["pid"], proc_dir):
+    flags = _managed(c["pid"], proc_dir)
+    if flags is None:
         return "skip:unmanaged-launcher", None
     cwd = _cwd(c)
     if not cwd:
         return "skip:cwd-unresolved", None
     if not os.access(os.path.join(home, ".claude", LAUNCHER), os.X_OK):
         return "skip:no-launcher", None
+    why = _other_model(home, cwd, flags, model)
+    if why:
+        return why, None
     if shutil.disk_usage(os.path.dirname(tpath)).free < c["st"].st_size:
         return "skip:no-space", None         # the backup, and a restore, must fit
     if thrash.held(tpath):
         return "skip:thrash-held", None
     if watchdog.transcript_last_error(tpath):
         return "skip:api-error", None        # the compactor's own call would fail too
-    return _pane(c, run) or _goal(c["sid"], tpath, state, prove), cwd
+    why = _pane(c, run)
+    if why:
+        return why, None
+    why = css.live_reason(tpath, home=home, proc_dir=proc_dir, min_idle_min=0, but=c["pid"])
+    if why:
+        return "skip:in-use (%s)" % why, None
+    lock = rs.box_lock()
+    if lock is None:
+        return "skip:box-busy", None
+    os.close(lock)                           # the wrapper takes it for the shrink
+    return _goal(c["sid"], tpath, state, prove), cwd
 
 
 def _instant(c, now, run, proc_dir):
     """The last look before the respawn: "" or the skip reason."""
     from cli_session_restart import same_process
-    why = "" if _keys_quiet(c, now, run) else "skip:recent-input"
+    why = "" if _quiet(now, _last_key(c, run)) else "skip:recent-input"
     why = why or _pane(c, run)
     if why:
         return why
@@ -420,14 +509,29 @@ def _outcomes(now, home, dry_run):
     return found
 
 
-def _journal(book, outcomes):
+def _unfinished(now, out):
+    """A restart without a result: None while it may still work, else why not."""
+    from cli_session_restart import ISSUED, STARTED, same_process
+    if out.get("result") == ISSUED:
+        return None if now - out["ts"] < UNSTARTED_S else "the wrapper never started"
+    if out.get("result") == STARTED:
+        alive = same_process(out.get("pid"), out.get("start"))
+        return None if alive else "the wrapper died; the original may be in the newest .shrink-*.gz beside the transcript"
+    return ""
+
+
+def _journal(now, book, outcomes):
     """One line per outcome not journalled yet (`seen` = its ts)."""
     logs = []
     for sid, out in outcomes.items():
         ts, entry = _num(out.get("ts")), book.get(sid) if isinstance(book.get(sid), dict) else {}
         if ts is None or entry.get("seen") == ts:
             continue
-        logs.append("auto-shrink sid=%s -> result:%s" % (sid[:8], _describe(out)))
+        why = _unfinished(now, out)
+        if why is None:
+            continue
+        logs.append("auto-shrink sid=%s -> result:%s" % (
+            sid[:8], "unfinished %s" % why if why else _describe(out)))
         book[sid] = dict(entry, seen=ts)
     return logs
 
@@ -464,40 +568,48 @@ def run_job(now, state, panes, *, run=None, home=None, projects_dir=None, status
     import watchdog
     run = run or watchdog._default_run
     home = home or os.path.expanduser("~")
+    if disabled(home):
+        return []
+    import cli_session_restart as rs
     projects_dir = projects_dir or os.path.join(home, ".claude", "projects")
     min_bytes = default_min_bytes() if min_bytes is None else min_bytes
     book = dict(state.get(STATE_KEY) or {}) if dry_run else state.setdefault(STATE_KEY, {})
     outcomes = _outcomes(now, home, dry_run)
-    logs = _journal(book, outcomes)
+    logs = _journal(now, book, outcomes)
     _prune(now, book)
-    off, seen, restarted = disabled(home), {p for p, _cwd in panes or ()}, set()
-    act = not (off or dry_run)
+    seen, restarted = {p for p, _cwd in panes or ()}, set()
+    mode = "dry-run" if dry_run else "" if account() in RESTART_ACCOUNTS else "report-only"
     for c in candidates(home, projects_dir, min_bytes, proc_dir):
-        sid, pane, note = c["sid"], c["pane"], ""
+        sid, pane, note, cwd = c["sid"], c["pane"], "", None
         head = "auto-shrink %s sid=%s %dMiB" % (pane, sid[:8], c["st"].st_size // MIB)
         entry = book.get(sid) if isinstance(book.get(sid), dict) else {}
+        issued = _num(entry.get("ts"))
         try:
             why, cwd = ("skip:pane-restarted", None) if pane in restarted else _decide(
-                c, now, _num(entry.get("ts")), _held(c, outcomes.get(sid)), state, seen, run,
-                home, status_dir, proc_dir, act)
-            if not why and act:
+                c, now, issued, _held(c, outcomes.get(sid), issued is not None), state, seen,
+                run, home, status_dir, proc_dir, not mode and not restarted)
+            why = why or ("skip:one-per-sweep" if restarted else "")
+            if not why and not mode:
                 book[sid] = dict(entry, ts=now)
                 note = _save(persist)
             why = why or _instant(c, now, run, proc_dir)
+            if not why and not mode:
+                rs.write_outcome(home, sid, {"result": rs.ISSUED, "size": c["st"].st_size})
         except Exception as e:  # noqa: BLE001 -- one candidate's error skips only it
-            why, cwd = "skip:error %s" % type(e).__name__, None
+            why = "skip:error %s" % type(e).__name__
         if why:
             if entry:
                 book[sid] = entry                   # no restart, no latch
             else:
                 book.pop(sid, None)
             logs.append("%s -> %s" % (head, why))
-        elif not act:
-            logs.append("%s -> would restart -- %s" % (head, "disabled" if off else "dry-run"))
+        elif mode:
+            logs.append("%s -> would restart -- %s: idle %d min, cwd %s" % (
+                head, mode, c["idle_min"], cwd))
         else:
             restarted.add(pane)
             ok = watchdog.relaunch_pane(pane, run, cwd=cwd, launcher=restart_command(
-                sid, c["pid"], c["start"], c["tpath"]))
+                home, sid, c["pid"], c["start"], c["tpath"]))
             logs.append("%s -> %s%s" % (
                 head, "restart (cwd %s)" % cwd if ok else "restart FAILED", note))
     return logs

@@ -49,7 +49,7 @@ Each reads a local file that the watchdog writes and is left out when that file 
 - `disk NN%`: the disk is at 95 % or more, or the disk guard could free nothing twice in a row. Below that the guard works by itself (`~/.claude/disk-guard/status.json`).
 - `quota NN%`: this account is at 90 % of its disk quota or more and has less than 1 GiB left.
 - `auth!`: a session's login is dead; it has to log in again. `stuck! <project>`: the watchdog cannot resume a session that stopped on an API error. `rel Nh`: the last production deploy is 3 hours old or more.
-- `shrink NM`: this transcript has at least 100 MiB. The watchdog shrinks and resumes a session that was idle for 30 minutes and has no active `/goal`. By hand: exit, run `airuleset.py session-shrink --over 100 --apply`, start `claude` again (the launcher continues the session).
+- `shrink NM`: this transcript has at least 100 MiB. Exit, run `airuleset.py session-shrink --over 100 --apply`, start `claude` again (the launcher continues the session).
 - `nudges <profile>` with `+N` or `-N`: the declared set of automatic nudges and how many kinds differ from it now (`airuleset.py nudges status`). `recovery on`: resuming a stopped session and re-arming its goal always work.
 - `no-repo`: this directory is not a repository.
 - On a narrow terminal the account e-mail is dropped first.
