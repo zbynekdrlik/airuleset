@@ -320,11 +320,10 @@ class TestFleetBurnSkipsPendingHosts(TestCase):
         # must keep holding for the remaining transitions without relock.
         still_pending = {h["user"] for h in airuleset.REMOTE_HOSTS
                          if h.get("pending")}
-        # #960: a brand-NEW account provisioned as `pending` until its root
-        # bootstrap runs (claudy@controller) is a legitimate pending entry
-        # that is NOT a rename target -- enumerate such accounts explicitly.
-        new_pending_accounts = {"claudy", "varos", "wall-bridge", "songplayer",
-                                "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "devbridge", "fleet-backup", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "pz-server", "sn-patrik", "sn-david", "akcie", "remoteos-mcp", "blinderkitten", "tally", "eft5000", "autofocus"}  # #1495, #1488, #1482, #1411, #1458, #1220, #1267, #1270, #1320, #1339, #1373, #1390, #1394, #1401, #1348, #1432, #1430, #1431
+        # #960: a new account is `pending` until its root bootstrap ran and it is live:
+        # any declared project account may be, and none of them is a rename target.
+        import cli_account_bootstrap
+        new_pending_accounts = set(cli_account_bootstrap.SERVICE_ACCOUNTS)
         self.assertTrue(
             still_pending.issubset({new for _o, new in RENAMES} | new_pending_accounts),
             "unexpected pending entries: %s" % still_pending)
