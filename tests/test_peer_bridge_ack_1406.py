@@ -132,8 +132,7 @@ class TestFarEndAgainstARawHome(_Env):
         self.addCleanup(far.close)
         r_in, w_in = os.pipe()
         r_out, w_out = os.pipe()
-        home_w = os.fdopen(w_in, "w", buffering=1)
-        self.addCleanup(home_w.close)
+        home_w, inp = os.fdopen(w_in, "w", buffering=1), os.fdopen(r_in)
         if hello:
             home_w.write(json.dumps({"op": "hello", "ack": 1}) + "\n")
         if hello_after is not None:      # a hello that lands after the listener is up
@@ -147,9 +146,17 @@ class TestFarEndAgainstARawHome(_Env):
                 for line in f:
                     lines.append(json.loads(line))
         threading.Thread(target=drain, daemon=True).start()
-        threading.Thread(target=pc.run_bridge, args=(far,),
-                         kwargs={"inp": os.fdopen(r_in), "out": out, "abort": lambda: None,
-                                 "ack_s": ack_s, "hello_s": hello_s}, daemon=True).start()
+        bridge = threading.Thread(target=pc.run_bridge, args=(far,),
+                                  kwargs={"inp": inp, "out": out, "abort": lambda: None,
+                                          "ack_s": ack_s, "hello_s": hello_s}, daemon=True)
+        bridge.start()
+
+        def end():      # nothing of it is left to warn in a later test
+            home_w.close()
+            bridge.join(5)
+            inp.close()
+            out.close()
+        self.addCleanup(end)
         self.assertTrue(_wait(lambda: far.listener is not None))
         return far, lines
 

@@ -1,0 +1,279 @@
+"""Start again the Claude sessions that a restart of the box or a crash ended (#1536).
+
+The owner used to do it by hand for every project after each restart. It never ends a session: a job that did
+(#947, to free memory) was removed on his order of 10.9.2026. Nor may a session he left start again, and a pane at
+a bare shell looks the same in both cases. So this job goes by facts, not by the pane. Claude Code keeps
+``~/.claude/sessions/<pid>.json`` while a session runs and removes it on ``/exit``, SIGTERM and SIGHUP; after a
+crash or a SIGKILL it stays (tried 23.12.2026, 2.1.356).
+
+- ``observe`` (every sweep, before the owner-stop latch looks at bare panes) keeps the record of the sessions
+  that run, with the boot id. Another boot id: the record is what ran before the restart. Same boot, the
+  session is gone and its file stayed: a crash. Gone with its file: the owner closed it. While the box shuts
+  down the record is not touched, because the sessions end one after another then.
+- ``job`` takes one step a sweep for each of them: type ``claude`` into its own pane or a new one, answer the
+  question about a summary with the full session, and tell it to go on when it had work: it was busy, ran a
+  command in the background, had an armed goal, or the owner paused it for the restart.
+
+It types ``claude`` once, and the state is saved right after, so a sweep that is cut off never leads to a second
+one. It gives up after GIVE_UP_S, and at the third crash within an hour.
+"""
+import collections
+import json
+import os
+import re
+import time
+from pathlib import Path
+
+from cli_session_live import same_process
+
+KEY = "start_again"
+GIVE_UP_S = 15 * 60
+CRASHES = 3
+CRASHES_S = 3600
+SPREAD_S = 180               # 24 sessions that start at once held up dev1 for minutes
+_RESTART_RX = re.compile(r"re[sš]tart|reboot", re.I)
+_CHOSEN_RX = re.compile(r"❯ \d\. Resume (from summary|full session)")      # as in Claude Code 2.1.357
+_FULL_RX = re.compile(r"(\d)\. Resume full session")
+
+
+def boot_id():
+    return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def boot_time():
+    return int(re.search(r"^btime (\d+)", Path("/proc/stat").read_text(), re.M).group(1))
+
+
+def spread():
+    return os.getuid() * 10 % SPREAD_S
+
+
+def closing(run):
+    """The box shuts down. The command fails then, and `_default_run` keeps nothing of a failed one."""
+    return (run(["sh", "-c", "systemctl is-system-running || true"]) or "").strip() == "stopping"
+
+
+def sessions(folder):
+    """({sid: record} of the running sessions in a terminal, {process} that ended without removing its file)."""
+    live, dead = {}, set()
+    for path in folder.glob("*.json"):
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+            if d["kind"] != "interactive" or d.get("entrypoint", "cli") != "cli":
+                continue
+            name, _, rest = d["tmux"].partition(":")
+            rec = {"cwd": d["cwd"], "session": name, "pane": "%" + rest.rsplit("%", 1)[1],
+                   "status": d.get("status"), "process": "%s:%s" % (d["pid"], d["procStart"])}
+            sid, alive = d["sessionId"], same_process(d["pid"], d["procStart"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+            continue                    # half written, or no session in a terminal
+        if alive:
+            live[sid] = rec
+        else:
+            dead.add(rec["process"])
+    return live, dead
+
+
+def waiting(state):
+    """The sessions this job starts: no owner-stop latch for them, nobody left them."""
+    return set((state.get(KEY) or {}).get("todo") or {})
+
+
+def observe(state, projects_dir, now, run, save, dry_run=False):
+    """Bring the record up to date and note who has to start again. Returns the journal lines."""
+    try:
+        return _observe(state, projects_dir, now, run, save, dry_run)
+    except Exception as e:              # noqa: BLE001 -- it runs before every other job of the sweep
+        return ["start-again ⚠ the record was not kept: %r" % (e,)]
+
+
+def _observe(state, projects_dir, now, run, save, dry_run):
+    mem = state.get(KEY) or {}
+    before, todo, crashes = mem.get("live") or {}, dict(mem.get("todo") or {}), dict(mem.get("crashes") or {})
+    live, dead = sessions(Path(projects_dir).parent / "sessions")
+    boot, lines = boot_id(), []
+    restarted = mem.get("boot") not in (None, boot)
+    if restarted:                       # also those that had not come back yet when it restarted again
+        gone, todo = {**before, **{s: {k: r[k] for k in ("cwd", "session", "pane", "status")} for s, r in todo.items()}}, {}
+    else:                               # another conversation in the same process is no end
+        processes = {r["process"] for r in live.values()}
+        gone = {s: r for s, r in before.items() if s not in live and r["process"] not in processes}
+    if gone and not restarted and closing(run):
+        return []
+    lost = {s: r for s, r in gone.items() if restarted or r.get("process") in dead}
+    folders = collections.Counter(r["cwd"] for r in [*lost.values(), *({} if restarted else live).values()])
+    for sid, rec in gone.items():
+        cwd = rec["cwd"]
+        if sid not in lost:             # the owner closed it, so nothing is owed there
+            todo = {s: r for s, r in todo.items() if r["cwd"] != cwd}
+            continue
+        if folders[cwd] > 1:
+            lines.append("start-again ⚠ %s had %d sessions, not started: open them by hand" % (cwd, folders[cwd]))
+            continue                    # `claude` opens the folder's newest session only
+        if not restarted:
+            crashes[cwd] = [t for t in crashes.get(cwd, []) if now - t < CRASHES_S] + [now]
+            if len(crashes[cwd]) >= CRASHES:
+                lines.append("start-again ⚠ %s: %d crashes within an hour, left alone" % (cwd, CRASHES))
+                continue
+        why = "restart" if restarted else "crash"
+        todo[sid] = dict(rec, why=why, since=now)
+        lines.append("start-again %s: ended by a %s, starts again" % (cwd, why))
+    if not dry_run:
+        state[KEY] = {"boot": boot, "live": live, "todo": todo, "crashes": crashes}
+        if gone:
+            save()
+    return lines
+
+
+def job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
+    """One step for every session that has to start again, and one start a sweep. Returns the journal lines."""
+    mem, lines = state.get(KEY) or {}, []
+    if dry_run:
+        return ["start-again (dry run) %s" % r["cwd"] for r in (mem.get("todo") or {}).values()]
+    live, started = mem.get("live") or {}, False
+    for sid, rec in list((mem.get("todo") or {}).items()):
+        done, here = None, [r for r in live.values() if r["cwd"] == rec["cwd"]]
+        if now - rec.get("turn", now) > GIVE_UP_S:
+            done = "⚠ gave up after %d minutes" % (GIVE_UP_S // 60)
+        elif sid in live:
+            rec.setdefault("turn", now)
+            done = _go_on(sid, live[sid], rec, state, projects_dir, now, run, sleep_fn, save, lines)
+        elif here and not (rec.get("typed") and here[0]["pane"] == rec["pane"]):
+            done = "another session runs in that folder"
+        elif not rec.get("typed"):
+            if _used_since(sid, rec, projects_dir):
+                done = "opened and closed again meanwhile, stays closed"
+            elif not started and not (rec["why"] == "restart" and now - rec["since"] < spread()):
+                rec.setdefault("turn", now)
+                started = _start(rec, run, sleep_fn, save, lines)
+        else:                           # never typed twice: the owner may have closed it within this minute
+            _summary_question(rec["pane"], run)
+        if done:
+            del mem["todo"][sid]
+            lines.append("start-again %s: %s" % (rec["cwd"], done))
+    return lines
+
+
+def _transcript(sid, rec, projects_dir):
+    import watchdog
+    return Path(projects_dir) / watchdog.encode_project_dir(rec["cwd"]) / (sid + ".jsonl")
+
+
+def _used_since(sid, rec, projects_dir):
+    """The owner opened the session after it had ended and left it again, between two sweeps."""
+    path = _transcript(sid, rec, projects_dir)
+    return path.exists() and path.stat().st_mtime > (boot_time() if rec["why"] == "restart" else rec["since"])
+
+
+def _panes(run):
+    out = run(["tmux", "list-panes", "-a", "-F", "#{pane_id}\t#{session_name}\t#{pane_current_command}\t#{pane_current_path}"])
+    return [f for f in (line.split("\t") for line in (out or "").splitlines()) if len(f) == 4]
+
+
+def _start(rec, run, sleep_fn, save, lines):
+    """Type ``claude`` as the owner does: in the session's own pane when a shell stands in that folder, else in a
+    new window of its tmux session, else in a new tmux session of that name. True when it was typed."""
+    import cli_webterm
+    import watchdog
+    from watchdog.resurrect import _SHELL_COMMANDS, pane_is_bare_idle
+    if not os.path.isdir(rec["cwd"]):
+        return False                    # tmux would open the home instead; perhaps it is mounted later
+    panes = _panes(run)
+    mine = sorted({p for p, name, cmd, cwd in panes if (name == rec["session"] or p == rec["pane"])
+                   and cwd == rec["cwd"] and cmd.lstrip("-") in _SHELL_COMMANDS}, key=lambda p: p != rec["pane"])
+    pane = next((p for p in mine if pane_is_bare_idle(p, run) and not watchdog.pane_in_mode(p, run)), None)
+    if pane is None and mine:
+        return False                    # somebody types or scrolls there, perhaps this very command
+    if pane is None:
+        made = ["-d", "-P", "-F", "#{pane_id}", "-c", rec["cwd"]]
+        if any(name == rec["session"] for _p, name, _cmd, _cwd in panes):
+            argv = ["tmux", "new-window", "-t", "=%s:" % rec["session"], *made]
+        else:                           # the first one starts the tmux server, which must outlive this service
+            argv = [*cli_webterm._SYSTEMD_RUN_SCOPE, "tmux", "new-session", "-s", rec["session"], "-x", "176", "-y", "50", *made]
+        pane = (run(argv) or "").strip()
+        if not pane:
+            lines.append("start-again %s: no terminal could be opened, tried again" % rec["cwd"])
+            return False
+        rec["pane"] = pane              # the next try finds this one
+        for _ in range(20):
+            if pane_is_bare_idle(pane, run):
+                break
+            sleep_fn(0.5)
+        else:
+            return False
+    rec.update(pane=pane, typed=True)
+    if not save():
+        rec["typed"] = False
+        lines.append("start-again ⚠ %s: the state cannot be saved, so nothing is typed" % rec["cwd"])
+        return False
+    if watchdog.keys(pane, "-l", "--", "claude", kind="continue", nudge="resume", run=run, logs=lines):
+        sleep_fn(0.5)
+        watchdog.keys(pane, "Enter", kind="continue", nudge="resume", run=run, logs=lines)
+        lines.append("start-again %s: typed `claude` in %s" % (rec["cwd"], pane))
+    return True
+
+
+def _summary_question(pane, run):
+    """Claude asks before a long session: answer with the full session. True while the question stands."""
+    import watchdog
+    screen = run(["tmux", "capture-pane", "-p", "-t", pane]) or ""
+    marked = [line for line in screen.splitlines() if "❯" in line]      # the last one is the input box, or the choice
+    m = _FULL_RX.search(screen[screen.rindex("Resume from summary"):]) if marked and _CHOSEN_RX.search(
+        marked[-1]) and "Resume from summary" in screen else None
+    if m:
+        watchdog.keys(pane, m.group(1), kind="continue", nudge="resume", run=run)
+    return bool(m)
+
+
+def _go_on(sid, new, rec, state, projects_dir, now, run, sleep_fn, save, lines):
+    """The reason to stop caring for this session, or None for another look in a minute."""
+    import watchdog
+    from watchdog import owner_stop
+    if _summary_question(new["pane"], run):
+        return None
+    if new["status"] == "busy":
+        return "works"
+    tpath = _transcript(sid, rec, projects_dir)
+    if owner_stop.sid_latch(projects_dir, rec["cwd"], sid, state):
+        return "started; the owner had stopped it, so it gets no prompt"
+    if not (rec["status"] in ("busy", "shell") or _goal_armed(tpath)
+            or rec["why"] == "restart" and _paused_for_it(_last_said(tpath))):
+        return "started; it had nothing to go on with"
+    if not watchdog.pane_at_idle_prompt(watchdog.capture_pane(new["pane"], run)):
+        return None
+    if rec.get("told"):                 # the sweep that told it was cut off
+        return "started and told to go on"
+    rec["told"] = True
+    if not save():
+        rec["told"] = False
+        return None
+    text = "%s and this session was started again. Go on with your work. What ran in the background is gone: check it first." % (
+        "The computer was restarted" if rec["why"] == "restart" else
+        "Claude Code ended unexpectedly at %s" % time.strftime("%H:%M", time.localtime(rec["since"])))
+    if watchdog.send_verified(new["pane"], text, run=run, tpath=str(tpath), sleep_fn=sleep_fn, logs=lines,
+                              nudge="resume", state=state, now=now):
+        return "started and told to go on"
+    rec["told"] = False
+    return None
+
+
+def _paused_for_it(said):
+    """"potrebujem restartovat tento pc, pauzni sa": a pause that the restart ends."""
+    from watchdog.owner_stop import STOP_WORD_RX
+    return bool(_RESTART_RX.search(said) and STOP_WORD_RX.search(said))
+
+
+def _goal_armed(tpath):
+    import watchdog
+    _offset, mark = watchdog.scan_goal_markers(str(tpath))
+    return bool(mark) and mark.get("state") == "set"
+
+
+def _last_said(tpath):
+    """The last thing a person typed into the session."""
+    import watchdog
+    from watchdog.questions import _is_genuine_human_prompt
+    for entry in reversed(watchdog.owner_stop._tail(tpath)):
+        if _is_genuine_human_prompt(entry):
+            return watchdog.owner_stop._text(entry)
+    return ""

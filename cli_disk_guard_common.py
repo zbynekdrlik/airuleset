@@ -11,12 +11,13 @@ and the oneshot service / persistent timer unit shapes. Both
 JOURNAL_FN = '_log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*" >> "$log"; }\n'
 
 
-def render_oneshot_service(header, description, script, extra=()):
-    """A managed oneshot unit running ``/bin/bash <script>``."""
+def render_oneshot_service(header, description, script, extra=(), interpreter="/bin/bash", after=""):
+    """A managed oneshot unit running ``<interpreter> <script>``; ``after``: a target it waits for."""
+    wait = "After=%s\nWants=%s\n" % (after, after) if after else ""
     return ("".join("# %s\n" % h for h in header)
-            + "[Unit]\nDescription=%s\n\n[Service]\nType=oneshot\n" % description
+            + "[Unit]\nDescription=%s\n%s\n[Service]\nType=oneshot\n" % (description, wait)
             + "".join(line + "\n" for line in extra)
-            + "ExecStart=/bin/bash %s\n" % script)
+            + "ExecStart=%s %s\n" % (interpreter, script))
 
 
 def render_timer(header, description, schedule, unit):

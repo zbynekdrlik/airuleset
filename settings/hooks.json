@@ -513,6 +513,11 @@
             "type": "command",
             "command": "bash ~/devel/airuleset/hooks/check-frontend-framework-state.sh",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash ~/devel/airuleset/hooks/nudge-old-builds.sh",
+            "timeout": 10
           }
         ]
       },
@@ -564,6 +569,11 @@
           {
             "type": "command",
             "command": "bash ~/devel/airuleset/hooks/check-frontend-framework-state.sh",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash ~/devel/airuleset/hooks/nudge-old-builds.sh",
             "timeout": 10
           }
         ]

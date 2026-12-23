@@ -121,7 +121,7 @@ _ACC_CITED_VALUE_RE = re.compile(_MARK_OPEN + r"Acceptance-cited[ \t*]*:[ \t]*(\
 # author online (`owner_refs` → CLI `OWNER-CHECK`); `needs-acceptance` binds.
 OWNER_LOGIN = "zbynekdrlik"  # == airuleset.MAINTAINER_GH_LOGIN (test-locked)
 # final ROZHODNUTÉ (issuecomment-5895570572): a Discord message URL is durable,
-# linkable evidence; a session-only confirmation / bot comment / payment is not.
+# linkable evidence; a session-only confirmation / bot comment / payment is not (one exception: gates/ceosession.py).
 _DISCORD_REF_RE = re.compile(
     r"(?<![\w./-])https://(?:discord|discordapp)\.com/channels/[0-9]+/[0-9]+/[0-9]+(?![\w/])")
 _MEETING_REF_RE = re.compile(

@@ -10,14 +10,22 @@
 # `OWNER-CHECK <login> <repo|>:<id>...`). Prints nothing when ONE cited comment is
 # the owner's; else the per-ref reasons (a fetch failure or another author).
 _d_owner_check() {
-    local _login _ref _repo _id _got _rc _why=""
+    local _login _ref _repo _id _got _rc _ceo _why=""
     set -- $1; shift; _login="$1"; shift
     for _ref in "$@"; do
         _repo="${_ref%%:*}"; _id="${_ref##*:}"; [ -n "$_repo" ] || _repo="$_D_REPOFULL"
         _rc=0; _got=$(timeout 10 gh api "repos/$_repo/issues/comments/$_id" --jq .user.login 2>&1) || _rc=$?
         [ "$_rc" = 0 ] && [ "$_got" = "$_login" ] && return 0
         if [ "$_rc" != 0 ]; then _why+=" issuecomment-$_id could not be fetched (rc $_rc: ${_got:0:120});"
-        else _why+=" issuecomment-$_id is authored by ${_got:-?}, not $_login;"; fi
+        else
+            # #1537: a stream's record of the CEO's confirmation counts beside gk's own PROD read
+            _rc=0; _ceo=$(timeout 10 gh api "repos/$_repo/issues/comments/$_id" 2>&1) || _rc=$?
+            if [ "$_rc" != 0 ]; then _ceo="could not be read (rc $_rc: ${_ceo:0:120})"
+            else _ceo=$(printf '%s%s' "$_D_JSON" "$_ceo" | PYTHONPATH="$_DREPO" python3 -P -m gates.ceosession \
+                    "$_D_REPOFULL/issues/$_D_NUM" 2>/dev/null) || _ceo="could not be judged"; fi
+            [ -n "$_ceo" ] || return 0
+            _why+=" issuecomment-$_id is authored by ${_got:-?}, not $_login, and as a CEO confirmation it $_ceo;"
+        fi
     done
     printf '%s' "$_why"
 }
@@ -108,8 +116,10 @@ MSG
 🚫 BLOCKED (airuleset #1185): ticket ${_D_BLOCK_NUM} cites an owner ruling that
 could not be verified —${_D_OWNER_WHY}
 An Acceptance-cited: issuecomment-<id> counts only when that GitHub comment is
-the owner's own ROZHODNUTÉ (checked online at close). Cite the owner's comment,
-or another evidence form (msg <id> / meeting <recording id>). A GitHub read
+the owner's own ROZHODNUTÉ (checked online at close), or a david stream's record
+of what the CEO confirmed in its session: the question as asked, his answer
+verbatim, the date, and gk's own PROD read on the ticket. Cite one of these, or
+another evidence form (msg <id> / meeting <recording id>). A GitHub read
 failure: retry, or the logged bypass  airuleset:discuss-close-ok  in the close.
 MSG
             exit 2
@@ -140,7 +150,10 @@ Cite the Odoo message that IS the acceptance, on the Acceptance-cited line:
 A confirmation said only inside a webterm/Claude session is not evidence: ask
 the client to confirm in a durable channel (a 👍/message on the Odoo task, or
 Discord) and cite that; a stream-bot comment or a payment event is never
-acceptance. No such message yet → the task is not accepted: leave the ticket
+acceptance. One exception (owner, 23.12.2026): CEO David's word in a david
+stream's session, when the stream wrote it down and gk read the use on PROD:
+      gh issue comment ${_D_BLOCK_NUM} --body "Acceptance-cited: CEO David issuecomment-<id>"
+No such message yet → the task is not accepted: leave the ticket
 open (move the task back to the verification stage if a stream set Hotovo).
 
 Then re-run the close.

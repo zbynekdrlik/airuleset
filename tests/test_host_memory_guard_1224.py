@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cli_disk_guard_root as g  # noqa: E402
 import cli_fleet  # noqa: E402
 import cli_host_memory_guard as mg  # noqa: E402
+import cli_resource_guards as shared  # noqa: E402
 
 
 class TemplateCapsEveryAccount(unittest.TestCase):
@@ -46,7 +47,6 @@ class TemplateCapsEveryAccount(unittest.TestCase):
     def test_ssh_hands_no_protection_to_the_logins(self):
         """#1533: sshd gives its start value to every login, so with a value on the unit nothing in an
         account could be ended at its limit, and Claude itself crashed (wall-songs, dasio)."""
-        import cli_resource_guards as shared
         installed = dict((p, c) for p, c, _m in mg.guard_files())
         for body in (installed[mg.protect_path("ssh")], dict(shared.guard_files())[shared.SSH_OOM_PATH]):
             self.assertNotIn("OOMScoreAdjust=", body)
@@ -57,6 +57,63 @@ class TemplateCapsEveryAccount(unittest.TestCase):
         self.assertIn("\nsystemctl daemon-reload", before)            # systemd knows the new unit text by then
         self.assertTrue(before.rstrip().endswith("fail=0"))
         self.assertNotIn("fail=0", after.split("exit 4")[0])          # nothing forgets what the step found
+
+
+class TheBiggestProgramGoesFirst(unittest.TestCase):
+    """#1533: Ubuntu gives an account's service manager 100 and its services 200, which counts like 2.9 GB at a
+    limit of 14.5 GB. On 23.12.2026 the kernel therefore ended the manager of dasio before a test with 1.2 GB."""
+
+    def test_managers_and_their_services_start_with_no_handicap(self):
+        for files in (dict((p, c) for p, c, _m in mg.guard_files()), dict(shared.guard_files())):
+            self.assertIn("[Service]\nOOMScoreAdjust=0\n", files["/etc/systemd/system/user@.service.d/50-airuleset-oom.conf"])
+            self.assertIn("[Manager]\nDefaultOOMScoreAdjust=0\n", files["/etc/systemd/user.conf.d/50-airuleset-oom.conf"])
+
+    def test_a_running_manager_reads_the_new_value(self):
+        """Without it the services it starts keep 200 until the next start of the box."""
+        with tempfile.TemporaryDirectory() as d:
+            for uid in ("1006", "1007", "4242"):
+                os.makedirs(os.path.join(d, "run", uid, "systemd", "private"))
+            os.makedirs(os.path.join(d, "run", "1008"))                       # no manager runs there
+            os.makedirs(os.path.join(d, "bin"))
+            for name, body in (("id", 'case "$2" in 1006) echo dasio ;; 1007) echo vstack ;; *) exit 1 ;; esac'),
+                               ("runuser", 'echo "$*" >> %s/log; case "$*" in *vstack*show*) echo 0 ;; *show*) echo 200 ;; esac; '
+                                           'case "$*" in *daemon-reload*) exit 1 ;; esac' % d)):
+                with open(os.path.join(d, "bin", name), "w") as f:
+                    f.write("#!/bin/bash\n%s\n" % body)
+                os.chmod(os.path.join(d, "bin", name), 0o755)
+            r = subprocess.run(["bash", "-euo", "pipefail", "-c", mg.build_manager_step() + "\necho end"], text=True,
+                               capture_output=True, env={**os.environ, "PATH": d + "/bin:" + os.environ["PATH"],
+                                                         "MG_RUN": d + "/run", "MG_CGROOT": d, "MG_PROC": d})
+            self.assertEqual((r.returncode, r.stdout), (0, "end\n"), r.stderr)
+            with open(d + "/log") as f:
+                reloads = [ln for ln in f if "daemon-reload" in ln]
+        self.assertEqual(len(reloads), 1, reloads)                        # vstack's has the value already
+        self.assertIn('"timeout -k 2 5 runuser ', mg.build_manager_step())   # outside: an account can stop its own `timeout`
+        self.assertIn("-u dasio -- env XDG_RUNTIME_DIR=/run/user/1006 ", reloads[0])
+
+    def test_the_running_ones_are_set_too(self):
+        self.assertIn(mg.build_manager_step(), mg.build_readback())
+        self.assertIn(mg.build_manager_step(), shared.build_apply_script())
+        with tempfile.TemporaryDirectory() as d:
+            slice_ = os.path.join(d, "cg", "user.slice", "user-1000.slice")
+            places = {"user@1000.service/init.scope": ("100", "300"), "user@1000.service/app.slice/web.service": ("200", "-5"),
+                      "session-1.scope": ("200", "100")}
+            values, pid = {}, 100
+            for place, wanted in places.items():
+                os.makedirs(os.path.join(slice_, place))
+                with open(os.path.join(slice_, place, "cgroup.procs"), "w") as procs:
+                    for v in wanted:
+                        pid += 1
+                        procs.write("%d\n" % pid)
+                        values[pid] = os.path.join(d, "proc", str(pid), "oom_score_adj")
+                        os.makedirs(os.path.dirname(values[pid]))
+                        with open(values[pid], "w") as f:
+                            f.write(v + "\n")
+            for _ in range(2):                     # the second run finds nothing to do, and that is no failure
+                r = subprocess.run(["bash", "-euo", "pipefail", "-c", mg.build_manager_step() + "\necho end"], text=True,
+                                   capture_output=True, env={**os.environ, "MG_CGROOT": d + "/cg", "MG_PROC": d + "/proc", "MG_RUN": d})
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "end\n", ""))
+            self.assertEqual([open(values[p]).read().strip() for p in sorted(values)], ["0", "300", "0", "-5", "200", "100"])
 
 
 class InstalledOnWorkstations(unittest.TestCase):
@@ -151,7 +208,7 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
             os.chmod(fake, 0o755)
             script = "fail=0\n" + mg.build_readback() + '\necho "fail=$fail"\n'
             env = {**os.environ, "PATH": d + ":" + os.environ["PATH"],
-                   "MG_CGROOT": os.path.join(d, "cg"), "MG_PROC": os.path.join(d, "proc"), "MG_PAUSE": "0.3"}
+                   "MG_CGROOT": os.path.join(d, "cg"), "MG_PROC": os.path.join(d, "proc"), "MG_PAUSE": "0.3", "MG_RUN": d}
             r = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True, env=env)
             self.after = [open(os.path.join(d, "proc", pid, "oom_score_adj")).read().strip() for pid in procs]
             late = os.path.join(d, "proc", "101", "oom_score_adj")

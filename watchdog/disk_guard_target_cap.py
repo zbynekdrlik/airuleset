@@ -106,7 +106,7 @@ _SETTINGS = ("features", "profile", "target", "config", "compile_kind", "rustfla
 _FP_PREFIXES = ("dep-", "output-")
 _HEX = frozenset("0123456789abcdef")
 _STAMP_MAPS = ("removed", "protected", "kept")
-_STAMPS = ("measured", "seen", "over_logged", "skip_logged", "cuts")
+_STAMPS = ("measured", "seen", "over_logged", "skip_logged", "cuts", "bytes", "built")
 
 
 # --------------------------------------------------------------------------- #
@@ -140,11 +140,11 @@ def _check(deadline):
         raise Cut()
 
 
-def target_size(target, deadline=None):
+def target_size(target, deadline=None, rec=None):
     """Apparent bytes of ``target`` (``st_size``; the cap is set in apparent bytes):
     every inode once (Cargo hard-links uplifted binaries), never through a symlink.
-    An entry gone mid-walk (a build) is skipped."""
-    seen, total = set(), 0
+    An entry gone mid-walk (a build) is skipped. ``rec["built"]`` = its newest file's time."""
+    seen, total, newest = set(), 0, 0
     for dirpath, _dirs, files in os.walk(target):
         _check(deadline)
         for name in files:
@@ -155,6 +155,9 @@ def target_size(target, deadline=None):
             if (st.st_dev, st.st_ino) not in seen:
                 seen.add((st.st_dev, st.st_ino))
                 total += st.st_size
+                newest = max(newest, st.st_mtime)
+    if rec is not None:
+        rec["built"] = newest
     return total
 
 
@@ -678,7 +681,8 @@ def enforce_target(target, cap, now, rec, note, dry_run=False, act_s=CAP_BUDGET_
                  else _recreated(rec, target, now, note))
     kept = {k: t for k, t in rec.get("kept", {}).items() if t >= now - KEEP_S}
     try:
-        size, chosen, projected = plan(target, cap, now, set(kept), deadline=deadline,
+        size = target_size(target, deadline, rec)
+        size, chosen, projected = plan(target, cap, now, set(kept), size=size, deadline=deadline,
                                        rebuilt=set(protected), quiet=quiet)
     except Cut:
         return {"path": target, "bytes": 0, "cap": cap, "state": "reducing", "retry": True}
@@ -795,6 +799,7 @@ def enforce(home, now, dry_run=False, cap=None, act_s=CAP_BUDGET_S, deadline=Non
                    "why": "unreadable: %s" % e}
         rows.append(row)
         if not dry_run:
+            rec["bytes"] = row["bytes"] or rec.get("bytes", 0)      # gates/buildnote.py tells the session
             _settle(rec, row, target, cap, now, note)
             try:
                 save_state(home, state)

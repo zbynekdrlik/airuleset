@@ -25,6 +25,9 @@ This leaf closes that category, not one account:
   sshd puts its own listener at -1000 and gives every login the value it was
   started with, so with a value on the unit nothing in an account could be ended
   at its limit, and Claude itself crashed.
+* An account's service manager and its services start with 0 (#1533). Ubuntu gives
+  them 100 and 200, which counts like 2.9 GB at a limit of 14.5 GB: the kernel ended
+  the manager with all its timers before the test that had filled the memory.
 
 * ``/.cargo/config.toml`` limits ONE Cargo build to the host's ``cargo_jobs``
   (#1523). Cargo reads the config of every parent folder, so this one covers
@@ -40,6 +43,8 @@ ROOT_EXEMPT_PATH = "/etc/systemd/system/user-0.slice.d/50-airuleset-memcap.conf"
 USER_SLICE_PATH = "/etc/systemd/system/user.slice.d/50-airuleset-memcap.conf"
 PROTECTED_SERVICES = ("ssh", "tailscaled")
 CARGO_CONFIG_PATH = "/.cargo/config.toml"
+USER_MANAGER_PATH = "/etc/systemd/system/user@.service.d/50-airuleset-oom.conf"
+USER_SERVICES_PATH = "/etc/systemd/user.conf.d/50-airuleset-oom.conf"
 
 ACCOUNT_MAX_PCT = 40      # a host's `memory_guard` may name another share; same ceiling as the project accounts (#1416) and subdev (#1321)
 ACCOUNT_SWAP_MAX = "2G"   # same as #1416
@@ -85,6 +90,13 @@ def render_protect(service, adjust=-1000):
             "[Service]\nOOMScoreAdjust=%d\nMemoryMin=%s\n" % (adjust, PROTECT_MEMORY_MIN))
 
 
+def user_manager_files():
+    """(path, content): the size alone decides which program ends at an account's limit."""
+    head = "# Managed by airuleset (#1533): at the memory limit the biggest program ends, not the small services.\n"
+    return [(USER_MANAGER_PATH, head + "[Service]\nOOMScoreAdjust=0\n"),
+            (USER_SERVICES_PATH, head + "[Manager]\nDefaultOOMScoreAdjust=0\n")]
+
+
 def render_cargo_config(jobs):
     return ("# Managed by airuleset (#1523). This box is shared: one build may not take all cores.\n"
             "# A project overrides it with CARGO_BUILD_JOBS or its own .cargo/config.toml.\n"
@@ -97,9 +109,23 @@ def guard_files(cargo_jobs=None, memory_guard=True):
              (ROOT_EXEMPT_PATH, render_root_exempt(), "0644"),
              (USER_SLICE_PATH, render_user_slice(), "0644")]
     files += [(protect_path(s), render_protect(s), "0644") for s in PROTECTED_SERVICES]
+    files += [(path, text, "0644") for path, text in user_manager_files()]
     if cargo_jobs:
         files.append((CARGO_CONFIG_PATH, render_cargo_config(cargo_jobs), "0644"))
     return files
+
+
+def build_manager_step():
+    """Shell after the files of ``user_manager_files`` are written (#1533): a running service manager of
+    an account reads them, and it and its services get 0 now. Other values stay."""
+    return r'''for mg_d in "${MG_RUN:-/run/user}"/*/systemd/private; do
+    mg_u=${mg_d%/systemd/private}; mg_u=${mg_u##*/}; mg_n=$(id -nu "$mg_u" 2>/dev/null) || continue
+    mg_c="timeout -k 2 5 runuser -u $mg_n -- env XDG_RUNTIME_DIR=/run/user/$mg_u systemctl --user"   # root's own limit
+    [ "$($mg_c show -p DefaultOOMScoreAdjust --value 2>/dev/null)" = 0 ] || $mg_c daemon-reload || true
+done
+find "${MG_CGROOT:-/sys/fs/cgroup}/user.slice" -path '*/user@*.service/*' -name cgroup.procs -exec cat {} + 2>/dev/null |
+    sed "s|.*|${MG_PROC:-/proc}/&/oom_score_adj|" | { xargs -r grep -lsxE '100|200' || true; } |
+    while read -r mg_f; do { echo 0 > "$mg_f"; } 2>/dev/null || true; done || true'''
 
 
 def build_ssh_step():
@@ -156,6 +182,7 @@ def build_readback(memory_guard=True):
         'if systemctl cat tailscaled.service >/dev/null 2>&1 && '
         '[ "$(systemctl show -p OOMScoreAdjust --value tailscaled.service)" != -1000 ]; then',
         '    echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: tailscaled.service not OOM-protected" >&2; fail=1; fi',
+        build_manager_step(),
         build_ssh_step(),
         'echo "  memory-guard: accounts MemoryMax %d%% (~$((mg_exp / 1073741824)) GB), '
         'user.slice %d%%, ssh+tailscaled protected"' % (_pct(memory_guard), ALL_USERS_MAX_PCT),

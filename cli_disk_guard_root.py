@@ -62,6 +62,7 @@ from cli_fail2ban import (  # noqa: F401
     build_fail2ban_step, render_fail2ban_hardening, render_fail2ban_ignoreip_local)
 from cli_sshd_maxstartups import (  # noqa: F401 — #1349 sshd MaxStartups leaf
     build_sshd_maxstartups_readback, build_sshd_maxstartups_step, render_sshd_maxstartups_conf)
+import cli_claude_share as claude_share  # #1534 one download of Claude Code per box
 import cli_disk_guard_common as dg_common  # shared drain journal line + unit shapes
 import cli_disk_guard_tmp_scratch as tmp_scratch_rung  # #1456 /tmp scratch rung leaf
 import cli_host_autorecover as host_autorecover  # #1391 per-host boot/recovery leaf
@@ -540,7 +541,7 @@ def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecov
     cap = journal_max or JOURNAL_MAX_USE
     files = guard_files(drain, journal_max, tmp_scratch) + (  # #1224 memory caps, #1497
         host_memory_guard.guard_files(cargo_jobs, memory_guard) if memory_guard else []) + (
-        syslog_quiet_leaf.guard_files() if syslog_quiet else [])
+        syslog_quiet_leaf.guard_files() if syslog_quiet else []) + claude_share.guard_files(PAUSED_ACCOUNTS)
     parts = ["set -uo pipefail", 'JOURNALD_CHANGED=""', 'LR_FAIL=""', "",
              render_install_fn(), ""]
     managed = [(LOGROTATE_LOGS[p], p, c, m) for p, c, m in files if p in LOGROTATE_LOGS]
@@ -592,6 +593,7 @@ def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecov
         'systemctl enable --now airuleset-disk-guard-root.timer '
         '|| echo "  ⚠ disk-guard-root: report timer enable failed (non-fatal)"'
     )
+    parts.append(claude_share.build_enable_step())  # #1534
     # #895: Enable + start the 4-hourly drain timer (never on a workstation).
     if drain:
         parts.append(
@@ -652,13 +654,10 @@ def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecov
         parts.append(host_memory_guard.build_readback(memory_guard))
     if syslog_quiet:
         parts.append(syslog_quiet_leaf.build_readback())
-    # NON-FATAL: the report JSON existing on day 0 depends on the bounded seed
-    # run finishing; on a huge box (gk: tens of GB of du) that seed can time out
-    # legitimately, and the DAILY timer produces the report within a day anyway.
-    # So a missing/unparseable report is a WARNING, never exit 4 — the ROTATION
-    # config + the enabled timer are the load-bearing install, the report is a
-    # SURFACE the timer refreshes. (The owner-daily ❓ reads it once it exists;
-    # the per-user guard's ≥90 % escalation is the standing backstop meanwhile.)
+    parts.append(claude_share.build_readback())
+    # Only a warning: on a huge box (gk: tens of GB of du) the bounded seed run can
+    # time out, and the daily timer writes the report within a day anyway. What has
+    # to be in place is the rotation config and the enabled timer.
     parts.append(
         'if ! python3 -c "import json,sys; json.load(open(sys.argv[1]))" %s '
         '>/dev/null 2>&1; then\n'

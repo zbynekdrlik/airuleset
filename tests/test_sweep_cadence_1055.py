@@ -266,8 +266,8 @@ class TestCalmVsFullSweep(unittest.TestCase):
         self.assertLess(len(calm_jobs), len(full_jobs),
                         "a calm sweep must run strictly fewer registry jobs than a "
                         "full sweep (calm=%d full=%d)" % (len(calm_jobs), len(full_jobs)))
-        self.assertLessEqual(len(calm_jobs), 6,
-                             "only the <=6 calm_ok recovery jobs may run on a calm sweep")
+        self.assertLessEqual(len(calm_jobs), 7,
+                             "only the <=7 calm_ok recovery jobs may run on a calm sweep")
         self.assertLessEqual(len(calm_calls), 5,
                              "a calm idle sweep must issue <=5 runner calls, got %d: %r"
                              % (len(calm_calls), calm_calls))
@@ -383,7 +383,7 @@ class TestCalmOkRegistrySet(unittest.TestCase):
     # and are NOT calm_ok.
     EXPECTED = {
         "compact_sweep",
-        "parked_wake_job",
+        "parked_wake_job", "start_again",
         "deliver_pending_done",
         "deliver_discord_replies",
         "cleanup_stale_exec_markers",
