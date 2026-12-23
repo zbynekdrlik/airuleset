@@ -216,7 +216,7 @@ class WhoIsStarted(_Box):
         self.sweep()
         self.ends(200)
         self.sweep()
-        self.assertEqual(self.state[sr.KEY]["todo"], {})
+        self.assertEqual(sr.waiting(self.state), set())
 
     def test_nothing_is_typed_when_the_state_cannot_be_saved(self):
         """A full disk: every sweep would find the same restart again."""
@@ -291,6 +291,7 @@ class WhoIsStarted(_Box):
         self.ends(crash=True)
         self.sweep()
         self.assertEqual(self.tmux.made + self.tmux.typed, [])
+        self.assertEqual(self.state, {})                    # and nothing is kept where no session runs
 
 
 class HowItIsStarted(_Box):
@@ -445,7 +446,7 @@ class WhoGoesOn(_Box):
     def test_one_that_had_finished_or_waited_for_the_owner_is_only_started(self):
         self.back("idle")
         self.assertEqual(self.sent, [])
-        self.assertEqual(self.state[sr.KEY]["todo"], {})
+        self.assertEqual(sr.waiting(self.state), set())
 
     def test_an_armed_goal_goes_on(self):
         self.back("idle", marks={"state": "set"})
