@@ -76,8 +76,9 @@ def sessions(folder):
 
 
 def _cause(pane, run):
-    """The last words the shell printed about the end of Claude, for the journal."""
-    said = _CAUSE_RX.findall(run(["tmux", "capture-pane", "-p", "-t", pane]) or "")
+    """The words the shell printed right above its prompt about the end of Claude, for the journal."""
+    screen = (run(["tmux", "capture-pane", "-p", "-t", pane]) or "").rstrip().splitlines()
+    said = _CAUSE_RX.findall("\n".join(screen[-5:]))
     return " (%s)" % said[-1] if said else ""
 
 
@@ -130,8 +131,7 @@ def _observe(state, projects_dir, now, run, save, dry_run):
         return []
     left = _left(Path(projects_dir).parent, mem.get("at", now)) if gone else ()
     lost = {s: r for s, r in gone.items() if s not in left and (restarted or r.get("process") in dead)}
-    ended = [r for s, r in gone.items() if s in lost or s in left]
-    folders = collections.Counter(r["cwd"] for r in [*ended, *({} if restarted else live).values()])
+    folders = collections.Counter(r["cwd"] for r in [*gone.values(), *({} if restarted else live).values()])
     for sid, rec in gone.items():
         cwd = rec["cwd"]
         if sid not in lost:             # the owner closed it, so nothing is owed there

@@ -55,7 +55,7 @@ NEWLEVEL_REMOTE_WRITERS = {host: [{"key": REMOTEOS_GATEWAY_KEY,
                                    "path": "~/.claude/mcp-configs/%s.mcp.json" % n} for n in names]
                            for host, names in (
     ("dev1", ("camera-box", "pz_forecast", "voiceagent", "davinci-resolve")),
-    ("dev2", ("codex-bridge", "presenter", "tuke", "newlevelmedia-resolume")))}
+    ("dev2", ("codex-bridge", "presenter", "tuke")))}
 
 
 def add_remoteos_gateway_writers(declared):
