@@ -299,12 +299,12 @@ def _suppress_nudge(kind, text, logs):
 # kinds (a control key that is PART of such a delivery carries the delivery's
 # kind, so the whole delivery gates as a unit). RECOVERY_KINDS are NOT machine
 # nudges -- janitor cleanup, undo backspaces, the session-limit user-draft
-# submit and the prompt-wedge submit of the OWNER's own wedged draft -- and they
-# run regardless of the switch.
+# submit, the prompt-wedge submit of the OWNER's own wedged draft and `claude` in an
+# empty shell (`start_again`) -- and they run regardless of the switch.
 # A new machine-nudge kind = ONE line added to GATED_KINDS.
 # --------------------------------------------------------------------------- #
 GATED_KINDS = frozenset({"continue", "send", "goal", "draft", "stash", "type"})
-RECOVERY_KINDS = frozenset({"janitor", "undo", "user-draft", "wedge"})
+RECOVERY_KINDS = frozenset({"janitor", "undo", "user-draft", "wedge", "open-session"})
 
 
 def _keystroke_suppressed(kind, user_authored, nudge=None):
@@ -346,8 +346,8 @@ def keys(pane_id, *keystrokes, kind, nudge=None, user_authored=False, run=None,
     from the non-flag keystrokes. #1257: a pane under the owner-stop latch gets
     NO keystroke of any kind (recovery and cap-exempt included); only the owner's own reply passes, and
     what opens a session that a crash or a restart ended (`owner_stop.withhold`, ONE journal line/pane/sweep)."""
-    from watchdog import owner_stop, start_again
-    if not user_authored and nudge != start_again.OPENS and owner_stop.withhold(pane_id, logs):
+    from watchdog import owner_stop
+    if not user_authored and kind != "open-session" and owner_stop.withhold(pane_id, logs):
         return False
     if watchdog._keystroke_suppressed(kind, user_authored, nudge):
         snippet = (journal_text if journal_text is not None
