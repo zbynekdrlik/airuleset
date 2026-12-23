@@ -530,6 +530,7 @@ REMOTE_HOSTS += [
         ("tally", "dev1", "100.104.8.125", False),  # #1482, live 14.12.
         ("autofocus", "dev1", "100.104.8.125", False), ("dfb", "dev1", "100.104.8.125", False),  # #1495, #1496, live 18.12.
         ("nlvpn", "dev1", "100.104.8.125", False), ("resolume", "dev1", "100.104.8.125", False),  # #1187, live 23.12.
+        ("nstack", "dev1", "100.104.8.125", False),  # #1542, live 23.12.
         ("vswitcher", "dev1", "100.104.8.125", False),  # #1508, live 22.12.
         ("eft5000", "dev1", "100.104.8.125", False),  # #1488, live 16.12.
         ("camera-box", "dev1", "100.104.8.125", False),  # #1187, prepared 23.12.; the project runs as newlevel until the cutover
@@ -1018,7 +1019,7 @@ AUTHORITY_BY_USER = {
 FULL_AUTHORITY_USERS = frozenset(
     {"newlevel", "gatekeeper", "admin", "stepan", "airuleset", "claudy",
      "fohmixer", "varos", "camera-box", "wall-bridge", "songplayer",
-     "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "pz-server", "sn-patrik", "sn-david", "akcie", "remoteos-mcp", "blinderkitten", "tally", "eft5000", "autofocus", "dfb", "vswitcher", "nlvpn", "resolume"})
+     "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "pz-server", "sn-patrik", "sn-david", "akcie", "remoteos-mcp", "blinderkitten", "tally", "eft5000", "autofocus", "dfb", "vswitcher", "nlvpn", "resolume", "nstack"})
 
 
 # Webterm OBSERVER accounts (airuleset#867). An account that exists ONLY to run a

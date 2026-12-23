@@ -480,6 +480,14 @@
           "resolume"
         ],
         [
+          "airuleset",
+          "nstack"
+        ],
+        [
+          "nstack",
+          "vstack"
+        ],
+        [
           "dfb",
           "wall-songs"
         ],
@@ -613,6 +621,8 @@
         "companion-updater|vswitcher": "the Companion module for vswitcher: its API v1, commands and feedback for the Stream Deck (vswitcher#2), beside the module for strih-obs (owner 22.12.)",
         "airuleset|nlvpn": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "airuleset|resolume": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "airuleset|nstack": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "nstack|vstack": "the own library for network video: what vdisplay and vcapture need from it, its releases, and the hand-over of the first receiver that vstack wrote (owner 23.12.2026, airuleset#1542)",
         "airuleset|bakerion-ai": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "bakerion-ai|dfb": "the graphics card of dev2: dfb asks for a pause and hands over a training, bakerion-ai pauses its own service, runs the training closed off, and resumes (owner 23.12.2026, airuleset#1528)"
       }
