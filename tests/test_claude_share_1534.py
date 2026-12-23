@@ -58,9 +58,10 @@ class Box(unittest.TestCase):
         v.mkdir(parents=True)
         for version in versions:
             (v / version).write_bytes(content(version))
-        (home / ".claude.json").write_text("{}")
+        (home / ".claude").mkdir()
+        (home / ".claude" / "history.jsonl").write_text("{}")          # grows with every prompt
         used = time.time() - idle_days * 86400
-        os.utime(home / ".claude.json", (used, used))
+        os.utime(home / ".claude" / "history.jsonl", (used, used))
         self.accounts.append((os.getuid(), str(home)))
         return v
 
