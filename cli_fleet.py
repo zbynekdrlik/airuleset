@@ -535,8 +535,7 @@ REMOTE_HOSTS += [
         ("camera-box", "dev1", "100.104.8.125", True),  # #1187, pending: runs as newlevel until the cutover
         # #1348/#1432 (owner 4.12.: dev1 is private): the Slovnormal accounts live on subdev.
         ("pz-server", "subdev", "100.118.174.27", False),  # #1348, live 4.12.
-        ("sn-patrik", "subdev", "100.118.174.27", False),  # #1432, live 4.12.
-        ("sn-david", "subdev", "100.118.174.27", False),  # #1432, live 4.12.
+        ("sn-patrik", "subdev", "100.118.174.27", False), ("sn-david", "subdev", "100.118.174.27", False),
     )
 ]
 

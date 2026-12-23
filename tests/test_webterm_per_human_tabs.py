@@ -39,7 +39,7 @@ ZBYNEK_ORDER = [
     "david5-subdev", "david6-subdev", "david7-subdev", "david8-subdev",   # #1341
     "miva1-subdev", "spinbike-vps",
 ]
-ZBYNEK_PENDING = ["camera-box"]   # declared accounts not yet live (#1187)
+ZBYNEK_PENDING = []   # declared accounts not yet live (#1495 autofocus went live 18.12.)
 # Fleet targets the owner EXCLUDED from his domain (#934 david4 in; #1302 m1-6 out).
 ZBYNEK_EXCLUDED = [
     "montalu1-subdev", "montalu2-subdev", "montalu3-subdev",

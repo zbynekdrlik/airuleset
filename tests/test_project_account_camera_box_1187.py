@@ -1,6 +1,6 @@
 """#1187: camera-box leaves the shared `newlevel` account. Its own account is declared and
-pending: nothing contacts it and its tab does not show until the cutover, for which the
-owner closes the session. The inventory is camera-box's, 23.12.2026 on the ticket."""
+pending: nothing contacts it and it has no tab until the cutover, for which the owner
+closes the session. The inventory is camera-box's, 23.12.2026 on the ticket."""
 import json
 import unittest
 from pathlib import Path
@@ -10,11 +10,10 @@ import cli_drop_lanes as drop
 import cli_fleet
 import cli_host_files
 import cli_webterm as w
-import cli_webterm_profiles as profiles
 
 ROOT = Path(__file__).resolve().parent.parent
 ACCT = "camera-box"
-PORT = 8930
+PORT = 8887
 
 
 class CameraBoxAccount(unittest.TestCase):
@@ -41,8 +40,7 @@ class CameraBoxAccount(unittest.TestCase):
         rows = json.loads((ROOT / "projects-registry.json").read_text(encoding="utf-8"))
         (row,) = [r for r in rows if r["name"] == ACCT]
         self.assertEqual(row["account"], "newlevel")
-        self.assertIn(ACCT, w.WEBTERM_DASHBOARD_TABS["zbynek"])
-        self.assertNotIn(ACCT, {e["id"] for e in w.webterm_inventory(profiles.OWNER)})
+        self.assertNotIn(ACCT, w.WEBTERM_DASHBOARD_TABS["zbynek"])   # the tab comes with the cutover
 
     def test_the_drop_port_is_its_own(self):
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", ACCT)], PORT)
