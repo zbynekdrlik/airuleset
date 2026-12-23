@@ -105,9 +105,11 @@ def _gh(args, run=None, error=None):
     """One bounded gh call (always local). A hang or a missing binary becomes
     ``error`` (an IdentityError class) — loud, never fatal."""
     error = error or IdentityError
+    # an install over ssh has no ~/.local/bin in PATH; a project account's login is the gh there
+    path = os.path.expanduser("~/.local/bin") + os.pathsep + os.environ.get("PATH", os.defpath)
     try:
         return _x._run(run)(["gh", *args], capture_output=True, text=True,
-                            timeout=GH_TIMEOUT_S)
+                            timeout=GH_TIMEOUT_S, env=dict(os.environ, PATH=path))
     except (OSError, subprocess.TimeoutExpired) as e:
         raise error("gh %s failed: %r" % (" ".join(args[:2]), e)) from None
 
@@ -202,6 +204,8 @@ def ensure(path, cache, host=None, run=None, dry_run=False, now=None,
     slug = origin_slug(path, host=host, run=run)
     if not slug:
         return "not-github", "no GitHub origin"
+    if identity and slug.split("/")[0].lower() != OWNER_GH_LOGIN:
+        return "not-ours", "%s is somebody else's" % slug        # e.g. ~/.cargo/advisory-dbs
     name, email = identity or noreply_identity(cache, run=run, now=now)
     if (_local(path, "user.email", host, run) == email
             and _local(path, "user.name", host, run) == name):

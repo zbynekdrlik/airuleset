@@ -318,6 +318,27 @@ class TestReviewRound2(_Base):
         for kw in run.gh_kwargs:
             self.assertIsInstance(kw.get("timeout"), (int, float), kw)
 
+    def test_the_accounts_own_gh_is_asked_when_the_path_lacks_it(self):
+        """An install over ssh has no ~/.local/bin in PATH, and a project account's /usr/bin/gh has no login."""
+        import cli_git_identity as gi
+        for folder, says in ((Path(self.tmp, ".local", "bin"), "own"), (Path(self.tmp, "sys"), "system")):
+            folder.mkdir(parents=True)
+            (folder / "gh").write_text("#!/bin/sh\necho %s\n" % says)
+            (folder / "gh").chmod(0o755)
+        with m.patch.dict(os.environ, {"HOME": str(self.tmp), "PATH": "%s/sys:/usr/bin:/bin" % self.tmp}):
+            self.assertEqual(gi._gh(["repo", "view"]).stdout, "own\n")
+            Path(self.tmp, ".local", "bin", "gh").unlink()
+            self.assertEqual(gi._gh(["repo", "view"]).stdout, "system\n")
+
+    def test_a_project_account_leaves_the_clones_of_others_alone(self):
+        """~/.cargo/advisory-dbs holds a clone of RustSec: the owner's name has no business there."""
+        ours = make_repo(self.tmp, "pub", "https://github.com/zbynekdrlik/pub")
+        theirs = make_repo(self.tmp, "db", "https://github.com/RustSec/advisory-db")
+        import cli_git_identity as gi
+        result = gi.apply([ours, theirs], self.tmp, identity=gi.owner_identity(),
+                          run=FakeGh({"zbynekdrlik/pub": "PUBLIC", "RustSec/advisory-db": "PUBLIC"}))
+        self.assertEqual(result["counts"], {"set": 1, "not-ours": 1})
+
     def test_hung_gh_is_loud_and_not_fatal(self):
         pub = make_repo(self.tmp, "pub", "https://github.com/zbynekdrlik/pub")
         hung = subprocess.TimeoutExpired(["gh", "api", "user"], 10)

@@ -28,7 +28,10 @@ class Tmux:
         cmd = argv[argv.index("tmux") + 1:]
         target = cmd[cmd.index("-t") + 1] if "-t" in cmd else None
         if cmd[0] == "list-panes":
-            return "".join("%s\t%s\t%s\t%s\n" % (p, *v[:3]) for p, v in self.panes.items())
+            names = [n.strip("#{}") for n in cmd[cmd.index("-F") + 1].split("\t")]
+            return "".join("\t".join({"pane_id": p, "session_name": v[0], "pane_current_command": v[1],
+                                      "pane_current_path": v[2]}.get(n, "") for n in names) + "\n"
+                           for p, v in self.panes.items())
         if cmd[0] == "display-message":
             return "1\n" if self.scrolled else "0\n"
         if cmd[0] == "capture-pane":
@@ -58,6 +61,7 @@ class _Box(unittest.TestCase):
         os.makedirs(self.app)
         self.alive, self.boot, self.state, self.now = set(), "boot-1", {}, NOW
         self.tmux, self.sent, self.latch, self.saved, self.full = Tmux(), [], None, [], False
+        self.unconfirmed = False
         owner_stop.reset()
         for target, name, value in (
                 (sr, "same_process", lambda pid, start: pid in self.alive),
@@ -73,7 +77,9 @@ class _Box(unittest.TestCase):
 
     def send(self, pane, text, **kw):
         self.sent.append((pane, text))
-        return True
+        if self.unconfirmed:            # Claude took it, but its file did not say so in time
+            kw["out"]["delivered_unconfirmed"] = True
+        return not self.unconfirmed
 
     def session(self, sid="s1", pid=100, cwd=None, status="busy", tmux="app:@0.%0", said="", **more):
         cwd = cwd or self.app
@@ -435,6 +441,11 @@ class WhoGoesOn(_Box):
         self.assertEqual([p for p, _t in self.sent], [pane])
         self.assertIn("restarted", self.sent[0][1])
 
+    def test_a_prompt_that_was_taken_but_not_confirmed_is_not_sent_again(self):
+        self.unconfirmed = True
+        self.back("busy")
+        self.assertEqual(len(self.sent), 1)
+
     def test_one_whose_own_command_ran_in_the_background_too(self):
         self.back("shell")
         self.assertEqual(len(self.sent), 1)
@@ -531,6 +542,113 @@ class RealFacts(unittest.TestCase):
                 Path(d, "%d.json" % i).write_text(text)
             self.assertEqual(sr.sessions(Path(d)), ({}, set()))
         self.assertEqual(sr.sessions(Path(d, "gone")), ({}, set()))
+
+
+class SomebodyIsThere(_Box):
+    def crash(self, screen, *others):
+        self.tmux.panes["%0"] = ["app", "claude", self.app, "\u276f "]
+        self.session()
+        self.sweep()
+        self.ends(crash=True)
+        self.tmux.panes["%0"][1:] = ["bash", self.app, screen]
+        for n, pane in enumerate(others):
+            self.tmux.panes["%%%d" % (n + 1)] = pane
+
+    def test_a_person_who_types_in_its_terminal_is_waited_for(self):
+        """An empty shell beside it is no way around them: the conversation would open twice."""
+        self.crash(SHELL + "clau", ["app", "bash", self.app, SHELL])
+        self.sweep()
+        self.assertEqual((self.tmux.typed, self.tmux.made), ([], []))
+        self.tmux.panes["%0"][3] = SHELL
+        self.sweep()
+        self.assertEqual(self.tmux.typed, [("%0", "claude"), ("%0", "Enter")])
+
+    def left(self, seconds):
+        """`/exit` so long after the last sweep, as Claude Code keeps it in its history."""
+        with (self.home / ".claude" / "history.jsonl").open("a") as f:
+            f.write(json.dumps({"display": "/exit", "timestamp": int((self.now + seconds) * 1000),
+                                "project": self.app, "sessionId": "s1"}) + "\n")
+
+    def test_opened_and_left_between_two_sweeps_stays_closed(self):
+        self.crash(SHELL)
+        self.left(30)
+        self.sweep()
+        self.assertEqual((self.tmux.typed, sr.waiting(self.state)), ([], set()))
+
+    def test_left_just_before_the_box_restarted_stays_closed(self):
+        self.session()
+        self.sweep()
+        self.left(20)
+        self.restart_box()
+        self.sweep(3)
+        self.assertEqual((self.tmux.made, sr.waiting(self.state)), ([], set()))
+
+    def test_left_and_opened_again_earlier_is_no_reason(self):
+        self.session()
+        self.left(20)
+        self.sweep()
+        self.restart_box()
+        self.sweep(3)
+        self.assertEqual(len(self.tmux.made), 1)
+
+    def test_a_claude_that_was_just_started_there_is_waited_for(self):
+        self.crash(SHELL, ["app", "bash", self.app, SHELL])
+        self.tmux.panes["%0"][1] = "claude"
+        self.sweep()
+        self.assertEqual((self.tmux.typed, self.tmux.made), ([], []))
+
+
+class TheWholeSweep(_Box):
+    """The sweep as the timer runs it, with the real owner-stop latch."""
+
+    def setUp(self):
+        real = owner_stop.sid_latch
+        super().setUp()
+        for p in (mock.patch.object(owner_stop, "sid_latch", real), mock.patch.object(time, "sleep")):
+            p.start()
+            self.addCleanup(p.stop)
+        self.tmux.panes["%0"] = ["app", "claude", self.app, "\u276f "]
+
+    def whole(self, *pane):
+        """One sweep; ``pane`` is what %0 shows from now on."""
+        def tmux(argv, *_a, **_kw):
+            try:
+                return self.tmux(argv) if "tmux" in argv or "systemctl" in argv[-1] else ""
+            except AssertionError:
+                return ""
+
+        self.now += 60
+        if pane:
+            self.tmux.panes["%0"][1:] = pane
+        logs = watchdog.run_once(
+            now=self.now, run=tmux, send_fn=lambda *_a, **_k: None, projects_dir=self.projects,
+            state_path=self.home / "state.json", pending_prefix=str(self.home / "pending-"),
+            burn_snapshot_path=self.home / "snap.jsonl")
+        self.state = json.loads((self.home / "state.json").read_text())
+        return [x for x in logs if "start-again" in x or "withheld" in x]
+
+    def crash(self):
+        self.whole()
+        self.ends(crash=True)
+        return self.whole("bash", self.app, SHELL)
+
+    def test_a_crash(self):
+        """The first real one on dev1: the job got no pause function from the sweep, typed `claude` and
+        ended there without Enter. Every other test here hands it one."""
+        self.session()
+        logs = self.crash()
+        self.assertEqual([k for _p, k in self.tmux.typed], ["claude", "Enter"], logs)
+
+    def test_a_session_the_owner_had_stopped_opens_again_and_gets_no_prompt(self):
+        """The latch forbids machine keystrokes there; it must not keep the session closed."""
+        self.session(said="pauzni sa")
+        logs = self.crash()
+        self.assertEqual([k for _p, k in self.tmux.typed], ["claude", "Enter"], logs)
+        self.session(pid=200, said="pauzni sa")
+        logs = self.whole("claude", self.app, "\u276f 1. Resume from summary (instant)\n  2. Resume full session as-is\n")
+        self.assertIn(("%0", "2"), self.tmux.typed, logs)
+        logs = self.whole("claude", self.app, "\u276f ")
+        self.assertEqual((self.sent, sr.waiting(self.state)), ([], set()), logs)
 
 
 if __name__ == "__main__":

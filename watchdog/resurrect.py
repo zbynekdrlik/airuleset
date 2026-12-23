@@ -1,23 +1,21 @@
-"""Bare-shell pane predicates (formerly the issue 804 mode-5 RESURRECT action).
-
-The relaunch ACTION that typed `claude --continue` into a dead stream's bare
-shell was deleted in the issue 1257 B9 fix round: a pane at a bare shell is a
-session the owner left (`owner_stop` latches its cwd), so every relaunchable
-pane was latched and the action (env-off fleet-wide) was unreachable. The
-DEAD-SESSION census (`goal.goal_lane_sweep` + `roster.py`) still reports a dead
-expected-armed stream. What remains are the two predicates other jobs read:
-`_SHELL_COMMANDS` (the owner-stop exit scan) and `pane_is_bare_idle` (the
-credential-dead relaunch never touches a pane at a bare shell). Leaf module:
-no `import watchdog`, never raises.
+"""Bare-shell pane predicates, read by three jobs: `_SHELL_COMMANDS` by the owner-stop exit scan,
+`pane_is_bare_idle` by the credential-dead relaunch (it never touches a pane at a bare shell) and by
+`start_again` (it types only there). The action that typed `claude --continue` into a dead stream's
+bare shell is gone (issue 1257): such a pane is a session the owner left. Leaf module: no
+`import watchdog`, never raises.
 """
+import re
 
 _SHELL_COMMANDS = frozenset(("bash", "zsh", "sh", "fish", "dash", "ash", "ksh"))
 # Bare shell-prompt terminators. GLYPH terminators (`❯➜»`) end a bare prompt and
 # essentially never a line of program output. ASCII terminators (`$#%`) DO end
 # output ("... 45%", a `$price`), so they count only when the char before them
-# is NOT a digit. `>` (bash PS2 / a `read`-style prompt) is deliberately excluded.
+# is NOT a digit. A line that begins with `user@host:` tells more: it is bare when
+# nothing follows the folder's `$` (eft5000's ends with a digit; `$ echo $` is typed).
+# `>` (bash PS2 / a `read`-style prompt) is deliberately excluded.
 _PROMPT_GLYPH_TERMINATORS = "❯➜»"
 _PROMPT_ASCII_TERMINATORS = "$#%"
+_USER_HOST_RX = re.compile(r"(?:\([\w.-]+\) )?[\w.-]+@[\w.-]+:([^$#%]*[$#])?")
 
 
 def pane_is_bare_idle(pane, run):
@@ -42,5 +40,6 @@ def pane_is_bare_idle(pane, run):
     if t in _PROMPT_GLYPH_TERMINATORS:
         return True
     if t in _PROMPT_ASCII_TERMINATORS:
-        return len(last) == 1 or not last[-2].isdigit()
+        prompt = _USER_HOST_RX.match(last)
+        return prompt.end() == len(last) if prompt else len(last) == 1 or not last[-2].isdigit()
     return False
