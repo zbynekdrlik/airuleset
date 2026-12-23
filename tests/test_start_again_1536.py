@@ -583,6 +583,25 @@ class SomebodyIsThere(_Box):
         self.sweep(3)
         self.assertEqual((self.tmux.made, sr.waiting(self.state)), ([], set()))
 
+    def test_one_of_two_in_a_folder_left_just_before_the_restart(self):
+        """`claude` would open the newest conversation of the folder, perhaps the one that was left."""
+        self.session()
+        self.session(sid="s2", pid=101, tmux="app:@1.%1")
+        self.sweep()
+        self.left(20)
+        self.restart_box()
+        logs = self.sweep(3)
+        self.assertEqual((self.tmux.made, sr.waiting(self.state)), ([], set()))
+        self.assertIn("open them by hand", "".join(logs))
+
+    def test_a_claude_somebody_started_after_the_restart_is_waited_for(self):
+        self.session(tmux="app:@0.%7")
+        self.sweep()
+        self.restart_box()
+        self.tmux.panes["%0"] = ["app", "claude", self.app, ""]        # its record comes a moment later
+        self.sweep(3)
+        self.assertEqual((self.tmux.typed, self.tmux.made), ([], []))
+
     def test_left_and_opened_again_earlier_is_no_reason(self):
         self.session()
         self.left(20)
