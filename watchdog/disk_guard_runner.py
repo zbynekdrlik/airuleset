@@ -110,7 +110,7 @@ def discover_session_scratch(tmp_dir=None, uid=None, now=None,
             if not os.path.isdir(cwd_key_path) or os.path.islink(cwd_key_path):
                 continue
             try:
-                sessions = cli_scratch_names.sessions_in(cwd_key_path, home)
+                sessions = cli_scratch_names.sessions_in(cwd_key_path, os.listdir(cwd_key_path), home)
             except OSError:
                 continue
             for path, key, session_id in sessions:

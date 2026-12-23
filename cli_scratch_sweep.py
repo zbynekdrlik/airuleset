@@ -188,20 +188,21 @@ def _discover_scratch_root(root, uid, now, min_age_days, proc_dir, home,
     out = []
     for name in names:
         p = root / name
-        # A loose file / symlink at the scratch root -> today's whole-entry
-        # handling. A DIRECTORY child is a cwd-key dir: descend to per-session
-        # granularity IFF it holds any uuid-shaped session subdir (#863).
+        # A loose file / symlink at the scratch root -> whole-entry handling. A cwd-key
+        # dir or `s/` (#1506) is descended to its sessions (#863).
         if p.is_symlink() or not p.is_dir():
             out.append(_classify_scratch_entry(p, now, min_age_days, proc_dir))
             continue
+        short = cli_scratch_names.is_short_dir(p)
         try:
             children = sorted(os.listdir(p))
-        except OSError:
-            # unreadable cwd-key dir -> fall back to whole-entry handling
-            out.append(_classify_scratch_entry(p, now, min_age_days, proc_dir))
+        except OSError as e:
+            # an unreadable cwd-key dir -> whole-entry handling; `s/` holds living sessions
+            out.append({"path": str(p), "reason": "could not list (%s) -- kept" % e} if short
+                       else _classify_scratch_entry(p, now, min_age_days, proc_dir))
             continue
-        sessions = {cp.name: (key, uuid) for cp, key, uuid in cli_scratch_names.sessions_in(p, home)}
-        if not sessions and not cli_scratch_names.is_short_dir(p):
+        sessions = {cp.name: (key, uuid) for cp, key, uuid in cli_scratch_names.sessions_in(p, children, home)}
+        if not sessions and not short:
             # no session subdirs -> today's exact whole-cwd-key handling
             out.append(_classify_scratch_entry(p, now, min_age_days, proc_dir))
             continue
@@ -321,11 +322,12 @@ def _session_liveness(cp, cwd_key, uuid, home, now, proc_dir) -> str:
     transcript). `_SESS_DEAD`: determinable, no live signal. `_SESS_UNDET`: the
     liveness signals could not be read (no /proc, a registry error) -- KEPT, but
     never counted as a real live session (review 5)."""
-    proc_ok = _proc_readable(proc_dir)
-    if proc_ok and _target_in_live_use(cp, proc_dir=proc_dir):
-        return _SESS_LIVE
     if not uuid:                   # a short name of no known session (#1506)
         return _SESS_UNDET
+    proc_ok = _proc_readable(proc_dir)
+    if proc_ok and any(_target_in_live_use(d, proc_dir=proc_dir)
+                       for d in cli_scratch_names.folders_of(cp, cwd_key, uuid)):
+        return _SESS_LIVE
     sig = _session_registry_signal(cwd_key, uuid, home, now, proc_dir)
     if sig == _SESS_LIVE:
         return _SESS_LIVE
@@ -717,7 +719,8 @@ def sweep_claude_scratch(tmp_dir=None, uid=None, dry_run: bool = False,
                 entry["reason"] = "already gone"
                 results.append(entry)
                 continue
-            if refused_at_act(c, p, now, proc_dir, _target_in_live_use):
+            if refused_at_act(c, p, now, proc_dir, _target_in_live_use) or (
+                    "uuid" in c and scratch_session_live_recheck(p, home, now, proc_dir)):
                 entry["reason"] = "in live use (or undeterminable) -- refused (re-checked before delete)"
                 results.append(entry)
                 continue
