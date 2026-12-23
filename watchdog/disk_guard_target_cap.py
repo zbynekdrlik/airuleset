@@ -19,10 +19,10 @@ transient user unit UNIT_NAME (niced, idle I/O), never inside the poll budget:
 - **on a disk over FULL_PCT** the count alone decides (dev1, 23.12.: 75 GB in one night,
   15 copies of a program in four hours): the newer copies need FULL_SETTLED_S, and a
   copy read or built within COPY_IDLE_S waits only for a moment without a Cargo of the
-  account. ``incremental/`` crate dirs are counted the same way: every new hash starts
-  one, two thirds are never used again. A crate keeps its KEEP_COPIES newest and all
-  compiled within FULL_SETTLED_S of the profile's newest compile, so a resting project
-  keeps its last working set;
+  account (``waits``: each poll looks for one). ``incremental/`` crate dirs are counted
+  too: every new hash starts one, two thirds are never used again. A crate name keeps two
+  for each of its programs (lib, test, check ... share it), at least KEEP_COPIES, and all
+  compiled within FULL_SETTLED_S of its newest, so a resting project keeps its last work;
 - the cap is ``SERVICE_ACCOUNTS[acct]["target_cap_gb"]`` (validated in
   ``cli_account_policy.validate_build_budget``), default DEFAULT_CAP_GB GiB, sized from
   the measured clean builds on dev1 with headroom, so a normal build never trips it;
@@ -102,7 +102,7 @@ _SETTINGS = ("features", "profile", "target", "config", "compile_kind", "rustfla
 _FP_PREFIXES = ("dep-", "output-")
 _HEX = frozenset("0123456789abcdef")
 _STAMP_MAPS = ("removed", "protected", "kept")
-_STAMPS = ("measured", "seen", "over_logged", "skip_logged", "cuts")
+_STAMPS = ("measured", "seen", "over_logged", "skip_logged", "cuts", "waits")
 
 
 # --------------------------------------------------------------------------- #
@@ -384,38 +384,48 @@ def _old_copies(units, now, full=False):
 
 
 def _old_incremental(units):
-    """The incremental dirs with KEEP_COPIES newer ones of the same crate, last compiled more
-    than FULL_SETTLED_S before the newest compile in their profile. Oldest first."""
-    crates, newest = {}, {}
+    """The incremental dirs beyond the newest two for each program of that crate name (at
+    least KEEP_COPIES), last compiled more than FULL_SETTLED_S before its newest. Oldest first."""
+    crates, programs = {}, {}
     for u in units:
         if u.incremental:
             crates.setdefault(u.group, []).append(u)
-            newest[u.profile] = max(newest.get(u.profile, 0), u.built)
+        else:
+            for kind in u.group[4]:            # ``test-integration-test-all`` compiles crate ``all``
+                programs.setdefault((u.profile, kind.replace("-", "_")), set()).add(u.program or u.group)
     out = []
-    for dirs in crates.values():
+    for (_i, profile, crate), dirs in crates.items():
+        mine = set().union(*(found for (where, kind), found in programs.items()
+                             if where == profile and kind.endswith("_" + crate)))
         dirs.sort(key=lambda u: -u.built)
-        out += [u for u in dirs[KEEP_COPIES:] if u.built < newest[u.profile] - FULL_SETTLED_S]
+        out += [u for u in dirs[max(KEEP_COPIES, 2 * len(mine)):]
+                if u.built < dirs[0].built - FULL_SETTLED_S]
     return sorted(out, key=lambda u: u.built)
 
 
-def plan(target, cap, now, exclude=(), size=None, deadline=None, rebuilt=()):
+def plan(target, cap, now, exclude=(), size=None, deadline=None, rebuilt=(), waiting=None):
     """``(size, chosen units, projected size)``: the old copies, then over the cap the
     units unused for MIN_IDLE_S. Under COPIES_FROM_GB (and the cap) nothing is chosen.
     ``rebuilt`` (removed once, built again) stays out as well, an old copy only while read
     within NEWEST_KEEP_S. Liveness is NOT asked here: the act asks it under the held lock. A group's
     newest unit is kept only while used within NEWEST_KEEP_S: a superseded
-    dependency version (its own source id, so its own group) must not stay forever."""
+    dependency version (its own source id, so its own group) must not stay forever.
+    A copy read lately is not chosen while a Cargo runs: it goes to the list ``waiting``."""
     size = target_size(target, deadline) if size is None else size
     if size <= min(cap, COPIES_FROM_GB * GIB):
         return size, [], size
     units, projected, chosen = collect(target, deadline), size, []
-    full = disk_full(target)
+    full, running = disk_full(target), cargo_running()
     for u in _old_copies(units, now, full) + (_old_incremental(units) if full else []):
         _check(deadline)
         stays = u.key in exclude or (u.key in rebuilt and u.last >= now - NEWEST_KEEP_S)
         freed = 0 if stays else _freeable(u)
-        if freed:
-            u.copy, u.read = True, u.last >= now - COPY_IDLE_S and not u.incremental
+        u.read = u.last >= now - COPY_IDLE_S and not u.incremental
+        if freed and u.read and running:
+            if waiting is not None:
+                waiting.append(u)
+        elif freed:
+            u.copy = True
             chosen.append(u)
             projected -= freed
     if projected <= cap:
@@ -585,10 +595,10 @@ def _one(u, target, snapshot, now, note, removed, kept):
     return got
 
 
-def _act_profile(target, profile, units, now, deadline, note, removed, kept):
-    """One profile's units, the build lock held at most HOLD_S at a time. Returns
-    ``(freed, locked, cut)``; ``locked`` also when a running Cargo kept some of them."""
-    freed, i, waits = 0, 0, False
+def _act_profile(target, profile, units, now, deadline, note, removed, kept, waiting):
+    """One profile's units, the build lock held at most HOLD_S at a time. Returns ``(freed,
+    locked, cut)``; what a Cargo started since the plan still needs goes to ``waiting``."""
+    freed, i = 0, 0
     while i < len(units):
         if time.monotonic() > deadline:
             return freed, False, True
@@ -605,17 +615,17 @@ def _act_profile(target, profile, units, now, deadline, note, removed, kept):
             start = i              # at least one unit per hold: a slow snapshot never spins
             while i < len(units) and (i == start or time.monotonic() <= hold_end):
                 if running and units[i].read:
-                    waits = True
+                    waiting.append(units[i])
                 else:
                     freed += _one(units[i], target, snapshot, now, note, removed, kept)
                 i += 1
         finally:
             for fd in fds:
                 os.close(fd)
-    return freed, waits, False
+    return freed, False, False
 
 
-def _act(target, chosen, now, deadline, note, removed, kept):
+def _act(target, chosen, now, deadline, note, removed, kept, waiting):
     """Remove the chosen units profile by profile. ``(freed, locked, cut)``."""
     freed, locked = 0, False
     by_profile = {}
@@ -623,7 +633,7 @@ def _act(target, chosen, now, deadline, note, removed, kept):
         by_profile.setdefault(u.profile, []).append(u)
     for profile, units in sorted(by_profile.items()):
         got, was_locked, was_cut = _act_profile(target, profile, units, now, deadline,
-                                                note, removed, kept)
+                                                note, removed, kept, waiting)
         freed += got
         locked = locked or was_locked
         if was_cut:
@@ -636,20 +646,22 @@ def enforce_target(target, cap, now, rec, note, dry_run=False, act_s=CAP_BUDGET_
     """One target's pass: ``{path, bytes, cap, state, why}``; ``state`` is ``ok``
     (at most the cap), ``reduced`` (now under TARGET_FRACTION of it), ``reducing``
     (the deadline or a build's lock stopped it with stale units left), ``refused``
-    (the mount cannot be trusted) or ``over``."""
+    (the mount cannot be trusted) or ``over``. ``waits``: old copies stay until no Cargo runs."""
     refusal = cs.mount_refusal(target)
     if refusal:
         return {"path": target, "bytes": 0, "cap": cap, "state": "refused", "why": refusal}
     protected = (rec.get("protected", {}) if dry_run
                  else _recreated(rec, target, now, note))
     kept = {k: t for k, t in rec.get("kept", {}).items() if t >= now - KEEP_S}
+    waiting = []
     try:
         size, chosen, projected = plan(target, cap, now, set(kept), deadline=deadline,
-                                       rebuilt=set(protected))
+                                       rebuilt=set(protected), waiting=waiting)
     except Cut:
         return {"path": target, "bytes": 0, "cap": cap, "state": "reducing", "retry": True}
     row = {"path": target, "bytes": size, "cap": cap,
-           "plan_bytes": size - projected, "plan_units": len(chosen)}
+           "plan_bytes": size - projected, "plan_units": len(chosen), "waits": bool(waiting),
+           "retry": False}
     if size <= cap and not chosen:
         row["state"] = "ok"
         return row
@@ -663,11 +675,12 @@ def enforce_target(target, cap, now, rec, note, dry_run=False, act_s=CAP_BUDGET_
     act_end = act_end if deadline is None else min(act_end, deadline)
     try:
         freed, locked, cut = _act(target, chosen, now, act_end, note,
-                                  rec.setdefault("removed", {}), kept)
+                                  rec.setdefault("removed", {}), kept, waiting)
     finally:
         rec["kept"] = kept
-    row.update(bytes=size - freed, freed=freed, retry=locked or cut)
-    if locked or cut:
+    started = bool(waiting) and not row["waits"]          # a Cargo, since the plan
+    row.update(bytes=size - freed, freed=freed, retry=locked or cut, waits=bool(waiting))
+    if locked or cut or started:
         row["state"] = "reducing"
     elif size - freed <= goal:
         row["state"] = "reduced"
@@ -679,16 +692,24 @@ def enforce_target(target, cap, now, rec, note, dry_run=False, act_s=CAP_BUDGET_
 
 def _targets(home, now, state, dry_run):
     """The account's Cargo targets, in its home and its scratchpads (dev1, 23.12.: 47 GB in one
-    session's): walked at most once per MEASURE_INTERVAL_S."""
+    session's): walked at most once per MEASURE_INTERVAL_S. Another ``home`` has no scratchpads."""
     if dry_run or state.get("list") is None or now - state.get("listed", 0) >= MEASURE_INTERVAL_S:
-        found = (_cargo_targets(home, any_name=True)     # single units only, so any name is safe
-                 + _scratch_targets(_scratch_roots(None)))
+        found = _cargo_targets(home, any_name=True)      # single units only, so any name is safe
+        if os.path.realpath(home) == os.path.realpath(os.path.expanduser("~")):
+            found += _scratch_targets(_scratch_roots(None))
         if not dry_run:
             state["list"], state["listed"] = found, now
             for t in found:
                 state["targets"].setdefault(t, {})["seen"] = now
         return found
     return list(state["list"])
+
+
+def _due(rec, now, quiet):
+    """Hourly; a target whose old copies wait for Cargo to end also in the first moment it does
+    (``quiet`` is asked for those only)."""
+    age = now - rec.get("measured", 0)
+    return age >= MEASURE_INTERVAL_S or bool(rec.get("waits") and age >= RETRY_CUT_S and quiet())
 
 
 def _daily(rec, key, now, note, *args):
@@ -704,10 +725,13 @@ def _settle(rec, row, target, cap, now, note):
         rec["cuts"] = rec.get("cuts", 0) + 1
         if rec["cuts"] >= CUTS_NOTE:
             _daily(rec, "skip_logged", now, note, "CAP-SKIP", target, row["bytes"],
-                   "%d passes in a row stopped by the deadline or a running build; "
+                   "%d passes in a row stopped by the deadline or a build's lock; "
                    "next note in 24 h" % rec["cuts"])
     else:
         rec.pop("cuts", None)
+    rec.pop("waits", None)
+    if row.get("waits"):
+        rec["waits"] = 1
     if row["state"] in ("ok", "reduced"):
         rec.pop("over_logged", None)
         rec.pop("skip_logged", None)
@@ -740,7 +764,7 @@ def enforce(home, now, dry_run=False, cap=None, act_s=CAP_BUDGET_S, deadline=Non
             return [], lines
     found = _targets(home, now, state, dry_run)
     due = sorted((t for t in found if dry_run
-                  or now - tstate.get(t, {}).get("measured", 0) >= MEASURE_INTERVAL_S),
+                  or _due(tstate.get(t, {}), now, lambda: not cargo_running())),
                  key=lambda t: tstate.get(t, {}).get("measured", 0))
     cap = cap_bytes() if cap is None else cap
     rows = []
@@ -789,7 +813,7 @@ def due(home, now):
     state = load_state(home)
     if state["list"] is None or now - state["listed"] >= MEASURE_INTERVAL_S:
         return True
-    return any(now - state["targets"].get(t, {}).get("measured", 0) >= MEASURE_INTERVAL_S
+    return any(_due(state["targets"].get(t, {}), now, lambda: not cargo_running())
                for t in state["list"])
 
 

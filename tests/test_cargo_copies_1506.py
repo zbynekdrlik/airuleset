@@ -135,7 +135,7 @@ class Copies(_Full):
             fps = [copy(self.p, i, (20 - i) * HOUR, pkg="r%d" % len(seen)) for i in range(10)]
             self.running = list(seen)
             row, rec = self.run_target(BIG)
-            self.assertEqual((len(self.left(fps)), rec.get("kept"), row["waits"]), (10, {}, True))
+            self.assertEqual((len(self.left(fps)), rec.get("kept") or {}, row["waits"]), (10, {}, True))
             self.running = [False]
             row, _ = self.run_target(BIG)
             self.assertEqual((self.left(fps), row["waits"], row["retry"]), ([6, 7, 8, 9], False, False))
@@ -376,7 +376,7 @@ class Reach(unittest.TestCase):
             with mock.patch.object(tc, "_scratch_roots", return_value=[scratch]) as roots:
                 self.assertEqual(tc._targets(home, NOW, {"targets": {}}, False), [str(other)])
                 roots.assert_called_once_with(None)              # the account's own ones
-                self.assertEqual(tc._targets(scratch + "/s", NOW, {}, True), [])    # not this home's
+                self.assertEqual(tc._targets(str(pad / "none"), NOW, {}, True), [])   # another home
                 (other / "notes.md").write_text("mine")          # not only Cargo's: left alone
                 self.assertEqual(tc._targets(home, NOW, {}, True), [])
 
