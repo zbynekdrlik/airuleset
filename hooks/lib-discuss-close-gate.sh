@@ -19,8 +19,10 @@ _d_owner_check() {
         if [ "$_rc" != 0 ]; then _why+=" issuecomment-$_id could not be fetched (rc $_rc: ${_got:0:120});"
         else
             # #1537: a stream's record of the CEO's confirmation counts beside gk's own PROD read
-            _ceo=$({ printf '%s' "$_D_JSON"; timeout 10 gh api "repos/$_repo/issues/comments/$_id"; } 2>&1 |
-                python3 "$_DREPO/discuss_close_guard.py" --ceo 2>&1) || _ceo="could not be read: ${_ceo: -120}"
+            _rc=0; _ceo=$(timeout 10 gh api "repos/$_repo/issues/comments/$_id" 2>&1) || _rc=$?
+            if [ "$_rc" != 0 ]; then _ceo="could not be read (rc $_rc: ${_ceo:0:120})"
+            else _ceo=$(printf '%s%s' "$_D_JSON" "$_ceo" | python3 "$_DREPO/discuss_close_guard.py" \
+                    --ceo "$_D_REPOFULL/issues/$_D_NUM" 2>/dev/null) || _ceo="could not be judged"; fi
             [ -n "$_ceo" ] || return 0
             _why+=" issuecomment-$_id is authored by ${_got:-?}, not $_login, and as a CEO confirmation it $_ceo;"
         fi
