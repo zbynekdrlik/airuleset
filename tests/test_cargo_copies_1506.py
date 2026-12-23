@@ -427,6 +427,17 @@ class Reach(unittest.TestCase):
             t.rename(wt / "target")
             self.assertEqual(sb._cargo_targets(home, any_name=True), [str(wt / "target")])
 
+    def test_a_build_folder_that_holds_something_else_is_not_named(self):
+        """The note asks for its deletion, and with it what somebody saved in there would go (review)."""
+        with tempfile.TemporaryDirectory() as home:
+            there = Path(home) / ".claude" / "work-products" / "target"
+            t = _target(home)
+            there.parent.mkdir(parents=True)
+            t.rename(there)
+            self.assertEqual(sb._cargo_targets(home, any_name=True), [str(there)])
+            (there / "notes.md").write_text("mine")
+            self.assertEqual(sb._cargo_targets(home, any_name=True), [])
+
     def test_work_products_behind_a_link_are_not_cleaned_either(self):
         with tempfile.TemporaryDirectory() as home:
             self.enterContext(mock.patch.dict(os.environ, HOME=home))
