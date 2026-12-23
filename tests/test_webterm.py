@@ -317,6 +317,8 @@ class TestConnectArgv(unittest.TestCase):
         self.assertEqual(argv[0], "systemd-run")
         self.assertIn("--user", argv)
         self.assertIn("--scope", argv)
+        # 23.12.2026: one program ended for memory took the whole terminal with it, tmux and Claude included
+        self.assertIn("--property=OOMPolicy=continue", argv)
         # the wrapped command still runs the tmux attach body under sh -c
         self.assertIn("sh", argv)
         self.assertIn("new-session -A -s", " ".join(argv))

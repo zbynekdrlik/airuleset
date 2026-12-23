@@ -546,7 +546,9 @@ def _ssh_interactive_prefix(entry):
 # can no longer touch it; `--quiet` hides the scope banner, `--collect` GCs the
 # transient unit when no server survives. REMOTE targets run their server under
 # the remote host's sshd session, never dev1's ttyd cgroup -- left unwrapped.
-_SYSTEMD_RUN_SCOPE = ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
+# A scope's default OOMPolicy is `stop`: one program ended for memory then ends tmux
+# and Claude as well (controller 23.12.2026, #1533); login sessions have `continue`.
+_SYSTEMD_RUN_SCOPE = ["systemd-run", "--user", "--scope", "--quiet", "--property=OOMPolicy=continue", "--collect"]
 
 
 def build_connect_argv(entry):
