@@ -383,7 +383,7 @@ class TestCalmOkRegistrySet(unittest.TestCase):
     # and are NOT calm_ok.
     EXPECTED = {
         "compact_sweep",
-        "parked_wake_job", "session_restart",
+        "parked_wake_job", "start_again",
         "deliver_pending_done",
         "deliver_discord_replies",
         "cleanup_stale_exec_markers",

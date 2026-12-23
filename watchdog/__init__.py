@@ -3468,7 +3468,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (56) CLOSE-RELEASED (#1435) — `close_released_enabled`, not on a paused box: hourly per checkout with fresh footer facts, ONE detached `close-released --apply` (no /goal loop needed). `close_released_job.py` SSOT.
       (55) W/I RE-TRIAGE (#1404) — `triage_notice_enabled`, not on a paused box: a project pane gets one `w-triage` notice a day (per 3 days, and only unarmed, where `partition-audit` is on) naming its rotting W / hidden-U I tickets. `triage_notice.py` SSOT.
       (57) REMOVED (#1434): Claude Code 2.1.352 stopped the growth of the session files that it restarted sessions for.
-      (58) SESSION-RESTART (#1536) — starts again the sessions that a restart of the box or a crash ended, never one the owner closed. `session_restart.py` SSOT.
+      (58) START-AGAIN (#1536) — starts again the sessions that a restart of the box or a crash ended, never one the owner closed. `start_again.py` SSOT.
 
     PAUSED BOX (#851/#1032): when `box_paused` is True — the box's OWN fleet entry
     carries `paused` (a stream the owner froze), resolved once in `cmd_watchdog`
@@ -3608,8 +3608,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     # basenames; a box without them is identity. Still ONE list_claude_panes call
     # (job 41 reuses this reordered list).
     panes = limit_dialog.prioritize_panes(panes)
-    from watchdog import owner_stop, session_restart    # #1257: map the latch BEFORE any keystroke job
-    logs.extend(session_restart.observe(
+    from watchdog import owner_stop, start_again    # #1257: map the latch BEFORE any keystroke job
+    logs.extend(start_again.observe(
         state, projects_dir, now, run or _default_run, lambda: save_state(state_path, state), dry_run))
     logs.extend(owner_stop.refresh(state, panes, projects_dir, now, dry_run, run))
     # #1060 L3b item 8 — dual-agent IMPLEMENTER window presence, marker-gated
@@ -5665,8 +5665,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     _add("parked_wake_job", lambda: True, _job_parked_wake, "parked-wake error",
          min_budget=_BUDGET_MIN_PS_REAPER_S,
          calm_ok=True)   # #1055 P3: wake-parked recovery, ≤60s reaction
-    _add("session_restart", lambda: bool(session_restart.waiting(state)), lambda: session_restart.job(
-        state, projects_dir, now, run or _default_run, sleep_fn, lambda: save_state(state_path, state), dry_run), "session-restart error",
+    _add("start_again", lambda: bool(start_again.waiting(state)), lambda: start_again.job(
+        state, projects_dir, now, run or _default_run, sleep_fn, lambda: save_state(state_path, state), dry_run), "start-again error",
          min_budget=_BUDGET_MIN_PS_REAPER_S, calm_ok=True)      # #1536: after a restart of the box or a crash
 
     # Job 51 (#959) — ERP-TEST BOX HEARTBEAT. Gated on `erp_heartbeat_enabled`

@@ -1,9 +1,10 @@
 """Start again the Claude sessions that a restart of the box or a crash ended (#1536).
 
-The owner used to do it by hand for every project after each restart. What must never happen is that a
-session he left starts again, and a pane at a bare shell looks the same in both cases. So this job goes by
-facts, not by the pane. Claude Code keeps ``~/.claude/sessions/<pid>.json`` while a session runs and removes it on
-``/exit``, SIGTERM and SIGHUP; after a crash or a SIGKILL it stays (tried 23.12.2026, 2.1.356).
+The owner used to do it by hand for every project after each restart. It never ends a session: a job that did
+(#947, to free memory) was removed on his order of 10.9.2026. Nor may a session he left start again, and a pane at
+a bare shell looks the same in both cases. So this job goes by facts, not by the pane. Claude Code keeps
+``~/.claude/sessions/<pid>.json`` while a session runs and removes it on ``/exit``, SIGTERM and SIGHUP; after a
+crash or a SIGKILL it stays (tried 23.12.2026, 2.1.356).
 
 - ``observe`` (every sweep, before the owner-stop latch looks at bare panes) keeps the record of the sessions
   that run, with the boot id. Another boot id: the record is what ran before the restart. Same boot, the
@@ -25,7 +26,7 @@ from pathlib import Path
 
 from cli_session_live import same_process
 
-KEY = "session_restart"
+KEY = "start_again"
 GIVE_UP_S = 15 * 60
 CRASHES = 3
 CRASHES_S = 3600
@@ -83,7 +84,7 @@ def observe(state, projects_dir, now, run, save, dry_run=False):
     try:
         return _observe(state, projects_dir, now, run, save, dry_run)
     except Exception as e:              # noqa: BLE001 -- it runs before every other job of the sweep
-        return ["session-restart ⚠ the record was not kept: %r" % (e,)]
+        return ["start-again ⚠ the record was not kept: %r" % (e,)]
 
 
 def _observe(state, projects_dir, now, run, save, dry_run):
@@ -107,16 +108,16 @@ def _observe(state, projects_dir, now, run, save, dry_run):
             todo = {s: r for s, r in todo.items() if r["cwd"] != cwd}
             continue
         if folders[cwd] > 1:
-            lines.append("session-restart ⚠ %s had %d sessions, not started: open them by hand" % (cwd, folders[cwd]))
+            lines.append("start-again ⚠ %s had %d sessions, not started: open them by hand" % (cwd, folders[cwd]))
             continue                    # `claude` opens the folder's newest session only
         if not restarted:
             crashes[cwd] = [t for t in crashes.get(cwd, []) if now - t < CRASHES_S] + [now]
             if len(crashes[cwd]) >= CRASHES:
-                lines.append("session-restart ⚠ %s: %d crashes within an hour, left alone" % (cwd, CRASHES))
+                lines.append("start-again ⚠ %s: %d crashes within an hour, left alone" % (cwd, CRASHES))
                 continue
         why = "restart" if restarted else "crash"
         todo[sid] = dict(rec, why=why, since=now)
-        lines.append("session-restart %s: ended by a %s, starts again" % (cwd, why))
+        lines.append("start-again %s: ended by a %s, starts again" % (cwd, why))
     if not dry_run:
         state[KEY] = {"boot": boot, "live": live, "todo": todo, "crashes": crashes}
         if gone:
@@ -128,7 +129,7 @@ def job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
     """One step for every session that has to start again, and one start a sweep. Returns the journal lines."""
     mem, lines = state.get(KEY) or {}, []
     if dry_run:
-        return ["session-restart (dry run) %s" % r["cwd"] for r in (mem.get("todo") or {}).values()]
+        return ["start-again (dry run) %s" % r["cwd"] for r in (mem.get("todo") or {}).values()]
     live, started = mem.get("live") or {}, False
     for sid, rec in list((mem.get("todo") or {}).items()):
         done, here = None, [r for r in live.values() if r["cwd"] == rec["cwd"]]
@@ -149,7 +150,7 @@ def job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
             _summary_question(rec["pane"], run)
         if done:
             del mem["todo"][sid]
-            lines.append("session-restart %s: %s" % (rec["cwd"], done))
+            lines.append("start-again %s: %s" % (rec["cwd"], done))
     return lines
 
 
@@ -191,7 +192,7 @@ def _start(rec, run, sleep_fn, save, lines):
             argv = [*cli_webterm._SYSTEMD_RUN_SCOPE, "tmux", "new-session", "-s", rec["session"], "-x", "176", "-y", "50", *made]
         pane = (run(argv) or "").strip()
         if not pane:
-            lines.append("session-restart %s: no terminal could be opened, tried again" % rec["cwd"])
+            lines.append("start-again %s: no terminal could be opened, tried again" % rec["cwd"])
             return False
         rec["pane"] = pane              # the next try finds this one
         for _ in range(20):
@@ -203,12 +204,12 @@ def _start(rec, run, sleep_fn, save, lines):
     rec.update(pane=pane, typed=True)
     if not save():
         rec["typed"] = False
-        lines.append("session-restart ⚠ %s: the state cannot be saved, so nothing is typed" % rec["cwd"])
+        lines.append("start-again ⚠ %s: the state cannot be saved, so nothing is typed" % rec["cwd"])
         return False
     if watchdog.keys(pane, "-l", "--", "claude", kind="continue", nudge="resume", run=run, logs=lines):
         sleep_fn(0.5)
         watchdog.keys(pane, "Enter", kind="continue", nudge="resume", run=run, logs=lines)
-        lines.append("session-restart %s: typed `claude` in %s" % (rec["cwd"], pane))
+        lines.append("start-again %s: typed `claude` in %s" % (rec["cwd"], pane))
     return True
 
 

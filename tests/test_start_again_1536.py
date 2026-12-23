@@ -10,7 +10,7 @@ from unittest import mock
 
 import watchdog
 from watchdog import owner_stop
-from watchdog import session_restart as sr
+from watchdog import start_again as sr
 
 NOW = 1_800_000_000.0
 SHELL = "me@box:~/devel/app$ "

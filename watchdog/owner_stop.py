@@ -569,7 +569,7 @@ def refresh(state, panes, projects_dir, now, dry_run=False, run=None):
     recs = state.get(STATE_KEY)
     recs = dict(recs) if isinstance(recs, dict) else {}
     try:
-        from watchdog.session_restart import waiting    # ended by a crash or a restart, not by the owner (#1536)
+        from watchdog.start_again import waiting    # ended by a crash or a restart, not by the owner (#1536)
         exits = [x for x in _exits(panes, projects_dir, run) if x[1].stem not in waiting(state)] if run else ()
     except Exception as e:         # noqa: BLE001 -- a pane-scan fault never stops the sweep
         exits = ()
