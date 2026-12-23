@@ -51,7 +51,12 @@ class TemplateCapsEveryAccount(unittest.TestCase):
         for body in (installed[mg.protect_path("ssh")], dict(shared.guard_files())[shared.SSH_OOM_PATH]):
             self.assertNotIn("OOMScoreAdjust=", body)
             self.assertIn("MemoryMin=128M\n", body)
-        self.assertIn(mg.build_ssh_step(), shared.build_apply_script())
+        script = shared.build_apply_script()
+        self.assertIn(mg.build_ssh_step(), script)
+        before, after = script.split(mg.build_ssh_step())
+        self.assertIn("\nsystemctl daemon-reload", before)            # systemd knows the new unit text by then
+        self.assertTrue(before.rstrip().endswith("fail=0"))
+        self.assertNotIn("fail=0", after.split("exit 4")[0])          # nothing forgets what the step found
 
 
 class InstalledOnWorkstations(unittest.TestCase):
@@ -111,9 +116,10 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
     """Run the read-back against a fake systemctl: an uncapped account slice
     (the dev1 newlevel state) must set fail=1."""
 
-    def _run(self, slices, listener="-1000", logins=(), sshd_ok=True, ssh_oom="0"):
+    def _run(self, slices, listener="-1000", logins=(), sshd_ok=True, ssh_oom="0", parent="7", restart=""):
         """``slices``: {name: kernel memory.max}; ``logins``: oom_score_adj of the processes of the first
-        slice; ``listener``: sshd's own, "" = no listener. Read through MG_CGROOT and MG_PROC."""
+        slice, children of ``parent``; ``listener``: sshd's own (pid 7), "" = no listener; ``restart``: what
+        the fake restart does. Read through MG_CGROOT and MG_PROC."""
         with tempfile.TemporaryDirectory() as d:
             for name, val in slices.items():
                 os.makedirs(os.path.join(d, "cg", "user.slice", name))
@@ -128,6 +134,8 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
                 os.makedirs(os.path.join(d, "proc", pid))
                 with open(os.path.join(d, "proc", pid, "oom_score_adj"), "w") as f:
                     f.write(v + "\n")
+                with open(os.path.join(d, "proc", pid, "status"), "w") as f:
+                    f.write("Name:\tx\nPPid:\t%s\n" % (parent if pid != "7" else "1"))
             with open(os.path.join(d, "sshd"), "w") as f:
                 f.write("#!/bin/bash\nexit %d\n" % (0 if sshd_ok else 1))
             os.chmod(os.path.join(d, "sshd"), 0o755)
@@ -137,15 +145,17 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
                         'case "$*" in\n'
                         '  *"OOMScoreAdjust --value ssh.service"*) echo %s ;;\n'
                         '  *"MainPID --value ssh.service"*) echo %s ;;\n'
-                        '  "restart ssh.service") echo RESTARTED ;;\n'
+                        '  "restart ssh.service") echo RESTARTED; %s ;;\n'
                         '  cat*) exit 1 ;;\n'   # tailscaled not installed: skipped
-                        "esac\n" % (ssh_oom, "7" if listener else "0"))
+                        "esac\n" % (ssh_oom, "7" if listener else "0", restart or "exit 0"))
             os.chmod(fake, 0o755)
             script = "fail=0\n" + mg.build_readback() + '\necho "fail=$fail"\n'
             env = {**os.environ, "PATH": d + ":" + os.environ["PATH"],
-                   "MG_CGROOT": os.path.join(d, "cg"), "MG_PROC": os.path.join(d, "proc")}
+                   "MG_CGROOT": os.path.join(d, "cg"), "MG_PROC": os.path.join(d, "proc"), "MG_PAUSE": "0.3"}
             r = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True, env=env)
             self.after = [open(os.path.join(d, "proc", pid, "oom_score_adj")).read().strip() for pid in procs]
+            late = os.path.join(d, "proc", "101", "oom_score_adj")
+            self.late = open(late).read().strip() if os.path.exists(late) else None
             return r.stdout + r.stderr
 
     with open("/proc/meminfo") as _f:   # 40 % of THIS machine's RAM (the read-back reads it)
@@ -180,6 +190,39 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
         out = self._run({"user-1000.slice": self.CAPPED}, logins=("-1000", "200", "0", "-900"))
         self.assertEqual((self.after, out.count("RESTARTED")), (["0", "200", "0", "0"], 1), out)
         self.assertIn("fail=0", out)
+
+    def test_no_restart_for_a_value_that_the_listener_did_not_give(self):
+        """A program that root started with a value, or a login of a listener that is gone: healed, no restart."""
+        out = self._run({"user-1000.slice": self.CAPPED}, logins=("-500", "0"), parent="1")
+        self.assertEqual((self.after, out.count("RESTARTED")), (["0", "0"], 0), out)
+        self.assertIn("fail=0", out)
+
+    def test_no_restart_while_the_unit_itself_still_has_a_value(self):
+        """A foreign drop-in: a restart changes nothing, so it is only reported."""
+        out = self._run({"user-1000.slice": self.CAPPED}, logins=("-900",), ssh_oom="-900")
+        self.assertEqual((self.after, out.count("RESTARTED")), (["0"], 0), out)
+        self.assertIn("fail=1", out)
+
+    def test_a_restart_that_fails_is_said_and_the_logins_are_healed(self):
+        out = self._run({"user-1000.slice": self.CAPPED}, logins=("-1000",), restart="exit 1")
+        self.assertEqual(self.after, ["0"], out)
+        self.assertNotIn("sshd restarted", out)
+        self.assertIn("fail=1", out)
+
+    def test_a_login_that_appears_during_the_restart_is_healed_too(self):
+        late = 'echo 101 >> "$(find "$MG_CGROOT" -name cgroup.procs)"; mkdir "$MG_PROC/101"; ' \
+               '(sleep 0.2; echo -1000 > "$MG_PROC/101/oom_score_adj") > /dev/null 2>&1 &'
+        out = self._run({"user-1000.slice": self.CAPPED}, logins=("-1000",), restart=late)
+        self.assertEqual(self.late, "0", out)
+        self.assertIn("fail=0", out)
+
+    def test_a_process_that_stays_protected_fails(self):
+        """Its value cannot be written (a directory stands in for the kernel's refusal)."""
+        out = self._run({"user-1000.slice": self.CAPPED}, logins=("-1000",),
+                        restart='chmod 0444 "$MG_PROC/100/oom_score_adj"; chmod 0555 "$MG_PROC/100"')
+        if os.geteuid() != 0:                       # root writes through any mode
+            self.assertEqual(self.after, ["-1000"])
+            self.assertIn("fail=1", out)
 
     def test_a_healthy_box_keeps_its_listener(self):
         self.assertNotIn("RESTARTED", self._run({"user-1000.slice": self.CAPPED}, logins=("0", "100", "200")))
