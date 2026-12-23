@@ -541,7 +541,7 @@ def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecov
     cap = journal_max or JOURNAL_MAX_USE
     files = guard_files(drain, journal_max, tmp_scratch) + (  # #1224 memory caps, #1497
         host_memory_guard.guard_files(cargo_jobs, memory_guard) if memory_guard else []) + (
-        syslog_quiet_leaf.guard_files() if syslog_quiet else []) + claude_share.guard_files()
+        syslog_quiet_leaf.guard_files() if syslog_quiet else []) + claude_share.guard_files(PAUSED_ACCOUNTS)
     parts = ["set -uo pipefail", 'JOURNALD_CHANGED=""', 'LR_FAIL=""', "",
              render_install_fn(), ""]
     managed = [(LOGROTATE_LOGS[p], p, c, m) for p, c, m in files if p in LOGROTATE_LOGS]

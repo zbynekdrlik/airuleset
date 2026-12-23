@@ -15,10 +15,11 @@ TIMER_UNIT = "airuleset-claude-share.timer"
 _HEADER = ("Managed by airuleset (#1534): one download of Claude Code per box.",)
 
 
-def guard_files():
-    """(path, content, mode) for the root step's installer."""
+def guard_files(paused=()):
+    """(path, content, mode) for the root step's installer; ``paused``: accounts the job leaves alone."""
     service = render_oneshot_service(
-        _HEADER, "airuleset: one download of Claude Code for all accounts (#1534)", SCRIPT_PATH,
+        _HEADER, "airuleset: one download of Claude Code for all accounts (#1534)",
+        " ".join((SCRIPT_PATH,) + tuple(sorted(paused))),
         extra=("Nice=19", "IOSchedulingClass=idle", "TimeoutStartSec=30min", "NoNewPrivileges=yes", "PrivateTmp=yes",
                "ProtectSystem=strict", "ReadWritePaths=/home /run/airuleset"),
         interpreter="/usr/bin/python3 -I", after="network-online.target")

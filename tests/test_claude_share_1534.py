@@ -3,6 +3,7 @@
 The root program runs for real against scratch homes and a scratch release folder (`file://`), with
 the test user as the owner of every home; only the download server is replaced.
 """
+import errno
 import hashlib
 import json
 import os
@@ -13,6 +14,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -71,6 +73,21 @@ class Box(unittest.TestCase):
     def store(self):
         return sorted(p.name for p in Path(self.box.store).iterdir())
 
+    def status(self):
+        return json.loads(Path(self.box.status).read_text())
+
+    def requests(self):
+        """Every curl call from now on goes through a wrapper that notes it."""
+        bin_dir, log = self.d / "bin", self.d / "curl.log"
+        bin_dir.mkdir()
+        log.touch()
+        (bin_dir / "curl").write_text('#!/bin/bash\necho "$*" >> %s\nexec /usr/bin/curl "$@"\n' % log)
+        os.chmod(bin_dir / "curl", 0o755)
+        p = mock.patch.dict(os.environ, {"PATH": "%s:%s" % (bin_dir, os.environ["PATH"])})
+        p.start()
+        self.addCleanup(p.stop)
+        return lambda word: [ln for ln in log.read_text().splitlines() if word in ln]
+
     def inode(self, path):
         return os.stat(path).st_ino
 
@@ -98,16 +115,13 @@ class OneDownload(Box):
         """The church's line has 100 Mbit/s and carries the live stream."""
         self.assertLessEqual(share.RATE_BYTES * 8, 50_000_000)
         self.account("a", OLD)
-        bin_dir = self.d / "bin"
-        bin_dir.mkdir()
-        (bin_dir / "curl").write_text('#!/bin/bash\necho "$*" >> %s/curl.log\nexec /usr/bin/curl "$@"\n' % self.d)
-        os.chmod(bin_dir / "curl", 0o755)
-        old, os.environ["PATH"] = os.environ["PATH"], "%s:%s" % (bin_dir, os.environ["PATH"])
-        self.addCleanup(os.environ.__setitem__, "PATH", old)
+        asked = self.requests()
         self.assertEqual(self.go(), 0)
-        big = [ln for ln in (self.d / "curl.log").read_text().splitlines() if "claude.zst" in ln]
+        big = asked("claude.zst")
         self.assertEqual(len(big), 1)
-        self.assertIn("--limit-rate %d" % share.RATE_BYTES, big[0])
+        self.assertIn("--limit-rate %d " % share.RATE_BYTES, big[0])
+        self.assertIn("--max-time ", big[0])
+        self.assertIn("--max-filesize %d " % len(content(NEW)), big[0])
 
     def test_an_account_that_does_not_use_claude_gets_no_new_version(self):
         """Only a running Claude cleans up old versions, so they would pile up there."""
@@ -116,6 +130,22 @@ class OneDownload(Box):
         self.assertTrue((a / NEW).exists())
         self.assertFalse((idle / NEW).exists())
         self.assertEqual(self.inode(a / OLD), self.inode(idle / OLD))      # equal copies are one all the same
+
+    def test_an_account_that_never_cleans_up_gets_no_new_version_either(self):
+        a = self.account("a", *["2.1.%d" % n for n in range(300, 300 + share.MAX_VERSIONS)])
+        asked = self.requests()
+        self.assertEqual([self.go(), self.go()], [0, 0])
+        self.assertFalse((a / NEW).exists())
+        self.assertEqual(len(asked("claude.zst")), 1)                     # it stays in the store for the others
+
+    def test_the_empty_file_of_an_updater_that_was_cut_off_is_replaced(self):
+        a, b = self.account("a", OLD), self.account("b", OLD)
+        for v, age in ((a, share.EMPTY_S + 60), (b, 5)):                 # in b the updater is at work right now
+            (v / NEW).touch()
+            os.utime(v / NEW, (time.time() - age,) * 2)
+        self.assertEqual(self.go(), 0)
+        self.assertEqual((a / NEW).read_bytes(), content(NEW))
+        self.assertEqual((b / NEW).stat().st_size, 0)
 
     def test_nobody_uses_claude_nothing_is_downloaded(self):
         self.account("idle", OLD, idle_days=5)
@@ -149,6 +179,28 @@ class EqualCopies(Box):
         self.assertEqual((b / NEW).read_bytes(), content(NEW)[:500])
         self.assertEqual((a / NEW).read_bytes(), content(NEW))
 
+    def test_what_a_cut_off_pass_left_is_cleaned_up(self):
+        a, b = self.account("a", OLD, NEW), self.account("b", OLD, NEW)
+        self.go()
+        (a / OLD).unlink()
+        (a / OLD).write_bytes(content(OLD))
+        os.link(Path(self.box.store) / OLD, a / (".airuleset-" + OLD))
+        for name in ("part", "part.zst"):
+            (Path(self.box.store) / name).write_text("half")
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(sorted(os.listdir(self.box.store)), [OLD, NEW])
+        self.assertEqual(sorted(os.listdir(a)), [OLD, NEW])
+        self.assertEqual(self.inode(a / OLD), self.inode(b / OLD))
+
+    def test_two_passes_never_run_at_once(self):
+        a = self.account("a", OLD)
+        os.makedirs(self.box.store)
+        fd = os.open(self.box.store, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        share.fcntl.flock(fd, share.fcntl.LOCK_EX)
+        self.assertEqual(self.go(), 0)
+        self.assertFalse((a / NEW).exists())
+
     def test_a_version_nobody_has_leaves_the_store(self):
         a, b = self.account("a", OLD, NEW), self.account("b", OLD, NEW)
         self.go()
@@ -169,7 +221,100 @@ class NothingWrongGetsIn(Box):
         self.assertEqual(self.go(), 1)
         self.assertEqual(self.store(), [])
         self.assertEqual(sorted(p.name for p in a.iterdir()), [OLD])
-        self.assertIn("SHA-256", json.loads(Path(self.box.status).read_text())["error"])
+        self.assertIn("SHA-256", self.status()["error"])
+        self.assertEqual(os.stat(self.box.status).st_mode & 0o777, 0o644)
+
+    def test_a_wrong_download_is_repeated_after_a_pause_not_at_every_pass(self):
+        self.publish(NEW, checksum="0" * 64)
+        a = self.account("a", OLD)
+        asked = self.requests()
+        for _ in range(3):
+            self.assertEqual(self.go(), 1)
+        self.assertEqual(len(asked("claude.zst")), 1)
+        self.publish(NEW)
+        with mock.patch.object(share.time, "time", return_value=time.time() + share.NEW_AGAIN_S + 1):
+            self.assertEqual(self.go(), 0)
+        self.assertEqual((a / NEW).read_bytes(), content(NEW))
+
+    def test_a_pass_that_is_cut_off_remembers_what_failed(self):
+        self.publish(NEW, checksum="0" * 64)
+        self.account("a", OLD)
+        with mock.patch.object(self.box, "_share", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.go()
+        self.assertEqual(list(self.status()["later"]), [NEW])
+
+    def test_a_broken_line_is_no_reason_to_download_at_every_pass(self):
+        self.account("a", OLD)
+        (self.release / NEW / "linux-x64" / "claude.zst").unlink()
+        asked = self.requests()
+        self.assertEqual([self.go(), self.go()], [1, 1])
+        self.assertEqual(len(asked("claude.zst")), 1)
+
+    def test_without_zstd_the_copies_are_still_joined(self):
+        a, b = self.account("a", OLD), self.account("b", OLD)
+        with mock.patch.object(share.shutil, "which", return_value=None):
+            self.assertEqual(self.go(), 1)
+        self.assertIn("zstd", self.status()["error"])
+        self.assertEqual(self.inode(a / OLD), self.inode(b / OLD))
+
+    def test_names_that_accounts_invent_cost_a_few_requests_and_the_new_version_comes_first(self):
+        fake = ["0.%d.%d" % (n // 50, n % 50) for n in range(300)]
+        a, b = self.account("a", OLD, NEW), self.account("b", OLD, NEW)
+        for v in (a, b):
+            for name in fake:
+                (v / name).touch()
+        for name in fake:                                # the server knows none of them
+            (self.release / name).mkdir()
+            (self.release / name / "manifest.json").write_text("{}")
+        c = self.account("c", OLD)
+        asked = self.requests()
+        self.assertEqual(self.go(), 0)
+        self.assertEqual((c / NEW).read_bytes(), content(NEW))
+        self.assertEqual(self.inode(a / OLD), self.inode(c / OLD))        # three accounts have it: before the invented ones
+        self.assertLessEqual(len(asked("manifest.json")), 1 + share.MAX_OLD)
+        first = set(self.status()["later"])
+        self.assertTrue(first)
+        self.go()
+        self.assertFalse(first - set(self.status()["later"]))              # not asked again within a day
+
+    def test_a_link_or_a_pipe_in_place_of_a_file_is_never_opened(self):
+        a, b = self.account("a", OLD), self.account("b", OLD)
+        real = self.d / "secret"
+        real.write_bytes(content(NEW))
+        (a / NEW).symlink_to(real)
+        os.mkfifo(b / NEW)
+        folders = [share.Folder.of(os.getuid(), home) for _uid, home in self.accounts]
+        self.assertEqual([f.open(NEW, len(content(NEW))) for f in folders], [None, None])      # and comes back at once
+        self.assertEqual([f.versions() for f in folders], [[OLD], [OLD]])
+        shutil.rmtree(self.release / NEW / "linux-x64")
+        self.assertEqual(self.go(), 1)
+        self.assertNotIn(NEW, self.store())
+        self.publish(NEW)
+        self.box.later = {}
+        Path(self.box.status).unlink()
+        self.assertEqual(self.go(), 0)
+        self.assertIn(NEW, self.store())
+        self.assertTrue((a / NEW).is_symlink())
+        self.assertTrue((b / NEW).is_fifo())
+
+    def test_a_file_whose_owner_or_mode_changed_is_given_out_no_more(self):
+        """`chown -R` or `chmod -R` over a home reaches the store's own file through the link."""
+        a, _b = self.account("a", OLD), self.account("b", OLD)
+        self.go()
+        os.chmod(a / NEW, 0o775)
+        self.go()
+        self.assertEqual(os.stat(Path(self.box.store) / NEW).st_mode & 0o777, 0o755)
+        self.assertEqual(self.inode(a / NEW), self.inode(Path(self.box.store) / NEW))
+        with mock.patch.object(share.os, "geteuid", return_value=os.geteuid() + 1):
+            self.box._tidy()
+        self.assertEqual(self.store(), [])
+
+    def test_a_home_on_another_file_system_keeps_its_copies(self):
+        a, b = self.account("a", OLD, NEW), self.account("b", OLD, NEW)
+        with mock.patch.object(share.os, "link", side_effect=OSError(errno.EXDEV, "Invalid cross-device link")):
+            self.assertEqual(self.go(), 0)
+        self.assertNotEqual(self.inode(a / OLD), self.inode(b / OLD))
+        self.assertEqual((a / OLD).read_bytes(), content(OLD))
 
     def test_a_changed_file_of_an_account_is_not_taken_over(self):
         """Same size, other bytes: the store takes the real one from the server."""
@@ -195,6 +340,19 @@ class NothingWrongGetsIn(Box):
         self.assertEqual(self.go(), 0)
         self.assertEqual(sorted(p.name for p in v.iterdir()), [OLD])
 
+    def test_the_owner_of_every_step_is_checked(self):
+        v = self.account("a", OLD)
+        real = os.fstat
+        for step in (v, v.parent, v.parent.parent, v.parent.parent.parent):
+            foreign = os.stat(step).st_ino
+
+            def fstat(fd, foreign=foreign):
+                st = real(fd)
+                return mock.Mock(st_uid=st.st_uid + 1) if st.st_ino == foreign else st
+            with mock.patch.object(share.os, "fstat", side_effect=fstat):
+                self.assertIsNone(share.Folder.of(*self.accounts[0]), step)
+        self.assertIsNotNone(share.Folder.of(*self.accounts[0]))
+
     def test_strange_names_are_ignored(self):
         a, b = self.account("a", OLD), self.account("b", OLD)
         for v in (a, b):
@@ -211,8 +369,10 @@ class NothingWrongGetsIn(Box):
         shutil.rmtree(self.release)
         self.assertEqual(self.go(), 1)
         self.assertEqual({self.inode(x / OLD) for x in (a, b, c)}, {self.inode(Path(self.box.store) / OLD)})
-        self.assertTrue((a / NEW).exists())                       # latest is not known, nothing is taken away
-        self.assertEqual(self.store(), [OLD, NEW])
+        for v in (a, b):
+            (v / NEW).unlink()
+        self.assertEqual(self.go(), 1)
+        self.assertEqual(self.store(), [OLD, NEW])                # which one is the latest is not known: nothing goes
 
     def test_a_full_disk_stops_it_before_the_download(self):
         self.account("a", OLD)
@@ -238,6 +398,14 @@ class Installed(unittest.TestCase):
         self.assertIn("After=network-online.target", service)
         self.assertIn("OnBootSec=20s", timer)
         self.assertIn("OnUnitActiveSec=5min", timer)
+
+    def test_an_account_the_owner_paused_is_left_alone(self):
+        self.assertIn("simap1", g.PAUSED_ACCOUNTS)
+        self.assertIn("ExecStart=/usr/bin/python3 -I %s %s\n" % (leaf.SCRIPT_PATH, " ".join(g.PAUSED_ACCOUNTS)),
+                      g.build_apply_script())
+        people = [mock.Mock(pw_uid=1000 + i, pw_dir="/home/" + n, pw_name=n) for i, n in enumerate(("miva1", "simap1"))]
+        with mock.patch.object(share.pwd, "getpwall", return_value=people):
+            self.assertEqual(share.accounts(paused=["simap1"]), [(1000, "/home/miva1")])
 
     def test_the_program_needs_nothing_but_python(self):
         r = subprocess.run([sys.executable, "-I", "-c", "import ast,sys;"
