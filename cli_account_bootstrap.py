@@ -464,7 +464,8 @@ SERVICE_ACCOUNTS = {
     # New private repos, baseline tools, owner tab only: #1458 blinderkitten, #1482 tally (camera tally
     # lights; arduino-cli only in GitHub CI). #1411 rig was retired 21.12.2026 (the rig went to dcontroller).
     **{a: {"host": "dev1", "sudo": False, "repo": "zbynekdrlik/" + a,
-           "github_app": True, "repo_secrets": [], "tools": [], "secrets": [],
+           "github_app": True, "repo_secrets": [], "secrets": [],
+           "tools": ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if a == "vswitcher" else [],   # #1532
            "project_dir": "devel/" + a, "tmux_session": a,
            "webterm_sessions": {"zbynek": {"preferred": a, "start_dir_chain": ["devel/" + a]}}}
        for a in ("blinderkitten", "tally", "autofocus", "dfb", "vswitcher")},   # #1495, #1496 (owner 18.12.), #1508 (owner 22.12.)
