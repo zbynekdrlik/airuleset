@@ -23,7 +23,7 @@ MECHANISM (settled DESIGN phase, #775 comment 5489114579):
   * A root-exempt drop-in on `user-0.slice` (the template also matches uid 0;
     a throttled root recovery session could never recover a thrashing box).
   * OOM-protection drop-ins on ssh.service + tailscaled.service
-    (OOMScoreAdjust=-900 + MemoryMin=128M) so the box stays reachable under
+    (MemoryMin=128M, tailscaled also OOMScoreAdjust=-900) so the box stays reachable under
     pressure — the #774 acceptance criterion.
   * A sysctl `vm.swappiness=10` — swap as an emergency reserve, not active
     paging. Swap itself is NEVER created here (it already exists); the apply
@@ -106,7 +106,6 @@ CPU_WEIGHT = 30
 # scroll) showed the CPU gap is real.
 CPU_QUOTA_PCT = 400   # #1429: 4 of 8 cores once builds are blocked (#1321 had 600; 300 % throttled david3)
 OOM_SCORE_ADJUST = -900
-MEMORY_MIN = "128M"
 VM_SWAPPINESS = 10
 
 # #950/#1140: the per-user quota slice lives in its own leaf (size budget);
@@ -128,6 +127,7 @@ from cli_resource_guards_quota import (  # noqa: E402, F401
 
 from cli_resource_guards_conflicts import render_stale_fairness_removal  # noqa: E402 (#1321)
 import cli_claudeai_connectors  # noqa: E402 (#1405)
+from cli_host_memory_guard import build_ssh_step, render_protect  # noqa: E402 (#1533)
 # #1387: read-only fleetbackup access to ~/uploads + ~/.claude/work-products
 from cli_resource_guards_fleetbackup import (  # noqa: E402
     FLEETBACKUP_CLEANUP_PATH, FLEETBACKUP_CONFINE_PATH, FLEETBACKUP_DEFERRED_EXIT,
@@ -171,20 +171,6 @@ def render_root_exempt_dropin() -> str:
         "TasksMax=infinity\n"
         "CPUWeight=100\n"
         "CPUQuota=\n"
-    )
-
-
-def render_service_oom_dropin() -> str:
-    """OOM protection for a critical reachability service (ssh + tailscaled)."""
-    return (
-        "# Managed by airuleset (#775) — protect the box's reachability under\n"
-        "# memory pressure: bias the OOM killer away from this critical service\n"
-        "# and reserve a memory floor, so it survives a stream-user OOM and the\n"
-        "# box stays reachable (the #774 acceptance criterion).\n"
-        "[Service]\n"
-        "OOMScoreAdjust=%d\n"
-        "MemoryMin=%s\n"
-        % (OOM_SCORE_ADJUST, MEMORY_MIN)
     )
 
 
@@ -242,12 +228,12 @@ def render_journald_cap():
 
 def guard_files():
     """The (path, content) pairs the apply script installs, in write order.
-    ssh + tailscaled share the identical OOM-protect body by design."""
+    ssh and tailscaled: the texts of ``cli_host_memory_guard`` (ssh without a value, #1533)."""
     return [
         (GUARD_DROPIN_PATH, render_guard_dropin()),
         (ROOT_EXEMPT_PATH, render_root_exempt_dropin()),
-        (SSH_OOM_PATH, render_service_oom_dropin()),
-        (TAILSCALED_OOM_PATH, render_service_oom_dropin()),
+        (SSH_OOM_PATH, render_protect("ssh")),
+        (TAILSCALED_OOM_PATH, render_protect("tailscaled", OOM_SCORE_ADJUST)),
         (SYSCTL_VM_PATH, render_sysctl_vm()),
         # #925-C: rsyslog quiet + journald cap
         (RSYSLOG_QUIET_PATH, render_rsyslog_quiet()),
@@ -541,9 +527,9 @@ def build_apply_script() -> str:
     # there); every applied slice must show a finite MemoryMax within a tolerance
     # band and MemoryHigh=infinity (#1447), TasksMax exactly the policy value, CPUWeight exactly 30,
     # and CPUQuotaPerSecUSec CPU_QUOTA_PCT // 100 seconds.
+    parts += ["fail=0", build_ssh_step()]   # #1533: no login inherits an OOM value from sshd
     parts.append(
         'lo_max=$((exp_max * 3 / 4)); hi_max=$((exp_max * 3 / 2))\n'
-        'fail=0\n'
         'for slice in $(systemctl list-units --plain --no-legend \'user-*.slice\' '
         '2>/dev/null | awk \'{print $1}\'); do\n'
         '    [ "$slice" = "user-0.slice" ] && continue\n'
