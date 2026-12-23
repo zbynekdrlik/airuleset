@@ -33,6 +33,7 @@ CRASHES_S = 3600
 SPREAD_S = 180               # 24 sessions that start at once held up dev1 for minutes
 _RESTART_RX = re.compile(r"re[sš]tart|reboot", re.I)
 _CHOSEN_RX = re.compile(r"❯ \d\. Resume (from summary|full session)")      # as in Claude Code 2.1.357
+_CAUSE_RX = re.compile(r"^(Segmentation fault|Bus error|Illegal instruction|Aborted|Killed|Trace/breakpoint trap)\b", re.M)
 _FULL_RX = re.compile(r"(\d)\. Resume full session")
 
 
@@ -72,6 +73,12 @@ def sessions(folder):
         else:
             dead.add(rec["process"])
     return live, dead
+
+
+def _cause(pane, run):
+    """The last words the shell printed about the end of Claude, for the journal."""
+    said = _CAUSE_RX.findall(run(["tmux", "capture-pane", "-p", "-t", pane]) or "")
+    return " (%s)" % said[-1] if said else ""
 
 
 def _left(folder, after):
@@ -140,7 +147,8 @@ def _observe(state, projects_dir, now, run, save, dry_run):
                 continue
         why = "restart" if restarted else "crash"
         todo[sid] = dict(rec, why=why, since=now)
-        lines.append("start-again %s: ended by a %s, starts again" % (cwd, why))
+        cause = "" if restarted else _cause(rec["pane"], run)
+        lines.append("start-again %s: ended by a %s%s, starts again" % (cwd, why, cause))
     if not dry_run:
         crashes = {c: ts for c, ts in crashes.items() if now - ts[-1] < CRASHES_S}
         state[KEY] = {"boot": boot, "at": now, "live": live, "todo": todo, "crashes": crashes}
