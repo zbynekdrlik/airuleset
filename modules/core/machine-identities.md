@@ -4,7 +4,7 @@
 |---|---|---|---|
 | **controller** | `airuleset` | `ar.newlevel.media` / `100.101.214.103` | airuleset source of truth; `push` runs here; hosts the webterm lanes. Break-glass: `docs/break-glass.md`. |
 | **dev1** | `dev1` | `100.104.8.125` | Primary workstation, most projects, the file-drop. |
-| **dev2** | `dev2` | `100.82.64.27` | Not ours, nothing new goes there (has `bakerion-ai`, `presenter`, `codex-bridge`). |
+| **dev2** | `dev2` | `100.82.64.27` | Not ours, nothing new there (has `bakerion-ai`, `presenter`, `codex-bridge`). |
 
 - Use the tailscale name or IP; LAN IPs change. `hostname` says where you are. "Both" or "the other machine" means this table, so don't ask which IP.
 - SSH: dev1→dev2 `ssh newlevel@dev2`, dev2→dev1 `ssh newlevel@dev1`.
