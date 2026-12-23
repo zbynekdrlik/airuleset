@@ -200,14 +200,14 @@ class TestMinterSkipsPending(unittest.TestCase):
                 mock.patch.object(ci_sync, "run_after_mint", return_value=0):
             rc, minted, out = self._mint_all()
         self.assertEqual(rc, 0)
-        self.assertEqual(minted, ["akcie", "autofocus", "bazos", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "tally", "tuke", "varos", "vstack", "vswitcher", "wall-songs"])
+        self.assertEqual(minted, ["akcie", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "tally", "tuke", "varos", "vstack", "vswitcher", "wall-songs"])
         for acct in NEW:
             self.assertIn("project-gh-token: %s: SKIPPED — pending" % acct, out)
 
     def test_a_live_account_is_minted_again(self):
         with mock.patch.object(ci_sync, "run_after_mint", return_value=0):
             rc, minted, out = self._mint_all()
-        self.assertEqual(minted, ["akcie", "autofocus", "bazos", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
+        self.assertEqual(minted, ["akcie", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
                           "wall-bridge", "wall-songs"])
         self.assertNotIn("wall-bridge: SKIPPED", out)
 
