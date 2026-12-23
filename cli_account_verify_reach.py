@@ -40,10 +40,10 @@ else
 fi
 echo @@keys
 if [ ! -e "$HOME"/.secrets ]; then echo read=yes
-else find "$HOME"/.secrets/ -maxdepth 1 -type f -printf 'name=%f\n' 2>/dev/null && echo read=yes; fi
+else find "$HOME"/.secrets/ -mindepth 1 -maxdepth 1 ! -type d -printf 'name=%f\n' 2>/dev/null && echo read=yes; fi
 """
 # ``cloudflared-<x>-token`` runs one tunnel and is no key to the account
-_SHARED_SERVICE_RX = re.compile(r"(?i)(cloudflare(?!d)|hetzner|tailscale|github|gitlab)")
+_SHARED_SERVICE_RX = re.compile(r"(?i)(cloudflare(?!d)|cf[-_](?!fleet-fetch)|hetzner|tailscale|github|gitlab)")
 
 
 def linked_repos(account):
