@@ -68,6 +68,28 @@ class TheBiggestProgramGoesFirst(unittest.TestCase):
             self.assertIn("[Service]\nOOMScoreAdjust=0\n", files["/etc/systemd/system/user@.service.d/50-airuleset-oom.conf"])
             self.assertIn("[Manager]\nDefaultOOMScoreAdjust=0\n", files["/etc/systemd/user.conf.d/50-airuleset-oom.conf"])
 
+    def test_a_running_manager_reads_the_new_value(self):
+        """Without it the services it starts keep 200 until the next start of the box."""
+        with tempfile.TemporaryDirectory() as d:
+            for uid in ("1006", "1007", "4242"):
+                os.makedirs(os.path.join(d, "run", uid, "systemd", "private"))
+            os.makedirs(os.path.join(d, "run", "1008"))                       # no manager runs there
+            os.makedirs(os.path.join(d, "bin"))
+            for name, body in (("id", 'case "$2" in 1006) echo dasio ;; 1007) echo vstack ;; *) exit 1 ;; esac'),
+                               ("runuser", 'echo "$*" >> %s/log; case "$*" in *vstack*show*) echo 0 ;; *show*) echo 200 ;; esac; '
+                                           'case "$*" in *daemon-reload*) exit 1 ;; esac' % d)):
+                with open(os.path.join(d, "bin", name), "w") as f:
+                    f.write("#!/bin/bash\n%s\n" % body)
+                os.chmod(os.path.join(d, "bin", name), 0o755)
+            r = subprocess.run(["bash", "-euo", "pipefail", "-c", mg.build_manager_step() + "\necho end"], text=True,
+                               capture_output=True, env={**os.environ, "PATH": d + "/bin:" + os.environ["PATH"],
+                                                         "MG_RUN": d + "/run", "MG_CGROOT": d, "MG_PROC": d})
+            self.assertEqual((r.returncode, r.stdout), (0, "end\n"), r.stderr)
+            with open(d + "/log") as f:
+                reloads = [ln for ln in f if "daemon-reload" in ln]
+        self.assertEqual(len(reloads), 1, reloads)                        # vstack's has the value already
+        self.assertIn("-u dasio -- env XDG_RUNTIME_DIR=/run/user/1006 ", reloads[0])
+
     def test_the_running_ones_are_set_too(self):
         self.assertIn(mg.build_manager_step(), mg.build_readback())
         self.assertIn(mg.build_manager_step(), shared.build_apply_script())
@@ -88,7 +110,7 @@ class TheBiggestProgramGoesFirst(unittest.TestCase):
                             f.write(v + "\n")
             for _ in range(2):                     # the second run finds nothing to do, and that is no failure
                 r = subprocess.run(["bash", "-euo", "pipefail", "-c", mg.build_manager_step() + "\necho end"], text=True,
-                                   capture_output=True, env={**os.environ, "MG_CGROOT": d + "/cg", "MG_PROC": d + "/proc"})
+                                   capture_output=True, env={**os.environ, "MG_CGROOT": d + "/cg", "MG_PROC": d + "/proc", "MG_RUN": d})
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "end\n", ""))
             self.assertEqual([open(values[p]).read().strip() for p in sorted(values)], ["0", "300", "0", "-5", "200", "100"])
 
@@ -185,7 +207,7 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
             os.chmod(fake, 0o755)
             script = "fail=0\n" + mg.build_readback() + '\necho "fail=$fail"\n'
             env = {**os.environ, "PATH": d + ":" + os.environ["PATH"],
-                   "MG_CGROOT": os.path.join(d, "cg"), "MG_PROC": os.path.join(d, "proc"), "MG_PAUSE": "0.3"}
+                   "MG_CGROOT": os.path.join(d, "cg"), "MG_PROC": os.path.join(d, "proc"), "MG_PAUSE": "0.3", "MG_RUN": d}
             r = subprocess.run(["bash", "-euo", "pipefail", "-c", script], capture_output=True, text=True, env=env)
             self.after = [open(os.path.join(d, "proc", pid, "oom_score_adj")).read().strip() for pid in procs]
             late = os.path.join(d, "proc", "101", "oom_score_adj")
