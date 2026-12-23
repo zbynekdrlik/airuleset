@@ -23,7 +23,7 @@ On miva a client task has no assignee (`user_ids` empty): every assignee gets a 
 
 A task reaches Hotovo/Hotové only after the client confirmed (a 👍, a reply, an explicit OK), not on the stream's own judgment. On miva the owner moves it. Record on the GitHub ticket `Acceptance-cited: msg <message_id> task <task_id>`; one confirmation can cover a whole feature family (`handover-compose.md`).
 
-A Hotovo set by a stream account is not acceptance evidence. Evidence is a client message or reaction (`msg <id>`), the client's own stage move (its tracking `msg <id>`), or the owner's move or ruling after a confirmation. The close gate rejects an `Acceptance-cited:` line without `msg <id>`, `meeting <recording id>`, the owner's `issuecomment-<id>` or a Discord message URL.
+A Hotovo set by a stream account is not acceptance evidence. Evidence is a client message or reaction (`msg <id>`), the client's own stage move (its tracking `msg <id>`), or the owner's move or ruling after a confirmation. The close gate rejects an `Acceptance-cited:` line without `msg <id>`, `meeting <recording id>`, the owner's `issuecomment-<id>` or a Discord message URL. One session confirmation counts as well (owner, 23.12.2026): CEO David's, on a ticket of a david stream. The stream writes a comment with `Question as asked: …`, `Answer verbatim: …` and the date, the ticket cites it (`Acceptance-cited: CEO David issuecomment-<id>`), and gk adds its own `PROD read, <date>: <values>` before the close. It covers acceptance only, never a PROD write, credentials or a deletion.
 
 ### 14. Udalosť → fáza
 
