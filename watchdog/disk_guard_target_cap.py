@@ -106,7 +106,7 @@ _SETTINGS = ("features", "profile", "target", "config", "compile_kind", "rustfla
 _FP_PREFIXES = ("dep-", "output-")
 _HEX = frozenset("0123456789abcdef")
 _STAMP_MAPS = ("removed", "protected", "kept")
-_STAMPS = ("measured", "seen", "over_logged", "skip_logged", "cuts")
+_STAMPS = ("measured", "seen", "over_logged", "skip_logged", "cuts", "bytes")
 
 
 # --------------------------------------------------------------------------- #
@@ -795,6 +795,7 @@ def enforce(home, now, dry_run=False, cap=None, act_s=CAP_BUDGET_S, deadline=Non
                    "why": "unreadable: %s" % e}
         rows.append(row)
         if not dry_run:
+            rec["bytes"] = row["bytes"] or rec.get("bytes", 0)      # gates/buildnote.py tells the session
             _settle(rec, row, target, cap, now, note)
             try:
                 save_state(home, state)

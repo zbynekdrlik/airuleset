@@ -59,7 +59,7 @@ NOT_FOR_AGY = {
     "block-subagent-bg-ci-poll": _CLAUDE, "block-ci-poll-repeat": _CLAUDE,
     "block-local-poll-repeat": _CLAUDE, "block-design-by-spoof": _CLAUDE,
     "block-worker-close-trigger": _CLAUDE,
-    "nudge-module-context-cost": _CLAUDE, "post-record-subagent-bg-launch": _CLAUDE,
+    "nudge-module-context-cost": _CLAUDE, "nudge-old-builds": _CLAUDE, "post-record-subagent-bg-launch": _CLAUDE,
     "block-commit-without-design": _CLAUDE, "post-record-design-comment": _CLAUDE,
     "block-banned-model": _OTHER, "block-meeting-analysis-delegation": _OTHER, "pre-ask-auto-answer": _OTHER,
     "redact-vault-output": "agy does not hand a tool's result to the hook",

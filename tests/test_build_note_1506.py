@@ -94,6 +94,7 @@ class TheDiskGuardMeasures(unittest.TestCase):
             t = Path(home, "devel", "app", "target")
             (t / "debug" / "deps").mkdir(parents=True)
             (t / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
+            (t / ".rustc_info.json").write_text("{}")
             (t / "debug" / "deps" / "x").write_bytes(b"x" * 5000)
             tc.enforce(home, NOW, cap=GIB)
             self.assertEqual(tc.load_state(home)["targets"][str(t)]["bytes"], tc.target_size(str(t)))
