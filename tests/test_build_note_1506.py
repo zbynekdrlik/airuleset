@@ -95,6 +95,14 @@ class WhatItSays(_Home):
         self.assertLess(text.index("41 GB ~/devel/app-wt-9/target (last build 30 h ago)"),
                         text.index("5 GB ~/devel/app/target (last build 1 h ago)"))
 
+    def test_among_the_work_products_only_the_build_folder_itself_is_meant(self):
+        """That folder is the owner's data (#1380), and the note must not send anybody to clean it."""
+        self.build("devel/app", 5), self.build(".claude/work-products/event/wt", 39)
+        text = self.note()
+        self.assertIn("- 39 GB ~/.claude/work-products/event/wt/target (last build 1 h ago; it lies among the work "
+                      "products: only this build folder may go, nothing beside it)", text)
+        self.assertEqual(text.count("nothing beside it"), 1)
+
     def test_a_long_list_is_cut(self):
         self.build("devel/app", 2)
         for i in range(19):

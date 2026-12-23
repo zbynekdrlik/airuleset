@@ -181,6 +181,20 @@ class WhoIsStarted(_Box):
         self.assertIn("had 2 sessions", " ".join(self.sweep()))
         self.assertEqual(self.tmux.made, [])
 
+    def test_one_crashes_while_the_window_of_the_other_is_closed(self):
+        """A closed window writes no `/exit`; `claude` could open either of the two."""
+        for crashed, closed in ((100, 101), (101, 100)):
+            with self.subTest(crashed):
+                self.setUp()
+                self.session(), self.session("s2", 101, tmux="app:@1.%1")
+                self.sweep()
+                self.ends(crashed, crash=True), self.ends(closed)
+                self.tmux = Tmux({"%0": ["app", "bash", self.app, SHELL], "%1": ["app", "bash", self.app, SHELL]})
+                logs = "".join(self.sweep(3))
+                self.assertIn("had 2 sessions", logs)
+                self.assertNotIn("starts again", logs)
+                self.assertEqual(self.tmux.typed, [])
+
     def test_sessions_without_a_terminal_do_not_count(self):
         self.session(tmux=None), self.session("s2", 101, str(self.home / "x"), kind="bg")
         self.session("s3", 102, str(self.home / "y"), entrypoint="sdk-cli")
@@ -320,7 +334,8 @@ class HowItIsStarted(_Box):
 
     def test_the_journal_names_the_cause_that_the_shell_printed(self):
         for screen, cause in (("Segmentation fault (core dumped)\n" + SHELL, " (Segmentation fault)"),
-                              ("Killed\n" + SHELL, " (Killed)"), (SHELL, "")):
+                              ("Killed\n" + SHELL, " (Killed)"), (SHELL, ""),
+                              ("Killed\n" + "$ make\n" * 9 + SHELL, "")):        # of something long ago
             with self.subTest(screen):
                 self.setUp()
                 self.crash(screen=screen)

@@ -38,7 +38,7 @@ BLOB = KEY.split()[1]
 LINE = 'restrict,command="/usr/local/lib/airuleset/remote-config-writer newlevel" ' + KEY
 EXPECTED = {
     "dev1": ["camera-box", "pz_forecast", "voiceagent", "davinci-resolve"],
-    "dev2": ["codex-bridge", "presenter", "tuke", "newlevelmedia-resolume"],
+    "dev2": ["codex-bridge", "presenter", "tuke"],   # resolume has its own account (#1187)
 }
 OWNER = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDXysBDPzwyPUO+7hs4u0P/0Ef0kx4MEd+uenFPTjgnk owner"
 

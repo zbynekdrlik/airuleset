@@ -42,6 +42,15 @@ class TestOldCheckout(unittest.TestCase):
         self.assertIn("newlevel@", " ".join(self.calls[0]))
         self.assertIn("dstack dantesync", self.calls[0][-1])
 
+    def test_a_checkout_in_a_folder_of_its_own_is_found_too(self):
+        """resolume lay in ~/devel/newlevelmedia/resolume, not in ~/devel/resolume (review, #1187)."""
+        spec = {"host": "dev2", "repo": "zbynekdrlik/resolume", "project_dir": "devel/newlevelmedia/resolume"}
+        ok, _ = verify.check_old_checkout("resolume", spec, self._run("newlevelmedia/resolume\n"))
+        self.assertFalse(ok)
+        self.assertIn("for d in resolume newlevelmedia/resolume;", self.calls[0][-1])
+        old, _why = verify.old_sessions("resolume", spec, self._run("/home/newlevel/devel/newlevelmedia/resolume 1\n"))
+        self.assertEqual(old, {"/home/newlevel/devel/newlevelmedia/resolume": 1})
+
     def test_a_failed_ssh_is_no_pass(self):
         self.assertFalse(verify.check_old_checkout("dstack", SPEC, self._run(rc=255))[0])
 

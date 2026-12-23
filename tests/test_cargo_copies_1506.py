@@ -416,6 +416,31 @@ class Incremental(_Full):
 
 
 class Reach(unittest.TestCase):
+    def test_a_link_back_to_the_claude_folder_is_not_walked_again(self):
+        """Two of them inside the work products and the walk had no end (review)."""
+        with tempfile.TemporaryDirectory() as home:
+            t = _target(home)
+            wt = Path(home) / ".claude" / "work-products" / "event"
+            for name in ("a", "b"):
+                (wt / name).mkdir(parents=True)
+                (wt / name / ".claude").symlink_to(Path(home) / ".claude")
+            t.rename(wt / "target")
+            self.assertEqual(sb._cargo_targets(home, any_name=True), [str(wt / "target")])
+
+    def test_work_products_behind_a_link_are_not_cleaned_either(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.enterContext(mock.patch.dict(os.environ, HOME=home))
+            t = _target(home)
+            for i in range(10):
+                copy(t / "debug", i, (10 - i) * DAY)
+            (Path(home) / ".claude").mkdir()
+            (Path(home) / ".claude" / "work-products").symlink_to(t.parent)
+            with mock.patch.object(tc, "disk_full", return_value=True), \
+                    mock.patch.object(tc, "enforce_target") as clean:
+                rows, _ = tc.enforce(home, NOW, cap=BIG)
+            self.assertEqual([(r["path"], r["state"]) for r in rows], [(str(t), "ok")])
+            clean.assert_not_called()
+
     def test_the_scratchpads_of_the_account_are_under_the_limit_too(self):
         """songplayer, 23.12.2026: three Cargo folders in one session's scratchpad, 47.5 GB."""
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as scratch:
