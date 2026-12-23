@@ -1,12 +1,14 @@
 """#1506 (dev1, 22.12.2026): 467 GB of Cargo targets, most of it copies of the same test programs, one per
 version bump. The cap pass keeps the newest KEEP_COPIES of each program and settings. It counts, because
 a window of days failed: after a weekend one ``cargo check`` made the whole last build "old" (review).
-Beyond the count a copy goes when nothing read it for 36 hours. On a full disk (dev1, 23.12.: 75 GB written
-in one night) it goes once the newer ones are two hours old and no Cargo runs, and the compiler's
-incremental folders are counted the same way. The owner: "nemaju odmazavat pod rukami"."""
+Beyond the count a copy goes when nothing read it for 36 hours, and on a full disk with no Cargo running
+once it is 36 hours old: younger ones may be started without Cargo at any moment (review, 23.12.). The
+compiler's incremental folders are nobody's to start, so on a full disk only their number counts. The
+owner: "nemaju odmazavat pod rukami"."""
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -14,9 +16,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.test_target_cap_1318 import H, NOW, _Home, _age, _inc, _new_unit, _target
+from tests.test_target_cap_1318 import NOW, _Home, _age, _inc, _target
 from tests.test_target_cap_cargo_1318 import _cargo_env
 from watchdog import disk_guard as dg
+from watchdog import disk_guard_cargo_sweep as cs
 from watchdog import disk_guard_stale_build as sb
 from watchdog import disk_guard_target_cap as tc
 
@@ -58,9 +61,21 @@ class _Full(_Home):
                                  if len(self.running) > 1 else self.running[0])
         look.start()
         self.addCleanup(look.stop)
+        self.look(quiet=3 * HOUR)
         full = mock.patch.object(tc, "disk_full", return_value=True)
         self.full = full.start()
         self.addCleanup(full.stop)
+
+    def look(self, quiet, polled=60):
+        """What the polls noted: no Cargo for ``quiet`` seconds, last look ``polled`` ago."""
+        p = Path(tc._quiet_path(str(self.home)))
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"since": NOW - quiet, "polled": NOW - polled}))
+
+    def run_target(self, cap, rec=None, dry_run=False):
+        rec = {} if rec is None else rec
+        return tc.enforce_target(str(self.t), cap, NOW, rec, self.note, dry_run=dry_run,
+                                 quiet=tc.cargo_quiet(self.home, NOW)), rec
 
     def left(self, fps):
         return [i for i, fp in enumerate(fps) if fp.exists()]
@@ -95,7 +110,6 @@ class Copies(_Full):
             self.assertEqual((len(self.left(a)), len(self.left(b))), (3, 3), key)
 
     def test_a_day_of_version_bumps_is_kept_till_it_settles(self):
-        self.full.return_value = False
         fps = [copy(self.p, 0, 9 * DAY)] + [copy(self.p, i, (11 - i) * HOUR) for i in range(1, 10)]
         self.run_target(BIG)
         self.assertEqual(len(self.left(fps)), 10)
@@ -116,79 +130,57 @@ class Copies(_Full):
         the tree the evening before, so not one counted as old."""
         return [copy(self.p, i, (20 - i) * DAY, read_s=HOUR) for i in range(8)]
 
-    def test_a_search_over_the_tree_keeps_nothing_while_no_cargo_runs(self):
-        fps, self.running = self._read_an_hour_ago(), [False]
-        row, _ = self.run_target(BIG)
-        # the four newest; all reads look alike, so any two more
-        left = self.left(fps)
-        self.assertEqual((left[-4:], len(left) <= 6, row["state"]), ([4, 5, 6, 7], True, "reduced"))
-
-    def test_one_night_of_version_bumps_goes_once_the_newer_ones_settled(self):
-        """vswitcher, 23.12.2026: 15 copies of each program in four hours, 10 GB beyond the fourth."""
+    def test_a_program_of_this_night_stays_on_a_full_disk_too(self):
+        """review: `cargo test --no-run` prints its programs and a script starts them later, or one
+        test program again and again; no Cargo runs then and the disk notes no second read."""
         fps, self.running = [copy(self.p, i, (300 - 20 * i) * 60) for i in range(15)], [False]
-        self.run_target(BIG)                 # 300, 280, ... 20 minutes old; number 9 is two hours old
-        self.assertEqual(self.left(fps), [6, 7, 8, 9, 10, 11, 12, 13, 14])
-
-    def test_a_running_cargo_keeps_what_was_read_or_built_lately(self):
-        """`cargo test` frees the build lock before it runs the programs it built."""
-        for seen in ([True], [False, True]):             # at the plan, or started since
-            fps = [copy(self.p, i, (20 - i) * HOUR, pkg="r%d" % len(seen)) for i in range(10)]
-            self.running = list(seen)
-            row, rec = self.run_target(BIG)
-            self.assertEqual((len(self.left(fps)), rec.get("kept") or {}, row["waits"]), (10, {}, True))
-            self.running = [False]
-            row, _ = self.run_target(BIG)
-            self.assertEqual((self.left(fps), row["waits"], row["retry"]), ([6, 7, 8, 9], False, False))
-
-    def test_a_copy_that_waits_in_one_profile_is_not_forgotten_over_the_next(self):
-        rel = self.t / "release"
-        rel.mkdir()
-        (rel / ".cargo-lock").write_text("")
-        for i in range(6):
-            copy(self.p, i, (20 - i) * HOUR)
-            copy(rel, i, (20 - i) * DAY)
-        self.running = [False, True]
-        row, _ = self.run_target(BIG)
-        self.assertEqual((row["waits"], row["state"]), (True, "reducing"))
-
-    def test_a_running_cargo_does_not_switch_the_cap_off(self):
-        """review: what waits for Cargo to end counted as freed, so nothing else was chosen."""
-        fps = [copy(self.p, i, (20 - i) * HOUR) for i in range(10)]
-        for i in range(8):
-            _new_unit(self.p, "serde", H[i], (20 - i) * DAY)
-        size = tc.target_size(str(self.t))
-        row, _ = self.run_target(size - 1500)
-        self.assertEqual((len(self.left(fps)), row["state"], row["waits"]), (10, "reduced", True))
-        self.assertLessEqual(row["bytes"], (size - 1500) * tc.TARGET_FRACTION)
-
-    def test_a_pass_that_waits_comes_back_in_the_first_quiet_moment(self):
-        """And not every ten minutes for as long as a Cargo runs (review: 72 walks in 12 hours)."""
-        home, rec = str(self.home), {}
-        for i in range(10):
-            copy(self.p, i, (20 - i) * HOUR)
-        row, _ = self.run_target(BIG)
-        rec["measured"] = NOW
-        tc._settle(rec, row, str(self.t), BIG, NOW, self.note)
-        tc.save_state(home, {"targets": {str(self.t): rec}, "list": [str(self.t)], "listed": NOW})
-        self.assertFalse(tc.due(home, NOW + 1200))               # it still runs
-        self.running = [False]
-        self.assertFalse(tc.due(home, NOW + 300))                # a moment ago
-        self.assertTrue(tc.due(home, NOW + 900))
-        with mock.patch.object(tc, "_targets", return_value=[str(self.t)]):
-            rows, _ = tc.enforce(home, NOW + 900, cap=BIG)
-        self.assertEqual([r["waits"] for r in rows], [False])
-        self.assertFalse(tc.due(home, NOW + 1800))               # nothing waits any more
+        self.run_target(BIG)
+        self.assertEqual(len(self.left(fps)), 15)
 
     def test_a_copy_found_in_use_an_hour_ago_is_not_planned_again(self):
-        fps, self.running = [copy(self.p, i, (20 - i) * DAY) for i in range(6)], [False]
+        fps = [copy(self.p, i, (20 - i) * DAY) for i in range(6)]
         key = os.path.relpath(fps[0].parent, self.t)
         self.run_target(BIG, rec={"kept": {key: NOW - HOUR}})
         self.assertEqual(self.left(fps), [0, 2, 3, 4, 5])
 
-    def test_a_disk_with_room_keeps_a_day_of_copies(self):
-        fps, self.running, self.full.return_value = [copy(self.p, i, (20 - i) * HOUR) for i in range(10)], [False], False
-        self.run_target(BIG)
-        self.assertEqual(len(self.left(fps)), 10)
+    def test_a_search_over_the_tree_keeps_nothing_while_no_cargo_runs(self):
+        fps = self._read_an_hour_ago() + [copy(self.p, 20 + i, (30 - i) * HOUR, read_s=HOUR) for i in range(5)]
+        self.running = [False]
+        row, _ = self.run_target(BIG)
+        # the four newest, the one younger than 36 h; all reads look alike, so any two more
+        left = self.left(fps)
+        self.assertEqual((left[-5:], len(left) <= 7, row["state"]), ([8, 9, 10, 11, 12], True, "reduced"))
+
+    def test_a_read_counts_until_two_hours_without_cargo(self):
+        """A script that starts the built programs itself has no Cargo process (review)."""
+        fps, self.running = self._read_an_hour_ago(), [False]
+        for quiet, polled in ((HOUR, 60), (3 * HOUR, HOUR)):      # too short; nobody looked for an hour
+            self.look(quiet, polled)
+            self.run_target(BIG)
+            self.assertEqual(len(self.left(fps)), 8)
+
+    def test_every_poll_notes_whether_cargo_runs(self):
+        home, self.running = str(self.home), [False]
+        os.unlink(tc._quiet_path(home))
+        self.assertFalse(tc.cargo_quiet(home, NOW))
+        for i in range(0, 121):
+            tc.note_cargo(home, NOW + 60 * i)
+        self.assertTrue(tc.cargo_quiet(home, NOW + 7200))
+        self.running = [True]
+        tc.note_cargo(home, NOW + 7260)
+        self.running = [False]
+        tc.note_cargo(home, NOW + 7320)
+        self.assertFalse(tc.cargo_quiet(home, NOW + 7320))        # it starts again
+
+    def test_the_poll_does_the_noting_on_a_full_disk_only(self):
+        home, self.running = str(self.home), [False]
+        tc.save_state(home, dict(tc.load_state(home), list=[str(self.t)], listed=NOW))
+        for full in (False, True):
+            self.look(quiet=3 * HOUR)
+            self.full.return_value = full
+            logs = []
+            tc.run_pass(home, NOW + 30, False, logs, is_root=False, launch_fn=lambda h: (True, ""))
+            self.assertEqual((tc._quiet(home)[1], logs), (NOW + 30 if full else NOW - 60, []))
 
     def test_the_two_last_used_stay_whatever_their_age(self):
         """A project went back to version 2 and used it an hour ago (review): "the last working
@@ -205,6 +197,13 @@ class Copies(_Full):
         fps, self.running, self.full.return_value = self._read_an_hour_ago(), [False], False
         self.run_target(BIG)
         self.assertEqual(len(self.left(fps)), 8)
+
+    def test_a_cargo_that_started_since_the_plan_keeps_them(self):
+        """`cargo test` frees the build lock before it runs the programs it built."""
+        fps = self._read_an_hour_ago()
+        self.running = [False, True]
+        _row, rec = self.run_target(BIG)
+        self.assertEqual((len(self.left(fps)), rec.get("kept")), (8, {}))   # tried again next pass
 
     def test_a_running_cargo_is_seen_by_its_name_and_account(self):
         tc.cargo_running.side_effect = None
@@ -370,6 +369,34 @@ class Incremental(_Full):
         self.run_target(BIG, rec={"removed": {key: NOW - DAY}})
         self.assertEqual(self.left(a), [2, 4, 5, 6, 7])
 
+    def test_the_sessions_lose_their_locks_first(self):
+        """A pass killed half way left a session the compiler crashed on (review, real rustc)."""
+        ages = (9, 8, 7, 6, 1, 0.5, 0.2, 0.1)
+        a = self.folders("app", ages)
+        for d, hours in zip(a, ages):
+            (d / "s-ho6vk0ecw7-1m39yxn.lock").write_text("")
+            _age(d, int(hours * HOUR))
+        with mock.patch.object(cs.shutil, "rmtree", side_effect=OSError(4, "killed")):
+            self.run_target(BIG)
+        self.assertEqual([len(list(d.glob("*.lock"))) for d in a], [0, 0, 0, 0, 1, 1, 1, 1])
+
+    def test_the_rung_for_idle_targets_does_the_same(self):
+        d = self.folders("app", (80,))[0]
+        lock = d / "s-ho6vk0ecw7-1m39yxn.lock"
+        lock.write_text("")
+        _age(self.p / "incremental", 80 * HOUR)
+        seen = []
+        got = sb.reclaim({"cls": sb.INCREMENTAL_CLS}, str(self.p / "incremental"), NOW, 5,
+                         lambda path: seen.append((path, lock.exists())))
+        self.assertEqual((got, seen), (5, [(str(self.p / "incremental"), False)]))
+
+    def test_a_removed_folder_is_remembered_for_a_week(self):
+        """vswitcher makes a thousand a day, and every poll reads the memory (review)."""
+        rec = {"removed": {"debug/incremental/a-1": NOW - 6 * DAY, "debug/incremental/a-2": NOW - 8 * DAY,
+                           "debug/build/a/00": NOW - 80 * DAY, "debug/build/a/01": NOW - 91 * DAY}}
+        self.run_target(BIG, rec=rec)
+        self.assertEqual(sorted(rec["removed"]), ["debug/build/a/00", "debug/incremental/a-1"])
+
 
 class Reach(unittest.TestCase):
     def test_the_scratchpads_of_the_account_are_under_the_limit_too(self):
@@ -460,8 +487,7 @@ class RealCargo(unittest.TestCase):
     def cap_pass(self, full=False):
         """One pass now; how many units it removed."""
         notes = []
-        with mock.patch.object(tc, "COPIES_FROM_GB", 0), mock.patch.object(tc, "disk_full", return_value=full), \
-                mock.patch.object(tc, "cargo_running", return_value=False):
+        with mock.patch.object(tc, "COPIES_FROM_GB", 0), mock.patch.object(tc, "disk_full", return_value=full):
             tc.enforce_target(str(self.root / "target"), BIG, time.time(), self.rec,
                               lambda *a: notes.append(a))
         return len([a for a in notes if a[0] == "CAP-REMOVE"])
@@ -489,27 +515,45 @@ class RealCargo(unittest.TestCase):
         self.version(5)
         self.assertEqual(self.compiled(), [])
 
-    def test_a_night_of_bumps_on_a_full_disk_leaves_two_versions_fresh(self):
+    def night(self, versions=8):
+        """Version bumps every half hour; the incremental folders before the pass."""
         self.env["CARGO_INCREMENTAL"] = "1"
-        for n in range(8):
+        for n in range(versions):
             self.version(n)
             self.compiled()
             self.later(0.5)
-        inc = self.root / "target/debug/incremental"
-        before = len(list(inc.iterdir()))
+        return {d.name for d in (self.root / "target/debug/incremental").iterdir()}
+
+    def test_a_night_of_bumps_on_a_full_disk_costs_folders_and_no_program(self):
+        before, inc = self.night(), self.root / "target/debug/incremental"
         self.assertEqual(self.cap_pass(), 0)                  # a disk with room
-        self.assertGreater(self.cap_pass(full=True), 10)
-        self.assertLess(len(list(inc.iterdir())), before)
-        self.assertEqual(self.compiled(), [])
-        self.version(6)
-        self.assertEqual(self.compiled(), [])
+        self.assertGreater(self.cap_pass(full=True), 5)
+        self.assertLess(len(list(inc.iterdir())), len(before))
+        for n in (7, 6, 0):                                   # nothing is compiled again, not even the oldest
+            self.version(n)
+            self.assertEqual(self.compiled(), [])
         (self.root / "dep/src/lib.rs").write_text("pub fn x() {}\npub fn d() -> u8 { 1 }\n")
-        self.assertTrue(self.compiled())                      # an edit compiles without an error
-        self.version(0)
-        self.assertTrue(self.compiled())                      # so does the oldest version, built again
-        self.later(3)
-        self.cap_pass(full=True)
-        self.assertEqual(self.compiled(), [])                 # and what came back stays
+        self.assertTrue(self.compiled())                      # an edit of it compiles without its folders
+
+    def test_a_pass_killed_inside_a_folder_leaves_nothing_the_compiler_fails_on(self):
+        self.night(5)
+        real = shutil.rmtree
+
+        def killed(path, *a, **k):
+            """What a kill leaves at the worst moment: the dependency graph without the rest."""
+            if "/incremental/" not in str(path):
+                return real(path, *a, **k)
+            for f in Path(path).glob("*/*"):
+                if f.name != "dep-graph.bin":
+                    f.unlink()
+            raise OSError(4, "killed")
+        with mock.patch.object(cs.shutil, "rmtree", side_effect=killed), \
+                mock.patch.object(tc, "KEEP_COPIES", 0), mock.patch.object(tc, "FULL_SETTLED_S", -HOUR), \
+                mock.patch.object(tc, "KEEP_VERSIONS", 0):
+            self.cap_pass(full=True)
+        (self.root / "dep/src/lib.rs").write_text(
+            "#[cfg(feature = \"x\")] pub fn x() {}\npub fn d() -> u8 { 1 + 0 }\npub fn e() -> u8 { 2 }\n")
+        self.assertTrue(self.compiled())
 
     def test_no_incremental_folder_of_the_only_version_goes(self):
         self.env["CARGO_INCREMENTAL"] = "1"
@@ -544,7 +588,7 @@ class RealCargo(unittest.TestCase):
         self.cap_pass()
         self.assertEqual(self.compiled(), [])
 
-    def one_by_one(self):
+    def test_crates_tested_one_by_one_are_never_built_twice(self):
         """Six crates ask ``base`` for a different feature each, so ``mid`` has six live copies."""
         names = ["c%d" % i for i in range(6)]
         feats = "".join("f%d = []\n" % i for i in range(6))
@@ -560,19 +604,6 @@ class RealCargo(unittest.TestCase):
             '[workspace]\nmembers = ["base", "mid", %s]\nresolver = "2"\n' % ", ".join('"%s"' % n for n in names))
         cmds = [("test", "--no-run", "-p", n) for n in names]
         self.assertTrue(self.compiled(cmds))
-        return cmds
-
-    def test_on_a_full_disk_crates_tested_one_by_one_settle_after_two_passes(self):
-        """What came back is kept, so no loop of deleting and building."""
-        cmds, again = self.one_by_one(), []
-        for _pass in range(5):
-            self.later(3)
-            self.cap_pass(full=True)
-            again.append(len(self.compiled(cmds)))
-        self.assertEqual((again[2:], sum(again) <= 9), ([0, 0, 0], True), again)
-
-    def test_crates_tested_one_by_one_are_never_built_twice(self):
-        cmds = self.one_by_one()
         for _day in range(5):
             self.later(24)
             self.assertEqual(self.compiled(cmds), [])
