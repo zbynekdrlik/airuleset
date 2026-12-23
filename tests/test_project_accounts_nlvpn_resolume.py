@@ -1,6 +1,9 @@
 """#1187 (was #1211 and #1212): nlvpn and resolume leave the shared `newlevel` account,
 live since 23.12.2026. Nothing ran in either checkout, so no pending step. resolume came
-from dev2, which is not the owner's machine: no account is added there."""
+from dev2, which is not the owner's machine: no account is added there.
+
+#1542 (owner 23.12.2026): nstack, the own library for network video, private, a new
+project on the model of dstack; vstack writes its first part and hands it over."""
 import json
 import unittest
 from pathlib import Path
@@ -16,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ACCOUNTS = {
     "nlvpn": ("dev1", "100.104.8.125", "devel/nlvpn", 8883),
     "resolume": ("dev1", "100.104.8.125", "devel/resolume", 8884),
+    "nstack": ("dev1", "100.104.8.125", "devel/nstack", 8885),
 }
 
 
@@ -23,7 +27,7 @@ def _json(name):
     return json.loads((ROOT / name).read_text(encoding="utf-8"))
 
 
-class TestTheTwoAccounts(unittest.TestCase):
+class TestTheAccounts(unittest.TestCase):
     def test_declared_without_sudo_secrets_or_grants(self):
         for acct, (box, _ip, folder, _port) in ACCOUNTS.items():
             with self.subTest(acct):
@@ -67,7 +71,12 @@ class TestTheTwoAccounts(unittest.TestCase):
             self.assertEqual(bootstrap.account_spec(acct)["webterm_sessions"]["zbynek"],
                              {"preferred": acct, "start_dir_chain": [folder]})
 
-    def test_both_can_ask_airuleset(self):
+    def test_nstack_talks_with_vstack(self):
+        dev1 = _json("peer-links.json")["hosts"]["dev1"]
+        self.assertEqual({o for p in dev1["links"] if "nstack" in p for o in p} - {"nstack"}, {"airuleset", "vstack"})
+        self.assertIn("vdisplay", dev1["topics"]["nstack|vstack"])
+
+    def test_each_can_ask_airuleset(self):
         links = _json("peer-links.json")
         for acct in ACCOUNTS:
             self.assertIn(["airuleset", acct], [sorted(p) for p in links["hosts"]["dev1"]["links"]])
