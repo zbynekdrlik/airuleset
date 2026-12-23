@@ -59,6 +59,40 @@ class TemplateCapsEveryAccount(unittest.TestCase):
         self.assertNotIn("fail=0", after.split("exit 4")[0])          # nothing forgets what the step found
 
 
+class TheBiggestProgramGoesFirst(unittest.TestCase):
+    """#1533: Ubuntu gives an account's service manager 100 and its services 200, which counts like 2.9 GB at a
+    limit of 14.5 GB. On 23.12.2026 the kernel therefore ended the manager of dasio before a test with 1.2 GB."""
+
+    def test_managers_and_their_services_start_with_no_handicap(self):
+        for files in (dict((p, c) for p, c, _m in mg.guard_files()), dict(shared.guard_files())):
+            self.assertIn("[Service]\nOOMScoreAdjust=0\n", files["/etc/systemd/system/user@.service.d/50-airuleset-oom.conf"])
+            self.assertIn("[Manager]\nDefaultOOMScoreAdjust=0\n", files["/etc/systemd/user.conf.d/50-airuleset-oom.conf"])
+
+    def test_the_running_ones_are_set_too(self):
+        self.assertIn(mg.build_manager_step(), mg.build_readback())
+        self.assertIn(mg.build_manager_step(), shared.build_apply_script())
+        with tempfile.TemporaryDirectory() as d:
+            slice_ = os.path.join(d, "cg", "user.slice", "user-1000.slice")
+            places = {"user@1000.service/init.scope": ("100", "300"), "user@1000.service/app.slice/web.service": ("200", "-5"),
+                      "session-1.scope": ("200", "100")}
+            values, pid = {}, 100
+            for place, wanted in places.items():
+                os.makedirs(os.path.join(slice_, place))
+                with open(os.path.join(slice_, place, "cgroup.procs"), "w") as procs:
+                    for v in wanted:
+                        pid += 1
+                        procs.write("%d\n" % pid)
+                        values[pid] = os.path.join(d, "proc", str(pid), "oom_score_adj")
+                        os.makedirs(os.path.dirname(values[pid]))
+                        with open(values[pid], "w") as f:
+                            f.write(v + "\n")
+            for _ in range(2):                     # the second run finds nothing to do, and that is no failure
+                r = subprocess.run(["bash", "-euo", "pipefail", "-c", mg.build_manager_step() + "\necho end"], text=True,
+                                   capture_output=True, env={**os.environ, "MG_CGROOT": d + "/cg", "MG_PROC": d + "/proc"})
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "end\n", ""))
+            self.assertEqual([open(values[p]).read().strip() for p in sorted(values)], ["0", "300", "0", "-5", "200", "100"])
+
+
 class InstalledOnWorkstations(unittest.TestCase):
     def test_dev1_and_dev2_carry_the_flag(self):
         flagged = {h["name"] for h in cli_fleet.DISK_GUARD_ROOT_HOSTS if h.get("memory_guard")}
