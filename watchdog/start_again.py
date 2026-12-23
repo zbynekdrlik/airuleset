@@ -27,6 +27,7 @@ from pathlib import Path
 from cli_session_live import same_process
 
 KEY = "start_again"
+OPENS = "start-again"        # the one machine keystroke that passes the owner-stop latch (`tmux_io.keys`)
 GIVE_UP_S = 15 * 60
 CRASHES = 3
 CRASHES_S = 3600
@@ -75,8 +76,9 @@ def sessions(folder):
 
 
 def _left(folder, after):
-    """The sessions somebody ended with `/exit` since ``after``, from Claude Code's own history: just before the
+    """The sessions somebody ended by a command since ``after``, from Claude Code's own history: just before the
     box went down, or after a crash and a start by hand, all between two sweeps."""
+    from watchdog import owner_stop
     out = set()
     try:
         with open(folder / "history.jsonl", "rb") as f:
@@ -87,7 +89,7 @@ def _left(folder, after):
     for line in lines:
         try:
             d = json.loads(line)
-            if d["display"].strip() in ("/exit", "/quit") and d["timestamp"] / 1000 > after:
+            if d["display"].strip().lstrip("/") in owner_stop._STOP_COMMANDS and d["timestamp"] / 1000 > after:
                 out.add(d["sessionId"])
         except (ValueError, KeyError, TypeError, AttributeError):
             continue                    # the first line is cut, and other records have other fields
@@ -234,24 +236,24 @@ def _start(rec, run, sleep_fn, save, lines):
         rec["typed"] = False
         lines.append("start-again ⚠ %s: the state cannot be saved, so nothing is typed" % rec["cwd"])
         return False
-    watchdog._type_literal(pane, run, "claude", sleep_fn, kind="continue", nudge="resume", user_authored=True)
+    watchdog._type_literal(pane, run, "claude", sleep_fn, kind="continue", nudge=OPENS)
     sleep_fn(0.5)
-    watchdog.keys(pane, "Enter", kind="continue", nudge="resume", user_authored=True, run=run)
+    watchdog.keys(pane, "Enter", kind="continue", nudge=OPENS, run=run)
     lines.append("start-again %s: typed `claude` in %s" % (rec["cwd"], pane))
     return True
 
 
 def _summary_question(pane, run):
     """Claude asks before a long session: answer with the full session. True while the question stands.
-    ``user_authored`` here and in ``_start``: the owner wants every session open that ran, also one he had
-    stopped; the latch keeps all other keystrokes out of it."""
+    ``OPENS`` here and in ``_start``: the owner wants every session open that ran, also one he had stopped;
+    the latch keeps all other keystrokes out of it."""
     import watchdog
     screen = run(["tmux", "capture-pane", "-p", "-t", pane]) or ""
     marked = [line for line in screen.splitlines() if "❯" in line]      # the last one is the input box, or the choice
     m = _FULL_RX.search(screen[screen.rindex("Resume from summary"):]) if marked and _CHOSEN_RX.search(
         marked[-1]) and "Resume from summary" in screen else None
     if m:
-        watchdog.keys(pane, m.group(1), kind="continue", nudge="resume", user_authored=True, run=run)
+        watchdog.keys(pane, m.group(1), kind="continue", nudge=OPENS, run=run)
     return bool(m)
 
 

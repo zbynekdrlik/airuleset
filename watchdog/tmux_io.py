@@ -344,10 +344,10 @@ def keys(pane_id, *keystrokes, kind, nudge=None, user_authored=False, run=None,
     suppression-journal snippet (a literal-type caller passes its full text so
     the journal reads the payload, not `-l -- ...`); default derives a snippet
     from the non-flag keystrokes. #1257: a pane under the owner-stop latch gets
-    NO keystroke of any kind (recovery and cap-exempt included); only the
-    owner's own reply passes (`owner_stop.withhold`, ONE journal line/pane/sweep)."""
-    from watchdog import owner_stop
-    if not user_authored and owner_stop.withhold(pane_id, logs):
+    NO keystroke of any kind (recovery and cap-exempt included); only the owner's own reply passes, and
+    what opens a session that a crash or a restart ended (`owner_stop.withhold`, ONE journal line/pane/sweep)."""
+    from watchdog import owner_stop, start_again
+    if not user_authored and nudge != start_again.OPENS and owner_stop.withhold(pane_id, logs):
         return False
     if watchdog._keystroke_suppressed(kind, user_authored, nudge):
         snippet = (journal_text if journal_text is not None
