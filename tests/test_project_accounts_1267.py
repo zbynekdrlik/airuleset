@@ -244,13 +244,13 @@ class TestPeerLinks(unittest.TestCase):
         # wall-bridge never reaches the root script's `account missing` exit 3
         with _pending():
             accts = cpc.accounts_for_host("dev1")
-        self.assertEqual(accts, ["airuleset-peer", "akcie", "autofocus", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "newlevel", "nlch-finances", "nlvpn", "obs", "presenter-peer", "remoteos-mcp", "restreamer", "shading", "tally", "tuke", "vstack", "vswitcher", "wall-songs"])
+        self.assertEqual(accts, ["airuleset-peer", "akcie", "autofocus", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "newlevel", "nlch-finances", "nlvpn", "obs", "presenter-peer", "remoteos-mcp", "resolume", "restreamer", "shading", "tally", "tuke", "vstack", "vswitcher", "wall-songs"])
         self.assertNotIn("wall-bridge", cpc.render_tmpfiles(accts))
 
     def test_wall_bridge_joins_once_live(self):
         self.assertEqual(cpc.accounts_for_host("dev1"),
                          ["airuleset-peer", "akcie", "autofocus", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz",
-                          "newlevel", "nlch-finances", "nlvpn", "obs", "presenter-peer", "remoteos-mcp", "restreamer", "shading", "songplayer", "tally", "tuke", "vstack", "vswitcher", "wall-bridge", "wall-songs"])
+                          "newlevel", "nlch-finances", "nlvpn", "obs", "presenter-peer", "remoteos-mcp", "resolume", "restreamer", "shading", "songplayer", "tally", "tuke", "vstack", "vswitcher", "wall-bridge", "wall-songs"])
 
 
 if __name__ == "__main__":
