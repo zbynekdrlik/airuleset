@@ -79,14 +79,15 @@ class AtTheStart(base._Box):
         p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
         before = os.path.getsize(p)
         goal, said = self.start()
-        self.assertEqual(goal, "/goal x")
+        # `-c` passes over a file whose rows are all the compactor's (trial 24.12.): "No conversation found"
+        self.assertEqual(goal, "--resume\n%s\n--\n/goal x\n" % base.SID)
         self.assertLess(os.path.getsize(p), before)
         self.assertIn("MB", said)
         self.assertIn("zmenš", said)
 
     def test_a_goal_that_ended_is_not_set_again(self):
         self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False), goals._goal(True)])
-        self.assertEqual(self.start()[0], "")
+        self.assertEqual(self.start()[0], "--resume\n%s\n" % base.SID)
         self.assertTrue(self.backups())
 
     def test_a_small_file_costs_nothing_and_says_nothing(self):
@@ -116,7 +117,7 @@ class AtTheStart(base._Box):
 class Launcher(unittest.TestCase):
     """The real launcher against a fake claude and a fake shrink tool."""
 
-    def run_it(self, *args, size=101, tool='printf "/goal finish it"', name="s.jsonl"):
+    def run_it(self, *args, size=101, tool='printf "%s\\n" --resume abc -- "/goal finish it"', name="s.jsonl"):
         import tempfile
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
@@ -130,7 +131,7 @@ class Launcher(unittest.TestCase):
             f.write("import subprocess, sys\nassert sys.argv[1:] == ['--start'], sys.argv\nopen(%r, 'w').close()\nsys.exit(subprocess.call(%r, shell=True))\n"
                     % (os.path.join(d.name, "called"), tool))
         with open(os.path.join(home, ".local/bin/claude"), "w") as f:
-            f.write('#!/bin/bash\nprintf "%s\\n" "$@"\n')
+            f.write('#!/bin/bash\n[ -z "$CLAUDE_CODE_NO_FLICKER" ] || echo no-flicker\nprintf "%s\\n" "$@"\n')
         os.chmod(os.path.join(home, ".local/bin/claude"), 0o755)
         script = os.path.join(d.name, "launch.sh")
         with open(script, "w") as f:
@@ -140,20 +141,30 @@ class Launcher(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.splitlines(), os.path.exists(os.path.join(d.name, "called"))
 
-    def test_the_goal_is_the_first_prompt(self):
-        argv, called = self.run_it("default")
-        self.assertTrue(called)
-        self.assertIn("-c", argv)
-        self.assertEqual(argv[-2:], ["--", "/goal finish it"])      # after `--`: --allowedTools takes a list
+    def test_the_shrunk_conversation_is_resumed_with_its_goal(self):
+        for mode in ("default", "ultracode", "fullscreen"):
+            with self.subTest(mode):
+                argv, called = self.run_it(mode)
+                self.assertTrue(called)
+                self.assertNotIn("-c", argv)
+                self.assertEqual(argv[-4:], ["--resume", "abc", "--", "/goal finish it"])      # after `--`: --allowedTools takes a list
 
-    def test_without_a_goal_nothing_is_added(self):
+    def test_when_nothing_was_shrunk_the_start_is_as_before(self):
         argv, called = self.run_it("default", tool="true")
-        self.assertEqual((called, "--" in argv), (True, False))
+        self.assertEqual((called, "--" in argv, "-c" in argv), (True, False, True))
 
     def test_a_failing_tool_never_stops_the_start(self):
         argv, _called = self.run_it("default", tool="exit 7")
         self.assertIn("-c", argv)
         self.assertNotIn("--", argv)
+
+    def test_what_each_mode_starts(self):
+        for mode, resumed, flicker in (("default", True, False), ("ultracode", True, False), ("fullscreen", True, True),
+                                       ("new", False, False), ("plain", False, False)):
+            with self.subTest(mode):
+                argv, _called = self.run_it(mode, size=1)
+                self.assertEqual(("-c" in argv, "no-flicker" in argv), (resumed, flicker))
+                self.assertEqual("--dangerously-skip-permissions" in argv and "--model" in argv, mode != "plain")
 
     def test_a_small_file_never_starts_the_tool(self):
         self.assertFalse(self.run_it("default", size=99)[1])

@@ -656,9 +656,11 @@ def candidates(home, over_bytes):
 def start(cwd=None, home=None, claude_bin="claude", env=None):
     """#1434: the launcher's step before it resumes the newest conversation of a folder.
 
-    A file over 100 MiB is shrunk first, about a minute. Returns the ``/goal …`` line
-    the launcher gives Claude as its first prompt, because the rewrite drops an active
-    goal, or "". A failure leaves the file as it was, and then its goal is in it."""
+    A file over 100 MiB is shrunk first, about a minute. Returns "" (nothing shrunk; a
+    failure leaves the file as it was, with its goal) or the arguments the launcher
+    resumes with, one per line: ``--resume <id>``, because ``-c`` passes over a file
+    whose rows are the compactor's, and ``-- /goal …`` for an active goal, because the
+    rewrite drops it."""
     home = home or os.path.expanduser("~")
     folder = os.path.join(home, ".claude", "projects", sanitize(cwd or os.getcwd()))
     try:
@@ -683,7 +685,8 @@ def start(cwd=None, home=None, claude_bin="claude", env=None):
         return ""
     print("airuleset: hotovo, %d → %d MB" % (res["before"] // MIB, res["after"] // MIB),
           file=sys.stderr, flush=True)
-    return "/goal " + goal if goal else ""
+    args = ["--resume", session_id(path)] + (["--", "/goal " + goal] if goal else [])
+    return "".join("%s\n" % " ".join(x.split()) for x in args)
 
 
 def main(argv=None):

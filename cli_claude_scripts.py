@@ -217,53 +217,25 @@ _has_conversation() {
 {{CWD_GUARD}}
 {{PROJECT_MODEL}}
 # #1434: Claude Code only appends to a session file. One over 100 MiB is shrunk before it is
-# resumed; its goal comes back as the first prompt. Ctrl-C cannot cut the rewrite; a failure
-# starts the session as it is.
-_goal=()
+# resumed; it answers with the arguments for the resume. Ctrl-C cannot cut the rewrite; a
+# failure starts the session as it is.
+_resume=()
 if [ "$#" -eq 0 ] && [ "$mode" != plain ] && [ "$mode" != new ] \
     && [ -n "$(find "$HOME/.claude/projects/$_ccdir" -maxdepth 1 -name '*.jsonl' -size +100M -print -quit 2>/dev/null)" ]; then
   trap '' INT
-  _g="$(python3 "$HOME/devel/airuleset/cli_session_shrink.py" --start || true)"
+  mapfile -t _resume < <(python3 "$HOME/devel/airuleset/cli_session_shrink.py" --start)
   trap - INT
-  [ -z "$_g" ] || _goal=(-- "$_g")
 fi
 case "$mode" in
-  plain)
-    exec claude "$@"
-    ;;
-  new)
-    exec claude --dangerously-skip-permissions \
-      --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
-    ;;
-  ultracode)
-    if _has_conversation; then
-      exec claude --dangerously-skip-permissions -c \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "${_goal[@]}" "$@"
-    else
-      exec claude --dangerously-skip-permissions \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
-    fi
-    ;;
-  fullscreen)
-    export CLAUDE_CODE_NO_FLICKER=1
-    if _has_conversation; then
-      exec claude --dangerously-skip-permissions -c \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "${_goal[@]}" "$@"
-    else
-      exec claude --dangerously-skip-permissions \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
-    fi
-    ;;
+  plain) exec claude "$@" ;;
+  new) ;;
   *)
-    if _has_conversation; then
-      exec claude --dangerously-skip-permissions -c \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "${_goal[@]}" "$@"
-    else
-      exec claude --dangerously-skip-permissions \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
-    fi
+    [ "$mode" != fullscreen ] || export CLAUDE_CODE_NO_FLICKER=1
+    [ "${#_resume[@]}" -gt 0 ] || ! _has_conversation || _resume=(-c)
     ;;
 esac
+exec claude --dangerously-skip-permissions \
+  --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "${_resume[@]}" "$@"
 """
 
 
