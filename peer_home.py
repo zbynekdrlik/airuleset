@@ -4,6 +4,7 @@ Only a session whose project is a bridge home imports this module (``peer_channe
 serve mode). The far end of a bridge runs the root-owned copy of ``peer_channel.py`` +
 ``peer_policy.py`` alone, so nothing there may import this file.
 """
+import contextlib
 import json
 import os
 import subprocess
@@ -114,6 +115,9 @@ class BridgeHome:
                 self.children.pop(host, None)
             child.terminate()
             child.wait()
+            for pipe in (child.stdin, child.stdout):
+                with contextlib.suppress(OSError):          # what was not written is lost with the bridge
+                    pipe.close()
             self.log("bridge-down", host=host, rc=child.returncode)
 
     def _drop_waiters(self):

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from collections import Counter
 
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -91,7 +92,8 @@ class Repo(unittest.TestCase):
     def split(self, *args, limit=LIMIT):
         """(exit code, stdout, stderr) of the command."""
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), warnings.catch_warnings():
+            warnings.simplefilter("ignore", ResourceWarning)    # of a thread that another test left behind
             code = rs.main([self.repo, "--limit", str(limit), *args])
         return code, out.getvalue(), err.getvalue()
 
