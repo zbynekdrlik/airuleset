@@ -197,8 +197,111 @@ def test_an_open_file_in_one_folder_of_a_session_keeps_the_other(box):
     assert box.refused(short)
 
 
+def test_an_open_file_in_the_short_folder_keeps_the_long_one(box):
+    pad = box.session(ENDED) / "scratchpad/old/build.bin"
+    long = box.file(box.short.parent / box.key / ENDED / "tasks/a.output", 30).parent.parent
+    (box.proc / "42/fd").mkdir()
+    (box.proc / "42/fd/3").symlink_to(pad)
+    assert box.sweep()[str(long)]["live"] is True
+    assert box.refused(long)
+
+
+@pytest.mark.parametrize("fresh", ["transcript", "the other folder"])
+def test_the_newest_trace_of_a_session_is_its_age(box, fresh):
+    """Somebody closes a session whose scratchpad was last written eight days ago: half an hour later
+    the sweep took the folder, because it looked at nothing else."""
+    short = box.session(ENDED, days=8 if fresh != "transcript" else 0.02)
+    os.utime(short / "scratchpad/old/build.bin", (box.now - 8 * DAY,) * 2)
+    long = box.file(box.short.parent / box.key / ENDED / "tasks/a.output", 0.02 if fresh != "transcript" else 8)
+    for folder in (short, long.parent.parent):
+        row = box.sweep()[str(folder)]
+        assert row["live"] is False and "too recent" in row["reason"], folder
+
+
+def test_a_transcript_in_another_project_folder_counts_for_the_long_name_too(box):
+    long = box.file(box.short.parent / "-home-x-old" / ENDED / "scratchpad/a", 30).parent.parent
+    box.session(ENDED, days=0.02)
+    os.utime(long, (box.now - 30 * DAY,) * 2)
+    assert box.ended()[str(long)] == "skip"
+    assert "too recent" in box.sweep()[str(long)]["reason"]
+
+
+def test_an_empty_folder_nobody_knows_goes_after_a_week(box):
+    """Claude Code leaves one behind at every start; each cost a look at every process and transcript."""
+    box.session(ENDED)
+    old, young, used = (box.short / n for n in ("000000000002", "000000000003", "000000000004"))
+    for d, days in ((old, 9), (young, 5), (used, 9)):
+        (d / "scratchpad").mkdir(parents=True)
+        if d == used:
+            box.file(d / "scratchpad/a", 300)
+        for x in (d / "scratchpad", d):
+            os.utime(x, (box.now - days * DAY,) * 2)
+    rows = {r["path"]: r["reason"] for r in cs.discover_claude_scratch_candidates(
+        tmp_dir=box.tmp, uid=UID, now=box.now, min_age_days=0.125, proc_dir=str(box.proc), home=str(box.home))}
+    assert rows[str(old)] is None and not box.refused(old)
+    for d in (young, used):
+        assert "kept" in rows[str(d)] and box.refused(d)
+
+
+def test_transcripts_that_cannot_be_read_keep_the_long_name_too_and_say_why(box, monkeypatch):
+    long = box.file(box.short.parent / box.key / ENDED / "scratchpad/a", 30).parent.parent
+    box.session(ENDED)
+    real = os.listdir
+
+    def listdir(p="."):
+        if str(p).endswith("/projects/" + box.key):
+            raise PermissionError(13, "Permission denied", str(p))
+        return real(p)
+    monkeypatch.setattr(os, "listdir", listdir)
+    reason = box.sweep()[str(long)]["reason"]
+    assert "kept" in reason and "Permission denied" in reason
+    assert box.ended()[str(long)] == "skip"
+    assert box.refused(long)
+
+
+def test_a_broken_session_record_keeps_an_empty_folder(box):
+    d = box.short / "000000000002"
+    d.mkdir(parents=True)
+    os.utime(d, (box.now - 9 * DAY,) * 2)
+    assert not box.refused(d)
+    (box.home / ".claude/sessions/42.json").write_text('{"sessionId": ')
+    assert box.refused(d)
+
+
+def test_the_sessions_are_read_once_per_pass(box, monkeypatch):
+    for i in range(5):
+        box.session("74e50984-1111-2222-3333-44444444444%d" % i)
+    reads, real = [], names.Sessions._read
+    monkeypatch.setattr(names.Sessions, "_read", lambda self, home: reads.append(1) or real(self, home))
+    for discover in (box.sweep, box.ended):
+        reads.clear()
+        assert len(discover()) == 5
+        assert len(reads) == 1, discover
+
+
+def test_a_folder_name_the_disk_cannot_hold_does_not_end_the_pass(box):
+    ended = box.session(ENDED)
+    (box.home / ".claude/sessions/42.json").write_text(json.dumps({"sessionId": LIVE, "pid": 42, "cwd": "/x" * 200}))
+    live = box.folder(names.short_name(LIVE))
+    rows = box.sweep()
+    assert rows[str(live)]["live"] is True and rows[str(ended)]["reason"] is None
+
+
+def test_a_link_is_not_used_by_being_looked_at(tmp_path):
+    """Reading a link's target counts as reading the link, and the walk does it on every pass."""
+    now, d = time.time(), tmp_path / "bin"
+    d.mkdir()
+    (d / "jq").symlink_to("/usr/bin/jq")
+    os.utime(d / "jq", (now, now - 30 * DAY), follow_symlinks=False)
+    assert cs.scratch_use_stat(d)[2] == pytest.approx(now, abs=2)       # links alone free nothing: kept
+    (d / "old.o").write_bytes(b"x")
+    os.utime(d / "old.o", (now - 20 * DAY,) * 2)
+    assert cs.scratch_use_stat(d)[2] == pytest.approx(now - 20 * DAY, abs=2)
+
+
 def test_a_project_folder_that_is_called_s_is_not_mistaken(box):
     """Only `claude-<uid>/s` holds short names; anywhere else `s` is a plain folder."""
     d = box.short.parent / box.key / ENDED / "s" / names.short_name(LIVE)
-    assert names.session_of(d, str(box.home)) is None
-    assert names.session_of(Path(box.short.parent / box.key / ENDED), str(box.home)) == (box.key, ENDED)
+    known = names.Sessions(str(box.home))
+    assert known.of(d) is None
+    assert known.of(Path(box.short.parent / box.key / ENDED)) == (box.key, ENDED)

@@ -67,16 +67,12 @@ class ScratchBuilds(unittest.TestCase):
             (out / d).mkdir()
         self.assertEqual(self.rows(), {str(out): None})
 
-    def test_a_tool_built_there_and_run_since_then_stays(self):
-        """The rule of every other child of a scratchpad (#1195). The tag is read by the rung itself."""
-        used, unused = cargo_dir(self.pad / "tool", 100), cargo_dir(self.pad / "review", 100)
-        own = cargo_dir(self.home / "devel" / "app" / "target", 30 * 24)
-        read = NOW - HOUR, NOW - 100 * HOUR
-        os.utime(Path(used) / "debug" / "lib.rlib", read)
-        os.utime(Path(unused) / "CACHEDIR.TAG", read)
-        os.utime(Path(own) / "debug" / "lib.rlib", (NOW - HOUR, NOW - 30 * 24 * HOUR))
-        self.assertEqual(self.rows(), {unused: None, own: None})
-        self.assertFalse(sb.still_stale(used, NOW, roots=[str(self.root)]))
+    def test_looking_at_the_tag_is_no_use_of_the_folder(self):
+        """A folder with Cargo output and notes ages by its last read (#1195); the rung's own look at
+        the tag kept such a folder for ever."""
+        d = Path(cargo_dir(self.pad / "review", 240))
+        self.assertTrue(sb._has_cargo_tag(str(d)))
+        self.assertEqual((d / "CACHEDIR.TAG").stat().st_atime, NOW - 240 * HOUR)
 
     def test_one_in_use_stays(self):
         used = cargo_dir(self.pad / "wintarget", 100)

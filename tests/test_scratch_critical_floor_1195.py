@@ -55,8 +55,9 @@ def _children(rows):
 
 class TestPlanFloor:
 
-    def test_the_critical_floor_is_one_day(self):
-        assert cs.SCRATCHPAD_CHILD_CRITICAL_AGE_DAYS == 1
+    def test_the_critical_floor_is_a_day_and_a_tool_used_every_few_hours_stays(self):
+        """relatime notes a read only when the noted one is over 24 h old (#1506)."""
+        assert 28 / 24 <= cs.SCRATCHPAD_CHILD_CRITICAL_AGE_DAYS <= 1.25
         assert cs.SCRATCHPAD_CHILD_MIN_AGE_DAYS == 2
 
     def test_critical_reclaims_a_child_unused_for_30h(self, tmp_path):
@@ -67,7 +68,7 @@ class TestPlanFloor:
             proc_dir=proc, home=str(tmp_path),
             child_min_age_days=cs.SCRATCHPAD_CHILD_CRITICAL_AGE_DAYS))
         assert kids["lane-copy"]["reason"] is None, kids
-        assert kids["lane-copy"]["floor_days"] == 1
+        assert kids["lane-copy"]["floor_days"] == cs.SCRATCHPAD_CHILD_CRITICAL_AGE_DAYS
         # a child used 10 h ago is never a candidate (a fresh child is not
         # even listed; an old-mtime one would be a kept row)
         assert "tool.sh" not in kids or kids["tool.sh"]["reason"] is not None
