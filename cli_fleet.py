@@ -64,7 +64,7 @@ REMOTE_HOSTS = [
              "path": ".ai", "owner": "zbynek", "box": "companion-pp"},
             # #1391: dev1 unreachable on tailnet AND LAN for 4 samples (~15-20 min,
             # longer than a hung-task panic + reboot) -> owner
-            {"name": "dev1", "ssh": "100.104.8.125:22,10.77.9.195:22", "down_samples": 4,
+            {"name": "dev1", "ssh": "100.104.8.125:22,10.77.9.11:22", "down_samples": 4,
              "owner": "zbynek"},
             # #1507: the venue boxes judge the production's failures and dev1's
             # rig-alarm-watch (every 30 s) tells them; here their own death is seen
