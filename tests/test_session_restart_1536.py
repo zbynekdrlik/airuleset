@@ -206,6 +206,18 @@ class WhoIsStarted(_Box):
         self.sweep(), self.sweep()
         self.assertEqual((self.tmux.typed, self.tmux.made), ([], []))
 
+    def test_one_the_owner_closes_right_after_its_start_is_forgotten(self):
+        self.session()
+        self.sweep()
+        self.restart_box()
+        self.sweep()
+        self.tmux.panes[self.starts()[0]][3] = "loading"
+        self.session(pid=200, status="idle", tmux="app:@0." + self.starts()[0])
+        self.sweep()
+        self.ends(200)
+        self.sweep()
+        self.assertEqual(self.state[sr.KEY]["todo"], {})
+
     def test_nothing_is_typed_when_the_state_cannot_be_saved(self):
         """A full disk: every sweep would find the same restart again."""
         self.session()
