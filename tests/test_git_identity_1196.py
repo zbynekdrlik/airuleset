@@ -330,6 +330,15 @@ class TestReviewRound2(_Base):
             Path(self.tmp, ".local", "bin", "gh").unlink()
             self.assertEqual(gi._gh(["repo", "view"]).stdout, "system\n")
 
+    def test_a_project_account_leaves_the_clones_of_others_alone(self):
+        """~/.cargo/advisory-dbs holds a clone of RustSec: the owner's name has no business there."""
+        ours = make_repo(self.tmp, "pub", "https://github.com/zbynekdrlik/pub")
+        theirs = make_repo(self.tmp, "db", "https://github.com/RustSec/advisory-db")
+        import cli_git_identity as gi
+        result = gi.apply([ours, theirs], self.tmp, identity=gi.owner_identity(),
+                          run=FakeGh({"zbynekdrlik/pub": "PUBLIC", "RustSec/advisory-db": "PUBLIC"}))
+        self.assertEqual(result["counts"], {"set": 1, "not-ours": 1})
+
     def test_hung_gh_is_loud_and_not_fatal(self):
         pub = make_repo(self.tmp, "pub", "https://github.com/zbynekdrlik/pub")
         hung = subprocess.TimeoutExpired(["gh", "api", "user"], 10)
