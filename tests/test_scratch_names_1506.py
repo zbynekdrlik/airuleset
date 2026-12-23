@@ -229,17 +229,19 @@ def test_a_transcript_in_another_project_folder_counts_for_the_long_name_too(box
 def test_an_empty_folder_nobody_knows_goes_after_a_week(box):
     """Claude Code leaves one behind at every start; each cost a look at every process and transcript."""
     box.session(ENDED)
-    old, young, used = (box.short / n for n in ("000000000002", "000000000003", "000000000004"))
-    for d, days in ((old, 9), (young, 5), (used, 9)):
+    old, young, used, link = (box.short / ("00000000000%d" % i) for i in range(2, 6))
+    for d, days in ((old, 9), (young, 5), (used, 9), (link, 9)):
         (d / "scratchpad").mkdir(parents=True)
         if d == used:
             box.file(d / "scratchpad/a", 300)
+        if d == link:
+            (d / "scratchpad/app").symlink_to(box.home, target_is_directory=True)
         for x in (d / "scratchpad", d):
             os.utime(x, (box.now - days * DAY,) * 2)
     rows = {r["path"]: r["reason"] for r in cs.discover_claude_scratch_candidates(
         tmp_dir=box.tmp, uid=UID, now=box.now, min_age_days=0.125, proc_dir=str(box.proc), home=str(box.home))}
     assert rows[str(old)] is None and not box.refused(old)
-    for d in (young, used):
+    for d in (young, used, link):
         assert "kept" in rows[str(d)] and box.refused(d)
 
 
@@ -266,6 +268,46 @@ def test_a_broken_session_record_keeps_an_empty_folder(box):
     assert not box.refused(d)
     (box.home / ".claude/sessions/42.json").write_text('{"sessionId": ')
     assert box.refused(d)
+
+
+@pytest.mark.parametrize("transcript", [True, False])
+@pytest.mark.parametrize("where", ["short", "long"])
+def test_a_job_that_outlived_its_session_keeps_the_folders_for_a_day(box, transcript, where):
+    """The session ended yesterday, its detached job wrote the result an hour ago."""
+    long = box.short.parent / box.key / ENDED
+    short = box.session(ENDED, days=26 / 24)
+    if not transcript:
+        (box.home / ".claude/projects" / box.key / (ENDED + ".jsonl")).unlink()
+        (box.home / ".claude/sessions/9.json").write_text(json.dumps({"sessionId": ENDED, "pid": 9, "cwd": "/home/x/devel/app"}))
+    box.file(long / "tasks/a.output", 5)
+    result = box.file((short if where == "short" else long) / "scratchpad/run/out/result.txt", 1 / 24)
+    for d in [d for f in (short, long) for d in (f, *f.rglob("*")) if d.is_dir()]:
+        os.utime(d, (box.now - 5 * DAY,) * 2)
+    assert box.ended() == {str(short): "skip", str(long): "skip"}
+    os.utime(result, (box.now - 2 * DAY,) * 2)
+    assert box.ended() == {str(short): "delete", str(long): "delete"}
+
+
+def test_the_data_of_an_ended_session_goes_a_live_one_keeps_it(box):
+    """`~/.claude/tasks/<session>`: a check that cannot run keeps everything, so ask for the ended one."""
+    from watchdog import disk_guard as dg
+    box.session(LIVE, live=True), box.session(ENDED)
+    for uuid in (LIVE, ENDED):
+        box.file(box.home / ".claude/tasks" / uuid / "1.json", 400)
+    rows = {Path(r["path"]).name: r["reason"] for r in dg.discover_stale_claude_metadata(
+        home=str(box.home), now=box.now, proc_dir=str(box.proc))}
+    assert rows[ENDED] is None and "live session" in rows[LIVE]
+
+
+def test_a_reading_that_broke_off_is_not_taken_for_complete(box, monkeypatch):
+    ended = [box.session("74e50984-1111-2222-3333-44444444444%d" % i, days=0.05) for i in range(3)]
+    for d in ended:
+        os.utime(d / "scratchpad/old/build.bin", (box.now - 40 * DAY,) * 2)
+        for x in (d / "scratchpad/old", d / "scratchpad", d):
+            os.utime(x, (box.now - 40 * DAY,) * 2)
+    monkeypatch.setattr(names.Sessions, "_read", lambda self, home: (_ for _ in ()).throw(MemoryError("full")))
+    assert set(box.ended().values()) == {"skip"}
+    assert all("full" in r["reason"] for r in box.sweep().values())
 
 
 def test_the_sessions_are_read_once_per_pass(box, monkeypatch):
