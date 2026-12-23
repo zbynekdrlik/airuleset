@@ -5,11 +5,15 @@ Three things were learned on gatekeeper's files of 2.0 and 1.5 GB: the compactor
 has to live until its rewrite is done, `call-started` rows go away with it, and the goal is
 lost with it, so the launcher gives it back as the first prompt."""
 import contextlib
+import gzip
 import io
 import json
 import os
+import signal
 import subprocess
 import sys
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -56,6 +60,34 @@ class RewriteOfABigFile(base._Box):
         with mock.patch.object(ss, "REWRITE_START_S", 1):
             with self.assertRaises(ss.Refused):
                 self.shrink(p, mode="noop")
+
+    def test_an_answer_without_a_compaction_ends_the_wait(self):
+        with open(self.bin, "w") as fh:
+            fh.write(base.FAKE.replace('if mode == "fail":\n', """if mode == "refuses":
+    sys.stdin.readline()
+    print(json.dumps({"type": "result", "result": "Not enough messages to compact."}), flush=True)
+    sys.stdin.read()
+    sys.exit(0)
+if mode == "fail":
+""", 1))
+        t0 = time.monotonic()
+        with self.assertRaisesRegex(ss.Refused, "Not enough messages"):
+            self.shrink(self.write(base._session(self.cwd)), mode="refuses")
+        self.assertLess(time.monotonic() - t0, 10)
+
+    def test_a_big_backup_is_whole(self):
+        p = self.write(base._session(self.cwd))
+        before = Path(p).read_bytes()
+        with mock.patch.object(ss, "PACK_BYTES", 700):          # many pieces, more than there are cores
+            self.assertEqual(self.shrink(p)["action"], "shrunk")
+        with gzip.open(os.path.join(self.proj, self.backups()[0])) as fh:
+            self.assertEqual(fh.read(), before)
+
+    def test_what_a_killed_run_left_is_removed(self):
+        left = os.path.join(self.proj, ".%s.jsonl.shrink-0123456789ab.tmp" % base.SID)
+        Path(left).write_text("half")
+        self.shrink(self.write(base._session(self.cwd)))
+        self.assertFalse(os.path.exists(left))
 
     def test_the_marker_of_a_started_call_may_go(self):
         lines = base._session(self.cwd)
@@ -128,6 +160,48 @@ class AtTheStart(base._Box):
         self.assertEqual((goal, Path(p).read_bytes()), ("", before))     # Claude Code restores the goal itself
         self.assertIn("bez zmeny", said)
 
+    def test_after_a_failure_it_is_tried_again_when_the_file_has_grown(self):
+        p = self.write(base._session(self.cwd))
+        self.start(mode="fail")
+        self.assertEqual(self.backups(), [])             # the file is unchanged, so its copy is worth nothing
+        os.unlink(self.log)
+        self.assertEqual((self.start(), os.path.exists(self.log)), (("", ""), False))
+        with open(p, "a") as fh:
+            fh.write(base._meta("ai-title", aiTitle="t3") + "\n")
+        with mock.patch.object(ss, "REGROWN_BYTES", 10):
+            self.assertIn(base.SID, self.start()[0])
+
+    def test_a_file_that_stays_big_is_not_shrunk_at_every_start(self):
+        self.write(base._session(self.cwd))
+        self.assertIn(base.SID, self.start()[0])
+        os.unlink(self.log)
+        self.assertEqual((self.start(), os.path.exists(self.log)), (("", ""), False))
+
+    def test_a_conversation_the_owner_stopped_is_left_as_it_is(self):
+        """The first prompt would set it to work again, and the rewrite would drop the stop (#1257)."""
+        stop = json.dumps({"type": "user", "uuid": "stop", "sessionId": base.SID, "origin": {"kind": "human"},
+                           "promptSource": "typed", "timestamp": "2026-12-21T04:00:00Z",
+                           "message": {"role": "user", "content": "pauzni sa"}}, separators=(",", ":"))
+        p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False), stop])
+        before = Path(p).read_bytes()
+        self.assertEqual(self.start(), ("", ""))
+        self.assertEqual(Path(p).read_bytes(), before)
+
+    def test_a_second_window_waits_for_the_first(self):
+        self.write(base._session(self.cwd))
+        with ss.alone(self.home):
+            t = threading.Thread(target=self.start)
+            t.start()
+            t.join(0.7)
+            self.assertTrue(t.is_alive())
+            self.assertFalse(os.path.exists(self.log))
+        t.join(30)
+        self.assertTrue(self.backups())
+
+    def test_the_time_named_follows_the_size(self):
+        self.write(base._session(self.cwd))
+        self.assertIn("asi 1 min", self.start()[1])
+
     def test_only_the_newest_conversation_is_touched(self):
         old = self.write(base._session(self.cwd), name=base.OTHER)
         os.utime(old, ns=(base.OLD_NS - 10 ** 12, base.OLD_NS - 10 ** 12))
@@ -198,6 +272,10 @@ class Launcher(unittest.TestCase):
                 self.assertEqual(("-c" in argv, "no-flicker" in argv), (resumed, flicker))
                 self.assertEqual("--dangerously-skip-permissions" in argv and "--model" in argv, mode != "plain")
 
+    def test_the_tool_runs_without_a_project_with_its_own_model(self):
+        with mock.patch.object(scripts.model_lineup, "PROJECT_MAIN_MODELS", {}):
+            self.assertTrue(self.run_it("default")[1])
+
     def test_a_small_file_never_starts_the_tool(self):
         self.assertFalse(self.run_it("default", size=99)[1])
 
@@ -206,6 +284,46 @@ class Launcher(unittest.TestCase):
             with self.subTest(args):
                 argv, called = self.run_it(*args)
                 self.assertEqual((called, "--" in argv), (False, False))
+
+
+class CtrlC(base._Box):
+    """A person at the window may give up the wait: the file is as before and Claude opens it."""
+
+    def test_it_stops_the_shrink_and_starts_claude(self):
+        with open(self.bin, "w") as fh:
+            fh.write(base.FAKE.replace('if mode == "fail":\n', SLOW.replace("time.sleep(1.2)", "time.sleep(60)")
+                                       + 'if mode == "fail":\n', 1))
+        p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
+        before = Path(p).read_bytes()
+        bin_dir = os.path.join(self.home, ".local/bin")
+        os.makedirs(bin_dir)
+        Path(bin_dir, "claude").write_text("#!/bin/bash\nif [[ $* == *stream-json* ]]; then exec %s \"$@\"; fi\nprintf '%%s\\n' \"$@\"\n" % self.bin)
+        os.chmod(os.path.join(bin_dir, "claude"), 0o755)
+        tool = os.path.join(self.home, "devel/airuleset")
+        os.makedirs(tool)
+        Path(tool, "cli_session_shrink.py").write_text(
+            "import sys\nsys.path.insert(0, %r)\nimport cli_session_shrink as ss\nss.START_MIN_BYTES = 0\nsys.exit(ss.main(sys.argv[1:]))\n"
+            % str(Path(ss.__file__).parent))
+        script = os.path.join(self.root, "launch.sh")
+        Path(script).write_text(scripts.render_claude_launch_script().replace("-size +100M", "-size +0"))
+        run = subprocess.Popen(["bash", script, "default"], cwd=self.cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               text=True, start_new_session=True,
+                               env={"HOME": self.home, "PATH": bin_dir + ":" + os.environ["PATH"], "FAKE_LOG": self.log,
+                                    "FAKE_MODE": "slow", "FAKE_TRANSCRIPT": p})
+        self.addCleanup(run.kill)
+        for _ in range(200):
+            if any(".compact.tmp." in n for n in os.listdir(self.proj)):
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("the compactor never began")
+        os.killpg(run.pid, signal.SIGINT)                # what the terminal does on Ctrl-C
+        out, err = run.communicate(timeout=30)
+        self.assertIn("-c", out.splitlines())
+        self.assertNotIn("--", out.splitlines())
+        self.assertEqual(Path(p).read_bytes(), before)
+        self.assertEqual([n for n in os.listdir(self.proj) if n != os.path.basename(p)], [])
+        self.assertIn("bez zmeny", err)
 
 
 if __name__ == "__main__":

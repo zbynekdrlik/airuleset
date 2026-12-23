@@ -84,6 +84,13 @@ class TestRunnerWorkerLiveness:
         assert runner_worker_live(pgrep_fn=fake_pgrep) is True, (
             "Worker in ps table must return busy (True)")
 
+    def test_worker_of_an_updated_runner_means_busy(self):
+        """After a self-update `bin` is a link and the worker runs from `bin.<version>` (#1393)."""
+        import re
+        from watchdog.disk_guard_runner import runner_worker_live
+        line = "/home/gh-runner/actions-runner/bin.2.337.0/Runner.Worker spawnclient 42"
+        assert runner_worker_live(pgrep_fn=lambda pat: "7" if re.search(pat, line) else "") is True
+
 
 # ======================================================================= #
 # 2. Session scratch rung                                                   #

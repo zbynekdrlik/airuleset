@@ -302,9 +302,20 @@ class TestRenderExecution(TestCase):
         self.assertNotIn(".r1.service", pathlib.Path(h.log).read_text())
         self.assertTrue(os.path.islink(h.r("/home/gh-runner/actions-runner-2")))
 
+    def test_an_unanswered_mount_question_stops_nothing(self):
+        h = _Harness(self)
+        self._stub(h, "mountpoint", "exit 127\n")
+        self.assertIn("runner actions-runner-1 relocation SKIPPED", h.run().stdout)
+        self.assertNotIn(".r1.service", pathlib.Path(h.log).read_text())
+
     def test_a_runner_at_work_is_not_stopped(self):
         h = _Harness(self)
-        self._stub(h, "pgrep", 'case "$*" in *actions-runner-2/bin/Runner.Worker*) exit 0;; esac; exit 1\n')
+        self._stub(h, "pgrep", 'exec /usr/bin/pgrep "$@"\n')
+        worker = h.r("/home/gh-runner/actions-runner-2/bin.2.337.0/Runner.Worker")    # what `bin` links to after an update
+        os.makedirs(os.path.dirname(worker))
+        work = subprocess.Popen([worker, "60"], executable="/bin/sleep")
+        self.addCleanup(work.wait)
+        self.addCleanup(work.kill)
         r = h.run()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("runner actions-runner-2 relocation SKIPPED", r.stdout)
