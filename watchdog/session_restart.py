@@ -31,12 +31,16 @@ CRASHES = 3
 CRASHES_S = 3600
 SPREAD_S = 180               # 24 sessions that start at once held up dev1 for minutes
 _RESTART_RX = re.compile(r"re[sš]tart|reboot", re.I)
-_CHOSEN_RX = re.compile(r"❯ \d\. (Resume from summary|Resume full session|Don.t ask)")
+_CHOSEN_RX = re.compile(r"❯ \d\. Resume (from summary|full session)")      # as in Claude Code 2.1.357
 _FULL_RX = re.compile(r"(\d)\. Resume full session")
 
 
 def boot_id():
     return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def boot_time():
+    return int(re.search(r"^btime (\d+)", Path("/proc/stat").read_text(), re.M).group(1))
 
 
 def spread():
@@ -89,9 +93,10 @@ def _observe(state, projects_dir, now, run, save, dry_run):
     boot, lines = boot_id(), []
     restarted = mem.get("boot") not in (None, boot)
     if restarted:                       # also those that had not come back yet when it restarted again
-        gone, todo = {**{s: {k: r[k] for k in ("cwd", "session", "pane", "status")} for s, r in todo.items()}, **before}, {}
-    else:
-        gone = {s: r for s, r in before.items() if s not in live}
+        gone, todo = {**before, **{s: {k: r[k] for k in ("cwd", "session", "pane", "status")} for s, r in todo.items()}}, {}
+    else:                               # another conversation in the same process is no end
+        processes = {r["process"] for r in live.values()}
+        gone = {s: r for s, r in before.items() if s not in live and r["process"] not in processes}
     if gone and not restarted and closing(run):
         return []
     lost = {s: r for s, r in gone.items() if restarted or r.get("process") in dead}
@@ -126,15 +131,19 @@ def job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
         return ["session-restart (dry run) %s" % r["cwd"] for r in (mem.get("todo") or {}).values()]
     live, started = mem.get("live") or {}, False
     for sid, rec in list((mem.get("todo") or {}).items()):
-        done = None
-        if now - rec["since"] > GIVE_UP_S:
+        done, here = None, [r for r in live.values() if r["cwd"] == rec["cwd"]]
+        if now - rec.get("turn", now) > GIVE_UP_S:
             done = "⚠ gave up after %d minutes" % (GIVE_UP_S // 60)
         elif sid in live:
-            done = _go_on(sid, live[sid], rec, state, projects_dir, now, run, sleep_fn, lines)
-        elif any(r["cwd"] == rec["cwd"] for r in live.values()):
+            rec.setdefault("turn", now)
+            done = _go_on(sid, live[sid], rec, state, projects_dir, now, run, sleep_fn, save, lines)
+        elif here and not (rec.get("typed") and here[0]["pane"] == rec["pane"]):
             done = "another session runs in that folder"
         elif not rec.get("typed"):
-            if not started and not (rec["why"] == "restart" and now - rec["since"] < spread()):
+            if _used_since(sid, rec, projects_dir):
+                done = "opened and closed again meanwhile, stays closed"
+            elif not started and not (rec["why"] == "restart" and now - rec["since"] < spread()):
+                rec.setdefault("turn", now)
                 started = _start(rec, run, sleep_fn, save, lines)
         else:                           # never typed twice: the owner may have closed it within this minute
             _summary_question(rec["pane"], run)
@@ -142,6 +151,17 @@ def job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
             del mem["todo"][sid]
             lines.append("session-restart %s: %s" % (rec["cwd"], done))
     return lines
+
+
+def _transcript(sid, rec, projects_dir):
+    import watchdog
+    return Path(projects_dir) / watchdog.encode_project_dir(rec["cwd"]) / (sid + ".jsonl")
+
+
+def _used_since(sid, rec, projects_dir):
+    """The owner opened the session after it had ended and left it again, between two sweeps."""
+    path = _transcript(sid, rec, projects_dir)
+    return path.exists() and path.stat().st_mtime > (boot_time() if rec["why"] == "restart" else rec["since"])
 
 
 def _panes(run):
@@ -181,7 +201,10 @@ def _start(rec, run, sleep_fn, save, lines):
         else:
             return False
     rec.update(pane=pane, typed=True)
-    save()
+    if not save():
+        rec["typed"] = False
+        lines.append("session-restart ⚠ %s: the state cannot be saved, so nothing is typed" % rec["cwd"])
+        return False
     if watchdog.keys(pane, "-l", "--", "claude", kind="continue", nudge="resume", run=run, logs=lines):
         sleep_fn(0.5)
         watchdog.keys(pane, "Enter", kind="continue", nudge="resume", run=run, logs=lines)
@@ -201,7 +224,7 @@ def _summary_question(pane, run):
     return bool(m)
 
 
-def _go_on(sid, new, rec, state, projects_dir, now, run, sleep_fn, lines):
+def _go_on(sid, new, rec, state, projects_dir, now, run, sleep_fn, save, lines):
     """The reason to stop caring for this session, or None for another look in a minute."""
     import watchdog
     from watchdog import owner_stop
@@ -209,7 +232,7 @@ def _go_on(sid, new, rec, state, projects_dir, now, run, sleep_fn, lines):
         return None
     if new["status"] == "busy":
         return "works"
-    tpath = Path(projects_dir) / watchdog.encode_project_dir(rec["cwd"]) / (sid + ".jsonl")
+    tpath = _transcript(sid, rec, projects_dir)
     if owner_stop.sid_latch(projects_dir, rec["cwd"], sid, state):
         return "started; the owner had stopped it, so it gets no prompt"
     if not (rec["status"] in ("busy", "shell") or _goal_armed(tpath)
@@ -217,12 +240,19 @@ def _go_on(sid, new, rec, state, projects_dir, now, run, sleep_fn, lines):
         return "started; it had nothing to go on with"
     if not watchdog.pane_at_idle_prompt(watchdog.capture_pane(new["pane"], run)):
         return None
+    if rec.get("told"):                 # the sweep that told it was cut off
+        return "started and told to go on"
+    rec["told"] = True
+    if not save():
+        rec["told"] = False
+        return None
     text = "%s and this session was started again. Go on with your work. What ran in the background is gone: check it first." % (
         "The computer was restarted" if rec["why"] == "restart" else
         "Claude Code ended unexpectedly at %s" % time.strftime("%H:%M", time.localtime(rec["since"])))
     if watchdog.send_verified(new["pane"], text, run=run, tpath=str(tpath), sleep_fn=sleep_fn, logs=lines,
                               nudge="resume", state=state, now=now):
         return "started and told to go on"
+    rec["told"] = False
     return None
 
 

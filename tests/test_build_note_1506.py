@@ -53,6 +53,17 @@ class WhatItSays(_Home):
         os.utime(d / "debug" / "deps", (NOW - 60,) * 2)
         self.assertIn("last build 0 h ago", self.note())
 
+    def test_the_time_the_disk_guard_saw_counts_too(self):
+        """target/<triple>/debug/deps and build/<package>/<hash> lie deeper than this looks."""
+        d = self.build("devel/app", 60, hours=300)
+        self.targets[str(d)]["built"] = NOW - 2 * 3600
+        self.assertIn("last build 2 h ago", self.note())
+
+    def test_a_clone_of_the_folder_beside_it_is_the_same_project(self):
+        self.build("devel/app", 20)
+        self.build("scratch/copy", 21, origin=self.home + "/devel/app")
+        self.assertIn("scratch/copy/target", self.note())
+
     def test_only_the_folders_of_this_project(self):
         """newlevel on dev1 has six projects in one account."""
         self.build("devel/app", 20)
@@ -131,6 +142,7 @@ class TheDiskGuardMeasures(unittest.TestCase):
             (t / "debug" / "deps" / "x").write_bytes(b"x" * 5000)
             tc.enforce(home, NOW, cap=GIB)
             self.assertEqual(tc.load_state(home)["targets"][str(t)]["bytes"], tc.target_size(str(t)))
+            self.assertAlmostEqual(tc.load_state(home)["targets"][str(t)]["built"], time.time(), delta=60)
             with mock.patch.object(tc, "enforce_target", side_effect=OSError("unreadable")):
                 tc.enforce(home, NOW + 7200, cap=GIB)
             self.assertGreaterEqual(tc.load_state(home)["targets"][str(t)]["bytes"], 5000)   # the last known size

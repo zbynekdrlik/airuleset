@@ -43,6 +43,8 @@ def project(path):
             origin = f.read().split('[remote "origin"]', 1)[1].split("url =", 1)[1].split("\n", 1)[0].strip()
     except (OSError, ValueError, IndexError):
         return os.path.realpath(git)
+    if origin.startswith(("/", "file://")):                 # a clone of the folder beside it
+        return project(origin.removeprefix("file://")) if os.path.isdir(origin.removeprefix("file://")) else origin
     return "/".join(origin.removesuffix(".git").replace(":", "/").split("/")[-2:]).lower()
 
 
@@ -69,10 +71,12 @@ def builds(home, mine):
             continue
         owner = project(os.path.dirname(path))
         if owner in (mine, None):
+            seen = [rec["built"]] if isinstance(rec.get("built"), (int, float)) else []
             try:
-                out.append((size, path, last_build(path), owner is not None))
+                seen.append(last_build(path))
             except OSError:                                 # a build changes it right now, or it is not readable
-                out.append((size, path, None, owner is not None))
+                pass                                        # airuleset:script-ok what the disk guard saw is left
+            out.append((size, path, max(seen, default=None), owner is not None))
     return sorted(out, key=lambda b: -b[0])
 
 
