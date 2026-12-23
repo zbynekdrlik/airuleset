@@ -103,29 +103,33 @@ def guard_files(cargo_jobs=None, memory_guard=True):
 
 
 def build_ssh_step():
-    """Shell after ``daemon-reload`` and ``fail=0`` (#1533): a process below 0 under ``user.slice``
-    means that the listener was started with a value. Restart it (open sessions stay,
-    ``KillMode=process``) and make the running processes killable again; then the listener has
-    its own -1000 and no login has less than 0, else ``fail=1``."""
+    """Shell after ``daemon-reload`` and ``fail=0`` (#1533): makes every process below 0 under
+    ``user.slice`` killable again. When one of them is a child of the ssh listener, a login got the
+    value from it, so the listener is restarted once (open sessions stay, ``KillMode=process``);
+    not while the unit itself has a value, a restart would change nothing. Then the listener has its
+    own -1000, the unit 0 and no login less than 0, else ``fail=1``. ``MG_PAUSE``: seconds, for tests."""
     return r'''# logins must stay killable (#1533)
-mg_below() {
-    find "${MG_CGROOT:-/sys/fs/cgroup}/user.slice" -name cgroup.procs -exec cat {} + 2>/dev/null | while read -r mg_p; do
-        mg_v=$(cat "${MG_PROC:-/proc}/$mg_p/oom_score_adj" 2>/dev/null) || continue
-        case "$mg_v" in -*) echo "$mg_p" ;; esac
-    done
+mg_below() {    # one grep over all of them: a busy box has thousands
+    find "${MG_CGROOT:-/sys/fs/cgroup}/user.slice" -name cgroup.procs -exec cat {} + 2>/dev/null |
+        sed "s|.*|${MG_PROC:-/proc}/&/oom_score_adj|" | xargs -r grep -ls '^-' | sed 's|/oom_score_adj$||; s|.*/||' || true
 }
-if [ -n "$(mg_below)" ]; then
-    if sshd -t; then systemctl restart ssh.service || true
+mg_show() { systemctl show -p "$1" --value ssh.service || true; }
+mg_l=$(mg_show MainPID); mg_gave=""
+for mg_p in $(mg_below); do
+    if grep -qsE "^PPid:[[:space:]]+${mg_l:-0}\$" "${MG_PROC:-/proc}/$mg_p/status"; then mg_gave=1; fi
+done
+if [ -n "$mg_gave" ] && [ "$(mg_show OOMScoreAdjust)" = 0 ]; then
+    if sshd -t && systemctl restart ssh.service; then
         echo "  memory-guard: sshd restarted, its logins had inherited an OOM protection (#1533)"
-    else echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: sshd -t refuses the config, ssh.service not restarted" >&2; fail=1; fi
-    for mg_i in 1 2 3; do for mg_p in $(mg_below); do
-        { echo 0 > "${MG_PROC:-/proc}/$mg_p/oom_score_adj"; } 2>/dev/null || true
-    done; done
+    else echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: ssh.service not restarted, sshd -t or the restart failed" >&2; fail=1; fi
 fi
-mg_l=$(systemctl show -p MainPID --value ssh.service)
-if [ "$(cat "${MG_PROC:-/proc}/$mg_l/oom_score_adj" 2>/dev/null || true)" != -1000 ]; then
+if [ -n "$(mg_below)" ]; then for mg_i in 1 2 3; do    # again after a pause: a login may have been on its way
+    for mg_p in $(mg_below); do { echo 0 > "${MG_PROC:-/proc}/$mg_p/oom_score_adj"; } 2>/dev/null || true; done
+    sleep "${MG_PAUSE:-1}"
+done; fi
+if [ "$(cat "${MG_PROC:-/proc}/$(mg_show MainPID)/oom_score_adj" 2>/dev/null || true)" != -1000 ]; then
     echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: the ssh listener is not OOM-protected" >&2; fail=1; fi
-if [ "$(systemctl show -p OOMScoreAdjust --value ssh.service)" != 0 ] || [ -n "$(mg_below)" ]; then
+if [ "$(mg_show OOMScoreAdjust)" != 0 ] || [ -n "$(mg_below)" ]; then
     echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: ssh gives its logins an OOM protection (#1533)" >&2; fail=1; fi'''
 
 
