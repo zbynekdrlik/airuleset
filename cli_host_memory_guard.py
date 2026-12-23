@@ -116,11 +116,16 @@ def guard_files(cargo_jobs=None, memory_guard=True):
 
 
 def build_manager_step():
-    """Shell (#1533): the running service managers of the accounts and their services get 0 now; the
-    files of ``user_manager_files`` count from the next start of a manager. Other values stay."""
-    return r'''find "${MG_CGROOT:-/sys/fs/cgroup}/user.slice" -path '*/user@*.service/*' -name cgroup.procs -exec cat {} + 2>/dev/null |
+    """Shell after the files of ``user_manager_files`` are written (#1533): a running service manager of
+    an account reads them, and it and its services get 0 now. Other values stay."""
+    return r'''for mg_d in "${MG_RUN:-/run/user}"/*/systemd/private; do
+    mg_u=${mg_d%/systemd/private}; mg_u=${mg_u##*/}; mg_n=$(id -nu "$mg_u" 2>/dev/null) || continue
+    mg_c="runuser -u $mg_n -- env XDG_RUNTIME_DIR=/run/user/$mg_u timeout 20 systemctl --user"
+    [ "$($mg_c show -p DefaultOOMScoreAdjust --value 2>/dev/null)" = 0 ] || $mg_c daemon-reload || true
+done
+find "${MG_CGROOT:-/sys/fs/cgroup}/user.slice" -path '*/user@*.service/*' -name cgroup.procs -exec cat {} + 2>/dev/null |
     sed "s|.*|${MG_PROC:-/proc}/&/oom_score_adj|" | { xargs -r grep -lsxE '100|200' || true; } |
-    while read -r mg_f; do { echo 0 > "$mg_f"; } 2>/dev/null || true; done'''
+    while read -r mg_f; do { echo 0 > "$mg_f"; } 2>/dev/null || true; done || true'''
 
 
 def build_ssh_step():
