@@ -6,7 +6,6 @@ has to live until its rewrite is done, `call-started` rows go away with it, and 
 lost with it, so the launcher gives it back as the first prompt."""
 import contextlib
 import io
-import json
 import os
 import subprocess
 import sys

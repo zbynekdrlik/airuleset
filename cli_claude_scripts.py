@@ -216,6 +216,17 @@ _has_conversation() {
 }
 {{CWD_GUARD}}
 {{PROJECT_MODEL}}
+# #1434: Claude Code only appends to a session file. One over 100 MiB is shrunk before it is
+# resumed; its goal comes back as the first prompt. Ctrl-C cannot cut the rewrite; a failure
+# starts the session as it is.
+_goal=()
+if [ "$#" -eq 0 ] && [ "$mode" != plain ] && [ "$mode" != new ] \
+    && [ -n "$(find "$HOME/.claude/projects/$_ccdir" -maxdepth 1 -name '*.jsonl' -size +100M -print -quit 2>/dev/null)" ]; then
+  trap '' INT
+  _g="$(python3 "$HOME/devel/airuleset/cli_session_shrink.py" --start || true)"
+  trap - INT
+  [ -z "$_g" ] || _goal=(-- "$_g")
+fi
 case "$mode" in
   plain)
     exec claude "$@"
@@ -227,7 +238,7 @@ case "$mode" in
   ultracode)
     if _has_conversation; then
       exec claude --dangerously-skip-permissions -c \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
+        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "${_goal[@]}" "$@"
     else
       exec claude --dangerously-skip-permissions \
         --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
@@ -237,7 +248,7 @@ case "$mode" in
     export CLAUDE_CODE_NO_FLICKER=1
     if _has_conversation; then
       exec claude --dangerously-skip-permissions -c \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
+        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "${_goal[@]}" "$@"
     else
       exec claude --dangerously-skip-permissions \
         --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
@@ -246,7 +257,7 @@ case "$mode" in
   *)
     if _has_conversation; then
       exec claude --dangerously-skip-permissions -c \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
+        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "${_goal[@]}" "$@"
     else
       exec claude --dangerously-skip-permissions \
         --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"

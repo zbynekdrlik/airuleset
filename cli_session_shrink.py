@@ -53,6 +53,7 @@ Dry-run is the default. ``--apply`` runs it. Only the caller's OWN sessions:
 lesson).
 """
 import argparse
+import contextlib
 import getpass
 import gzip
 import json
@@ -60,8 +61,10 @@ import os
 import re
 import secrets
 import shlex
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 from cli_session_live import session_pids
@@ -74,6 +77,10 @@ DEFAULT_OVER_MIB = DEFAULT_MIN_MIB
 _LONG_DIR = 200                      # Claude Code shortens a longer projects dir name
 DEFAULT_MIN_IDLE_MIN = 10
 NATIVE_TIMEOUT_S = 1800
+COMPACT_ANSWER_S = 600               # /compact is one model call; 90 s on a 2 GB file
+REWRITE_START_S = 120                # the rewrite follows the new boundary within seconds
+START_MIN_BYTES = DEFAULT_MIN_MIB * MIB
+START_TIMEOUT_S = 300                # a person is waiting for the window
 GC_ENV = "CLAUDE_CODE_TRANSCRIPT_LOCAL_GC"
 COMPACT_MODEL = "claude-sonnet-5-5"
 ISOLATION_ARGS = ["--settings", '{"disableAllHooks":true}', "--strict-mcp-config",
@@ -86,7 +93,8 @@ _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 # api-request* replay rows went, every other metadata type stayed)
 RECLAIMABLE_META = frozenset({"api-request", "api-request-blob", "api-request-shape",
                               "api-request-resumed", "file-history-snapshot",
-                              "file-history-delta", "attribution-snapshot"})
+                              "file-history-delta", "attribution-snapshot",
+                              "call-started"})   # #1434: a tool call began; its result row makes it void
 _META_HEAD = re.compile(rb'^\{"type":"([A-Za-z0-9_-]+)"')
 READER = re.compile(r"^pid (\d+) holds the file open$")
 _CWD = re.compile(rb'"cwd":"((?:[^"\\]|\\.)*)"')
@@ -236,12 +244,14 @@ def claude_reason(path, home=None, proc_dir="/proc"):
 
 
 def goal_active(path):
-    """#1434: the newest `/goal` marker in the whole transcript is active. The
-    native compactor drops every goal row (measured on 2.1.353), and Claude Code
-    restores a goal on resume only from them."""
+    """#1434: the text of the session's active `/goal`, else None ("" = active, text
+    unknown). The native compactor drops every goal row (measured on 2.1.353), and
+    Claude Code restores a goal on resume only from them."""
     from watchdog.goal_scan import seed_goal_marker
     mark = seed_goal_marker(path, cap_bytes=sys.maxsize)[1]
-    return isinstance(mark, dict) and mark.get("state") == "set"
+    if not (isinstance(mark, dict) and mark.get("state") == "set"):
+        return None
+    return str(mark.get("payload") or "").strip()
 
 
 def is_limit(text):
@@ -265,7 +275,7 @@ def check(path, home=None, euid=None, min_idle_min=DEFAULT_MIN_IDLE_MIN, proc_di
     if failed:
         raise Refused("%s: an earlier failed backup %s exists; look at it (it is the clean "
                       "copy) and move it away before another run" % (path, failed[0]))
-    if not drop_goal and goal_active(path):
+    if not drop_goal and goal_active(path) is not None:
         raise Refused("%s: its newest /goal record is ACTIVE; Claude Code's compactor keeps no "
                       "goal record, so the shrunk session would resume with no goal — end or "
                       "clear the goal first, or pass --drop-goal" % path)
@@ -319,25 +329,83 @@ def backup(path, st, now=None):
     return final
 
 
+def _compact_result(raw):
+    """``(error, text)`` of the newest ``result`` line of a stream-json output, or of its plain tail."""
+    for line in reversed(raw.splitlines()):
+        if '"type":"result"' in line:
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            return bool(rec.get("is_error")), str(rec.get("result") or "")[-400:]
+    return False, raw.strip()[-400:]
+
+
+def _await_rewrite(p, path, before, stale, out, deadline):
+    """Wait until the compactor's rewrite is in place. Returns "" or what went wrong.
+    The answer comes first and the rewrite after it, minutes later for a big file."""
+    compacted, last = False, time.monotonic()
+    while p.poll() is None:
+        now, size = time.monotonic(), os.path.getsize(path)
+        temps = set(_siblings(path, ".compact.tmp.")) - stale
+        if size < before and not temps:
+            return ""
+        if not compacted and size > before:
+            with open(path, "rb") as fh:
+                fh.seek(before)
+                compacted = COMPACT_NEEDLE in fh.read()
+            last = now
+        if temps:
+            last = now
+        out.seek(0)
+        if _compact_result(out.read().decode("utf-8", "replace"))[0]:
+            return "it answered with an error"
+        if now > deadline or now - last > (REWRITE_START_S if compacted else COMPACT_ANSWER_S):
+            return "no rewrite in %d s" % (now - last)
+        time.sleep(0.5)
+    return ""
+
+
 def native_compact(path, cwd, claude_bin="claude", env=None, timeout=NATIVE_TIMEOUT_S):
-    """An isolated ``claude --resume <id> -p /compact`` with the GC env, in ``cwd``:
-    no hooks, no MCP, no tools, a fixed model, no ``CLAUDE*`` env of the caller, and
-    its own session, so a Ctrl-C in the terminal does not cut the rewrite short."""
+    """An isolated ``claude --resume <id> -p`` with the GC env, in ``cwd``, that gets
+    ``/compact`` on its input: no hooks, no MCP, no tools, a fixed model, no ``CLAUDE*``
+    env of the caller, and its own session, so a Ctrl-C in the terminal does not cut
+    the rewrite short. #1434: it ends when its input ends, also in the middle of the
+    rewrite, so the input stays open until the smaller file is in place."""
     e = {k: v for k, v in (os.environ if env is None else env).items()
          if not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR"}
     e[GC_ENV] = "1"
-    argv = [claude_bin, "--resume", session_id(path), "-p", "/compact"] + ISOLATION_ARGS
-    try:
-        r = subprocess.run(argv, cwd=cwd, env=e, stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, timeout=timeout, start_new_session=True)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return None, str(exc)
-    return r.returncode, ("%s\n%s" % (r.stderr or "", r.stdout or "")).strip()[-400:]
+    argv = [claude_bin, "--resume", session_id(path), "-p", "--input-format", "stream-json",
+            "--output-format", "stream-json", "--verbose"] + ISOLATION_ARGS
+    before, stale = os.path.getsize(path), set(_siblings(path, ".compact.tmp."))
+    ask = json.dumps({"type": "user", "message": {"role": "user", "content": "/compact"}}) + "\n"
+    with tempfile.TemporaryFile() as out:
+        try:
+            p = subprocess.Popen(argv, cwd=cwd, env=e, stdin=subprocess.PIPE, stdout=out,
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+        except OSError as exc:
+            return None, str(exc)
+        try:
+            p.stdin.write(ask.encode())
+            p.stdin.flush()
+        except BrokenPipeError:
+            pass                                  # it is gone already; its exit code tells
+        why = _await_rewrite(p, path, before, stale, out, time.monotonic() + timeout)
+        with contextlib.suppress(BrokenPipeError):
+            p.stdin.close()
+        try:
+            rc = p.wait(60)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            rc = p.wait()
+        out.seek(0)
+        text = _compact_result(out.read().decode("utf-8", "replace"))[1]
+    return (rc or 1, "%s: %s" % (why, text)) if why else (rc, text)
 
 
 def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
            min_idle_min=DEFAULT_MIN_IDLE_MIN, min_bytes=DEFAULT_MIN_MIB * MIB, proc_dir="/proc",
-           drop_goal=False):
+           drop_goal=False, timeout=NATIVE_TIMEOUT_S):
     """Run the native compactor on one idle session. Returns a result dict."""
     st, cwd = check(path, home=home, euid=euid, min_idle_min=min_idle_min, proc_dir=proc_dir,
                     drop_goal=drop_goal)
@@ -353,7 +421,7 @@ def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
         raise Refused("%s: in live use after the backup: %s; nothing ran, backup at %s"
                       % (path, why, res["backup"]))
     stale = set(_siblings(path, ".compact.tmp."))
-    rc, out = native_compact(path, cwd, claude_bin=claude_bin, env=env)
+    rc, out = native_compact(path, cwd, claude_bin=claude_bin, env=env, timeout=timeout)
     # the child has exited (or was killed by the timeout): a temp it left is its
     # own; with no child exit code only the pre-run leftovers are ours to clean
     clean_native_temps(path, None if rc is not None else stale)
@@ -585,6 +653,39 @@ def candidates(home, over_bytes):
     return found
 
 
+def start(cwd=None, home=None, claude_bin="claude", env=None):
+    """#1434: the launcher's step before it resumes the newest conversation of a folder.
+
+    A file over 100 MiB is shrunk first, about a minute. Returns the ``/goal …`` line
+    the launcher gives Claude as its first prompt, because the rewrite drops an active
+    goal, or "". A failure leaves the file as it was, and then its goal is in it."""
+    home = home or os.path.expanduser("~")
+    folder = os.path.join(home, ".claude", "projects", sanitize(cwd or os.getcwd()))
+    try:
+        files = [os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".jsonl")]
+        path = max(files, key=os.path.getmtime, default=None)
+        if not path or os.path.getsize(path) < START_MIN_BYTES:
+            return ""
+        check(path, home=home, min_idle_min=0, drop_goal=True)
+        goal = goal_active(path)
+    except (OSError, Refused):          # open in another window, or a failed try to look at
+        return ""
+    if goal == "":
+        return ""
+    print("airuleset: súbor tohto rozhovoru má %d MB, zmenšujem ho. Trvá to minútu až dve, "
+          "rozhovor aj cieľ ostávajú." % (os.path.getsize(path) // MIB), file=sys.stderr, flush=True)
+    try:
+        res = shrink(path, home=home, claude_bin=claude_bin, env=env, min_idle_min=0,
+                     min_bytes=START_MIN_BYTES, drop_goal=True, timeout=START_TIMEOUT_S)
+    except (OSError, Refused) as exc:
+        print("airuleset: zmenšenie sa nepodarilo, rozhovor sa otvára bez zmeny (%s)"
+              % str(exc).split(": ", 1)[-1][:200], file=sys.stderr, flush=True)
+        return ""
+    print("airuleset: hotovo, %d → %d MB" % (res["before"] // MIB, res["after"] // MIB),
+          file=sys.stderr, flush=True)
+    return "/goal " + goal if goal else ""
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="airuleset session-shrink",
                                  description=__doc__.splitlines()[0])
@@ -593,6 +694,9 @@ def main(argv=None):
 
 
 def _run(a):
+    if a.start:
+        sys.stdout.write(start())
+        return 0
     me = getpass.getuser()
     home = os.path.expanduser("~")
     if a.account and a.account != me:
@@ -645,6 +749,7 @@ def _run(a):
 
 def _add_options(p):
     p.add_argument("path", nargs="?", help="one session <id>.jsonl")
+    p.add_argument("--start", action="store_true", help=argparse.SUPPRESS)   # the launcher's call
     p.add_argument("--account", help="this account's own sessions (must run as it)")
     p.add_argument("--over", type=float, default=None, metavar="MiB",
                    help="sessions at least this big (default %d with --account)" % DEFAULT_OVER_MIB)
