@@ -45,6 +45,7 @@ Checks (``CHECKS``):
   peer-issues / fleet-call
                    (#1501, cli_account_verify_reach) a ticket can be filed on
                    every linked repo; ``remoteos-call`` reaches the machines;
+  privileged-keys  (#1241, same module) no undeclared key to a shared service;
   old-checkout     (#1270) no copy of the account's repos is left in the
                    host's ``newlevel`` ``~/devel``: its branches and stashes
                    are checked and saved, then it moves to an archive.
@@ -62,7 +63,7 @@ import sys
 CHECKS = ("tmux", "gh-token", "secret-sync", "ruff", "rust", "playwright",
           "home-duplicates", "git-identity", "webterm", "session", "drop",
           "login", "handover", "rtprio", "memory", "host-grants", "userns",
-          "peer-issues", "fleet-call", "old-checkout")
+          "peer-issues", "fleet-call", "privileged-keys", "old-checkout")
 CLAUDY_CONFIG_DIR = "/home/claudy/.config/claudy"
 # claudy serves its OWN account as the LOCAL box `controller`
 # (claudy.service: CLAUDY_LOCAL_BOX=controller; refresh.fetch_box reads it
@@ -799,6 +800,7 @@ def evaluate(account, spec, sections, *, gh_rc, no_transfer=False,
         "userns": _check_userns(spec, s),
         "peer-issues": reach.check_peer_issues(account, s),
         "fleet-call": reach.check_fleet_call(spec, s, home.home),
+        "privileged-keys": reach.check_privileged_keys(spec, s),
         "old-checkout": old_checkout,
     }
     return [(name,) + tuple(results[name]) for name in CHECKS]

@@ -407,7 +407,7 @@ SERVICE_ACCOUNTS = {
         **policy.DEVBRIDGE_VIRSH_SUDO,   # #1325: the on-demand Windows CI VM
         "repo": "zbynekdrlik/devbridge", "extra_repos": ["zbynekdrlik/devbridge-releases"],  # devbridge#123
         "github_app": True, "repo_secrets": [],
-        "secrets": [], "tools": ["cargo:cargo-audit@0.23.0", "cargo:cargo-deny@0.20.2", "playwright:1.59.1/chromium", "cargo:wasm-bindgen-cli@0.2.117", "binaryen:version_131"],  # +#1328 trunk
+        "secrets": ["cloudflare-devbridge-acme"], "tools": ["cargo:cargo-audit@0.23.0", "cargo:cargo-deny@0.20.2", "playwright:1.59.1/chromium", "cargo:wasm-bindgen-cli@0.2.117", "binaryen:version_131"],  # +#1328 trunk
         "project_dir": "devel/devbridge",
         "tmux_session": "devbridge",
         "webterm_sessions": {h: {"preferred": "devbridge", "start_dir_chain": ["devel/devbridge"]} for h in ("zbynek", "marek")},
@@ -418,7 +418,7 @@ SERVICE_ACCOUNTS = {
         "host": "dev1", "sudo": False,
         "repo": "zbynekdrlik/fleet-backup",   # private
         "github_app": True, "repo_secrets": [],
-        "tools": ["pipx:uv==0.9.18"], "secrets": [],
+        "tools": ["pipx:uv==0.9.18"], "secrets": ["hetzner-api-token"],
         "project_dir": "devel/fleet-backup", "tmux_session": "fleet-backup",
         "webterm_sessions": {h: {"preferred": "fleet-backup", "start_dir_chain": ["devel/fleet-backup"]} for h in ("zbynek", "marek")},
     },

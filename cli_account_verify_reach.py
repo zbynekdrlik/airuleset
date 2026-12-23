@@ -1,5 +1,5 @@
-"""The two reach checks of ``accounts verify`` (#1501): what a session needs from
-OTHER projects and machines, proven as the account.
+"""The reach checks of ``accounts verify`` (#1501): what a session needs from
+OTHER projects and machines, proven as the account, and what it can reach too far.
 
 pz-server@subdev passed all 18 checks while it could not file a ticket on a linked
 project and had no way to copy a file to its own machine (owner, 21.12.2026).
@@ -10,11 +10,15 @@ project and had no way to copy a file to its own machine (owner, 21.12.2026).
   fleet-call   ``remoteos-call`` (#1500) resolves outside the home and starts. Where
                the project's MCP config names the ``fleet`` gateway it lists the
                machines: with no direct ``win-``/``linux-``/``mac-`` entry beside it
-               the list can only come from the gateway, so the token is accepted.
+               the list can only come from the gateway, so the token is accepted;
+  privileged-keys
+               (#1241) a key in the store whose NAME belongs to a service that projects
+               share is declared in ``secrets``. A project's own keys are not judged.
 
-``cli_account_verify`` appends ``render_probe`` to its own and calls both checks.
+``cli_account_verify`` appends ``render_probe`` to its own and calls the checks.
 Stdlib only.
 """
+import re
 import shlex
 
 _PROBE = r"""echo @@peerissues
@@ -34,7 +38,12 @@ print(" ".join(sorted(json.load(open(sys.argv[1])).get("mcpServers") or {})))' "
 else
   echo config=no
 fi
+echo @@keys
+if [ ! -e "$HOME"/.secrets ]; then echo read=yes
+else find "$HOME"/.secrets/ -maxdepth 1 -type f -printf 'name=%f\n' 2>/dev/null && echo read=yes; fi
 """
+# ``cloudflared-<x>-token`` runs one tunnel and is no key to the account
+_SHARED_SERVICE_RX = re.compile(r"(?i)(cloudflare(?!d)|hetzner|tailscale|github|gitlab)")
 
 
 def linked_repos(account):
@@ -94,3 +103,15 @@ def check_fleet_call(spec, s, home):
     if one("machines") in ("", "0"):
         return False, "the gateway offers this account no machine"
     return True, "%s; %s machines answer to the account's config" % (one("version"), one("machines"))
+
+
+def check_privileged_keys(spec, s):
+    sec = s.get("keys") or {}
+    if sec.get("read") != ["yes"]:
+        return False, "the secret store was not read"
+    held = sorted(n for n in sec.get("name", []) if _SHARED_SERVICE_RX.match(n))
+    new = [n for n in held if n not in (spec.get("secrets") or [])]
+    if new:
+        return False, ("not declared: %s; a rare change is requested from airuleset instead, a key "
+                       "in regular use is declared in SERVICE_ACCOUNTS (#1241)" % ", ".join(new))
+    return True, "holds %s (declared)" % ", ".join(held) if held else "none"
