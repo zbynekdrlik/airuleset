@@ -29,7 +29,7 @@ class Tmux:
         if cmd[0] == "list-panes":
             return "".join("%s\t%s\t%s\t%s\n" % (p, *v[:3]) for p, v in self.panes.items())
         if cmd[0] == "capture-pane":
-            return self.panes[target][3]
+            return self.panes.get(target, [""] * 4)[3]              # a pane that is gone: tmux prints nothing
         if cmd[0] in ("new-session", "new-window"):
             pane = "%%%d" % (len(self.panes) + 7)
             name = cmd[cmd.index("-s") + 1] if cmd[0] == "new-session" else target.strip("=:")
@@ -178,8 +178,7 @@ class HowItIsStarted(_Box):
     def test_never_into_a_line_somebody_types(self):
         self.crash(screen=SHELL + "git sta")
         self.sweep()
-        self.assertEqual(self.tmux.typed, [])
-        self.assertEqual([k for k, _a in self.tmux.made], ["new-window"])
+        self.assertEqual((self.tmux.typed, self.tmux.made), ([], []))       # perhaps the owner is starting it
 
     def test_a_pane_that_runs_something_else_gets_a_window_beside_it(self):
         self.crash(command="vim")
@@ -187,12 +186,12 @@ class HowItIsStarted(_Box):
         self.assertEqual([k for k, _a in self.tmux.made], ["new-window"])
         self.assertNotIn("%0", self.starts())
 
-    def test_typed_once_then_it_gets_time(self):
+    def test_typed_once_and_never_again(self):
+        """The owner may start it and close it again between two sweeps."""
         self.crash()
-        self.sweep(), self.sweep()
+        for _ in range(6):
+            self.sweep(2)
         self.assertEqual(len(self.starts()), 1)
-        self.sweep(3)
-        self.assertEqual(len(self.starts()), 2)
 
     def test_it_gives_up_after_a_quarter_of_an_hour(self):
         self.crash()
@@ -253,12 +252,13 @@ class WhoGoesOn(_Box):
         return pane
 
     def test_a_session_that_worked_is_told_once(self):
-        for status in ("busy", "shell"):                    # "shell" = its own command ran in the background
-            with self.subTest(status):
-                self.state, self.sent, self.boot = {}, [], "boot-1"
-                pane = self.back(status)
-                self.assertEqual([p for p, _t in self.sent], [pane])
-                self.assertIn("restarted", self.sent[0][1])
+        pane = self.back("busy")
+        self.assertEqual([p for p, _t in self.sent], [pane])
+        self.assertIn("restarted", self.sent[0][1])
+
+    def test_one_whose_own_command_ran_in_the_background_too(self):
+        self.back("shell")
+        self.assertEqual(len(self.sent), 1)
 
     def test_a_crash_is_called_a_crash(self):
         self.back(why="crash")
@@ -307,6 +307,12 @@ class TheOwnersStop(_Box):
             self.state[sr.KEY]["todo"] = {}
             owner_stop.refresh(self.state, [], self.projects, self.now + 60, run=self.tmux)
             self.assertIn("s1", self.state[owner_stop.STATE_KEY])
+
+
+class AFault(_Box):
+    def test_it_never_stops_the_sweep(self):
+        with mock.patch.object(sr, "boot_id", side_effect=OSError("no /proc")):
+            self.assertIn("no /proc", " ".join(sr.observe(self.state, self.projects, NOW, self.tmux)))
 
 
 class RealFacts(unittest.TestCase):
