@@ -18,6 +18,12 @@ transient user unit UNIT_NAME (niced, idle I/O), never inside the poll budget:
   3091 copies of obs, back to November), so on a disk over FULL_PCT a read counts only
   until QUIET_S without any Cargo (noted by every poll). The KEEP_USED copies used last
   stay in any case: a project may work on an old version;
+- **incremental/** (#1506; dev1, 23.12.: 47 GB in six targets, 1,241 crate dirs in four hours,
+  two thirds never used again): every new hash starts a dir. On a disk over FULL_PCT a crate
+  name keeps KEEP_VERSIONS for each of its programs (lib, bin, tests and check share the
+  name), at least KEEP_COPIES, and all compiled within SETTLED_S of its newest, so a resting
+  project keeps its last work. Nobody starts these files, so no wait for Cargo is needed.
+  Copies of programs are NOT counted that early: a script may start one without Cargo;
 - the cap is ``SERVICE_ACCOUNTS[acct]["target_cap_gb"]`` (validated in
   ``cli_account_policy.validate_build_budget``), default DEFAULT_CAP_GB GiB, sized from
   the measured clean builds on dev1 with headroom, so a normal build never trips it;
@@ -55,8 +61,8 @@ import sys
 import time
 
 from watchdog import disk_guard_cargo_sweep as cs
-from watchdog.disk_guard_stale_build import (_cargo_targets, _hold_build_locks, profile_children,
-                                             read_small_json)
+from watchdog.disk_guard_stale_build import (_cargo_targets, _hold_build_locks, _scratch_roots,
+                                             _scratch_targets, profile_children, read_small_json)
 
 CLS = "target-cap"
 DEFAULT_CAP_GB = 40
@@ -66,6 +72,8 @@ COPIES_FROM_GB = 4                # a smaller target is not worth the walk
 KEEP_COPIES = 4                   # two versions, each built alone and with the workspace
 COPIES_SETTLED_S = 12 * 3600      # a day of many version bumps keeps all of them till the next
 KEEP_USED = 2                     # ... and this many of the last used, however old
+KEEP_VERSIONS = 2                 # incremental dirs per program of the crate name, on a full disk
+SETTLED_S = 2 * 3600              # ... beyond that a dir goes this long before the crate's newest
 QUIET_S = 2 * 3600                # no Cargo of the account for this long: nobody works there
 POLL_GAP_S = 600                  # a longer gap between two looks: nobody knows, count anew
 FULL_PCT = 85                     # a disk fuller than this: a read alone keeps no old copy
@@ -282,7 +290,8 @@ def _incremental(target, profile, deadline=None):
                 try:
                     units.append(Unit(os.path.relpath(e.path, target),
                                       ("i", profile, m.group(1)), cs._crate_last_use(e.path),
-                                      [e.path], [], True, profile))
+                                      [e.path], [], True, profile,
+                                      built=os.lstat(e.path).st_mtime))    # each compile makes a session dir
                 except FileNotFoundError:
                     continue    # rustc is rotating this session dir: in use
     return units
@@ -403,6 +412,26 @@ def _old_copies(units, now, reads_count=True):
     return sorted(out, key=lambda u: u.built)
 
 
+def _old_incremental(units):
+    """The incremental dirs beyond the newest KEEP_VERSIONS for each program of that crate name
+    (at least KEEP_COPIES), last compiled more than SETTLED_S before its newest. Oldest first."""
+    crates, programs = {}, {}
+    for u in units:
+        if u.incremental:
+            crates.setdefault(u.group, []).append(u)
+        else:
+            for kind in u.group[4]:            # ``test-integration-test-all`` compiles crate ``all``
+                programs.setdefault((u.profile, kind.replace("-", "_")), set()).add(u.program or u.group)
+    out = []
+    for (_i, profile, crate), dirs in crates.items():
+        mine = set().union(*(found for (where, kind), found in programs.items()
+                             if where == profile and kind.endswith("_" + crate)))
+        dirs.sort(key=lambda u: -u.built)
+        out += [u for u in dirs[max(KEEP_COPIES, KEEP_VERSIONS * len(mine)):]
+                if u.built < dirs[0].built - SETTLED_S]
+    return sorted(out, key=lambda u: u.built)
+
+
 def plan(target, cap, now, exclude=(), size=None, deadline=None, rebuilt=(), quiet=False):
     """``(size, chosen units, projected size)``: the old copies, then over the cap the
     units unused for MIN_IDLE_S. Under COPIES_FROM_GB (and the cap) nothing is chosen.
@@ -415,12 +444,13 @@ def plan(target, cap, now, exclude=(), size=None, deadline=None, rebuilt=(), qui
     if size <= min(cap, COPIES_FROM_GB * GIB):
         return size, [], size
     units, projected, chosen = collect(target, deadline), size, []
-    for u in _old_copies(units, now, not (quiet and disk_full(target))):
+    full = disk_full(target)
+    for u in _old_copies(units, now, not (quiet and full)) + (_old_incremental(units) if full else []):
         _check(deadline)
         stays = u.key in exclude or (u.key in rebuilt and u.last >= now - NEWEST_KEEP_S)
         freed = 0 if stays else _freeable(u)
         if freed:
-            u.copy, u.read = True, u.last >= now - COPY_IDLE_S
+            u.copy, u.read = True, u.last >= now - COPY_IDLE_S and not u.incremental
             chosen.append(u)
             projected -= freed
     if projected <= cap:
@@ -504,8 +534,8 @@ def _recreated(rec, target, now, note):
     exist and MEMORY_DAYS after, noted ONCE per pass with a count (a project idle
     for weeks can bring back thousands at once). Old memory is dropped."""
     limit = now - MEMORY_DAYS * DAY
-    removed = {k: t for k, t in rec.get("removed", {}).items()
-               if t >= now - REMOVED_MEMORY_DAYS * DAY}
+    removed = {k: t for k, t in rec.get("removed", {}).items()      # incremental dirs: a thousand a day
+               if t >= (limit if "/incremental/" in k else now - REMOVED_MEMORY_DAYS * DAY)}
     protected = {}
     for key, t in rec.get("protected", {}).items():
         if os.path.lexists(os.path.join(target, key)):
@@ -553,6 +583,7 @@ def _remove(unit):
     never a fingerprint over a half-gone ``out/`` that Cargo reads as fresh (it then
     fails the build, measured with Cargo 1.100 in the #1318 review)."""
     if unit.incremental:
+        cs.drop_session_locks(unit.entries[0])
         return cs._remove(unit.entries[0])
     freed = 0
     for fp in unit.fp_dirs:
@@ -681,9 +712,12 @@ def enforce_target(target, cap, now, rec, note, dry_run=False, act_s=CAP_BUDGET_
 
 
 def _targets(home, now, state, dry_run):
-    """The home's Cargo targets: walked at most once per MEASURE_INTERVAL_S."""
+    """The account's Cargo targets, in its home and its scratchpads (dev1, 23.12.: 47 GB in one
+    session's): walked at most once per MEASURE_INTERVAL_S. Another ``home`` has no scratchpads."""
     if dry_run or state.get("list") is None or now - state.get("listed", 0) >= MEASURE_INTERVAL_S:
         found = _cargo_targets(home, any_name=True)      # single units only, so any name is safe
+        if os.path.realpath(home) == os.path.realpath(os.path.expanduser("~")):
+            found += _scratch_targets(_scratch_roots(None))
         if not dry_run:
             state["list"], state["listed"] = found, now
             for t in found:

@@ -1,6 +1,7 @@
-"""#1187: camera-box leaves the shared `newlevel` account. Its own account is declared and
-pending: nothing contacts it and it has no tab until the cutover, for which the owner
-closes the session. The inventory is camera-box's, 23.12.2026 on the ticket."""
+"""#1187: camera-box leaves the shared `newlevel` account. Its own account is ready since
+23.12.2026 (root bootstrap rc 0, uid 1028), but the project runs as newlevel, with its row
+and its tab there, until the cutover, for which the owner closes the session. The
+inventory is camera-box's, 23.12.2026 on the ticket."""
 import json
 import unittest
 from pathlib import Path
@@ -32,10 +33,10 @@ class CameraBoxAccount(unittest.TestCase):
             "rig-lease-token", "pp-mikrotik-ro", "rig-wifi-ssid", "rig-wifi-password",
             "rig-wifi-ssid-new", "rig-wifi-password-new", "rustdesk-permanent-password"})
 
-    def test_it_is_pending_and_the_project_still_runs_as_newlevel(self):
+    def test_it_is_ready_and_the_project_still_runs_as_newlevel(self):
         (entry,) = [h for h in cli_fleet.REMOTE_HOSTS if h.get("user") == ACCT]
         self.assertEqual((entry["name"], entry["host"]), ("camera-box@dev1", "100.104.8.125"))
-        self.assertTrue(bootstrap.is_pending(ACCT))
+        self.assertFalse(bootstrap.is_pending(ACCT))
         self.assertIn(ACCT, cli_fleet.FULL_AUTHORITY_USERS)
         rows = json.loads((ROOT / "projects-registry.json").read_text(encoding="utf-8"))
         (row,) = [r for r in rows if r["name"] == ACCT]

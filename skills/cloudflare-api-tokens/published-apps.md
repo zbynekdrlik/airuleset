@@ -11,6 +11,8 @@ Reference: fohmixer#17 and #26, also iemmixer. The aim is that nobody has to kee
 5. Plain `http://<IP>:<port>` stays as the emergency path. The certificate state is in the app's own status endpoint; no external probe, alert or ticket, because nobody watches one.
 6. The ACME token is `<app>-acme · claude` (DNS Write and Zone Read on newlevel.media), sealed on the box; airuleset mints and declares it.
 
+A box whose :443 already belongs to an HTTPS front (nginx with certbot on the strih computers, installed by camera-box) keeps that one front. The app is one more site of it, serves plain HTTP behind it, and points 4 and 6 do not apply. The project that installs the front adds the site and its certificate. The name goes into the box's running tunnel, with `--origin-server-name` set to the app's own name.
+
 **Apps without their own TLS** (shading): tunnel, Access and the venue-LAN bypass. The bypass is an opt-in per app that only the owner confirms; the default is Access only. Apps are listed in `VENUE_BYPASS_APPS`, and `venue-bypass-sync` updates the addresses every 3 minutes. New apps use the standard above.
 
 **Tool** (on the controller, prints the plan without `--apply`):

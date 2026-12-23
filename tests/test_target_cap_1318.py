@@ -85,6 +85,9 @@ class _Home(unittest.TestCase):
         snap = mock.patch("watchdog.disk_guard_cargo_sweep._snapshot", return_value=IDLE)
         snap.start()
         self.addCleanup(snap.stop)
+        room = mock.patch.object(tc, "disk_full", return_value=False)     # not this machine's own disk
+        room.start()
+        self.addCleanup(room.stop)
         self.lines = []
 
     def note(self, *a):

@@ -362,6 +362,10 @@ def reclaim(a, path, now, nbytes, rm):
     with reclaim_guard(a["cls"], path, now) as allowed:
         if not allowed:
             return -1
+        from watchdog.disk_guard_cargo_sweep import drop_session_locks
+        bases = [path] if a["cls"] == INCREMENTAL_CLS else _incremental_dirs(path) if a["cls"] == CLS else []
+        for crate in (c for base in bases for c in _subdirs(base)):
+            drop_session_locks(crate)
         rm(path)
     return nbytes
 

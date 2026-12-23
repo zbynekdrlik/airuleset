@@ -2,10 +2,13 @@
 version bump. The cap pass keeps the newest KEEP_COPIES of each program and settings. It counts, because
 a window of days failed: after a weekend one ``cargo check`` made the whole last build "old" (review).
 Beyond the count a copy goes when nothing read it for 36 hours, and on a full disk with no Cargo running
-once it is 36 hours old. The owner: "nemaju odmazavat
-pod rukami"."""
+once it is 36 hours old: younger ones may be started without Cargo at any moment (review, 23.12.). The
+compiler's incremental folders are nobody's to start, so on a full disk only their number counts. The
+owner: "nemaju odmazavat pod rukami"."""
+import fcntl
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -13,9 +16,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.test_target_cap_1318 import NOW, _Home, _age, _target
+from tests.test_target_cap_1318 import NOW, _Home, _age, _inc, _target
 from tests.test_target_cap_cargo_1318 import _cargo_env
 from watchdog import disk_guard as dg
+from watchdog import disk_guard_cargo_sweep as cs
 from watchdog import disk_guard_stale_build as sb
 from watchdog import disk_guard_target_cap as tc
 
@@ -45,7 +49,8 @@ def copy(profile, i, built_s, pkg="app", mode=BUILD, read_s=None, old_layout=Fal
     return fp
 
 
-class Copies(_Home):
+class _Full(_Home):
+    """A target of any size on a disk over 85 %, while a Cargo of the account runs."""
     def setUp(self):
         super().setUp()
         floor = mock.patch.object(tc, "COPIES_FROM_GB", 0)
@@ -75,6 +80,8 @@ class Copies(_Home):
     def left(self, fps):
         return [i for i, fp in enumerate(fps) if fp.exists()]
 
+
+class Copies(_Full):
     def test_the_four_newest_stay_in_both_layouts(self):
         for old in (False, True):
             fps = [copy(self.p, i, (10 - i) * DAY, pkg="p%d" % old, old_layout=old) for i in range(10)]
@@ -122,6 +129,19 @@ class Copies(_Home):
         """obs, 22.12.2026: 3091 copies back to November, all read in one minute by a search over
         the tree the evening before, so not one counted as old."""
         return [copy(self.p, i, (20 - i) * DAY, read_s=HOUR) for i in range(8)]
+
+    def test_a_program_of_this_night_stays_on_a_full_disk_too(self):
+        """review: `cargo test --no-run` prints its programs and a script starts them later, or one
+        test program again and again; no Cargo runs then and the disk notes no second read."""
+        fps, self.running = [copy(self.p, i, (300 - 20 * i) * 60) for i in range(15)], [False]
+        self.run_target(BIG)
+        self.assertEqual(len(self.left(fps)), 15)
+
+    def test_a_copy_found_in_use_an_hour_ago_is_not_planned_again(self):
+        fps = [copy(self.p, i, (20 - i) * DAY) for i in range(6)]
+        key = os.path.relpath(fps[0].parent, self.t)
+        self.run_target(BIG, rec={"kept": {key: NOW - HOUR}})
+        self.assertEqual(self.left(fps), [0, 2, 3, 4, 5])
 
     def test_a_search_over_the_tree_keeps_nothing_while_no_cargo_runs(self):
         fps = self._read_an_hour_ago() + [copy(self.p, 20 + i, (30 - i) * HOUR, read_s=HOUR) for i in range(5)]
@@ -260,7 +280,141 @@ class Copies(_Home):
         self.assertEqual((len(self.left(fps)), row["state"]), (10, "ok"))
 
 
+class Incremental(_Full):
+    """The compiler's own cache: a new hash starts a new folder (vswitcher, 23.12.2026: 1,241 in
+    four hours, two thirds of them written once and never used again)."""
+
+    def folders(self, crate, ages, profile=None):
+        return [_inc(profile or self.p, crate, "id%02d" % i, int(a * HOUR)) for i, a in enumerate(ages)]
+
+    def test_beyond_the_four_newest_a_folder_goes_two_hours_after_its_last_compile(self):
+        a = self.folders("app", (9, 8, 3, 2.5, 1.5, 1, 0.5, 0.1))
+        b = self.folders("dep", (9, 8, 7))
+        row, rec = self.run_target(BIG)
+        self.assertEqual((self.left(a), self.left(b), row["state"]), ([4, 5, 6, 7], [0, 1, 2], "reduced"))
+        self.assertEqual(len(rec["removed"]), 4)
+        self.assertEqual([ln[1] for ln in self.lines], [str(d) for d in a[:4]])     # a cut pass took the oldest
+        self.full.assert_called_with(str(self.t))                                   # the disk it lies on
+
+    def test_everything_compiled_in_the_last_two_hours_stays(self):
+        a = self.folders("app", (1.9, 1.8, 1.5, 1.2, 1, 0.5, 0.3, 0.1))
+        self.run_target(BIG)
+        self.assertEqual(self.left(a), list(range(8)))
+
+    def test_a_resting_project_keeps_its_last_two_hours_of_work(self):
+        a = self.folders("app", (60, 51.5, 51, 50.8, 50.5, 50.2, 50.1, 50))
+        self.run_target(BIG)
+        self.assertEqual(self.left(a), [1, 2, 3, 4, 5, 6, 7])
+
+    def test_two_versions_of_every_program_with_that_name_stay(self):
+        """review: ``cargo build``, ``check`` and ``test`` and the same test name in each package
+        share one crate name, so four folders were less than one version."""
+        for n in range(3):
+            fp = copy(self.p, n, HOUR, pkg="pkg%d" % n)
+            (fp / "bin-app").rename(fp / "test-integration-test-all")
+            (fp / "bin-app.json").rename(fp / "test-integration-test-all.json")
+        a = self.folders("all", (9, 8, 7, 6, 5, 4, 3, 0.1))
+        b = self.folders("ll", (9, 8, 7, 6, 5, 4, 3, 0.1))       # not the name of those programs
+        rel = self.t / "release"
+        rel.mkdir()
+        (rel / ".cargo-lock").write_text("")
+        c = self.folders("all", (9, 8, 7, 6, 5, 4, 3, 0.1), rel)  # nor are they in this profile
+        self.run_target(BIG)
+        self.assertEqual((self.left(a), self.left(b), self.left(c)),
+                         ([2, 3, 4, 5, 6, 7], [4, 5, 6, 7], [4, 5, 6, 7]))
+
+    def test_a_crate_nobody_compiles_now_keeps_its_own_last_two_hours(self):
+        a = self.folders("base", (30, 29.5, 29, 28.9, 28.8, 28.7, 28.6))
+        self.folders("app", (3, 0.1))
+        self.run_target(BIG)
+        self.assertEqual(self.left(a), [0, 1, 2, 3, 4, 5, 6])
+
+    def test_each_profile_counts_for_itself(self):
+        rel = self.t / "release"
+        rel.mkdir()
+        (rel / ".cargo-lock").write_text("")
+        a = self.folders("app", (30, 29, 28.9, 28.8, 28.7, 28.6), rel)
+        self.folders("app", (3, 0.1))
+        self.run_target(BIG)
+        self.assertEqual(self.left(a), [0, 1, 2, 3, 4, 5])
+
+    def test_a_disk_with_room_keeps_them(self):
+        self.full.return_value = False
+        a = self.folders("app", (9, 8, 7, 6, 5, 4, 3, 0.1))
+        self.run_target(BIG)
+        self.assertEqual(len(self.left(a)), 8)
+
+    def test_a_running_cargo_keeps_none_but_a_compiler_that_works_in_it_does(self):
+        """Nobody but the compiler reads them, and it holds a lock beside its session."""
+        a = self.folders("app", (9, 8, 7, 6, 1, 0.5, 0.2, 0.1))
+        lock = a[1] / "s-ho6vk0ecw7-1m39yxn.lock"
+        lock.write_text("")
+        _age(a[1], 8 * HOUR)
+        with open(lock) as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            self.run_target(BIG)
+        self.assertEqual(self.left(a), [1, 4, 5, 6, 7])
+
+    def test_a_search_over_the_tree_does_not_make_them_look_used(self):
+        a = self.folders("app", (9, 8, 7, 6, 1, 0.5, 0.2, 0.1))
+        for d in a:
+            f = d / "s-ho6vk0ecw7-1m39yxn-abc" / "query-cache.bin"
+            os.utime(f, (NOW - 60, f.stat().st_mtime))
+        self.run_target(BIG)
+        self.assertEqual(self.left(a), [4, 5, 6, 7])
+
+    def test_a_folder_that_came_back_stays(self):
+        a = self.folders("app", (9, 8, 7, 6, 1, 0.5, 0.2, 0.1))
+        key = os.path.relpath(a[2], self.t)
+        self.run_target(BIG, rec={"removed": {key: NOW - DAY}})
+        self.assertEqual(self.left(a), [2, 4, 5, 6, 7])
+
+    def test_the_sessions_lose_their_locks_first(self):
+        """A pass killed half way left a session the compiler crashed on (review, real rustc)."""
+        ages = (9, 8, 7, 6, 1, 0.5, 0.2, 0.1)
+        a = self.folders("app", ages)
+        for d, hours in zip(a, ages):
+            (d / "s-ho6vk0ecw7-1m39yxn.lock").write_text("")
+            _age(d, int(hours * HOUR))
+        with mock.patch.object(cs.shutil, "rmtree", side_effect=OSError(4, "killed")):
+            self.run_target(BIG)
+        self.assertEqual([len(list(d.glob("*.lock"))) for d in a], [0, 0, 0, 0, 1, 1, 1, 1])
+        self.run_target(BIG)                     # what the kill left is still the oldest, not the newest
+        self.assertEqual(self.left(a), [4, 5, 6, 7])
+
+    def test_the_rungs_for_idle_and_for_old_targets_do_the_same(self):
+        lock = self.folders("app", (80,))[0] / "s-ho6vk0ecw7-1m39yxn.lock"
+        for cls, path in ((sb.INCREMENTAL_CLS, self.p / "incremental"), (sb.CLS, self.t)):
+            lock.write_text("")
+            _age(self.t, 40 * DAY)
+            seen = []
+            got = sb.reclaim({"cls": cls}, str(path), NOW, 5, lambda p: seen.append((p, lock.exists())))
+            self.assertEqual((got, seen), (5, [(str(path), False)]), cls)
+
+    def test_a_removed_folder_is_remembered_for_a_week(self):
+        """vswitcher makes a thousand a day, and every poll reads the memory (review)."""
+        rec = {"removed": {"debug/incremental/a-1": NOW - 6 * DAY, "debug/incremental/a-2": NOW - 8 * DAY,
+                           "debug/build/a/00": NOW - 80 * DAY, "debug/build/a/01": NOW - 91 * DAY}}
+        self.run_target(BIG, rec=rec)
+        self.assertEqual(sorted(rec["removed"]), ["debug/build/a/00", "debug/incremental/a-1"])
+
+
 class Reach(unittest.TestCase):
+    def test_the_scratchpads_of_the_account_are_under_the_limit_too(self):
+        """songplayer, 23.12.2026: three Cargo folders in one session's scratchpad, 47.5 GB."""
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as scratch:
+            self.enterContext(mock.patch.dict(os.environ, HOME=home))
+            pad = Path(scratch) / "s" / "044983251074" / "scratchpad"
+            other = pad / "target-357"
+            pad.mkdir(parents=True)
+            _target(home).rename(other)
+            with mock.patch.object(tc, "_scratch_roots", return_value=[scratch]) as roots:
+                self.assertEqual(tc._targets(home, NOW, {"targets": {}}, False), [str(other)])
+                roots.assert_called_once_with(None)              # the account's own ones
+                self.assertEqual(tc._targets(str(pad / "none"), NOW, {}, True), [])   # another home
+                (other / "notes.md").write_text("mine")          # not only Cargo's: left alone
+                self.assertEqual(tc._targets(home, NOW, {}, True), [])
+
     def test_a_target_under_another_name_is_for_the_cap_pass_only(self):
         with tempfile.TemporaryDirectory() as home:
             t = _target(home)
@@ -277,6 +431,14 @@ class Reach(unittest.TestCase):
             other = Path(home) / "ci-target"
             _target(home).rename(other)
             self.assertEqual(tc._targets(home, NOW, {}, True), [str(other)])
+
+    def test_a_disk_is_full_over_85_percent_of_what_the_account_can_use(self):
+        """``df``'s own percentage, on the disk of that target."""
+        for used, avail, full in ((850, 150, False), (851, 149, True), (950, 50, True), (100, 900, False)):
+            fs = mock.Mock(f_blocks=1050, f_bfree=1050 - used, f_bavail=avail)
+            with mock.patch.object(tc.os, "statvfs", return_value=fs) as ask:
+                self.assertIs(tc.disk_full("/somewhere/target"), full, used)
+            ask.assert_called_once_with("/somewhere/target")
 
     def test_no_rung_sweeps_single_units_by_time_any_more(self):
         names = [n for n, _f in dg._default_planners("/nonexistent", NOW)]
@@ -317,16 +479,16 @@ class RealCargo(unittest.TestCase):
 
     def later(self, hours):
         """Time passes: every file of the project and its target gets that much older."""
-        back = hours * HOUR * 10 ** 9
+        back = int(hours * HOUR) * 10 ** 9
         for root, dirs, files in os.walk(self.root, topdown=False):
             for p in (os.path.join(root, n) for n in files + dirs):
                 st = os.stat(p, follow_symlinks=False)
                 os.utime(p, ns=(st.st_atime_ns - back, st.st_mtime_ns - back), follow_symlinks=False)
 
-    def cap_pass(self):
+    def cap_pass(self, full=False):
         """One pass now; how many units it removed."""
         notes = []
-        with mock.patch.object(tc, "COPIES_FROM_GB", 0):
+        with mock.patch.object(tc, "COPIES_FROM_GB", 0), mock.patch.object(tc, "disk_full", return_value=full):
             tc.enforce_target(str(self.root / "target"), BIG, time.time(), self.rec,
                               lambda *a: notes.append(a))
         return len([a for a in notes if a[0] == "CAP-REMOVE"])
@@ -353,6 +515,68 @@ class RealCargo(unittest.TestCase):
         self.assertEqual(self.compiled(), [])
         self.version(5)
         self.assertEqual(self.compiled(), [])
+
+    def night(self, versions=8):
+        """Version bumps every half hour; the incremental folders before the pass."""
+        self.env["CARGO_INCREMENTAL"] = "1"
+        for n in range(versions):
+            self.version(n)
+            self.compiled()
+            self.later(0.5)
+        return {d.name for d in (self.root / "target/debug/incremental").iterdir()}
+
+    def test_a_night_of_bumps_on_a_full_disk_costs_folders_and_no_program(self):
+        before, inc = self.night(), self.root / "target/debug/incremental"
+        self.assertEqual(self.cap_pass(), 0)                  # a disk with room
+        self.assertGreater(self.cap_pass(full=True), 5)
+        self.assertLess(len(list(inc.iterdir())), len(before))
+        for n in (7, 6, 0):                                   # nothing is compiled again, not even the oldest
+            self.version(n)
+            self.assertEqual(self.compiled(), [])
+        (self.root / "dep/src/lib.rs").write_text("pub fn x() {}\npub fn d() -> u8 { 1 }\n")
+        self.assertTrue(self.compiled())                      # an edit of it compiles without its folders
+
+    def test_a_pass_killed_inside_a_folder_leaves_nothing_the_compiler_fails_on(self):
+        self.night(5)
+        real = shutil.rmtree
+
+        def killed(path, *a, **k):
+            """What a kill leaves at the worst moment: the dependency graph without the rest."""
+            if "/incremental/" not in str(path):
+                return real(path, *a, **k)
+            for f in Path(path).glob("*/*"):
+                if f.name != "dep-graph.bin":
+                    f.unlink()
+            raise OSError(4, "killed")
+        with mock.patch.object(cs.shutil, "rmtree", side_effect=killed), \
+                mock.patch.object(tc, "KEEP_COPIES", 0), mock.patch.object(tc, "SETTLED_S", -HOUR), \
+                mock.patch.object(tc, "KEEP_VERSIONS", 0):
+            self.cap_pass(full=True)
+        (self.root / "dep/src/lib.rs").write_text(
+            "#[cfg(feature = \"x\")] pub fn x() {}\npub fn d() -> u8 { 1 + 0 }\npub fn e() -> u8 { 2 }\n")
+        self.assertTrue(self.compiled())
+
+    def test_no_incremental_folder_of_the_only_version_goes(self):
+        self.env["CARGO_INCREMENTAL"] = "1"
+        names = ["c%d" % i for i in range(5)]
+        for n in names:
+            (self.root / n / "src").mkdir(parents=True)
+            (self.root / n / "tests").mkdir()
+            (self.root / n / "Cargo.toml").write_text(
+                '[package]\nname = "%s"\nversion = "0.1.0"\nedition = "2021"\n' % n)
+            (self.root / n / "src/lib.rs").write_text("pub fn f() -> u8 { 1 }\n#[test] fn t() {}\n")
+            (self.root / n / "tests/all.rs").write_text("#[test] fn a() {}\n")
+        (self.root / "Cargo.toml").write_text(
+            '[workspace]\nmembers = [%s]\nresolver = "2"\n' % ", ".join('"%s"' % n for n in names))
+        self.compiled((("build",), ("check", "--all-targets"), ("test", "--no-run")))
+        inc = self.root / "target/debug/incremental"
+        before = {d.name for d in inc.iterdir()}
+        self.assertGreaterEqual(len([d for d in before if d.startswith("all-")]), 10)
+        self.later(3)
+        (self.root / "c0/src/lib.rs").write_text("pub fn f() -> u8 { 2 }\n#[test] fn t() {}\n")
+        self.compiled((("test", "--no-run", "-p", "c0"),))
+        self.assertEqual(self.cap_pass(full=True), 0)
+        self.assertEqual({d.name for d in inc.iterdir()} & before, before)
 
     def test_a_return_to_an_old_version_is_not_taken_from_under_the_work(self):
         for n in range(6):
