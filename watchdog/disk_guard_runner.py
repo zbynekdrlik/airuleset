@@ -63,7 +63,8 @@ def _default_pgrep_runner_worker(pattern):
 #   1. No process has cwd or open fd inside it (_target_in_live_use → False)
 #   2. No live claude process for the transcript
 #      ``~/.claude/projects/<cwd-key>/<session-id>.jsonl``
-#   3. The transcript's last write is older than ``transcript_age_hours``
+#   3. Nothing of it was written for ``transcript_age_hours``: its transcript, or a file
+#      in either of its folders
 # Design correction (#980 supervisor escalation): maintenance never damages
 # running work — "old" is not proof; liveness is.
 
@@ -118,13 +119,13 @@ def discover_session_scratch(tmp_dir=None, uid=None, now=None,
                 if not os.path.isdir(session_path) or os.path.islink(session_path):
                     continue
                 row = _classify_session_scratch(
-                    session_path, session_id, home, now,
+                    session_path, key, session_id, home, now,
                     proc_dir, transcript_age_hours, dir_stats_fn, known)
                 out.append(row)
     return out
 
 
-def _classify_session_scratch(session_path, session_id, home, now,
+def _classify_session_scratch(session_path, cwd_key, session_id, home, now,
                               proc_dir, transcript_age_hours, dir_stats_fn, known):
     """Classify one session scratch dir as reclaimable or skip.
 
@@ -132,7 +133,7 @@ def _classify_session_scratch(session_path, session_id, home, now,
     (#863/#355) tri-state liveness check including the sessions-registry
     uuid→live-pid signal, cwd/fd scan, and transcript freshness.  A session
     that is LIVE or UNDETERMINABLE is KEPT; only a provably DEAD session
-    whose transcript is older than ``transcript_age_hours`` is reclaimable.
+    without a trace newer than ``transcript_age_hours`` is reclaimable.
     """
     from watchdog.disk_guard import _safe_dir_size
 
@@ -150,12 +151,10 @@ def _classify_session_scratch(session_path, session_id, home, now,
         return {**base, "kind": "skip",
                 "reason": "liveness check failed: %r — kept (fail-safe)" % e}
 
-    # The session is provably dead.  Additionally require the transcript
-    # (or the dir itself when no transcript exists) to be older than the
-    # configured age threshold — an extra belt beyond the liveness check.
+    # The session is provably dead.  Additionally require that nothing of it was
+    # written for the configured time — an extra belt beyond the liveness check.
     try:
-        written = known.written(session_id) or os.stat(session_path).st_mtime
-        age_hours = (now - written) / 3600.0
+        age_hours = (now - known.last_trace(session_path, cwd_key, session_id)) / 3600.0
     except OSError:
         return {**base, "kind": "skip",
                 "reason": "stat failed — kept (fail-safe)"}

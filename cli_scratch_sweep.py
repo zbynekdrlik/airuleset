@@ -331,9 +331,9 @@ def _scratch_stat(p):
 
 
 SCRATCHPAD_CHILD_MIN_AGE_DAYS = 2
-# #1195 item 7: at CRITICAL disk a live session's child is kept only a day after its last
-# use (dev1 1.10.: 8 GB in one live scratchpad, all used within 48 h). relatime notes a read
-# only when the noted one is over 24 h old, so a tool used every few hours looks 28 h unused.
+# #1195 item 7: at CRITICAL disk a live session's child is kept about a day (dev1 1.10.: 8 GB
+# in one live scratchpad, all used within 48 h). relatime notes a read only when the noted one
+# is over 24 h old: a tool used every few hours looks up to 28 h unused, and it stays.
 SCRATCHPAD_CHILD_CRITICAL_AGE_DAYS = 1.2
 
 
@@ -431,12 +431,10 @@ def _classify_scratch_session(cp, cwd_key, uuid, now, min_age_days, proc_dir, ho
     if uuid and entry["age_days"] >= min_age_days:
         # #1506: old here, but its transcript or its other folder may be newer
         try:
-            last = max([known.written(uuid)] + [_scratch_stat(d)[1] for d in
-                                                cli_scratch_names.folders_of(cp, cwd_key, uuid)])
+            entry["age_days"] = (now - known.last_trace(cp, cwd_key, uuid)) / 86400.0
         except OSError as e:
             entry["reason"] = "could not stat: %s" % e
             return entry
-        entry["age_days"] = (now - last) / 86400.0
     if entry["age_days"] < min_age_days:
         entry["reason"] = "too recent (%.1fd < %sd)" % (entry["age_days"], min_age_days)
         return entry

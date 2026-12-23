@@ -14,6 +14,8 @@ import re
 import stat
 from pathlib import Path
 
+from cli_scratch_use import scratch_use_stat
+
 SHORT_DIR = "s"
 UNKNOWN = ("", "")                 # in `s/`, but of no session this account knows: keep it
 LEFTOVER_AGE_S = 7 * 86400
@@ -52,8 +54,8 @@ class Sessions:
             self._by_name = {}
             try:
                 self._read(self._home)
-            except OSError as e:
-                self._by_name, self._written, self._problem = {}, {}, str(e)
+            except Exception as e:         # half a reading is none: nothing is judged ended then
+                self._by_name, self._written, self._problem = {}, {}, str(e) or repr(e)
 
     def _read(self, home):
         for name in _listed(home / ".claude/sessions"):
@@ -94,6 +96,12 @@ class Sessions:
         """When the session's newest transcript was written, in whatever project folder, or 0."""
         self._load()
         return self._written.get(uuid, 0)
+
+    def last_trace(self, path, cwd_key, uuid):
+        """When the session of the folder `path` last wrote anything: its transcript, or a file
+        in either of its folders (a detached job may outlive the session). Raises OSError."""
+        folders = folders_of(path, cwd_key, uuid) if uuid else [path]
+        return max([self.written(uuid)] + [scratch_use_stat(d)[1] for d in folders])
 
     def of(self, path):
         """`(cwd-key, uuid)` of a session's scratch folder, UNKNOWN for anything else in `s/`

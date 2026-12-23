@@ -1580,15 +1580,15 @@ _SESSION_UUID_RE_META = _re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
-def _metadata_session_live(name, home, now, proc_dir=None):
+def _metadata_session_live(name, home, now, proc_dir, known):
     """True (KEEP) when a tasks/ or shell-snapshots/ child whose name is a
     session uuid is live or undeterminable — reuses the #863 authoritative
     registry check. Non-uuid names return False (no liveness gate needed)."""
     if not _SESSION_UUID_RE_META.match(name):
         return False
     try:
-        from cli_scratch_sweep import _session_uuid_live
-        return _session_uuid_live("-metadata-", name, home, now, proc_dir)
+        from cli_scratch_sweep import _SESS_DEAD, _session_registry_signal
+        return _session_registry_signal(name, home, now, proc_dir, known) != _SESS_DEAD
     except Exception:
         return True          # fail-safe KEEP on any import/call error
 
@@ -1609,7 +1609,8 @@ def discover_stale_claude_metadata(home=None, now=None,
     home = home or os.path.expanduser("~")
     cutoff = min_age_days * 86400
     out = []
-    session_keyed = {"tasks", "shell-snapshots"}
+    from cli_scratch_names import Sessions
+    session_keyed, known = {"tasks", "shell-snapshots"}, Sessions(home)
     for subdir in CLAUDE_METADATA_SUBDIRS:
         d = Path(home) / ".claude" / subdir
         if not d.is_dir():
@@ -1624,7 +1625,7 @@ def discover_stale_claude_metadata(home=None, now=None,
                                 "reason": "symlink — never followed"})
                     continue
                 if is_session_dir and _metadata_session_live(
-                        entry.name, home, now, proc_dir):
+                        entry.name, home, now, proc_dir, known):
                     out.append({"cls": "claude-metadata", "path": cpath,
                                 "bytes": 0,
                                 "reason": "live session %s — kept" % entry.name})
