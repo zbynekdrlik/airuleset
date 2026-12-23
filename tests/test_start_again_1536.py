@@ -533,5 +533,33 @@ class RealFacts(unittest.TestCase):
         self.assertEqual(sr.sessions(Path(d, "gone")), ({}, set()))
 
 
+class TheWholeSweep(_Box):
+    def test_a_sweep_as_the_timer_runs_it(self):
+        """The first real crash on dev1: the job got no pause function from the sweep, typed `claude` and
+        ended there without Enter. Every other test here hands it one."""
+        def tmux(argv, *_a, **_kw):
+            known = "tmux" in argv or "systemctl" in argv[-1]
+            try:
+                return self.tmux(argv) if known else ""
+            except AssertionError:
+                return ""
+
+        def sweep():
+            self.now += 60
+            return watchdog.run_once(
+                now=self.now, run=tmux, send_fn=lambda *_a, **_k: None, projects_dir=self.projects,
+                state_path=self.home / "state.json", pending_prefix=str(self.home / "pending-"),
+                burn_snapshot_path=self.home / "snap.jsonl")
+
+        self.tmux.panes["%0"] = ["app", "claude", self.app, "\u276f "]
+        self.session()
+        with mock.patch.object(time, "sleep"):
+            sweep()
+            self.ends(crash=True)
+            self.tmux.panes["%0"][1:] = ["bash", self.app, SHELL]
+            logs = sweep()
+        self.assertEqual([k for _p, k in self.tmux.typed], ["claude", "Enter"], [x for x in logs if "start-again" in x])
+
+
 if __name__ == "__main__":
     unittest.main()
