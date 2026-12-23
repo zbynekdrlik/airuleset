@@ -88,6 +88,22 @@ class Copies(_Full):
             row, _ = self.run_target(BIG)
             self.assertEqual((self.left(fps), row["state"]), ([6, 7, 8, 9], "reduced"))
 
+    def test_a_build_among_the_work_products_is_measured_and_never_cleaned(self):
+        """wall-songs, 23.12.2026: 39 GB of Cargo output there, and nobody told the session."""
+        there = Path(self.home) / ".claude" / "work-products" / "event" / "wt" / "target-next"
+        shutil.copytree(self.t, there)
+        theirs = [copy(there / "debug", i, (10 - i) * DAY) for i in range(10)]
+        ours = [copy(self.p, i, (10 - i) * DAY) for i in range(10)]
+        rows, lines = tc.enforce(self.home, NOW, cap=BIG)
+        self.assertEqual({r["path"]: r["state"] for r in rows}, {str(self.t): "reduced", str(there): "ok"})
+        self.assertEqual((self.left(ours), self.left(theirs)), ([6, 7, 8, 9], list(range(10))))
+        self.assertFalse([ln for ln in lines if "work-products" in ln[1]])
+        self.assertGreater(tc.load_state(self.home)["targets"][str(there)]["bytes"], 10000)     # the note reads it
+        with mock.patch.object(tc, "target_size", side_effect=tc.Cut):      # no time left: tried again, no crash
+            rows, _ = tc.enforce(self.home, NOW + DAY, cap=BIG)
+        self.assertEqual([r["state"] for r in rows], ["reducing", "reducing"])
+        self.assertGreater(tc.load_state(self.home)["targets"][str(there)]["bytes"], 10000)
+
     def test_after_a_long_rest_one_command_takes_nothing(self):
         fps = [copy(self.p, i, 100 * DAY - i) for i in range(4)]
         self.run_target(BIG)
@@ -400,6 +416,44 @@ class Incremental(_Full):
 
 
 class Reach(unittest.TestCase):
+    def test_a_link_back_to_the_claude_folder_is_not_walked_again(self):
+        """Two of them inside the work products and the walk had no end (review)."""
+        with tempfile.TemporaryDirectory() as home:
+            t = _target(home)
+            wt = Path(home) / ".claude" / "work-products" / "event"
+            for name in ("a", "b"):
+                (wt / name).mkdir(parents=True)
+                (wt / name / ".claude").symlink_to(Path(home) / ".claude")
+            t.rename(wt / "target")
+            self.assertEqual(sb._cargo_targets(home, any_name=True), [str(wt / "target")])
+
+    def test_a_build_folder_that_holds_something_else_is_not_named(self):
+        """The note asks for its deletion, and with it what somebody saved in there would go (review)."""
+        with tempfile.TemporaryDirectory() as home:
+            there = Path(home) / ".claude" / "work-products" / "target"
+            t = _target(home)
+            there.parent.mkdir(parents=True)
+            t.rename(there)
+            for tool in ("wasm-bindgen", "wasm-opt"):       # Trunk's, as in wall-songs' 33 GB
+                (there / tool / "debug").mkdir(parents=True)
+            self.assertEqual(sb._cargo_targets(home, any_name=True), [str(there)])
+            (there / "notes.md").write_text("mine")
+            self.assertEqual(sb._cargo_targets(home, any_name=True), [])
+
+    def test_work_products_behind_a_link_are_not_cleaned_either(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.enterContext(mock.patch.dict(os.environ, HOME=home))
+            t = _target(home)
+            for i in range(10):
+                copy(t / "debug", i, (10 - i) * DAY)
+            (Path(home) / ".claude").mkdir()
+            (Path(home) / ".claude" / "work-products").symlink_to(t.parent)
+            with mock.patch.object(tc, "disk_full", return_value=True), \
+                    mock.patch.object(tc, "enforce_target") as clean:
+                rows, _ = tc.enforce(home, NOW, cap=BIG)
+            self.assertEqual([(r["path"], r["state"]) for r in rows], [(str(t), "ok")])
+            clean.assert_not_called()
+
     def test_the_scratchpads_of_the_account_are_under_the_limit_too(self):
         """songplayer, 23.12.2026: three Cargo folders in one session's scratchpad, 47.5 GB."""
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as scratch:

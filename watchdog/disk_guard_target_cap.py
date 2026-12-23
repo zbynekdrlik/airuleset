@@ -61,7 +61,7 @@ import sys
 import time
 
 from watchdog import disk_guard_cargo_sweep as cs
-from watchdog.disk_guard_stale_build import (_cargo_targets, _hold_build_locks, _scratch_roots,
+from watchdog.disk_guard_stale_build import (WORK_PRODUCTS, _cargo_targets, _hold_build_locks, _scratch_roots,
                                              _scratch_targets, profile_children, read_small_json)
 
 CLS = "target-cap"
@@ -715,6 +715,12 @@ def enforce_target(target, cap, now, rec, note, dry_run=False, act_s=CAP_BUDGET_
     return row
 
 
+def _owners(target, home):
+    """It lies among work products or uploads, also behind a link: the owner's data (#1380)."""
+    from watchdog.disk_guard import _protected_owner_path
+    return os.path.join("", WORK_PRODUCTS, "") in target or _protected_owner_path(target, home) is not None
+
+
 def _targets(home, now, state, dry_run):
     """The account's Cargo targets, in its home and its scratchpads (dev1, 23.12.: 47 GB in one
     session's): walked at most once per MEASURE_INTERVAL_S. Another ``home`` has no scratchpads."""
@@ -790,9 +796,12 @@ def enforce(home, now, dry_run=False, cap=None, act_s=CAP_BUDGET_S, deadline=Non
         if not dry_run:
             rec["measured"] = now
         try:
-            row = enforce_target(target, cap, now, rec, note, dry_run=dry_run, act_s=act_s,
-                                 deadline=deadline, quiet=quiet)
-        except FileNotFoundError:   # a build replaced part of the tree under the walk
+            if _owners(target, home):           # gates/buildnote.py names it, no machine cleans it
+                row = {"path": target, "bytes": target_size(target, deadline, rec), "cap": cap, "state": "ok"}
+            else:
+                row = enforce_target(target, cap, now, rec, note, dry_run=dry_run, act_s=act_s,
+                                     deadline=deadline, quiet=quiet)
+        except (FileNotFoundError, Cut):        # a build replaced part of the tree under the walk, or no time is left
             row = {"path": target, "bytes": 0, "cap": cap, "state": "reducing", "retry": True}
         except OSError as e:
             row = {"path": target, "bytes": 0, "cap": cap, "state": "refused",

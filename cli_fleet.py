@@ -64,7 +64,7 @@ REMOTE_HOSTS = [
              "path": ".ai", "owner": "zbynek", "box": "companion-pp"},
             # #1391: dev1 unreachable on tailnet AND LAN for 4 samples (~15-20 min,
             # longer than a hung-task panic + reboot) -> owner
-            {"name": "dev1", "ssh": "100.104.8.125:22,10.77.9.195:22", "down_samples": 4,
+            {"name": "dev1", "ssh": "100.104.8.125:22,10.77.9.11:22", "down_samples": 4,
              "owner": "zbynek"},
             # #1507: the venue boxes judge the production's failures and dev1's
             # rig-alarm-watch (every 30 s) tells them; here their own death is seen
@@ -528,8 +528,8 @@ REMOTE_HOSTS += [
         ("remoteos-mcp", "dev1", "100.104.8.125", False),  # #1431, live 5.12.
         ("blinderkitten", "dev1", "100.104.8.125", False),  # #1458, live 8.12.
         ("tally", "dev1", "100.104.8.125", False),  # #1482, live 14.12.
-        ("autofocus", "dev1", "100.104.8.125", False),  # #1495, live 18.12.
-        ("dfb", "dev1", "100.104.8.125", False),  # #1496, live 18.12.
+        ("autofocus", "dev1", "100.104.8.125", False), ("dfb", "dev1", "100.104.8.125", False),  # #1495, #1496, live 18.12.
+        ("nlvpn", "dev1", "100.104.8.125", False), ("resolume", "dev2", "100.82.64.27", False),  # #1187, live 23.12.
         ("vswitcher", "dev1", "100.104.8.125", False),  # #1508, live 22.12.
         ("eft5000", "dev1", "100.104.8.125", False),  # #1488, live 16.12.
         ("camera-box", "dev1", "100.104.8.125", False),  # #1187, prepared 23.12.; the project runs as newlevel until the cutover
@@ -1018,7 +1018,7 @@ AUTHORITY_BY_USER = {
 FULL_AUTHORITY_USERS = frozenset(
     {"newlevel", "gatekeeper", "admin", "stepan", "airuleset", "claudy",
      "fohmixer", "varos", "camera-box", "wall-bridge", "songplayer",
-     "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "pz-server", "sn-patrik", "sn-david", "akcie", "remoteos-mcp", "blinderkitten", "tally", "eft5000", "autofocus", "dfb", "vswitcher"})
+     "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "pz-server", "sn-patrik", "sn-david", "akcie", "remoteos-mcp", "blinderkitten", "tally", "eft5000", "autofocus", "dfb", "vswitcher", "nlvpn", "resolume"})
 
 
 # Webterm OBSERVER accounts (airuleset#867). An account that exists ONLY to run a

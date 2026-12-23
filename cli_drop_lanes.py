@@ -109,6 +109,7 @@ _GENERATED_DROP_PORTS = {
     ("dev1", "dfb"): 8875,   # #1496 (ss -Hltn on dev1 18.12.: free)
     ("dev1", "vswitcher"): 8926,   # #1508 (ss -Hltn on dev1 22.12.: free; ex rig, declaration retired 21.12.)
     ("dev1", "camera-box"): 8887,   # #1187 (ss -Hltn on dev1 23.12.: free)
+    ("dev1", "nlvpn"): 8883, ("dev2", "resolume"): 8884,   # #1187 (ss -Hltn on both 23.12.: free)
     ("subdev", "david5"): 8911, ("subdev", "david6"): 8912,   # #1341 (ss -ltn: free)
     ("subdev", "david7"): 8913, ("subdev", "david8"): 8914,
     # #1348/#1432: the next fixed ports, held by no lane here; NOT measured on subdev

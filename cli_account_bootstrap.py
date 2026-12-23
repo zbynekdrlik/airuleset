@@ -164,32 +164,12 @@ SERVICE_ACCOUNTS = {
                        "start_dir_chain": ["devel/camera-box"]},
         },
     },
-    # #1211 (migrate-on-touch): the MikroTik/VPN tooling. Its runtime timer runs on
-    # companion-snv, outside the fleet. github_app comes with the live migration.
-    "nlvpn": {
-        "host": "dev1",
-        "sudo": False,
-        "secrets": ["nlvpn-state"],   # gitignored state/: HCLOUD_TOKEN, MikroTik, WG, VPS key
-        "repo": "zbynekdrlik/nlvpn",
-        "project_dir": "devel/nlvpn",
-        "tmux_session": "nlvpn",
-        "webterm_sessions": {
-            "zbynek": {"preferred": "nlvpn", "start_dir_chain": ["devel/nlvpn"]},
-        },
-    },
-    # #1212 (migrate-on-touch): NLMEDIA Resolume Arena box tooling on dev2 (HTTP
-    # to remoteos-mcp :8092).
+    # #1187: Resolume Arena tooling on dev2; it reaches the Arena PCs through the gateway alone.
     "resolume": {
-        "host": "dev2",
-        "sudo": False,
-        "secrets": ["resolume-mcp-json", "winremote-songs-snv", "WIN_RESOLUME_PP_KEY"],
-        "repo": "zbynekdrlik/resolume",
-        "project_dir": "devel/newlevelmedia/resolume",
-        "tmux_session": "resolume",
-        "webterm_sessions": {
-            "zbynek": {"preferred": "resolume",
-                       "start_dir_chain": ["devel/newlevelmedia/resolume"]},
-        },
+        "host": "dev2", "sudo": False, "repo": "zbynekdrlik/resolume",   # private
+        "github_app": True, "repo_secrets": [], "tools": [], "secrets": [],
+        "project_dir": "devel/newlevelmedia/resolume", "tmux_session": "resolume",
+        "webterm_sessions": {"zbynek": {"preferred": "resolume", "start_dir_chain": ["devel/newlevelmedia/resolume"]}},
     },
     # #1220 (owner 8.10.: its own account, `z1`): Varos East accounting. Bank
     # data never in `newlevel`; outbound HTTPS only (Fio API, mail). The repo is
@@ -468,7 +448,7 @@ SERVICE_ACCOUNTS = {
            "tools": ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if a == "vswitcher" else [],   # #1532
            "project_dir": "devel/" + a, "tmux_session": a,
            "webterm_sessions": {"zbynek": {"preferred": a, "start_dir_chain": ["devel/" + a]}}}
-       for a in ("blinderkitten", "tally", "autofocus", "dfb", "vswitcher")},   # #1495, #1496 (owner 18.12.), #1508 (owner 22.12.)
+       for a in ("blinderkitten", "tally", "autofocus", "dfb", "vswitcher", "nlvpn")},   # #1495, #1496 (owner 18.12.), #1508 (owner 22.12.), #1187 (nlvpn: keys in its `state/`)
     # #1488 (owner 16.12.): eft5000, fiscal terminal (GitLab code) out of `newlevel`; issues-only App token.
     "eft5000": {"host": "dev1", "sudo": False, "repo_less": True, "github_app": True, "secrets": ["gitlab_token", "clickup_api_token", "gitlab_api_token", "gitlab_com_token", "gh_gist_token"],
                 "project_dir": "devel/varos/eft5000", "tmux_session": "eft5000",

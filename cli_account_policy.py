@@ -47,7 +47,7 @@ REMOTEOS_GATEWAY_TARGETS = {a: "~/.claude/mcp-configs/%s.mcp.json" % a for a in 
     "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fohmixer",
     "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "obs", "restreamer", "shading",
     "songplayer", "wall-bridge", "wall-songs", "tuke", "pz-server", "blinderkitten", "vstack", "tally",
-    "autofocus", "dfb", "vswitcher", "camera-box")}   # #1495, remoteos-mcp#178; #1496, #1508
+    "autofocus", "dfb", "vswitcher", "camera-box", "resolume")}   # #1495, remoteos-mcp#178; #1496, #1508, #1187
 REMOTEOS_GATEWAY_TARGETS["fleet-backup"] = "~/.claude/mcp-configs/backup.mcp.json"
 # #1431 Part B: newlevel is no declaration; host -> the gateway writer on newlevel
 # there, applied by the push root leg cli_newlevel_writer (validated like a declaration).
@@ -55,7 +55,7 @@ NEWLEVEL_REMOTE_WRITERS = {host: [{"key": REMOTEOS_GATEWAY_KEY,
                                    "path": "~/.claude/mcp-configs/%s.mcp.json" % n} for n in names]
                            for host, names in (
     ("dev1", ("camera-box", "pz_forecast", "voiceagent", "davinci-resolve")),
-    ("dev2", ("codex-bridge", "presenter", "tuke", "newlevelmedia-resolume")))}
+    ("dev2", ("codex-bridge", "presenter", "tuke")))}
 
 
 def add_remoteos_gateway_writers(declared):

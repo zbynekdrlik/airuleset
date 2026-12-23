@@ -835,6 +835,14 @@ def claude_project_key(path):
     return re.sub(r"[^A-Za-z0-9]", "-", path)
 
 
+def _old_names(spec):
+    """Where newlevel's checkouts of the project may have lain below ``~/devel``: by the names of its
+    repositories, and in the folder it has today (resolume: ``newlevelmedia/resolume``)."""
+    names = [r.split("/", 1)[1] for r in [spec.get("repo")] + list(spec.get("extra_repos") or []) if r]
+    folder = (spec.get("project_dir") or "").strip("/")
+    return list(dict.fromkeys(names + ([folder.split("/", 1)[1]] if folder.startswith("devel/") else [])))
+
+
 def old_sessions(account, spec, run):
     """#1462: ``({old_path: n_conversations}, error)`` in the host's newlevel
     account for every path the project may have lived at (repo names and the
@@ -845,8 +853,7 @@ def old_sessions(account, spec, run):
                   if h["name"] == spec["host"] and h.get("user") == "newlevel"), None)
     if entry is None:
         return {}, None
-    names = [r.split("/", 1)[1] for r in [spec.get("repo")] + list(spec.get("extra_repos") or []) if r]
-    names.append((spec.get("project_dir") or account).rstrip("/").rsplit("/", 1)[-1])
+    names = _old_names(spec) + [(spec.get("project_dir") or account).rstrip("/").rsplit("/", 1)[-1]]
     paths = sorted({"/home/newlevel/devel/%s" % n for n in names})
     cmd = "; ".join('printf "%%s %%s\\n" %s "$(ls %s/*.jsonl 2>/dev/null | wc -l)"'
                     % (shlex.quote(p), shlex.quote("/home/newlevel/.claude/projects/"
@@ -879,8 +886,7 @@ def check_old_checkout(account, spec, run):
     if entry is None:
         return True, "no newlevel account on %s" % box
     prefix, _why = cli_remote._ssh_prefix(entry, False)     # dev2 logs in by password
-    repos = [spec["repo"]] + list(spec.get("extra_repos") or [])
-    names = " ".join(shlex.quote(r.split("/", 1)[1]) for r in repos)
+    names = " ".join(shlex.quote(n) for n in _old_names(spec))
     cmd = 'for d in %s; do [ ! -e "$HOME/devel/$d" ] || echo "$d"; done' % names
     try:
         r = run(prefix + ["newlevel@%s" % entry["host"], cmd], input="",

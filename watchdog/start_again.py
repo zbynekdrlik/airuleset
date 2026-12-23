@@ -33,6 +33,7 @@ CRASHES_S = 3600
 SPREAD_S = 180               # 24 sessions that start at once held up dev1 for minutes
 _RESTART_RX = re.compile(r"re[sš]tart|reboot", re.I)
 _CHOSEN_RX = re.compile(r"❯ \d\. Resume (from summary|full session)")      # as in Claude Code 2.1.357
+_CAUSE_RX = re.compile(r"^(Segmentation fault|Bus error|Illegal instruction|Aborted|Killed|Trace/breakpoint trap)\b", re.M)
 _FULL_RX = re.compile(r"(\d)\. Resume full session")
 
 
@@ -72,6 +73,13 @@ def sessions(folder):
         else:
             dead.add(rec["process"])
     return live, dead
+
+
+def _cause(pane, run):
+    """The words the shell printed right above its prompt about the end of Claude, for the journal."""
+    screen = (run(["tmux", "capture-pane", "-p", "-t", pane]) or "").rstrip().splitlines()
+    said = _CAUSE_RX.findall("\n".join(screen[-5:]))
+    return " (%s)" % said[-1] if said else ""
 
 
 def _left(folder, after):
@@ -123,7 +131,7 @@ def _observe(state, projects_dir, now, run, save, dry_run):
         return []
     left = _left(Path(projects_dir).parent, mem.get("at", now)) if gone else ()
     lost = {s: r for s, r in gone.items() if s not in left and (restarted or r.get("process") in dead)}
-    folders = collections.Counter(r["cwd"] for r in [*lost.values(), *({} if restarted else live).values()])
+    folders = collections.Counter(r["cwd"] for r in [*gone.values(), *({} if restarted else live).values()])
     for sid, rec in gone.items():
         cwd = rec["cwd"]
         if sid not in lost:             # the owner closed it, so nothing is owed there
@@ -139,7 +147,8 @@ def _observe(state, projects_dir, now, run, save, dry_run):
                 continue
         why = "restart" if restarted else "crash"
         todo[sid] = dict(rec, why=why, since=now)
-        lines.append("start-again %s: ended by a %s, starts again" % (cwd, why))
+        cause = "" if restarted else _cause(rec["pane"], run)
+        lines.append("start-again %s: ended by a %s%s, starts again" % (cwd, why, cause))
     if not dry_run:
         crashes = {c: ts for c, ts in crashes.items() if now - ts[-1] < CRASHES_S}
         state[KEY] = {"boot": boot, "at": now, "live": live, "todo": todo, "crashes": crashes}
@@ -206,7 +215,7 @@ def _start(rec, run, sleep_fn, save, lines):
     panes = _panes(run)
     there = {p: cmd.lstrip("-") for p, name, cmd, cwd in panes
              if (name == rec["session"] or p == rec["pane"]) and cwd == rec["cwd"]}
-    if there.get(rec["pane"]) in ("claude", "node", "bun"):
+    if there.get(rec["pane"]) in ("node", "bun") or "claude" in there.values():
         return False                    # just started there, its record comes with the next sweep
     shells = sorted(p for p, cmd in there.items() if cmd in _SHELL_COMMANDS)
     mine = [rec["pane"]] if rec["pane"] in shells else shells       # who types in its own is waited for

@@ -263,6 +263,7 @@ class TestRegistryAndRule(unittest.TestCase):
            "tally",   # #1482: the camera tally lamps + the strih service (owner 14.12.2026)
            "autofocus",   # #1495: camera autofocus (owner 18.12.2026)
            "dfb",   # #1496: live PA feedback removal (owner 18.12.2026)
+           "resolume",   # #1187: the Arena PCs of the church
            "vswitcher"}   # #1508: replaces OBS on the strih (owner 22.12.2026)
 
     def test_registry_rig_set_is_exactly_the_declared_one(self):

@@ -615,5 +615,30 @@
     "account": "vswitcher",
     "stack": "house",
     "domain": "av-rig"
+  },
+  {
+    "name": "nlvpn",
+    "host": "dev1",
+    "path": "/home/nlvpn/devel/nlvpn",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-12-23",
+    "account": "nlvpn",
+    "stack": "config"
+  },
+  {
+    "name": "resolume",
+    "host": "dev2",
+    "path": "/home/resolume/devel/newlevelmedia/resolume",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-12-23",
+    "account": "resolume",
+    "stack": "config",
+    "domain": "av-rig"
   }
 ]

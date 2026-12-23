@@ -11,7 +11,7 @@ import watchdog.healthz_probe as hp
 
 NOW = 1796900000.0
 DEV1 = {"name": "dev1", "ssh": "100.104.8.125:22", "owner": "zbynek"}
-DEV1_LIVE = {"name": "dev1", "ssh": "100.104.8.125:22,10.77.9.195:22", "owner": "zbynek",
+DEV1_LIVE = {"name": "dev1", "ssh": "100.104.8.125:22,10.77.9.11:22", "owner": "zbynek",
              "down_samples": 4}
 
 
@@ -201,7 +201,7 @@ class TestSshDeclaration(unittest.TestCase):
         probes = cli_fleet.box_health_probes("newlevel", hostname="dev2")
         dev1 = [p for p in probes if p.get("name") == "dev1"]
         self.assertEqual(len(dev1), 1)
-        self.assertEqual(dev1[0]["ssh"], "100.104.8.125:22,10.77.9.195:22")
+        self.assertEqual(dev1[0]["ssh"], "100.104.8.125:22,10.77.9.11:22")
         self.assertGreaterEqual(dev1[0]["down_samples"], 4)
         self.assertEqual(cli_fleet.validate_health_probes(probes), [])
 

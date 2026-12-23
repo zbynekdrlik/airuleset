@@ -33,6 +33,7 @@ SCRATCH_MIN_AGE_DAYS = 2           # #1506: Cargo output in a Claude session's s
 SCRATCH_MAX_DEPTH = 8              # <root>/s/<session>/scratchpad/<review>/a/b/target
 INCREMENTAL_MIN_IDLE_S = 3600      # a session between two builds keeps its cache
 MAX_LANE_NESTING = 2               # #1470: <repo>/.claude/worktrees/<lane>, one lane in a lane
+WORK_PRODUCTS = os.path.join(".claude", "work-products")       # the owner's data (#1380); wall-songs built 39 GB there
 MAX_DEPTH = 5                      # ~/copy/src-tauri/target, ~/devel/app/plugins/x/ffi/target
 _PRUNE = {"node_modules"}
 _TAG_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55"
@@ -131,8 +132,11 @@ def _cargo_targets(home, _lanes=0, any_name=False):
         keep = []
         for name in dirnames:
             full = os.path.join(dirpath, name)
-            if name == ".claude" and depth < MAX_DEPTH:   # #1470: lane worktrees
+            if name == ".claude" and depth < MAX_DEPTH and not os.path.islink(full):   # #1470: lane worktrees
                 found.extend(_lane_targets(full, _lanes, any_name))
+                own = os.path.join(dirpath, WORK_PRODUCTS)
+                if any_name and not os.path.islink(own):        # the cap pass, which only measures there
+                    found.extend(t for t in _cargo_targets(own, _lanes, any_name) if _only_cargo(t))
             if (name.startswith(".") or name in _PRUNE or os.path.islink(full)
                     or (depth == 0 and name == "uploads")):     # owner data (#1380)
                 continue
@@ -178,7 +182,7 @@ def _scratch_roots(roots):
 
 
 _CARGO_FILES = {".rustc_info.json", "CACHEDIR.TAG", ".future-incompat-report.json", ".cargo-lock"}
-_CARGO_DIRS = {"doc", "package", "tmp", "cargo-timings", "nextest", "criterion"}
+_CARGO_DIRS = {"doc", "package", "tmp", "cargo-timings", "nextest", "criterion", "wasm-bindgen", "wasm-opt"}     # the last two: Trunk
 
 
 def _only_cargo(target):
