@@ -95,6 +95,7 @@ class Copies(_Full):
             self.assertEqual((len(self.left(a)), len(self.left(b))), (3, 3), key)
 
     def test_a_day_of_version_bumps_is_kept_till_it_settles(self):
+        self.full.return_value = False
         fps = [copy(self.p, 0, 9 * DAY)] + [copy(self.p, i, (11 - i) * HOUR) for i in range(1, 10)]
         self.run_target(BIG)
         self.assertEqual(len(self.left(fps)), 10)
@@ -439,7 +440,7 @@ class RealCargo(unittest.TestCase):
         self.cap_pass()
         self.assertEqual(self.compiled(), [])
 
-    def test_crates_tested_one_by_one_are_never_built_twice(self):
+    def one_by_one(self):
         """Six crates ask ``base`` for a different feature each, so ``mid`` has six live copies."""
         names = ["c%d" % i for i in range(6)]
         feats = "".join("f%d = []\n" % i for i in range(6))
@@ -455,6 +456,19 @@ class RealCargo(unittest.TestCase):
             '[workspace]\nmembers = ["base", "mid", %s]\nresolver = "2"\n' % ", ".join('"%s"' % n for n in names))
         cmds = [("test", "--no-run", "-p", n) for n in names]
         self.assertTrue(self.compiled(cmds))
+        return cmds
+
+    def test_on_a_full_disk_crates_tested_one_by_one_settle_after_two_passes(self):
+        """What came back is kept, so no loop of deleting and building."""
+        cmds, again = self.one_by_one(), []
+        for _pass in range(5):
+            self.later(3)
+            self.cap_pass(full=True)
+            again.append(len(self.compiled(cmds)))
+        self.assertEqual((again[2:], sum(again) <= 9), ([0, 0, 0], True), again)
+
+    def test_crates_tested_one_by_one_are_never_built_twice(self):
+        cmds = self.one_by_one()
         for _day in range(5):
             self.later(24)
             self.assertEqual(self.compiled(cmds), [])
