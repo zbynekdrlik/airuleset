@@ -88,6 +88,18 @@ class Copies(_Full):
             row, _ = self.run_target(BIG)
             self.assertEqual((self.left(fps), row["state"]), ([6, 7, 8, 9], "reduced"))
 
+    def test_a_build_among_the_work_products_is_measured_and_never_cleaned(self):
+        """wall-songs, 23.12.2026: 39 GB of Cargo output there, and nobody told the session."""
+        there = Path(self.home) / ".claude" / "work-products" / "event" / "wt" / "target-next"
+        shutil.copytree(self.t, there)
+        theirs = [copy(there / "debug", i, (10 - i) * DAY) for i in range(10)]
+        ours = [copy(self.p, i, (10 - i) * DAY) for i in range(10)]
+        rows, lines = tc.enforce(self.home, NOW, cap=BIG)
+        self.assertEqual({r["path"]: r["state"] for r in rows}, {str(self.t): "reduced", str(there): "ok"})
+        self.assertEqual((self.left(ours), self.left(theirs)), ([6, 7, 8, 9], list(range(10))))
+        self.assertFalse([ln for ln in lines if "work-products" in ln[1]])
+        self.assertGreater(tc.load_state(self.home)["targets"][str(there)]["bytes"], 10000)     # the note reads it
+
     def test_after_a_long_rest_one_command_takes_nothing(self):
         fps = [copy(self.p, i, 100 * DAY - i) for i in range(4)]
         self.run_target(BIG)
