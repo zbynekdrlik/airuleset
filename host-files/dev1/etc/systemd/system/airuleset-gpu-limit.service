@@ -6,13 +6,14 @@ Wants=nvidia-persistenced.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-# The port of the card at PCIe gen 2: target speed, then a new training of the link.
-ExecStart=-/usr/bin/setpci -s 00:03.1 CAP_EXP+30.w=2:f
-ExecStart=-/usr/bin/setpci -s 00:03.1 CAP_EXP+10.w=20:20
-# Peaks went to 182 W under the limit of 160 W, so the clock has an upper bound too.
-ExecStart=/usr/bin/nvidia-smi -pl 160
-ExecStart=-/usr/bin/nvidia-smi -pl 125
-ExecStart=-/usr/bin/nvidia-smi -lgc 300,1400
+# Persistence first: without it the driver forgets the limits whenever nobody uses the card, and with
+# nvidia_drm modeset=0 nobody does most of the time (seen after the start of 23.12.2026, 10:02).
+ExecStart=/usr/bin/nvidia-smi -pm 1
+ExecStart=/usr/bin/nvidia-smi -pl 125
+ExecStart=/usr/bin/nvidia-smi -lgc 300,1400
+# The port of the card at PCIe gen 2 through the kernel's own control; setpci is refused under Secure Boot.
+# One write only: the driver idles at gen 1, so the kernel answers "try again", and tee would do so for ever.
+ExecStart=-/usr/bin/timeout 20 /bin/sh -c 'for d in /sys/class/thermal/cooling_device*; do [ "$(cat $d/type)" != PCIe_Port_Link_Speed_0000:00:03.1 ] || echo 2 > $d/cur_state; done'
 
 [Install]
 WantedBy=multi-user.target

@@ -6542,7 +6542,6 @@ from cli_resource_guards import (  # noqa: E402, F401
     guard_files as guard_files,
     render_guard_dropin as render_guard_dropin,
     render_root_exempt_dropin as render_root_exempt_dropin,
-    render_service_oom_dropin as render_service_oom_dropin,
     render_sysctl_vm as render_sysctl_vm,
 )
 

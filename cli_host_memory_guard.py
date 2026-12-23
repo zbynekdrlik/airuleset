@@ -19,9 +19,12 @@ This leaf closes that category, not one account:
 * ``user-0.slice`` is exempt: a root recovery session must never be capped.
 * ``user.slice`` as a whole stays below RAM, so sshd and tailscaled keep memory
   even when several accounts run high at once.
-* ``ssh.service`` and ``tailscaled.service`` get ``OOMScoreAdjust=-1000`` and
-  ``MemoryMin``: their pages are never reclaimed, so ssh answers while users
-  thrash (owner 15.12.: "ssh má bežať v pamäti").
+* ``ssh.service`` and ``tailscaled.service`` get ``MemoryMin``: their pages are
+  never reclaimed, so ssh answers while users thrash (owner 15.12.: "ssh má bežať
+  v pamäti"). tailscaled also gets ``OOMScoreAdjust=-1000``; ssh must NOT (#1533):
+  sshd puts its own listener at -1000 and gives every login the value it was
+  started with, so with a value on the unit nothing in an account could be ended
+  at its limit, and Claude itself crashed.
 
 * ``/.cargo/config.toml`` limits ONE Cargo build to the host's ``cargo_jobs``
   (#1523). Cargo reads the config of every parent folder, so this one covers
@@ -72,10 +75,14 @@ def render_user_slice():
             "[Slice]\nMemoryHigh=infinity\nMemoryMax=%d%%\n" % ALL_USERS_MAX_PCT)
 
 
-def render_protect():
+def render_protect(service, adjust=-1000):
+    if service == "ssh":
+        return ("# Managed by airuleset (#1224). Its pages are never reclaimed. No OOM value here:\n"
+                "# sshd protects its listener itself and hands this one to every login (#1533).\n"
+                "[Service]\nMemoryMin=%s\n" % PROTECT_MEMORY_MIN)
     return ("# Managed by airuleset (#1224). Stays reachable while accounts thrash:\n"
             "# never chosen by the OOM killer, its pages never reclaimed.\n"
-            "[Service]\nOOMScoreAdjust=-1000\nMemoryMin=%s\n" % PROTECT_MEMORY_MIN)
+            "[Service]\nOOMScoreAdjust=%d\nMemoryMin=%s\n" % (adjust, PROTECT_MEMORY_MIN))
 
 
 def render_cargo_config(jobs):
@@ -89,18 +96,49 @@ def guard_files(cargo_jobs=None, memory_guard=True):
     files = [(USER_TEMPLATE_PATH, render_user_template(memory_guard), "0644"),
              (ROOT_EXEMPT_PATH, render_root_exempt(), "0644"),
              (USER_SLICE_PATH, render_user_slice(), "0644")]
-    files += [(protect_path(s), render_protect(), "0644") for s in PROTECTED_SERVICES]
+    files += [(protect_path(s), render_protect(s), "0644") for s in PROTECTED_SERVICES]
     if cargo_jobs:
         files.append((CARGO_CONFIG_PATH, render_cargo_config(cargo_jobs), "0644"))
     return files
 
 
+def build_ssh_step():
+    """Shell after ``daemon-reload`` and ``fail=0`` (#1533): makes every process below 0 under
+    ``user.slice`` killable again. When one of them is a child of the ssh listener, a login got the
+    value from it, so the listener is restarted once (open sessions stay, ``KillMode=process``);
+    not while the unit itself has a value, a restart would change nothing. Then the listener has its
+    own -1000, the unit 0 and no login less than 0, else ``fail=1``. ``MG_PAUSE``: seconds, for tests."""
+    return r'''# logins must stay killable (#1533)
+mg_below() {    # one grep over all of them: a busy box has thousands
+    find "${MG_CGROOT:-/sys/fs/cgroup}/user.slice" -name cgroup.procs -exec cat {} + 2>/dev/null |
+        sed "s|.*|${MG_PROC:-/proc}/&/oom_score_adj|" | xargs -r grep -ls '^-' | sed 's|/oom_score_adj$||; s|.*/||' || true
+}
+mg_show() { systemctl show -p "$1" --value ssh.service || true; }
+mg_l=$(mg_show MainPID); mg_gave=""
+for mg_p in $(mg_below); do
+    if grep -qsE "^PPid:[[:space:]]+${mg_l:-0}\$" "${MG_PROC:-/proc}/$mg_p/status"; then mg_gave=1; fi
+done
+if [ -n "$mg_gave" ] && [ "$(mg_show OOMScoreAdjust)" = 0 ]; then
+    if sshd -t && systemctl restart ssh.service; then
+        echo "  memory-guard: sshd restarted, its logins had inherited an OOM protection (#1533)"
+    else echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: ssh.service not restarted, sshd -t or the restart failed" >&2; fail=1; fi
+fi
+if [ -n "$(mg_below)" ]; then for mg_i in 1 2 3; do    # again after a pause: a login may have been on its way
+    for mg_p in $(mg_below); do { echo 0 > "${MG_PROC:-/proc}/$mg_p/oom_score_adj"; } 2>/dev/null || true; done
+    sleep "${MG_PAUSE:-1}"
+done; fi
+if [ "$(cat "${MG_PROC:-/proc}/$(mg_show MainPID)/oom_score_adj" 2>/dev/null || true)" != -1000 ]; then
+    echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: the ssh listener is not OOM-protected" >&2; fail=1; fi
+if [ "$(mg_show OOMScoreAdjust)" != 0 ] || [ -n "$(mg_below)" ]; then
+    echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: ssh gives its logins an OOM protection (#1533)" >&2; fail=1; fi'''
+
+
 def build_readback(memory_guard=True):
     """Shell read-back run after ``daemon-reload``: every live account cgroup
     (the kernel's ``memory.max``, not the unit config) is capped below
-    ``ALL_USERS_MAX_PCT`` of RAM, at least one is checked, and ssh (always) and
-    tailscaled (when installed) are OOM-protected, else ``fail=1``.
-    ``MG_CGROOT`` overrides ``/sys/fs/cgroup`` for tests."""
+    ``ALL_USERS_MAX_PCT`` of RAM, at least one is checked, ssh passes
+    ``build_ssh_step`` and tailscaled (when installed) is OOM-protected, else ``fail=1``.
+    ``MG_CGROOT`` and ``MG_PROC`` override ``/sys/fs/cgroup`` and ``/proc`` for tests."""
     return "\n".join([
         "# memory guard read-back (#1224)",
         'mg_total=$(awk \'/^MemTotal:/ {print $2*1024}\' /proc/meminfo)',
@@ -115,11 +153,10 @@ def build_readback(memory_guard=True):
         'done',
         '[ "$mg_n" -gt 0 ] || { echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: no account cgroup '
         'checked" >&2; fail=1; }',
-        'for mg_u in %s; do' % " ".join(s + ".service" for s in PROTECTED_SERVICES),
-        '    [ "$mg_u" = ssh.service ] || systemctl cat "$mg_u" >/dev/null 2>&1 || continue',
-        '    [ "$(systemctl show -p OOMScoreAdjust --value "$mg_u")" = -1000 ] || '
-        '{ echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: $mg_u not OOM-protected" >&2; fail=1; }',
-        'done',
+        'if systemctl cat tailscaled.service >/dev/null 2>&1 && '
+        '[ "$(systemctl show -p OOMScoreAdjust --value tailscaled.service)" != -1000 ]; then',
+        '    echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: tailscaled.service not OOM-protected" >&2; fail=1; fi',
+        build_ssh_step(),
         'echo "  memory-guard: accounts MemoryMax %d%% (~$((mg_exp / 1073741824)) GB), '
         'user.slice %d%%, ssh+tailscaled protected"' % (_pct(memory_guard), ALL_USERS_MAX_PCT),
     ])
