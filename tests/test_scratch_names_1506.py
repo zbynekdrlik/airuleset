@@ -293,7 +293,8 @@ def test_the_data_of_an_ended_session_goes_a_live_one_keeps_it(box):
     from watchdog import disk_guard as dg
     box.session(LIVE, live=True), box.session(ENDED)
     for uuid in (LIVE, ENDED):
-        box.file(box.home / ".claude/tasks" / uuid / "1.json", 400)
+        d = box.file(box.home / ".claude/tasks" / uuid / "1.json", 400).parent
+        os.utime(d, (box.now - 400 * DAY,) * 2)
     rows = {Path(r["path"]).name: r["reason"] for r in dg.discover_stale_claude_metadata(
         home=str(box.home), now=box.now, proc_dir=str(box.proc))}
     assert rows[ENDED] is None and "live session" in rows[LIVE]
