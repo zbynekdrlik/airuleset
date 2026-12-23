@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cli_disk_guard_root as g  # noqa: E402
 import cli_fleet  # noqa: E402
 import cli_host_memory_guard as mg  # noqa: E402
+import cli_resource_guards as shared  # noqa: E402
 
 
 class TemplateCapsEveryAccount(unittest.TestCase):
@@ -46,7 +47,6 @@ class TemplateCapsEveryAccount(unittest.TestCase):
     def test_ssh_hands_no_protection_to_the_logins(self):
         """#1533: sshd gives its start value to every login, so with a value on the unit nothing in an
         account could be ended at its limit, and Claude itself crashed (wall-songs, dasio)."""
-        import cli_resource_guards as shared
         installed = dict((p, c) for p, c, _m in mg.guard_files())
         for body in (installed[mg.protect_path("ssh")], dict(shared.guard_files())[shared.SSH_OOM_PATH]):
             self.assertNotIn("OOMScoreAdjust=", body)

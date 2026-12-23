@@ -127,7 +127,7 @@ from cli_resource_guards_quota import (  # noqa: E402, F401
 
 from cli_resource_guards_conflicts import render_stale_fairness_removal  # noqa: E402 (#1321)
 import cli_claudeai_connectors  # noqa: E402 (#1405)
-from cli_host_memory_guard import build_ssh_step, render_protect  # noqa: E402 (#1533)
+from cli_host_memory_guard import build_manager_step, build_ssh_step, render_protect, user_manager_files  # noqa: E402 (#1533)
 # #1387: read-only fleetbackup access to ~/uploads + ~/.claude/work-products
 from cli_resource_guards_fleetbackup import (  # noqa: E402
     FLEETBACKUP_CLEANUP_PATH, FLEETBACKUP_CONFINE_PATH, FLEETBACKUP_DEFERRED_EXIT,
@@ -234,6 +234,7 @@ def guard_files():
         (ROOT_EXEMPT_PATH, render_root_exempt_dropin()),
         (SSH_OOM_PATH, render_protect("ssh")),
         (TAILSCALED_OOM_PATH, render_protect("tailscaled", OOM_SCORE_ADJUST)),
+        *user_manager_files(),
         (SYSCTL_VM_PATH, render_sysctl_vm()),
         # #925-C: rsyslog quiet + journald cap
         (RSYSLOG_QUIET_PATH, render_rsyslog_quiet()),
@@ -527,7 +528,7 @@ def build_apply_script() -> str:
     # there); every applied slice must show a finite MemoryMax within a tolerance
     # band and MemoryHigh=infinity (#1447), TasksMax exactly the policy value, CPUWeight exactly 30,
     # and CPUQuotaPerSecUSec CPU_QUOTA_PCT // 100 seconds.
-    parts += ["fail=0", build_ssh_step()]   # #1533: no login inherits an OOM value from sshd
+    parts += [build_manager_step(), "fail=0", build_ssh_step()]   # #1533: the biggest program ends at a limit
     parts.append(
         'lo_max=$((exp_max * 3 / 4)); hi_max=$((exp_max * 3 / 2))\n'
         'for slice in $(systemctl list-units --plain --no-legend \'user-*.slice\' '
