@@ -379,16 +379,17 @@ class Incremental(_Full):
         with mock.patch.object(cs.shutil, "rmtree", side_effect=OSError(4, "killed")):
             self.run_target(BIG)
         self.assertEqual([len(list(d.glob("*.lock"))) for d in a], [0, 0, 0, 0, 1, 1, 1, 1])
+        self.run_target(BIG)                     # what the kill left is still the oldest, not the newest
+        self.assertEqual(self.left(a), [4, 5, 6, 7])
 
-    def test_the_rung_for_idle_targets_does_the_same(self):
-        d = self.folders("app", (80,))[0]
-        lock = d / "s-ho6vk0ecw7-1m39yxn.lock"
-        lock.write_text("")
-        _age(self.p / "incremental", 80 * HOUR)
-        seen = []
-        got = sb.reclaim({"cls": sb.INCREMENTAL_CLS}, str(self.p / "incremental"), NOW, 5,
-                         lambda path: seen.append((path, lock.exists())))
-        self.assertEqual((got, seen), (5, [(str(self.p / "incremental"), False)]))
+    def test_the_rungs_for_idle_and_for_old_targets_do_the_same(self):
+        lock = self.folders("app", (80,))[0] / "s-ho6vk0ecw7-1m39yxn.lock"
+        for cls, path in ((sb.INCREMENTAL_CLS, self.p / "incremental"), (sb.CLS, self.t)):
+            lock.write_text("")
+            _age(self.t, 40 * DAY)
+            seen = []
+            got = sb.reclaim({"cls": cls}, str(path), NOW, 5, lambda p: seen.append((p, lock.exists())))
+            self.assertEqual((got, seen), (5, [(str(path), False)]), cls)
 
     def test_a_removed_folder_is_remembered_for_a_week(self):
         """vswitcher makes a thousand a day, and every poll reads the memory (review)."""
