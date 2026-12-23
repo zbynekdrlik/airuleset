@@ -1,5 +1,6 @@
 """#1187 (was #1211 and #1212): nlvpn and resolume leave the shared `newlevel` account,
-live since 23.12.2026. Nothing ran in either checkout, so no pending step."""
+live since 23.12.2026. Nothing ran in either checkout, so no pending step. resolume came
+from dev2, which is not the owner's machine: no account is added there."""
 import json
 import unittest
 from pathlib import Path
@@ -14,7 +15,7 @@ import cli_webterm_profiles as profiles
 ROOT = Path(__file__).resolve().parent.parent
 ACCOUNTS = {
     "nlvpn": ("dev1", "100.104.8.125", "devel/nlvpn", 8883),
-    "resolume": ("dev2", "100.82.64.27", "devel/newlevelmedia/resolume", 8884),
+    "resolume": ("dev1", "100.104.8.125", "devel/resolume", 8884),
 }
 
 
@@ -66,11 +67,15 @@ class TestTheTwoAccounts(unittest.TestCase):
             self.assertEqual(bootstrap.account_spec(acct)["webterm_sessions"]["zbynek"],
                              {"preferred": acct, "start_dir_chain": [folder]})
 
-    def test_nlvpn_can_ask_airuleset(self):
-        """dev2 has no peer channel, so resolume has no link, like varos."""
+    def test_both_can_ask_airuleset(self):
         links = _json("peer-links.json")
-        self.assertIn(["airuleset", "nlvpn"], [sorted(p) for p in links["hosts"]["dev1"]["links"]])
+        for acct in ACCOUNTS:
+            self.assertIn(["airuleset", acct], [sorted(p) for p in links["hosts"]["dev1"]["links"]])
         self.assertEqual(cpc.validate_links(links, _json("projects-registry.json")), [])
+
+    def test_dev2_gets_no_further_account(self):
+        """Owner, 23.12.2026: dev2 is not our machine, its projects move to dev1."""
+        self.assertEqual([a for a, s in bootstrap.SERVICE_ACCOUNTS.items() if s["host"] == "dev2"], ["varos"])
 
     def test_the_table_stays_clean(self):
         self.assertEqual(bootstrap.validate_all(), {})
