@@ -10,11 +10,12 @@ _SHELL_COMMANDS = frozenset(("bash", "zsh", "sh", "fish", "dash", "ash", "ksh"))
 # Bare shell-prompt terminators. GLYPH terminators (`❯➜»`) end a bare prompt and
 # essentially never a line of program output. ASCII terminators (`$#%`) DO end
 # output ("... 45%", a `$price`), so they count only when the char before them
-# is NOT a digit, or the line is nothing but `user@host:folder$` (eft5000's folder
-# ends with one). `>` (bash PS2 / a `read`-style prompt) is deliberately excluded.
+# is NOT a digit. A line that begins with `user@host:` tells more: it is bare when
+# nothing follows the folder's `$` (eft5000's ends with a digit; `$ echo $` is typed).
+# `>` (bash PS2 / a `read`-style prompt) is deliberately excluded.
 _PROMPT_GLYPH_TERMINATORS = "❯➜»"
 _PROMPT_ASCII_TERMINATORS = "$#%"
-_WHOLE_PROMPT_RX = re.compile(r"(\([\w.-]+\) )?[\w.-]+@[\w.-]+:\S*[$#]")
+_USER_HOST_RX = re.compile(r"(?:\([\w.-]+\) )?[\w.-]+@[\w.-]+:([^$#%]*[$#])?")
 
 
 def pane_is_bare_idle(pane, run):
@@ -39,5 +40,6 @@ def pane_is_bare_idle(pane, run):
     if t in _PROMPT_GLYPH_TERMINATORS:
         return True
     if t in _PROMPT_ASCII_TERMINATORS:
-        return len(last) == 1 or not last[-2].isdigit() or bool(_WHOLE_PROMPT_RX.fullmatch(last))
+        prompt = _USER_HOST_RX.match(last)
+        return prompt.end() == len(last) if prompt else len(last) == 1 or not last[-2].isdigit()
     return False

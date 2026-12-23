@@ -74,6 +74,26 @@ def sessions(folder):
     return live, dead
 
 
+def _left(folder, after):
+    """The sessions somebody ended with `/exit` since ``after``, from Claude Code's own history: just before the
+    box went down, or after a crash and a start by hand, all between two sweeps."""
+    out = set()
+    try:
+        with open(folder / "history.jsonl", "rb") as f:
+            f.seek(max(0, os.fstat(f.fileno()).st_size - 65536))
+            lines = f.read().splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            d = json.loads(line)
+            if d["display"].strip() in ("/exit", "/quit") and d["timestamp"] / 1000 > after:
+                out.add(d["sessionId"])
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue                    # the first line is cut, and other records have other fields
+    return out
+
+
 def waiting(state):
     """The sessions this job starts: no owner-stop latch for them, nobody left them."""
     return set((state.get(KEY) or {}).get("todo") or {})
@@ -100,7 +120,8 @@ def _observe(state, projects_dir, now, run, save, dry_run):
         gone = {s: r for s, r in before.items() if s not in live and r["process"] not in processes}
     if gone and not restarted and closing(run):
         return []
-    lost = {s: r for s, r in gone.items() if restarted or r.get("process") in dead}
+    left = _left(Path(projects_dir).parent, mem.get("at", now)) if gone else ()
+    lost = {s: r for s, r in gone.items() if s not in left and (restarted or r.get("process") in dead)}
     folders = collections.Counter(r["cwd"] for r in [*lost.values(), *({} if restarted else live).values()])
     for sid, rec in gone.items():
         cwd = rec["cwd"]
@@ -120,7 +141,7 @@ def _observe(state, projects_dir, now, run, save, dry_run):
         lines.append("start-again %s: ended by a %s, starts again" % (cwd, why))
     if not dry_run:
         crashes = {c: ts for c, ts in crashes.items() if now - ts[-1] < CRASHES_S}
-        state[KEY] = {"boot": boot, "live": live, "todo": todo, "crashes": crashes}
+        state[KEY] = {"boot": boot, "at": now, "live": live, "todo": todo, "crashes": crashes}
         if not (live or todo or crashes):
             del state[KEY]              # no session here, nothing to remember
         if gone:
@@ -182,8 +203,12 @@ def _start(rec, run, sleep_fn, save, lines):
     if not os.path.isdir(rec["cwd"]):
         return False                    # tmux would open the home instead; perhaps it is mounted later
     panes = _panes(run)
-    mine = sorted({p for p, name, cmd, cwd in panes if (name == rec["session"] or p == rec["pane"])
-                   and cwd == rec["cwd"] and cmd.lstrip("-") in _SHELL_COMMANDS}, key=lambda p: p != rec["pane"])
+    there = {p: cmd.lstrip("-") for p, name, cmd, cwd in panes
+             if (name == rec["session"] or p == rec["pane"]) and cwd == rec["cwd"]}
+    if there.get(rec["pane"]) in ("claude", "node", "bun"):
+        return False                    # just started there, its record comes with the next sweep
+    shells = sorted(p for p, cmd in there.items() if cmd in _SHELL_COMMANDS)
+    mine = [rec["pane"]] if rec["pane"] in shells else shells       # who types in its own is waited for
     pane = next((p for p in mine if pane_is_bare_idle(p, run) and not watchdog.pane_in_mode(p, run)), None)
     if pane is None and mine:
         return False                    # somebody types or scrolls there, perhaps this very command
@@ -209,22 +234,24 @@ def _start(rec, run, sleep_fn, save, lines):
         rec["typed"] = False
         lines.append("start-again ⚠ %s: the state cannot be saved, so nothing is typed" % rec["cwd"])
         return False
-    if watchdog._type_literal(pane, run, "claude", sleep_fn, kind="continue", nudge="resume", logs=lines):
-        sleep_fn(0.5)
-        watchdog.keys(pane, "Enter", kind="continue", nudge="resume", run=run, logs=lines)
-        lines.append("start-again %s: typed `claude` in %s" % (rec["cwd"], pane))
+    watchdog._type_literal(pane, run, "claude", sleep_fn, kind="continue", nudge="resume", user_authored=True)
+    sleep_fn(0.5)
+    watchdog.keys(pane, "Enter", kind="continue", nudge="resume", user_authored=True, run=run)
+    lines.append("start-again %s: typed `claude` in %s" % (rec["cwd"], pane))
     return True
 
 
 def _summary_question(pane, run):
-    """Claude asks before a long session: answer with the full session. True while the question stands."""
+    """Claude asks before a long session: answer with the full session. True while the question stands.
+    ``user_authored`` here and in ``_start``: the owner wants every session open that ran, also one he had
+    stopped; the latch keeps all other keystrokes out of it."""
     import watchdog
     screen = run(["tmux", "capture-pane", "-p", "-t", pane]) or ""
     marked = [line for line in screen.splitlines() if "❯" in line]      # the last one is the input box, or the choice
     m = _FULL_RX.search(screen[screen.rindex("Resume from summary"):]) if marked and _CHOSEN_RX.search(
         marked[-1]) and "Resume from summary" in screen else None
     if m:
-        watchdog.keys(pane, m.group(1), kind="continue", nudge="resume", run=run)
+        watchdog.keys(pane, m.group(1), kind="continue", nudge="resume", user_authored=True, run=run)
     return bool(m)
 
 
@@ -253,8 +280,9 @@ def _go_on(sid, new, rec, state, projects_dir, now, run, sleep_fn, save, lines):
     text = "%s and this session was started again. Go on with your work. What ran in the background is gone: check it first." % (
         "The computer was restarted" if rec["why"] == "restart" else
         "Claude Code ended unexpectedly at %s" % time.strftime("%H:%M", time.localtime(rec["since"])))
-    if watchdog.send_verified(new["pane"], text, run=run, tpath=str(tpath), sleep_fn=sleep_fn, logs=lines,
-                              nudge="resume", state=state, now=now):
+    out = {}
+    if watchdog.send_verified(new["pane"], text, run=run, tpath=str(tpath), sleep_fn=sleep_fn, logs=lines, out=out,
+                              nudge="resume", state=state, now=now) or out.get("delivered_unconfirmed"):
         return "started and told to go on"
     rec["told"] = False
     return None

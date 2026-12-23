@@ -204,6 +204,8 @@ def ensure(path, cache, host=None, run=None, dry_run=False, now=None,
     slug = origin_slug(path, host=host, run=run)
     if not slug:
         return "not-github", "no GitHub origin"
+    if identity and slug.split("/")[0].lower() != OWNER_GH_LOGIN:
+        return "not-ours", "%s is somebody else's" % slug        # e.g. ~/.cargo/advisory-dbs
     name, email = identity or noreply_identity(cache, run=run, now=now)
     if (_local(path, "user.email", host, run) == email
             and _local(path, "user.name", host, run) == name):
