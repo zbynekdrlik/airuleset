@@ -8,7 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
-import discuss_close_guard as g
+from gates import ceosession
 from _hook_state_cleanup import hermetic_hook_env
 
 HOOK = Path(__file__).resolve().parents[1] / "hooks" / "block-fork-no-merge-issue-close.sh"
@@ -32,7 +32,7 @@ HERE = "zbynekdrlik/odoo-erp/issues/7520"
 
 class TheRule(unittest.TestCase):
     def why(self, body=CONFIRMED, login=BOT, on=HERE, **kw):
-        return g.ceo_session_fault(ticket(**kw), {"user": {"login": login}, "body": body,
+        return ceosession.fault(ticket(**kw), {"user": {"login": login}, "body": body,
                                                   "issue_url": "https://api.github.com/repos/" + on}, HERE)
 
     def test_the_recorded_confirmation_with_gks_own_read_counts(self):

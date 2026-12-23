@@ -21,8 +21,8 @@ _d_owner_check() {
             # #1537: a stream's record of the CEO's confirmation counts beside gk's own PROD read
             _rc=0; _ceo=$(timeout 10 gh api "repos/$_repo/issues/comments/$_id" 2>&1) || _rc=$?
             if [ "$_rc" != 0 ]; then _ceo="could not be read (rc $_rc: ${_ceo:0:120})"
-            else _ceo=$(printf '%s%s' "$_D_JSON" "$_ceo" | python3 "$_DREPO/discuss_close_guard.py" \
-                    --ceo "$_D_REPOFULL/issues/$_D_NUM" 2>/dev/null) || _ceo="could not be judged"; fi
+            else _ceo=$(printf '%s%s' "$_D_JSON" "$_ceo" | PYTHONPATH="$_DREPO" python3 -P -m gates.ceosession \
+                    "$_D_REPOFULL/issues/$_D_NUM" 2>/dev/null) || _ceo="could not be judged"; fi
             [ -n "$_ceo" ] || return 0
             _why+=" issuecomment-$_id is authored by ${_got:-?}, not $_login, and as a CEO confirmation it $_ceo;"
         fi
