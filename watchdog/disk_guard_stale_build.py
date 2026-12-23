@@ -182,7 +182,7 @@ def _scratch_roots(roots):
 
 
 _CARGO_FILES = {".rustc_info.json", "CACHEDIR.TAG", ".future-incompat-report.json", ".cargo-lock"}
-_CARGO_DIRS = {"doc", "package", "tmp", "cargo-timings", "nextest", "criterion"}
+_CARGO_DIRS = {"doc", "package", "tmp", "cargo-timings", "nextest", "criterion", "wasm-bindgen", "wasm-opt"}     # the last two: Trunk
 
 
 def _only_cargo(target):
