@@ -185,7 +185,7 @@ def _discover_scratch_root(root, uid, now, min_age_days, proc_dir, home,
     except OSError as e:
         return [{"path": None, "reason": "could not list %s: %s" % (root, e)}]
 
-    out = []
+    out, known = [], cli_scratch_names.Sessions(home)
     for name in names:
         p = root / name
         # A loose file / symlink at the scratch root -> whole-entry handling. A cwd-key
@@ -201,7 +201,7 @@ def _discover_scratch_root(root, uid, now, min_age_days, proc_dir, home,
             out.append({"path": str(p), "reason": "could not list (%s) -- kept" % e} if short
                        else _classify_scratch_entry(p, now, min_age_days, proc_dir))
             continue
-        sessions = {cp.name: (key, uuid) for cp, key, uuid in cli_scratch_names.sessions_in(p, children, home)}
+        sessions = {cp.name: (key, uuid) for cp, key, uuid in known.within(p, children)}
         if not sessions and not short:
             # no session subdirs -> today's exact whole-cwd-key handling
             out.append(_classify_scratch_entry(p, now, min_age_days, proc_dir))
@@ -211,7 +211,7 @@ def _discover_scratch_root(root, uid, now, min_age_days, proc_dir, home,
                 out.append(_classify_scratch_session(
                     p / c, cwd_key=sessions[c][0], uuid=sessions[c][1], now=now,
                     min_age_days=min_age_days, proc_dir=proc_dir, home=home,
-                    child_min_age_days=child_min_age_days))
+                    child_min_age_days=child_min_age_days, known=known))
             else:
                 # another entry directly under a cwd-key -> whole-entry
                 out.append(_classify_scratch_entry(p / c, now, min_age_days, proc_dir))
@@ -247,7 +247,7 @@ def _proc_readable(proc_dir) -> bool:
         return False
 
 
-def _session_registry_signal(cwd_key, uuid, home, now, proc_dir) -> str:
+def _session_registry_signal(uuid, home, now, proc_dir, known) -> str:
     """Tri-state liveness of session `<uuid>` from the AUTHORITATIVE sessions
     registry (`~/.claude/sessions/*.json` -> {"pid","sessionId"}) plus the
     transcript-mtime backstop (#863). A registry record whose `sessionId`
@@ -258,7 +258,8 @@ def _session_registry_signal(cwd_key, uuid, home, now, proc_dir) -> str:
     signal. Fail-safe: any registry read/parse error => `_SESS_UNDET` (KEEP) --
     a record we cannot read might be THIS uuid's. A missing registry/transcript
     is simply no evidence (`_SESS_DEAD`); a MISSING registry DIRECTORY is not an
-    error (the box may have none), so it is no-evidence, never undeterminable."""
+    error (the box may have none), so it is no-evidence, never undeterminable.
+    The mtime window stays at 10 min: the age floor covers the rest."""
     try:
         proc = Path(proc_dir) if proc_dir is not None else Path("/proc")
         sdir = _claude_sessions_dir(home)
@@ -289,32 +290,16 @@ def _session_registry_signal(cwd_key, uuid, home, now, proc_dir) -> str:
                 return _SESS_UNDET
             # a matching record with a DEAD pid -> keep scanning (a duplicate
             # live record could exist), then the transcript backstop decides.
-        tpath = _claude_projects_dir(home) / cwd_key / ("%s.jsonl" % uuid)
-        try:
-            if tpath.exists() and (now - os.lstat(tpath).st_mtime) < SCRATCH_SESSION_LIVE_MTIME_S:
-                return _SESS_LIVE
-        except OSError:
-            return _SESS_UNDET
+        if now - known.written(uuid) < SCRATCH_SESSION_LIVE_MTIME_S:
+            return _SESS_LIVE
         # A corrupt file that we skipped (no match found among readable
         # files) MIGHT have been this uuid's record -- fail-safe UNDET/KEEP.
-        return _SESS_UNDET if had_corrupt else _SESS_DEAD
+        return _SESS_UNDET if had_corrupt or known.problem else _SESS_DEAD
     except OSError:
         return _SESS_UNDET
 
 
-def _session_uuid_live(cwd_key, uuid, home, now, proc_dir) -> bool:
-    """True (KEEP) iff session `<uuid>` is live OR its liveness is
-    UNDETERMINABLE -- the fail-safe bool the classifier's subtree check ORs
-    against (#863). The authoritative registry rule lives in
-    `_session_registry_signal`; a determinable DEAD verdict is the only False.
-    (SCRATCH_SESSION_LIVE_MTIME_S stays at 10 min, NOT widened to the age floor:
-    the registry keeps a live session regardless of transcript mtime, so the
-    mtime window is only a backstop for a session with no registry record --
-    widening it would merely duplicate the age floor while reclaiming less.)"""
-    return _session_registry_signal(cwd_key, uuid, home, now, proc_dir) != _SESS_DEAD
-
-
-def _session_liveness(cp, cwd_key, uuid, home, now, proc_dir) -> str:
+def _session_liveness(cp, cwd_key, uuid, home, now, proc_dir, known) -> str:
     """Tri-state liveness of a `<cwd_key>/<uuid>` scratch SUBTREE (#863) -- the
     combined verdict `_classify_scratch_session` and the drain TOCTOU re-check
     both use. `_SESS_LIVE`: a determinable positive signal (a live process holds
@@ -322,13 +307,14 @@ def _session_liveness(cp, cwd_key, uuid, home, now, proc_dir) -> str:
     transcript). `_SESS_DEAD`: determinable, no live signal. `_SESS_UNDET`: the
     liveness signals could not be read (no /proc, a registry error) -- KEPT, but
     never counted as a real live session (review 5)."""
-    if not uuid:                   # a short name of no known session (#1506)
-        return _SESS_UNDET
     proc_ok = _proc_readable(proc_dir)
+    if not uuid:                   # a short name of no known session (#1506)
+        left = proc_ok and not known.problem and cli_scratch_names.is_leftover(cp, now)
+        return _SESS_DEAD if left and not _target_in_live_use(cp, proc_dir=proc_dir) else _SESS_UNDET
     if proc_ok and any(_target_in_live_use(d, proc_dir=proc_dir)
                        for d in cli_scratch_names.folders_of(cp, cwd_key, uuid)):
         return _SESS_LIVE
-    sig = _session_registry_signal(cwd_key, uuid, home, now, proc_dir)
+    sig = _session_registry_signal(uuid, home, now, proc_dir, known)
     if sig == _SESS_LIVE:
         return _SESS_LIVE
     if sig == _SESS_UNDET or not proc_ok:
@@ -345,9 +331,10 @@ def _scratch_stat(p):
 
 
 SCRATCHPAD_CHILD_MIN_AGE_DAYS = 2
-# #1195 item 7: at CRITICAL disk a live session's child is kept only 24 h after
-# its last use (dev1 1.10.: 8 GB in one live scratchpad, all used within 48 h).
-SCRATCHPAD_CHILD_CRITICAL_AGE_DAYS = 1
+# #1195 item 7: at CRITICAL disk a live session's child is kept only a day after its last
+# use (dev1 1.10.: 8 GB in one live scratchpad, all used within 48 h). relatime notes a read
+# only when the noted one is over 24 h old, so a tool used every few hours looks 28 h unused.
+SCRATCHPAD_CHILD_CRITICAL_AGE_DAYS = 1.2
 
 
 def discover_stale_scratchpad_children(session_path, now, min_age_days=None,
@@ -399,7 +386,7 @@ def discover_stale_scratchpad_children(session_path, now, min_age_days=None,
 
 
 def _classify_scratch_session(cp, cwd_key, uuid, now, min_age_days, proc_dir, home,
-                              child_min_age_days=None):
+                              child_min_age_days=None, known=None):
     """Per-session (#863) classification of a `<cwd-key>/<session-uuid>` subdir.
     LIVENESS FIRST (tri-state `_session_liveness`): a genuinely LIVE session (a
     live process fd on the subtree, the AUTHORITATIVE sessions registry mapping
@@ -427,7 +414,8 @@ def _classify_scratch_session(cp, cwd_key, uuid, now, min_age_days, proc_dir, ho
     entry["size"] = size_bytes
     # #1195 item 5: mtime only (not atime) -- this age decides only a DEAD session
     entry["age_days"] = (now - newest_mtime) / 86400.0
-    liveness = _session_liveness(cp, cwd_key, uuid, home, now, proc_dir)
+    known = known or cli_scratch_names.Sessions(home)
+    liveness = _session_liveness(cp, cwd_key, uuid, home, now, proc_dir, known)
     if liveness == _SESS_LIVE:
         entry["live"] = True
         entry["reason"] = ("live session %s -- kept unconditionally "
@@ -436,10 +424,19 @@ def _classify_scratch_session(cp, cwd_key, uuid, now, min_age_days, proc_dir, ho
             cp, now, min_age_days=child_min_age_days, proc_dir=proc_dir)
         return entry
     if liveness == _SESS_UNDET:
-        entry["reason"] = "liveness undeterminable -- kept"
+        entry["reason"] = "liveness undeterminable%s -- kept" % (known.problem and " (%s)" % known.problem)
         entry["stale_children"] = discover_stale_scratchpad_children(
             cp, now, min_age_days=child_min_age_days, proc_dir=proc_dir)
         return entry
+    if uuid and entry["age_days"] >= min_age_days:
+        # #1506: old here, but its transcript or its other folder may be newer
+        try:
+            last = max([known.written(uuid)] + [_scratch_stat(d)[1] for d in
+                                                cli_scratch_names.folders_of(cp, cwd_key, uuid)])
+        except OSError as e:
+            entry["reason"] = "could not stat: %s" % e
+            return entry
+        entry["age_days"] = (now - last) / 86400.0
     if entry["age_days"] < min_age_days:
         entry["reason"] = "too recent (%.1fd < %sd)" % (entry["age_days"], min_age_days)
         return entry
@@ -447,7 +444,7 @@ def _classify_scratch_session(cp, cwd_key, uuid, now, min_age_days, proc_dir, ho
 
 
 def scratch_session_live_recheck(path, home=None, now=None, proc_dir=None,
-                                 child_min_age_days=None) -> bool:
+                                 child_min_age_days=None, known=None) -> bool:
     """TOCTOU pre-delete liveness re-check for the disk-guard scratch drain
     executor (#863 review 4). Returns True (REFUSE the delete) iff `path` is a
     `<cwd_key>/<session-uuid>` per-session scratch dir that is now LIVE or
@@ -464,12 +461,13 @@ def scratch_session_live_recheck(path, home=None, now=None, proc_dir=None,
     now = _time.time() if now is None else now
     try:
         p = Path(path)
-        if p.parent.name == "scratchpad" and cli_scratch_names.session_of(p.parent.parent, home):
+        if p.parent.name == "scratchpad" and cli_scratch_names.is_session_dir(p.parent.parent):
             floor = (child_min_age_days if child_min_age_days is not None
                      else SCRATCHPAD_CHILD_MIN_AGE_DAYS)
             return child_in_use(p, now, floor * 86400,
                                 lambda c: _target_in_live_use(c, proc_dir=proc_dir))
-        session = cli_scratch_names.session_of(p, home)
+        known = known or cli_scratch_names.Sessions(home)
+        session = known.of(p)
         if session is None:
             return False
     except Exception:
@@ -477,7 +475,7 @@ def scratch_session_live_recheck(path, home=None, now=None, proc_dir=None,
         # refuse the delete (fail-safe KEEP), not allow it.
         return True
     try:
-        return _session_liveness(p, *session, home, now, proc_dir) != _SESS_DEAD
+        return _session_liveness(p, *session, home, now, proc_dir, known) != _SESS_DEAD
     except Exception:
         return True
 

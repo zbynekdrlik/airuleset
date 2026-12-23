@@ -99,7 +99,7 @@ def discover_session_scratch(tmp_dir=None, uid=None, now=None,
     home = home or os.path.expanduser("~")
     import cli_scratch_names
     import cli_volume_session
-    out = []
+    out, known = [], cli_scratch_names.Sessions(home)
     for scratch_root in map(str, cli_volume_session.own_scratch_roots(tmp_dir, uid, roots)):
         try:
             cwd_keys = os.listdir(scratch_root)
@@ -110,7 +110,7 @@ def discover_session_scratch(tmp_dir=None, uid=None, now=None,
             if not os.path.isdir(cwd_key_path) or os.path.islink(cwd_key_path):
                 continue
             try:
-                sessions = cli_scratch_names.sessions_in(cwd_key_path, os.listdir(cwd_key_path), home)
+                sessions = known.within(cwd_key_path, os.listdir(cwd_key_path))
             except OSError:
                 continue
             for path, key, session_id in sessions:
@@ -118,14 +118,14 @@ def discover_session_scratch(tmp_dir=None, uid=None, now=None,
                 if not os.path.isdir(session_path) or os.path.islink(session_path):
                     continue
                 row = _classify_session_scratch(
-                    session_path, key, session_id, home, now,
-                    proc_dir, transcript_age_hours, dir_stats_fn)
+                    session_path, session_id, home, now,
+                    proc_dir, transcript_age_hours, dir_stats_fn, known)
                 out.append(row)
     return out
 
 
-def _classify_session_scratch(session_path, cwd_key, session_id, home, now,
-                              proc_dir, transcript_age_hours, dir_stats_fn):
+def _classify_session_scratch(session_path, session_id, home, now,
+                              proc_dir, transcript_age_hours, dir_stats_fn, known):
     """Classify one session scratch dir as reclaimable or skip.
 
     Reuses ``cli_scratch_sweep.scratch_session_live_recheck`` — the reviewed
@@ -143,7 +143,7 @@ def _classify_session_scratch(session_path, cwd_key, session_id, home, now,
     try:
         from cli_scratch_sweep import scratch_session_live_recheck
         if scratch_session_live_recheck(session_path, home=home, now=now,
-                                        proc_dir=proc_dir):
+                                        proc_dir=proc_dir, known=known):
             return {**base, "kind": "skip",
                     "reason": "session live or undeterminable — kept"}
     except Exception as e:
@@ -153,13 +153,9 @@ def _classify_session_scratch(session_path, cwd_key, session_id, home, now,
     # The session is provably dead.  Additionally require the transcript
     # (or the dir itself when no transcript exists) to be older than the
     # configured age threshold — an extra belt beyond the liveness check.
-    transcript = os.path.join(
-        home, ".claude", "projects", cwd_key, "%s.jsonl" % session_id)
     try:
-        if os.path.isfile(transcript):
-            age_hours = (now - os.stat(transcript).st_mtime) / 3600.0
-        else:
-            age_hours = (now - os.stat(session_path).st_mtime) / 3600.0
+        written = known.written(session_id) or os.stat(session_path).st_mtime
+        age_hours = (now - written) / 3600.0
     except OSError:
         return {**base, "kind": "skip",
                 "reason": "stat failed — kept (fail-safe)"}

@@ -54,9 +54,15 @@ def _is_cargo_target(path, any_name=False):
 
 
 def _has_cargo_tag(target):
-    """An unreadable or missing tag is simply no tag: the other proof decides."""
+    """An unreadable or missing tag is simply no tag: the other proof decides. Read without a
+    trace: a scratchpad child is aged by its last read (#1195)."""
+    def quiet(path, flags):
+        try:
+            return os.open(path, flags | getattr(os, "O_NOATIME", 0))
+        except PermissionError:            # not our file
+            return os.open(path, flags)
     try:
-        with open(os.path.join(target, "CACHEDIR.TAG"), encoding="utf-8", errors="replace") as f:
+        with open(os.path.join(target, "CACHEDIR.TAG"), encoding="utf-8", errors="replace", opener=quiet) as f:
             return f.readline().strip() == _TAG_SIGNATURE
     except OSError:
         return False
@@ -221,21 +227,14 @@ def _scratch_targets(roots):
     return found
 
 
-def _in_scratch(path, roots):
-    return any(path.startswith(os.path.join(r, "")) for r in roots)
+def _limit(path, now, roots):
+    scratch = any(path.startswith(os.path.join(r, "")) for r in roots)
+    return now - (SCRATCH_MIN_AGE_DAYS if scratch else MIN_AGE_DAYS) * 86400
 
 
-def _aged_size(path, now, roots):
-    """`_old_size` under the rule of the place: in a scratchpad a read counts as use, like
-    for every other child of it (#1195): a tool somebody built there and still runs."""
-    scratch = _in_scratch(path, roots)
-    return _old_size(path, now - (SCRATCH_MIN_AGE_DAYS if scratch else MIN_AGE_DAYS) * 86400, reads=scratch)
-
-
-def _old_size(path, limit, reads=False):
+def _old_size(path, limit):
     """Total bytes of ``path``, or None at the first file newer than ``limit``
-    or the first entry that cannot be read: an unseen file may be a fresh one.
-    ``reads``: a file read since then counts too, but the tag, which this rung reads."""
+    or the first entry that cannot be read: an unseen file may be a fresh one."""
     unreadable = []
     total = 0
     for dirpath, _dirnames, filenames in os.walk(path, onerror=unreadable.append):
@@ -244,7 +243,7 @@ def _old_size(path, limit, reads=False):
                 st = os.lstat(os.path.join(dirpath, name))
             except OSError:
                 return None
-            if st.st_mtime > limit or (reads and st.st_atime > limit and name != "CACHEDIR.TAG"):
+            if st.st_mtime > limit:
                 return None
             total += st.st_size
     return None if unreadable else total
@@ -253,7 +252,8 @@ def _old_size(path, limit, reads=False):
 def still_stale(path, now, roots=None):
     """The act-time re-check: a build may have run since the plan."""
     from cli_target_purge import _target_in_live_use
-    return _aged_size(path, now, _scratch_roots(roots)) is not None and not _target_in_live_use(path)
+    limit = _limit(path, now, _scratch_roots(roots))
+    return _old_size(path, limit) is not None and not _target_in_live_use(path)
 
 
 def discover_stale_build(home=None, now=None, live_fn=None, roots=None):
@@ -265,7 +265,7 @@ def discover_stale_build(home=None, now=None, live_fn=None, roots=None):
     roots = _scratch_roots(roots)
     rows = []
     for path in _cargo_targets(home) + _scratch_targets(roots):
-        size = _aged_size(path, now, roots)
+        size = _old_size(path, _limit(path, now, roots))
         if size is None:
             continue
         rows.append({"cls": CLS, "path": path, "bytes": size,
