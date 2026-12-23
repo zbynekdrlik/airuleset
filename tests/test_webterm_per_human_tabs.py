@@ -224,9 +224,9 @@ class TestArLocalTab938(unittest.TestCase):
         ar_entry = {"id": "ar", "local": True, "user": None,
                     "host": None, "identity": None, "preferred": "zbynek"}
         argv = w.build_connect_argv(ar_entry)
-        self.assertEqual(argv[:len(w._SYSTEMD_RUN_SCOPE)], w._SYSTEMD_RUN_SCOPE)
-        self.assertEqual(argv[len(w._SYSTEMD_RUN_SCOPE)], "sh")
-        self.assertEqual(argv[6], "-c")
+        n = len(w._SYSTEMD_RUN_SCOPE)
+        self.assertEqual(argv[:n], w._SYSTEMD_RUN_SCOPE)
+        self.assertEqual(argv[n:n + 2], ["sh", "-c"])
 
     def test_dev1_alias_unchanged_by_938_fix(self):
         # Regression lock: dev1 (local=True, user=None on dev1's inventory)
