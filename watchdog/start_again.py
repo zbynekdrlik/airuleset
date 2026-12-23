@@ -133,7 +133,7 @@ def job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
     mem, lines = state.get(KEY) or {}, []
     if dry_run:
         return ["start-again (dry run) %s" % r["cwd"] for r in (mem.get("todo") or {}).values()]
-    live, started = mem.get("live") or {}, False
+    live, started, sleep_fn = mem.get("live") or {}, False, sleep_fn or time.sleep      # the timer hands over none
     for sid, rec in list((mem.get("todo") or {}).items()):
         done, here = None, [r for r in live.values() if r["cwd"] == rec["cwd"]]
         if now - rec.get("turn", now) > GIVE_UP_S:
