@@ -67,7 +67,8 @@ jobs:
         run: |
           apt-get update -qq
           # rsync: its /usr/bin/rrsync is driven for real by the #1387 wrapper tests
-          apt-get install -y -qq jq acl rsync
+          # zstd: the #1534 tests pack and unpack a real download
+          apt-get install -y -qq jq acl rsync zstd
           jq --version
           # #1266 peer-channel root-script tests run setfacl/getfacl.
           setfacl --version
