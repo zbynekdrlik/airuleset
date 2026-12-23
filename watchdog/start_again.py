@@ -123,7 +123,8 @@ def _observe(state, projects_dir, now, run, save, dry_run):
         return []
     left = _left(Path(projects_dir).parent, mem.get("at", now)) if gone else ()
     lost = {s: r for s, r in gone.items() if s not in left and (restarted or r.get("process") in dead)}
-    folders = collections.Counter(r["cwd"] for r in [*lost.values(), *({} if restarted else live).values()])
+    ended = [r for s, r in gone.items() if s in lost or s in left]
+    folders = collections.Counter(r["cwd"] for r in [*ended, *({} if restarted else live).values()])
     for sid, rec in gone.items():
         cwd = rec["cwd"]
         if sid not in lost:             # the owner closed it, so nothing is owed there
@@ -206,7 +207,7 @@ def _start(rec, run, sleep_fn, save, lines):
     panes = _panes(run)
     there = {p: cmd.lstrip("-") for p, name, cmd, cwd in panes
              if (name == rec["session"] or p == rec["pane"]) and cwd == rec["cwd"]}
-    if there.get(rec["pane"]) in ("claude", "node", "bun"):
+    if there.get(rec["pane"]) in ("node", "bun") or "claude" in there.values():
         return False                    # just started there, its record comes with the next sweep
     shells = sorted(p for p, cmd in there.items() if cmd in _SHELL_COMMANDS)
     mine = [rec["pane"]] if rec["pane"] in shells else shells       # who types in its own is waited for
