@@ -61,7 +61,7 @@ import sys
 import time
 
 from watchdog import disk_guard_cargo_sweep as cs
-from watchdog.disk_guard_stale_build import (_cargo_targets, _hold_build_locks, _scratch_roots,
+from watchdog.disk_guard_stale_build import (WORK_PRODUCTS, _cargo_targets, _hold_build_locks, _scratch_roots,
                                              _scratch_targets, profile_children, read_small_json)
 
 CLS = "target-cap"
@@ -790,9 +790,12 @@ def enforce(home, now, dry_run=False, cap=None, act_s=CAP_BUDGET_S, deadline=Non
         if not dry_run:
             rec["measured"] = now
         try:
-            row = enforce_target(target, cap, now, rec, note, dry_run=dry_run, act_s=act_s,
-                                 deadline=deadline, quiet=quiet)
-        except FileNotFoundError:   # a build replaced part of the tree under the walk
+            if WORK_PRODUCTS in target:         # the owner's data: gates/buildnote.py names it, no machine cleans it
+                row = {"path": target, "bytes": target_size(target, deadline, rec), "cap": cap, "state": "ok"}
+            else:
+                row = enforce_target(target, cap, now, rec, note, dry_run=dry_run, act_s=act_s,
+                                     deadline=deadline, quiet=quiet)
+        except (FileNotFoundError, Cut):        # a build replaced part of the tree under the walk, or no time is left
             row = {"path": target, "bytes": 0, "cap": cap, "state": "reducing", "retry": True}
         except OSError as e:
             row = {"path": target, "bytes": 0, "cap": cap, "state": "refused",

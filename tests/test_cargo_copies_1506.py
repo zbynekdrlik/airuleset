@@ -99,6 +99,10 @@ class Copies(_Full):
         self.assertEqual((self.left(ours), self.left(theirs)), ([6, 7, 8, 9], list(range(10))))
         self.assertFalse([ln for ln in lines if "work-products" in ln[1]])
         self.assertGreater(tc.load_state(self.home)["targets"][str(there)]["bytes"], 10000)     # the note reads it
+        with mock.patch.object(tc, "target_size", side_effect=tc.Cut):      # no time left: tried again, no crash
+            rows, _ = tc.enforce(self.home, NOW + DAY, cap=BIG)
+        self.assertEqual([r["state"] for r in rows], ["reducing", "reducing"])
+        self.assertGreater(tc.load_state(self.home)["targets"][str(there)]["bytes"], 10000)
 
     def test_after_a_long_rest_one_command_takes_nothing(self):
         fps = [copy(self.p, i, 100 * DAY - i) for i in range(4)]
