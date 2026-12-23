@@ -1,8 +1,8 @@
 ### Migrating a legacy newlevel project to its own account (#1184)
 
-A legacy project lives in the shared `newlevel` account (weak shared password, NOPASSWD sudo, every fleet key in its home). The owner froze these projects on 2026-09-29: every project gets its own unix account, with sudo declared explicitly (no network reach rule, #1232). All legacy projects are tracked on airuleset #1187 (migrate on touch, #1184), and airuleset migrates them from that ticket with this recipe; a project session never files its own ticket for it. `airuleset.py accounts status` lists what is still legacy. The recipe:
+A legacy project lives in the shared `newlevel` account (weak shared password, NOPASSWD sudo, every fleet key in its home). The owner froze these projects on 2026-09-29: every project gets its own unix account, with sudo declared explicitly (no network reach rule, #1232). All legacy projects are tracked on airuleset #1187, and airuleset migrates them from that ticket with this recipe; a project session never files its own ticket for it. Ask the owner before each move, one project at a time, also when the project lies idle. The new account is on dev1: dev2 is not our machine, so nothing gets an account there and what lies on it is offered to the owner for a move to dev1. `airuleset.py accounts status` lists what is still legacy. The recipe:
 
-1. Declare the account in `cli_account_bootstrap.SERVICE_ACCOUNTS` in airuleset: host; sudo (default NO); secrets (default none); webterm humans; repo, project_dir and tmux_session.
+1. Declare the account in `cli_account_bootstrap.SERVICE_ACCOUNTS` in airuleset: host (dev1); sudo (default NO); secrets (default none); webterm humans; repo, project_dir and tmux_session.
 2. Root runs `airuleset.py account-bootstrap --render <acct>` on the host. It creates the user and applies the declared sudo and a su/polkit lockout (so the account can never become `newlevel` through su/pkexec). Then it clones the repo and starts the tmux session.
 3. Push `dev` first, then move the work to the new account:
    - add its `<acct>@<box>` `REMOTE_HOSTS` entry;

@@ -565,7 +565,7 @@ def zbynek_inventory():
         dev1_project_entry("dfb", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1496
         dev1_project_entry("vswitcher", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1508
         dev1_project_entry("nlvpn", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1187
-        project_account_entry("resolume", VAROS_HOST, "dev2", "devel/newlevelmedia/resolume", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1187
+        dev1_project_entry("resolume", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1187 (owner: from dev2 to dev1)
         dev1_project_entry("eft5000", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1488
         *(subdev_project_entry(a, WEBTERM_ZBYNEK_IDENTITY, "owner")   # #1348, #1432 owner 4.12.
           for a in ("pz-server", "sn-patrik", "sn-david")),
