@@ -16,6 +16,7 @@ Root works here inside folders that other people own, therefore:
 `cli_claude_share.py` installs it. Standard library only, plus `curl` and `zstd`.
 """
 import collections
+import datetime
 import fcntl
 import hashlib
 import json
@@ -83,10 +84,14 @@ class Box:
         return version
 
     def manifest(self, version):
+        """(size, SHA-256, time of the build or None)"""
         try:
             raw = _curl("%s/%s/manifest.json" % (self.base_url, version), "--max-time", "20", "--max-filesize", "1000000")
-            entry = json.loads(raw)["platforms"][self.platform]
-            return int(entry["size"]), str(entry["checksum"])
+            whole = json.loads(raw)
+            entry = whole["platforms"][self.platform]
+            built = whole.get("buildDate")
+            built = built and datetime.datetime.fromisoformat(built.replace("Z", "+00:00")).timestamp()
+            return int(entry["size"]), str(entry["checksum"]), built
         except (ValueError, KeyError, TypeError) as ex:
             raise Problem("the manifest of %s is not usable: %r" % (version, ex)) from ex
 
@@ -95,19 +100,27 @@ class Box:
         return sorted((n for n in os.listdir(self.store) if _VERSION_RE.fullmatch(n)), key=_number)
 
     def _tidy(self):
-        """After a pass that was cut off, or after a `chown -R` / `chmod -R` over a home: its links are the
-        store's own files. One that an account could change is given out no more."""
+        """After a pass that was cut off, and after a `chown -R` or `chmod -R` over a home: an account's links
+        are the store's own files, so one that an account could change is given out no more."""
         for name in os.listdir(self.store):
-            st = os.lstat(os.path.join(self.store, name))
             if name in ("part", "part.zst"):
                 os.unlink(os.path.join(self.store, name))
-            elif _VERSION_RE.fullmatch(name) and (not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid()
-                                                  or stat.S_IMODE(st.st_mode) != 0o755):
-                self.say("⚠ %s left the store: its owner or mode was changed" % name)
-                os.unlink(os.path.join(self.store, name))
+        for version in self.stored():
+            st = os.lstat(os.path.join(self.store, version))
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or stat.S_IMODE(st.st_mode) != 0o755:
+                self._withdraw(version, "its owner or mode was changed")
 
-    def _keep(self, version, chunks, size, checksum):
-        """Write ``chunks`` into the store; True when they are the file of the manifest."""
+    def _withdraw(self, version, why):
+        """Out of the store, and `Folder.link` replaces this very file in every account that has it."""
+        path = os.path.join(self.store, version)
+        self.bad[version] = os.lstat(path).st_ino
+        os.unlink(path)
+        self.say("⚠ %s is replaced everywhere: %s" % (version, why))
+        self._write_status(None)
+
+    def _keep(self, version, chunks, size, checksum, built):
+        """Write ``chunks`` into the store; True when they are the file of the manifest. It gets the time of
+        its build, because Claude's clean-up goes by the age of the files."""
         part = os.path.join(self.store, "part")
         digest, written = hashlib.sha256(), 0
         try:
@@ -123,7 +136,10 @@ class Box:
             if written != size or digest.hexdigest() != checksum:
                 return False
             os.chmod(part, 0o755)
+            if built:
+                os.utime(part, (built, built))
             os.rename(part, os.path.join(self.store, version))
+            self.sums[version] = checksum
             return True
         finally:
             if os.path.lexists(part):
@@ -131,7 +147,7 @@ class Box:
 
     def add(self, version, folders, download):
         """Into the store: from an account that has it, else (``download``) from the server."""
-        size, checksum = self.manifest(version)
+        size, checksum, built = self.manifest(version)
         if shutil.disk_usage(self.store).free < self.min_free + size:
             raise Problem("not enough free disk for %s" % version, passing=True)
         tried = 0
@@ -140,7 +156,7 @@ class Box:
             if fd is None:
                 continue
             with os.fdopen(fd, "rb") as f:
-                if self._keep(version, iter(lambda: f.read(1 << 20), b""), size, checksum):
+                if self._keep(version, iter(lambda: f.read(1 << 20), b""), size, checksum, built):
                     self.say("took %s over from an account" % version)
                     return
             tried += 1
@@ -155,7 +171,7 @@ class Box:
             _curl("%s/%s/%s/claude.zst" % (self.base_url, version, self.platform), "--limit-rate", str(RATE_BYTES),
                   "--max-time", "900", "--max-filesize", str(size), "-o", packed)
             with subprocess.Popen(["zstd", "-q", "-d", "-c", packed], stdout=subprocess.PIPE) as z:
-                good = self._keep(version, iter(lambda: z.stdout.read(1 << 20), b""), size, checksum)
+                good = self._keep(version, iter(lambda: z.stdout.read(1 << 20), b""), size, checksum, built)
                 z.stdout.close()
             if not good:
                 raise Problem("the downloaded %s does not have the size and SHA-256 of its manifest" % version)
@@ -168,9 +184,11 @@ class Box:
 
     # -- one pass ------------------------------------------------------------------------------
     def run(self, accounts):
-        os.makedirs(self.store, 0o755, exist_ok=True)
+        for folder in (self.store, os.path.dirname(self.status)):
+            os.makedirs(folder, 0o755, exist_ok=True)
         os.chmod(self.store, 0o755)
-        lock = os.open(self.store, _DIR)
+        # not the store itself: whoever can read a folder can lock it
+        lock = os.open(self.status + ".lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         folders = []
         try:
             try:
@@ -178,6 +196,8 @@ class Box:
             except BlockingIOError:
                 self.say("another pass is running")
                 return 0
+            self.errors = []
+            self.later, self.bad, self.sums = self._known()
             self._tidy()
             folders += [f for f in (Folder.of(uid, home) for uid, home in accounts) if f]
             return self._pass(folders)
@@ -186,19 +206,24 @@ class Box:
                 os.close(fd)
 
     def _pass(self, folders):
-        self.errors, self.later, latest = [], self._later(), None
+        latest = None
         if any(f.active for f in folders):
             try:
                 latest = self.latest()
+                if latest in self.stored():
+                    checksum = self.manifest(latest)[1]
+                    if self.sums.setdefault(latest, checksum) != checksum:
+                        self._withdraw(latest, "the server has another file under this number now")
                 if latest not in self.stored():
                     self._try(latest, folders, NEW_AGAIN_S, download=True)
             except Problem as ex:
                 self.errors.append(str(ex))
         held = collections.Counter(v for f in folders for v in f.versions())
-        old = [v for v, n in held.items() if n > 1 and v != latest and v not in self.later and v not in self.stored()]
-        for version in sorted(old, key=lambda v: (-held[v], [-n for n in _number(v)]))[:MAX_OLD]:
+        old = [v for v, n in held.items() if (n > 1 or v in self.bad) and v != latest and v not in self.later
+               and v not in self.stored()]
+        for version in sorted(old, key=lambda v: (v not in self.bad, -held[v], [-n for n in _number(v)]))[:MAX_OLD]:
             try:
-                self._try(version, folders, OLD_AGAIN_S, download=False)
+                self._try(version, folders, OLD_AGAIN_S, download=version in self.bad)
             except Problem as ex:
                 self.say("⚠ %s" % ex)
                 if ex.passing:
@@ -224,14 +249,15 @@ class Box:
         store_fd = os.open(self.store, _DIR)
         try:
             for version in self.stored():
-                size = os.stat(version, dir_fd=store_fd).st_size
+                size, bad = os.stat(version, dir_fd=store_fd).st_size, self.bad.pop(version, None)
                 results = collections.Counter(
-                    f.link(store_fd, version, new=version == latest and f.active) for f in folders)
+                    f.link(store_fd, version, version == latest and f.active, bad) for f in folders)
                 done += results
                 freed += size * results["joined"]
                 if latest and version != latest and os.stat(version, dir_fd=store_fd).st_nlink == 1:
                     os.unlink(version, dir_fd=store_fd)
-                    self.say("%s removed, no account has it any more" % version)
+                    self.later[version] = time.time() + OLD_AGAIN_S      # also when no account could be linked
+                    self.say("%s removed, no account has it from here any more" % version)
         finally:
             os.close(store_fd)
         if done["new"]:
@@ -240,19 +266,21 @@ class Box:
             self.say("%d copies became links (%.1f GB)" % (done["joined"], freed / 1e9))
 
     # -- status --------------------------------------------------------------------------------
-    def _later(self):
-        """{version: not before}, from the last pass."""
+    def _known(self):
+        """From the last pass: {version: not before}, {version: inode to replace}, {version: SHA-256}."""
         try:
             with open(self.status, encoding="utf-8") as f:
-                return {v: t for v, t in json.load(f)["later"].items() if time.time() < t}
+                d = json.load(f)
+            return {v: t for v, t in d["later"].items() if time.time() < t}, dict(d["bad"]), dict(d["sums"])
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            return {}
+            return {}, {}, {}
 
     def _write_status(self, latest):
-        os.makedirs(os.path.dirname(self.status), 0o755, exist_ok=True)
+        stored = self.stored()
         with open(self.status + ".new", "w", encoding="utf-8") as f:
-            json.dump({"at": int(time.time()), "latest": latest, "stored": self.stored(),
-                       "error": "; ".join(self.errors) or None, "later": self.later}, f)
+            json.dump({"at": int(time.time()), "latest": latest, "stored": stored,
+                       "error": "; ".join(self.errors) or None, "later": self.later, "bad": self.bad,
+                       "sums": {v: s for v, s in self.sums.items() if v in stored}}, f)
         os.chmod(self.status + ".new", 0o644)
         os.replace(self.status + ".new", self.status)
 
@@ -312,8 +340,9 @@ class Folder:
         os.close(fd)
         return None
 
-    def link(self, store_fd, version, new):
-        """``joined``: an equal copy became a link; ``new``: a version it did not have; else ``None``."""
+    def link(self, store_fd, version, new, bad=None):
+        """``joined``: an equal copy, or the file ``bad`` (its inode), became a link; ``new``: a version it did
+        not have; else ``None``."""
         ours = os.stat(version, dir_fd=store_fd)
         try:
             theirs = os.stat(version, dir_fd=self.fd, follow_symlinks=False)
@@ -323,7 +352,7 @@ class Folder:
         if theirs is None or cut_off:
             if not new or len(self.versions()) >= MAX_VERSIONS:
                 return None
-        elif (not stat.S_ISREG(theirs.st_mode) or theirs.st_size != ours.st_size
+        elif (not stat.S_ISREG(theirs.st_mode) or theirs.st_size != ours.st_size and theirs.st_ino != bad
               or (theirs.st_dev, theirs.st_ino) == (ours.st_dev, ours.st_ino)):
             return None
         name = ".airuleset-" + version if theirs else version

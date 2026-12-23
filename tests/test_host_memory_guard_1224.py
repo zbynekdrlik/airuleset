@@ -88,6 +88,7 @@ class TheBiggestProgramGoesFirst(unittest.TestCase):
             with open(d + "/log") as f:
                 reloads = [ln for ln in f if "daemon-reload" in ln]
         self.assertEqual(len(reloads), 1, reloads)                        # vstack's has the value already
+        self.assertIn('"timeout -k 2 5 runuser ', mg.build_manager_step())   # outside: an account can stop its own `timeout`
         self.assertIn("-u dasio -- env XDG_RUNTIME_DIR=/run/user/1006 ", reloads[0])
 
     def test_the_running_ones_are_set_too(self):

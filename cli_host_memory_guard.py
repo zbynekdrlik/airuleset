@@ -120,7 +120,7 @@ def build_manager_step():
     an account reads them, and it and its services get 0 now. Other values stay."""
     return r'''for mg_d in "${MG_RUN:-/run/user}"/*/systemd/private; do
     mg_u=${mg_d%/systemd/private}; mg_u=${mg_u##*/}; mg_n=$(id -nu "$mg_u" 2>/dev/null) || continue
-    mg_c="runuser -u $mg_n -- env XDG_RUNTIME_DIR=/run/user/$mg_u timeout 20 systemctl --user"
+    mg_c="timeout -k 2 5 runuser -u $mg_n -- env XDG_RUNTIME_DIR=/run/user/$mg_u systemctl --user"   # root's own limit
     [ "$($mg_c show -p DefaultOOMScoreAdjust --value 2>/dev/null)" = 0 ] || $mg_c daemon-reload || true
 done
 find "${MG_CGROOT:-/sys/fs/cgroup}/user.slice" -path '*/user@*.service/*' -name cgroup.procs -exec cat {} + 2>/dev/null |

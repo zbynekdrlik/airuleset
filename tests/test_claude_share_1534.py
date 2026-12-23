@@ -46,12 +46,12 @@ class Box(unittest.TestCase):
         self.log = []
         self.box.say = self.log.append
 
-    def publish(self, version, checksum=None):
+    def publish(self, version, checksum=None, data=None, built=None):
         d = self.release / version / "linux-x64"
         d.mkdir(parents=True, exist_ok=True)
-        data = content(version)
+        data = data or content(version)
         subprocess.run(["zstd", "-q", "-f", "-o", str(d / "claude.zst")], input=data, check=True)
-        (self.release / version / "manifest.json").write_text(json.dumps({"platforms": {"linux-x64": {
+        (self.release / version / "manifest.json").write_text(json.dumps({"buildDate": built, "platforms": {"linux-x64": {
             "binary": "claude", "size": len(data), "checksum": checksum or hashlib.sha256(data).hexdigest()}}}))
 
     def account(self, name, *versions, idle_days=0):
@@ -194,12 +194,38 @@ class EqualCopies(Box):
 
     def test_two_passes_never_run_at_once(self):
         a = self.account("a", OLD)
+        fd = os.open(self.box.status + ".lock", os.O_RDWR | os.O_CREAT, 0o600)
+        share.fcntl.flock(fd, share.fcntl.LOCK_EX)
+        self.assertEqual(self.go(), 0)
+        self.assertFalse((a / NEW).exists())
+        os.close(fd)
+
+    def test_an_account_cannot_lock_the_job_out(self):
+        """Whoever can read a folder can lock it, so the lock is a file only root can open."""
+        a = self.account("a", OLD)
         os.makedirs(self.box.store)
         fd = os.open(self.box.store, os.O_RDONLY)
         self.addCleanup(os.close, fd)
         share.fcntl.flock(fd, share.fcntl.LOCK_EX)
         self.assertEqual(self.go(), 0)
-        self.assertFalse((a / NEW).exists())
+        self.assertTrue((a / NEW).exists())
+        self.assertEqual(os.stat(self.box.status + ".lock").st_mode & 0o777, 0o600)
+
+    def test_the_files_have_the_age_of_their_versions(self):
+        """Claude's clean-up keeps the newest by time; the store takes the newest version first."""
+        for v, day in ((OLDER, "2026-10-01"), (OLD, "2026-12-22"), (NEW, "2026-12-23")):
+            self.publish(v, built=day + "T08:00:00Z")
+        a, _b = self.account("a", OLDER, OLD), self.account("b", OLDER, OLD)
+        self.assertEqual(self.go(), 0)
+        self.assertEqual(sorted((OLDER, OLD, NEW), key=lambda v: os.stat(a / v).st_mtime), [OLDER, OLD, NEW])
+
+    def test_what_cannot_be_linked_is_not_copied_at_every_pass(self):
+        self.account("a", OLD, NEW), self.account("b", OLD, NEW)
+        with mock.patch.object(share.os, "link", side_effect=OSError(errno.EXDEV, "Invalid cross-device link")):
+            self.go()
+            self.log.clear()
+            self.go()
+        self.assertEqual([m for m in self.log if OLD in m], [])
 
     def test_a_version_nobody_has_leaves_the_store(self):
         a, b = self.account("a", OLD, NEW), self.account("b", OLD, NEW)
@@ -299,15 +325,43 @@ class NothingWrongGetsIn(Box):
 
     def test_a_file_whose_owner_or_mode_changed_is_given_out_no_more(self):
         """`chown -R` or `chmod -R` over a home reaches the store's own file through the link."""
-        a, _b = self.account("a", OLD), self.account("b", OLD)
+        a, b = self.account("a", OLD), self.account("b", OLD)
         self.go()
-        os.chmod(a / NEW, 0o775)
-        self.go()
-        self.assertEqual(os.stat(Path(self.box.store) / NEW).st_mode & 0o777, 0o755)
-        self.assertEqual(self.inode(a / NEW), self.inode(Path(self.box.store) / NEW))
+        for version, text in ((NEW, b"other size"), (OLD, content(OLD)[:-1] + b"X")):
+            os.chmod(a / version, 0o775)
+            (a / version).write_bytes(text)                             # b runs it as well now
+            self.assertEqual((b / version).read_bytes(), text)
+        self.assertEqual(self.go(), 0)
+        for version in (NEW, OLD):                                      # the old one is downloaded for this
+            for v in (a, b):
+                self.assertEqual((v / version).read_bytes(), content(version))
+                self.assertEqual(self.inode(v / version), self.inode(Path(self.box.store) / version))
+            self.assertEqual(os.stat(a / version).st_mode & 0o777, 0o755)
+        self.assertEqual(self.status()["bad"], {})
         with mock.patch.object(share.os, "geteuid", return_value=os.geteuid() + 1):
             self.box._tidy()
         self.assertEqual(self.store(), [])
+
+    def test_a_shared_file_that_was_changed_is_replaced_later_when_the_server_does_not_answer(self):
+        a, b = self.account("a", OLD), self.account("b", OLD)
+        self.go()
+        os.chmod(a / NEW, 0o775)
+        (a / NEW).write_bytes(b"foreign")
+        away = self.release.rename(self.d / "away")
+        self.assertEqual(self.go(), 1)
+        self.assertEqual((b / NEW).read_bytes(), b"foreign")
+        away.rename(self.release)
+        self.box = share.Box(**{k: getattr(self.box, k) for k in ("base_url", "store", "status", "platform", "min_free")})
+        self.assertEqual(self.go(), 0)
+        self.assertEqual({(v / NEW).read_bytes() for v in (a, b)}, {content(NEW)})
+
+    def test_another_file_under_the_same_number_replaces_the_first(self):
+        a, b = self.account("a", OLD), self.account("b", OLD)
+        self.go()
+        second = content(NEW)[:-1] + b"2"
+        self.publish(NEW, data=second)
+        self.assertEqual(self.go(), 0)
+        self.assertEqual({(v / NEW).read_bytes() for v in (a, b)}, {second})
 
     def test_a_home_on_another_file_system_keeps_its_copies(self):
         a, b = self.account("a", OLD, NEW), self.account("b", OLD, NEW)
@@ -396,6 +450,7 @@ class Installed(unittest.TestCase):
         service, timer = files[leaf.SERVICE_PATH][0], files[leaf.TIMER_PATH][0]
         self.assertIn("ExecStart=/usr/bin/python3 -I %s\n" % leaf.SCRIPT_PATH, service)
         self.assertIn("After=network-online.target", service)
+        self.assertIn("RuntimeDirectory=airuleset\nRuntimeDirectoryPreserve=yes\n", service)     # there before the first start
         self.assertIn("OnBootSec=20s", timer)
         self.assertIn("OnUnitActiveSec=5min", timer)
 

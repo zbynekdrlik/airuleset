@@ -21,7 +21,7 @@ def guard_files(paused=()):
         _HEADER, "airuleset: one download of Claude Code for all accounts (#1534)",
         " ".join((SCRIPT_PATH,) + tuple(sorted(paused))),
         extra=("Nice=19", "IOSchedulingClass=idle", "TimeoutStartSec=30min", "NoNewPrivileges=yes", "PrivateTmp=yes",
-               "ProtectSystem=strict", "ReadWritePaths=/home /run/airuleset"),
+               "ProtectSystem=strict", "ReadWritePaths=/home", "RuntimeDirectory=airuleset", "RuntimeDirectoryPreserve=yes"),
         interpreter="/usr/bin/python3 -I", after="network-online.target")
     timer = render_timer(_HEADER, "airuleset: look for a new Claude Code every 5 minutes (#1534)",
                          ("OnBootSec=20s", "OnUnitActiveSec=5min"), "airuleset-claude-share.service")
