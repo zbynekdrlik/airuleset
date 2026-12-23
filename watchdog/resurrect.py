@@ -11,13 +11,17 @@ credential-dead relaunch never touches a pane at a bare shell). Leaf module:
 no `import watchdog`, never raises.
 """
 
+import re
+
 _SHELL_COMMANDS = frozenset(("bash", "zsh", "sh", "fish", "dash", "ash", "ksh"))
 # Bare shell-prompt terminators. GLYPH terminators (`❯➜»`) end a bare prompt and
 # essentially never a line of program output. ASCII terminators (`$#%`) DO end
 # output ("... 45%", a `$price`), so they count only when the char before them
-# is NOT a digit. `>` (bash PS2 / a `read`-style prompt) is deliberately excluded.
+# is NOT a digit, or the line is nothing but `user@host:folder$` (eft5000's folder
+# ends with one). `>` (bash PS2 / a `read`-style prompt) is deliberately excluded.
 _PROMPT_GLYPH_TERMINATORS = "❯➜»"
 _PROMPT_ASCII_TERMINATORS = "$#%"
+_WHOLE_PROMPT_RX = re.compile(r"(\([\w.-]+\) )?[\w.-]+@[\w.-]+:\S*[$#]")
 
 
 def pane_is_bare_idle(pane, run):
@@ -42,5 +46,5 @@ def pane_is_bare_idle(pane, run):
     if t in _PROMPT_GLYPH_TERMINATORS:
         return True
     if t in _PROMPT_ASCII_TERMINATORS:
-        return len(last) == 1 or not last[-2].isdigit()
+        return len(last) == 1 or not last[-2].isdigit() or bool(_WHOLE_PROMPT_RX.fullmatch(last))
     return False
