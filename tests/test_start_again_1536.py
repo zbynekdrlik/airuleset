@@ -318,6 +318,14 @@ class HowItIsStarted(_Box):
         self.assertEqual([k for k, _a in self.tmux.made], ["new-window"])
         self.assertNotIn("%0", self.starts())
 
+    def test_the_journal_names_the_cause_that_the_shell_printed(self):
+        for screen, cause in (("Segmentation fault (core dumped)\n" + SHELL, " (Segmentation fault)"),
+                              ("Killed\n" + SHELL, " (Killed)"), (SHELL, "")):
+            with self.subTest(screen):
+                self.setUp()
+                self.crash(screen=screen)
+                self.assertIn("ended by a crash%s, starts again" % cause, "".join(self.sweep()))
+
     def test_typed_once_and_never_again(self):
         """The owner may start it and close it again between two sweeps."""
         self.crash()
