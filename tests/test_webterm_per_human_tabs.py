@@ -144,7 +144,7 @@ class TestExclusiveTabListMechanism(unittest.TestCase):
         aliases = re.findall(r'<span class="al">([^<]+)</span>', html)
         # The owner's aliases, then forestshop->fs -- the SINGLE #592 cli_aliases source.
         acut = ZBYNEK_ALIAS_ORDER.index("dev1")
-        self.assertEqual(aliases, ZBYNEK_ALIAS_ORDER[:acut] + ZBYNEK_ALIAS_ORDER[acut:] + ["fs"])
+        self.assertEqual(aliases, ZBYNEK_ALIAS_ORDER[:acut] + [a[:8] for a in ZBYNEK_PENDING] + ZBYNEK_ALIAS_ORDER[acut:] + ["fs"])
         # No marek-subdev (dead stream) on the dashboard.
         self.assertNotIn('title="marek@subdev"', html)
 
