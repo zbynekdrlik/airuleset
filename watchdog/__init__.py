@@ -3609,7 +3609,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     # (job 41 reuses this reordered list).
     panes = limit_dialog.prioritize_panes(panes)
     from watchdog import owner_stop, session_restart    # #1257: map the latch BEFORE any keystroke job
-    logs.extend(session_restart.observe(state, projects_dir, now, run or _default_run, dry_run))
+    logs.extend(session_restart.observe(
+        state, projects_dir, now, run or _default_run, lambda: save_state(state_path, state), dry_run))
     logs.extend(owner_stop.refresh(state, panes, projects_dir, now, dry_run, run))
     # #1060 L3b item 8 — dual-agent IMPLEMENTER window presence, marker-gated
     # (`impl_window_presence` / `_impl_marker`; a non-marker box reads one file).
@@ -5665,7 +5666,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
          min_budget=_BUDGET_MIN_PS_REAPER_S,
          calm_ok=True)   # #1055 P3: wake-parked recovery, ≤60s reaction
     _add("session_restart", lambda: bool(session_restart.waiting(state)), lambda: session_restart.job(
-        state, projects_dir, now, run or _default_run, sleep_fn, dry_run), "session-restart error",
+        state, projects_dir, now, run or _default_run, sleep_fn, lambda: save_state(state_path, state), dry_run), "session-restart error",
          min_budget=_BUDGET_MIN_PS_REAPER_S, calm_ok=True)      # #1536: after a restart of the box or a crash
 
     # Job 51 (#959) — ERP-TEST BOX HEARTBEAT. Gated on `erp_heartbeat_enabled`

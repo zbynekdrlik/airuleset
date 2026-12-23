@@ -23,16 +23,19 @@ class _Home(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = tmp.name
-        self.targets = {}
+        self.targets, self.cwd = {}, None
         disk = mock.patch.object(buildnote, "disk", return_value=(93, 64))
         self.disk = disk.start()
         self.addCleanup(disk.stop)
 
-    def build(self, name, gb, hours=1):
+    def build(self, name, gb, hours=1, origin="git@github.com:me/app.git"):
         d = Path(self.home, name, "target")
-        (d / "debug").mkdir(parents=True)
-        for p in (d / "debug", d):
+        (d / "debug" / "deps").mkdir(parents=True)
+        for p in (d / "debug" / "deps", d / "debug", d):
             os.utime(p, (NOW - hours * 3600,) * 2)
+        if origin:
+            (d.parent / ".git").mkdir()
+            (d.parent / ".git" / "config").write_text('[remote "origin"]\n\turl = %s\n' % origin)
         self.targets[str(d)] = {"measured": NOW, "bytes": gb * GIB}
         return d
 
@@ -40,10 +43,39 @@ class _Home(unittest.TestCase):
         folder = Path(self.home, ".claude", "disk-guard")
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "target-cap.json").write_text(json.dumps({"targets": self.targets, "list": list(self.targets)}))
-        return buildnote.note(self.home, now)
+        return buildnote.note(self.home, now, self.cwd or str(Path(self.home, "devel/app")))
 
 
 class WhatItSays(_Home):
+    def test_a_build_that_goes_on_is_not_called_old(self):
+        """Cargo writes into deps/, and the folders above keep their time."""
+        d = self.build("devel/app", 60, hours=300)
+        os.utime(d / "debug" / "deps", (NOW - 60,) * 2)
+        self.assertIn("last build 0 h ago", self.note())
+
+    def test_only_the_folders_of_this_project(self):
+        """newlevel on dev1 has six projects in one account."""
+        self.build("devel/app", 20)
+        self.build("devel/app-second-clone", 21, origin="https://github.com/me/app")
+        self.build("devel/other", 90, origin="git@github.com:me/other.git")
+        wt = self.build("devel/app-wt", 22, origin=None).parent
+        (Path(self.home, "devel/app/.git/worktrees/x")).mkdir(parents=True)
+        (wt / ".git").write_text("gitdir: %s/devel/app/.git/worktrees/x\n" % self.home)
+        self.build("scratch", 9, origin=None)
+        text = self.note()
+        for there in ("app/target", "app-second-clone/target", "app-wt/target"):
+            self.assertIn(there, text)
+        self.assertNotIn("~/devel/other", text)
+        self.assertIn("9 GB ~/scratch/target (last build 1 h ago, in no repository)", text)
+        self.assertIn("63 GB", text)                            # the one of nobody does not count as this project's
+
+    def test_one_unreadable_folder_hides_nothing(self):
+        self.build("devel/app", 20)
+        real = os.scandir
+        self.build("devel/app-wt", 21)
+        with mock.patch.object(buildnote.os, "scandir", side_effect=lambda p: (_ for _ in ()).throw(
+                PermissionError(p)) if "app-wt" in str(p) else real(p)):
+            self.assertIn("20 GB", self.note())
     def test_it_names_the_folders_the_largest_first_with_size_and_age(self):
         self.build("devel/app", 5), self.build("devel/app-wt-9", 41, hours=30)
         text = self.note()
@@ -53,7 +85,8 @@ class WhatItSays(_Home):
                         text.index("5 GB ~/devel/app/target (last build 1 h ago)"))
 
     def test_a_long_list_is_cut(self):
-        for i in range(20):
+        self.build("devel/app", 2)
+        for i in range(19):
             self.build("w%d" % i, 2)
         text = self.note()
         self.assertEqual(text.count("/target"), buildnote.ROWS)
@@ -62,30 +95,30 @@ class WhatItSays(_Home):
 
 class WhenItIsSilent(_Home):
     def test_with_room_on_the_disk(self):
-        self.build("a", 60)
+        self.build("devel/app", 60)
         self.disk.return_value = (85, 130)
         self.assertIsNone(self.note())
 
     def test_when_the_account_holds_little(self):
-        self.build("a", 9)
+        self.build("devel/app", 9)
         self.assertIsNone(self.note())
 
     def test_for_three_hours_after_a_note(self):
-        self.build("a", 60)
+        self.build("devel/app", 60)
         self.assertTrue(self.note())
         self.assertIsNone(self.note(NOW + buildnote.AGAIN_S - 60))
         self.assertTrue(self.note(NOW + buildnote.AGAIN_S + 60))
 
     def test_a_folder_that_is_gone_does_not_count(self):
-        self.build("a", 60).rename(Path(self.home, "away"))
+        self.build("devel/app", 60).rename(Path(self.home, "away"))
         self.assertIsNone(self.note())
 
     def test_without_a_measurement_or_with_a_broken_one(self):
-        self.assertIsNone(buildnote.note(self.home, NOW))
+        self.assertIsNone(buildnote.note(self.home, NOW, self.home))
         for broken in ("{", "[]", '{"targets": []}', '{"targets": {"/x": 3}}', '{"targets": {"/tmp": {"bytes": "x"}}}'):
             self.note()
             Path(self.home, ".claude/disk-guard/target-cap.json").write_text(broken)
-            self.assertIsNone(buildnote.note(self.home, NOW), broken)
+            self.assertIsNone(buildnote.note(self.home, NOW, self.home), broken)
 
 
 class TheDiskGuardMeasures(unittest.TestCase):
@@ -110,6 +143,7 @@ class TheHook(unittest.TestCase):
     def run_hook(self, command, home, event="PostToolUse"):
         """The real script and program; only the disk's level comes from the test."""
         payload = json.dumps({"hook_event_name": event, "tool_name": "Bash", "tool_input": {"command": command},
+                              "cwd": home + "/app",
                               "tool_response": {"stdout": "cargo"}})
         return subprocess.run(["bash", str(HOOK)], input=payload, capture_output=True, text=True, timeout=30,
                               env=dict(os.environ, HOME=home, AIRULESET_TEST_DISK="93 64"))
@@ -118,6 +152,8 @@ class TheHook(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             t = Path(home, "app", "target")
             t.mkdir(parents=True)
+            (t.parent / ".git").mkdir()
+            (t.parent / ".git" / "config").write_text('[remote "origin"]\n\turl = git@github.com:me/app.git\n')
             state = Path(home, ".claude/disk-guard/target-cap.json")
             state.parent.mkdir(parents=True)
             state.write_text(json.dumps({"targets": {str(t): {"bytes": 60 * GIB}}}))
