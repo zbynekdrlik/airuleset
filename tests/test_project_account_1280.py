@@ -62,7 +62,7 @@ class TestDsyncAccount(unittest.TestCase):
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "vstack" in p)
         self.assertEqual(pairs, [["airuleset", "vstack"], ["autofocus", "vstack"], ["camera-box", "vstack"],
                                  ["dcontroller", "vstack"], ["dstack", "vstack"],
-                                 ["obs", "vstack"], ["songplayer", "vstack"],   # owner 15.12.2026, autofocus 18.12. (#1495)
+                                 ["nstack", "vstack"], ["obs", "vstack"], ["songplayer", "vstack"],   # nstack #1542, owner 15.12.2026, autofocus 18.12. (#1495)
                                  ["vstack", "vswitcher"], ["vstack", "wall-bridge"]])   # owner 22.12.2026, #1508, #1514
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "vstack")], 8905)
         self.assertEqual(bootstrap.validate_account("vstack", bootstrap.account_spec("vstack")), [])

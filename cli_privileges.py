@@ -253,6 +253,15 @@ PRIVILEGES: List[Privilege] = [
         used_by=("cli_tunnel_remote_config.py (TOKEN_FILE)",),
     ),
     Privilege(
+        name="cloudflare-newlevel-redirects", kind=KIND_API_TOKEN,
+        local_path="~/.secrets/cloudflare-newlevel-redirects",
+        reach="Cloudflare newlevel.media account token `airuleset-redirects · claude`: "
+              "Dynamic URL Redirects Write + Zone Read on the newlevel.media zone only "
+              "(issue 1540: the bare address of the Bible study leads to its page).",
+        rotation="Re-mint from the account-tokens token with the same two permissions.",
+        must_move=False, used_by=("by hand, issue 1540; no program reads it",),
+    ),
+    Privilege(
         name="cloudflare-presenter-acme",
         kind=KIND_API_TOKEN,
         local_path="~/.secrets/cloudflare-presenter-acme",

@@ -35,6 +35,22 @@ def _doc(home="dev2"):
             "bridges": {"p": spec}}
 
 
+class TestATopicNeedsItsLink(unittest.TestCase):
+    """dfb and wall-songs got only the topic on 23.12.2026: no message ever went through, and nothing said so."""
+
+    def test_a_topic_without_a_link_is_an_error(self):
+        doc = _doc()
+        self.assertEqual(cpc.validate_links(doc, REG, root_hosts={"h1", "dev2"}), [])
+        doc["hosts"]["h1"]["topics"]["a|q"] = "t"
+        self.assertEqual(cpc.validate_links(doc, REG, root_hosts={"h1", "dev2"}), ["h1: topic 'a|q' has no link"])
+
+    def test_the_links_the_owner_named_for_dfb(self):
+        import json
+        links = [sorted(x) for x in json.loads((REPO / "peer-links.json").read_text())["hosts"]["dev1"]["links"]]
+        for other in ("wall-songs", "bakerion-ai"):
+            self.assertIn(sorted(["dfb", other]), links)
+
+
 class R:
     returncode, stdout, stderr = 0, "ok", ""
 

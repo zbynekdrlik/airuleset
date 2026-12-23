@@ -679,6 +679,13 @@ def _window_close(args, now, me):
     win.update(state="closed", verdict=args.verdict, compared=args.compared.strip(), closed_at=now)
     _write_json(_window_path(me, args.box), win)
     print("window closed: %s (%s)" % (args.box, args.verdict))
+    if args.verdict == "external":      # #1541: the method was not the reason, so the attempt is given back
+        path = own_dir() / "attempts" / ("%s.json" % args.box)
+        att = _read_json(path)
+        if isinstance(att, dict) and att.get("decision") == win.get("decision") \
+                and isinstance(att.get("count"), int):
+            _write_json(path, dict(att, count=max(0, att["count"] - 1)))
+            print("ended from outside: this attempt does not count")
     return 0
 
 

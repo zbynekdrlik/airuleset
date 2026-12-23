@@ -62,11 +62,13 @@ class TestDfbAccount(unittest.TestCase):
         self.assertFalse(cli_accounts.is_legacy_account(ACCT))
 
     def test_the_owner_named_links(self):
-        # owner 18.12.2026: "peer s dasio,dstack,fohmixer" (plus the airuleset infra link)
+        # owner 18.12.2026: "peer s dasio,dstack,fohmixer" (plus the airuleset infra link);
+        # 23.12.: wall-songs for the songs PC, bakerion-ai for the card of dev2 (#1528)
         links = _json("peer-links.json")
         dev1 = links["hosts"]["dev1"]
         self.assertEqual(sorted(sorted(p) for p in dev1["links"] if ACCT in p),
-                         [["airuleset", ACCT], ["dasio", ACCT], [ACCT, "dstack"], [ACCT, "fohmixer"]])
+                         [["airuleset", ACCT], ["bakerion-ai", ACCT], ["dasio", ACCT], [ACCT, "dstack"],
+                          [ACCT, "fohmixer"], [ACCT, "wall-songs"]])
         self.assertEqual(dev1["topics"]["airuleset|dfb"], INFRA_TOPIC)
         for key in ("dasio|dfb", "dfb|dstack", "dfb|fohmixer"):
             self.assertIn("feedback", dev1["topics"][key])

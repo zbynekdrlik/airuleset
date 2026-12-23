@@ -70,7 +70,7 @@ DROP_HOST_GK = "drop-gk.newlevel.media"  # gatekeeper box (#1111)
 # #1115: the FIXED per-account drop-port allocation for the GENERATED lanes
 # (the 14 fleet accounts with no seed lane). Keyed by the REAL (nodename,
 # username) — controller is keyed `airuleset` per _NODENAME_OVERRIDE. Packed
-# above the 7 hand-authored ports (8870-8876) inside the 8870-8929 range. A lock
+# above the 7 hand-authored ports (8870-8876) inside the 8870-8949 range. A lock
 # test asserts fleet-wide uniqueness; a future account with no entry here (and no
 # `drop` block) auto-allocates the next free in-range port (still deterministic).
 _RESERVED_PORTS = {8898}        # #1272: dantesync binds it as root on dev1
@@ -109,7 +109,7 @@ _GENERATED_DROP_PORTS = {
     ("dev1", "dfb"): 8875,   # #1496 (ss -Hltn on dev1 18.12.: free)
     ("dev1", "vswitcher"): 8926,   # #1508 (ss -Hltn on dev1 22.12.: free; ex rig, declaration retired 21.12.)
     ("dev1", "camera-box"): 8887,   # #1187 (ss -Hltn on dev1 23.12.: free)
-    ("dev1", "nlvpn"): 8883, ("dev1", "resolume"): 8884,   # #1187 (ss -Hltn 23.12.: free)
+    ("dev1", "nlvpn"): 8883, ("dev1", "resolume"): 8884, ("dev1", "nstack"): 8885,   # #1187, #1542 (ss -Hltn 23.12.: free)
     ("subdev", "david5"): 8911, ("subdev", "david6"): 8912,   # #1341 (ss -ltn: free)
     ("subdev", "david7"): 8913, ("subdev", "david8"): 8914,
     # #1348/#1432: the next fixed ports, held by no lane here; NOT measured on subdev

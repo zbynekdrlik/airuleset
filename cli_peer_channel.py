@@ -225,6 +225,8 @@ def validate_links(links_doc, registry, root_hosts=None, stream_users=stream_use
             for name in pair:
                 if name not in projects:
                     errors.append("%s: %r is not a registry project on %s" % (host, name, host))
+        linked = {peer_channel.topic_key(p) for p in raw if isinstance(p, list) and len(p) == 2}
+        errors += ["%s: topic %r has no link" % (host, k) for k in sorted(set(topics) - linked)]
     return errors
 
 

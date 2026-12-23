@@ -640,5 +640,18 @@
     "account": "resolume",
     "stack": "config",
     "domain": "av-rig"
+  },
+  {
+    "name": "nstack",
+    "host": "dev1",
+    "path": "/home/nstack/devel/nstack",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-12-23",
+    "account": "nstack",
+    "stack": "house",
+    "domain": "av-rig"
   }
 ]
