@@ -142,6 +142,14 @@ def _session_locks_free(crate):
     return True
 
 
+def drop_session_locks(crate):
+    """The locks of an incremental crate dir go FIRST: rustc then ignores its sessions. With the
+    lock still there, a session that a killed delete left half gone crashes every later
+    compile (``failed to load disk-cached value``, 5 of 14 builds in the #1506 review)."""
+    for lock in glob.glob(os.path.join(glob.escape(crate), "*.lock")):
+        os.unlink(lock)
+
+
 def _freeable(path):
     """Bytes a delete of ``path`` frees: one-link files only (Cargo hard-links the
     uplifted binary), never through a symlink."""

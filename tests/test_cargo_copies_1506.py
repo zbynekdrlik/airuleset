@@ -548,7 +548,7 @@ class RealCargo(unittest.TestCase):
                     f.unlink()
             raise OSError(4, "killed")
         with mock.patch.object(cs.shutil, "rmtree", side_effect=killed), \
-                mock.patch.object(tc, "KEEP_COPIES", 0), mock.patch.object(tc, "FULL_SETTLED_S", -HOUR), \
+                mock.patch.object(tc, "KEEP_COPIES", 0), mock.patch.object(tc, "SETTLED_S", -HOUR), \
                 mock.patch.object(tc, "KEEP_VERSIONS", 0):
             self.cap_pass(full=True)
         (self.root / "dep/src/lib.rs").write_text(
