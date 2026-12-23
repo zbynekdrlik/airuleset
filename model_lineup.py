@@ -106,13 +106,12 @@ def main_models(name=None):
 def launcher_model_lines():
     """The managed launcher's lines that set `_model` (#1246): the
     `{{MANAGED_MODEL}}` placeholder (filled by the launcher render), switched by
-    a `case` to a declared project's main. The `$PWD` encoding is the
-    launcher's `_has_conversation`, the pattern `project_of_key`'s suffix."""
+    a `case` to a declared project's main. `$_ccdir` is the launcher's, the
+    pattern `project_of_key`'s suffix."""
     lines = ["# #1246: `_model` = MANAGED_MODEL or this project's declared main (model_lineup)",
              "_model='{{MANAGED_MODEL}}'"]
     if PROJECT_MAIN_MODELS:
-        lines += ['_ccdir="${PWD//\\//-}"; _ccdir="${_ccdir//./-}"; _ccdir="${_ccdir//_/-}"',
-                  'case "$_ccdir" in']
+        lines += ['case "$_ccdir" in']
         lines += ["  *-devel-%s) _model='%s' ;;" % (dir_key(name), model)
                   for name, model in sorted(PROJECT_MAIN_MODELS.items())]
         lines.append("esac")

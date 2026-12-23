@@ -222,10 +222,13 @@ def render_runner_relocation(a, orig, target):
     a("  fi")
     # #1393: a bind mount from the volume IS the relocated state; and stopping
     # a runner in the middle of a job cuts that check.
-    a("  if mountpoint -q \"$_rd\"; then")
-    a("    echo \"volume: runner $_rbase already relocated by a mount — skip\"; continue")
-    a("  fi")
-    a("  _pg=0; pgrep -f \"^$_rd/bin/Runner.Worker\" >/dev/null 2>&1 || _pg=$?")
+    a("  _mp=0; mountpoint -q \"$_rd\" || _mp=$?")
+    a("  case \"$_mp\" in")
+    a("    0) echo \"volume: runner $_rbase already relocated by a mount — skip\"; continue ;;")
+    a("    1|32) ;;")
+    a("    *) echo \"volume: runner $_rbase relocation SKIPPED — mountpoint did not answer (rc $_mp)\"; continue ;;")
+    a("  esac")
+    a("  _pg=0; pgrep -f \"^$_rd/bin[^/ ]*/Runner[.]Worker\" >/dev/null 2>&1 || _pg=$?")
     a("  if [ \"$_pg\" != 1 ]; then")
     a("    echo \"volume: runner $_rbase relocation SKIPPED — it works on a job (pgrep rc $_pg); run again later\"; continue")
     a("  fi")

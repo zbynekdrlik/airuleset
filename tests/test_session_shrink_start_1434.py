@@ -273,7 +273,7 @@ class Launcher(unittest.TestCase):
                 self.assertEqual("--dangerously-skip-permissions" in argv and "--model" in argv, mode != "plain")
 
     def test_the_tool_runs_without_a_project_with_its_own_model(self):
-        with mock.patch.object(scripts.model_lineup, "PROJECT_MAIN_MODELS", {}):
+        with mock.patch("model_lineup.PROJECT_MAIN_MODELS", {}):
             self.assertTrue(self.run_it("default")[1])
 
     def test_a_small_file_never_starts_the_tool(self):

@@ -210,21 +210,20 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$HOME/.local/bin:$PATH" ;;
 # #1266: the peer channel flag only when install enabled it (cli_peer_channel marker).
 _peer=(); [ ! -f "$HOME/.claude/airuleset-peer-channel.on" ] || _peer=(--channels plugin:peer@airuleset)
 
-_has_conversation() {
-  local ccdir="${PWD//\//-}"; ccdir="${ccdir//./-}"; ccdir="${ccdir//_/-}"
-  compgen -G "$HOME/.claude/projects/$ccdir/*.jsonl" >/dev/null 2>&1
-}
+_ccdir="${PWD//\//-}"; _ccdir="${_ccdir//./-}"; _ccdir="${_ccdir//_/-}"
+_has_conversation() { compgen -G "$HOME/.claude/projects/$_ccdir/*.jsonl" >/dev/null 2>&1; }
 {{CWD_GUARD}}
 {{PROJECT_MODEL}}
 # #1434: Claude Code only appends to a session file. One over 100 MiB is shrunk before it is
-# resumed; it answers with the arguments for the resume. Ctrl-C cannot cut the rewrite; a
-# failure starts the session as it is.
+# resumed; it answers with the arguments for the resume. Ctrl-C ends only the shrink, and
+# then, as after a failure, the session starts as it is.
 _resume=()
 if [ "$#" -eq 0 ] && [ "$mode" != plain ] && [ "$mode" != new ] \
     && [ -n "$(find "$HOME/.claude/projects/$_ccdir" -maxdepth 1 -name '*.jsonl' -size +100M -print -quit 2>/dev/null)" ]; then
-  trap '' INT
-  mapfile -t _resume < <(python3 "$HOME/devel/airuleset/cli_session_shrink.py" --start)
+  trap : INT
+  _args="$(python3 "$HOME/devel/airuleset/cli_session_shrink.py" --start || true)"
   trap - INT
+  [ -z "$_args" ] || mapfile -t _resume <<< "$_args"
 fi
 case "$mode" in
   plain) exec claude "$@" ;;

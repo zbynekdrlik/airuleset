@@ -32,7 +32,8 @@ the same 100 MiB.
    session. The backup is written to a random dot-temp opened 0600, fsynced,
    renamed, and given the original's ns atime/mtime.
 3. Check liveness AGAIN (the backup took time), then run an ISOLATED
-   ``claude --resume <id> -p /compact``: hooks disabled
+   ``claude --resume <id> -p`` that gets ``/compact`` on its stream-json input,
+   kept open until the rewrite is in place: hooks disabled
    (``--settings {"disableAllHooks":true}``), ``--strict-mcp-config`` with an
    empty MCP config, ``--tools ""``, ``--model claude-sonnet-5-5``, and an env
    with every ``CLAUDE*`` variable dropped except ``CLAUDE_CONFIG_DIR`` (only
@@ -54,6 +55,7 @@ lesson).
 """
 import argparse
 import contextlib
+import fcntl
 import getpass
 import gzip
 import json
@@ -65,7 +67,9 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from cli_session_live import session_pids
 from cli_session_live import pid_alive as _pid_alive  # noqa: F401  (re-export)
@@ -80,7 +84,9 @@ NATIVE_TIMEOUT_S = 1800
 COMPACT_ANSWER_S = 600               # /compact is one model call; 90 s on a 2 GB file
 REWRITE_START_S = 120                # the rewrite follows the new boundary within seconds
 START_MIN_BYTES = DEFAULT_MIN_MIB * MIB
-START_TIMEOUT_S = 300                # a person is waiting for the window
+REGROWN_BYTES = 50 * MIB             # what a file has to gain before it is tried again
+START_TIMEOUT_S = 600                # both runs of Claude; 2.8 GB took 4 minutes (24.12.2026)
+PACK_BYTES = 4 * MIB
 GC_ENV = "CLAUDE_CODE_TRANSCRIPT_LOCAL_GC"
 COMPACT_MODEL = "claude-sonnet-5-5"
 ISOLATION_ARGS = ["--settings", '{"disableAllHooks":true}', "--strict-mcp-config",
@@ -305,18 +311,25 @@ def backup(path, st, now=None):
     if os.path.exists(final):
         raise Refused("%s: backup %s already exists" % (path, final))
     d = os.path.dirname(path) or "."
-    tmp = os.path.join(d, ".%s.shrink-%s.tmp" % (os.path.basename(path), secrets.token_hex(6)))
+    mine = ".%s.shrink-" % os.path.basename(path)
+    for left in os.listdir(d):                # a run that was killed; `alone` keeps a second one out
+        if left.startswith(mine) and left.endswith(".tmp"):
+            os.unlink(os.path.join(d, left))
+    tmp = os.path.join(d, "%s%s.tmp" % (mine, secrets.token_hex(6)))
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
+        # gzip members made on all cores: one core needed five minutes for 2.8 GB
+        cores = os.cpu_count() or 1
         with os.fdopen(fd, "wb") as raw:
             copied = 0
-            with gzip.GzipFile(fileobj=raw, mode="wb") as gz, open(path, "rb") as src:
+            with ThreadPoolExecutor(cores) as pool, open(path, "rb") as src:
                 while True:
-                    chunk = src.read(MIB)
-                    if not chunk:
+                    chunks = [c for c in (src.read(PACK_BYTES) for _ in range(cores)) if c]
+                    if not chunks:
                         break
-                    gz.write(chunk)
-                    copied += len(chunk)
+                    for packed in pool.map(lambda c: gzip.compress(c, 1), chunks):
+                        raw.write(packed)
+                    copied += sum(map(len, chunks))
             raw.flush()
             os.fsync(raw.fileno())
         if copied < st.st_size:
@@ -330,16 +343,22 @@ def backup(path, st, now=None):
     return final
 
 
-def _compact_result(raw):
-    """``(error, text)`` of the newest ``result`` line of a stream-json output, or of its plain tail."""
-    for line in reversed(raw.splitlines()):
-        if '"type":"result"' in line:
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            return bool(rec.get("is_error")), str(rec.get("result") or "")[-400:]
-    return False, raw.strip()[-400:]
+def _answer(raw):
+    """``(compacted, error, text)`` from a stream-json output so far; ``text`` is its
+    newest result, or its plain tail when it has none."""
+    compacted, result = False, None
+    for line in raw.splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(rec, dict):
+            compacted = compacted or rec.get("subtype") == "compact_boundary"
+            result = rec if rec.get("type") == "result" else result
+    if result is None:
+        return compacted, False, raw.strip()[-400:]
+    text = str(result.get("result") or "")[-400:]
+    return compacted, bool(result.get("is_error") or text and not compacted), text
 
 
 def _await_rewrite(p, path, before, stale, out, deadline):
@@ -347,20 +366,15 @@ def _await_rewrite(p, path, before, stale, out, deadline):
     The answer comes first and the rewrite after it, minutes later for a big file."""
     compacted, last = False, time.monotonic()
     while p.poll() is None:
-        now, size = time.monotonic(), os.path.getsize(path)
-        temps = set(_siblings(path, ".compact.tmp.")) - stale
-        if size < before and not temps:
+        now, temps = time.monotonic(), set(_siblings(path, ".compact.tmp.")) - stale
+        if os.path.getsize(path) < before and not temps:
             return ""
-        if not compacted and size > before:
-            with open(path, "rb") as fh:
-                fh.seek(before)
-                compacted = COMPACT_NEEDLE in fh.read()
-            last = now
-        if temps:
-            last = now
         out.seek(0)
-        if _compact_result(out.read().decode("utf-8", "replace"))[0]:
-            return "it answered with an error"
+        was, (compacted, error, _text) = compacted, _answer(out.read().decode("utf-8", "replace"))
+        if error:
+            return "no compaction"
+        if temps or compacted != was:
+            last = now
         if now > deadline or now - last > (REWRITE_START_S if compacted else COMPACT_ANSWER_S):
             return "no rewrite in %d s" % (now - last)
         time.sleep(0.5)
@@ -415,7 +429,11 @@ def native_compact(path, cwd, claude_bin="claude", env=None, timeout=NATIVE_TIME
             p.stdin.flush()
         except BrokenPipeError:
             pass                                  # it is gone already; its exit code tells
-        why = _await_rewrite(p, path, before, stale, out, time.monotonic() + timeout)
+        try:
+            why = _await_rewrite(p, path, before, stale, out, time.monotonic() + timeout)
+        except KeyboardInterrupt:
+            os.killpg(p.pid, signal.SIGKILL)
+            why = "stopped by hand"
         with contextlib.suppress(BrokenPipeError):
             p.stdin.close()
         try:
@@ -424,14 +442,27 @@ def native_compact(path, cwd, claude_bin="claude", env=None, timeout=NATIVE_TIME
             os.killpg(p.pid, signal.SIGKILL)
             rc = p.wait()
         out.seek(0)
-        text = _compact_result(out.read().decode("utf-8", "replace"))[1]
+        text = _answer(out.read().decode("utf-8", "replace"))[2]
     return (rc or 1, "%s: %s" % (why, text)) if why else (rc, text)
 
 
-def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
-           min_idle_min=DEFAULT_MIN_IDLE_MIN, min_bytes=DEFAULT_MIN_MIB * MIB, proc_dir="/proc",
-           drop_goal=False, timeout=NATIVE_TIMEOUT_S):
+@contextlib.contextmanager
+def alone(home=None):
+    """One shrink at a time in an account; a second window waits for the first."""
+    with open(os.path.join(home or os.path.expanduser("~"), ".claude", "airuleset-session-shrink.lock"), "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
+
+
+def shrink(path, home=None, **kw):
     """Run the native compactor on one idle session. Returns a result dict."""
+    with alone(home):
+        return _shrink(path, home=home, **kw)
+
+
+def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
+            min_idle_min=DEFAULT_MIN_IDLE_MIN, min_bytes=DEFAULT_MIN_MIB * MIB, proc_dir="/proc",
+            drop_goal=False, timeout=NATIVE_TIMEOUT_S):
     st, cwd = check(path, home=home, euid=euid, min_idle_min=min_idle_min, proc_dir=proc_dir,
                     drop_goal=drop_goal)
     res = {"path": path, "before": st.st_size, "after": st.st_size, "cwd": cwd,
@@ -446,7 +477,7 @@ def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
     if why:
         raise Refused("%s: in live use after the backup: %s; nothing ran, backup at %s"
                       % (path, why, res["backup"]))
-    stale = set(_siblings(path, ".compact.tmp."))
+    stale, deadline = set(_siblings(path, ".compact.tmp.")), time.monotonic() + timeout
     rc, out = native_compact(path, cwd, claude_bin=claude_bin, env=env, timeout=timeout)
     # the child has exited (or was killed by the timeout): a temp it left is its
     # own; with no child exit code only the pre-run leftovers are ours to clean
@@ -455,7 +486,7 @@ def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
         _keep_a_window(path, first)
     ran = _stamp(path)
     if rc != 0:
-        problem = "claude --resume -p /compact failed (%s): %s" % (
+        problem = "claude --resume -p, /compact failed (%s): %s" % (
             "exit %s" % rc if rc is not None else "did not run", out)
         if ran == (st.st_size, st.st_mtime_ns):
             if is_limit(out):
@@ -464,13 +495,14 @@ def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
             raise Refused("%s: %s; backup kept at %s" % (path, problem, _mark_failed(res["backup"])))
         _give_up(path, res["backup"], st, problem, ran, home, proc_dir)
     try:
-        problem = _problem(path, cwd, st, before_types, before_bounds, claude_bin, env)
+        problem = _problem(path, cwd, st, before_types, before_bounds, claude_bin, env,
+                           min(PROBE_TIMEOUT_S, max(60, deadline - time.monotonic())))
         after = os.path.getsize(path)
     except _ChangedDuringProbe:
         raise Refused("%s: the session file changed while the load probe ran (resumed in the "
                       "meantime?); it is not restored, so no new turn is lost; check that it "
                       "loads; backup kept at %s" % (path, _mark_failed(res["backup"])))
-    except Exception as e:                # noqa: BLE001 -- an unchecked rewrite never stays
+    except (Exception, KeyboardInterrupt) as e:     # noqa: BLE001 -- an unchecked rewrite never stays
         problem = "the check itself failed: %s: %s" % (type(e).__name__, e)
     if problem:
         _give_up(path, res["backup"], st, "after the native compactor " + problem, ran, home,
@@ -480,7 +512,7 @@ def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
     return res
 
 
-def _problem(path, cwd, st, before_types, before_bounds, claude_bin, env):
+def _problem(path, cwd, st, before_types, before_bounds, claude_bin, env, timeout):
     """What is wrong with the rewrite, or ""."""
     after_types, after_bounds = census(path)
     after = os.path.getsize(path)
@@ -491,7 +523,7 @@ def _problem(path, cwd, st, before_types, before_bounds, claude_bin, env):
         return "the file did not shrink (%d -> %d bytes)" % (st.st_size, after)
     if lost:
         return "kept-forever types are gone: %s" % ", ".join(lost)
-    return unloadable(path) or load_probe(path, cwd, claude_bin=claude_bin, env=env)
+    return unloadable(path) or load_probe(path, cwd, claude_bin=claude_bin, env=env, timeout=timeout)
 
 
 def _stamp(path):
@@ -681,20 +713,39 @@ def candidates(home, over_bytes):
     return found
 
 
+def _stopped(home, cwd, path):
+    """The owner stopped this session (#1257). It stays as it is: the rewrite would drop
+    his stop, and the goal as the first prompt would set it to work again."""
+    from watchdog.owner_stop import sid_latch
+    return sid_latch(os.path.join(home, ".claude", "projects"), cwd, session_id(path), {})
+
+
+def _interrupt(_signum, _frame):
+    signal.signal(signal.SIGINT, signal.SIG_IGN)        # a second Ctrl-C must not cut the restore
+    raise KeyboardInterrupt
+
+
 def start(cwd=None, home=None, claude_bin="claude", env=None):
     """#1434: the launcher's step before it resumes the newest conversation of a folder.
 
-    A file over 100 MiB is shrunk first, about a minute. Returns "" (nothing shrunk; a
-    failure leaves the file as it was, with its goal) or the arguments the launcher
-    resumes with, one per line: ``--resume <id>`` and, because the rewrite drops an
-    active goal, ``-- /goal …``."""
-    home = home or os.path.expanduser("~")
-    folder = os.path.join(home, ".claude", "projects", sanitize(cwd or os.getcwd()))
+    A file over 100 MiB is shrunk first, and again when it has grown by 50 MiB since the
+    last try. Returns "" (nothing shrunk; a failure or Ctrl-C leaves the file as it was,
+    with its goal) or the arguments the launcher resumes with, one per line:
+    ``--resume <id>`` and, because the rewrite drops an active goal, ``-- /goal …``."""
+    home, cwd = home or os.path.expanduser("~"), cwd or os.getcwd()
+    folder = os.path.join(home, ".claude", "projects", sanitize(cwd))
+    notes = os.path.join(home, ".claude", "airuleset-session-shrink.json")   # {session: size after its last try}
     try:
         files = [os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".jsonl")]
         path = next((p for p in sorted(files, key=os.path.getmtime, reverse=True)
                      if not (first_entrypoint(p) or (0, ""))[1].startswith("sdk")), None)
         if not path or os.path.getsize(path) < START_MIN_BYTES:
+            return ""
+        tried = {}
+        with contextlib.suppress(FileNotFoundError, ValueError), open(notes) as fh:
+            tried = json.load(fh)
+        size, floor = os.path.getsize(path), tried.get(session_id(path), -REGROWN_BYTES) + REGROWN_BYTES
+        if size < floor or _stopped(home, cwd, path):
             return ""
         check(path, home=home, min_idle_min=0, drop_goal=True)
         goal = goal_active(path)
@@ -702,18 +753,29 @@ def start(cwd=None, home=None, claude_bin="claude", env=None):
         return ""
     if goal == "":
         return ""
-    print("airuleset: súbor tohto rozhovoru má %d MB, zmenšujem ho. Trvá to minútu až dve, "
-          "rozhovor aj cieľ ostávajú." % (os.path.getsize(path) // MIB), file=sys.stderr, flush=True)
+    print("airuleset: súbor tohto rozhovoru má %d MB, zmenšujem ho. Trvá to asi %d min, rozhovor aj "
+          "cieľ ostávajú. Ctrl-C = otvoriť hneď, bez zmenšenia." % (size // MIB, 1 + size // (700 * MIB)),
+          file=sys.stderr, flush=True)
+    before, copies, args = _stamp(path), set(_siblings(path, ".shrink-")), []
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGINT, _interrupt)
     try:
         res = shrink(path, home=home, claude_bin=claude_bin, env=env, min_idle_min=0,
-                     min_bytes=START_MIN_BYTES, drop_goal=True, timeout=START_TIMEOUT_S)
-    except (OSError, Refused) as exc:
-        print("airuleset: zmenšenie sa nepodarilo, rozhovor sa otvára bez zmeny (%s)"
-              % str(exc).split(": ", 1)[-1][:200], file=sys.stderr, flush=True)
-        return ""
-    print("airuleset: hotovo, %d → %d MB" % (res["before"] // MIB, res["after"] // MIB),
-          file=sys.stderr, flush=True)
-    args = ["--resume", session_id(path)] + (["--", "/goal " + goal] if goal else [])
+                     min_bytes=max(START_MIN_BYTES, floor), drop_goal=True, timeout=START_TIMEOUT_S)
+        if res["action"] == "shrunk":
+            print("airuleset: hotovo, %d → %d MB" % (res["before"] // MIB, res["after"] // MIB),
+                  file=sys.stderr, flush=True)
+            args = ["--resume", session_id(path)] + (["--", "/goal " + goal] if goal else [])
+    except (OSError, Refused, KeyboardInterrupt) as exc:
+        if _stamp(path) == before:      # it is its own clean copy
+            for n in set(_siblings(path, ".shrink-")) - copies:
+                os.unlink(os.path.join(folder, n))
+        print("airuleset: súbor ostáva bez zmeny, rozhovor sa otvára (%s)"
+              % (str(exc).split(": ", 1)[-1][:200] or "Ctrl-C"), file=sys.stderr, flush=True)
+    tried[session_id(path)] = os.path.getsize(path)
+    with open(notes + ".tmp", "w") as fh:
+        json.dump(tried, fh)
+    os.replace(notes + ".tmp", notes)
     return "".join("%s\n" % " ".join(x.split()) for x in args)
 
 
@@ -762,7 +824,7 @@ def _run(a):
                     print("%s: untouched (%d bytes, under the %d-byte floor)"
                           % (path, st.st_size, min_bytes))
                 else:
-                    print("%s: would run (cd %s && %s=1 %s --resume %s -p /compact %s): "
+                    print("%s: would run (cd %s && %s=1 %s --resume %s -p … <<< /compact %s): "
                           "%d bytes, backup %s.shrink-<ts>.gz first; --apply to run"
                           % (path, cwd, GC_ENV, a.claude_bin, session_id(path),
                              " ".join(shlex.quote(x) for x in ISOLATION_ARGS), st.st_size,
