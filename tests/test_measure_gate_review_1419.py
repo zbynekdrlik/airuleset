@@ -60,6 +60,20 @@ class TestRound2Registry(_Registry):
         rc, out = self.run_cli(*self.open_args("--max-attempts", "99"))
         self.assertEqual(rc, 2, out)
 
+    def test_an_attempt_ended_from_outside_does_not_count(self):
+        """#1541: another project changed the box after 8 minutes, nothing was measured."""
+        for _ in range(3):
+            self.clean_preflight()
+            rc, out = self.run_cli(*self.open_args("--max-attempts", "1"))
+            self.assertEqual(rc, 0, out)
+            rc, out = self.run_cli("window", "close", "strih", "--verdict", "external", "--compared", "nothing measured")
+            self.assertIn("does not count", out)
+        self.clean_preflight()
+        self.assertEqual(self.run_cli(*self.open_args("--max-attempts", "1"))[0], 0)
+        self.run_cli("window", "close", "strih", "--verdict", "clean", "--compared", "same with and without")
+        self.clean_preflight()
+        self.assertEqual(self.run_cli(*self.open_args("--max-attempts", "1"))[0], 2)
+
     def test_fifo_with_a_writer_and_symlinked_jobs_are_ignored(self):
         fifo = Path(self.root, OTHER, "boxes.json")
         os.mkfifo(fifo)
