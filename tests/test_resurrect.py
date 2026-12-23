@@ -1,9 +1,4 @@
-"""`watchdog/resurrect.py` keeps only the bare-shell predicate
-`pane_is_bare_idle` (the credential-dead relaunch reads it: a pane at a bare
-shell is a session the owner stopped, never touched). The issue 804 mode-5
-relaunch action it used to serve was deleted with the issue 1257 owner-stop
-latch (B9 fix round): every relaunchable pane is a bare shell, which latches.
-"""
+"""`pane_is_bare_idle`: when a terminal shows an empty command line, and nothing else."""
 import sys
 import unittest
 from pathlib import Path
@@ -33,8 +28,6 @@ class TestResurrectPaneIsBareIdle(unittest.TestCase):
         self.assertTrue(self._bare("some output\n❯ "))
 
     def test_typed_stale_command_is_not_bare(self):
-        # the owner's hardest hole: a stale half-typed command -> `claude
-        # --continue` would be APPENDED and executed.
         self.assertFalse(self._bare("newlevel@dev1:~/x$ rm -rf /tmp/junk "))
 
     def test_running_process_output_is_not_bare(self):
