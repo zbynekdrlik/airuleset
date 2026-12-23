@@ -1,4 +1,5 @@
 """#1282 host grants of a project account + #1266 the bridge to a session on another box."""
+import contextlib
 import json
 import os
 import subprocess
@@ -188,7 +189,8 @@ class _Child:
         self.returncode = 0
 
     def terminate(self):
-        self.stdin.close()
+        with contextlib.suppress(OSError):      # the far end may be gone before the hello was written
+            self.stdin.close()
 
 
 class TestBridge(_Env):

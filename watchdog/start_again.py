@@ -119,7 +119,10 @@ def _observe(state, projects_dir, now, run, save, dry_run):
         todo[sid] = dict(rec, why=why, since=now)
         lines.append("start-again %s: ended by a %s, starts again" % (cwd, why))
     if not dry_run:
+        crashes = {c: ts for c, ts in crashes.items() if now - ts[-1] < CRASHES_S}
         state[KEY] = {"boot": boot, "live": live, "todo": todo, "crashes": crashes}
+        if not (live or todo or crashes):
+            del state[KEY]              # no session here, nothing to remember
         if gone:
             save()
     return lines
@@ -206,7 +209,7 @@ def _start(rec, run, sleep_fn, save, lines):
         rec["typed"] = False
         lines.append("start-again ⚠ %s: the state cannot be saved, so nothing is typed" % rec["cwd"])
         return False
-    if watchdog.keys(pane, "-l", "--", "claude", kind="continue", nudge="resume", run=run, logs=lines):
+    if watchdog._type_literal(pane, run, "claude", sleep_fn, kind="continue", nudge="resume", logs=lines):
         sleep_fn(0.5)
         watchdog.keys(pane, "Enter", kind="continue", nudge="resume", run=run, logs=lines)
         lines.append("start-again %s: typed `claude` in %s" % (rec["cwd"], pane))
