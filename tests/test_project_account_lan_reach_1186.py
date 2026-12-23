@@ -1,9 +1,8 @@
 """#1186: camera-box project account — command-scoped sudo.
 
-camera-box (the first project with LAN hardware) needs two root-owned project
-scripts under sudo. The #1186 LAN reach entries were retired by #1232 (owner
-ruling 14.10.2026: no network reach rule); what stays here is the
-command-scoped sudo, the camera-box declaration, the status lines and the
+The #1186 LAN reach entries were retired by #1232 (owner ruling 14.10.2026: no
+network reach rule) and camera-box needs no root command any more (#1187, its own
+test file); what stays here is the command-scoped sudo, the status lines and the
 byte-identical fohmixer/claudy sudo + 3b goldens.
 """
 import io
@@ -246,57 +245,11 @@ class TestCommandScopedSudo(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
-# (c) the camera-box declaration
-# --------------------------------------------------------------------------- #
-CAMERA_BOX_SUDO = ["/usr/local/sbin/camera-box-dev1-dantesync-upgrade",
-                   "/usr/local/sbin/camera-box-dev1-remote-log-install"]
-
-
-class TestCameraBoxDeclaration(unittest.TestCase):
-
-    def test_declaration_is_clean_and_explicit(self):
-        self.assertIn("camera-box", bootstrap.SERVICE_ACCOUNTS)
-        self.assertEqual(bootstrap.validate_account(
-            "camera-box", bootstrap.SERVICE_ACCOUNTS["camera-box"]), [])
-        spec = bootstrap.account_spec("camera-box")
-        self.assertEqual(spec["host"], "dev1")
-        self.assertEqual(spec["sudo"], "commands")
-        self.assertEqual(list(spec["sudo_commands"]), CAMERA_BOX_SUDO)
-        self.assertTrue(spec["sudo_reason"].strip())
-        self.assertEqual(set(spec["secrets"]), {
-            "av-soak.env", "dantesync-fleet.env", "netcfg-drift.env",
-            "obs-ws-pass", "obs-burn-reconcile-watchdog.conf",
-            "fleet-ssh-password", "gh-token"})
-        self.assertEqual(set(spec["webterm_sessions"]), {"zbynek"})
-        self.assertEqual(spec["webterm_sessions"]["zbynek"]["preferred"],
-                         "camera-box")
-        self.assertEqual(spec["repo"], "zbynekdrlik/camera-box")
-        self.assertEqual(spec["project_dir"], "devel/camera-box")
-        self.assertEqual(spec["tmux_session"], "camera-box")
-
-    def test_render_grants_exactly_its_two_scripts(self):
-        # the sudo half of the pre-#1232 render test (its reach half retired)
-        script = bootstrap.render_root_bootstrap("camera-box")
-        body = _sudoers_body(script).splitlines()
-        self.assertEqual(body[1], "camera-box ALL=(root) NOPASSWD: "
-                         + ", ".join('%s ""' % p for p in CAMERA_BOX_SUDO))
-        self.assertEqual(len(body), 2)
-        for broad in ("NOPASSWD: ALL", "(ALL)", "ALL, ", "*"):
-            self.assertNotIn(broad, "\n".join(body))
-        r = subprocess.run(["bash", "-n"], input=script, capture_output=True,
-                           text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-
-    def test_the_registry_row_is_not_flipped_before_the_live_migration(self):
-        rows = json.loads((Path(__file__).resolve().parent.parent
-                           / "projects-registry.json").read_text())
-        row = next(r for r in rows if r["name"] == "camera-box")
-        self.assertEqual(row["account"], "newlevel")
-
-
-# --------------------------------------------------------------------------- #
 # (d) accounts status shows the sudo commands
 # --------------------------------------------------------------------------- #
+BAZOS_SUDO = ["/usr/local/sbin/bazos-usbdisk ARGS"]   # an account with one root command
+
+
 class TestAccountsStatusShowsSudo(unittest.TestCase):
 
     def _run(self, as_json):
@@ -309,17 +262,17 @@ class TestAccountsStatusShowsSudo(unittest.TestCase):
 
     def test_text(self):
         out = self._run(False)
-        self.assertRegex(out, r"camera-box\s+host=dev1\s+sudo=commands")
-        for path in CAMERA_BOX_SUDO:
+        self.assertRegex(out, r"bazos\s+host=dev1\s+sudo=commands")
+        for path in BAZOS_SUDO:
             self.assertIn("sudo " + path, out)
         # the fohmixer/claudy lines keep their shape
         self.assertRegex(out, r"fohmixer\s+host=dev1\s+sudo=no\s+secrets=")
 
     def test_json(self):
         data = json.loads(self._run(True))
-        cb = data["project_accounts"]["camera-box"]
+        cb = data["project_accounts"]["bazos"]
         self.assertEqual(cb["sudo"], "commands")
-        self.assertEqual(cb["sudo_commands"], CAMERA_BOX_SUDO)
+        self.assertEqual(cb["sudo_commands"], BAZOS_SUDO)
         self.assertNotIn("reach", cb)
         self.assertIs(data["project_accounts"]["fohmixer"]["sudo"], False)
         self.assertEqual(data["project_accounts"]["fohmixer"]["sudo_commands"], [])

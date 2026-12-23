@@ -532,6 +532,7 @@ REMOTE_HOSTS += [
         ("dfb", "dev1", "100.104.8.125", False),  # #1496, live 18.12.
         ("vswitcher", "dev1", "100.104.8.125", False),  # #1508, live 22.12.
         ("eft5000", "dev1", "100.104.8.125", False),  # #1488, live 16.12.
+        ("camera-box", "dev1", "100.104.8.125", True),  # #1187, pending: runs as newlevel until the cutover
         # #1348/#1432 (owner 4.12.: dev1 is private): the Slovnormal accounts live on subdev.
         ("pz-server", "subdev", "100.118.174.27", False),  # #1348, live 4.12.
         ("sn-patrik", "subdev", "100.118.174.27", False),  # #1432, live 4.12.
@@ -1017,7 +1018,7 @@ AUTHORITY_BY_USER = {
 # #1432: sn-patrik/sn-david are FULL, not streams: a project account may not be a stream key (stream provisioning).
 FULL_AUTHORITY_USERS = frozenset(
     {"newlevel", "gatekeeper", "admin", "stepan", "airuleset", "claudy",
-     "fohmixer", "varos", "wall-bridge", "songplayer",
+     "fohmixer", "varos", "camera-box", "wall-bridge", "songplayer",
      "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "pz-server", "sn-patrik", "sn-david", "akcie", "remoteos-mcp", "blinderkitten", "tally", "eft5000", "autofocus", "dfb", "vswitcher"})
 
 

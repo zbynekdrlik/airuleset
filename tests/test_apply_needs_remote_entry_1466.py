@@ -33,20 +33,20 @@ def _quiet(fn, *a, **kw):
 
 class TestNeedsRemoteEntry(unittest.TestCase):
     def test_declared_without_entry_refuses_without_ssh(self):
-        self.assertIn("camera-box", bootstrap.SERVICE_ACCOUNTS)
-        self.assertIsNone(bootstrap.account_remote("camera-box"))
+        self.assertIn("nlvpn", bootstrap.SERVICE_ACCOUNTS)
+        self.assertIsNone(bootstrap.account_remote("nlvpn"))
         run = _Run()
-        rc, err = _quiet(apply.apply_bootstrap, "camera-box", run=run)
+        rc, err = _quiet(apply.apply_bootstrap, "nlvpn", run=run)
         self.assertEqual(rc, 2)
         self.assertEqual(run.calls, [])
         self.assertIn("REMOTE_HOSTS", err)
         self.assertIn("pending", err)
 
     def test_a_pending_entry_is_enough(self):
-        entry = {"name": "camera-box@dev1", "user": "camera-box", "host": "100.104.8.125", "pending": True}
+        entry = {"name": "nlvpn@dev1", "user": "nlvpn", "host": "100.104.8.125", "pending": True}
         run = _Run()
         with mock.patch.object(cli_fleet, "REMOTE_HOSTS", list(cli_fleet.REMOTE_HOSTS) + [entry]):
-            rc, err = _quiet(apply.apply_bootstrap, "camera-box", run=run)
+            rc, err = _quiet(apply.apply_bootstrap, "nlvpn", run=run)
         self.assertNotIn("REMOTE_HOSTS", err)
         self.assertEqual(len(run.calls), 1)
 

@@ -145,7 +145,7 @@ class TestFleet(unittest.TestCase):
                 self.assertTrue(bootstrap.is_pending(acct), acct)
         # live accounts, a declared account with no fleet entry, the legacy
         # account and an unknown name are never pending
-        for acct in ("fohmixer", "varos", "camera-box", "newlevel", "nobody"):
+        for acct in ("fohmixer", "varos", "nlvpn", "newlevel", "nobody"):
             self.assertFalse(bootstrap.is_pending(acct), acct)
 
     def test_a_paused_account_is_never_contacted_either(self):
@@ -155,7 +155,7 @@ class TestFleet(unittest.TestCase):
             self.assertTrue(bootstrap.is_pending("fohmixer"))
             self.assertEqual(bootstrap.account_remote("fohmixer")["user"], "fohmixer")
         self.assertIsNone(bootstrap.account_remote("newlevel"))
-        self.assertIsNone(bootstrap.account_remote("camera-box"))   # no entry
+        self.assertIsNone(bootstrap.account_remote("nlvpn"))   # no entry
 
     def test_is_pending_reads_the_accounts_own_host(self):
         other = [dict(h, name="wall-bridge@dev2", pending=True)
@@ -194,7 +194,7 @@ class TestMinterSkipsPending(unittest.TestCase):
 
     def test_mint_all_skips_pending_accounts_loudly(self):
         self.assertEqual(pgt.github_app_accounts(),
-                         ["akcie", "autofocus", "bazos", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
+                         ["akcie", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
                           "wall-bridge", "wall-songs"])
         with _pending(), \
                 mock.patch.object(ci_sync, "run_after_mint", return_value=0):
@@ -225,7 +225,7 @@ class TestMinterSkipsPending(unittest.TestCase):
                                   side_effect=lambda a: a == "varos"):
             ci_sync.sync_all(run=lambda *a, **k: None)
         self.assertEqual([c.args[0] for c in s.call_args_list],
-                         ["akcie", "autofocus", "blinderkitten", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "songplayer", "tally", "tuke", "vstack", "vswitcher",
+                         ["akcie", "autofocus", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "songplayer", "tally", "tuke", "vstack", "vswitcher",
                           "wall-bridge", "wall-songs"])
 
 

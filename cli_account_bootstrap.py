@@ -150,17 +150,12 @@ SERVICE_ACCOUNTS = {
     # admin account); webterm is the owner. (#1232: no network reach rule.)
     "camera-box": {
         "host": "dev1",
-        "sudo": "commands",
-        "sudo_reason": "dev1-side root installs only: the dev1 dantesync "
-                       "self-upgrade and the dev1 remote-log receiver install "
-                       "(#1186)",
-        "sudo_commands": [
-            "/usr/local/sbin/camera-box-dev1-dantesync-upgrade",
-            "/usr/local/sbin/camera-box-dev1-remote-log-install",
-        ],
-        "secrets": ["av-soak.env", "dantesync-fleet.env", "netcfg-drift.env",
-                    "obs-ws-pass", "obs-burn-reconcile-watchdog.conf",
-                    "fleet-ssh-password", "gh-token"],
+        "sudo": False,   # dev1's own dantesync and log receiver are airuleset's (#1187)
+        # the first six live in ~/.config/camera-box/ (its inventory of 23.12., #1187)
+        "secrets": ["av-soak.env", "dantesync-fleet.env", "netcfg-drift.env", "interkom-public",
+                    "obs-ws-pass", "rig-lease-token", "pp-mikrotik-ro", "rig-wifi-ssid", "rig-wifi-password",
+                    "rig-wifi-ssid-new", "rig-wifi-password-new", "rustdesk-permanent-password"],
+        "github_app": True, "repo_secrets": [], "tools": [],
         "repo": "zbynekdrlik/camera-box",
         "project_dir": "devel/camera-box",
         "tmux_session": "camera-box",

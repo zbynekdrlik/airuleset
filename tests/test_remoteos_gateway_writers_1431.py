@@ -25,7 +25,7 @@ EXPECTED = {a: "~/.claude/mcp-configs/%s.mcp.json" % a for a in (
     "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fohmixer",
     "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "obs", "restreamer", "shading",
     "songplayer", "wall-bridge", "wall-songs", "tuke", "pz-server", "blinderkitten", "vstack", "tally",
-    "autofocus", "dfb", "vswitcher")}   # #1458, #1464, #1482, #1495, #1496, #1508
+    "autofocus", "dfb", "vswitcher", "camera-box")}   # #1458, #1464, #1482, #1495, #1496, #1508
 EXPECTED["fleet-backup"] = "~/.claude/mcp-configs/backup.mcp.json"
 PZ = EXPECTED["pz-server"]
 
