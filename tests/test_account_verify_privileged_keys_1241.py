@@ -53,9 +53,7 @@ class TestLive(_Base):
         self.assertIn("OK — none", self.line(CHECK))
 
     def test_a_store_that_cannot_be_read_fails(self):
-        self.store("cloudflare-newlevel-full")
-        (self.w.home / ".secrets").chmod(0)
-        self.addCleanup((self.w.home / ".secrets").chmod, 0o700)
+        (self.w.home / ".secrets").write_text("")       # no folder; a mode would not stop root, as whom CI runs
         self.assertEqual(self.verify(), 1, self.out)
         self.assertIn("FAIL — the secret store was not read", self.line(CHECK))
 
