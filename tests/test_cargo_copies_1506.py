@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.test_target_cap_1318 import NOW, _Home, _age, _inc, _target
+from tests.test_target_cap_1318 import H, NOW, _Home, _age, _inc, _new_unit, _target
 from tests.test_target_cap_cargo_1318 import _cargo_env
 from watchdog import disk_guard as dg
 from watchdog import disk_guard_stale_build as sb
@@ -129,15 +129,61 @@ class Copies(_Full):
         self.run_target(BIG)                 # 300, 280, ... 20 minutes old; number 9 is two hours old
         self.assertEqual(self.left(fps), [6, 7, 8, 9, 10, 11, 12, 13, 14])
 
-    def test_a_running_cargo_keeps_what_was_read_or_built_lately_and_the_pass_comes_back(self):
+    def test_a_running_cargo_keeps_what_was_read_or_built_lately(self):
         """`cargo test` frees the build lock before it runs the programs it built."""
-        fps = [copy(self.p, i, (20 - i) * HOUR) for i in range(10)]
-        row, rec = self.run_target(BIG)
-        self.assertEqual((len(self.left(fps)), rec.get("kept"), row["state"], row["retry"]),
-                         (10, {}, "reducing", True))
-        self.running = [False]
+        for seen in ([True], [False, True]):             # at the plan, or started since
+            fps = [copy(self.p, i, (20 - i) * HOUR, pkg="r%d" % len(seen)) for i in range(10)]
+            self.running = list(seen)
+            row, rec = self.run_target(BIG)
+            self.assertEqual((len(self.left(fps)), rec.get("kept"), row["waits"]), (10, {}, True))
+            self.running = [False]
+            row, _ = self.run_target(BIG)
+            self.assertEqual((self.left(fps), row["waits"], row["retry"]), ([6, 7, 8, 9], False, False))
+
+    def test_a_copy_that_waits_in_one_profile_is_not_forgotten_over_the_next(self):
+        rel = self.t / "release"
+        rel.mkdir()
+        (rel / ".cargo-lock").write_text("")
+        for i in range(6):
+            copy(self.p, i, (20 - i) * HOUR)
+            copy(rel, i, (20 - i) * DAY)
+        self.running = [False, True]
         row, _ = self.run_target(BIG)
-        self.assertEqual((self.left(fps), row["retry"]), ([6, 7, 8, 9], False))
+        self.assertEqual((row["waits"], row["state"]), (True, "reducing"))
+
+    def test_a_running_cargo_does_not_switch_the_cap_off(self):
+        """review: what waits for Cargo to end counted as freed, so nothing else was chosen."""
+        fps = [copy(self.p, i, (20 - i) * HOUR) for i in range(10)]
+        for i in range(8):
+            _new_unit(self.p, "serde", H[i], (20 - i) * DAY)
+        size = tc.target_size(str(self.t))
+        row, _ = self.run_target(size - 1500)
+        self.assertEqual((len(self.left(fps)), row["state"], row["waits"]), (10, "reduced", True))
+        self.assertLessEqual(row["bytes"], (size - 1500) * tc.TARGET_FRACTION)
+
+    def test_a_pass_that_waits_comes_back_in_the_first_quiet_moment(self):
+        """And not every ten minutes for as long as a Cargo runs (review: 72 walks in 12 hours)."""
+        home, rec = str(self.home), {}
+        for i in range(10):
+            copy(self.p, i, (20 - i) * HOUR)
+        row, _ = self.run_target(BIG)
+        rec["measured"] = NOW
+        tc._settle(rec, row, str(self.t), BIG, NOW, self.note)
+        tc.save_state(home, {"targets": {str(self.t): rec}, "list": [str(self.t)], "listed": NOW})
+        self.assertFalse(tc.due(home, NOW + 1200))               # it still runs
+        self.running = [False]
+        self.assertFalse(tc.due(home, NOW + 300))                # a moment ago
+        self.assertTrue(tc.due(home, NOW + 900))
+        with mock.patch.object(tc, "_targets", return_value=[str(self.t)]):
+            rows, _ = tc.enforce(home, NOW + 900, cap=BIG)
+        self.assertEqual([r["waits"] for r in rows], [False])
+        self.assertFalse(tc.due(home, NOW + 1800))               # nothing waits any more
+
+    def test_a_copy_found_in_use_an_hour_ago_is_not_planned_again(self):
+        fps, self.running = [copy(self.p, i, (20 - i) * DAY) for i in range(6)], [False]
+        key = os.path.relpath(fps[0].parent, self.t)
+        self.run_target(BIG, rec={"kept": {key: NOW - HOUR}})
+        self.assertEqual(self.left(fps), [0, 2, 3, 4, 5])
 
     def test_a_disk_with_room_keeps_a_day_of_copies(self):
         fps, self.running, self.full.return_value = [copy(self.p, i, (20 - i) * HOUR) for i in range(10)], [False], False
@@ -259,6 +305,24 @@ class Incremental(_Full):
         self.run_target(BIG)
         self.assertEqual(self.left(a), [1, 2, 3, 4, 5, 6, 7])
 
+    def test_two_versions_of_every_program_with_that_name_stay(self):
+        """review: ``cargo build``, ``check`` and ``test`` and the same test name in each package
+        share one crate name, so four folders were less than one version."""
+        for n in range(3):
+            fp = copy(self.p, n, HOUR, pkg="pkg%d" % n)
+            (fp / "bin-app").rename(fp / "test-integration-test-all")
+            (fp / "bin-app.json").rename(fp / "test-integration-test-all.json")
+        a = self.folders("all", (9, 8, 7, 6, 5, 4, 3, 0.1))
+        b = self.folders("tall", (9, 8, 7, 6, 5, 4, 3, 0.1))     # not the name of those programs
+        self.run_target(BIG)
+        self.assertEqual((self.left(a), self.left(b)), ([2, 3, 4, 5, 6, 7], [4, 5, 6, 7]))
+
+    def test_a_crate_nobody_compiles_now_keeps_its_own_last_two_hours(self):
+        a = self.folders("base", (30, 29.5, 29, 28.9, 28.8, 28.7, 28.6))
+        self.folders("app", (3, 0.1))
+        self.run_target(BIG)
+        self.assertEqual(self.left(a), [0, 1, 2, 3, 4, 5, 6])
+
     def test_each_profile_counts_for_itself(self):
         rel = self.t / "release"
         rel.mkdir()
@@ -304,12 +368,15 @@ class Reach(unittest.TestCase):
     def test_the_scratchpads_of_the_account_are_under_the_limit_too(self):
         """songplayer, 23.12.2026: three Cargo folders in one session's scratchpad, 47.5 GB."""
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as scratch:
+            self.enterContext(mock.patch.dict(os.environ, HOME=home))
             pad = Path(scratch) / "s" / "044983251074" / "scratchpad"
             other = pad / "target-357"
             pad.mkdir(parents=True)
             _target(home).rename(other)
-            with mock.patch.object(tc, "_scratch_roots", return_value=[scratch]):
+            with mock.patch.object(tc, "_scratch_roots", return_value=[scratch]) as roots:
                 self.assertEqual(tc._targets(home, NOW, {"targets": {}}, False), [str(other)])
+                roots.assert_called_once_with(None)              # the account's own ones
+                self.assertEqual(tc._targets(scratch + "/s", NOW, {}, True), [])    # not this home's
                 (other / "notes.md").write_text("mine")          # not only Cargo's: left alone
                 self.assertEqual(tc._targets(home, NOW, {}, True), [])
 
@@ -329,6 +396,14 @@ class Reach(unittest.TestCase):
             other = Path(home) / "ci-target"
             _target(home).rename(other)
             self.assertEqual(tc._targets(home, NOW, {}, True), [str(other)])
+
+    def test_a_disk_is_full_over_85_percent_of_what_the_account_can_use(self):
+        """``df``'s own percentage, on the disk of that target."""
+        for used, avail, full in ((850, 150, False), (851, 149, True), (950, 50, True), (100, 900, False)):
+            fs = mock.Mock(f_blocks=1050, f_bfree=1050 - used, f_bavail=avail)
+            with mock.patch.object(tc.os, "statvfs", return_value=fs) as ask:
+                self.assertIs(tc.disk_full("/somewhere/target"), full, used)
+            ask.assert_called_once_with("/somewhere/target")
 
     def test_no_rung_sweeps_single_units_by_time_any_more(self):
         names = [n for n, _f in dg._default_planners("/nonexistent", NOW)]
@@ -428,6 +503,28 @@ class RealCargo(unittest.TestCase):
         self.later(3)
         self.cap_pass(full=True)
         self.assertEqual(self.compiled(), [])                 # and what came back stays
+
+    def test_no_incremental_folder_of_the_only_version_goes(self):
+        self.env["CARGO_INCREMENTAL"] = "1"
+        names = ["c%d" % i for i in range(5)]
+        for n in names:
+            (self.root / n / "src").mkdir(parents=True)
+            (self.root / n / "tests").mkdir()
+            (self.root / n / "Cargo.toml").write_text(
+                '[package]\nname = "%s"\nversion = "0.1.0"\nedition = "2021"\n' % n)
+            (self.root / n / "src/lib.rs").write_text("pub fn f() -> u8 { 1 }\n#[test] fn t() {}\n")
+            (self.root / n / "tests/all.rs").write_text("#[test] fn a() {}\n")
+        (self.root / "Cargo.toml").write_text(
+            '[workspace]\nmembers = [%s]\nresolver = "2"\n' % ", ".join('"%s"' % n for n in names))
+        self.compiled((("build",), ("check", "--all-targets"), ("test", "--no-run")))
+        inc = self.root / "target/debug/incremental"
+        before = {d.name for d in inc.iterdir()}
+        self.assertGreaterEqual(len([d for d in before if d.startswith("all-")]), 10)
+        self.later(3)
+        (self.root / "c0/src/lib.rs").write_text("pub fn f() -> u8 { 2 }\n#[test] fn t() {}\n")
+        self.compiled((("test", "--no-run", "-p", "c0"),))
+        self.assertEqual(self.cap_pass(full=True), 0)
+        self.assertEqual({d.name for d in inc.iterdir()} & before, before)
 
     def test_a_return_to_an_old_version_is_not_taken_from_under_the_work(self):
         for n in range(6):
