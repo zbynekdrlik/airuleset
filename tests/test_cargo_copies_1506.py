@@ -434,6 +434,8 @@ class Reach(unittest.TestCase):
             t = _target(home)
             there.parent.mkdir(parents=True)
             t.rename(there)
+            for tool in ("wasm-bindgen", "wasm-opt"):       # Trunk's, as in wall-songs' 33 GB
+                (there / tool / "debug").mkdir(parents=True)
             self.assertEqual(sb._cargo_targets(home, any_name=True), [str(there)])
             (there / "notes.md").write_text("mine")
             self.assertEqual(sb._cargo_targets(home, any_name=True), [])
