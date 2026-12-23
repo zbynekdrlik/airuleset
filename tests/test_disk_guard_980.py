@@ -156,11 +156,11 @@ class TestSessionScratch:
         transcript = claude_dir / ("%s.jsonl" % session_id)
         transcript.write_text('{"type":"test"}')
         old_time = time.time() - 48 * 3600
-        os.utime(str(transcript), (old_time, old_time))
+        for f in (transcript, scratchpad / "old-file.txt"):
+            os.utime(str(f), (old_time, old_time))
 
-        now = time.time()
         rows = discover_session_scratch(
-            tmp_dir=str(tmp_path), uid=uid, now=now,
+            tmp_dir=str(tmp_path), uid=uid, now=time.time(),
             proc_dir=str(proc), transcript_age_hours=24,
             home=str(tmp_path / "fake-home"))
         # The dead session dir should be a delete candidate.
