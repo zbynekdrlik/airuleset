@@ -138,6 +138,65 @@ def test_the_check_before_a_delete_knows_the_short_name(box):
     assert box.refused(box.file(live / "scratchpad/new/a.txt", 0.1).parent)
 
 
+def test_a_session_resumed_after_the_plan_is_kept_by_the_daily_sweep(box):
+    """The sweep looked only for an open file before the delete; the guard asks the record too."""
+    folders = [box.session(LIVE), box.short.parent / box.key / LIVE]
+    box.file(folders[1] / "scratchpad/a.txt", 30)
+    ended = box.session(ENDED)
+    rows = list(box.sweep().values())
+    assert {r["path"] for r in rows if r["reason"] is None} == {str(f) for f in folders + [ended]}
+    box.session(LIVE, live=True)
+    cs.sweep_claude_scratch(uid=UID, now=box.now, proc_dir=str(box.proc), home=str(box.home), candidates=rows,
+                            force=True, log_path=box.home / "log", state_path=box.home / "state")
+    assert [f.is_dir() for f in folders + [ended]] == [True, True, False]
+
+
+def test_the_newest_transcript_of_a_session_decides(box, monkeypatch):
+    """A copy of the session in another project folder is older, in whatever order they are listed."""
+    ended = box.session(ENDED, days=0.05)
+    old = box.home / ".claude/projects/-home-x-old"
+    old.mkdir()
+    (old / (ENDED + ".jsonl.gz")).write_text("")
+    os.utime(old / (ENDED + ".jsonl.gz"), (box.now - 40 * DAY,) * 2)
+    os.utime(ended, (box.now - 40 * DAY,) * 2)
+    real = os.listdir
+    for back in (False, True):
+        monkeypatch.setattr(os, "listdir", lambda p=".", back=back: sorted(real(p), reverse=back))
+        assert box.ended()[str(ended)] == "skip", back
+
+
+@pytest.mark.parametrize("name", ["950513333180-2", "95051333318", "new-format"])
+def test_another_name_among_the_short_ones_is_kept(box, name):
+    d = box.folder(name)
+    assert "kept" in box.sweep()[str(d)]["reason"]
+    assert box.ended()[str(d)] == "skip"
+    assert box.refused(d)
+
+
+def test_the_folder_of_short_names_that_cannot_be_listed_is_kept(box, monkeypatch):
+    box.session(LIVE, live=True)
+    real = os.listdir
+
+    def listdir(p="."):
+        if str(p) == str(box.short):
+            raise OSError(24, "Too many open files")
+        return real(p)
+    monkeypatch.setattr(os, "listdir", listdir)
+    assert "kept" in box.sweep()[str(box.short)]["reason"]
+    assert box.refused(box.short)
+
+
+def test_an_open_file_in_one_folder_of_a_session_keeps_the_other(box):
+    """Claude Code keeps the task output under the long name and the scratchpad under the short one."""
+    short = box.session(ENDED)
+    out = box.file(box.short.parent / box.key / ENDED / "tasks/a.output", 30)
+    (box.proc / "42/fd").mkdir()
+    (box.proc / "42/fd/3").symlink_to(out)
+    assert box.sweep()[str(short)]["live"] is True
+    assert box.ended()[str(short)] == "skip"
+    assert box.refused(short)
+
+
 def test_a_project_folder_that_is_called_s_is_not_mistaken(box):
     """Only `claude-<uid>/s` holds short names; anywhere else `s` is a plain folder."""
     d = box.short.parent / box.key / ENDED / "s" / names.short_name(LIVE)
