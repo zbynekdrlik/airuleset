@@ -72,7 +72,7 @@ class TestDropInRendering(unittest.TestCase):
         self.assertIn("\nCPUQuota=\n", d)
 
     def test_service_oom_dropin(self):
-        d = g.render_service_oom_dropin()
+        d = dict(g.guard_files())[g.TAILSCALED_OOM_PATH]   # ssh's has no value, #1533
         self.assertIn("[Service]", d)
         self.assertIn("OOMScoreAdjust=-900", d)
         self.assertIn("MemoryMin=128M", d)
@@ -96,11 +96,8 @@ class TestDropInRendering(unittest.TestCase):
             "/etc/systemd/system/tailscaled.service.d/50-airuleset-oom-protect.conf",
             paths)
         self.assertIn("/etc/sysctl.d/50-airuleset-vm.conf", paths)
-        # ssh + tailscaled share the identical OOM-protect body.
-        by_path = dict(g.guard_files())
-        self.assertEqual(
-            by_path["/etc/systemd/system/ssh.service.d/50-airuleset-oom-protect.conf"],
-            by_path["/etc/systemd/system/tailscaled.service.d/50-airuleset-oom-protect.conf"])
+        for service in ("ssh", "tailscaled"):      # two texts since #1533: ssh's has no OOM value
+            self.assertIn("/etc/systemd/system/%s.service.d/50-airuleset-oom-protect.conf" % service, paths)
 
 
 class TestApplyScript(unittest.TestCase):
