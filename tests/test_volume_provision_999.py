@@ -18,6 +18,7 @@ Tests execute the RENDERED bash under a temp root with STUB commands
 
 import io
 import os
+import pathlib
 import subprocess
 import sys
 import tempfile
@@ -283,6 +284,33 @@ class TestRenderExecution(TestCase):
         self.assertFalse(os.path.islink(h.r("/home/gh-runner/actions-runner-3")))
         # cache never reached (abort stopped the whole script)
         self.assertFalse(os.path.islink(h.r("/home/gatekeeper/.cache")))
+
+    def _stub(self, h, name, body):
+        path = os.path.join(h.binp, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/bash\n" + body)
+        os.chmod(path, 0o755)
+
+    def test_a_runner_that_is_a_mount_is_left_alone(self):
+        """#1393, 24.12.2026: gk's runners are bind mounts from the volume; a second
+        `--apply` stopped the first one, which cut two checks, and failed at `mv`."""
+        h = _Harness(self)
+        self._stub(h, "mountpoint", 'case "$*" in *actions-runner-1) exit 0;; esac; exit 1\n')
+        r = h.run()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("runner actions-runner-1 already relocated by a mount", r.stdout)
+        self.assertNotIn(".r1.service", pathlib.Path(h.log).read_text())
+        self.assertTrue(os.path.islink(h.r("/home/gh-runner/actions-runner-2")))
+
+    def test_a_runner_at_work_is_not_stopped(self):
+        h = _Harness(self)
+        self._stub(h, "pgrep", 'case "$*" in *actions-runner-2/bin/Runner.Worker*) exit 0;; esac; exit 1\n')
+        r = h.run()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("runner actions-runner-2 relocation SKIPPED", r.stdout)
+        self.assertNotIn(".r2.service", pathlib.Path(h.log).read_text())
+        self.assertFalse(os.path.islink(h.r("/home/gh-runner/actions-runner-2")))
+        self.assertTrue(os.path.islink(h.r("/home/gh-runner/actions-runner-3")))
 
     def test_docker_refused_when_containers_running(self):
         h = _Harness(self, docker_ps="deadbeefcont")
