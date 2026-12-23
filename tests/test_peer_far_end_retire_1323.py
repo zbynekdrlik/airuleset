@@ -268,7 +268,7 @@ class TestRetire(_World):
         failed = cpc.provision_peer_channel_root(hosts=hosts, run=run)
         self.assertEqual([f for f in failed if f[0] != "home"], [])
         by_name = {h["name"]: sent[h["host"]] for h in hosts}
-        self.assertIn('case " airuleset-peer presenter-peer " in', by_name["dev1"])
+        self.assertIn('case " airuleset-peer bakerion-ai-peer presenter-peer " in', by_name["dev1"])
         self.assertIn('case " airuleset-peer codex-bridge-peer devbridge-peer gatekeeper-peer remoteos-mcp-peer " in',
                       by_name["subdev"])
 
@@ -324,7 +324,7 @@ class TestMarker(_World):
     def test_the_committed_far_ends_are_all_kept(self):
         live = sorted({far["account"] for spec in cpc.load_links()["bridges"].values()
                        for far in spec["hosts"].values()})   # #1501: airuleset has two
-        self.assertEqual(live, ["airuleset-peer", "codex-bridge-peer", "devbridge-peer",
+        self.assertEqual(live, ["airuleset-peer", "bakerion-ai-peer", "codex-bridge-peer", "devbridge-peer",
                                 "gatekeeper-peer", "presenter-peer", "remoteos-mcp-peer"])
         for acct in live:
             self.add_account(acct)

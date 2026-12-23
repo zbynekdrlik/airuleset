@@ -478,6 +478,18 @@
         [
           "airuleset",
           "resolume"
+        ],
+        [
+          "dfb",
+          "wall-songs"
+        ],
+        [
+          "bakerion-ai",
+          "dfb"
+        ],
+        [
+          "airuleset",
+          "bakerion-ai"
         ]
       ],
       "topics": {
@@ -600,7 +612,9 @@
         "dstack|remoteos-mcp": "MCP access to the PCs the Dante work runs on: grants and agent failures; dstack owns the Dante stack, remoteos-mcp the MCP side (owner 22.12., airuleset#1514)",
         "companion-updater|vswitcher": "the Companion module for vswitcher: its API v1, commands and feedback for the Stream Deck (vswitcher#2), beside the module for strih-obs (owner 22.12.)",
         "airuleset|nlvpn": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "airuleset|resolume": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session"
+        "airuleset|resolume": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "airuleset|bakerion-ai": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "bakerion-ai|dfb": "the graphics card of dev2: dfb asks for a pause and hands over a training, bakerion-ai pauses its own service, runs the training closed off, and resumes (owner 23.12.2026, airuleset#1528)"
       }
     },
     "subdev": {
@@ -748,6 +762,20 @@
           "identity": "~/.ssh/presenter_peer_ed25519",
           "path": "/etc/airuleset/peer",
           "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGkRnAroNZk+tD6jrYVbJUalRDoBk/pxTiLwB/rUZvfW presenter-peer@dev2"
+        }
+      }
+    },
+    "bakerion-ai": {
+      "account": "newlevel",
+      "home": "dev2",
+      "path": "~/devel/bakerion-ai/repo",
+      "hosts": {
+        "dev1": {
+          "account": "bakerion-ai-peer",
+          "ssh": "bakerion-ai-peer@100.104.8.125",
+          "identity": "~/.ssh/bakerion-ai_peer_ed25519",
+          "path": "/etc/airuleset/peer",
+          "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBIUl7nAM6CDCWdi8r4CXRtBzX98owVrLLbMScRzpEAP bakerion-ai-peer@dev2"
         }
       }
     },
