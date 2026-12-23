@@ -613,7 +613,7 @@ class TestReviewRegistry(_Registry):
             self.clean_preflight()
             rc, out = self.run_cli(*self.open_args())
             self.assertEqual(rc, 0, "attempt %d: %s" % (attempt, out))
-            self.run_cli("window", "close", "strih", "--verdict", "external", "--compared", "same with and without")
+            self.run_cli("window", "close", "strih", "--verdict", "clean", "--compared", "same with and without")
         self.clean_preflight()
         rc, out = self.run_cli(*self.open_args())
         self.assertEqual(rc, 2, out)
