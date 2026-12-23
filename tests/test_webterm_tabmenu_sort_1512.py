@@ -1,5 +1,7 @@
 """#1512 (owner 22.12.2026: "zoradenie nema ziadnu logiku"): the menu of hidden terminals is sorted
-by name, or by last use at the press of a button. A real browser against the real gateway."""
+by name, or by last use at the press of a button. #1535 (owner 23.12.2026: "vedla jeho mena aj sipocku
+doprava dolava"): arrows beside an open hidden terminal step through all of them in that order.
+A real browser against the real gateway."""
 import json
 import os
 import shutil
@@ -60,8 +62,53 @@ const [,, PW, CH, BASE] = process.argv;
   out.recentAfterReload = await menu(p);
   await p.click('#tabmenu .msort button[data-sort="name"]');
   out.nameAgain = await menu(p);
+  await p.click('#tabmore');
+  // #1535: the arrows
+  const arrows = (p) => p.locator('#tabprev:visible, #tabnext:visible').count();
+  const shown = (p) => p.evaluate(() => {              // the bar's name and the frame really on screen agree
+    const f = [...document.querySelectorAll('#frames iframe')].filter((x) => getComputedStyle(x).display !== 'none');
+    const name = document.querySelector('#tabmore .al').textContent;
+    return f.length === 1 && f[0] === made[current] && CFG.sessions[current].alias === name ? name : 'MISMATCH ' + name; });
+  const step = async (p, dir, n) => {
+    const names = [], x = new Set();
+    for (let i = 0; i < n; i++) {
+      await p.click('#tab' + dir);
+      names.push(await shown(p)); x.add(Math.round((await p.locator('#tab' + dir).boundingBox()).x));
+    }
+    return { names, places: x.size };
+  };
+  out.arrowsOnBarTab = await arrows(p);
+  await pick(p, 'obs');
+  out.arrowsOnHidden = await arrows(p);
+  out.next = await step(p, 'next', 4);
+  out.prev = await step(p, 'prev', 5);
+  await p.click('#tabmore');
+  await p.click('#tabmenu .msort button[data-sort="recent"]');
+  out.recentBefore = await menu(p);
+  await p.click('#tabmore');
+  out.stepRecent = await step(p, 'next', 7);
+  await p.click('#tabmore');
+  out.recentWhileStepping = await menu(p);
+  await p.click('#tabmore');
+  out.stoppedAt = (await step(p, 'next', 2)).names[1];
+  await pick(p, 'vstack');
+  await p.click('#tabmore');
+  out.recentAfterStepping = (await menu(p)).slice(0, 2);
+  await p.click('#tabmenu .msort button[data-sort="name"]');
+  await p.click('#tabmore');
+  await p.click('#tabs .tab:not([hidden])');
+  out.arrowsBackOnBarTab = await arrows(p);
+  await p.setViewportSize({ width: 390, height: 780 });
+  await pick(p, 'obs');
+  out.phone = await step(p, 'next', 1);
+  out.phoneFits = await p.evaluate(() => {
+    const r = document.getElementById('tabnext').getBoundingClientRect();
+    return r.right <= innerWidth && r.width >= 30 && r.height >= 30; });
+  await p.setViewportSize({ width: 1600, height: 900 });
+  await p.click('#tabmore');
   for (const n of await menu(p)) await p.click('#tabmenu .mrow:has(.mopen:text-is("' + n + '")) .mpin');
   out.closedWhenEmpty = !(await p.locator('#tabmenu').isVisible());
+  out.arrowsWhenEmpty = await arrows(p);
   await p.click('#tabmore');
   out.emptyStaysClosed = !(await p.locator('#tabmenu').isVisible());
   await b.close();
@@ -112,6 +159,28 @@ class TestTabMenuSortRealBrowser(unittest.TestCase):
         self.assertEqual(self.out["pressed"], ["naposledy"])
         self.assertEqual(self.out["recentAfterReload"], recent)
         self.assertEqual(self.out["nameAgain"], BY_NAME)
+
+    def test_arrows_show_only_beside_an_open_hidden_terminal(self):
+        self.assertEqual([self.out[k] for k in ("arrowsOnBarTab", "arrowsOnHidden", "arrowsBackOnBarTab", "arrowsWhenEmpty")],
+                         [0, 2, 0, 0])
+
+    def test_arrows_step_in_the_menu_order_and_around_the_end(self):
+        """The bar cuts a name to 8 letters. An arrow stays in its place, so it can be clicked again and again."""
+        self.assertEqual(self.out["next"], {"names": ["restream", "vstack", "Bazos", "čaj"], "places": 1})
+        self.assertEqual(self.out["prev"], {"names": ["Bazos", "vstack", "restream", "obs", "node10"], "places": 1})
+
+    def test_stepping_by_last_use_reaches_every_terminal(self):
+        order = [n[:8] for n in self.out["recentBefore"]]
+        at = order.index("obs")                                # the last one that was opened through the menu
+        self.assertEqual(at, 0)
+        i = order.index("node10")                              # where the steps back ended
+        self.assertEqual(self.out["stepRecent"]["names"], order[i + 1:] + order[:i + 1])
+        self.assertEqual(self.out["recentWhileStepping"], self.out["recentBefore"])
+        self.assertEqual([n[:8] for n in self.out["recentAfterStepping"]], ["vstack", self.out["stoppedAt"]])
+
+    def test_arrows_work_on_a_phone_sized_page(self):
+        self.assertEqual(self.out["phone"]["names"], ["restream"])
+        self.assertTrue(self.out["phoneFits"])
 
     def test_an_empty_menu_stays_closed(self):
         self.assertTrue(self.out["closedWhenEmpty"])
