@@ -64,6 +64,10 @@ def _air_posts(gh):
 # --------------------------------------------------------------------------- #
 # the second, issues-only mint
 # --------------------------------------------------------------------------- #
+NO_APP = {"nlvpn": {k: v for k, v in bootstrap.SERVICE_ACCOUNTS["nlvpn"].items()
+                    if k not in ("github_app", "repo_secrets")}}
+
+
 class TestAirMint(base._Base):
 
     def tokdir(self):
@@ -409,8 +413,9 @@ class TestGoLiveStep(unittest.TestCase):
         self.assertIn("REQUIRED", steps)
 
     def test_other_accounts_have_no_verify_step(self):
-        self.assertNotIn("project-gh-token verify",
-                         base.TestBootstrapRender._render(None, "nlvpn"))
+        with mock.patch.dict(bootstrap.SERVICE_ACCOUNTS, NO_APP):
+            script = base.TestBootstrapRender._render(None, "nlvpn")
+        self.assertNotIn("project-gh-token verify", script)
 
 
 # --------------------------------------------------------------------------- #
@@ -515,7 +520,8 @@ class TestRound1Refusal(unittest.TestCase):
         markers.seed(self)   # every declared account is bootstrapped
 
     def test_an_account_without_the_issues_token_is_told_how_to_get_it(self):
-        text = "".join(self.run_gk("nlvpn")[2:])
+        with mock.patch.dict(bootstrap.SERVICE_ACCOUNTS, NO_APP):
+            text = "".join(self.run_gk("nlvpn")[2:])
         self.assertIn("github_app: True", text)
         self.assertIn("gh issue create -R zbynekdrlik/airuleset", text)
 

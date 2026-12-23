@@ -74,6 +74,10 @@ def _issue(number=7, label="secret-sync:DENYLIST", body=None, url=None,
             "url": url or "https://github.com/%s/issues/%d" % (REPO, number)}
 
 
+NO_APP = {"nlvpn": {k: v for k, v in bootstrap.SERVICE_ACCOUNTS["nlvpn"].items()
+                    if k not in ("github_app", "repo_secrets")}}
+
+
 class FakeWorld:
     """The controller's `run`: the owner gh (recorded, canned) and the ssh
     read (the remote command runs locally under ``home``)."""
@@ -441,7 +445,8 @@ class TestFailures(_Base):
 
     def test_an_undeclared_account_is_refused(self):
         world = FakeWorld(self.home, [_issue()])
-        rc, out, err = self.sync(world, account="nlvpn")
+        with mock.patch.dict(bootstrap.SERVICE_ACCOUNTS, NO_APP):
+            rc, out, err = self.sync(world, account="nlvpn")
         self.assertEqual(rc, 1)
         self.assertIn("github_app", err)
         self.assertEqual(world.calls, [])
@@ -466,7 +471,7 @@ class TestWiring(unittest.TestCase):
             rc = pgt.cmd_project_gh_token(self.ns())
         self.assertEqual(rc, 0)
         # + dstack, dasio (#1270 live 30.10.), dcontroller (#1273), bazos (#1394 live 23.11.), mikrotik-nlm (#1401 live 27.11.)
-        self.assertEqual(order, ["mint"] * 36 + ["sync"])   # #1187: +camera-box, #1508: +vswitcher, #1411: -rig (retired 21.12.), #1496: +dfb, #1495: +autofocus, #1488: +eft5000, #1432: +4 subdev, #1348: -pz-forecast, #1430: +akcie, #1431: +remoteos-mcp, #1411/#1458: +rig +blinderkitten, #1316: +claudy
+        self.assertEqual(order, ["mint"] * 38 + ["sync"])   # #1187: +camera-box, nlvpn, resolume, #1508: +vswitcher, #1411: -rig (retired 21.12.), #1496: +dfb, #1495: +autofocus, #1488: +eft5000, #1432: +4 subdev, #1348: -pz-forecast, #1430: +akcie, #1431: +remoteos-mcp, #1411/#1458: +rig +blinderkitten, #1316: +claudy
         self.assertEqual(s.call_args.kwargs.get("dry_run"), False)
 
     def test_a_sync_crash_is_loud_but_never_breaks_the_mint(self):
@@ -476,7 +481,7 @@ class TestWiring(unittest.TestCase):
                                   side_effect=RuntimeError("x")), \
                 redirect_stderr(err):
             rc = pgt.cmd_project_gh_token(self.ns())
-        self.assertEqual(m.call_count, 36)   # #1187: +camera-box, #1508: +vswitcher, #1411: -rig (retired 21.12.), #1496: +dfb, #1495: +autofocus, #1488: +eft5000, #1432: +4 subdev, #1348: -pz-forecast, #1430: +akcie, #1431: +remoteos-mcp, #1411/#1458: +2, #1316: +claudy
+        self.assertEqual(m.call_count, 38)   # #1187: +camera-box, nlvpn, resolume, #1508: +vswitcher, #1411: -rig (retired 21.12.), #1496: +dfb, #1495: +autofocus, #1488: +eft5000, #1432: +4 subdev, #1348: -pz-forecast, #1430: +akcie, #1431: +remoteos-mcp, #1411/#1458: +2, #1316: +claudy
         self.assertEqual(rc, 1)
         self.assertIn("secret-sync", err.getvalue())
 
@@ -512,7 +517,7 @@ class TestWiring(unittest.TestCase):
         with mock.patch.object(_sync(), "sync_account", return_value=0) as s:
             _sync().sync_all(run=lambda *a, **k: None)
         self.assertEqual([c.args[0] for c in s.call_args_list],
-                         ["akcie", "autofocus", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
+                         ["akcie", "autofocus", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
                           "wall-bridge", "wall-songs"])
 
 

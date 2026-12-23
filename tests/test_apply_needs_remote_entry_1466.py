@@ -31,12 +31,15 @@ def _quiet(fn, *a, **kw):
     return rc, err.getvalue()
 
 
+WITHOUT = [h for h in cli_fleet.REMOTE_HOSTS if h.get("user") != "nlvpn"]
+
+
 class TestNeedsRemoteEntry(unittest.TestCase):
     def test_declared_without_entry_refuses_without_ssh(self):
-        self.assertIn("nlvpn", bootstrap.SERVICE_ACCOUNTS)
-        self.assertIsNone(bootstrap.account_remote("nlvpn"))
         run = _Run()
-        rc, err = _quiet(apply.apply_bootstrap, "nlvpn", run=run)
+        with mock.patch.object(cli_fleet, "REMOTE_HOSTS", WITHOUT):
+            self.assertIsNone(bootstrap.account_remote("nlvpn"))
+            rc, err = _quiet(apply.apply_bootstrap, "nlvpn", run=run)
         self.assertEqual(rc, 2)
         self.assertEqual(run.calls, [])
         self.assertIn("REMOTE_HOSTS", err)
@@ -45,7 +48,7 @@ class TestNeedsRemoteEntry(unittest.TestCase):
     def test_a_pending_entry_is_enough(self):
         entry = {"name": "nlvpn@dev1", "user": "nlvpn", "host": "100.104.8.125", "pending": True}
         run = _Run()
-        with mock.patch.object(cli_fleet, "REMOTE_HOSTS", list(cli_fleet.REMOTE_HOSTS) + [entry]):
+        with mock.patch.object(cli_fleet, "REMOTE_HOSTS", WITHOUT + [entry]):
             rc, err = _quiet(apply.apply_bootstrap, "nlvpn", run=run)
         self.assertNotIn("REMOTE_HOSTS", err)
         self.assertEqual(len(run.calls), 1)

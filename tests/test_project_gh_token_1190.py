@@ -62,6 +62,10 @@ def _b64d(part):
     return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
 
 
+NO_APP = {"nlvpn": {k: v for k, v in bootstrap.SERVICE_ACCOUNTS["nlvpn"].items()
+                    if k not in ("github_app", "repo_secrets")}}
+
+
 class _Keys:
     """A throwaway PKCS#1 key pair (the App key's format) in a temp dir."""
 
@@ -395,7 +399,8 @@ class TestMintAccount(_Base):
         self.assertIn("fohmixer@dev1", out)
 
     def test_account_without_github_app_is_refused(self):
-        rc, out, err, gh, ssh = self.mint(account="nlvpn")
+        with mock.patch.dict(bootstrap.SERVICE_ACCOUNTS, NO_APP):
+            rc, out, err, gh, ssh = self.mint(account="nlvpn")
         self.assertEqual(rc, 1)
         self.assertIn("github_app", err)
         self.assertEqual(gh.requests, [])
@@ -405,7 +410,7 @@ class TestMintAccount(_Base):
         # since 21.11.; #1394 bazos (repo-less) since 23.11.; #1401
         # mikrotik-nlm since 27.11.; #1187 camera-box since 23.12.
         self.assertEqual(pgt.github_app_accounts(),
-                         ["akcie", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
+                         ["akcie", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
                           "wall-bridge", "wall-songs"])
         with mock.patch.object(pgt, "mint_account", return_value=0) as m:
             rc = pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None,
@@ -413,16 +418,16 @@ class TestMintAccount(_Base):
                                                     key=None))
         self.assertEqual(rc, 0)
         self.assertEqual([c.args[0] for c in m.call_args_list],
-                         ["akcie", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "obs", "pz-server", "remoteos-mcp", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
+                         ["akcie", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
                           "wall-bridge", "wall-songs"])
 
     def test_mint_all_fails_when_any_account_fails(self):
-        with mock.patch.object(pgt, "mint_account", side_effect=[1] + [0] * 35) as m:
+        with mock.patch.object(pgt, "mint_account", side_effect=[1] + [0] * 37) as m:
             rc = pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None,
                                                     all=True, dry_run=False,
                                                     key=None))
         self.assertEqual(rc, 1)
-        self.assertEqual(m.call_count, 36)   # one failure never skips the rest
+        self.assertEqual(m.call_count, 38)   # one failure never skips the rest
 
     def test_cli_usage(self):
         for ns in (mock.Mock(action="mint", account=None, all=False),
@@ -601,7 +606,8 @@ class TestBootstrapRender(unittest.TestCase):
                                           .stat().st_mode), 0o700)
 
     def test_a_no_app_render_has_no_app_shim(self):
-        self.assertNotIn("gh-app-shim", self._render("nlvpn"))
+        with mock.patch.dict(bootstrap.SERVICE_ACCOUNTS, NO_APP):
+            self.assertNotIn("gh-app-shim", self._render("nlvpn"))
         self.assertIn("gh-app-shim", self._render("claudy"))   # #1316: claudy declares the App
 
 
