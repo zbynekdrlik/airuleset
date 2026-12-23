@@ -217,12 +217,11 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
         self.assertIn("fail=0", out)
 
     def test_a_process_that_stays_protected_fails(self):
-        """Its value cannot be written (a directory stands in for the kernel's refusal)."""
+        """Something keeps writing the value back: the last look has to see it (also as root, as in CI)."""
         out = self._run({"user-1000.slice": self.CAPPED}, logins=("-1000",),
-                        restart='chmod 0444 "$MG_PROC/100/oom_score_adj"; chmod 0555 "$MG_PROC/100"')
-        if os.geteuid() != 0:                       # root writes through any mode
-            self.assertEqual(self.after, ["-1000"])
-            self.assertIn("fail=1", out)
+                        restart='(while echo -1000 > "$MG_PROC/100/oom_score_adj"; do sleep 0.01; done) > /dev/null 2>&1 &')
+        self.assertIn("ssh gives its logins an OOM protection", out)
+        self.assertIn("fail=1", out)
 
     def test_a_healthy_box_keeps_its_listener(self):
         self.assertNotIn("RESTARTED", self._run({"user-1000.slice": self.CAPPED}, logins=("0", "100", "200")))
