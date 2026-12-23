@@ -563,15 +563,39 @@ class SomebodyIsThere(_Box):
         self.sweep()
         self.assertEqual(self.tmux.typed, [("%0", "claude"), ("%0", "Enter")])
 
+    def left(self, seconds):
+        """`/exit` so long after the last sweep, as Claude Code keeps it in its history."""
+        with (self.home / ".claude" / "history.jsonl").open("a") as f:
+            f.write(json.dumps({"display": "/exit", "timestamp": int((self.now + seconds) * 1000),
+                                "project": self.app, "sessionId": "s1"}) + "\n")
+
     def test_opened_and_left_between_two_sweeps_stays_closed(self):
         self.crash(SHELL)
-        t = next(self.projects.glob("*/s1.jsonl"))
-        when = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(self.now + 30))
-        t.write_text(t.read_text() + json.dumps({"type": "user", "timestamp": when, "message": {
-            "role": "user", "content": "<command-name>/exit</command-name>"}}) + "\n")
-        os.utime(t, (self.now + 30, self.now + 30))
+        self.left(30)
         self.sweep()
         self.assertEqual((self.tmux.typed, sr.waiting(self.state)), ([], set()))
+
+    def test_left_just_before_the_box_restarted_stays_closed(self):
+        self.session()
+        self.sweep()
+        self.left(20)
+        self.restart_box()
+        self.sweep(3)
+        self.assertEqual((self.tmux.made, sr.waiting(self.state)), ([], set()))
+
+    def test_left_and_opened_again_earlier_is_no_reason(self):
+        self.session()
+        self.left(20)
+        self.sweep()
+        self.restart_box()
+        self.sweep(3)
+        self.assertEqual(len(self.tmux.made), 1)
+
+    def test_a_claude_that_was_just_started_there_is_waited_for(self):
+        self.crash(SHELL, ["app", "bash", self.app, SHELL])
+        self.tmux.panes["%0"][1] = "claude"
+        self.sweep()
+        self.assertEqual((self.tmux.typed, self.tmux.made), ([], []))
 
 
 class TheWholeSweep(_Box):

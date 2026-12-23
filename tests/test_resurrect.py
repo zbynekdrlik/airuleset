@@ -42,9 +42,8 @@ class TestResurrectPaneIsBareIdle(unittest.TestCase):
 
     def test_a_folder_whose_name_ends_with_a_digit(self):
         """A crashed session in eft5000 was never started again: the digit made its prompt look like output."""
-        for bare in ("eft5000@dev1:~/devel/eft5000$", "root@dev1:/srv/x2# ", "(venv) u@h:~/a1$ "):
+        for bare in ("eft5000@dev1:~/devel/eft5000$", "root@dev1:/srv/x2# ", "(venv) u@h:~/a1$ ", "u@h:~/My App 5$ "):
             self.assertTrue(self._bare(bare), bare)
-        self.assertTrue(self._bare("u@h:~/My App 5$ "))
         for typed in ("u@h:~/app$ echo $", 'u@h:~/app$ git commit -m "fix #', "u@h:~/devel/eft5000$ echo 5$", "u@h:~/a1$ echo 45%", "u@h:~/a 100%", "cena 5$", "http://u@h:8080/5$ 3$"):
             self.assertFalse(self._bare(typed), typed)
 
