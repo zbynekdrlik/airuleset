@@ -1,0 +1,327 @@
+"""#1536: after a restart of the box, or a crash, the watchdog starts again exactly the Claude sessions
+that ran. Owner, 23.12.2026: "ved ty vies ktore boli zapnute tak ich zapni v ich terminaloch"."""
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import watchdog
+from watchdog import owner_stop
+from watchdog import session_restart as sr
+
+NOW = 1_800_000_000.0
+SHELL = "me@box:~/devel/app$ "
+
+
+class Tmux:
+    """The tmux commands the job uses, on a dict of panes {id: [session, command, folder, screen]}."""
+
+    def __init__(self, panes=None):
+        self.panes, self.typed, self.made, self.closing = dict(panes or {}), [], [], False
+
+    def __call__(self, argv, **_kw):
+        if argv[:2] == ["systemctl", "is-system-running"]:
+            return "stopping\n" if self.closing else "running\n"
+        cmd = argv[argv.index("tmux") + 1:]
+        target = cmd[cmd.index("-t") + 1] if "-t" in cmd else None
+        if cmd[0] == "list-panes":
+            return "".join("%s\t%s\t%s\t%s\n" % (p, *v[:3]) for p, v in self.panes.items())
+        if cmd[0] == "capture-pane":
+            return self.panes[target][3]
+        if cmd[0] in ("new-session", "new-window"):
+            pane = "%%%d" % (len(self.panes) + 7)
+            name = cmd[cmd.index("-s") + 1] if cmd[0] == "new-session" else target.strip("=:")
+            self.panes[pane] = [name, "bash", cmd[cmd.index("-c") + 1], SHELL]
+            self.made.append((cmd[0], argv))
+            return pane + "\n"
+        if cmd[0] == "send-keys":
+            self.typed.append((target, cmd[-1]))
+            return ""
+        raise AssertionError(argv)
+
+
+class _Box(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.sessions = self.home / ".claude" / "sessions"
+        self.projects = self.home / ".claude" / "projects"
+        self.sessions.mkdir(parents=True)
+        self.projects.mkdir()
+        self.app = str(self.home / "devel" / "app")
+        self.alive, self.boot, self.state, self.now = set(), "boot-1", {}, NOW
+        self.tmux, self.sent, self.latch, self.uptime = Tmux(), [], None, 9999
+        owner_stop.reset()
+        for target, name, value in (
+                (sr, "same_process", lambda pid, start: pid in self.alive),
+                (sr, "boot_id", lambda: self.boot),
+                (sr, "uptime", lambda: self.uptime),
+                (sr, "spread", lambda: 0),
+                (owner_stop, "sid_latch", lambda *_a, **_k: self.latch),
+                (watchdog, "pane_at_idle_prompt", lambda cap: "❯" in cap),
+                (watchdog, "send_verified", self.send)):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def send(self, pane, text, **kw):
+        self.sent.append((pane, text))
+        return True
+
+    def session(self, sid="s1", pid=100, cwd=None, status="busy", tmux="app:@0.%0", kind="interactive", said=""):
+        cwd = cwd or self.app
+        (self.sessions / ("%d.json" % pid)).write_text(json.dumps(
+            {"pid": pid, "procStart": "5", "sessionId": sid, "cwd": cwd, "status": status, "tmux": tmux, "kind": kind}))
+        d = self.projects / watchdog.encode_project_dir(cwd)
+        d.mkdir(exist_ok=True)
+        (d / (sid + ".jsonl")).write_text(json.dumps(
+            {"type": "user", "message": {"role": "user", "content": said or "work"}}) + "\n")
+        self.alive.add(pid)
+
+    def ends(self, pid=100, crash=False):
+        self.alive.discard(pid)
+        if not crash:
+            (self.sessions / ("%d.json" % pid)).unlink()
+
+    def sweep(self, minutes=1):
+        self.now += minutes * 60
+        return (sr.observe(self.state, self.projects, self.now, self.tmux)
+                + sr.job(self.state, self.projects, self.now, self.tmux, lambda _s: None))
+
+    def restart_box(self):
+        self.boot, self.alive, self.tmux = "boot-2", set(), Tmux()
+
+    def starts(self):
+        return [p for p, k in self.tmux.typed if k == "claude"]
+
+
+class WhoIsStarted(_Box):
+    def test_after_a_restart_of_the_box_the_session_that_ran(self):
+        self.session()
+        self.sweep()
+        self.restart_box()
+        self.sweep()
+        self.assertEqual(len(self.starts()), 1)
+        kind, argv = self.tmux.made[0]
+        self.assertEqual((kind, argv[argv.index("-s") + 1], argv[argv.index("-c") + 1]), ("new-session", "app", self.app))
+        self.assertEqual(argv[0], "systemd-run")                    # else tmux ends with the watchdog's own service
+        self.assertIn("--property=OOMPolicy=continue", argv)
+
+    def test_not_the_one_the_owner_had_closed_before(self):
+        self.session()
+        self.sweep()
+        self.ends()
+        self.sweep()
+        self.restart_box()
+        self.sweep()
+        self.assertEqual((self.tmux.typed, self.tmux.made), ([], []))
+
+    def test_a_session_that_the_owner_closes_stays_closed(self):
+        self.session()
+        self.sweep()
+        self.ends()
+        self.tmux = Tmux({"%0": ["app", "bash", self.app, SHELL]})
+        self.sweep(), self.sweep()
+        self.assertEqual(self.tmux.typed, [])
+
+    def test_a_crashed_one_in_its_own_pane(self):
+        self.session()
+        self.sweep()
+        self.ends(crash=True)
+        self.tmux = Tmux({"%3": ["other", "bash", "/", SHELL], "%0": ["app", "bash", self.app, SHELL]})
+        self.sweep()
+        self.assertEqual((self.starts(), self.tmux.made), (["%0"], []))
+
+    def test_sessions_that_end_while_the_box_shuts_down_still_count_as_running(self):
+        self.session(), self.session("s2", 101, str(self.home / "devel/two"), tmux="two:@0.%1")
+        self.sweep()
+        self.tmux.closing = True
+        self.ends()
+        self.sweep()
+        self.ends(101)
+        self.sweep()
+        self.restart_box()
+        self.sweep()
+        self.assertEqual(len(self.starts()), 2)
+
+    def test_a_folder_with_two_sessions_is_left_alone_and_said(self):
+        self.session(), self.session("s2", 101)
+        self.sweep()
+        self.restart_box()
+        self.assertIn("2 sessions in", " ".join(self.sweep()))
+        self.assertEqual(self.tmux.made, [])
+
+    def test_sessions_without_a_terminal_do_not_count(self):
+        self.session(tmux=None), self.session("s2", 101, str(self.home / "x"), kind="bg")
+        self.sweep()
+        self.restart_box()
+        self.sweep()
+        self.assertEqual(self.tmux.made, [])
+
+    def test_the_first_run_ever_starts_nothing(self):
+        self.session()
+        self.ends(crash=True)
+        self.sweep()
+        self.assertEqual(self.tmux.made + self.tmux.typed, [])
+
+
+class HowItIsStarted(_Box):
+    def crash(self, screen=SHELL, command="bash", folder=None):
+        self.session()
+        self.sweep()
+        self.ends(crash=True)
+        self.tmux = Tmux({"%0": ["app", command, folder or self.app, screen]})
+
+    def test_never_into_a_line_somebody_types(self):
+        self.crash(screen=SHELL + "git sta")
+        self.sweep()
+        self.assertEqual(self.tmux.typed, [])
+        self.assertEqual([k for k, _a in self.tmux.made], ["new-window"])
+
+    def test_a_pane_that_runs_something_else_gets_a_window_beside_it(self):
+        self.crash(command="vim")
+        self.sweep()
+        self.assertEqual([k for k, _a in self.tmux.made], ["new-window"])
+        self.assertNotIn("%0", self.starts())
+
+    def test_typed_once_then_it_gets_time(self):
+        self.crash()
+        self.sweep(), self.sweep()
+        self.assertEqual(len(self.starts()), 1)
+        self.sweep(3)
+        self.assertEqual(len(self.starts()), 2)
+
+    def test_it_gives_up_after_a_quarter_of_an_hour(self):
+        self.crash()
+        self.sweep()
+        self.assertIn("gave up", " ".join(self.sweep(20)))
+        n = len(self.starts())
+        self.sweep(), self.sweep()
+        self.assertEqual(len(self.starts()), n)
+
+    def test_the_third_crash_in_an_hour_is_the_last(self):
+        self.tmux = Tmux({"%0": ["app", "bash", self.app, SHELL]})
+        lines = []
+        for n in range(3):
+            self.session(pid=100 + n, status="idle")
+            self.sweep()
+            self.ends(100 + n, crash=True)
+            lines = self.sweep()
+        self.assertEqual(len(self.starts()), 2)
+        self.assertIn("3 crashes within an hour", " ".join(lines))
+
+    def test_the_accounts_of_a_box_do_not_start_at_the_same_moment(self):
+        self.session()
+        self.sweep()
+        self.restart_box()
+        self.uptime = 100
+        with mock.patch.object(sr, "spread", return_value=120):
+            self.sweep()
+            self.assertEqual(self.starts(), [])
+            self.uptime = 200
+            self.sweep()
+        self.assertEqual(len(self.starts()), 1)
+
+    def test_the_question_about_a_summary_gets_the_full_session(self):
+        self.crash()
+        self.sweep()
+        self.tmux.panes["%0"][1:] = ["claude", self.app, "This session is large\n ❯ 1. Resume from summary (recommended)\n"
+                                     "   2. Resume full session as-is\n   3. Don't ask me again\n"]
+        self.sweep()
+        self.assertEqual(self.tmux.typed[-1], ("%0", "2"))
+        self.assertEqual(self.sent, [])
+
+
+class WhoGoesOn(_Box):
+    def back(self, status="busy", said="", why="restart", marks=None):
+        self.session(status=status, said=said)
+        self.sweep()
+        if why == "restart":
+            self.restart_box()
+        else:
+            self.ends(crash=True)
+            self.tmux = Tmux({"%0": ["app", "bash", self.app, SHELL]})
+        self.sweep()
+        pane = self.starts()[-1]
+        self.session(pid=200, status="idle", tmux="app:@0." + pane, said=said)
+        self.tmux.panes[pane][1:] = ["claude", self.app, "❯ \n"]
+        with mock.patch.object(watchdog, "scan_goal_markers", return_value=(0, marks)):
+            self.sweep(), self.sweep()
+        return pane
+
+    def test_a_session_that_worked_is_told_once(self):
+        for status in ("busy", "shell"):                    # "shell" = its own command ran in the background
+            with self.subTest(status):
+                self.state, self.sent, self.boot = {}, [], "boot-1"
+                pane = self.back(status)
+                self.assertEqual([p for p, _t in self.sent], [pane])
+                self.assertIn("restarted", self.sent[0][1])
+
+    def test_a_crash_is_called_a_crash(self):
+        self.back(why="crash")
+        self.assertIn("ended unexpectedly", self.sent[0][1])
+
+    def test_one_that_had_finished_or_waited_for_the_owner_is_only_started(self):
+        self.back("idle")
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.state[sr.KEY]["todo"], {})
+
+    def test_an_armed_goal_goes_on(self):
+        self.back("idle", marks={"state": "set"})
+        self.assertEqual(len(self.sent), 1)
+
+    def test_one_the_owner_paused_for_the_restart_goes_on(self):
+        self.back("idle", said="potrebujem restartovat tento pc, pauzni sa")
+        self.assertEqual(len(self.sent), 1)
+
+    def test_one_the_owner_stopped_does_not(self):
+        self.latch = {"fact": "stop"}
+        self.back("busy")
+        self.assertEqual(self.sent, [])
+
+    def test_one_the_owner_opened_himself_after_the_restart_goes_on_too(self):
+        self.session()
+        self.sweep()
+        self.restart_box()
+        self.session(pid=200, status="idle")
+        self.tmux = Tmux({"%0": ["app", "claude", self.app, "❯ \n"]})
+        self.sweep()
+        self.assertEqual((self.starts(), len(self.sent)), ([], 1))
+
+
+class TheOwnersStop(_Box):
+    def test_a_crash_is_not_taken_for_a_session_the_owner_left(self):
+        """The exit scan latches a pane at a bare shell, and a latched pane gets no keystroke."""
+        self.session()
+        self.sweep()
+        self.ends(crash=True)
+        sr.observe(self.state, self.projects, self.now + 60, self.tmux)
+        t = self.projects / watchdog.encode_project_dir(self.app) / "s1.jsonl"
+        with mock.patch.object(owner_stop, "_exits", return_value=[(self.app, t)]), \
+                mock.patch.object(owner_stop, "_all_panes", return_value=([], [], {})):
+            owner_stop.refresh(self.state, [], self.projects, self.now + 60, run=self.tmux)
+            self.assertNotIn("s1", self.state.get(owner_stop.STATE_KEY) or {})
+            self.state[sr.KEY]["todo"] = {}
+            owner_stop.refresh(self.state, [], self.projects, self.now + 60, run=self.tmux)
+            self.assertIn("s1", self.state[owner_stop.STATE_KEY])
+
+
+class RealFacts(unittest.TestCase):
+    def test_the_boot_id_the_uptime_and_a_spread_below_three_minutes(self):
+        self.assertRegex(sr.boot_id(), r"^[0-9a-f-]{36}$")
+        self.assertGreater(sr.uptime(), 1)
+        self.assertTrue(0 <= sr.spread() < 180)
+
+    def test_a_broken_record_is_no_session(self):
+        with tempfile.TemporaryDirectory() as d:
+            for i, text in enumerate(("{", "[]", '{"pid": "x"}', json.dumps({"pid": os.getpid(), "tmux": 5}))):
+                Path(d, "%d.json" % i).write_text(text)
+            self.assertEqual(sr.sessions(Path(d)), ({}, set()))
+        self.assertEqual(sr.sessions(Path(d, "gone")), ({}, set()))
+
+
+if __name__ == "__main__":
+    unittest.main()
