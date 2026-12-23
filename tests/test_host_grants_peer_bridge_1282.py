@@ -179,6 +179,7 @@ class _Child:
             pc.run_bridge(peer, inp=far_in, out=out, abort=lambda: None)
             peer.close()
             out.close()
+            far_in.close()
         self.thread = threading.Thread(target=run, daemon=True)
         self.thread.start()
 
@@ -338,8 +339,17 @@ class TestBridge(_Env):
         t.join(5)
         self.assertEqual(result, [(False, "bridge dropped, outcome unknown")])
 
+    def test_a_bridge_that_dropped_leaves_no_open_files(self):
+        """Every reconnect left two pipes open until the garbage collector came by."""
+        self.far.start_listener = lambda: False                 # the far end ends at once
+        child = _Child(self.far)
+        home = ph.BridgeHome("home", self.SPEC, self.home, True, log=_Recorder(), spawn=lambda *a, **k: child)
+        home._session(HOST)
+        self.assertTrue(child.stdin.closed and child.stdout.closed)
+
     def test_silence_closes_the_far_end(self):
-        far_in = os.fdopen(os.pipe()[0])     # never written, never closed: a dead network
+        r, w = os.pipe()                     # never written, open to the end of the test: a dead network
+        far_in = os.fdopen(r)
         aborted = threading.Event()
         peer = self.far
         t = threading.Thread(target=pc.run_bridge, daemon=True, kwargs=dict(
@@ -347,6 +357,10 @@ class TestBridge(_Env):
             abort=aborted.set))
         t.start()
         self.assertTrue(aborted.wait(5))
+        os.close(w)                          # else the thread stays for ever, and a later test gets its warnings
+        t.join(5)
+        self.assertFalse(t.is_alive())
+        far_in.close()
         self.assertIsNone(peer.listener)
         self.assertIn("bridge-silent", peer.log.names())
 
