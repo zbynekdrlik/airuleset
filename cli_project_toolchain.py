@@ -84,6 +84,7 @@ PROJECT_TOOLCHAIN = (
     "rust-toolchain:" + DEFAULT_TOOLCHAIN,
     "rust-component:rustfmt",
     "rust-component:clippy",
+    "rust-component:llvm-tools-preview",   # `cargo llvm-cov`, the coverage gate
     "playwright:%s/chromium" % PINNED,
 )
 

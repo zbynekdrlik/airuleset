@@ -24,6 +24,7 @@ The owner reads the question on a phone or in the terminal, hours later, with no
 - Options are always bullets. An open question offers candidates and `• iné — napíš vlastnú odpoveď`.
 - The decision line makes sense on its own and has at least 25 characters: "schváliš nasadenie verzie X na PROD?", not "voľba 1/2/3?".
 - The delivery numbers the options. A reply `1` means your first bullet.
+- A question kept on a ticket says so once in the introduction, `(sledované na #258, kontrola obrazu)`. Without it the footer counts the question and the ticket as two; `airuleset.py stream-wait --track 258 '<words of the question>'` corrects that afterwards.
 
 #### One question, one decision
 

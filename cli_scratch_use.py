@@ -19,12 +19,15 @@ Why atime is a sound signal here:
 - On a ``noatime`` mount atime never advances past creation. ``max`` then
   returns the mtime, which is exactly the previous rule, so there is no new risk.
 
-Two invariants, both locked by ``tests/test_scratch_atime_1195.py``:
+Invariants, locked by ``tests/test_scratch_atime_1195.py``:
 
 - **Only FILE atimes count.** ``os.walk`` lists every directory it enters, and
   that listing bumps the DIRECTORY's own atime under relatime. If a dir atime
   counted, the sweep would mark every dir as used by walking it. An empty
   directory therefore falls back to its own MTIME, never its atime.
+- **A link counts only by its own mtime.** Finding out what a link points to reads it, and
+  every walk does that (#1506). Only a tree of nothing but links, which frees no bytes, still
+  goes by their atime.
 - **Stat only, never open.** Every entry is ``os.lstat``-ed, and file content is
   never read, so the sweep cannot refresh the atime it measures.
 
@@ -61,6 +64,7 @@ def scratch_use_stat(path):
     total = 0
     newest_mtime = None
     last_use = None
+    links_read = 0
     for dirpath, _dirnames, filenames in os.walk(path, topdown=True,
                                                  onerror=lambda e: None):
         for name in filenames:
@@ -71,13 +75,16 @@ def scratch_use_stat(path):
             total += _alloc(st)
             if newest_mtime is None or st.st_mtime > newest_mtime:
                 newest_mtime = st.st_mtime
+            if stat.S_ISLNK(st.st_mode):
+                links_read = max(links_read, st.st_atime)
+                continue
             use = max(st.st_mtime, st.st_atime)
             if last_use is None or use > last_use:
                 last_use = use
     if newest_mtime is None:
         # The dir's own MTIME, never its atime: the walk just listed it.
         return total, top.st_mtime, top.st_mtime
-    return total, newest_mtime, last_use
+    return total, newest_mtime, max(newest_mtime, links_read if last_use is None else last_use)
 
 
 def child_in_use(path, now, cutoff_s, in_live_use):

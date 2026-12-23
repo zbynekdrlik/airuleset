@@ -54,9 +54,15 @@ def _is_cargo_target(path, any_name=False):
 
 
 def _has_cargo_tag(target):
-    """An unreadable or missing tag is simply no tag: the other proof decides."""
+    """An unreadable or missing tag is simply no tag: the other proof decides. Read without a
+    trace: a scratchpad child is aged by its last read (#1195)."""
+    def quiet(path, flags):
+        try:
+            return os.open(path, flags | getattr(os, "O_NOATIME", 0))
+        except PermissionError:            # not our file
+            return os.open(path, flags)
     try:
-        with open(os.path.join(target, "CACHEDIR.TAG"), encoding="utf-8", errors="replace") as f:
+        with open(os.path.join(target, "CACHEDIR.TAG"), encoding="utf-8", errors="replace", opener=quiet) as f:
             return f.readline().strip() == _TAG_SIGNATURE
     except OSError:
         return False

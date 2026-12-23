@@ -6,7 +6,8 @@ On a FULL-authority box the loop ends only with I, U and W at 0 (owner
 `core-quals` set. Every launch first refuses (exit 3) what is not waiting at
 all: work in I, a W ticket whose daily push is due, and a W ticket whose named
 blockers (`owner/repo#N` in its newest `Waiting-on:` line) are all closed.
-`--left` prints `I=<n> U=<n> W=<n>`, the loop's proof, and exits.
+`--left` prints `I=<n> U=<n> W=<n>`, the loop's proof, and exits. `--track N TEXT`
+ties an asked question to the ticket it is kept on, so the two count once.
 
 Root cause it serves: the reduced-authority (fork-no-merge / branch-merge)
 `/goal` templates used to carry a (B) SLICE EMPTY stop, so a stream whose own
@@ -390,7 +391,44 @@ def left(root):
           + "".join(" %s=%d" % (k, totals[k]) for k in ("P", "M") if totals.get(k)))
     for number, bucket, reason, text in rows:
         if number == "-":
-            print("  %s without a ticket: %s (%s)" % (bucket, text[:120], reason))
+            print("  %s without a ticket: %s (%s); kept on a ticket by now? "
+                  "`airuleset.py stream-wait --track <its number> '<words of the question>'`"
+                  % (bucket, text[:120], reason))
+    return 0
+
+
+def open_labels(number, root):
+    """The labels of an open ticket, or None when it is closed or unreadable."""
+    from gates import ghread
+    rc, out, err = ghread._run(["gh", "issue", "view", str(number), "--json", "state,labels"], root, 30, None, None)
+    if rc != 0:
+        sys.stderr.write("stream-wait: #%s not read (%s)\n" % (number, (err or "").strip()[-160:]))
+        return None
+    row = json.loads(out)
+    return row["labels"] if row["state"] == "OPEN" else None
+
+
+def track(root, number, words):
+    """`--track N TEXT`: the one open question of this project that contains TEXT is
+    ticket N's from now on. N must wait for the owner itself, or the question
+    would leave U without an answer."""
+    import notify
+    import question_attribution
+    import statusbar
+    from cli_ticket_state import owner_question
+    number, asked = int(number), notify.load_questions()
+    hits = [k for k, v in asked.items() if words and isinstance(v, dict) and not question_attribution.is_notice(v)
+            and statusbar._question_same_project(root or os.getcwd(), v.get("cwd"))
+            and words in "%s %s" % (v.get("block") or "", v.get("question") or "")]
+    if len(hits) != 1:
+        raise ValueError("%d open questions of this project contain %r, it must be exactly one" % (len(hits), words))
+    if not owner_question(open_labels(number, root) or ()):
+        raise ValueError("#%d is not an open ticket that waits for the owner (needs-answer, needs-decision, ...): "
+                         "the question would drop out of U unanswered" % number)
+    asked[hits[0]]["tracked"] = number
+    if not notify._save_questions(asked):
+        raise ValueError("the question map could not be written")
+    print("stream-wait: the question counts with #%d now" % number)
     return 0
 
 
@@ -480,6 +518,14 @@ def close_owed_rows(root):
         return [], ["close-released failed: %r" % (exc,)]
 
 
+def add_arguments(p):
+    p.add_argument("--interval", type=int, default=DEFAULT_INTERVAL_S, help="Seconds between polls (default 300)")
+    p.add_argument("--max", type=int, help="Heartbeat exit after this many seconds (default 3600, full authority 21600)")
+    p.add_argument("--left", action="store_true", help="Only print I=<n> U=<n> W=<n>: what the loop still has open (#1522)")
+    p.add_argument("--track", nargs=2, metavar=("N", "TEXT"),
+                   help="The asked question that contains TEXT is kept on ticket N: count the two once (#1522)")
+
+
 def run(args):
     """The `stream-wait` command body -> exit code (0 changed/heartbeat,
     2 refused: invalid bounds, 3 refused: work is dispatchable, a bounce is
@@ -490,6 +536,8 @@ def run(args):
         core = is_core(root)
         if getattr(args, "left", False) is True:
             return left(root)
+        if isinstance(getattr(args, "track", None), list):
+            return track(root, *args.track)
         max_s = getattr(args, "max", None)
         # a gatekeeper window also owes reviews within an hour of a push, and no ticket shows one
         max_s = max_s if max_s is not None else CORE_MAX_S if core and not window_role() else DEFAULT_MAX_S

@@ -67,6 +67,13 @@ class ScratchBuilds(unittest.TestCase):
             (out / d).mkdir()
         self.assertEqual(self.rows(), {str(out): None})
 
+    def test_looking_at_the_tag_is_no_use_of_the_folder(self):
+        """A folder with Cargo output and notes ages by its last read (#1195); the rung's own look at
+        the tag kept such a folder for ever."""
+        d = Path(cargo_dir(self.pad / "review", 240))
+        self.assertTrue(sb._has_cargo_tag(str(d)))
+        self.assertEqual((d / "CACHEDIR.TAG").stat().st_atime, NOW - 240 * HOUR)
+
     def test_one_in_use_stays(self):
         used = cargo_dir(self.pad / "wintarget", 100)
         self.assertEqual(self.rows(live=(used,)), {used: "in live use"})

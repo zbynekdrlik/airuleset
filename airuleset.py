@@ -10144,9 +10144,7 @@ def main():
                              "exemption.")
 
     p_sw = sub.add_parser("stream-wait", help="The idle waiter of an armed loop: exit on the first ticket change, or at --max")
-    p_sw.add_argument("--interval", type=int, default=300, help="Seconds between polls (default 300)")
-    p_sw.add_argument("--max", type=int, help="Heartbeat exit after this many seconds (default 3600, full authority 21600)")
-    p_sw.add_argument("--left", action="store_true", help="Only print I=<n> U=<n> W=<n>: what the loop still has open (#1522)")
+    __import__("cli_stream_wait").add_arguments(p_sw)
 
     p_slice = sub.add_parser(
         "slice-quals",

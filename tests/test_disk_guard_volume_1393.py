@@ -182,6 +182,7 @@ def test_cadence_gates_the_80_94_band(tmp_path, monkeypatch):
 
 def test_exhausted_volume_streak_footer_and_one_severe_line(tmp_path, monkeypatch):
     box = Box(tmp_path, monkeypatch, root_pct=50, vol_pct=92)   # nothing to free
+    box.now = box.now // DAY * DAY + DAY / 2      # the line comes once per UTC day: all runs on one
     box.run()
     box.run(now=box.now + 700)
     vol = box.cache()["volume"]

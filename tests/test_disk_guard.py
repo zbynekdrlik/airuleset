@@ -1767,12 +1767,12 @@ def test_session_uuid_live_registry_resumed_session(tmp_path):
     proc = _mkfakeproc(tmp_path, [{"pid": str(os.getpid()), "cwd": str(tmp_path)}])
     _mkfile(home / ".claude" / "projects" / "-home-x" / ("%s.jsonl" % _LIVE_UUID),
             age_days=30)
-    assert cs._session_uuid_live("-home-x", _LIVE_UUID, str(home), _NOW, proc) is True
+    assert cs._session_registry_signal(_LIVE_UUID, str(home), _NOW, proc, cs.cli_scratch_names.Sessions(str(home))) == "live"
     (sdir / "deadrec.json").write_text(
         json.dumps({"pid": 999999999, "sessionId": _DEAD_UUID}))
     _mkfile(home / ".claude" / "projects" / "-home-x" / ("%s.jsonl" % _DEAD_UUID),
             age_days=30)
-    assert cs._session_uuid_live("-home-x", _DEAD_UUID, str(home), _NOW, proc) is False
+    assert cs._session_registry_signal(_DEAD_UUID, str(home), _NOW, proc, cs.cli_scratch_names.Sessions(str(home))) == "dead"
 
 
 def test_scratch_unrelated_empty_cwd_key_survives_sweep(tmp_path):
