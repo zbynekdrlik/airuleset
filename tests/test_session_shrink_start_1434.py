@@ -71,7 +71,7 @@ class StillFoundByContinue(base._Box):
     """`claude -c` offers a file by its FIRST `entrypoint` (trials on dev1, 24.12., 2.1.357): after a
     rewrite that is the compactor's `sdk-cli`, so the window's next start said "No conversation found"."""
 
-    ROW = '{"type":"attachment","uuid":"e%d","entrypoint":"%s"}\n'
+    ROW = '{"parentUuid":null,"type":"attachment","uuid":"e%d","entrypoint":"%s"}\n'
 
     def rewritten(self, before, after):
         with open(self.bin, "w") as fh:

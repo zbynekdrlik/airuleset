@@ -86,6 +86,7 @@ COMPACT_MODEL = "claude-sonnet-5-5"
 ISOLATION_ARGS = ["--settings", '{"disableAllHooks":true}', "--strict-mcp-config",
                   "--mcp-config", '{"mcpServers":{}}', "--tools", "", "--model", COMPACT_MODEL]
 COMPACT_NEEDLE = b'"compact_boundary"'
+_ENTRYPOINT = re.compile(rb'"entrypoint":"([a-z-]+)"')
 PROBE_PROMPT = "Reply with exactly: LOADED"
 PROBE_TIMEOUT_S = 600
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -366,6 +367,30 @@ def _await_rewrite(p, path, before, stale, out, deadline):
     return ""
 
 
+def first_entrypoint(path):
+    """``(offset, value)`` of the file's first ``entrypoint``, or None. ``claude -c`` offers
+    a conversation by it: ``cli`` is a person's window, ``sdk-…`` a program's (2.1.357)."""
+    offset = 0
+    with open(path, "rb") as fh:
+        for line in fh:
+            m = _ENTRYPOINT.search(line)
+            if m:
+                return offset + m.start(), m.group(1).decode()
+            offset += len(line)
+    return None
+
+
+def _keep_a_window(path, first):
+    """The rewrite may begin with the compactor's own rows, and then ``claude -c`` no longer
+    finds the window's conversation. Same length, so nothing in the file moves."""
+    now = first_entrypoint(path)
+    if first and now and not first[1].startswith("sdk") and now[1].startswith("sdk"):
+        old, new = (b'"entrypoint":"%s"' % v.encode() for v in (now[1], "cli"))
+        with open(path, "r+b") as fh:
+            fh.seek(now[0])
+            fh.write(new.ljust(len(old)))
+
+
 def native_compact(path, cwd, claude_bin="claude", env=None, timeout=NATIVE_TIMEOUT_S):
     """An isolated ``claude --resume <id> -p`` with the GC env, in ``cwd``, that gets
     ``/compact`` on its input: no hooks, no MCP, no tools, a fixed model, no ``CLAUDE*``
@@ -415,6 +440,7 @@ def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
         res["reason"] = "under the %d-byte floor" % min_bytes
         return res
     before_types, before_bounds = census(path)
+    first = first_entrypoint(path)
     res["backup"] = backup(path, st)
     why = live_reason(path, home=home, proc_dir=proc_dir, min_idle_min=0)
     if why:
@@ -425,6 +451,8 @@ def shrink(path, home=None, claude_bin="claude", env=None, euid=None,
     # the child has exited (or was killed by the timeout): a temp it left is its
     # own; with no child exit code only the pre-run leftovers are ours to clean
     clean_native_temps(path, None if rc is not None else stale)
+    if rc == 0:
+        _keep_a_window(path, first)
     ran = _stamp(path)
     if rc != 0:
         problem = "claude --resume -p /compact failed (%s): %s" % (
@@ -658,14 +686,14 @@ def start(cwd=None, home=None, claude_bin="claude", env=None):
 
     A file over 100 MiB is shrunk first, about a minute. Returns "" (nothing shrunk; a
     failure leaves the file as it was, with its goal) or the arguments the launcher
-    resumes with, one per line: ``--resume <id>``, because ``-c`` passes over a file
-    whose rows are the compactor's, and ``-- /goal …`` for an active goal, because the
-    rewrite drops it."""
+    resumes with, one per line: ``--resume <id>`` and, because the rewrite drops an
+    active goal, ``-- /goal …``."""
     home = home or os.path.expanduser("~")
     folder = os.path.join(home, ".claude", "projects", sanitize(cwd or os.getcwd()))
     try:
         files = [os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".jsonl")]
-        path = max(files, key=os.path.getmtime, default=None)
+        path = next((p for p in sorted(files, key=os.path.getmtime, reverse=True)
+                     if not (first_entrypoint(p) or (0, ""))[1].startswith("sdk")), None)
         if not path or os.path.getsize(path) < START_MIN_BYTES:
             return ""
         check(path, home=home, min_idle_min=0, drop_goal=True)
