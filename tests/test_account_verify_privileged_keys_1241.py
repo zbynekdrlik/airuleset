@@ -42,6 +42,12 @@ class TestLive(_Base):
         self.assertEqual(self.verify(), 0, self.out)
         self.assertIn("OK — none", self.line(CHECK))
 
+    def test_a_linked_key_counts_too(self):
+        self.store()
+        (self.w.home / ".secrets" / "hetzner-api-token").symlink_to("/nowhere")
+        self.assertEqual(self.verify(), 1, self.out)
+        self.assertIn("not declared: hetzner-api-token;", self.line(CHECK))
+
     def test_an_account_without_a_store_passes(self):
         self.assertEqual(self.verify(), 0, self.out)
         self.assertIn("OK — none", self.line(CHECK))
@@ -61,7 +67,8 @@ class TestCheck(unittest.TestCase):
 
     def test_which_names_open_a_shared_service(self):
         for name, shared in (("cloudflare-x-dns", True), ("Cloudflare_x", True), ("hetzner-api-token", True),
-                             ("tailscale-authkey", True), ("github-pat", True), ("gitlab_token", True),
+                             ("tailscale-authkey", True), ("cf-dns-edit", True), ("cf-fleet-fetch", False),
+                             ("github-pat", True), ("gitlab_token", True),
                              ("cloudflared-x-token", False), ("my-cloudflare-note", False), ("obs-ws-pass", False)):
             ok, _ = reach.check_privileged_keys({"secrets": []}, {"keys": {"read": ["yes"], "name": [name]}})
             self.assertEqual(ok, not shared, name)
