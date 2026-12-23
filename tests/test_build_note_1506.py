@@ -104,7 +104,7 @@ class WhatItSays(_Home):
         self.assertEqual(text.count("nothing beside it"), 1)
 
     def test_the_same_when_the_work_products_are_a_link(self):
-        self.build("wp/event", 39)
+        self.build("devel/app", 5), self.build("wp/event", 39)
         Path(self.home, ".claude").mkdir()
         Path(self.home, ".claude", "work-products").symlink_to(Path(self.home, "wp"))
         self.assertIn("nothing beside it", self.note())

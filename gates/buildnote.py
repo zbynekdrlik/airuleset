@@ -81,6 +81,12 @@ def builds(home, mine):
     return sorted(out, key=lambda b: -b[0])
 
 
+def among_work(home, path):
+    """It lies in the owner's data (#1380), also when that folder is a link."""
+    path = os.path.realpath(path)
+    return any(path.startswith(os.path.realpath(os.path.join(home, d)) + os.sep) for d in (".claude/work-products", "uploads"))
+
+
 def note(home, now, cwd):
     """The text for Claude, or None. At most one in AGAIN_S for the account."""
     percent, free = disk(home)
@@ -98,7 +104,7 @@ def note(home, now, cwd):
     rows = ["- %d GB %s (last build %s%s%s)" % (size >> 30, path.replace(home, "~", 1),
                                                 "unknown" if last is None else "%d h ago" % ((now - last) // 3600),
                                                 "" if known else ", in no repository",
-                                                AMONG_WORK if "/.claude/work-products/" in path else "")
+                                                AMONG_WORK if among_work(home, path) else "")
             for size, path, last, known in found[:ROWS]]
     if len(found) > ROWS:
         rows.append("- and %d smaller ones" % (len(found) - ROWS))

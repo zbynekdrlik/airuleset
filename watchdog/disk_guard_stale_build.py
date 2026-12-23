@@ -136,7 +136,7 @@ def _cargo_targets(home, _lanes=0, any_name=False):
                 found.extend(_lane_targets(full, _lanes, any_name))
                 own = os.path.join(dirpath, WORK_PRODUCTS)
                 if any_name and not os.path.islink(own):        # the cap pass, which only measures there
-                    found.extend(_cargo_targets(own, _lanes, any_name))
+                    found.extend(t for t in _cargo_targets(own, _lanes, any_name) if _only_cargo(t))
             if (name.startswith(".") or name in _PRUNE or os.path.islink(full)
                     or (depth == 0 and name == "uploads")):     # owner data (#1380)
                 continue
