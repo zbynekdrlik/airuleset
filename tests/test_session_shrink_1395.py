@@ -159,7 +159,8 @@ class Native(_Box):
         res = self.shrink(p)
         call = json.load(open(self.log))
         argv = call["argv"]
-        self.assertEqual(argv[:4], ["--resume", SID, "-p", "/compact"])
+        self.assertEqual(argv[:7], ["--resume", SID, "-p", "--input-format", "stream-json",
+                                    "--output-format", "stream-json"])     # #1434: the prompt comes on its input
         i = argv.index("--settings")
         self.assertEqual(json.loads(argv[i + 1]), {"disableAllHooks": True})
         self.assertIn("--strict-mcp-config", argv)
