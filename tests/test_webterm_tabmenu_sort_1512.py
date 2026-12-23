@@ -90,7 +90,7 @@ const [,, PW, CH, BASE] = process.argv;
   await p.click('#tabmore');
   out.recentWhileStepping = await menu(p);
   await p.click('#tabmore');
-  out.stoppedAt = (await step(p, 'next', 2)).names[1];
+  out.stoppedAt = (await step(p, 'next', 1)).names[0];
   await pick(p, 'vstack');
   await p.click('#tabmore');
   out.recentAfterStepping = (await menu(p)).slice(0, 2);

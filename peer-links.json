@@ -572,6 +572,7 @@
         "dasio|dfb": "the FOH PC's audio devices and ASIO: where dfb's live feedback-removal module runs and which device it takes mic/PA from (owner 18.12., airuleset#1496)",
         "dfb|dstack": "the Dante side: the mic and PA channels dfb's feedback-removal module reads and returns, clock and latency budget (owner 18.12., airuleset#1496)",
         "dfb|fohmixer": "the FOH mix: where dfb's live feedback removal sits in the mic-to-PA chain and how fohmixer sees it (owner 18.12., airuleset#1496)",
+        "dfb|wall-songs": "when dfb may train on the songs PC (songs-snv): only while nothing plays; Resolume is closed there meanwhile and opened again after it (owner 23.12.2026, airuleset#1528)",
         "airuleset|vswitcher": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "autofocus|vswitcher": "which camera is in program and preview, so that autofocus does not hunt on a picture that is on air (owner 22.12., airuleset#1508)",
         "camera-box|vswitcher": "the strih boxes: camera-box owns their images and the deploy and pins what runs there; vswitcher is to replace OBS on them (owner 22.12., airuleset#1508)",

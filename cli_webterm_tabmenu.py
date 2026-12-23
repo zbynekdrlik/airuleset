@@ -11,6 +11,8 @@ scrolling strip of tabs (`#tabs`) plus a last item (`#tabmore`) whose drop-down
 * the menu is sorted by name, or by last use at the press of a button (#1512);
 * a menu row opens its tab (`#tabmore` then shows its name as the active item);
   the row's arrow puts the tab back into the bar at its old spot;
+* while a hidden tab is open, two arrows beside its name step through all hidden
+  ones in the menu's order (#1535);
 * Ctrl+Alt+1..9 follow the visible bar; a hidden tab's U reddens `#tabmore`.
 
 The layout (order + hidden, by session id) is stored by the gateway in the
@@ -41,6 +43,10 @@ TABMENU_CSS = """.tab[hidden] { display: none; }
 #tabmore .mico, #tabmenu .ico { color: #13A10E; font-size: 11px; }
 #tabmore.has-u .mico, #tabmenu .mrow.has-u .ico { color: #E74856; }
 #tabmore.drop { background: #262626; box-shadow: inset 0 0 0 1px #3B78FF; }
+.tabstep { flex: 0 0 auto; min-width: 34px; padding: 0 8px; border: 0; border-radius: 7px 7px 0 0;
+  background: #1b1b1b; color: #CCCCCC; font: inherit; cursor: pointer; }
+.tabstep:hover { background: #262626; color: #F2F2F2; }
+.tabstep[hidden] { display: none; }
 #tabmenu { position: absolute; right: 6px; top: 100%; min-width: 170px;
   max-height: 70vh; overflow-y: auto; padding: 4px 0;
   background: #1b1b1b; border: 1px solid #3f3f3f; border-radius: 0 0 7px 7px; }
@@ -65,6 +71,17 @@ TABMENU_JS = """// #1269 (owner 30.10.2026): reorder the tabs by dragging, hide 
 const tabsEl = document.getElementById('tabs');
 const moreEl = document.getElementById('tabmore');
 const menuEl = document.getElementById('tabmenu');
+// #1535: both arrows stand after the name, at the end of the bar: it does not move, so
+// they stay under the mouse although the names have different widths.
+const stepEls = [['tabprev', '\u25C0', -1, 'predch\u00e1dzaj\u00faci'], ['tabnext', '\u25B6', 1, '\u010fal\u0161\u00ed']]
+  .map(([id, text, by, what]) => {
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.id = id; btn.className = 'tabstep'; btn.textContent = text; btn.hidden = true;
+    btn.title = what + ' skryt\u00fd termin\u00e1l';
+    btn.addEventListener('click', () => stepHidden(by));
+    menuEl.before(btn);
+    return btn;
+  });
 let tabLayout = { order: CFG.sessions.map((s) => s.id), hidden: [] };
 let tabDrag = null;
 let lastPointerType = 'mouse';
@@ -127,10 +144,22 @@ function sortedHidden() {
   return [...tabLayout.hidden].sort((a, b) => (tabSort === 'recent' ? used(a) - used(b) : 0)
     || name[a].localeCompare(name[b], 'sk', { numeric: true, sensitivity: 'base' }));
 }
+let tabStepped = null;                       // the tab an arrow opened last
 function noteTabUse(id) {                    // from activate(): the tab was opened
+  // passing by is no use, and it would reorder the list under the arrows; the tab
+  // where the stepping ended counts once another one is opened
+  if (id === tabStepped) return;
   const known = [].concat(tabStore('wtTabRecent') || tabRecent);    // another window may have written
-  tabRecent = [id].concat(known.filter((other) => other !== id)).slice(0, 200);
+  tabRecent = [...new Set([id].concat(tabStepped || [], known))].slice(0, 200);
+  tabStepped = null;
   tabStore('wtTabRecent', tabRecent);
+}
+function stepHidden(by) {
+  const ids = sortedHidden();
+  const at = ids.indexOf(CFG.sessions[current].id);
+  if (at < 0) return;
+  tabStepped = ids[(at + by + ids.length) % ids.length];
+  activate(CFG.sessions.findIndex((s) => s.id === tabStepped));
 }
 function syncTabMenu() {
   if (!moreEl) return;
@@ -141,6 +170,7 @@ function syncTabMenu() {
   moreEl.title = curHidden ? cur.title : '';
   moreEl.classList.toggle('has-u', !!tabsEl.querySelector('.tab[hidden].has-u'));
   const hiddenIds = sortedHidden();
+  stepEls.forEach((btn) => { btn.hidden = !curHidden || hiddenIds.length < 2; });
   // rebuild the rows only when the hidden set changes, so a U poll never swaps
   // a row out from under a press (the click would land on #tabmenu)
   const key = tabSort + ' ' + hiddenIds.join(' ');
