@@ -1,6 +1,7 @@
 """#1461: `scripts/hook_blocks.py` counts how often each hook stopped Claude, so that a change of
 the hooks can be measured against the four weeks before it (5,645 stops, 12.11.-10.12.2026)."""
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -27,6 +28,7 @@ def _write(home, name, *lines):
     f = home / ".claude/projects" / name
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text("\n".join(lines) + "\n")
+    os.utime(f, (NOW, NOW))
 
 
 def test_it_counts_the_stops_of_the_last_days_with_the_subagents(tmp_path):
