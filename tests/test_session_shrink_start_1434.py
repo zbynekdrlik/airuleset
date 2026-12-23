@@ -6,6 +6,7 @@ has to live until its rewrite is done, `call-started` rows go away with it, and 
 lost with it, so the launcher gives it back as the first prompt."""
 import contextlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -66,6 +67,31 @@ class RewriteOfABigFile(base._Box):
         self.assertEqual(self.shrink(self.write(lines))["action"], "shrunk")
 
 
+class StillFoundByContinue(base._Box):
+    """`claude -c` offers a file by its FIRST `entrypoint` (trials on dev1, 24.12., 2.1.357): after a
+    rewrite that is the compactor's `sdk-cli`, so the window's next start said "No conversation found"."""
+
+    ROW = '{"type":"attachment","uuid":"e%d","entrypoint":"%s"}\n'
+
+    def rewritten(self, before, after):
+        with open(self.bin, "w") as fh:
+            fh.write(base.FAKE + "with open(path) as fh:\n    body = fh.read()\nopen(path, 'w').write(%r + body + %r)\n"
+                     % (self.ROW % (1, after), self.ROW % (2, after)))
+        p = self.write([(self.ROW % (0, before)).strip()] + base._session(self.cwd))
+        self.assertEqual(self.shrink(p)["action"], "shrunk")
+        with open(p) as fh:
+            return [json.loads(x)["entrypoint"] for x in fh if '"entrypoint"' in x], p
+
+    def test_a_window_stays_a_window(self):
+        self.assertEqual(self.rewritten("cli", "sdk-cli")[0], ["cli", "sdk-cli"])
+
+    def test_a_program_stays_a_program(self):
+        self.assertEqual(self.rewritten("sdk-cli", "sdk-cli")[0], ["sdk-cli", "sdk-cli"])
+
+    def test_the_rows_of_a_window_are_not_touched(self):
+        self.assertEqual(self.rewritten("cli", "cli")[0], ["cli", "cli"])
+
+
 class AtTheStart(base._Box):
     def start(self, mode="gc", floor=0, **kw):
         env = dict(os.environ, FAKE_LOG=self.log, FAKE_MODE=mode, HOME=self.home,
@@ -109,6 +135,12 @@ class AtTheStart(base._Box):
         self.start()
         self.assertEqual(self.backups(base.OTHER), [])
         self.assertTrue(self.backups())
+
+    def test_a_programs_conversation_is_passed_over_as_by_continue(self):
+        self.write([StillFoundByContinue.ROW.strip() % (0, "cli")] + base._session(self.cwd))
+        newer = self.write([StillFoundByContinue.ROW.strip() % (0, "sdk-cli")], name=base.OTHER)
+        os.utime(newer)
+        self.assertIn(base.SID, self.start()[0])
 
     def test_a_folder_without_a_conversation(self):
         self.assertEqual(self.start(), ("", ""))
