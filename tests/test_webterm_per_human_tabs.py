@@ -224,8 +224,8 @@ class TestArLocalTab938(unittest.TestCase):
         ar_entry = {"id": "ar", "local": True, "user": None,
                     "host": None, "identity": None, "preferred": "zbynek"}
         argv = w.build_connect_argv(ar_entry)
-        self.assertEqual(argv[:5], w._SYSTEMD_RUN_SCOPE)
-        self.assertEqual(argv[5], "sh")
+        self.assertEqual(argv[:len(w._SYSTEMD_RUN_SCOPE)], w._SYSTEMD_RUN_SCOPE)
+        self.assertEqual(argv[len(w._SYSTEMD_RUN_SCOPE)], "sh")
         self.assertEqual(argv[6], "-c")
 
     def test_dev1_alias_unchanged_by_938_fix(self):
