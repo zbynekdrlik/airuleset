@@ -1,12 +1,18 @@
 [Unit]
-Description=airuleset 1528: power limit of the NVIDIA card (default 215 W)
+Description=airuleset 1528: calmer NVIDIA card (it fell off the bus twice within a day)
 After=nvidia-persistenced.service
 Wants=nvidia-persistenced.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# The port of the card at PCIe gen 2: target speed, then a new training of the link.
+ExecStart=-/usr/bin/setpci -s 00:03.1 CAP_EXP+30.w=2:f
+ExecStart=-/usr/bin/setpci -s 00:03.1 CAP_EXP+10.w=20:20
+# Peaks went to 182 W under the limit of 160 W, so the clock has an upper bound too.
 ExecStart=/usr/bin/nvidia-smi -pl 160
+ExecStart=-/usr/bin/nvidia-smi -pl 125
+ExecStart=-/usr/bin/nvidia-smi -lgc 300,1400
 
 [Install]
 WantedBy=multi-user.target
