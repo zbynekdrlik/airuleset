@@ -203,6 +203,50 @@ def volume_install_step():
     return status() if tmp_line is None else "%s\n  %s" % (tmp_line, status())
 
 
+def render_runner_relocation(a, orig, target):
+    """The runners of `/home/gh-runner`, one at a time, each stopped only for its own copy."""
+    a("# relocate self-hosted runners — ONE AT A TIME (never all down)")
+    a("mkdir -p '%s'" % target)
+    # recovery trap: if a runner is stopped and the copy/start then
+    # fails, restart that runner so it is never left down.
+    a("_stopped_unit=''")
+    a("trap 'if [ -n \"${_stopped_unit:-}\" ]; then echo \"volume: runner relocation FAILED mid-flight — restarting $_stopped_unit to protect running work\"; systemctl start \"$_stopped_unit\" 2>/dev/null || true; fi' EXIT")
+    a("for _rd in '%s'/actions-runner*/; do" % orig)
+    a("  [ -e \"$_rd\" ] || continue")
+    a("  _rd=\"${_rd%/}\"")
+    a("  _rbase=$(basename \"$_rd\")")
+    a("  case \"$_rbase\" in *.relocated-*) continue;; esac")
+    a("  _rtarget='%s'/\"$_rbase\"" % target)
+    a("  if [ -L \"$_rd\" ] && [ -d \"$_rtarget\" ]; then")
+    a("    echo \"volume: runner $_rbase already relocated — skip\"; continue")
+    a("  fi")
+    # #1393: a bind mount from the volume IS the relocated state; and stopping
+    # a runner in the middle of a job cuts that check.
+    a("  if mountpoint -q \"$_rd\"; then")
+    a("    echo \"volume: runner $_rbase already relocated by a mount — skip\"; continue")
+    a("  fi")
+    a("  _pg=0; pgrep -f \"^$_rd/bin/Runner.Worker\" >/dev/null 2>&1 || _pg=$?")
+    a("  if [ \"$_pg\" != 1 ]; then")
+    a("    echo \"volume: runner $_rbase relocation SKIPPED — it works on a job (pgrep rc $_pg); run again later\"; continue")
+    a("  fi")
+    a("  _unit=''")
+    a("  [ -f \"$_rd/.service\" ] && _unit=$(cat \"$_rd/.service\")")
+    a("  if [ -n \"$_unit\" ]; then systemctl stop \"$_unit\" || true; _stopped_unit=\"$_unit\"; fi")
+    a("  rsync -aHAX \"$_rd/\" \"$_rtarget/\"")
+    a("  mv \"$_rd\" \"$_rd.relocated-$_vol_date\"")
+    a("  ln -s \"$_rtarget\" \"$_rd\"")
+    a("  if [ -n \"$_unit\" ]; then")
+    a("    systemctl start \"$_unit\"")
+    a("    if ! systemctl is-active --quiet \"$_unit\"; then")
+    a("      echo \"volume: runner $_rbase FAILED is-active after start — aborting\"; exit 1")
+    a("    fi")
+    a("  fi")
+    a("  _stopped_unit=''")   # this runner is safely back up
+    a("  echo \"volume: runner $_rbase relocated -> $_rtarget\"")
+    a("done")
+    a("trap - EXIT")
+
+
 def render_generic_relocation(a, orig, target, base, guard_user=None):
     """The generic `relocate` branch appended via `a`: rsync, mv aside, symlink.
     Unguarded (an absolute entry) it is the #999 shape unchanged. `guard_user`
