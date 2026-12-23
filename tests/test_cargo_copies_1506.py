@@ -294,6 +294,8 @@ class Incremental(_Full):
         row, rec = self.run_target(BIG)
         self.assertEqual((self.left(a), self.left(b), row["state"]), ([4, 5, 6, 7], [0, 1, 2], "reduced"))
         self.assertEqual(len(rec["removed"]), 4)
+        self.assertEqual([ln[1] for ln in self.lines], [str(d) for d in a[:4]])     # a cut pass took the oldest
+        self.full.assert_called_with(str(self.t))                                   # the disk it lies on
 
     def test_everything_compiled_in_the_last_two_hours_stays(self):
         a = self.folders("app", (1.9, 1.8, 1.5, 1.2, 1, 0.5, 0.3, 0.1))
@@ -313,9 +315,14 @@ class Incremental(_Full):
             (fp / "bin-app").rename(fp / "test-integration-test-all")
             (fp / "bin-app.json").rename(fp / "test-integration-test-all.json")
         a = self.folders("all", (9, 8, 7, 6, 5, 4, 3, 0.1))
-        b = self.folders("tall", (9, 8, 7, 6, 5, 4, 3, 0.1))     # not the name of those programs
+        b = self.folders("ll", (9, 8, 7, 6, 5, 4, 3, 0.1))       # not the name of those programs
+        rel = self.t / "release"
+        rel.mkdir()
+        (rel / ".cargo-lock").write_text("")
+        c = self.folders("all", (9, 8, 7, 6, 5, 4, 3, 0.1), rel)  # nor are they in this profile
         self.run_target(BIG)
-        self.assertEqual((self.left(a), self.left(b)), ([2, 3, 4, 5, 6, 7], [4, 5, 6, 7]))
+        self.assertEqual((self.left(a), self.left(b), self.left(c)),
+                         ([2, 3, 4, 5, 6, 7], [4, 5, 6, 7], [4, 5, 6, 7]))
 
     def test_a_crate_nobody_compiles_now_keeps_its_own_last_two_hours(self):
         a = self.folders("base", (30, 29.5, 29, 28.9, 28.8, 28.7, 28.6))

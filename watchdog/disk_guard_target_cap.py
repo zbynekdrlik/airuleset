@@ -272,13 +272,6 @@ def _new_layout(target, profile, deadline=None):
     return units
 
 
-def _compiled(crate):
-    """When rustc last compiled into an incremental crate dir: every compile makes a new
-    session dir there. A search over the tree changes no mtime."""
-    with os.scandir(crate) as it:
-        return max([os.lstat(crate).st_mtime] + [e.stat(follow_symlinks=False).st_mtime for e in it])
-
-
 def _incremental(target, profile, deadline=None):
     """``incremental/<crate>-<id>`` dirs (rustc's cache; the unit-hash rules do not apply)."""
     base = os.path.join(profile, "incremental")
@@ -293,7 +286,8 @@ def _incremental(target, profile, deadline=None):
                 try:
                     units.append(Unit(os.path.relpath(e.path, target),
                                       ("i", profile, m.group(1)), cs._crate_last_use(e.path),
-                                      [e.path], [], True, profile, built=_compiled(e.path)))
+                                      [e.path], [], True, profile,
+                                      built=os.lstat(e.path).st_mtime))    # each compile makes a session dir
                 except FileNotFoundError:
                     continue    # rustc is rotating this session dir: in use
     return units
