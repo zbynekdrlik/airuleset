@@ -122,13 +122,16 @@ class StillFoundByContinue(base._Box):
         with open(self.bin, "w") as fh:
             fh.write(base.FAKE + "with open(path) as fh:\n    body = fh.read()\nopen(path, 'w').write(%r + body + %r)\n"
                      % ('{"type":"ai-title","x":"%s"}\n' % ("x" * filling) + self.ROW % (1, after), self.ROW % (2, after)))
-        p = self.write([(self.ROW % (0, before)).strip()] + base._session(self.cwd, pad=50 + filling // 200))
+        p = self.write([(self.ROW % (0, before)).strip()] * bool(before) + base._session(self.cwd, pad=50 + filling // 200))
         self.assertEqual(self.shrink(p)["action"], "shrunk")
         with open(p) as fh:
             return [json.loads(x)["entrypoint"] for x in fh if '"entrypoint"' in x], p
 
     def test_a_window_stays_a_window(self):
         self.assertEqual(self.rewritten("cli", "sdk-cli")[0], ["cli", "sdk-cli"])
+
+    def test_a_file_that_does_not_say_what_it_is_counts_as_a_window(self):
+        self.assertEqual(self.rewritten("", "sdk-cli")[0], ["cli", "sdk-cli"])
 
     def test_a_program_stays_a_program(self):
         self.assertEqual(self.rewritten("sdk-cli", "sdk-cli")[0], ["sdk-cli", "sdk-cli"])
@@ -233,16 +236,17 @@ class AtTheStart(base._Box):
         """It has its own session, and would put its rewrite in place after the note was used up (review)."""
         p = self.write(base._session(self.cwd))
         Path(p + ".shrink-goal").write_text("x")
-        left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--resume", base.SID, "-p", "--input-format"],
-                                start_new_session=True)
+        left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--resume", base.SID, "-p", "--input-format",
+                                 *ss.ISOLATION_ARGS], start_new_session=True)
         self.addCleanup(left.wait)
         self.addCleanup(left.kill)
-        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--resume", base.SID], start_new_session=True)
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--resume", base.SID, "--fork-session", "-p"],
+                                 start_new_session=True)
         self.addCleanup(other.wait)
         self.addCleanup(other.kill)
         threading.Thread(target=left.wait, daemon=True).start()
         self.assertIn("/goal x", self.start(floor=100 * ss.MIB)[0])
-        self.assertEqual((left.wait(5), other.poll()), (-signal.SIGKILL, None))      # a person's window stays
+        self.assertEqual((left.wait(5), other.poll()), (-signal.SIGKILL, None))      # what a person runs stays
 
     def test_a_run_that_was_killed_before_the_rewrite_sets_no_second_goal(self):
         p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
