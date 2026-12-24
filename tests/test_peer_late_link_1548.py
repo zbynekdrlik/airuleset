@@ -77,6 +77,11 @@ class LateLink(_Env):
             p.list_peers()
             p._projects()
         self.assertEqual(p.rec.names().count("config-error"), 2)     # one for each file
+        _write_config(self.cfg, self.LINKS)
+        p._projects(), p._links()
+        Path(self.cfg, pc.LINKS_FILE).write_text("")
+        p._projects(), p._links()
+        self.assertEqual([f["file"] for e, f in p.rec.events if e == "config-error"][2:], [pc.LINKS_FILE])     # broken anew, named rightly
 
     def test_a_claimed_project_is_not_looked_for_elsewhere(self):
         cwd = os.path.join(self.home, "devel", "beta")

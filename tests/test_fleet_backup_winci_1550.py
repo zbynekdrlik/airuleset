@@ -29,7 +29,7 @@ BASE_XML = """<domain type='kvm'>
   <currentMemory unit='KiB'>12582912</currentMemory>
   <os firmware='efi'><nvram template='/usr/share/OVMF/x.fd'>%s/nvram/devbridge-win_VARS.fd</nvram></os>
   <devices>
-    <disk type='file' device='disk'><driver name='qemu' type='qcow2' discard='unmap' io='native'/><source file='%s/images/devbridge-win.qcow2'/><target dev='vda' bus='virtio'/></disk>
+    <disk type='file' device='disk'><driver name='qemu' type='qcow2' discard='unmap' cache='none' io='native'/><source file='%s/images/devbridge-win.qcow2'/><target dev='vda' bus='virtio'/></disk>
     <disk type='file' device='cdrom'><source file='/iso/virtio-win.iso'/><target dev='sdb' bus='sata'/></disk>
     <interface type='network'><mac address='52:54:00:0e:3b:c5'/><source network='default'/><model type='virtio'/></interface>
     <graphics type='vnc' port='-1'/><redirdev bus='usb'/><shmem name='x'/><filesystem type='mount'/><hostdev mode='subsystem'/>
@@ -105,6 +105,8 @@ elif tool == "ssh":
         print(st["quiet_says"]); sys.exit(1)
     if st.get("ssh_fails") or "ci@192.168.122.49" in a:
         sys.exit(255)
+    if st.get("gone_at_last_look") and "Listening for Jobs" in a[-1]:
+        del st["domains"]["fleet-backup-win"]; save()
     if st.get("says") and "config.cmd" in a[-1]:
         print(st["says"]); sys.exit(1)
     sys.stdout.flush(); sys.stdout.buffer.write(b"\xfb Settings Saved.\r\nREADY\r\n")
@@ -183,7 +185,7 @@ class FleetBackupWinCi(unittest.TestCase):
             self.assertNotIn(gone, made)
         self.assertIn("fleet-backup-win_VARS.fd", made)
         self.assertIn("8388608", made)
-        self.assertRegex(made, r'<driver name="qemu" type="qcow2" discard="unmap" cache="unsafe" */>')
+        self.assertRegex(made, r'<driver name="qemu" type="qcow2" discard="unmap" cache="unsafe" */>')     # "native" needs "none"
         for part in ("cdrom", "graphics", "filesystem", "hostdev", "redirdev", "shmem"):
             self.assertNotIn(part, made)
 
@@ -311,6 +313,11 @@ class FleetBackupWinCi(unittest.TestCase):
         self.box.set(fail_once={"virsh domstate": 3})     # the last look, for the closing words
         self.assertEqual(self.box.run("start").returncode, 1)
         self.assertNotIn("fleet-backup-win", self.box.get()["domains"])
+
+    def test_devbridge_started_at_the_very_end(self):
+        self.box.set(gone_at_last_look=True)
+        r = self.box.run("start")
+        self.assertEqual((r.returncode, "online" in r.stdout), (1, False), r.stdout)
 
     def test_devbridge_started_in_the_middle(self):
         self.box.set(devbridge_starts=True)
