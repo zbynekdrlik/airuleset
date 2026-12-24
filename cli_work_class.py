@@ -223,10 +223,9 @@ def merged_unreleased_fn(slug, root):
 
     Reuses the ONE merged-unreleased (``M``) derivation
     ``cli_release_state.merged_unreleased_issues`` — the set the footer's M
-    starts from (#1083 three-branch, #1112 two-branch); no second derivation.
-    Open lines, which keep a ticket in I (#1559), do not count here: what waits
-    for it starts at the merge. That set is LOCAL-repo-scoped, so only a SAME-repo dep
-    (``repo == slug``) can be satisfied by merge; a cross-repo dep stays
+    starts from (#1083, #1112); open lines (#1559) do not count here: what waits
+    for it starts at the merge. That set is LOCAL-repo-scoped, so only a dep of
+    the SAME repo can be satisfied by merge; a cross-repo dep stays
     fail-safe (it still needs CLOSED — the local M set says nothing about
     another repo's release state). Empty/False on ANY error (the
     never-falsely-dispatch direction: a ticket whose merge state cannot be
