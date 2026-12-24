@@ -37,9 +37,9 @@ class TestFleetBackupAccount(unittest.TestCase):
     def setUp(self):
         self.spec = bootstrap.account_spec(ACCT)
 
-    def test_declaration_is_valid_on_dev1_without_sudo_or_docker(self):
+    def test_declaration_is_valid_on_dev1_with_one_command_and_no_docker(self):
         self.assertEqual(bootstrap.validate_account(ACCT, self.spec), [])
-        self.assertIs(self.spec["sudo"], False)
+        self.assertEqual((self.spec["sudo"], len(self.spec["sudo_commands"])), ("commands", 1))   # its Windows, #1550
         self.assertEqual(self.spec["host"], "dev1")
         self.assertEqual(self.spec["repo"], "zbynekdrlik/fleet-backup")
         self.assertIs(self.spec["github_app"], True)
