@@ -28,7 +28,7 @@ before anything is rendered into a root script):
                                    against a digest pinned in ``BINARYEN_SHA256``,
                                    ``wasm-opt`` linked into ``/usr/local/bin``
 
-#1328: step 12 also installs ``airuleset-rust-stable-update.timer`` (weekly),
+#1328: step 12 also installs ``airuleset-rust-stable-update.timer`` (every night),
 which runs ``rustup update stable`` on ``/opt/rust`` once no build of the
 stable toolchain runs, under the same lock step 12's rust part takes.
 
@@ -380,8 +380,11 @@ def _rust_lines(rust, rust_bin):
         c = shlex.quote(chain)
         args = "".join(" --component %s" % shlex.quote(x) for x in comps)
         args += "".join(" --target %s" % shlex.quote(x) for x in targets)
-        lines.append("%s toolchain install %s --no-self-update --profile minimal%s\n"
-                     % (r, c, args))
+        # An install of stable updates it too, under the builds that run: that is the timer's work (#1551).
+        there = ('ls "$RUSTUP_HOME"/toolchains/%s-*/bin/rustc >/dev/null 2>&1 || ' % DEFAULT_TOOLCHAIN
+                 if chain == DEFAULT_TOOLCHAIN else "")
+        lines.append("%s%s toolchain install %s --no-self-update --profile minimal%s\n"
+                     % (there, r, c, args))
         if comps:
             lines.append("%s component add --toolchain %s %s\n"
                          % (r, c, " ".join(shlex.quote(x) for x in comps)))
@@ -428,7 +431,7 @@ def _cargo_lines(tools, cargo_bin):
 
 
 # --------------------------------------------------------------------------- #
-# #1328: binaryen wasm-opt + the weekly /opt/rust stable update
+# #1328: binaryen wasm-opt + the nightly /opt/rust stable update
 # --------------------------------------------------------------------------- #
 def _binaryen_lines(versions, root, bin_dir):
     """Download each pinned release, verify its digest, keep ``bin/wasm-opt``
@@ -533,12 +536,12 @@ ExecStart=@SCRIPT@
 """
 
 _UPDATE_TIMER = """\
-# MANAGED by airuleset (#1328): weekly; Persistent catches a missed run
+# MANAGED by airuleset (#1328): every night, a run without a new version changes nothing
 [Unit]
-Description=airuleset: weekly @ROOT@ stable update (#1328)
+Description=airuleset: nightly @ROOT@ stable update (#1328)
 
 [Timer]
-OnCalendar=Mon *-*-* 04:30:00
+OnCalendar=*-*-* 04:30:00
 RandomizedDelaySec=30min
 Persistent=true
 
@@ -548,7 +551,7 @@ WantedBy=timers.target
 
 
 def render_rust_update_files(*, rust_root=RUST_ROOT, lock=RUST_LOCK, sbin_dir=SBIN_DIR):
-    """``{"script", "service", "timer"}`` text of the #1328 weekly update."""
+    """``{"script", "service", "timer"}`` text of the #1328 nightly update."""
     script = "%s/%s" % (sbin_dir, RUST_UPDATE)
     sub = (("@NAME@", RUST_UPDATE), ("@ROOT@", rust_root), ("@LOCK@", lock),
            ("@SCRIPT@", script))
@@ -599,7 +602,7 @@ def render_system_step(spec, *, rust_root=RUST_ROOT, pipx_home=PIPX_HOME,
     pipx = (_PIPX_HEAD.format(pipx_home=shlex.quote(pipx_home),
                               pipx_bin=shlex.quote(pipx_bin))
             + _pipx_lines(p["pipx"]))
-    lock = ('umask 077\nexec 8>%s\numask 022\nflock -w 1800 8 || { echo "ERROR: %s is held -- the weekly '
+    lock = ('umask 077\nexec 8>%s\numask 022\nflock -w 1800 8 || { echo "ERROR: %s is held -- the nightly '
             'stable update is running (#1328)" >&2; exit 1; }\n'
             % (shlex.quote(rust_lock), rust_lock))
     rust = lock + (_RUST_HEAD.format(rustup_home=shlex.quote(rust_root + "/rustup"),
@@ -617,7 +620,7 @@ def render_system_step(spec, *, rust_root=RUST_ROOT, pipx_home=PIPX_HOME,
                if p["binaryen"] else "")
             + _subshell("shared Playwright browsers",
                         _playwright_lines(p["playwright"], pw_dir))
-            + _subshell("weekly /opt/rust stable update (#1328)",
+            + _subshell("nightly /opt/rust stable update (#1328)",
                         _rust_update_lines(rust_root, rust_lock, unit_dir, sbin_dir)))
 
 

@@ -1,5 +1,5 @@
 """#1328: devbridge's trunk tools system-wide (wasm-bindgen-cli + a pinned
-binaryen wasm-opt), the weekly /opt/rust stable update, and the #1325 virsh
+binaryen wasm-opt), the nightly /opt/rust stable update, and the #1325 virsh
 sudo lines. Rendered bash is EXECUTED under a fake root with PATH stubs."""
 import hashlib
 import io
@@ -208,11 +208,11 @@ class RustStableUpdate(unittest.TestCase):
         """Review B: a systemctl failure must not cost the browsers part."""
         step = tc.render_system_step({"tools": []})
         self.assertLess(step.index("# shared Playwright browsers"),
-                        step.index("# weekly /opt/rust stable update"))
+                        step.index("# nightly /opt/rust stable update"))
 
     def test_units(self):
         timer, service = self.files["timer"], self.files["service"]
-        self.assertIn("OnCalendar=Mon *-*-* 04:30:00", timer)
+        self.assertIn("OnCalendar=*-*-* 04:30:00", timer)     # every night: CI takes a new Rust on its first day (#1551)
         self.assertIn("Persistent=true", timer)
         self.assertIn("WantedBy=timers.target", timer)
         self.assertIn("ExecStart=%s/%s" % (self.tmp, tc.RUST_UPDATE), service)
