@@ -294,6 +294,20 @@ class TestSystemStepRuns(unittest.TestCase):
                               text=True, capture_output=True, env=env,
                               cwd=str(self.tmp))
 
+    def test_a_stable_that_is_there_is_left_to_the_timer(self):
+        """`toolchain install stable` also updates it, in the middle of the builds that use it (#1551)."""
+        self.assertEqual(self._run().returncode, 0)
+        self.assertIn("rustup toolchain install stable", self.log.read_text())
+        (self.root / "opt/rust/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin").mkdir(parents=True)
+        (self.root / "opt/rust/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc").write_text("")
+        self.log.write_text("")
+        r = self._run()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        log = self.log.read_text()
+        self.assertNotIn("rustup toolchain install stable", log)
+        self.assertIn("rustup toolchain install 1.98.1", log)
+        self.assertIn("rustup component add --toolchain stable", log)
+
     def test_installs_everything_once_then_is_idempotent(self):
         r = self._run()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
