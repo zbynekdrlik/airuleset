@@ -176,8 +176,7 @@ def copy_xml():
     for disk in devices.findall("disk"):
         if disk.get("device") == "disk":
             disk.find("source").attrib = {"file": "%s/%s.qcow2" % (IMAGES, COPY)}
-            # Nothing here has to survive a crash. Waiting for the busy drive of this computer at each
-            # flush made Windows give up its volume shadow copies (fleet-backup's VSS test, 24.12.2026).
+            # Nothing here has to survive a crash, so the drive of this computer is spared the flushes.
             driver = disk.find("driver")
             driver.set("cache", "unsafe")
             driver.attrib.pop("io", None)
