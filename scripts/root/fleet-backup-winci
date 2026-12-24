@@ -11,9 +11,10 @@ through one sudoers line and passes one of three words, nothing it says reaches 
 
 The copy is a qcow2 overlay on the disk of devbridge-win, so it costs only what a run
 writes. qemu lets nobody write to a disk that another machine reads, so the two never run
-at the same time. devbridge's own runner would start in the copy as well; the copy
-therefore boots on a network without a way out, and gets the real one only after that
-runner is replaced and root's key is deleted.
+at the same time. devbridge's own runner would start in the copy as well; nothing from the
+copy therefore leaves this computer until that runner is replaced and root's key deleted.
+The copy stands on the same network as the machine below: on another one Windows takes
+the network for a public place and its firewall keeps ssh out (24.12.2026).
 """
 import fcntl
 import os
@@ -37,16 +38,17 @@ PAUSE = 5                             # seconds between two looks
 PATIENCE = 60                         # looks before a start is given up
 
 BASE, COPY = "devbridge-win", "fleet-backup-win"
-PREP, MAC = "fleet-backup-prep", "52:54:00:fb:00:01"
+MAC, WALL = "52:54:00:fb:00:01", "fleet_backup_winci"
 TIMER = "fleet-backup-winci-stop"
 LIMIT = "2h"
 MEMORY_KB = 8 * 1024 * 1024
 SPARE_KB = 4 * 1024 * 1024            # what has to stay free beside the copy
 FILES = (".runner", ".credentials", ".credentials_rsaparams")
-PREP_NET = """<network><name>%s</name><bridge name='virbr-fbprep' stp='on' delay='0'/>
-<ip address='192.168.123.1' netmask='255.255.255.0'><dhcp><range start='192.168.123.50' end='192.168.123.60'/></dhcp></ip></network>
-""" % PREP
-NIC = "<interface type='network'><mac address='%s'/><source network='%%s'/><model type='virtio'/></interface>\n" % MAC
+NIC = "<interface type='network'><mac address='%s'/><source network='default'/><model type='virtio'/></interface>" % MAC
+WALL_RULES = """table inet %s {
+  chain out { type filter hook forward priority -150; policy accept; ether saddr %s drop; }
+}
+""" % (WALL, MAC)
 
 # In the copy: C:\actions-runner is devbridge's runner, its service starts with Windows.
 QUIET = r"""$ErrorActionPreference = 'Stop'
@@ -93,8 +95,8 @@ def state(machine):
     return r.stdout.strip() if r.returncode == 0 else "gone"
 
 
-def address(network):
-    out = run("virsh", "net-dhcp-leases", network).stdout
+def address():
+    out = run("virsh", "net-dhcp-leases", "default").stdout
     found = re.search(re.escape(MAC) + r"\s+ipv4\s+([0-9.]+)/", out)
     return found.group(1) if found else None
 
@@ -135,7 +137,7 @@ def copy_xml():
             devices.remove(disk)
     for old in devices.findall("interface"):
         devices.remove(old)
-    devices.append(ET.fromstring(NIC % PREP))
+    devices.append(ET.fromstring(NIC))
     return ET.tostring(root, encoding="unicode")
 
 
@@ -144,10 +146,21 @@ def drop_files():
         pathlib.Path(path).unlink(missing_ok=True)
 
 
+def close_way_out():
+    open_way_out()
+    run("nft", "-f", "-", text=WALL_RULES)
+
+
+def open_way_out():
+    if run("nft", "list", "table", "inet", WALL, check=False).returncode == 0:
+        run("nft", "delete", "table", "inet", WALL)
+
+
 def stop():
     if state(COPY) != "gone":
         run("virsh", "destroy", COPY)
     drop_files()
+    open_way_out()
     run("systemctl", "stop", TIMER + ".timer", check=False)
 
 
@@ -161,31 +174,18 @@ def may_start():
 
 
 def boot():
-    """The copy runs on the closed network with devbridge's runner taken out; its address."""
+    """The copy runs, shut in, with devbridge's runner taken out; its address."""
     drop_files()
     run("systemd-run", "--quiet", "--collect", "--unit=" + TIMER, "--on-active=" + LIMIT, "/usr/local/sbin/fleet-backup-winci", "stop")
     run("qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", "%s/%s.qcow2" % (IMAGES, BASE), "%s/%s.qcow2" % (IMAGES, COPY))
     shutil.copyfile("%s/%s_VARS.fd" % (NVRAM, BASE), "%s/%s_VARS.fd" % (NVRAM, COPY))
     work = pathlib.Path(RUN) / (COPY + ".xml")
-    if run("virsh", "net-info", PREP, check=False).returncode:
-        work.write_text(PREP_NET)
-        run("virsh", "net-create", str(work))
     work.write_text(copy_xml())
+    close_way_out()
     run("virsh", "create", str(work))
-    ip = wait_for("the copy's address", lambda: address(PREP))
+    ip = wait_for("the copy's address", address)
     wait_for("the copy's Windows", lambda: guest(ip, QUIET))
     return ip
-
-
-def go_out():
-    """From the closed network to the one with a way out; Windows asks for an address anew."""
-    work = pathlib.Path(RUN) / (COPY + "-nic.xml")
-    work.write_text(NIC % "default")
-    run("virsh", "update-device", COPY, str(work), "--live")
-    run("virsh", "domif-setlink", COPY, MAC, "down")
-    time.sleep(PAUSE)
-    run("virsh", "domif-setlink", COPY, MAC, "up")
-    return wait_for("the copy's address outside", lambda: address("default"))
 
 
 def start():
@@ -200,7 +200,7 @@ def start():
     run("scp", "-q", *ssh_options(), *["%s/%s" % (OWN, f) for f in FILES], "ci@%s:C:/actions-runner/" % ip)
     if not guest(ip, GO):
         raise Failed("the runner did not start in the copy")
-    go_out()
+    open_way_out()
     print("started; the runner is online in a minute or two. " + status())
 
 
@@ -209,8 +209,8 @@ def register():
     if not re.fullmatch(r"[A-Z0-9]{20,60}", token):
         raise Refused("no registration token on stdin")
     may_start()
-    boot()
-    ip = go_out()
+    ip = boot()
+    open_way_out()
     if not guest(ip, REGISTER, text=token + "\n"):
         raise Failed("the runner was not registered")
     os.makedirs(OWN, mode=0o700, exist_ok=True)

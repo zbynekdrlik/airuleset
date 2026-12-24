@@ -50,10 +50,6 @@ if tool == "virsh":
         print(s + "\n")
     elif a[0] == "dumpxml":
         print(open(st["xml"]).read())
-    elif a[0] == "net-info":
-        sys.exit(0 if a[1] in st["nets"] else 1)
-    elif a[0] == "net-create":
-        st["nets"].append("fleet-backup-prep"); save()
     elif a[0] == "create":
         if st.get("create_fails"):
             sys.stderr.write("error: Failed to get shared lock\n"); sys.exit(1)
@@ -63,15 +59,15 @@ if tool == "virsh":
             sys.exit(1)
         del st["domains"][a[1]]; save()
     elif a[0] == "net-dhcp-leases":
-        net = a[1]
-        if net == "fleet-backup-prep" or st.get("moved"):
-            print(" 2026-12-24 15:00:00   52:54:00:fb:00:01   ipv4   192.168.%%s.50/24   devbridge-win   -" %% ("123" if net != "default" else "122"))
-    elif a[0] == "update-device":
-        st["moved"] = open(a[2]).read(); save()
-    elif a[0] == "domif-setlink":
-        pass
+        print(" 2026-12-24 15:00:00   52:54:00:0e:3b:c5   ipv4   192.168.122.13/24   devbridge-win   -")
+        if "fleet-backup-win" in st["domains"]:
+            print(" 2026-12-24 15:00:00   52:54:00:fb:00:01   ipv4   192.168.122.50/24   devbridge-win   -")
     else:
         sys.exit("virsh stub: unknown %%r" %% a)
+elif tool == "nft":
+    if a[0] == "list":
+        sys.exit(0 if st.get("wall") else 1)
+    st["wall"] = stdin if a == ["-f", "-"] else ""; save()
 elif tool == "qemu-img":
     open(a[-1], "w").write("overlay")
 elif tool == "ssh":
@@ -100,8 +96,8 @@ class Box:
         (d / "base.xml").write_text(BASE_XML % (d, d))
         (d / "meminfo").write_text("MemTotal: 32000000 kB\nMemAvailable:   20971520 kB\n")
         self.state, self.log = d / "state.json", d / "log"
-        self.set(domains={"devbridge-win": "shut off"}, nets=["default"], xml=str(d / "base.xml"))
-        for tool in ("virsh", "qemu-img", "ssh", "scp", "systemd-run", "systemctl"):
+        self.set(domains={"devbridge-win": "shut off"}, xml=str(d / "base.xml"))
+        for tool in ("virsh", "qemu-img", "ssh", "scp", "systemd-run", "systemctl", "nft"):
             p = d / "bin" / tool
             p.write_text(STUB % {"state": str(self.state), "log": str(self.log)})
             p.chmod(p.stat().st_mode | stat.S_IXUSR)
@@ -145,7 +141,7 @@ class FleetBackupWinCi(unittest.TestCase):
         self.assertEqual(img[1:], ["create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base, str(self.overlay)])
         self.assertEqual(Path(base).read_text(), "base")
         made = self.box.get()["created"]
-        for gone in ("656b0aac", "52:54:00:0e:3b:c5", "images/devbridge-win.qcow2", "devbridge-win_VARS", "network='default'", 'network="default"'):
+        for gone in ("656b0aac", "52:54:00:0e:3b:c5", "images/devbridge-win.qcow2", "devbridge-win_VARS"):
             self.assertNotIn(gone, made)
         self.assertIn("fleet-backup-win_VARS.fd", made)
         self.assertIn("8388608", made)
@@ -153,11 +149,15 @@ class FleetBackupWinCi(unittest.TestCase):
     def test_the_other_runner_is_off_before_the_copy_reaches_the_internet(self):
         self.box.run("start")
         rows = self.box.calls()
-        prep = next(i for i, r in enumerate(rows) if r[0] == "ssh" and "actions.runner" in r[-1] and "Stop-Service" in r[-1])
-        moved = next(i for i, r in enumerate(rows) if r[:2] == ["virsh", "update-device"])
-        self.assertLess(prep, moved)
-        self.assertIn("administrators_authorized_keys", rows[prep][-1] + "".join(r[-1] for r in rows[prep:moved] if r[0] == "ssh"))
-        self.assertIn("default", self.box.get()["moved"])
+        shut = next(i for i, r in enumerate(rows) if r[:2] == ["nft", "-f"])
+        born = next(i for i, r in enumerate(rows) if r[:2] == ["virsh", "create"])
+        quiet = next(i for i, r in enumerate(rows) if r[0] == "ssh" and "Stop-Service" in r[-1])
+        opened = next(i for i, r in enumerate(rows) if r[:2] == ["nft", "delete"])
+        self.assertEqual([shut, born, quiet, opened], sorted([shut, born, quiet, opened]))
+        self.assertRegex(rows[shut][-1], r"hook forward priority -\d+; policy accept; ether saddr 52:54:00:fb:00:01 drop")
+        self.assertIn("administrators_authorized_keys", "".join(r[-1] for r in rows[quiet:opened] if r[0] == "ssh"))
+        self.assertFalse(self.box.get()["wall"])
+        self.assertIn("ci@192.168.122.50", rows[quiet])
 
     def test_it_ends_by_itself(self):
         self.box.run("start")
@@ -197,6 +197,7 @@ class FleetBackupWinCi(unittest.TestCase):
                 self.assertNotIn("Traceback", r.stderr)
                 self.assertEqual((self.box.get()["domains"], self.overlay.exists()), ({"devbridge-win": "shut off"}, False))
                 self.assertIn(["systemctl", "stop"], [c[:2] for c in self.box.calls()])
+                self.assertFalse(self.box.get().get("wall"))
 
     def test_stop_throws_the_copy_away_and_only_the_copy(self):
         self.box.run("start")
