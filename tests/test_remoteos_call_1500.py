@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 import cli_account_bootstrap as bootstrap  # noqa: E402
 import cli_fleet  # noqa: E402
+import cli_onboard  # noqa: E402
 import cli_remote  # noqa: E402
 import cli_remoteos_call as rc  # noqa: E402
 
@@ -167,8 +168,12 @@ class TestScript(unittest.TestCase):
 
 class TestRootLeg(unittest.TestCase):
 
-    def test_every_box_with_a_project_account_is_covered(self):
+    def test_every_box_with_a_project_of_ours_is_covered(self):
+        """dev2 holds no project account since varos left (#1187), but presenter and
+        codex-bridge still work there in the shared account and use the command."""
         want = {bootstrap.account_spec(a)["host"] for a in bootstrap.SERVICE_ACCOUNTS}
+        self.assertNotIn("dev2", want)
+        want |= {e["host"] for e in cli_onboard.load_registry() if e["account"] == "newlevel"}
         want &= {h["name"] for h in cli_fleet.DISK_GUARD_ROOT_HOSTS}
         self.assertEqual(want, {"dev1", "dev2", "subdev"})
         self.assertEqual(set(rc.target_hosts()), want)

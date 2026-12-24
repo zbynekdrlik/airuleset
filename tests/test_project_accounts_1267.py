@@ -125,7 +125,7 @@ class TestFleet(unittest.TestCase):
             "name": "fohmixer@dev1", "host": DEV1, "user": "fohmixer",
             "repo_path": "~/devel/airuleset", "identity": ident, "pending": False})
         self.assertEqual(_entry("varos"), {
-            "name": "varos@dev2", "host": "100.82.64.27", "user": "varos",
+            "name": "varos@dev1", "host": DEV1, "user": "varos",
             "repo_path": "~/devel/airuleset", "identity": ident, "pending": False})
 
     def test_full_authority(self):

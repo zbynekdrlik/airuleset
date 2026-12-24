@@ -1,4 +1,4 @@
-"""``remoteos-call`` on every box with a project account (#1500).
+"""``remoteos-call`` on every box where a project of ours works (#1500).
 
 The remoteos-mcp command that copies a file to or from a fleet machine and runs a
 command there (``remoteos-call <machine> put|get|Shell``). Without it a session
@@ -8,8 +8,9 @@ base64-encodes the file through its own context: slow, costly, and the owner saw
 ONE root-owned install per box, never a copy per account (#1201): a venv at the
 pinned ``COMMIT`` in ``/opt/remoteos-call/<sha12>`` and one link in
 ``/usr/local/bin``. A push root leg (``airuleset.py push`` step 5, NON-FATAL +
-LOUD like its siblings) applies it on the ``DISK_GUARD_ROOT_HOSTS`` boxes where a
-``SERVICE_ACCOUNTS`` account lives; a run that finds the version installs nothing.
+LOUD like its siblings) applies it on the ``DISK_GUARD_ROOT_HOSTS`` boxes that hold a
+``SERVICE_ACCOUNTS`` account or a registered project still in the shared ``newlevel``
+(dev2, #1187); a run that finds the version installs nothing.
 The link moves only to a version that answers ``--version`` (a damaged one is built
 again), so a failed install leaves the old one working. The previous version stays
 (a running copy may still load from it), older ones go. The script arrives on stdin,
@@ -80,10 +81,12 @@ def render_script(root="", commit=COMMIT):
 
 
 def target_hosts():
-    """Sorted fleet names of the root-leg boxes that hold a project account."""
+    """Sorted fleet names of the root-leg boxes where a project of ours works."""
     import airuleset  # L-E: via the facade
     import cli_account_bootstrap as bootstrap
+    import cli_onboard
     used = {bootstrap.account_spec(a)["host"] for a in bootstrap.SERVICE_ACCOUNTS}
+    used |= {e.get("host") for e in cli_onboard.load_registry() if e.get("account") == "newlevel"}
     return sorted(used & {h.get("name") for h in airuleset.DISK_GUARD_ROOT_HOSTS})
 
 
@@ -101,7 +104,7 @@ def provision_root(hosts=None, run=None, only=None):
     if only:
         names = [n for n in names if n == only]
         if not names:
-            print("  ⚠ REMOTEOS-CALL-ROOT FAILED: %s holds no project account" % only, file=sys.stderr)
+            print("  ⚠ REMOTEOS-CALL-ROOT FAILED: %s holds no project of ours" % only, file=sys.stderr)
             return [(only, "not a target")]
     failed = []
 

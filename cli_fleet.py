@@ -502,7 +502,7 @@ REMOTE_HOSTS += [
      "identity": "~/.secrets/airuleset_push_ed25519", "pending": pending}
     for user, box, address, pending in (
         ("fohmixer", "dev1", "100.104.8.125", False),      # #1183, live 29.9.
-        ("varos", "dev2", "100.82.64.27", False),          # #1220, live 8.10.
+        ("varos", "dev1", "100.104.8.125", False),         # #1220, on dev1 since 24.12. (#1187)
         ("wall-bridge", "dev1", "100.104.8.125", False),   # #1267, live 29.10.
         ("songplayer", "dev1", "100.104.8.125", False),    # #1267, live 29.10.
         ("dstack", "dev1", "100.104.8.125", False),   # #1270, live 30.10.

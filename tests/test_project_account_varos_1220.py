@@ -1,4 +1,4 @@
-"""#1220: the `varos` project account on dev2 (Varos East accounting: Fio
+"""#1220: the `varos` project account (on dev1 since the owner's yes of 24.12.2026, #1187; Varos East accounting: Fio
 bank token, receipts). Owner ruling 8.10.2026 (`z1`): its own account, never
 `newlevel` (#1184). Code-only private repo (documents never enter git), no
 sudo, no LAN reach, webterm for the owner and marek (2026-10-09), its own Access-gated drop lane for
@@ -20,7 +20,7 @@ class TestDeclaration(unittest.TestCase):
 
     def test_the_account(self):
         spec = bootstrap.account_spec("varos")
-        self.assertEqual(spec["host"], "dev2")
+        self.assertEqual(spec["host"], "dev1")
         self.assertIs(spec["sudo"], False)
         self.assertNotIn("reach", spec)   # #1232: no ssh reach rule
         # owner 9.10.: invoices over read-only IMAP, the Gmail app password
@@ -44,20 +44,20 @@ class TestDeclaration(unittest.TestCase):
 class TestFleetAndDropLane(unittest.TestCase):
 
     def entry(self):
-        (h,) = [h for h in cli_fleet.REMOTE_HOSTS if h["name"] == "varos@dev2"]
+        (h,) = [h for h in cli_fleet.REMOTE_HOSTS if h["name"] == "varos@dev1"]
         return h
 
-    def test_a_live_dev2_deploy_target(self):
-        # bootstrapped on dev2 8.10. (BOOTSTRAP_RC=0, install as varos rc 0)
+    def test_a_live_dev1_deploy_target(self):
         h = self.entry()
-        self.assertEqual((h["host"], h["user"]), ("100.82.64.27", "varos"))
+        self.assertEqual((h["host"], h["user"]), ("100.104.8.125", "varos"))
         self.assertIs(h["pending"], False)
         self.assertNotIn("drop", h)          # a drop lane IS wanted
 
     def test_its_drop_lane_rides_the_controller_tunnel_behind_access(self):
-        lane = dg.DROP_LANES[("dev2", "varos")]
+        lane = dg.DROP_LANES[("dev1", "varos")]
         self.assertEqual(lane.topology, "controller")
-        self.assertEqual(lane.origin_host, "100.82.64.27")
+        self.assertEqual(lane.origin_host, "100.104.8.125")
+        self.assertNotIn(("dev2", "varos"), dg.DROP_LANES)
         self.assertIs(lane.access, True)
         self.assertIn("varos", lane.host)
         self.assertTrue(lane.host.endswith(".newlevel.media"))

@@ -31,7 +31,7 @@ import cli_webterm_profiles as profiles  # noqa: E402
 # d2 per owner request 2026-08-26, #719; ar (controller local) added first, #938).
 ZBYNEK_ORDER = [
     "ar", "claudy", "fohmixer",   # #1183 fohmixer@dev1 project account
-    "varos",   # #1220 varos@dev2 project account
+    "varos",   # #1220 varos project account (dev1, #1187)
     "wall-bridge", "songplayer", "dstack", "dasio", "iemmixer", "dcontroller", "dsync", "intercom", "obs", "shading", "vstack", "nlch-finances", "tuke", "mikrotik-pz", "devbridge", "fleet-backup", "companion-updater", "restreamer", "wall-songs", "bazos", "mikrotik-nlm", "akcie", "remoteos-mcp", "blinderkitten", "tally", "eft5000", "autofocus", "dfb", "vswitcher", "nlvpn", "resolume", "nstack",   # #1267, #1270, #1295, #1310, #1320, #1339, #1363, #1373, #1390, #1394 dev1 project accounts
     "dev1", "dev2", "gatekeeper",   # #1302: montalu1-6 removed (client gone)
     "pz-server", "sn-patrik", "sn-david",   # #1348, #1432 subdev project accounts
