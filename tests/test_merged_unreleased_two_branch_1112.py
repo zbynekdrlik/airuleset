@@ -12,7 +12,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import airuleset  # noqa: E402
 import cli_release_state as rs  # noqa: E402
-import cli_ticket_facts  # noqa: E402
+from ticket_facts_testlib import all_ticked  # noqa: E402
 
 
 _GENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x",
@@ -273,9 +272,7 @@ class LaneFillDispatchableExcludesM(unittest.TestCase):
                 TemporaryDirectory() as bindir:
             _init_two_branch(repo, dev_commits=[
                 ("feat(#1350): [green] fix the merged thing",)])
-            facts = cli_ticket_facts.cache_path(repo, home=home)      # its lines were read and all are ticked (#1559)
-            facts.parent.mkdir(parents=True, exist_ok=True)
-            facts.write_text(json.dumps({"waiting": {"ts": time.time(), "read": [1350], "open": {}}}))
+            all_ticked(repo, home, 1350)
             gh = Path(bindir) / "gh"
             gh.write_text(_FAKE_GH % {"fixture": json.dumps(fixture)})
             gh.chmod(0o755)

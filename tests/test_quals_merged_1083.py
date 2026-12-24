@@ -8,7 +8,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,7 +15,7 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import airuleset
-import cli_ticket_facts
+from ticket_facts_testlib import all_ticked
 
 
 def _labels(*names):
@@ -114,9 +113,7 @@ class CoreQualsExcludesMergedFromCount(unittest.TestCase):
             _git(repo, "update-ref", "refs/remotes/origin/develop", "HEAD",
                  env=_GENV)
             _write_fake_gh(bindir, fixture, prmeta)
-            facts = cli_ticket_facts.cache_path(repo, home=home)      # its lines were read and all are ticked (#1559)
-            facts.parent.mkdir(parents=True, exist_ok=True)
-            facts.write_text(json.dumps({"waiting": {"ts": time.time(), "read": [105], "open": {}}}))
+            all_ticked(repo, home, 105)
             r = _run("--count", repo, home, bindir)
             self.assertEqual(r.returncode, 0, r.stderr)
             # #105 is merged-to-develop-not-main -> leaves I -> count is 1 (only #2).
