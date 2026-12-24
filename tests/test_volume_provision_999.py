@@ -308,6 +308,11 @@ class TestRenderExecution(TestCase):
         self.assertIn("runner actions-runner-1 relocation SKIPPED", h.run().stdout)
         self.assertNotIn(".r1.service", pathlib.Path(h.log).read_text())
 
+    def test_the_disk_guard_knows_an_updated_runner_too(self):
+        from watchdog.disk_guard_runner import runner_worker_live
+        line = "/home/gh-runner/actions-runner/bin.2.337.0/Runner.Worker spawnclient 42"
+        self.assertTrue(runner_worker_live(pgrep_fn=lambda pat: "7" if __import__("re").search(pat, line) else ""))
+
     def test_a_runner_at_work_is_not_stopped(self):
         h = _Harness(self)
         self._stub(h, "pgrep", 'exec /usr/bin/pgrep "$@"\n')

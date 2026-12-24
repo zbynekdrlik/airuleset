@@ -277,6 +277,24 @@ PRIVILEGES: List[Privilege] = [
         used_by=("zbynekdrlik/presenter Actions secret PRESENTER_ACME_DNS_TOKEN",),
     ),
     Privilege(
+        name="cloudflare-wsongssnv-acme", kind=KIND_API_TOKEN,
+        local_path="~/.secrets/cloudflare-wsongssnv-acme",
+        reach="Cloudflare newlevel.media account token `wsongssnv-acme · claude`: DNS Write + Zone Read on that "
+              "zone only, for wall-songs' certificate of wsongssnv.newlevel.media (issue 1539). The controller "
+              "keeps the recovery copy.",
+        rotation="Re-mint from the account-tokens token with the same two permissions, then replace the file on "
+                 "wall-songs@dev1.",
+        must_move=False, used_by=("wall-songs@dev1 (same path, its own account)",),
+    ),
+    Privilege(
+        name="cloudflared-songs-snv", kind=KIND_STORE,
+        local_path="~/.secrets/cloudflared-songs-snv",
+        reach="Credentials of the Cloudflare tunnel `songs-snv` of the songs PC in SNV: they run that one tunnel "
+              "and nothing else (issue 1539). The controller keeps the recovery copy.",
+        rotation="Make a new tunnel, publish the name on it, replace the file on wall-songs@dev1 and the songs PC.",
+        must_move=False, used_by=("cloudflared on the songs PC", "wall-songs@dev1 (same path, its own account)"),
+    ),
+    Privilege(
         name="cloudflare-shading-acme",
         kind=KIND_API_TOKEN,
         local_path="~/.secrets/cloudflare-shading-acme",

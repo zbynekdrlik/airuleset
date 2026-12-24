@@ -22,6 +22,7 @@ import sys
 import tempfile
 import time
 import unittest
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,7 +30,7 @@ sys.path.insert(0, str(ROOT))
 
 import cli_session_shrink as ss  # noqa: E402
 
-SID = "73cdd596-56bb-4f55-a02a-7d87ec16ef8b"
+SID = str(uuid.uuid4())          # its own per run: the tool looks through /proc for it, and tests run side by side
 OTHER = "11111111-1111-4111-8111-111111111111"
 OLD_NS = (int(time.time()) - 3600) * 10 ** 9 + 123456789
 
