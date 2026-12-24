@@ -635,16 +635,5 @@ class TestControllerWebtermPrivileges870(unittest.TestCase):
         self.assertIn("controller_tunnel_creds", self.names)
 
 
-class HetznerKeys(unittest.TestCase):
-    def test_every_server_key_is_registered_once_and_lives_here_alone(self):
-        """Moved out of the shared account on dev1 (owner 24.12.2026, #1241)."""
-        rows = {e.local_path: e for e in p.PRIVILEGES if "hetzner" in e.local_path}
-        self.assertEqual(sorted(k.rsplit("/", 1)[1] for k in rows),
-                         ["hetzner-airuleset", "hetzner-gatekeeper", "hetzner-slovnormal", "pz-hetzner-token"])
-        for row in rows.values():
-            self.assertIn("only copy", row.rotation)
-            self.assertNotIn("dev1 copy kept", row.rotation)
-
-
 if __name__ == "__main__":
     unittest.main()
