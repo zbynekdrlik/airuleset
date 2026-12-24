@@ -322,6 +322,13 @@ class AtTheStart(base._Box):
         os.utime(newer)
         self.assertIn(base.SID, self.start()[0])
 
+    def test_it_says_why_it_leaves_a_big_file_alone(self):
+        self.write(base._session("/somewhere/else"))
+        goal, said = self.start()
+        self.assertEqual(goal, "")
+        self.assertIn("nedá zmenšiť", said)
+        self.assertIn("no recorded cwd", said)
+
     def test_a_folder_without_a_conversation(self):
         self.assertEqual(self.start(), ("", ""))
 
