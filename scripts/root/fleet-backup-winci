@@ -6,7 +6,7 @@ through one sudoers line and passes one of three words, nothing it says reaches 
 
   start     a copy of devbridge's Windows machine with fleet-backup's runner in it
   stop      the copy is ended and deleted (happens by itself 2 hours after start)
-  status    off, or running and until when
+  status    off, or running and since when
   register  root by hand, a GitHub registration token on stdin: makes the runner's files
 
 The copy is a qcow2 overlay on the disk of devbridge-win, so it costs only what a run
@@ -230,8 +230,8 @@ def status():
     now = state(COPY)
     if now == "gone":
         return "off"
-    until = run("systemctl", "show", "-p", "NextElapseUSecMonotonic", "--value", TIMER + ".timer", check=False).stdout.strip()
-    return "%s, ends by itself %s after its start (timer: %s)" % (now, LIMIT, until or "none")
+    since = run("systemctl", "show", "-p", "ActiveEnterTimestamp", "--value", TIMER + ".timer", check=False).stdout.strip()
+    return "%s since %s, ends by itself %s after that" % (now, since or "an unknown time (no timer runs, please stop it)", LIMIT)
 
 
 def main(args):
