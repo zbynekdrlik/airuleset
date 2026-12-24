@@ -239,6 +239,7 @@ def webterm_inventory(profile=profiles.OWNER):
     leaves = {profiles.DAVID: profiles.david_inventory,
               profiles.MAREK: profiles.marek_inventory,
               profiles.PATRIK: profiles.patrik_inventory,
+              profiles.DOMINIKA: profiles.dominika_inventory,
               profiles.OWNER: profiles.zbynek_inventory}
     if profile in leaves:
         return without_unreachable(leaves[profile]())
@@ -409,6 +410,23 @@ def without_unreachable(entries):
 # landed in marek's session after his own ended).
 HUMAN_SESSION_NAMES = frozenset({OWNER_GROUP, profiles.MAREK_GATEWAY_USER,
                                  profiles.CODEX_PREFERRED})
+# #1553: the tab of ONE project in a shared account (`window_dir` in the inventory). The
+# project's window is looked up by its folder, a window with Claude in it first, and linked
+# into the tmux session $P, which holds nothing else: the other projects of that account
+# stay out of sight. Linked, not copied, so both sides type into the same Claude. When no
+# window is there, the ordinary attach below opens a shell in the project's folder.
+LINK_WINDOW_SH = (
+    'case "${SSH_ORIGINAL_COMMAND:-}" in wt-*) ;; *) '
+    'W=$(tmux list-panes -a -F "#{window_id} #{pane_current_command} #{pane_current_path}" 2>/dev/null '
+    "| awk -v d=\"$HOME/$L\" '{p = $0; sub(/^[^ ]+ [^ ]+ /, \"\", p)} "
+    "p == d || index(p, d \"/\") == 1 {if ($2 == \"claude\") {c = $1; exit} if (!w) w = $1} "
+    "END {print c ? c : w}'); "
+    'if [ -n "$W" ]; then '
+    'tmux has-session -t "=$P" 2>/dev/null || { tmux new-session -d -s "$P" -c "$C" '
+    '&& tmux link-window -k -s "$W" -t "=$P:^"; }; '
+    'tmux list-windows -t "=$P" -F "#{window_id}" | grep -qxF "$W" || tmux link-window -s "$W" -t "=$P:"; '
+    'tmux select-window -t "=$P:$W"; fi;; esac; '
+)
 _ATTACH_BODY = (
     TMUX_REVIVE_SH +
     'T=""; '
@@ -463,7 +481,7 @@ _ATTACH_BODY = (
 )
 
 
-def _remote_command(preferred, start_dir_chain=None, user=None):
+def _remote_command(preferred, start_dir_chain=None, user=None, window_dir=None):
     """The single shell-command string run on the target (or locally for dev1).
     `preferred` is shell-quoted; the rest is a fixed body — no user input reaches
     the shell beyond the allowlisted, inventory-derived `preferred` value.
@@ -481,8 +499,9 @@ def _remote_command(preferred, start_dir_chain=None, user=None):
     chain, fallback_rel = session_chain_for(user, chain)
     chain_shell = render_webterm_cwd_shell(chain, fallback_rel)
     humans = shlex.quote(" ".join(sorted(HUMAN_SESSION_NAMES)))
+    link = "L=" + shlex.quote(window_dir) + "; " + TMUX_REVIVE_SH + LINK_WINDOW_SH if window_dir else ""
     return ("P=" + shlex.quote(preferred) + "; H=" + humans + "; " + chain_shell
-            + _ATTACH_BODY)
+            + link + _ATTACH_BODY)
 
 
 def _ssh_interactive_prefix(entry):
@@ -559,7 +578,7 @@ def build_connect_argv(entry):
     so the forced command creates/attaches sessions in the project dir."""
     cmd = _remote_command(entry["preferred"],
                           start_dir_chain=entry.get("start_dir_chain"),
-                          user=entry.get("user"))
+                          user=entry.get("user"), window_dir=entry.get("window_dir"))
     if entry.get("local"):
         return _SYSTEMD_RUN_SCOPE + ["sh", "-c", cmd]
     prefix = _ssh_interactive_prefix(entry)
@@ -734,6 +753,8 @@ WEBTERM_DASHBOARD_TABS = {
               "sn-david", "sn-patrik"],  # #1432: read by accounts verify (_check_webterm)
     # patrik.newlevel.media -- #1432 (owner 4.12.2026): ONE tab, his sn-patrik account.
     "patrik": ["sn-patrik"],
+    # dominika.newlevel.media -- #1553 (owner 24.12.2026): ONE tab, the presenter window.
+    "dominika": ["presenter"],
 }
 # marek.newlevel.media -- #1457 (owner 8.12.2026, answer "1"): DERIVED from the
 # owner's list (same tabs, same order) plus his own extras; never a hand copy.
@@ -1756,6 +1777,7 @@ _HUMAN_TO_MODULE = {
     "david": "cli_webterm_david",
     "marek": "cli_webterm_marek",
     "patrik": "cli_webterm_patrik",   # #1432
+    "dominika": "cli_webterm_dominika",   # #1553
 }
 
 

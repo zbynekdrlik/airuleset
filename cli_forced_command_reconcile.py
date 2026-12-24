@@ -25,6 +25,7 @@ import time
 
 SIGNATURE = 'exec tmux new-session -A -s "$P"'
 _CHAIN_RE = re.compile(r"for __r in ([^;]*); do")
+_WINDOW_RE = re.compile(r"; L=([^;]+); ")       # #1553: the tab of one project's window
 _MARK = 'command="'
 
 
@@ -68,7 +69,9 @@ def desired_command(cmd, user):
     m = _CHAIN_RE.search(cmd)
     chain = m.group(1).split() if m else None
     import cli_webterm
-    return cli_webterm._remote_command(preferred, start_dir_chain=chain, user=user)
+    w = _WINDOW_RE.search(cmd)
+    return cli_webterm._remote_command(preferred, start_dir_chain=chain, user=user,
+                                       window_dir=shlex.split(w.group(1))[0] if w else None)
 
 
 def plan(ak_text, user):

@@ -294,7 +294,7 @@ class TestProfileForHostReturnSet870(unittest.TestCase):
         self.assertIn("zbynek", p.LANE_HOST)
         self.assertIn("david", p.LANE_HOST)
         self.assertIn("marek", p.LANE_HOST)
-        self.assertNotIn("dominika", p.LANE_HOST)   # retired, #1426
+        self.assertNotIn("timo", p.LANE_HOST)   # retired, #1426
 
 
 class TestZbynekInventory870(unittest.TestCase):

@@ -49,6 +49,7 @@ OWNER = "owner"
 DAVID = "david"
 MAREK = "marek"
 PATRIK = "patrik"   # #1432
+DOMINIKA = "dominika"   # #1553
 
 # --------------------------------------------------------------------------- #
 # Box -> profile mapping (provisioning selects the profile by hostname + the
@@ -67,6 +68,7 @@ LANE_HOST = {
     "david": "controller",      # F4c step 3: flipped from "subdev"
     "marek": "controller",      # F4c step 2: flipped from "subdev"
     "patrik": "controller",     # #1432: born on the controller (never subdev)
+    "dominika": "controller",   # #1553: a new lane, not the one #1426 retired
 }
 
 
@@ -121,6 +123,7 @@ def profile_for_host_set(box_class, account=None):
     lane on the old host."""
     _HUMAN_TO_PROFILE = {
         "zbynek": OWNER, "david": DAVID, "marek": MAREK, "patrik": PATRIK,
+        "dominika": DOMINIKA,
     }
     if box_class == "controller":
         return frozenset(_HUMAN_TO_PROFILE.values())
@@ -452,8 +455,33 @@ def patrik_inventory():
     return [subdev_project_entry("sn-patrik", WEBTERM_PATRIK_IDENTITY)]
 
 
-# #1426 the dominika and timo lanes were REMOVED on the owner's order
-# (3.12.2026: never used). Never re-add one without a new owner request.
+# #1553 (owner 24.12.2026): Dominika sees ONE project of a shared account, presenter. Its
+# Claude is a window of the owner's own tmux session on newlevel@dev2, so `window_dir` makes
+# the attach show that window alone, in a tmux session of its own (cli_webterm.LINK_WINDOW_SH).
+DOMINIKA_GATEWAY_USER = "dominika"
+WEBTERM_DOMINIKA_IDENTITY = "~/.secrets/webterm_dominika_ed25519"
+PRESENTER_DIR = "devel/presenter"
+
+
+def dominika_inventory():
+    """Dominika's SCOPED session set: the presenter window, nothing else."""
+    return [{
+        "id": "presenter",
+        "label": "presenter (dev2)",
+        "kind": "stream",
+        "local": False,
+        "host": CODEX_HOST,
+        "user": CODEX_USER,
+        "identity": WEBTERM_DOMINIKA_IDENTITY,
+        "preferred": DOMINIKA_GATEWAY_USER,
+        "start_dir_chain": [PRESENTER_DIR + "/presenter-dev2"],
+        "window_dir": PRESENTER_DIR,
+        # NO u_tenant: the account is the owner's (the codex-bridge reason, #703).
+    }]
+
+
+# #1426 the timo lane was REMOVED on the owner's order (3.12.2026: never used).
+# Never re-add it without a new owner request.
 
 # #1205 the palo lane (montalu6 only) was REMOVED on the owner's order
 # (3.11.2026): access revoked, key line deleted on montalu6, Access apps
@@ -694,6 +722,8 @@ def profile_inventory(profile, fleet_inventory):
         return marek_inventory()
     if profile == PATRIK:
         return patrik_inventory()
+    if profile == DOMINIKA:
+        return dominika_inventory()
     if profile == OWNER:
         return zbynek_inventory()
     return list(fleet_inventory)
