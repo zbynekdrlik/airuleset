@@ -32,29 +32,33 @@ class AWindowInAForeignSliceMoves(unittest.TestCase):
     PUT = 'echo "0::$new" > {d}/proc/100/cgroup'
     MOVES = CALL + PUT
 
-    def _run(self, procs, systemd=MOVES, kernel="", times=1, used="0", pause="0.05"):
+    def _run(self, procs, systemd=MOVES, kernel="", times=1, used=(), pause="0.05"):
         """``procs``: {pid: (uid, name, cgroup)}. Returns the output of the last run, all calls to systemd and
-        {pid: cgroup} at the end. ``used``: how much of the 1000 bytes and tasks the account's slice uses."""
+        {pid: cgroup} at the end. ``procs``: a name may end in " (Z)", a process that ended and nobody has read.
+        ``used``: (memory, tasks, of the memory a cache nobody reads) of the 1000 each the account's slice has."""
         with tempfile.TemporaryDirectory() as d:
             for pid, (owner, name, group) in procs.items():
                 home = os.path.join(d, "proc", str(pid))
                 os.makedirs(home)
                 os.makedirs(d + "/cg" + group, exist_ok=True)
                 for file, text in (("cgroup", "0::%s\n" % group),
-                                   ("status", "Name:\t%s\nPPid:\t1\nUid:\t%d\t%d\t%d\t%d\n" % ((name,) + (owner,) * 4))):
+                                   ("status", "Name:\t%s\nState:\t%s\nPPid:\t1\nUid:\t%d\t%d\t%d\t%d\n" % (
+                                       (name.removesuffix(" (Z)"), "Z (zombie)" if name.endswith("(Z)") else "S (sleeping)")
+                                       + (owner,) * 4))):
                     with open(os.path.join(home, file), "w") as f:
                         f.write(text)
             own = d + "/cg/user.slice/user-1038.slice"
             os.makedirs(own, exist_ok=True)
-            for what in ("memory", "pids"):
-                for file, text in (("current", used), ("max", "1000")):
-                    with open("%s/%s.%s" % (own, what, file), "w") as f:
-                        f.write(text + "\n")
+            memory, tasks, cache = used or (0, 0, 0)
+            for file, text in (("memory.current", memory), ("memory.max", 1000), ("pids.current", tasks), ("pids.max", 1000),
+                               ("memory.stat", "anon 5\ninactive_file %d\nactive_file 7" % cache)):
+                with open(os.path.join(own, file), "w") as f:
+                    f.write("%s\n" % text)
             _tool(d, "busctl", systemd.format(d=d))
             _tool(d, "tee", 'read -r pid; g=${{2#{d}/cg}}; [ -d "$(dirname "$2")" ] || exit 1; '
                             '[ ! -d {d}/proc/$pid ] || echo "0::${{g%/cgroup.procs}}" > {d}/proc/$pid/cgroup; '.format(d=d)
                             + kernel.format(d=d))
-            _tool(d, "id", 'case "$2" in 1038) echo smixer ;; 1000) echo newlevel ;; *) exit 1 ;; esac')
+            _tool(d, "id", 'case "$2" in 0) echo root ;; 1038) echo smixer ;; 1000) echo newlevel ;; *) exit 1 ;; esac')
             script = "fail=0\n" + mg.build_window_step() + '\necho "fail=$fail"'
             env = {**os.environ, "PATH": d + "/bin:" + os.environ["PATH"], "MG_CGROOT": d + "/cg", "MG_PROC": d + "/proc",
                    "MG_PAUSE": pause}
@@ -130,10 +134,39 @@ class AWindowInAForeignSliceMoves(unittest.TestCase):
         self.assertEqual(out, "fail=0\n")
 
     def test_it_waits_while_the_own_limit_is_half_used(self):
-        """Else the kernel would end what the account runs already, for memory that came with the window."""
-        out, calls, at = self._run(self.WINDOW, used="600")
-        self.assertEqual((calls, set(at.values())), ([], {FOREIGN}))
-        self.assertIn("smixer stays under another limit for now", out)
+        """The window brings its tasks along and takes its next memory there; cache does not count, it goes when needed."""
+        for used, waits in (((600, 0, 0), True), ((0, 600, 0), True), ((900, 0, 500), False), ((400, 400, 0), False)):
+            with self.subTest(used=used):
+                out, calls, at = self._run(self.WINDOW, used=used)
+                self.assertEqual((len(calls), set(at.values())), (0, {FOREIGN}) if waits else (1, {self.NEW}))
+                self.assertEqual("smixer stays under another limit for now" in out, waits)
+                self.assertIn("fail=0", out)
+
+    def test_it_never_joins_a_scope_that_it_did_not_make(self):
+        """A test's own tmux server at home: when the test reaches its limit, systemd stops that scope, and the
+        account's window with Claude would end with it."""
+        test = "/user.slice/user-1038.slice/user@1038.service/app.slice/run-r7.scope"
+        for window in (self.WINDOW, {101: self.WINDOW[101]}):       # also when only Claude is still away
+            with self.subTest(window=sorted(window)):
+                out, calls, at = self._run({99: (SMIXER, "tmux: server", test), **window},
+                                           systemd=self.CALL + 'echo "0::$new" > {d}/proc/"${{@: -2:1}}"/cgroup')
+                self.assertEqual((len(calls), at.pop(99)), (1, test))
+                self.assertEqual(set(at.values()), {"/user.slice/user-1038.slice/airuleset-window-1038-%d.scope" % min(window)})
+                self.assertIn("fail=0", out)
+
+    def test_a_process_that_only_its_parent_can_clear_away_is_no_failure(self):
+        """A zombie keeps its group whatever is written; every release would fail until its parent ends."""
+        out, _calls, at = self._run({**self.WINDOW, 103: (SMIXER, "git (Z)", FOREIGN)})
+        self.assertEqual(at[103], FOREIGN)
+        self.assertIn("counts for its own limit now", out)
+        self.assertIn("fail=0", out)
+
+    def test_a_process_that_went_elsewhere_meanwhile_is_left_there(self):
+        """102 enters a scope with a limit of its own between the list and its turn."""
+        own = "/user.slice/user-1038.slice/user@1038.service/app.slice/run-r8.scope"
+        leaves = 'if [ "$pid" = 101 ]; then echo "0::%s" > {d}/proc/102/cgroup; fi' % own
+        out, _calls, at = self._run(self.WINDOW, kernel=leaves)
+        self.assertEqual((at[101], at[102]), (self.NEW, own))
         self.assertIn("fail=0", out)
 
     def test_windows_that_are_no_accounts_stay(self):
