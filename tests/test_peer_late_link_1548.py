@@ -5,6 +5,7 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_peer_channel_1266 import HOST, ME, _Env, _Recorder, _write_config, pc  # noqa: E402
@@ -63,6 +64,22 @@ class LateLink(_Env):
         [t.start() for t in ts]
         [t.join() for t in ts]
         self.assertEqual(p.log.names().count("register"), 1)
+
+    def test_serve_looks_again_until_the_session_ends(self):
+        asked, ended = [], threading.Event()
+
+        def look(peer, done):
+            asked.append(peer.project)
+            done.wait(5)
+            ended.set()
+        with mock.patch.object(pc, "active_config_dir", return_value=self.cfg), \
+                mock.patch.object(pc.Peer, "wait_for_link", look), \
+                mock.patch.object(pc.McpServer, "run", lambda server: None), \
+                mock.patch.object(pc.Peer, "start_listener"), mock.patch.object(pc.signal, "signal"), \
+                mock.patch.object(pc.pwd, "getpwuid", return_value=mock.Mock(pw_name=ME, pw_dir=self.home)):
+            self.assertEqual(pc.main(["serve"]), 0)
+            self.assertTrue(ended.wait(5))
+        self.assertEqual(asked, [None])
 
 
 if __name__ == "__main__":
