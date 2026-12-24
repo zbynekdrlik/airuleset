@@ -9,7 +9,7 @@ set -euo pipefail
 file=/run/libvirt/qemu/fleet-backup-win.pid
 [ -s "$file" ] || exit 0
 pid=$(<"$file")
-copy() { tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" | grep -q 'guest=fleet-backup-win,'; }
+copy() { grep -aqs 'guest=fleet-backup-win,' "/proc/$pid/cmdline"; }
 copy || exit 0
 kill -TERM "$pid" || exit 0
 for ((i = 0; i < 100; i++)); do
