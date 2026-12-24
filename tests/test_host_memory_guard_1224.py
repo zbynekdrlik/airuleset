@@ -274,9 +274,12 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
         self.assertIn("fail=0", out)
 
     def test_a_process_that_stays_protected_fails(self):
-        """Something keeps writing the value back: the last look has to see it (also as root, as in CI)."""
+        """Something writes the value back after each healing: the last look has to see it (also as root, as in
+        CI). It is written where the script pauses; a loop beside it was seen with the file just emptied."""
         out = self._run({"user-1000.slice": self.CAPPED}, logins=("-1000",),
-                        restart='(while echo -1000 > "$MG_PROC/100/oom_score_adj"; do sleep 0.01; done) > /dev/null 2>&1 &')
+                        restart='s=${0%/*}/sleep; printf "#!/bin/bash\\necho -1000 > %s\\n" "$MG_PROC/100/oom_score_adj" > "$s"; '
+                                'chmod +x "$s"')
+        self.assertEqual(self.after, ["-1000"], out)
         self.assertIn("ssh gives its logins an OOM protection", out)
         self.assertIn("fail=1", out)
 
