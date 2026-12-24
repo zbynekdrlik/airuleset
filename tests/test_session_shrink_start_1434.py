@@ -56,10 +56,18 @@ class RewriteOfABigFile(base._Box):
         self.assertEqual([n for n in os.listdir(self.proj) if ".compact.tmp." in n], [])
 
     def test_a_compactor_that_never_rewrites_is_not_waited_for_long(self):
-        p = self.write(base._session(self.cwd))
-        with mock.patch.object(ss, "REWRITE_START_S", 1):
-            with self.assertRaises(ss.Refused):
-                self.shrink(p, mode="noop")
+        with open(self.bin, "w") as fh:         # and it does not end with its input either
+            fh.write(base.FAKE.replace('if mode == "fail":\n', """if mode == "stuck":
+    import time
+    print(json.dumps({"type": "system", "subtype": "compact_boundary"}), flush=True)
+    time.sleep(100)
+if mode == "fail":
+""", 1))
+        t0 = time.monotonic()
+        with mock.patch.object(ss, "REWRITE_START_S", 1), mock.patch.object(ss, "END_S", 1):
+            with self.assertRaisesRegex(ss.Refused, "no rewrite"):
+                self.shrink(self.write(base._session(self.cwd)), mode="stuck")
+        self.assertLess(time.monotonic() - t0, 20)
 
     def test_an_answer_without_a_compaction_ends_the_wait(self):
         with open(self.bin, "w") as fh:
@@ -187,6 +195,62 @@ class AtTheStart(base._Box):
         self.assertEqual(self.start(), ("", ""))
         self.assertEqual(Path(p).read_bytes(), before)
 
+    def test_a_run_that_was_killed_after_the_rewrite_gives_its_goal_back_at_the_next_start(self):
+        """Terminal closed, OOM, reboot: the goal is no longer in the file, and the first row is the compactor's."""
+        p = self.write([StillFoundByContinue.ROW.strip() % (0, "sdk-cli")] + base._session(self.cwd))
+        Path(p + ".shrink-goal").write_text("x")
+        self.assertEqual(self.start(floor=100 * ss.MIB)[0], "--resume\n%s\n--\n/goal x\n" % base.SID)
+        self.assertEqual(ss.first_entrypoint(p)[1], "cli")
+        self.assertEqual([n for n in os.listdir(self.proj) if "goal" in n], [])
+        self.assertEqual(self.start(floor=100 * ss.MIB), ("", ""))          # once
+
+    def test_a_run_that_was_killed_before_the_rewrite_sets_no_second_goal(self):
+        p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
+        Path(p + ".shrink-goal").write_text("x")
+        self.assertNotIn("/goal", self.start(floor=100 * ss.MIB)[0])
+        self.assertEqual([n for n in os.listdir(self.proj) if "goal" in n], [])
+
+    def test_the_goal_is_kept_on_disk_while_the_rewrite_runs(self):
+        p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
+        seen = []
+        real = ss.native_compact
+        with mock.patch.object(ss, "native_compact", lambda *a, **kw: (seen.append(Path(p + ".shrink-goal").read_text()),
+                                                                       real(*a, **kw))[1]):
+            self.start()
+        self.assertEqual((seen, os.path.exists(p + ".shrink-goal")), (["x"], False))
+
+    def test_a_note_that_cannot_be_written_loses_nothing(self):
+        self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
+        os.makedirs(os.path.join(self.home, ".claude", "airuleset-session-shrink.json.tmp"))
+        self.assertIn("/goal x", self.start()[0])
+
+    def test_a_window_opened_meanwhile_keeps_its_conversation_to_itself(self):
+        self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
+        with mock.patch.object(ss, "claude_reason", return_value="claude pid 1 names it"):
+            self.assertEqual(self.start()[0], "")
+
+    def test_it_ends_with_its_time(self):
+        with open(self.bin, "w") as fh:
+            fh.write(base.FAKE.replace('if mode == "fail":\n', 'if mode == "mute":\n    sys.stdin.read()\nif mode == "fail":\n', 1))
+        self.write(base._session(self.cwd))
+        t0 = time.monotonic()
+        with mock.patch.object(ss, "START_TIMEOUT_S", 2):
+            self.assertEqual(self.start(mode="mute")[0], "")
+        self.assertLess(time.monotonic() - t0, 20)
+
+    def test_a_second_window_does_not_open_it_while_it_is_compacted(self):
+        with open(self.bin, "w") as fh:
+            fh.write(base.FAKE.replace('if mode == "fail":\n', SLOW + 'if mode == "fail":\n', 1))
+        p = self.write(base._session(self.cwd))
+        first = threading.Thread(target=self.start, kwargs={"mode": "slow"})
+        first.start()
+        while not os.path.exists(self.log):             # the compactor runs
+            time.sleep(0.05)
+        self.assertEqual(self.start(floor=os.path.getsize(p) - 10, mode="slow")[0], "")
+        self.assertFalse(any(".compact.tmp." in n for n in os.listdir(self.proj)))
+        self.assertTrue(self.backups())
+        first.join(30)
+
     def test_a_second_window_waits_for_the_first(self):
         self.write(base._session(self.cwd))
         with ss.alone(self.home):
@@ -223,7 +287,7 @@ class AtTheStart(base._Box):
 class Launcher(unittest.TestCase):
     """The real launcher against a fake claude and a fake shrink tool."""
 
-    def run_it(self, *args, size=101, tool='printf "%s\\n" --resume abc -- "/goal finish it"', name="s.jsonl"):
+    def run_it(self, *args, size=101, tool='printf "%s\\n" --resume abc -- "/goal finish it"', name="s.jsonl", beside="x"):
         import tempfile
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
@@ -233,6 +297,7 @@ class Launcher(unittest.TestCase):
             os.makedirs(x)
         with open(os.path.join(proj, name), "wb") as f:
             f.truncate(size * ss.MIB)
+        Path(proj, beside).write_text("x")
         with open(os.path.join(home, "devel/airuleset/cli_session_shrink.py"), "w") as f:
             f.write("import subprocess, sys\nassert sys.argv[1:] == ['--start'], sys.argv\nopen(%r, 'w').close()\nsys.exit(subprocess.call(%r, shell=True))\n"
                     % (os.path.join(d.name, "called"), tool))
@@ -276,6 +341,9 @@ class Launcher(unittest.TestCase):
         with mock.patch("model_lineup.PROJECT_MAIN_MODELS", {}):
             self.assertTrue(self.run_it("default")[1])
 
+    def test_a_small_file_with_a_goal_to_give_back_starts_it(self):
+        self.assertTrue(self.run_it("default", size=1, name="s.jsonl", beside="s.jsonl.shrink-goal")[1])
+
     def test_a_small_file_never_starts_the_tool(self):
         self.assertFalse(self.run_it("default", size=99)[1])
 
@@ -290,9 +358,21 @@ class CtrlC(base._Box):
     """A person at the window may give up the wait: the file is as before and Claude opens it."""
 
     def test_it_stops_the_shrink_and_starts_claude(self):
+        self.stopped(SLOW.replace("time.sleep(1.2)", "time.sleep(60)"), "",
+                     lambda: any(".compact.tmp." in n for n in os.listdir(self.proj)))
+
+    def test_also_when_the_smaller_file_is_in_place_already(self):
+        """Then the goal is out of the file and `claude -c` would not find it (review)."""
+        self.stopped("", "import time\ntime.sleep(60)\n",
+                     lambda: os.path.getsize(os.path.join(self.proj, base.SID + ".jsonl")) < 9000)
+
+    def test_a_closed_terminal_is_undone_too(self):
+        self.stopped("", "import time\ntime.sleep(60)\n",
+                     lambda: os.path.getsize(os.path.join(self.proj, base.SID + ".jsonl")) < 9000, signal.SIGHUP)
+
+    def stopped(self, slow, after, ready, sig=signal.SIGINT):
         with open(self.bin, "w") as fh:
-            fh.write(base.FAKE.replace('if mode == "fail":\n', SLOW.replace("time.sleep(1.2)", "time.sleep(60)")
-                                       + 'if mode == "fail":\n', 1))
+            fh.write(base.FAKE.replace('if mode == "fail":\n', slow + 'if mode == "fail":\n', 1) + after)
         p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
         before = Path(p).read_bytes()
         bin_dir = os.path.join(self.home, ".local/bin")
@@ -312,15 +392,16 @@ class CtrlC(base._Box):
                                     "FAKE_MODE": "slow", "FAKE_TRANSCRIPT": p})
         self.addCleanup(run.kill)
         for _ in range(200):
-            if any(".compact.tmp." in n for n in os.listdir(self.proj)):
+            if ready():
                 break
             time.sleep(0.1)
         else:
-            self.fail("the compactor never began")
-        os.killpg(run.pid, signal.SIGINT)                # what the terminal does on Ctrl-C
+            self.fail("it never came that far")
+        os.killpg(run.pid, sig)                          # what the terminal does
         out, err = run.communicate(timeout=30)
-        self.assertIn("-c", out.splitlines())
-        self.assertNotIn("--", out.splitlines())
+        if sig == signal.SIGINT:
+            self.assertIn("-c", out.splitlines())
+            self.assertNotIn("--", out.splitlines())
         self.assertEqual(Path(p).read_bytes(), before)
         self.assertEqual([n for n in os.listdir(self.proj) if n != os.path.basename(p)], [])
         self.assertIn("bez zmeny", err)
