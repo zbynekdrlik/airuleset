@@ -141,8 +141,42 @@ class OneWindow(base._RealTmux):
         time.sleep(0.5)
         self.assertEqual(self.clients(), ["dominika"])
         self.assertEqual(self.windows(), [self.presenter])
-        self.assertEqual(self.tmux("show-options", "-t", "=dominika:", "-v", "status").stdout.strip(), "off")
-        self.assertEqual(self.tmux("show-options", "-t", "=zbynek:", "-v", "status").stdout.strip(), "")
+        self.assertEqual(self.tmux("show-options", "-t", "=zbynek:", "-v", "key-table").stdout.strip(), "")
+
+    def test_no_mouse_menu_leads_away_or_closes_the_owners_window(self):
+        self.connect()
+        for where in (b"10;20;10", b"2;2;50", b"0;2;50"):       # Alt + right on the pane, right and left on the status line
+            for key in (b"\x1b[<" + where + b"M", b"X", b"n", b"\x1b[<" + where + b"m"):
+                os.write(self._clients[-1][1], key)
+                time.sleep(0.1)
+        time.sleep(0.4)
+        self.assertEqual((self.clients(), self.windows()), (["dominika"], [self.presenter]))
+        self.assertEqual(len(self.windows("zbynek")), 3)
+
+    def test_a_tmux_shortcut_types_nothing_into_the_window(self):
+        keys = os.path.join(self.dir, "keys")
+        self.tmux("respawn-pane", "-k", "-t", self.presenter, "-c", self.home + "/devel/presenter", "stty raw -echo; exec cat > " + keys)
+        self.connect()
+        time.sleep(0.5)
+        for key in (b"\x02", b"s", b"\x02", b"n", b"ok"):
+            os.write(self._clients[-1][1], key)
+            time.sleep(0.1)
+        time.sleep(0.4)
+        with open(keys, "rb") as f:
+            self.assertEqual(f.read(), b"ok")
+
+    def test_the_tab_ends_with_its_window_whatever_the_server_says(self):
+        self.tmux("set-option", "-g", "detach-on-destroy", "off")
+        self.connect()
+        self.tmux("kill-window", "-t", self.presenter)
+        time.sleep(0.5)
+        self.assertEqual(self.clients(), [])
+
+    def test_the_phone_reads_only_the_projects_window(self):
+        self.connect()
+        self.assertNotEqual(self.connect(SSH_ORIGINAL_COMMAND="wt-capture"), "")
+        self.tmux("respawn-pane", "-k", "-t", self.presenter, "-c", self.home + "/devel/bakery", "sleep 300")
+        self.assertEqual(self.connect(SSH_ORIGINAL_COMMAND="wt-capture"), "")
 
     def test_a_window_the_owner_took_for_something_else_leaves_the_tab(self):
         self.connect()

@@ -63,6 +63,16 @@ class MingwLinker(unittest.TestCase):
         r = self.step()
         self.assertEqual((r.returncode, self.log.read_text()), (0, ""))
 
+    def test_a_broken_one_is_repaired(self):
+        self.put(OLD)
+        self.step()
+        for harm in (lambda: (self.opt / "ld").write_text(""), (self.opt / "ld").unlink):
+            harm()
+            r = self.step()
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(self.says(self.ld).endswith(" 2.44"))
+            self.assertTrue(self.says(str(self.ld) + ".ubuntu").endswith("2.41.90.20240122"))     # still apt's own
+
     def test_a_newer_one_stays(self):
         self.put(NEW.replace("2.44", "2.47"))
         self.assertEqual((self.step().returncode, self.log.read_text()), (0, ""))
