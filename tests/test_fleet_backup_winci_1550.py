@@ -179,6 +179,7 @@ class FleetBackupWinCi(unittest.TestCase):
             self.assertIn(must, rows[quiet][-1])
         self.assertRegex(rows[shut][-1], r"hook forward priority -\d+; policy accept; ether saddr 52:54:00:fb:00:01 drop")
         self.assertIn("administrators_authorized_keys", rows[went][-1])
+        self.assertIn("Set-ExecutionPolicy -Scope LocalMachine Unrestricted", rows[went][-1])   # as on GitHub's own Windows
         self.assertIn("throw", rows[went][-1])
         self.assertFalse(self.box.get()["wall"])
         self.assertIn("ci@192.168.122.50", rows[quiet])
@@ -188,6 +189,7 @@ class FleetBackupWinCi(unittest.TestCase):
         (timer,) = self.box.calls("systemd-run")
         self.assertIn("--on-active=2h", timer)
         self.assertIn("Restart=on-failure", timer)
+        self.assertIn("r! " + str(self.overlay), (self.box.dir / "tmpfiles" / "winci.conf").read_text())
         self.assertEqual(timer[-2:], ["/usr/local/sbin/fleet-backup-winci", "stop"])
         order = [r[:2] for r in self.box.calls()]
         self.assertLess(order.index(timer[:2]), order.index(["virsh", "create"]))
@@ -253,7 +255,6 @@ class FleetBackupWinCi(unittest.TestCase):
         self.assertEqual(sorted((p.name, oct(p.stat().st_mode & 0o777)) for p in (self.box.dir / "own").iterdir()),
                          [(".credentials", "0o600"), (".credentials_rsaparams", "0o600"), (".runner", "0o600")])
         self.assertEqual((self.box.get()["domains"], self.overlay.exists()), ({"devbridge-win": "shut off"}, False))
-        self.assertIn("r! " + str(self.overlay), (self.box.dir / "tmpfiles" / "winci.conf").read_text())
         self.assertNotIn("ABCDEFGHIJ", json.dumps([c[:-1] for c in self.box.calls()]) + r.stdout + r.stderr)
 
     def test_register_hides_the_token_and_leaves_a_running_copy_alone(self):
