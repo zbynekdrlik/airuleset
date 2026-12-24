@@ -73,7 +73,7 @@ elif tool == "qemu-img":
 elif tool == "ssh":
     if st.get("ssh_fails"):
         sys.exit(255)
-    print("READY")
+    sys.stdout.flush(); sys.stdout.buffer.write(b"\xfb Settings Saved.\r\nREADY\r\n")
 elif tool == "systemctl" and a[:1] == ["show"]:
     print("Thu 2026-12-24 17:00:00 CET")
 '''
@@ -188,9 +188,9 @@ class FleetBackupWinCi(unittest.TestCase):
         self.assertEqual(self.box.calls("qemu-img"), [])
 
     def test_a_failed_start_leaves_nothing_behind(self):
-        for broken in ({"create_fails": True}, {"ssh_fails": True}):
+        for broken in ({"create_fails": True}, {"ssh_fails": True}, {"xml": "/dev/null"}):
             with self.subTest(broken):
-                self.box.set(domains={"devbridge-win": "shut off"}, create_fails=False, ssh_fails=False)
+                self.box.set(domains={"devbridge-win": "shut off"}, create_fails=False, ssh_fails=False, xml=str(self.box.dir / "base.xml"))
                 self.box.set(**broken)
                 r = self.box.run("start")
                 self.assertEqual(r.returncode, 1)
