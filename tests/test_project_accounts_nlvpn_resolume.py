@@ -3,12 +3,16 @@ live since 23.12.2026. Nothing ran in either checkout, so no pending step. resol
 from dev2, which is not the owner's machine: no account is added there.
 
 #1542 (owner 23.12.2026): nstack, the own library for network video, private, a new
-project on the model of dstack; vstack writes its first part and hands it over."""
+project on the model of dstack; vstack writes its first part and hands it over.
+
+#1548 (owner 24.12.2026): smixer (stream mixer), our own mixer in place of Ableton Live
+on the computer mbc; he named its links and its one machine."""
 import json
 import unittest
 from pathlib import Path
 
 import cli_account_bootstrap as bootstrap
+import cli_account_policy as policy
 import cli_drop_lanes as drop
 import cli_fleet
 import cli_peer_channel as cpc
@@ -20,6 +24,7 @@ ACCOUNTS = {
     "nlvpn": ("dev1", "100.104.8.125", "devel/nlvpn", 8883),
     "resolume": ("dev1", "100.104.8.125", "devel/resolume", 8884),
     "nstack": ("dev1", "100.104.8.125", "devel/nstack", 8885),
+    "smixer": ("dev1", "100.104.8.125", "devel/smixer", 8886),
 }
 
 
@@ -39,7 +44,9 @@ class TestTheAccounts(unittest.TestCase):
                 self.assertIs(spec["github_app"], True)
                 # nlvpn keeps its keys in `state/` of the checkout; resolume reaches its
                 # machines through the gateway alone
-                self.assertEqual((spec["repo_secrets"], spec["tools"], spec["secrets"]), ([], [], []))
+                self.assertEqual((spec["repo_secrets"], spec["secrets"]), ([], []))
+                # smixer has a web page, so it needs the browsers of its tests
+                self.assertEqual(spec["tools"], ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if acct == "smixer" else [])
                 self.assertNotIn("meta skuid", bootstrap.render_root_bootstrap(acct))   # #1232
 
     def test_a_live_target_with_full_authority(self):
@@ -75,6 +82,16 @@ class TestTheAccounts(unittest.TestCase):
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
         self.assertEqual({o for p in dev1["links"] if "nstack" in p for o in p} - {"nstack"}, {"airuleset", "vstack"})
         self.assertIn("vdisplay", dev1["topics"]["nstack|vstack"])
+
+    def test_smixer_talks_with_those_the_owner_named(self):
+        dev1 = _json("peer-links.json")["hosts"]["dev1"]
+        others = {o for p in dev1["links"] if "smixer" in p for o in p} - {"smixer"}
+        self.assertEqual(others, {"airuleset", "dstack", "dasio", "dcontroller", "camera-box", "fohmixer"})
+        for other in others:
+            self.assertIn("|".join(sorted(("smixer", other))), dev1["topics"])
+
+    def test_the_gateway_may_write_the_config_of_smixer(self):
+        self.assertEqual(policy.REMOTEOS_GATEWAY_TARGETS["smixer"], "~/.claude/mcp-configs/smixer.mcp.json")
 
     def test_each_can_ask_airuleset(self):
         links = _json("peer-links.json")
