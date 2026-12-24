@@ -54,7 +54,8 @@ class TestWallSongsAccount(unittest.TestCase):
         self.assertEqual(self.spec["repo"], "zbynekdrlik/wall-songs")
         self.assertIs(self.spec["github_app"], True)
         self.assertEqual(self.spec["repo_secrets"], [])   # else verify FAILs secret-sync
-        self.assertEqual(self.spec["secrets"], [])
+        # #1539: the certificate of its page, and its own check behind the login (owner 24.12.2026)
+        self.assertEqual(self.spec["secrets"], ["cloudflare-wsongssnv-acme", "wsongssnv_cf_service_token.json"])
         self.assertEqual(self.spec["project_dir"], "devel/wall-songs")
         self.assertEqual(self.spec["tmux_session"], "wall-songs")
         self.assertNotIn("docker", self.spec.get("groups", []))   # root-equivalent
