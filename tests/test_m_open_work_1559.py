@@ -207,6 +207,21 @@ class OpenLinesKeepATicketOutOfM(unittest.TestCase):
         self.assertNotIn("merged", next(ln for ln in lines if ln.startswith("2\t")))
 
 
+    def test_a_ticket_nobody_has_read_is_no_new_arrival(self):
+        """A pane idle for hours has no fresh reading; the watchdog must not wake it for its own merged ticket."""
+        import cli_quals_snapshot
+        import cli_ticket_route
+        rows = {n: _row(n) for n in (1, 2, 3)}
+        facts = ts.TicketFacts(merged=frozenset({1, 2}), open_work={1: f.UNREAD, 2: "open checklist line"})
+        buckets = ts.bucketize(rows, facts, self.BOX)
+        cli_ticket_route.mark_rows(buckets, facts)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli_quals_snapshot.emit_snapshot_json(buckets["I"], {}, "/r", [], None, lambda *a: None)
+        snap = json.loads(out.getvalue())
+        self.assertEqual((snap["i_members"], sorted(snap["i_titles"]), snap["open_count"]), ([2, 3], ["2", "3"], 3))
+
+
 class TheWaiterAsksAgain(unittest.TestCase):
     """`stream-wait` must not refuse, or call the work done, on lines read before they were ticked or written."""
 
@@ -225,6 +240,14 @@ class TheWaiterAsksAgain(unittest.TestCase):
         self.assertEqual(self._left([([], zero), (work, {"count": 1, "U": 0, "W": 0, "M": 0})]), ("I=1 U=0 W=0", 1))
         self.assertEqual(self._left([([], zero)]), ("I=0 U=0 W=0 M=1", 1))
         self.assertEqual(self._left([([], {"count": 0, "U": 0, "W": 0, "M": 0})]), ("I=0 U=0 W=0", 0))
+
+    def test_a_stale_line_is_read_again_before_it_counts(self):
+        """The last line was ticked a moment ago: one more turn of the loop for nothing."""
+        one = {"count": 1, "U": 0, "W": 0, "M": 0}
+        for why in ("open checklist line", f.UNREAD):
+            stale = [("1", "I", "no label; work remains: %s (#1559)" % why, "t")]
+            self.assertEqual(self._left([(stale, one), ([], {"count": 0, "U": 0, "W": 0, "M": 1})]), ("I=0 U=0 W=0 M=1", 1))
+        self.assertEqual(self._left([([("1", "I", "no parking label: workable", "t")], one)]), ("I=1 U=0 W=0", 0))
 
     def test_a_refusal_over_open_lines_is_read_twice_and_says_why(self):
         why = "no label; work remains: open checklist line (#1559)"
