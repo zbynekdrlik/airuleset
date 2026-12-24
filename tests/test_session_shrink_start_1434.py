@@ -324,6 +324,39 @@ class AtTheStart(base._Box):
             self.shrink(self.write(base._session(self.cwd)), mode="noload")
         self.assertEqual([signal.getsignal(s) for s in stops], before)
 
+    def test_a_stop_between_two_steps_never_cuts_the_way_back(self):
+        """Review of 0.1.784, one signal before each line: the rejected rewrite stayed, or a failed copy did."""
+        def stop():
+            os.kill(os.getpid(), signal.SIGINT)
+
+        class Loud(ss.Refused):
+            def __str__(self):                      # read by the start step after the original is back
+                stop()
+                return super().__str__()
+
+        def before(real):
+            return lambda *a, **kw: (stop(), real(*a, **kw))[1]
+
+        def after(real):
+            def call(*a, **kw):
+                try:
+                    return real(*a, **kw)
+                except ss.Refused as exc:
+                    raise Loud(*exc.args) from None
+            return call
+
+        for place, wrap, mode in (("clean_native_temps", before, "gc"),     # the compactor is done, nothing checked yet
+                                  ("_give_up", before, "noload"),           # the check has said no
+                                  ("_give_up", after, "noload")):
+            with self.subTest((place, wrap.__name__)):
+                p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
+                was = Path(p).read_bytes()
+                with mock.patch.object(ss, place, wrap(getattr(ss, place))):
+                    out, _said = self.start(mode=mode)
+                self.assertEqual((out, Path(p).read_bytes()), ("", was))
+                self.assertEqual([n for n in os.listdir(self.proj) if ".shrink-" in n], [])
+                Path(self.home, ".claude", "airuleset-session-shrink.json").unlink()     # else it is not tried again
+
     def test_only_the_newest_conversation_is_touched(self):
         old = self.write(base._session(self.cwd), name=base.OTHER)
         os.utime(old, ns=(base.OLD_NS - 10 ** 12, base.OLD_NS - 10 ** 12))
