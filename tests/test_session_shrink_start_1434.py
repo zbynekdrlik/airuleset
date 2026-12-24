@@ -450,6 +450,7 @@ class CtrlC(base._Box):
         self.assertEqual(Path(p).read_bytes(), before)
         self.assertEqual([n for n in os.listdir(self.proj) if n != os.path.basename(p)], [])
         self.assertIn("bez zmeny", err)
+        self.assertNotIn("backup", err)
 
 
 if __name__ == "__main__":

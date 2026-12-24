@@ -829,7 +829,9 @@ def _start(folder, cwd, home, claude_bin, env):
                       min_bytes=floor, drop_goal=True, timeout=START_TIMEOUT_S)
         _say("airuleset: hotovo, %d → %d MB" % (res["before"] // MIB, res["after"] // MIB))
     except (OSError, Refused, KeyboardInterrupt) as exc:
-        why = str(exc).split(": ", 1)[-1][:200] or "Ctrl-C"
+        why = str(exc).split(": ", 1)[-1].split("; ")[0][:200]      # what follows is about the backup
+        if not why or "stopped by hand" in why or "KeyboardInterrupt" in why:
+            why = "Ctrl-C"
     if _stamp(path) == before:          # it is its own clean copy
         for n in set(_siblings(path, ".shrink-")) - beside:
             os.unlink(os.path.join(folder, n))
