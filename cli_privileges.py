@@ -205,6 +205,18 @@ PRIVILEGES: List[Privilege] = [
         used_by=("cli_webterm_profiles.py (WEBTERM_PATRIK_IDENTITY)",),
     ),
     Privilege(
+        name="webterm_dominika_ed25519",
+        kind=KIND_SSH_KEY,
+        local_path="~/.secrets/webterm_dominika_ed25519",
+        reach="dedicated webterm LANE key for the dominika lane's single tab — a "
+              "forced-command line on newlevel@dev2 that opens the presenter window "
+              "(#1553; Dominika holds no key)",
+        rotation="mint on the controller, pubkey into WEBTERM_CONTROLLER_LANE_PUBKEYS, "
+                 "append the line on newlevel@dev2 (append_controller_lane_pubkey_command).",
+        must_move=True,
+        used_by=("cli_webterm_profiles.py (WEBTERM_DOMINIKA_IDENTITY)",),
+    ),
+    Privilege(
         name="controller_tunnel_creds",
         kind=KIND_STORE,
         local_path="~/.cloudflared/controller-webterm.json",

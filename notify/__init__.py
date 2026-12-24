@@ -90,6 +90,9 @@ STREAM_NOTIFY_OWNER = {
     # claudy (#960): the claudy project's service account on the controller —
     # pings route to the owner, same as the airuleset account.
     "claudy": "zbynek",
+    # dominika (#1553): no account, but the tmux session that shows the presenter window;
+    # that window stays the owner's, whoever looked at it last.
+    "dominika": "zbynek",
     # david1/montalu1/simap1 (#537): the NUMBERED names for the base-stream
     # rename — all three now LIVE (montalu1 2026-08-19, simap1 2026-08-18,
     # david1 2026-08-21). Each mirrors its base's routing decision EXACTLY —
@@ -306,7 +309,7 @@ def resolve_owner():
         name = (r.stdout or "").strip()
         if name:
             name = re.sub(r"-\d+$", "", name)          # 'zbynek-18' -> 'zbynek'
-            return re.sub(r"[^a-z0-9]", "", name.lower())
+            return stream_redirect(re.sub(r"[^a-z0-9]", "", name.lower()))
     return ""
 
 

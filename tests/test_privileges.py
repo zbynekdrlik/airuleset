@@ -625,8 +625,9 @@ class TestControllerWebtermPrivileges870(unittest.TestCase):
     def test_webterm_zbynek_registered(self):
         self.assertIn("webterm_zbynek_ed25519", self.names)
 
-    def test_webterm_dominika_retired(self):  # #1426
-        self.assertNotIn("webterm_dominika_ed25519", self.names)
+    def test_webterm_dominika_is_a_new_key(self):
+        """#1426 retired the first lane; #1553 (owner 24.12.2026) made a new one with its own key."""
+        self.assertIn("webterm_dominika_ed25519", self.names)
 
     def test_webterm_marek_registered(self):
         self.assertIn("webterm_marek_ed25519", self.names)

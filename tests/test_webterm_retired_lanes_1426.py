@@ -1,8 +1,9 @@
-"""#1426: the dominika and timo webterm lanes are RETIRED (owner 3.12.2026:
-"a dominiku treba odobrat, cez webterm nerobi, a to iste aj timo").
+"""#1426: the timo webterm lane is RETIRED (owner 3.12.2026: "a dominiku treba
+odobrat, cez webterm nerobi, a to iste aj timo"). The dominika lane came back with
+another session set on the owner's order of 24.12.2026 (#1553, its own test file).
 
 Every lane is declarative data that install/push re-render on the controller,
-so these locks keep both lanes from coming back through any surface: the
+so these locks keep the lane from coming back through any surface: the
 LANE_HOST row, the profile + inventory leaf, the dashboard tab list, the lane
 module, the Access app, the managed DNS record, the lane pubkey, the privilege
 entry, the fohmixer webterm session, the drop readers and the dominika drop
@@ -30,9 +31,8 @@ import cli_webterm_access as access  # noqa: E402
 import cli_webterm_only as wo  # noqa: E402
 import cli_webterm_profiles as p  # noqa: E402
 
-RETIRED = ("dominika", "timo")
-RETIRED_EMAILS = ("nika.sarikova@gmail.com", "dominika@grena.sk",
-                  "timotej.kam@gmail.com")
+RETIRED = ("timo",)
+RETIRED_EMAILS = ("timotej.kam@gmail.com",)
 
 
 class TestRetiredLanesStayGone(unittest.TestCase):
@@ -42,9 +42,7 @@ class TestRetiredLanesStayGone(unittest.TestCase):
             self.assertNotIn(name, p.LANE_HOST)
 
     def test_no_profile_or_inventory_leaf(self):
-        for attr in ("DOMINIKA", "TIMO", "dominika_inventory", "timo_inventory",
-                     "WEBTERM_DOMINIKA_IDENTITY", "WEBTERM_TIMO_IDENTITY",
-                     "DOMINIKA_GATEWAY_USER", "TIMO_GATEWAY_USER"):
+        for attr in ("TIMO", "timo_inventory", "WEBTERM_TIMO_IDENTITY", "TIMO_GATEWAY_USER"):
             self.assertFalse(hasattr(p, attr), attr)
         lanes = p.profile_for_host_set("controller")
         for name in RETIRED:
@@ -108,7 +106,7 @@ class TestRemainingLanesConsistent(unittest.TestCase):
                           access.WEBTERM_ACCESS_APPS, human)
             self.assertIn(human, w._HUMAN_TO_MODULE, human)
             self.assertIn(host, {"controller", "subdev", "dev1"}, human)
-        self.assertEqual(set(p.LANE_HOST), {"zbynek", "david", "marek", "patrik"})   # #1432
+        self.assertEqual(set(p.LANE_HOST), {"zbynek", "david", "marek", "patrik", "dominika"})   # #1432, #1553
 
 
 class TestDominikaAccountStaysInert(unittest.TestCase):

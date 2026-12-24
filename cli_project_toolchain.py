@@ -431,6 +431,51 @@ def _cargo_lines(tools, cargo_bin):
 
 
 # --------------------------------------------------------------------------- #
+# #1552: GNU ld for windows-gnu
+# --------------------------------------------------------------------------- #
+# Since 1.101 Rust uses native thread-local storage there, which ld before 2.44 links wrongly:
+# the program ends at its start. Ubuntu 24.04 has 2.41. The path is compiled into GCC, so the
+# file itself has to change; dpkg-divert keeps apt's own copy beside it. Debian 13's package,
+# from the archive that never drops a file.
+MINGW_LD = "/usr/bin/x86_64-w64-mingw32-ld"
+MINGW_LD_ROOT = "/opt/mingw-ld-2.44"
+MINGW_LD_MIN = "2.44"
+MINGW_LD_SHA256 = "b53f4a091b16a0d0952b8e3bd6027931641386258f96b37db1f0c62c787221d3"
+MINGW_LD_URL = ("https://snapshot.debian.org/archive/debian/20251001T000000Z/pool/main/b/binutils-mingw-w64/"
+                "binutils-mingw-w64-x86-64_2.44-3%2B12%2Bb1_amd64.deb")
+
+
+def _mingw_ld_lines(ld=MINGW_LD, root=MINGW_LD_ROOT):
+    """Only where a mingw ld is installed and older than MINGW_LD_MIN, or gives no version (a
+    file a power cut left empty). The new one has to run before anything changes, and every
+    switch is one rename: a build never finds no linker. apt's own copy is taken once."""
+    return r"""ld=%s
+new=%s/ld
+version() { "$ld" --version 2>/dev/null | sed -n '1s/.* //p' || true; }
+present() { [ -e "$ld" ] || [ -L "$ld" ]; }
+if present && [ "$(printf '%%s\n' %s "$(version)" | sort -V | head -n 1)" != %s ]; then
+    install -d -m 0755 "${new%%/*}"
+    exec 7> "${new%%/*}/.lock"
+    flock -w 300 7
+    t=$(mktemp -d)
+    trap 'rm -rf "$t"' EXIT
+    curl --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 -sSfL %s -o "$t/ld.deb"
+    echo "%s  $t/ld.deb" | sha256sum -c --quiet -
+    dpkg-deb -x "$t/ld.deb" "$t/x"
+    "$t/x/usr/bin/x86_64-w64-mingw32-ld" --version > /dev/null
+    install -m 0755 "$t/x/usr/bin/x86_64-w64-mingw32-ld" "$new.part"
+    sync "$new.part"
+    mv -f "$new.part" "$new"
+    if ! [ -L "$ld" ] || ! [ -e "$ld.ubuntu" ]; then cp -a "$ld" "$ld.ubuntu"; fi
+    dpkg-divert --local --no-rename --divert "$ld.ubuntu" --add "$ld"
+    ln -sfn "$new" "$ld.airuleset-new"
+    mv -Tf "$ld.airuleset-new" "$ld"
+fi
+if present; then echo "  mingw ld: $("$ld" --version | sed -n 1p)"; fi
+""" % (shlex.quote(ld), shlex.quote(root), MINGW_LD_MIN, MINGW_LD_MIN, shlex.quote(MINGW_LD_URL), MINGW_LD_SHA256)
+
+
+# --------------------------------------------------------------------------- #
 # #1328: binaryen wasm-opt + the nightly /opt/rust stable update
 # --------------------------------------------------------------------------- #
 def _binaryen_lines(versions, root, bin_dir):
@@ -621,7 +666,9 @@ def render_system_step(spec, *, rust_root=RUST_ROOT, pipx_home=PIPX_HOME,
             + _subshell("shared Playwright browsers",
                         _playwright_lines(p["playwright"], pw_dir))
             + _subshell("nightly /opt/rust stable update (#1328)",
-                        _rust_update_lines(rust_root, rust_lock, unit_dir, sbin_dir)))
+                        _rust_update_lines(rust_root, rust_lock, unit_dir, sbin_dir))
+            # last: it is the one part that needs another server than the usual ones
+            + _subshell("GNU ld for windows-gnu (#1552)", _mingw_ld_lines()))
 
 
 # --------------------------------------------------------------------------- #

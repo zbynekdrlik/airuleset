@@ -263,10 +263,10 @@ class HumanSessionRegistry(unittest.TestCase):
     def test_registry_members(self):
         self.assertEqual(w.HUMAN_SESSION_NAMES,
                          frozenset({w.OWNER_GROUP, prof.MAREK_GATEWAY_USER,
-                                    prof.CODEX_PREFERRED}))
+                                    prof.CODEX_PREFERRED, prof.DOMINIKA_GATEWAY_USER}))
 
     def test_every_preferred_is_an_account_or_a_registered_human(self):
-        profiles = [prof.OWNER, prof.DAVID, prof.MAREK]   # #1426 retired two
+        profiles = [prof.OWNER, prof.DAVID, prof.MAREK, prof.PATRIK, prof.DOMINIKA]
         for profile in profiles:
             for e in prof.profile_inventory(profile, []):
                 pref = e.get("preferred")

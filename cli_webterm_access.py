@@ -65,6 +65,26 @@ WEBTERM_ACCESS_TOKEN_FILE = "~/.secrets/cloudflare-newlevel-access"
 # `Cf-*` headers are stripped by Cloudflare before it sets the authentic one.
 WEBTERM_ACCESS_TRUST_HEADER = "Cf-Access-Authenticated-User-Email"
 
+# {"<lane>": ["<address>", ...]}: lives only on the controller, never in git (#1553).
+WEBTERM_PEOPLE_FILE = "~/.config/airuleset/webterm-people.json"
+
+
+def private_people(lane):
+    """The addresses of a lane from the private file; none on a box without it."""
+    try:
+        with open(os.path.expanduser(WEBTERM_PEOPLE_FILE), encoding="utf-8") as f:
+            people = json.load(f).get(lane, [])
+        if not isinstance(people, list) or not all(isinstance(a, str) and "@" in a for a in people):
+            raise ValueError("%s must be a list of addresses" % lane)
+        return people
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, AttributeError) as e:      # every command imports this module
+        print("  webterm people: %s is not usable, nobody is let in by it: %s" % (WEBTERM_PEOPLE_FILE, e),
+              file=sys.stderr)
+        return []
+
+
 # Declared per-profile Access apps. `allowed_emails` IS the whole authorization
 # (deny-by-default: anything not listed is refused). Adding a person is ONE line
 # here + `airuleset.py webterm-access --apply`.
@@ -116,8 +136,16 @@ WEBTERM_ACCESS_APPS = {
         "allowed_emails": ["patrik.ondus@gmail.com"],   # owner-provided, #1432
         "session_duration": "720h",
     },
-    # dominika.newlevel.media and timo.newlevel.media were RETIRED (#1426, owner
-    # 3.12.2026: never used); their Access apps are deleted live, not by a reconcile.
+    # dominika.newlevel.media — one tab, the presenter window (#1553, owner 24.12.2026).
+    # The address stays out of this public repository; without it the apply refuses.
+    "dominika": {
+        "hostname": "dominika.newlevel.media",
+        "name": "webterm — dominika",
+        "allowed_emails": private_people("dominika"),
+        "session_duration": "720h",
+    },
+    # timo.newlevel.media was RETIRED (#1426, owner 3.12.2026: never used); its
+    # Access app was deleted live, not by a reconcile.
     # claudy.newlevel.media — the claudy dashboard public hostname (#983,
     # owner request 2026-09-10: "pristup na web claudy ... chraneny cloudflare
     # prihlasenim cez email ... marek a zbynek"). Origin is the controller's

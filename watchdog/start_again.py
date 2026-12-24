@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 from cli_session_live import same_process
+from cli_webterm_profiles import WINDOW_VIEWS
 
 KEY = "start_again"
 GIVE_UP_S = 15 * 60
@@ -63,7 +64,7 @@ def sessions(folder):
             if d["kind"] != "interactive" or d.get("entrypoint", "cli") != "cli":
                 continue
             name, _, rest = d["tmux"].partition(":")
-            rec = {"cwd": d["cwd"], "session": name, "pane": "%" + rest.rsplit("%", 1)[1],
+            rec = {"cwd": d["cwd"], "session": WINDOW_VIEWS.get(name, name), "pane": "%" + rest.rsplit("%", 1)[1],
                    "status": d.get("status"), "process": "%s:%s" % (d["pid"], d["procStart"])}
             sid, alive = d["sessionId"], same_process(d["pid"], d["procStart"])
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
@@ -200,8 +201,9 @@ def _used_since(sid, rec, projects_dir):
 
 
 def _panes(run):
+    """Without the sessions that only show a window of another one: that window is listed there too."""
     out = run(["tmux", "list-panes", "-a", "-F", "#{pane_id}\t#{session_name}\t#{pane_current_command}\t#{pane_current_path}"])
-    return [f for f in (line.split("\t") for line in (out or "").splitlines()) if len(f) == 4]
+    return [f for f in (line.split("\t") for line in (out or "").splitlines()) if len(f) == 4 and f[1] not in WINDOW_VIEWS]
 
 
 def _start(rec, run, sleep_fn, save, lines):

@@ -92,7 +92,12 @@ WEBTERM_CONTROLLER_LANE_PUBKEYS = {
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ9hnHHvveciRNU8vFtF2rmlniH6"
         "vlLglFMzeX1LYsaG webterm-patrik-controller"
     ),
-    # The dominika and timo lane keys left with their lanes (#1426).
+    # #1553: minted on the controller 24.12.2026 (~/.secrets/webterm_dominika_ed25519);
+    # the only target is newlevel@dev2, the presenter window.
+    "dominika": (
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOyUYoamoor8GYQ1Uc3SN8WMQvHG"
+        "nlaqhgjyizoxe1fq webterm-dominika-controller"
+    ),
 }
 
 # #870 incident 2 fix: which webterm-only user accounts each human's
@@ -194,7 +199,13 @@ def _webterm_only_user_to_human(user):
     return None
 
 
-def _controller_lane_key_line(user, pubkey, start_dir_chain=None, account=None):
+def lane_key_line(entry, pubkey):
+    """The line for one inventory entry, `window_dir` (#1553) included."""
+    return _controller_lane_key_line(entry["preferred"], pubkey, start_dir_chain=entry.get("start_dir_chain"),
+                                     account=entry["user"], window_dir=entry.get("window_dir"))
+
+
+def _controller_lane_key_line(user, pubkey, start_dir_chain=None, account=None, window_dir=None):
     """Build an options-prefixed authorized_keys line for a controller lane
     key. The forced command attaches the user's own tmux session via
     ``_remote_command(preferred=user, start_dir_chain=...)``.
@@ -205,7 +216,7 @@ def _controller_lane_key_line(user, pubkey, start_dir_chain=None, account=None):
     forced command opens in the correct project dir (e.g. ``devel/claudy``
     for the claudy tab). #1202: ``account`` (default ``user``) keys declared windows."""
     from cli_webterm import _remote_command
-    cmd = _remote_command(user, start_dir_chain=start_dir_chain, user=account or user)
+    cmd = _remote_command(user, start_dir_chain=start_dir_chain, user=account or user, window_dir=window_dir)
     # Escape for authorized_keys command="..." format
     escaped_cmd = cmd.replace("\\", "\\\\").replace('"', '\\"')
     return 'restrict,pty,command="%s" %s' % (escaped_cmd, pubkey)

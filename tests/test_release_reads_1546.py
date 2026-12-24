@@ -79,7 +79,8 @@ class TestDeclaration(unittest.TestCase):
 
     def test_who_installs_the_library(self):
         rows = {a: s["release_reads"] for a, s in bootstrap.SERVICE_ACCOUNTS.items() if s.get("release_reads")}
-        self.assertEqual(rows, {"vstack": ["zbynekdrlik/nstack"], "camera-box": ["zbynekdrlik/nstack"]})
+        self.assertEqual(rows, {"vstack": ["zbynekdrlik/nstack"], "camera-box": ["zbynekdrlik/nstack"],
+                                "shading": ["zbynekdrlik/nstack"]})
         self.assertEqual(bootstrap.validate_all(), {})
 
     def test_only_repositories_of_the_same_owner_and_never_airuleset_or_itself(self):

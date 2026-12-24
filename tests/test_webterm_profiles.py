@@ -274,7 +274,7 @@ class TestProfileForHostReturnSet870(unittest.TestCase):
         self.assertIsInstance(result, (set, frozenset))
         # palo removed 3.11.2026; dominika + timo retired 3.12.2026 (#1426);
         # patrik added 4.12.2026 (#1432)
-        self.assertEqual(result, {p.OWNER, p.DAVID, p.MAREK, p.PATRIK})
+        self.assertEqual(result, {p.OWNER, p.DAVID, p.MAREK, p.PATRIK, p.DOMINIKA})   # #1553
 
     def test_dev1_returns_empty_after_zbynek_flip(self):
         # #870 F4c-zbynek: zbynek moved to controller -- dev1 no longer hosts
@@ -294,7 +294,7 @@ class TestProfileForHostReturnSet870(unittest.TestCase):
         self.assertIn("zbynek", p.LANE_HOST)
         self.assertIn("david", p.LANE_HOST)
         self.assertIn("marek", p.LANE_HOST)
-        self.assertNotIn("dominika", p.LANE_HOST)   # retired, #1426
+        self.assertNotIn("timo", p.LANE_HOST)   # retired, #1426
 
 
 class TestZbynekInventory870(unittest.TestCase):
