@@ -71,6 +71,7 @@ foreach ($f in Get-ChildItem -Force -File | Where-Object { $_.Name -match '^\.(r
 GO = r"""$ErrorActionPreference = 'Stop'
 Set-Location C:\actions-runner
 foreach ($f in '.runner', '.credentials', '.credentials_rsaparams') { if (-not (Test-Path $f)) { throw "missing $f" } }
+Set-ExecutionPolicy -Scope LocalMachine Unrestricted -Force   # as on GitHub's own Windows
 Remove-Item -Force C:\ProgramData\ssh\administrators_authorized_keys
 $begin = Get-Date
 Get-Service 'actions.runner.*' | ForEach-Object { Set-Service $_.Name -StartupType Automatic; Start-Service $_ }
@@ -221,6 +222,7 @@ def quieted():
 def boot():
     """The copy runs, shut in, with devbridge's runner taken out; its address."""
     drop_files()
+    pathlib.Path(TMPFILES).write_text("".join("r! %s\n" % f for f in own_files()))
     run("systemctl", "stop", TIMER + ".timer", check=False)
     run("systemd-run", "--quiet", "--collect", "--unit=" + TIMER, "--on-active=" + LIMIT, "-p", "Restart=on-failure", "-p", "RestartSec=60",
         "/usr/local/sbin/fleet-backup-winci", "stop")
@@ -265,7 +267,6 @@ def register():
     for name in FILES:
         run("scp", "-q", *ssh_options(), "ci@%s:C:/actions-runner/%s" % (ip, name), "%s/%s" % (OWN, name))
         os.chmod("%s/%s" % (OWN, name), 0o600)
-    pathlib.Path(TMPFILES).write_text("".join("r! %s\n" % f for f in own_files()))
     stop()
     print("registered; `start` works now")
 
