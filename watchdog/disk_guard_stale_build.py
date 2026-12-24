@@ -44,14 +44,13 @@ def _is_cargo_target(path, any_name=False):
     Cargo writes the tag only when IT creates the root, so a root a script made first
     (``mkdir -p target/release``, dev2 presenter, #1436: 62 G no rung saw) carries
     none: there Cargo's rustc cache plus a profile's own ``.cargo-lock`` prove it.
-    ``any_name``: also a CARGO_TARGET_DIR called otherwise (#1506), all marks required;
-    only for a caller that removes single units, never the whole dir."""
+    ``any_name``: also a CARGO_TARGET_DIR called otherwise (#1506), always with a profile's
+    lock; only for a caller that removes single units, never the whole dir."""
     named = os.path.basename(path) == "target"
     if not (named or any_name) or not os.path.isfile(os.path.join(path, ".rustc_info.json")):
         return False
-    if not named:
-        return _has_cargo_tag(path) and _has_profile_lock(path)
-    return _has_cargo_tag(path) or (_rustc_info_is_cargos(path) and _has_profile_lock(path))
+    tagged = _has_cargo_tag(path)
+    return named and tagged or (tagged or _rustc_info_is_cargos(path)) and _has_profile_lock(path)
 
 
 def _has_cargo_tag(target):
@@ -194,8 +193,9 @@ def _only_cargo(target):
                 if e.name not in _CARGO_FILES:
                     return False
             elif not (e.name in _CARGO_DIRS or e.name.startswith("flycheck") or _is_profile_dir(e.path)):
-                subs = _subdirs(e.path)                 # a target triple holds only profiles
-                if not subs or not all(_is_profile_dir(d) for d in subs):
+                subs = _subdirs(e.path)                 # a target triple: profiles, and Cargo's own beside them
+                profiles = [d for d in subs if _is_profile_dir(d)]
+                if not profiles or not all(d in profiles or os.path.basename(d) in _CARGO_DIRS for d in subs):
                     return False
     except OSError:
         return False
