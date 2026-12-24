@@ -41,7 +41,7 @@ class TestEnumerateStatusUnits(unittest.TestCase):
 
         # All 4 profiles (palo removed 3.11.2026; dominika + timo retired
         # 3.12.2026, #1426; patrik added 4.12.2026, #1432) — ttyd + gateway
-        expected_profiles = {"zbynek", "david", "marek", "patrik"}
+        expected_profiles = {"zbynek", "david", "marek", "patrik", "dominika"}
         found_profiles = set()
         for unit_name in rendered:
             for profile in expected_profiles:
@@ -95,7 +95,7 @@ class TestEnumerateStatusUnits(unittest.TestCase):
 
         # Check exact unit names from the _spec() derivation
         expected_units = set()
-        for profile in ["zbynek", "david", "marek", "patrik"]:
+        for profile in ["zbynek", "david", "marek", "patrik", "dominika"]:
             expected_units.add("webterm-%s-ttyd.service" % profile)
             expected_units.add("webterm-%s-gateway.service" % profile)
 

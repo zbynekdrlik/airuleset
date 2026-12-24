@@ -263,6 +263,7 @@ class TestWiring4RuleOfN(unittest.TestCase):
             "david": "cli_webterm_david",
             "marek": "cli_webterm_marek",
             "patrik": "cli_webterm_patrik",   # #1432
+            "dominika": "cli_webterm_dominika",   # #1553
         }
         for human in profiles.LANE_HOST:
             mod_name = _HUMAN_TO_MODULE.get(human)

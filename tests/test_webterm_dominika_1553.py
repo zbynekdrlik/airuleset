@@ -1,0 +1,186 @@
+"""#1553 (owner 24.12.2026): Dominika's webterm shows ONE window, presenter's, out of the owner's
+tmux session on a shared account; and that window stays the owner's for every notice."""
+import fcntl
+import os
+import struct
+import subprocess
+import sys
+import termios
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import cli_cloudflare_dns as dns  # noqa: E402
+import cli_drop_gateway as dg  # noqa: E402
+import cli_forced_command_reconcile as fc  # noqa: E402
+import cli_webterm as w  # noqa: E402
+import cli_webterm_access as access  # noqa: E402
+import cli_webterm_only as wo  # noqa: E402
+import cli_webterm_profiles as p  # noqa: E402
+import notify  # noqa: E402
+import test_tmux_revive_1256 as base  # noqa: E402
+
+DIR = "devel/presenter"
+
+
+class OneWindow(base._RealTmux):
+    """The real attach command in a real terminal, beside an owner's session with two projects."""
+
+    def setUp(self):
+        super().setUp()
+        for d in ("devel/presenter/presenter-dev2/.git", "devel/bakery", "devel/presenter-old"):
+            os.makedirs(os.path.join(self.home, d))
+        self.start_server("zbynek")
+        self.tmux("respawn-pane", "-k", "-t", "zbynek:0", "-c", self.home + "/devel/bakery", "sleep 300")
+        self.other = self.window("devel/presenter-old")
+        self.presenter = self.window("devel/presenter/presenter-dev2")
+        self.tmux("select-window", "-t", "zbynek:0")
+
+    def window(self, rel):
+        r = self.tmux("new-window", "-d", "-P", "-F", "#{window_id}", "-t", "zbynek:", "-c", os.path.join(self.home, rel), "sleep 300")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def connect(self, window_dir=DIR, **env):
+        body = base._scope(w._remote_command("dominika", start_dir_chain=[DIR + "/presenter-dev2"], window_dir=window_dir), self.sock)
+        master, slave = os.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 176, 0, 0))
+        proc = subprocess.Popen(["sh", "-c", body], stdin=slave, stdout=slave, stderr=slave, env=dict(self.env, **env),
+                                close_fds=True, start_new_session=True)
+        os.close(slave)
+        self._clients.append((proc, master))
+        before = len(self._clients)
+        deadline = time.time() + 8
+        while time.time() < deadline and proc.poll() is None:
+            if len(self.tmux("list-clients").stdout.split("\n")) > before:
+                return
+            time.sleep(0.1)
+
+    def windows(self, session="dominika"):
+        return self.tmux("list-windows", "-t", "=" + session, "-F", "#{window_id}").stdout.split()
+
+    def test_the_tab_holds_the_presenter_window_and_nothing_else(self):
+        self.connect()
+        self.assertEqual(self.windows(), [self.presenter])
+        self.assertIn("dominika", self.tmux("list-clients", "-F", "#{client_session}").stdout)
+        self.assertEqual(len(self.windows("zbynek")), 3)
+
+    def test_connecting_again_adds_nothing(self):
+        self.connect()
+        self.connect()
+        self.assertEqual(self.windows(), [self.presenter])
+
+    def test_a_new_window_of_the_project_replaces_a_closed_one(self):
+        self.connect()
+        self.tmux("new-window", "-d", "-t", "dominika:", "-c", self.home, "sleep 300")      # a shell of her own
+        self.tmux("kill-window", "-t", self.presenter)
+        again = self.window("devel/presenter")
+        self.connect()
+        self.assertIn(again, self.windows())
+        self.assertEqual(self.tmux("display-message", "-p", "-t", "=dominika:", "#{window_id}").stdout.strip(), again)
+
+    def test_the_window_with_claude_in_it_wins(self):
+        fake = os.path.join(self.dir, "claude")
+        os.symlink("/bin/sleep", fake)
+        r = self.tmux("new-window", "-d", "-P", "-F", "#{window_id}", "-t", "zbynek:", "-c", self.home + "/devel/presenter", fake + " 300")
+        for _ in range(50):
+            if "claude" in self.tmux("list-panes", "-a", "-F", "#{pane_current_command}").stdout.split():
+                break
+            time.sleep(0.1)
+        self.connect()
+        self.assertEqual(self.windows(), [r.stdout.strip()])
+
+    def test_without_the_window_the_tab_opens_the_projects_folder(self):
+        self.tmux("kill-window", "-t", self.presenter)
+        self.connect()
+        self.assertEqual(self.tmux("list-panes", "-s", "-t", "=dominika", "-F", "#{pane_current_path}").stdout.split(),
+                         [self.home + "/devel/presenter/presenter-dev2"])
+        self.assertNotIn(self.other, self.windows())
+
+    def test_reading_for_the_phone_makes_no_session(self):
+        self.connect(SSH_ORIGINAL_COMMAND="wt-capture")
+        self.assertEqual(self.tmux("has-session", "-t", "=dominika").returncode, 1)
+
+
+class TheLane(unittest.TestCase):
+    def test_one_tab_with_its_own_key(self):
+        (e,) = w.webterm_inventory(profile=p.DOMINIKA)
+        self.assertEqual((e["id"], e["user"], e["host"], e["window_dir"]), ("presenter", "newlevel", p.CODEX_HOST, DIR))
+        self.assertEqual(w.WEBTERM_DASHBOARD_TABS["dominika"], ["presenter"])
+        self.assertIn("webterm_dominika", e["identity"])
+        self.assertNotIn("u_tenant", e)
+        self.assertIn("L=devel/presenter; ", w.build_connect_argv(e)[-1])
+
+    def test_the_address_comes_from_the_private_file(self):
+        spec = access.WEBTERM_ACCESS_APPS["dominika"]
+        self.assertEqual(spec["hostname"], "dominika.newlevel.media")
+        source = Path(access.__file__).read_text(encoding="utf-8")
+        self.assertIn('private_people("dominika")', source)
+        with mock.patch.object(access, "WEBTERM_PEOPLE_FILE", "/nowhere/people.json"):
+            self.assertEqual(access.private_people("dominika"), [])        # and an empty list lets nobody in
+
+    def test_the_private_file_is_read(self):
+        import json
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+            json.dump({"dominika": ["a@example.org"]}, f)
+            f.flush()
+            with mock.patch.object(access, "WEBTERM_PEOPLE_FILE", f.name):
+                self.assertEqual(access.private_people("dominika"), ["a@example.org"])
+                self.assertEqual(access.private_people("nobody"), [])
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+            f.write("{")
+            f.flush()
+            with mock.patch.object(access, "WEBTERM_PEOPLE_FILE", f.name), self.assertRaises(ValueError):
+                access.private_people("dominika")
+
+    def test_the_name_waits_for_the_login(self):
+        (r,) = [r for r in dns.MANAGED_RECORDS if r["name"] == "dominika.newlevel.media"]
+        self.assertEqual(r["requires_access_hostname"], r["name"])
+
+    def test_only_the_upload_page_of_that_account_opens(self):
+        with mock.patch.dict(access.WEBTERM_ACCESS_APPS["dominika"], allowed_emails=["a@example.org"]):
+            mine = [inv for mails, inv in dg._webterm_readers() if "a@example.org" in mails]
+        self.assertEqual([[(e["user"], e["host"]) for e in inv] for inv in mine], [[("newlevel", p.CODEX_HOST)]])
+
+
+class TheBakedLine(unittest.TestCase):
+    def line(self):
+        (e,) = p.dominika_inventory()
+        return wo.lane_key_line(e, wo.WEBTERM_CONTROLLER_LANE_PUBKEYS["dominika"])
+
+    def test_an_install_on_the_box_keeps_the_one_window(self):
+        line = self.line()
+        self.assertTrue(line.startswith('restrict,pty,command="P=dominika; '), line[:60])
+        self.assertIn("L=devel/presenter; ", line)
+        self.assertEqual(fc.plan(line + "\n", "newlevel"), (line + "\n", 0))
+        text, changed = fc.plan(line.replace("select-window", "select-windowx") + "\n", "newlevel")
+        self.assertEqual((text, changed), (line + "\n", 1))
+
+    def test_every_other_line_is_as_before(self):
+        for who in ("zbynek", "marek", "david"):
+            cmd = w._remote_command(who, user="newlevel")
+            self.assertNotIn("link-window", cmd)
+            self.assertEqual(fc.desired_command(cmd, "newlevel"), cmd)
+
+
+class TheWindowStaysTheOwners(unittest.TestCase):
+    def test_a_notice_from_that_window_goes_to_the_owner(self):
+        def tmux(argv, **_kw):
+            return subprocess.CompletedProcess(argv, 0, "" if argv[-1] == "#{session_group}" else "dominika\n", "")
+        env = {k: v for k, v in os.environ.items() if k != "AIRULESET_NOTIFY_OWNER"}
+        with mock.patch.dict(os.environ, dict(env, TMUX="x"), clear=True), \
+                mock.patch.object(notify, "_current_user", return_value="newlevel"), \
+                mock.patch.object(notify.subprocess, "run", tmux):
+            self.assertEqual(notify.resolve_owner(), "zbynek")
+
+    def test_the_watchdog_says_the_same(self):
+        self.assertEqual(notify.stream_redirect("dominika"), "zbynek")
+
+
+if __name__ == "__main__":
+    unittest.main()
