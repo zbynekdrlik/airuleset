@@ -28,6 +28,7 @@ import io
 import json
 import os
 import sys
+import time
 import unittest
 import unittest.mock as mk
 from pathlib import Path
@@ -37,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import airuleset  # noqa: E402
 import cli_quals_cmd  # noqa: E402
+import cli_ticket_facts  # noqa: E402
 from watchdog import ops_wait_refresh as owref  # noqa: E402
 
 NOW = 1_000_000
@@ -368,6 +370,8 @@ class SnapshotJsonParity(unittest.TestCase):
                                     return_value=(dict(rows), handed, False)), \
                     mk.patch.object(cli_quals_cmd, "_merged_unreleased",
                                     return_value=frozenset({12})), \
+                    mk.patch.object(cli_ticket_facts, "_read", return_value={    # 12: every line ticked (#1559)
+                        "waiting": {"ts": time.time(), "read": [12], "open": {}}}), \
                     mk.patch.object(cli_quals_cmd, "_apply_role_filter",
                                     lambda r, root, role, slug=None:
                                     {n: v for n, v in r.items() if n != 14}), \
