@@ -68,8 +68,9 @@ APP_ID = 5131368
 APP_SLUG = "newlevel-project-accounts"
 APP_INSTALL_URL = "https://github.com/apps/%s/installations/new" % APP_SLUG
 DEFAULT_KEY_PATH = "~/.secrets/github-app-project-accounts.pem"
-# Accounts served at once: mostly waiting for GitHub and ssh (#1556). sshd allows 30 per source.
-MINT_WORKERS = 6
+# Accounts served at once (#1556). The run mostly waits, but GitHub allows an app 900 points a
+# minute and each of the 246 tokens is a POST of 5: two make about 600, six over 1300.
+MINT_WORKERS = 2
 API_BASE = "https://api.github.com"
 # GitHub caps an App JWT at 10 minutes; iat is backdated against clock drift.
 JWT_BACKDATE_S = 60
@@ -913,7 +914,11 @@ def cmd_project_gh_token(args):
         if every and bootstrap.is_pending(acct):
             print("project-gh-token: %s: SKIPPED — pending/paused, never contacted" % acct)
             return 0
-        return mint_account(acct, key_path=getattr(args, "key", None), dry_run=dry_run)
+        try:
+            return mint_account(acct, key_path=getattr(args, "key", None), dry_run=dry_run)
+        except Exception as e:  # noqa: BLE001 — it would take the accounts after it along
+            print("project-gh-token: %s: FAILED — unexpected %s" % (acct, type(e).__name__), file=sys.stderr)
+            return 1
     with ThreadPoolExecutor(MINT_WORKERS) as pool:
         rc = int(any(list(pool.map(one, targets))))
     return rc | (ci_sync.run_after_mint(dry_run, started) if every else 0)
