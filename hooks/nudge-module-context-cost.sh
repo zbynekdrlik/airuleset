@@ -71,9 +71,10 @@ fi
 # Compute current modules_resolved_bytes via context-baseline --check
 # (the --check output prints "ok: modules_resolved_bytes = N <= C" which
 # uses the SAME metric the ceiling measures — never global.resolved_bytes
-# which includes more than just modules).
-CURRENT="$(python3 "$REPO_DIR/airuleset.py" context-baseline --check 2>/dev/null | grep 'modules_resolved_bytes' | grep -oE '[0-9]+' | head -1 || echo 0)"
-if [ "$CURRENT" -eq 0 ] 2>/dev/null; then
+# which includes more than just modules). Over the ceiling it exits 1 after
+# printing the number, so a fallback value may not be printed behind it.
+CURRENT="$(python3 "$REPO_DIR/airuleset.py" context-baseline --check 2>/dev/null | grep 'modules_resolved_bytes' | grep -oE '[0-9]+' | head -1 || true)"
+if [ "${CURRENT:-0}" -eq 0 ] 2>/dev/null; then
   exit 0
 fi
 
