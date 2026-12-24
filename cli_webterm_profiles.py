@@ -461,6 +461,8 @@ def patrik_inventory():
 DOMINIKA_GATEWAY_USER = "dominika"
 WEBTERM_DOMINIKA_IDENTITY = "~/.secrets/webterm_dominika_ed25519"
 PRESENTER_DIR = "devel/presenter"
+# A tmux session that only shows a window of another one -> the session the window lives in.
+WINDOW_VIEWS = {DOMINIKA_GATEWAY_USER: "zbynek"}
 
 
 def dominika_inventory():

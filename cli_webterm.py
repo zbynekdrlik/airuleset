@@ -408,24 +408,31 @@ def without_unreachable(entries):
 # the target account's own name, test-locked). The single-session fallback
 # below never joins one of these that is not this tab's own (claudy: the owner
 # landed in marek's session after his own ended).
-HUMAN_SESSION_NAMES = frozenset({OWNER_GROUP, profiles.MAREK_GATEWAY_USER,
-                                 profiles.CODEX_PREFERRED})
+HUMAN_SESSION_NAMES = frozenset({OWNER_GROUP, profiles.MAREK_GATEWAY_USER, profiles.CODEX_PREFERRED,
+                                 *profiles.WINDOW_VIEWS})
 # #1553: the tab of ONE project in a shared account (`window_dir` in the inventory). The
-# project's window is looked up by its folder, a window with Claude in it first, and linked
-# into the tmux session $P, which holds nothing else: the other projects of that account
-# stay out of sight. Linked, not copied, so both sides type into the same Claude. When no
-# window is there, the ordinary attach below opens a shell in the project's folder.
+# project's window is looked up by its folder: one with Claude in it first, one of another
+# session before one opened in this tab. It is linked into the tmux session $P, so both sides
+# type into the same Claude, and a linked window that is no longer the project's leaves $P.
+# Without a window the tab is a shell in the project's folder, never the lone-session fallback
+# below, which would show somebody else's. $P has no prefix key and no status line: those lead
+# to the other sessions of the account. The phone's reads (wt-*) change nothing.
 LINK_WINDOW_SH = (
-    'case "${SSH_ORIGINAL_COMMAND:-}" in wt-*) ;; *) '
-    'W=$(tmux list-panes -a -F "#{window_id} #{pane_current_command} #{pane_current_path}" 2>/dev/null '
-    "| awk -v d=\"$HOME/$L\" '{p = $0; sub(/^[^ ]+ [^ ]+ /, \"\", p)} "
-    "p == d || index(p, d \"/\") == 1 {if ($2 == \"claude\") {c = $1; exit} if (!w) w = $1} "
-    "END {print c ? c : w}'); "
-    'if [ -n "$W" ]; then '
-    'tmux has-session -t "=$P" 2>/dev/null || { tmux new-session -d -s "$P" -c "$C" '
-    '&& tmux link-window -k -s "$W" -t "=$P:^"; }; '
-    'tmux list-windows -t "=$P" -F "#{window_id}" | grep -qxF "$W" || tmux link-window -s "$W" -t "=$P:"; '
-    'tmux select-window -t "=$P:$W"; fi;; esac; '
+    'case "${SSH_ORIGINAL_COMMAND:-}" in wt-*) tmux has-session -t "=$P" 2>/dev/null || exit 1;; *) '
+    'W=$(tmux list-windows -a -F "#{session_name} #{window_id} #{pane_current_command} #{pane_current_path}" 2>/dev/null '
+    "| awk -v s=\"$P\" -v d=\"$HOME/$L\" '{p = $0; sub(/^[^ ]+ [^ ]+ [^ ]+ /, \"\", p)} "
+    "p == d || index(p, d \"/\") == 1 {r = 1 + ($1 != s) + 2 * ($3 == \"claude\"); if (r > m) {m = r; w = $2}} "
+    "END {print w}'); "
+    'if ! tmux has-session -t "=$P" 2>/dev/null; then tmux new-session -d -s "$P" -c "$C"; '
+    '[ -z "$W" ] || tmux link-window -k -s "$W" -t "=$P:^"; fi; '
+    'O=$(tmux list-windows -t "=$P" -F "#{window_linked} #{window_id}"); '
+    'if [ -z "$W" ]; then case "$O" in *"0 @"*) ;; *) tmux new-window -t "=$P:" -c "$C";; esac; '
+    'else case "$O " in *" $W"[!0-9]*) ;; *) tmux link-window -d -s "$W" -t "=$P:";; esac; '
+    'tmux select-window -t "=$P:$W"; fi; '
+    'for w in $(printf "%s" "$O" | awk \'$1 == 1 {print $2}\'); do '
+    '[ "$w" = "$W" ] || tmux unlink-window -t "=$P:$w"; done; '
+    'tmux set-option -t "=$P:" prefix None; tmux set-option -t "=$P:" prefix2 None; '
+    'tmux set-option -t "=$P:" status off;; esac; '
 )
 _ATTACH_BODY = (
     TMUX_REVIVE_SH +

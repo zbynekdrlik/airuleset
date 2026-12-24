@@ -175,7 +175,7 @@ class TestBootstrapRender(unittest.TestCase):
         """#1190 lesson: root never runs code from the invoker's cwd."""
         steps = self.script[self.script.index("# 8b."):]
         parts = steps.count("\n(\numask 022\n")
-        self.assertEqual(parts, 5)   # #1328: + the weekly stable-update timer part
+        self.assertEqual(parts, 6)   # #1328: + the nightly stable update, #1552: + the mingw linker
         self.assertEqual(steps.count("\n(\numask 022\ncd /\n"), parts)
         self.assertIn("python3 -I -c", steps)
         self.assertNotRegex(steps, r"python3 -c")

@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 from cli_session_live import same_process
+from cli_webterm_profiles import WINDOW_VIEWS
 
 KEY = "start_again"
 GIVE_UP_S = 15 * 60
@@ -63,7 +64,7 @@ def sessions(folder):
             if d["kind"] != "interactive" or d.get("entrypoint", "cli") != "cli":
                 continue
             name, _, rest = d["tmux"].partition(":")
-            rec = {"cwd": d["cwd"], "session": name, "pane": "%" + rest.rsplit("%", 1)[1],
+            rec = {"cwd": d["cwd"], "session": WINDOW_VIEWS.get(name, name), "pane": "%" + rest.rsplit("%", 1)[1],
                    "status": d.get("status"), "process": "%s:%s" % (d["pid"], d["procStart"])}
             sid, alive = d["sessionId"], same_process(d["pid"], d["procStart"])
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):

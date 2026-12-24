@@ -73,8 +73,15 @@ def private_people(lane):
     """The addresses of a lane from the private file; none on a box without it."""
     try:
         with open(os.path.expanduser(WEBTERM_PEOPLE_FILE), encoding="utf-8") as f:
-            return list(json.load(f).get(lane) or [])
+            people = json.load(f).get(lane, [])
+        if not isinstance(people, list) or not all(isinstance(a, str) and "@" in a for a in people):
+            raise ValueError("%s must be a list of addresses" % lane)
+        return people
     except FileNotFoundError:
+        return []
+    except (OSError, ValueError, AttributeError) as e:      # every command imports this module
+        print("  webterm people: %s is not usable, nobody is let in by it: %s" % (WEBTERM_PEOPLE_FILE, e),
+              file=sys.stderr)
         return []
 
 
