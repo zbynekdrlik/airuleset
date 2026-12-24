@@ -307,6 +307,7 @@ class Peer:
         self.clock, self.armed, self.rate, self.rate_lock = clock, armed, {}, threading.Lock()
         self.slots, self.listen_lock = threading.BoundedSemaphore(MAX_CONNS), threading.Lock()
         self.home_of = None if project_arg else (user, cwd, home)     # where to look for the project again
+        self.closed, self.said = False, None
         self.listener = self.sock_path = self.project = self.problem = None
         projects = self._projects()
         if project_arg:
@@ -384,9 +385,15 @@ class Peer:
                     and linked_to(self._pairs(), self.project)):
                 self.start_listener()
 
+    def _log_new(self, event, reason):
+        """The looks of ``wait_for_link`` repeat: the same trouble is logged once."""
+        if (event, reason) != self.said:
+            self.said = (event, reason)
+            self.log(event, project=self.project, reason=reason)
+
     def start_listener(self):
         with self.listen_lock:
-            return self._start_listener()
+            return not self.closed and self._start_listener()
 
     def _start_listener(self):
         if self._look_for_project() is None or self.listener is not None:
@@ -394,15 +401,15 @@ class Peer:
         if not self.armed:
             self.problem = ("session was not launched with --channels %s: inbound "
                             "messages could not be shown, so it does not listen" % CHANNEL_ARG)
-            self.log("listen-skipped", project=self.project, reason="not armed")
+            self._log_new("listen-skipped", "not armed")
             return False
         if not linked_to(self._pairs(), self.project):
-            self.log("listen-skipped", project=self.project, reason="no link")
+            self._log_new("listen-skipped", "no link")
             return False
         st = _lstat(self.own_dir)
         if not (st and stat.S_ISDIR(st.st_mode) and st.st_uid == self.uid):
             self.problem = "own dir %s is missing (root leg not applied)" % self.own_dir
-            self.log("listen-failed", project=self.project, reason=self.problem)
+            self._log_new("listen-failed", self.problem)
             return False
         self._sweep_own_stale()
         path = os.path.join(self.own_dir, socket_name(self.project, os.getpid()))
@@ -416,7 +423,7 @@ class Peer:
         except OSError as e:
             srv.close()
             self.problem = "cannot listen on %s: %s" % (path, e)
-            self.log("listen-failed", project=self.project, reason=self.problem)
+            self._log_new("listen-failed", self.problem)
             return False
         self.problem = None
         self.listener, self.sock_path = srv, path
@@ -447,9 +454,11 @@ class Peer:
             self.log(event + "-failed", socket=path, error=str(e))
 
     def close(self):
-        if self.listener is None:
+        with self.listen_lock:
+            self.closed = True
+            listener, self.listener = self.listener, None
+        if listener is None:
             return
-        listener, self.listener = self.listener, None
         listener.close()
         if self.sock_path:
             self._unlink(self.sock_path, "unregister")

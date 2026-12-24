@@ -14,6 +14,7 @@ The copy is a qcow2 overlay on the disk of devbridge-win, so it costs only what 
 writes. qemu lets nobody write to a disk that another machine reads, so the two never run
 at the same time. devbridge's own runner would start in the copy as well; nothing from the
 copy therefore leaves this computer until that runner is replaced and root's key deleted.
+devbridge's start of its own machine ends the copy, also in the middle of a job (HOOK).
 The copy stands on the same network as the machine below: on another one Windows takes
 the network for a public place and its firewall keeps ssh out (24.12.2026).
 What stands on devbridge's disk can be read by the jobs that run in the copy.
@@ -36,6 +37,7 @@ KEY = "/root/.ssh/devbridge-win"      # opens the machine below, and so a fresh 
 RUN = "/run"
 MEMINFO = "/proc/meminfo"
 TMPFILES = "/etc/tmpfiles.d/fleet-backup-winci.conf"   # a reboot of this computer deletes the overlay
+HOOK = "/etc/libvirt/hooks/qemu.d/fleet-backup-win"   # ends the copy when devbridge starts its machine
 DISK_FLOOR = 60 * 10 ** 9             # bytes free before a start; a run writes a few GB
 ROOT_UID = 0
 PAUSE = 5                             # seconds between two looks
@@ -59,7 +61,7 @@ WALL_RULES = """table inet %s {
 QUIET = r"""$ErrorActionPreference = 'Stop'
 $service = @(Get-Service 'actions.runner.*')
 if (-not $service) { throw 'no runner service here: is it started another way now?' }
-$service | ForEach-Object { Stop-Service $_ -Force; Set-Service $_.Name -StartupType Disabled }
+$service | ForEach-Object { Set-Service $_.Name -StartupType Disabled; Stop-Service $_ -Force }
 Get-Process Runner.Listener, Runner.Worker -ErrorAction SilentlyContinue | Stop-Process -Force
 Set-Location C:\actions-runner
 foreach ($f in Get-ChildItem -Force -File | Where-Object { $_.Name -match '^\.(runner|credentials)' }) {   # also *_migrated
@@ -98,6 +100,10 @@ class Failed(Exception):
     """A step did not work; what was begun is taken back (exit 1)."""
 
 
+class NotYet(Exception):
+    """A look at something that may still come; says what is missing."""
+
+
 def run(*cmd, text=None, check=True, timeout=120):
     try:
         r = subprocess.run(cmd, input=text, stdin=None if text is not None else subprocess.DEVNULL,
@@ -119,7 +125,9 @@ def state(machine):
 def address():
     out = run("virsh", "net-dhcp-leases", "default").stdout
     found = re.search(re.escape(MAC) + r"\s+ipv4\s+([0-9.]+)/", out)
-    return found.group(1) if found else None
+    if not found:
+        raise NotYet("it has no address")
+    return found.group(1)
 
 
 def ssh_options():
@@ -127,25 +135,32 @@ def ssh_options():
             "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"]
 
 
-def ready(ip, script):
-    r = run("ssh", *ssh_options(), "ci@" + ip, script, check=False, timeout=300)
-    return r.returncode == 0 and "READY" in r.stdout
+def trouble(ip, script, text=None):
+    """Runs the script in the copy; what went wrong there, or nothing."""
+    r = run("ssh", *ssh_options(), "ci@" + ip, script, text=text, check=False, timeout=300)
+    if r.returncode == 0 and "READY" in r.stdout:
+        return ""
+    said = r.stdout + r.stderr
+    if text:
+        said = said.replace(text.strip(), "***")
+    return said.strip()[-600:] or "no answer, exit %d" % r.returncode
 
 
 def must(ip, what, script, text=None):
-    r = run("ssh", *ssh_options(), "ci@" + ip, script, text=text, check=False, timeout=300)
-    if r.returncode or "READY" not in r.stdout:
-        said = (r.stdout + r.stderr).replace((text or "-").strip(), "***").strip()
-        raise Failed("%s: %s" % (what, said[-600:] or "no answer, exit %d" % r.returncode))
+    wrong = trouble(ip, script, text)
+    if wrong:
+        raise Failed("%s: %s" % (what, wrong))
 
 
 def wait_for(what, look):
+    last = ""
     for _ in range(PATIENCE):
-        got = look()
-        if got:
-            return got
+        try:
+            return look()
+        except NotYet as e:
+            last = str(e)
         time.sleep(PAUSE)
-    raise Failed("%s: nothing after %d s" % (what, PATIENCE * PAUSE))
+    raise Failed("%s: not after %d looks; the last one: %s" % (what, PATIENCE, last))
 
 
 def copy_xml():
@@ -179,8 +194,13 @@ def complete():
     return pathlib.Path(RUN) / (COPY + ".ready")
 
 
+def being_made():
+    """Exists while libvirt starts the copy; devbridge's start waits for its end (HOOK)."""
+    return pathlib.Path(RUN) / (COPY + ".creating")
+
+
 def drop_files():
-    for path in own_files() + [complete()]:
+    for path in own_files() + [complete(), being_made()]:
         pathlib.Path(path).unlink(missing_ok=True)
 
 
@@ -203,6 +223,8 @@ def stop():
 
 
 def may_start():
+    if not os.access(HOOK, os.X_OK):
+        raise Refused("the hook %s is missing: without it the copy would keep devbridge from its machine" % HOOK)
     below = state(BASE)
     if below != "shut off":
         raise Refused("devbridge's Windows machine is %s; the copy can start when it is shut off" % below)
@@ -215,15 +237,20 @@ def may_start():
 
 
 def quieted():
+    if state(COPY) == "gone":
+        raise Failed("the copy has ended, probably because devbridge started its machine")
     ip = address()
-    return ip if ip and ready(ip, QUIET) else None
+    wrong = trouble(ip, QUIET)
+    if wrong:
+        raise NotYet(wrong)
+    return ip
 
 
 def boot():
     """The copy runs, shut in, with devbridge's runner taken out; its address."""
     drop_files()
     pathlib.Path(TMPFILES).write_text("".join("r! %s\n" % f for f in own_files()))
-    run("systemctl", "stop", TIMER + ".timer", check=False)
+    run("systemctl", "stop", TIMER + ".timer", TIMER + ".service", check=False)
     run("systemd-run", "--quiet", "--collect", "--unit=" + TIMER, "--on-active=" + LIMIT, "-p", "Restart=on-failure", "-p", "RestartSec=60",
         "/usr/local/sbin/fleet-backup-winci", "stop")
     run("qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", "%s/%s.qcow2" % (IMAGES, BASE), "%s/%s.qcow2" % (IMAGES, COPY))
@@ -231,15 +258,16 @@ def boot():
     work = pathlib.Path(RUN) / (COPY + ".xml")
     work.write_text(copy_xml())
     close_way_out()
+    being_made().touch()
     run("virsh", "create", str(work))
+    being_made().unlink()
     return wait_for("the copy's Windows", quieted)
 
 
 def start():
     if state(COPY) != "gone":
         if complete().exists():
-            print("already " + status())
-            return
+            raise Refused("a copy that was used runs already, %s: `stop` it first" % status())
         stop()
     missing = [f for f in FILES if not (pathlib.Path(OWN) / f).is_file()]
     if missing:
@@ -299,10 +327,10 @@ def main(args):
             return 3
         except Exception as e:   # also a surprise takes back what was begun
             print("fleet-backup-winci: %s%s" % ("" if isinstance(e, Failed) else type(e).__name__ + ": ", e), file=sys.stderr)
-            if word != "status":
+            if word in ("start", "register") and not complete().exists():   # a whole copy is not this call's
                 try:
                     stop()
-                except Failed as again:
+                except Exception as again:
                     print("fleet-backup-winci: %s" % again, file=sys.stderr)
             return 1
     return 0

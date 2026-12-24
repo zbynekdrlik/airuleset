@@ -7,8 +7,12 @@
 set -euo pipefail
 [ "${1:-}/${2:-}" = "devbridge-win/prepare" ] || exit 0
 file=/run/libvirt/qemu/fleet-backup-win.pid
+for ((i = 0; i < 50; i++)); do   # the copy is being made this second: its process has no name yet
+  [ -e /run/fleet-backup-win.creating ] || break
+  sleep 0.2
+done
 [ -s "$file" ] || exit 0
-pid=$(<"$file")
+pid=$(<"$file") || exit 0
 copy() { grep -aqs 'guest=fleet-backup-win,' "/proc/$pid/cmdline"; }
 copy || exit 0
 kill -TERM "$pid" || exit 0
@@ -17,3 +21,7 @@ for ((i = 0; i < 100; i++)); do
   sleep 0.2
 done
 kill -KILL "$pid" || exit 0
+for ((i = 0; i < 50; i++)); do   # its locks go with the process, after its name
+  [ -d "/proc/$pid" ] || exit 0
+  sleep 0.2
+done
