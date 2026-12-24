@@ -55,6 +55,12 @@ class TestPublishPublic(unittest.TestCase):
                          {"hostname": HOST, "service": "http://localhost:8099"})
         self.assertIn("PUBLIC", log)
 
+    def test_a_tunnel_that_was_never_configured_gets_its_catch_all(self):
+        """#1539: a new tunnel has no ingress at all; a list without a catch-all is still refused."""
+        rule = {"hostname": HOST, "service": "http://localhost:8099"}
+        self.assertEqual(pa.plan_ingress([], rule), ([rule, {"service": "http_status:404"}], "insert", ""))
+        self.assertIsNone(pa.plan_ingress([dict(rule, hostname="other.newlevel.media")], rule)[0])
+
     def test_public_refused_for_a_host_not_in_the_table(self):
         fake = FakeCF(SOURCES)
         rc, log = self._publish("newapp.newlevel.media", fake, dry_run=False,
