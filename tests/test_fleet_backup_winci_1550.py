@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -314,6 +315,50 @@ class FleetBackupWinCi(unittest.TestCase):
             (self.box.dir / "own" / name).write_text("SECRETVALUE")
         r = self.box.run("start")
         self.assertNotIn("SECRETVALUE", r.stdout + r.stderr + json.dumps([c for c in self.box.calls() if c[0] != "scp"]))
+
+
+class DevbridgeWins(unittest.TestCase):
+    """`scripts/root/fleet-backup-winci-hook`: libvirt runs it before devbridge's machine starts."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="winci-hook-")
+        self.addCleanup(tmp.cleanup)
+        self.pid = Path(tmp.name) / "fleet-backup-win.pid"
+        text = (ROOT / "scripts" / "root" / "fleet-backup-winci-hook").read_text(encoding="utf-8")
+        self.assertEqual(text.count("/run/libvirt/qemu/fleet-backup-win.pid"), 1)
+        self.hook = Path(tmp.name) / "hook"
+        self.hook.write_text(text.replace("/run/libvirt/qemu/fleet-backup-win.pid", str(self.pid)))
+
+    def machine(self, name):
+        p = subprocess.Popen(["/usr/bin/python3", "-I", "-c", "import time; time.sleep(60)", "-name", "guest=%s,debug-threads=on" % name])
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        self.pid.write_text(str(p.pid))
+        return p
+
+    def ran(self, *args):
+        return subprocess.run(["bash", str(self.hook), *args], capture_output=True, text=True, timeout=30, input="<domain/>").returncode
+
+    def test_the_copy_ends_before_devbridge_starts(self):
+        p = self.machine("fleet-backup-win")
+        reaper = threading.Thread(target=p.wait)
+        reaper.start()
+        self.assertEqual(self.ran("devbridge-win", "prepare", "begin", "-"), 0)
+        reaper.join(5)
+        self.assertIsNotNone(p.poll())
+
+    def test_nothing_else_ends_it(self):
+        p = self.machine("fleet-backup-win")
+        for args in (("fleet-backup-win", "prepare", "begin", "-"), ("devbridge-win", "stopped", "end", "-"), ("other", "prepare", "begin", "-"), ()):
+            self.assertEqual(self.ran(*args), 0, args)
+        self.assertIsNone(p.poll())
+
+    def test_a_reused_number_or_no_copy_is_left_alone(self):
+        p = self.machine("devbridge-win")
+        self.assertEqual(self.ran("devbridge-win", "prepare", "begin", "-"), 0)
+        self.assertIsNone(p.poll())
+        self.pid.unlink()
+        self.assertEqual(self.ran("devbridge-win", "prepare", "begin", "-"), 0)
 
 
 class Declaration(unittest.TestCase):
