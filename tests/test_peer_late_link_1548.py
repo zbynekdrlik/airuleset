@@ -3,6 +3,7 @@ hears messages once they are there, without a restart."""
 import os
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -58,8 +59,30 @@ class LateLink(_Env):
         p.start_listener()
         self.wait(p, looks=10 ** 9)
 
+    def test_a_closed_session_opens_no_listener(self):
+        p = self.peer("alpha")
+        p.close()
+        self.assertFalse(p.start_listener())
+        self.assertEqual(os.listdir(os.path.join(self.sock, ME)), [])
+
+    def test_a_lasting_failure_is_logged_once(self):
+        os.rmdir(os.path.join(self.sock, ME))
+        p = self.peer("alpha")
+        for _ in range(3):
+            p.start_listener()
+        self.assertEqual(p.rec.names().count("listen-failed"), 1)
+
+    def test_a_claimed_project_is_not_looked_for_elsewhere(self):
+        cwd = os.path.join(self.home, "devel", "beta")
+        os.makedirs(cwd)
+        p = self.session(cwd, project_arg="nowhere")
+        self.wait(p)
+        self.assertIsNone(p.project)
+
     def test_two_threads_make_one_listener(self):
         p = self.peer("alpha")
+        real = p._sweep_own_stale
+        p._sweep_own_stale = lambda: (time.sleep(0.05), real())
         ts = [threading.Thread(target=p.start_listener) for _ in range(8)]
         [t.start() for t in ts]
         [t.join() for t in ts]
@@ -70,8 +93,8 @@ class LateLink(_Env):
 
         def look(peer, done):
             asked.append(peer.project)
-            done.wait(5)
-            ended.set()
+            if done.wait(5):
+                ended.set()
         with mock.patch.object(pc, "active_config_dir", return_value=self.cfg), \
                 mock.patch.object(pc.Peer, "wait_for_link", look), \
                 mock.patch.object(pc.McpServer, "run", lambda server: None), \
@@ -80,6 +103,14 @@ class LateLink(_Env):
             self.assertEqual(pc.main(["serve"]), 0)
             self.assertTrue(ended.wait(5))
         self.assertEqual(asked, [None])
+
+    def test_a_session_at_the_home_end_of_a_bridge_starts(self):
+        far = mock.Mock(spec=["start_listener", "close", "log", "project", "notify"])
+        with mock.patch.object(pc, "active_config_dir", return_value=self.cfg), mock.patch.object(pc, "bridge_home", return_value="alpha"), \
+                mock.patch("peer_home.home_peer", return_value=far), mock.patch.object(pc.McpServer, "run", lambda server: None), \
+                mock.patch.object(pc.signal, "signal"):
+            self.assertEqual(pc.main(["serve"]), 0)
+        far.start_listener.assert_called_once_with()
 
 
 if __name__ == "__main__":
