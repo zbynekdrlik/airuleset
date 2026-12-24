@@ -518,17 +518,16 @@ PRIVILEGES: List[Privilege] = [
         used_by=("cli_remote.py:163 (soniox.env fan-out delivery)",),
         value_key="SONIOX_API_KEY",
     ),
-    Privilege(
-        name="hetzner_airuleset",
+    *[Privilege(
+        name=key.replace("-", "_"),
         kind=KIND_API_TOKEN,
-        local_path="~/.secrets/hetzner-airuleset",
-        reach="Hetzner API token for the airuleset project (F1 box "
-              "provisioning — server create/delete/manage)",
-        rotation="MOVED: copied from dev1 to controller (owner cancelled "
-                 "rotation). dev1 copy kept per owner decision.",
-        must_move=True,
-        used_by=("airuleset.py (F1 provisioning, issue 870)",),
-    ),
+        local_path="~/.secrets/" + key,
+        reach="Hetzner API token, creates and deletes servers: " + servers,
+        rotation="MOVED from the shared account on dev1, the only copy since 24.12.2026 (#1241).",
+        must_move=True, used_by=("by hand, for a change of a server",),
+    ) for key, servers in (
+        ("hetzner-airuleset", "airuleset-cx23, this box"), ("hetzner-gatekeeper", "gatekeeper-cx23"),
+        ("hetzner-slovnormal", "slovnormal-prod, erp-test-david5"), ("pz-hetzner-token", "haos"))],
     Privilege(
         name="tailscale_api_key",
         kind=KIND_API_TOKEN,

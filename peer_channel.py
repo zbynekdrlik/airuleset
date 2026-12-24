@@ -58,6 +58,7 @@ BRIDGE_BEAT_S = 30.0                # sshd sees a dead client only after hours
 BRIDGE_ACK_S = 3.0                  # #1406: the far end waits this long for the home's verdict
 BRIDGE_HELLO_S = 1.0                # #1406: a message this early waits for the home's hello
 BRIDGE_SILENCE_S = 90.0             # the far end exits after this much stdin silence
+LATE_LINK_S = 60.0                  # #1548: how often a session without a listener looks again
 MAX_CONNS = 8
 PENDING_MAX = 50                    # #1269: messages held before the MCP handshake ends
 FLEET_HOST = {"odoo-gatekeeper": "gatekeeper"}   # #1365: a socket hostname -> its fleet name
@@ -304,7 +305,9 @@ class Peer:
         self.log = log or Log(os.path.join(home, ".claude", "logs", "peer-channel.log"))
         self.notify = notify or (lambda text, meta: None)
         self.clock, self.armed, self.rate, self.rate_lock = clock, armed, {}, threading.Lock()
-        self.slots = threading.BoundedSemaphore(MAX_CONNS)
+        self.slots, self.listen_lock = threading.BoundedSemaphore(MAX_CONNS), threading.Lock()
+        self.home_of = None if project_arg else (user, cwd, home)     # where to look for the project again
+        self.closed, self.said = False, None
         self.listener = self.sock_path = self.project = self.problem = None
         projects = self._projects()
         if project_arg:
@@ -368,21 +371,45 @@ class Peer:
                 if o in projects} - {None} | {self.uid}
 
     # -- listener --------------------------------------------------------- #
+    def _look_for_project(self):
+        if self.project is None and self.home_of:
+            self.project = resolve_project(self._projects(), *self.home_of)
+            if self.project:
+                self.problem = None
+        return self.project
+
+    def wait_for_link(self, done, every_s=LATE_LINK_S):
+        """#1548: a project, or its first link, may be registered while its session runs."""
+        while self.armed and self.listener is None and not done.wait(every_s):
+            if (os.path.isdir(self.own_dir) and self._look_for_project()
+                    and linked_to(self._pairs(), self.project)):
+                self.start_listener()
+
+    def _log_new(self, event, reason):
+        """The looks of ``wait_for_link`` repeat: the same trouble is logged once."""
+        if (event, reason) != self.said:
+            self.said = (event, reason)
+            self.log(event, project=self.project, reason=reason)
+
     def start_listener(self):
-        if self.project is None or self.listener is not None:
+        with self.listen_lock:
+            return not self.closed and self._start_listener()
+
+    def _start_listener(self):
+        if self._look_for_project() is None or self.listener is not None:
             return self.listener is not None
         if not self.armed:
             self.problem = ("session was not launched with --channels %s: inbound "
                             "messages could not be shown, so it does not listen" % CHANNEL_ARG)
-            self.log("listen-skipped", project=self.project, reason="not armed")
+            self._log_new("listen-skipped", "not armed")
             return False
         if not linked_to(self._pairs(), self.project):
-            self.log("listen-skipped", project=self.project, reason="no link")
+            self._log_new("listen-skipped", "no link")
             return False
         st = _lstat(self.own_dir)
         if not (st and stat.S_ISDIR(st.st_mode) and st.st_uid == self.uid):
             self.problem = "own dir %s is missing (root leg not applied)" % self.own_dir
-            self.log("listen-failed", project=self.project, reason=self.problem)
+            self._log_new("listen-failed", self.problem)
             return False
         self._sweep_own_stale()
         path = os.path.join(self.own_dir, socket_name(self.project, os.getpid()))
@@ -396,7 +423,7 @@ class Peer:
         except OSError as e:
             srv.close()
             self.problem = "cannot listen on %s: %s" % (path, e)
-            self.log("listen-failed", project=self.project, reason=self.problem)
+            self._log_new("listen-failed", self.problem)
             return False
         self.problem = None
         self.listener, self.sock_path = srv, path
@@ -427,9 +454,11 @@ class Peer:
             self.log(event + "-failed", socket=path, error=str(e))
 
     def close(self):
-        if self.listener is None:
+        with self.listen_lock:
+            self.closed = True
+            listener, self.listener = self.listener, None
+        if listener is None:
             return
-        listener, self.listener = self.listener, None
         listener.close()
         if self.sock_path:
             self._unlink(self.sock_path, "unregister")
@@ -859,11 +888,14 @@ def main(argv=None):
         finally:
             peer.close()
             peer.log("stop", project=peer.project)
-    server = McpServer(peer)
+    server, done = McpServer(peer), threading.Event()
     peer.start_listener()
+    if isinstance(peer, Peer):
+        threading.Thread(target=peer.wait_for_link, args=(done,), daemon=True).start()
     try:
         server.run()
     finally:
+        done.set()
         peer.close()
         peer.log("stop", project=peer.project)
     return 0

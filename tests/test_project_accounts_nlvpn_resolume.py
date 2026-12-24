@@ -78,9 +78,11 @@ class TestTheAccounts(unittest.TestCase):
             self.assertEqual(bootstrap.account_spec(acct)["webterm_sessions"]["zbynek"],
                              {"preferred": acct, "start_dir_chain": [folder]})
 
-    def test_nstack_talks_with_vstack(self):
+    def test_nstack_talks_with_vstack_and_with_the_user_of_its_windows_computer(self):
+        """songplayer: nstack builds and tests on the PC it runs on (owner 24.12.2026, #1549)."""
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
-        self.assertEqual({o for p in dev1["links"] if "nstack" in p for o in p} - {"nstack"}, {"airuleset", "vstack"})
+        self.assertEqual({o for p in dev1["links"] if "nstack" in p for o in p} - {"nstack"}, {"airuleset", "vstack", "songplayer"})
+        self.assertIn("resolume-snv", dev1["topics"]["nstack|songplayer"])
         self.assertIn("vdisplay", dev1["topics"]["nstack|vstack"])
 
     def test_smixer_talks_with_those_the_owner_named(self):

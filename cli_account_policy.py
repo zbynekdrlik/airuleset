@@ -47,7 +47,7 @@ REMOTEOS_GATEWAY_TARGETS = {a: "~/.claude/mcp-configs/%s.mcp.json" % a for a in 
     "companion-updater", "dasio", "dcontroller", "devbridge", "dstack", "dsync", "fohmixer",
     "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "obs", "restreamer", "shading",
     "songplayer", "wall-bridge", "wall-songs", "tuke", "pz-server", "blinderkitten", "vstack", "tally",
-    "autofocus", "dfb", "vswitcher", "camera-box", "resolume", "smixer", "nstack")}   # #1495, remoteos-mcp#178; #1496, #1508, #1187, #1548, #1549
+    "autofocus", "dfb", "vswitcher", "camera-box", "resolume", "smixer", "nstack", "nlvpn")}   # #1495, remoteos-mcp#178; #1496, #1508, #1187, #1548, #1549
 REMOTEOS_GATEWAY_TARGETS["fleet-backup"] = "~/.claude/mcp-configs/backup.mcp.json"
 # #1431 Part B: newlevel is no declaration; host -> the gateway writer on newlevel
 # there, applied by the push root leg cli_newlevel_writer (validated like a declaration).
@@ -143,6 +143,14 @@ BAZOS_USB_SUDO = {
                    "wipe, by serial, never the system disk (#1394)",
     "sudo_commands": ["/usr/local/sbin/bazos-usbdisk ARGS"],
     "system_packages": ["smartmontools"],
+}
+
+# #1550: fleet-backup's Windows CI jobs run in a throwaway copy of devbridge's
+# machine; one root-owned tool (source scripts/root/fleet-backup-winci), three words.
+FLEET_BACKUP_WINCI_SUDO = {
+    "sudo": "commands",
+    "sudo_reason": "a clean Windows for its CI jobs: start, stop, status (#1550)",
+    "sudo_commands": ["/usr/local/sbin/fleet-backup-winci ARGS"],
 }
 
 # #1401 (design 27.11.2026): mikrotik-nlm's dev1 root needs (tcpdump, its
