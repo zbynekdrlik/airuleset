@@ -71,6 +71,17 @@ class LateLink(_Env):
         for _ in range(3):
             p.start_listener()
         self.assertEqual(p.rec.names().count("listen-failed"), 1)
+        for name in (pc.REGISTRY_FILE, pc.LINKS_FILE):
+            Path(self.cfg, name).unlink()
+        for _ in range(3):
+            p.list_peers()
+            p._projects()
+        self.assertEqual(p.rec.names().count("config-error"), 2)     # one for each file
+        _write_config(self.cfg, self.LINKS)
+        p._projects(), p._links()
+        Path(self.cfg, pc.LINKS_FILE).write_text("")
+        p._projects(), p._links()
+        self.assertEqual([f["file"] for e, f in p.rec.events if e == "config-error"][2:], [pc.LINKS_FILE])     # broken anew, named rightly
 
     def test_a_claimed_project_is_not_looked_for_elsewhere(self):
         cwd = os.path.join(self.home, "devel", "beta")
@@ -108,7 +119,8 @@ class LateLink(_Env):
         far = mock.Mock(spec=["start_listener", "close", "log", "project", "notify"])
         with mock.patch.object(pc, "active_config_dir", return_value=self.cfg), mock.patch.object(pc, "bridge_home", return_value="alpha"), \
                 mock.patch("peer_home.home_peer", return_value=far), mock.patch.object(pc.McpServer, "run", lambda server: None), \
-                mock.patch.object(pc.signal, "signal"):
+                mock.patch.object(pc.signal, "signal"), \
+                mock.patch.object(pc.pwd, "getpwuid", return_value=mock.Mock(pw_name=ME, pw_dir=self.home)):
             self.assertEqual(pc.main(["serve"]), 0)
         far.start_listener.assert_called_once_with()
 

@@ -2,7 +2,7 @@
 folders its account holds (#1506). Entry for hooks/nudge-old-builds.sh.
 
 Only the project knows which of its copies (worktrees, reviews, scratch) it still needs, so the
-disk guard's clean-up by rule has to wait for days. Who fills the disk is compiling, and that is
+disk guard's clean-up by rule has to wait a day or more. Who fills the disk is compiling, and that is
 the moment to ask. The sizes come from the disk guard's hourly pass (``target-cap.json``).
 """
 import json
