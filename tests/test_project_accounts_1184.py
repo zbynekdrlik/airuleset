@@ -186,7 +186,7 @@ class TestDeclarationValidator(unittest.TestCase):
         self.assertEqual(list(spec["secrets"]), [   # #1206: the vault files it holds
             "fohmixer-engineer-pin", "cloudflare-fohmixer-analytics",
             "cloudflare-fohmixer-access-audit", "cloudflared-fohmixer-token",
-            "cloudflare-fohmixer-acme-dns", "cloudflare-fohmixer-setup"])
+            "cloudflare-fohmixer-acme-dns"])   # the setup key was deleted 14.12. (#1241)
         self.assertEqual(set(spec["webterm_sessions"]),
                          {"zbynek", "marek"})   # the timo lane retired, #1426
         for human, sess in spec["webterm_sessions"].items():

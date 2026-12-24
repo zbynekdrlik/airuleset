@@ -60,6 +60,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from cli_project_gh_token_peers import mint_issues_token, mint_peer_tokens  # noqa: F401  (re-export)
 from cli_project_gh_shim import _SHIM, PROJECT_SHIM_MARKER  # noqa: F401  (re-export)
 
 APP_ID = 5131368
@@ -450,76 +451,6 @@ def _fail(account, repo, error, now, dry_run, directory):
     return 1
 
 
-def mint_issues_token(account, repo, installation, jwt, remote, now, *,
-                      target=AIRULESET_REPO, urlopen=None, run=None):
-    """#1199: mint + deliver an issues-only token for ``target`` (airuleset, or
-    #1270 a linked peer's repo) from the SAME installation. Returns ``(rc,
-    record)``; the record is token-free. ``target`` missing from the
-    installation (HTTP 404/422, or a project repo under another owner) is ONE
-    loud SKIP line with rc 0: it is an owner action, never a failure of the
-    project token. Any other failure is loud and rc 1."""
-    owner = target.split("/", 1)[0]
-    label = target.split("/", 1)[1]
-    settings = INSTALLATION_SETTINGS_URL % installation
-    if repo.split("/", 1)[0].lower() != owner:
-        why = ("%s is not in the App installation (the project repo %s is "
-               "under another owner)" % (target, repo))
-        status = None
-    else:
-        try:
-            minted = mint_token(installation, target, jwt,
-                                permissions=AIRULESET_PERMISSIONS,
-                                urlopen=urlopen)
-            deliver(remote, target, minted["token"],
-                    minted["expires_at"], run=run, primary=False)
-        except MintError as e:
-            if e.status not in (404, 422):
-                print("project-gh-token: %s: FAILED %s issues token — %s"
-                      % (account, label, e), file=sys.stderr)
-                return 1, {"ok": False, "at": _iso(now), "error": str(e)}
-            status = e.status
-            why = ("%s is not in the App installation, or the App lacks Issues: "
-                   "Read & write (%s)" % (target, e))
-        else:
-            print("project-gh-token: %s: %s issues token delivered to %s, "
-                  "expires %s" % (account, label, remote["name"], minted["expires_at"]))
-            return 0, {"ok": True, "expires_at": minted["expires_at"],
-                       "minted_at": _iso(now)}
-    why += (" — OWNER ACTION at %s: add %s under Repository access, and "
-            "grant the App Issues: Read & write if it asks" % (settings, label))
-    print("project-gh-token: %s: SKIPPED the %s issues token — %s (#1199)"
-          % (account, label, why), file=sys.stderr)
-    return 0, {"ok": False, "skipped": True, "at": _iso(now), "error": why,
-               "status": status}
-
-
-def mint_peer_tokens(account, repo, installation, jwt, remote, now, *, exclude=(),
-                     urlopen=None, run=None):
-    """#1270: an issues-only token per linked peer repo, so a session can file a
-    ticket on the project it talks to. One failure never stops the others.
-    ``exclude`` = the repos its own token covers: a peer file would shadow it."""
-    import cli_peer_channel
-    rc, records = 0, {}
-    try:
-        targets = cli_peer_channel.peer_repos(account)
-    except (OSError, ValueError) as e:
-        print("project-gh-token: %s: FAILED peer repos — %s" % (account, type(e).__name__),
-              file=sys.stderr)
-        return 1, records
-    for target in (t for t in targets if t not in exclude):
-        try:
-            one, records[target] = mint_issues_token(
-                account, repo, installation, jwt, remote, now,
-                target=target, urlopen=urlopen, run=run)
-        except Exception as e:  # noqa: BLE001 — the project token is already live
-            print("project-gh-token: %s: FAILED %s issues token — unexpected %s"
-                  % (account, target, type(e).__name__), file=sys.stderr)
-            one, records[target] = 1, {"ok": False, "at": _iso(now),
-                                       "error": "unexpected %s" % type(e).__name__}
-        rc = rc or one
-    return rc, records
-
-
 def mint_account(account, *, key_path=None, dry_run=False, now=None, run=None,
                  urlopen=None, state_dir=None):
     """Mint + deliver one account's token. Returns 0/1; every failure is loud
@@ -593,6 +524,7 @@ def mint_account(account, *, key_path=None, dry_run=False, now=None, run=None,
                           "error": "unexpected %s" % type(e).__name__}
     peer_rc, peers = mint_peer_tokens(account, repo, installation, jwt, remote, now,
                                       exclude=spec.get("extra_repos") or (),
+                                      release_reads=spec.get("release_reads") or (),
                                       urlopen=urlopen, run=run)
     _write_state(account, {"ok": True, "account": account, "repo": repo,
                            "scope": [repo] + extras, "extra_skipped": skipped,

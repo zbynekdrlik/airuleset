@@ -39,7 +39,7 @@ Lekcie oblasti sú v jej súbore, ktorý sa načíta sám; plný text oblasti a 
 - `.github/** scripts/ci_*.py tests/test_ci_*.py` → `.claude/rules/internals-ci.md`
 - `gates/** cli_concurrency.py goal_registry.py cli_lane_liveness.py` → `.claude/rules/internals-gates.md`
 - `cli_resource_guards*.py tests/test_quota*.py gates/owntranscript.py cli_question_block.py cli_disk_guard_root.py cli_logrotate_owner.py cli_fail2ban.py cli_sshd_maxstartups.py cli_host_autorecover.py cli_fleetbackup_*.py tests/test_fleetbackup*.py cli_volume_session.py` → `.claude/rules/internals-quota.md`
-- `cli_account*.py cli_accounts.py cli_project_gh_token.py cli_project_ci_sync.py cli_project_toolchain.py hooks/*project*account* tests/test_project_account*.py tests/test_project_gh_token*.py tests/test_project_ci_sync*.py tests/test_*1201.py peer_channel.py cli_peer_channel.py peer-links.json` → `.claude/rules/internals-accounts.md`
+- `cli_account*.py cli_accounts.py cli_project_gh_token*.py cli_project_ci_sync.py cli_project_toolchain.py hooks/*project*account* tests/test_project_account*.py tests/test_project_gh_token*.py tests/test_project_ci_sync*.py tests/test_*1201.py peer_channel.py cli_peer_channel.py peer-links.json` → `.claude/rules/internals-accounts.md`
 - **hlbší archív / staré lekcie (on-demand, grep):** `.claude/rules-reference/internals-archive.md`
 
 **Nová poznámka** patrí do príslušného `internals-<area>.md`, a len keď ju kód, testy ani git neukážu. Nahraď starý riadok, nepridávaj druhý. Keď súbor prekročí 40 000 znakov, spusti `python3 airuleset.py rules-split . --apply`: plný text ostane v `.claude/rules-reference/internals-<area>.md`, v pravidle ostane prehľad tém.

@@ -98,6 +98,8 @@ class _World:
               'esac\n')
         # 1501: the write probe on each linked repo answers 422, an empty body
         _stub(s / "gh", 'case "$*" in *"-X POST repos/"*) echo "gh: Validation Failed (HTTP ${ISSUES_HTTP:-422})" >&2; exit 1 ;; esac\n'
+              # 1546: the releases of a private library (`release_reads`)
+              'case "$*" in *"/releases?per_page=1") [ -z "$RELEASES_HTTP" ] || { echo "gh: Not Found (HTTP $RELEASES_HTTP)" >&2; exit 1; } ;; esac\n'
               'echo "$VISIBILITY"\n')
         # 1500: one per box; fohmixer declares an MCP config (remote_writers)
         _stub(s / "remoteos-call", '[ "$1" = --version ] && echo "remoteos-call, version 9" || echo win-x\n')
