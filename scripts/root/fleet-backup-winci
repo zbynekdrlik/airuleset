@@ -259,8 +259,10 @@ def boot():
     work.write_text(copy_xml())
     close_way_out()
     being_made().touch()
-    run("virsh", "create", str(work))
-    being_made().unlink()
+    try:
+        run("virsh", "create", str(work))
+    finally:
+        being_made().unlink(missing_ok=True)
     return wait_for("the copy's Windows", quieted)
 
 
@@ -277,8 +279,9 @@ def start():
     run("scp", "-q", *ssh_options(), *["%s/%s" % (OWN, f) for f in FILES], "ci@%s:C:/actions-runner/" % ip)
     open_way_out()
     must(ip, "the runner did not start in the copy", GO)
-    complete().touch()
-    print("the runner is online; " + status())
+    now = status()
+    complete().touch()     # the last step: from here on a failure of this call would not take the copy back
+    print("the runner is online; " + now)
 
 
 def register():

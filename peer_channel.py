@@ -307,7 +307,7 @@ class Peer:
         self.clock, self.armed, self.rate, self.rate_lock = clock, armed, {}, threading.Lock()
         self.slots, self.listen_lock = threading.BoundedSemaphore(MAX_CONNS), threading.Lock()
         self.home_of = None if project_arg else (user, cwd, home)     # where to look for the project again
-        self.closed, self.said = False, None
+        self.closed, self.said, self.unreadable = False, None, {}
         self.listener = self.sock_path = self.project = self.problem = None
         projects = self._projects()
         if project_arg:
@@ -330,14 +330,19 @@ class Peer:
             return host_projects(load_json(os.path.join(self.config_dir, REGISTRY_FILE)), self.host,
                                  load_json(os.path.join(self.config_dir, LINKS_FILE)))
         except (OSError, ValueError) as e:
-            self.log("config-error", file=REGISTRY_FILE, error=str(e))
+            self._config_error(REGISTRY_FILE, e)
             return {}
+
+    def _config_error(self, name, e):
+        if self.unreadable.get(name) != str(e):     # read again and again: the same trouble once
+            self.unreadable[name] = str(e)
+            self.log("config-error", file=name, error=str(e))
 
     def _links(self):
         try:
             return load_json(os.path.join(self.config_dir, LINKS_FILE))
         except (OSError, ValueError) as e:
-            self.log("config-error", file=LINKS_FILE, error=str(e))
+            self._config_error(LINKS_FILE, e)
             return {}
 
     def _topics(self):
