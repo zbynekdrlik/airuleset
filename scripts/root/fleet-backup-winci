@@ -66,7 +66,7 @@ REGISTER = r"""$ErrorActionPreference = 'Stop'
 $token = [Console]::In.ReadLine()
 Set-Location C:\actions-runner
 .\config.cmd --unattended --replace --url https://github.com/zbynekdrlik/fleet-backup --token $token `
-  --name dev1-fleet-backup-win --labels windows,fleet-backup --work _fb | Out-Null
+  --name dev1-fleet-backup-win --labels windows,fleet-backup --work _fb
 if ($LASTEXITCODE -ne 0) { throw "config.cmd ended with $LASTEXITCODE" }
 'READY'"""
 
@@ -106,9 +106,16 @@ def ssh_options():
             "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"]
 
 
-def guest(ip, script, text=None):
-    r = run("ssh", *ssh_options(), "ci@" + ip, script, text=text, check=False, timeout=300)
+def ready(ip, script):
+    r = run("ssh", *ssh_options(), "ci@" + ip, script, check=False, timeout=300)
     return r.returncode == 0 and "READY" in r.stdout
+
+
+def must(ip, what, script, text=None):
+    r = run("ssh", *ssh_options(), "ci@" + ip, script, text=text, check=False, timeout=300)
+    if r.returncode or "READY" not in r.stdout:
+        said = (r.stdout + r.stderr).replace((text or "-").strip(), "***").strip()
+        raise Failed("%s: %s" % (what, said[-600:] or "no answer, exit %d" % r.returncode))
 
 
 def wait_for(what, look):
@@ -184,7 +191,7 @@ def boot():
     close_way_out()
     run("virsh", "create", str(work))
     ip = wait_for("the copy's address", address)
-    wait_for("the copy's Windows", lambda: guest(ip, QUIET))
+    wait_for("the copy's Windows", lambda: ready(ip, QUIET))
     return ip
 
 
@@ -198,8 +205,7 @@ def start():
     may_start()
     ip = boot()
     run("scp", "-q", *ssh_options(), *["%s/%s" % (OWN, f) for f in FILES], "ci@%s:C:/actions-runner/" % ip)
-    if not guest(ip, GO):
-        raise Failed("the runner did not start in the copy")
+    must(ip, "the runner did not start in the copy", GO)
     open_way_out()
     print("started; the runner is online in a minute or two. " + status())
 
@@ -211,8 +217,7 @@ def register():
     may_start()
     ip = boot()
     open_way_out()
-    if not guest(ip, REGISTER, text=token + "\n"):
-        raise Failed("the runner was not registered")
+    must(ip, "the runner was not registered", REGISTER, text=token + "\n")
     os.makedirs(OWN, mode=0o700, exist_ok=True)
     for name in FILES:
         run("scp", "-q", *ssh_options(), "ci@%s:C:/actions-runner/%s" % (ip, name), "%s/%s" % (OWN, name))
