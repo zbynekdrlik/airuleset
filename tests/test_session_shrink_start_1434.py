@@ -118,11 +118,11 @@ class StillFoundByContinue(base._Box):
 
     ROW = '{"parentUuid":null,"type":"attachment","uuid":"e%d","entrypoint":"%s"}\n'
 
-    def rewritten(self, before, after):
+    def rewritten(self, before, after, filling=0):
         with open(self.bin, "w") as fh:
             fh.write(base.FAKE + "with open(path) as fh:\n    body = fh.read()\nopen(path, 'w').write(%r + body + %r)\n"
-                     % (self.ROW % (1, after), self.ROW % (2, after)))
-        p = self.write([(self.ROW % (0, before)).strip()] + base._session(self.cwd))
+                     % ('{"type":"ai-title","x":"%s"}\n' % ("x" * filling) + self.ROW % (1, after), self.ROW % (2, after)))
+        p = self.write([(self.ROW % (0, before)).strip()] + base._session(self.cwd, pad=50 + filling // 200))
         self.assertEqual(self.shrink(p)["action"], "shrunk")
         with open(p) as fh:
             return [json.loads(x)["entrypoint"] for x in fh if '"entrypoint"' in x], p
@@ -132,6 +132,11 @@ class StillFoundByContinue(base._Box):
 
     def test_a_program_stays_a_program(self):
         self.assertEqual(self.rewritten("sdk-cli", "sdk-cli")[0], ["sdk-cli", "sdk-cli"])
+
+    def test_a_rewrite_that_continue_would_not_find_is_undone(self):
+        """Claude Code looks for it in the first 64 KB only (trial 24.12.)."""
+        with self.assertRaisesRegex(ss.Refused, "claude -c"):
+            self.rewritten("cli", "cli", 70000)
 
     def test_the_rows_of_a_window_are_not_touched(self):
         self.assertEqual(self.rewritten("cli", "cli")[0], ["cli", "cli"])
@@ -223,6 +228,21 @@ class AtTheStart(base._Box):
         self.assertEqual(self.start(floor=100 * ss.MIB), ("", ""))
         self.assertEqual(ss.first_entrypoint(old)[1], "cli")
         self.assertEqual(os.stat(old).st_mtime_ns, base.OLD_NS)
+
+    def test_what_a_killed_run_left_running_is_ended_first(self):
+        """It has its own session, and would put its rewrite in place after the note was used up (review)."""
+        p = self.write(base._session(self.cwd))
+        Path(p + ".shrink-goal").write_text("x")
+        left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--resume", base.SID, "-p", "--input-format"],
+                                start_new_session=True)
+        self.addCleanup(left.wait)
+        self.addCleanup(left.kill)
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "--resume", base.SID], start_new_session=True)
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        threading.Thread(target=left.wait, daemon=True).start()
+        self.assertIn("/goal x", self.start(floor=100 * ss.MIB)[0])
+        self.assertEqual((left.wait(5), other.poll()), (-signal.SIGKILL, None))      # a person's window stays
 
     def test_a_run_that_was_killed_before_the_rewrite_sets_no_second_goal(self):
         p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
@@ -399,13 +419,22 @@ class CtrlC(base._Box):
     def test_a_window_that_waits_for_the_same_conversation_does_not_open_it(self):
         p = self.write(base._session(self.cwd))
         Path(p + ".shrink-goal").write_text("")
-        with ss.alone(self.home):
-            run = self.launch(self.write(base._session(self.cwd)), "gc")
+        out, err, rc = self.interrupted_while_waiting(p, self.proj)
+        self.assertEqual((out, rc), ("", 1))
+        self.assertIn("Otvorte ho znova", err)
+
+    def test_a_window_that_waits_for_another_conversation_opens_its_own(self):
+        p = self.write(base._session(self.cwd))
+        Path(p + ".shrink-goal").write_text("x")            # stays from its last shrink until the next start
+        out, _err, rc = self.interrupted_while_waiting(p, "/some/other/project")
+        self.assertEqual(("-c" in out.splitlines(), rc), (True, 0))
+
+    def interrupted_while_waiting(self, p, holder):
+        with ss.alone(self.home, holder):
+            run = self.launch(p, "gc")
             self.assertIn("čakám", run.stderr.readline())
             os.killpg(run.pid, signal.SIGINT)
-            out, err = run.communicate(timeout=30)
-        self.assertEqual((out, run.returncode), ("", 1))
-        self.assertIn("Otvorte ho znova", err)
+            return (*run.communicate(timeout=30), run.returncode)
 
     slow_restore = False
 
