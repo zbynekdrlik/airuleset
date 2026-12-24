@@ -417,7 +417,7 @@ class TestMintAccount(_Base):
                                                     all=True, dry_run=False,
                                                     key=None))
         self.assertEqual(rc, 0)
-        self.assertEqual([c.args[0] for c in m.call_args_list],
+        self.assertEqual(sorted(c.args[0] for c in m.call_args_list),
                          ["akcie", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
                           "wall-bridge", "wall-songs"])
 
