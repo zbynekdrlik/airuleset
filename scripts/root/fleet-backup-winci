@@ -1,0 +1,262 @@
+#!/usr/bin/python3 -I
+"""fleet-backup-winci: a clean Windows for fleet-backup's CI jobs, thrown away after use (#1550).
+
+Installed root:root 0755 at /usr/local/sbin/fleet-backup-winci; the account runs it
+through one sudoers line and passes one of three words, nothing it says reaches a command.
+
+  start     a copy of devbridge's Windows machine with fleet-backup's runner in it
+  stop      the copy is ended and deleted (happens by itself 2 hours after start)
+  status    off, or running and until when
+  register  root by hand, a GitHub registration token on stdin: makes the runner's files
+
+The copy is a qcow2 overlay on the disk of devbridge-win, so it costs only what a run
+writes. qemu lets nobody write to a disk that another machine reads, so the two never run
+at the same time. devbridge's own runner would start in the copy as well; the copy
+therefore boots on a network without a way out, and gets the real one only after that
+runner is replaced and root's key is deleted.
+"""
+import fcntl
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+IMAGES = "/var/lib/libvirt/images"
+NVRAM = "/var/lib/libvirt/qemu/nvram"
+OWN = "/root/fleet-backup-winci"      # the runner's three files, root only
+KEY = "/root/.ssh/devbridge-win"      # opens the machine below, and so a fresh copy
+RUN = "/run"
+MEMINFO = "/proc/meminfo"
+ROOT_UID = 0
+PAUSE = 5                             # seconds between two looks
+PATIENCE = 60                         # looks before a start is given up
+
+BASE, COPY = "devbridge-win", "fleet-backup-win"
+PREP, MAC = "fleet-backup-prep", "52:54:00:fb:00:01"
+TIMER = "fleet-backup-winci-stop"
+LIMIT = "2h"
+MEMORY_KB = 8 * 1024 * 1024
+SPARE_KB = 4 * 1024 * 1024            # what has to stay free beside the copy
+FILES = (".runner", ".credentials", ".credentials_rsaparams")
+PREP_NET = """<network><name>%s</name><bridge name='virbr-fbprep' stp='on' delay='0'/>
+<ip address='192.168.123.1' netmask='255.255.255.0'><dhcp><range start='192.168.123.50' end='192.168.123.60'/></dhcp></ip></network>
+""" % PREP
+NIC = "<interface type='network'><mac address='%s'/><source network='%%s'/><model type='virtio'/></interface>\n" % MAC
+
+# In the copy: C:\actions-runner is devbridge's runner, its service starts with Windows.
+QUIET = r"""$ErrorActionPreference = 'Stop'
+Get-Service 'actions.runner.*' | ForEach-Object { Stop-Service $_ -Force; Set-Service $_.Name -StartupType Disabled }
+Set-Location C:\actions-runner
+Remove-Item -Force .runner, .credentials, .credentials_rsaparams -ErrorAction SilentlyContinue
+'READY'"""
+GO = r"""$ErrorActionPreference = 'Stop'
+Set-Location C:\actions-runner
+foreach ($f in '.runner', '.credentials', '.credentials_rsaparams') { if (-not (Test-Path $f)) { throw "missing $f" } }
+Get-Service 'actions.runner.*' | ForEach-Object { Set-Service $_.Name -StartupType Automatic; Start-Service $_ }
+Remove-Item -Force C:\ProgramData\ssh\administrators_authorized_keys
+'READY'"""
+REGISTER = r"""$ErrorActionPreference = 'Stop'
+$token = [Console]::In.ReadLine()
+Set-Location C:\actions-runner
+.\config.cmd --unattended --replace --url https://github.com/zbynekdrlik/fleet-backup --token $token `
+  --name dev1-fleet-backup-win --labels windows,fleet-backup --work _fb | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "config.cmd ended with $LASTEXITCODE" }
+'READY'"""
+
+
+class Refused(Exception):
+    """Nothing was started: a reason the caller can act on (exit 3)."""
+
+
+class Failed(Exception):
+    """A step did not work; what was begun is taken back (exit 1)."""
+
+
+def run(*cmd, text=None, check=True, timeout=120):
+    try:
+        r = subprocess.run(cmd, input=text, stdin=None if text is not None else subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=timeout, env={"PATH": PATH, "LC_ALL": "C"})
+    except subprocess.TimeoutExpired:
+        raise Failed("%s did not answer in %d s" % (cmd[0], timeout)) from None
+    if check and r.returncode:
+        raise Failed("%s %s: %s" % (cmd[0], cmd[1] if cmd[0] == "virsh" else "", r.stderr.strip()[-300:]))
+    return r
+
+
+def state(machine):
+    r = run("virsh", "domstate", machine, check=False)
+    return r.stdout.strip() if r.returncode == 0 else "gone"
+
+
+def address(network):
+    out = run("virsh", "net-dhcp-leases", network).stdout
+    found = re.search(re.escape(MAC) + r"\s+ipv4\s+([0-9.]+)/", out)
+    return found.group(1) if found else None
+
+
+def ssh_options():
+    return ["-i", KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"]
+
+
+def guest(ip, script, text=None):
+    r = run("ssh", *ssh_options(), "ci@" + ip, script, text=text, check=False, timeout=300)
+    return r.returncode == 0 and "READY" in r.stdout
+
+
+def wait_for(what, look):
+    for _ in range(PATIENCE):
+        got = look()
+        if got:
+            return got
+        time.sleep(PAUSE)
+    raise Failed("%s: nothing after %d s" % (what, PATIENCE * PAUSE))
+
+
+def copy_xml():
+    root = ET.fromstring(run("virsh", "dumpxml", "--inactive", BASE).stdout)
+    root.find("name").text = COPY
+    root.remove(root.find("uuid"))
+    for tag in ("memory", "currentMemory"):
+        node = root.find(tag)
+        node.text, node.attrib = str(MEMORY_KB), {"unit": "KiB"}
+    nvram = root.find("os/nvram")
+    nvram.attrib, nvram.text = {}, "%s/%s_VARS.fd" % (NVRAM, COPY)
+    devices = root.find("devices")
+    for disk in devices.findall("disk"):
+        if disk.get("device") == "disk":
+            disk.find("source").attrib = {"file": "%s/%s.qcow2" % (IMAGES, COPY)}
+        else:
+            devices.remove(disk)
+    for old in devices.findall("interface"):
+        devices.remove(old)
+    devices.append(ET.fromstring(NIC % PREP))
+    return ET.tostring(root, encoding="unicode")
+
+
+def drop_files():
+    for path in ("%s/%s.qcow2" % (IMAGES, COPY), "%s/%s_VARS.fd" % (NVRAM, COPY)):
+        pathlib.Path(path).unlink(missing_ok=True)
+
+
+def stop():
+    if state(COPY) != "gone":
+        run("virsh", "destroy", COPY)
+    drop_files()
+    run("systemctl", "stop", TIMER + ".timer", check=False)
+
+
+def may_start():
+    below = state(BASE)
+    if below != "shut off":
+        raise Refused("devbridge's Windows machine is %s; the copy can start when it is shut off" % below)
+    free = int(re.search(r"MemAvailable:\s+(\d+) kB", pathlib.Path(MEMINFO).read_text()).group(1))
+    if free < MEMORY_KB + SPARE_KB:
+        raise Refused("not enough free memory on this computer: %d MB, needed %d MB" % (free // 1024, (MEMORY_KB + SPARE_KB) // 1024))
+
+
+def boot():
+    """The copy runs on the closed network with devbridge's runner taken out; its address."""
+    drop_files()
+    run("systemd-run", "--quiet", "--collect", "--unit=" + TIMER, "--on-active=" + LIMIT, "/usr/local/sbin/fleet-backup-winci", "stop")
+    run("qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", "%s/%s.qcow2" % (IMAGES, BASE), "%s/%s.qcow2" % (IMAGES, COPY))
+    shutil.copyfile("%s/%s_VARS.fd" % (NVRAM, BASE), "%s/%s_VARS.fd" % (NVRAM, COPY))
+    work = pathlib.Path(RUN) / (COPY + ".xml")
+    if run("virsh", "net-info", PREP, check=False).returncode:
+        work.write_text(PREP_NET)
+        run("virsh", "net-create", str(work))
+    work.write_text(copy_xml())
+    run("virsh", "create", str(work))
+    ip = wait_for("the copy's address", lambda: address(PREP))
+    wait_for("the copy's Windows", lambda: guest(ip, QUIET))
+    return ip
+
+
+def go_out():
+    """From the closed network to the one with a way out; Windows asks for an address anew."""
+    work = pathlib.Path(RUN) / (COPY + "-nic.xml")
+    work.write_text(NIC % "default")
+    run("virsh", "update-device", COPY, str(work), "--live")
+    run("virsh", "domif-setlink", COPY, MAC, "down")
+    time.sleep(PAUSE)
+    run("virsh", "domif-setlink", COPY, MAC, "up")
+    return wait_for("the copy's address outside", lambda: address("default"))
+
+
+def start():
+    if state(COPY) != "gone":
+        print("already " + status())
+        return
+    missing = [f for f in FILES if not (pathlib.Path(OWN) / f).is_file()]
+    if missing:
+        raise Refused("no runner is registered yet (%s missing): root runs `register` once" % ", ".join(missing))
+    may_start()
+    ip = boot()
+    run("scp", "-q", *ssh_options(), *["%s/%s" % (OWN, f) for f in FILES], "ci@%s:C:/actions-runner/" % ip)
+    if not guest(ip, GO):
+        raise Failed("the runner did not start in the copy")
+    go_out()
+    print("started; the runner is online in a minute or two. " + status())
+
+
+def register():
+    token = sys.stdin.readline().strip()
+    if not re.fullmatch(r"[A-Z0-9]{20,60}", token):
+        raise Refused("no registration token on stdin")
+    may_start()
+    boot()
+    ip = go_out()
+    if not guest(ip, REGISTER, text=token + "\n"):
+        raise Failed("the runner was not registered")
+    os.makedirs(OWN, mode=0o700, exist_ok=True)
+    for name in FILES:
+        run("scp", "-q", *ssh_options(), "ci@%s:C:/actions-runner/%s" % (ip, name), "%s/%s" % (OWN, name))
+        os.chmod("%s/%s" % (OWN, name), 0o600)
+    stop()
+    print("registered; `start` works now")
+
+
+def status():
+    now = state(COPY)
+    if now == "gone":
+        return "off"
+    until = run("systemctl", "show", "-p", "NextElapseUSecMonotonic", "--value", TIMER + ".timer", check=False).stdout.strip()
+    return "%s, ends by itself %s after its start (timer: %s)" % (now, LIMIT, until or "none")
+
+
+def main(args):
+    words = {"start": start, "stop": stop, "status": lambda: print(status()), "register": register}
+    if len(args) != 1 or args[0] not in words or (args[0] == "register" and os.environ.get("SUDO_USER") == "fleet-backup"):
+        print("usage: fleet-backup-winci start | stop | status", file=sys.stderr)
+        return 2
+    if os.geteuid() != ROOT_UID:
+        print("fleet-backup-winci: needs root", file=sys.stderr)
+        return 2
+    os.umask(0o077)
+    word = args[0]
+    with open(os.path.join(RUN, "fleet-backup-winci.lock"), "w") as lock:
+        if word != "status":
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            words[word]()
+        except Refused as e:
+            print("fleet-backup-winci: %s" % e, file=sys.stderr)
+            return 3
+        except Failed as e:
+            print("fleet-backup-winci: %s" % e, file=sys.stderr)
+            if word != "status":
+                try:
+                    stop()
+                except Failed as again:
+                    print("fleet-backup-winci: %s" % again, file=sys.stderr)
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

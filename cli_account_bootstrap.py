@@ -389,7 +389,7 @@ SERVICE_ACCOUNTS = {
     # #1339 (owner 16.11.): the fleet backup manager (restic + Hetzner Storage Box) leaves
     # `newlevel`, so only its own account reads the Storage Box keys and host credentials.
     "fleet-backup": {
-        "host": "dev1", "sudo": False,
+        "host": "dev1", **policy.FLEET_BACKUP_WINCI_SUDO,
         "repo": "zbynekdrlik/fleet-backup",   # private
         "github_app": True, "repo_secrets": [],
         "tools": ["pipx:uv==0.9.18"], "secrets": ["hetzner-api-token"],
