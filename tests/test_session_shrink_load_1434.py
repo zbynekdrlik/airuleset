@@ -92,13 +92,7 @@ class TestLoadability(base._Box):
         self.assertIn("not restored", str(cm.exception))
         self.assertIn('"uuid":"p"', open(p).read())     # the new turn survives
 
-    def test_a_result_naming_an_existing_session_never_deletes_it(self):
-        p = self.write(base._session(self.cwd))
-        other = self.write(base._session(self.cwd), name=base.OTHER)
-        self.shrink(p, mode="otherid")
-        self.assertTrue(os.path.exists(other))
-
-    def test_the_probe_forks_and_removes_only_its_own_fork(self):
+    def test_the_probe_leaves_no_file_of_its_own(self):
         p = self.write(base._session(self.cwd))
         other = self.write(base._session(self.cwd), name=base.OTHER)
         self.shrink(p)

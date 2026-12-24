@@ -107,6 +107,11 @@ if mode == "fail":
         self.assertEqual(self.shrink(self.write(lines))["action"], "shrunk")
 
 
+STOP = json.dumps({"type": "user", "uuid": "stop", "sessionId": base.SID, "origin": {"kind": "human"},
+                   "promptSource": "typed", "timestamp": "2026-12-21T04:00:00Z",
+                   "message": {"role": "user", "content": "pauzni sa"}}, separators=(",", ":"))
+
+
 class StillFoundByContinue(base._Box):
     """`claude -c` offers a file by its FIRST `entrypoint` (trials on dev1, 24.12., 2.1.357): after a
     rewrite that is the compactor's `sdk-cli`, so the window's next start said "No conversation found"."""
@@ -187,10 +192,7 @@ class AtTheStart(base._Box):
 
     def test_a_conversation_the_owner_stopped_is_left_as_it_is(self):
         """The first prompt would set it to work again, and the rewrite would drop the stop (#1257)."""
-        stop = json.dumps({"type": "user", "uuid": "stop", "sessionId": base.SID, "origin": {"kind": "human"},
-                           "promptSource": "typed", "timestamp": "2026-12-21T04:00:00Z",
-                           "message": {"role": "user", "content": "pauzni sa"}}, separators=(",", ":"))
-        p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False), stop])
+        p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False), STOP])
         before = Path(p).read_bytes()
         self.assertEqual(self.start(), ("", ""))
         self.assertEqual(Path(p).read_bytes(), before)
@@ -201,8 +203,26 @@ class AtTheStart(base._Box):
         Path(p + ".shrink-goal").write_text("x")
         self.assertEqual(self.start(floor=100 * ss.MIB)[0], "--resume\n%s\n--\n/goal x\n" % base.SID)
         self.assertEqual(ss.first_entrypoint(p)[1], "cli")
+        self.assertEqual(self.start(floor=100 * ss.MIB)[0][-8:], "/goal x\n")      # until the file has it again
+        with open(p, "a") as fh:
+            fh.write(goals._arm() + "\n" + goals._goal(False) + "\n")
+        self.assertNotIn("/goal", self.start(floor=100 * ss.MIB)[0])
         self.assertEqual([n for n in os.listdir(self.proj) if "goal" in n], [])
-        self.assertEqual(self.start(floor=100 * ss.MIB), ("", ""))          # once
+        self.assertEqual(self.start(floor=100 * ss.MIB), ("", ""))
+
+    def test_a_goal_left_by_a_killed_run_is_not_set_in_a_conversation_the_owner_stopped_since(self):
+        p = self.write(base._session(self.cwd) + [STOP])
+        Path(p + ".shrink-goal").write_text("x")
+        self.assertNotIn("/goal", self.start(floor=100 * ss.MIB)[0])
+        self.assertEqual([n for n in os.listdir(self.proj) if "goal" in n], [])
+
+    def test_a_repaired_old_conversation_does_not_come_before_todays(self):
+        old = self.write([StillFoundByContinue.ROW.strip() % (0, "sdk-cli")] + base._session(self.cwd), name=base.OTHER)
+        Path(old + ".shrink-goal").write_text("x")
+        os.utime(self.write(base._session(self.cwd)), ns=(base.OLD_NS + 10 ** 12, base.OLD_NS + 10 ** 12))
+        self.assertEqual(self.start(floor=100 * ss.MIB), ("", ""))
+        self.assertEqual(ss.first_entrypoint(old)[1], "cli")
+        self.assertEqual(os.stat(old).st_mtime_ns, base.OLD_NS)
 
     def test_a_run_that_was_killed_before_the_rewrite_sets_no_second_goal(self):
         p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
@@ -228,6 +248,7 @@ class AtTheStart(base._Box):
         self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
         with mock.patch.object(ss, "claude_reason", return_value="claude pid 1 names it"):
             self.assertEqual(self.start()[0], "")
+        self.assertIn("/goal x", self.start(floor=100 * ss.MIB)[0])         # it is given back at the next start
 
     def test_it_ends_with_its_time(self):
         with open(self.bin, "w") as fh:
@@ -370,27 +391,51 @@ class CtrlC(base._Box):
         self.stopped("", "import time\ntime.sleep(60)\n",
                      lambda: os.path.getsize(os.path.join(self.proj, base.SID + ".jsonl")) < 9000, signal.SIGHUP)
 
-    def stopped(self, slow, after, ready, sig=signal.SIGINT):
-        with open(self.bin, "w") as fh:
-            fh.write(base.FAKE.replace('if mode == "fail":\n', slow + 'if mode == "fail":\n', 1) + after)
-        p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
-        before = Path(p).read_bytes()
+    def test_while_the_original_is_put_back_it_changes_nothing(self):
+        """The check has rejected the rewrite; a stop then would leave just that one (review)."""
+        self.slow_restore = True
+        self.stopped("", "", lambda: any(".restore-" in n for n in os.listdir(self.proj)), mode="noload")
+
+    def test_a_window_that_waits_for_the_same_conversation_does_not_open_it(self):
+        p = self.write(base._session(self.cwd))
+        Path(p + ".shrink-goal").write_text("")
+        with ss.alone(self.home):
+            run = self.launch(self.write(base._session(self.cwd)), "gc")
+            self.assertIn("čakám", run.stderr.readline())
+            os.killpg(run.pid, signal.SIGINT)
+            out, err = run.communicate(timeout=30)
+        self.assertEqual((out, run.returncode), ("", 1))
+        self.assertIn("Otvorte ho znova", err)
+
+    slow_restore = False
+
+    def launch(self, p, mode):
         bin_dir = os.path.join(self.home, ".local/bin")
-        os.makedirs(bin_dir)
-        Path(bin_dir, "claude").write_text("#!/bin/bash\nif [[ $* == *stream-json* ]]; then exec %s \"$@\"; fi\nprintf '%%s\\n' \"$@\"\n" % self.bin)
+        os.makedirs(bin_dir, exist_ok=True)
+        Path(bin_dir, "claude").write_text("#!/bin/bash\nif [[ $* == *stream-json* || $* == *fork-session* ]]; then exec %s \"$@\"; fi\n"
+                                           "printf '%%s\\n' \"$@\"\n" % self.bin)
         os.chmod(os.path.join(bin_dir, "claude"), 0o755)
         tool = os.path.join(self.home, "devel/airuleset")
-        os.makedirs(tool)
+        os.makedirs(tool, exist_ok=True)
+        slow = "import os, time\nreal = os.fsync\nss.os.fsync = lambda fd: (time.sleep(2), real(fd))\n" if self.slow_restore else ""
         Path(tool, "cli_session_shrink.py").write_text(
-            "import sys\nsys.path.insert(0, %r)\nimport cli_session_shrink as ss\nss.START_MIN_BYTES = 0\nsys.exit(ss.main(sys.argv[1:]))\n"
-            % str(Path(ss.__file__).parent))
+            "import sys\nsys.path.insert(0, %r)\nimport cli_session_shrink as ss\nss.START_MIN_BYTES = 0\n%ssys.exit(ss.main(sys.argv[1:]))\n"
+            % (str(Path(ss.__file__).parent), slow))
         script = os.path.join(self.root, "launch.sh")
         Path(script).write_text(scripts.render_claude_launch_script().replace("-size +100M", "-size +0"))
         run = subprocess.Popen(["bash", script, "default"], cwd=self.cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, start_new_session=True,
                                env={"HOME": self.home, "PATH": bin_dir + ":" + os.environ["PATH"], "FAKE_LOG": self.log,
-                                    "FAKE_MODE": "slow", "FAKE_TRANSCRIPT": p})
+                                    "FAKE_MODE": mode, "FAKE_TRANSCRIPT": p})
         self.addCleanup(run.kill)
+        return run
+
+    def stopped(self, slow, after, ready, sig=signal.SIGINT, mode="slow"):
+        with open(self.bin, "w") as fh:
+            fh.write(base.FAKE.replace('if mode == "fail":\n', slow + 'if mode == "fail":\n', 1) + after)
+        p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
+        before = Path(p).read_bytes()
+        run = self.launch(p, mode)
         for _ in range(200):
             if ready():
                 break
