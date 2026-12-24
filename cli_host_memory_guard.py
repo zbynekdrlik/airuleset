@@ -163,34 +163,55 @@ if [ "$(mg_show OOMScoreAdjust)" != 0 ] || [ -n "$(mg_below)" ]; then
 
 
 def build_window_step():
-    """Shell after ``fail=0`` (#1558): a tmux server of an account in the slice of another one gets a scope in its
-    own, and the account's processes beside it follow. systemd takes them while they run; memory counted before stays
-    with the old slice until it is freed. Windows of root and of a system service stay where they are."""
+    """Shell after ``fail=0`` (#1558): what an account runs in the slice of another one moves to its tmux window's
+    scope, and a window that is itself in a foreign slice gets a scope in its own first. All of it goes on running.
+    It looks for processes and not for windows, so a move that came late or was cut short is finished by the next
+    run. Memory counted before stays with the old slice until it is freed. An account without a window (a deploy
+    with ``runuser``), root and a container's users are left alone. ``MG_PAUSE``: seconds, for tests."""
     return r'''# an account's window counts for the account (#1558)
-mg_group() { sed -n 's/^0:://p' "${MG_PROC:-/proc}/$1/cgroup" 2>/dev/null || true; }
-mg_uid() { awk '$1 == "Uid:" { print $2 }' "${MG_PROC:-/proc}/$1/status" 2>/dev/null || true; }
-for mg_p in $(grep -lsx 'tmux: server' "${MG_PROC:-/proc}"/[0-9]*/comm | sed 's|/comm$||; s|.*/||' || true); do
-    mg_u=$(mg_uid "$mg_p"); mg_old=$(mg_group "$mg_p")
-    [ "${mg_u:-0}" -ge 1000 ] || continue
-    case "$mg_old" in "/user.slice/user-$mg_u.slice/"*) continue ;; /user.slice/user-*) ;; *) continue ;; esac
-    busctl call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager StartTransientUnit \
-        'ssa(sv)a(sa(sv))' "airuleset-window-$mg_u-$mg_p.scope" fail 4 Description s "tmux window of uid $mg_u (#1558)" \
-        Slice s "user-$mg_u.slice" OOMPolicy s continue PIDs au 1 "$mg_p" 0 > /dev/null || true
-    mg_new=""
-    for mg_i in 1 2 3 4 5 6; do
-        case "$(mg_group "$mg_p")" in "/user.slice/user-$mg_u.slice/"*) mg_new=$(mg_group "$mg_p"); break ;; esac
-        sleep "${MG_PAUSE:-0.5}"
-    done
-    mg_who=$(id -nu "$mg_u" 2>/dev/null || echo "uid $mg_u")
-    if [ -z "$mg_new" ]; then
-        echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: the window of $mg_who stays in $mg_old (#1558)" >&2; fail=1; continue; fi
-    for mg_i in 1 2 3; do    # again: a program may have started another one meanwhile
-        for mg_q in $(cat "${MG_CGROOT:-/sys/fs/cgroup}$mg_old/cgroup.procs" 2>/dev/null || true); do
-            if [ "$(mg_uid "$mg_q")" = "$mg_u" ] && [ "$(mg_group "$mg_q")" = "$mg_old" ]; then
-                { echo "$mg_q" >> "${MG_CGROOT:-/sys/fs/cgroup}$mg_new/cgroup.procs"; } 2>/dev/null || true; fi
+mg_scan() {    # "<uid> <pid> <home|away> <server|-> <cgroup>" of every process in an account's slice, in one go
+    { grep -HsE '^(Name|Uid):' "${MG_PROC:-/proc}"/[0-9]*/status; grep -Hs '^0::' "${MG_PROC:-/proc}"/[0-9]*/cgroup; } |
+        awk -F '\t' '{ p = $1; sub(/\/(status|cgroup):.*/, "", p); sub(/.*\//, "", p) }
+            $1 ~ /:Name:$/ { name[p] = $2 }
+            $1 ~ /:Uid:$/ { uid[p] = $2 }
+            $1 ~ /cgroup:0::\/user\.slice\/user-[0-9]+\.slice\// { g = $1; sub(/.*cgroup:0::/, "", g); at[p] = g }
+            END { for (p in at) if (uid[p] >= 1000) print uid[p], p,
+                (index(at[p], "/user.slice/user-" uid[p] ".slice/") == 1 ? "home" : "away"),
+                (name[p] == "tmux: server" ? "server" : "-"), at[p] }' || true
+}
+mg_room() {    # half of the limit is free, so what comes does not end what is there
+    mg_a=$(cat "$1.current" 2>/dev/null || echo 0); mg_b=$(cat "$1.max" 2>/dev/null || echo max)
+    [ "$mg_b" = max ] || [ "$((mg_a * 2))" -lt "$mg_b" ]
+}
+mg_all=$(mg_scan)
+for mg_u in $(awk '$3 == "away" { a[$1] } $4 == "server" { s[$1] } END { for (u in a) if (u in s) print u }' <<< "$mg_all"); do
+    mg_who=$(id -nu "$mg_u" 2>/dev/null) || continue        # a container's user is no account
+    mg_home="${MG_CGROOT:-/sys/fs/cgroup}/user.slice/user-$mg_u.slice"
+    if ! mg_room "$mg_home/memory" || ! mg_room "$mg_home/pids"; then
+        echo "  ⚠ memory-guard: the window of $mg_who stays under another limit for now, its own is half used (#1558)"; continue; fi
+    mg_to=$(awk -v u="$mg_u" '$1 == u && $3 == "home" && $4 == "server" { print $5; exit }' <<< "$mg_all")
+    if [ -z "$mg_to" ]; then
+        mg_p=$(awk -v u="$mg_u" '$1 == u && $4 == "server" { print $2; exit }' <<< "$mg_all")
+        timeout 10 busctl --timeout=5 call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager \
+            StartTransientUnit 'ssa(sv)a(sa(sv))' "airuleset-window-$mg_u-$mg_p.scope" fail 5 \
+            Description s "tmux window of $mg_who (#1558)" Slice s "user-$mg_u.slice" OOMPolicy s continue \
+            TasksMax t 18446744073709551615 PIDs au 1 "$mg_p" 0 > /dev/null || true
+        for mg_i in 1 2 3 4 5 6; do
+            mg_to=$(sed -n "s|^0::\(/user.slice/user-$mg_u.slice/.*\)|\1|p" "${MG_PROC:-/proc}/$mg_p/cgroup" 2>/dev/null || true)
+            [ -z "$mg_to" ] && [ -d "${MG_PROC:-/proc}/$mg_p" ] || break
+            sleep "${MG_PAUSE:-0.5}"
+        done
+    fi
+    for mg_i in 1 2 3 4; do      # again: a program may have started another one meanwhile; the last round only looks
+        mg_left=$(mg_scan | awk -v u="$mg_u" '$1 == u && $3 == "away" { print $2 }')
+        [ -n "$mg_left" ] && [ -n "$mg_to" ] && [ "$mg_i" -lt 4 ] || break
+        for mg_q in $mg_left; do
+            echo "$mg_q" | tee -a "${MG_CGROOT:-/sys/fs/cgroup}$mg_to/cgroup.procs" > /dev/null 2>&1 || true
         done
     done
-    echo "  memory-guard: the window of $mg_who counts for its own limit now, before: $mg_old (#1558)"
+    if [ -z "$mg_left$mg_to" ]; then continue           # the window was closed meanwhile
+    elif [ -z "$mg_left" ]; then echo "  memory-guard: what $mg_who runs counts for its own limit now (#1558)"
+    else echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: $mg_who still has $(wc -w <<< "$mg_left") processes under another limit (#1558)" >&2; fail=1; fi
 done'''
 
 

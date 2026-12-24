@@ -39,12 +39,13 @@ class AWindowInAForeignSliceMoves(unittest.TestCase):
             for pid, (owner, name, group) in procs.items():
                 home = os.path.join(d, "proc", str(pid))
                 os.makedirs(home)
+                os.makedirs(d + "/cg" + group, exist_ok=True)
                 for file, text in (("cgroup", "0::%s\n" % group),
                                    ("status", "Name:\t%s\nPPid:\t1\nUid:\t%d\t%d\t%d\t%d\n" % ((name,) + (owner,) * 4))):
                     with open(os.path.join(home, file), "w") as f:
                         f.write(text)
             own = d + "/cg/user.slice/user-1038.slice"
-            os.makedirs(own)
+            os.makedirs(own, exist_ok=True)
             for what in ("memory", "pids"):
                 for file, text in (("current", used), ("max", "1000")):
                     with open("%s/%s.%s" % (own, what, file), "w") as f:
