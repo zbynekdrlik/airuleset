@@ -418,15 +418,10 @@ def fohmixer_entry(identity, kind="stream"):
     return dev1_project_entry("fohmixer", identity, kind)
 
 
-# dev2's tailscale IP, DUPLICATED from cli_fleet's `varos@dev2` REMOTE_HOSTS
-# entry (zero-import leaf); drift-locked by tests/test_webterm_varos_1220.py.
-VAROS_HOST = "100.82.64.27"
-
-
 def varos_entry(identity, kind="stream"):
-    """#1220 (owner 2026-10-09): the varos@dev2 project account tab (Varos
+    """#1220 (owner 2026-10-09): the varos@dev1 project account tab (Varos
     East accounting), on the owner's and marek's dashboards."""
-    return project_account_entry("varos", VAROS_HOST, "dev2",
+    return project_account_entry("varos", FOHMIXER_HOST, "dev1",
                                  "devel/varos/uctovnictvo", identity, kind)
 
 

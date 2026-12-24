@@ -168,7 +168,7 @@ SERVICE_ACCOUNTS = {
     # data never in `newlevel`; outbound HTTPS only (Fio API, mail). The repo is
     # PRIVATE, CODE ONLY (documents gitignored); the App lacks administration.
     "varos": {
-        "host": "dev2",
+        "host": "dev1",   # from dev2 on 24.12. (#1187, owner)
         "sudo": False,
         "secrets": ["fio-token-varos", "gmail-app-password-varos"],  # Fio, Gmail IMAP
         "repo": "zbynekdrlik/varos",
