@@ -210,49 +210,31 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) PATH="$HOME/.local/bin:$PATH" ;;
 # #1266: the peer channel flag only when install enabled it (cli_peer_channel marker).
 _peer=(); [ ! -f "$HOME/.claude/airuleset-peer-channel.on" ] || _peer=(--channels plugin:peer@airuleset)
 
-_has_conversation() {
-  local ccdir="${PWD//\//-}"; ccdir="${ccdir//./-}"; ccdir="${ccdir//_/-}"
-  compgen -G "$HOME/.claude/projects/$ccdir/*.jsonl" >/dev/null 2>&1
-}
+_ccdir="${PWD//\//-}"; _ccdir="${_ccdir//./-}"; _ccdir="${_ccdir//_/-}"
+_has_conversation() { compgen -G "$HOME/.claude/projects/$_ccdir/*.jsonl" >/dev/null 2>&1; }
 {{CWD_GUARD}}
 {{PROJECT_MODEL}}
+# #1434: Claude Code only appends to a session file. One over 100 MiB is shrunk before it is
+# resumed; it answers with the arguments for the resume. Ctrl-C ends only the shrink, and
+# then, as after a failure, the session starts as it is.
+_resume=()
+if [ "$#" -eq 0 ] && [ "$mode" != plain ] && [ "$mode" != new ] \
+    && [ -n "$(find "$HOME/.claude/projects/$_ccdir" -maxdepth 1 \( -name '*.jsonl' -size +100M -o -name '*.shrink-goal' \) -print -quit 2>/dev/null)" ]; then
+  trap : INT
+  _args="$(python3 "$HOME/devel/airuleset/cli_session_shrink.py" --start)" || [ "$?" -ne 3 ] || exit 1
+  trap - INT
+  [ -z "$_args" ] || mapfile -t _resume <<< "$_args"
+fi
 case "$mode" in
-  plain)
-    exec claude "$@"
-    ;;
-  new)
-    exec claude --dangerously-skip-permissions \
-      --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
-    ;;
-  ultracode)
-    if _has_conversation; then
-      exec claude --dangerously-skip-permissions -c \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
-    else
-      exec claude --dangerously-skip-permissions \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
-    fi
-    ;;
-  fullscreen)
-    export CLAUDE_CODE_NO_FLICKER=1
-    if _has_conversation; then
-      exec claude --dangerously-skip-permissions -c \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
-    else
-      exec claude --dangerously-skip-permissions \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
-    fi
-    ;;
+  plain) exec claude "$@" ;;
+  new) ;;
   *)
-    if _has_conversation; then
-      exec claude --dangerously-skip-permissions -c \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
-    else
-      exec claude --dangerously-skip-permissions \
-        --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "$@"
-    fi
+    [ "$mode" != fullscreen ] || export CLAUDE_CODE_NO_FLICKER=1
+    [ "${#_resume[@]}" -gt 0 ] || ! _has_conversation || _resume=(-c)
     ;;
 esac
+exec claude --dangerously-skip-permissions \
+  --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "${_resume[@]}" "$@"
 """
 
 

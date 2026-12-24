@@ -22,6 +22,7 @@ import sys
 import tempfile
 import time
 import unittest
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,7 +30,7 @@ sys.path.insert(0, str(ROOT))
 
 import cli_session_shrink as ss  # noqa: E402
 
-SID = "73cdd596-56bb-4f55-a02a-7d87ec16ef8b"
+SID = str(uuid.uuid4())          # its own per run: the tool looks through /proc for it, and tests run side by side
 OTHER = "11111111-1111-4111-8111-111111111111"
 OLD_NS = (int(time.time()) - 3600) * 10 ** 9 + 123456789
 
@@ -44,9 +45,7 @@ if "--fork-session" in sys.argv:          # #1434 load probe: answer, never comp
         print("No conversation found with session ID", file=sys.stderr)
         sys.exit(1)
     fork = "f0f0f0f0-0000-4000-8000-000000000001"
-    if mode == "otherid":                 # names an EXISTING session, makes no fork
-        fork = "11111111-1111-4111-8111-111111111111"
-    else:
+    if "--no-session-persistence" not in sys.argv:
         open(os.path.join(os.path.dirname(os.environ["FAKE_TRANSCRIPT"]), fork + ".jsonl"),
              "w").write("{}\n")
     if mode == "touch":                   # a claude that ignores --fork-session
@@ -76,7 +75,7 @@ for ln in lines[:last]:
         meta[t] = ln
 if mode == "drop":
     meta.pop("content-replacement", None)
-tail = lines[last:]
+tail = [ln for ln in lines[last:] if '"goal_status"' not in ln and 'Goal set:' not in ln]    # as the real one (#1434)
 if mode != "oldboundary":
     tail = tail + ['{"parentUuid":null,"type":"system","subtype":"compact_boundary",'
                    '"uuid":"b-new","sessionId":"x"}\n']
@@ -159,7 +158,8 @@ class Native(_Box):
         res = self.shrink(p)
         call = json.load(open(self.log))
         argv = call["argv"]
-        self.assertEqual(argv[:4], ["--resume", SID, "-p", "/compact"])
+        self.assertEqual(argv[:7], ["--resume", SID, "-p", "--input-format", "stream-json",
+                                    "--output-format", "stream-json"])     # #1434: the prompt comes on its input
         i = argv.index("--settings")
         self.assertEqual(json.loads(argv[i + 1]), {"disableAllHooks": True})
         self.assertIn("--strict-mcp-config", argv)

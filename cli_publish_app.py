@@ -129,8 +129,8 @@ def plan_ingress(ingress, rule):
     """`(new_ingress | None, action, error)`: None + `unchanged` when the host
     already routes exactly there; an error when it routes elsewhere or the
     list has no catch-all last."""
-    ingress = list(ingress or [])
-    if not ingress or ingress[-1].get("hostname"):
+    ingress = list(ingress or [{"service": "http_status:404"}])     # a new tunnel has none yet
+    if ingress[-1].get("hostname"):
         return None, "", "tunnel ingress has no catch-all last rule — refusing"
     for r in ingress:
         if (r.get("hostname") or "").lower() == rule["hostname"]:

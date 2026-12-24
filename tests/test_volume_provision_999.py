@@ -18,6 +18,7 @@ Tests execute the RENDERED bash under a temp root with STUB commands
 
 import io
 import os
+import pathlib
 import subprocess
 import sys
 import tempfile
@@ -283,6 +284,49 @@ class TestRenderExecution(TestCase):
         self.assertFalse(os.path.islink(h.r("/home/gh-runner/actions-runner-3")))
         # cache never reached (abort stopped the whole script)
         self.assertFalse(os.path.islink(h.r("/home/gatekeeper/.cache")))
+
+    def _stub(self, h, name, body):
+        path = os.path.join(h.binp, name)
+        with open(path, "w") as f:
+            f.write("#!/bin/bash\n" + body)
+        os.chmod(path, 0o755)
+
+    def test_a_runner_that_is_a_mount_is_left_alone(self):
+        """#1393, 24.12.2026: gk's runners are bind mounts from the volume; a second
+        `--apply` stopped the first one, which cut two checks, and failed at `mv`."""
+        h = _Harness(self)
+        self._stub(h, "mountpoint", 'case "$*" in *actions-runner-1) exit 0;; esac; exit 1\n')
+        r = h.run()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("runner actions-runner-1 already relocated by a mount", r.stdout)
+        self.assertNotIn(".r1.service", pathlib.Path(h.log).read_text())
+        self.assertTrue(os.path.islink(h.r("/home/gh-runner/actions-runner-2")))
+
+    def test_an_unanswered_mount_question_stops_nothing(self):
+        h = _Harness(self)
+        self._stub(h, "mountpoint", "exit 127\n")
+        self.assertIn("runner actions-runner-1 relocation SKIPPED", h.run().stdout)
+        self.assertNotIn(".r1.service", pathlib.Path(h.log).read_text())
+
+    def test_the_disk_guard_knows_an_updated_runner_too(self):
+        from watchdog.disk_guard_runner import runner_worker_live
+        line = "/home/gh-runner/actions-runner/bin.2.337.0/Runner.Worker spawnclient 42"
+        self.assertTrue(runner_worker_live(pgrep_fn=lambda pat: "7" if __import__("re").search(pat, line) else ""))
+
+    def test_a_runner_at_work_is_not_stopped(self):
+        h = _Harness(self)
+        self._stub(h, "pgrep", 'exec /usr/bin/pgrep "$@"\n')
+        worker = h.r("/home/gh-runner/actions-runner-2/bin.2.337.0/Runner.Worker")    # what `bin` links to after an update
+        os.makedirs(os.path.dirname(worker))
+        work = subprocess.Popen([worker, "60"], executable="/bin/sleep")
+        self.addCleanup(work.wait)
+        self.addCleanup(work.kill)
+        r = h.run()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("runner actions-runner-2 relocation SKIPPED", r.stdout)
+        self.assertNotIn(".r2.service", pathlib.Path(h.log).read_text())
+        self.assertFalse(os.path.islink(h.r("/home/gh-runner/actions-runner-2")))
+        self.assertTrue(os.path.islink(h.r("/home/gh-runner/actions-runner-3")))
 
     def test_docker_refused_when_containers_running(self):
         h = _Harness(self, docker_ps="deadbeefcont")

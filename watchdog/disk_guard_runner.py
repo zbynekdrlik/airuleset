@@ -15,8 +15,9 @@ import time
 
 # --- runner Worker liveness (#980 fix 2) --------------------------------- #
 # The corrected pgrep pattern: ``bin/Runner\.Worker`` (path-anchored,
-# escaped dot) so a ``Runner.Listener`` cmdline never matches.
-RUNNER_WORKER_PGREP_RE = r"bin/Runner\.Worker"
+# escaped dot) so a ``Runner.Listener`` cmdline never matches. After a runner's
+# self-update the worker runs from ``bin.<version>/`` (#1393).
+RUNNER_WORKER_PGREP_RE = r"bin[^/ ]*/Runner\.Worker"
 
 
 def runner_worker_live(pgrep_fn=None):

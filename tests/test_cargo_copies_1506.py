@@ -427,6 +427,23 @@ class Reach(unittest.TestCase):
             t.rename(wt / "target")
             self.assertEqual(sb._cargo_targets(home, any_name=True), [str(wt / "target")])
 
+    def test_a_folder_made_before_cargo_came_is_named_too(self):
+        """wall-songs, 24.12.2026: 48 GB in `target-next` without a tag in its root, a target triple with `tmp`."""
+        with tempfile.TemporaryDirectory() as home:
+            there = Path(home) / ".claude" / "work-products" / "event" / "target-next"
+            there.parent.mkdir(parents=True)
+            _target(home).rename(there)
+            (there / "CACHEDIR.TAG").unlink()
+            (there / ".rustc_info.json").write_text('{"rustc_fingerprint": 5}')
+            triple = there / "x86_64-pc-windows-gnu"
+            (triple / "release").mkdir(parents=True)
+            (triple / "release" / ".cargo-lock").write_text("")
+            (triple / "tmp").mkdir()
+            self.assertEqual(sb._cargo_targets(home, any_name=True), [str(there)])
+            self.assertEqual(sb._cargo_targets(home), [])
+            (there / "keep").mkdir()
+            self.assertEqual(sb._cargo_targets(home, any_name=True), [])
+
     def test_a_build_folder_that_holds_something_else_is_not_named(self):
         """The note asks for its deletion, and with it what somebody saved in there would go (review)."""
         with tempfile.TemporaryDirectory() as home:

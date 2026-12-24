@@ -3840,12 +3840,9 @@ class TestUltracodeLauncher(TestCase):
         # scrollback search and that tradeoff is the user's call, not a
         # forced default.
         content = airuleset.render_claude_launch_script()
-        start = content.index("fullscreen)")
-        end = content.index(";;", start)
-        fullscreen_branch = content[start:end]
-        self.assertIn("CLAUDE_CODE_NO_FLICKER=1", fullscreen_branch)
-        rest = content[:start] + content[end + len(";;"):]
-        self.assertNotIn("CLAUDE_CODE_NO_FLICKER", rest)
+        # that it really is so in each mode: tests/test_session_shrink_start_1434.py
+        self.assertIn('[ "$mode" != fullscreen ] || export CLAUDE_CODE_NO_FLICKER=1', content)
+        self.assertEqual(content.count("CLAUDE_CODE_NO_FLICKER"), 1)
 
     def test_model_flag_present_in_every_mode_except_plain(self):
         # THE BUG (live on gatekeeper): a RESUMED session (-c) silently kept
@@ -3856,9 +3853,8 @@ class TestUltracodeLauncher(TestCase):
         content = airuleset.render_claude_launch_script()
         expected = '--model "$_model"'      # #1246: `_model` defaults to MANAGED_MODEL
         self.assertIn("_model='%s'" % airuleset.MANAGED_MODEL, content)
-        # new(x1) + ultracode(if/else x2) + default(if/else x2)
-        # + fullscreen(if/else x2) = 7
-        self.assertEqual(content.count(expected), 7, content)
+        # #1434: every mode but plain ends in the one shared `exec claude`
+        self.assertEqual(content.count(expected), 1, content)
         plain_branch = content.split("plain)", 1)[1].split(";;", 1)[0]
         self.assertNotIn("--model", plain_branch)
 
@@ -3903,9 +3899,8 @@ class TestUltracodeLauncher(TestCase):
         # the deliberate vanilla/no-managed-flags stock-claude escape hatch.
         content = airuleset.render_claude_launch_script()
         expected = "--allowedTools Grep,Glob"
-        # new(x1) + ultracode(if/else x2) + default(if/else x2)
-        # + fullscreen(if/else x2) = 7 -- same count/shape as --model.
-        self.assertEqual(content.count(expected), 7, content)
+        # #1434: one shared `exec claude`, as for --model
+        self.assertEqual(content.count(expected), 1, content)
         plain_branch = content.split("plain)", 1)[1].split(";;", 1)[0]
         self.assertNotIn("--allowedTools", plain_branch)
         self.assertNotIn("Grep,Glob", plain_branch)
