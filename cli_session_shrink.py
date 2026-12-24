@@ -86,7 +86,9 @@ REWRITE_START_S = 120                # the rewrite follows the new boundary with
 START_MIN_BYTES = DEFAULT_MIN_MIB * MIB
 REGROWN_BYTES = 50 * MIB             # what a file has to gain before it is tried again
 START_TIMEOUT_S = 600                # both runs of Claude; 2.8 GB took 4 minutes (24.12.2026)
+END_S = 60                           # what the compactor gets to end once its input is closed
 PACK_BYTES = 4 * MIB
+GOAL_NOTE = ".shrink-goal"           # <file>.shrink-goal: the goal while the file is rewritten
 GC_ENV = "CLAUDE_CODE_TRANSCRIPT_LOCAL_GC"
 COMPACT_MODEL = "claude-sonnet-5-5"
 ISOLATION_ARGS = ["--settings", '{"disableAllHooks":true}', "--strict-mcp-config",
@@ -313,7 +315,7 @@ def backup(path, st, now=None):
     d = os.path.dirname(path) or "."
     mine = ".%s.shrink-" % os.path.basename(path)
     for left in os.listdir(d):                # a run that was killed; `alone` keeps a second one out
-        if left.startswith(mine) and left.endswith(".tmp"):
+        if left.startswith((mine, ".%s.restore-" % os.path.basename(path))) and left.endswith(".tmp"):
             os.unlink(os.path.join(d, left))
     tmp = os.path.join(d, "%s%s.tmp" % (mine, secrets.token_hex(6)))
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -425,22 +427,18 @@ def native_compact(path, cwd, claude_bin="claude", env=None, timeout=NATIVE_TIME
         except OSError as exc:
             return None, str(exc)
         try:
-            p.stdin.write(ask.encode())
-            p.stdin.flush()
-        except BrokenPipeError:
-            pass                                  # it is gone already; its exit code tells
-        try:
+            with contextlib.suppress(BrokenPipeError):      # it is gone already; its exit code tells
+                p.stdin.write(ask.encode())
+                p.stdin.flush()
             why = _await_rewrite(p, path, before, stale, out, time.monotonic() + timeout)
-        except KeyboardInterrupt:
-            os.killpg(p.pid, signal.SIGKILL)
-            why = "stopped by hand"
-        with contextlib.suppress(BrokenPipeError):
-            p.stdin.close()
-        try:
-            rc = p.wait(60)
-        except subprocess.TimeoutExpired:
-            os.killpg(p.pid, signal.SIGKILL)
-            rc = p.wait()
+            with contextlib.suppress(BrokenPipeError):
+                p.stdin.close()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                p.wait(END_S)
+        finally:                                            # also on Ctrl-C: it has its own session
+            if p.poll() is None:
+                os.killpg(p.pid, signal.SIGKILL)
+        rc = p.wait()
         out.seek(0)
         text = _answer(out.read().decode("utf-8", "replace"))[2]
     return (rc or 1, "%s: %s" % (why, text)) if why else (rc, text)
@@ -450,8 +448,17 @@ def native_compact(path, cwd, claude_bin="claude", env=None, timeout=NATIVE_TIME
 def alone(home=None):
     """One shrink at a time in an account; a second window waits for the first."""
     with open(os.path.join(home or os.path.expanduser("~"), ".claude", "airuleset-session-shrink.lock"), "w") as fh:
-        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            _say("airuleset: iné okno tohto účtu práve zmenšuje svoj súbor, čakám naň. Ctrl-C = nečakať.")
+            fcntl.flock(fh, fcntl.LOCK_EX)
         yield
+
+
+def _say(text):
+    with contextlib.suppress(OSError):          # the terminal may be closed; the work goes on
+        print(text, file=sys.stderr, flush=True)
 
 
 def shrink(path, home=None, **kw):
@@ -478,12 +485,16 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
         raise Refused("%s: in live use after the backup: %s; nothing ran, backup at %s"
                       % (path, why, res["backup"]))
     stale, deadline = set(_siblings(path, ".compact.tmp.")), time.monotonic() + timeout
-    rc, out = native_compact(path, cwd, claude_bin=claude_bin, env=env, timeout=timeout)
-    # the child has exited (or was killed by the timeout): a temp it left is its
-    # own; with no child exit code only the pre-run leftovers are ours to clean
+    rc, out = 1, "stopped by hand"
+    try:
+        rc, out = native_compact(path, cwd, claude_bin=claude_bin, env=env, timeout=timeout)
+        if rc == 0:
+            _keep_a_window(path, first)
+    except KeyboardInterrupt:
+        rc = 1
+    # the child has exited (or was killed): a temp it left is its own; with no
+    # child exit code only the pre-run leftovers are ours to clean
     clean_native_temps(path, None if rc is not None else stale)
-    if rc == 0:
-        _keep_a_window(path, first)
     ran = _stamp(path)
     if rc != 0:
         problem = "claude --resume -p, /compact failed (%s): %s" % (
@@ -674,7 +685,7 @@ def clean_native_temps(path, only=None):
         if only is not None and n not in only:
             continue
         os.unlink(os.path.join(d, n))
-        print("session-shrink: removed native temp %s" % n, file=sys.stderr)
+        _say("session-shrink: removed native temp %s" % n)
 
 
 def prune_backups(path, keep):
@@ -685,7 +696,7 @@ def prune_backups(path, keep):
         full = os.path.join(d, n)
         if n.endswith(".gz") and not n.endswith(".failed.gz") and full != keep:
             os.unlink(full)
-            print("session-shrink: removed older backup %s" % n, file=sys.stderr)
+            _say("session-shrink: removed older backup %s" % n)
 
 
 def candidates(home, over_bytes):
@@ -721,62 +732,106 @@ def _stopped(home, cwd, path):
 
 
 def _interrupt(_signum, _frame):
-    signal.signal(signal.SIGINT, signal.SIG_IGN)        # a second Ctrl-C must not cut the restore
+    for s in _STOPS:
+        signal.signal(s, signal.SIG_IGN)        # a second one must not cut the restore
     raise KeyboardInterrupt
+
+
+_STOPS = (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)
+
+
+def _newest_window(folder):
+    """The conversation ``claude -c`` would open, after files a killed run left are put right."""
+    names = os.listdir(folder)
+    for n in names:
+        if n.endswith(GOAL_NOTE):
+            left = os.path.join(folder, n[:-len(GOAL_NOTE)])
+            if os.path.exists(left):
+                _keep_a_window(left, (0, "cli"))
+            else:
+                os.unlink(left + GOAL_NOTE)
+    files = [os.path.join(folder, n) for n in names if n.endswith(".jsonl")]
+    return next((p for p in sorted(files, key=os.path.getmtime, reverse=True)
+                 if not (first_entrypoint(p) or (0, ""))[1].startswith("sdk")), None)
+
+
+def _resume_args(path, home):
+    """The arguments that resume a rewritten conversation, one per line: ``--resume <id>``
+    and ``-- /goal …`` with the goal kept beside it, unless the file has a goal row of its own."""
+    from watchdog.goal_scan import seed_goal_marker
+    with open(path + GOAL_NOTE) as fh:
+        goal = fh.read()
+    if seed_goal_marker(path, cap_bytes=sys.maxsize)[1] is not None:
+        goal = ""
+    os.unlink(path + GOAL_NOTE)
+    if claude_reason(path, home=home):          # opened elsewhere meanwhile: not a second time
+        return ""
+    args = ["--resume", session_id(path)] + (["--", "/goal " + goal] if goal else [])
+    return "".join("%s\n" % " ".join(x.split()) for x in args)
 
 
 def start(cwd=None, home=None, claude_bin="claude", env=None):
     """#1434: the launcher's step before it resumes the newest conversation of a folder.
 
     A file over 100 MiB is shrunk first, and again when it has grown by 50 MiB since the
-    last try. Returns "" (nothing shrunk; a failure or Ctrl-C leaves the file as it was,
-    with its goal) or the arguments the launcher resumes with, one per line:
-    ``--resume <id>`` and, because the rewrite drops an active goal, ``-- /goal …``."""
+    last try. Returns "" (the file is as it was, with its goal; also after a failure or
+    Ctrl-C) or the arguments the launcher resumes with (``_resume_args``)."""
     home, cwd = home or os.path.expanduser("~"), cwd or os.getcwd()
-    folder = os.path.join(home, ".claude", "projects", sanitize(cwd))
-    notes = os.path.join(home, ".claude", "airuleset-session-shrink.json")   # {session: size after its last try}
-    try:
-        files = [os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".jsonl")]
-        path = next((p for p in sorted(files, key=os.path.getmtime, reverse=True)
-                     if not (first_entrypoint(p) or (0, ""))[1].startswith("sdk")), None)
-        if not path or os.path.getsize(path) < START_MIN_BYTES:
-            return ""
-        tried = {}
-        with contextlib.suppress(FileNotFoundError, ValueError), open(notes) as fh:
-            tried = json.load(fh)
-        size, floor = os.path.getsize(path), tried.get(session_id(path), -REGROWN_BYTES) + REGROWN_BYTES
-        if size < floor or _stopped(home, cwd, path):
-            return ""
-        check(path, home=home, min_idle_min=0, drop_goal=True)
-        goal = goal_active(path)
-    except (OSError, Refused):          # open in another window, or a failed try to look at
-        return ""
-    if goal == "":
-        return ""
-    print("airuleset: súbor tohto rozhovoru má %d MB, zmenšujem ho. Trvá to asi %d min, rozhovor aj "
-          "cieľ ostávajú. Ctrl-C = otvoriť hneď, bez zmenšenia." % (size // MIB, 1 + size // (700 * MIB)),
-          file=sys.stderr, flush=True)
-    before, copies, args = _stamp(path), set(_siblings(path, ".shrink-")), []
     if threading.current_thread() is threading.main_thread():
-        signal.signal(signal.SIGINT, _interrupt)
+        for s in _STOPS:
+            signal.signal(s, _interrupt)
     try:
-        res = shrink(path, home=home, claude_bin=claude_bin, env=env, min_idle_min=0,
-                     min_bytes=max(START_MIN_BYTES, floor), drop_goal=True, timeout=START_TIMEOUT_S)
-        if res["action"] == "shrunk":
-            print("airuleset: hotovo, %d → %d MB" % (res["before"] // MIB, res["after"] // MIB),
-                  file=sys.stderr, flush=True)
-            args = ["--resume", session_id(path)] + (["--", "/goal " + goal] if goal else [])
+        with alone(home):
+            return _start(os.path.join(home, ".claude", "projects", sanitize(cwd)), cwd, home, claude_bin, env)
+    except (OSError, Refused, KeyboardInterrupt):       # open in another window, a failed try to look at
+        return ""
+
+
+def _start(folder, cwd, home, claude_bin, env):
+    notes = os.path.join(home, ".claude", "airuleset-session-shrink.json")   # {session: size after its last try}
+    path = _newest_window(folder)
+    if not path:
+        return ""
+    size = os.path.getsize(path)
+    if os.path.exists(path + GOAL_NOTE):
+        args = _resume_args(path, home)
+        if "/goal " in args or size < START_MIN_BYTES:
+            return args
+    tried = {}
+    with contextlib.suppress(FileNotFoundError, ValueError), open(notes) as fh:
+        tried = json.load(fh)
+    floor = max(START_MIN_BYTES, tried.get(session_id(path), -REGROWN_BYTES) + REGROWN_BYTES)
+    if size < floor or _stopped(home, cwd, path):
+        return ""
+    check(path, home=home, min_idle_min=0, drop_goal=True)
+    _say("airuleset: súbor tohto rozhovoru má %d MB, zmenšujem ho. Trvá to asi %d min, rozhovor aj "
+         "cieľ ostávajú. Ctrl-C = otvoriť hneď, bez zmenšenia." % (size // MIB, 1 + size // (700 * MIB)))
+    goal = goal_active(path)
+    if goal == "":                      # active, but its text cannot be read: it could not be given back
+        return ""
+    before, beside, args, why = _stamp(path), set(_siblings(path, ".shrink-")), "", ""
+    try:
+        with open(path + GOAL_NOTE, "w") as fh:
+            fh.write(goal or "")
+        res = _shrink(path, home=home, claude_bin=claude_bin, env=env, min_idle_min=0,
+                      min_bytes=floor, drop_goal=True, timeout=START_TIMEOUT_S)
+        _say("airuleset: hotovo, %d → %d MB" % (res["before"] // MIB, res["after"] // MIB))
     except (OSError, Refused, KeyboardInterrupt) as exc:
-        if _stamp(path) == before:      # it is its own clean copy
-            for n in set(_siblings(path, ".shrink-")) - copies:
-                os.unlink(os.path.join(folder, n))
-        print("airuleset: súbor ostáva bez zmeny, rozhovor sa otvára (%s)"
-              % (str(exc).split(": ", 1)[-1][:200] or "Ctrl-C"), file=sys.stderr, flush=True)
+        why = str(exc).split(": ", 1)[-1][:200] or "Ctrl-C"
+    if _stamp(path) == before:          # it is its own clean copy
+        for n in set(_siblings(path, ".shrink-")) - beside:
+            os.unlink(os.path.join(folder, n))
+        _say("airuleset: súbor ostáva bez zmeny, rozhovor sa otvára (%s)" % why)
+    else:
+        args = _resume_args(path, home)
+        if why:
+            _say("airuleset: zmenšenie sa nedokončilo, rozhovor sa otvára (%s)" % why)
     tried[session_id(path)] = os.path.getsize(path)
-    with open(notes + ".tmp", "w") as fh:
-        json.dump(tried, fh)
-    os.replace(notes + ".tmp", notes)
-    return "".join("%s\n" % " ".join(x.split()) for x in args)
+    with contextlib.suppress(OSError):
+        with open(notes + ".tmp", "w") as fh:
+            json.dump(tried, fh)
+        os.replace(notes + ".tmp", notes)
+    return args
 
 
 def main(argv=None):

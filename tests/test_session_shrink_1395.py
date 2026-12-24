@@ -77,7 +77,7 @@ for ln in lines[:last]:
         meta[t] = ln
 if mode == "drop":
     meta.pop("content-replacement", None)
-tail = lines[last:]
+tail = [ln for ln in lines[last:] if '"goal_status"' not in ln and 'Goal set:' not in ln]    # as the real one (#1434)
 if mode != "oldboundary":
     tail = tail + ['{"parentUuid":null,"type":"system","subtype":"compact_boundary",'
                    '"uuid":"b-new","sessionId":"x"}\n']

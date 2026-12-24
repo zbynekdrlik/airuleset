@@ -219,7 +219,7 @@ _has_conversation() { compgen -G "$HOME/.claude/projects/$_ccdir/*.jsonl" >/dev/
 # then, as after a failure, the session starts as it is.
 _resume=()
 if [ "$#" -eq 0 ] && [ "$mode" != plain ] && [ "$mode" != new ] \
-    && [ -n "$(find "$HOME/.claude/projects/$_ccdir" -maxdepth 1 -name '*.jsonl' -size +100M -print -quit 2>/dev/null)" ]; then
+    && [ -n "$(find "$HOME/.claude/projects/$_ccdir" -maxdepth 1 \( -name '*.jsonl' -size +100M -o -name '*.shrink-goal' \) -print -quit 2>/dev/null)" ]; then
   trap : INT
   _args="$(python3 "$HOME/devel/airuleset/cli_session_shrink.py" --start || true)"
   trap - INT

@@ -28,14 +28,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _goal(met):
-    return json.dumps({"type": "attachment", "isSidechain": False, "sessionId": base.SID,
+    return json.dumps({"parentUuid": None, "type": "attachment", "isSidechain": False, "sessionId": base.SID,
                        "uuid": "g-%s" % met, "timestamp": "2026-12-21T03:00:00Z",
                        "attachment": {"type": "goal_status", "met": met, "condition": "x"}},
                       separators=(",", ":"))
 
 
 def _arm():
-    return json.dumps({"type": "user", "isSidechain": False, "sessionId": base.SID,
+    return json.dumps({"parentUuid": None, "type": "user", "isSidechain": False, "sessionId": base.SID,
                        "uuid": "arm", "message": {"role": "user", "content":
                        "<local-command-stdout>Goal set: finish it</local-command-stdout>"}},
                       separators=(",", ":"))
