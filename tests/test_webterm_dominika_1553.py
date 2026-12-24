@@ -46,6 +46,7 @@ class OneWindow(base._RealTmux):
         return r.stdout.strip()
 
     def connect(self, window_dir=DIR, **env):
+        before = len(self.clients())
         body = base._scope(w._remote_command("dominika", start_dir_chain=[DIR + "/presenter-dev2"], window_dir=window_dir), self.sock)
         master, slave = os.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 176, 0, 0))
@@ -53,12 +54,33 @@ class OneWindow(base._RealTmux):
                                 close_fds=True, start_new_session=True)
         os.close(slave)
         self._clients.append((proc, master))
-        before = len(self._clients)
+        if "SSH_ORIGINAL_COMMAND" in env:
+            proc.wait(timeout=8)
+            try:
+                return os.read(master, 65536).decode()
+            except OSError:
+                return ""                       # it ended without a word
         deadline = time.time() + 8
-        while time.time() < deadline and proc.poll() is None:
-            if len(self.tmux("list-clients").stdout.split("\n")) > before:
-                return
+        while time.time() < deadline:
+            if len(self.clients()) > before:
+                return None
             time.sleep(0.1)
+        self.fail("the tab never attached")
+
+    def clients(self):
+        return self.tmux("list-clients", "-F", "#{client_session}").stdout.split()
+
+    def paths(self):
+        return self.tmux("list-panes", "-s", "-t", "=dominika", "-F", "#{pane_current_path}").stdout.split()
+
+    def shown(self):
+        return self.tmux("display-message", "-p", "-t", "=dominika:", "#{window_id}").stdout.strip()
+
+    def claude(self):
+        fake = os.path.join(self.dir, "claude")
+        if not os.path.lexists(fake):
+            os.symlink("/bin/sleep", fake)
+        return fake + " 300"
 
     def windows(self, session="dominika"):
         return self.tmux("list-windows", "-t", "=" + session, "-F", "#{window_id}").stdout.split()
@@ -102,8 +124,52 @@ class OneWindow(base._RealTmux):
         self.assertNotIn(self.other, self.windows())
 
     def test_reading_for_the_phone_makes_no_session(self):
-        self.connect(SSH_ORIGINAL_COMMAND="wt-capture")
+        self.assertEqual(self.connect(SSH_ORIGINAL_COMMAND="wt-capture"), "")
         self.assertEqual(self.tmux("has-session", "-t", "=dominika").returncode, 1)
+
+    def test_a_lone_session_of_somebody_else_is_never_opened(self):
+        self.tmux("kill-window", "-t", self.presenter)
+        self.tmux("rename-session", "-t", "zbynek", "bakery")
+        self.assertEqual(self.connect(SSH_ORIGINAL_COMMAND="wt-capture"), "")
+        self.connect()
+        self.assertEqual(self.clients(), ["dominika"])
+
+    def test_no_key_leads_to_the_other_sessions(self):
+        self.connect()
+        for key in (b"\x02)", b"\x02s", b"\x02(", b"\x02c"):
+            os.write(self._clients[-1][1], key)
+        time.sleep(0.5)
+        self.assertEqual(self.clients(), ["dominika"])
+        self.assertEqual(self.windows(), [self.presenter])
+        self.assertEqual(self.tmux("show-options", "-t", "=dominika:", "-v", "status").stdout.strip(), "off")
+        self.assertEqual(self.tmux("show-options", "-t", "=zbynek:", "-v", "status").stdout.strip(), "")
+
+    def test_a_window_the_owner_took_for_something_else_leaves_the_tab(self):
+        self.connect()
+        self.tmux("respawn-pane", "-k", "-t", self.presenter, "-c", self.home + "/devel/bakery", "sleep 300")
+        self.connect()                          # no presenter window at all: a shell in its folder
+        self.assertNotIn(self.presenter, self.windows())
+        self.assertEqual(self.paths(), [self.home + "/devel/presenter/presenter-dev2"])
+        again = self.window("devel/presenter/presenter-dev2")
+        self.connect()
+        self.assertEqual(self.shown(), again)
+        self.assertNotIn(self.presenter, self.windows())
+        self.assertIn(self.presenter, self.windows("zbynek"))
+
+    def test_the_owners_claude_goes_before_one_started_in_the_tab(self):
+        self.tmux("kill-window", "-t", self.presenter)
+        self.connect()
+        self.tmux("respawn-pane", "-k", "-t", "=dominika:", "-c", self.home + "/devel/presenter/presenter-dev2", self.claude())
+        r = self.tmux("new-window", "-d", "-P", "-F", "#{window_id}", "-t", "zbynek:", "-c", self.home + "/devel/presenter", self.claude())
+        for _ in range(50):
+            if self.tmux("list-panes", "-a", "-F", "#{pane_current_command}").stdout.split().count("claude") == 2:
+                break
+            time.sleep(0.1)
+        self.connect()
+        self.assertEqual(self.shown(), r.stdout.strip())
+
+    def test_the_owner_never_lands_in_that_session(self):
+        self.assertIn("dominika", w.HUMAN_SESSION_NAMES)
 
 
 class TheLane(unittest.TestCase):
@@ -132,11 +198,19 @@ class TheLane(unittest.TestCase):
             with mock.patch.object(access, "WEBTERM_PEOPLE_FILE", f.name):
                 self.assertEqual(access.private_people("dominika"), ["a@example.org"])
                 self.assertEqual(access.private_people("nobody"), [])
-        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
-            f.write("{")
-            f.flush()
-            with mock.patch.object(access, "WEBTERM_PEOPLE_FILE", f.name), self.assertRaises(ValueError):
-                access.private_people("dominika")
+
+    def test_a_broken_private_file_lets_nobody_in_and_breaks_nothing(self):
+        import contextlib
+        import io
+        import tempfile
+        for text in ("{", '{"dominika": "a@example.org"}', '{"dominika": [1]}', "[]"):
+            said = io.StringIO()
+            with tempfile.NamedTemporaryFile("w", suffix=".json") as f, contextlib.redirect_stderr(said):
+                f.write(text)
+                f.flush()
+                with mock.patch.object(access, "WEBTERM_PEOPLE_FILE", f.name):
+                    self.assertEqual(access.private_people("dominika"), [], text)
+            self.assertIn("webterm people", said.getvalue(), text)
 
     def test_the_name_waits_for_the_login(self):
         (r,) = [r for r in dns.MANAGED_RECORDS if r["name"] == "dominika.newlevel.media"]
@@ -179,7 +253,19 @@ class TheWindowStaysTheOwners(unittest.TestCase):
             self.assertEqual(notify.resolve_owner(), "zbynek")
 
     def test_the_watchdog_says_the_same(self):
-        self.assertEqual(notify.stream_redirect("dominika"), "zbynek")
+        from watchdog.tmux_io import pane_owner
+        said = pane_owner("%16", lambda argv: "" if argv[-1] == "#{session_group}" else "dominika\n")
+        self.assertEqual(notify.stream_redirect(said), "zbynek")
+
+    def test_after_a_restart_claude_starts_in_the_owners_session(self):
+        import json
+        import tempfile
+        from watchdog import start_again
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(start_again, "same_process", return_value=True):
+            Path(d, "1.json").write_text(json.dumps({"kind": "interactive", "tmux": "dominika:@16.%16", "cwd": "/x",
+                                                     "pid": 1, "procStart": "1", "sessionId": "s"}))
+            live, _dead = start_again.sessions(Path(d))
+        self.assertEqual(live["s"]["session"], "zbynek")
 
 
 if __name__ == "__main__":
