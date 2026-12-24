@@ -82,7 +82,8 @@ def emit_snapshot_json(rows, ops_wait, root, quals, own_stream, emit_ops_wait,
     fact the watchdog reads, all from the caller's ONE `_partition_workable`
     pass (#367): `open_count` (the `--count` number: I plus the owed C rows
     `owed`, #1141 ruling 2; `i_members` the I numbers and `i_titles` their
-    titles — the #1178 queue-arrival rider's own workable set) and
+    titles — the #1178 queue-arrival rider's own workable set, so without a
+    merged ticket whose lines nobody has read yet, #1559) and
     `ops_wait_members` (the caller's `emit_ops_wait` listing — the SAME
     `--ops-wait` text — captured and parsed, so the two cannot drift).
 
@@ -105,8 +106,9 @@ def emit_snapshot_json(rows, ops_wait, root, quals, own_stream, emit_ops_wait,
     except Exception as e:  # noqa: BLE001 — isolate the part, never the count
         print("quals --snapshot-json: the ops-wait part failed (%s) — "
               "ops_wait_members null" % type(e).__name__, file=sys.stderr)
+    known = {n: row for n, row in rows.items() if not (isinstance(row, dict) and row.get("_unread"))}
     print(json.dumps({"open_count": len(rows) + len(owed or ()),
-                      "i_members": sorted(int(n) for n in rows),
-                      "i_titles": _titles(rows),   # #1178 the arrival nudge names them
+                      "i_members": sorted(int(n) for n in known),
+                      "i_titles": _titles(known),   # #1178 the arrival nudge names them
                       "i_bounce": _bounce_numbers(rows),   # #1178 F3
                       "ops_wait_members": members}))

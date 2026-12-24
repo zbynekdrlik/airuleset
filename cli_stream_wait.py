@@ -384,7 +384,8 @@ def left(root):
     exit 1, never a 0. A question of no ticket is printed: only its text tells
     the loop what keeps U above 0."""
     rows, totals = explained(root, is_core(root))
-    if totals and not totals["count"] and totals.get("M"):    # a line written since the last reading is work (#1559)
+    if totals and (not totals["count"] and totals.get("M") or any(_READ_AGAIN in r[2] for r in rows)):
+        # a line written or ticked since the last reading (#1559)
         _refresh_facts(root)
         rows, totals = explained(root, is_core(root))
     if totals is None:

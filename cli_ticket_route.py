@@ -137,11 +137,12 @@ def mark_rows(buckets, facts):
     """Tag each ROT row of I with its rank + idle days (`_rot`, #1435
     reopened): `slice-quals --list` prints them first, `record` counts them.
     `_merged` (#1559): part of it is merged and waits for the release, so a
-    session that picks from the list does not build that part again."""
+    session that picks from the list does not build that part again;
+    `_unread`: only because nobody has read its lines yet."""
     for n, row in buckets.get("I", {}).items():
         fact = facts.of(n)
         if isinstance(row, dict) and (fact.merged or fact.on_main == ts.PENDING):
-            row["_merged"] = True
+            row["_merged"], row["_unread"] = True, fact.open_work == cli_ticket_facts.UNREAD
     for rank, n in enumerate(ts.rot_order(buckets, facts)):
         row = buckets["I"][n]
         if isinstance(row, dict):
