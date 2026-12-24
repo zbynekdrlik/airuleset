@@ -1,4 +1,4 @@
-"""#1220: the varos@dev2 project account is a webterm tab on the owner's
+"""#1220: the varos project account (dev1, #1187) is a webterm tab on the owner's
 (zbynek.newlevel.media) AND marek's (marek.newlevel.media) dashboard — owner
 2026-10-09: "ale nevidim to okno v marek webterm". The varos Claude ran in
 newlevel@dev2's `marek-3` window, reached via marek's `dev2` tab; the isolated
@@ -31,7 +31,7 @@ class TestVarosTab(unittest.TestCase):
         e = got[0]
         self.assertFalse(e["local"])
         self.assertEqual(e["user"], "varos")
-        self.assertEqual(e["host"], profiles.VAROS_HOST)
+        self.assertEqual((e["host"], e["label"]), (bootstrap.fleet_boxes()["dev1"], "varos (dev1)"))
         self.assertEqual(e["identity"], identity)
         self.assertEqual(e["preferred"], "varos")
         self.assertEqual(e["start_dir_chain"], [VAROS_DIR])
@@ -55,9 +55,8 @@ class TestVarosTab(unittest.TestCase):
 
     def test_host_is_the_fleet_varos_entry(self):
         # zero-import leaf duplicate, drift-locked to the ONE fleet source
-        fleet = next(h for h in cli_fleet.REMOTE_HOSTS if h["name"] == "varos@dev2")
-        self.assertEqual(profiles.VAROS_HOST, fleet["host"])
-        self.assertEqual(bootstrap.fleet_boxes()["dev2"], profiles.VAROS_HOST)
+        fleet = next(h for h in cli_fleet.REMOTE_HOSTS if h["name"] == "varos@dev1")
+        self.assertEqual({e["host"] for e in _varos(profiles.zbynek_inventory())}, {fleet["host"]})
 
     def test_fohmixer_tab_is_unchanged(self):
         e = profiles.fohmixer_entry("~/k", kind="owner")

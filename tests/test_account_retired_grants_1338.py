@@ -95,8 +95,8 @@ class TestRender(unittest.TestCase):
                 hardening.render_retired_grants_step(bad)
 
     def test_wired_into_the_full_script_with_the_host_set(self):
-        for account, host, foreign in (("dcontroller", "dev1", " varos "),
-                                       ("varos", "dev2", " fohmixer ")):
+        for account, host, foreign in (("dcontroller", "dev1", " pz-server "),
+                                       ("pz-server", "subdev", " fohmixer ")):
             script = bootstrap.render_root_bootstrap(account)
             # before the account's own grant steps, so it can never undo them
             self.assertLess(script.index("# 3d-rg."), script.index("# 3d-rt."))

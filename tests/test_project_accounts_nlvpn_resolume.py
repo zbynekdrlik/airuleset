@@ -82,9 +82,9 @@ class TestTheAccounts(unittest.TestCase):
             self.assertIn(["airuleset", acct], [sorted(p) for p in links["hosts"]["dev1"]["links"]])
         self.assertEqual(cpc.validate_links(links, _json("projects-registry.json")), [])
 
-    def test_dev2_gets_no_further_account(self):
+    def test_dev2_gets_no_account(self):
         """Owner, 23.12.2026: dev2 is not our machine, its projects move to dev1."""
-        self.assertEqual([a for a, s in bootstrap.SERVICE_ACCOUNTS.items() if s["host"] == "dev2"], ["varos"])
+        self.assertEqual([a for a, s in bootstrap.SERVICE_ACCOUNTS.items() if s["host"] == "dev2"], [])
 
     def test_the_table_stays_clean(self):
         self.assertEqual(bootstrap.validate_all(), {})
