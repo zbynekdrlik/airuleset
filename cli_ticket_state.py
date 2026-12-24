@@ -131,7 +131,7 @@ class Facts:
     reopened: bool = False
     merged_docs: bool = False
     wait_unbacked: str = ""
-    open_work: str = ""   # #1435: an epic / an open `- [ ]` line keeps C open
+    open_work: str = ""   # an epic / an open `- [ ]` line: neither C (#1435) nor M (#1559)
     rot: str = ""         # #1435 reopened: why this live row ROTS ("" = it does not)
 
 
@@ -483,7 +483,9 @@ def classify(row, facts=None, box=None, number=None):
     3. P — an open linked PR's checks are still running;
     4. M — merged to the integration branch (#1083), on main but not on
        PROD yet (PENDING), or live with only a docs change pending (#1228);
-       `prio:bounce` keeps it in I (rework was asked for).
+       `prio:bounce` keeps it in I (rework was asked for), and so do an open
+       `- [ ]` line or an epic (`facts.open_work`, #1559): one commit that
+       names a ticket is not all of it;
        The old U-label veto is gone: step 1 already took every question;
     5. on a reduced-authority box `facts.handed` moves a remaining I row to gk
        (#391; a handed row parked in W stays there, as the footer counts it;
@@ -519,11 +521,14 @@ def classify(row, facts=None, box=None, number=None):
     if facts.merged or facts.on_main == PENDING or docs_wait:
         if facts.reopened and facts.on_main == PENDING:   # #1399 review
             reason += "; on main, but reopened: more work is owed (#1399)"
-        elif _BOUNCE not in names:
+        elif _BOUNCE in names:
+            reason += "; merged, but prio:bounce keeps it here (#1083)"
+        elif not facts.open_work:
             return "M", (_M_MERGED if facts.merged else
                          _M_DOCS if docs_wait else _M_PENDING)
-        else:
-            reason += "; merged, but prio:bounce keeps it here (#1083)"
+        elif not docs_wait:   # there the C veto has said it
+            reason += ("; merged and not live yet, but work remains: %s (tick what is done; with only a release "
+                       "of somebody else left it is ops-wait, #1559)" % facts.open_work)
     if facts.handed and bucket == "I" and box.kind == "slice":
         if facts.handed == "released":
             return "gk", "released: done for the stream, counted in gk (#1009)"

@@ -13,7 +13,7 @@ One classifier (`cli_ticket_state.classify`, behind `_partition_workable`) puts 
 1. An owner question → `U`: `needs-answer`, `needs-decision`, `needs-owner-action`, or `needs-acceptance` whose client message was not sent yet. It beats every hand-off label and `ops-wait`. Exception: `prio:bounce` on a `needs-acceptance` ticket → `I`, because rework was asked for. A ticket this box asked about with an unanswered `❓` is `U` whatever its labels say.
 2. `ops-wait` → `W`; `prio:bounce`, a hand-off label or `verify-on-copy` next to it → `I`. A plain `ops-wait` without a valid wait line → `I` (DEEP-2).
 3. `C`: the fix is on main and live. Close it. A bounce, an acceptance, `verify-on-copy`, a hand-off label, an open PR, a reopened ticket or open `- [ ]` lines keep it out of `C`.
-4. `P`: a linked PR is in CI. `M`: merged and not on main yet, or on main and not on PROD yet.
+4. `P`: a linked PR is in CI. `M`: merged and not on main yet, or on main and not on PROD yet. An open `- [ ]` line in the description or an epic keeps a merged ticket in `I`: one commit that names it is not all of it. Tick what is done; when only somebody else's release is missing, it is `ops-wait`.
 5. `gk` on a sub-dev box: handed over. Everything else is `I`.
 
 Tickets labelled `autopilot-skip` (shown as `skip N`) or `ops-channel` (a permanent operations ticket, shown nowhere) are in no bucket.

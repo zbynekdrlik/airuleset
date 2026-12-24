@@ -231,27 +231,24 @@ def _read_prs(slug, gh_fn, now, query):
 REOPENED_MAX = 100   # one batched stateReason call; more candidates = unknown
 
 
-def read_live(slug, gh_fn, numbers, body_numbers=None, bodies_out=None):
+def read_live(slug, gh_fn, numbers, bodies_out=None):
     """ONE batched GraphQL call (`iN:issue(number:N){stateReason title body}`
     aliases, ruling 1) over the live candidates: `(reopened, open_work)` =
     the REOPENED subset and `{number: why}` for an epic or a body with an
     open `- [ ]` line (#1435: work remains, so never C). `(None, None)`
     (unknown) on a bad slug, more than REOPENED_MAX numbers, any gh error or
-    a missing issue. `body_numbers` (default: all) limits the title/body read
-    to the rows that can be C (DEPLOYED/RELEASED); the rest read stateReason.
+    a missing issue.
     `bodies_out` (a dict) receives `{number: body}` of the open-work rows, so
     the #1435 rot read needs no second body read."""
     owner, _, name = (slug or "").partition("/")
     numbers = sorted({int(n) for n in numbers or ()})
-    bodies = set(numbers) if body_numbers is None else {int(n) for n in body_numbers}
     if not numbers:
         return frozenset(), {}
     if not owner or not name or len(numbers) > REOPENED_MAX:
         return None, None
     query = ("query($owner:String!,$name:String!){repository(owner:$owner,"
              "name:$name){%s} rateLimit{cost remaining}}" % " ".join(
-                 "i%d:issue(number:%d){stateReason%s}" % (
-                     n, n, " title body" if n in bodies else "")
+                 "i%d:issue(number:%d){stateReason title body}" % (n, n)
                  for n in numbers))
     raw = gh_fn(["api", "graphql", "-f", "query=" + query,
                  "-f", "owner=" + owner, "-f", "name=" + name])
@@ -270,8 +267,6 @@ def read_live(slug, gh_fn, numbers, body_numbers=None, bodies_out=None):
                          if node.get("stateReason") == "REOPENED")
     open_work = {}
     for n, node in zip(numbers, nodes):
-        if n not in bodies:
-            continue
         why = keep_reason(node.get("title") or "", node.get("body") or "")
         if why:
             open_work[n] = why
@@ -464,11 +459,13 @@ def _wait_from_cache(data, now):
 
 
 def _facts(merged, handed, prs, on_main, reopened=frozenset(), wait=None,
-           open_work=(), rot_detail=None, now=None):
+           open_work=(), rot_detail=None, now=None, waiting_work=()):
     """The TicketFacts. `prs` or `reopened` None = UNKNOWN, so no ticket can
     be proven done: a live (DEPLOYED/RELEASED) state is dropped and the
     ticket keeps its label bucket (review round 2, ruling 1). `open_work`
     None = unknown too (a gh error, or a cache written before #1435).
+    `waiting_work` (#1559): the same for the merged tickets that are not live,
+    where unknown means "as last read" and not "drop the live state".
     `rot_detail` (#1435 reopened): the per-row open-line clock + counts; ROT
     is judged against `now` here (a cached detail ages on load), only for the
     rows whose live state survived the vetoes above, never a reopened one."""
@@ -484,7 +481,7 @@ def _facts(merged, handed, prs, on_main, reopened=frozenset(), wait=None,
                           open_pr=frozenset(prs),
                           reopened=frozenset(reopened or ()),
                           wait_unbacked=dict(wait or {}),
-                          open_work=dict(open_work or {}),
+                          open_work={**dict(waiting_work or ()), **dict(open_work or ())},
                           rot=cli_ticket_rot.rot_of(
                               rot_detail, open_work, time.time() if now is None else now,
                               live={n for n, s in (on_main or {}).items()
@@ -537,15 +534,17 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
             main_ref=(decl or {}).get("main_ref") or "origin/main"))
     # Read every refresh, never reused: a close+reopen by the self-close guard
     # inside any reuse window would read C again (delta re-review). It runs
-    # only when a live (C) candidate exists.
+    # only when a live (C) candidate exists, or a merged one (#1559: its open
+    # lines keep it out of M).
+    live = {n for n, st in states.items() if st in (ts.DEPLOYED, ts.RELEASED)}
+    waiting = ({int(n) for n in merged or ()} & numbers | {n for n, st in states.items() if st == ts.PENDING}) - live
     bodies = {}
-    reopened, open_work = read_live(
-        slug, gh_fn, [n for n, st in states.items()
-                      if st in (ts.DEPLOYED, ts.RELEASED, ts.PENDING)],
-        body_numbers=[n for n, st in states.items() if st in (ts.DEPLOYED, ts.RELEASED)],
-        bodies_out=bodies)
+    reopened, open_work = read_live(slug, gh_fn, live | waiting, bodies_out=bodies)
+    waiting_work = {n: why for n, why in (_work_map(prev.get("waiting_work")) if open_work is None
+                                          else open_work).items() if n in waiting}
+    bodies = {n: body for n, body in bodies.items() if n in live}   # only a live row can rot
     rot_detail = cli_ticket_rot.carry(prev.get("rot_clock"), cli_ticket_rot.read_detail(
-        slug, gh_fn, bodies)) if open_work else {}
+        slug, gh_fn, bodies)) if bodies else {}
     wait_entry, unbacked = _wait_facts(
         prev, {int(n) for n in (wait or ()) if str(n).isdecimal()}, now,
         root, own_stream, wait_fn, slug=slug, stamp_fn=stamp_fn)
@@ -558,6 +557,7 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
         "reopened": None if reopened is None else sorted(reopened),
         "open_work": None if open_work is None else {
             str(n): w for n, w in sorted(open_work.items())},
+        "waiting_work": {str(n): w for n, w in sorted(waiting_work.items())},
         "rot_detail": None if rot_detail is None else {
             str(n): d for n, d in sorted(rot_detail.items())},
         "rot_clock": cli_ticket_rot.clock(prev.get("rot_clock"), rot_detail, now),
@@ -565,7 +565,13 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
         "wait": wait_entry})
     return _facts(merged, handed, None if prs is None else {
         n: c for n, c in prs.items() if n in numbers}, states, reopened,
-        wait=unbacked, open_work=open_work, rot_detail=rot_detail, now=now)
+        wait=unbacked, open_work=open_work, rot_detail=rot_detail, now=now, waiting_work=waiting_work)
+
+
+def _work_map(raw):
+    """`{number: why}` from the cache, without what is no such pair."""
+    return {int(k): v for k, v in (raw.items() if isinstance(raw, dict) else ())
+            if str(k).isdecimal() and isinstance(v, str)}
 
 
 def load(root, *, merged=(), handed=None, home=None, now=None):
@@ -579,8 +585,8 @@ def load(root, *, merged=(), handed=None, home=None, now=None):
     if not (isinstance(stamp, (int, float)) and not isinstance(stamp, bool)
             and -60 <= now - stamp <= FACTS_MAX_AGE_S):
         bare = _facts(merged, handed, {}, {})
-        if _fresh(stamp, now, ROT_STALE_MAX_S):   # #1435: P/C unknown, rot still read
-            return dataclasses.replace(bare, rot=_cached_rot(data, now))
+        if _fresh(stamp, now, ROT_STALE_MAX_S):   # P/C unknown; rot (#1435) and open lines (#1559) still read
+            return dataclasses.replace(bare, rot=_cached_rot(data, now), open_work=_work_map(data.get("waiting_work")))
         return bare
     running = set(_ints(data.get("pipeline")))
     prs = ({n: n in running for n in _ints(data.get("open_pr")) + list(running)}
@@ -595,15 +601,14 @@ def load(root, *, merged=(), handed=None, home=None, now=None):
                 continue
     reopened = data.get("reopened")
     raw_work = data.get("open_work")   # missing (a pre-#1435 cache) = unknown
-    open_work = {int(k): v for k, v in raw_work.items() if str(k).isdecimal()
-                 and isinstance(v, str)} if isinstance(raw_work, dict) else None
+    open_work = _work_map(raw_work) if isinstance(raw_work, dict) else None
     raw_rot = data.get("rot_detail")
     rot_detail = {int(k): v for k, v in raw_rot.items() if str(k).isdecimal()
                   and isinstance(v, dict)} if isinstance(raw_rot, dict) else None
     return _facts(merged, handed, prs, on_main, frozenset(_ints(reopened))
                   if isinstance(reopened, list) else None,
                   wait=_wait_from_cache(data, now), open_work=open_work,
-                  rot_detail=rot_detail, now=now)
+                  rot_detail=rot_detail, now=now, waiting_work=_work_map(data.get("waiting_work")))
 
 
 def _cached_rot(data, now):
