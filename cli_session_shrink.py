@@ -67,13 +67,13 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from cli_session_live import session_pids
 from cli_session_live import pid_alive as _pid_alive  # noqa: F401  (re-export)
+from cli_stop_steps import steps, waiting
 
 MIB = 1024 * 1024
 NATIVE_MIN_BYTES = 5 * MIB           # Claude Code's own floor (d6a = 5242880)
@@ -325,7 +325,7 @@ def backup(path, st, now=None):
     try:
         # gzip members made on all cores: one core needed five minutes for 2.8 GB
         cores = os.cpu_count() or 1
-        with os.fdopen(fd, "wb") as raw:
+        with os.fdopen(fd, "wb") as raw, waiting():
             copied = 0
             with ThreadPoolExecutor(cores) as pool, open(path, "rb") as src:
                 while True:
@@ -431,11 +431,12 @@ def native_compact(path, cwd, claude_bin="claude", env=None, timeout=NATIVE_TIME
             with contextlib.suppress(BrokenPipeError):      # it is gone already; its exit code tells
                 p.stdin.write(ask.encode())
                 p.stdin.flush()
-            why = _await_rewrite(p, path, before, stale, out, time.monotonic() + timeout)
-            with contextlib.suppress(BrokenPipeError):
-                p.stdin.close()
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                p.wait(END_S)
+            with waiting():
+                why = _await_rewrite(p, path, before, stale, out, time.monotonic() + timeout)
+                with contextlib.suppress(BrokenPipeError):
+                    p.stdin.close()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    p.wait(END_S)
         finally:                                            # also on Ctrl-C: it has its own session
             if p.poll() is None:
                 os.killpg(p.pid, signal.SIGKILL)
@@ -454,7 +455,8 @@ def alone(home, folder):
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             _say("airuleset: iné okno tohto účtu práve zmenšuje svoj súbor, čakám naň.")
-            fcntl.flock(fh, fcntl.LOCK_EX)
+            with waiting():
+                fcntl.flock(fh, fcntl.LOCK_EX)
         fh.truncate(0)
         fh.write(folder)
         fh.flush()
@@ -472,7 +474,7 @@ def _say(text):
 
 def shrink(path, home=None, **kw):
     """Run the native compactor on one idle session. Returns a result dict."""
-    with alone(home, os.path.dirname(os.path.abspath(path))):
+    with steps(), alone(home, os.path.dirname(os.path.abspath(path))):
         return _shrink(path, home=home, **kw)
 
 
@@ -486,7 +488,8 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
     if st.st_size < min_bytes:
         res["reason"] = "under the %d-byte floor" % min_bytes
         return res
-    before_types, before_bounds = census(path)
+    with waiting():
+        before_types, before_bounds = census(path)
     first = first_entrypoint(path)
     res["backup"] = backup(path, st)
     why = live_reason(path, home=home, proc_dir=proc_dir, min_idle_min=0)
@@ -515,8 +518,9 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
             raise Refused("%s: %s; backup kept at %s" % (path, problem, _mark_failed(res["backup"])))
         _give_up(path, res["backup"], st, problem, ran, home, proc_dir)
     try:
-        problem = _problem(path, cwd, st, before_types, before_bounds, first, claude_bin, env,
-                           min(PROBE_TIMEOUT_S, max(60, deadline - time.monotonic())))
+        with waiting():
+            problem = _problem(path, cwd, st, before_types, before_bounds, first, claude_bin, env,
+                               min(PROBE_TIMEOUT_S, max(60, deadline - time.monotonic())))
         after = os.path.getsize(path)
     except _ChangedDuringProbe:
         raise Refused("%s: the session file changed while the load probe ran (resumed in the "
@@ -557,24 +561,6 @@ def _stamp(path):
     return st.st_size, st.st_mtime_ns
 
 
-_STOPS = (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)
-
-
-@contextlib.contextmanager
-def _on_stop(what):
-    """INT, HUP and TERM do ``what`` inside, and as before afterwards: an ignored signal
-    would be inherited by every program started later."""
-    before = {}
-    if threading.current_thread() is threading.main_thread():
-        before = {s: signal.signal(s, what) or signal.SIG_DFL for s in _STOPS}
-    try:
-        yield
-    finally:
-        for s, was in before.items():
-            signal.signal(s, was)
-
-
-@_on_stop(signal.SIG_IGN)       # a Ctrl-C now would leave the rewrite that was just rejected
 def _give_up(path, backup_path, st, problem, ran, home, proc_dir):
     """#1434: never leave a dead session behind. Restore the original, keep the
     backup as failed and refuse. The restore is left out when somebody works on
@@ -747,12 +733,6 @@ def _stopped(home, cwd, path):
     return sid_latch(os.path.join(home, ".claude", "projects"), cwd, session_id(path), {})
 
 
-def _interrupt(_signum, _frame):
-    for s in _STOPS:                            # a second one must not cut the restore
-        signal.signal(s, signal.SIG_IGN)
-    raise KeyboardInterrupt
-
-
 def _end_orphans(path):
     """A killed run's compactor or load check lives on in its own session, and would still
     put its rewrite in place. Its isolation arguments tell it from what a person runs, and
@@ -815,7 +795,7 @@ def start(cwd=None, home=None, claude_bin="claude", env=None):
     home, cwd = home or os.path.expanduser("~"), cwd or os.getcwd()
     folder, entered = os.path.join(home, ".claude", "projects", sanitize(cwd)), False
     try:
-        with _on_stop(_interrupt), alone(home, folder):
+        with steps(), alone(home, folder):
             entered = True
             return _start(folder, cwd, home, claude_bin, env)
     except KeyboardInterrupt:
@@ -850,7 +830,8 @@ def _start(folder, cwd, home, claude_bin, env):
     check(path, home=home, min_idle_min=0, drop_goal=True)
     _say("airuleset: súbor tohto rozhovoru má %d MB, zmenšujem ho. Trvá to asi %d min, rozhovor aj "
          "cieľ ostávajú. Ctrl-C = otvoriť hneď, bez zmenšenia." % (size // MIB, 1 + size // (700 * MIB)))
-    goal = goal_active(path)
+    with waiting():
+        goal = goal_active(path)
     if goal == "":                      # active, but its text cannot be read: it could not be given back
         return ""
     before, beside, args, why = _stamp(path), set(_siblings(path, ".shrink-")), "", ""
@@ -864,20 +845,19 @@ def _start(folder, cwd, home, claude_bin, env):
         why = str(exc).split(": ", 1)[-1].split("; ")[0][:200]      # what follows is about the backup
         if not why or "stopped by hand" in why or "KeyboardInterrupt" in why:
             why = "Ctrl-C"
-    with _on_stop(signal.SIG_IGN):
-        if _stamp(path) == before:          # it is its own clean copy
-            for n in set(_siblings(path, ".shrink-")) - beside:
-                os.unlink(os.path.join(folder, n))
-            _say("airuleset: súbor ostáva bez zmeny, rozhovor sa otvára (%s)" % why)
-        else:
-            args = _resume_args(path, home, cwd)
-            if why:
-                _say("airuleset: zmenšenie sa nedokončilo, rozhovor sa otvára (%s)" % why)
-        tried[session_id(path)] = os.path.getsize(path)
-        with contextlib.suppress(OSError):
-            with open(notes + ".tmp", "w") as fh:
-                json.dump(tried, fh)
-            os.replace(notes + ".tmp", notes)
+    if _stamp(path) == before:          # it is its own clean copy
+        for n in set(_siblings(path, ".shrink-")) - beside:
+            os.unlink(os.path.join(folder, n))
+        _say("airuleset: súbor ostáva bez zmeny, rozhovor sa otvára (%s)" % why)
+    else:
+        args = _resume_args(path, home, cwd)
+        if why:
+            _say("airuleset: zmenšenie sa nedokončilo, rozhovor sa otvára (%s)" % why)
+    tried[session_id(path)] = os.path.getsize(path)
+    with contextlib.suppress(OSError):
+        with open(notes + ".tmp", "w") as fh:
+            json.dump(tried, fh)
+        os.replace(notes + ".tmp", notes)
     return args
 
 
