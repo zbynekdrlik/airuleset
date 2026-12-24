@@ -44,13 +44,14 @@ def footer(rows, root, slug, merged, own_stream=None, *, handed=None,
         sys.stderr.write("tickets-status: ticket facts skipped (%s)\n" % e)
         cli_ticket_facts.forget(root)
         facts = ts.TicketFacts(merged=frozenset(int(n) for n in merged or ()),
+                               open_work={int(n): cli_ticket_facts.UNREAD for n in merged or ()},   # #1559
                                handed=dict(handed or {}))
     box = ts.Box(own_stream=own_stream,   # #1218: cover BEFORE the role filter
                  asked=asked_refs(root, question_cover(rows, own_stream)))
     if role_filter is not None:
         rows = role_filter(rows)
     buckets = ts.bucketize(rows, facts, box)
-    mark_rot(buckets, facts)
+    mark_rows(buckets, facts)
     return buckets, facts
 
 
@@ -128,13 +129,20 @@ def quals(rows, root, box, *, extra=None, role=None, slug=None, handed=None):
         note = "unknown (%s)" % type(e).__name__
     facts = dataclasses.replace(facts, m_note=note)
     buckets = ts.bucketize(rows, facts, box)
-    mark_rot(buckets, facts)
+    mark_rows(buckets, facts)
     return buckets, facts
 
 
-def mark_rot(buckets, facts):
+def mark_rows(buckets, facts):
     """Tag each ROT row of I with its rank + idle days (`_rot`, #1435
-    reopened): `slice-quals --list` prints them first, `record` counts them."""
+    reopened): `slice-quals --list` prints them first, `record` counts them.
+    `_merged` (#1559): part of it is merged and waits for the release, so a
+    session that picks from the list does not build that part again;
+    `_unread`: only because nobody has read its lines yet."""
+    for n, row in buckets.get("I", {}).items():
+        fact = facts.of(n)
+        if isinstance(row, dict) and (fact.merged or fact.on_main == ts.PENDING):
+            row["_merged"], row["_unread"] = True, fact.open_work == cli_ticket_facts.UNREAD
     for rank, n in enumerate(ts.rot_order(buckets, facts)):
         row = buckets["I"][n]
         if isinstance(row, dict):

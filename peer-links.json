@@ -526,6 +526,38 @@
         [
           "nstack",
           "songplayer"
+        ],
+        [
+          "nstack",
+          "wall-songs"
+        ],
+        [
+          "nstack",
+          "shading"
+        ],
+        [
+          "nstack",
+          "vswitcher"
+        ],
+        [
+          "camera-box",
+          "nstack"
+        ],
+        [
+          "nstack",
+          "presenter"
+        ],
+        [
+          "intercom",
+          "vstack"
+        ],
+        [
+          "shading",
+          "vstack"
+        ],
+        [
+          "vstack",
+          "wall-songs"
         ]
       ],
       "topics": {
@@ -659,7 +691,15 @@
         "dcontroller|smixer": "the names of smixer's sources and channels in the rig's vocabulary, and the rig bookings before a test on mbc (owner 24.12., airuleset#1548)",
         "dstack|smixer": "the Dante side of smixer: a Dante need or bug goes to dstack, smixer only moves the stack version (owner 24.12., airuleset#1548)",
         "fohmixer|smixer": "the Ableton set on mbc and the mixer page that fohmixer runs over it today: how it works, what smixer takes over, and when (owner 24.12., airuleset#1548)",
-        "nstack|songplayer": "the Windows PC resolume-snv: when nstack may build and test there (only under its reservation), and nstack.dll for SongPlayer (owner 24.12.2026, airuleset#1549)"
+        "nstack|songplayer": "the Windows PC resolume-snv: when nstack may build and test there (only under its reservation), and nstack.dll for SongPlayer (owner 24.12.2026, airuleset#1549)",
+        "nstack|wall-songs": "network video: a need or bug goes to nstack, wall-songs only moves the pinned version; nstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
+        "nstack|shading": "network video: a need or bug goes to nstack, shading only moves the pinned version; nstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
+        "nstack|vswitcher": "network video: a need or bug goes to nstack, vswitcher only moves the pinned version; nstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
+        "camera-box|nstack": "network video: a need or bug goes to nstack, camera-box only moves the pinned version; nstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
+        "nstack|presenter": "network video: a need or bug goes to nstack, presenter only moves the pinned version; nstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
+        "intercom|vstack": "the shared video libraries: a need or bug goes to vstack, intercom only moves the pinned tag; vstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
+        "shading|vstack": "the shared video libraries: a need or bug goes to vstack, shading only moves the pinned tag; vstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
+        "vstack|wall-songs": "the shared video libraries: a need or bug goes to vstack, wall-songs only moves the pinned tag; vstack tells what a release changes (owner 25.12.2026, airuleset#1557)"
       }
     },
     "subdev": {

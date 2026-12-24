@@ -54,7 +54,8 @@ class TestWallSongsAccount(unittest.TestCase):
         self.assertEqual(self.spec["repo"], "zbynekdrlik/wall-songs")
         self.assertIs(self.spec["github_app"], True)
         self.assertEqual(self.spec["repo_secrets"], [])   # else verify FAILs secret-sync
-        self.assertEqual(self.spec["secrets"], [])
+        # #1539: the certificate of its page, and its own check behind the login (owner 24.12.2026)
+        self.assertEqual(self.spec["secrets"], ["cloudflare-wsongssnv-acme", "wsongssnv_cf_service_token.json"])
         self.assertEqual(self.spec["project_dir"], "devel/wall-songs")
         self.assertEqual(self.spec["tmux_session"], "wall-songs")
         self.assertNotIn("docker", self.spec.get("groups", []))   # root-equivalent
@@ -152,7 +153,7 @@ class TestWallSongsAccount(unittest.TestCase):
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
         pairs = sorted(sorted(p) for p in dev1["links"] if ACCT in p)
         self.assertEqual(pairs, [["airuleset", ACCT], ["dasio", ACCT], ["dcontroller", ACCT], ["dfb", ACCT], ["dstack", ACCT],
-                                 ["fohmixer", ACCT],
+                                 ["fohmixer", ACCT], ["nstack", ACCT], ["vstack", ACCT],   # both libraries: owner 25.12.2026, #1557
                                  ["wall-bridge", ACCT]])
         self.assertEqual(dev1["topics"]["airuleset|wall-songs"], INFRA_TOPIC)
         self.assertIn("wall-songs", dev1["topics"]["wall-bridge|wall-songs"])

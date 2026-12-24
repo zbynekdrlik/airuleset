@@ -452,7 +452,8 @@ SERVICE_ACCOUNTS = {
     # the live band during songs). A new repo that pins nothing yet: the baseline toolchain only.
     "wall-songs": {
         "host": "dev1", "sudo": False, "repo": "zbynekdrlik/wall-songs",   # public
-        "github_app": True, "repo_secrets": [], "release_reads": ["zbynekdrlik/nstack"], "tools": [], "secrets": [],
+        "github_app": True, "repo_secrets": [], "release_reads": ["zbynekdrlik/nstack"], "tools": [],
+        "secrets": ["cloudflare-wsongssnv-acme", "wsongssnv_cf_service_token.json"],   # #1539: its certificate, its check behind the login (until 24.12.2027)
         "project_dir": "devel/wall-songs", "tmux_session": "wall-songs",
         "webterm_sessions": {h: {"preferred": "wall-songs", "start_dir_chain": ["devel/wall-songs"]} for h in ("zbynek", "marek")},
     },

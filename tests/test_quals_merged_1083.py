@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import airuleset
+from ticket_facts_testlib import all_ticked
 
 
 def _labels(*names):
@@ -112,6 +113,7 @@ class CoreQualsExcludesMergedFromCount(unittest.TestCase):
             _git(repo, "update-ref", "refs/remotes/origin/develop", "HEAD",
                  env=_GENV)
             _write_fake_gh(bindir, fixture, prmeta)
+            all_ticked(repo, home, 105)
             r = _run("--count", repo, home, bindir)
             self.assertEqual(r.returncode, 0, r.stderr)
             # #105 is merged-to-develop-not-main -> leaves I -> count is 1 (only #2).

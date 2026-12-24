@@ -166,7 +166,7 @@ class RouteAndOrder(unittest.TestCase):
             **facts.rot, 12: {"since": NOW - 9 * DAY, "open": 1, "ref_closed": 0,
                               "linked": 0, "days": 9}}})
         b = ts.bucketize(rows, facts, ts.Box(own_stream="david3"))
-        route.mark_rot(b, facts)
+        route.mark_rows(b, facts)
         return b, facts
 
     def test_record_counts_only_i_rot_rows_oldest_first(self):

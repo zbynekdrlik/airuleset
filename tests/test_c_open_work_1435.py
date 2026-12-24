@@ -139,13 +139,6 @@ class ReviewRound1(unittest.TestCase):
             loaded = f.load("/repo", home=home)
             self.assertNotEqual(ts.classify(_row(6, "bug"), loaded.of(6), ts.Box())[0], "C")
 
-    def test_body_is_read_only_for_live_candidates(self):
-        seen = []
-        f.read_live("o/r", lambda a: (seen.append(" ".join(a)), json.dumps(_answer(BODIES)))[1],
-                    [5, 6, 7], body_numbers={5})
-        self.assertIn("i5:issue(number:5){stateReason title body}", seen[0])
-        self.assertIn("i6:issue(number:6){stateReason}", seen[0])
-
     def test_checklist_and_epic_parsing(self):
         from cli_close_released import keep_reason
         self.assertIsNone(keep_reason("Epicentre map", "done"))

@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import airuleset  # noqa: E402
 import cli_release_state as rs  # noqa: E402
+from ticket_facts_testlib import all_ticked  # noqa: E402
 
 
 _GENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x",
@@ -271,6 +272,7 @@ class LaneFillDispatchableExcludesM(unittest.TestCase):
                 TemporaryDirectory() as bindir:
             _init_two_branch(repo, dev_commits=[
                 ("feat(#1350): [green] fix the merged thing",)])
+            all_ticked(repo, home, 1350)
             gh = Path(bindir) / "gh"
             gh.write_text(_FAKE_GH % {"fixture": json.dumps(fixture)})
             gh.chmod(0o755)

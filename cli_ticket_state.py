@@ -87,6 +87,14 @@ _M_PENDING = ("the fix is on main but a PROD instance does not run it yet: "
 # The plain `ops-wait` W verdict (#510). Only THIS verdict needs a
 # `Waiting-on:` line (#1298); a sent acceptance + ops-wait keeps its own W.
 _W_OPS_REASON = "ops-wait: parked on an external event or evidence (#510)"
+# #1559: one commit that names a ticket is not all of it. The way out is another one per
+# box: a stream makes no release, and the label gate refuses "gatekeeper" as the party.
+_M_WORK = "; merged, not released, but work remains: %s (%s, #1559)"
+_M_WAY_OUT = {
+    "core": "tick what is done; when only the release is left, make the release",
+    "slice": ("tick what is done; when only the release is left, hand it off, or set ops-wait "
+              "with the release by its name in `Waiting-on:`"),
+}
 _M_DOCS = ("the fix is live, and a docs/chore change naming it is merged but "
            "not released: waits for the release cut (#1228)")
 
@@ -131,7 +139,7 @@ class Facts:
     reopened: bool = False
     merged_docs: bool = False
     wait_unbacked: str = ""
-    open_work: str = ""   # #1435: an epic / an open `- [ ]` line keeps C open
+    open_work: str = ""   # an epic / an open `- [ ]` line: neither C (#1435) nor M (#1559)
     rot: str = ""         # #1435 reopened: why this live row ROTS ("" = it does not)
 
 
@@ -238,6 +246,12 @@ def _stream_has_live_box(owner):
     return (owner not in cli_fleet.WEBTERM_OBSERVER_USERS
             and any(h.get("user") == owner and not cli_fleet.is_paused(h)
                     for h in cli_fleet.REMOTE_HOSTS))
+
+
+def _others(labels, box):
+    """The row belongs to another stream than this box's own."""
+    owner = cli_quals._stream_owner_of(labels)
+    return bool(owner) and owner != (box.own_stream or "")
 
 
 def _question_route(labels, kind, box):
@@ -483,7 +497,10 @@ def classify(row, facts=None, box=None, number=None):
     3. P — an open linked PR's checks are still running;
     4. M — merged to the integration branch (#1083), on main but not on
        PROD yet (PENDING), or live with only a docs change pending (#1228);
-       `prio:bounce` keeps it in I (rework was asked for).
+       `prio:bounce` keeps it in I (rework was asked for), and so do an open
+       `- [ ]` line or an epic (`facts.open_work`, #1559): one commit that
+       names a ticket is not all of it. Another stream's ticket stays M: its
+       lines are work on that stream's box;
        The old U-label veto is gone: step 1 already took every question;
     5. on a reduced-authority box `facts.handed` moves a remaining I row to gk
        (#391; a handed row parked in W stays there, as the footer counts it;
@@ -519,11 +536,13 @@ def classify(row, facts=None, box=None, number=None):
     if facts.merged or facts.on_main == PENDING or docs_wait:
         if facts.reopened and facts.on_main == PENDING:   # #1399 review
             reason += "; on main, but reopened: more work is owed (#1399)"
-        elif _BOUNCE not in names:
+        elif _BOUNCE in names:
+            reason += "; merged, but prio:bounce keeps it here (#1083)"
+        elif not facts.open_work or _others(labels, box):
             return "M", (_M_MERGED if facts.merged else
                          _M_DOCS if docs_wait else _M_PENDING)
-        else:
-            reason += "; merged, but prio:bounce keeps it here (#1083)"
+        elif facts.open_work not in reason:   # else the C veto has said it
+            reason += _M_WORK % (facts.open_work, _M_WAY_OUT[box.kind])
     if facts.handed and bucket == "I" and box.kind == "slice":
         if facts.handed == "released":
             return "gk", "released: done for the stream, counted in gk (#1009)"

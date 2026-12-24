@@ -6,6 +6,9 @@ the push gate's `unittest discover` cannot import one test module from another.
 import json
 import os
 import subprocess
+import time
+
+import cli_ticket_facts
 
 
 def _labels(*names):
@@ -54,6 +57,13 @@ def _gh(pr_payload, numbers=(), reopened=()):
             return json.dumps(_reasons(numbers, reopened))
         return json.dumps(pr_payload)
     return run
+
+
+def all_ticked(repo, home, *numbers):
+    """The cache of a repo whose merged `numbers` were read and have no open line: without a reading they are work (#1559)."""
+    path = cli_ticket_facts.cache_path(repo, home=home)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"waiting": {"ts": time.time(), "read": list(numbers), "open": {}}}))
 
 
 def _git(repo, *args):

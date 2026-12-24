@@ -34,7 +34,7 @@ class TestDsyncAccount(unittest.TestCase):
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "intercom" in p)
         self.assertEqual(pairs, [["airuleset", "intercom"], ["camera-box", "intercom"],
                                  ["dcontroller", "intercom"], ["dstack", "intercom"],
-                                 ["intercom", "vswitcher"]])   # owner 22.12.2026, #1508
+                                 ["intercom", "vstack"], ["intercom", "vswitcher"]])   # owner 25.12.2026, #1557; 22.12., #1508
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "intercom")], 8902)
         self.assertEqual(bootstrap.validate_account("intercom", bootstrap.account_spec("intercom")), [])
 
@@ -53,7 +53,7 @@ class TestDsyncAccount(unittest.TestCase):
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "shading" in p)
         self.assertEqual(pairs, [["airuleset", "shading"], ["autofocus", "shading"], ["camera-box", "shading"],
                                  ["companion-updater", "shading"], ["dcontroller", "shading"],
-                                 ["shading", "vswitcher"]])   # #1485, #1495, #1508
+                                 ["nstack", "shading"], ["shading", "vstack"], ["shading", "vswitcher"]])   # #1485, #1495, #1557, #1508
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "shading")], 8904)
         self.assertEqual(bootstrap.validate_account("shading", bootstrap.account_spec("shading")), [])
 
@@ -61,9 +61,9 @@ class TestDsyncAccount(unittest.TestCase):
         hosts = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))["hosts"]
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "vstack" in p)
         self.assertEqual(pairs, [["airuleset", "vstack"], ["autofocus", "vstack"], ["camera-box", "vstack"],
-                                 ["dcontroller", "vstack"], ["dstack", "vstack"],
-                                 ["nstack", "vstack"], ["obs", "vstack"], ["songplayer", "vstack"],   # nstack #1542, owner 15.12.2026, autofocus 18.12. (#1495)
-                                 ["vstack", "vswitcher"], ["vstack", "wall-bridge"]])   # owner 22.12.2026, #1508, #1514
+                                 ["dcontroller", "vstack"], ["dstack", "vstack"], ["intercom", "vstack"],   # and two more: #1557
+                                 ["nstack", "vstack"], ["obs", "vstack"], ["shading", "vstack"], ["songplayer", "vstack"],   # nstack #1542, owner 15.12.2026, autofocus 18.12. (#1495)
+                                 ["vstack", "vswitcher"], ["vstack", "wall-bridge"], ["vstack", "wall-songs"]])   # owner 22.12.2026, #1508, #1514
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "vstack")], 8905)
         self.assertEqual(bootstrap.validate_account("vstack", bootstrap.account_spec("vstack")), [])
 
