@@ -146,12 +146,13 @@ class AWindowInAForeignSliceMoves(unittest.TestCase):
         """A test's own tmux server at home: when the test reaches its limit, systemd stops that scope, and the
         account's window with Claude would end with it."""
         test = "/user.slice/user-1038.slice/user@1038.service/app.slice/run-r7.scope"
-        for window in (self.WINDOW, {101: self.WINDOW[101]}):       # also when only Claude is still away
+        late = {101: self.WINDOW[101], 102: self.WINDOW[102], 103: self.WINDOW[102], 108: self.WINDOW[100]}
+        for window, first in ((self.WINDOW, 100), (late, 108), ({101: self.WINDOW[101]}, 101)):   # the last: only Claude is away
             with self.subTest(window=sorted(window)):
                 out, calls, at = self._run({99: (SMIXER, "tmux: server", test), **window},
                                            systemd=self.CALL + 'echo "0::$new" > {d}/proc/"${{@: -2:1}}"/cgroup')
                 self.assertEqual((len(calls), at.pop(99)), (1, test))
-                self.assertEqual(set(at.values()), {"/user.slice/user-1038.slice/airuleset-window-1038-%d.scope" % min(window)})
+                self.assertEqual(set(at.values()), {"/user.slice/user-1038.slice/airuleset-window-1038-%d.scope" % first})
                 self.assertIn("fail=0", out)
 
     def test_a_process_that_only_its_parent_can_clear_away_is_no_failure(self):
