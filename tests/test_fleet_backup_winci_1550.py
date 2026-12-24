@@ -175,7 +175,7 @@ class FleetBackupWinCi(unittest.TestCase):
         files = next(i for i, r in enumerate(rows) if r[0] == "scp")
         went = next(i for i, r in enumerate(rows) if r[0] == "ssh" and "Listening for Jobs" in r[-1])
         self.assertEqual([shut, born, quiet, files, opened, went], sorted([shut, born, quiet, files, opened, went]))
-        for must in ("Set-Service", "Disabled", "Runner.Listener", "throw", "credentials", "WriteAllBytes", "Remove-Item"):
+        for must in ("Set-Service", "Disabled", "Runner.Listener", "throw", "credentials", "Flush($true)", "Remove-Item"):
             self.assertIn(must, rows[quiet][-1])
         self.assertRegex(rows[shut][-1], r"hook forward priority -\d+; policy accept; ether saddr 52:54:00:fb:00:01 drop")
         self.assertIn("administrators_authorized_keys", rows[went][-1])
@@ -265,10 +265,10 @@ class FleetBackupWinCi(unittest.TestCase):
         self.assertIn("fleet-backup-win", self.box.get()["domains"])
 
     def test_a_second_start_changes_nothing(self):
-        self.box.set(domains={"devbridge-win": "shut off", "fleet-backup-win": "running"})
+        self.assertEqual(self.box.run("start").returncode, 0)
         r = self.box.run("start")
         self.assertEqual((r.returncode, "already" in r.stdout), (0, True), r.stderr)
-        self.assertEqual(self.box.calls("qemu-img"), [])
+        self.assertEqual(len(self.box.calls("qemu-img")), 1)
 
     def test_a_failed_start_leaves_nothing_behind(self):
         for broken in ({"create_fails": True}, {"ssh_fails": True}, {"xml": "/dev/null"}):

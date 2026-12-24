@@ -8,6 +8,7 @@ through one sudoers line and passes one of three words, nothing it says reaches 
   stop      the copy is ended and deleted (happens by itself 2 hours after start)
   status    off, or running and since when
   register  root by hand, a GitHub registration token on stdin: makes the runner's files
+            (again when GitHub has dropped a runner that was not online for 14 days)
 
 The copy is a qcow2 overlay on the disk of devbridge-win, so it costs only what a run
 writes. qemu lets nobody write to a disk that another machine reads, so the two never run
@@ -15,6 +16,7 @@ at the same time. devbridge's own runner would start in the copy as well; nothin
 copy therefore leaves this computer until that runner is replaced and root's key deleted.
 The copy stands on the same network as the machine below: on another one Windows takes
 the network for a public place and its firewall keeps ssh out (24.12.2026).
+What stands on devbridge's disk can be read by the jobs that run in the copy.
 """
 import fcntl
 import os
@@ -33,12 +35,15 @@ OWN = "/root/fleet-backup-winci"      # the runner's three files, root only
 KEY = "/root/.ssh/devbridge-win"      # opens the machine below, and so a fresh copy
 RUN = "/run"
 MEMINFO = "/proc/meminfo"
+TMPFILES = "/etc/tmpfiles.d/fleet-backup-winci.conf"   # a reboot of this computer deletes the overlay
+DISK_FLOOR = 60 * 10 ** 9             # bytes free before a start; a run writes a few GB
 ROOT_UID = 0
 PAUSE = 5                             # seconds between two looks
 PATIENCE = 60                         # looks before a start is given up
 
 BASE, COPY = "devbridge-win", "fleet-backup-win"
 MAC, WALL = "52:54:00:fb:00:01", "fleet_backup_winci"
+UUID = "fb001550-0000-4000-8000-000000000001"   # always the same, so Windows sees the same computer
 TIMER = "fleet-backup-winci-stop"
 LIMIT = "2h"
 MEMORY_KB = 8 * 1024 * 1024
@@ -52,16 +57,29 @@ WALL_RULES = """table inet %s {
 
 # In the copy: C:\actions-runner is devbridge's runner, its service starts with Windows.
 QUIET = r"""$ErrorActionPreference = 'Stop'
-Get-Service 'actions.runner.*' | ForEach-Object { Stop-Service $_ -Force; Set-Service $_.Name -StartupType Disabled }
+$service = @(Get-Service 'actions.runner.*')
+if (-not $service) { throw 'no runner service here: is it started another way now?' }
+$service | ForEach-Object { Stop-Service $_ -Force; Set-Service $_.Name -StartupType Disabled }
+Get-Process Runner.Listener, Runner.Worker -ErrorAction SilentlyContinue | Stop-Process -Force
 Set-Location C:\actions-runner
-Get-ChildItem -Force -File | Where-Object { $_.Name -match '^\.(runner|credentials)' } | Remove-Item -Force   # also *_migrated
+foreach ($f in Get-ChildItem -Force -File | Where-Object { $_.Name -match '^\.(runner|credentials)' }) {   # also *_migrated
+  [IO.File]::SetAttributes($f.FullName, 'Normal')
+  $s = [IO.File]::Open($f.FullName, 'Open', 'Write'); $s.Write((New-Object byte[] $f.Length), 0, $f.Length); $s.Flush($true); $s.Close()
+  Remove-Item -Force $f.FullName
+}
 'READY'"""
 GO = r"""$ErrorActionPreference = 'Stop'
 Set-Location C:\actions-runner
 foreach ($f in '.runner', '.credentials', '.credentials_rsaparams') { if (-not (Test-Path $f)) { throw "missing $f" } }
-Get-Service 'actions.runner.*' | ForEach-Object { Set-Service $_.Name -StartupType Automatic; Start-Service $_ }
 Remove-Item -Force C:\ProgramData\ssh\administrators_authorized_keys
-'READY'"""
+$begin = Get-Date
+Get-Service 'actions.runner.*' | ForEach-Object { Set-Service $_.Name -StartupType Automatic; Start-Service $_ }
+foreach ($i in 1..36) {
+  Start-Sleep 5
+  $log = Get-ChildItem _diag\Runner_*.log | Where-Object { $_.LastWriteTime -gt $begin } | Sort-Object LastWriteTime | Select-Object -Last 1
+  if ($log -and (Get-Content -Raw $log.FullName) -match 'Listening for Jobs') { 'READY'; exit 0 }
+}
+throw 'the runner is not online after 3 minutes; GitHub may have dropped it, then root runs register again'"""
 REGISTER = r"""$ErrorActionPreference = 'Stop'
 $token = [Console]::In.ReadLine()
 Set-Location C:\actions-runner
@@ -91,8 +109,10 @@ def run(*cmd, text=None, check=True, timeout=120):
 
 
 def state(machine):
-    r = run("virsh", "domstate", machine, check=False)
-    return r.stdout.strip() if r.returncode == 0 else "gone"
+    """`gone` only when virsh said so: qemu lives on while libvirtd is away."""
+    if machine not in run("virsh", "list", "--all", "--name").stdout.split():
+        return "gone"
+    return run("virsh", "domstate", machine).stdout.strip()
 
 
 def address():
@@ -130,7 +150,7 @@ def wait_for(what, look):
 def copy_xml():
     root = ET.fromstring(run("virsh", "dumpxml", "--inactive", BASE).stdout)
     root.find("name").text = COPY
-    root.remove(root.find("uuid"))
+    root.find("uuid").text = UUID
     for tag in ("memory", "currentMemory"):
         node = root.find(tag)
         node.text, node.attrib = str(MEMORY_KB), {"unit": "KiB"}
@@ -142,14 +162,24 @@ def copy_xml():
             disk.find("source").attrib = {"file": "%s/%s.qcow2" % (IMAGES, COPY)}
         else:
             devices.remove(disk)
-    for old in devices.findall("interface"):
-        devices.remove(old)
+    for tag in ("interface", "graphics", "filesystem", "hostdev", "redirdev", "shmem"):
+        for old in devices.findall(tag):
+            devices.remove(old)
     devices.append(ET.fromstring(NIC))
     return ET.tostring(root, encoding="unicode")
 
 
+def own_files():
+    return ["%s/%s.qcow2" % (IMAGES, COPY), "%s/%s_VARS.fd" % (NVRAM, COPY)]
+
+
+def complete():
+    """Exists from the end of a whole `start` to its `stop`: a copy without it was cut off."""
+    return pathlib.Path(RUN) / (COPY + ".ready")
+
+
 def drop_files():
-    for path in ("%s/%s.qcow2" % (IMAGES, COPY), "%s/%s_VARS.fd" % (NVRAM, COPY)):
+    for path in own_files() + [complete()]:
         pathlib.Path(path).unlink(missing_ok=True)
 
 
@@ -178,42 +208,55 @@ def may_start():
     free = int(re.search(r"MemAvailable:\s+(\d+) kB", pathlib.Path(MEMINFO).read_text()).group(1))
     if free < MEMORY_KB + SPARE_KB:
         raise Refused("not enough free memory on this computer: %d MB, needed %d MB" % (free // 1024, (MEMORY_KB + SPARE_KB) // 1024))
+    room = shutil.disk_usage(IMAGES).free
+    if room < DISK_FLOOR:
+        raise Refused("not enough free disk on this computer: %d GB, needed %d GB" % (room // 10 ** 9, DISK_FLOOR // 10 ** 9))
+
+
+def quieted():
+    ip = address()
+    return ip if ip and ready(ip, QUIET) else None
 
 
 def boot():
     """The copy runs, shut in, with devbridge's runner taken out; its address."""
     drop_files()
-    run("systemd-run", "--quiet", "--collect", "--unit=" + TIMER, "--on-active=" + LIMIT, "/usr/local/sbin/fleet-backup-winci", "stop")
+    run("systemctl", "stop", TIMER + ".timer", check=False)
+    run("systemd-run", "--quiet", "--collect", "--unit=" + TIMER, "--on-active=" + LIMIT, "-p", "Restart=on-failure", "-p", "RestartSec=60",
+        "/usr/local/sbin/fleet-backup-winci", "stop")
     run("qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", "%s/%s.qcow2" % (IMAGES, BASE), "%s/%s.qcow2" % (IMAGES, COPY))
     shutil.copyfile("%s/%s_VARS.fd" % (NVRAM, BASE), "%s/%s_VARS.fd" % (NVRAM, COPY))
     work = pathlib.Path(RUN) / (COPY + ".xml")
     work.write_text(copy_xml())
     close_way_out()
     run("virsh", "create", str(work))
-    ip = wait_for("the copy's address", address)
-    wait_for("the copy's Windows", lambda: ready(ip, QUIET))
-    return ip
+    return wait_for("the copy's Windows", quieted)
 
 
 def start():
     if state(COPY) != "gone":
-        print("already " + status())
-        return
+        if complete().exists():
+            print("already " + status())
+            return
+        stop()
     missing = [f for f in FILES if not (pathlib.Path(OWN) / f).is_file()]
     if missing:
         raise Refused("no runner is registered yet (%s missing): root runs `register` once" % ", ".join(missing))
     may_start()
     ip = boot()
     run("scp", "-q", *ssh_options(), *["%s/%s" % (OWN, f) for f in FILES], "ci@%s:C:/actions-runner/" % ip)
-    must(ip, "the runner did not start in the copy", GO)
     open_way_out()
-    print("started; the runner is online in a minute or two. " + status())
+    must(ip, "the runner did not start in the copy", GO)
+    complete().touch()
+    print("the runner is online; " + status())
 
 
 def register():
     token = sys.stdin.readline().strip()
     if not re.fullmatch(r"[A-Z0-9]{20,60}", token):
         raise Refused("no registration token on stdin")
+    if state(COPY) != "gone":
+        raise Refused("a copy runs already, and a job may run in it: `stop` it first")
     may_start()
     ip = boot()
     open_way_out()
@@ -222,6 +265,7 @@ def register():
     for name in FILES:
         run("scp", "-q", *ssh_options(), "ci@%s:C:/actions-runner/%s" % (ip, name), "%s/%s" % (OWN, name))
         os.chmod("%s/%s" % (OWN, name), 0o600)
+    pathlib.Path(TMPFILES).write_text("".join("r! %s\n" % f for f in own_files()))
     stop()
     print("registered; `start` works now")
 
