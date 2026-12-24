@@ -29,7 +29,7 @@ BASE_XML = """<domain type='kvm'>
   <currentMemory unit='KiB'>12582912</currentMemory>
   <os firmware='efi'><nvram template='/usr/share/OVMF/x.fd'>%s/nvram/devbridge-win_VARS.fd</nvram></os>
   <devices>
-    <disk type='file' device='disk'><source file='%s/images/devbridge-win.qcow2'/><target dev='vda' bus='virtio'/></disk>
+    <disk type='file' device='disk'><driver name='qemu' type='qcow2' discard='unmap' io='native'/><source file='%s/images/devbridge-win.qcow2'/><target dev='vda' bus='virtio'/></disk>
     <disk type='file' device='cdrom'><source file='/iso/virtio-win.iso'/><target dev='sdb' bus='sata'/></disk>
     <interface type='network'><mac address='52:54:00:0e:3b:c5'/><source network='default'/><model type='virtio'/></interface>
     <graphics type='vnc' port='-1'/><redirdev bus='usb'/><shmem name='x'/><filesystem type='mount'/><hostdev mode='subsystem'/>
@@ -183,6 +183,7 @@ class FleetBackupWinCi(unittest.TestCase):
             self.assertNotIn(gone, made)
         self.assertIn("fleet-backup-win_VARS.fd", made)
         self.assertIn("8388608", made)
+        self.assertRegex(made, r'<driver name="qemu" type="qcow2" discard="unmap" cache="unsafe" */>')
         for part in ("cdrom", "graphics", "filesystem", "hostdev", "redirdev", "shmem"):
             self.assertNotIn(part, made)
 
