@@ -298,7 +298,7 @@ SERVICE_ACCOUNTS = {
         "sudo": False,
         "secrets": ["cloudflare-shading-acme"],   # #1439: DNS-01 for its own :443
         "repo":"zbynekdrlik/shading",   # public: camera-box pins it keyless
-        "github_app": True, "repo_secrets": [],
+        "github_app": True, "repo_secrets": [], "release_reads": ["zbynekdrlik/nstack"],   # #1554: its previews
         "tools": ["rust-toolchain:1.98.1", "playwright:pinned/webkit"],   # #1369 (Safari review)
         "project_dir": "devel/shading",
         "tmux_session": "shading",
