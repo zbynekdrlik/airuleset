@@ -557,11 +557,28 @@ def _stamp(path):
     return st.st_size, st.st_mtime_ns
 
 
+_STOPS = (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)
+
+
+@contextlib.contextmanager
+def _on_stop(what):
+    """INT, HUP and TERM do ``what`` inside, and as before afterwards: an ignored signal
+    would be inherited by every program started later."""
+    before = {}
+    if threading.current_thread() is threading.main_thread():
+        before = {s: signal.signal(s, what) or signal.SIG_DFL for s in _STOPS}
+    try:
+        yield
+    finally:
+        for s, was in before.items():
+            signal.signal(s, was)
+
+
+@_on_stop(signal.SIG_IGN)       # a Ctrl-C now would leave the rewrite that was just rejected
 def _give_up(path, backup_path, st, problem, ran, home, proc_dir):
     """#1434: never leave a dead session behind. Restore the original, keep the
     backup as failed and refuse. The restore is left out when somebody works on
     the session or wrote to it after the compactor (``ran`` = the file then)."""
-    _deaf()                                     # a Ctrl-C now would leave the rewrite that was just rejected
     now, end = _stamp(path), time.monotonic() + SETTLE_S
     why = claude_reason(path, home=home, proc_dir=proc_dir) if now else ""
     while why and time.monotonic() < end:       # the killed compactor's own processes need a moment to go
@@ -730,21 +747,9 @@ def _stopped(home, cwd, path):
     return sid_latch(os.path.join(home, ".claude", "projects"), cwd, session_id(path), {})
 
 
-_STOPS = (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)
-
-
-def _on_stop(what):
-    if threading.current_thread() is threading.main_thread():
-        for s in _STOPS:
-            signal.signal(s, what)
-
-
-def _deaf():
-    _on_stop(signal.SIG_IGN)
-
-
 def _interrupt(_signum, _frame):
-    _deaf()                                     # a second one must not cut the restore
+    for s in _STOPS:                            # a second one must not cut the restore
+        signal.signal(s, signal.SIG_IGN)
     raise KeyboardInterrupt
 
 
@@ -809,9 +814,8 @@ def start(cwd=None, home=None, claude_bin="claude", env=None):
     Ctrl-C) or the arguments the launcher resumes with (``_resume_args``)."""
     home, cwd = home or os.path.expanduser("~"), cwd or os.getcwd()
     folder, entered = os.path.join(home, ".claude", "projects", sanitize(cwd)), False
-    _on_stop(_interrupt)
     try:
-        with alone(home, folder):
+        with _on_stop(_interrupt), alone(home, folder):
             entered = True
             return _start(folder, cwd, home, claude_bin, env)
     except KeyboardInterrupt:
@@ -860,19 +864,20 @@ def _start(folder, cwd, home, claude_bin, env):
         why = str(exc).split(": ", 1)[-1].split("; ")[0][:200]      # what follows is about the backup
         if not why or "stopped by hand" in why or "KeyboardInterrupt" in why:
             why = "Ctrl-C"
-    if _stamp(path) == before:          # it is its own clean copy
-        for n in set(_siblings(path, ".shrink-")) - beside:
-            os.unlink(os.path.join(folder, n))
-        _say("airuleset: súbor ostáva bez zmeny, rozhovor sa otvára (%s)" % why)
-    else:
-        args = _resume_args(path, home, cwd)
-        if why:
-            _say("airuleset: zmenšenie sa nedokončilo, rozhovor sa otvára (%s)" % why)
-    tried[session_id(path)] = os.path.getsize(path)
-    with contextlib.suppress(OSError):
-        with open(notes + ".tmp", "w") as fh:
-            json.dump(tried, fh)
-        os.replace(notes + ".tmp", notes)
+    with _on_stop(signal.SIG_IGN):
+        if _stamp(path) == before:          # it is its own clean copy
+            for n in set(_siblings(path, ".shrink-")) - beside:
+                os.unlink(os.path.join(folder, n))
+            _say("airuleset: súbor ostáva bez zmeny, rozhovor sa otvára (%s)" % why)
+        else:
+            args = _resume_args(path, home, cwd)
+            if why:
+                _say("airuleset: zmenšenie sa nedokončilo, rozhovor sa otvára (%s)" % why)
+        tried[session_id(path)] = os.path.getsize(path)
+        with contextlib.suppress(OSError):
+            with open(notes + ".tmp", "w") as fh:
+                json.dump(tried, fh)
+            os.replace(notes + ".tmp", notes)
     return args
 
 
