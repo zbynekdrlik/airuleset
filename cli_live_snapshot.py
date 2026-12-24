@@ -98,7 +98,7 @@ def in_live_use(snapshot, target):
     return resolved in exact or resolved in ancestors
 
 
-def batch_checker(proc_dir=None):
+def batch_checker(proc_dir=None, maps=False):
     """A `target -> bool` live-use check for one batch. /proc is read on the
     FIRST call only, so a batch whose candidates all fail the cheaper floors
     never reads it."""
@@ -106,6 +106,6 @@ def batch_checker(proc_dir=None):
 
     def check(target):
         if not snap:
-            snap.append(live_links(proc_dir))
+            snap.append(live_links(proc_dir, maps=maps))
         return in_live_use(snap[0], target)
     return check

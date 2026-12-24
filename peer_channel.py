@@ -326,24 +326,22 @@ class Peer:
 
     # -- config (re-read on every use, so a push applies without a restart) --
     def _projects(self):
-        try:
-            return host_projects(load_json(os.path.join(self.config_dir, REGISTRY_FILE)), self.host,
-                                 load_json(os.path.join(self.config_dir, LINKS_FILE)))
-        except (OSError, ValueError) as e:
-            self._config_error(REGISTRY_FILE, e)
-            return {}
+        registry, links = self._read(REGISTRY_FILE), self._read(LINKS_FILE)
+        return host_projects(registry, self.host, links) if registry and links else {}
 
-    def _config_error(self, name, e):
-        if self.unreadable.get(name) != str(e):     # read again and again: the same trouble once
-            self.unreadable[name] = str(e)
-            self.log("config-error", file=name, error=str(e))
+    def _read(self, name):
+        try:
+            value = load_json(os.path.join(self.config_dir, name))
+        except (OSError, ValueError) as e:
+            if self.unreadable.get(name) != str(e):     # read again and again: the same trouble once
+                self.unreadable[name] = str(e)
+                self.log("config-error", file=name, error=str(e))
+            return {}
+        self.unreadable.pop(name, None)
+        return value
 
     def _links(self):
-        try:
-            return load_json(os.path.join(self.config_dir, LINKS_FILE))
-        except (OSError, ValueError) as e:
-            self._config_error(LINKS_FILE, e)
-            return {}
+        return self._read(LINKS_FILE)
 
     def _topics(self):
         return host_link_topics(self._links(), self.host)

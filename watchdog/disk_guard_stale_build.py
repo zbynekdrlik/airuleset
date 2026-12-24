@@ -13,8 +13,9 @@ a second rung takes only the ``incremental/`` dirs of an idle target: they are
 regenerable and cost one slower rebuild, while ``deps/`` stays. One pass takes the
 largest deletable target, because the ladder rechecks the disk only between rungs.
 A review builds into its session's scratchpad under any name and leaves the output
-there while the session runs on (#1506), so there half an idle day is enough: on 24.12.
-2026 dev1 (87 %) held 20 GB of it that was 13 to 28 hours old, under a limit of two days.
+there while the session runs on (#1506), so there a day and a night are enough. Such a folder can
+also be the build a session works with, so in a scratchpad a read counts as use, a copy is as
+young as its folder, and anything a program put beside its own binary keeps the whole folder.
 Stdlib only at module level; shared helpers are deferred imports.
 """
 import contextlib
@@ -30,7 +31,7 @@ INCREMENTAL_CLS = "build-incremental"
 HOME_TMP_CLS = "home-tmp"                   # #1436/#1451, watchdog/disk_guard_home_tmp.py
 GUARDED_CLASSES = frozenset({CLS, INCREMENTAL_CLS, "tmp-test", HOME_TMP_CLS})
 MIN_AGE_DAYS = 14
-SCRATCH_MIN_AGE_DAYS = 0.5         # #1506: Cargo output in a Claude session's scratchpad
+SCRATCH_MIN_AGE_DAYS = 1.2         # #1506: Cargo output in a Claude session's scratchpad; relatime notes a read once a day
 SCRATCH_MAX_DEPTH = 8              # <root>/s/<session>/scratchpad/<review>/a/b/target
 INCREMENTAL_MIN_IDLE_S = 3600      # a session between two builds keeps its cache
 MAX_LANE_NESTING = 2               # #1470: <repo>/.claude/worktrees/<lane>, one lane in a lane
@@ -182,7 +183,24 @@ def _scratch_roots(roots):
 
 
 _CARGO_FILES = {".rustc_info.json", "CACHEDIR.TAG", ".future-incompat-report.json", ".cargo-lock"}
-_CARGO_DIRS = {"doc", "package", "tmp", "cargo-timings", "nextest", "criterion", "wasm-bindgen", "wasm-opt"}     # the last two: Trunk
+_CARGO_DIRS = {"doc", "package", "tmp", "cargo-timings", "nextest", "wasm-bindgen", "wasm-opt"}     # the last two: Trunk
+
+
+_PROFILE_DIRS = {"deps", "build", ".fingerprint", "incremental", "examples"}
+_OUTPUT = (".d", ".rlib", ".rmeta", ".so", ".a", ".dll", ".dylib", ".exe", ".pdb", ".lib", ".exp", ".wasm", ".dwp")
+
+
+def _only_output(profile):
+    """Nothing but Cargo's own dirs and compiled files: a program that writes beside its
+    binary leaves recordings or a database there, and those do not come back."""
+    for e in os.scandir(profile):
+        if e.is_dir(follow_symlinks=False):
+            if e.name not in _PROFILE_DIRS:
+                return False
+        elif not (e.name.endswith(_OUTPUT) or e.name.startswith(".cargo") and e.name.endswith("lock")
+                  or "." not in e.name and e.stat(follow_symlinks=False).st_mode & 0o111):
+            return False
+    return True
 
 
 def _only_cargo(target):
@@ -193,10 +211,14 @@ def _only_cargo(target):
             if not e.is_dir(follow_symlinks=False):
                 if e.name not in _CARGO_FILES:
                     return False
-            elif not (e.name in _CARGO_DIRS or e.name.startswith("flycheck") or _is_profile_dir(e.path)):
+            elif _is_profile_dir(e.path):
+                if not _only_output(e.path):
+                    return False
+            elif not (e.name in _CARGO_DIRS or e.name.startswith("flycheck")):
                 subs = _subdirs(e.path)                 # a target triple: profiles, and Cargo's own beside them
                 profiles = [d for d in subs if _is_profile_dir(d)]
-                if not profiles or not all(d in profiles or os.path.basename(d) in _CARGO_DIRS for d in subs):
+                if (not profiles or not all(d in profiles or os.path.basename(d) in _CARGO_DIRS for d in subs)
+                        or not all(_only_output(d) for d in profiles)):
                     return False
     except OSError:
         return False
@@ -232,14 +254,24 @@ def _scratch_targets(roots):
     return found
 
 
-def _limit(path, now, roots):
-    scratch = any(path.startswith(os.path.join(r, "")) for r in roots)
-    return now - (SCRATCH_MIN_AGE_DAYS if scratch else MIN_AGE_DAYS) * 86400
+def _aged_size(path, now, roots):
+    """``_old_size`` under the limit of the place. In a scratchpad a read is a use too, and the
+    folder's own change time tells a copy of an old build from the old build."""
+    if not any(path.startswith(os.path.join(r, "")) for r in roots):
+        return _old_size(path, now - MIN_AGE_DAYS * 86400)
+    limit = now - SCRATCH_MIN_AGE_DAYS * 86400
+    try:
+        if os.lstat(path).st_ctime > limit:
+            return None
+    except OSError:
+        return None
+    return _old_size(path, limit, reads=True)
 
 
-def _old_size(path, limit):
+def _old_size(path, limit, reads=False):
     """Total bytes of ``path``, or None at the first file newer than ``limit``
-    or the first entry that cannot be read: an unseen file may be a fresh one."""
+    (``reads``: or read since) or the first entry that cannot be read: an unseen file
+    may be a fresh one."""
     unreadable = []
     total = 0
     for dirpath, _dirnames, filenames in os.walk(path, onerror=unreadable.append):
@@ -248,7 +280,7 @@ def _old_size(path, limit):
                 st = os.lstat(os.path.join(dirpath, name))
             except OSError:
                 return None
-            if st.st_mtime > limit:
+            if st.st_mtime > limit or reads and st.st_atime > limit:
                 return None
             total += st.st_size
     return None if unreadable else total
@@ -256,21 +288,22 @@ def _old_size(path, limit):
 
 def still_stale(path, now, roots=None):
     """The act-time re-check: a build may have run since the plan."""
+    from cli_live_snapshot import in_live_use, live_links
     from cli_target_purge import _target_in_live_use
-    limit = _limit(path, now, _scratch_roots(roots))
-    return _old_size(path, limit) is not None and not _target_in_live_use(path)
+    return (_aged_size(path, now, _scratch_roots(roots)) is not None and not _target_in_live_use(path)
+            and not in_live_use(live_links(maps=True), path))       # a library a process has loaded
 
 
 def discover_stale_build(home=None, now=None, live_fn=None, roots=None):
     """Rows ``{cls, path, bytes, reason}``; ``reason`` None means a delete candidate."""
     if live_fn is None:
         from cli_live_snapshot import batch_checker
-        live_fn = batch_checker()          # #1216: one /proc pass for the batch
+        live_fn = batch_checker(maps=True)     # #1216: one /proc pass for the batch
     home = home or os.path.expanduser("~")
     roots = _scratch_roots(roots)
     rows = []
     for path in _cargo_targets(home) + _scratch_targets(roots):
-        size = _old_size(path, _limit(path, now, roots))
+        size = _aged_size(path, now, roots)
         if size is None:
             continue
         rows.append({"cls": CLS, "path": path, "bytes": size,

@@ -284,6 +284,8 @@ def start():
     open_way_out()
     must(ip, "the runner did not start in the copy", GO)
     now = status()
+    if now == "off":
+        raise Failed("the copy has ended, probably because devbridge started its machine")
     complete().touch()     # the last step: from here on a failure of this call would not take the copy back
     print("the runner is online; " + now)
 
