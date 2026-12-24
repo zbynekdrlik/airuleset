@@ -819,9 +819,9 @@ def start(cwd=None, home=None, claude_bin="claude", env=None):
             _say("airuleset: tento rozhovor práve zmenšuje iné okno. Otvorte ho znova, keď skončí.")
             sys.exit(BUSY_RC)
         return ""
-    except Refused as exc:              # open in another window, or a failed try to look at
-        if ".failed.gz" in str(exc):
-            _say("airuleset: tento rozhovor sa nezmenší, kým niekto nepozrie staršiu zálohu (%s)" % str(exc)[-300:])
+    except Refused as exc:
+        if ": in live use" not in str(exc):         # open in another window is nothing to report
+            _say("airuleset: súbor tohto rozhovoru sa nedá zmenšiť (%s)" % str(exc).split(": ", 1)[-1][:300])
         return ""
     except OSError:
         return ""
