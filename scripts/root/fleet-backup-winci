@@ -82,7 +82,7 @@ class Failed(Exception):
 def run(*cmd, text=None, check=True, timeout=120):
     try:
         r = subprocess.run(cmd, input=text, stdin=None if text is not None else subprocess.DEVNULL,
-                           capture_output=True, text=True, timeout=timeout, env={"PATH": PATH, "LC_ALL": "C"})
+                           capture_output=True, text=True, errors="replace", timeout=timeout, env={"PATH": PATH, "LC_ALL": "C"})
     except subprocess.TimeoutExpired:
         raise Failed("%s did not answer in %d s" % (cmd[0], timeout)) from None
     if check and r.returncode:
@@ -252,8 +252,8 @@ def main(args):
         except Refused as e:
             print("fleet-backup-winci: %s" % e, file=sys.stderr)
             return 3
-        except Failed as e:
-            print("fleet-backup-winci: %s" % e, file=sys.stderr)
+        except Exception as e:   # also a surprise takes back what was begun
+            print("fleet-backup-winci: %s%s" % ("" if isinstance(e, Failed) else type(e).__name__ + ": ", e), file=sys.stderr)
             if word != "status":
                 try:
                     stop()
