@@ -58,6 +58,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from cli_project_gh_token_peers import mint_issues_token, mint_peer_tokens  # noqa: F401  (re-export)
@@ -67,6 +68,8 @@ APP_ID = 5131368
 APP_SLUG = "newlevel-project-accounts"
 APP_INSTALL_URL = "https://github.com/apps/%s/installations/new" % APP_SLUG
 DEFAULT_KEY_PATH = "~/.secrets/github-app-project-accounts.pem"
+# Accounts served at once: mostly waiting for GitHub and ssh (#1556). sshd allows 30 per source.
+MINT_WORKERS = 6
 API_BASE = "https://api.github.com"
 # GitHub caps an App JWT at 10 minutes; iat is backdated against clock drift.
 JWT_BACKDATE_S = 60
@@ -905,13 +908,14 @@ def cmd_project_gh_token(args):
         print("project-gh-token: no project account declares github_app: True")
         return 0
     import cli_account_bootstrap as bootstrap
-    rc = 0
-    for acct in targets:
+
+    def one(acct):
         if every and bootstrap.is_pending(acct):
             print("project-gh-token: %s: SKIPPED — pending/paused, never contacted" % acct)
-        elif mint_account(acct, key_path=getattr(args, "key", None),
-                          dry_run=dry_run) != 0:
-            rc = 1
+            return 0
+        return mint_account(acct, key_path=getattr(args, "key", None), dry_run=dry_run)
+    with ThreadPoolExecutor(MINT_WORKERS) as pool:
+        rc = int(any(list(pool.map(one, targets))))
     return rc | (ci_sync.run_after_mint(dry_run, started) if every else 0)
 
 

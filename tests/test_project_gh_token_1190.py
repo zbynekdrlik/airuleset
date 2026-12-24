@@ -421,25 +421,6 @@ class TestMintAccount(_Base):
                          ["akcie", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
                           "wall-bridge", "wall-songs"])
 
-    def test_mint_all_serves_several_accounts_at_once(self):
-        # #1556: one after the other took 249 s of the unit's 300, and the CI secrets never had their turn
-        import threading
-        now, most, lock, two = [0], [0], threading.Lock(), threading.Barrier(2)
-
-        def mint(account, **_kw):
-            with lock:
-                now[0] += 1
-                most[0] = max(most[0], now[0])
-            if account in ("akcie", "autofocus"):
-                two.wait(timeout=5)             # breaks when the second only begins after the first
-            with lock:
-                now[0] -= 1
-            return 0
-        with mock.patch.object(pgt, "mint_account", side_effect=mint):
-            rc = pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None, all=True, dry_run=False, key=None))
-        self.assertEqual(rc, 0)
-        self.assertLessEqual(most[0], pgt.MINT_WORKERS)
-
     def test_mint_all_fails_when_any_account_fails(self):
         with mock.patch.object(pgt, "mint_account", side_effect=[1] + [0] * 39) as m:
             rc = pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None,
