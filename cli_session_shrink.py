@@ -518,9 +518,8 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
             raise Refused("%s: %s; backup kept at %s" % (path, problem, _mark_failed(res["backup"])))
         _give_up(path, res["backup"], st, problem, ran, home, proc_dir)
     try:
-        with waiting():
-            problem = _problem(path, cwd, st, before_types, before_bounds, first, claude_bin, env,
-                               min(PROBE_TIMEOUT_S, max(60, deadline - time.monotonic())))
+        problem = _problem(path, cwd, st, before_types, before_bounds, first, claude_bin, env,
+                           min(PROBE_TIMEOUT_S, max(60, deadline - time.monotonic())))
         after = os.path.getsize(path)
     except _ChangedDuringProbe:
         raise Refused("%s: the session file changed while the load probe ran (resumed in the "
@@ -538,7 +537,9 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
 
 def _problem(path, cwd, st, before_types, before_bounds, first, claude_bin, env, timeout):
     """What is wrong with the rewrite, or ""."""
-    after_types, after_bounds = census(path)
+    with waiting():
+        after_types, after_bounds = census(path)
+        unread = unloadable(path)
     after = os.path.getsize(path)
     lost = sorted((before_types - RECLAIMABLE_META) - after_types)
     if not (after_bounds - before_bounds):
@@ -549,7 +550,7 @@ def _problem(path, cwd, st, before_types, before_bounds, first, claude_bin, env,
         return "kept-forever types are gone: %s" % ", ".join(lost)
     if first and not first_entrypoint(path):
         return "claude -c would not find the conversation any more"
-    return unloadable(path) or load_probe(path, cwd, claude_bin=claude_bin, env=env, timeout=timeout)
+    return unread or load_probe(path, cwd, claude_bin=claude_bin, env=env, timeout=timeout)
 
 
 def _stamp(path):
@@ -618,12 +619,18 @@ def load_probe(path, cwd, claude_bin="claude", env=None, timeout=PROBE_TIMEOUT_S
             "-p", PROBE_PROMPT, "--output-format", "json"] + ISOLATION_ARGS
     st = os.stat(path)
     try:
-        r = subprocess.run(argv, cwd=cwd, env=e, stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, timeout=timeout, start_new_session=True)
+        with subprocess.Popen(argv, cwd=cwd, env=e, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True, start_new_session=True) as r:
+            try:
+                with waiting():
+                    stdout, stderr = r.communicate(timeout=timeout)
+            finally:                                        # a stop must not leave it running
+                if r.poll() is None:
+                    os.killpg(r.pid, signal.SIGKILL)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return "the rewrite is unloadable: the load probe did not run: %s" % exc
     res = {}
-    for line in reversed((r.stdout or "").splitlines()):   # the result is the last JSON line
+    for line in reversed(stdout.splitlines()):   # the result is the last JSON line
         try:
             obj = json.loads(line)
         except ValueError:
@@ -636,9 +643,9 @@ def load_probe(path, cwd, claude_bin="claude", env=None, timeout=PROBE_TIMEOUT_S
         raise _ChangedDuringProbe()
     if r.returncode != 0:
         return "the rewrite is unloadable: the load probe failed (exit %s): %s" % (
-            r.returncode, (r.stderr or r.stdout or "").strip()[-300:])
+            r.returncode, (stderr or stdout).strip()[-300:])
     if res.get("is_error") or str(res.get("result")).strip() != "LOADED":
-        return "the rewrite is unloadable: the load probe did not answer LOADED: %s" % (r.stdout or "").strip()[-300:]
+        return "the rewrite is unloadable: the load probe did not answer LOADED: %s" % stdout.strip()[-300:]
     return ""
 
 
@@ -776,7 +783,7 @@ def _resume_args(path, home, cwd):
     from watchdog.goal_scan import seed_goal_marker
     with open(path + GOAL_NOTE) as fh:
         goal = fh.read()
-    if seed_goal_marker(path, cap_bytes=sys.maxsize)[1] is not None or _stopped(home, cwd, path):
+    if goal and (seed_goal_marker(path, cap_bytes=sys.maxsize)[1] is not None or _stopped(home, cwd, path)):
         goal = ""
     if not goal:
         os.unlink(path + GOAL_NOTE)
