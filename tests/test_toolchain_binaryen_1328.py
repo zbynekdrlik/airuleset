@@ -1,5 +1,5 @@
 """#1328: devbridge's trunk tools system-wide (wasm-bindgen-cli + a pinned
-binaryen wasm-opt), the weekly /opt/rust stable update, and the #1325 virsh
+binaryen wasm-opt), the nightly /opt/rust stable update, and the #1325 virsh
 sudo lines. Rendered bash is EXECUTED under a fake root with PATH stubs."""
 import hashlib
 import io
