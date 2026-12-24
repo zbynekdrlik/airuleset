@@ -13,7 +13,8 @@ a second rung takes only the ``incremental/`` dirs of an idle target: they are
 regenerable and cost one slower rebuild, while ``deps/`` stays. One pass takes the
 largest deletable target, because the ladder rechecks the disk only between rungs.
 A review builds into its session's scratchpad under any name and leaves the output
-there while the session runs on (#1506), so there two idle days are enough.
+there while the session runs on (#1506), so there half an idle day is enough: on 24.12.
+2026 dev1 (87 %) held 20 GB of it that was 13 to 28 hours old, under a limit of two days.
 Stdlib only at module level; shared helpers are deferred imports.
 """
 import contextlib
@@ -29,7 +30,7 @@ INCREMENTAL_CLS = "build-incremental"
 HOME_TMP_CLS = "home-tmp"                   # #1436/#1451, watchdog/disk_guard_home_tmp.py
 GUARDED_CLASSES = frozenset({CLS, INCREMENTAL_CLS, "tmp-test", HOME_TMP_CLS})
 MIN_AGE_DAYS = 14
-SCRATCH_MIN_AGE_DAYS = 2           # #1506: Cargo output in a Claude session's scratchpad
+SCRATCH_MIN_AGE_DAYS = 0.5         # #1506: Cargo output in a Claude session's scratchpad
 SCRATCH_MAX_DEPTH = 8              # <root>/s/<session>/scratchpad/<review>/a/b/target
 INCREMENTAL_MIN_IDLE_S = 3600      # a session between two builds keeps its cache
 MAX_LANE_NESTING = 2               # #1470: <repo>/.claude/worktrees/<lane>, one lane in a lane
