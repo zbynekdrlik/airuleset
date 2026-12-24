@@ -498,6 +498,30 @@
         [
           "airuleset",
           "bakerion-ai"
+        ],
+        [
+          "airuleset",
+          "smixer"
+        ],
+        [
+          "camera-box",
+          "smixer"
+        ],
+        [
+          "dasio",
+          "smixer"
+        ],
+        [
+          "dcontroller",
+          "smixer"
+        ],
+        [
+          "dstack",
+          "smixer"
+        ],
+        [
+          "fohmixer",
+          "smixer"
         ]
       ],
       "topics": {
@@ -624,7 +648,13 @@
         "airuleset|nstack": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "nstack|vstack": "the own library for network video: what vdisplay and vcapture need from it, its releases, and the hand-over of the first receiver that vstack wrote (owner 23.12.2026, airuleset#1542)",
         "airuleset|bakerion-ai": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "bakerion-ai|dfb": "the graphics card of dev2: dfb asks for a pause and hands over a training, bakerion-ai pauses its own service, runs the training closed off, and resumes (owner 23.12.2026, airuleset#1528)"
+        "bakerion-ai|dfb": "the graphics card of dev2: dfb asks for a pause and hands over a training, bakerion-ai pauses its own service, runs the training closed off, and resumes (owner 23.12.2026, airuleset#1528)",
+        "airuleset|smixer": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "camera-box|smixer": "the computer mbc on the camera-box rig: the stream's sound that smixer is to make instead of Ableton Live, and tests or windows on the rig that touch it (owner 24.12., airuleset#1548)",
+        "dasio|smixer": "the Dante sound card of the computer mbc: the device smixer opens there, its channels, and restarts by either side (owner 24.12., airuleset#1548)",
+        "dcontroller|smixer": "the names of smixer's sources and channels in the rig's vocabulary, and the rig bookings before a test on mbc (owner 24.12., airuleset#1548)",
+        "dstack|smixer": "the Dante side of smixer: a Dante need or bug goes to dstack, smixer only moves the stack version (owner 24.12., airuleset#1548)",
+        "fohmixer|smixer": "the Ableton set on mbc and the mixer page that fohmixer runs over it today: how it works, what smixer takes over, and when (owner 24.12., airuleset#1548)"
       }
     },
     "subdev": {
