@@ -29,6 +29,7 @@ BASE_XML = """<domain type='kvm'>
     <disk type='file' device='disk'><source file='%s/images/devbridge-win.qcow2'/><target dev='vda' bus='virtio'/></disk>
     <disk type='file' device='cdrom'><source file='/iso/virtio-win.iso'/><target dev='sdb' bus='sata'/></disk>
     <interface type='network'><mac address='52:54:00:0e:3b:c5'/><source network='default'/><model type='virtio'/></interface>
+    <graphics type='vnc' port='-1'/><filesystem type='mount'/><hostdev mode='subsystem'/>
   </devices>
 </domain>
 """
@@ -43,7 +44,13 @@ with open(LOG, "a") as f:
 def save():
     json.dump(st, open(STATE, "w"))
 if tool == "virsh":
-    if a[0] == "domstate":
+    if st.get("away") == a[0] or st.get("away") == "all":
+        if st["away"] != "all":
+            st["away"] = "all"; save()
+        sys.stderr.write("error: failed to connect to the hypervisor\n"); sys.exit(1)
+    if a[0] == "list":
+        print("\n".join(st["domains"]) + "\n")
+    elif a[0] == "domstate":
         s = st["domains"].get(a[1])
         if s is None:
             sys.stderr.write("error: failed to get domain '%%s'\n" %% a[1]); sys.exit(1)
@@ -55,10 +62,13 @@ if tool == "virsh":
             sys.stderr.write("error: Failed to get shared lock\n"); sys.exit(1)
         st["domains"]["fleet-backup-win"] = "running"; st["created"] = open(a[1]).read(); save()
     elif a[0] == "destroy":
-        if a[1] not in st["domains"]:
-            sys.exit(1)
+        if a[1] not in st["domains"] or st.get("destroy_fails"):
+            sys.stderr.write("error: Failed to destroy domain\n"); sys.exit(1)
         del st["domains"][a[1]]; save()
     elif a[0] == "net-dhcp-leases":
+        if st.get("old_lease"):
+            print(" 2026-12-24 14:00:00   52:54:00:fb:00:01   ipv4   192.168.122.49/24   devbridge-win   -")
+            st["old_lease"] = False; save(); sys.exit(0)
         print(" 2026-12-24 15:00:00   52:54:00:0e:3b:c5   ipv4   192.168.122.13/24   devbridge-win   -")
         if "fleet-backup-win" in st["domains"]:
             print(" 2026-12-24 15:00:00   52:54:00:fb:00:01   ipv4   192.168.122.50/24   devbridge-win   -")
@@ -70,9 +80,14 @@ elif tool == "nft":
     st["wall"] = stdin if a == ["-f", "-"] else ""; save()
 elif tool == "qemu-img":
     open(a[-1], "w").write("overlay")
+elif tool == "scp":
+    if a[-1].startswith(st["own"]):
+        open(a[-1], "w").write("made in the copy")
 elif tool == "ssh":
-    if st.get("ssh_fails"):
+    if st.get("ssh_fails") or "ci@192.168.122.49" in a:
         sys.exit(255)
+    if st.get("says") and "config.cmd" in a[-1]:
+        print(st["says"]); sys.exit(1)
     sys.stdout.flush(); sys.stdout.buffer.write(b"\xfb Settings Saved.\r\nREADY\r\n")
 elif tool == "systemctl" and a[:1] == ["show"]:
     print("Thu 2026-12-24 17:00:00 CET")
@@ -92,18 +107,20 @@ class Box:
         (d / "nvram" / "devbridge-win_VARS.fd").write_text("vars")
         for name in (".runner", ".credentials", ".credentials_rsaparams"):
             (d / "own" / name).write_text("{}")
+        (d / "tmpfiles").mkdir()
         (d / "key").write_text("key")
         (d / "base.xml").write_text(BASE_XML % (d, d))
         (d / "meminfo").write_text("MemTotal: 32000000 kB\nMemAvailable:   20971520 kB\n")
         self.state, self.log = d / "state.json", d / "log"
-        self.set(domains={"devbridge-win": "shut off"}, xml=str(d / "base.xml"))
+        self.set(domains={"devbridge-win": "shut off"}, xml=str(d / "base.xml"), own=str(d / "own"))
         for tool in ("virsh", "qemu-img", "ssh", "scp", "systemd-run", "systemctl", "nft"):
             p = d / "bin" / tool
             p.write_text(STUB % {"state": str(self.state), "log": str(self.log)})
             p.chmod(p.stat().st_mode | stat.S_IXUSR)
         text = SCRIPT.read_text(encoding="utf-8")
         for name, value in (("PATH", str(d / "bin") + ":/usr/bin:/bin"), ("IMAGES", str(d / "images")), ("NVRAM", str(d / "nvram")),
-                            ("OWN", str(d / "own")), ("KEY", str(d / "key")), ("RUN", str(d / "run")), ("MEMINFO", str(d / "meminfo")),
+                            ("OWN", str(d / "own")), ("KEY", str(d / "key")), ("RUN", str(d / "run")), ("MEMINFO", str(d / "meminfo")), ("TMPFILES", str(d / "tmpfiles" / "winci.conf")),
+                            ("DISK_FLOOR", 1),
                             ("ROOT_UID", os.getuid()), ("PAUSE", 0), ("PATIENCE", 2)):
             text, n = re.subn(r"(?m)^%s = .*$" % name, lambda _m: "%s = %r" % (name, value), text)
             test.assertEqual(n, 1, name)
@@ -118,9 +135,9 @@ class Box:
     def get(self):
         return json.loads(self.state.read_text())
 
-    def run(self, *args, **env):
+    def run(self, *args, text="", **env):
         return subprocess.run(["/usr/bin/python3", "-I", str(self.script), *args], capture_output=True, text=True, timeout=60,
-                              stdin=subprocess.DEVNULL, env=dict({"PATH": "/usr/bin:/bin"}, **env))
+                              input=text, env=dict({"PATH": "/usr/bin:/bin"}, **env))
 
     def calls(self, tool=None):
         rows = [json.loads(x) for x in self.log.read_text().splitlines()] if self.log.exists() else []
@@ -145,6 +162,8 @@ class FleetBackupWinCi(unittest.TestCase):
             self.assertNotIn(gone, made)
         self.assertIn("fleet-backup-win_VARS.fd", made)
         self.assertIn("8388608", made)
+        for part in ("cdrom", "graphics", "filesystem", "hostdev"):
+            self.assertNotIn(part, made)
 
     def test_the_other_runner_is_off_before_the_copy_reaches_the_internet(self):
         self.box.run("start")
@@ -153,9 +172,14 @@ class FleetBackupWinCi(unittest.TestCase):
         born = next(i for i, r in enumerate(rows) if r[:2] == ["virsh", "create"])
         quiet = next(i for i, r in enumerate(rows) if r[0] == "ssh" and "Stop-Service" in r[-1])
         opened = next(i for i, r in enumerate(rows) if r[:2] == ["nft", "delete"])
-        self.assertEqual([shut, born, quiet, opened], sorted([shut, born, quiet, opened]))
+        files = next(i for i, r in enumerate(rows) if r[0] == "scp")
+        went = next(i for i, r in enumerate(rows) if r[0] == "ssh" and "Listening for Jobs" in r[-1])
+        self.assertEqual([shut, born, quiet, files, opened, went], sorted([shut, born, quiet, files, opened, went]))
+        for must in ("Set-Service", "Disabled", "Runner.Listener", "throw", "credentials", "WriteAllBytes", "Remove-Item"):
+            self.assertIn(must, rows[quiet][-1])
         self.assertRegex(rows[shut][-1], r"hook forward priority -\d+; policy accept; ether saddr 52:54:00:fb:00:01 drop")
-        self.assertIn("administrators_authorized_keys", "".join(r[-1] for r in rows[quiet:opened] if r[0] == "ssh"))
+        self.assertIn("administrators_authorized_keys", rows[went][-1])
+        self.assertIn("throw", rows[went][-1])
         self.assertFalse(self.box.get()["wall"])
         self.assertIn("ci@192.168.122.50", rows[quiet])
 
@@ -163,6 +187,7 @@ class FleetBackupWinCi(unittest.TestCase):
         self.box.run("start")
         (timer,) = self.box.calls("systemd-run")
         self.assertIn("--on-active=2h", timer)
+        self.assertIn("Restart=on-failure", timer)
         self.assertEqual(timer[-2:], ["/usr/local/sbin/fleet-backup-winci", "stop"])
         order = [r[:2] for r in self.box.calls()]
         self.assertLess(order.index(timer[:2]), order.index(["virsh", "create"]))
@@ -180,6 +205,64 @@ class FleetBackupWinCi(unittest.TestCase):
         r = self.box.run("start")
         self.assertEqual((r.returncode, "memory" in r.stderr), (3, True))
         self.assertFalse(self.overlay.exists())
+
+    def test_it_refuses_when_the_disk_is_short(self):
+        self.box.script.write_text(self.box.script.read_text().replace("DISK_FLOOR = 1", "DISK_FLOOR = 10 ** 18"))
+        r = self.box.run("start")
+        self.assertEqual((r.returncode, "disk" in r.stderr, self.box.calls("qemu-img")), (3, True, []))
+
+    def test_without_an_answer_of_virsh_nothing_counts_as_gone(self):
+        """qemu lives on when libvirtd is away: the wall, the timer and the disk stay as they are."""
+        self.box.set(away="net-dhcp-leases")
+        r = self.box.run("start")
+        self.assertEqual((r.returncode, "Traceback" in r.stderr), (1, False))
+        self.assertTrue(self.overlay.exists())
+        self.assertTrue(self.box.get()["wall"])
+        self.assertNotIn(["systemctl", "stop", "fleet-backup-winci-stop.timer"], self.box.calls()[-3:])
+        for word in ("stop", "status"):
+            r = self.box.run(word)
+            self.assertEqual((r.returncode, "off" in r.stdout), (1, False), word)
+        self.assertTrue(self.overlay.exists())
+        self.box.set(away=None)
+        self.assertEqual(self.box.run("stop").returncode, 0)
+        self.assertEqual((self.overlay.exists(), self.box.get()["wall"]), (False, ""))
+
+    def test_a_copy_that_does_not_die_keeps_its_wall_and_its_timer(self):
+        self.box.set(domains={"devbridge-win": "shut off", "fleet-backup-win": "running"}, wall="up", destroy_fails=True)
+        self.overlay.write_text("in use")
+        self.assertEqual(self.box.run("stop").returncode, 1)
+        self.assertEqual((self.box.get()["wall"], self.overlay.exists(), self.box.calls("systemctl")), ("up", True, []))
+
+    def test_a_start_that_was_cut_off_is_begun_again(self):
+        self.box.set(domains={"devbridge-win": "shut off", "fleet-backup-win": "running"}, wall="up")
+        r = self.box.run("start")
+        self.assertEqual((r.returncode, "already" in r.stdout), (0, False), r.stderr)
+        self.assertEqual((len(self.box.calls("qemu-img")), self.box.get()["wall"]), (1, ""))
+
+    def test_an_old_lease_does_not_hold_it_up(self):
+        self.box.set(old_lease=True)
+        r = self.box.run("start")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual({x[-2] if "C:" not in x[-1] else x[-1].split(":")[0] for x in self.box.calls("scp")}, {"ci@192.168.122.50"})
+
+    def test_register_makes_the_files_for_root_alone(self):
+        for name in (".runner", ".credentials", ".credentials_rsaparams"):
+            (self.box.dir / "own" / name).unlink()
+        r = self.box.run("register", text="ABCDEFGHIJ1234567890ABCD\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted((p.name, oct(p.stat().st_mode & 0o777)) for p in (self.box.dir / "own").iterdir()),
+                         [(".credentials", "0o600"), (".credentials_rsaparams", "0o600"), (".runner", "0o600")])
+        self.assertEqual((self.box.get()["domains"], self.overlay.exists()), ({"devbridge-win": "shut off"}, False))
+        self.assertIn("r! " + str(self.overlay), (self.box.dir / "tmpfiles" / "winci.conf").read_text())
+        self.assertNotIn("ABCDEFGHIJ", json.dumps([c[:-1] for c in self.box.calls()]) + r.stdout + r.stderr)
+
+    def test_register_hides_the_token_and_leaves_a_running_copy_alone(self):
+        self.box.set(says="bad token ABCDEFGHIJ1234567890ABCD")
+        r = self.box.run("register", text="ABCDEFGHIJ1234567890ABCD\n")
+        self.assertEqual((r.returncode, "bad token" in r.stderr, "ABCDEFGHIJ" in r.stderr), (1, True, False))
+        self.box.set(domains={"devbridge-win": "shut off", "fleet-backup-win": "running"})
+        self.assertEqual(self.box.run("register", text="ABCDEFGHIJ1234567890ABCD\n").returncode, 3)
+        self.assertIn("fleet-backup-win", self.box.get()["domains"])
 
     def test_a_second_start_changes_nothing(self):
         self.box.set(domains={"devbridge-win": "shut off", "fleet-backup-win": "running"})
