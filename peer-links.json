@@ -522,6 +522,10 @@
         [
           "fohmixer",
           "smixer"
+        ],
+        [
+          "nstack",
+          "songplayer"
         ]
       ],
       "topics": {
@@ -654,7 +658,8 @@
         "dasio|smixer": "the Dante sound card of the computer mbc: the device smixer opens there, its channels, and restarts by either side (owner 24.12., airuleset#1548)",
         "dcontroller|smixer": "the names of smixer's sources and channels in the rig's vocabulary, and the rig bookings before a test on mbc (owner 24.12., airuleset#1548)",
         "dstack|smixer": "the Dante side of smixer: a Dante need or bug goes to dstack, smixer only moves the stack version (owner 24.12., airuleset#1548)",
-        "fohmixer|smixer": "the Ableton set on mbc and the mixer page that fohmixer runs over it today: how it works, what smixer takes over, and when (owner 24.12., airuleset#1548)"
+        "fohmixer|smixer": "the Ableton set on mbc and the mixer page that fohmixer runs over it today: how it works, what smixer takes over, and when (owner 24.12., airuleset#1548)",
+        "nstack|songplayer": "the Windows PC resolume-snv: when nstack may build and test there (only under its reservation), and nstack.dll for SongPlayer (owner 24.12.2026, airuleset#1549)"
       }
     },
     "subdev": {
