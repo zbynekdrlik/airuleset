@@ -311,6 +311,19 @@ class AtTheStart(base._Box):
         self.write(base._session(self.cwd))
         self.assertIn("asi 1 min", self.start()[1])
 
+    def test_the_signals_are_as_before_afterwards(self):
+        """An ignored signal is inherited: programs started later could not be ended (0.1.784, first try)."""
+        stops = (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)
+        before = [signal.getsignal(s) for s in stops]
+        for mode in ("noload", "gc"):
+            with self.subTest(mode):
+                self.write(base._session(self.cwd))
+                self.start(mode=mode)
+                self.assertEqual([signal.getsignal(s) for s in stops], before)
+        with self.assertRaises(ss.Refused):
+            self.shrink(self.write(base._session(self.cwd)), mode="noload")
+        self.assertEqual([signal.getsignal(s) for s in stops], before)
+
     def test_only_the_newest_conversation_is_touched(self):
         old = self.write(base._session(self.cwd), name=base.OTHER)
         os.utime(old, ns=(base.OLD_NS - 10 ** 12, base.OLD_NS - 10 ** 12))
