@@ -321,8 +321,8 @@ def validate_github_app(spec, account=None, declared=()):
         return ["github_app: True needs the repo the token is scoped to"]
     if "code_only" in spec and not isinstance(spec["code_only"], bool):
         return ["code_only must be True or False (#1220, gates.codeonly)"]
-    return validate_repo_secrets(spec, account, declared) + validate_extra_repos(
-        spec, account, declared)
+    return (validate_repo_secrets(spec, account, declared) + validate_extra_repos(spec, account, declared)
+            + validate_release_reads(spec))
 
 
 def validate_extra_repos(spec, account=None, declared=()):
@@ -346,6 +346,28 @@ def validate_extra_repos(spec, account=None, declared=()):
             errs.append("extra_repos: %s is airuleset, the account's own repo or a duplicate" % extra)
         elif low in taken:
             errs.append("extra_repos: %s is the repo of %r" % (extra, taken[low]))
+        seen.add(low)
+    return errs
+
+
+def validate_release_reads(spec):
+    """#1546: private repos whose releases the account downloads (its token there
+    reads contents and files issues). Same owner as ``repo``; never airuleset, its
+    own repo or one it already writes (``extra_repos``)."""
+    reads = spec.get("release_reads", [])
+    if not isinstance(reads, list):
+        return ["release_reads must be a list of owner/name"]
+    repo = str(spec.get("repo") or "").lower()
+    own = {"zbynekdrlik/airuleset", repo} | {str(r).lower() for r in spec.get("extra_repos") or []}
+    errs, seen = [], set()
+    for r in reads:
+        low = str(r).lower()
+        if not (isinstance(r, str) and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", r)):
+            errs.append("release_reads: %r is not owner/name" % (r,))
+        elif low.split("/")[0] != repo.split("/")[0]:
+            errs.append("release_reads: %s has another owner than %s" % (r, spec.get("repo")))
+        elif low in own or low in seen:
+            errs.append("release_reads: %s is airuleset, a repo the account writes or a duplicate" % r)
         seen.add(low)
     return errs
 
@@ -411,7 +433,7 @@ def validate_builtin_plugins_off(spec):
 # #1394 round 2: an account whose data never goes to GitHub declares it, never
 # by leaving `repo` out (claudy has a real repo and declares neither key). It
 # keeps its airuleset issues token (#1199): `cli_project_gh_token_repoless`.
-_REPO_KEYS = ("repo", "extra_repos", "repo_secrets", "code_only", "statuses_write", "handover")
+_REPO_KEYS = ("repo", "extra_repos", "release_reads", "repo_secrets", "code_only", "statuses_write", "handover")
 
 
 def validate_repo_less(spec):

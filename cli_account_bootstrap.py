@@ -71,7 +71,7 @@ _NEVER_PROJECT_ACCOUNTS = frozenset({"newlevel", "root", "airuleset",
 _ALLOWED_KEYS = frozenset({
     "host", "sudo", "sudo_reason", "sudo_commands",
     "secrets", "webterm_sessions", "system_packages", "repo",
-    "project_dir", "tmux_session", "role", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less", "memory_max_pct", "toolchain", "remote_writers",
+    "project_dir", "tmux_session", "role", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "release_reads", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less", "memory_max_pct", "toolchain", "remote_writers",
 })
 
 # The defaults every declaration inherits. They are the SAFE direction: no
@@ -156,7 +156,7 @@ SERVICE_ACCOUNTS = {
                     "obs-ws-pass", "rig-lease-token", "pp-mikrotik-ro", "rig-wifi-ssid", "rig-wifi-password",
                     "rig-wifi-ssid-new", "rig-wifi-password-new", "rustdesk-permanent-password"],
         "github_app": True, "repo_secrets": [], "tools": [],
-        "repo": "zbynekdrlik/camera-box",
+        "repo": "zbynekdrlik/camera-box", "release_reads": ["zbynekdrlik/nstack"],   # #1546
         "project_dir": "devel/camera-box",
         "tmux_session": "camera-box",
         "webterm_sessions": {
@@ -314,6 +314,7 @@ SERVICE_ACCOUNTS = {
         "sudo": False,
         "repo": "zbynekdrlik/vstack",   # public: obs and camera-box pin its tags keyless
         "github_app": True, "repo_secrets": [], "rtprio": 10,   # its NDI test sender; next: #131, the card
+        "release_reads": ["zbynekdrlik/nstack"],   # #1546: installs the private libnstack.so
         "devices": ["renderD128"], "system_packages": ["vulkan-validationlayers"],
         # #1440: CI's toolchain + its coverage gate (cargo llvm-cov nextest) run locally
         "tools": ["rust-toolchain:1.99.1", "cargo:cargo-llvm-cov@0.9.3",
