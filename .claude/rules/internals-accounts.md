@@ -5,7 +5,7 @@ paths:
   - "cli_account_hardening.py"
   - "cli_accounts.py"
   - "cli_account_session.py"
-  - "cli_project_gh_token.py"
+  - "cli_project_gh_token*.py"
   - "cli_project_ci_sync.py"
   - "cli_project_toolchain.py"
   - "cli_account_verify.py"

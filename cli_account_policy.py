@@ -353,17 +353,20 @@ def validate_extra_repos(spec, account=None, declared=()):
 def validate_release_reads(spec):
     """#1546: private repos whose releases the account downloads (its token there
     reads contents and files issues). Same owner as ``repo``; never airuleset, its
-    own repo or one it already writes (``extra_repos``)."""
+    own repo or one it already writes (``extra_repos``). Lower case: gh-app-shim looks
+    for the token under the lower-case name."""
     reads = spec.get("release_reads", [])
     if not isinstance(reads, list):
         return ["release_reads must be a list of owner/name"]
+    if reads and spec.get("github_app") is not True:
+        return ["release_reads needs github_app: True (the token that reads them)"]
     repo = str(spec.get("repo") or "").lower()
     own = {"zbynekdrlik/airuleset", repo} | {str(r).lower() for r in spec.get("extra_repos") or []}
     errs, seen = [], set()
     for r in reads:
         low = str(r).lower()
-        if not (isinstance(r, str) and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", r)):
-            errs.append("release_reads: %r is not owner/name" % (r,))
+        if not (isinstance(r, str) and re.fullmatch(r"[a-z0-9_.-]+/[a-z0-9_.-]+", r)):
+            errs.append("release_reads: %r is not owner/name in lower case" % (r,))
         elif low.split("/")[0] != repo.split("/")[0]:
             errs.append("release_reads: %s has another owner than %s" % (r, spec.get("repo")))
         elif low in own or low in seen:

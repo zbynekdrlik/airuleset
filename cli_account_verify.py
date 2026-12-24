@@ -243,7 +243,8 @@ def render_probe(account, spec):
         "__USERNS__": shlex.quote("%s/%s" % (USERNS_DIR, account)),
     }
     import cli_account_verify_reach as reach
-    out = _PROBE.replace("__REACH__\n", reach.render_probe(reach.linked_repos(account), project))
+    out = _PROBE.replace("__REACH__\n", reach.render_probe(
+        reach.linked_repos(account), project, spec.get("release_reads") or ()))
     for k, v in subs.items():
         out = out.replace(k, v)
     return out
@@ -798,7 +799,7 @@ def evaluate(account, spec, sections, *, gh_rc, no_transfer=False,
         "memory": _check_memory(spec, s),
         "host-grants": _check_host_grants(spec, s),
         "userns": _check_userns(spec, s),
-        "peer-issues": reach.check_peer_issues(account, s),
+        "peer-issues": reach.check_peer_issues(account, s, spec.get("release_reads") or ()),
         "fleet-call": reach.check_fleet_call(spec, s, home.home),
         "privileged-keys": reach.check_privileged_keys(spec, s),
         "old-checkout": old_checkout,

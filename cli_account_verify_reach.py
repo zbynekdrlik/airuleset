@@ -6,7 +6,8 @@ project and had no way to copy a file to its own machine (owner, 21.12.2026).
 
   peer-issues  the #1199 write probe on every repo ``cli_peer_channel.peer_repos``
                gives the account. HTTP 422 = authorised, nothing created; the
-               pulls control of ``project-gh-token verify`` stands for all of them;
+               pulls control of ``project-gh-token verify`` stands for all of them.
+               A declared ``release_reads`` repo (#1546) must list its releases;
   fleet-call   ``remoteos-call`` (#1500) resolves outside the home and starts. Where
                the project's MCP config names the ``fleet`` gateway it lists the
                machines: with no direct ``win-``/``linux-``/``mac-`` entry beside it
@@ -25,6 +26,9 @@ _PROBE = r"""echo @@peerissues
 for r in __REPOS__; do
   o=$(gh api -X POST "repos/$r/issues" -f body=airuleset-verify-probe 2>&1 >/dev/null || true)
   echo "status=$r $(sed -n 's/.*(HTTP \([0-9]*\)).*/\1/p' <<<"$o" | head -1)"
+done
+for r in __READS__; do
+  if gh api "repos/$r/releases?per_page=1" >/dev/null 2>&1; then echo "reads=$r yes"; else echo "reads=$r no"; fi
 done
 echo @@fleetcall
 echo "which=$(command -v remoteos-call)"
@@ -51,16 +55,23 @@ def linked_repos(account):
     return cli_peer_channel.peer_repos(account)
 
 
-def render_probe(repos, project):
-    """The bash of both sections, for ``project`` (a path under the home)."""
+def render_probe(repos, project, reads=()):
+    """The bash of all sections, for ``project`` (a path under the home)."""
     return (_PROBE.replace("__REPOS__", " ".join(shlex.quote(r) for r in repos))
+            .replace("__READS__", " ".join(shlex.quote(r) for r in reads))
             .replace("__PROJECT__", shlex.quote(project)))
 
 
-def check_peer_issues(account, s):
+def check_peer_issues(account, s, reads=()):
+    readable = (s.get("peerissues") or {}).get("reads") or []
+    shut = [r for r in reads if r + " yes" not in readable]
+    if shut:
+        return False, ("cannot read the releases of %s (release_reads): see `airuleset.py accounts "
+                       "status` on the controller" % ", ".join(shut))
+    lib = "; reads the releases of %s" % ", ".join(reads) if reads else ""
     repos = linked_repos(account)
     if not repos:
-        return True, "no linked repo"
+        return True, "no linked repo" + lib
     got = {}
     for row in (s.get("peerissues") or {}).get("status") or []:
         repo, _, status = row.partition(" ")
@@ -70,7 +81,7 @@ def check_peer_issues(account, s):
     if bad:
         return False, ("cannot file a ticket on %s: see `airuleset.py accounts status` "
                        "on the controller" % ", ".join(bad))
-    return True, "issues write proven on %d linked repos" % len(repos)
+    return True, "issues write proven on %d linked repos%s" % (len(repos), lib)
 
 
 def check_fleet_call(spec, s, home):

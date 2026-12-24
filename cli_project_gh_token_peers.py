@@ -49,7 +49,7 @@ def mint_issues_token(account, repo, installation, jwt, remote, now, *,
                 return 1, {"ok": False, "at": pgt._iso(now), "error": str(e)}
             status = e.status
             why = ("%s is not in the App installation, or the App lacks Issues: "
-                   "Read & write (%s)" % (target, e))
+                   "Read & write%s (%s)" % (target, " or Contents: Read" if releases else "", e))
         else:
             print("project-gh-token: %s: %s %s token delivered to %s, "
                   "expires %s" % (account, label, kind, remote["name"], minted["expires_at"]))
@@ -77,7 +77,7 @@ def mint_peer_tokens(account, repo, installation, jwt, remote, now, *, exclude=(
     except (OSError, ValueError) as e:
         print("project-gh-token: %s: FAILED peer repos — %s" % (account, type(e).__name__),
               file=sys.stderr)
-        return 1, records
+        rc, targets = 1, []            # the libraries below need no link
     targets = list(targets) + [r for r in release_reads if r not in targets]
     for target in (t for t in targets if t not in exclude):
         try:
@@ -85,7 +85,7 @@ def mint_peer_tokens(account, repo, installation, jwt, remote, now, *, exclude=(
                 account, repo, installation, jwt, remote, now,
                 target=target, releases=target in release_reads, urlopen=urlopen, run=run)
         except Exception as e:  # noqa: BLE001 — the project token is already live
-            print("project-gh-token: %s: FAILED %s issues token — unexpected %s"
+            print("project-gh-token: %s: FAILED %s token — unexpected %s"
                   % (account, target, type(e).__name__), file=sys.stderr)
             one, records[target] = 1, {"ok": False, "at": pgt._iso(now),
                                        "error": "unexpected %s" % type(e).__name__}
