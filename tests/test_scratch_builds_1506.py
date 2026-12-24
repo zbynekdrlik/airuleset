@@ -38,9 +38,9 @@ class ScratchBuilds(unittest.TestCase):
                                       roots=[str(self.root)])
         return {r["path"]: r["reason"] for r in got}
 
-    def test_a_review_build_idle_for_two_days_goes_whatever_its_name(self):
-        old = [cargo_dir(self.pad / "review-target", 49), cargo_dir(self.pad / "review3" / "tgt", 160)]
-        cargo_dir(self.pad / "target", 30)
+    def test_a_review_build_idle_for_half_a_day_goes_whatever_its_name(self):
+        old = [cargo_dir(self.pad / "review-target", 13), cargo_dir(self.pad / "review3" / "tgt", 160)]
+        cargo_dir(self.pad / "target", 11)
         cargo_dir(self.pad / "notes", 160, tag=False)
         self.assertEqual(self.rows(), {p: None for p in old})
         self.assertTrue(all(sb.still_stale(p, NOW, roots=[str(self.root)]) for p in old))
