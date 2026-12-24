@@ -73,8 +73,9 @@ class LateLink(_Env):
         self.assertEqual(p.rec.names().count("listen-failed"), 1)
         for name in (pc.REGISTRY_FILE, pc.LINKS_FILE):
             Path(self.cfg, name).unlink()
-        self.wait(self.session("/"), looks=5)
-        p.list_peers(), p.list_peers()
+        for _ in range(3):
+            p.list_peers()
+            p._projects()
         self.assertEqual(p.rec.names().count("config-error"), 2)     # one for each file
 
     def test_a_claimed_project_is_not_looked_for_elsewhere(self):
