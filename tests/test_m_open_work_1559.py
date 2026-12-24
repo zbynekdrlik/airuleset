@@ -109,7 +109,8 @@ class OpenLinesKeepATicketOutOfM(unittest.TestCase):
             for n in BODIES:
                 self.assertIn("issue(number:%d){stateReason title body}" % n, asked[0])
             self.assertEqual(self._bucket(facts, 4)[0], "I")
-            self.assertEqual(sorted(json.loads(f.cache_path("/repo", home).read_text())["rot_detail"]), [])
+            age_asked = " ".join(q for q in self.seen if "lastEditedAt" in q)         # only a live ticket can rot
+            self.assertEqual([n for n in BODIES if "issue(number:%d)" % n in age_asked], [4])
 
     def test_more_than_one_call_can_ask_leaves_the_live_ones_alone(self):
         """A hundred merged tickets must not cost a finished one its C."""

@@ -38,6 +38,11 @@ Facts no label can give (#1141 slice 3), read into a
   GraphQL call reads `stateReason` on every refresh (never reused); REOPENED
   keeps C open, and an unreadable answer is unknown (no C). The quals path
   sees a reopen at the next footer refresh (its cache is at most 10 min old).
+- `open_work` (#1435, #1559): the same call reads the description of the live
+  tickets and of the merged ones that are not live. An epic or an open
+  `- [ ]` line keeps the first out of C and the second out of M. The last
+  reading (`waiting`: when, which, what) is good for 2 hours, also over a
+  failed one; a merged ticket it does not cover counts as not all done.
 - `rot` (#1435 reopened): for the live rows with open work, when the
   open-line set last changed (`cli_ticket_rot.read_detail` + `carry`: one
   edit-time call + one ref-state call, the `since` carried in this cache); a
@@ -75,6 +80,7 @@ PR_REUSE_S = 60             # panes of one repo share one PR read this long
 PIPELINE_MAX_AGE_S = 3 * 3600   # a head commit older than this is stuck, not P
 WAIT_REUSE_S = 600          # a W comment read (#1298) is reused this long
 
+UNREAD = "its open lines are not read yet"   # #1559: a merged ticket after the push
 _ON_MAIN_STATES = (ts.DEPLOYED, ts.RELEASED, ts.PENDING)
 _OID_RE = re.compile(r"[0-9a-f]{7,40}")
 # #1188: GraphQL bills a connection by its PARENTS' page size (/100): dryRun on
@@ -110,10 +116,11 @@ def forget(root, home=None):
     """Drop the cached facts (a failed refresh): the quals commands then read
     "unknown" instead of facts that no longer match the footer."""
     path = cache_path(root, home)
-    keep = _read(path).get("rot_clock")   # #1435: the rot clock outlives a failure
+    data = _read(path)   # the rot clock (#1435) and the open lines (#1559) outlive a failure
+    keep = {k: data[k] for k in ("rot_clock", "waiting") if isinstance(data.get(k), dict) and data[k]}
     try:
-        if isinstance(keep, dict) and keep:
-            _write(path, {"rot_clock": keep})
+        if keep:
+            _write(path, keep)
         else:
             path.unlink()
     except OSError:
@@ -459,20 +466,24 @@ def _wait_from_cache(data, now):
 
 
 def _facts(merged, handed, prs, on_main, reopened=frozenset(), wait=None,
-           open_work=(), rot_detail=None, now=None, waiting_work=()):
+           open_work=(), rot_detail=None, now=None, waiting=None):
     """The TicketFacts. `prs` or `reopened` None = UNKNOWN, so no ticket can
     be proven done: a live (DEPLOYED/RELEASED) state is dropped and the
     ticket keeps its label bucket (review round 2, ruling 1). `open_work`
     None = unknown too (a gh error, or a cache written before #1435).
-    `waiting_work` (#1559): the same for the merged tickets that are not live,
-    where unknown means "as last read" and not "drop the live state".
+    `waiting` (#1559): the cache entry with the open lines of the merged
+    tickets; one it has not read has work left, for all we know. None = the
+    caller has no reading at all and judges by the merge alone.
     `rot_detail` (#1435 reopened): the per-row open-line clock + counts; ROT
     is judged against `now` here (a cached detail ages on load), only for the
     rows whose live state survived the vetoes above, never a reopened one."""
     if prs is None or reopened is None or open_work is None:
         on_main = {n: s for n, s in (on_main or {}).items() if s == ts.PENDING}
-    prs = prs or {}
-    return ts.TicketFacts(merged=frozenset(int(n) for n in (merged or ())),
+    prs, now = prs or {}, time.time() if now is None else now
+    merged_numbers = frozenset(int(n) for n in (merged or ()))
+    waiting_work = {} if waiting is None else _waiting_work(
+        merged_numbers | {n for n, s in (on_main or {}).items() if s == ts.PENDING}, waiting, now)
+    return ts.TicketFacts(merged=merged_numbers,
                           merged_docs=frozenset(   # #1228: keeps C open
                               int(n) for n in getattr(merged, "docs", ())),
                           handed=dict(handed or {}),
@@ -481,9 +492,9 @@ def _facts(merged, handed, prs, on_main, reopened=frozenset(), wait=None,
                           open_pr=frozenset(prs),
                           reopened=frozenset(reopened or ()),
                           wait_unbacked=dict(wait or {}),
-                          open_work={**dict(waiting_work or ()), **dict(open_work or ())},
+                          open_work={**waiting_work, **dict(open_work or ())},
                           rot=cli_ticket_rot.rot_of(
-                              rot_detail, open_work, time.time() if now is None else now,
+                              rot_detail, open_work, now,
                               live={n for n, s in (on_main or {}).items()
                                     if s in (ts.DEPLOYED, ts.RELEASED)},
                               reopened=reopened or ()))
@@ -535,13 +546,15 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
     # Read every refresh, never reused: a close+reopen by the self-close guard
     # inside any reuse window would read C again (delta re-review). It runs
     # only when a live (C) candidate exists, or a merged one (#1559: its open
-    # lines keep it out of M).
+    # lines keep it out of M). Too many for one call: the live ones alone.
     live = {n for n, st in states.items() if st in (ts.DEPLOYED, ts.RELEASED)}
-    waiting = ({int(n) for n in merged or ()} & numbers | {n for n, st in states.items() if st == ts.PENDING}) - live
+    asked = live | {n for n, st in states.items() if st == ts.PENDING}
+    more = asked | {int(n) for n in merged or ()} & numbers
+    asked = more if len(more) <= REOPENED_MAX else asked
     bodies = {}
-    reopened, open_work = read_live(slug, gh_fn, live | waiting, bodies_out=bodies)
-    waiting_work = {n: why for n, why in (_work_map(prev.get("waiting_work")) if open_work is None
-                                          else open_work).items() if n in waiting}
+    reopened, open_work = read_live(slug, gh_fn, asked, bodies_out=bodies)
+    waiting = prev.get("waiting") if open_work is None else {
+        "ts": now, "read": sorted(asked), "open": {str(n): why for n, why in sorted(open_work.items())}}
     bodies = {n: body for n, body in bodies.items() if n in live}   # only a live row can rot
     rot_detail = cli_ticket_rot.carry(prev.get("rot_clock"), cli_ticket_rot.read_detail(
         slug, gh_fn, bodies)) if bodies else {}
@@ -557,7 +570,7 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
         "reopened": None if reopened is None else sorted(reopened),
         "open_work": None if open_work is None else {
             str(n): w for n, w in sorted(open_work.items())},
-        "waiting_work": {str(n): w for n, w in sorted(waiting_work.items())},
+        "waiting": waiting,
         "rot_detail": None if rot_detail is None else {
             str(n): d for n, d in sorted(rot_detail.items())},
         "rot_clock": cli_ticket_rot.clock(prev.get("rot_clock"), rot_detail, now),
@@ -565,13 +578,23 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
         "wait": wait_entry})
     return _facts(merged, handed, None if prs is None else {
         n: c for n, c in prs.items() if n in numbers}, states, reopened,
-        wait=unbacked, open_work=open_work, rot_detail=rot_detail, now=now, waiting_work=waiting_work)
+        wait=unbacked, open_work=open_work, rot_detail=rot_detail, now=now, waiting=waiting or {})
 
 
 def _work_map(raw):
     """`{number: why}` from the cache, without what is no such pair."""
     return {int(k): v for k, v in (raw.items() if isinstance(raw, dict) else ())
             if str(k).isdecimal() and isinstance(v, str)}
+
+
+def _waiting_work(numbers, entry, now):
+    """`{number: why}` of the merged `numbers` that are not known to be all
+    done (#1559), from the last reading `{ts, read, open}` when it is no older
+    than ROT_STALE_MAX_S. Right after a push the merge is known from git and
+    the lines are not read yet."""
+    entry = entry if isinstance(entry, dict) and _fresh(entry.get("ts"), now, ROT_STALE_MAX_S) else {}
+    read, open_ = set(_ints(entry.get("read"))), _work_map(entry.get("open"))
+    return {n: open_.get(n, UNREAD) for n in numbers if n in open_ or n not in read}
 
 
 def load(root, *, merged=(), handed=None, home=None, now=None):
@@ -584,9 +607,9 @@ def load(root, *, merged=(), handed=None, home=None, now=None):
     stamp = data.get("ts")
     if not (isinstance(stamp, (int, float)) and not isinstance(stamp, bool)
             and -60 <= now - stamp <= FACTS_MAX_AGE_S):
-        bare = _facts(merged, handed, {}, {})
-        if _fresh(stamp, now, ROT_STALE_MAX_S):   # P/C unknown; rot (#1435) and open lines (#1559) still read
-            return dataclasses.replace(bare, rot=_cached_rot(data, now), open_work=_work_map(data.get("waiting_work")))
+        bare = _facts(merged, handed, {}, {}, now=now, waiting=data.get("waiting") or {})
+        if _fresh(stamp, now, ROT_STALE_MAX_S):   # #1435: P/C unknown, rot still read
+            return dataclasses.replace(bare, rot=_cached_rot(data, now))
         return bare
     running = set(_ints(data.get("pipeline")))
     prs = ({n: n in running for n in _ints(data.get("open_pr")) + list(running)}
@@ -608,7 +631,7 @@ def load(root, *, merged=(), handed=None, home=None, now=None):
     return _facts(merged, handed, prs, on_main, frozenset(_ints(reopened))
                   if isinstance(reopened, list) else None,
                   wait=_wait_from_cache(data, now), open_work=open_work,
-                  rot_detail=rot_detail, now=now, waiting_work=_work_map(data.get("waiting_work")))
+                  rot_detail=rot_detail, now=now, waiting=data.get("waiting") or {})
 
 
 def _cached_rot(data, now):

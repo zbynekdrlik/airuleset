@@ -384,6 +384,9 @@ def left(root):
     exit 1, never a 0. A question of no ticket is printed: only its text tells
     the loop what keeps U above 0."""
     rows, totals = explained(root, is_core(root))
+    if totals and not totals["count"] and totals.get("M"):    # a line written since the last reading is work (#1559)
+        _refresh_facts(root)
+        rows, totals = explained(root, is_core(root))
     if totals is None:
         print("stream-wait: the counts are unreadable, this is no proof", file=sys.stderr)
         return 1
@@ -432,6 +435,9 @@ def track(root, number, words):
     return 0
 
 
+_READ_AGAIN = "#1559"    # in the reason of a merged ticket with open lines (cli_ticket_state)
+
+
 def _refresh_facts(root):
     """Rewrite the ticket facts the buckets are read with. A failure is logged and
     leaves the older ones."""
@@ -444,12 +450,12 @@ def _refresh_facts(root):
 
 
 def _with_reasons(work, root, core):
-    """The workable tickets, each still labelled `ops-wait` with the reason it is
-    work again (without it the natural reaction is one more comment, which
-    changes nothing), plus a full box's owed close-outs; a stream pays those
+    """The workable tickets, each still labelled `ops-wait` or merged in part (#1559)
+    with the reason it is work (without it the natural reaction is one more
+    comment, which changes nothing), plus a full box's owed close-outs; a stream pays those
     first (`close_owed_rows`)."""
     rows, _totals = explained(root, core)
-    why = {n: reason for n, bucket, reason, _t in rows or [] if bucket == "I" and "ops-wait" in reason}
+    why = {n: reason for n, bucket, reason, _t in rows or [] if bucket == "I" and ("ops-wait" in reason or _READ_AGAIN in reason)}
     out = []
     for ln in work:
         num = ln.partition("\t")[0]
@@ -480,7 +486,7 @@ def idle_gate(root, backoff_fn=_default_backoff, core=False):
     def workable():
         return _with_reasons(_gate_part({"list_dispatchable": True}, "dispatchable", core), root, core)
     work = workable()
-    if any("ops-wait" in ln for ln in work):     # its comment may be newer than the facts
+    if any("ops-wait" in ln or _READ_AGAIN in ln for ln in work):     # its comment or its lines may be newer than the facts
         _refresh_facts(root)
         work = workable()
     bounces = [] if core else _gate_part({"bounces": True, "unhandled": True}, "bounce")

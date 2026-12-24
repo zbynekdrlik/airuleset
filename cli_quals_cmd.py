@@ -210,6 +210,7 @@ def _print_issue_rows(rows, own_stream=None, reason_fn=None, flag_numbers=None,
             action = _row_action(row, own_stream)
         rot = row.get("_rot") if isinstance(row.get("_rot"), dict) else None   # #1435
         title = (row.get("title") or "") + (" [ROT %dd]" % rot.get("days", 0) if rot else "")
+        title += " [merged, not released]" if row.get("_merged") else ""    # #1559
         if reason_fn is None:
             print("%s\t%s\t%s\t%s" % (n, row.get("createdAt") or "", action, title))
         else:

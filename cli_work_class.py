@@ -180,7 +180,7 @@ def dep_wait(deps, state_fn, self_ref=None, merged_fn=None):
     ``merged_fn(repo, number)`` (#1120): THE single point where dependency
     satisfaction is decided — a dep counts as SATISFIED when it is CLOSED **or**
     when ``merged_fn`` returns True, i.e. the dep's fix is MERGED into the
-    integration branch (in the repo's merged-unreleased ``M`` bucket) but not
+    integration branch (in the repo's merged-unreleased set) but not
     yet closed at release. A cross-stream adoption ticket therefore becomes
     dispatchable the moment the mechanism merges, not days later at close
     (odoo-erp #7883/#7892). ``merged_fn=None`` (default) preserves the
@@ -222,9 +222,10 @@ def merged_unreleased_fn(slug, root):
     count a MERGED-but-not-yet-closed dependency as satisfied (#1120).
 
     Reuses the ONE merged-unreleased (``M``) derivation
-    ``cli_release_state.merged_unreleased_issues`` — the SAME set the footer,
-    statusbar and tickets-status read (#1083 three-branch, #1112 two-branch);
-    no second derivation. That set is LOCAL-repo-scoped, so only a SAME-repo dep
+    ``cli_release_state.merged_unreleased_issues`` — the set the footer's M
+    starts from (#1083 three-branch, #1112 two-branch); no second derivation.
+    Open lines, which keep a ticket in I (#1559), do not count here: what waits
+    for it starts at the merge. That set is LOCAL-repo-scoped, so only a SAME-repo dep
     (``repo == slug``) can be satisfied by merge; a cross-repo dep stays
     fail-safe (it still needs CLOSED — the local M set says nothing about
     another repo's release state). Empty/False on ANY error (the
