@@ -54,7 +54,7 @@ WALL_RULES = """table inet %s {
 QUIET = r"""$ErrorActionPreference = 'Stop'
 Get-Service 'actions.runner.*' | ForEach-Object { Stop-Service $_ -Force; Set-Service $_.Name -StartupType Disabled }
 Set-Location C:\actions-runner
-Remove-Item -Force .runner, .credentials, .credentials_rsaparams -ErrorAction SilentlyContinue
+Get-ChildItem -Force -File | Where-Object { $_.Name -match '^\.(runner|credentials)' } | Remove-Item -Force   # also *_migrated
 'READY'"""
 GO = r"""$ErrorActionPreference = 'Stop'
 Set-Location C:\actions-runner
