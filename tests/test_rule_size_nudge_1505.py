@@ -98,6 +98,16 @@ class RuleSizeNudge(unittest.TestCase):
         self.assertIn("Context-cost:", self.told(path))
         self.assertIn("Context-cost:", self.fire(path).stderr)
 
+    def test_over_the_ceiling_it_says_so_instead_of_breaking(self):
+        """`context-baseline --check` exits 1 there; the hook then read two numbers and died (24.12.2026)."""
+        hook = self.write("hooks/nudge-module-context-cost.sh", open(HOOK, encoding="utf-8").read())
+        self.write("profiles/universal.profile", "")
+        self.write("tests/context_ratchet.json", json.dumps({"ceilings": {"modules_resolved_bytes": 100}}))
+        self.write("airuleset.py", "print('OVER: modules_resolved_bytes = 117 > ceiling 100')\nraise SystemExit(1)\n")
+        payload = json.dumps({"tool_input": {"file_path": self.write("modules/core/x.md", "text\n")}})
+        r = subprocess.run(["bash", hook], input=payload, capture_output=True, text=True, timeout=30, env=self.env)
+        self.assertEqual((r.returncode, "117 B / 100 B ceiling (headroom: -17 B)" in r.stdout), (0, True), r.stderr)
+
     def test_a_modules_folder_of_another_project_does_not_reach_claude(self):
         self.assertEqual(self.told(self.write("modules/pos/README.md", "text\n")), "")
 
