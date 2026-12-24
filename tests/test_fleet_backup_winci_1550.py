@@ -301,6 +301,16 @@ class FleetBackupWinCi(unittest.TestCase):
             self.assertIn("fleet-backup-win", self.box.get()["domains"], (word, call))
             self.assertTrue(self.overlay.exists())
 
+    def test_a_copy_that_fails_to_start_does_not_hold_devbridge_up(self):
+        self.box.set(away="create")
+        self.assertEqual(self.box.run("start").returncode, 1)
+        self.assertEqual(list((self.box.dir / "run").glob("*.creating")), [])
+
+    def test_a_start_that_says_it_failed_leaves_no_copy(self):
+        self.box.set(fail_once={"virsh domstate": 3})     # the last look, for the closing words
+        self.assertEqual(self.box.run("start").returncode, 1)
+        self.assertNotIn("fleet-backup-win", self.box.get()["domains"])
+
     def test_devbridge_started_in_the_middle(self):
         self.box.set(devbridge_starts=True)
         r = self.box.run("start")
