@@ -357,6 +357,33 @@ class AtTheStart(base._Box):
                 self.assertEqual([n for n in os.listdir(self.proj) if ".shrink-" in n], [])
                 Path(self.home, ".claude", "airuleset-session-shrink.json").unlink()     # else it is not tried again
 
+    def test_a_stop_while_the_load_check_starts_ends_the_check_too(self):
+        """Its process lived on, so the unchecked rewrite was not undone (review)."""
+        with open(self.bin, "w") as fh:
+            fh.write(base.FAKE.replace('    if mode == "noload":\n', '    import time\n    time.sleep(20)\n    if mode == "noload":\n', 1))
+        p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
+        was, real, checks = Path(p).read_bytes(), subprocess.Popen, []
+
+        def popen(argv, *a, **kw):
+            run = real(argv, *a, **kw)
+            if "--fork-session" in argv:
+                checks.append(run)
+                self.addCleanup(run.kill)
+                os.kill(os.getpid(), signal.SIGINT)
+            return run
+
+        with mock.patch.object(subprocess, "Popen", popen):
+            out, _said = self.start()
+        self.assertEqual((out, Path(p).read_bytes()), ("", was))
+        self.assertEqual([run.poll() for run in checks], [-signal.SIGKILL])
+
+    def test_without_a_kept_goal_the_file_is_not_searched_for_one(self):
+        """That reads the whole file, 22 s for 2.8 GB, and nothing on the screen says so (review)."""
+        p = self.write(base._session(self.cwd))
+        Path(p + ".shrink-goal").write_text("")
+        with mock.patch("watchdog.goal_scan.seed_goal_marker", side_effect=AssertionError("searched")):
+            self.assertEqual(self.start(floor=100 * ss.MIB)[0], "--resume\n%s\n" % base.SID)
+
     def test_only_the_newest_conversation_is_touched(self):
         old = self.write(base._session(self.cwd), name=base.OTHER)
         os.utime(old, ns=(base.OLD_NS - 10 ** 12, base.OLD_NS - 10 ** 12))
