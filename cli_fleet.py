@@ -529,7 +529,7 @@ REMOTE_HOSTS += [
         ("blinderkitten", "dev1", "100.104.8.125", False),  # #1458, live 8.12.
         ("tally", "dev1", "100.104.8.125", False),  # #1482, live 14.12.
         ("autofocus", "dev1", "100.104.8.125", False), ("dfb", "dev1", "100.104.8.125", False),  # #1495, #1496, live 18.12.
-        ("nlvpn", "dev1", "100.104.8.125", False), ("resolume", "dev1", "100.104.8.125", False), ("nstack", "dev1", "100.104.8.125", False), ("smixer", "dev1", "100.104.8.125", False),  # #1187, #1542, live 23.12.
+        ("nlvpn", "dev1", "100.104.8.125", False), ("resolume", "dev1", "100.104.8.125", False), ("nstack", "dev1", "100.104.8.125", False), ("smixer", "dev1", "100.104.8.125", False),  # #1187, #1542, #1548, live 23.12.
         ("vswitcher", "dev1", "100.104.8.125", False),  # #1508, live 22.12.
         ("eft5000", "dev1", "100.104.8.125", False),  # #1488, live 16.12.
         ("camera-box", "dev1", "100.104.8.125", False),  # #1187, prepared 23.12.; the project runs as newlevel until the cutover
