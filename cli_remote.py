@@ -1846,6 +1846,11 @@ def _apply_root_legs():
         __import__("cli_remoteos_call").provision_root()
     except Exception as e:  # noqa: BLE001 — best-effort, never break the push
         print("  ⚠ REMOTEOS-CALL-ROOT step error (non-fatal): %r" % e, file=sys.stderr)
+    print("Applying the shared build tools (#1551)...")
+    try:
+        __import__("cli_toolchain_root").provision_root()
+    except Exception as e:  # noqa: BLE001 — best-effort, never break the push
+        print("  ⚠ TOOLCHAIN-ROOT step error (non-fatal): %r" % e, file=sys.stderr)
 
 
 def cmd_push(args):
