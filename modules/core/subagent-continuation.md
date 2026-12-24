@@ -4,4 +4,4 @@
 
 After a 429 limit try again at once; the printed reset time is only a hint. If the retry fails too, probe every 10–15 minutes and do other work meanwhile.
 
-A `fork` inherits the whole conversation, including plans you have not carried out, so use it to continue the whole task and a fresh agent for one bounded side task. Don't explain this mechanics to the owner.
+A `fork` inherits the whole conversation, including plans you have not carried out, so use it to continue the whole task and a fresh agent for one bounded side task.
