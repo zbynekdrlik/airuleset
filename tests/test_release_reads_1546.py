@@ -136,7 +136,7 @@ class TestGoLive(unittest.TestCase):
             self.assertIn("reads=%s yes\n" % LIB, out)
             gh.write_text("#!/bin/bash\nexit 1\n")
             out = subprocess.run(["bash", "-c", text], env=env, capture_output=True, text=True).stdout
-            self.assertIn("reads=%s no\n" % LIB, out)
+            self.assertIn("reads=%s no \n" % LIB, out)
 
     def test_the_reason_of_a_failure_is_named(self):
         self.assertIn("HTTP 403", self._check([], {"reads": [LIB + " no 403"]}, [LIB])[1])

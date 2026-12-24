@@ -28,7 +28,8 @@ for r in __REPOS__; do
   echo "status=$r $(sed -n 's/.*(HTTP \([0-9]*\)).*/\1/p' <<<"$o" | head -1)"
 done
 for r in __READS__; do
-  if gh api "repos/$r/releases?per_page=1" >/dev/null 2>&1; then echo "reads=$r yes"; else echo "reads=$r no"; fi
+  if o=$(gh api "repos/$r/releases?per_page=1" 2>&1 >/dev/null); then echo "reads=$r yes"
+  else echo "reads=$r no $(sed -n 's/.*(HTTP \([0-9]*\)).*/\1/p' <<<"$o" | head -1)"; fi
 done
 echo @@fleetcall
 echo "which=$(command -v remoteos-call)"
@@ -63,8 +64,9 @@ def render_probe(repos, project, reads=()):
 
 
 def check_peer_issues(account, s, reads=()):
-    readable = (s.get("peerissues") or {}).get("reads") or []
-    shut = [r for r in reads if r + " yes" not in readable]
+    rows = dict(row.partition(" ")[::2] for row in (s.get("peerissues") or {}).get("reads") or [])
+    shut = ["%s (%s)" % (r, "HTTP " + rows[r].split()[1] if len(rows.get(r, "").split()) == 2 else "no answer")
+            for r in reads if rows.get(r) != "yes"]
     if shut:
         return False, ("cannot read the releases of %s (release_reads): see `airuleset.py accounts "
                        "status` on the controller" % ", ".join(shut))
