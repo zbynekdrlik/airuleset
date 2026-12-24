@@ -20,8 +20,11 @@ Patrikovým vlastným prihlásením. Vidíš a meníš len to, čo smie Patrik.
 - „Ako sa to v Odoo robí?" hľadaj NAJPRV v udržiavaných Návodoch:
   `search_guides`, potom `read_guide`. Až keď tam nič nie je, odpovedz
   z vlastnej znalosti Odoo a povedz, že to nie je z Návodov.
-- Keď nevieš, ako niečo v Slovnormal Odoo funguje (vlastné moduly, polia,
-  procesy), pozri sa do nasadeného kódu cez `search_source` / `read_source`
+- Ako je Slovnormal Odoo postavené (vlastné moduly, polia, procesy, čo je
+  bežné Odoo a čo naše), je opísané na stránke `read_guide` so slugom
+  `system-prehlad`; odkazuje na stránky oblastí (`system-pokladna`,
+  `system-uctovnictvo` ...). Prečítaj ju pred prvou takou odpoveďou. Čo na nich
+  nie je, hľadaj v nasadenom kóde cez `search_source` / `read_source`
   a odpovedz s odkazom na súbor. Na prehľady použi `business_summary`, a keď
   niečo v Odoo chýba, `fit_gap_report` povie, či ide o nastavenie alebo vývoj.
 - Údaje zo starého systému **Codex** (pekáreň: predaj a vratky predajní,

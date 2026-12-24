@@ -324,6 +324,66 @@ class AtTheStart(base._Box):
             self.shrink(self.write(base._session(self.cwd)), mode="noload")
         self.assertEqual([signal.getsignal(s) for s in stops], before)
 
+    def test_a_stop_between_two_steps_never_cuts_the_way_back(self):
+        """Review of 0.1.784, one signal before each line: the rejected rewrite stayed, or a failed copy did."""
+        def stop():
+            os.kill(os.getpid(), signal.SIGINT)
+
+        class Loud(ss.Refused):
+            def __str__(self):                      # read by the start step after the original is back
+                stop()
+                return super().__str__()
+
+        def before(real):
+            return lambda *a, **kw: (stop(), real(*a, **kw))[1]
+
+        def after(real):
+            def call(*a, **kw):
+                try:
+                    return real(*a, **kw)
+                except ss.Refused as exc:
+                    raise Loud(*exc.args) from None
+            return call
+
+        for place, wrap, mode in (("clean_native_temps", before, "gc"),     # the compactor is done, nothing checked yet
+                                  ("_give_up", before, "noload"),           # the check has said no
+                                  ("_give_up", after, "noload")):
+            with self.subTest((place, wrap.__name__)):
+                p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
+                was = Path(p).read_bytes()
+                with mock.patch.object(ss, place, wrap(getattr(ss, place))):
+                    out, _said = self.start(mode=mode)
+                self.assertEqual((out, Path(p).read_bytes()), ("", was))
+                self.assertEqual([n for n in os.listdir(self.proj) if ".shrink-" in n], [])
+                Path(self.home, ".claude", "airuleset-session-shrink.json").unlink()     # else it is not tried again
+
+    def test_a_stop_while_the_load_check_starts_ends_the_check_too(self):
+        """Its process lived on, so the unchecked rewrite was not undone (review)."""
+        with open(self.bin, "w") as fh:
+            fh.write(base.FAKE.replace('    if mode == "noload":\n', '    import time\n    time.sleep(20)\n    if mode == "noload":\n', 1))
+        p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
+        was, real, checks = Path(p).read_bytes(), subprocess.Popen, []
+
+        def popen(argv, *a, **kw):
+            run = real(argv, *a, **kw)
+            if "--fork-session" in argv:
+                checks.append(run)
+                self.addCleanup(run.kill)
+                os.kill(os.getpid(), signal.SIGINT)
+            return run
+
+        with mock.patch.object(subprocess, "Popen", popen):
+            out, _said = self.start()
+        self.assertEqual((out, Path(p).read_bytes()), ("", was))
+        self.assertEqual([run.poll() for run in checks], [-signal.SIGKILL])
+
+    def test_without_a_kept_goal_the_file_is_not_searched_for_one(self):
+        """That reads the whole file, 22 s for 2.8 GB, and nothing on the screen says so (review)."""
+        p = self.write(base._session(self.cwd))
+        Path(p + ".shrink-goal").write_text("")
+        with mock.patch("watchdog.goal_scan.seed_goal_marker", side_effect=AssertionError("searched")):
+            self.assertEqual(self.start(floor=100 * ss.MIB)[0], "--resume\n%s\n" % base.SID)
+
     def test_only_the_newest_conversation_is_touched(self):
         old = self.write(base._session(self.cwd), name=base.OTHER)
         os.utime(old, ns=(base.OLD_NS - 10 ** 12, base.OLD_NS - 10 ** 12))
