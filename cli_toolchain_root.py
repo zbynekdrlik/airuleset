@@ -19,9 +19,9 @@ def render_host_script(rust_root=tc.RUST_ROOT):
     """The root script. In braces, so bash has read all of it before the first command runs."""
     return ("set -euo pipefail\n{\n[ -x %s/cargo/bin/rustup ] || { echo 'no shared Rust on this box'; exit 0; }\n"
             % rust_root
-            + tc._subshell("GNU ld for windows-gnu (#1552)", tc._mingw_ld_lines())
             + tc._subshell("nightly /opt/rust stable update (#1328)",
                            tc._rust_update_lines(rust_root, tc.RUST_LOCK, tc.UNIT_DIR, tc.SBIN_DIR))
+            + tc._subshell("GNU ld for windows-gnu (#1552)", tc._mingw_ld_lines())
             + "} < /dev/null\n")
 
 

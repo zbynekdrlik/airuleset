@@ -446,25 +446,32 @@ MINGW_LD_URL = ("https://snapshot.debian.org/archive/debian/20251001T000000Z/poo
 
 
 def _mingw_ld_lines(ld=MINGW_LD, root=MINGW_LD_ROOT):
-    """Only where a mingw ld is installed and older than MINGW_LD_MIN. The new one has to run
-    before anything changes, and the switch is one rename: a build never finds no linker."""
+    """Only where a mingw ld is installed and older than MINGW_LD_MIN, or gives no version (a
+    file a power cut left empty). The new one has to run before anything changes, and every
+    switch is one rename: a build never finds no linker. apt's own copy is taken once."""
     return r"""ld=%s
 new=%s/ld
-have=$("$ld" --version 2>/dev/null | sed -n '1s/.* //p' || true)
-if [ -n "$have" ] && [ "$(printf '%%s\n' %s "$have" | sort -V | head -n 1)" != %s ]; then
+version() { "$ld" --version 2>/dev/null | sed -n '1s/.* //p' || true; }
+present() { [ -e "$ld" ] || [ -L "$ld" ]; }
+if present && [ "$(printf '%%s\n' %s "$(version)" | sort -V | head -n 1)" != %s ]; then
+    install -d -m 0755 "${new%%/*}"
+    exec 7> "${new%%/*}/.lock"
+    flock -w 300 7
     t=$(mktemp -d)
     trap 'rm -rf "$t"' EXIT
-    curl --proto '=https' --tlsv1.2 -sSfL %s -o "$t/ld.deb"
+    curl --proto '=https' --tlsv1.2 --connect-timeout 20 --max-time 120 -sSfL %s -o "$t/ld.deb"
     echo "%s  $t/ld.deb" | sha256sum -c --quiet -
     dpkg-deb -x "$t/ld.deb" "$t/x"
     "$t/x/usr/bin/x86_64-w64-mingw32-ld" --version > /dev/null
-    install -D -m 0755 "$t/x/usr/bin/x86_64-w64-mingw32-ld" "$new"
-    cp -a "$ld" "$ld.ubuntu"
+    install -m 0755 "$t/x/usr/bin/x86_64-w64-mingw32-ld" "$new.part"
+    sync "$new.part"
+    mv -f "$new.part" "$new"
+    if ! [ -L "$ld" ] || ! [ -e "$ld.ubuntu" ]; then cp -a "$ld" "$ld.ubuntu"; fi
     dpkg-divert --local --no-rename --divert "$ld.ubuntu" --add "$ld"
     ln -sfn "$new" "$ld.airuleset-new"
     mv -Tf "$ld.airuleset-new" "$ld"
 fi
-[ -z "$have" ] || echo "  mingw ld: $("$ld" --version | sed -n 1p)"
+if present; then echo "  mingw ld: $("$ld" --version | sed -n 1p)"; fi
 """ % (shlex.quote(ld), shlex.quote(root), MINGW_LD_MIN, MINGW_LD_MIN, shlex.quote(MINGW_LD_URL), MINGW_LD_SHA256)
 
 
@@ -656,11 +663,12 @@ def render_system_step(spec, *, rust_root=RUST_ROOT, pipx_home=PIPX_HOME,
             + (_subshell("binaryen wasm-opt (#1328)",
                          _binaryen_lines(p["binaryen"], binaryen_root, pipx_bin))
                if p["binaryen"] else "")
-            + _subshell("GNU ld for windows-gnu (#1552)", _mingw_ld_lines())
             + _subshell("shared Playwright browsers",
                         _playwright_lines(p["playwright"], pw_dir))
             + _subshell("nightly /opt/rust stable update (#1328)",
-                        _rust_update_lines(rust_root, rust_lock, unit_dir, sbin_dir)))
+                        _rust_update_lines(rust_root, rust_lock, unit_dir, sbin_dir))
+            # last: it is the one part that needs another server than the usual ones
+            + _subshell("GNU ld for windows-gnu (#1552)", _mingw_ld_lines()))
 
 
 # --------------------------------------------------------------------------- #

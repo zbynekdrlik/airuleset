@@ -415,10 +415,14 @@ HUMAN_SESSION_NAMES = frozenset({OWNER_GROUP, profiles.MAREK_GATEWAY_USER, profi
 # session before one opened in this tab. It is linked into the tmux session $P, so both sides
 # type into the same Claude, and a linked window that is no longer the project's leaves $P.
 # Without a window the tab is a shell in the project's folder, never the lone-session fallback
-# below, which would show somebody else's. $P has no prefix key and no status line: those lead
-# to the other sessions of the account. The phone's reads (wt-*) change nothing.
+# below, which would show somebody else's. $P has a key table of its own instead of tmux's,
+# whose shortcuts and mouse menus lead to the other sessions and close windows: only the wheel
+# works, and Ctrl+B with the key after it (the touch key bar sends such pairs) does nothing.
+# The phone's reads (wt-*) change nothing and end when the window is not the project's.
 LINK_WINDOW_SH = (
-    'case "${SSH_ORIGINAL_COMMAND:-}" in wt-*) tmux has-session -t "=$P" 2>/dev/null || exit 1;; *) '
+    'case "${SSH_ORIGINAL_COMMAND:-}" in wt-*) '
+    'tmux display-message -p -t "=$P:" "#{pane_current_path}/" 2>/dev/null '
+    "| awk -v d=\"$HOME/$L/\" 'index($0, d) == 1 {ok = 1} END {exit !ok}' || exit 1;; *) "
     'W=$(tmux list-windows -a -F "#{session_name} #{window_id} #{pane_current_command} #{pane_current_path}" 2>/dev/null '
     "| awk -v s=\"$P\" -v d=\"$HOME/$L\" '{p = $0; sub(/^[^ ]+ [^ ]+ [^ ]+ /, \"\", p)} "
     "p == d || index(p, d \"/\") == 1 {r = 1 + ($1 != s) + 2 * ($3 == \"claude\"); if (r > m) {m = r; w = $2}} "
@@ -431,8 +435,12 @@ LINK_WINDOW_SH = (
     'tmux select-window -t "=$P:$W"; fi; '
     'for w in $(printf "%s" "$O" | awk \'$1 == 1 {print $2}\'); do '
     '[ "$w" = "$W" ] || tmux unlink-window -t "=$P:$w"; done; '
-    'tmux set-option -t "=$P:" prefix None; tmux set-option -t "=$P:" prefix2 None; '
-    'tmux set-option -t "=$P:" status off;; esac; '
+    'tmux bind-key -T one-window-skip Any display-message ""; '
+    'tmux bind-key -T one-window C-b switch-client -T one-window-skip; '
+    'tmux bind-key -T one-window WheelUpPane if-shell -F '
+    '"#{||:#{alternate_on},#{pane_in_mode},#{mouse_any_flag}}" "send-keys -M" "copy-mode -e"; '
+    'tmux set-option -t "=$P:" key-table one-window; tmux set-option -t "=$P:" detach-on-destroy on; '
+    'tmux set-option -t "=$P:" prefix None; tmux set-option -t "=$P:" prefix2 None;; esac; '
 )
 _ATTACH_BODY = (
     TMUX_REVIVE_SH +
