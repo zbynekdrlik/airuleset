@@ -8,13 +8,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 
 import cli_account_bootstrap as bootstrap  # noqa: E402
 import cli_account_policy as policy  # noqa: E402
 import cli_account_verify_reach as reach  # noqa: E402
 import cli_peer_channel as cpc  # noqa: E402
 import cli_project_gh_token as tok  # noqa: E402
+from test_accounts_verify_1201 import _Base  # noqa: E402
 
 LIB = "zbynekdrlik/lib"
 READS = {"contents": "read", "issues": "write", "metadata": "read"}
@@ -136,6 +137,29 @@ class TestGoLive(unittest.TestCase):
             gh.write_text("#!/bin/bash\nexit 1\n")
             out = subprocess.run(["bash", "-c", text], env=env, capture_output=True, text=True).stdout
             self.assertIn("reads=%s no\n" % LIB, out)
+
+    def test_the_reason_of_a_failure_is_named(self):
+        self.assertIn("HTTP 403", self._check([], {"reads": [LIB + " no 403"]}, [LIB])[1])
+        self.assertIn("no answer", self._check([], {"reads": [LIB + " no"]}, [LIB])[1])
+
+
+class TestThroughTheWholeGate(_Base):
+    """A row that ``verify_account`` does not hand on proves nothing."""
+
+    def _verify(self):
+        spec = dict(bootstrap.SERVICE_ACCOUNTS["fohmixer"], release_reads=[LIB])
+        with mock.patch.dict(bootstrap.SERVICE_ACCOUNTS, {"fohmixer": spec}):
+            return self.verify()
+
+    def test_a_library_the_account_reads(self):
+        self.assertEqual(self._verify(), 0, self.err)
+        self.assertIn("reads the releases of " + LIB, self.line("peer-issues"))
+
+    def test_a_library_it_cannot_read_fails_the_account(self):
+        self.w.knobs["RELEASES_HTTP"] = "404"
+        self.assertEqual(self._verify(), 1)
+        self.assertIn("FAIL", self.line("peer-issues"))
+        self.assertIn("HTTP 404", self.line("peer-issues"))
 
 
 if __name__ == "__main__":
