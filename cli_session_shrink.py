@@ -70,6 +70,7 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from cli_session_live import session_pids
 from cli_session_live import pid_alive as _pid_alive  # noqa: F401  (re-export)
@@ -90,6 +91,7 @@ SETTLE_S = 5                         # and what its processes get to vanish afte
 END_S = 60                           # what the compactor gets to end once its input is closed
 PACK_BYTES = 4 * MIB
 BUSY_RC = 3                          # the launcher must not open the conversation now
+HEAD_BYTES = 64 * 1024
 GOAL_NOTE = ".shrink-goal"           # <file>.shrink-goal: the goal while the file is rewritten
 GC_ENV = "CLAUDE_CODE_TRANSCRIPT_LOCAL_GC"
 COMPACT_MODEL = "claude-sonnet-5-5"
@@ -386,15 +388,11 @@ def _await_rewrite(p, path, before, stale, out, deadline):
 
 def first_entrypoint(path):
     """``(offset, value)`` of the file's first ``entrypoint``, or None. ``claude -c`` offers
-    a conversation by it: ``cli`` is a person's window, ``sdk-…`` a program's (2.1.357)."""
-    offset = 0
+    a conversation by it: ``cli`` is a person's window, ``sdk-…`` a program's. It reads
+    only the first 64 KB for that (trials on 2.1.357, 24.12.2026)."""
     with open(path, "rb") as fh:
-        for line in fh:
-            m = _ENTRYPOINT.search(line)
-            if m:
-                return offset + m.start(), m.group(1).decode()
-            offset += len(line)
-    return None
+        m = _ENTRYPOINT.search(fh.read(HEAD_BYTES))
+    return (m.start(), m.group(1).decode()) if m else None
 
 
 def _keep_a_window(path, first):
@@ -448,15 +446,23 @@ def native_compact(path, cwd, claude_bin="claude", env=None, timeout=NATIVE_TIME
 
 
 @contextlib.contextmanager
-def alone(home=None):
-    """One shrink at a time in an account; a second window waits for the first."""
-    with open(os.path.join(home or os.path.expanduser("~"), ".claude", "airuleset-session-shrink.lock"), "w") as fh:
+def alone(home, folder):
+    """One shrink at a time in an account; a second window waits for the first. The file
+    says in which projects folder it runs."""
+    with open(_lock_file(home), "a") as fh:
         try:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             _say("airuleset: iné okno tohto účtu práve zmenšuje svoj súbor, čakám naň.")
             fcntl.flock(fh, fcntl.LOCK_EX)
+        fh.truncate(0)
+        fh.write(folder)
+        fh.flush()
         yield
+
+
+def _lock_file(home):
+    return os.path.join(home or os.path.expanduser("~"), ".claude", "airuleset-session-shrink.lock")
 
 
 def _say(text):
@@ -466,7 +472,7 @@ def _say(text):
 
 def shrink(path, home=None, **kw):
     """Run the native compactor on one idle session. Returns a result dict."""
-    with alone(home):
+    with alone(home, os.path.dirname(os.path.abspath(path))):
         return _shrink(path, home=home, **kw)
 
 
@@ -509,7 +515,7 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
             raise Refused("%s: %s; backup kept at %s" % (path, problem, _mark_failed(res["backup"])))
         _give_up(path, res["backup"], st, problem, ran, home, proc_dir)
     try:
-        problem = _problem(path, cwd, st, before_types, before_bounds, claude_bin, env,
+        problem = _problem(path, cwd, st, before_types, before_bounds, first, claude_bin, env,
                            min(PROBE_TIMEOUT_S, max(60, deadline - time.monotonic())))
         after = os.path.getsize(path)
     except _ChangedDuringProbe:
@@ -526,7 +532,7 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
     return res
 
 
-def _problem(path, cwd, st, before_types, before_bounds, claude_bin, env, timeout):
+def _problem(path, cwd, st, before_types, before_bounds, first, claude_bin, env, timeout):
     """What is wrong with the rewrite, or ""."""
     after_types, after_bounds = census(path)
     after = os.path.getsize(path)
@@ -537,6 +543,8 @@ def _problem(path, cwd, st, before_types, before_bounds, claude_bin, env, timeou
         return "the file did not shrink (%d -> %d bytes)" % (st.st_size, after)
     if lost:
         return "kept-forever types are gone: %s" % ", ".join(lost)
+    if first and not first_entrypoint(path):
+        return "claude -c would not find the conversation any more"
     return unloadable(path) or load_probe(path, cwd, claude_bin=claude_bin, env=env, timeout=timeout)
 
 
@@ -740,6 +748,25 @@ def _interrupt(_signum, _frame):
     raise KeyboardInterrupt
 
 
+def _end_orphans(path):
+    """A killed run's compactor or load check lives on in its own session, and would still
+    put its rewrite in place. Under the lock no other run of ours can be meant."""
+    ours = {b"--input-format", b"--fork-session"}
+    end = time.monotonic() + SETTLE_S
+    while time.monotonic() < end:
+        left = False
+        for pid in filter(str.isdigit, os.listdir("/proc")):
+            with contextlib.suppress(OSError), open("/proc/%s/cmdline" % pid, "rb") as fh:
+                args = fh.read().split(b"\0")
+                if session_id(path).encode() in args and b"-p" in args and ours.intersection(args):
+                    os.kill(int(pid), signal.SIGKILL)
+                    left = True
+        if not left:
+            break
+        time.sleep(0.2)
+    clean_native_temps(path)
+
+
 def _newest_window(folder):
     """The conversation ``claude -c`` would open, after files a killed run left are put right."""
     names = os.listdir(folder)
@@ -747,6 +774,7 @@ def _newest_window(folder):
         if n.endswith(GOAL_NOTE):
             left = os.path.join(folder, n[:-len(GOAL_NOTE)])
             if os.path.exists(left):
+                _end_orphans(left)
                 _keep_a_window(left, (0, "cli"))
             else:
                 os.unlink(left + GOAL_NOTE)
@@ -783,11 +811,11 @@ def start(cwd=None, home=None, claude_bin="claude", env=None):
     folder, entered = os.path.join(home, ".claude", "projects", sanitize(cwd)), False
     _on_stop(_interrupt)
     try:
-        with alone(home):
+        with alone(home, folder):
             entered = True
             return _start(folder, cwd, home, claude_bin, env)
     except KeyboardInterrupt:
-        if not entered and any(n.endswith(GOAL_NOTE) for n in os.listdir(folder)):
+        if not entered and Path(_lock_file(home)).read_text() == folder:
             _say("airuleset: tento rozhovor práve zmenšuje iné okno. Otvorte ho znova, keď skončí.")
             sys.exit(BUSY_RC)
         return ""

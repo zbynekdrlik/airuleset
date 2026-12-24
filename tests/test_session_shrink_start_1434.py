@@ -294,7 +294,7 @@ class AtTheStart(base._Box):
 
     def test_a_second_window_waits_for_the_first(self):
         self.write(base._session(self.cwd))
-        with ss.alone(self.home):
+        with ss.alone(self.home, self.proj):
             t = threading.Thread(target=self.start)
             t.start()
             t.join(0.7)
@@ -316,7 +316,8 @@ class AtTheStart(base._Box):
         self.assertTrue(self.backups())
 
     def test_a_programs_conversation_is_passed_over_as_by_continue(self):
-        self.write([StillFoundByContinue.ROW.strip() % (0, "cli")] + base._session(self.cwd))
+        row = StillFoundByContinue.ROW.strip() % (0, "cli")
+        self.write([row] + base._session(self.cwd) + [row])
         newer = self.write([StillFoundByContinue.ROW.strip() % (0, "sdk-cli")], name=base.OTHER)
         os.utime(newer)
         self.assertIn(base.SID, self.start()[0])
