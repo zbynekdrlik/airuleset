@@ -769,7 +769,9 @@ def _render_project_step(spec):
         tmux = ("tmux has-session -t =%s 2>/dev/null || tmux new-session -d -s %s -c "
                 "%s %s" % (sess, sess, start, toolchain.TMUX_LOGIN_SHELL))  # #1201
         out += ("\n# 10. Project tmux session (idempotent, as the account) — #1184\n"
-                "runuser -l \"$ACCOUNT\" -c %s\n" % shlex.quote(tmux))
+                # #1558: in the account's own slice, else all of it counts for the caller's memory limit
+                "systemd-run --quiet --collect --scope --slice=\"user-$(id -u \"$ACCOUNT\").slice\" "
+                "--property=OOMPolicy=continue runuser -l \"$ACCOUNT\" -c %s\n" % shlex.quote(tmux))
     return out
 
 

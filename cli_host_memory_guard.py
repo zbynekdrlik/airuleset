@@ -29,6 +29,9 @@ This leaf closes that category, not one account:
   them 100 and 200, which counts like 2.9 GB at a limit of 14.5 GB: the kernel ended
   the manager with all its timers before the test that had filled the memory.
 
+* An account's window is in the account's slice (#1558). A tmux server stays in the slice of the
+  session that started it, so one started by root or newlevel counted for them.
+
 * ``/.cargo/config.toml`` limits ONE Cargo build to the host's ``cargo_jobs``
   (#1523). Cargo reads the config of every parent folder, so this one covers
   /home and /tmp. Without it each build starts a compiler per core, and eight
@@ -159,6 +162,63 @@ if [ "$(mg_show OOMScoreAdjust)" != 0 ] || [ -n "$(mg_below)" ]; then
     echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: ssh gives its logins an OOM protection (#1533)" >&2; fail=1; fi'''
 
 
+def build_window_step():
+    """Shell after ``fail=0`` (#1558): what an account with a tmux window runs in the slice of another one moves to
+    a scope in its own slice, the window first, and goes on running. It looks for processes and not for windows, so
+    a move that came late or was cut short is finished by the next run. Memory counted before stays with the old
+    slice until it is freed. Accounts without a window (a deploy with ``runuser``), root and a container's users are
+    left alone. ``MG_PAUSE``: seconds, for tests."""
+    return r'''# an account's window counts for the account (#1558)
+mg_scan() {    # "<uid> <pid> <home|away> <server|-> <cgroup>" of every living process in an account's slice, in one go
+    { grep -aHsE '^(Name|State|Uid):' "${MG_PROC:-/proc}"/[0-9]*/status; grep -aHs '^0::' "${MG_PROC:-/proc}"/[0-9]*/cgroup; } |
+        awk -F '\t' '{ p = $1; sub(/\/(status|cgroup):.*/, "", p); sub(/.*\//, "", p) }
+            $1 ~ /:Name:$/ { name[p] = $2 }
+            $1 ~ /:State:$/ { ended[p] = $2 ~ /^[ZX]/ }
+            $1 ~ /:Uid:$/ { uid[p] = $2 }
+            $1 ~ /cgroup:0::\/user\.slice\/user-[0-9]+\.slice\// { g = $1; sub(/.*cgroup:0::/, "", g); at[p] = g }
+            END { for (p in at) if (uid[p] >= 1000 && !ended[p]) print uid[p], p,
+                (index(at[p], "/user.slice/user-" uid[p] ".slice/") == 1 ? "home" : "away"),
+                (name[p] == "tmux: server" ? "server" : "-"), at[p] }' || true
+}
+mg_room() {    # half of a limit is free: the window brings its tasks and takes its next memory there; idle cache is free
+    mg_a=$(cat "$1.current" 2>/dev/null || echo 0); mg_b=$(cat "$1.max" 2>/dev/null || echo max)
+    mg_f=$(awk '$1 == "inactive_file" { print $2 }' "$1.stat" 2>/dev/null || true)
+    [ "$mg_b" = max ] || [ "$(((mg_a - ${mg_f:-0}) * 2))" -lt "$mg_b" ]
+}
+mg_all=$(mg_scan)
+for mg_u in $(awk '$3 == "away" { a[$1] } $4 == "server" { s[$1] } END { for (u in a) if (u in s) print u }' <<< "$mg_all"); do
+    mg_who=$(id -nu "$mg_u" 2>/dev/null) || continue        # a container's user is no account
+    mg_home="${MG_CGROOT:-/sys/fs/cgroup}/user.slice/user-$mg_u.slice"
+    if ! mg_room "$mg_home/memory" || ! mg_room "$mg_home/pids"; then
+        echo "  ⚠ memory-guard: the window of $mg_who stays under another limit for now, its own is half used (#1558)"; continue; fi
+    # only into a scope made here: another one ends with the test or the service it belongs to
+    mg_to=$(awk -v u="$mg_u" '$1 == u && $5 ~ "^/user.slice/user-" u ".slice/airuleset-window-" { print $5; exit }' <<< "$mg_all")
+    if [ -z "$mg_to" ]; then
+        mg_p=$(awk -v u="$mg_u" '$1 == u && $3 == "away" && (!p || $4 == "server") { p = $2 } END { print p }' <<< "$mg_all")
+        timeout 10 busctl --timeout=5 call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager \
+            StartTransientUnit 'ssa(sv)a(sa(sv))' "airuleset-window-$mg_u-$mg_p.scope" fail 5 \
+            Description s "tmux window of $mg_who (#1558)" Slice s "user-$mg_u.slice" OOMPolicy s continue \
+            TasksMax t 18446744073709551615 PIDs au 1 "$mg_p" 0 > /dev/null || true
+        for mg_i in 1 2 3 4 5 6; do
+            mg_to=$(sed -n "s|^0::\(/user.slice/user-$mg_u.slice/airuleset-window-.*\)|\1|p" "${MG_PROC:-/proc}/$mg_p/cgroup" 2>/dev/null || true)
+            [ -z "$mg_to" ] && [ -d "${MG_PROC:-/proc}/$mg_p" ] || break
+            sleep "${MG_PAUSE:-0.5}"
+        done
+    fi
+    for mg_i in 1 2 3 4; do      # again: a program may have started another one meanwhile; the last round only looks
+        mg_left=$(mg_scan | awk -v u="$mg_u" '$1 == u && $3 == "away" { print $2, $5 }')
+        [ -n "$mg_left" ] && [ -n "$mg_to" ] && [ "$mg_i" -lt 4 ] || break
+        while read -r mg_q mg_from; do
+            [ "$(cat "${MG_PROC:-/proc}/$mg_q/cgroup" 2>/dev/null || true)" = "0::$mg_from" ] || continue   # it went elsewhere
+            echo "$mg_q" | tee -a "${MG_CGROOT:-/sys/fs/cgroup}$mg_to/cgroup.procs" > /dev/null 2>&1 || true
+        done <<< "$mg_left"
+    done
+    if [ -z "$mg_left$mg_to" ]; then continue           # the window was closed meanwhile
+    elif [ -z "$mg_left" ]; then echo "  memory-guard: what $mg_who runs counts for its own limit now (#1558)"
+    else echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: $mg_who still has $(wc -l <<< "$mg_left") processes under another limit (#1558)" >&2; fail=1; fi
+done'''
+
+
 def build_readback(memory_guard=True):
     """Shell read-back run after ``daemon-reload``: every live account cgroup
     (the kernel's ``memory.max``, not the unit config) is capped below
@@ -184,6 +244,7 @@ def build_readback(memory_guard=True):
         '    echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: tailscaled.service not OOM-protected" >&2; fail=1; fi',
         build_manager_step(),
         build_ssh_step(),
+        build_window_step(),
         'echo "  memory-guard: accounts MemoryMax %d%% (~$((mg_exp / 1073741824)) GB), '
         'user.slice %d%%, ssh+tailscaled protected"' % (_pct(memory_guard), ALL_USERS_MAX_PCT),
     ])
