@@ -23,6 +23,7 @@ _FAKE_GH = r"""#!/usr/bin/env bash
 case "$*" in
   *"repo view"*) echo "zbynekdrlik/demo";;
   *"api"*pulls/5*) echo '{"title":"PR five","body":"Closes #105"}';;
+  *"stateReason title body"*) echo '{"data":{"repository":{"i105":{"stateReason":null,"title":"t","body":"- [x] all of it"}}}}';;
   *created:*) echo 3;;
   *closed:*) echo 1;;
   *length*) echo 0;;
