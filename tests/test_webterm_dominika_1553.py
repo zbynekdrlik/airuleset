@@ -45,9 +45,9 @@ class OneWindow(base._RealTmux):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()
 
-    def connect(self, window_dir=DIR, **env):
+    def connect(self, window_dir=DIR, who="dominika", **env):
         before = len(self.clients())
-        body = base._scope(w._remote_command("dominika", start_dir_chain=[DIR + "/presenter-dev2"], window_dir=window_dir), self.sock)
+        body = base._scope(w._remote_command(who, start_dir_chain=[DIR + "/presenter-dev2"], window_dir=window_dir), self.sock)
         master, slave = os.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 176, 0, 0))
         proc = subprocess.Popen(["sh", "-c", body], stdin=slave, stdout=slave, stderr=slave, env=dict(self.env, **env),
@@ -152,6 +152,16 @@ class OneWindow(base._RealTmux):
         time.sleep(0.4)
         self.assertEqual((self.clients(), self.windows()), (["dominika"], [self.presenter]))
         self.assertEqual(len(self.windows("zbynek")), 3)
+
+    def test_the_owner_who_steps_into_that_session_gets_out_again(self):
+        self.connect()
+        self.connect(window_dir=None, who="zbynek")
+        for key, there in ((b")", ["dominika", "dominika"]), (b"x", ["dominika", "zbynek"])):
+            os.write(self._clients[-1][1], b"\x02")
+            time.sleep(0.1)
+            os.write(self._clients[-1][1], key)
+            time.sleep(0.4)
+            self.assertEqual(sorted(self.clients()), there)
 
     def test_a_tmux_shortcut_types_nothing_into_the_window(self):
         keys = os.path.join(self.dir, "keys")
@@ -300,6 +310,9 @@ class TheWindowStaysTheOwners(unittest.TestCase):
                                                      "pid": 1, "procStart": "1", "sessionId": "s"}))
             live, _dead = start_again.sessions(Path(d))
         self.assertEqual(live["s"]["session"], "zbynek")
+        # pane ids begin again after a reboot, and her tab may be there first
+        listed = "%0\tdominika\tbash\t/x\n%0\tzbynek\tbash\t/x\n%1\tdominika\tbash\t/x\n"
+        self.assertEqual([f[:2] for f in start_again._panes(lambda argv: listed)], [["%0", "zbynek"]])
 
 
 if __name__ == "__main__":
