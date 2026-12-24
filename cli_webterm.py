@@ -417,7 +417,9 @@ HUMAN_SESSION_NAMES = frozenset({OWNER_GROUP, profiles.MAREK_GATEWAY_USER, profi
 # Without a window the tab is a shell in the project's folder, never the lone-session fallback
 # below, which would show somebody else's. $P has a key table of its own instead of tmux's,
 # whose shortcuts and mouse menus lead to the other sessions and close windows: only the wheel
-# works, and Ctrl+B with the key after it (the touch key bar sends such pairs) does nothing.
+# works, and Ctrl+B with the key after it (the touch key bar sends such pairs) goes back to the
+# client's previous session: the owner's way out when he stepped in, nothing for a tab that has
+# only ever been here.
 # The phone's reads (wt-*) change nothing and end when the window is not the project's.
 LINK_WINDOW_SH = (
     'case "${SSH_ORIGINAL_COMMAND:-}" in wt-*) '
@@ -435,7 +437,7 @@ LINK_WINDOW_SH = (
     'tmux select-window -t "=$P:$W"; fi; '
     'for w in $(printf "%s" "$O" | awk \'$1 == 1 {print $2}\'); do '
     '[ "$w" = "$W" ] || tmux unlink-window -t "=$P:$w"; done; '
-    'tmux bind-key -T one-window-skip Any display-message ""; '
+    'tmux bind-key -T one-window-skip Any switch-client -l; '
     'tmux bind-key -T one-window C-b switch-client -T one-window-skip; '
     'tmux bind-key -T one-window WheelUpPane if-shell -F '
     '"#{||:#{alternate_on},#{pane_in_mode},#{mouse_any_flag}}" "send-keys -M" "copy-mode -e"; '

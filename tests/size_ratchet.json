@@ -54,7 +54,7 @@
     "cli_tmux_provisioning.py": 2542,
     "cli_tmux_revive.py": 46,
     "cli_vault.py": 1097,
-    "cli_webterm.py": 1882,
+    "cli_webterm.py": 1884,
     "cli_webterm_access.py": 424,
     "cli_webterm_dash_template.py": 1050,
     "cli_webterm_david.py": 196,

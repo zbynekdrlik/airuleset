@@ -201,8 +201,9 @@ def _used_since(sid, rec, projects_dir):
 
 
 def _panes(run):
+    """Without the sessions that only show a window of another one: that window is listed there too."""
     out = run(["tmux", "list-panes", "-a", "-F", "#{pane_id}\t#{session_name}\t#{pane_current_command}\t#{pane_current_path}"])
-    return [f for f in (line.split("\t") for line in (out or "").splitlines()) if len(f) == 4]
+    return [f for f in (line.split("\t") for line in (out or "").splitlines()) if len(f) == 4 and f[1] not in WINDOW_VIEWS]
 
 
 def _start(rec, run, sleep_fn, save, lines):
