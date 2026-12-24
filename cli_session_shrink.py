@@ -399,7 +399,7 @@ def _keep_a_window(path, first):
     """The rewrite may begin with the compactor's own rows, and then ``claude -c`` no longer
     finds the window's conversation. Same length, so nothing in the file moves."""
     now = first_entrypoint(path)
-    if first and now and not first[1].startswith("sdk") and now[1].startswith("sdk"):
+    if now and now[1].startswith("sdk") and not (first and first[1].startswith("sdk")):
         old, new = (b'"entrypoint":"%s"' % v.encode() for v in (now[1], "cli"))
         st = os.stat(path)
         with open(path, "r+b") as fh:
@@ -750,15 +750,15 @@ def _interrupt(_signum, _frame):
 
 def _end_orphans(path):
     """A killed run's compactor or load check lives on in its own session, and would still
-    put its rewrite in place. Under the lock no other run of ours can be meant."""
-    ours = {b"--input-format", b"--fork-session"}
+    put its rewrite in place. Its isolation arguments tell it from what a person runs, and
+    under the lock it can be no other run of ours."""
+    ours = {session_id(path).encode(), *(a.encode() for a in ISOLATION_ARGS)}
     end = time.monotonic() + SETTLE_S
     while time.monotonic() < end:
         left = False
         for pid in filter(str.isdigit, os.listdir("/proc")):
             with contextlib.suppress(OSError), open("/proc/%s/cmdline" % pid, "rb") as fh:
-                args = fh.read().split(b"\0")
-                if session_id(path).encode() in args and b"-p" in args and ours.intersection(args):
+                if ours.issubset(fh.read().split(b"\0")):
                     os.kill(int(pid), signal.SIGKILL)
                     left = True
         if not left:
