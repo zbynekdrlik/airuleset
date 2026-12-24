@@ -237,7 +237,7 @@ class AtTheStart(base._Box):
         with mock.patch.object(ss, "native_compact", lambda *a, **kw: (seen.append(Path(p + ".shrink-goal").read_text()),
                                                                        real(*a, **kw))[1]):
             self.start()
-        self.assertEqual((seen, os.path.exists(p + ".shrink-goal")), (["x"], False))
+        self.assertEqual((seen, os.path.exists(p + ".shrink-goal")), (["x"], True))     # who gets it may be gone
 
     def test_a_note_that_cannot_be_written_loses_nothing(self):
         self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])

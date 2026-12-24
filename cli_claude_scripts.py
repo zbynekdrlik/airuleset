@@ -221,7 +221,7 @@ _resume=()
 if [ "$#" -eq 0 ] && [ "$mode" != plain ] && [ "$mode" != new ] \
     && [ -n "$(find "$HOME/.claude/projects/$_ccdir" -maxdepth 1 \( -name '*.jsonl' -size +100M -o -name '*.shrink-goal' \) -print -quit 2>/dev/null)" ]; then
   trap : INT
-  _args="$(python3 "$HOME/devel/airuleset/cli_session_shrink.py" --start || true)"
+  _args="$(python3 "$HOME/devel/airuleset/cli_session_shrink.py" --start)" || [ "$?" -ne 3 ] || exit 1
   trap - INT
   [ -z "$_args" ] || mapfile -t _resume <<< "$_args"
 fi

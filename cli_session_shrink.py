@@ -86,8 +86,10 @@ REWRITE_START_S = 120                # the rewrite follows the new boundary with
 START_MIN_BYTES = DEFAULT_MIN_MIB * MIB
 REGROWN_BYTES = 50 * MIB             # what a file has to gain before it is tried again
 START_TIMEOUT_S = 600                # both runs of Claude; 2.8 GB took 4 minutes (24.12.2026)
+SETTLE_S = 5                         # and what its processes get to vanish after a kill
 END_S = 60                           # what the compactor gets to end once its input is closed
 PACK_BYTES = 4 * MIB
+BUSY_RC = 3                          # the launcher must not open the conversation now
 GOAL_NOTE = ".shrink-goal"           # <file>.shrink-goal: the goal while the file is rewritten
 GC_ENV = "CLAUDE_CODE_TRANSCRIPT_LOCAL_GC"
 COMPACT_MODEL = "claude-sonnet-5-5"
@@ -97,7 +99,6 @@ COMPACT_NEEDLE = b'"compact_boundary"'
 _ENTRYPOINT = re.compile(rb'"entrypoint":"([a-z-]+)"')
 PROBE_PROMPT = "Reply with exactly: LOADED"
 PROBE_TIMEOUT_S = 600
-_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 # rows Claude Code's own compactor legitimately reclaims (probe 23.11.2026: the
 # api-request* replay rows went, every other metadata type stayed)
 RECLAIMABLE_META = frozenset({"api-request", "api-request-blob", "api-request-shape",
@@ -402,9 +403,11 @@ def _keep_a_window(path, first):
     now = first_entrypoint(path)
     if first and now and not first[1].startswith("sdk") and now[1].startswith("sdk"):
         old, new = (b'"entrypoint":"%s"' % v.encode() for v in (now[1], "cli"))
+        st = os.stat(path)
         with open(path, "r+b") as fh:
             fh.seek(now[0])
             fh.write(new.ljust(len(old)))
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))     # `-c` takes the newest: this is no new turn
 
 
 def native_compact(path, cwd, claude_bin="claude", env=None, timeout=NATIVE_TIMEOUT_S):
@@ -451,7 +454,7 @@ def alone(home=None):
         try:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            _say("airuleset: iné okno tohto účtu práve zmenšuje svoj súbor, čakám naň. Ctrl-C = nečakať.")
+            _say("airuleset: iné okno tohto účtu práve zmenšuje svoj súbor, čakám naň.")
             fcntl.flock(fh, fcntl.LOCK_EX)
         yield
 
@@ -550,8 +553,12 @@ def _give_up(path, backup_path, st, problem, ran, home, proc_dir):
     """#1434: never leave a dead session behind. Restore the original, keep the
     backup as failed and refuse. The restore is left out when somebody works on
     the session or wrote to it after the compactor (``ran`` = the file then)."""
-    now = _stamp(path)
+    _deaf()                                     # a Ctrl-C now would leave the rewrite that was just rejected
+    now, end = _stamp(path), time.monotonic() + SETTLE_S
     why = claude_reason(path, home=home, proc_dir=proc_dir) if now else ""
+    while why and time.monotonic() < end:       # the killed compactor's own processes need a moment to go
+        time.sleep(0.5)
+        why = claude_reason(path, home=home, proc_dir=proc_dir)
     if why or (now and now != ran):
         raise Refused("%s: %s; not restored, so no new turn is lost: %s; check that it loads; "
                       "backup kept at %s" % (path, problem, why or "somebody wrote to it since",
@@ -592,26 +599,18 @@ def unloadable(path):
 def load_probe(path, cwd, claude_bin="claude", env=None, timeout=PROBE_TIMEOUT_S):
     """#1434: '' when Claude Code really resumes the rewrite, else why not.
 
-    ``claude --resume <id> --fork-session -p`` with the isolation args: the probe
-    turn goes into a NEW fork session, so the owner's session gets no extra turn.
-    The fork file is then removed by the session_id the JSON result names (never
-    by listing the dir: another session's new file there is not ours)."""
+    ``--fork-session --no-session-persistence``: the owner's session gets no extra turn
+    and the probe leaves no file of its own (tried on 2.1.357)."""
     e = {k: v for k, v in (os.environ if env is None else env).items()
          if not k.startswith("CLAUDE") or k == "CLAUDE_CONFIG_DIR"}
-    argv = [claude_bin, "--resume", session_id(path), "--fork-session", "-p", PROBE_PROMPT,
-            "--output-format", "json"] + ISOLATION_ARGS
-    d = os.path.dirname(path)
-    existed = set(os.listdir(d))
+    argv = [claude_bin, "--resume", session_id(path), "--fork-session", "--no-session-persistence",
+            "-p", PROBE_PROMPT, "--output-format", "json"] + ISOLATION_ARGS
     st = os.stat(path)
     try:
         r = subprocess.run(argv, cwd=cwd, env=e, stdin=subprocess.DEVNULL, capture_output=True,
                            text=True, timeout=timeout, start_new_session=True)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        # no result names the fork, so it is not deleted (a new file here may be
-        # another session's); it is named for the person who looks at the failure
-        new = sorted(n for n in set(os.listdir(d)) - existed if n.endswith(".jsonl"))
-        return "the rewrite is unloadable: the load probe did not run: %s%s" % (
-            exc, "; new session file(s) left in place: %s" % ", ".join(new) if new else "")
+        return "the rewrite is unloadable: the load probe did not run: %s" % exc
     res = {}
     for line in reversed((r.stdout or "").splitlines()):   # the result is the last JSON line
         try:
@@ -621,14 +620,6 @@ def load_probe(path, cwd, claude_bin="claude", env=None, timeout=PROBE_TIMEOUT_S
         if isinstance(obj, dict):
             res = obj
             break
-    fork = res.get("session_id")
-    # only a file the probe itself created: never one that existed before it ran
-    if (isinstance(fork, str) and _UUID.match(fork) and fork != session_id(path)
-            and fork + ".jsonl" not in existed):
-        try:
-            os.unlink(os.path.join(d, fork + ".jsonl"))
-        except FileNotFoundError:
-            pass
     now = os.stat(path)
     if (now.st_size, now.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
         raise _ChangedDuringProbe()
@@ -731,13 +722,22 @@ def _stopped(home, cwd, path):
     return sid_latch(os.path.join(home, ".claude", "projects"), cwd, session_id(path), {})
 
 
-def _interrupt(_signum, _frame):
-    for s in _STOPS:
-        signal.signal(s, signal.SIG_IGN)        # a second one must not cut the restore
-    raise KeyboardInterrupt
-
-
 _STOPS = (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)
+
+
+def _on_stop(what):
+    if threading.current_thread() is threading.main_thread():
+        for s in _STOPS:
+            signal.signal(s, what)
+
+
+def _deaf():
+    _on_stop(signal.SIG_IGN)
+
+
+def _interrupt(_signum, _frame):
+    _deaf()                                     # a second one must not cut the restore
+    raise KeyboardInterrupt
 
 
 def _newest_window(folder):
@@ -755,16 +755,19 @@ def _newest_window(folder):
                  if not (first_entrypoint(p) or (0, ""))[1].startswith("sdk")), None)
 
 
-def _resume_args(path, home):
+def _resume_args(path, home, cwd):
     """The arguments that resume a rewritten conversation, one per line: ``--resume <id>``
-    and ``-- /goal …`` with the goal kept beside it, unless the file has a goal row of its own."""
+    and ``-- /goal …`` with the goal kept beside it. The note goes only when the file has a
+    goal row again, had no goal, or the owner stopped the session since: whoever was to
+    get these arguments may be gone."""
     from watchdog.goal_scan import seed_goal_marker
     with open(path + GOAL_NOTE) as fh:
         goal = fh.read()
-    if seed_goal_marker(path, cap_bytes=sys.maxsize)[1] is not None:
+    if seed_goal_marker(path, cap_bytes=sys.maxsize)[1] is not None or _stopped(home, cwd, path):
         goal = ""
-    os.unlink(path + GOAL_NOTE)
-    if claude_reason(path, home=home):          # opened elsewhere meanwhile: not a second time
+    if not goal:
+        os.unlink(path + GOAL_NOTE)
+    elif claude_reason(path, home=home):        # opened elsewhere: the next start gives it back
         return ""
     args = ["--resume", session_id(path)] + (["--", "/goal " + goal] if goal else [])
     return "".join("%s\n" % " ".join(x.split()) for x in args)
@@ -777,13 +780,22 @@ def start(cwd=None, home=None, claude_bin="claude", env=None):
     last try. Returns "" (the file is as it was, with its goal; also after a failure or
     Ctrl-C) or the arguments the launcher resumes with (``_resume_args``)."""
     home, cwd = home or os.path.expanduser("~"), cwd or os.getcwd()
-    if threading.current_thread() is threading.main_thread():
-        for s in _STOPS:
-            signal.signal(s, _interrupt)
+    folder, entered = os.path.join(home, ".claude", "projects", sanitize(cwd)), False
+    _on_stop(_interrupt)
     try:
         with alone(home):
-            return _start(os.path.join(home, ".claude", "projects", sanitize(cwd)), cwd, home, claude_bin, env)
-    except (OSError, Refused, KeyboardInterrupt):       # open in another window, a failed try to look at
+            entered = True
+            return _start(folder, cwd, home, claude_bin, env)
+    except KeyboardInterrupt:
+        if not entered and any(n.endswith(GOAL_NOTE) for n in os.listdir(folder)):
+            _say("airuleset: tento rozhovor práve zmenšuje iné okno. Otvorte ho znova, keď skončí.")
+            sys.exit(BUSY_RC)
+        return ""
+    except Refused as exc:              # open in another window, or a failed try to look at
+        if ".failed.gz" in str(exc):
+            _say("airuleset: tento rozhovor sa nezmenší, kým niekto nepozrie staršiu zálohu (%s)" % str(exc)[-300:])
+        return ""
+    except OSError:
         return ""
 
 
@@ -794,7 +806,7 @@ def _start(folder, cwd, home, claude_bin, env):
         return ""
     size = os.path.getsize(path)
     if os.path.exists(path + GOAL_NOTE):
-        args = _resume_args(path, home)
+        args = _resume_args(path, home, cwd)
         if "/goal " in args or size < START_MIN_BYTES:
             return args
     tried = {}
@@ -823,7 +835,7 @@ def _start(folder, cwd, home, claude_bin, env):
             os.unlink(os.path.join(folder, n))
         _say("airuleset: súbor ostáva bez zmeny, rozhovor sa otvára (%s)" % why)
     else:
-        args = _resume_args(path, home)
+        args = _resume_args(path, home, cwd)
         if why:
             _say("airuleset: zmenšenie sa nedokončilo, rozhovor sa otvára (%s)" % why)
     tried[session_id(path)] = os.path.getsize(path)
