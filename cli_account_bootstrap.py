@@ -440,6 +440,7 @@ SERVICE_ACCOUNTS = {
     **{a: {"host": "dev1", "sudo": False, "repo": "zbynekdrlik/" + a,
            "github_app": True, "repo_secrets": [], "secrets": [],
            "tools": ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if a in ("vswitcher", "smixer") else [],   # #1532
+           "release_reads": ["zbynekdrlik/nstack"] if a == "vswitcher" else [],   # #1555
            "project_dir": "devel/" + a, "tmux_session": a,
            "webterm_sessions": {"zbynek": {"preferred": a, "start_dir_chain": ["devel/" + a]}}}
        for a in ("blinderkitten", "tally", "autofocus", "dfb", "vswitcher", "nlvpn", "resolume", "nstack", "smixer")},   # #1542, #1548 (owner 24.12.), #1495, #1496 (owner 18.12.), #1508 (owner 22.12.), #1187 (nlvpn: keys in its `state/`)
@@ -451,7 +452,7 @@ SERVICE_ACCOUNTS = {
     # the live band during songs). A new repo that pins nothing yet: the baseline toolchain only.
     "wall-songs": {
         "host": "dev1", "sudo": False, "repo": "zbynekdrlik/wall-songs",   # public
-        "github_app": True, "repo_secrets": [], "tools": [], "secrets": [],
+        "github_app": True, "repo_secrets": [], "release_reads": ["zbynekdrlik/nstack"], "tools": [], "secrets": [],
         "project_dir": "devel/wall-songs", "tmux_session": "wall-songs",
         "webterm_sessions": {h: {"preferred": "wall-songs", "start_dir_chain": ["devel/wall-songs"]} for h in ("zbynek", "marek")},
     },
@@ -510,7 +511,7 @@ SERVICE_ACCOUNTS = {
         "sudo": False,
         "secrets": ["songplayer_peer_api_key", "songplayer_pp_cf_service_token.json", "soniox-api-key", "cloudflare-spsnv-acme", "cloudflare-sppp-acme"],   # #1392, #1489 (ACME per box)
         "repo": "zbynekdrlik/songplayer",
-        "github_app": True, "repo_secrets": [],   # GEMINI_API_KEY is set already
+        "github_app": True, "repo_secrets": [], "release_reads": ["zbynekdrlik/nstack"],   # GEMINI_API_KEY is set already
         "tools": ["rust-target:wasm32-unknown-unknown", "playwright:1.59.1/chromium"],
         "project_dir": "devel/songplayer",
         "tmux_session": "songplayer",
