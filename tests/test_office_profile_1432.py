@@ -108,6 +108,8 @@ class TestRoleFile(unittest.TestCase):
             for token in ("slovnormal-odoo", "search_guides", "read_guide",
                           "nikdy neprogramuj", "potvrd", "codex-bridge"):
                 self.assertIn(token, text, (acct, token))
+            # what the system is made of comes from its own page, the source is the second place
+            self.assertLess(text.index("system-prehlad"), text.index("search_source"), acct)
 
 
 class TestReviewRound1(unittest.TestCase):
