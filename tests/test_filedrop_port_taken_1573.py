@@ -51,17 +51,17 @@ class Case(unittest.TestCase):
         self.addCleanup(env.stop)
         os.environ.pop("FILEDROP_PORT", None)
 
-    def serve(self, port, uid):
+    def serve(self, port, uid, host=HOST):
         """A real file-drop on `port`, of the account `uid`."""
         code = ("import os, sys; os.getuid = lambda: %d; sys.path.insert(0, %r); "
                 "from filedrop.server import make_server; make_server(%r, %d, %r).serve_forever()"
-                % (uid, str(REPO), HOST, port, str(self.home)))
+                % (uid, str(REPO), host, port, str(self.home)))
         p = subprocess.Popen([sys.executable, "-c", code], stderr=subprocess.DEVNULL)
         self.addCleanup(p.wait)
         self.addCleanup(p.kill)
         for _ in range(100):
             with socket.socket() as s:
-                if s.connect_ex((HOST, port)) == 0:
+                if s.connect_ex((host, port)) == 0:
                     return p
             time.sleep(0.05)
         self.fail("the file-drop did not start")
@@ -89,6 +89,26 @@ class TheChoice(Case):
         with self.unit_says(port), mock.patch.object(fw, "filedrop_default_port_for_uid", lambda: 1):
             self.assertEqual(fw._choose_filedrop_port(HOST), port)
 
+    def test_a_port_taken_on_one_of_the_other_addresses_is_not_chosen(self):
+        port = free_ports(1)[0]
+        self.serve(port, uid=4242, host="127.0.0.3")
+        with mock.patch.object(fw, "_run_systemctl", lambda a: (3, "", "")), \
+                mock.patch.object(fw, "filedrop_bind_ips", lambda: [HOST, "127.0.0.3", "192.0.2.1"]), \
+                mock.patch.object(fw, "filedrop_default_port_for_uid", lambda: port):
+            got = fw._choose_filedrop_port(HOST)     # 192.0.2.1 is not ours at all: no reason to refuse a port
+        self.assertNotEqual(got, port)
+        self.assertLessEqual(got, port + 10)
+
+    def test_with_all_the_near_ports_taken_it_looks_above_every_range_of_ours(self):
+        import cli_drop_gateway
+        near = range(20000, 20011)
+        with mock.patch.object(fw, "_run_systemctl", lambda a: (3, "", "")), \
+                mock.patch.object(fw, "filedrop_default_port_for_uid", lambda: near[0]), \
+                mock.patch.object(fw, "_filedrop_port_bindable", lambda ip, p: p not in near):
+            got = fw._choose_filedrop_port(HOST)
+        self.assertGreater(got, cli_drop_gateway.DROP_PORT_MAX)
+        self.assertEqual(self.port_file.read_text(), "%d\n" % got)
+
     def test_an_own_service_that_does_not_answer_keeps_its_port(self):
         """It hangs or starts just now: no answer is no proof that another one is there."""
         with socket.socket() as s:
@@ -99,11 +119,12 @@ class TheChoice(Case):
 
 
 class TheInstall(Case):
-    def install(self, on_restart, ports):
-        units, chosen = [], iter(ports)
+    def install(self, on_restart, ports, addresses=(HOST,)):
+        units, chosen, self.calls = [], iter(ports), []
         dest = self.home / "filedrop.service"
 
         def systemctl(a):
+            self.calls.append(a[0])
             if a[0] == "restart":
                 units.append(dest.read_text())
                 on_restart(len(units))
@@ -111,7 +132,7 @@ class TheInstall(Case):
         with mock.patch.multiple(
                 fw, FILEDROP_DIR=self.home / "drop", FILEDROP_SERVICE_DEST=dest, _run_systemctl=systemctl,
                 _choose_filedrop_port=lambda ip: next(chosen), filedrop_host_ip=lambda: HOST,
-                filedrop_bind_ips=lambda: [HOST]), \
+                filedrop_bind_ips=lambda: list(addresses)), \
                 mock.patch("subprocess.run"):
             return fw.setup_filedrop_service(), units
 
@@ -137,6 +158,31 @@ class TheInstall(Case):
         self.assertFalse(ok)
         self.assertLessEqual(len(units), 4)
 
+    def test_no_start_is_refused_for_the_ones_before_it(self):
+        """systemd allows 5 starts in 60 s and then leaves the service failed on a free port."""
+        taken = free_ports(1)[0]
+        self.serve(taken, uid=4242)
+        self.install(lambda n: None, [taken] * 9)
+        starts = [c for c in self.calls if c in ("reset-failed", "enable", "restart")]
+        self.assertEqual(starts, ["reset-failed", "enable", "restart"] * (len(starts) // 3))
+
+    def test_an_answer_without_our_id_is_not_our_service(self):
+        port = free_ports(1)[0]
+        p = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", HOST],
+                             cwd=self.home, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        self.assertFalse(self.install(lambda n: None, [port])[0])
+
+    def test_who_won_gets_the_other_addresses_when_they_are_free_again(self):
+        port, second = free_ports(1)[0], "127.0.0.3"
+        loser = self.serve(port, uid=4242, host=second)
+        threading.Timer(1, loser.kill).start()     # it moves off, as its own install makes it do
+        self.serve(port, uid=os.getuid())
+        ok, units = self.install(lambda n: n == 2 and self.serve(port, uid=os.getuid(), host=second), [port],
+                                 addresses=(HOST, second))
+        self.assertEqual((ok, len(units)), (True, 2))
+
 
 class TheAccountCheck(unittest.TestCase):
     def check(self, ports):
@@ -154,6 +200,7 @@ class TheAccountCheck(unittest.TestCase):
         ok, why = self.check({"dev1/astack": 8829, "dev1/wstack": 8829, "dev2/newlevel": 8829})
         self.assertFalse(ok)
         self.assertIn("wstack", why)
+        self.assertIn("run push", why)     # an install there alone does not lead the public address to the new port
         self.assertNotIn("newlevel", why)
 
     def test_the_same_port_on_another_box_is_none(self):
