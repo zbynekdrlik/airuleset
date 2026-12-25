@@ -24,17 +24,17 @@ A headless Linux service uses the Workspace, Service and Web UI rows. A referenc
 
 #### Shared parts
 
-Every project used to write these for itself, and a fault mended in one stayed in the others. Look here first and name the row in the design's `Architektúra:` section. A part is taken by a git tag; a need or a bug goes to its repository.
+Every project used to write these for itself, and a fault mended in one stayed in the others. Look here first and name the row in the design's `Architektúra:` section. A need or a bug goes to the project named, or through airuleset when you have no link to it.
 
-- **Dante** (discovery, flows, sending and receiving, health): `dstack`.
+- **Dante** (discovery, flows, sending and receiving, health): `dstack`, by a git tag. An application embeds its crate `dlink`.
 - **Sample-rate conversion:** `dstack-resample` in `dstack`.
-- **Network video (NDI):** `nstack`; it is private, airuleset gives the access.
-- **Video** (switching, capture, display): `vstack`.
-- **PTP clock:** `dsync-ptp` in `dsync`.
-- **Around a page:** `wstack`. HTTPS under the public name, login, listening in the browser, look and controls, tray icon. One crate per part, its server half and its browser half together.
-- **Sound:** `astack`. Equaliser, dynamics, loudness, hosting plug-ins and showing their windows, our own replacements of them, running a trained network in the sound thread. It knows nothing of pages. Training a network is a project of its own (`dfb`), which hands over the finished model.
+- **PTP clock:** `dsync`, asked for through `dstack`, which decides it.
+- **Network video (NDI):** `nstack`, a library file of its release that the program opens at run time; from Rust with `av-ndi` of `vstack`. It is private, airuleset gives the access.
+- **Video** (switching, capture, encoding, display): `vstack`, by a git tag.
+- **Around a page:** `wstack`, by a git tag. HTTPS under the public name, login, listening in the browser, tray icon, look and controls (these need Leptos 0.8 in the application). One part has its server half and its browser half together.
+- **Sound:** `astack`, by a git tag. Equaliser, dynamics, loudness, hosting plug-ins and showing their windows, our own replacements of them, running a trained network in the sound thread. It knows nothing of pages. Training a network is a project of its own (`dfb`), which hands over the finished model.
 
-A part that is not in its stack yet moves there, with its tests, when a second project needs it. The move is done when each application has deleted its own copy.
+`wstack` and `astack` began on 25.12.2026 and fill up part by part. When a part you need has no tag there yet, ask airuleset before you write one: it exists in another project already, or yours becomes the first. The stack's own session moves a part in, with its tests. The move is done when each application has deleted its own copy.
 
 #### Exceptions
 

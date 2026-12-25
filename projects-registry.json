@@ -677,7 +677,8 @@
     "overrides": [],
     "onboarded": "2026-12-25",
     "account": "astack",
-    "stack": "house"
+    "stack": "house",
+    "domain": "av-rig"
   },
   {
     "name": "wstack",
