@@ -136,10 +136,18 @@ class StillFoundByContinue(base._Box):
     def test_a_program_stays_a_program(self):
         self.assertEqual(self.rewritten("sdk-cli", "sdk-cli")[0], ["sdk-cli", "sdk-cli"])
 
-    def test_a_rewrite_that_continue_would_not_find_is_undone(self):
-        """Claude Code looks for it in the first 64 KB only (trial 24.12.)."""
-        with self.assertRaisesRegex(ss.Refused, "claude -c"):
-            self.rewritten("cli", "cli", 70000)
+    def test_a_rewrite_that_continue_would_not_find_is_opened_by_its_id(self):
+        """Claude Code looks for it in the first 64 KB only (trial 24.12.), and its compactor puts
+        megabytes of `data-flow-records` before it: undone each time, no such file ever shrank
+        (obs, 25.12.2026: 204 MB, the rewrite had 4)."""
+        _values, p = self.rewritten("cli", "sdk-cli", 70000)
+        self.assertIsNone(ss.first_entrypoint(p))
+        self.assertTrue(os.path.exists(p + ".shrink-by-id"))
+
+    def test_a_program_is_never_taken_for_a_window(self):
+        with self.assertRaisesRegex(ss.Refused, "program"):
+            self.rewritten("sdk-cli", "sdk-cli", 70000)
+        self.assertFalse(any("by-id" in n for n in os.listdir(self.proj)))
 
     def test_the_rows_of_a_window_are_not_touched(self):
         self.assertEqual(self.rewritten("cli", "cli")[0], ["cli", "cli"])
@@ -173,6 +181,21 @@ class AtTheStart(base._Box):
         self.write(base._session(self.cwd))
         self.assertEqual(self.start(floor=100 * ss.MIB), ("", ""))
         self.assertFalse(os.path.exists(self.log))
+
+    def test_a_file_that_continue_does_not_find_opens_by_its_id_at_every_start(self):
+        p = self.write(base._session(self.cwd))
+        Path(p + ".shrink-by-id").write_text("")
+        by_id = "--resume\n%s\n" % base.SID
+        self.assertEqual(self.start(floor=100 * ss.MIB), (by_id, ""))
+        self.assertEqual(self.start(mode="fail")[0], by_id)              # nor does a failed shrink open an older one
+        with mock.patch.object(ss, "alone", side_effect=OSError):
+            self.assertEqual(self.start()[0], by_id)
+        newer = self.write(base._session(self.cwd), name=base.OTHER)
+        os.utime(newer, ns=(base.OLD_NS + 10 ** 12, base.OLD_NS + 10 ** 12))
+        self.assertEqual(self.start(floor=100 * ss.MIB), ("", ""))       # today's conversation is another one
+        os.unlink(p)
+        self.start(floor=100 * ss.MIB)
+        self.assertEqual([n for n in os.listdir(self.proj) if "by-id" in n], [])
 
     def test_a_failure_leaves_the_file_and_the_start_alone(self):
         p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
@@ -469,6 +492,9 @@ class Launcher(unittest.TestCase):
 
     def test_a_small_file_with_a_goal_to_give_back_starts_it(self):
         self.assertTrue(self.run_it("default", size=1, name="s.jsonl", beside="s.jsonl.shrink-goal")[1])
+
+    def test_a_small_file_that_continue_does_not_find_starts_it(self):
+        self.assertTrue(self.run_it("default", size=1, name="s.jsonl", beside="s.jsonl.shrink-by-id")[1])
 
     def test_a_small_file_never_starts_the_tool(self):
         self.assertFalse(self.run_it("default", size=99)[1])
