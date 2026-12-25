@@ -108,6 +108,11 @@ def _now():
         "%Y-%m-%dT%H:%M:%SZ")
 
 
+def _kept(state):
+    """`state` as it may be written back: without the reader's mark of a damaged file."""
+    return {k: v for k, v in state.items() if k != "unreadable"}
+
+
 def _result(name, kinds, new_on, added=(), removed=(), written=False):
     plus, minus = deviations(new_on, kinds)
     return {"profile": name, "kinds": sorted(kinds), "added": sorted(added),
@@ -129,7 +134,7 @@ def apply_profile(home=None, user=None, hostname=None, by="install"):
         state.get("profile_kinds"), list) and set(state["profile_kinds"]) == kinds
     written = not recorded or new_on != on
     if written:
-        payload = {k: v for k, v in state.items() if k != "unreadable"}
+        payload = _kept(state)
         payload.update(profile=name, profile_kinds=sorted(kinds),
                        on=sorted(new_on))
         if new_on != on or state.get("unreadable"):   # a damaged file stays all-off, by this
@@ -147,7 +152,7 @@ def reset_to_profile(home=None, user=None, hostname=None, by=None):
     name = box_profile(user, hostname)
     kinds = set(cli_fleet.NUDGE_PROFILES[name])
     dropped_plus, dropped_minus = deviations(tmux_io.nudges_on_kinds(home), kinds)
-    payload = dict(tmux_io.read_nudges_kinds(home))
+    payload = _kept(tmux_io.read_nudges_kinds(home))
     payload.update(profile=name, profile_kinds=sorted(kinds), on=sorted(kinds),
                    since=_now(), by=by or "")
     tmux_io.write_nudges_kinds(payload, home)

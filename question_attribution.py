@@ -20,13 +20,13 @@ U=2 for one question). So ONE entry is at most ONE U member:
 4. else the entry counts ONCE as a ticketless ping, never as its context
    tickets — nor vanishes behind a ticket nothing counts.
 
-A ticket is named by `#N`, or by its address (`github.com/o/r/issues/N`, `o/r#N`) when
-that is in the cover's `repo`. Any other address, and every address while the cover is
-unknown, names nothing here: a question must not vanish behind a number.
+A ticket is named by `#N`, or by its address (`github.com/o/r/issues/N`, `o/r#N`) in the
+cover's `repo`, which counts for rule 2 only. Any other address, and every address while
+the cover is unknown, is no ref: a question must not vanish behind a number.
 
 Then `standalone` compares what is left over on both sides (#1571): every question
-belongs on a ticket, so a ticketless ping and a ticket counted in U that no ping is
-attributed to are one thing. A ping that truly has no ticket is then not counted
+belongs on a ticket, so a ping that names none at all and a ticket counted in U that no
+ping is attributed to are one thing. A ping that truly has no ticket is then not counted
 beside a waiting ticket, but never lost: the ticket keeps U above 0, `--waiting` and
 `--explain` name the ping, and with the ticket answered it counts by itself again.
 
@@ -95,32 +95,28 @@ def entry_tracked(entry, text=None):
     return tracked_ticket(_text(entry) if text is None else text)
 
 
-def _refs(text, cover):
-    """The numbers of this repository's tickets that `text` names (module docstring)."""
-    repo = getattr(cover, "repo", None)
-    return {int(bare or number) for name, number, bare in TICKET_REF_RE.findall(text)
-            if bare or (repo and name.lower() == repo)}
-
-
-def attribute(entry, cover=None):
+def attribute(entry, cover=None, repo=None):
     """`(kind, tickets)` for one question-map `entry` (a dict with `block` and/or
     `question` text): `(TRACKED, {N})`, `(COVERED, {the label-U refs})`,
     `(SOLE, {N})` or `(TICKETLESS, ∅)` — the order in the module docstring.
     `tickets` is a frozenset of ints; a COVERED entry names every label-U
     ticket it mentions (one family acceptance draft delivers each member,
-    #755). An owner notice (#1300) is always TICKETLESS."""
+    #755). An owner notice (#1300) is always TICKETLESS. `repo` = the repository's
+    name in lower case where no cover is known yet (else the cover has it)."""
     if is_notice(entry):
         return TICKETLESS, frozenset()
     text = _text(entry)
     tracked = entry_tracked(entry, text)
     if tracked is not None:
         return TRACKED, frozenset({tracked})
-    refs = _refs(text, cover)
-    hit = refs if cover is None else refs & set(cover)
+    found, repo = TICKET_REF_RE.findall(text), repo or getattr(cover, "repo", None)
+    refs = {int(bare) for _name, _number, bare in found if bare}
+    named = refs | {int(number) for name, number, _bare in found if number and name.lower() == repo}
+    hit = named if cover is None else named & set(cover)
     if hit:
         return COVERED, frozenset(hit)
     rows = getattr(cover, "rows", None)
-    if len(refs) == 1 and (rows is None or refs <= rows):
+    if len(named) == 1 and named == refs and (rows is None or refs <= rows):
         return SOLE, frozenset(refs)
     return TICKETLESS, frozenset()
 
@@ -139,5 +135,6 @@ def standalone(entries, cover=None, counted=None):
     free = len(set(counted or ()) - taken)
     alone, paired = [], []
     for v in loose:
-        (paired if len(paired) < free and not is_notice(v) else alone).append(v)
+        nameless = not is_notice(v) and not TICKET_REF_RE.search(_text(v))
+        (paired if nameless and len(paired) < free else alone).append(v)
     return alone, paired

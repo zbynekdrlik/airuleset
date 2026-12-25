@@ -987,7 +987,7 @@ def _question_map_u_supplement(rows, root, runner):
     import cli_ticket_route
     import statusbar as _sb
     try:
-        refs = _sb.question_map_ticket_refs(root)   # every attributable ticket
+        refs = _sb.question_map_ticket_refs(root, repo=cli_ticket_route.repo_name(root))   # every attributable one
     except Exception:
         return {}
     if not refs:
@@ -1156,10 +1156,11 @@ def _no_question_flagged(rows, cwd=None, home=None, comment_state_fn=None,
         if state is False:
             flagged.add(number)                  # ok fetch, no question -> flag
         # True (has a question) or None (fetch failed) -> never flag
-    # #1571: a delivered ❓ that names no ticket is the question of one of these. Which one, nobody
-    # knows; with a ❓ for each of them all are asked, with fewer at least one flag is right.
-    if flagged and len(flagged) <= len(statusbar.ticketless_question_pings(
-            cwd, home, cover=cover, counted=flagged, paired=True)):
+    # #1571: a delivered ❓ that names no ticket is the question of one of the members no other ❓
+    # names. Which one, nobody knows: with a ❓ for each of them all are asked, else the flags stay.
+    free = __import__("cli_ticket_route").pairable(rows) - {int(n) for n in refs}
+    if flagged and len(free) <= len(statusbar.ticketless_question_pings(
+            cwd, home, cover=cover, counted=free, paired=True)):
         return set()
     return flagged
 

@@ -909,14 +909,15 @@ def question_ping_count(cwd, home=None, cover=None, counted=None):
     return len(ticketless_question_pings(cwd, home=home, cover=cover, counted=counted))
 
 
-def question_map_ticket_refs(cwd, home=None, cover=None):
+def question_map_ticket_refs(cwd, home=None, cover=None, repo=None):
     """The SET of issue numbers (int) the ❓ pings scoped to `cwd` are
     ATTRIBUTED to (`question_attribution.attribute`, #1218): a tracked entry's
     ticket, a covered entry's label-U tickets (`cover`), a single-ref entry's
     counted ticket (rule 3).
     It is the DELIVERED-question signal of the #539/#622 display flags, the
     #1213 asked refs and the #948 supplement. `cover=None` (rows unknown)
-    collects every referenced `#N` of an unmarked entry (the pre-#1218 set).
+    collects every referenced `#N` of an unmarked entry (the pre-#1218 set),
+    with `repo` also the addresses in that repository (#1571).
     Empty set for an ABSENT map, None for an UNREADABLE one (see
     `_question_entries`)."""
     entries = _question_entries(cwd, home)
@@ -924,7 +925,7 @@ def question_map_ticket_refs(cwd, home=None, cover=None):
         return None
     refs = set()
     for v in entries:
-        refs |= question_attribution.attribute(v, cover)[1]
+        refs |= question_attribution.attribute(v, cover, repo)[1]
     return refs
 
 

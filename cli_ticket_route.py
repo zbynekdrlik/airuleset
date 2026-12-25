@@ -57,10 +57,10 @@ def footer(rows, root, slug, merged, own_stream=None, *, handed=None,
 
 
 @functools.lru_cache(maxsize=8)
-def _repo_name(root):
-    """The name of `root`'s repository on GitHub, from the local `origin` (no network), or None."""
+def repo_name(root):
+    """The name of `root`'s repository in lower case, from the local `origin` (no network), or None."""
     import cli_release_state
-    return (cli_release_state._slug_from_git_remote(root) or "").rpartition("/")[2] or None
+    return (cli_release_state._slug_from_git_remote(root) or "").rpartition("/")[2].lower() or None
 
 
 def pairable(rows):
@@ -91,7 +91,7 @@ def question_cover(rows, own_stream=None, root=None):
         numbers.add(n)
         if ts.classify(row, None, box)[0] == "U":
             label_u.add(n)
-    return question_attribution.QuestionCover(label_u, rows=numbers, repo=_repo_name(root) if root else None)
+    return question_attribution.QuestionCover(label_u, rows=numbers, repo=repo_name(root) if root else None)
 
 
 def record_cover(entry, rows, own_stream=None):
