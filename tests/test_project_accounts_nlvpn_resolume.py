@@ -6,7 +6,10 @@ from dev2, which is not the owner's machine: no account is added there.
 project on the model of dstack; vstack writes its first part and hands it over.
 
 #1548 (owner 24.12.2026): smixer (stream mixer), our own mixer in place of Ableton Live
-on the computer mbc; he named its links and its one machine."""
+on the computer mbc; he named its links and its one machine.
+
+#1568 (owner 25.12.2026): astack (app stack), the shared parts of our applications that each
+of them had for itself: a page over HTTPS, listening in the browser, login, the tray icon."""
 import json
 import unittest
 from pathlib import Path
@@ -25,6 +28,7 @@ ACCOUNTS = {
     "resolume": ("dev1", "100.104.8.125", "devel/resolume", 8884),
     "nstack": ("dev1", "100.104.8.125", "devel/nstack", 8885),
     "smixer": ("dev1", "100.104.8.125", "devel/smixer", 8886),
+    "astack": ("dev1", "100.104.8.125", "devel/astack", 8888),
 }
 
 
@@ -45,8 +49,8 @@ class TestTheAccounts(unittest.TestCase):
                 # nlvpn keeps its keys in `state/` of the checkout; resolume reaches its
                 # machines through the gateway alone
                 self.assertEqual((spec["repo_secrets"], spec["secrets"]), ([], []))
-                # smixer has a web page, so it needs the browsers of its tests
-                self.assertEqual(spec["tools"], ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if acct == "smixer" else [])
+                # smixer has a web page and astack makes parts of pages, so they need the browsers of their tests
+                self.assertEqual(spec["tools"], ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if acct in ("smixer", "astack") else [])
                 self.assertNotIn("meta skuid", bootstrap.render_root_bootstrap(acct))   # #1232
 
     def test_a_live_target_with_full_authority(self):
