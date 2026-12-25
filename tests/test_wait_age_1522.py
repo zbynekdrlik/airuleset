@@ -135,14 +135,17 @@ class WaitAge(unittest.TestCase):
     def test_a_date_older_than_what_was_read_is_not_called_missing(self):
         self.assertIsNone(_reason(_wait(2), _wait(1), labels=[_label(40)], partial=True))
 
-    def test_a_dated_event_ahead_needs_no_daily_push(self):
-        """An on-site day in six days is not moved by asking every day."""
+    def test_a_dated_event_ahead_is_looked_at_daily_too(self):
+        """25.12.2026: of 17 dated waits three had ended one to three days before, and
+        nobody had looked, because the date freed them from it (owner 22.12.: daily)."""
         def stale(*comments):
             return cli_quals._stale_ops_wait_flagged(
                 {7: {}}, now=NOW.timestamp(), self_login=ME,
                 ages_fn=lambda n: cli_quals._ages_from_comments(list(comments), ME))
         self.assertEqual(stale(_wait(4)), {7})
-        self.assertEqual(stale(_wait(4), _comment(4, "Ops-wait-target: service by 2026-12-24")), set())
+        self.assertEqual(stale(_wait(4), _comment(4, "Ops-wait-target: service by 2026-12-24")), {7})
+        self.assertEqual(stale(_wait(4), _comment(4, "Ops-wait-target: service by 2026-12-24"),
+                               _comment(0, "Looked: PROD still runs v2.301, #7")), set())
         self.assertEqual(stale(_wait(4), _comment(4, "Ops-wait-target: service by 2026-12-21")), {7})
 
     def test_unread_comments_accuse_nobody(self):

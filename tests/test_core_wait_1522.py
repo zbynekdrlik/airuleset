@@ -260,7 +260,7 @@ class Blockers(unittest.TestCase):
         merged = dict.fromkeys(states, "MERGED")                # merged is not yet live
         self.assertEqual(sw.all_closed(named, merged), {})
 
-    def test_reads_the_newest_comments_and_leaves_a_dated_wait_alone(self):
+    def test_reads_the_newest_comments_and_a_date_hides_no_closed_blocker(self):
         """`gh issue list --json comments` returns the OLDEST 100 (review: odoo-erp 9258)."""
         def waits_of(_quals, _root, waits):
             line = "Waiting-on: camera-box — camera-box#1567 — its ticket"
@@ -275,7 +275,8 @@ class Blockers(unittest.TestCase):
                 mock.patch.object(sw, "_own_quals", lambda root: ["q"]), \
                 mock.patch("gates.ghread.canonical_slug", lambda root: "zbynekdrlik/vstack"), \
                 mock.patch("gates.ghread._run", run):
-            self.assertEqual(sw.closed_blockers({7, 8, 9}, "/r"), {7: ["zbynekdrlik/camera-box#1567"]})
+            self.assertEqual(sw.closed_blockers({7, 8, 9}, "/r"),
+                             dict.fromkeys((7, 8), ["zbynekdrlik/camera-box#1567"]))
         self.assertEqual(len(asked), 1)
 
 
