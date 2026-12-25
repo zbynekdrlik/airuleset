@@ -95,6 +95,16 @@ class Waiting(_Core):
         self.assertNotIn("push", line)
         self.assertNotIn("#8", text)
 
+    def test_a_look_never_breaks_the_silence_after_a_last_reminder(self):
+        """A cited comment inside the tacit window would end the window (review)."""
+        self.looks = {7}
+        self.out["ops_wait"] = W % (7, "acceptance tacit-wait", "sent draft")
+        self.assertEqual(self._run()[0], 0)
+        self.out["ops_wait"] = W % (7, "acceptance tacit-close?", "sent draft")
+        rc, text = self._run()
+        self.assertEqual(rc, 3)
+        self.assertNotIn("look", text)
+
     def test_a_closed_blocker_says_what_clears_it(self):
         self.out["ops_wait"] = W % (7, "ops-wait", "the hub")
         self.refs = {7: ["zbynekdrlik/fohmixer#317"]}
@@ -102,6 +112,7 @@ class Waiting(_Core):
         self.assertEqual(rc, 3)
         self.assertIn("zbynekdrlik/fohmixer#317", text)
         self.assertIn("without that number", text)
+        self.assertIn("<third party, not a session> — <event> — <check>", text)   # another line is passed over
 
     def test_an_unanswered_acceptance_refuses_an_old_ticket_alone_does_not(self):
         """`converge!` goes by the ticket's age: a push never clears it, so it is no debt
