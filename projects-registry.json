@@ -666,5 +666,30 @@
     "account": "smixer",
     "stack": "house",
     "domain": "av-rig"
+  },
+  {
+    "name": "astack",
+    "host": "dev1",
+    "path": "/home/astack/devel/astack",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-12-25",
+    "account": "astack",
+    "stack": "house",
+    "domain": "av-rig"
+  },
+  {
+    "name": "wstack",
+    "host": "dev1",
+    "path": "/home/wstack/devel/wstack",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-12-25",
+    "account": "wstack",
+    "stack": "house"
   }
 ]

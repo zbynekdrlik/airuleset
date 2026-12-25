@@ -266,6 +266,7 @@ class TestRegistryAndRule(unittest.TestCase):
            "resolume",   # #1187: the Arena PCs of the church
            "nstack",   # #1542: the own library for network video (owner 23.12.2026)
            "smixer",   # #1548: the stream mixer in place of Ableton on mbc (owner 24.12.2026)
+           "astack",   # #1568: shared parts for sound, plug-ins are tried on the rig's computers
            "vswitcher"}   # #1508: replaces OBS on the strih (owner 22.12.2026)
 
     def test_registry_rig_set_is_exactly_the_declared_one(self):

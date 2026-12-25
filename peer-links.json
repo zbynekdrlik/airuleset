@@ -562,6 +562,14 @@
         [
           "songplayer",
           "wall-songs"
+        ],
+        [
+          "airuleset",
+          "astack"
+        ],
+        [
+          "airuleset",
+          "wstack"
         ]
       ],
       "topics": {
@@ -704,6 +712,8 @@
         "intercom|vstack": "the shared video libraries: a need or bug goes to vstack, intercom only moves the pinned tag; vstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
         "shading|vstack": "the shared video libraries: a need or bug goes to vstack, shading only moves the pinned tag; vstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
         "vstack|wall-songs": "the shared video libraries: a need or bug goes to vstack, wall-songs only moves the pinned tag; vstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
+        "airuleset|astack": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "airuleset|wstack": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "songplayer|wall-songs": "the LED wall in SNV: what songs-snv sends to Arena while SongPlayer plays, and when either side stops its senders for a test (owner 25.12.2026, airuleset#1567)"
       }
     },

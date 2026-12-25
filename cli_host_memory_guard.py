@@ -133,13 +133,20 @@ find "${MG_CGROOT:-/sys/fs/cgroup}/user.slice" -path '*/user@*.service/*' -name 
 
 def build_ssh_step():
     """Shell after ``daemon-reload`` and ``fail=0`` (#1533): makes every process below 0 under
-    ``user.slice`` killable again. When one of them is a child of the ssh listener, a login got the
-    value from it, so the listener is restarted once (open sessions stay, ``KillMode=process``);
+    ``user.slice`` killable again, but leaves an account alone that root keeps memory for
+    (``MemoryMin`` on its slice, #1566: a training that must not be ended), and says so. When one
+    of them is a child of the ssh listener, a login got the value from it, so the listener is restarted once (open sessions stay, ``KillMode=process``);
     not while the unit itself has a value, a restart would change nothing. Then the listener has its
     own -1000, the unit 0 and no login less than 0, else ``fail=1``. ``MG_PAUSE``: seconds, for tests."""
     return r'''# logins must stay killable (#1533)
+mg_kept=()
+for mg_s in "${MG_CGROOT:-/sys/fs/cgroup}"/user.slice/user-*.slice; do
+    [ "$(cat "$mg_s/memory.min" 2>/dev/null || echo 0)" != 0 ] || continue
+    mg_kept+=(-path "$mg_s" -prune -o)
+    echo "  memory-guard: ${mg_s##*/} left alone, root keeps memory for it (#1566)"
+done
 mg_below() {    # one grep over all of them: a busy box has thousands
-    find "${MG_CGROOT:-/sys/fs/cgroup}/user.slice" -name cgroup.procs -exec cat {} + 2>/dev/null |
+    find "${MG_CGROOT:-/sys/fs/cgroup}/user.slice" "${mg_kept[@]}" -name cgroup.procs -exec cat {} + 2>/dev/null |
         sed "s|.*|${MG_PROC:-/proc}/&/oom_score_adj|" | xargs -r grep -ls '^-' | sed 's|/oom_score_adj$||; s|.*/||' || true
 }
 mg_show() { systemctl show -p "$1" --value ssh.service || true; }

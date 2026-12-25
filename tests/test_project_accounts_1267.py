@@ -196,21 +196,21 @@ class TestMinterSkipsPending(unittest.TestCase):
 
     def test_mint_all_skips_pending_accounts_loudly(self):
         self.assertEqual(pgt.github_app_accounts(),
-                         ["akcie", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
-                          "wall-bridge", "wall-songs"])
+                         ["akcie", "astack", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
+                          "wall-bridge", "wall-songs", "wstack"])
         with _pending(), \
                 mock.patch.object(ci_sync, "run_after_mint", return_value=0):
             rc, minted, out = self._mint_all()
         self.assertEqual(rc, 0)
-        self.assertEqual(minted, ["akcie", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "sn-david", "sn-patrik", "tally", "tuke", "varos", "vstack", "vswitcher", "wall-songs"])
+        self.assertEqual(minted, ["akcie", "astack", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "sn-david", "sn-patrik", "tally", "tuke", "varos", "vstack", "vswitcher", "wall-songs", "wstack"])
         for acct in NEW:
             self.assertIn("project-gh-token: %s: SKIPPED — pending" % acct, out)
 
     def test_a_live_account_is_minted_again(self):
         with mock.patch.object(ci_sync, "run_after_mint", return_value=0):
             rc, minted, out = self._mint_all()
-        self.assertEqual(minted, ["akcie", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
-                          "wall-bridge", "wall-songs"])
+        self.assertEqual(minted, ["akcie", "astack", "autofocus", "bazos", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "sn-david", "sn-patrik", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher",
+                          "wall-bridge", "wall-songs", "wstack"])
         self.assertNotIn("wall-bridge: SKIPPED", out)
 
     def test_an_explicit_mint_is_never_skipped(self):
@@ -227,8 +227,8 @@ class TestMinterSkipsPending(unittest.TestCase):
                                   side_effect=lambda a: a == "varos"):
             ci_sync.sync_all(run=lambda *a, **k: None)
         self.assertEqual([c.args[0] for c in s.call_args_list],
-                         ["akcie", "autofocus", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "songplayer", "tally", "tuke", "vstack", "vswitcher",
-                          "wall-bridge", "wall-songs"])
+                         ["akcie", "astack", "autofocus", "blinderkitten", "camera-box", "claudy", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "songplayer", "tally", "tuke", "vstack", "vswitcher",
+                          "wall-bridge", "wall-songs", "wstack"])
 
 
 class TestPeerLinks(unittest.TestCase):
@@ -244,13 +244,13 @@ class TestPeerLinks(unittest.TestCase):
         # wall-bridge never reaches the root script's `account missing` exit 3
         with _pending():
             accts = cpc.accounts_for_host("dev1")
-        self.assertEqual(accts, ["airuleset-peer", "akcie", "autofocus", "bakerion-ai-peer", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "newlevel", "nlch-finances", "nlvpn", "nstack", "obs", "presenter-peer", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "tally", "tuke", "vstack", "vswitcher", "wall-songs"])
+        self.assertEqual(accts, ["airuleset-peer", "akcie", "astack", "autofocus", "bakerion-ai-peer", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "newlevel", "nlch-finances", "nlvpn", "nstack", "obs", "presenter-peer", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "tally", "tuke", "vstack", "vswitcher", "wall-songs", "wstack"])
         self.assertNotIn("wall-bridge", cpc.render_tmpfiles(accts))
 
     def test_wall_bridge_joins_once_live(self):
         self.assertEqual(cpc.accounts_for_host("dev1"),
-                         ["airuleset-peer", "akcie", "autofocus", "bakerion-ai-peer", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz",
-                          "newlevel", "nlch-finances", "nlvpn", "nstack", "obs", "presenter-peer", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "songplayer", "tally", "tuke", "vstack", "vswitcher", "wall-bridge", "wall-songs"])
+                         ["airuleset-peer", "akcie", "astack", "autofocus", "bakerion-ai-peer", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz",
+                          "newlevel", "nlch-finances", "nlvpn", "nstack", "obs", "presenter-peer", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "songplayer", "tally", "tuke", "vstack", "vswitcher", "wall-bridge", "wall-songs", "wstack"])
 
 
 if __name__ == "__main__":

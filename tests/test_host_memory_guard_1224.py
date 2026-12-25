@@ -173,20 +173,31 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
     """Run the read-back against a fake systemctl: an uncapped account slice
     (the dev1 newlevel state) must set fail=1."""
 
-    def _run(self, slices, listener="-1000", logins=(), sshd_ok=True, ssh_oom="0", parent="7", restart=""):
+    def _run(self, slices, listener="-1000", logins=(), sshd_ok=True, ssh_oom="0", parent="7", restart="", kept="0",
+             beside=None):
         """``slices``: {name: kernel memory.max}; ``logins``: oom_score_adj of the processes of the first
         slice, children of ``parent``; ``listener``: sshd's own (pid 7), "" = no listener; ``restart``: what
-        the fake restart does. Read through MG_CGROOT and MG_PROC."""
+        the fake restart does; ``kept``: the kernel's memory.min of the first slice; ``beside``: the value of one
+        process each in the last slice and in a scope outside of all accounts. Read through MG_CGROOT and MG_PROC."""
         with tempfile.TemporaryDirectory() as d:
             for name, val in slices.items():
                 os.makedirs(os.path.join(d, "cg", "user.slice", name))
                 with open(os.path.join(d, "cg", "user.slice", name, "memory.max"), "w") as f:
                     f.write(val + "\n")
+                with open(os.path.join(d, "cg", "user.slice", name, "memory.min"), "w") as f:
+                    f.write((kept if name == next(iter(slices)) else "0") + "\n")
             procs = {str(100 + i): v for i, v in enumerate(logins)}
+            if beside is not None:
+                for pid, where in (("200", list(slices)[-1]), ("201", "run-x.scope")):
+                    os.makedirs(os.path.join(d, "cg", "user.slice", where, "app.scope"))
+                    with open(os.path.join(d, "cg", "user.slice", where, "app.scope", "cgroup.procs"), "w") as f:
+                        f.write(pid + "\n")
             scope = os.path.join(d, "cg", "user.slice", next(iter(slices)), "session-1.scope")
             os.makedirs(scope)
             with open(os.path.join(scope, "cgroup.procs"), "w") as f:
                 f.write("".join(pid + "\n" for pid in [*procs, "999"]))   # 999 has ended since
+            if beside is not None:
+                procs.update({"200": beside, "201": beside})
             for pid, v in {**procs, **({"7": listener} if listener else {})}.items():
                 os.makedirs(os.path.join(d, "proc", pid))
                 with open(os.path.join(d, "proc", pid, "oom_score_adj"), "w") as f:
@@ -247,6 +258,21 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
         out = self._run({"user-1000.slice": self.CAPPED}, logins=("-1000", "200", "0", "-900"))
         self.assertEqual((self.after, out.count("RESTARTED")), (["0", "200", "0", "0"], 1), out)
         self.assertIn("fail=0", out)
+
+    def test_an_account_with_memory_kept_for_it_keeps_its_protection(self):
+        """dfb's training on dev2 (owner's priority) had both by hand; the release of 25.12.2026 set the
+        values back to 0 and the kernel ended the training (#1566)."""
+        out = self._run({"user-1002.slice": self.CAPPED}, logins=("-800", "0"), parent="1", kept="7864320000")
+        self.assertEqual((self.after, out.count("RESTARTED")), (["-800", "0"], 0), out)
+        self.assertIn("fail=0", out)
+        self.assertIn("user-1002.slice left alone, root keeps memory for it", out)
+
+    def test_the_others_are_healed_beside_an_account_with_memory_kept(self):
+        out = self._run({"user-1002.slice": self.CAPPED, "user-1000.slice": self.CAPPED}, logins=("-800",),
+                        parent="1", kept="max", beside="-500")
+        self.assertEqual(self.after, ["-800", "0", "0"], out)
+        self.assertIn("fail=0", out)
+        self.assertNotIn("user-1000.slice left alone", out)
 
     def test_no_restart_for_a_value_that_the_listener_did_not_give(self):
         """A program that root started with a value, or a login of a listener that is gone: healed, no restart."""

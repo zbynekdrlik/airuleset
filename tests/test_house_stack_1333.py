@@ -197,6 +197,17 @@ class TestHouseStackRule(unittest.TestCase):
                 with self.subTest(section=heading, fact=fact):
                     self.assertIn(fact, found[0])
 
+    def test_the_shared_parts_name_registered_projects(self):
+        """#1568 (owner 25.12.2026): the same parts were written again in every project."""
+        import json
+        part = self.raw.split("#### Shared parts", 1)[1].split("####", 1)[0]
+        rows = [r for r in part.splitlines() if r.startswith("- **")]
+        self.assertGreaterEqual(len(rows), 6)
+        known = {p["name"] for p in json.loads((REPO / "projects-registry.json").read_text(encoding="utf-8"))}
+        for row in rows:
+            self.assertTrue(set(re.findall(r"`([a-z0-9-]+)`", row)) & known, row)
+        self.assertIn("Architektúra:", part)
+
     def test_every_row_says_when_it_applies(self):
         rows = [ln for ln in self.raw.splitlines() if ln.startswith("| ")]
         self.assertEqual(rows[0].split("|")[2].strip(), "Applies when")
