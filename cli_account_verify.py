@@ -617,7 +617,7 @@ def _check_drop(account, s):
     same = sorted(k.partition("/")[2] for k, p in ports.items()
                   if key in ports and p == ports[key] and k != key and k.startswith(node + "/"))
     if same:   # #1573: the links of one lead into the other
-        bad.append("file-drop port %s is also that of %s — run install there again" % (ports[key], ", ".join(same)))
+        bad.append("file-drop port %s is also that of %s — run push" % (ports[key], ", ".join(same)))
     if lane.topology == "controller" and key not in ports:
         bad.append("no share route yet (filedrop port not harvested) — run push "
                    "again (#1238)")

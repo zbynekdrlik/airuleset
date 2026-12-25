@@ -1,33 +1,19 @@
-"""airuleset File-Drop + api-watchdog systemd-leg install/CLI (#433 cluster L-B).
+"""airuleset File-Drop + api-watchdog: the systemd legs of install and their CLI (#433).
 
-Extracted VERBATIM from airuleset.py (#404 point 3 module split; #433
-continuation -- same verbatim-move + facade-re-export pattern as cli_vault.py (H)
-/ cli_burn.py (J) / cli_autopilot_lock.py (K) / cli_worktree_sweep.py (L1) /
-cli_target_purge.py + cli_scratch_sweep.py (L2)). Binding cluster-L design
-decision 5: the File-Drop and api-watchdog systemd LEGS ship together in ONE leaf
-so their shared ``_run_systemctl``/``_whoami`` helpers live INSIDE it (no
-cross-leaf duplication). airuleset.py keeps a single
-``from cli_filedrop_watchdog import (...)`` re-export at the old filedrop-block
-site, so cmd_install's setup steps, SUBCOMMANDS["share"]/["filedrop"],
-_validate_filedrop's FILEDROP_SERVICE_TEMPLATE and every test's
-``airuleset.<name>`` reference keep resolving unchanged.
+Both legs live in ONE leaf because they share ``_run_systemctl``/``_whoami``. airuleset.py
+re-exports the names, so ``airuleset.<name>`` keeps resolving for install, the subcommands
+and the tests.
 
-Deliberately SELF-CONTAINED: stdlib + the ``filedrop`` package only at module
-level -- no top-level ``import airuleset``, so there is no import-cycle surface
-in either the CLI (``python3 airuleset.py``, airuleset running as ``__main__``)
-or the test (``import airuleset``) topology (internals note 1483), even though
-the airuleset.py facade imports this module DURING its own initialization. The
-filedrop names come straight ``from filedrop import (...)`` -- the same shared
-package airuleset.py itself imported, never a re-implementation (contrast J's
-REMOTE_HOSTS, which had to stay resident). ``REPO_DIR``/``CLAUDE_DIR`` below are
-this file's own copies of the canonical one-line expressions that
-cli_autopilot_lock.py / watchdog/goal.py / watchdog/compact.py already inline
-today -- identical values, established repo idiom.
+Self-contained: stdlib + the ``filedrop`` package at module level, no top-level ``import
+airuleset`` (it imports this module during its own initialization). ``REPO_DIR`` and
+``CLAUDE_DIR`` are this file's own copies of the canonical one-line expressions.
 """
 
 import os
 import sys
 from pathlib import Path
+
+from filedrop.probe import anothers_filedrop as _anothers_filedrop, port_bindable as _filedrop_port_bindable
 
 REPO_DIR = Path(__file__).resolve().parent
 CLAUDE_DIR = Path.home() / ".claude"
@@ -150,24 +136,6 @@ def _render_filedrop_unit(port=None):
             .replace("{{PORT}}", str(port if port is not None else FILEDROP_PORT)))
 
 
-def _filedrop_port_bindable(bind_ip, port):
-    """True iff (bind_ip, port) can be bound right now.
-
-    SO_REUSEADDR as the server's own HTTPServer.allow_reuse_address: a port merely in
-    TIME_WAIT after OUR restart reads as free, a live LISTEN of another instance still
-    as taken (#115). Any bind failure = not usable here."""
-    import socket as _socket
-    s = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
-    s.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
-    try:
-        s.bind((bind_ip, port))
-        return True
-    except OSError:
-        return False
-    finally:
-        s.close()
-
-
 def _persist_filedrop_port(port):
     """Write the chosen file-drop port to ~/.claude/filedrop.port so the `share`
     CLI and `filedrop status` read the SAME port the serve unit bakes. Best-
@@ -198,20 +166,23 @@ def _filedrop_current_served_port():
     return None
 
 
-def _anothers_filedrop(bind_ip, port):
-    """True iff the file-drop of ANOTHER account answers on (bind_ip, port) (#1573): it says its
-    id (#1238). No answer, or one without an id, is no proof of that."""
-    from filedrop.server import SHARE_ROUTE_PROBE_PATH, instance_id
-    _code, got = _public_share_probe("http://%s:%d%s" % (bind_ip, port, SHARE_ROUTE_PROBE_PATH))
-    return got is not None and got.strip() != instance_id(port)
+def _filedrop_missing(port):
+    """The addresses of this box on which our OWN file-drop does not answer."""
+    from filedrop.probe import answering_id, instance_id
+    return [ip for ip in _filedrop_addresses() if answering_id(ip, port) != instance_id(port)]
+
+
+def _filedrop_addresses():
+    """Every address our server binds, the primary one first."""
+    return list(dict.fromkeys([filedrop_host_ip(), *filedrop_with_loopback(filedrop_bind_ips())]))
 
 
 def _choose_filedrop_port(bind_ip):
     """The port this user's file-drop should serve on — DETERMINISTIC per uid.
 
     Each account of a box aims at its own port (filedrop.default_port_for_uid), so
-    accounts installed together do not race for one (#493). A port is SERVEABLE for us
-    iff it is free to bind now OR our OWN live service holds it (`served`): that one
+    accounts installed together do not race for one (#493). A port is SERVEABLE for us iff
+    it is free to bind now on ALL our addresses OR our OWN live service holds it (`served`): that one
     reads as EADDRINUSE to a bind-test, but the restart rebinds it. `served` is what our
     unit says; two accounts installed at once can both have it there, so one that answers
     with another account's id is not ours (#1573). We never choose a port another
@@ -222,9 +193,10 @@ def _choose_filedrop_port(bind_ip):
          serveable; a ~/.claude moved here can carry another box's port (#33): dropped.
       3. The per-uid port `want`, when serveable — no persist (share re-derives it).
       4. `want` is held by another instance: probe upward for a serveable port and
-         PERSIST it, so unit + share CLI + status agree.
-      5. Nothing in [want, want+10] is serveable: keep our current port if known
-         (persisted), else `want` (the service then fails loudly)."""
+         PERSIST it, so unit + share CLI + status agree. First the ten next ones, then
+         those above every port range of ours.
+      5. None of them is serveable: keep our current port if known (persisted), else
+         `want` (the service then fails loudly)."""
     env = os.environ.get("FILEDROP_PORT")
     if env:
         return int(env)
@@ -237,8 +209,10 @@ def _choose_filedrop_port(bind_ip):
               "file-drop answers there — picking another one")
         served = None
 
+    addresses = dict.fromkeys([bind_ip, *_filedrop_addresses()])
+
     def _serveable(port):
-        return port == served or _filedrop_port_bindable(bind_ip, port)
+        return port == served or all(_filedrop_port_bindable(ip, port) for ip in addresses)
 
     persisted = filedrop_persisted_port()
     if persisted:
@@ -256,14 +230,13 @@ def _choose_filedrop_port(bind_ip):
         return want
     # `want` held by ANOTHER instance — probe upward for a serveable port and
     # PERSIST it so the unit + share CLI agree (share never re-derives non-`want`).
-    for cand in range(want + 1, want + 11):
+    from cli_drop_gateway import DROP_PORT_MAX
+    for cand in (*range(want + 1, want + 11), *range(DROP_PORT_MAX + 1, DROP_PORT_MAX + 51)):
         if _serveable(cand):
             _persist_filedrop_port(cand)
             print(f"  file-drop port {want} taken by another instance on "
                   f"this host — using {cand} (persisted to {FILEDROP_PORT_FILE})")
             return cand
-    # Nothing in [want, want+10] is serveable. Keep our current working port if
-    # known (persist so share agrees); else fail-open to `want` (fails loudly).
     if served is not None:
         _persist_filedrop_port(served)
         return served
@@ -323,26 +296,47 @@ def setup_filedrop_service():
         return False
     # Another account's install can take the port between our choice and our start:
     # who lost it sees the other's id there and picks again (#1573).
+    primary = filedrop_host_ip()
     for _attempt in range(FILEDROP_PORT_TRIES):
-        port = _choose_filedrop_port(filedrop_host_ip())
-        if not _start_filedrop_on(port):
+        port = _choose_filedrop_port(primary)
+        if not _start_filedrop_on(port) or not _filedrop_took_all(primary, port):
             return False
-        # on the LAN URL, with the port chosen HERE (the module-level PORT is older)
-        url = f"http://{filedrop_host_ip()}:{port}/"
-        live = _wait_filedrop_live(url)
-        if not _anothers_filedrop(filedrop_host_ip(), port):
+        if not _anothers_filedrop(primary, port):
             break
         print(f"  file-drop port {port} was taken by another account meanwhile")
     else:
         print("  File-drop has no port of its own — run install again.", file=sys.stderr)
         return False
 
-    if live:
-        print(f"  File-drop is live. LAN base URL: {url}")
+    # on the LAN URL, with the port chosen HERE (the module-level PORT is older)
+    url = f"http://{primary}:{port}/"
+    missing = _filedrop_missing(port)
+    if primary in missing:
+        print(f"  File-drop service started but did NOT answer on {url}. Check "
+              f"`systemctl --user status filedrop.service`.", file=sys.stderr)
+        return False
+    if missing:
+        print(f"  File-drop does not have {', '.join(missing)} on port {port}", file=sys.stderr)
+    print(f"  File-drop is live. LAN base URL: {url}")
+    return True
+
+
+def _filedrop_took_all(primary, port, wait=10):
+    """Wait for an answer on `primary`; when it is ours and another account has some of the other
+    addresses, start once more as soon as it has left them. False = the start was refused."""
+    import time
+    _wait_filedrop_live(f"http://{primary}:{port}/")
+    missing = _filedrop_missing(port)
+    if not missing or primary in missing:
         return True
-    print(f"  File-drop service started but did NOT answer on {url}. Check "
-          f"`systemctl --user status filedrop.service`.", file=sys.stderr)
-    return False
+    for _ in range(wait):
+        if all(_filedrop_port_bindable(ip, port) for ip in missing):
+            break
+        time.sleep(1)
+    if not _start_filedrop_on(port):
+        return False
+    _wait_filedrop_live(f"http://{primary}:{port}/")
+    return True
 
 
 def _start_filedrop_on(port):
@@ -371,6 +365,8 @@ def _start_filedrop_on(port):
         print(f"  systemctl daemon-reload FAILED (rc={rc}): {err.strip()}\n"
               f"  Run manually:\n{manual}", file=sys.stderr)
         return False
+    # systemd refuses the 6th start in 60 s, and a new choice of the port needs several
+    _run_systemctl(["reset-failed", "filedrop.service"])
     rc, _o, err = _run_systemctl(["enable", "--now", "filedrop.service"])
     if rc != 0:
         print(f"  systemctl enable --now FAILED (rc={rc}): {err.strip()}\n"

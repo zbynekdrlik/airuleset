@@ -132,7 +132,8 @@ class TheInstall(Case):
         with mock.patch.multiple(
                 fw, FILEDROP_DIR=self.home / "drop", FILEDROP_SERVICE_DEST=dest, _run_systemctl=systemctl,
                 _choose_filedrop_port=lambda ip: next(chosen), filedrop_host_ip=lambda: HOST,
-                filedrop_bind_ips=lambda: list(addresses)), \
+                filedrop_bind_ips=lambda: list(addresses),
+                _wait_filedrop_live=lambda url, _wait=fw._wait_filedrop_live: _wait(url, 100, 0.2)), \
                 mock.patch("subprocess.run"):
             return fw.setup_filedrop_service(), units
 
