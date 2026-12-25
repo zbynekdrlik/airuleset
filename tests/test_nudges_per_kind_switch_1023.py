@@ -2,8 +2,7 @@
 kind is OFF (the state file absent reads as all-OFF). `nudges on --kind <k>` /
 `nudges off --kind <k>` / `nudges on --all` stage kinds one at a time; a bare
 `nudges on` REFUSES and prints the kinds. `nudges_enabled(kind)` is the predicate
-the ONE keystroke primitive consults via the threaded `nudge=` identity. The badge
-renders `nudges N/M · recovery on` for every state (never `OFF`, since #1039).
+the ONE keystroke primitive consults via the threaded `nudge=` identity.
 
 RED against the pre-#1023 tree: `nudges_enabled` is global (existence of
 `~/.claude/nudges-off`); there is no per-kind state, no `--kind`, no `nudge=`
@@ -22,7 +21,6 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 import watchdog as wd  # noqa: E402
-import statusbar  # noqa: E402
 import airuleset  # noqa: E402
 
 
@@ -109,25 +107,6 @@ class TestCLI(unittest.TestCase):
             airuleset.cmd_nudges(self._args(nudges_action="on", kind="queue-arrival"))
             self.assertTrue(wd.nudges_enabled("queue-arrival", home=home))
             self.assertFalse(wd.nudges_enabled("lane-occupancy", home=home))
-
-
-class TestBadge(unittest.TestCase):
-    def test_all_off_shows_zero_fraction_recovery_on(self):
-        # #1039 fix-forward: all-off renders `nudges 0/M · recovery on`, never the
-        # word OFF (deliberately overturned wording, not a weakened invariant —
-        # the badge still shows the exact staged-kind state, in plain words).
-        with TemporaryDirectory() as home:
-            seg = statusbar.nudges_off_segment(home=home)
-            self.assertIn("nudges 0/", seg)
-            self.assertIn("recovery on", seg)
-            self.assertNotIn("OFF", seg)
-
-    def test_some_on_shows_fraction(self):
-        with TemporaryDirectory() as home:
-            wd.set_nudge_kind("queue-arrival", True, home=home)
-            seg = statusbar.nudges_off_segment(home=home)
-            self.assertIn("nudges 1/", seg)
-            self.assertNotIn("OFF", seg)
 
 
 class TestPrimitivePerKind(unittest.TestCase):

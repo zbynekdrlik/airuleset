@@ -19,6 +19,7 @@ quals commands narrow every bucket the same way, #998/#1065).
 """
 
 import dataclasses
+import functools
 import sys
 
 import cli_ticket_facts
@@ -47,7 +48,7 @@ def footer(rows, root, slug, merged, own_stream=None, *, handed=None,
                                open_work={int(n): cli_ticket_facts.UNREAD for n in merged or ()},   # #1559
                                handed=dict(handed or {}))
     box = ts.Box(own_stream=own_stream,   # #1218: cover BEFORE the role filter
-                 asked=asked_refs(root, question_cover(rows, own_stream)))
+                 asked=asked_refs(root, question_cover(rows, own_stream, root)))
     if role_filter is not None:
         rows = role_filter(rows)
     buckets = ts.bucketize(rows, facts, box)
@@ -55,13 +56,29 @@ def footer(rows, root, slug, merged, own_stream=None, *, handed=None,
     return buckets, facts
 
 
-def question_cover(rows, own_stream=None):
+@functools.lru_cache(maxsize=8)
+def repo_name(root):
+    """The name of `root`'s repository in lower case, from the local `origin` (no network), or None."""
+    import cli_release_state
+    return (cli_release_state._slug_from_git_remote(root) or "").rpartition("/")[2].lower() or None
+
+
+def pairable(rows):
+    """#1571: the members `rows` of a U that can take a ❓ ping naming no ticket: those the owner
+    is asked something on. A bare acceptance is not one: while it is `queued` the owner has not
+    seen its draft. Take the U where the result is shown, not the box's: with role windows the
+    ticket may stand in the other one, and the question would be in neither."""
+    return {int(n) for n, row in rows.items()
+            if ts.owner_question(row.get("labels") if isinstance(row, dict) else None) != "acceptance"}
+
+
+def question_cover(rows, own_stream=None, root=None):
     """#1218: the `question_attribution.QuestionCover` of `rows`: the numbers
     that are U members BY THEIR OWN LABELS on this box (`classify` with no
     asked refs; rule 2 — a ❓ entry naming one is covered by it and adds
     nothing to U) plus every row number (`.rows`; rule 3 — a sole ref is that
-    ticket's only when this box counts it). Take it over the rows BEFORE any
-    role filter, so a ping naming another window's labelled ticket never
+    ticket's only when this box counts it) and the repository of `root` (an
+    address in it is a ref, #1571). Take it over the rows BEFORE any role filter, so a ping naming another window's labelled ticket never
     counts twice (#1065)."""
     import question_attribution
     box = ts.Box(own_stream=own_stream)
@@ -74,17 +91,18 @@ def question_cover(rows, own_stream=None):
         numbers.add(n)
         if ts.classify(row, None, box)[0] == "U":
             label_u.add(n)
-    return question_attribution.QuestionCover(label_u, rows=numbers)
+    return question_attribution.QuestionCover(label_u, rows=numbers, repo=repo_name(root) if root else None)
 
 
 def record_cover(entry, rows, own_stream=None):
-    """#1218: the footer cache fields `question_cover_numbers` (label-U) and
-    `question_cover_rows` of the UNFILTERED rows (+ the slice box's #948
-    supplement), so the render attributes the live ❓ pings exactly as the
+    """#1218: the footer cache fields `question_cover_numbers` (label-U),
+    `question_cover_rows` and `question_cover_repo` of the UNFILTERED rows (+ the
+    slice box's #948 supplement), so the render attributes the live ❓ pings exactly as the
     quals `--waiting` listing does (ONE derivation, #367)."""
-    cover = question_cover(rows, own_stream)
+    cover = question_cover(rows, own_stream, entry.get("root"))
     entry["question_cover_numbers"] = sorted(cover)
     entry["question_cover_rows"] = sorted(cover.rows)
+    entry["question_cover_repo"] = cover.repo
 
 
 def asked_refs(root, cover=None):
@@ -110,7 +128,7 @@ def quals(rows, root, box, *, extra=None, role=None, slug=None, handed=None):
     import cli_quals_cmd
     if not box.asked and not extra:   # #1213/#1218: cover BEFORE the role filter
         box = dataclasses.replace(box, asked=asked_refs(
-            root, question_cover(rows, box.own_stream)))
+            root, question_cover(rows, box.own_stream, root)))
     if role in ROLES:
         rows = cli_quals_cmd._apply_role_filter(rows, root, role, slug=slug)
     handed = handed or {}

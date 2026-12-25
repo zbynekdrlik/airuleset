@@ -568,7 +568,7 @@ class ExplainReviewRound2(unittest.TestCase):
         import cli_ticket_explain
         asked = []
 
-        def fake_pings(cwd=None, cover=None):
+        def fake_pings(cwd=None, cover=None, counted=None):
             asked.append(cwd)
             return [{"question": "which\tone?"}]
 

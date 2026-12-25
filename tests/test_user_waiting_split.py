@@ -307,11 +307,9 @@ class WaitingReasonAndPingMerge(unittest.TestCase):
                 TemporaryDirectory() as bindir:
             subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
             self._fake_gh(bindir)
-            # one ticketless, one naming the U-labelled #4 (#1218 dedup, cwd=repo)
-            self._seed_questions(home, {
-                "1": {"cwd": repo, "block": "otazka bez ticketu", "ts": 1},
-                "2": {"cwd": repo, "block": "otazka k #4", "ts": 2},
-            })
+            # one ticketless, and one for each U-labelled ticket (#1218), so none takes it (#1571)
+            self._seed_questions(home, {str(i): {"cwd": repo, "block": text, "ts": i} for i, text in enumerate(
+                ("otazka bez ticketu", "otazka k #4", "otazka k #5"), 1)})
             r = _run_quals("core-quals", "--waiting", repo, home, bindir)
             self.assertEqual(r.returncode, 0, r.stderr)
             ping_lines = [ln for ln in r.stdout.splitlines()

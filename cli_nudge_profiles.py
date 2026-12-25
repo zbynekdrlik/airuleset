@@ -9,9 +9,11 @@ Two keys join the store: ``profile`` (the name) and ``profile_kinds`` (the set
 last APPLIED). Apply is a 3-way merge, so a runtime override is never silently
 reset:
 
-- first adoption (no recorded profile): record the profile and leave the live
-  ``on`` set UNTOUCHED — the table's baseline equals the 28.9 live sets, so a box
-  that differs shows as a deviation instead of being changed;
+- a state nobody has ever switched (nothing on, no ``since``) takes the whole
+  profile, a new account at its first install and also one that was recorded
+  with nothing on (#1572);
+- first adoption of any other set (no recorded profile): record the profile and
+  leave the live ``on`` set UNTOUCHED, so a box that differs shows as a deviation;
 - a later change of the profile definition (or of a box's profile) applies ONLY
   that delta — kinds added to the profile turn on, kinds dropped turn off —
   and every other runtime ``+kind`` / ``-kind`` override is kept;
@@ -78,27 +80,22 @@ def deviations(on, profile_kinds):
     return sorted(on - prof), sorted(prof - on)
 
 
-def deviation_suffix(plus, minus):
-    """The compact footer form: ``+1``, ``-2``, ``+1 -1`` or ``""``."""
-    parts = (["+%d" % len(plus)] if plus else []) + (
-        ["-%d" % len(minus)] if minus else [])
-    return " ".join(parts)
-
-
 def footer_label(state, on):
-    """``stream`` / ``stream +1`` / ``gk -2`` for the footer segment, or None
-    when the state records no profile yet (the caller then falls back)."""
-    name = state.get("profile") if isinstance(state, dict) else None
-    if not isinstance(name, str) or not name:
-        return None
-    sfx = deviation_suffix(*deviations(on, _as_kinds(state.get("profile_kinds"))))
-    return "%s %s" % (name, sfx) if sfx else name
+    """``reminders off N`` when N kinds of the recorded profile are off, else ``""``:
+    a word in the footer is a thing to act on (#1572). A kind that is on beyond the
+    profile is no fault; ``nudges status`` lists both."""
+    minus = deviations(on, _as_kinds((state or {}).get("profile_kinds")))[1]
+    return "reminders off %d" % len(minus) if minus else ""
 
 
 def plan_apply(state, on, kinds):
     """Pure 3-way merge → ``(new_on, added, removed)`` (see module docstring).
-    A state with no recorded profile — or a malformed ``profile_kinds`` — is a
-    FIRST ADOPTION: ``on`` is never changed (never a mass-enable from ∅)."""
+    Every switch and every applied change writes ``since``: without it, and with
+    nothing on, nobody chose "nothing", so the profile applies. A state with no
+    recorded profile — or a malformed ``profile_kinds`` — is a FIRST ADOPTION:
+    ``on`` is never changed."""
+    if not on and not state.get("since") and not state.get("unreadable"):
+        return set(kinds), set(kinds), set()
     if not state.get("profile") or not isinstance(state.get("profile_kinds"), list):
         return set(on), set(), set()
     prev = _as_kinds(state.get("profile_kinds"))
@@ -109,6 +106,11 @@ def plan_apply(state, on, kinds):
 def _now():
     return datetime.datetime.now(datetime.timezone.utc).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
+
+
+def _kept(state):
+    """`state` as it may be written back: without the reader's mark of a damaged file."""
+    return {k: v for k, v in state.items() if k != "unreadable"}
 
 
 def _result(name, kinds, new_on, added=(), removed=(), written=False):
@@ -132,10 +134,10 @@ def apply_profile(home=None, user=None, hostname=None, by="install"):
         state.get("profile_kinds"), list) and set(state["profile_kinds"]) == kinds
     written = not recorded or new_on != on
     if written:
-        payload = dict(state)
+        payload = _kept(state)
         payload.update(profile=name, profile_kinds=sorted(kinds),
                        on=sorted(new_on))
-        if new_on != on:
+        if new_on != on or state.get("unreadable"):   # a damaged file stays all-off, by this
             payload.update(since=_now(), by=by or "")
         tmux_io.write_nudges_kinds(payload, home)
     return _result(name, kinds, new_on, added, removed, written)
@@ -150,7 +152,7 @@ def reset_to_profile(home=None, user=None, hostname=None, by=None):
     name = box_profile(user, hostname)
     kinds = set(cli_fleet.NUDGE_PROFILES[name])
     dropped_plus, dropped_minus = deviations(tmux_io.nudges_on_kinds(home), kinds)
-    payload = dict(tmux_io.read_nudges_kinds(home))
+    payload = _kept(tmux_io.read_nudges_kinds(home))
     payload.update(profile=name, profile_kinds=sorted(kinds), on=sorted(kinds),
                    since=_now(), by=by or "")
     tmux_io.write_nudges_kinds(payload, home)
@@ -204,7 +206,7 @@ def status_lines(home=None):
     else:
         kinds = set(cli_fleet.NUDGE_PROFILES[declared])
         lines = ["profile: %s (%d kinds) — not recorded yet (the next "
-                 "install/push records it)" % (declared, len(kinds))]
+                 "install/push applies it)" % (declared, len(kinds))]
     dev = kind_list(*deviations(on, kinds))
     lines.append("deviation: %s" % (
         dev + " (runtime override, kept until `nudges reset` or a profile "

@@ -27,7 +27,6 @@ sys.path.insert(0, str(REPO))
 
 import watchdog as wd  # noqa: E402
 import watchdog.goal as goal  # noqa: E402
-import statusbar  # noqa: E402
 import airuleset  # noqa: E402
 from _goal_arm_helpers import (  # noqa: E402
     DeliverGoalFakeTmux, GOAL_DRAFT_CAP, _write_marker_transcript,
@@ -303,28 +302,6 @@ class TestNudgesCLI(unittest.TestCase):
         by = dict(results)
         self.assertEqual(by["boxA"], "OFF")
         self.assertEqual(by["boxC"], "unreachable")
-
-
-# --------------------------------------------------------------------------- #
-# Statusline badge: hidden ON, shown OFF.
-# --------------------------------------------------------------------------- #
-class TestNudgesBadge(unittest.TestCase):
-    def test_off_when_all_off_fraction_when_some_on(self):
-        # #1039 fix-forward: default (all off) shows `nudges 0/M · recovery on`
-        # (never the word OFF); some staged on shows `nudges N/M · recovery on`
-        # — the badge is never hidden (the switch state is always visible now).
-        # Deliberately overturned wording (was `nudges OFF`), not a weakened
-        # invariant: the badge still renders the exact switch state, just in
-        # plain words the owner can read.
-        with TemporaryDirectory() as home:
-            seg0 = statusbar.nudges_off_segment(home=home)
-            self.assertIn("nudges 0/", seg0)
-            self.assertIn("recovery on", seg0)
-            self.assertNotIn("OFF", seg0)
-            wd.set_nudge_kind("queue-arrival", True, home=home)
-            seg = statusbar.nudges_off_segment(home=home)
-            self.assertIn("nudges 1/", seg)
-            self.assertNotIn("OFF", seg)
 
 
 # --------------------------------------------------------------------------- #

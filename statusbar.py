@@ -242,7 +242,8 @@ _CARRY_FORWARD_KEYS = (
     "open", "gk", "bounce", "merged_unreleased", "user_waiting", "ops_wait",
     "skipped", "wdrain_over", "created_today", "closed_today", "name",
     "pipeline", "done", "rot", "rot_numbers",       # #1141 slice 3, #1435
-    "question_cover_numbers", "question_cover_rows",   # #1218
+    "question_cover_numbers", "question_cover_rows", "question_cover_repo",   # #1218
+    "question_pair_numbers",   # #1571
 )
 
 _ERROR_LOG_MAX_BYTES = 64 * 1024   # truncate refresh-errors.log beyond this
@@ -511,7 +512,8 @@ def tickets_segment(cwd, now=None, home=None, spawn=True):
     # any failure) — still surface a pending ping as a STANDALONE `U N`, so a
     # question the user must answer is never invisible in the footer. #1218:
     # attributed against the label-U cover the refresh saved with the counts.
-    ping_count = question_ping_count(cwd, home=home, cover=_cached_cover(cache))
+    ping_count = question_ping_count(cwd, home=home, cover=_cached_cover(cache),
+                                     counted=_cached_ints(cache, "question_pair_numbers"))
     if not isinstance(cache, dict) or not isinstance(cache.get("open"), int):
         u = cache.get("user_waiting") if isinstance(cache, dict) else None
         total = (u if isinstance(u, int) else 0) + \
@@ -586,20 +588,16 @@ def _disk_pct_shown(d, label):
 
 
 def nudges_off_segment(home=None):
-    """Footer segment (#1039, #1174): `nudges <declared profile>` + `+N`/`-N` when
-    the live set deviates (`nudges status` lists the kinds); `nudges N/M` only while
-    no profile is recorded yet. Never `OFF`. ` · recovery on` iff
-    `watchdog.RECOVERY_NUDGE_KINDS` is non-empty. Local state only; "" on error."""
+    """Footer segment `reminders off N` (#1572): N of the reminders this box's profile
+    declares are off (`nudges status` lists them, `nudges reset` puts them back). ""
+    while all are on, and on any error. Local state only."""
     try:
         import watchdog as _wd
         import cli_nudge_profiles as _np
-        on = _wd.nudges_on_kinds(home)
-        body = _np.footer_label(_wd.read_nudges_kinds(home), on) or \
-            "%d/%d" % (len(on), len(_wd.MACHINE_NUDGE_KINDS))
-        recovery_sfx = " · recovery on" if _wd.RECOVERY_NUDGE_KINDS else ""
+        label = _np.footer_label(_wd.read_nudges_kinds(home), _wd.nudges_on_kinds(home))
     except Exception:
         return ""
-    return "\033[38;5;208mnudges %s%s\033[0m" % (body, recovery_sfx)
+    return "\033[38;5;208m%s\033[0m" % label if label else ""
 
 
 def quota_segment(home=None, now=None):
@@ -871,17 +869,17 @@ def _question_entries(cwd, home=None):
             if isinstance(v, dict) and _question_same_project(here, v.get("cwd"))]
 
 
-def ticketless_question_pings(cwd, home=None, cover=None):
+def ticketless_question_pings(cwd, home=None, cover=None, counted=None, paired=False):
     """The ❓ pings scoped to `cwd` that count in `U N` ON THEIR OWN (#512: the
     standalone `Q` badge folded into U) — the entries `question_attribution`
     attributes to NO ticket (#1218: no tracking marker, no referenced ticket in
     the label-U `cover`, and not exactly one `#N` this box counts). `cover=None`
-    (rows unknown) keeps the #512 dedup: any `#N` excludes the entry. A list
-    of the map ENTRIES, so the footer count and `--waiting`'s ping rows share
-    it."""
-    return [v for v in _question_entries(cwd, home) or []
-            if question_attribution.attribute(v, cover)[0]
-            == question_attribution.TICKETLESS]
+    (rows unknown) keeps the #512 dedup: any `#N` excludes the entry. `counted`
+    = the tickets in this U that can take a ping (#1571,
+    `cli_ticket_route.pairable`); `paired` asks for the pings they took instead. A list of the map ENTRIES,
+    so the footer count and `--waiting`'s ping rows share it."""
+    return question_attribution.standalone(
+        _question_entries(cwd, home) or [], cover, counted)[1 if paired else 0]
 
 
 def owner_court(cwd, home=None, now=None, max_age_s=1800):
@@ -899,25 +897,27 @@ def owner_court(cwd, home=None, now=None, max_age_s=1800):
     cover = _cached_cover(cache)
     nums = set(user_waiting_numbers(cwd, home)[0] or ()) | (
         question_map_ticket_refs(cwd, home=home, cover=cover) or set())
-    total = cache["user_waiting"] + (question_ping_count(cwd, home=home, cover=cover) or 0)
+    total = cache["user_waiting"] + (question_ping_count(
+        cwd, home=home, cover=cover, counted=_cached_ints(cache, "question_pair_numbers")) or 0)
     name = str(cache.get("name") or os.path.basename(str(cache.get("root") or cwd)))
     return nums, total, name.rsplit("/", 1)[-1].lower()
 
 
-def question_ping_count(cwd, home=None, cover=None):
+def question_ping_count(cwd, home=None, cover=None, counted=None):
     """The number of ticketless ❓ pings scoped to `cwd` (#512, #1218) — folded
     into the footer's `U N` count. See `ticketless_question_pings`."""
-    return len(ticketless_question_pings(cwd, home=home, cover=cover))
+    return len(ticketless_question_pings(cwd, home=home, cover=cover, counted=counted))
 
 
-def question_map_ticket_refs(cwd, home=None, cover=None):
+def question_map_ticket_refs(cwd, home=None, cover=None, repo=None):
     """The SET of issue numbers (int) the ❓ pings scoped to `cwd` are
     ATTRIBUTED to (`question_attribution.attribute`, #1218): a tracked entry's
     ticket, a covered entry's label-U tickets (`cover`), a single-ref entry's
     counted ticket (rule 3).
     It is the DELIVERED-question signal of the #539/#622 display flags, the
     #1213 asked refs and the #948 supplement. `cover=None` (rows unknown)
-    collects every referenced `#N` of an unmarked entry (the pre-#1218 set).
+    collects every referenced `#N` of an unmarked entry (the pre-#1218 set),
+    with `repo` also the addresses in that repository (#1571).
     Empty set for an ABSENT map, None for an UNREADABLE one (see
     `_question_entries`)."""
     entries = _question_entries(cwd, home)
@@ -925,20 +925,23 @@ def question_map_ticket_refs(cwd, home=None, cover=None):
         return None
     refs = set()
     for v in entries:
-        refs |= question_attribution.attribute(v, cover)[1]
+        refs |= question_attribution.attribute(v, cover, repo)[1]
     return refs
 
 
 def _cached_cover(cache):
     """#1218: the `QuestionCover` the last footer refresh attributed the ❓
-    pings against (`question_cover_numbers` + `question_cover_rows`), or None
-    (a legacy / failed cache: the #512 dedup)."""
-    def ints(key):
-        raw = cache.get(key) if isinstance(cache, dict) else None
-        return [n for n in raw if isinstance(n, int)] if isinstance(raw, list) else None
-    label_u = ints("question_cover_numbers")
+    pings against (`question_cover_numbers` + `question_cover_rows` +
+    `question_cover_repo`), or None (a legacy / failed cache: the #512 dedup)."""
+    label_u = _cached_ints(cache, "question_cover_numbers")
     return None if label_u is None else question_attribution.QuestionCover(
-        label_u, rows=ints("question_cover_rows"))
+        label_u, rows=_cached_ints(cache, "question_cover_rows"), repo=cache.get("question_cover_repo"))
+
+
+def _cached_ints(cache, key):
+    """The list of numbers `key` of a footer cache, or None when it has none."""
+    raw = cache.get(key) if isinstance(cache, dict) else None
+    return [n for n in raw if isinstance(n, int)] if isinstance(raw, list) else None
 
 
 # --------------------------------------------------------------------------- #

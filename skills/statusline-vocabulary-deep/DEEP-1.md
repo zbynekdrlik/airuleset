@@ -29,7 +29,7 @@ Tickets labelled `autopilot-skip` (shown as `skip N`) or `ops-channel` (a perman
 
 #### `U`: the owner must answer, approve or do something
 
-- `--waiting` lists it with a reason: `answer`, `decision`, `action`, `acceptance` (the draft was shown to the owner), `queued` (the draft is ready and waits its turn), `ping` (an unanswered `❓` without its own ticket). `no-question!` or `no-action!` means the owner was never told: send the question or the notice.
+- `--waiting` lists it with a reason: `answer`, `decision`, `action`, `acceptance` (the draft was shown to the owner), `queued` (the draft is ready and waits its turn), `ping` (an unanswered `❓` without its own ticket; one that names no ticket at all counts together with a listed ticket nobody else asked about, other than an acceptance, and stands below in a `#` line). `no-question!` or `no-action!` means the owner was never told: send the question or the notice.
 - The owner is not a third party. A physical step, their presence at a rig or an event they run is `needs-owner-action`, also when `ops-wait` is set. You remove the label with evidence that the step was done.
 - **When the owner asks "U N?"**, deliver the questions one at a time, each as its own full block (`user-questions-slovak`), the next after the answer. The `--waiting` table is for you.
 - Acceptance drafts of one feature family are one question (DEEP-2).
@@ -50,6 +50,6 @@ Each reads a local file that the watchdog writes and is left out when that file 
 - `quota NN%`: this account is at 90 % of its disk quota or more and has less than 1 GiB left.
 - `auth!`: a session's login is dead; it has to log in again. `stuck! <project>`: the watchdog cannot resume a session that stopped on an API error. `rel Nh`: the last production deploy is 3 hours old or more.
 - `shrink NM`: this transcript has at least 100 MiB. Exit and start `claude` again: the launcher shrinks the file first, about a minute per 700 MB.
-- `nudges <profile>` with `+N` or `-N`: the declared set of automatic nudges and how many kinds differ from it now (`airuleset.py nudges status`). `recovery on`: resuming a stopped session and re-arming its goal always work.
+- `reminders off N`: N of the automatic reminders this account should have are off, such as the one that has the `W` tickets looked through. `airuleset.py nudges status` names them, `nudges reset` puts them back; left out while all are on.
 - `no-repo`: this directory is not a repository.
 - On a narrow terminal the account e-mail is dropped first.

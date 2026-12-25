@@ -201,7 +201,8 @@ def read_nudges_kinds(home=None):
     """The per-kind state dict `{"on": [<kind>...], "since", "by"}`, or a fresh
     all-OFF shape when the file is ABSENT (#1023: absent reads as every kind
     OFF). A present-but-corrupt file also reads as all-OFF (fail-safe: never a
-    silent re-enable), never raises."""
+    silent re-enable), marked `unreadable` (#1572: nobody knows what was switched
+    off in it); never raises."""
     path = nudges_kinds_path(home)
     if not os.path.exists(path):
         return {"on": []}
@@ -211,9 +212,9 @@ def read_nudges_kinds(home=None):
             data = json.load(h)
         if isinstance(data, dict) and isinstance(data.get("on"), list):
             return data
-        return {"on": []}
-    except (OSError, ValueError):
-        return {"on": []}
+    except (OSError, ValueError) as e:
+        return {"on": [], "unreadable": repr(e)[:80]}
+    return {"on": [], "unreadable": "no list of kinds"}
 
 
 def nudges_on_kinds(home=None):
