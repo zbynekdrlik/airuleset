@@ -350,18 +350,15 @@ def _queued_acceptance_numbers(waiting, root, cover=None):
 
 
 def _print_ping_rows(ping_entries, paired=()):
-    """Print the ticketless ❓ pings that fold into `U N` (#512), one per member,
-    each tagged `ping` in the reason column — so `--waiting`'s member list
-    matches the footer's `U N` count (label members + ticketless pings). A ping
-    has no issue number / createdAt / action, so those columns render `-`; the
-    last column is a short one-line snippet of the question text."""
+    """Print the ticketless ❓ pings that fold into `U N` (#512), one row each, tagged
+    `ping`, so the list matches the footer's `U N`; the columns a ping has nothing for
+    are `-`. `paired` pings count with a listed ticket (#1571): a `#` line, no row."""
+    def snippet(v):
+        return " ".join(str(v.get("question") or v.get("block") or "").split())[:120]
     for v in ping_entries:
-        snippet = " ".join(
-            str(v.get("question") or v.get("block") or "").split())[:120]
-        print("-\t%s\t-\tping\t%s" % (v.get("ts") or "", snippet))
+        print("-\t%s\t-\tping\t%s" % (v.get("ts") or "", snippet(v)))
     for v in paired:
-        print("# names no ticket, so it counts together with one above, not on top of it (#1571): %s" % (
-            " ".join(str(v.get("question") or v.get("block") or "").split())[:120]))
+        print("# names no ticket, so it counts together with one above, not on top of it (#1571): " + snippet(v))
 
 
 def _waiting_ping_entries(cwd=None, cover=None, counted=None, paired=False):
@@ -390,7 +387,7 @@ def _emit_waiting(waiting, rows, root, own_stream, supplement=None):
     import airuleset
     extra = supplement or {}
     merged = {**waiting, **extra}
-    route = __import__("cli_ticket_route")
+    import cli_ticket_route as route
     cover = route.question_cover({**rows, **extra}, own_stream, root)
     counted = route.pairable(merged)
     _print_issue_rows(merged, own_stream=own_stream,
@@ -399,8 +396,7 @@ def _emit_waiting(waiting, rows, root, own_stream, supplement=None):
                           merged, cwd=root, cover=cover),
                       queued_numbers=_queued_acceptance_numbers(merged, root,
                                                                 cover))
-    _print_ping_rows(_waiting_ping_entries(cover=cover, counted=counted),
-                     _waiting_ping_entries(cover=cover, counted=counted, paired=True))
+    _print_ping_rows(*(_waiting_ping_entries(cover=cover, counted=counted, paired=p) for p in (False, True)))
 
 
 def _refuse_unless_empty_is_trustworthy(cmd, quals, cwd=None):

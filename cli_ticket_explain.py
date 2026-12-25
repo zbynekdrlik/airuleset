@@ -64,7 +64,8 @@ def _footer_extras(cwd=None, cover=None, counted=None):
             for v in cli_quals_cmd._waiting_ping_entries(cwd, cover=cover, counted=counted)] + [
         ("U", 0, "names no ticket, counts together with one above (#1571)",
          v.get("question") or v.get("block") or "")
-        for v in cli_quals_cmd._waiting_ping_entries(cwd, cover=cover, counted=counted, paired=True)]
+        for v in (cli_quals_cmd._waiting_ping_entries(cwd, cover=cover, counted=counted, paired=True)
+                  if counted else ())]
 
 
 def _emit(buckets, box, facts=None, supplement=(), only_conflicts=False,
