@@ -28,26 +28,33 @@ def entry(block, cwd=HERE, session="s-1"):
 
 
 class TheAddressOfATicket(unittest.TestCase):
-    COVER = qa.QuestionCover({9}, rows={5, 9, 37})
+    COVER = qa.QuestionCover({9}, rows={5, 9, 37}, repo="Smixer")
 
     def test_the_address_in_this_repository_is_the_ticket(self):
-        for text in (ADDRESS, NAMELESS + " (sledované na zbynekdrlik/smixer#9)", NAMELESS + " smixer#9"):
-            for cwd in (HERE, HERE + "/.claude/worktrees/issue-7"):
-                self.assertEqual(qa.attribute(entry(text, cwd), self.COVER), (qa.COVERED, frozenset({9})), (text, cwd))
+        for text in (ADDRESS, NAMELESS + " (zbynekdrlik/smixer#9)", NAMELESS + " smixer/pull/9"):
+            for cwd in (HERE, "/home/marek/devel/another-name"):
+                self.assertEqual(qa.attribute(entry(text, cwd), self.COVER)[1:], (frozenset({9}),), (text, cwd))
 
     def test_a_ticket_only_named_by_its_address_leaves_i_for_u(self):
-        self.assertEqual(qa.attribute(entry(ADDRESS), qa.QuestionCover((), rows={9})), (qa.SOLE, frozenset({9})))
+        self.assertEqual(qa.attribute(entry(ADDRESS), qa.QuestionCover((), rows={9}, repo="smixer")),
+                         (qa.SOLE, frozenset({9})))
 
     def test_a_ticket_of_another_repository_is_not_ours_with_the_same_number(self):
-        for text in ("https://github.com/zbynekdrlik/nstack/issues/37", "zbynekdrlik/nstack#37"):
-            self.assertEqual(qa.attribute(entry(NAMELESS + " " + text), self.COVER), (qa.TICKETLESS, frozenset()), text)
+        """Also not where ours waits with a question of its own: the second question would show nowhere."""
+        for text in ("https://github.com/zbynekdrlik/nstack/issues/9", "zbynekdrlik/nstack#9",
+                     "zbynekdrlik/nstack#37"):
+            for cwd in (HERE, "/home/nstack/devel/smixer"):
+                self.assertEqual(qa.attribute(entry(NAMELESS + " " + text, cwd), self.COVER),
+                                 (qa.TICKETLESS, frozenset()), text)
 
-    def test_a_checkout_with_another_name_still_finds_its_waiting_ticket(self):
-        block = entry(NAMELESS + " (zbynekdrlik/smixer#9)", cwd="/home/marek/devel/mixer")
-        self.assertEqual(qa.attribute(block, self.COVER), (qa.COVERED, frozenset({9})))
+    def test_with_nothing_known_an_address_hides_no_question(self):
+        """A folder that is no repository, no cache yet, `gh` down: the question is all the footer has."""
+        for cover in (None, qa.QuestionCover({9}, rows={9})):
+            self.assertEqual(qa.attribute(entry(ADDRESS), cover), (qa.TICKETLESS, frozenset()))
+        self.assertEqual(qa.attribute(entry(NAMELESS + " #9"), None), (qa.COVERED, frozenset({9})))
 
     def test_a_bare_number_stays_what_it_was(self):
-        for text in (" #9", " (#9)", "/#9", " tiket č.#9", " issue#9", " #9/#9"):
+        for text in (" #9", " (#9)", "/#9", " tiket č.#9", " issue#9", " #9/#9", " „#9“.", " #9, #9"):
             self.assertEqual(qa.attribute(entry(NAMELESS + text), self.COVER)[1], frozenset({9}), text)
 
 
@@ -87,6 +94,86 @@ class WhatIsLeftOver(unittest.TestCase):
         self.assertEqual(qa.standalone([entry(NAMELESS)], None, None), ([entry(NAMELESS)], []))
 
 
+def ticket(number, *labels):
+    return {"number": number, "title": "ticket %d" % number, "createdAt": "", "labels": t1218._labels(*labels)}
+
+
+class Box:
+    """The real commands on a box with a repository `o/smixer`, a fake `gh` and a question map."""
+
+    def __init__(self, case, rows, blocks, user=None):
+        self.dirs = [TemporaryDirectory() for _ in range(3)]
+        for d in self.dirs:
+            case.addCleanup(d.cleanup)
+        self.home, self.repo, self.bin = (d.name for d in self.dirs)
+        for cmd in (["init", "-q"], ["remote", "add", "origin", "https://github.com/zbynekdrlik/smixer.git"]):
+            subprocess.run(["git", *cmd], cwd=self.repo, check=True)
+        self.tickets(rows)
+        path = Path(self.home) / ".claude" / "discord-questions.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"suppressed:s-%d" % i: {
+            "session": "s-%d" % i, "cwd": self.repo, "ts": str(1000 + i), "asked": str(1000 + i),
+            "question": " ".join(b.split()), "block": b, "suppressed": True} for i, b in enumerate(blocks)}))
+
+    def tickets(self, rows):
+        t1218._gh(self.bin, rows)
+
+    def fail(self):
+        Path(self.bin, "gh").write_text("#!/usr/bin/env bash\nexit 1\n")
+
+    def run(self, *argv):
+        r = subprocess.run([sys.executable, str(Path(statusbar.__file__).parent / "airuleset.py"), *argv],
+                           capture_output=True, text=True, cwd=self.repo, env=t1218._env(self.home, self.bin))
+        assert r.returncode == 0, r.stderr
+        return r.stdout
+
+    def footer(self, refresh=True):
+        if refresh:
+            self.run("tickets-status", "--refresh", "--cwd", self.repo)
+        return t1218._plain(statusbar.tickets_segment(self.repo, home=self.home, spawn=False))
+
+    def waiting(self, *argv):
+        out = self.run("core-quals", "--waiting", *argv)
+        return t1218.CoreQualsAttribution._members(out), [ln for ln in out.splitlines() if ln.startswith("# names no")]
+
+
+class NothingIsLost(unittest.TestCase):
+    """What the two reviews of #1571 found: states in which the first version showed a question nowhere."""
+
+    def test_no_repository_and_no_cache(self):
+        with TemporaryDirectory() as home, TemporaryDirectory() as folder:
+            t1218._seed_map(home, folder, ADDRESS)
+            self.assertIn("U 1", t1218._plain(statusbar.tickets_segment(folder, home=home, spawn=False)))
+
+    def test_two_questions_one_of_them_about_another_repository(self):
+        box = Box(self, [ticket(9, "needs-answer")],
+                  [NAMELESS + " #9", NAMELESS + " https://github.com/zbynekdrlik/nstack/issues/9"])
+        self.assertIn("U 2", box.footer())
+        self.assertEqual([m[3] for m in box.waiting()[0]], ["answer", "ping"])
+
+    def test_a_failed_refresh_changes_nothing(self):
+        box = Box(self, [ticket(5), ticket(9, "needs-answer")], [NAMELESS])
+        self.assertIn("U 1", box.footer())
+        box.fail()
+        for _ in range(2):
+            self.assertIn("U 1", box.footer())
+
+    def test_a_draft_that_waits_its_turn_takes_no_question(self):
+        """`queued` = the owner has not seen the draft, so the question is another thing."""
+        box = Box(self, [ticket(9, "needs-acceptance")], [NAMELESS])
+        self.assertIn("U 2", box.footer())
+        self.assertEqual([m[3] for m in box.waiting()[0]], ["queued", "ping"])
+
+    def test_the_other_role_window_keeps_it_in_the_footer_too(self):
+        box = Box(self, [ticket(7, "infra", "needs-answer"), ticket(8)], [NAMELESS])
+        box.footer()
+        cache = statusbar.cache_dir(box.home) / (statusbar.cwd_key(box.repo) + ".json")
+        d = json.loads(cache.read_text())     # what the refresh of a window with a role leaves (#1065): 7 is not its own
+        self.assertEqual((d["question_cover_numbers"], d["question_pair_numbers"]), ([7], [7]))
+        cache.write_text(json.dumps({**d, "user_waiting": 0, "user_waiting_numbers": [], "question_pair_numbers": []}))
+        self.assertIn("U 1", box.footer(refresh=False))
+
+
 class InTheFooterAndTheLists(unittest.TestCase):
     ROWS = [{"number": 5, "title": "work", "createdAt": "", "labels": []},
             {"number": 9, "title": "the switch", "createdAt": "", "labels": t1218._labels("needs-answer")}]
@@ -115,6 +202,19 @@ class InTheFooterAndTheLists(unittest.TestCase):
         members = t1218.CoreQualsAttribution._members(self.quals(self.ROWS[:1], "--waiting").stdout)
         self.assertEqual([(m[0], m[3]) for m in members], [("-", "ping")])
 
+    def test_the_ticket_is_not_called_unasked_beside_its_question(self):
+        """`no-question!` tells the session to send the question: the owner would get it twice."""
+        members = t1218.CoreQualsAttribution._members(self.quals(self.ROWS, "--waiting").stdout)
+        self.assertEqual(members[0][3], "answer")
+        more = self.ROWS + [{"number": 12, "title": "never asked", "createdAt": "",
+                             "labels": t1218._labels("needs-answer")}]
+        self.assertIn("no-question!", self.quals(more, "--waiting").stdout)
+
+    def test_explain_names_it_and_adds_nothing(self):
+        out = self.quals(self.ROWS, "--explain").stdout
+        self.assertIn("Môžem zavrieť Ableton", out)
+        self.assertIn(" U=1 ", out)
+
     def test_explain_adds_nothing_for_it(self):
         self.assertNotIn("ticketless question ping", self.quals(self.ROWS, "--explain").stdout)
         self.assertIn("ticketless question ping", self.quals(self.ROWS[:1], "--explain").stdout)
@@ -133,7 +233,7 @@ class InTheFooterAndTheLists(unittest.TestCase):
             cache.parent.mkdir(parents=True, exist_ok=True)
             cache.write_text(json.dumps({"ts": 1000, "root": repo, "name": "smixer", "open": 1, "user_waiting": 1,
                                          "user_waiting_numbers": [9], "question_cover_numbers": [9],
-                                         "question_cover_rows": [5, 9]}))
+                                         "question_cover_rows": [5, 9], "question_pair_numbers": [9]}))
             self.assertEqual(statusbar.owner_court(repo, home=home, now=1010), ({9}, 1, "smixer"))
 
 

@@ -189,6 +189,17 @@ class TestApply(unittest.TestCase):
             self.assertEqual((wd.nudges_on_kinds(home), r["minus"]), (LIVE_STREAM, []))
             self.assertFalse(np.apply_profile(home=home, user="david1")["written"])
 
+    def test_a_damaged_file_switches_nothing_on(self):
+        """Nobody knows what a person had switched off in it, so all stays off, and the footer says so."""
+        for text in ("", "{", '{"on": null, "since": "S", "by": "david1"}', "[]"):
+            with TemporaryDirectory() as home:
+                np.apply_profile(home=home, user="david1")
+                Path(home, ".claude", "nudges-kinds.json").write_text(text)
+                for _ in range(2):
+                    np.apply_profile(home=home, user="david1")
+                    self.assertEqual(wd.nudges_on_kinds(home), set(), text)
+                self.assertEqual(np.footer_label(_state(home), set()), "reminders off %d" % len(LIVE_STREAM))
+
     def test_what_a_person_switched_off_stays_off(self):
         with TemporaryDirectory() as home:
             np.apply_profile(home=home, user="david1")
