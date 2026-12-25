@@ -199,6 +199,9 @@ class TestApply(unittest.TestCase):
                     np.apply_profile(home=home, user="david1")
                     self.assertEqual(wd.nudges_on_kinds(home), set(), text)
                 self.assertEqual(np.footer_label(_state(home), set()), "reminders off %d" % len(LIVE_STREAM))
+                Path(home, ".claude", "nudges-kinds.json").write_text(text)
+                np.reset_to_profile(home=home, user="david1")
+                self.assertEqual((wd.nudges_on_kinds(home), "unreadable" in _state(home)), (LIVE_STREAM, False))
 
     def test_what_a_person_switched_off_stays_off(self):
         with TemporaryDirectory() as home:

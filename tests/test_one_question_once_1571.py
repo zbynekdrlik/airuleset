@@ -36,9 +36,14 @@ class TheAddressOfATicket(unittest.TestCase):
             for cwd in (HERE, "/home/marek/devel/another-name"):
                 self.assertEqual(qa.attribute(entry(text, cwd), self.COVER)[1:], (frozenset({9}),), (text, cwd))
 
-    def test_a_ticket_only_named_by_its_address_leaves_i_for_u(self):
+    def test_an_address_of_a_ticket_without_a_label_leaves_the_question_to_itself(self):
+        """As it was: moved to the ticket, it would show nowhere until the next good refresh."""
         self.assertEqual(qa.attribute(entry(ADDRESS), qa.QuestionCover((), rows={9}, repo="smixer")),
-                         (qa.SOLE, frozenset({9})))
+                         (qa.TICKETLESS, frozenset()))
+
+    def test_the_repository_is_enough_to_find_the_tickets_to_look_up(self):
+        self.assertEqual(qa.attribute(entry(ADDRESS), None, repo="smixer")[1], frozenset({9}))
+        self.assertEqual(qa.attribute(entry(ADDRESS), None, repo="nstack")[1], frozenset())
 
     def test_a_ticket_of_another_repository_is_not_ours_with_the_same_number(self):
         """Also not where ours waits with a question of its own: the second question would show nowhere."""
@@ -78,6 +83,10 @@ class WhatIsLeftOver(unittest.TestCase):
         self.assertEqual((len(alone), len(paired)), (1, 1))
         self.assertEqual(self.split(two, {9, 12}, {9, 12}), ([], ["s-1", "s-2"]))
 
+    def test_a_question_that_names_another_ticket_is_another_thing(self):
+        for text in (" #8800", " #5 #12", " https://github.com/zbynekdrlik/nstack/issues/37", " o/nstack#37"):
+            self.assertEqual(self.split([entry(NAMELESS + text)], {9}, {9}), (["s-1"], []), text)
+
     def test_a_ticket_with_a_question_of_its_own_is_not_free(self):
         named = entry(NAMELESS + " #9", session="named")
         self.assertEqual(self.split([entry(NAMELESS), named], {9}, {9}), (["s-1"], []))
@@ -101,9 +110,10 @@ def ticket(number, *labels):
 
 class Box:
     """The real commands on a box with the repository `zbynekdrlik/smixer`, a fake `gh` that knows no comment
-    on any ticket, and a question map; `stream` = a box that has only its own slice of the tickets."""
+    on any ticket but the `asked` one, and a question map; `stream` = a box that has only its own slice of the
+    tickets, `core` = a waiting ticket outside of it."""
 
-    def __init__(self, case, rows, blocks, stream=False):
+    def __init__(self, case, rows, blocks, stream=False, asked=0, core=0):
         self.dirs = [TemporaryDirectory() for _ in range(3)]
         self.stream = "stream:%s" % airuleset._current_user() if stream else ""
         self.quals = "slice-quals" if stream else "core-quals"
@@ -116,6 +126,9 @@ class Box:
             Path(self.repo, "CLAUDE.md").write_text("<!-- airuleset:authority=fork-no-merge -->\n")
             rows = [{**r, "labels": r["labels"] + t1218._labels(self.stream)} for r in rows]
         t1218._gh(self.bin, rows, extra_cases=(
+            "  *'issue view %d '*comments*) echo '{\"comments\": [{\"body\": \"❓ ASKED: A?\"}]}';;\n" % asked +
+            "  *'issue view %d '*labels,state*) echo '{\"labels\": [{\"name\": \"needs-answer\"}], "
+            "\"state\": \"OPEN\", \"title\": \"core\"}';;\n" % core +
             "  *'issue view'*comments*) echo '{\"comments\": []}';;\n"
             "  *'label list'*stream:*) echo '[{\"name\": \"%s\"}]';;\n" % self.stream))
         path = Path(self.home) / ".claude" / "discord-questions.json"
@@ -213,8 +226,19 @@ class InTheFooterAndTheLists(unittest.TestCase):
         """`no-question!` tells the session to send the question: the owner would get it twice."""
         self.assertEqual([m[3] for m in Box(self, self.ROWS, [NAMELESS]).waiting()[0]], ["answer"])
         self.assertEqual([m[3] for m in Box(self, self.ROWS, []).waiting()[0]], ["answer no-question!"])
-        more = Box(self, [*self.ROWS, ticket(12, "needs-answer")], [NAMELESS]).waiting()[0]
-        self.assertEqual([m[3] for m in more], ["answer no-question!"] * 2)
+        two = [*self.ROWS, ticket(12, "needs-answer")]
+        self.assertEqual([m[3] for m in Box(self, two, [NAMELESS]).waiting()[0]], ["answer no-question!"] * 2)
+        # 12 was asked, its comment says so: the nameless question may be that one, so 9 stays flagged
+        box = Box(self, two, [NAMELESS], asked=12)
+        self.assertEqual([m[3] for m in box.waiting()[0]], ["answer no-question!", "answer"])
+        other = Box(self, self.ROWS, [NAMELESS + " https://github.com/zbynekdrlik/nstack/issues/37"]).waiting()[0]
+        self.assertEqual([m[3] for m in other], ["answer no-question!", "ping"])
+
+    def test_a_stream_box_looks_up_a_ticket_named_by_its_address(self):
+        """A waiting ticket outside the slice, which only the question makes this box's (#948)."""
+        box = Box(self, self.ROWS, [NAMELESS + " zbynekdrlik/smixer#37"], stream=True, core=37)
+        self.assertIn("U 2", box.footer())
+        self.assertEqual([m[0] for m in box.waiting()[0]], ["9", "37"])
 
     def test_a_stream_box_does_the_same(self):
         box = Box(self, self.ROWS, [NAMELESS], stream=True)
