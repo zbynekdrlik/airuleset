@@ -386,19 +386,24 @@ def _await_rewrite(p, path, before, stale, out, deadline):
     return ""
 
 
-def first_entrypoint(path):
-    """``(offset, value)`` of the file's first ``entrypoint``, or None. ``claude -c`` offers
-    a conversation by it: ``cli`` is a person's window, ``sdk-…`` a program's. It reads
-    only the first 64 KB for that (trials on 2.1.357, 24.12.2026)."""
+def shown_entrypoint(path):
+    """``(offset, value)`` of the ``entrypoint`` that ``claude -c`` offers a conversation by:
+    ``cli`` is a person's window, ``sdk-…`` a program's, None is offered too. It is the first
+    one in the first 64 KB, else the last one in the last 64 KB (trials on 2.1.357,
+    24. and 25.12.2026)."""
     with open(path, "rb") as fh:
-        m = _ENTRYPOINT.search(fh.read(HEAD_BYTES))
-    return (m.start(), m.group(1).decode()) if m else None
+        m, at = _ENTRYPOINT.search(fh.read(HEAD_BYTES)), 0
+        if not m:
+            at = fh.seek(max(0, os.path.getsize(path) - HEAD_BYTES))
+            m = next(reversed(list(_ENTRYPOINT.finditer(fh.read(HEAD_BYTES)))), None)
+    return (at + m.start(), m.group(1).decode()) if m else None
 
 
 def _keep_a_window(path, first):
-    """The rewrite may begin with the compactor's own rows, and then ``claude -c`` no longer
-    finds the window's conversation. Same length, so nothing in the file moves."""
-    now = first_entrypoint(path)
+    """The rewrite may begin or, behind megabytes of ``data-flow-records``, end with the
+    compactor's own rows, and then ``claude -c`` no longer finds the window's conversation.
+    Same length, so nothing in the file moves."""
+    now = shown_entrypoint(path)
     if now and now[1].startswith("sdk") and not (first and first[1].startswith("sdk")):
         old, new = (b'"entrypoint":"%s"' % v.encode() for v in (now[1], "cli"))
         st = os.stat(path)
@@ -490,7 +495,7 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
         return res
     with waiting():
         before_types, before_bounds = census(path)
-    first = first_entrypoint(path)
+    first = shown_entrypoint(path)
     res["backup"] = backup(path, st)
     why = live_reason(path, home=home, proc_dir=proc_dir, min_idle_min=0)
     if why:
@@ -500,10 +505,9 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
     rc, out = 1, "stopped by hand"
     try:
         rc, out = native_compact(path, cwd, claude_bin=claude_bin, env=env, timeout=timeout)
-        if rc == 0:
-            _keep_a_window(path, first)
     except KeyboardInterrupt:
         rc = 1
+    _keep_a_window(path, first)             # after an error too: the original may not come back
     # the child has exited (or was killed): a temp it left is its own; with no
     # child exit code only the pre-run leftovers are ours to clean
     clean_native_temps(path, None if rc is not None else stale)
@@ -518,7 +522,7 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
             raise Refused("%s: %s; backup kept at %s" % (path, problem, _mark_failed(res["backup"])))
         _give_up(path, res["backup"], st, problem, ran, home, proc_dir)
     try:
-        problem = _problem(path, cwd, st, before_types, before_bounds, first, claude_bin, env,
+        problem = _problem(path, cwd, st, before_types, before_bounds, claude_bin, env,
                            min(PROBE_TIMEOUT_S, max(60, deadline - time.monotonic())))
         after = os.path.getsize(path)
     except _ChangedDuringProbe:
@@ -535,7 +539,7 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
     return res
 
 
-def _problem(path, cwd, st, before_types, before_bounds, first, claude_bin, env, timeout):
+def _problem(path, cwd, st, before_types, before_bounds, claude_bin, env, timeout):
     """What is wrong with the rewrite, or ""."""
     with waiting():
         after_types, after_bounds = census(path)
@@ -548,8 +552,6 @@ def _problem(path, cwd, st, before_types, before_bounds, first, claude_bin, env,
         return "the file did not shrink (%d -> %d bytes)" % (st.st_size, after)
     if lost:
         return "kept-forever types are gone: %s" % ", ".join(lost)
-    if first and not first_entrypoint(path):
-        return "claude -c would not find the conversation any more"
     return unread or load_probe(path, cwd, claude_bin=claude_bin, env=env, timeout=timeout)
 
 
@@ -772,7 +774,7 @@ def _newest_window(folder):
                 os.unlink(left + GOAL_NOTE)
     files = [os.path.join(folder, n) for n in names if n.endswith(".jsonl")]
     return next((p for p in sorted(files, key=os.path.getmtime, reverse=True)
-                 if not (first_entrypoint(p) or (0, ""))[1].startswith("sdk")), None)
+                 if not (shown_entrypoint(p) or (0, ""))[1].startswith("sdk")), None)
 
 
 def _resume_args(path, home, cwd):

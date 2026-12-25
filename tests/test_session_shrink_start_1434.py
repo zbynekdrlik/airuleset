@@ -113,8 +113,9 @@ STOP = json.dumps({"type": "user", "uuid": "stop", "sessionId": base.SID, "origi
 
 
 class StillFoundByContinue(base._Box):
-    """`claude -c` offers a file by its FIRST `entrypoint` (trials on dev1, 24.12., 2.1.357): after a
-    rewrite that is the compactor's `sdk-cli`, so the window's next start said "No conversation found"."""
+    """`claude -c` offers a file by the first `entrypoint` in its first 64 KB, and when there is none by
+    the LAST one in its last 64 KB (trials on dev1, 24. and 25.12., 2.1.357). After a rewrite that can be
+    the compactor's `sdk-cli`, so the window's next start said "No conversation found"."""
 
     ROW = '{"parentUuid":null,"type":"attachment","uuid":"e%d","entrypoint":"%s"}\n'
 
@@ -136,10 +137,22 @@ class StillFoundByContinue(base._Box):
     def test_a_program_stays_a_program(self):
         self.assertEqual(self.rewritten("sdk-cli", "sdk-cli")[0], ["sdk-cli", "sdk-cli"])
 
-    def test_a_rewrite_that_continue_would_not_find_is_undone(self):
-        """Claude Code looks for it in the first 64 KB only (trial 24.12.)."""
-        with self.assertRaisesRegex(ss.Refused, "claude -c"):
-            self.rewritten("cli", "cli", 70000)
+    def test_behind_a_long_head_the_last_row_decides(self):
+        """The compactor puts megabytes of `data-flow-records` first and its own rows last. The rewrite
+        was undone each time, so no such file ever shrank (obs, 25.12.2026: 204 MB, the rewrite had 4)."""
+        values, p = self.rewritten("cli", "sdk-cli", 70000)
+        self.assertEqual(values, ["sdk-cli", "cli"])
+        self.assertEqual(ss.shown_entrypoint(p)[1], "cli")
+
+    def test_behind_a_long_head_a_program_stays_a_program(self):
+        self.assertEqual(self.rewritten("sdk-cli", "sdk-cli", 70000)[0], ["sdk-cli", "sdk-cli"])
+
+    def test_without_one_at_either_end_it_is_offered(self):
+        p = self.write(base._session(self.cwd))
+        self.assertIsNone(ss.shown_entrypoint(p))
+        with open(p, "w") as fh:
+            fh.write('{"x":"%s"}\n' % ("x" * 70000) + self.ROW % (1, "sdk-cli") + '{"x":"%s"}\n' % ("x" * 70000))
+        self.assertIsNone(ss.shown_entrypoint(p))
 
     def test_the_rows_of_a_window_are_not_touched(self):
         self.assertEqual(self.rewritten("cli", "cli")[0], ["cli", "cli"])
@@ -210,13 +223,32 @@ class AtTheStart(base._Box):
         p = self.write([StillFoundByContinue.ROW.strip() % (0, "sdk-cli")] + base._session(self.cwd))
         Path(p + ".shrink-goal").write_text("x")
         self.assertEqual(self.start(floor=100 * ss.MIB)[0], "--resume\n%s\n--\n/goal x\n" % base.SID)
-        self.assertEqual(ss.first_entrypoint(p)[1], "cli")
+        self.assertEqual(ss.shown_entrypoint(p)[1], "cli")
         self.assertEqual(self.start(floor=100 * ss.MIB)[0][-8:], "/goal x\n")      # until the file has it again
         with open(p, "a") as fh:
             fh.write(goals._arm() + "\n" + goals._goal(False) + "\n")
         self.assertNotIn("/goal", self.start(floor=100 * ss.MIB)[0])
         self.assertEqual([n for n in os.listdir(self.proj) if "goal" in n], [])
         self.assertEqual(self.start(floor=100 * ss.MIB), ("", ""))
+
+    def test_a_killed_run_leaves_a_window_also_behind_a_long_head(self):
+        p = self.write(base._session(self.cwd))
+        with open(p, "a") as fh:
+            fh.write('{"type":"ai-title","x":"%s"}\n' % ("x" * 70000) + StillFoundByContinue.ROW % (1, "sdk-cli"))
+        Path(p + ".shrink-goal").write_text("x")
+        self.assertIn("/goal x", self.start(floor=100 * ss.MIB)[0])
+        self.assertEqual(ss.shown_entrypoint(p)[1], "cli")
+
+    def test_a_rewrite_that_ends_with_an_error_and_cannot_be_undone_stays_a_window(self):
+        """The disk is full: the smaller file is in place, the original does not come back (review)."""
+        p = self.write([StillFoundByContinue.ROW.strip() % (0, "cli")] + base._session(self.cwd))
+
+        def rewritten(path, *a, **kw):
+            Path(path).write_text(StillFoundByContinue.ROW % (1, "sdk-cli"))
+            return 3, "it ended badly"
+        with mock.patch.object(ss, "native_compact", rewritten), mock.patch.object(ss, "_restore", side_effect=OSError("full")):
+            self.start()
+        self.assertEqual(ss.shown_entrypoint(p)[1], "cli")
 
     def test_a_goal_left_by_a_killed_run_is_not_set_in_a_conversation_the_owner_stopped_since(self):
         p = self.write(base._session(self.cwd) + [STOP])
@@ -229,7 +261,7 @@ class AtTheStart(base._Box):
         Path(old + ".shrink-goal").write_text("x")
         os.utime(self.write(base._session(self.cwd)), ns=(base.OLD_NS + 10 ** 12, base.OLD_NS + 10 ** 12))
         self.assertEqual(self.start(floor=100 * ss.MIB), ("", ""))
-        self.assertEqual(ss.first_entrypoint(old)[1], "cli")
+        self.assertEqual(ss.shown_entrypoint(old)[1], "cli")
         self.assertEqual(os.stat(old).st_mtime_ns, base.OLD_NS)
 
     def test_what_a_killed_run_left_running_is_ended_first(self):
@@ -398,6 +430,14 @@ class AtTheStart(base._Box):
         newer = self.write([StillFoundByContinue.ROW.strip() % (0, "sdk-cli")], name=base.OTHER)
         os.utime(newer)
         self.assertIn(base.SID, self.start()[0])
+
+    def test_a_programs_long_first_prompt_does_not_make_it_a_window(self):
+        """`claude -p` with a prompt over 64 KB: only its tail says `sdk-cli` (review)."""
+        p = self.write(base._session(self.cwd))
+        other = os.path.join(self.proj, base.OTHER + ".jsonl")
+        Path(other).write_text('{"type":"queue-operation","x":"%s"}\n' % ("x" * 70000) + StillFoundByContinue.ROW % (1, "sdk-cli"))
+        os.utime(other, ns=(base.OLD_NS + 10 ** 12, base.OLD_NS + 10 ** 12))
+        self.assertEqual(ss._newest_window(self.proj), p)
 
     def test_it_says_why_it_leaves_a_big_file_alone(self):
         self.write(base._session("/somewhere/else"))
