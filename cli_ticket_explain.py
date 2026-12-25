@@ -53,14 +53,18 @@ def _footer_extras(cwd=None, cover=None, counted=None):
     """The footer contributions that are not ticket rows: each ticketless ❓
     ping adds 1 to U (#512, `statusbar.ticketless_question_pings` against the
     #1218 label-U `cover`, the SAME source as the footer and `--waiting`).
-    `--count` never includes them — they are a footer display term."""
+    `--count` never includes them — they are a footer display term. A ping that
+    counts with a ticket of `counted` (#1571) is named and adds 0."""
     import cli_quals_cmd
     from question_attribution import is_notice
     return [("U", 1, "owner notice of an unattended tool, cleared by the tool "
              "(notify --clear-owner-notice, #1300)" if is_notice(v) else
              "ticketless question ping, no ticket to label (#512)",
              v.get("question") or v.get("block") or "")
-            for v in cli_quals_cmd._waiting_ping_entries(cwd, cover=cover, counted=counted)]
+            for v in cli_quals_cmd._waiting_ping_entries(cwd, cover=cover, counted=counted)] + [
+        ("U", 0, "names no ticket, counts together with one above (#1571)",
+         v.get("question") or v.get("block") or "")
+        for v in cli_quals_cmd._waiting_ping_entries(cwd, cover=cover, counted=counted, paired=True)]
 
 
 def _emit(buckets, box, facts=None, supplement=(), only_conflicts=False,
@@ -72,7 +76,8 @@ def _emit(buckets, box, facts=None, supplement=(), only_conflicts=False,
         lines = ts.conflict_lines(buckets, box, facts or None)
     else:
         lines = ts.explain_lines(buckets, box, facts or None, supplement,
-                                 extras=_footer_extras(_footer_cwd, cover, buckets["U"]))
+                                 extras=_footer_extras(_footer_cwd, cover,
+                                                       cli_ticket_route.pairable(buckets["U"])))
     for line in lines:
         print(line)
 
@@ -93,7 +98,7 @@ def explain_core(extra, buckets, facts, only_conflicts=False, root=None,
     (None: the #512 dedup)."""
     _refuse_extra(extra, _flag(only_conflicts))
     import cli_ticket_route
-    cover = None if rows is None else cli_ticket_route.question_cover(rows)
+    cover = None if rows is None else cli_ticket_route.question_cover(rows, root=root)
     box = ts.Box(asked=cli_ticket_route.asked_refs(root, cover) if root
                  else frozenset())
     _emit(buckets, box, facts, only_conflicts=only_conflicts, cover=cover)
@@ -113,13 +118,13 @@ def explain_slice(extra, root, rows, buckets, facts, box=None,
     box = box or ts.Box(own_stream=airuleset._current_user())
     if not box.asked:   # #1213/#1218: the same attributed asked refs the count used
         box = ts.Box(own_stream=box.own_stream, asked=cli_ticket_route.asked_refs(
-            root, cli_ticket_route.question_cover(rows, box.own_stream)))
+            root, cli_ticket_route.question_cover(rows, box.own_stream, root)))
     extra_u = cli_quals._question_map_u_supplement(
         rows, root, cli_quals_cmd._slice_quals_runner(root))
     _emit({**buckets, "U": {**buckets["U"], **extra_u}}, box, facts,
           supplement=extra_u, only_conflicts=only_conflicts,
           cover=cli_ticket_route.question_cover({**rows, **extra_u},
-                                                box.own_stream))
+                                                box.own_stream, root))
 
 
 def _footer_cache_line(cwd):

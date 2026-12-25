@@ -390,16 +390,17 @@ def _emit_waiting(waiting, rows, root, own_stream, supplement=None):
     import airuleset
     extra = supplement or {}
     merged = {**waiting, **extra}
-    cover = __import__("cli_ticket_route").question_cover({**rows, **extra},
-                                                          own_stream)
+    route = __import__("cli_ticket_route")
+    cover = route.question_cover({**rows, **extra}, own_stream, root)
+    counted = route.pairable(merged)
     _print_issue_rows(merged, own_stream=own_stream,
                       reason_fn=__import__("cli_ticket_state").owner_question,
                       flag_numbers=airuleset._no_question_flagged(
                           merged, cwd=root, cover=cover),
                       queued_numbers=_queued_acceptance_numbers(merged, root,
                                                                 cover))
-    _print_ping_rows(_waiting_ping_entries(cover=cover, counted=merged),
-                     _waiting_ping_entries(cover=cover, counted=merged, paired=True))
+    _print_ping_rows(_waiting_ping_entries(cover=cover, counted=counted),
+                     _waiting_ping_entries(cover=cover, counted=counted, paired=True))
 
 
 def _refuse_unless_empty_is_trustworthy(cmd, quals, cwd=None):

@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 
+import airuleset  # noqa: E402
 import question_attribution as qa  # noqa: E402
 import statusbar  # noqa: E402
 import test_question_attribution_1218 as t1218  # noqa: E402
@@ -31,7 +32,7 @@ class TheAddressOfATicket(unittest.TestCase):
     COVER = qa.QuestionCover({9}, rows={5, 9, 37}, repo="Smixer")
 
     def test_the_address_in_this_repository_is_the_ticket(self):
-        for text in (ADDRESS, NAMELESS + " (zbynekdrlik/smixer#9)", NAMELESS + " smixer/pull/9"):
+        for text in (ADDRESS, NAMELESS + " (zbynekdrlik/smixer#9)", NAMELESS + " http://github.com/x/smixer/pull/9#x"):
             for cwd in (HERE, "/home/marek/devel/another-name"):
                 self.assertEqual(qa.attribute(entry(text, cwd), self.COVER)[1:], (frozenset({9}),), (text, cwd))
 
@@ -99,31 +100,37 @@ def ticket(number, *labels):
 
 
 class Box:
-    """The real commands on a box with a repository `o/smixer`, a fake `gh` and a question map."""
+    """The real commands on a box with the repository `zbynekdrlik/smixer`, a fake `gh` that knows no comment
+    on any ticket, and a question map; `stream` = a box that has only its own slice of the tickets."""
 
-    def __init__(self, case, rows, blocks, user=None):
+    def __init__(self, case, rows, blocks, stream=False):
         self.dirs = [TemporaryDirectory() for _ in range(3)]
+        self.stream = "stream:%s" % airuleset._current_user() if stream else ""
+        self.quals = "slice-quals" if stream else "core-quals"
         for d in self.dirs:
             case.addCleanup(d.cleanup)
         self.home, self.repo, self.bin = (d.name for d in self.dirs)
         for cmd in (["init", "-q"], ["remote", "add", "origin", "https://github.com/zbynekdrlik/smixer.git"]):
             subprocess.run(["git", *cmd], cwd=self.repo, check=True)
-        self.tickets(rows)
+        if stream:
+            Path(self.repo, "CLAUDE.md").write_text("<!-- airuleset:authority=fork-no-merge -->\n")
+            rows = [{**r, "labels": r["labels"] + t1218._labels(self.stream)} for r in rows]
+        t1218._gh(self.bin, rows, extra_cases=(
+            "  *'issue view'*comments*) echo '{\"comments\": []}';;\n"
+            "  *'label list'*stream:*) echo '[{\"name\": \"%s\"}]';;\n" % self.stream))
         path = Path(self.home) / ".claude" / "discord-questions.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({"suppressed:s-%d" % i: {
             "session": "s-%d" % i, "cwd": self.repo, "ts": str(1000 + i), "asked": str(1000 + i),
             "question": " ".join(b.split()), "block": b, "suppressed": True} for i, b in enumerate(blocks)}))
 
-    def tickets(self, rows):
-        t1218._gh(self.bin, rows)
-
     def fail(self):
         Path(self.bin, "gh").write_text("#!/usr/bin/env bash\nexit 1\n")
 
     def run(self, *argv):
         r = subprocess.run([sys.executable, str(Path(statusbar.__file__).parent / "airuleset.py"), *argv],
-                           capture_output=True, text=True, cwd=self.repo, env=t1218._env(self.home, self.bin))
+                           capture_output=True, text=True, cwd=self.repo,
+                           env=t1218._env(self.home, self.bin, GH_APP_TOKEN_DIR=self.bin))
         assert r.returncode == 0, r.stderr
         return r.stdout
 
@@ -133,7 +140,7 @@ class Box:
         return t1218._plain(statusbar.tickets_segment(self.repo, home=self.home, spawn=False))
 
     def waiting(self, *argv):
-        out = self.run("core-quals", "--waiting", *argv)
+        out = self.run(self.quals, "--waiting", *argv)
         return t1218.CoreQualsAttribution._members(out), [ln for ln in out.splitlines() if ln.startswith("# names no")]
 
 
@@ -204,11 +211,22 @@ class InTheFooterAndTheLists(unittest.TestCase):
 
     def test_the_ticket_is_not_called_unasked_beside_its_question(self):
         """`no-question!` tells the session to send the question: the owner would get it twice."""
-        members = t1218.CoreQualsAttribution._members(self.quals(self.ROWS, "--waiting").stdout)
-        self.assertEqual(members[0][3], "answer")
-        more = self.ROWS + [{"number": 12, "title": "never asked", "createdAt": "",
-                             "labels": t1218._labels("needs-answer")}]
-        self.assertIn("no-question!", self.quals(more, "--waiting").stdout)
+        self.assertEqual([m[3] for m in Box(self, self.ROWS, [NAMELESS]).waiting()[0]], ["answer"])
+        self.assertEqual([m[3] for m in Box(self, self.ROWS, []).waiting()[0]], ["answer no-question!"])
+        more = Box(self, [*self.ROWS, ticket(12, "needs-answer")], [NAMELESS]).waiting()[0]
+        self.assertEqual([m[3] for m in more], ["answer no-question!"] * 2)
+
+    def test_a_stream_box_does_the_same(self):
+        box = Box(self, self.ROWS, [NAMELESS], stream=True)
+        self.assertRegex(box.footer(), r"I 1\D.*U 1\b")
+        members, beside = box.waiting()
+        self.assertEqual(([m[0] for m in members], len(beside)), (["9"], 1))
+        self.assertIn(" U=1 ", box.run("slice-quals", "--explain"))
+
+    def test_the_proof_of_the_loop_names_it(self):
+        out = Box(self, self.ROWS, [NAMELESS]).run("stream-wait", "--left")
+        self.assertIn("U=1 ", out)
+        self.assertIn("Môžem zavrieť Ableton", out)
 
     def test_explain_names_it_and_adds_nothing(self):
         out = self.quals(self.ROWS, "--explain").stdout

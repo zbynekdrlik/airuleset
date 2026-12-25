@@ -1019,7 +1019,7 @@ def _question_map_u_supplement(rows, root, runner):
     # #1141 slice 2: U exactly when this slice box's own classifier puts it
     # there by its labels (a sent acceptance is W, a foreign question is #654
     # action-only here) — the label-U cover (#1218).
-    cover = cli_ticket_route.question_cover(fetched, own)
+    cover = cli_ticket_route.question_cover(fetched, own, root)
     return {n: row for n, row in fetched.items() if n in cover}
 
 
@@ -1156,6 +1156,11 @@ def _no_question_flagged(rows, cwd=None, home=None, comment_state_fn=None,
         if state is False:
             flagged.add(number)                  # ok fetch, no question -> flag
         # True (has a question) or None (fetch failed) -> never flag
+    # #1571: a delivered ❓ that names no ticket is the question of one of these. Which one, nobody
+    # knows; with a ❓ for each of them all are asked, with fewer at least one flag is right.
+    if flagged and len(flagged) <= len(statusbar.ticketless_question_pings(
+            cwd, home, cover=cover, counted=flagged, paired=True)):
+        return set()
     return flagged
 
 

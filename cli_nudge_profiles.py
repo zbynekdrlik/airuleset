@@ -94,7 +94,7 @@ def plan_apply(state, on, kinds):
     nothing on, nobody chose "nothing", so the profile applies. A state with no
     recorded profile — or a malformed ``profile_kinds`` — is a FIRST ADOPTION:
     ``on`` is never changed."""
-    if not on and not state.get("since"):
+    if not on and not state.get("since") and not state.get("unreadable"):
         return set(kinds), set(kinds), set()
     if not state.get("profile") or not isinstance(state.get("profile_kinds"), list):
         return set(on), set(), set()
@@ -129,10 +129,10 @@ def apply_profile(home=None, user=None, hostname=None, by="install"):
         state.get("profile_kinds"), list) and set(state["profile_kinds"]) == kinds
     written = not recorded or new_on != on
     if written:
-        payload = dict(state)
+        payload = {k: v for k, v in state.items() if k != "unreadable"}
         payload.update(profile=name, profile_kinds=sorted(kinds),
                        on=sorted(new_on))
-        if new_on != on:
+        if new_on != on or state.get("unreadable"):   # a damaged file stays all-off, by this
             payload.update(since=_now(), by=by or "")
         tmux_io.write_nudges_kinds(payload, home)
     return _result(name, kinds, new_on, added, removed, written)
@@ -201,7 +201,7 @@ def status_lines(home=None):
     else:
         kinds = set(cli_fleet.NUDGE_PROFILES[declared])
         lines = ["profile: %s (%d kinds) — not recorded yet (the next "
-                 "install/push records it)" % (declared, len(kinds))]
+                 "install/push applies it)" % (declared, len(kinds))]
     dev = kind_list(*deviations(on, kinds))
     lines.append("deviation: %s" % (
         dev + " (runtime override, kept until `nudges reset` or a profile "

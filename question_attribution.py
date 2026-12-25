@@ -20,14 +20,15 @@ U=2 for one question). So ONE entry is at most ONE U member:
 4. else the entry counts ONCE as a ticketless ping, never as its context
    tickets — nor vanishes behind a ticket nothing counts.
 
-A ticket is named by `#N` or by its address (`github.com/o/r/issues/N`, `o/r#N`). An
-address in another repository than the entry's own is no sole ref (rule 3).
+A ticket is named by `#N`, or by its address (`github.com/o/r/issues/N`, `o/r#N`) when
+that is in the cover's `repo`. Any other address, and every address while the cover is
+unknown, names nothing here: a question must not vanish behind a number.
 
 Then `standalone` compares what is left over on both sides (#1571): every question
 belongs on a ticket, so a ticketless ping and a ticket counted in U that no ping is
 attributed to are one thing. A ping that truly has no ticket is then not counted
-beside a waiting ticket, but never lost: the ticket keeps U above 0, `--waiting`
-names the ping, and with the ticket answered it counts by itself again.
+beside a waiting ticket, but never lost: the ticket keeps U above 0, `--waiting` and
+`--explain` name the ping, and with the ticket answered it counts by itself again.
 
 `cover=None` means the label state is unknown (no rows read: a legacy footer
 cache, a direct call): rule 2 then treats every reference as covering — the
@@ -60,12 +61,14 @@ def is_notice(entry):
 
 class QuestionCover(frozenset):
     """The label-U `cover` of a box plus its counted row numbers (`rows`, None
-    = unknown) — rules 2 and 3 in one value, so every reader passes ONE thing
+    = unknown) and the name of its repository (`repo`, None = unknown) — rules 2
+    and 3 in one value, so every reader passes ONE thing
     (`cli_ticket_route.question_cover`)."""
 
-    def __new__(cls, label_u=(), rows=None):
+    def __new__(cls, label_u=(), rows=None, repo=None):
         obj = super().__new__(cls, label_u)
         obj.rows = None if rows is None else frozenset(rows)
+        obj.repo = str(repo).lower() if repo else None
         return obj
 
 
@@ -92,14 +95,11 @@ def entry_tracked(entry, text=None):
     return tracked_ticket(_text(entry) if text is None else text)
 
 
-def _refs(entry, text):
-    """`(own, all)`: the numbers of the tickets `text` names, `own` without the addresses in a
-    repository no folder of the entry's `cwd` is named after. A checkout may have another name
-    than its repository, so such an address still counts where the ticket waits by its label."""
-    folders = {p.lower() for p in str(entry.get("cwd") or "").split("/") if p}
-    found = TICKET_REF_RE.findall(text)
-    return ({int(bare or number) for repo, number, bare in found if bare or repo.lower() in folders},
-            {int(bare or number) for _repo, number, bare in found})
+def _refs(text, cover):
+    """The numbers of this repository's tickets that `text` names (module docstring)."""
+    repo = getattr(cover, "repo", None)
+    return {int(bare or number) for name, number, bare in TICKET_REF_RE.findall(text)
+            if bare or (repo and name.lower() == repo)}
 
 
 def attribute(entry, cover=None):
@@ -115,8 +115,8 @@ def attribute(entry, cover=None):
     tracked = entry_tracked(entry, text)
     if tracked is not None:
         return TRACKED, frozenset({tracked})
-    refs, named = _refs(entry, text)
-    hit = named if cover is None else named & set(cover)
+    refs = _refs(text, cover)
+    hit = refs if cover is None else refs & set(cover)
     if hit:
         return COVERED, frozenset(hit)
     rows = getattr(cover, "rows", None)
@@ -127,9 +127,9 @@ def attribute(entry, cover=None):
 
 def standalone(entries, cover=None, counted=None):
     """`(alone, paired)`: the ticketless pings of `entries` that count in U by themselves, and those
-    that are counted with a ticket (#1571). `counted` = the tickets in U where the result is shown
-    (not the whole box's: with role windows the ticket may stand in the other one); each takes one
-    ping, unless a ping is attributed to it. None = unknown, nothing is paired."""
+    that are counted with a ticket (#1571). `counted` = the tickets that can take one
+    (`cli_ticket_route.pairable`); each takes one ping, unless a ping is attributed to it.
+    None = unknown, nothing is paired."""
     taken, loose = set(), []
     for v in entries:
         kind, tickets = attribute(v, cover)

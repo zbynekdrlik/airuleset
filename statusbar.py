@@ -242,7 +242,8 @@ _CARRY_FORWARD_KEYS = (
     "open", "gk", "bounce", "merged_unreleased", "user_waiting", "ops_wait",
     "skipped", "wdrain_over", "created_today", "closed_today", "name",
     "pipeline", "done", "rot", "rot_numbers",       # #1141 slice 3, #1435
-    "question_cover_numbers", "question_cover_rows",   # #1218
+    "question_cover_numbers", "question_cover_rows", "question_cover_repo",   # #1218
+    "question_pair_numbers",   # #1571
 )
 
 _ERROR_LOG_MAX_BYTES = 64 * 1024   # truncate refresh-errors.log beyond this
@@ -512,7 +513,7 @@ def tickets_segment(cwd, now=None, home=None, spawn=True):
     # question the user must answer is never invisible in the footer. #1218:
     # attributed against the label-U cover the refresh saved with the counts.
     ping_count = question_ping_count(cwd, home=home, cover=_cached_cover(cache),
-                                     counted=(cache or {}).get("user_waiting_numbers"))
+                                     counted=_cached_ints(cache, "question_pair_numbers"))
     if not isinstance(cache, dict) or not isinstance(cache.get("open"), int):
         u = cache.get("user_waiting") if isinstance(cache, dict) else None
         total = (u if isinstance(u, int) else 0) + \
@@ -874,8 +875,8 @@ def ticketless_question_pings(cwd, home=None, cover=None, counted=None, paired=F
     attributes to NO ticket (#1218: no tracking marker, no referenced ticket in
     the label-U `cover`, and not exactly one `#N` this box counts). `cover=None`
     (rows unknown) keeps the #512 dedup: any `#N` excludes the entry. `counted`
-    = the tickets in this U: one without a question of its own takes a ping
-    (#1571); `paired` asks for those pings instead. A list of the map ENTRIES,
+    = the tickets in this U that can take a ping (#1571,
+    `cli_ticket_route.pairable`); `paired` asks for the pings they took instead. A list of the map ENTRIES,
     so the footer count and `--waiting`'s ping rows share it."""
     return question_attribution.standalone(
         _question_entries(cwd, home) or [], cover, counted)[1 if paired else 0]
@@ -897,7 +898,7 @@ def owner_court(cwd, home=None, now=None, max_age_s=1800):
     nums = set(user_waiting_numbers(cwd, home)[0] or ()) | (
         question_map_ticket_refs(cwd, home=home, cover=cover) or set())
     total = cache["user_waiting"] + (question_ping_count(
-        cwd, home=home, cover=cover, counted=cache["user_waiting_numbers"]) or 0)
+        cwd, home=home, cover=cover, counted=_cached_ints(cache, "question_pair_numbers")) or 0)
     name = str(cache.get("name") or os.path.basename(str(cache.get("root") or cwd)))
     return nums, total, name.rsplit("/", 1)[-1].lower()
 
@@ -929,14 +930,17 @@ def question_map_ticket_refs(cwd, home=None, cover=None):
 
 def _cached_cover(cache):
     """#1218: the `QuestionCover` the last footer refresh attributed the ❓
-    pings against (`question_cover_numbers` + `question_cover_rows`), or None
-    (a legacy / failed cache: the #512 dedup)."""
-    def ints(key):
-        raw = cache.get(key) if isinstance(cache, dict) else None
-        return [n for n in raw if isinstance(n, int)] if isinstance(raw, list) else None
-    label_u = ints("question_cover_numbers")
+    pings against (`question_cover_numbers` + `question_cover_rows` +
+    `question_cover_repo`), or None (a legacy / failed cache: the #512 dedup)."""
+    label_u = _cached_ints(cache, "question_cover_numbers")
     return None if label_u is None else question_attribution.QuestionCover(
-        label_u, rows=ints("question_cover_rows"))
+        label_u, rows=_cached_ints(cache, "question_cover_rows"), repo=cache.get("question_cover_repo"))
+
+
+def _cached_ints(cache, key):
+    """The list of numbers `key` of a footer cache, or None when it has none."""
+    raw = cache.get(key) if isinstance(cache, dict) else None
+    return [n for n in raw if isinstance(n, int)] if isinstance(raw, list) else None
 
 
 # --------------------------------------------------------------------------- #

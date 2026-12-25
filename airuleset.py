@@ -4239,6 +4239,8 @@ def cmd_tickets_status(args):
                 # `_qmap_extra`, so the numbers can never drift from user_waiting.
                 entry["user_waiting_numbers"] = sorted(
                     {int(n) for n in waiting} | {int(n) for n in _qmap_extra})
+                entry["question_pair_numbers"] = sorted(   # #1571
+                    __import__("cli_ticket_route").pairable({**waiting, **_qmap_extra}))
                 # #868: W-drain breach flag — the red `· W N!` footer signal
                 # (statusbar._ops_wait_sfx).
                 entry["wdrain_over"] = len(ops_wait) > OPS_WAIT_WDRAIN_THRESHOLD
@@ -4315,6 +4317,7 @@ def cmd_tickets_status(args):
                 # #1025: the U NUMBERS (the stop-hook question-in-U gate's zero-gh
                 # fast-allow), ONE derivation with the count (#367); #1218 cover.
                 entry["user_waiting_numbers"] = sorted(int(n) for n in waiting)
+                entry["question_pair_numbers"] = sorted(__import__("cli_ticket_route").pairable(waiting))
                 __import__("cli_ticket_route").record_cover(entry, seen)
                 entry["ops_wait"] = len(ops_wait)
                 # #868: W-drain breach flag (same as the slice path above).
