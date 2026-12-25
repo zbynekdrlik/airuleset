@@ -49,7 +49,7 @@ def _refuse_extra(extra, flag="--explain"):
         sys.exit(2)
 
 
-def _footer_extras(cwd=None, cover=None):
+def _footer_extras(cwd=None, cover=None, counted=None):
     """The footer contributions that are not ticket rows: each ticketless ❓
     ping adds 1 to U (#512, `statusbar.ticketless_question_pings` against the
     #1218 label-U `cover`, the SAME source as the footer and `--waiting`).
@@ -60,7 +60,7 @@ def _footer_extras(cwd=None, cover=None):
              "(notify --clear-owner-notice, #1300)" if is_notice(v) else
              "ticketless question ping, no ticket to label (#512)",
              v.get("question") or v.get("block") or "")
-            for v in cli_quals_cmd._waiting_ping_entries(cwd, cover=cover)]
+            for v in cli_quals_cmd._waiting_ping_entries(cwd, cover=cover, counted=counted)]
 
 
 def _emit(buckets, box, facts=None, supplement=(), only_conflicts=False,
@@ -72,7 +72,7 @@ def _emit(buckets, box, facts=None, supplement=(), only_conflicts=False,
         lines = ts.conflict_lines(buckets, box, facts or None)
     else:
         lines = ts.explain_lines(buckets, box, facts or None, supplement,
-                                 extras=_footer_extras(_footer_cwd, cover))
+                                 extras=_footer_extras(_footer_cwd, cover, buckets["U"]))
     for line in lines:
         print(line)
 

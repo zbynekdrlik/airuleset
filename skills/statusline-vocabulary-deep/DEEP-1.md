@@ -29,7 +29,7 @@ Tickets labelled `autopilot-skip` (shown as `skip N`) or `ops-channel` (a perman
 
 #### `U`: the owner must answer, approve or do something
 
-- `--waiting` lists it with a reason: `answer`, `decision`, `action`, `acceptance` (the draft was shown to the owner), `queued` (the draft is ready and waits its turn), `ping` (an unanswered `❓` without its own ticket). `no-question!` or `no-action!` means the owner was never told: send the question or the notice.
+- `--waiting` lists it with a reason: `answer`, `decision`, `action`, `acceptance` (the draft was shown to the owner), `queued` (the draft is ready and waits its turn), `ping` (an unanswered `❓` without its own ticket; while a listed ticket has no question of its own, the two count as one and the `❓` stands below in a `#` line). `no-question!` or `no-action!` means the owner was never told: send the question or the notice.
 - The owner is not a third party. A physical step, their presence at a rig or an event they run is `needs-owner-action`, also when `ops-wait` is set. You remove the label with evidence that the step was done.
 - **When the owner asks "U N?"**, deliver the questions one at a time, each as its own full block (`user-questions-slovak`), the next after the answer. The `--waiting` table is for you.
 - Acceptance drafts of one feature family are one question (DEEP-2).

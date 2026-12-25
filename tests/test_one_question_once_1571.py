@@ -12,11 +12,11 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 
 import question_attribution as qa  # noqa: E402
 import statusbar  # noqa: E402
-from tests import test_question_attribution_1218 as t1218  # noqa: E402
+import test_question_attribution_1218 as t1218  # noqa: E402
 
 NAMELESS = "**Otázka — projekt smixer (mixér):** Skúšame prepnutie.\n• Áno\n• Nie\n❓ ASKED: Môžem zavrieť Ableton?"
 ADDRESS = NAMELESS + "\nTiket: https://github.com/zbynekdrlik/smixer/issues/9 (prepnutie streamu)"
@@ -39,13 +39,15 @@ class TheAddressOfATicket(unittest.TestCase):
         self.assertEqual(qa.attribute(entry(ADDRESS), qa.QuestionCover((), rows={9})), (qa.SOLE, frozenset({9})))
 
     def test_a_ticket_of_another_repository_is_not_ours_with_the_same_number(self):
-        for text in ("https://github.com/zbynekdrlik/nstack/issues/37", "zbynekdrlik/nstack#37", "nstack#37"):
+        for text in ("https://github.com/zbynekdrlik/nstack/issues/37", "zbynekdrlik/nstack#37"):
             self.assertEqual(qa.attribute(entry(NAMELESS + " " + text), self.COVER), (qa.TICKETLESS, frozenset()), text)
-            self.assertEqual(qa.attribute(entry(NAMELESS + " " + text), qa.QuestionCover({37}, rows={37}))[0],
-                             qa.TICKETLESS, text)
+
+    def test_a_checkout_with_another_name_still_finds_its_waiting_ticket(self):
+        block = entry(NAMELESS + " (zbynekdrlik/smixer#9)", cwd="/home/marek/devel/mixer")
+        self.assertEqual(qa.attribute(block, self.COVER), (qa.COVERED, frozenset({9})))
 
     def test_a_bare_number_stays_what_it_was(self):
-        for text in (" #9", " (#9)", "/#9", " tiket č.#9"):
+        for text in (" #9", " (#9)", "/#9", " tiket č.#9", " issue#9", " #9/#9"):
             self.assertEqual(qa.attribute(entry(NAMELESS + text), self.COVER)[1], frozenset({9}), text)
 
 

@@ -349,7 +349,7 @@ def _queued_acceptance_numbers(waiting, root, cover=None):
             and n not in present}
 
 
-def _print_ping_rows(ping_entries):
+def _print_ping_rows(ping_entries, paired=()):
     """Print the ticketless ❓ pings that fold into `U N` (#512), one per member,
     each tagged `ping` in the reason column — so `--waiting`'s member list
     matches the footer's `U N` count (label members + ticketless pings). A ping
@@ -359,9 +359,12 @@ def _print_ping_rows(ping_entries):
         snippet = " ".join(
             str(v.get("question") or v.get("block") or "").split())[:120]
         print("-\t%s\t-\tping\t%s" % (v.get("ts") or "", snippet))
+    for v in paired:
+        print("# names no ticket, so it counts together with one above, not on top of it (#1571): %s" % (
+            " ".join(str(v.get("question") or v.get("block") or "").split())[:120]))
 
 
-def _waiting_ping_entries(cwd=None, cover=None):
+def _waiting_ping_entries(cwd=None, cover=None, counted=None, paired=False):
     """The ticketless ❓ pings scoped to the session cwd, for `--waiting`'s ping
     listing (#512) — the SAME `statusbar.ticketless_question_pings` derivation
     the footer's `U N` count uses (#1218: against the same label-U `cover`), so
@@ -370,8 +373,8 @@ def _waiting_ping_entries(cwd=None, cover=None):
     on). Fail-safe: any error yields no ping rows, never a crash."""
     try:
         import statusbar
-        return statusbar.ticketless_question_pings(cwd or os.getcwd(),
-                                                   cover=cover)
+        return statusbar.ticketless_question_pings(
+            cwd or os.getcwd(), cover=cover, counted=counted, paired=paired)
     except Exception:
         return []
 
@@ -395,7 +398,8 @@ def _emit_waiting(waiting, rows, root, own_stream, supplement=None):
                           merged, cwd=root, cover=cover),
                       queued_numbers=_queued_acceptance_numbers(merged, root,
                                                                 cover))
-    _print_ping_rows(_waiting_ping_entries(cover=cover))
+    _print_ping_rows(_waiting_ping_entries(cover=cover, counted=merged),
+                     _waiting_ping_entries(cover=cover, counted=merged, paired=True))
 
 
 def _refuse_unless_empty_is_trustworthy(cmd, quals, cwd=None):

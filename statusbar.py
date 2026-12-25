@@ -511,7 +511,8 @@ def tickets_segment(cwd, now=None, home=None, spawn=True):
     # any failure) — still surface a pending ping as a STANDALONE `U N`, so a
     # question the user must answer is never invisible in the footer. #1218:
     # attributed against the label-U cover the refresh saved with the counts.
-    ping_count = question_ping_count(cwd, home=home, cover=_cached_cover(cache))
+    ping_count = question_ping_count(cwd, home=home, cover=_cached_cover(cache),
+                                     counted=(cache or {}).get("user_waiting_numbers"))
     if not isinstance(cache, dict) or not isinstance(cache.get("open"), int):
         u = cache.get("user_waiting") if isinstance(cache, dict) else None
         total = (u if isinstance(u, int) else 0) + \
@@ -871,17 +872,17 @@ def _question_entries(cwd, home=None):
             if isinstance(v, dict) and _question_same_project(here, v.get("cwd"))]
 
 
-def ticketless_question_pings(cwd, home=None, cover=None):
+def ticketless_question_pings(cwd, home=None, cover=None, counted=None, paired=False):
     """The ❓ pings scoped to `cwd` that count in `U N` ON THEIR OWN (#512: the
     standalone `Q` badge folded into U) — the entries `question_attribution`
     attributes to NO ticket (#1218: no tracking marker, no referenced ticket in
     the label-U `cover`, and not exactly one `#N` this box counts). `cover=None`
-    (rows unknown) keeps the #512 dedup: any `#N` excludes the entry. A list
-    of the map ENTRIES, so the footer count and `--waiting`'s ping rows share
-    it."""
-    return [v for v in _question_entries(cwd, home) or []
-            if question_attribution.attribute(v, cover)[0]
-            == question_attribution.TICKETLESS]
+    (rows unknown) keeps the #512 dedup: any `#N` excludes the entry. `counted`
+    = the tickets in this U: one without a question of its own takes a ping
+    (#1571); `paired` asks for those pings instead. A list of the map ENTRIES,
+    so the footer count and `--waiting`'s ping rows share it."""
+    return question_attribution.standalone(
+        _question_entries(cwd, home) or [], cover, counted)[1 if paired else 0]
 
 
 def owner_court(cwd, home=None, now=None, max_age_s=1800):
@@ -899,15 +900,16 @@ def owner_court(cwd, home=None, now=None, max_age_s=1800):
     cover = _cached_cover(cache)
     nums = set(user_waiting_numbers(cwd, home)[0] or ()) | (
         question_map_ticket_refs(cwd, home=home, cover=cover) or set())
-    total = cache["user_waiting"] + (question_ping_count(cwd, home=home, cover=cover) or 0)
+    total = cache["user_waiting"] + (question_ping_count(
+        cwd, home=home, cover=cover, counted=cache["user_waiting_numbers"]) or 0)
     name = str(cache.get("name") or os.path.basename(str(cache.get("root") or cwd)))
     return nums, total, name.rsplit("/", 1)[-1].lower()
 
 
-def question_ping_count(cwd, home=None, cover=None):
+def question_ping_count(cwd, home=None, cover=None, counted=None):
     """The number of ticketless ❓ pings scoped to `cwd` (#512, #1218) — folded
     into the footer's `U N` count. See `ticketless_question_pings`."""
-    return len(ticketless_question_pings(cwd, home=home, cover=cover))
+    return len(ticketless_question_pings(cwd, home=home, cover=cover, counted=counted))
 
 
 def question_map_ticket_refs(cwd, home=None, cover=None):
