@@ -72,7 +72,8 @@ class TestDcontroller(unittest.TestCase):
                                  ["dcontroller", "obs"], ["dcontroller", "restreamer"],
                                  ["dcontroller", "shading"],   # #1485: the rig moves to dcontroller
                                  ["dcontroller", "vswitcher"],   # owner 22.12.2026, #1508
-                                 ["dcontroller", "smixer"]])   # owner 24.12.2026, #1548
+                                 ["dcontroller", "smixer"],   # owner 24.12.2026, #1548
+                                 ["dcontroller", "wstack"]])   # owner 25.12.2026, #1568
         topics = doc["hosts"]["dev1"]["topics"]
         self.assertIn("dstack", topics["dcontroller|dstack"])
         self.assertIn("dasio asks", topics["dasio|dcontroller"])

@@ -94,9 +94,17 @@ class TestTheAccounts(unittest.TestCase):
     def test_smixer_talks_with_those_the_owner_named(self):
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
         others = {o for p in dev1["links"] if "smixer" in p for o in p} - {"smixer"}
-        self.assertEqual(others, {"airuleset", "dstack", "dasio", "dcontroller", "camera-box", "fohmixer"})
+        self.assertEqual(others, {"airuleset", "dstack", "dasio", "dcontroller", "camera-box", "fohmixer", "astack", "wstack"})
         for other in others:
             self.assertIn("|".join(sorted(("smixer", other))), dev1["topics"])
+
+    def test_the_two_stacks_talk_with_every_project_that_has_their_parts(self):
+        """The owner, 25.12.2026, #1568: all at once."""
+        dev1 = _json("peer-links.json")["hosts"]["dev1"]
+        for stack, others in (("astack", {"smixer", "iemmixer", "fohmixer", "dfb", "wstack"}),
+                              ("wstack", {"wall-songs", "smixer", "fohmixer", "iemmixer", "songplayer", "intercom",
+                                          "vswitcher", "shading", "restreamer", "dcontroller", "astack"})):
+            self.assertEqual({o for p in dev1["links"] if stack in p for o in p} - {stack}, {"airuleset", *others})
 
     def test_the_gateway_may_write_the_config_of_smixer(self):
         self.assertEqual(policy.REMOTEOS_GATEWAY_TARGETS["smixer"], "~/.claude/mcp-configs/smixer.mcp.json")

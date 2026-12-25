@@ -45,7 +45,7 @@ class TestCompanionUpdaterAccount(unittest.TestCase):
 
     def test_only_the_companion_root_pass_is_declared(self):
         # COMPANION_PASS for module/deploy.sh; an inventory, never provisioned here.
-        self.assertEqual(self.spec["secrets"], ["companion-pass"])
+        self.assertEqual(self.spec["secrets"], ["companion-pass", "rig-lease-token"])   # the booking: #1570
 
     def test_live_full_authority_fleet_entry_on_dev1(self):
         (entry,) = [h for h in cli_fleet.REMOTE_HOSTS if h.get("user") == ACCT]
@@ -94,8 +94,9 @@ class TestCompanionUpdaterAccount(unittest.TestCase):
     def test_peer_links_keep_shading_and_add_airuleset(self):
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
         pairs = sorted(sorted(p) for p in dev1["links"] if ACCT in p)
-        # vswitcher: owner 22.12.2026, its Companion module (vswitcher#2)
-        self.assertEqual(pairs, [["airuleset", ACCT], [ACCT, "shading"], [ACCT, "vswitcher"]])
+        # vswitcher: owner 22.12.2026, its Companion module (vswitcher#2); camera-box: owner 25.12.2026 (#1570)
+        self.assertEqual(pairs, [["airuleset", ACCT], ["camera-box", ACCT], [ACCT, "shading"], [ACCT, "vswitcher"]])
+        self.assertIn("rig", dev1["topics"]["camera-box|companion-updater"])
         self.assertEqual(dev1["topics"]["airuleset|companion-updater"], INFRA_TOPIC)
         self.assertIn("companion-updater|shading", dev1["topics"])
 

@@ -402,7 +402,7 @@ SERVICE_ACCOUNTS = {
         "host": "dev1", "sudo": False,
         "repo": "zbynekdrlik/companion-updater",   # public
         "github_app": True, "repo_secrets": [],
-        "secrets": ["companion-pass"],   # COMPANION_PASS for module/deploy.sh, via the vault
+        "secrets": ["companion-pass", "rig-lease-token"],   # COMPANION_PASS for module/deploy.sh; the rig's booking key (#1570)
         "project_dir": "devel/companion-updater", "tmux_session": "companion-updater",
         "webterm_sessions": {h: {"preferred": "companion-updater", "start_dir_chain": ["devel/companion-updater"]} for h in ("zbynek", "marek")},
     },
