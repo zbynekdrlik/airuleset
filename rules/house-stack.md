@@ -22,6 +22,17 @@ An existing project keeps its own stack: the `stack` field of its row in airules
 
 A headless Linux service uses the Workspace, Service and Web UI rows. A reference shows the shape; take versions from the "Last reviewed" cell, because the reference projects may be older. Not a reference: wall-bridge's dashboard (a static `index.html` without WebSocket).
 
+#### Shared parts
+
+Every project used to write these for itself, and a fault mended in one stayed in the others. Look here first and name the row in the design's `Architektúra:` section. A part is taken by a git tag; a need or a bug goes to its repository.
+
+- **Dante** (discovery, flows, sending and receiving, health): `dstack`.
+- **Sample-rate conversion:** `dstack-resample` in `dstack`.
+- **Network video (NDI):** `nstack`; it is private, airuleset gives the access.
+- **Video** (switching, capture, display): `vstack`.
+- **PTP clock:** `dsync-ptp` in `dsync`.
+- **Around the app** (a page over HTTPS under its public name, listening in the browser, login with a PIN, tray icon, look and controls of a page, a plug-in's window): `astack`, one crate per part. A part that is not there yet moves there, with its tests, when a second project needs it.
+
 #### Exceptions
 
 Another technology in a house project needs the owner's approval, recorded in the repo-root `CLAUDE.md` as `<!-- airuleset:stack-exception <what> — <owner ref> -->`. `<what>` names one technology (React, askama, plain JavaScript, …), one marker each. `<owner ref>` is the `#N` or GitHub URL where the owner approved it; never add the marker on your own judgement. A project's `## Stack` section only restates house rows; anything else in its Technology column needs the marker too.
