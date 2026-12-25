@@ -570,6 +570,66 @@
         [
           "airuleset",
           "wstack"
+        ],
+        [
+          "wall-songs",
+          "wstack"
+        ],
+        [
+          "smixer",
+          "wstack"
+        ],
+        [
+          "fohmixer",
+          "wstack"
+        ],
+        [
+          "iemmixer",
+          "wstack"
+        ],
+        [
+          "songplayer",
+          "wstack"
+        ],
+        [
+          "intercom",
+          "wstack"
+        ],
+        [
+          "vswitcher",
+          "wstack"
+        ],
+        [
+          "shading",
+          "wstack"
+        ],
+        [
+          "restreamer",
+          "wstack"
+        ],
+        [
+          "dcontroller",
+          "wstack"
+        ],
+        [
+          "astack",
+          "smixer"
+        ],
+        [
+          "astack",
+          "iemmixer"
+        ],
+        [
+          "astack",
+          "fohmixer"
+        ],
+        [
+          "astack",
+          "dfb"
+        ],
+        [
+          "astack",
+          "wstack"
         ]
       ],
       "topics": {
@@ -714,6 +774,21 @@
         "vstack|wall-songs": "the shared video libraries: a need or bug goes to vstack, wall-songs only moves the pinned tag; vstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
         "airuleset|astack": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "airuleset|wstack": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "wall-songs|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "smixer|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "fohmixer|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "iemmixer|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "songplayer|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "intercom|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "vswitcher|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "shading|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "restreamer|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "dcontroller|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "astack|smixer": "shared parts for sound: what astack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "astack|iemmixer": "shared parts for sound: what astack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "astack|fohmixer": "shared parts for sound: what astack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "astack|dfb": "shared parts for sound: what astack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "astack|wstack": "where a part belongs that has to do with both sound and a page: astack knows nothing of pages, wstack nothing of sound (owner 25.12.2026, airuleset#1568)",
         "songplayer|wall-songs": "the LED wall in SNV: what songs-snv sends to Arena while SongPlayer plays, and when either side stops its senders for a test (owner 25.12.2026, airuleset#1567)"
       }
     },
