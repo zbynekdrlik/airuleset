@@ -376,6 +376,135 @@ class TestWiring(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
 
 
+class TestOneRegistryForTheRig(unittest.TestCase):
+    """#1563: the rig is shared by projects on two hosts, the registry is on one.
+    On a host of ``REGISTRY_AT`` every subcommand runs there over ssh."""
+
+    def run_on(self, host, argv, rc=0, env=None):
+        """``airuleset.py <argv>`` on a host of that name; the ssh is recorded."""
+        calls = []
+
+        def ssh(cmd, **kw):
+            calls.append((cmd, kw))
+            return mock.Mock(returncode=rc)
+
+        out = io.StringIO()
+        environ = {k: v for k, v in os.environ.items() if k != "AIRULESET_MEASURE_ROOT"}
+        environ.update(env or {})
+        with mock.patch.dict(os.environ, environ, clear=True), \
+                mock.patch.object(cli_measure.socket, "gethostname", lambda: host), \
+                mock.patch.object(cli_measure.subprocess, "run", ssh), \
+                contextlib.redirect_stdout(out):
+            return cli_measure.main(argv), out.getvalue(), calls
+
+    def test_dev2_asks_the_registry_of_dev1(self):
+        rc, _out, calls = self.run_on("dev2", ["window", "list"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(calls), 1)
+        cmd, kw = calls[0]
+        dest, name = cli_measure.REGISTRY_AT["dev2"]
+        self.assertEqual((cmd[0], cmd[-2]), ("ssh", dest))
+        self.assertEqual(cmd[-1], "AIRULESET_MEASURE_AS=%s python3 ~/devel/airuleset/airuleset.py "
+                                  "measure window list" % name)
+        # it can neither ask for a password nor wait without an end
+        self.assertLessEqual({"BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=15"},
+                             set(cmd))
+        self.assertEqual(kw["stdin"], cli_measure.subprocess.DEVNULL)
+
+    def test_a_text_with_spaces_and_quotes_arrives_as_one_word(self):
+        import shlex
+        argv = ["window", "close", "strih", "--verdict", "clean", "--compared",
+                "with it 3; without it's 3 $(id) `id`"]
+        _rc, _out, calls = self.run_on("dev2", argv)
+        remote = calls[0][0][-1]
+        self.assertEqual(shlex.split(remote.split(" measure ", 1)[1]), argv)
+
+    def test_a_held_box_is_held_on_dev2_too(self):
+        rc, _out, _calls = self.run_on("dev2", ["check", "strih"], rc=3)
+        self.assertEqual(rc, 3)
+
+    def test_no_answer_is_a_refusal_never_free(self):
+        rc, out, _calls = self.run_on("dev2", ["check", "strih"], rc=255)
+        self.assertEqual(rc, 2)
+        self.assertIn("REFUSED", out)
+
+    def test_the_host_of_the_registry_and_a_test_root_stay_local(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for host, env in (("dev1", {}), ("dev2", {"AIRULESET_MEASURE_ROOT": tmp})):
+                with mock.patch.object(cli_measure, "DEFAULT_ROOT", tmp):
+                    rc, out, calls = self.run_on(host, ["boxes", "list"], env=env)
+                self.assertEqual((rc, calls), (0, []), host)
+                self.assertIn("no box declared", out)
+
+    def test_the_real_command_passes_its_own_words_on(self):
+        """Through ``airuleset.py measure``, with a fake ssh first in PATH."""
+        import socket
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "ssh").write_text('#!/bin/sh\nfor a; do last=$a; done\necho "$last"\nexit 3\n')
+            Path(tmp, "ssh").chmod(0o755)
+            env = {k: v for k, v in os.environ.items() if k != "AIRULESET_MEASURE_ROOT"}
+            env["PATH"] = "%s:%s" % (tmp, env["PATH"])
+            code = ("import sys, cli_measure; cli_measure.REGISTRY_AT[%r] = ('x@192.0.2.1', 'presenter'); "
+                    "import airuleset; sys.argv = ['airuleset.py', 'measure', 'check', 'strih']; "
+                    "sys.exit(airuleset.main())" % socket.gethostname())
+            r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                               env=env, cwd=str(ROOT))
+            self.assertEqual(r.returncode, 3, r.stderr)
+            self.assertEqual(r.stdout.strip(), "AIRULESET_MEASURE_AS=presenter python3 "
+                             "~/devel/airuleset/airuleset.py measure check strih")
+
+
+class TestTwoProjectsOfOneAccount(_Registry):
+    """#1563: presenter comes from dev2 as the account camera-box still uses on
+    dev1. Its own name keeps the two windows apart."""
+
+    def as_presenter(self, *argv):
+        with mock.patch.dict(os.environ, {"AIRULESET_MEASURE_AS": "presenter"}):
+            return self.run_cli(*argv)
+
+    def setUp(self):
+        super().setUp()
+        Path(self.root, "presenter").mkdir()
+        self.ss_stub([])
+        self.write(ME, "windows/strih.json", json.dumps({
+            "box": "strih", "account": ME, "state": "open", "until": NOW + 600,
+            "decision": "Sunday service", "opened_at": NOW - 60}))
+        rc, out = self.as_presenter("boxes", "declare", "strih", "--address", "192.0.2.10",
+                                    "--owner", "camera-box")
+        self.assertEqual(rc, 0, out)
+
+    def test_the_other_window_is_seen_and_cannot_be_closed(self):
+        rc, out = self.as_presenter("preflight", "strih", "--seconds", "1")
+        self.assertEqual(rc, 3, out)
+        self.assertIn("open window: ", out)
+        rc, out = self.as_presenter("window", "close", "strih", "--verdict", "clean",
+                                    "--compared", "nothing measured")
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(self.run_cli("check", "strih")[0], 3)
+
+    def test_check_knows_the_box_by_its_address_and_names_an_unknown_one(self):
+        """On dev2 ``check`` is what a session asks before it touches a box."""
+        rc, out = self.as_presenter("check", "192.0.2.10")
+        self.assertEqual(rc, 3, out)
+        rc, out = self.as_presenter("check", "strihh")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("unknown box", out)
+
+    def test_preflight_names_the_host_it_counted_on(self):
+        with mock.patch.object(cli_measure.socket, "gethostname", lambda: "dev1"):
+            _rc, out = self.as_presenter("preflight", "strih", "--seconds", "1")
+        self.assertIn("ssh connection(s) from dev1", out)
+
+    def test_it_writes_into_its_own_folder(self):
+        self.assertTrue(Path(self.root, "presenter", "boxes.json").exists())
+        self.assertFalse(Path(self.root, ME, "boxes.json").exists())
+
+    def test_a_name_that_is_a_path_is_not_taken(self):
+        with mock.patch.dict(os.environ, {"AIRULESET_MEASURE_AS": "../x"}):
+            self.assertEqual(cli_measure.caller_account(), ME)
+
+
 class TestBootstrapStep(unittest.TestCase):
     """Step 3d-meas: the root bootstrap creates the shared registry dir and the
     account's own subdir, after the memory cap (#1416)."""
