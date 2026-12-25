@@ -53,8 +53,8 @@ class FakeCF:
         self.writes = []
         self.order = []
         self.tunnel_remote = tunnel_remote
-        self.tunnel_info = {"name": "othertunnel", "status": "healthy", "connections": [
-            {"client_id": "0a0b0c0d-1111"}, {"client_id": "0a0b0c0d-1111"}]}
+        self.tunnel_info = {"name": "othertunnel", "status": "healthy"}
+        self.connectors = [{"id": "0a0b0c0d-1111", "conns": [{}, {}]}]
         self.config = {"ingress": ingress if ingress is not None else
                        [{"hostname": "other.newlevel.media", "service": "http://a"},
                         {"service": "http_status:404"}],
@@ -85,6 +85,8 @@ class FakeCF:
                     return 200, {"success": True, "result": {"config": self.config,
                                                              "version": 3}}
                 return 200, {"success": True, "result": {"version": 4}}
+            if path.endswith("/connections"):
+                return 200, {"success": True, "result": self.connectors}
             return 200, {"success": True, "result": dict(self.tunnel_info,
                                                          remote_config=self.tunnel_remote)}
         if path.startswith("/zones"):
@@ -323,7 +325,7 @@ class TestPublishApp(unittest.TestCase):
 
     def test_a_tunnel_without_a_connector_is_named_so(self):
         fake = FakeCF(SOURCES)
-        fake.tunnel_info = {"name": "new", "status": "inactive", "connections": None}
+        fake.tunnel_info, fake.connectors = {"name": "new", "status": "inactive"}, None
         fake.config["ingress"] = [{"service": "http_status:404"}]
         _rc, log = self._publish("newapp.newlevel.media", fake, dry_run=True)
         self.assertIn("tunnel: new, inactive, serves nothing yet, connector NONE", log)
