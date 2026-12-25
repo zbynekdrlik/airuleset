@@ -143,7 +143,9 @@ class StillFoundByContinue(base._Box):
         values, p = self.rewritten("cli", "sdk-cli", 70000)
         self.assertEqual(values, ["sdk-cli", "cli"])
         self.assertEqual(ss.shown_entrypoint(p)[1], "cli")
-        self.assertEqual(self.rewritten("sdk-cli", "sdk-cli", 70000)[0], ["sdk-cli", "sdk-cli"])     # a program's
+
+    def test_behind_a_long_head_a_program_stays_a_program(self):
+        self.assertEqual(self.rewritten("sdk-cli", "sdk-cli", 70000)[0], ["sdk-cli", "sdk-cli"])
 
     def test_without_one_at_either_end_it_is_offered(self):
         p = self.write(base._session(self.cwd))
@@ -228,6 +230,25 @@ class AtTheStart(base._Box):
         self.assertNotIn("/goal", self.start(floor=100 * ss.MIB)[0])
         self.assertEqual([n for n in os.listdir(self.proj) if "goal" in n], [])
         self.assertEqual(self.start(floor=100 * ss.MIB), ("", ""))
+
+    def test_a_killed_run_leaves_a_window_also_behind_a_long_head(self):
+        p = self.write(base._session(self.cwd))
+        with open(p, "a") as fh:
+            fh.write('{"type":"ai-title","x":"%s"}\n' % ("x" * 70000) + StillFoundByContinue.ROW % (1, "sdk-cli"))
+        Path(p + ".shrink-goal").write_text("x")
+        self.assertIn("/goal x", self.start(floor=100 * ss.MIB)[0])
+        self.assertEqual(ss.shown_entrypoint(p)[1], "cli")
+
+    def test_a_rewrite_that_ends_with_an_error_and_cannot_be_undone_stays_a_window(self):
+        """The disk is full: the smaller file is in place, the original does not come back (review)."""
+        p = self.write([StillFoundByContinue.ROW.strip() % (0, "cli")] + base._session(self.cwd))
+
+        def rewritten(path, *a, **kw):
+            Path(path).write_text(StillFoundByContinue.ROW % (1, "sdk-cli"))
+            return 3, "it ended badly"
+        with mock.patch.object(ss, "native_compact", rewritten), mock.patch.object(ss, "_restore", side_effect=OSError("full")):
+            self.start()
+        self.assertEqual(ss.shown_entrypoint(p)[1], "cli")
 
     def test_a_goal_left_by_a_killed_run_is_not_set_in_a_conversation_the_owner_stopped_since(self):
         p = self.write(base._session(self.cwd) + [STOP])
