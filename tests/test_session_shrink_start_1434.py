@@ -113,8 +113,9 @@ STOP = json.dumps({"type": "user", "uuid": "stop", "sessionId": base.SID, "origi
 
 
 class StillFoundByContinue(base._Box):
-    """`claude -c` offers a file by its FIRST `entrypoint` (trials on dev1, 24.12., 2.1.357): after a
-    rewrite that is the compactor's `sdk-cli`, so the window's next start said "No conversation found"."""
+    """`claude -c` offers a file by the first `entrypoint` in its first 64 KB, and when there is none by
+    the LAST one in its last 64 KB (trials on dev1, 24. and 25.12., 2.1.357). After a rewrite that can be
+    the compactor's `sdk-cli`, so the window's next start said "No conversation found"."""
 
     ROW = '{"parentUuid":null,"type":"attachment","uuid":"e%d","entrypoint":"%s"}\n'
 
@@ -136,18 +137,20 @@ class StillFoundByContinue(base._Box):
     def test_a_program_stays_a_program(self):
         self.assertEqual(self.rewritten("sdk-cli", "sdk-cli")[0], ["sdk-cli", "sdk-cli"])
 
-    def test_a_rewrite_that_continue_would_not_find_is_opened_by_its_id(self):
-        """Claude Code looks for it in the first 64 KB only (trial 24.12.), and its compactor puts
-        megabytes of `data-flow-records` before it: undone each time, no such file ever shrank
-        (obs, 25.12.2026: 204 MB, the rewrite had 4)."""
-        _values, p = self.rewritten("cli", "sdk-cli", 70000)
-        self.assertIsNone(ss.first_entrypoint(p))
-        self.assertTrue(os.path.exists(p + ".shrink-by-id"))
+    def test_behind_a_long_head_the_last_row_decides(self):
+        """The compactor puts megabytes of `data-flow-records` first and its own rows last. The rewrite
+        was undone each time, so no such file ever shrank (obs, 25.12.2026: 204 MB, the rewrite had 4)."""
+        values, p = self.rewritten("cli", "sdk-cli", 70000)
+        self.assertEqual(values, ["sdk-cli", "cli"])
+        self.assertEqual(ss.shown_entrypoint(p)[1], "cli")
+        self.assertEqual(self.rewritten("sdk-cli", "sdk-cli", 70000)[0], ["sdk-cli", "sdk-cli"])     # a program's
 
-    def test_a_program_is_never_taken_for_a_window(self):
-        with self.assertRaisesRegex(ss.Refused, "program"):
-            self.rewritten("sdk-cli", "sdk-cli", 70000)
-        self.assertFalse(any("by-id" in n for n in os.listdir(self.proj)))
+    def test_without_one_at_either_end_it_is_offered(self):
+        p = self.write(base._session(self.cwd))
+        self.assertIsNone(ss.shown_entrypoint(p))
+        with open(p, "w") as fh:
+            fh.write('{"x":"%s"}\n' % ("x" * 70000) + self.ROW % (1, "sdk-cli") + '{"x":"%s"}\n' % ("x" * 70000))
+        self.assertIsNone(ss.shown_entrypoint(p))
 
     def test_the_rows_of_a_window_are_not_touched(self):
         self.assertEqual(self.rewritten("cli", "cli")[0], ["cli", "cli"])
@@ -181,21 +184,6 @@ class AtTheStart(base._Box):
         self.write(base._session(self.cwd))
         self.assertEqual(self.start(floor=100 * ss.MIB), ("", ""))
         self.assertFalse(os.path.exists(self.log))
-
-    def test_a_file_that_continue_does_not_find_opens_by_its_id_at_every_start(self):
-        p = self.write(base._session(self.cwd))
-        Path(p + ".shrink-by-id").write_text("")
-        by_id = "--resume\n%s\n" % base.SID
-        self.assertEqual(self.start(floor=100 * ss.MIB), (by_id, ""))
-        self.assertEqual(self.start(mode="fail")[0], by_id)              # nor does a failed shrink open an older one
-        with mock.patch.object(ss, "alone", side_effect=OSError):
-            self.assertEqual(self.start()[0], by_id)
-        newer = self.write(base._session(self.cwd), name=base.OTHER)
-        os.utime(newer, ns=(base.OLD_NS + 10 ** 12, base.OLD_NS + 10 ** 12))
-        self.assertEqual(self.start(floor=100 * ss.MIB), ("", ""))       # today's conversation is another one
-        os.unlink(p)
-        self.start(floor=100 * ss.MIB)
-        self.assertEqual([n for n in os.listdir(self.proj) if "by-id" in n], [])
 
     def test_a_failure_leaves_the_file_and_the_start_alone(self):
         p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
@@ -233,7 +221,7 @@ class AtTheStart(base._Box):
         p = self.write([StillFoundByContinue.ROW.strip() % (0, "sdk-cli")] + base._session(self.cwd))
         Path(p + ".shrink-goal").write_text("x")
         self.assertEqual(self.start(floor=100 * ss.MIB)[0], "--resume\n%s\n--\n/goal x\n" % base.SID)
-        self.assertEqual(ss.first_entrypoint(p)[1], "cli")
+        self.assertEqual(ss.shown_entrypoint(p)[1], "cli")
         self.assertEqual(self.start(floor=100 * ss.MIB)[0][-8:], "/goal x\n")      # until the file has it again
         with open(p, "a") as fh:
             fh.write(goals._arm() + "\n" + goals._goal(False) + "\n")
@@ -252,7 +240,7 @@ class AtTheStart(base._Box):
         Path(old + ".shrink-goal").write_text("x")
         os.utime(self.write(base._session(self.cwd)), ns=(base.OLD_NS + 10 ** 12, base.OLD_NS + 10 ** 12))
         self.assertEqual(self.start(floor=100 * ss.MIB), ("", ""))
-        self.assertEqual(ss.first_entrypoint(old)[1], "cli")
+        self.assertEqual(ss.shown_entrypoint(old)[1], "cli")
         self.assertEqual(os.stat(old).st_mtime_ns, base.OLD_NS)
 
     def test_what_a_killed_run_left_running_is_ended_first(self):
@@ -422,6 +410,14 @@ class AtTheStart(base._Box):
         os.utime(newer)
         self.assertIn(base.SID, self.start()[0])
 
+    def test_a_programs_long_first_prompt_does_not_make_it_a_window(self):
+        """`claude -p` with a prompt over 64 KB: only its tail says `sdk-cli` (review)."""
+        p = self.write(base._session(self.cwd))
+        other = os.path.join(self.proj, base.OTHER + ".jsonl")
+        Path(other).write_text('{"type":"queue-operation","x":"%s"}\n' % ("x" * 70000) + StillFoundByContinue.ROW % (1, "sdk-cli"))
+        os.utime(other, ns=(base.OLD_NS + 10 ** 12, base.OLD_NS + 10 ** 12))
+        self.assertEqual(ss._newest_window(self.proj), p)
+
     def test_it_says_why_it_leaves_a_big_file_alone(self):
         self.write(base._session("/somewhere/else"))
         goal, said = self.start()
@@ -492,9 +488,6 @@ class Launcher(unittest.TestCase):
 
     def test_a_small_file_with_a_goal_to_give_back_starts_it(self):
         self.assertTrue(self.run_it("default", size=1, name="s.jsonl", beside="s.jsonl.shrink-goal")[1])
-
-    def test_a_small_file_that_continue_does_not_find_starts_it(self):
-        self.assertTrue(self.run_it("default", size=1, name="s.jsonl", beside="s.jsonl.shrink-by-id")[1])
 
     def test_a_small_file_never_starts_the_tool(self):
         self.assertFalse(self.run_it("default", size=99)[1])
