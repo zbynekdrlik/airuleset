@@ -187,8 +187,7 @@ LOG_UID="${EUID:-$(id -u)}"
 FLAT=$(printf '%s' "$CMD" | tr '\n' ' ')
 
 # ---- CI-wait signature: everything else is out of contract -------------
-printf '%s' "$FLAT" \
-    | grep -qE 'gh[[:space:]]+run[[:space:]]+(view|watch|list)|gh[[:space:]]+pr[[:space:]]+checks' \
+grep -qE <<<"$FLAT" 'gh[[:space:]]+run[[:space:]]+(view|watch|list)|gh[[:space:]]+pr[[:space:]]+checks' \
     || exit 0
 
 RAW_SID=$(echo "$INPUT" | jq -r '.session_id // "unknown"' 2>/dev/null || echo "unknown")
@@ -242,7 +241,7 @@ if [ -e "$BLOCKED_FILE" ]; then
 fi
 
 # ---- logged escape hatch (never a dead end) ----------------------------
-if printf '%s' "$FLAT" | grep -qE '#[[:space:]]*airuleset:poll-ok'; then
+if grep -qE <<<"$FLAT" '#[[:space:]]*airuleset:poll-ok'; then
     REASON=$(printf '%s' "$FLAT" | sed -n 's/.*#[[:space:]]*airuleset:poll-ok[[:space:]]*//p' | cut -c1-160)
     { printf '%s cipoll BYPASS session=%s key=%s reason=%s\n' \
         "$(date -Is)" "$SID" "$KEY" "$REASON" \
@@ -264,15 +263,15 @@ log_exempt() {
 # and on these boxes the working tree is production. It also cannot be the
 # burn shape: you merge once, and the repeat polls that follow it are pure
 # waits, still caught. Logged so the corpus can show if it is ever abused.
-if printf '%s' "$FLAT" | grep -qE '(^|[^A-Za-z0-9_-])(git[[:space:]]+(push|commit|merge|tag)|gh[[:space:]]+pr[[:space:]]+(merge|create)|gh[[:space:]]+issue[[:space:]]+(create|close|comment|edit)|rsync|scp|systemctl[[:space:]]+(restart|start|stop))([^A-Za-z0-9_-]|$)'; then
+if grep -qE <<<"$FLAT" '(^|[^A-Za-z0-9_-])(git[[:space:]]+(push|commit|merge|tag)|gh[[:space:]]+pr[[:space:]]+(merge|create)|gh[[:space:]]+issue[[:space:]]+(create|close|comment|edit)|rsync|scp|systemctl[[:space:]]+(restart|start|stop))([^A-Za-z0-9_-]|$)'; then
     log_exempt "mutating-action"
     exit 0
 fi
 
 # ---- shape: the #111 loop detector, verbatim ---------------------------
 IS_LOOP=0
-if printf ' %s ' "$CMD" | tr -c 'A-Za-z0-9_' ' ' | tr -s ' ' \
-        | grep -qE ' do( .*)? sleep( .*)? done '; then
+if grep -qE ' do( .*)? sleep( .*)? done ' \
+        < <(printf ' %s ' "$CMD" | tr -c 'A-Za-z0-9_' ' ' | tr -s ' '); then
     IS_LOOP=1
 fi
 

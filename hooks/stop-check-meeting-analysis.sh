@@ -30,7 +30,7 @@ MSG=$(printf '%s' "$INPUT" | jq -r '.last_assistant_message // empty' 2>/dev/nul
 [ -z "$MSG" ] && exit 0
 
 # Cheap pre-check: only spawn python if a deliverable basename is even mentioned.
-printf '%s' "$MSG" | grep -qiE "screen_inventory\.md|NOTES\.md|MAPPING\.md" || exit 0
+grep -qiE <<<"$MSG" "screen_inventory\.md|NOTES\.md|MAPPING\.md" || exit 0
 
 _MA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 _MA_REPO_ROOT="$(dirname "$_MA_DIR")"

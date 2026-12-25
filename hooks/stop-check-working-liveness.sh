@@ -87,7 +87,7 @@ MSG=$(echo "$INPUT" | jq -r '.last_assistant_message // empty' 2>/dev/null || ec
 # "working" near the hourglass avoids false triggers on unrelated ⏳ mentions
 # in prose/code, e.g. a UI label discussing a "⏳ toggle") ---
 LAST_LINE=$(echo "$MSG" | grep -vE '^[[:space:]]*$' | tail -1)
-if ! echo "$LAST_LINE" | grep -qiE "⏳.*working"; then
+if ! grep -qiE <<<"$LAST_LINE" "⏳.*working"; then
     exit 0
 fi
 

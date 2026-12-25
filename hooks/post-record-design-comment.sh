@@ -78,7 +78,7 @@ CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
 # without ALSO widening the repo-VALUE extraction there would write a
 # marker under the WRONG repo -- the cwd-derived fallback -- instead of
 # no marker at all, which is worse).
-echo "$CMD" | grep -qE '\bgh[[:space:]]+((-R[=[:space:]]*|--repo[=[:space:]]+)[^[:space:]]+[[:space:]]+)?issue[[:space:]]+comment\b' || exit 0
+grep -qE <<<"$CMD" '\bgh[[:space:]]+((-R[=[:space:]]*|--repo[=[:space:]]+)[^[:space:]]+[[:space:]]+)?issue[[:space:]]+comment\b' || exit 0
 
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 REPO_ROOT="$(dirname "$HOOK_DIR")"

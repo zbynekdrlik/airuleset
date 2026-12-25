@@ -121,7 +121,7 @@ for c in "${cands[@]}"; do
     if [ "$(stat -c %d "$d")" != "$dev_tmp" ]; then _note "SKIP-MOUNT $d ($tag)"; continue; fi
     owner=$(stat -c %U "$d")
     if ! _owner_ok "$owner"; then _note "SKIP-OWNER $d ($tag owner=$owner)"; continue; fi
-    if printf '%s\n' "$held" | grep -Fxq -- "$name"; then
+    if grep -Fxq -- "$name" < <(printf '%s\n' "$held"); then
         _note "SKIP-BUSY $d ($tag owner=$owner — a live process holds it)"; continue
     fi
     recent=$(find "$d" -mmin "-$idle_min" -print -quit 2>/dev/null); rc=$?
@@ -133,7 +133,8 @@ for c in "${cands[@]}"; do
     if [ -n "$dry" ]; then _note "WOULD-DELETE $d ($why)"; continue; fi
     ids=$(stat -c '%u %g' "$d")
     err=$(setpriv --reuid="${ids% *}" --regid="${ids#* }" --init-groups -- \
-          rm -rf --one-file-system -- "$d" 2>&1 >/dev/null | head -n 1)
+          rm -rf --one-file-system -- "$d" 2>&1 >/dev/null)   # all of it: a reader that ends early would end rm too
+    IFS= read -r err <<<"${err:0:4000}" || true
     if [ ! -e "$d" ]; then
         _note "DELETED $d ($why)"
     else

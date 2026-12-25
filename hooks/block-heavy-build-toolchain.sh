@@ -464,7 +464,7 @@ PYEOF
 
 [ "$RC" -eq 2 ] || exit 0
 
-if printf '%s' "$REASON" | grep -q "stream-build"; then
+if grep -q <<<"$REASON" "stream-build"; then
     cat >&2 <<'MSG'
 BLOCKED: a JS/TS build or test run (jest / tsc / eslint / vitest / npm ci /
 npm install / npm test / npm run build|lint|typecheck / expo export) or a local
@@ -483,7 +483,7 @@ MSG
     exit 2
 fi
 
-if printf '%s' "$REASON" | grep -q "docker-odoo"; then
+if grep -q <<<"$REASON" "docker-odoo"; then
     cat >&2 <<'MSG'
 BLOCKED: a local `docker`/`podman` pull/run of an ODOO image on a Claude-only
 box (#998). The gatekeeper / subdev / controller boxes exist ONLY to run Claude

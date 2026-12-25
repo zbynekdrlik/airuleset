@@ -27,7 +27,7 @@ exec 1>&2
 # echo string, or file path does NOT falsely trigger the lint (that bug wrongly
 # blocked/stalled non-push commands like `git commit -m "...git push..."`).
 CMD_NOQUOTES=$(printf '%s' "$INPUT" | sed "s/'[^']*'//g; s/\"[^\"]*\"//g")
-if ! printf '%s' "$CMD_NOQUOTES" | grep -qE 'git([[:space:]]+-[^[:space:]]+)*[[:space:]]+push([[:space:]]|$)'; then
+if ! grep -qE <<<"$CMD_NOQUOTES" 'git([[:space:]]+-[^[:space:]]+)*[[:space:]]+push([[:space:]]|$)'; then
     PUSH_REGEX_HIT=0
 else
     PUSH_REGEX_HIT=1
@@ -42,7 +42,7 @@ fi
 # DESTINATION refspec (`:refs/autopilot-wip/` or `--delete`/`-d refs/autopilot-wip/`),
 # NOT a bare substring anywhere in the command -- a real push whose commit
 # message / echo merely MENTIONS the namespace must stay gated (#503 review).
-printf '%s' "$INPUT" | grep -qE ':refs/autopilot-wip/|(--delete|[[:space:]]-d)[[:space:]]+refs/autopilot-wip/' && exit 0
+grep -qE <<<"$INPUT" ':refs/autopilot-wip/|(--delete|[[:space:]]-d)[[:space:]]+refs/autopilot-wip/' && exit 0
 
 # #1491 -- lint the directory the push RUNS in, not the session cwd. A
 # worktree push is `cd <wt> && git push` or `git -C <wt> push`; the hook runs
@@ -70,7 +70,7 @@ _capped() {
     if [ "$n" -le 50 ]; then
         printf '%s\n' "$out"
     else
-        printf '%s\n' "$out" | head -n 40
+        head -n 40 <<<"$out"
         echo "... $((n - 45)) more lines (run the linter yourself to see them all) ..."
         printf '%s\n' "$out" | tail -n 5
     fi

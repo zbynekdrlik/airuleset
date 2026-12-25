@@ -31,7 +31,7 @@ SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // "unknown"' 2>/dev/null || ech
 # post the evidence. Fail-OPEN when the status file is absent/stale (a dead
 # writer). Dry-runnable per #963
 # (reads only $MSG + the status file, no side effects).
-if echo "$MSG" | grep -qE '✅ DONE|⏳ WORKING'; then
+if grep -qE <<<"$MSG" '✅ DONE|⏳ WORKING'; then
     VOC_DIR="${HOME}/.claude/verify-on-copy"
     VOC_RETRY="/tmp/airuleset-verify-on-copy-block-${SESSION_ID}"
     VOC_RETRIES=$(cat "$VOC_RETRY" 2>/dev/null || echo 0)
@@ -103,7 +103,7 @@ MAX_RETRIES=3
 # Require a filing verb adjacent to a #N, an explicit "issue #N", a gh issue create
 # command, or an issues/N URL. Plus a narrow fix-now allowance.
 ESCAPE=0
-if echo "$MSG" | grep -qiE "(filed|filing|file it|tracked|tracking|tracker|logged|opened|created|recorded)[^.]{0,40}#[0-9]+|- \[ \][^.]{0,40}#[0-9]+|gh issue create|/issues/[0-9]+|issue\s+#[0-9]+|todo[: ]+#[0-9]+|tracked (in|as|under)\s+#[0-9]+|address(ed)?\s+(in|by|via)\s+#[0-9]+|(fixing|fix) (it|this|that)?\s*(now|immediately|in this (pr|commit|session))|let me fix|i'?ll fix (it|this|that)( now)?|fixing it now|\b(fixed|resolved|patched|corrected|repaired)\b"; then
+if grep -qiE <<<"$MSG" "(filed|filing|file it|tracked|tracking|tracker|logged|opened|created|recorded)[^.]{0,40}#[0-9]+|- \[ \][^.]{0,40}#[0-9]+|gh issue create|/issues/[0-9]+|issue\s+#[0-9]+|todo[: ]+#[0-9]+|tracked (in|as|under)\s+#[0-9]+|address(ed)?\s+(in|by|via)\s+#[0-9]+|(fixing|fix) (it|this|that)?\s*(now|immediately|in this (pr|commit|session))|let me fix|i'?ll fix (it|this|that)( now)?|fixing it now|\b(fixed|resolved|patched|corrected|repaired)\b"; then
     ESCAPE=1
 fi
 
@@ -112,7 +112,7 @@ fi
 # filing gate itself offers (#1329: every exit a gate offers must pass its siblings).
 # Scoped to the dismissal group only: it never excuses leftover request parts.
 DROP_OK=0
-if echo "$MSG" | grep -qiE "^[[:space:]>*-]*Dropped:[[:space:]]*[^[:space:]]|dropped (it |this |that )?with (a|one) line|🔵[^.]{0,80}(never a ticket|dropped)|(dropped|drop it)[^.]{0,80}(not a (real )?defect|no (user|client|business) impact|net-flow-brake)"; then
+if grep -qiE <<<"$MSG" "^[[:space:]>*-]*Dropped:[[:space:]]*[^[:space:]]|dropped (it |this |that )?with (a|one) line|🔵[^.]{0,80}(never a ticket|dropped)|(dropped|drop it)[^.]{0,80}(not a (real )?defect|no (user|client|business) impact|net-flow-brake)"; then
     DROP_OK=1
 fi
 
@@ -120,12 +120,12 @@ VIOLATION=""
 
 # --- Group 1: dismissal of a discovered problem ---
 # pre-existing / known / unrelated / out-of-scope used to justify NOT acting.
-if [ "$ESCAPE" = "0" ] && [ "$DROP_OK" = "0" ] && echo "$MSG" | grep -qiE "pre.?existing|already (broken|failing|present|there) before|known (issue|bug|problem|failure|limitation|defect)|not (related|relevant) to (my|this|the) (change|pr|fix|work|task|commit)|unrelated to (my|this|the) (change|pr|fix|work|task|commit|edit)|(this|that|it) (is|was|'s) (a )?(separate|different|pre.?existing) (issue|problem|bug|failure)|\b(separate|different) (issue|problem|bug|concern|failure)\b|out of scope (for|of|here)|outside (the |this )?scope"; then
+if [ "$ESCAPE" = "0" ] && [ "$DROP_OK" = "0" ] && grep -qiE <<<"$MSG" "pre.?existing|already (broken|failing|present|there) before|known (issue|bug|problem|failure|limitation|defect)|not (related|relevant) to (my|this|the) (change|pr|fix|work|task|commit)|unrelated to (my|this|the) (change|pr|fix|work|task|commit|edit)|(this|that|it) (is|was|'s) (a )?(separate|different|pre.?existing) (issue|problem|bug|failure)|\b(separate|different) (issue|problem|bug|concern|failure)\b|out of scope (for|of|here)|outside (the |this )?scope"; then
     VIOLATION="dismissal"
 fi
 
 # --- Group 2: leftover sub-work from a decomposed request, dropped without filing ---
-if [ -z "$VIOLATION" ] && [ "$ESCAPE" = "0" ] && echo "$MSG" | grep -qiE "remaining (parts|items|tasks|work|pieces|sub.?tasks|features|requests|steps|asks)|the (other|rest of the) (parts|items|tasks|requests|features|asks|pieces)|(other|remaining) (parts|items|pieces) of (your|the) (request|prompt|ask)|the rest (can|will|should|could) (wait|follow|come later|be (done|handled|addressed|tackled|implemented) later)|(handled|did|implemented|finished|completed|covered) (only|just) (part|some|one|a (few|couple)) of (what|your|the)"; then
+if [ -z "$VIOLATION" ] && [ "$ESCAPE" = "0" ] && grep -qiE <<<"$MSG" "remaining (parts|items|tasks|work|pieces|sub.?tasks|features|requests|steps|asks)|the (other|rest of the) (parts|items|tasks|requests|features|asks|pieces)|(other|remaining) (parts|items|pieces) of (your|the) (request|prompt|ask)|the rest (can|will|should|could) (wait|follow|come later|be (done|handled|addressed|tackled|implemented) later)|(handled|did|implemented|finished|completed|covered) (only|just) (part|some|one|a (few|couple)) of (what|your|the)"; then
     VIOLATION="leftover"
 fi
 
@@ -134,12 +134,12 @@ fi
 # escape (not the fix-inclusive global ESCAPE): a "fixed X" verb must not excuse a
 # never-filed backlog.
 ISSUE_FILED=0
-if echo "$MSG" | grep -qiE "gh issue create|/issues/[0-9]+|\b(filed|created|opened|logged|recorded)\b[^.]{0,40}#[0-9]+|filed as #[0-9]+|- \[ \][^.]{0,40}#[0-9]+"; then
+if grep -qiE <<<"$MSG" "gh issue create|/issues/[0-9]+|\b(filed|created|opened|logged|recorded)\b[^.]{0,40}#[0-9]+|filed as #[0-9]+|- \[ \][^.]{0,40}#[0-9]+"; then
     ISSUE_FILED=1
 fi
 if [ -z "$VIOLATION" ] && [ "$ISSUE_FILED" = "0" ] \
-    && echo "$MSG" | grep -qiE "\b(create|creating|file|filing|open|opening|add|adding)\b[^.]{0,30}\b(issue|issues|backlog|ticket|tickets)\b|\b(issue|issues|backlog|ticket|tickets)\b[^.]{0,30}\b(create|file|open|add)\b" \
-    && echo "$MSG" | grep -qiE "give (me )?the word|say the word|just say|tell me to (hold|go|create|proceed)|or hold\b|hold off|ready to (create|file|open|add|proceed|go)|should i (create|file|open|add|proceed|go ahead)|want me to (create|file|open|add)|shall i (create|file|open|add)|once you (confirm|give|say|approve)|when you (confirm|give|say|approve)|let me know (if|when|whether|to)|approve (the )?(creation|backlog|issues|tickets)|your (go|word|approval|call) (to|before|on)|awaiting your (go|word|approval|confirmation)|no merge without your"; then
+    && grep -qiE <<<"$MSG" "\b(create|creating|file|filing|open|opening|add|adding)\b[^.]{0,30}\b(issue|issues|backlog|ticket|tickets)\b|\b(issue|issues|backlog|ticket|tickets)\b[^.]{0,30}\b(create|file|open|add)\b" \
+    && grep -qiE <<<"$MSG" "give (me )?the word|say the word|just say|tell me to (hold|go|create|proceed)|or hold\b|hold off|ready to (create|file|open|add|proceed|go)|should i (create|file|open|add|proceed|go ahead)|want me to (create|file|open|add)|shall i (create|file|open|add)|once you (confirm|give|say|approve)|when you (confirm|give|say|approve)|let me know (if|when|whether|to)|approve (the )?(creation|backlog|issues|tickets)|your (go|word|approval|call) (to|before|on)|awaiting your (go|word|approval|confirmation)|no merge without your"; then
     VIOLATION="ask_to_file"
 fi
 

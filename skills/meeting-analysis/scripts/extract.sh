@@ -54,7 +54,7 @@ else
     echo "   NO subtitle track found — caption diarization unavailable."
     echo "   (Request a captions export from the meeting tool, or run a local"
     echo "    diarizer e.g. pyannote on dev2. ASR + screen reading still proceed.)"
-  elif echo "$SCODEC" | grep -qiE 'subrip|srt|ass|ssa|webvtt|mov_text|text'; then
+  elif grep -qiE <<<"$SCODEC" 'subrip|srt|ass|ssa|webvtt|mov_text|text'; then
     if ffmpeg -nostdin -loglevel error -y -i "$VIDEO" -map 0:s:0 -c:s srt "$WORK/subs.srt" && [ -s "$WORK/subs.srt" ]; then
       echo "   embedded text subtitle ($SCODEC) extracted -> subs.srt"
     else

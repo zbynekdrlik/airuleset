@@ -56,7 +56,7 @@ fi
 # pushes use `git -C <worktree> push …`, and the old regex (`git[[:space:]]+push`)
 # never matched them, so the whole hook was a silent no-op for that shape.
 CMD_NOCMT=${INPUT%%#*}
-echo "$CMD_NOCMT" | grep -qE '(^|[;&|]|&&)[[:space:]]*(sudo[[:space:]]+|env[[:space:]]+)?git[[:space:]]+((-C|-c)[[:space:]]+[^[:space:]]+[[:space:]]+)*push\b' || exit 0
+grep -qE <<<"$CMD_NOCMT" '(^|[;&|]|&&)[[:space:]]*(sudo[[:space:]]+|env[[:space:]]+)?git[[:space:]]+((-C|-c)[[:space:]]+[^[:space:]]+[[:space:]]+)*push\b' || exit 0
 
 # Must be in a git repo with gh CLI and a GitHub remote.
 git rev-parse --is-inside-work-tree &>/dev/null || exit 0

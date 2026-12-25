@@ -146,8 +146,7 @@ sys.exit(2)
 PYEOF
 ) || RC=$?
 
-LINE1=$(printf '%s
-' "$OUT" | head -n1)
+IFS= read -r LINE1 <<<"$OUT" || true
 case "$LINE1" in
     "ALLOW"*|"")
         { printf '%s ALLOW %s
