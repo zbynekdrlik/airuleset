@@ -31,7 +31,10 @@ Every project used to write these for itself, and a fault mended in one stayed i
 - **Network video (NDI):** `nstack`; it is private, airuleset gives the access.
 - **Video** (switching, capture, display): `vstack`.
 - **PTP clock:** `dsync-ptp` in `dsync`.
-- **Around the app** (a page over HTTPS under its public name, listening in the browser, login with a PIN, tray icon, look and controls of a page, a plug-in's window): `astack`, one crate per part. A part that is not there yet moves there, with its tests, when a second project needs it.
+- **Around a page:** `wstack`. HTTPS under the public name, login, listening in the browser, look and controls, tray icon. One crate per part, its server half and its browser half together.
+- **Sound:** `astack`. Equaliser, dynamics, loudness, hosting plug-ins and showing their windows, our own replacements of them, running a trained network in the sound thread. It knows nothing of pages. Training a network is a project of its own (`dfb`), which hands over the finished model.
+
+A part that is not in its stack yet moves there, with its tests, when a second project needs it. The move is done when each application has deleted its own copy.
 
 #### Exceptions
 
