@@ -439,11 +439,11 @@ SERVICE_ACCOUNTS = {
     # lights; arduino-cli only in GitHub CI). #1411 rig was retired 21.12.2026 (the rig went to dcontroller).
     **{a: {"host": "dev1", "sudo": False, "repo": "zbynekdrlik/" + a,
            "github_app": True, "repo_secrets": [], "secrets": [],
-           "tools": ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if a in ("vswitcher", "smixer") else [],   # #1532
+           "tools": ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if a in ("vswitcher", "smixer", "astack") else [],   # #1532
            "release_reads": ["zbynekdrlik/nstack"] if a == "vswitcher" else [],   # #1555
            "project_dir": "devel/" + a, "tmux_session": a,
            "webterm_sessions": {"zbynek": {"preferred": a, "start_dir_chain": ["devel/" + a]}}}
-       for a in ("blinderkitten", "tally", "autofocus", "dfb", "vswitcher", "nlvpn", "resolume", "nstack", "smixer")},   # #1542, #1548 (owner 24.12.), #1495, #1496 (owner 18.12.), #1508 (owner 22.12.), #1187 (nlvpn: keys in its `state/`)
+       for a in ("blinderkitten", "tally", "autofocus", "dfb", "vswitcher", "nlvpn", "resolume", "nstack", "smixer", "astack")},   # #1568 (owner 25.12.), #1542, #1548 (owner 24.12.), #1495, #1496 (owner 18.12.), #1508 (owner 22.12.), #1187 (nlvpn: keys in its `state/`)
     # #1488 (owner 16.12.): eft5000, fiscal terminal (GitLab code) out of `newlevel`; issues-only App token.
     "eft5000": {"host": "dev1", "sudo": False, "repo_less": True, "github_app": True, "secrets": ["gitlab_token", "clickup_api_token", "gitlab_api_token", "gitlab_com_token", "gh_gist_token"],
                 "project_dir": "devel/varos/eft5000", "tmux_session": "eft5000",

@@ -422,12 +422,12 @@ class TestMintAccount(_Base):
                           "wall-bridge", "wall-songs"])
 
     def test_mint_all_fails_when_any_account_fails(self):
-        with mock.patch.object(pgt, "mint_account", side_effect=[1] + [0] * 39) as m:
+        with mock.patch.object(pgt, "mint_account", side_effect=[1] + [0] * 40) as m:
             rc = pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None,
                                                     all=True, dry_run=False,
                                                     key=None))
         self.assertEqual(rc, 1)
-        self.assertEqual(m.call_count, 40)   # one failure never skips the rest
+        self.assertEqual(m.call_count, 41)   # one failure never skips the rest
 
     def test_cli_usage(self):
         for ns in (mock.Mock(action="mint", account=None, all=False),
