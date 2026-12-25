@@ -174,12 +174,31 @@ class TestApply(unittest.TestCase):
             self.assertEqual(r["plus"], ["card"])
             self.assertEqual(r["minus"], ["bounce"])
 
-    def test_first_adoption_absent_file_turns_nothing_on(self):
+    def test_a_new_account_starts_with_its_profile(self):
+        """#1572: it started with nothing, and "nothing" was then kept for ever as somebody's wish."""
         with TemporaryDirectory() as home:
             r = np.apply_profile(home=home, user="david1")
+            self.assertEqual(wd.nudges_on_kinds(home), LIVE_STREAM)
+            self.assertEqual((_state(home)["profile"], r["minus"]), ("stream", []))
+
+    def test_a_state_nobody_ever_switched_gets_its_profile_later_too(self):
+        """The 19 accounts made after 28.11.2026: profile recorded, nothing on, no `since` (#1572)."""
+        with TemporaryDirectory() as home:
+            _write_state(home, {"on": [], "profile": "stream", "profile_kinds": sorted(LIVE_STREAM)})
+            r = np.apply_profile(home=home, user="david1")
+            self.assertEqual((wd.nudges_on_kinds(home), r["minus"]), (LIVE_STREAM, []))
+            self.assertFalse(np.apply_profile(home=home, user="david1")["written"])
+
+    def test_what_a_person_switched_off_stays_off(self):
+        with TemporaryDirectory() as home:
+            np.apply_profile(home=home, user="david1")
+            for kind in LIVE_STREAM:
+                wd.set_nudge_kind(kind, False, home=home, by="david1")
+            r = np.apply_profile(home=home, user="david1")
+            self.assertEqual((wd.nudges_on_kinds(home), r["minus"]), (set(), sorted(LIVE_STREAM)))
+            _write_state(home, {"on": [], "since": "S", "by": "david1"})   # ... also before the first profile
+            np.apply_profile(home=home, user="david1")
             self.assertEqual(wd.nudges_on_kinds(home), set())
-            self.assertEqual(_state(home)["profile"], "stream")
-            self.assertEqual(len(r["minus"]), len(LIVE_STREAM))
 
     def test_profile_change_applies_only_its_delta_and_keeps_overrides(self):
         with TemporaryDirectory() as home:
@@ -278,37 +297,35 @@ class TestFooter(unittest.TestCase):
     def _seg(self, home):
         return _plain(statusbar.nudges_off_segment(home=home))
 
-    def test_profile_without_deviation(self):
+    def test_nothing_while_the_reminders_are_as_declared(self):
+        """#1572 (owner 25.12.2026: "neviem ci to je zle alebo dobre"): a word in the footer is a thing to act on."""
         with TemporaryDirectory() as home:
-            _write_state(home, {"on": sorted(LIVE_STREAM)})
             np.apply_profile(home=home, user="david1")
-            self.assertEqual(self._seg(home), "nudges stream · recovery on")
+            self.assertEqual(self._seg(home), "")
 
-    def test_profile_plus_deviation(self):
+    def test_one_more_than_declared_is_no_fault(self):
         with TemporaryDirectory() as home:
-            _write_state(home, {"on": sorted(LIVE_STREAM | {"card"})})
+            _write_state(home, {"on": sorted(LIVE_STREAM | {"card"}), "since": "S"})
             np.apply_profile(home=home, user="david1")
-            self.assertEqual(self._seg(home), "nudges stream +1 · recovery on")
+            self.assertEqual(self._seg(home), "")
 
-    def test_profile_minus_deviation(self):
+    def test_declared_ones_that_are_off_are_said_in_words(self):
         with TemporaryDirectory() as home:
-            _write_state(home, {"on": sorted(LIVE_GK - {"bounce", "goal-guard",
-                                                        "watch-trigger"})})
+            _write_state(home, {"on": sorted((LIVE_GK - {"goal-guard", "watch-trigger"}) | {"card"}), "since": "S"})
             np.apply_profile(home=home, user="gatekeeper")
-            self.assertEqual(self._seg(home), "nudges gk -2 · recovery on")
+            self.assertEqual(self._seg(home), "reminders off 2")
 
-    def test_both_deviations(self):
+    def test_nothing_before_the_first_profile_and_on_an_unreadable_state(self):
         with TemporaryDirectory() as home:
-            _write_state(home, {"on": ["card"]})
-            np.apply_profile(home=home, user="airuleset")
-            self.assertEqual(self._seg(home),
-                             "nudges controller +1 -%d · recovery on" % len(LIVE_CONTROLLER))
+            self.assertEqual(self._seg(home), "")
+            with m.patch.object(wd, "nudges_on_kinds", side_effect=RuntimeError("boom")):
+                self.assertEqual(self._seg(home), "")
 
-    def test_no_count_fraction_once_a_profile_is_recorded(self):
-        with TemporaryDirectory() as home:
-            _write_state(home, {"on": sorted(LIVE_GK)})
-            np.apply_profile(home=home, user="gatekeeper")
-            self.assertNotRegex(self._seg(home), r"\d+/\d+")
+    def test_the_vocabulary_knows_the_word(self):
+        for f in ("modules/core/statusline-vocabulary.md", "skills/statusline-vocabulary-deep/DEEP-1.md"):
+            text = (REPO / f).read_text(encoding="utf-8")
+            self.assertIn("`reminders off N`", text, f)
+            self.assertNotIn("`nudges ", text.replace("`nudges reset`", "").replace("`nudges status`", ""), f)
 
 
 class TestStatus(unittest.TestCase):
