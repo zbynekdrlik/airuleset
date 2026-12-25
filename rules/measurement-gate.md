@@ -8,7 +8,7 @@ paths:
 
 ### Measurement gate for rig and broadcast boxes (#1419)
 
-Our own watchdogs and loops have repeatedly caused the errors that a measurement then reported. `python3 ~/devel/airuleset/airuleset.py measure …` is the gate shared by all projects; the registry is on dev1, and on dev2 the command runs there by itself.
+Our own watchdogs and loops have repeatedly caused the errors that a measurement then reported. `python3 ~/devel/airuleset/airuleset.py measure …` is the gate shared by the projects on dev1 and dev2; the registry is on dev1, and on dev2 the command runs there by itself.
 
 **A measurement** records data over time (more than one sample, or longer than 60 s) on or against a rig or broadcast box in order to decide something. A one-off read and a product's own counters and logs are not measurements. For those too, the hook refuses polling a rig box over ssh, scp or rsync (a loop, `watch`, three or more calls with sleeps; a deploy chain passes) and touching a box on which another project holds a window.
 
@@ -29,4 +29,4 @@ Our own watchdogs and loops have repeatedly caused the errors that a measurement
 - Writing to a live device (`ethtool -C`, a sysctl) is a change, not a measurement. Read the driver first: on a running r8152, `ethtool -C` interrupts receiving for about 2 s.
 - Check before the first sample whether the effect you measure can trigger a stop rule or an invalid rule. If it can, the run ends without a verdict and is still reported in full.
 
-The hook reads only the Bash command that a Claude session types. Polls over HTTP, loops in scripts, CI, timers and `bash e2e.sh`, and repeated MCP calls, are yours to declare and keep out of the window.
+The hook reads only the Bash command that a Claude session types, and on dev2 it knows no boxes: ask `measure check <box>` there before you touch one. Polls over HTTP, loops in scripts, CI, timers and `bash e2e.sh`, and repeated MCP calls, are yours to declare and keep out of the window.

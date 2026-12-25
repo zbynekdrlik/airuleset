@@ -3,7 +3,7 @@
 Projects kept measuring their rig boxes while their own standing watchdogs and
 other projects' sessions logged in to the same box, then threw the results
 away ("kazdy vymysli nejake meranie potom par hodin mera a potom povie ze
-chyby sposobil sam"). This leaf keeps one small registry on the host:
+chyby sposobil sam"). This leaf keeps one small registry on dev1:
 
     <root>/<account>/boxes.json            the boxes this project declares
     <root>/<account>/histories.json        where their tuning history lives (#1490)
@@ -16,8 +16,8 @@ chyby sposobil sam"). This leaf keeps one small registry on the host:
 0755 subdir per project account, created by the root bootstrap step 3d-meas),
 overridable with ``AIRULESET_MEASURE_ROOT`` for tests. A project WRITES only
 its own dir (the caller's euid account); every reader takes the UNION of all
-accounts. The rig has ONE registry, on dev1: on a host of ``REGISTRY_AT`` every
-subcommand runs there over ssh (#1563). Reading is a local file read: zero load on any broadcast box. The
+accounts. On a host of ``REGISTRY_AT`` every subcommand runs on dev1 over ssh, under the
+project's own name (#1563). Reading is a local file read: zero load on any broadcast box. The
 repository never carries box addresses (it is public): each project declares
 its own with ``measure boxes declare``.
 
@@ -61,8 +61,10 @@ import measure_ssh_argv as ssh_argv
 
 DEFAULT_ROOT = "/var/lib/airuleset/measure"
 ROOT_ENV = "AIRULESET_MEASURE_ROOT"
-# hostname -> where the rig's registry is; presenter is the last project on dev2 (#1408)
-REGISTRY_AT = {"dev2": "newlevel@100.104.8.125"}
+AS_ENV = "AIRULESET_MEASURE_AS"
+# hostname -> (where the rig's registry is, the name to write under there). presenter is the
+# only project on dev2 that measures the rig (#1408); newlevel on dev1 is camera-box.
+REGISTRY_AT = {"dev2": ("newlevel@100.104.8.125", "presenter")}
 PREFLIGHT_MAX_AGE_S = 15 * 60
 WINDOW_MAX_S = 12 * 3600
 SSH_PORT = 22
@@ -90,7 +92,8 @@ def measure_root():
 
 
 def caller_account():
-    return pwd.getpwuid(os.geteuid()).pw_name
+    name = os.environ.get(AS_ENV, "")
+    return name if NAME_RE.fullmatch(name) else pwd.getpwuid(os.geteuid()).pw_name
 
 
 def own_dir():
@@ -548,8 +551,8 @@ def cmd_preflight(args):
     jobs, burns = jobs_for(args.box), burned(args.box)
     mcp = mcp_calls(args.box)
     is_clean = not seen and not others and not procs and mcp == 0   # unknown is not clean
-    print("preflight %s: %d s, %d ssh connection(s) from this host" % (
-        args.box, seconds, len(seen)))
+    print("preflight %s: %d s, %d ssh connection(s) from %s" % (
+        args.box, seconds, len(seen), socket.gethostname()))
     for local, peer in sorted(seen):
         print("  ssh %s -> %s" % (local, peer))
     print("%d local ssh/scp/rsync process(es) naming %s" % (len(procs), args.box))
@@ -915,12 +918,13 @@ def _add_arguments(p):
         u.add_argument(flag, default="")
 
 
-def _run_at_registry(dest, argv):
+def _run_at_registry(dest, name, argv):
     """The same command on the registry's host: its output and its exit code. No
     answer is a refusal: a box nobody could ask about is not free."""
     rc = subprocess.run(
         ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15",
-         dest, "python3 ~/devel/airuleset/airuleset.py measure " + shlex.join(argv)],
+         dest, "%s=%s python3 ~/devel/airuleset/airuleset.py measure %s" % (
+             AS_ENV, name, shlex.join(argv))],
         stdin=subprocess.DEVNULL).returncode
     if rc == 255:
         print("REFUSED: the registry at %s did not answer" % dest)
@@ -929,10 +933,10 @@ def _run_at_registry(dest, argv):
 
 
 def cmd_measure(args, argv=None):
-    dest = None if os.environ.get(ROOT_ENV) else REGISTRY_AT.get(socket.gethostname())
-    if dest:
+    there = None if os.environ.get(ROOT_ENV) else REGISTRY_AT.get(socket.gethostname())
+    if there:
         return _run_at_registry(
-            dest, sys.argv[sys.argv.index("measure") + 1:] if argv is None else argv)
+            *there, sys.argv[sys.argv.index("measure") + 1:] if argv is None else argv)
     handler = {"boxes": cmd_boxes, "history": cmd_history, "preflight": cmd_preflight,
                "window": cmd_window,
                "check": cmd_check, "burned": cmd_burned, "jobs": cmd_jobs}[args.m_action]
