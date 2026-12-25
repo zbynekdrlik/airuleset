@@ -483,6 +483,19 @@ class TestTwoProjectsOfOneAccount(_Registry):
         self.assertEqual(rc, 2, out)
         self.assertEqual(self.run_cli("check", "strih")[0], 3)
 
+    def test_check_knows_the_box_by_its_address_and_names_an_unknown_one(self):
+        """On dev2 ``check`` is what a session asks before it touches a box."""
+        rc, out = self.as_presenter("check", "192.0.2.10")
+        self.assertEqual(rc, 3, out)
+        rc, out = self.as_presenter("check", "strihh")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("unknown box", out)
+
+    def test_preflight_names_the_host_it_counted_on(self):
+        with mock.patch.object(cli_measure.socket, "gethostname", lambda: "dev1"):
+            _rc, out = self.as_presenter("preflight", "strih", "--seconds", "1")
+        self.assertIn("ssh connection(s) from dev1", out)
+
     def test_it_writes_into_its_own_folder(self):
         self.assertTrue(Path(self.root, "presenter", "boxes.json").exists())
         self.assertFalse(Path(self.root, ME, "boxes.json").exists())
