@@ -230,11 +230,11 @@ def step_bypass(client, host, app, *, dry_run, out):
     return vb.reconcile_app(client, app, ips, dry_run=dry_run, out=out)
 
 
-def tunnel_line(tunnel, ingress):
+def tunnel_line(tunnel, connectors, ingress):
     """What stands behind the UUID, for the reader of the plan: a wrong tunnel gives the
     same login page as the right one, so nothing after it shows the mistake (#1561)."""
-    names = [r["hostname"] for r in ingress or [] if r.get("hostname")]
-    boxes = sorted({(c.get("client_id") or "?")[:8] for c in tunnel.get("connections") or []})
+    names = [str(r["hostname"]) for r in ingress or [] if isinstance(r, dict) and r.get("hostname")]
+    boxes = sorted({str(c.get("id") or "?")[:8] for c in connectors or [] if isinstance(c, dict)})
     return "%s, %s, serves %s, connector %s" % (
         tunnel.get("name") or "?", tunnel.get("status") or "?",
         ", ".join(names) or "nothing yet", ", ".join(boxes) or "NONE")
@@ -256,7 +256,12 @@ def step_ingress(client, tunnel_id, rule, *, dry_run, out):
               % (st, wa._first_err(c)), file=out)
         return False
     config = dict(((c.get("result") or {}).get("config")) or {})
-    print("  [look] tunnel: %s" % tunnel_line(t["result"], config.get("ingress")), file=out)
+    st, n = client.get_connectors(tunnel_id)
+    if not wa._ok(st, n):
+        print("  [ERROR] ingress: cannot read the connectors of %s (HTTP %s): %s"
+              % (tunnel_id, st, wa._first_err(n)), file=out)
+        return False
+    print("  [look] tunnel: %s" % tunnel_line(t["result"], n.get("result"), config.get("ingress")), file=out)
     new, action, err = plan_ingress(config.get("ingress"), rule)
     if err:
         print("  [ERROR] ingress: " + err, file=out)

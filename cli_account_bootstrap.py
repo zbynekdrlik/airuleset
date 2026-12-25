@@ -188,7 +188,7 @@ SERVICE_ACCOUNTS = {
     "wall-bridge": {
         "host": "dev1",
         "sudo": False,
-        "repo": "zbynekdrlik/wall-bridge", "release_reads": ["zbynekdrlik/nstack"],   # #1565: ndi_watch.py
+        "repo": "zbynekdrlik/wall-bridge", "release_reads": ["zbynekdrlik/nstack"],   # public: no paid Actions minutes; #1565: ndi_watch.py
         "github_app": True, "repo_secrets": [],   # accounts verify: declared none
         "tools": ["rust-target:x86_64-pc-windows-gnu"],
         "project_dir": "devel/wall-bridge",

@@ -87,6 +87,9 @@ class TunnelConfigClient(wa.AccessClient):
     def get_tunnel(self, tunnel_id):
         return self._call("GET", self._tunnel(tunnel_id))
 
+    def get_connectors(self, tunnel_id):
+        return self._call("GET", self._tunnel(tunnel_id, "/connections"))
+
     def get_config(self, tunnel_id):
         return self._call("GET", self._tunnel(tunnel_id, "/configurations"))
 
