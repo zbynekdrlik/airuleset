@@ -382,9 +382,9 @@ def wait_debts(root, core):
     closed, looks = closed_blockers(set(rows), root), looks_due(set(rows), root)
     out = []
     for n, (tags, title) in rows.items():
-        why = ["what it waits for is closed (%s): work it, or write what is left as a new `Waiting-on:` "
-               "line without that number" % ", ".join(closed[n])] if n in closed else []
-        if n in looks:
+        why = ["what it waits for is closed (%s): work it, or write what is left as a new line "
+               "`Waiting-on: <third party, not a session> — <event> — <check>` without that number" % ", ".join(closed[n])] if n in closed else []
+        if n in looks and not {"tacit-wait", "tacit-close?"} & set(tags):   # a comment would end that silence
             why.append("today's look is due: run the check that its `Waiting-on:` line names and comment what "
                        "you saw; nobody has to be asked before its date")
         why += [text for tag, text in _DEBTS if tag in tags]

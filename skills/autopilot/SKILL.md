@@ -229,7 +229,7 @@ These are questions to the owner and keep the loop open: a genuinely irreversibl
 **Only `U` and `W` left: wait in the background.** Run `python3 ~/devel/airuleset/airuleset.py stream-wait` with `run_in_background: true` and end the turn with `⏳ WORKING: <what is waited for>`. Keep one, and start it again on the next turn if it is gone.
 
 - It ends when a ticket changes (an answer, a comment, a label), or after six hours. While a PR is in CI it ends after 15 minutes and names the PR, because a finished run changes no ticket: look at the run yourself. Then work what arrived and start it again.
-- It refuses (exit 3) while something can move: a ticket in `I`, a `W` ticket whose daily push is due, or one that waits for tickets that are all closed. Do what it lists first. "Still waiting" is not a push.
+- It refuses (exit 3) while something can move: a ticket in `I`, a `W` ticket whose daily push (with a date ahead: its daily look) is due, or one that waits for tickets that are all closed. Do what it lists first. "Still waiting" is not a push.
 - Claude Code checks the goal only now and then while it runs, so waiting for days costs a few short turns a day.
 
 **Asking the owner.** Ask the moment a ticket needs him, day or night: a self-contained `❓` text block with one decision (`user-questions-slovak.md`), not an `AskUserQuestion` dialog, which continues by itself after a minute.
