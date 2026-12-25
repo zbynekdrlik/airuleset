@@ -50,6 +50,6 @@ Each reads a local file that the watchdog writes and is left out when that file 
 - `quota NN%`: this account is at 90 % of its disk quota or more and has less than 1 GiB left.
 - `auth!`: a session's login is dead; it has to log in again. `stuck! <project>`: the watchdog cannot resume a session that stopped on an API error. `rel Nh`: the last production deploy is 3 hours old or more.
 - `shrink NM`: this transcript has at least 100 MiB. Exit and start `claude` again: the launcher shrinks the file first, about a minute per 700 MB.
-- `nudges <profile>` with `+N` or `-N`: the declared set of automatic nudges and how many kinds differ from it now (`airuleset.py nudges status`). `recovery on`: resuming a stopped session and re-arming its goal always work.
+- `reminders off N`: N of the automatic reminders this account should have are off, such as the one that has the `W` tickets looked through. `airuleset.py nudges status` names them, `nudges reset` puts them back; left out while all are on.
 - `no-repo`: this directory is not a repository.
 - On a narrow terminal the account e-mail is dropped first.

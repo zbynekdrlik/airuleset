@@ -587,20 +587,16 @@ def _disk_pct_shown(d, label):
 
 
 def nudges_off_segment(home=None):
-    """Footer segment (#1039, #1174): `nudges <declared profile>` + `+N`/`-N` when
-    the live set deviates (`nudges status` lists the kinds); `nudges N/M` only while
-    no profile is recorded yet. Never `OFF`. ` · recovery on` iff
-    `watchdog.RECOVERY_NUDGE_KINDS` is non-empty. Local state only; "" on error."""
+    """Footer segment `reminders off N` (#1572): N of the reminders this box's profile
+    declares are off (`nudges status` lists them, `nudges reset` puts them back). ""
+    while all are on, and on any error. Local state only."""
     try:
         import watchdog as _wd
         import cli_nudge_profiles as _np
-        on = _wd.nudges_on_kinds(home)
-        body = _np.footer_label(_wd.read_nudges_kinds(home), on) or \
-            "%d/%d" % (len(on), len(_wd.MACHINE_NUDGE_KINDS))
-        recovery_sfx = " · recovery on" if _wd.RECOVERY_NUDGE_KINDS else ""
+        label = _np.footer_label(_wd.read_nudges_kinds(home), _wd.nudges_on_kinds(home))
     except Exception:
         return ""
-    return "\033[38;5;208mnudges %s%s\033[0m" % (body, recovery_sfx)
+    return "\033[38;5;208m%s\033[0m" % label if label else ""
 
 
 def quota_segment(home=None, now=None):

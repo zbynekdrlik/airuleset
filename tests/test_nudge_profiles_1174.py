@@ -12,7 +12,7 @@ Locks:
 - every `REMOTE_HOSTS` entry (and the controller) resolves a declared profile;
 - `apply` writes the profile into the SAME store `nudges on|off` writes, keeps a
   runtime deviation and reports it; a later profile CHANGE applies only its delta;
-- the footer renders `nudges <profile>` + deviation; `nudges status` prints the
+- the footer says `reminders off N` when declared kinds are off (#1572); `nudges status` prints the
   `profile:` line.
 """
 import io
