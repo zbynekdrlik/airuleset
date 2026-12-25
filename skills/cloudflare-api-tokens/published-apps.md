@@ -21,6 +21,8 @@ A box whose :443 already belongs to an HTTPS front (nginx with certbot on the st
 python3 airuleset.py publish-app <host>.newlevel.media --tunnel <uuid> --origin https://127.0.0.1:443 [--venue-bypass] [--apply]
 ```
 
-**Who may log in:** the owner's own addresses, plus the extra people of that host in the controller's private `~/.config/airuleset/access-people.json`. An entry `{"only": [...]}` is the whole list, without the owner's default pair; write it before the first publish. Edit the file, then `publish-app --sync-people` (plan) and `--sync-people --apply`. No address goes into git or a ticket.
+**Before `--apply` compare the tunnel with the box.** The plan's `tunnel:` line has the connector; on the box `http://127.0.0.1:20241/ready` (the `--metrics` address of its `cloudflared`) must give the same `connectorId`. A tunnel of another computer gives the same login page, and only the owner sees the error behind it. Afterwards `/config` there shows the new name.
+
+**Who may log in:** the default pair (the owner and marek), plus the extra people of that host in the controller's private `~/.config/airuleset/access-people.json`. An entry `{"only": [...]}` is the whole list, without the owner's default pair; write it before the first publish. Edit the file, then `publish-app --sync-people` (plan) and `--sync-people --apply`. No address goes into git or a ticket.
 
 **A project asks airuleset** (`gh issue create -R zbynekdrlik/airuleset` or a peer message) for the tunnel and Access, the token and the router entry. It does not build the Cloudflare side itself and does not ask the owner how; airuleset asks them only to confirm that app.
