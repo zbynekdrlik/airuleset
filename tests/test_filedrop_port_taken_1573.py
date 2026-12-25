@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -110,7 +111,7 @@ class TheInstall(Case):
         with mock.patch.multiple(
                 fw, FILEDROP_DIR=self.home / "drop", FILEDROP_SERVICE_DEST=dest, _run_systemctl=systemctl,
                 _choose_filedrop_port=lambda ip: next(chosen), filedrop_host_ip=lambda: HOST,
-                filedrop_bind_ips=lambda: [HOST], _wait_filedrop_live=lambda url: True), \
+                filedrop_bind_ips=lambda: [HOST]), \
                 mock.patch("subprocess.run"):
             return fw.setup_filedrop_service(), units
 
@@ -120,6 +121,14 @@ class TheInstall(Case):
         ok, units = self.install(lambda n: n == 2 and self.serve(free, uid=os.getuid()), [taken, free])
         self.assertTrue(ok)
         self.assertEqual([("FILEDROP_PORT=%d" % p) in u for p, u in zip((taken, free), units)], [True, True])
+
+    def test_the_winner_that_starts_a_moment_later_is_seen_too(self):
+        taken, free = free_ports(2)
+        late = threading.Timer(0.4, self.serve, (taken, 4242))
+        self.addCleanup(late.join)
+        ok, units = self.install(lambda n: late.start() if n == 1 else self.serve(free, uid=os.getuid()), [taken, free])
+        self.assertTrue(ok)
+        self.assertIn("FILEDROP_PORT=%d" % free, units[-1])
 
     def test_it_is_not_called_live_when_only_others_answer(self):
         taken = free_ports(1)[0]

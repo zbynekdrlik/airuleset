@@ -612,8 +612,13 @@ def _check_drop(account, s):
     if lane.host not in golive.read_golive_live_hosts():
         bad.append("%s not live in the controller's go-live cache (DNS/Access; "
                    "read on the controller) — run push there" % lane.host)
-    key = "%s/%s" % (lanes._nodename_for_entry(remote), account)
-    if lane.topology == "controller" and key not in lanes.read_drop_lanes_cache():
+    node = lanes._nodename_for_entry(remote)
+    key, ports = "%s/%s" % (node, account), lanes.read_drop_lanes_cache()
+    same = sorted(k.partition("/")[2] for k, p in ports.items()
+                  if key in ports and p == ports[key] and k != key and k.startswith(node + "/"))
+    if same:   # #1573: the links of one lead into the other
+        bad.append("file-drop port %s is also that of %s — run install there again" % (ports[key], ", ".join(same)))
+    if lane.topology == "controller" and key not in ports:
         bad.append("no share route yet (filedrop port not harvested) — run push "
                    "again (#1238)")
     state = _one(s, "drop", "filedrop")
