@@ -153,7 +153,7 @@ class TestWallSongsAccount(unittest.TestCase):
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
         pairs = sorted(sorted(p) for p in dev1["links"] if ACCT in p)
         self.assertEqual(pairs, [["airuleset", ACCT], ["dasio", ACCT], ["dcontroller", ACCT], ["dfb", ACCT], ["dstack", ACCT],
-                                 ["fohmixer", ACCT], ["nstack", ACCT], ["vstack", ACCT],   # both libraries: owner 25.12.2026, #1557
+                                 ["fohmixer", ACCT], ["nstack", ACCT], ["songplayer", ACCT], ["vstack", ACCT],   # owner 25.12.2026, #1557, #1567
                                  ["wall-bridge", ACCT]])
         self.assertEqual(dev1["topics"]["airuleset|wall-songs"], INFRA_TOPIC)
         self.assertIn("wall-songs", dev1["topics"]["wall-bridge|wall-songs"])
