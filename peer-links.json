@@ -472,6 +472,10 @@
           "vswitcher"
         ],
         [
+          "camera-box",
+          "companion-updater"
+        ],
+        [
           "airuleset",
           "nlvpn"
         ],
@@ -750,6 +754,7 @@
         "iemmixer|remoteos-mcp": "the remoteos agent on linux-iem-gen3: updates, updater holds, access; iemmixer decides when its PC may be touched, remoteos-mcp owns the agent (owner 22.12., airuleset#1514)",
         "fohmixer|remoteos-mcp": "MCP access to the FOH PCs and driving plug-in windows through it (AudioGridder); fohmixer owns the mix, remoteos-mcp the MCP side (owner 22.12., airuleset#1514)",
         "dstack|remoteos-mcp": "MCP access to the PCs the Dante work runs on: grants and agent failures; dstack owns the Dante stack, remoteos-mcp the MCP side (owner 22.12., airuleset#1514)",
+        "camera-box|companion-updater": "the Companion keys and triggers that drive the rig (vswitcher, the OBS of stream-snv, recording): camera-box finds faults on the rig, companion-updater owns the keys (#1570)",
         "companion-updater|vswitcher": "the Companion module for vswitcher: its API v1, commands and feedback for the Stream Deck (vswitcher#2), beside the module for strih-obs (owner 22.12.)",
         "airuleset|nlvpn": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "airuleset|resolume": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
