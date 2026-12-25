@@ -728,7 +728,11 @@ def cmd_window(args):
 # ---------------------------------------------------------------- check / boxes / burned
 
 def cmd_check(args):
-    held = open_windows(args.box)
+    boxes, host = load_boxes(), _norm(args.box)
+    names = {n for n, row in boxes.items() if host == n or host in row["addresses"]}
+    if not names:
+        print("unknown box %r: no project declared it, see measure boxes list" % args.box)
+    held = [win for name in sorted(names | {args.box}) for win in open_windows(name)]
     for win in held:
         print("HELD: " + describe(win))
     return 3 if held else 0
@@ -889,7 +893,7 @@ def _add_arguments(p):
     b.add_argument("--history", default="", help="owner/repo:path of the box's tuning history")
     h = sp.add_parser("history", help="print the box's tuning history (#1490)")
     h.add_argument("box", type=_box_arg)
-    pf = sp.add_parser("preflight", help="passive ssh count from this host + jobs, "
+    pf = sp.add_parser("preflight", help="passive ssh count from dev1 + jobs, "
                                          "windows and burned methods of the box")
     pf.add_argument("box", type=_box_arg)
     pf.add_argument("--seconds", type=int, default=60)
