@@ -505,10 +505,9 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
     rc, out = 1, "stopped by hand"
     try:
         rc, out = native_compact(path, cwd, claude_bin=claude_bin, env=env, timeout=timeout)
-        if rc == 0:
-            _keep_a_window(path, first)
     except KeyboardInterrupt:
         rc = 1
+    _keep_a_window(path, first)             # after an error too: the original may not come back
     # the child has exited (or was killed): a temp it left is its own; with no
     # child exit code only the pre-run leftovers are ours to clean
     clean_native_temps(path, None if rc is not None else stale)
