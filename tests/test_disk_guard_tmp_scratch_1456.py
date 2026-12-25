@@ -288,6 +288,15 @@ class TestReviewRound1(_Keeps):
         self.add_pid(30001, cwd=d / "target")
         self.assertKept(d, "SKIP-BUSY")
 
+    def test_a_holder_with_thousands_of_names_is_never_lost(self):
+        # #1562: the list went through a pipe into grep -q; the hit was lost in 7 of 10 runs
+        d = self.cand("cargo-mutants-a.tmp")
+        self.add_pid(4711, fds=[d / "target"] + [self.tmp / ("cargo-mutants-b%d.tmp" % i) / "x" for i in range(2500)])
+        for _ in range(6):
+            r, journal, _calls = self.run_rung(AIRULESET_DGTMP_DRY="1")
+            self.assertIn("SKIP-BUSY %s" % d, journal, r.stderr)
+            self.assertNotIn("WOULD-DELETE", journal)
+
 
 class TestRemoveFails(_Rung):
 
@@ -298,6 +307,20 @@ class TestRemoveFails(_Rung):
         self.assertIn("FAIL %s" % d, journal)
         self.assertIn("Permission denied", journal)
         self.assertNotIn("DELETED", journal)
+
+    def test_what_can_go_goes_although_something_else_cannot(self):
+        # #1562: `rm ... | head -n 1` killed rm at its second message, and most of the tree stayed
+        d = self.cand("cargo-mutants-part.tmp")
+        for i in range(30):
+            (d / ("locked%d" % i)).mkdir()
+            (d / ("locked%d" % i) / "f").write_text("x")
+            (d / ("locked%d" % i)).chmod(0o555)
+            self.addCleanup(lambda p=d / ("locked%d" % i): p.exists() and p.chmod(0o755))
+        for i in range(300):
+            (d / ("free%d" % i) / "deep").mkdir(parents=True)
+        _age(d, DAY)
+        _r, journal, _calls = self.run_rung()
+        self.assertEqual([p.name for p in d.glob("free*")] if d.exists() else [], [], journal)
 
 
 class TestUnits(unittest.TestCase):
