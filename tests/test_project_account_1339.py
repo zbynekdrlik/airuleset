@@ -44,7 +44,7 @@ class TestFleetBackupAccount(unittest.TestCase):
         self.assertEqual(self.spec["repo"], "zbynekdrlik/fleet-backup")
         self.assertIs(self.spec["github_app"], True)
         self.assertEqual(self.spec["repo_secrets"], [])
-        self.assertEqual(self.spec["secrets"], ["hetzner-api-token"])   # its storage, #1241
+        self.assertEqual(self.spec["secrets"], ["hetzner-api-token", "hetzner-storagebox-main-password"])   # its storage, #1241
         self.assertFalse(self.spec.get("devices"))
         self.assertNotIn("docker", self.spec.get("groups", []))   # root-equivalent
 

@@ -74,7 +74,7 @@ class TestCheck(unittest.TestCase):
 
     def test_the_reviewed_ones_are_declared(self):
         self.assertEqual(bootstrap.account_spec("devbridge")["secrets"], ["cloudflare-devbridge-acme"])
-        self.assertEqual(bootstrap.account_spec("fleet-backup")["secrets"], ["hetzner-api-token"])
+        self.assertEqual(bootstrap.account_spec("fleet-backup")["secrets"], ["hetzner-api-token", "hetzner-storagebox-main-password"])
         self.assertNotIn("cloudflare-newlevel-full", bootstrap.account_spec("companion-updater")["secrets"])
 
 

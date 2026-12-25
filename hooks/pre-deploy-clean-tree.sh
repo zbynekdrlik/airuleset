@@ -52,7 +52,7 @@ fi
 [ -z "$CMD" ] && exit 0
 
 # Explicit bypasses
-if echo "$CMD" | grep -q 'airuleset:deploy-dirty-ok'; then exit 0; fi
+if grep -q <<<"$CMD" 'airuleset:deploy-dirty-ok'; then exit 0; fi
 if [ "${AIRULESET_ALLOW_DIRTY_DEPLOY:-}" = "1" ]; then exit 0; fi
 
 # Only relevant inside a git work tree
@@ -67,7 +67,7 @@ is_remote_token() {
         rsync://*) return 0 ;;                          # rsync daemon dest — valid remote
         *://*) return 1 ;;                              # http://, ssh://, ftp:// — not an scp/rsync endpoint
     esac
-    echo "$t" | grep -qE '^([A-Za-z0-9_.-]+@)?[A-Za-z0-9_.-]+:'
+    grep -qE <<<"$t" '^([A-Za-z0-9_.-]+@)?[A-Za-z0-9_.-]+:'
 }
 
 # First real command word of a segment, skipping wrappers and env-assignments
@@ -93,12 +93,12 @@ while IFS= read -r seg; do
     cmd=$(first_real_word "$seg" || true)
     case "$cmd" in
         rsync|scp|sftp) ;;
-        sshpass) echo "$seg" | grep -qE '\b(scp|rsync|sftp)\b' || continue ;;
+        sshpass) grep -qE <<<"$seg" '\b(scp|rsync|sftp)\b' || continue ;;
         *) continue ;;
     esac
 
     # --dry-run / -n transfers nothing — safe even on a dirty tree.
-    if echo "$seg" | grep -qE '(^|[[:space:]])(--dry-run|-n)([[:space:]]|$)'; then
+    if grep -qE <<<"$seg" '(^|[[:space:]])(--dry-run|-n)([[:space:]]|$)'; then
         continue
     fi
 
@@ -128,7 +128,7 @@ echo "🚫 BLOCKED: Refusing a remote transfer from a DIRTY working tree." >&2
 echo "" >&2
 echo "  Repo: $REPO   HEAD: $HEAD_SHA" >&2
 echo "  Uncommitted tracked changes that would ship UNREVIEWED on a push:" >&2
-echo "$DIRTY" | head -20 | sed 's/^/    /' >&2
+head -20 <<<"$DIRTY" | sed 's/^/    /' >&2
 echo "" >&2
 echo "  A deploy copies the WORKING TREE, not HEAD. These changes are not in" >&2
 echo "  git — an accidental file-write revert ships straight to production." >&2

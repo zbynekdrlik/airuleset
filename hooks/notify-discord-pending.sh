@@ -182,7 +182,7 @@ goal_armed() {
     else
         cap=""
     fi
-    printf '%s' "$cap" | grep -qF "◎ /goal"
+    grep -qF <<<"$cap" "◎ /goal"
 }
 
 # Checkpoint of the PREVIOUS ✅ boundary in this session — the anchor the card
@@ -620,7 +620,7 @@ fi
 # the exact arm shape is skipped: a ❓ line asking to paste a /goal.
 # NB: 'ž' via ALTERNATION, never a bracket class — grep splits a multibyte
 # char inside [] (the same class of bug as the LC_ALL=C awk octal gotcha).
-if printf '%s\n' "$MSG" | grep -qiE '❓.*(vlož|vloz|pastni|paste).*/goal'; then
+if grep -qiE <<<"$MSG" '❓.*(vlož|vloz|pastni|paste).*/goal'; then
     rm -f "$PENDING" "$PENDING_CWD" 2>/dev/null || true
     # No phone ping (the watchdog auto-arm types the /goal itself), but this IS
     # a ❓ turn — leave a trace so it is never a silent path either (#466).
@@ -640,7 +640,7 @@ if [ -n "$ASKED_N" ]; then
     C=$(sed -n "${ASKED_N}p" <<<"$MSG" | sed -E 's/.*❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:[[:space:]]*//I')
     rm -f "$PENDING" "$PENDING_CWD" 2>/dev/null || true
     send_q "$C" "$(extract_block "$ASKED_N")"
-elif printf '%s' "$LAST_LINE" | grep -qE '^[[:space:]]*[*_>~-]*[[:space:]]*❓'; then
+elif grep -qE <<<"$LAST_LINE" '^[[:space:]]*[*_>~-]*[[:space:]]*❓'; then
     # ❓ NEEDS YOU on the last line, genuinely blocked on the user → fire the device
     # ping IMMEDIATELY (the question must reach the phone even over SSH, where the
     # idle_prompt event is unreliable). No pending left → idle hook won't re-send.
@@ -652,7 +652,7 @@ elif printf '%s' "$LAST_LINE" | grep -qE '^[[:space:]]*[*_>~-]*[[:space:]]*❓';
     N=$(printf '%s\n' "$MSG" | grep -nvE '^[[:space:]]*$' | tail -1 | cut -d: -f1)
     rm -f "$PENDING" "$PENDING_CWD" 2>/dev/null || true
     send_q "$C" "$(extract_block "${N:-0}")"
-elif printf '%s' "$LAST_LINE" | grep -qE '^[[:space:]]*[*_>~-]*[[:space:]]*⏳'; then
+elif grep -qE <<<"$LAST_LINE" '^[[:space:]]*[*_>~-]*[[:space:]]*⏳'; then
     # ⏳ WORKING is the last line → still going (even if a "✅ DONE:" appears
     # earlier in the turn, e.g. autopilot "merged #5 … now ⏳ working #6"). Clear
     # any stale pending so nothing fires while Claude keeps working. Same

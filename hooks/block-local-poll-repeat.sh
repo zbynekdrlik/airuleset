@@ -144,8 +144,8 @@ RAW_FLAT=$(printf '%s' "$RAW_CMD" | tr '\n' ' ')
 # hooks block one command. Checking both can only ever make this hook more
 # permissive, which is the safe direction.
 CI_RX='gh[[:space:]]+run[[:space:]]+(view|watch|list)|gh[[:space:]]+pr[[:space:]]+checks'
-if printf '%s' "$FLAT" | grep -qE "$CI_RX" \
-        || printf '%s' "$RAW_FLAT" | grep -qE "$CI_RX"; then
+if grep -qE <<<"$FLAT" "$CI_RX" \
+        || grep -qE <<<"$RAW_FLAT" "$CI_RX"; then
     exit 0   # airuleset:ci-owned-by-118
 fi
 
@@ -165,7 +165,7 @@ log_exempt() {
 }
 
 # ---- logged escape hatch (never a dead end) ----------------------------
-if printf '%s' "$FLAT" | grep -qE '#[[:space:]]*airuleset:poll-ok'; then
+if grep -qE <<<"$FLAT" '#[[:space:]]*airuleset:poll-ok'; then
     REASON=$(printf '%s' "$FLAT" | sed -n 's/.*#[[:space:]]*airuleset:poll-ok[[:space:]]*//p' | jq -Rrs '.[0:160]' 2>/dev/null || echo "?")
     { printf '%s localpoll BYPASS session=%s reason=%s\n' \
         "$(date -Is)" "$SID" "$REASON" >> "$BYPASS_LOG"; } 2>/dev/null || true
@@ -177,14 +177,14 @@ fi
 # do sleep 30; done` blocks the PUSH, and on these boxes the working tree is
 # production. It also cannot be the burn shape — you push once, and the repeat
 # polls that follow are pure waits, still caught.
-if printf '%s' "$FLAT" | grep -qE '(^|[^A-Za-z0-9_-])(git[[:space:]]+(push|commit|merge|tag)|gh[[:space:]]+pr[[:space:]]+(merge|create)|gh[[:space:]]+issue[[:space:]]+(create|close|comment|edit)|rsync|scp|systemctl[[:space:]]+(restart|start|stop))([^A-Za-z0-9_-]|$)'; then
+if grep -qE <<<"$FLAT" '(^|[^A-Za-z0-9_-])(git[[:space:]]+(push|commit|merge|tag)|gh[[:space:]]+pr[[:space:]]+(merge|create)|gh[[:space:]]+issue[[:space:]]+(create|close|comment|edit)|rsync|scp|systemctl[[:space:]]+(restart|start|stop))([^A-Za-z0-9_-]|$)'; then
     log_exempt "mutating-action"
     exit 0
 fi
 
 # ---- shape: the #111 loop detector, verbatim ---------------------------
-printf ' %s ' "$CMD" | tr -c 'A-Za-z0-9_' ' ' | tr -s ' ' \
-    | grep -qE ' do( .*)? sleep( .*)? done ' || exit 0
+grep -qE ' do( .*)? sleep( .*)? done ' \
+    < <(printf ' %s ' "$CMD" | tr -c 'A-Za-z0-9_' ' ' | tr -s ' ') || exit 0
 
 # ---- a tight retry is not a long wait ----------------------------------
 # Corpus: 248 of 1,831 candidates sleep under 5s. Those are retry/settle loops
@@ -263,8 +263,7 @@ fi
 # no notification at all, and telling that session "the harness wakes you" is
 # the wrong-advice failure this branching exists to prevent.
 WAIT_KIND="generic"
-if printf '%s' "$FLAT" \
-        | grep -qE '/tasks/[A-Za-z0-9_-]+\.output|/subagents/agent-[A-Za-z0-9]+\.jsonl'; then
+if grep -qE <<<"$FLAT" '/tasks/[A-Za-z0-9_-]+\.output|/subagents/agent-[A-Za-z0-9]+\.jsonl'; then
     WAIT_KIND="task"
 fi
 

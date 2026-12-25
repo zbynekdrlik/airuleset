@@ -229,7 +229,7 @@ EOF
           # enclosing `if` already guarantees agent_id + worktree cwd).
           # Pattern: match `airuleset.py install` or `airuleset.py push` at a
           # command position (optionally via python3, with any path prefix).
-          if printf '%s' "$STRIPPED" | grep -Eq '(^|;|&&?|\|\|?|\()[[:space:]]*(command[[:space:]]+)?(python3?[[:space:]]+)?[^[:space:]]*airuleset\.py[[:space:]]+(install|push)([[:space:]]|$|;|&|\|)'; then
+          if grep -Eq <<<"$STRIPPED" '(^|;|&&?|\|\|?|\()[[:space:]]*(command[[:space:]]+)?(python3?[[:space:]]+)?[^[:space:]]*airuleset\.py[[:space:]]+(install|push)([[:space:]]|$|;|&|\|)'; then
             cat >&2 <<B3EOF
 🚫 BLOCKED (RULE B3): airuleset.py install/push from a worktree agent is
 refused — it creates symlinks (~/.claude/agents/*, ~/.claude/skills/*)
@@ -377,7 +377,7 @@ case "$CMD" in *airuleset*)
         # via python3) does. RULE C deliberately stays BEFORE RULE A: it
         # must also catch the airuleset session's OWN push on a
         # non-controller box, so its message carries the ticket redirect.
-        if printf '%s' "$CMD" | grep -Eq '(^|;|&&?|\|\|?|\()[[:space:]]*(command[[:space:]]+)?(python3?[[:space:]]+)?[^[:space:]]*airuleset\.py[[:space:]]+push([[:space:]]|$|;|&|\|)'; then
+        if grep -Eq <<<"$CMD" '(^|;|&&?|\|\|?|\()[[:space:]]*(command[[:space:]]+)?(python3?[[:space:]]+)?[^[:space:]]*airuleset\.py[[:space:]]+push([[:space:]]|$|;|&|\|)'; then
           echo "[block-foreign-airuleset-write:ruleC] push from non-controller box blocked (class=${_BOX_CLASS:-}) — airuleset.py push runs ONLY on the controller box (#870). From any other box/session: file a ticket (gh issue create -R zbynekdrlik/airuleset) instead." >&2
           exit 2
         fi

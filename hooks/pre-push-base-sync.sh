@@ -40,7 +40,7 @@ fi
 # This rejects 'grep "git push"', commit messages, echoes that merely contain the
 # words (the unanchored-substring false-block).
 CMD_NOCMT=${INPUT%%#*}
-echo "$CMD_NOCMT" | grep -qE '(^|[;&|]|&&)[[:space:]]*(sudo[[:space:]]+|env[[:space:]]+)?git[[:space:]]+push\b' || exit 0
+grep -qE <<<"$CMD_NOCMT" '(^|[;&|]|&&)[[:space:]]*(sudo[[:space:]]+|env[[:space:]]+)?git[[:space:]]+push\b' || exit 0
 
 # #503 -- a durability BACKUP push to (or delete of) the refs/autopilot-wip/*
 # namespace triggers NO CI (a ref outside refs/heads/*/refs/tags/* fires no
@@ -50,16 +50,16 @@ echo "$CMD_NOCMT" | grep -qE '(^|[;&|]|&&)[[:space:]]*(sudo[[:space:]]+|env[[:sp
 # HEAD:refs/autopilot-wip/x and --delete refs/autopilot-wip/x), NOT a bare
 # substring, so a real push merely MENTIONING the namespace stays gated (#503
 # review).
-echo "$CMD_NOCMT" | grep -qE ':refs/autopilot-wip/|(--delete|[[:space:]]-d)[[:space:]]+refs/autopilot-wip/' && exit 0
+grep -qE <<<"$CMD_NOCMT" ':refs/autopilot-wip/|(--delete|[[:space:]]-d)[[:space:]]+refs/autopilot-wip/' && exit 0
 
 # Explicit bypasses.
-echo "$INPUT" | grep -q 'airuleset:push-behind-ok' && exit 0
+grep -q <<<"$INPUT" 'airuleset:push-behind-ok' && exit 0
 [ "${AIRULESET_ALLOW_BEHIND_PUSH:-}" = "1" ] && exit 0
 
 # Ref deletions and tag-only pushes can't conflict with base content — allow.
-echo "$CMD_NOCMT" | grep -qE 'git[[:space:]]+push\b.*(--delete|[[:space:]]-d\b|[[:space:]]:[^[:space:]]+)' && exit 0
-echo "$CMD_NOCMT" | grep -qE 'git[[:space:]]+push\b.*--tags' && \
-    ! echo "$CMD_NOCMT" | grep -qE 'git[[:space:]]+push\b[^#]*[[:space:]][^-:][^[:space:]]*[[:space:]]+[^-:]' && exit 0
+grep -qE <<<"$CMD_NOCMT" 'git[[:space:]]+push\b.*(--delete|[[:space:]]-d\b|[[:space:]]:[^[:space:]]+)' && exit 0
+grep -qE <<<"$CMD_NOCMT" 'git[[:space:]]+push\b.*--tags' && \
+    ! grep -qE <<<"$CMD_NOCMT" 'git[[:space:]]+push\b[^#]*[[:space:]][^-:][^[:space:]]*[[:space:]]+[^-:]' && exit 0
 
 git rev-parse --is-inside-work-tree &>/dev/null || exit 0
 command -v git &>/dev/null || exit 0

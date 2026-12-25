@@ -392,7 +392,7 @@ SERVICE_ACCOUNTS = {
         "host": "dev1", **policy.FLEET_BACKUP_WINCI_SUDO,
         "repo": "zbynekdrlik/fleet-backup",   # private
         "github_app": True, "repo_secrets": [],
-        "tools": ["pipx:uv==0.9.18"], "secrets": ["hetzner-api-token"],
+        "tools": ["pipx:uv==0.9.18"], "secrets": ["hetzner-api-token", "hetzner-storagebox-main-password"],
         "project_dir": "devel/fleet-backup", "tmux_session": "fleet-backup",
         "webterm_sessions": {h: {"preferred": "fleet-backup", "start_dir_chain": ["devel/fleet-backup"]} for h in ("zbynek", "marek")},
     },

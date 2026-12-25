@@ -128,7 +128,7 @@ _fetch_private() {
         "$remote" "+refs/heads/$branch:$dst" </dev/null 2>&1 >/dev/null) || rc=$?
     if [ "$rc" -eq 0 ]; then
         echo ok
-    elif printf '%s' "$err" | grep -q "couldn't find remote ref"; then
+    elif grep -q <<<"$err" "couldn't find remote ref"; then
         echo missing
     else
         echo failed

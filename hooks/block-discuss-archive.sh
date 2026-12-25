@@ -38,7 +38,7 @@ CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null ||
 [ -z "$CMD" ] && exit 0
 
 # --- Bypass check -----------------------------------------------------------
-if printf '%s' "$CMD" | grep -q '# airuleset:discuss-archive-ok'; then
+if grep -q <<<"$CMD" '# airuleset:discuss-archive-ok'; then
     exit 0
 fi
 
