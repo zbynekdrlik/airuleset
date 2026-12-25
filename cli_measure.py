@@ -16,7 +16,8 @@ chyby sposobil sam"). This leaf keeps one small registry on the host:
 0755 subdir per project account, created by the root bootstrap step 3d-meas),
 overridable with ``AIRULESET_MEASURE_ROOT`` for tests. A project WRITES only
 its own dir (the caller's euid account); every reader takes the UNION of all
-accounts. Reading is a local file read: zero load on any broadcast box. The
+accounts. The rig has ONE registry, on dev1: on a host of ``REGISTRY_AT`` every
+subcommand runs there over ssh (#1563). Reading is a local file read: zero load on any broadcast box. The
 repository never carries box addresses (it is public): each project declares
 its own with ``measure boxes declare``.
 
@@ -46,6 +47,7 @@ import math
 import os
 import pwd
 import re
+import shlex
 import shutil
 import socket
 import stat
@@ -59,6 +61,8 @@ import measure_ssh_argv as ssh_argv
 
 DEFAULT_ROOT = "/var/lib/airuleset/measure"
 ROOT_ENV = "AIRULESET_MEASURE_ROOT"
+# hostname -> where the rig's registry is; presenter is the last project on dev2 (#1408)
+REGISTRY_AT = {"dev2": "newlevel@100.104.8.125"}
 PREFLIGHT_MAX_AGE_S = 15 * 60
 WINDOW_MAX_S = 12 * 3600
 SSH_PORT = 22
@@ -911,7 +915,24 @@ def _add_arguments(p):
         u.add_argument(flag, default="")
 
 
-def cmd_measure(args):
+def _run_at_registry(dest, argv):
+    """The same command on the registry's host: its output and its exit code. No
+    answer is a refusal: a box nobody could ask about is not free."""
+    rc = subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15",
+         dest, "python3 ~/devel/airuleset/airuleset.py measure " + shlex.join(argv)],
+        stdin=subprocess.DEVNULL).returncode
+    if rc == 255:
+        print("REFUSED: the registry at %s did not answer" % dest)
+        return 2
+    return rc
+
+
+def cmd_measure(args, argv=None):
+    dest = None if os.environ.get(ROOT_ENV) else REGISTRY_AT.get(socket.gethostname())
+    if dest:
+        return _run_at_registry(
+            dest, sys.argv[sys.argv.index("measure") + 1:] if argv is None else argv)
     handler = {"boxes": cmd_boxes, "history": cmd_history, "preflight": cmd_preflight,
                "window": cmd_window,
                "check": cmd_check, "burned": cmd_burned, "jobs": cmd_jobs}[args.m_action]
@@ -932,11 +953,12 @@ def register_parser(sub):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="airuleset.py measure")
     _add_arguments(p)
+    argv = sys.argv[1:] if argv is None else argv
     try:
         args = p.parse_args(argv)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 2
-    return cmd_measure(args)
+    return cmd_measure(args, argv)
 
 
 if __name__ == "__main__":
