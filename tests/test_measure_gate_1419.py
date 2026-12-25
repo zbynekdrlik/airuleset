@@ -376,6 +376,80 @@ class TestWiring(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
 
 
+class TestOneRegistryForTheRig(unittest.TestCase):
+    """#1563: the rig is shared by projects on two hosts, the registry is on one.
+    On a host of ``REGISTRY_AT`` every subcommand runs there over ssh."""
+
+    def run_on(self, host, argv, rc=0, env=None):
+        """``airuleset.py <argv>`` on a host of that name; the ssh is recorded."""
+        calls = []
+
+        def ssh(cmd, **kw):
+            calls.append((cmd, kw))
+            return mock.Mock(returncode=rc)
+
+        out = io.StringIO()
+        environ = {k: v for k, v in os.environ.items() if k != "AIRULESET_MEASURE_ROOT"}
+        environ.update(env or {})
+        with mock.patch.dict(os.environ, environ, clear=True), \
+                mock.patch.object(cli_measure.socket, "gethostname", lambda: host), \
+                mock.patch.object(cli_measure.subprocess, "run", ssh), \
+                contextlib.redirect_stdout(out):
+            return cli_measure.main(argv), out.getvalue(), calls
+
+    def test_dev2_asks_the_registry_of_dev1(self):
+        rc, _out, calls = self.run_on("dev2", ["window", "list"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(calls), 1)
+        cmd, _kw = calls[0]
+        self.assertEqual(cmd[0], "ssh")
+        self.assertIn("BatchMode=yes", cmd)
+        self.assertEqual(cmd[-2], cli_measure.REGISTRY_AT["dev2"])
+        self.assertTrue(cmd[-1].endswith("airuleset.py measure window list"), cmd[-1])
+
+    def test_a_text_with_spaces_and_quotes_arrives_as_one_word(self):
+        import shlex
+        argv = ["window", "close", "strih", "--verdict", "clean", "--compared",
+                "with it 3; without it's 3 $(id) `id`"]
+        _rc, _out, calls = self.run_on("dev2", argv)
+        remote = calls[0][0][-1]
+        self.assertEqual(shlex.split(remote.split(" measure ", 1)[1]), argv)
+
+    def test_a_held_box_is_held_on_dev2_too(self):
+        rc, _out, _calls = self.run_on("dev2", ["check", "strih"], rc=3)
+        self.assertEqual(rc, 3)
+
+    def test_no_answer_is_a_refusal_never_free(self):
+        rc, out, _calls = self.run_on("dev2", ["check", "strih"], rc=255)
+        self.assertEqual(rc, 2)
+        self.assertIn("REFUSED", out)
+
+    def test_the_host_of_the_registry_and_a_test_root_stay_local(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for host, env in (("dev1", {}), ("dev2", {"AIRULESET_MEASURE_ROOT": tmp})):
+                with mock.patch.object(cli_measure, "DEFAULT_ROOT", tmp):
+                    rc, out, calls = self.run_on(host, ["boxes", "list"], env=env)
+                self.assertEqual((rc, calls), (0, []), host)
+                self.assertIn("no box declared", out)
+
+    def test_the_real_command_passes_its_own_words_on(self):
+        """Through ``airuleset.py measure``, with a fake ssh first in PATH."""
+        import socket
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "ssh").write_text('#!/bin/sh\nfor a; do last=$a; done\necho "$last"\nexit 3\n')
+            Path(tmp, "ssh").chmod(0o755)
+            env = {k: v for k, v in os.environ.items() if k != "AIRULESET_MEASURE_ROOT"}
+            env["PATH"] = "%s:%s" % (tmp, env["PATH"])
+            code = ("import sys, cli_measure; cli_measure.REGISTRY_AT[%r] = 'x@192.0.2.1'; "
+                    "import airuleset; sys.argv = ['airuleset.py', 'measure', 'check', 'strih']; "
+                    "sys.exit(airuleset.main())" % socket.gethostname())
+            r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                               env=env, cwd=str(ROOT))
+            self.assertEqual(r.returncode, 3, r.stderr)
+            self.assertTrue(r.stdout.strip().endswith("airuleset.py measure check strih"), r.stdout)
+
+
 class TestBootstrapStep(unittest.TestCase):
     """Step 3d-meas: the root bootstrap creates the shared registry dir and the
     account's own subdir, after the memory cap (#1416)."""
