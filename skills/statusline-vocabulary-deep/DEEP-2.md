@@ -40,7 +40,7 @@ Ops-wait-target: <event> by <YYYY-MM-DD>
 
 | Tag | Do |
 |---|---|
-| `stale!` | no cited push in 24 working hours, a date ahead or not: run the check today, write the result with its source |
+| `stale!` | no cited push in 24 working hours, a date ahead or not: run the check, push today, write the result with its source |
 | `recheck!` | release-parked, not checked in the last hour: check whether it is live |
 | `unpark?` | the release train is empty, so the release probably landed: check PROD, remove the label |
 | `gk-handoff!` | also carries a hand-off label: remove `ops-wait` |
