@@ -93,6 +93,7 @@ PACK_BYTES = 4 * MIB
 BUSY_RC = 3                          # the launcher must not open the conversation now
 HEAD_BYTES = 64 * 1024
 GOAL_NOTE = ".shrink-goal"           # <file>.shrink-goal: the goal while the file is rewritten
+ID_NOTE = ".shrink-by-id"            # beside a file that `claude -c` would not find
 GC_ENV = "CLAUDE_CODE_TRANSCRIPT_LOCAL_GC"
 COMPACT_MODEL = "claude-sonnet-5-5"
 ISOLATION_ARGS = ["--settings", '{"disableAllHooks":true}', "--strict-mcp-config",
@@ -531,6 +532,8 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
         _give_up(path, res["backup"], st, "after the native compactor " + problem, ran, home,
                  proc_dir)
     prune_backups(path, keep=res["backup"])
+    if first and not first_entrypoint(path):
+        Path(path + ID_NOTE).touch()
     res.update(after=after, action="shrunk")
     return res
 
@@ -548,8 +551,8 @@ def _problem(path, cwd, st, before_types, before_bounds, first, claude_bin, env,
         return "the file did not shrink (%d -> %d bytes)" % (st.st_size, after)
     if lost:
         return "kept-forever types are gone: %s" % ", ".join(lost)
-    if first and not first_entrypoint(path):
-        return "claude -c would not find the conversation any more"
+    if first and first[1].startswith("sdk") and not first_entrypoint(path):
+        return "the conversation of a program would look like a window's"
     return unread or load_probe(path, cwd, claude_bin=claude_bin, env=env, timeout=timeout)
 
 
@@ -763,6 +766,8 @@ def _newest_window(folder):
     """The conversation ``claude -c`` would open, after files a killed run left are put right."""
     names = os.listdir(folder)
     for n in names:
+        if n.endswith(ID_NOTE) and n[:-len(ID_NOTE)] not in names:
+            os.unlink(os.path.join(folder, n))
         if n.endswith(GOAL_NOTE):
             left = os.path.join(folder, n[:-len(GOAL_NOTE)])
             if os.path.exists(left):
@@ -770,9 +775,22 @@ def _newest_window(folder):
                 _keep_a_window(left, (0, "cli"))
             else:
                 os.unlink(left + GOAL_NOTE)
-    files = [os.path.join(folder, n) for n in names if n.endswith(".jsonl")]
+    return _newest(folder)
+
+
+def _newest(folder):
+    files = [os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".jsonl")]
     return next((p for p in sorted(files, key=os.path.getmtime, reverse=True)
                  if not (first_entrypoint(p) or (0, ""))[1].startswith("sdk")), None)
+
+
+def _by_id(folder):
+    """The arguments for a newest conversation that ``claude -c`` would not find, or ""."""
+    with contextlib.suppress(OSError):
+        path = _newest(folder)
+        if path and os.path.exists(path + ID_NOTE):
+            return "--resume\n%s\n" % session_id(path)
+    return ""
 
 
 def _resume_args(path, home, cwd):
@@ -796,6 +814,10 @@ def _resume_args(path, home, cwd):
 def start(cwd=None, home=None, claude_bin="claude", env=None):
     """#1434: the launcher's step before it resumes the newest conversation of a folder.
 
+    Claude Code's compactor puts its ``data-flow-records`` first, megabytes of them, and
+    ``claude -c`` looks for a window only in the first 64 KB of a file. Such a file has a
+    note beside it (``ID_NOTE``) and is resumed by its id from then on.
+
     A file over 100 MiB is shrunk first, and again when it has grown by 50 MiB since the
     last try. Returns "" (the file is as it was, with its goal; also after a failure or
     Ctrl-C) or the arguments the launcher resumes with (``_resume_args``)."""
@@ -804,18 +826,17 @@ def start(cwd=None, home=None, claude_bin="claude", env=None):
     try:
         with steps(), alone(home, folder):
             entered = True
-            return _start(folder, cwd, home, claude_bin, env)
+            return _start(folder, cwd, home, claude_bin, env) or _by_id(folder)
     except KeyboardInterrupt:
         if not entered and Path(_lock_file(home)).read_text() == folder:
             _say("airuleset: tento rozhovor práve zmenšuje iné okno. Otvorte ho znova, keď skončí.")
             sys.exit(BUSY_RC)
-        return ""
     except Refused as exc:
         if ": in live use" not in str(exc):         # open in another window is nothing to report
             _say("airuleset: súbor tohto rozhovoru sa nedá zmenšiť (%s)" % str(exc).split(": ", 1)[-1][:300])
-        return ""
     except OSError:
-        return ""
+        pass                                        # airuleset:script-ok the window opens as it would without the shrink
+    return _by_id(folder)
 
 
 def _start(folder, cwd, home, claude_bin, env):
