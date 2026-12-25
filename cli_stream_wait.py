@@ -305,21 +305,18 @@ def all_closed(named, states):
 
 
 def closed_blockers(numbers, root):
-    """`{W ticket: [blockers]}` that wait on closed tickets only and have no date
-    ahead. Any failure is {} (logged): it never keeps the waiter from starting."""
+    """`{W ticket: [blockers]}` that wait on closed tickets only, a date ahead or not:
+    what is left then belongs into a new `Waiting-on:` line. Any failure is {} (logged): it never keeps the waiter from starting."""
     import cli_gh_rate_cost
     import cli_quals
-    from gates import ghread, opswait
+    from gates import ghread
     if not numbers:
         return {}
     try:
         waits, rows = {}, []
         cli_quals._ops_wait_prefetch_comments(_own_quals(root), root, waits=waits)
         for n in sorted(set(numbers) & set(waits)):
-            comments, labels, _partial = waits[n]
-            ages = cli_quals._ages_from_comments(comments, None, labels) or {}
-            if not opswait.target_ahead(ages.get("own_target"), time.time()):
-                rows.append({"number": n, "comments": comments})
+            rows.append({"number": n, "comments": waits[n][0]})
         named = named_blockers(rows, ghread.canonical_slug(root))
         refs = sorted({r for v in named.values() for r in v})
         if not refs:
@@ -345,7 +342,7 @@ def closed_blockers(numbers, root):
 # `--ops-wait` tags that mean "not simply waiting", in the words the loop acts on.
 # `converge!` (the ticket's age) and `unpark?` (main has the release, PROD may wait
 # for its window) are none: no push clears them. The second one only adds its hint.
-_DEBTS = (("stale!", "today's push is due"),
+_DEBTS = (("stale!", "today's look is due: run the check it names, write the result with its source"),
           ("tacit-close?", "no answer came after the last reminder: read it again and close it"))
 
 

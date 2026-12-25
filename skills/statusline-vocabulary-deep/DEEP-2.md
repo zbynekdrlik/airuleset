@@ -9,7 +9,7 @@ Waiting-on: <third party> — <the concrete event> — <how it is checked>
 Ops-wait-target: <event> by <YYYY-MM-DD>
 ```
 
-`gates/opswait.py` refuses the label without the first line. The third party is never the owner, us, the gatekeeper or "time". With an `Ops-wait-target: <event> by <YYYY-MM-DD>` still ahead the ticket stays in `W` without a push; the date of one event may move once, a new step brings its own date. Back into `I` go a date that has passed and, without a date ahead, a `Waiting-on:` line older than 3 days with no newer push that cites a source (a link, a `#N`, a version, a message id) or 7 days since the label, however fresh the last comment is. Then take another way: another contact, a workaround, a question to the owner, closing.
+`gates/opswait.py` refuses the label without the first line. The third party is never the owner, us, the gatekeeper or "time". With an `Ops-wait-target: <event> by <YYYY-MM-DD>` still ahead the ticket stays in `W` and nobody has to be asked again, only the daily look at its check stays; the date of one event may move once, a new step brings its own date. Back into `I` go a date that has passed and, without a date ahead, a `Waiting-on:` line older than 3 days with no newer push that cites a source (a link, a `#N`, a version, a message id) or 7 days since the label, however fresh the last comment is. Then take another way: another contact, a workaround, a question to the owner, closing.
 
 **What belongs in `W`**
 
@@ -40,7 +40,7 @@ Ops-wait-target: <event> by <YYYY-MM-DD>
 
 | Tag | Do |
 |---|---|
-| `stale!` | no cited push in 24 working hours: read the source, push today |
+| `stale!` | no cited push in 24 working hours, a date ahead or not: run the check today, write the result with its source |
 | `recheck!` | release-parked, not checked in the last hour: check whether it is live |
 | `unpark?` | the release train is empty, so the release probably landed: check PROD, remove the label |
 | `gk-handoff!` | also carries a hand-off label: remove `ops-wait` |
