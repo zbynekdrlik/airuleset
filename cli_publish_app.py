@@ -17,10 +17,11 @@ The order is fixed, and a failed step stops the chain:
      (owner 19.11.2026: the LAN bypass is an opt-in per app that the owner
      confirms). The bypass gets the venue IPs exactly as the hourly
      `venue-bypass-sync` does (same code).
-  3. Tunnel ingress, remotely managed (`cli_tunnel_remote_config`): the rule is
-     inserted before the catch-all, every other rule and config key kept. A
-     locally managed tunnel is refused (a PUT would convert it and its local
-     ingress would stop counting); a host routed elsewhere is refused.
+  3. Tunnel ingress, remotely managed (`cli_tunnel_remote_config`): the line
+     `tunnel:` names what stands behind the UUID, the rule is inserted before
+     the catch-all, every other rule and config key kept. A locally managed
+     tunnel is refused (a PUT would convert it and its local ingress would stop
+     counting); a host routed elsewhere is refused.
   4. Proxied CNAME `<uuid>.cfargotunnel.com`, create-only
      (`cli_drop_golive.ensure_cname_create_only`); an existing A/AAAA record or
      a CNAME pointing elsewhere is a conflict, never overwritten.
@@ -229,6 +230,16 @@ def step_bypass(client, host, app, *, dry_run, out):
     return vb.reconcile_app(client, app, ips, dry_run=dry_run, out=out)
 
 
+def tunnel_line(tunnel, connectors, ingress):
+    """What stands behind the UUID, for the reader of the plan: a wrong tunnel gives the
+    same login page as the right one, so nothing after it shows the mistake (#1561)."""
+    names = [str(r["hostname"]) for r in ingress or [] if isinstance(r, dict) and r.get("hostname")]
+    boxes = sorted({str(c.get("id") or "?")[:8] for c in connectors or [] if isinstance(c, dict)})
+    return "%s, %s, serves %s, connector %s" % (
+        tunnel.get("name") or "?", tunnel.get("status") or "?",
+        ", ".join(names) or "nothing yet", ", ".join(boxes) or "NONE")
+
+
 def step_ingress(client, tunnel_id, rule, *, dry_run, out):
     st, t = client.get_tunnel(tunnel_id)
     if not wa._ok(st, t):
@@ -245,6 +256,12 @@ def step_ingress(client, tunnel_id, rule, *, dry_run, out):
               % (st, wa._first_err(c)), file=out)
         return False
     config = dict(((c.get("result") or {}).get("config")) or {})
+    st, n = client.get_connectors(tunnel_id)
+    if not wa._ok(st, n):
+        print("  [ERROR] ingress: cannot read the connectors of %s (HTTP %s): %s"
+              % (tunnel_id, st, wa._first_err(n)), file=out)
+        return False
+    print("  [look] tunnel: %s" % tunnel_line(t["result"], n.get("result"), config.get("ingress")), file=out)
     new, action, err = plan_ingress(config.get("ingress"), rule)
     if err:
         print("  [ERROR] ingress: " + err, file=out)

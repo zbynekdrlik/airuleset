@@ -36,8 +36,8 @@ Two halves share the parse:
   push, or whose own `Ops-wait-target: <event> by <date>` date has passed, or
   that carries the label for more than 7 days (`label_since`; the first valid
   line where the label's events are not known) counts in I, not W. While such
-  a date is ahead (for one event moved once at most) it stays W with no further push
-  (#1522) (`cli_ticket_state.classify`, fact `wait_unbacked`, read
+  a date is ahead (for one event moved once at most) it stays W with a daily look
+  instead of a push (#1522) (`cli_ticket_state.classify`, fact `wait_unbacked`, read
   by `cli_ticket_facts` from the W comment prefetch).
 
 STDLIB only; no airuleset import at module import time.
@@ -254,7 +254,7 @@ def unbacked_reason(ages, now, max_age=STALE_S):
                 "no valid `Waiting-on: <third party> — <event> — <check>` line")
     if target_ahead(ages.get("own_target"), now) \
             and (ages.get("wait_targets") or 1) <= MAX_TARGETS:
-        return ""                                  # a dated event comes by itself
+        return ""                                  # W until its date, with a daily look
     anchor = line_ts
     cited = ages.get("own_cited")
     if isinstance(cited, (int, float)) and not isinstance(cited, bool) \
@@ -532,7 +532,8 @@ def block_message(blocks):
         "step) or `needs-answer` (his answer). Work you can do yourself stays in "
         "I: no parking label. The line is re-read later: none or >3 d old, "
         "a passed date, or 7 days of waiting counts in I. When the day is known add "
-        "`Ops-wait-target: <event> by <YYYY-MM-DD>`: it then stays W until that day.",
+        "`Ops-wait-target: <event> by <YYYY-MM-DD>`: it then stays W until that day, with a "
+        "daily look at its check.",
         "Bypass (rare, logged): `# %s <reason>`." % BYPASS_MARKER,
     ]
     return "\n".join(lines)

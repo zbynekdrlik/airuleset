@@ -4,7 +4,8 @@
 On a FULL-authority box the loop ends only with I, U and W at 0 (owner
 22.12.2026), so with only U and W left it waits here, on the box's own
 `core-quals` set. Every launch first refuses (exit 3) what is not waiting at
-all: work in I, a W ticket whose daily push is due, and a W ticket whose named
+all: work in I, a W ticket whose daily push (with a date ahead: its daily look)
+is due, and a W ticket whose named
 blockers (`owner/repo#N` in its newest `Waiting-on:` line) are all closed.
 `--left` prints `I=<n> U=<n> W=<n>`, the loop's proof, and exits. `--track N TEXT`
 ties an asked question to the ticket it is kept on, so the two count once.
@@ -52,6 +53,7 @@ import time
 DEFAULT_INTERVAL_S = 300
 DEFAULT_MAX_S = 3600
 IN_CI_MAX_S = 900               # a PR is in CI: its end changes no ticket
+LOOK_EVERY_S = 24 * 3600        # a W ticket with a date ahead (#1522)
 CORE_MAX_S = 6 * 3600           # a push falls due once a day, so four launches a day see it
 OWNER = "zbynekdrlik"
 _REF_RE = re.compile(r"(?<![\w/.#-])(?:(?:([\w-]+)/)?([A-Za-z][\w.-]*))?#(\d{1,6})\b")
@@ -304,22 +306,46 @@ def all_closed(named, states):
             if all(states.get(r) == "CLOSED" for r in refs)}
 
 
-def closed_blockers(numbers, root):
-    """`{W ticket: [blockers]}` that wait on closed tickets only and have no date
-    ahead. Any failure is {} (logged): it never keeps the waiter from starting."""
-    import cli_gh_rate_cost
+def _wait_comments(numbers, root):
+    """`{W ticket: (comments, label events, partial)}`, one read for all of them."""
     import cli_quals
-    from gates import ghread, opswait
+    waits = {}
+    cli_quals._ops_wait_prefetch_comments(_own_quals(root), root, waits=waits)
+    return {n: waits[n] for n in sorted(set(numbers) & set(waits))}
+
+
+def looks_due(numbers, root):
+    """The W tickets with a date ahead on which nobody of us wrote for a day. The date
+    frees them from the push, not from the look: on 25.12.2026 three of 17 had ended one
+    to three days before and no one had seen it (#1522). Any own comment counts, on a
+    weekend too, for a look asks nobody. Any failure is the empty set (logged)."""
+    import airuleset
+    import cli_quals
+    from gates import opswait
+    due, now = set(), time.time()
+    if not numbers:
+        return due
+    try:
+        login = airuleset._stream_self_login()
+        for n, (comments, labels, _partial) in (_wait_comments(numbers, root) if login else {}).items():
+            ages = cli_quals._ages_from_comments(comments, login, labels) or {}
+            last = ages.get("own") if ages.get("own") is not None else ages.get("any")
+            if opswait.target_ahead(ages.get("own_target"), now) and last is not None and now - last > LOOK_EVERY_S:
+                due.add(n)
+    except Exception as exc:  # noqa: BLE001 -- a hint, never a wedge; logged
+        sys.stderr.write("stream-wait: looks unreadable (%s: %s)\n" % (type(exc).__name__, exc))
+    return due
+
+
+def closed_blockers(numbers, root):
+    """`{W ticket: [blockers]}` that wait on closed tickets only, a date ahead or not:
+    what is left then belongs into a new `Waiting-on:` line. Any failure is {} (logged): it never keeps the waiter from starting."""
+    import cli_gh_rate_cost
+    from gates import ghread
     if not numbers:
         return {}
     try:
-        waits, rows = {}, []
-        cli_quals._ops_wait_prefetch_comments(_own_quals(root), root, waits=waits)
-        for n in sorted(set(numbers) & set(waits)):
-            comments, labels, _partial = waits[n]
-            ages = cli_quals._ages_from_comments(comments, None, labels) or {}
-            if not opswait.target_ahead(ages.get("own_target"), time.time()):
-                rows.append({"number": n, "comments": comments})
+        rows = [{"number": n, "comments": w[0]} for n, w in _wait_comments(numbers, root).items()]
         named = named_blockers(rows, ghread.canonical_slug(root))
         refs = sorted({r for v in named.values() for r in v})
         if not refs:
@@ -353,10 +379,14 @@ def wait_debts(root, core):
     """The W tickets that are not simply waiting: `["<n>\\t<title>: <why>"]`."""
     rows = [ln.split("\t") for ln in _gate_part({"ops_wait": True}, "ops-wait", core)]
     rows = {int(r[0]): (r[3].split(), r[4]) for r in rows if len(r) >= 5 and r[0].isdigit()}
-    closed = closed_blockers(set(rows), root)
+    closed, looks = closed_blockers(set(rows), root), looks_due(set(rows), root)
     out = []
     for n, (tags, title) in rows.items():
-        why = ["what it waits for is closed (%s)" % ", ".join(closed[n])] if n in closed else []
+        why = ["what it waits for is closed (%s): work it, or write what is left as a new line "
+               "`Waiting-on: <third party, not a session> — <event> — <check>` without that number" % ", ".join(closed[n])] if n in closed else []
+        if n in looks and not {"tacit-wait", "tacit-close?"} & set(tags):   # a comment would end that silence
+            why.append("today's look is due: run the check that its `Waiting-on:` line names and comment what "
+                       "you saw; nobody has to be asked before its date")
         why += [text for tag, text in _DEBTS if tag in tags]
         if why and "unpark?" in tags:
             why.append("its release may be out: read PROD")

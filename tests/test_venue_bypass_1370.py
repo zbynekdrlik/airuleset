@@ -53,6 +53,8 @@ class FakeCF:
         self.writes = []
         self.order = []
         self.tunnel_remote = tunnel_remote
+        self.tunnel_info = {"name": "othertunnel", "status": "healthy"}
+        self.connectors = [{"id": "0a0b0c0d-1111", "conns": [{}, {}]}]
         self.config = {"ingress": ingress if ingress is not None else
                        [{"hostname": "other.newlevel.media", "service": "http://a"},
                         {"service": "http_status:404"}],
@@ -83,7 +85,10 @@ class FakeCF:
                     return 200, {"success": True, "result": {"config": self.config,
                                                              "version": 3}}
                 return 200, {"success": True, "result": {"version": 4}}
-            return 200, {"success": True, "result": {"remote_config": self.tunnel_remote}}
+            if path.endswith("/connections"):
+                return 200, {"success": True, "result": self.connectors}
+            return 200, {"success": True, "result": dict(self.tunnel_info,
+                                                         remote_config=self.tunnel_remote)}
         if path.startswith("/zones"):
             self.order.append("dns")
             if path.startswith("/zones?name="):
@@ -305,6 +310,25 @@ class TestPublishApp(unittest.TestCase):
         _m, _p, rec = fake.writes[2]
         self.assertEqual(rec["content"], TUN + ".cfargotunnel.com")
         self.assertTrue(rec["proxied"])
+
+    def test_the_plan_says_which_computer_the_tunnel_is(self):
+        """#1561: an app of the MBC computer went into the FOH computer's tunnel;
+        the plan showed a bare UUID and the login page came all the same."""
+        for dry in (True, False):
+            rc, log = self._publish("newapp.newlevel.media", FakeCF(SOURCES), dry_run=dry)
+            self.assertEqual(rc, 0, log)
+            line = [ln for ln in log.splitlines() if "tunnel:" in ln]
+            self.assertEqual(len(line), 1, log)
+            for part in ("othertunnel", "healthy", "other.newlevel.media", "connector 0a0b0c0d"):
+                self.assertIn(part, line[0])
+            self.assertLess(log.index("tunnel:"), log.index("ingress:"))
+
+    def test_a_tunnel_without_a_connector_is_named_so(self):
+        fake = FakeCF(SOURCES)
+        fake.tunnel_info, fake.connectors = {"name": "new", "status": "inactive"}, None
+        fake.config["ingress"] = [{"service": "http_status:404"}]
+        _rc, log = self._publish("newapp.newlevel.media", fake, dry_run=True)
+        self.assertIn("tunnel: new, inactive, serves nothing yet, connector NONE", log)
 
     def test_dry_run_writes_nothing(self):
         fake = FakeCF(SOURCES)

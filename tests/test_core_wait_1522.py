@@ -14,6 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import airuleset  # noqa: E402
+import cli_quals  # noqa: E402
 import cli_quals_cmd  # noqa: E402
 import cli_stream_wait as sw  # noqa: E402
 import notify  # noqa: E402
@@ -29,7 +30,7 @@ class _Core(unittest.TestCase):
     def setUp(self):
         self.out = {"list_dispatchable": "", "ops_wait": "",
                     "explain": "# explain: I=0 M=0 U=0 W=0 gk=0 count=0"}
-        self.refs, self.waits, self.refreshed = {}, [], []
+        self.refs, self.waits, self.refreshed, self.looks = {}, [], [], set()
 
         def core(args):
             text = self.out[next(k for k in self.out if getattr(args, k, False))]
@@ -45,6 +46,7 @@ class _Core(unittest.TestCase):
                 (airuleset, "_repo_root", lambda: "/r"),
                 (cli_quals_cmd, "cmd_core_quals", core),
                 (sw, "closed_blockers", lambda numbers, root: dict(self.refs)),
+                (sw, "looks_due", lambda numbers, root: set(self.looks)),
                 (sw, "wait_for_change", wait), (sw, "_refresh_facts", self.refreshed.append), (sw, "_default_backoff", lambda: 0),
                 (sw, "close_owed_rows", mock.Mock(side_effect=AssertionError("a stream's job")))):
             p = mock.patch.object(target, name, value)
@@ -79,6 +81,38 @@ class Waiting(_Core):
         self.assertIn("#7 vendor reply", text)
         self.assertNotIn("#8", text)
         self.assertIn("still waiting", text)          # is named as not a push
+
+    def test_a_dated_wait_nobody_looked_at_refuses_and_asks_for_a_look_only(self):
+        """25.12.2026: of 17 dated waits three had ended one to three days before, and
+        nobody had looked, because the date freed them from it (owner 22.12.: daily)."""
+        self.out["ops_wait"] = "\n".join((W % (7, "ops-wait", "event of 27.12."), W % (8, "ops-wait", "fresh")))
+        self.looks = {7}
+        rc, text = self._run()
+        self.assertEqual((rc, self.waits), (3, []))
+        line = [ln for ln in text.splitlines() if "#7" in ln][0]
+        self.assertIn("look", line)
+        self.assertIn("nobody has to be asked", line)
+        self.assertNotIn("push", line)
+        self.assertNotIn("#8", text)
+
+    def test_a_look_never_breaks_the_silence_after_a_last_reminder(self):
+        """A cited comment inside the tacit window would end the window (review)."""
+        self.looks = {7}
+        self.out["ops_wait"] = W % (7, "acceptance tacit-wait", "sent draft")
+        self.assertEqual(self._run()[0], 0)
+        self.out["ops_wait"] = W % (7, "acceptance tacit-close?", "sent draft")
+        rc, text = self._run()
+        self.assertEqual(rc, 3)
+        self.assertNotIn("look", text)
+
+    def test_a_closed_blocker_says_what_clears_it(self):
+        self.out["ops_wait"] = W % (7, "ops-wait", "the hub")
+        self.refs = {7: ["zbynekdrlik/fohmixer#317"]}
+        rc, text = self._run()
+        self.assertEqual(rc, 3)
+        self.assertIn("zbynekdrlik/fohmixer#317", text)
+        self.assertIn("without that number", text)
+        self.assertIn("<third party, not a session> — <event> — <check>", text)   # another line is passed over
 
     def test_an_unanswered_acceptance_refuses_an_old_ticket_alone_does_not(self):
         """`converge!` goes by the ticket's age: a push never clears it, so it is no debt
@@ -260,7 +294,7 @@ class Blockers(unittest.TestCase):
         merged = dict.fromkeys(states, "MERGED")                # merged is not yet live
         self.assertEqual(sw.all_closed(named, merged), {})
 
-    def test_reads_the_newest_comments_and_leaves_a_dated_wait_alone(self):
+    def test_reads_the_newest_comments_and_a_date_hides_no_closed_blocker(self):
         """`gh issue list --json comments` returns the OLDEST 100 (review: odoo-erp 9258)."""
         def waits_of(_quals, _root, waits):
             line = "Waiting-on: camera-box — camera-box#1567 — its ticket"
@@ -275,8 +309,53 @@ class Blockers(unittest.TestCase):
                 mock.patch.object(sw, "_own_quals", lambda root: ["q"]), \
                 mock.patch("gates.ghread.canonical_slug", lambda root: "zbynekdrlik/vstack"), \
                 mock.patch("gates.ghread._run", run):
-            self.assertEqual(sw.closed_blockers({7, 8, 9}, "/r"), {7: ["zbynekdrlik/camera-box#1567"]})
+            self.assertEqual(sw.closed_blockers({7, 8, 9}, "/r"),
+                             dict.fromkeys((7, 8), ["zbynekdrlik/camera-box#1567"]))
         self.assertEqual(len(asked), 1)
+
+
+class Looks(unittest.TestCase):
+    """`looks_due`: the dated waits without a word of ours for a day."""
+
+    def due(self, *comments, login="me", now="2026-12-25T12:00:00Z"):
+        def waits_of(_quals, _root, waits):
+            waits[7] = ([{"createdAt": at, "author": {"login": who}, "body": body}
+                         for at, who, body in comments], None, False)
+        with mock.patch("cli_quals._ops_wait_prefetch_comments", waits_of), \
+                mock.patch.object(sw, "_own_quals", lambda root: ["q"]), \
+                mock.patch.object(airuleset, "_stream_self_login", lambda: login), \
+                mock.patch.object(sw.time, "time", lambda: cli_quals._parse_iso_ts(now)):
+            return sw.looks_due({7}, "/r")
+
+    WAIT = "Waiting-on: camera-box — the service is over — the calendar\nOps-wait-target: service by 2026-12-28"
+
+    def test_a_day_without_a_look_is_due_on_a_weekend_too(self):
+        self.assertEqual(self.due(("2026-12-24T11:00:00Z", "me", self.WAIT)), {7})
+        self.assertEqual(self.due(("2026-12-24T13:00:00Z", "me", self.WAIT)), set())
+        self.assertEqual(self.due(("2026-12-25T11:00:00Z", "me", self.WAIT), now="2026-12-26T12:00:00Z"), {7})
+
+    def test_a_plain_look_without_a_link_clears_it(self):
+        self.assertEqual(self.due(("2026-12-22T11:00:00Z", "me", self.WAIT),
+                                  ("2026-12-25T09:00:00Z", "me", "Looked: still switched off.")), set())
+
+    def test_a_word_of_somebody_else_is_no_look_of_ours(self):
+        old = ("2026-12-22T11:00:00Z", "me", self.WAIT)
+        other = ("2026-12-25T09:00:00Z", "peer", "it is live")
+        self.assertEqual(self.due(old, other), {7})
+        self.assertEqual(self.due(old, other, login=None), set())     # who we are is unknown: no refusal
+
+    def test_a_wait_without_a_date_ahead_is_the_push_of_the_tag(self):
+        self.assertEqual(self.due(("2026-12-22T11:00:00Z", "me", "Waiting-on: vendor — reply — mail")), set())
+        passed = self.WAIT.replace("2026-12-28", "2026-12-24")
+        self.assertEqual(self.due(("2026-12-22T11:00:00Z", "me", passed)), set())
+
+    def test_an_unreadable_list_never_refuses(self):
+        def broken(*_a, **_k):
+            raise OSError("no gh")
+        with mock.patch("cli_quals._ops_wait_prefetch_comments", broken), \
+                mock.patch.object(sw, "_own_quals", lambda root: ["q"]), redirect_stderr(io.StringIO()):
+            self.assertEqual(sw.looks_due({7}, "/r"), set())
+        self.assertEqual(sw.looks_due(set(), "/r"), set())
 
 
 if __name__ == "__main__":
