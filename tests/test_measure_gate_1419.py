@@ -401,11 +401,15 @@ class TestOneRegistryForTheRig(unittest.TestCase):
         rc, _out, calls = self.run_on("dev2", ["window", "list"])
         self.assertEqual(rc, 0)
         self.assertEqual(len(calls), 1)
-        cmd, _kw = calls[0]
-        self.assertEqual(cmd[0], "ssh")
-        self.assertIn("BatchMode=yes", cmd)
-        self.assertEqual(cmd[-2], cli_measure.REGISTRY_AT["dev2"])
-        self.assertTrue(cmd[-1].endswith("airuleset.py measure window list"), cmd[-1])
+        cmd, kw = calls[0]
+        dest, name = cli_measure.REGISTRY_AT["dev2"]
+        self.assertEqual((cmd[0], cmd[-2]), ("ssh", dest))
+        self.assertEqual(cmd[-1], "AIRULESET_MEASURE_AS=%s python3 ~/devel/airuleset/airuleset.py "
+                                  "measure window list" % name)
+        # it can neither ask for a password nor wait without an end
+        self.assertLessEqual({"BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=15"},
+                             set(cmd))
+        self.assertEqual(kw["stdin"], cli_measure.subprocess.DEVNULL)
 
     def test_a_text_with_spaces_and_quotes_arrives_as_one_word(self):
         import shlex
@@ -441,13 +445,51 @@ class TestOneRegistryForTheRig(unittest.TestCase):
             Path(tmp, "ssh").chmod(0o755)
             env = {k: v for k, v in os.environ.items() if k != "AIRULESET_MEASURE_ROOT"}
             env["PATH"] = "%s:%s" % (tmp, env["PATH"])
-            code = ("import sys, cli_measure; cli_measure.REGISTRY_AT[%r] = 'x@192.0.2.1'; "
+            code = ("import sys, cli_measure; cli_measure.REGISTRY_AT[%r] = ('x@192.0.2.1', 'presenter'); "
                     "import airuleset; sys.argv = ['airuleset.py', 'measure', 'check', 'strih']; "
                     "sys.exit(airuleset.main())" % socket.gethostname())
             r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                                env=env, cwd=str(ROOT))
             self.assertEqual(r.returncode, 3, r.stderr)
-            self.assertTrue(r.stdout.strip().endswith("airuleset.py measure check strih"), r.stdout)
+            self.assertEqual(r.stdout.strip(), "AIRULESET_MEASURE_AS=presenter python3 "
+                             "~/devel/airuleset/airuleset.py measure check strih")
+
+
+class TestTwoProjectsOfOneAccount(_Registry):
+    """#1563: presenter comes from dev2 as the account camera-box still uses on
+    dev1. Its own name keeps the two windows apart."""
+
+    def as_presenter(self, *argv):
+        with mock.patch.dict(os.environ, {"AIRULESET_MEASURE_AS": "presenter"}):
+            return self.run_cli(*argv)
+
+    def setUp(self):
+        super().setUp()
+        Path(self.root, "presenter").mkdir()
+        self.ss_stub([])
+        self.write(ME, "windows/strih.json", json.dumps({
+            "box": "strih", "account": ME, "state": "open", "until": NOW + 600,
+            "decision": "Sunday service", "opened_at": NOW - 60}))
+        rc, out = self.as_presenter("boxes", "declare", "strih", "--address", "192.0.2.10",
+                                    "--owner", "camera-box")
+        self.assertEqual(rc, 0, out)
+
+    def test_the_other_window_is_seen_and_cannot_be_closed(self):
+        rc, out = self.as_presenter("preflight", "strih", "--seconds", "1")
+        self.assertEqual(rc, 3, out)
+        self.assertIn("open window: ", out)
+        rc, out = self.as_presenter("window", "close", "strih", "--verdict", "clean",
+                                    "--compared", "nothing measured")
+        self.assertEqual(rc, 2, out)
+        self.assertEqual(self.run_cli("check", "strih")[0], 3)
+
+    def test_it_writes_into_its_own_folder(self):
+        self.assertTrue(Path(self.root, "presenter", "boxes.json").exists())
+        self.assertFalse(Path(self.root, ME, "boxes.json").exists())
+
+    def test_a_name_that_is_a_path_is_not_taken(self):
+        with mock.patch.dict(os.environ, {"AIRULESET_MEASURE_AS": "../x"}):
+            self.assertEqual(cli_measure.caller_account(), ME)
 
 
 class TestBootstrapStep(unittest.TestCase):
