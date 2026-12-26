@@ -15,8 +15,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 HOOK = REPO / "hooks" / "pre-push-lint.sh"
 sys.path.insert(0, str(REPO / "hooks"))
+sys.path.insert(0, str(REPO / "tests"))
 
 import ci_machine_share as share  # noqa: E402
+from _hook_state_cleanup import hermetic_hook_env  # noqa: E402
 
 DYNAMIC = """
   mutation%(n)s:
@@ -136,7 +138,7 @@ class AtThePush(unittest.TestCase):
         self.git("commit", "-q", "--allow-empty", "-m", "x")
         payload = {"tool_input": {"command": "git push origin dev"}, "cwd": str(cwd or self.repo)}
         return subprocess.run(["bash", str(HOOK)], input=json.dumps(payload), cwd=cwd or self.repo,
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=60, env=hermetic_hook_env(self))
 
     def test_the_push_is_refused_with_the_line_to_add(self):
         r = self.push(workflow(dynamic()))
@@ -183,7 +185,7 @@ class AtThePush(unittest.TestCase):
         self.push(workflow(dynamic()), "\u010d.yml")
         (self.repo / ".github" / "workflows" / "\u010d.yml").write_text(workflow())
         r = subprocess.run([sys.executable, str(REPO / "hooks" / "ci_machine_share.py"), str(self.repo)],
-                           capture_output=True, text=True, timeout=30)
+                           capture_output=True, text=True, timeout=30, env=hermetic_hook_env(self))
         self.assertEqual(r.returncode, share.REFUSED, r.stdout + r.stderr)
 
     def test_a_check_that_breaks_stops_nobody(self):
@@ -194,12 +196,12 @@ class AtThePush(unittest.TestCase):
             self.push(workflow(dynamic()))
             payload = {"tool_input": {"command": "git push"}, "cwd": str(self.repo)}
             r = subprocess.run(["bash", str(hooks / "pre-push-lint.sh")], input=json.dumps(payload), cwd=self.repo,
-                               capture_output=True, text=True, timeout=60)
+                               capture_output=True, text=True, timeout=60, env=hermetic_hook_env(self))
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_a_repository_without_workflows_is_not_touched(self):
         r = subprocess.run([sys.executable, str(REPO / "hooks" / "ci_machine_share.py"), str(self.repo)],
-                           capture_output=True, text=True, timeout=30)
+                           capture_output=True, text=True, timeout=30, env=hermetic_hook_env(self))
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
 
 
