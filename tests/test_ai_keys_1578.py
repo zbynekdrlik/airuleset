@@ -397,6 +397,7 @@ class DailyJob(unittest.TestCase):
 
 class TheWholeSweep(unittest.TestCase):
     """The job as the timer runs it."""
+    LATER = 600         # a calm box runs such jobs every five minutes only
 
     def sweep(self, enabled=True, dry_run=False):
         gh, router, units = FakeGh(), FakeRouter([{"api_key_id": "presenter", "total_usage": 7.0, "request_count": 3}], left=1.0), []
@@ -408,7 +409,7 @@ class TheWholeSweep(unittest.TestCase):
                     mock.patch.object(disk_guard_exhausted, "default_gh", gh), \
                     mock.patch("watchdog.disk_guard_escalation.running_under_pytest", return_value=False), \
                     mock.patch.object(user_unit, "launch", lambda *a, **k: units.append(a) or (True, "started")):
-                for at in (DailyJob.T, DailyJob.T + 60):
+                for at in (DailyJob.T, DailyJob.T + self.LATER):
                     logs = watchdog.run_once(now=at, run=lambda *_a, **_k: "", send_fn=lambda *_a, **_k: None, projects_dir=Path(d) / "p", state_path=state,
                                              pending_prefix=d + "/pending-", burn_snapshot_path=Path(d) / "snap.jsonl", ai_credit_enabled=enabled, dry_run=dry_run)
             saved = json.loads(state.read_text()).get(job.STATE_KEY) if state.exists() else None
@@ -418,7 +419,7 @@ class TheWholeSweep(unittest.TestCase):
         gh, units, saved, logs = self.sweep()
         self.assertEqual(len(gh.did("create")), 1, logs)
         self.assertEqual([(u[0], u[2][-2:]) for u in units], [("airuleset-ai-keys-where", ["where", "--ticket"])])
-        self.assertEqual(saved, {"credit": DailyJob.T + 86400, "places": DailyJob.T + 60 + 7 * 86400})
+        self.assertEqual(saved, {"credit": DailyJob.T + 86400, "places": DailyJob.T + self.LATER + 7 * 86400})
 
     def test_a_dry_run_and_a_switched_off_job_do_nothing(self):
         for kw in ({"dry_run": True}, {"enabled": False}):

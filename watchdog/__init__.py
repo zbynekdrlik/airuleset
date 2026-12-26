@@ -2336,7 +2336,7 @@ from watchdog import watch_triggers as watch_triggers  # noqa: E402,F401  (#1163
 from watchdog import checkout_freshness as checkout_freshness  # noqa: E402,F401  (#1176 Job 53)
 from watchdog import triage_notice as triage_notice  # noqa: E402,F401  (#1404 Job 55)
 from watchdog import close_released_job as close_released_job  # noqa: E402,F401  (#1435 Job 56)
-from watchdog import ai_credit as ai_credit  # noqa: E402,F401  (#1578 Job 58)
+from watchdog import ai_credit as ai_credit  # noqa: E402,F401  (#1578 Job 59)
 
 
 # #535 — job 34, per-box cross-target conformance check. Extracted to
@@ -2617,7 +2617,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              bounceflip_fetch=None, cred_mtime_fn=None, proc_start_fn=None,
              erp_heartbeat_enabled=False, watch_triggers_enabled=False, checkout_freshness_enabled=False,
              triage_notice_enabled=False, close_released_enabled=False, ai_credit_enabled=False):
-    """Scan every `claude` pane once. 58 numbered jobs per poll — 47 LIVE and 11
+    """Scan every `claude` pane once. 59 numbered jobs per poll — 48 LIVE and 11
     RETIRED (57 in #1434; 54 in #1527; 12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
     #1137; 49 in #1306; 14 in #1084 — the slot stays registered as a
     journal-only tombstone), whose numbers are kept addressable so historical log lines
@@ -3468,9 +3468,9 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (54) REMOVED (#1527): Claude Code no longer switches the model by itself (cli_config).
       (56) CLOSE-RELEASED (#1435) — `close_released_enabled`, not on a paused box: hourly per checkout with fresh footer facts, ONE detached `close-released --apply` (no /goal loop needed). `close_released_job.py` SSOT.
       (55) W/I RE-TRIAGE (#1404) — `triage_notice_enabled`, not on a paused box: a project pane gets one `w-triage` notice a day (per 3 days, and only unarmed, where `partition-audit` is on) naming its rotting W / hidden-U I tickets. `triage_notice.py` SSOT.
-      (58) AI CREDIT (#1578) — `ai_credit_enabled`, not on a paused box, only where OpenRouter's management key lies: the shared credit once a day, a ticket for the owner when it lasts under a week; once a week a search for keys outside their project. `ai_credit.py` SSOT.
       (57) REMOVED (#1434): Claude Code 2.1.352 stopped the growth of the session files that it restarted sessions for.
       (58) START-AGAIN (#1536) — starts again the sessions that a restart of the box or a crash ended, never one the owner closed. `start_again.py` SSOT.
+      (59) AI CREDIT (#1578) — `ai_credit_enabled`, not on a paused box, only where OpenRouter's management key lies: the shared credit daily, a ticket for the owner when it lasts under a week; weekly a search for keys outside their project. `ai_credit.py` SSOT.
 
     PAUSED BOX (#851/#1032): when `box_paused` is True — the box's OWN fleet entry
     carries `paused` (a stream the owner froze), resolved once in `cmd_watchdog`
@@ -5704,7 +5704,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
          "checkout-freshness error", min_budget=checkout_freshness.MIN_BUDGET_S)
     _add("triage_notice", lambda: triage_notice_enabled and not box_paused, lambda: triage_notice.run_job(now, state, panes, run=run, sleep_fn=sleep_fn, projects_dir=projects_dir, dry_run=dry_run, handled=compact_handled_this_sweep, budget_left=remaining_budget_s), "triage-notice error", min_budget=triage_notice.MIN_BUDGET_S)   # Job 55 (#1404)
     _add("close_released", lambda: close_released_enabled and not box_paused, lambda: close_released_job.run_job(now, state, dry_run=dry_run), "close-released error")   # Job 56 (#1435)
-    _add("ai_credit", lambda: ai_credit_enabled and not box_paused, lambda: ai_credit.run_job(now, state, dry_run=dry_run), "ai-credit error", min_budget=ai_credit.MIN_BUDGET_S)   # Job 58 (#1578)
+    _add("ai_credit", lambda: ai_credit_enabled and not box_paused, lambda: ai_credit.run_job(now, state, lambda: save_state(state_path, state), dry_run=dry_run), "ai-credit error", min_budget=ai_credit.MIN_BUDGET_S)   # Job 59 (#1578)
 
     # --- EXECUTE THE STANDALONE REGISTRY (#433 step 16) — literal order. ONE
     # try/except = the SAME per-job isolation boundary; `err` logs a raise with
