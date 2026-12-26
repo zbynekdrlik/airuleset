@@ -185,6 +185,14 @@ class TheInstall(Case):
         self.assertEqual((ok, len(units)), (True, 2))
 
 
+class TheLiveCheck(Case):
+    def test_a_proxy_in_the_environment_is_not_asked_about_this_box(self):
+        port, dead = free_ports(2)
+        self.serve(port, uid=os.getuid())
+        os.environ.update(http_proxy="http://%s:%d" % (HOST, dead), no_proxy="")
+        self.assertTrue(fw._filedrop_is_live("http://%s:%d/" % (HOST, port)))
+
+
 class TheAccountCheck(unittest.TestCase):
     def check(self, ports):
         import cli_drop_golive as golive
