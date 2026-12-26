@@ -105,8 +105,7 @@ CAVEMAN_PLUGIN_KEY = "caveman@caveman"
 # the standing FREEZE on inventing new supervision mechanisms. The actual
 # context cost is smaller than earlier assumed: Claude Code DEFERS an MCP
 # plugin's tool SCHEMAS (names only in the prompt, schemas fetched on
-# demand) — skills/mdreview/SKILL.md's "expensive" note is about the tool
-# LIST, not a full-schema injection every turn. Known accepted gap (like
+# demand). Known accepted gap (like
 # superpowers before it): there is no per-user opt-out for a baseline
 # plugin — every install/push re-enables it, so an account that
 # deliberately wants Playwright OFF (e.g. a pure backend-only stream) would

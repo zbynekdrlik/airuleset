@@ -47,6 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import airuleset
 
 from _hook_state_cleanup import hermetic_hook_env  # noqa: E402  (#1046 hermetic HOME)
+import _guard_reach  # noqa: E402
 
 REPO = Path(airuleset.__file__).resolve().parent
 HOOKS = REPO / "hooks"
@@ -117,7 +118,7 @@ class _Runner(unittest.TestCase):
 class WiringTest(_Runner):
     def test_hook_exists_and_is_wired_as_a_pretooluse_bash_hook(self):
         self.assertTrue(HOOK.exists(), "hooks/block-local-poll-repeat.sh missing")
-        cfg = json.loads((REPO / "settings" / "hooks.json").read_text())
+        cfg = json.loads(_guard_reach.wired())
         wired = [h.get("command", "")
                  for entry in cfg["hooks"]["PreToolUse"]
                  if entry.get("matcher") == "Bash"

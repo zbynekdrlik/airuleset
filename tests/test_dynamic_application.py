@@ -1,7 +1,7 @@
-"""Locks the 2026-07-09 /mdreview dynamic-application conversions (axis 3).
+"""Locks the 2026-07-09 conversions of always-on modules to on-demand surfaces.
 
 13 situational always-on modules moved VERBATIM to on-demand surfaces
-(user-approved in the mdreview review loop): 5 knowledge skills + 2 merges
+(approved by the owner): 5 knowledge skills + 2 merges
 into existing skills + 5 path-scoped rules + 1 pointer shrink. Conversion is
 never deletion — every old module path still exists as a stub carrying the
 enforcement-critical core + a load pointer, so cross-references never break

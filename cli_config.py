@@ -43,12 +43,7 @@ def parse_profile(profile_path: Path) -> list[str]:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        if line.startswith("@include "):
-            included = line.split(None, 1)[1]
-            included_path = profile_path.parent / included
-            entries.extend(parse_profile(included_path))
-        else:
-            entries.append(line)
+        entries.append(line)
     return entries
 
 
@@ -192,6 +187,13 @@ def load_hooks_json() -> dict:
     if not airuleset.HOOKS_JSON.exists():
         return {}
     return json.loads(airuleset.HOOKS_JSON.read_text())
+
+
+def bash_guards() -> list:
+    """[(name, seconds)] of the guards behind hooks/pre-bash.sh, in their order."""
+    import airuleset
+    text = (airuleset.REPO_DIR / "hooks/pre-bash.sh").read_text()
+    return [(name, int(seconds or 20)) for name, seconds in re.findall(r"^(?:case .*\) |    )?guard ([a-z][\w-]+)(?: (\d+))?(?: |$)", text, re.M)]
 
 
 def merge_hooks_into_settings(hooks_config: dict, existing_settings: dict) -> dict:

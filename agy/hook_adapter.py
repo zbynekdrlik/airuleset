@@ -199,7 +199,8 @@ def run(name, seconds, payload, project):
     try:
         p = subprocess.run(["bash", str(script)], input=json.dumps(payload), capture_output=True, cwd=cwd,
                            text=True, encoding="utf-8", errors="replace", timeout=seconds,
-                           env={**os.environ, "CLAUDE_PROJECT_DIR": project})
+                           env={**os.environ, "CLAUDE_PROJECT_DIR": project,
+                                "AIRULESET_SKIP_GUARDS": " ".join(cli_agy.NOT_FOR_AGY)})   # hooks/pre-bash.sh leaves them out
     except subprocess.TimeoutExpired:
         return None, None, "The airuleset check %s did not finish in %d s, so it did not decide." % (name, seconds)
     out, err = p.stdout.strip(), p.stderr.strip()

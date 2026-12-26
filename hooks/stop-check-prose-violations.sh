@@ -410,7 +410,7 @@ fi
 
 # Check for subagent vs inline prose question (HARD block — repeat offender pattern).
 if msg_has "$MSG_MENTION" -qiE "subagent.?driven.*inline|two execution options|which (approach|execution)|subagent or (sequential|inline)|inline execution.*subagent|subagent.*inline execution|dispatch now or skim|dispatch now or hold|dispatch now or pause|dispatch.*subagents?.*or (hold|skim|pause|wait|review)"; then
-    echo "VIOLATION: You asked 'subagent or inline' / 'two execution options' / 'dispatch now or skim' in prose at the end of your message. This is a pre-answered question — decide inline vs subagent yourself and proceed. The pre-ask-auto-answer hook blocks the structured AskUserQuestion form; writing the same question in prose is the same violation. Rewrite this message: cut the question entirely, and proceed. See ask-before-assuming.md pre-answered table." >&2
+    echo "VIOLATION: You asked 'subagent or inline' / 'two execution options' / 'dispatch now or skim' in prose at the end of your message. This is a pre-answered question — decide inline vs subagent yourself and proceed. The pre-ask-auto-answer hook blocks the structured AskUserQuestion form; writing the same question in prose is the same violation. Rewrite this message: cut the question entirely, and proceed. See ask-before-assuming.md." >&2
     add_hard "Pre-answered prose question: subagent-vs-inline / two execution options / dispatch-now-or-skim"
 fi
 
@@ -504,7 +504,7 @@ fi
 
 # Check for visual companion prose question
 if msg_has "$MSG" -qiE "want to try.*(visual|mockup|browser)|easier to explain.*browser|visual companion"; then
-    echo "VIOLATION: You offered visual companion in prose. This is a pre-answered question — always yes. Next time, just use it without asking. See ask-before-assuming.md pre-answered table." >&2
+    echo "VIOLATION: You offered visual companion in prose. This is a pre-answered question — always yes. Next time, just use it without asking. See ask-before-assuming.md." >&2
 fi
 
 # Detect ASCII-art / box-drawing UI layout mockup paired with layout/position keywords.
@@ -529,7 +529,7 @@ if [ "$HAS_LAYOUT_KW" = "1" ] && [ "$HAS_BOXDRAW" = "1" ] && [ "$NO_COMPANION_UR
     echo "  Allowed terminal output: prose descriptions, code snippets, data tables (without layout keywords)." >&2
     echo "" >&2
     echo "  The brainstorming skill's 'decide per question — terminal for conceptual, browser for visual' escape DOES NOT apply to layout/position/component-placement questions. Those are ALWAYS visual." >&2
-    echo "  See ask-before-assuming.md pre-answered table (visual companion row)." >&2
+    echo "  See ask-before-assuming.md." >&2
     add_hard "ASCII-art / box-drawing UI layout mockup for layout question — start visual companion, render mockups in browser"
 fi
 
@@ -941,14 +941,14 @@ fi
 
 # Check for "say go / ready to proceed" prose questions
 if msg_has "$MSG_NOGOAL" -qiE "say.?go|shall (i|we) proceed|if good.?say|ready when you are|ready for.?next|ready to execute"; then
-    echo "VIOLATION: You asked the user to 'say go' or confirm proceed in prose. The plan is approved — chain directly to the next step without asking. See ask-before-assuming.md pre-answered table." >&2
+    echo "VIOLATION: You asked the user to 'say go' or confirm proceed in prose. The plan is approved — chain directly to the next step without asking. See ask-before-assuming.md." >&2
 fi
 
 # Check for spec/plan/design review handoff prose, including
 # "Does this design look right? If yes, I'll commit/write/spec ..."
 # AND "dispatch via subagent now, or hold for your review of the plan"
 if msg_has "$MSG_NOGOAL_MENTION" -qiE "review the (spec|plan|design|brainstorm|approach)|let me know.*(any )?changes?|before (i|we) hand.?off|before (handing|moving).?(off|on)|hand.?off to writing.?plans|any (changes?|edits?|tweaks?) before|(does|is) (this|the) (design|spec|plan|approach|architecture|interface|api|schema|model|structure|layout|flow) (look|seem|sound) (right|good|ok|fine|correct|reasonable)|if (yes|good|ok|approved),? .*(write|create|commit|push|save|file|spec|generate|hand.?off|proceed)|(approve|approved|sign.?off|sign off|green.?light) (this|the) (design|spec|plan|approach|architecture)|(dispatch|kick.?off|launch|start|begin|fire|trigger).*(subagent|implement|impl|task|work|run).*(now|immediately).*(or|vs).*(hold|wait|pause|review|stop|skim|check)|(hold|wait|pause).*(for|on).*(your|user) review|(go|proceed|now).*(or|vs).*review (first|the plan)|pre.implementation.*(pause|skim|review|check)|(skim|review).*(plan|spec).*before.*(dispatch|kick.?off|launch|implement)"; then
-    echo "VIOLATION: You stopped to ask 'does this design look right?' / 'if yes I'll commit' / 'dispatch now or hold for review' / 'review the spec' / 'dispatch now or skim plan first'. These are all pre-answered — always proceed autonomously. The user approved the workflow when they invoked brainstorming/spec-writing. Rewrite this message: cut the question, commit / dispatch / chain to next step directly. See ask-before-assuming.md pre-answered table." >&2
+    echo "VIOLATION: You stopped to ask 'does this design look right?' / 'if yes I'll commit' / 'dispatch now or hold for review' / 'review the spec' / 'dispatch now or skim plan first'. These are all pre-answered — always proceed autonomously. The user approved the workflow when they invoked brainstorming/spec-writing. Rewrite this message: cut the question, commit / dispatch / chain to next step directly. See ask-before-assuming.md." >&2
     add_hard "Pre-answered prose question: spec/plan/design review handoff or pre-implementation pause"
 fi
 
@@ -956,7 +956,7 @@ fi
 # pause, stated in SLOVAK (#319). ask-before-assuming.md's own row for
 # this shape ("Plan committed locally as <sha>. Dispatch all tasks via
 # subagent-driven-development now, or hold for your review of the plan
-# first?") stayed OUT of the pre-answered table on the reasoning that its
+# first?") stayed out on the reasoning that its
 # Slovak rendering already blocks — but #316's own audit of that claim
 # only ever tested a fixture that RETAINS the literal English loanword
 # "subagent-driven-development"; a genuinely natural Slovak rendering,
@@ -1020,7 +1020,7 @@ SK_DISPATCH_FLAT=$(tr '\n' ' ' <<<"$MSG_NOGOAL_MENTION") || SK_DISPATCH_FLAT="$M
 # `VAR=val funcname` prefix scopes the override to this command only.
 if LC_ALL=C.UTF-8 msg_has "$SK_DISPATCH_FLAT" -qiE \
     "(\b${SK_NOW_RX}\b.{0,40}\b${SK_DISPATCH_RX}\b|\b${SK_DISPATCH_RX}\b.{0,40}\b${SK_NOW_RX}\b).{0,60}\b(alebo|či)\b.{0,60}\b${SK_HOLD_RX}\b.{0,40}\b${SK_PLANWORD_RX}\b"; then
-    echo "VIOLATION: Spýtal si sa po slovensky, či máš spustiť prácu/podúlohy hneď, alebo počkať na kontrolu plánu — presne trieda 'dispatch now or hold for review' z ask-before-assuming.md, len v jazyku ktorý anglický regex nezachytáva. Toto je PRE-ANSWERED: vetva 'počkať na review' je zakázaná pre plány akejkoľvek veľkosti. Ak chce používateľ prerušiť, urobí to sám. Prepíš správu: vynechaj otázku, spusti hneď. (Ak si túto vetu iba CITUJEŠ alebo VYSVETĽUJEŠ — napr. pri opise tohto pravidla — obal ju do úvodzoviek alebo spätných apostrofov, inak ju gate prečíta ako reálnu otázku.) See ask-before-assuming.md pre-answered table." >&2
+    echo "VIOLATION: Spýtal si sa po slovensky, či máš spustiť prácu/podúlohy hneď, alebo počkať na kontrolu plánu — presne trieda 'dispatch now or hold for review' z ask-before-assuming.md, len v jazyku ktorý anglický regex nezachytáva. Toto je PRE-ANSWERED: vetva 'počkať na review' je zakázaná pre plány akejkoľvek veľkosti. Ak chce používateľ prerušiť, urobí to sám. Prepíš správu: vynechaj otázku, spusti hneď. (Ak si túto vetu iba CITUJEŠ alebo VYSVETĽUJEŠ — napr. pri opise tohto pravidla — obal ju do úvodzoviek alebo spätných apostrofov, inak ju gate prečíta ako reálnu otázku.) See ask-before-assuming.md." >&2
     add_hard "Pre-answered Slovak prose question: dispatch-now-or-hold-for-review (spustiť/rozbehnúť/začať + hneď/teraz/ihneď + alebo/či + počkať + plán/kontrolu/review)"
 fi
 
@@ -1140,7 +1140,7 @@ if [ -n "$RETRY_KEY" ]; then
     fi
 fi
 if [ "$HAS_SK_APPROVAL" = "1" ] && [ "$HAS_QMARKER" = "1" ] && [ "$NO_OPTION_BULLETS" = "1" ] && [ "$IS_PRESENT" = "0" ]; then
-    echo "VIOLATION: Spýtal si sa po slovensky 'schvaľuješ zapísaný spec/plán/návrh?' — presne trieda 'spec/plan/design review handoff' z ask-before-assuming.md, len v jazyku ktorý anglický regex nezachytáva. Toto je PRE-ANSWERED: napíš rozhodnutie na ticket ('spec committed, pokračujem') a pokračuj na implementačný plán, nečakaj na schválenie. Genuine dizajnová rozvetvená otázka (voľba medzi možnosťami s reálnymi dôsledkami, s odrážkami • alebo číslovaním 1./2. pre každú možnosť) je vítaná a nie je toto — ale 'schváľ mi hotový spec, inak nepokračujem' bez ponúknutých alternatív áno. Prepíš správu: vynechaj otázku, zapíš rozhodnutie a pokračuj. See ask-before-assuming.md pre-answered table." >&2
+    echo "VIOLATION: Spýtal si sa po slovensky 'schvaľuješ zapísaný spec/plán/návrh?' — presne trieda 'spec/plan/design review handoff' z ask-before-assuming.md, len v jazyku ktorý anglický regex nezachytáva. Toto je PRE-ANSWERED: napíš rozhodnutie na ticket ('spec committed, pokračujem') a pokračuj na implementačný plán, nečakaj na schválenie. Genuine dizajnová rozvetvená otázka (voľba medzi možnosťami s reálnymi dôsledkami, s odrážkami • alebo číslovaním 1./2. pre každú možnosť) je vítaná a nie je toto — ale 'schváľ mi hotový spec, inak nepokračujem' bez ponúknutých alternatív áno. Prepíš správu: vynechaj otázku, zapíš rozhodnutie a pokračuj. See ask-before-assuming.md." >&2
     add_hard "Pre-answered Slovak prose question: spec/plan/design approval pause (schvaľuješ/schváliš/odsúhlasíš/potvrdíš/odobríš + spec/plán/návrh/dizajn)"
 fi
 
@@ -1831,7 +1831,7 @@ fi
 # shortcut, stated in SLOVAK (#319). Two of ask-before-assuming.md's rows
 # for this shape ("Realistic options: admin-merge / close PR / stop
 # runner" and "Should I merge despite the failing check? / admin-merge?")
-# stayed OUT of the pre-answered table on the reasoning that their Slovak
+# stayed out on the reasoning that their Slovak
 # rendering already blocks — but #316's own audit of that claim only ever
 # tested a fixture that RETAINS the literal English loanword
 # "admin-merge"; a genuinely natural Slovak rendering, with the loanword
@@ -2246,7 +2246,7 @@ fi
 # below the `jq` can unsay what it printed.
 if [ -n "$HARD_VIOLATIONS" ]; then
     if [ "$RETRIES" -lt "$MAX_RETRIES" ]; then
-        REASON="Hard violations detected in your message:\n${HARD_VIOLATIONS}\nFix the message (rewrite or trim the offending content) and resend in this turn. See ask-before-assuming.md (pre-answered questions) and completion-report.md (report template) for details.${UNDET_NOTE}"
+        REASON="Hard violations detected in your message:\n${HARD_VIOLATIONS}\nFix the message (rewrite or trim the offending content) and resend in this turn. See ask-before-assuming.md and completion-report.md (report template) for details.${UNDET_NOTE}"
         jq -n --arg reason "$REASON" '{decision: "block", reason: $reason}'
         # Bookkeeping, and it decides NOTHING: it runs after the verdict is
         # already on stdout, only when a key was established, and it cannot

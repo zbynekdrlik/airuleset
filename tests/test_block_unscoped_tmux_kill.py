@@ -1,4 +1,5 @@
 """#734 — a PreToolUse(Bash) guard against an UNSCOPED tmux server/session
+import _guard_reach
 kill, plus the doctrine/wiring locks around it.
 
 Incident (dev1, 2026-08-27 00:21): a nested adversarial-review subagent
@@ -32,11 +33,12 @@ import subprocess
 from pathlib import Path
 from unittest import TestCase, main
 
+import _guard_reach
+
 from _hook_state_cleanup import MODULE_HOOK_HOME, hermetic_hook_env  # noqa: E402  (#1046 hermetic HOME)
 
 REPO = Path(__file__).resolve().parent.parent
 HOOK = REPO / "hooks" / "block-unscoped-tmux-kill.sh"
-HOOKS_JSON = REPO / "settings" / "hooks.json"
 
 # Same generous hang-guard bound as the sibling hook tests (#444/#701): the
 # hook does bounded work, but this box runs many concurrent full-suite runs.
@@ -57,7 +59,7 @@ class TestHookWiring(TestCase):
         self.assertTrue(HOOK.stat().st_mode & 0o111, "hook not executable")
 
     def test_wired_under_pretooluse_bash(self):
-        cfg = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))
+        cfg = json.loads(_guard_reach.wired())
         bash_groups = [
             g for g in cfg["hooks"]["PreToolUse"] if g.get("matcher") == "Bash"
         ]

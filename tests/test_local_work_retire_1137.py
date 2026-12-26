@@ -54,11 +54,6 @@ class TestHook(unittest.TestCase):
     def test_hook_is_not_registered(self):
         self.assertNotIn(self.HOOK, read("settings/hooks.json"))
 
-    def test_mdreview_pairs_drop_it(self):
-        import cli_mdreview_audit
-        names = [p[0] for p in cli_mdreview_audit._HOOK_PROSE_PAIRS]
-        self.assertNotIn(self.HOOK, names)
-
 
 class TestSkills(unittest.TestCase):
     GONE = ("local-builds", "fast-iterate")

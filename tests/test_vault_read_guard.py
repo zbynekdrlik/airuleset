@@ -27,6 +27,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+import _guard_reach
 
 HOOK = Path(__file__).resolve().parent.parent / "hooks" / "block-vault-store-read.sh"
 
@@ -1225,8 +1226,7 @@ class ValueFileStemBoundHasOneNarrowDocumentedResidual(unittest.TestCase):
 
 class Registered(unittest.TestCase):
     def _pretooluse(self, matcher):
-        cfg = json.loads((Path(__file__).resolve().parent.parent
-                          / "settings" / "hooks.json").read_text())
+        cfg = json.loads(_guard_reach.wired())
         return [h["command"]
                 for entry in cfg["hooks"]["PreToolUse"]
                 if entry.get("matcher") == matcher

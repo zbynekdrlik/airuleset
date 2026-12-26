@@ -19,7 +19,7 @@ Details of each area are in `.claude/rules/internals-<area>.md`, which load when
 - `modules/` — always-on rules; `profiles/` lists which ones load
 - `rules/` — rules with `paths:`, loaded with matching files
 - `skills/` — procedures, and companion texts that `hooks/situational-triggers.conf` injects on an action
-- `hooks/` + `settings/hooks.json` — checks that must hold every time
+- `hooks/` + `settings/hooks.json` — checks that must hold every time; a guard of Bash commands is one line in `hooks/pre-bash.sh`
 - `mods/` — Claude Code mods, linked into `~/.claude/skills/` by install
 - `agents/`, `airuleset.py` and `cli_*.py` (stdlib only)
 
@@ -53,6 +53,10 @@ These texts are read by Claude in every project, so each one has a cost and outd
 3. A procedure someone starts by name → a skill.
 4. A module covers the topic → change that module.
 5. Only a rule that every project needs in most sessions becomes a new module.
+
+## Used, or removed
+
+What airuleset ships has a use, or it goes. `python3 cli_usage.py` on the controller counts the use on all accounts; once a month the watchdog puts what nobody used in 90 days on the ticket "What airuleset ships and nobody used". Find out why it is unused, then remove, merge or mend it. A ticket titled `sota-upgrade: <repository>, …` is the report of a run of that command: change `skills/sota-upgrade/SKILL.md` by it, then close it.
 
 ## Changing hooks, the watchdog and other supervision
 

@@ -115,14 +115,13 @@ class TestReviewFixes(_Tree):
         self.sync([_row("obs", "obs", "~/devel/obs", True)], user="obs")
         self.assertFalse(os.path.lexists(self.link(lane)))
 
-    def test_another_accounts_airuleset_link_counts_for_governance_only(self):
+    def test_another_accounts_airuleset_link_is_never_removed(self):
         co = self.checkout("devel/obs")
         self.link(co).parent.mkdir(parents=True)
         self.link(co).symlink_to("/home/other/devel/airuleset/rules/" + rr.RULE_NAME)
-        self.assertTrue(rr.is_install_link(self.link(co), self.repo))
         self.assertFalse(rr.is_managed_link(self.link(co), self.repo))
         self.sync([_row("obs", "obs", "~/devel/obs", False)], user="obs")
-        self.assertTrue(os.path.lexists(self.link(co)))  # install never removes it
+        self.assertTrue(os.path.lexists(self.link(co)))
 
     def test_real_host_keys_split_newlevel_on_dev1_and_dev2(self):
         reg_rows = [_row("camera-box", "newlevel", "~/devel/camera-box", True),
@@ -322,16 +321,6 @@ class TestGovernanceSkipsTheManagedLink(_Tree):
         foreign.symlink_to(other)
         self.assertFalse(rr.is_managed_link(foreign, self.repo))
         self.assertFalse(rr.is_managed_link(other, self.repo))
-
-    def test_governance_scan_skips_only_the_managed_link(self):
-        import cli_mdreview_audit as a
-        co = self.checkout("devel/obs")
-        rr.link_one(co)  # the real repo's rule, as install links it
-        (co / ".claude" / "rules" / "own.md").write_text(
-            "---\npaths: ['x/**']\n---\nbody\n", encoding="utf-8")
-        tg = a.target_governance(co, git_fn=lambda *_: ("", "", ""))
-        names = [it["name"] for it in tg["items"] if it["kind"] == "rule"]
-        self.assertEqual(names, ["own.md"])
 
 
 if __name__ == "__main__":

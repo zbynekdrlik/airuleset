@@ -2,7 +2,7 @@
 box-drawing layout-mockup ban (lines ~432-454), relocated out of
 `test_ask_before_assuming_dropped_rows.py` — #316 restored the
 "visual companion" row that test used to live under back into
-`ask-before-assuming.md`'s pre-answered table (its Slovak coverage did
+`ask-before-assuming.md` (its Slovak coverage did
 not survive audit), so it is no longer a "dropped row" and the test no
 longer belongs in that file. The ASCII-art hard-block itself is a
 SEPARATE, still-active mechanism (a structural box-drawing-character

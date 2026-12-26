@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from _hook_state_cleanup import hermetic_hook_env  # noqa: E402
+import _guard_reach  # noqa: E402
 
 SID = "4d877a2a-0b1c-4e2f-9a3b-5c6d7e8f9a0b"
 TP = "/home/newlevel/.claude/projects/-home-newlevel-devel-songplayer/%s.jsonl" % SID
@@ -155,7 +156,7 @@ class TestHook(unittest.TestCase):
             self.assertEqual(r.returncode, 0, payload)
 
     def test_the_hook_is_registered_for_bash(self):
-        d = json.loads((ROOT / "settings" / "hooks.json").read_text())
+        d = json.loads(_guard_reach.wired())
         cmds = [h["command"] for e in d["hooks"]["PreToolUse"] if e["matcher"] == "Bash"
                 for h in e["hooks"]]
         self.assertIn("bash ~/devel/airuleset/hooks/block-own-transcript-read.sh", cmds)

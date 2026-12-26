@@ -1,6 +1,6 @@
 # Universal profile — modules imported into ~/.claude/CLAUDE.md
 # These apply to ALL projects via the global config.
-# Size = tracked metric, never a target (mdreview: CONTENT is the indicator). Review due when resolved size grows >10% since last audit.
+# Size = tracked metric, never a target. Review due when resolved size grows >10% since last audit.
 
 modules/core/machine-identities.md
 modules/core/statusline-vocabulary.md
@@ -58,6 +58,7 @@ rules/database-migrations.md
 rules/guide-agent-eval.md
 rules/linux-box-swap.md
 rules/house-stack.md
+rules/rust-strictness.md
 rules/dante-naming.md
 modules/quality/version-on-dashboard.md
 modules/quality/comprehensive-logging.md

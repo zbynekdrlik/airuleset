@@ -41,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import airuleset
 
 from _hook_state_cleanup import hermetic_hook_env  # noqa: E402  (#1046 hermetic HOME)
+import _guard_reach  # noqa: E402
 
 REPO = Path(airuleset.__file__).resolve().parent
 STOP_HOOK = REPO / "hooks" / "subagent-stop-check-bg-work.sh"
@@ -826,7 +827,7 @@ class TestWiring(unittest.TestCase):
             self.assertTrue(os.access(p, os.X_OK), "not executable: %s" % p)
 
     def test_hooks_json_wires_both(self):
-        cfg = json.loads((REPO / "settings" / "hooks.json").read_text())
+        cfg = json.loads(_guard_reach.wired())
         hooks = cfg["hooks"]
         sub = json.dumps(hooks.get("SubagentStop", []))
         self.assertIn("subagent-stop-check-bg-work.sh", sub)

@@ -84,7 +84,7 @@ EXPECTED_STANDALONE = [
     "disk_guard",                       # (40) — #834 per-box disk-pressure guard
     "model_float_audit",                # (41) — #871 model-float audit
     "nice_check",                       # (42) — #866 nice-0 self-check
-    "mdreview_cadence",                 # (43) — #858 mdreview recurring cadence
+    "usage_review",                     # (43) — #1585 which parts nobody uses
     "priority_policy",                  # (44) — #885 priority policy enforcer
     "orphan_poll_reaper",               # (45) — #885 orphan bg-poll-loop reaper
     "healthz_probe",                    # (47) — #1005 presenter /healthz.ai external health-check

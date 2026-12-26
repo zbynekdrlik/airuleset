@@ -15,8 +15,10 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import airuleset  # noqa: E402
 import cli_agy  # noqa: E402
+import cli_config  # noqa: E402
 from _hook_state_cleanup import sweep_session_files  # noqa: E402
 import cli_office_profile  # noqa: E402
+import _guard_reach  # noqa: E402
 
 MODULES, _ = airuleset.categorize_entries(cli_office_profile.profile_entries(None, airuleset.UNIVERSAL_PROFILE))
 # every check agy runs; the rest is in cli_agy.NOT_FOR_AGY with its reason
@@ -61,16 +63,18 @@ class Rules(unittest.TestCase):
 class Checks(unittest.TestCase):
     def test_every_hook_has_a_decision(self):
         """A new hook: does another AI program need it? Add it to RUNS or to NOT_FOR_AGY."""
-        doc = json.loads((ROOT / "settings/hooks.json").read_text())
+        doc = json.loads(_guard_reach.wired())
         names = {re.search(r"/hooks/([\w-]+)\.sh", h["command"]).group(1)
                  for groups in doc.get("hooks", doc).values() for g in groups for h in g["hooks"]}
-        self.assertEqual(names, RUNS | NO_EVENT | set(cli_agy.NOT_FOR_AGY))
+        self.assertEqual(names - {"pre-bash"}, RUNS | NO_EVENT | set(cli_agy.NOT_FOR_AGY))
         self.assertFalse(RUNS & set(cli_agy.NOT_FOR_AGY))
 
     def test_the_adapter_runs_what_is_decided(self):
         got = {n for ev in ("PreToolUse", "PostToolUse", "PostToolUseFailure")
                for t in [t for t, _ in cli_agy.TOOLS.values()] + MCP for n, _ in cli_agy.checks_for(ev, t)}
         got |= {n for ev in ("SessionStart", "Stop", "UserPromptSubmit") for n, _ in cli_agy.checks_for(ev)}
+        self.assertIn("pre-bash", got)                                      # which leaves out what is NOT_FOR_AGY
+        got = got - {"pre-bash"} | ({n for n, _s in cli_config.bash_guards()} - set(cli_agy.NOT_FOR_AGY))
         self.assertEqual(got, RUNS - {"session-start-stream-directives"})   # Claude's compact and clear
 
 

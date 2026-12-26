@@ -63,17 +63,3 @@ class TestPlaybookReviewHiddenFromPicker(TestCase):
         self.assertIn("user-invocable: true", _frontmatter("playbook-cleanup"))
 
 
-class TestMdreviewCommandSurfaceAxis(TestCase):
-    """#447/#858: the review covers skills nobody calls, and the owner decides."""
-
-    def _skill_text(self):
-        return (REPO / "skills" / "mdreview" / "SKILL.md").read_text()
-
-    def test_zero_caller_audit(self):
-        t = self._skill_text()
-        self.assertIn("`zero_caller_skills` (no call in the fleet in 90 days)", t)
-
-    def test_findings_route_through_user_review(self):
-        t = self._skill_text()
-        self.assertIn("Present the changes with `AskUserQuestion`", t)
-        self.assertIn("Nothing is applied without the owner's answer", t)
