@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 WORKER = "\U0001F477"   # 👷
 EYES = "\U0001F440"     # 👀
 
-ADD_RECIPE = ROOT / "skills" / "odoo-discuss-xmlrpc" / "add-reaction.md"
+ADD_RECIPE = ROOT / "skills" / "odoo-client-messaging" / "add-reaction.md"
 PROSE_HOOK = ROOT / "hooks" / "stop-check-prose-violations.sh"
 SKILL = ROOT / "skills" / "odoo-client-messaging" / "SKILL.md"
 
@@ -85,6 +85,12 @@ class TestAckEmojiConsumers(TestCase):
     def test_add_recipe_uses_worker(self):
         t = ADD_RECIPE.read_text(encoding="utf-8")
         self.assertIn(WORKER, t)
+        self.assertIn('"message_reaction_guarded"', t)
+        self.assertIn('"message_reaction_add_guarded"', t)
+
+    def test_the_doctrine_leads_to_the_recipe(self):
+        t = (ADD_RECIPE.parent / "ack-reaction.md").read_text(encoding="utf-8")
+        self.assertIn("skills/odoo-client-messaging/add-reaction.md", t)
 
     def test_prose_hook_guidance_uses_worker(self):
         t = PROSE_HOOK.read_text(encoding="utf-8")

@@ -133,7 +133,7 @@ class TestScanManagedSymlinkDrift(unittest.TestCase):
             (agents / "autopilot-worker.md").symlink_to(
                 wt / "autopilot-worker.md")
             # (b) airuleset-owned dangling symlink (target under REPO_DIR, gone).
-            (agents / "ticket-validator.md").symlink_to(
+            (agents / "gone-agent.md").symlink_to(
                 Path(airuleset.REPO_DIR) / "agents" / "does-not-exist.md")
             # (c) foreign dangling symlink (target elsewhere) — IGNORED.
             (skills / "win-mcp").symlink_to("/nonexistent/foreign/win-mcp")
@@ -143,8 +143,8 @@ class TestScanManagedSymlinkDrift(unittest.TestCase):
         reasons = {n: r for n, r, _t in out}
         self.assertIn("autopilot-worker.md", names)
         self.assertEqual(reasons["autopilot-worker.md"], "worktree")
-        self.assertIn("ticket-validator.md", names)
-        self.assertEqual(reasons["ticket-validator.md"], "dangling")
+        self.assertIn("gone-agent.md", names)
+        self.assertEqual(reasons["gone-agent.md"], "dangling")
         self.assertNotIn("win-mcp", names,
                          "a foreign (non-owned) dangling symlink must be ignored")
 

@@ -309,7 +309,7 @@ class TestScopedToAutopilotWorkerOnly(_Base):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_other_subagent_types_are_never_gated(self):
-        for t in ("general-purpose", "Explore", "ticket-validator"):
+        for t in ("general-purpose", "Explore", "Plan"):
             r = self.run_hook(COMMIT_41, agent_type=t)
             self.assertEqual(r.returncode, 0, (t, r.stderr))
 

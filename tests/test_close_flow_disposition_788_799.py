@@ -1,7 +1,7 @@
 """#788 + #799 — fleet close-flow: tacit-acceptance closure + TTL-hide disposition.
 
 These two bundled tickets edit the SAME close-flow passage in
-`skills/odoo-discuss-xmlrpc/handover-compose.md` and the `· W N` bullet of the
+`skills/odoo-client-messaging/handover-compose.md` and the `· W N` bullet of the
 always-on `modules/core/statusline-vocabulary.md`.
 
   #788 — after the #627 closing note, the thread is SELF-HIDDEN on a TTL

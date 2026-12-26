@@ -79,18 +79,6 @@ class TestAutopilotSkillLoopBody(TestCase):
         self.assertNotIn("this loop turn ends `⏳ WORKING`", t)
 
 
-class TestAutopilotMasterSkillLane3(TestCase):
-    SKILL = "skills/autopilot-master/SKILL.md"
-
-    def test_lane3_notes_the_new_completion_convention(self):
-        t = read(self.SKILL)
-        self.assertIn("never `⏳`", t)
-        self.assertIn("re-evaluates all lanes fresh", t)
-        # ordering must still hold (locked separately in
-        # test_autopilot_master_skill.py) — sanity-check it here too.
-        self.assertLess(t.index("LANE 3 CORE"), t.index("LANE 4 QUESTIONS"))
-
-
 class TestGoalArmedHookStructure(TestCase):
     """Structural companion to the behavioral tests in test_airuleset.py
     (TestGoalArmedSuppressesIdlePing) — the hook must define the shared

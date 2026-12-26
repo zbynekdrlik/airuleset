@@ -10,7 +10,7 @@ The fleet default is 👷. It comes from one key, `ack_reaction_emoji(owner, ten
 
 ## How
 
-The call recipe is `skills/odoo-discuss-*/add-reaction.md`. The methods are on `mail.message` in `company_base`, work for `base.group_user` accounts and are idempotent:
+The call recipe is `~/devel/airuleset/skills/odoo-client-messaging/add-reaction.md`. The methods are on `mail.message` in `company_base`, work for `base.group_user` accounts and are idempotent:
 
 - `message_reaction_guarded(message_id, content, action)` with `action` = `add` or `remove`; use this one;
 - `message_reaction_add_guarded(message_id, content)`, the add-only sibling.

@@ -1,6 +1,6 @@
 # Interactive start (`/autopilot dialog`)
 
-Only for the `dialog` argument and the `/autopilot-dialog` alias. Run it after Step 1 and before Step 2, both parts on every start, so that a skipped ticket is weighed again each time.
+Only for the `dialog` argument. Run it after Step 1 and before Step 2, both parts on every start, so that a skipped ticket is weighed again each time.
 
 `AskUserQuestion` shows about four options per question. Print the full list first, split the options over several questions, or offer the oldest ones and let the user add other numbers through "Other". Present every list neutrally: no recommendation which to skip or close, and no remark about prod or hardware (`approval-scope.md`).
 

@@ -1,6 +1,6 @@
 ---
 name: mutation-testing
-description: Mutation testing policy — diff-scoped ≤20-min PR gate + on-demand /mutation-sweep. Load before adding or debugging a mutation CI job.
+description: Mutation testing policy — diff-scoped ≤20-min PR gate. Load before adding or debugging a mutation CI job.
 user-invocable: false
 ---
 
@@ -9,7 +9,7 @@ user-invocable: false
 Coverage shows that tests run the code; mutation testing shows that they would notice a change. Two tiers:
 
 1. **PR gate:** only the diff, blocking, aim under 15 minutes, `timeout-minutes: 20` at most.
-2. **Full sweep:** the whole tree, on demand, not on the PR path.
+2. **Full sweep:** the whole tree, not on the PR path; a ticket of its own when the owner asks for one.
 
 A surviving mutant in your diff means a missing assertion: write it and push again.
 
@@ -42,8 +42,6 @@ In the repo:
 #### Full sweep
 
 A `workflow_dispatch` workflow (for example `.github/workflows/mutation-full.yml`), with no `schedule`, `push` or `pull_request` trigger, because a job of several hours would block development on shared runners. It runs sharded (`cargo mutants --shard ${{ matrix.shard }}/8 --baseline=skip`, `matrix.shard` 0 to 7), on GitHub-hosted runners; a repo bound to special hardware uses its own runner label, not the development runner. Survivors go into one `test-quality` ticket per sweep, with one `- [ ]` line per area. The job fails only when the tool itself could not run.
-
-Only the owner starts it, with `/mutation-sweep`. Never start it yourself.
 
 #### TypeScript (StrykerJS)
 

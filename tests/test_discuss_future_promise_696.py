@@ -8,7 +8,7 @@ client handover (thread 263, montalu PROD) promising „od zajtrajšieho rannéh
 e-mailu…" while the promised artifact (the digest e-mail) did not yet exist.
 
 Locked here (RED against the pre-#696 tree):
-  1. `skills/odoo-discuss-xmlrpc/handover-compose.md` carries the doctrine
+  1. `skills/odoo-client-messaging/handover-compose.md` carries the doctrine
      section „Len minulé, overené udalosti" (run the artifact NOW + verify by
      read-back, or wait for the scheduled run — only then write, in the past
      tense).

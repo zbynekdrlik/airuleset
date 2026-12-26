@@ -13,7 +13,7 @@ TOOL_INPUT=$(echo "$INPUT" | jq -r '.tool_input // empty' 2>/dev/null || echo ""
 
 # Visual companion question (all phrasings)
 if grep -qiE <<<"$TOOL_INPUT" "visual.?companion|mockup.*browser|show.*it.*in.*a.*web.*browser|want to try it|visual.*option|browser.*preview"; then
-    echo "BLOCKED: Visual companion is always enabled. Do not ask — just use it. See ask-before-assuming.md pre-answered questions table." >&2
+    echo "BLOCKED: Visual companion is always enabled. Do not ask — just use it." >&2
     exit 2
 fi
 
@@ -21,7 +21,7 @@ fi
 # Catches: "subagent or sequential", "Subagent-Driven ... Inline Execution",
 # "which execution approach", "Two execution options", "Which approach?"
 if grep -qiE <<<"$TOOL_INPUT" "subagent.?driven|subagent.*(or|vs).*(sequential|inline)|agent.?driven.*(or|vs)|which.*execution.*approach|two.*execution.*option|execution.*option.*subagent|inline.*execution.*subagent|subagent.*inline.*execution"; then
-    echo "BLOCKED: Inline vs subagent execution is a technical choice: decide it yourself and proceed. Do not ask. See ask-before-assuming.md pre-answered questions table." >&2
+    echo "BLOCKED: Inline vs subagent execution is a technical choice: decide it yourself and proceed. Do not ask." >&2
     exit 2
 fi
 
@@ -30,7 +30,7 @@ fi
 # (e.g. "which wording do you prefer") are LEGITIMATE ambiguous-scope questions and
 # MUST NOT be blocked. Match only process/workflow phrasings.
 if grep -qiE <<<"$TOOL_INPUT" "say.*go|shall.*(i|we).*proceed|ready.*to.*(execute|start|proceed|continue|move on)|ready.*when.*you.*are|if.*good.*say|if.*(looks|seems).*good|want.*me.*to.*proceed|proceed.*to.*next.*step|ready.*for.*next.*step|invoke.*superpowers:writing-plans|invoke.*superpowers:executing-plans|which (approach|execution|strategy|workflow|method|path forward)\??|how.*would.*you.*like.*to.*proceed|which (approach|execution|strategy|workflow|method).*do you (prefer|want)"; then
-    echo "BLOCKED: This is a process / chain-stop question — pre-answered. Chain directly to the next step. If the user approved the design/plan, proceed autonomously. See ask-before-assuming.md pre-answered questions table. (NOTE: UX/copy/wording/design preference questions are legitimate — ask those freely.)" >&2
+    echo "BLOCKED: This is a process / chain-stop question — pre-answered. Chain directly to the next step. If the user approved the design/plan, proceed autonomously. (NOTE: UX/copy/wording/design preference questions are legitimate — ask those freely.)" >&2
     exit 2
 fi
 
@@ -40,7 +40,7 @@ fi
 # "Does this design/spec/plan look right/good/ok?", "If yes, I'll commit/write/save",
 # "dispatch tasks via subagent now, or hold for your review", "go vs review first"
 if grep -qiE <<<"$TOOL_INPUT" "review.*the.*(spec|plan|design|brainstorm|approach)|let me know.*(any )?changes?|before.*(i|we).*(hand.?off|move.?on|continue|proceed)|before.*(handing|moving).?(off|on)|hand.?off.*to.*writing.?plans|review.*before.*(implementation|implement|next)|(any|need) (changes?|edits?|tweaks?).*before|(does|is) (this|the) (design|spec|plan|approach|architecture|interface|api|schema|model|structure|layout|flow) (look|seem|sound) (right|good|ok|fine|correct|reasonable)|(does|is) (this|the).*(look|seem|sound) (right|good|ok|fine|correct|reasonable).*(specifically|specifically the)|if (yes|good|ok|approved),? .*(write|create|commit|push|save|file|spec|generate|hand.?off|proceed)|(approve|approved|sign.?off|sign off|green.?light) (this|the) (design|spec|plan|approach|architecture)|(dispatch|kick.?off|launch|start|begin|fire|trigger).*(subagent|implement|impl|task|work|run).*(now|immediately).*(or|vs).*(hold|wait|pause|review|stop|skim|check)|(hold|wait|pause).*(for|on).*(your|user) review|(go|proceed|now).*(or|vs).*review (first|the plan)|review.first.*(or|vs).*(go|proceed|dispatch)|pre.implementation.*(pause|skim|review|check)|(skim|review).*(plan|spec).*before.*(dispatch|kick.?off|launch|implement)"; then
-    echo "BLOCKED: Spec/plan/design review handoffs are pre-answered — always proceed autonomously to the next step (writing-plans → executing-plans → commit → dispatch). 'Does this design look right? If yes, I'll commit' / 'dispatch via subagent now, or hold for review' / 'go vs review first' are all process pauses. The user already approved the workflow when they invoked brainstorming/spec-writing. Just commit / dispatch / move on. See ask-before-assuming.md pre-answered questions table." >&2
+    echo "BLOCKED: Spec/plan/design review handoffs are pre-answered — always proceed autonomously to the next step (writing-plans → executing-plans → commit → dispatch). 'Does this design look right? If yes, I'll commit' / 'dispatch via subagent now, or hold for review' / 'go vs review first' are all process pauses. The user already approved the workflow when they invoked brainstorming/spec-writing. Just commit / dispatch / move on." >&2
     exit 2
 fi
 

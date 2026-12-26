@@ -104,8 +104,8 @@ class TestModelCombinationFixes(TestCase):
         # #991/#1173: agents pin NO tier; only `model: inherit` (the main's
         # model) is allowed. The exact-id allowlist lives in MODEL_TIERS.
         import re
-        tv = read("agents/ticket-validator.md")
-        m = re.match(r"^---\n(.*?)\n---\n", tv, re.S)
+        worker = read("agents/autopilot-worker.md")
+        m = re.match(r"^---\n(.*?)\n---\n", worker, re.S)
         fm = m.group(1) if m else ""
         self.assertNotRegex(fm, r"(?m)^\s*model:(?!\s*inherit\s*$)")
 

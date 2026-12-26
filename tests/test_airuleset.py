@@ -3559,7 +3559,7 @@ class TestManagedSubagentCapDefault(TestCase):
     `env` block's `CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION` (#288): the default
     200 is a CUMULATIVE per-session spawn cap, not a concurrency limit, and a
     long-running /goal-armed autopilot session (workers, reviewers,
-    validators, ticket-validators, verifiers, TURBO parallel lanes) burns
+    validators, verifiers, TURBO parallel lanes) burns
     through it inside a day — hit live on gatekeeper 2026-08-07 ('Subagent
     spawn limit reached (200 of 200 agents spawned)'), losing the Agent tool
     mid-run. Same unconditional-managed-default treatment as

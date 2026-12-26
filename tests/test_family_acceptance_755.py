@@ -12,7 +12,7 @@ ktorých akceptačný dôkaz UŽ existoval v zdieľanom vlákne, len nebol citov
 DOCS-ONLY ticket (vzor #728/#754): žiadna zmena kódu -- landuje ako doktrína
 na dvoch vlastniacich surfaces + jeden behavioral regression-lock:
 
-  1. `skills/odoo-discuss-xmlrpc/handover-compose.md` -- rodinná akceptácia +
+  1. `skills/odoo-client-messaging/handover-compose.md` -- rodinná akceptácia +
      spätná citácia (`Acceptance-cited:` je DÔKAZ, nikdy dispozícia; rodinný
      close nesie VŽDY aj #627 `Discuss-defer:`/`Discuss-closed:`).
   2. `modules/core/statusline-vocabulary.md` -- rodinné batchovanie
