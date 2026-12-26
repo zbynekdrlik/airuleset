@@ -12,7 +12,7 @@ from pathlib import Path
 
 UNIT = "model-gateway.service"
 LEFT = (".config/airuleset/model-gateway.yaml", ".config/airuleset/model-gateway.env",
-        ".config/airuleset/model_gateway_spend_logger.py", ".config/airuleset/__pycache__",
+        ".config/airuleset/model_gateway_spend_logger.py",
         ".claude/airuleset-model-gateway.json", ".claude/airuleset-model-backends.json",
         ".local/share/airuleset/model-gateway-venv")
 
@@ -23,7 +23,9 @@ def remove_gateway(home=None, systemctl=None):
         from cli_filedrop_watchdog import _run_systemctl as systemctl
     home = Path(home or Path.home())
     unit = home / ".config/systemd/user" / UNIT
-    there = [p for p in (unit, *(home / name for name in LEFT)) if os.path.lexists(p)]
+    cache = home / ".config/airuleset/__pycache__"
+    # the unit last: while it is there, a run that failed half way is repeated in full
+    there = [p for p in (*(home / name for name in LEFT), *cache.glob("model_gateway_spend_logger.*.pyc"), unit) if os.path.lexists(p)]
     if not there:
         return ""
     if unit in there:
@@ -35,6 +37,8 @@ def remove_gateway(home=None, systemctl=None):
             shutil.rmtree(path)
         else:
             path.unlink()
+    if cache.is_dir() and not any(cache.iterdir()):
+        cache.rmdir()
     if unit in there:
         systemctl(["daemon-reload"])
     return "model gateway: %sremoved %d leftovers" % ("stopped, " if unit in there else "", len(there))

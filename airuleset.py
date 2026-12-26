@@ -7851,38 +7851,8 @@ def _watchdog_path_fix():
 
 
 def cmd_watchdog(args):
-    """One poll cycle: scan `claude` tmux panes, auto-`continue` the ones stalled
-    on an API error, ping on stall + give-up + on a session waiting on the user,
-    (rate-limited) alert when the weekly token limit nears its cap, route an
-    owner's Discord REPLY back into the session that asked the ❓, and backstop
-    gatekeeper-returned prio:bounce tickets (nudge idle pane / Discord ping),
-    RESTARTS any long-lived session still parked on Fable/Opus-4 so it picks
-    up the managed default model by construction — never `/model`, which a
-    running session's fixed-at-start model list can never accept (#42
-    rework of job 12), writes an hourly burn snapshot
-    (#37 job 13, the automatic --compare feedback loop), types `/compact`
-    into a session whose Stop hook just recorded a completed-ticket report
-    once its pane goes genuinely idle (#39 krok 1c job 14), and — for a
-    long-lived session that never reports a ticket — `/compact`'s any
-    session whose context exceeds 400K tokens once it has sat genuinely
-    idle for 20+ minutes with no worker in flight (#39/#43 job 15), and — ONLY
-    on the coordinator box (box-class `controller`, #971 — was dev1) — merges
-    every managed box's own hourly burn-snapshot row into one combined
-    fleet.jsonl row, pinging when the observed weekly-%/day pace exceeds
-    budget (#55 job 16), pings a SECOND,
-    independent way right after that merge when the completed hour itself
-    crosses an absolute/relative/weekly-step threshold (#81 job 19), and — since
-    Claude Code snapshots its hook set once at process start and never
-    re-reads it — RESTARTS any long-lived session whose settings.json hooks
-    block content hash no longer matches the hash it started under, so a
-    newly-deployed hook actually takes effect instead of staying inert for
-    that session's whole remaining lifetime (#70 job 18, coalesced with job
-    12's model restart into one restart when both fire the same sweep), and
-    — since an armed `/goal` can die SILENTLY, in the same process, without
-    ever writing a `Goal cleared:` marker — cross-checks each session's
-    transcript marker against CC's own `◎ /goal` footer indicator and
-    journals a confirmed mismatch as a lost goal, never re-arming it (#76 job
-    20; #1324: only the owner's /autopilot arms). Driven by the systemd timer.
+    """One sweep of the watchdog; the systemd timer starts it every minute. What each
+    job does stands in the docstring of `watchdog.run_once`.
 
     Job logs print UNCONDITIONALLY (issue #36) — the systemd unit runs
     `watchdog --once` with NO `--verbose`, so gating the print behind that

@@ -76,7 +76,8 @@ from cli_claude_scripts import (
 # model (#1585). The tests hard-code the same literal names (a cross-check).
 _RETIRED_CLAUDE_FILES = ("airuleset-tmux-window-menu.sh", "airuleset-tool-oom.sh",
                          "airuleset-session-scope.log", "airuleset-claude-impl.sh",
-                         "airuleset-implementer.md", "airuleset-implementer-session")
+                         "airuleset-implementer.md", "airuleset-implementer-session",
+                         "airuleset-model-backend.json", "airuleset-model-gateway-apikey.sh")
 
 # Canonical dup of the two ultracode marker sentinels -- byte-identical to
 # airuleset.ULTRACODE_MARK_* (which stay resident for tests). Needed at

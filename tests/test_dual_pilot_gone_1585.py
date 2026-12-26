@@ -68,6 +68,17 @@ class TestInstallTakesTheGatewayAway(unittest.TestCase):
         self.assertEqual(self.there(*STAYS), list(STAYS))
         self.assertIn("removed", line)
 
+    def test_a_run_that_failed_half_way_is_repeated_in_full(self):
+        other = ".config/airuleset/__pycache__/other.cpython-312.pyc"
+        self.put(UNIT, *CONFIG, other)
+        with mock.patch("cli_retired_gateway.shutil.rmtree", side_effect=PermissionError):
+            self.assertRaises(PermissionError, self.remove)
+        self.assertEqual(self.there(UNIT), [UNIT])
+        self.calls.clear()
+        self.remove()
+        self.assertEqual([args[0] for args, _ in self.calls], ["disable", "daemon-reload"])
+        self.assertEqual(self.there(UNIT, *CONFIG, other), [other])
+
     def test_a_machine_without_it_is_left_alone(self):
         self.put(*STAYS)
         self.assertEqual(self.remove(), "")
@@ -100,7 +111,8 @@ class TestInstallTakesTheGatewayAway(unittest.TestCase):
     def test_install_deletes_the_launcher_and_the_prompt_of_the_window(self):
         claude = self.home / ".claude"
         old = [".claude/airuleset-claude-impl.sh", ".claude/airuleset-implementer.md",
-               ".claude/airuleset-implementer-session"]
+               ".claude/airuleset-implementer-session",
+               ".claude/airuleset-model-backend.json", ".claude/airuleset-model-gateway-apikey.sh"]
         self.put(*old)
         cli_bashrc_appliers.apply_ultracode_launcher(
             self.home / ".bashrc", claude / "launch.sh", claude / "history.py", claude / "popup.sh")
@@ -134,10 +146,11 @@ class TestTheMainWindowIsAsBefore(unittest.TestCase):
     def test_settings_of_the_gateway_are_healed_and_the_users_own_stay(self):
         out = airuleset.apply_managed_settings_defaults({
             "env": {"ANTHROPIC_BASE_URL": "http://gw:4000", "ANTHROPIC_MODEL": "impl-main",
-                    "API_TIMEOUT_MS": "900000", "USER_OWN_KEY": "keep-me"},
+                    "ANTHROPIC_DEFAULT_OPUS_MODEL": "impl-main", "ANTHROPIC_DEFAULT_SONNET_MODEL": "impl-sub",
+                    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "impl-fast", "CLAUDE_CODE_SUBAGENT_MODEL": "impl-sub",
+                    "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING": "1", "API_TIMEOUT_MS": "900000", "USER_OWN_KEY": "keep-me"},
             "apiKeyHelper": cli_settings_migrations._L2_MANAGED_APIKEY_HELPER})
-        self.assertEqual({k for k in out["env"] if k.startswith(("ANTHROPIC_", "API_TIMEOUT"))},
-                         set())
+        self.assertEqual({k for k in out["env"] if k.startswith(("ANTHROPIC_", "API_TIMEOUT")) or "impl-" in out["env"][k] or k.endswith("ADAPTIVE_THINKING")}, set())
         self.assertNotIn("apiKeyHelper", out)
         self.assertEqual(out["env"]["USER_OWN_KEY"], "keep-me")
         self.assertEqual(out["model"], airuleset.MANAGED_MODEL)

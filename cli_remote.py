@@ -286,8 +286,7 @@ def _ssh_prefix(remote, require_identity):
     """The ssh/sshpass argv PREFIX (up to but NOT including `user@host` + the
     remote command) for `remote`, or `(None, reason)` when an owner-secret
     target lacks a pinned identity. Extracted (#1060 L3a) so the secret-delivery
-    loop AND the read-only live-process report (report_live_claude_processes)
-    build the ssh invocation identically — the #669 host-key pin, the #341
+    loop AND every other caller build the ssh invocation identically — the #669 host-key pin, the #341
     BatchMode / one-password-prompt hardening. Behaviour is byte-identical to the
     former inline builder in _deliver_secret_to_hosts. #1236: the identity-less
     branch is `sshpass -f <password file>` and RAISES SshPasswordFileError when
