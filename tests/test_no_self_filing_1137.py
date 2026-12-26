@@ -11,7 +11,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import time
 import types
 import unittest
 import uuid
@@ -29,7 +28,6 @@ import cli_onboard as ob  # noqa: E402
 import watchdog as wd  # noqa: E402
 import watchdog.disk_guard as dg  # noqa: E402
 import watchdog.disk_guard_escalation as esc  # noqa: E402
-from watchdog import mdreview_cadence as mc  # noqa: E402
 from watchdog import resource_guard as rg  # noqa: E402
 
 
@@ -221,118 +219,6 @@ class DiskGuardSevere(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
-# 3. Job 43 mdreview cadence: never creates, never reopens
-# --------------------------------------------------------------------------- #
-class MdreviewNoCreate(unittest.TestCase):
-
-    def _job(self, state, view, view_rc=0, listing="[]", listing_rc=0):
-        calls = []
-
-        def gh(argv):
-            argv = [str(x) for x in argv]
-            calls.append(argv)
-            if "view" in argv:
-                return json.dumps(view), view_rc
-            if "list" in argv:
-                return listing, listing_rc
-            if "create" in argv:
-                return "https://github.com/zbynekdrlik/airuleset/issues/900\n", 0
-            return "", 0
-
-        with tempfile.TemporaryDirectory() as tmp:
-            sp = Path(tmp) / "state.json"
-            if state is not None:
-                sp.write_text(json.dumps(state), encoding="utf-8")
-            with mock.patch("socket.gethostname", return_value="dev1"), \
-                    mock.patch("cli_mdreview_audit.save_artifact", return_value="/x/a.json"):
-                logs = mc.mdreview_cadence_job(
-                    time.time(), {}, state_path=str(sp), gh_runner=gh,
-                    audit_fn=lambda fleet=True: {"schema": 1, "date": "2026-10-26",
-                                                 "boxes": [], "failed": [], "skipped": []})
-            after = json.loads(sp.read_text()) if sp.exists() else {}
-        return logs, calls, after
-
-    def test_no_create_or_reopen_surface(self):
-        for name in ("bootstrap_ticket", "act_on_due", "BOOTSTRAP_TITLE"):
-            self.assertFalse(hasattr(mc, name), name)
-
-    def test_missing_ticket_is_a_journal_line(self):
-        logs, calls, after = self._job(None, {})
-        self.assertFalse(any("create" in c for c in calls), calls)
-        self.assertNotIn("ticket", after)
-        self.assertTrue(any("no tracking ticket" in ln for ln in logs), logs)
-        self.assertGreater(after.get("last_eval_ts", 0), 0, "a definite miss waits a day")
-
-    def test_closed_ticket_is_never_reopened(self):
-        logs, calls, after = self._job(
-            {"ticket": 999, "last_eval_ts": 0},
-            {"state": "CLOSED", "closedAt": "2026-01-01T00:00:00Z"})
-        self.assertFalse(any("reopen" in c or "comment" in c for c in calls), calls)
-        self.assertTrue(any("#999" in ln and "CLOSED" in ln for ln in logs), logs)
-        self.assertGreater(after["last_eval_ts"], 0, "a definite CLOSED waits a day")
-
-    def _retry_in_an_hour(self, after):
-        wait = time.time() - after.get("last_eval_ts", 0)
-        self.assertLess(abs(wait - (mc.DAILY_TTL_S - mc.RETRY_S)), 120, after)
-
-    # Review rounds: a gh error is not an answer -- retry in an hour, never every sweep.
-    def test_gh_error_retries_in_an_hour(self):
-        logs, calls, after = self._job({"ticket": 999, "last_eval_ts": 0}, {}, view_rc=1,
-                                       listing="", listing_rc=1)
-        self.assertTrue(any("unreadable" in ln for ln in logs), logs)
-        self._retry_in_an_hour(after)
-        self.assertFalse(any("comment" in c or "reopen" in c for c in calls), calls)
-
-    def test_a_deleted_ticket_is_re_adopted(self):
-        listing = json.dumps([{"number": 875, "title": mc.TRACKING_TITLE}])
-        logs, _calls, after = self._job({"ticket": 999, "last_eval_ts": 0}, {}, view_rc=1,
-                                        listing=listing)
-        self.assertEqual(after.get("ticket"), 875, logs)
-        self.assertTrue(any("target-governance" in ln for ln in logs), logs)
-
-    def test_a_replaced_closed_ticket_is_re_adopted(self):
-        listing = json.dumps([{"number": 875, "title": mc.TRACKING_TITLE}])
-        logs, calls, after = self._job({"ticket": 999, "last_eval_ts": 0},
-                                       {"state": "CLOSED"}, listing=listing)
-        self.assertEqual(after.get("ticket"), 875, logs)
-        self.assertFalse(any("reopen" in c for c in calls), calls)
-
-    # Review round A3: the open tracking ticket is adopted by its title, read-only.
-    def test_adopts_the_open_ticket_by_title(self):
-        listing = json.dumps([{"number": 874, "title": mc.TRACKING_TITLE}])
-        logs, calls, after = self._job(None, {"state": "OPEN"}, listing=listing)
-        self.assertEqual(after.get("ticket"), 874, logs)
-        lists = [c for c in calls if "list" in c]
-        self.assertTrue(lists and "open" in lists[0], calls)
-        self.assertFalse(any("create" in c or "reopen" in c for c in calls), calls)
-        self.assertTrue(any("target-governance" in ln for ln in logs), logs)
-
-    def test_a_title_mismatch_is_not_adopted(self):
-        listing = json.dumps([{"number": 5, "title": "mdreview: something else"}])
-        _logs, _calls, after = self._job(None, {"state": "OPEN"}, listing=listing)
-        self.assertNotIn("ticket", after)
-
-    def test_lookup_error_retries_in_an_hour(self):
-        _logs, calls, after = self._job(None, {}, listing="", listing_rc=1)
-        self.assertNotIn("ticket", after)
-        self._retry_in_an_hour(after)
-        self.assertFalse(any("create" in c for c in calls), calls)
-
-    # verification round: the model-tiers hash had no reader; Step 5c runs every pass
-    def test_no_model_tiers_state(self):
-        _logs, _calls, after = self._job({"ticket": 999, "last_eval_ts": 0},
-                                         {"state": "OPEN"})
-        self.assertNotIn("model_tiers_hash", after)
-        self.assertFalse(hasattr(mc, "_model_tiers_hash"))
-
-    def test_open_ticket_keeps_the_daily_delta(self):
-        logs, calls, after = self._job({"ticket": 999, "last_eval_ts": 0}, {"state": "OPEN"})
-        self.assertFalse(any("reopen" in c or "create" in c for c in calls), calls)
-        self.assertTrue(any("target-governance" in ln for ln in logs), logs)
-        self.assertIn("target_governance", after)
-
-
-# --------------------------------------------------------------------------- #
 # 4. Job 39 resource guard: journal line only
 # --------------------------------------------------------------------------- #
 class ResourceGuardJournal(unittest.TestCase):
@@ -447,7 +333,7 @@ class ReworkFixedOrOneTicket(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
-# 8. review round: version label, stale text, architecture-check
+# 8. review round: version label, stale text
 # --------------------------------------------------------------------------- #
 class ReviewRoundText(unittest.TestCase):
 
@@ -468,20 +354,12 @@ class ReviewRoundText(unittest.TestCase):
         self.assertIn(m.group(2), _read(m.group(1)))
 
     def test_no_stale_reopen_notification_or_mandate_text(self):
-        line = next(ln for ln in _read("watchdog/__init__.py").splitlines()
-                    if ln.startswith("_BUDGET_MIN_MDREVIEW_S"))
-        self.assertNotIn("reopen", line)
         self.assertNotIn("foundation+notification", _read("airuleset.py"))
         ndw = _norm(_read("skills/no-dropped-work-deep/DEEP.md"))
         self.assertNotIn("filing mandate", ndw)
         self.assertNotIn("pre-answered YES", ndw)
         cpw = _read("modules/core/complete-planned-work.md")
         self.assertNotIn("a ticket closes only when its items are done or moved", cpw)
-
-    def test_architecture_check_files_one_ticket(self):
-        ac = _norm(_read("skills/architecture-check/SKILL.md"))
-        self.assertNotIn("one issue per dimension", ac.lower())
-        self.assertIn("ONE issue for the whole run", ac)
 
 
 # --------------------------------------------------------------------------- #

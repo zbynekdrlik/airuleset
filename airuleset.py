@@ -325,7 +325,7 @@ from cli_webterm_only import (  # noqa: E402, F401
 
 
 # Skills directories in the repo that should be symlinked
-SKILL_NAMES = ["ci-monitor", "deploy-ssh", "windows-remote-gui", "issue-planner", "plan-check", "rules-audit", "mdreview", "architecture-check", "autopilot", "autopilot-dialog", "mutation-sweep", "meeting-analysis", "playbook-review", "playbook-cleanup", "mutation-testing", "batch-issue-development", "view-image-urls", "version-on-dashboard", "process-subdev", "autopilot-master",
+SKILL_NAMES = ["ci-monitor", "deploy-ssh", "windows-remote-gui", "issue-planner", "plan-check", "rules-audit", "sota-upgrade", "autopilot", "autopilot-dialog", "mutation-sweep", "meeting-analysis", "playbook-review", "playbook-cleanup", "mutation-testing", "batch-issue-development", "view-image-urls", "version-on-dashboard", "process-subdev", "autopilot-master",
                # Ruleset trim wave 2 (#37, 2026-07-25) — situational always-on
                # modules moved VERBATIM to hidden (user-invocable: false)
                # on-demand skills. See test_ruleset_conversion_wave2.py.
@@ -366,7 +366,7 @@ SKILL_NAMES = ["ci-monitor", "deploy-ssh", "windows-remote-gui", "issue-planner"
 # box's slash-command list, so an irrelevant skill is pure noise there. Two scopes:
 #   MAINTAINER_ONLY — relevant only on the airuleset-maintainer's own boxes
 #     (newlevel@dev1/dev2, airuleset@controller): airuleset self-maintenance
-#     (mdreview, rules-audit), personal workflows (meeting-analysis), tooling
+#     (rules-audit), personal workflows (meeting-analysis), tooling
 #     (windows-remote-gui = win-* MCP rigs, mutation-sweep = his
 #     Rust/mutation-era repos). Sub-dev / gatekeeper boxes never invoke these.
 #   FULL_AUTHORITY_ONLY — deploys are OUTSIDE a reduced-authority stream's job
@@ -375,9 +375,9 @@ SKILL_NAMES = ["ci-monitor", "deploy-ssh", "windows-remote-gui", "issue-planner"
 # batch-issue-development, view-image-urls, version-on-dashboard) deploy EVERYWHERE:
 # rule stubs point at them and they never appear in the slash list, so they cost
 # nothing. install prunes previously-linked skills that fall outside the box's set.
-SKILLS_MAINTAINER_ONLY = {"mdreview", "rules-audit", "meeting-analysis",
+SKILLS_MAINTAINER_ONLY = {"rules-audit", "meeting-analysis",
                           "mutation-sweep", "windows-remote-gui"}
-SKILLS_FULL_AUTHORITY_ONLY = {"deploy-ssh", "process-subdev", "autopilot-master"}
+SKILLS_FULL_AUTHORITY_ONLY = {"deploy-ssh", "sota-upgrade", "process-subdev", "autopilot-master"}
 MAINTAINER_USERS = {"newlevel", "airuleset"}
 # Per-user re-grants: a scoped-away skill that IS relevant on one specific box
 # (`{"<user>": {"<skill>"}}`). Empty since the montalu1..8 meeting-analysis
@@ -8153,10 +8153,7 @@ def cmd_watchdog(args):
                     # Job 42 (#866) — NICE-CHECK SELF-CHECK. Enabled on every
                     # real poll; left False in run_once unit tests.
                     nice_check_enabled=True,
-                    # Job 43 (#858) — MDREVIEW CADENCE. Dev1-gated, daily
-                    # TTL. Enabled on every real poll; left False in
-                    # run_once unit tests.
-                    mdreview_cadence_enabled=True,
+                    usage_review_enabled=True,      # Job 43 (#1585)
                     # Jobs 44+45 (#885) — PRIORITY POLICY + ORPHAN POLL
                     # REAPER. Enabled on every real poll; left False in
                     # run_once unit tests.
@@ -9322,7 +9319,7 @@ from cli_model_backend import (  # noqa: E402, F401  #1060 L3a (re-scopes #1062 
     cmd_model_backend as cmd_model_backend,
 )
 
-# --- #857: context-baseline + skill-usage CLI leaves ---
+# --- #857: context-baseline CLI leaf ---
 from cli_context_baseline import (  # noqa: E402, F401
     cmd_context_baseline as cmd_context_baseline,
     measure_box as measure_box,
@@ -9337,10 +9334,6 @@ from cli_context_baseline import (  # noqa: E402, F401
     load_ratchet as load_ratchet,
     save_ratchet as save_ratchet,
 )
-from cli_skill_usage import (  # noqa: E402, F401
-    cmd_skill_usage as cmd_skill_usage,
-    scan_usage as scan_usage,
-)
 # --- #1061: main-authored design comment poster (Design-by: main <model>) ---
 from cli_design_record import (  # noqa: E402, F401
     cmd_design_record as cmd_design_record,
@@ -9353,9 +9346,6 @@ from cli_spec_change import (  # noqa: E402, F401
 # --- #1105: Prod-transfer manifest poster (`prod-transfer add`) ---
 from cli_prod_transfer import (  # noqa: E402, F401
     cmd_prod_transfer as cmd_prod_transfer,
-)
-from cli_mdreview_audit import (  # noqa: E402, F401
-    cmd_mdreview_audit as cmd_mdreview_audit,
 )
 
 
@@ -10299,7 +10289,7 @@ def main():
         "--limit", type=int, default=15,
         help="With --top: how many burners to print (default 15)")
 
-    # --- #857: context-baseline + skill-usage ---
+    # --- #857: context-baseline ---
     p_cb = sub.add_parser(
         "context-baseline",
         help="Measure always-on context per box/project (#857)")
@@ -10316,25 +10306,6 @@ def main():
                       help="Update ratchet ceilings (only lowers by default)")
     p_cb.add_argument("--allow-raise", dest="allow_raise", default=None,
                       help="Allow raising a ceiling (must give a reason)")
-
-    p_su = sub.add_parser(
-        "skill-usage",
-        help="Scan transcript jsonl for Skill tool_use + slash commands (#857)")
-    p_su.add_argument("--fleet", action="store_true",
-                      help="Run on every deployable host via ssh")
-    p_su.add_argument("--json", dest="json_output", action="store_true",
-                      help="JSON output")
-    p_su.add_argument("--days", type=int, default=60,
-                      help="Window in days (default 60)")
-
-    # --- #858: mdreview-audit ---
-    p_ma = sub.add_parser(
-        "mdreview-audit",
-        help="Structured review input for fleet-wide mdreview (#858)")
-    p_ma.add_argument("--fleet", action="store_true",
-                      help="Run on every deployable host via ssh")
-    p_ma.add_argument("--json", dest="json_output", action="store_true",
-                      help="JSON output")
 
     # --- #1028: doctrine-drift audit + anti-drift guard ---
     p_da = sub.add_parser(
@@ -10774,7 +10745,7 @@ def _git_identity_install_step():
 
 def _nudges_fleet(verb, runner=None):
     """Run `airuleset.py nudges <verb>` on every non-paused REMOTE_HOSTS entry
-    (#994 `--fleet`), reusing the `cli_mdreview_audit.run_fleet` ssh pattern
+    (#994 `--fleet`) over ssh
     (`cli_remote.host_key_check_opts` + per-host `identity`). Returns a list of
     `(name, "OFF"|"ON"|"unreachable")` in host order. `runner(entry) ->
     (stdout, rc)` is injectable for tests; the default shells out over ssh."""
@@ -11085,9 +11056,7 @@ SUBCOMMANDS = {
     "model-audit": cmd_model_audit,
     "model-tiers": cmd_model_tiers,
     "context-baseline": cmd_context_baseline,
-    "skill-usage": cmd_skill_usage,
     "key-rotation": cmd_key_rotation,
-    "mdreview-audit": cmd_mdreview_audit,
     "doctrine-audit": cmd_doctrine_audit,
     "design-record": cmd_design_record,
     "spec-change": cmd_spec_change,

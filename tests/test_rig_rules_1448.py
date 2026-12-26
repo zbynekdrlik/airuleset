@@ -323,16 +323,6 @@ class TestGovernanceSkipsTheManagedLink(_Tree):
         self.assertFalse(rr.is_managed_link(foreign, self.repo))
         self.assertFalse(rr.is_managed_link(other, self.repo))
 
-    def test_governance_scan_skips_only_the_managed_link(self):
-        import cli_mdreview_audit as a
-        co = self.checkout("devel/obs")
-        rr.link_one(co)  # the real repo's rule, as install links it
-        (co / ".claude" / "rules" / "own.md").write_text(
-            "---\npaths: ['x/**']\n---\nbody\n", encoding="utf-8")
-        tg = a.target_governance(co, git_fn=lambda *_: ("", "", ""))
-        names = [it["name"] for it in tg["items"] if it["kind"] == "rule"]
-        self.assertEqual(names, ["own.md"])
-
 
 if __name__ == "__main__":
     unittest.main()

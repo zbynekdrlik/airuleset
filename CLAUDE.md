@@ -54,6 +54,10 @@ These texts are read by Claude in every project, so each one has a cost and outd
 4. A module covers the topic → change that module.
 5. Only a rule that every project needs in most sessions becomes a new module.
 
+## Used, or removed
+
+What airuleset ships has a use, or it goes. `python3 cli_usage.py` on the controller counts the use on all accounts; once a month the watchdog puts what nobody used in 90 days on the ticket "What airuleset ships and nobody used". Find out why it is unused, then remove, merge or mend it. A ticket titled `sota-upgrade: <repository>, …` is the report of a run of that command: change `skills/sota-upgrade/SKILL.md` by it, then close it.
+
 ## Changing hooks, the watchdog and other supervision
 
 It runs unattended on every account, so: design comment first, a failing test before the fix, two independent reviews, and a check on a live box, because a green suite has missed real failures. Read structured state (transcript, hook events), not the rendered terminal. Fix the cause instead of adding an exception.

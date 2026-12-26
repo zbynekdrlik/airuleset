@@ -1,4 +1,4 @@
-"""#1584: `/sota-upgrade` replaces `/architecture-check`. What of it other code or the owner relies on."""
+"""#1584: `/sota-upgrade`, one command for the whole project. What of it other code or the owner relies on."""
 import re
 import sys
 import unittest

@@ -2060,7 +2060,6 @@ _BUDGET_MIN_HTTP_PROBE_S = 15     # a single HTTP GET (usage timeout 12 / health
 _BUDGET_MIN_HEALTHZ_S = 30        # job 47: the slowest look (15 s, they run side by side) + sends
 _BUDGET_MIN_PS_REAPER_S = 10      # a ps read + targeted kill / a per-pane tmux round-trip (fast subprocess)
 _BUDGET_MIN_DISK_DRAIN_S = 30     # the du-heavy disk-guard drain ladder, cadence-gated (10 min)
-_BUDGET_MIN_MDREVIEW_S = 30       # the daily mdreview fleet audit + gh view/comment
 _BUDGET_MIN_LOCAL_SEND_S = 15     # a local fleet.jsonl read + a bounded Discord send (conformance heartbeat)
 _BUDGET_MIN_ERP_HEARTBEAT_S = 30  # #959 the erp-test heartbeat wrapper call (bash → ssh, ERP_HEARTBEAT_TIMEOUT_S=25) + 5; NOT the ssh-fleet class (65 > soft cap - earlier jobs → always held on a busy account)
 
@@ -2300,10 +2299,7 @@ from watchdog import disk_guard_root as disk_guard_root  # noqa: E402,F401
 # watchdog import at its top level → no cycle; read-only, never renice).
 from watchdog import nice_check as nice_check  # noqa: E402,F401
 
-# #858 — Job 43, mdreview recurring cadence (stdlib-only + one local
-# `airuleset` import for MODEL_TIERS; no watchdog import at top level → no
-# cycle; imports NO notify — lock-tested).
-from watchdog import mdreview_cadence as mdreview_cadence  # noqa: E402,F401
+from watchdog import usage_review as usage_review  # noqa: E402,F401  (#1585 Job 43)
 
 # #885 — Jobs 44+45, priority policy enforcer + orphan bg-poll-loop reaper
 # (stdlib-only + deferred watchdog.reaper imports; no top-level watchdog
@@ -2608,7 +2604,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              resource_guard_enabled=False,
              u_fetch=None, disk_guard_enabled=False,
              nice_check_enabled=False,
-             mdreview_cadence_enabled=False,
+             usage_review_enabled=False,
              priority_policy_enabled=False,
              deploy_state_fetch=None,
              infra_queue_fetch=None, resolve_role_fn=None,
@@ -3330,16 +3326,10 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           field 19; journals any non-zero nice (machine-channel only — never
           an owner ping). Read-only: never calls renice or mutates scheduling.
           `watchdog/nice_check.py`'s docstring is the SSOT.
-      (43) MDREVIEW CADENCE (#858, #874), gated on `mdreview_cadence_enabled`
-          (True in cmd_watchdog, left False in unit tests). Dev1-only (full
-          authority + airuleset checkout). Daily TTL; each daily fire runs ONE
-          mdreview-audit --fleet and posts the DAILY target-governance delta
-          (#874: what each target adds to its OWN .claude/ — commands/skills/
-          hooks/rules/imports with provenance + a name classifier) on the
-          OPEN tracking ticket (adopted read-only by title). Missing/closed = a
-          journal line, never created/reopened (#1137); a gh error retries; a
-          MODEL_TIERS change is one journal line. Imports NO notify.
-          `watchdog/mdreview_cadence.py`'s docstring is the SSOT.
+      (43) USAGE REVIEW (#1585), gated on `usage_review_enabled`. Only on the
+          controller: monthly, and when the managed model changes, starts the
+          unit that looks which parts of airuleset nobody uses and puts them
+          on ONE ticket; a look that is due for three days is a ticket too.
       (44) PRIORITY POLICY ENFORCER (#885), gated on
           `priority_policy_enabled` (True in cmd_watchdog, left False in
           unit tests). Renices Chrome/Playwright, MCP node servers to
@@ -5568,16 +5558,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
          lambda: nice_check.nice_check_job(dry_run=dry_run),
          "nice-check error")
 
-    # Job 43 (#858, #874) — MDREVIEW CADENCE. Dev1-gated, daily TTL, imports NO
-    # notify. Each daily fire runs ONE mdreview-audit → posts the daily
-    # target-governance delta (#874) on the tracking ticket while it is OPEN;
-    # never creates or reopens one (#1137). Uses its OWN durable state file (env seam
-    # AIRULESET_MDREVIEW_STATE_PATH), never run_once's state_path — #858
-    # re-review state-file aliasing fix.
-    _add("mdreview_cadence", lambda: mdreview_cadence_enabled,
-         lambda: mdreview_cadence.mdreview_cadence_job(
-             now, dry_run=dry_run),
-         "mdreview-cadence error", min_budget=_BUDGET_MIN_MDREVIEW_S)
+    _add("usage_review", lambda: usage_review_enabled and not box_paused, lambda: usage_review.run_job(now, state, lambda: save_state(state_path, state), dry_run=dry_run), "usage-review error", min_budget=usage_review.MIN_BUDGET_S)   # Job 43 (#1585)
 
     # Job 44 (#885) — PRIORITY POLICY ENFORCER. Gated on
     # `priority_policy_enabled` (cmd_watchdog passes True; left False in
