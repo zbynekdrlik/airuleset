@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import airuleset  # noqa: E402
+import _guard_reach  # noqa: E402
 
 REPO = Path(airuleset.__file__).resolve().parent
 HOOK = REPO / "hooks" / "block-prod-write-without-notification-budget.sh"
@@ -397,7 +398,7 @@ class TestWiring(_Runner):
                         "hooks/block-prod-write-without-notification-budget.sh missing")
 
     def test_wired_into_pretooluse_bash(self):
-        cfg = json.loads((REPO / "settings" / "hooks.json").read_text())
+        cfg = json.loads(_guard_reach.wired())
         cmds = [h.get("command", "")
                 for blk in cfg["hooks"]["PreToolUse"]
                 if blk.get("matcher") == "Bash"

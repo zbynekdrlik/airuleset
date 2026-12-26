@@ -36,16 +36,14 @@ by `sid` (`sid_latch`).
 ENFORCED at the ONE send-keys builder `tmux_io.keys` (`withhold`: every kind,
 recovery and cap-exempt included; only an owner-authored delivery passes — the
 owner's Discord reply, ❓-flag prompt or card reopen), and on the paths that
-bypass it: `relaunch_pane`, `impl_window_presence`, `deliver_goal`. Riders that
-would read a withheld send as a swallow pre-check `pane_latch` and journal a
+bypass it: `relaunch_pane`, `deliver_goal`. Riders that would read a withheld send as a swallow pre-check `pane_latch` and journal a
 hold instead (report-owed, dying-subagent, job 4 working-stall).
 `refresh` (top of every sweep, before any keystroke job) maps every
 claude/node/bun pane to its transcripts (a node/bun pane hosting no claude is
 mapped but never shares a cwd; an unmapped pane answers from its cwd: fail
 CLOSED), persists `state[STATE_KEY]` (per session `fact`/`ts` + matched
 `mclears` — written ONLY by the pane that owns the session; per pane
-`pane:<pid>` what a pane derives from another session; per window
-`win:<key>` the impl window's own session; 7-day TTL), seeds the memo and
+`pane:<pid>` what a pane derives from another session; 7-day TTL), seeds the memo and
 journals ONE line per episode. A leaf."""
 import os
 import re
@@ -320,34 +318,6 @@ def sid_latch(projects_dir, cwd, sid, state=None):
                           "prev_rec": recs.get(prev.stem) if prev else None})
     except Exception:          # noqa: BLE001 -- unreadable = no proof of a stop
         return None
-
-
-def note_window(key, pane_id, dry_run=False):
-    """Remember the session of tmux window `key` (the dual-agent impl window,
-    #1060) while it exists — it shares its cwd with the main window — so
-    `window_latch` judges THAT session once the window is gone. Only a pane
-    resolved to its OWN session is remembered; an unresolved sweep keeps the
-    previous record. Stamped with the sweep's `now`."""
-    state = _SWEEP.get("state")
-    ctx = _PANES.get(pane_id) if pane_id else None
-    if dry_run or not isinstance(state, dict) or not ctx or not ctx.get("sid") \
-            or not ctx.get("own", True):
-        return
-    if not isinstance(state.get(STATE_KEY), dict):
-        state[STATE_KEY] = {}
-    state[STATE_KEY]["win:%s" % key] = {"sid": ctx["sid"],
-                                        "seen": _SWEEP.get("now")}
-
-
-def window_latch(key, projects_dir, cwd):
-    """The latch for window `key`'s last remembered session (`note_window`),
-    else for `cwd`'s newest session."""
-    state = _SWEEP.get("state")
-    recs = state.get(STATE_KEY) if isinstance(state, dict) else None
-    rec = recs.get("win:%s" % key) if isinstance(recs, dict) else None
-    if isinstance(rec, dict) and rec.get("sid"):
-        return sid_latch(projects_dir, cwd, rec["sid"], state)
-    return cwd_latch(projects_dir, cwd, state)
 
 
 def _stamp(path):

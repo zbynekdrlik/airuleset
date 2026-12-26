@@ -92,8 +92,8 @@ class RuntimeDepsCheck(unittest.TestCase):
         self.assertIn("check_runtime_deps()", src[i:i + 600])
 
     def test_sshpass_is_a_tracked_dependency(self):
-        # #98: sshpass is used by airuleset's own ssh helpers (_burn_remote_cmd
-        # and its sibling) but was never added to RUNTIME_DEPS — so install/push
+        # #98: sshpass is used by airuleset's own ssh helpers (_remote_ssh_prefix
+        # and its siblings) but was never added to RUNTIME_DEPS — so install/push
         # never provisioned or verified it on any target.
         self.assertIn("sshpass", airuleset.RUNTIME_DEPS)
 

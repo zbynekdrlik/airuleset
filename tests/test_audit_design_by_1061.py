@@ -1,5 +1,5 @@
 """#1061 item 5 -- audit_bounce_rule_updates.py --design-by: list OPEN issues
-whose newest Design-by comment is not `Design-by: main <Fable id>`.
+whose newest Design-by comment is not `Design-by: main <id of a managed main>`.
 """
 import json
 import re
@@ -39,6 +39,13 @@ def _make_runner(issues, comments_by_issue):
             return ""
         return ""
     return fake
+
+
+def accepts(*bodies):
+    """Whether the audit takes the design on a ticket with these comments (oldest first) as the main's own."""
+    comments = [{"body": b, "created_at": "2026-12-26T10:%02d:00Z" % i} for i, b in enumerate(bodies)]
+    runner = _make_runner([(1, "t")], {1: comments})
+    return ab.audit_design_by("owner/repo", issues_runner=runner, comments_runner=runner) == []
 
 
 class TestAuditDesignBy(unittest.TestCase):
@@ -86,6 +93,14 @@ class TestAuditDesignBy(unittest.TestCase):
                            {"body": "Design-by: worker claude-opus-4-8",
                             "created_at": "2026-09-17T11:00:00Z"}]})
         self.assertEqual(len(v), 1)  # newest is worker -> violation
+
+    def test_every_main_of_the_lineup_is_accepted_and_no_worker(self):
+        for model in ("claude-opus-5-6", "claude-opus-5-5", "claude-opus-5-5[1m]", FABLE):
+            self.assertTrue(accepts("Design-by: main " + model), model)
+            self.assertFalse(accepts("Design-by: worker " + model), model)
+
+    def test_a_bullet_and_bold_do_not_hide_the_stamp(self):
+        self.assertFalse(accepts("- **Design-by:** worker claude-opus-4-8"))
 
     def test_since_filter_excludes_old(self):
         v = self._run([(7, "t7")],

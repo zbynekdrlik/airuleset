@@ -1130,6 +1130,7 @@ def redefined_heads(segments):
     function named `ls` or `grep` can `cat` its argument (issue 1137 B1
     review, found while letting a grep PATTERN name the root)."""
     out = set()
+    looped = any(s.split()[:1] and s.split()[0] in LOOP_HEADS for s, _t in segments)
     for k, (seg, term) in enumerate(segments):
         words = seg.split()
         rest = words[next((i for i, w in enumerate(words) if not ASSIGN_RE.match(w)), len(words)):]
@@ -1137,7 +1138,7 @@ def redefined_heads(segments):
         name = rest[0].strip("'\"\\") if rest else ""
         if name == "enable" or name == "hash" and not all(HASH_PLAIN_RE.fullmatch(w) for w in rest[1:]):
             out.add("*")
-        before = segments if any(s.split()[:1] and s.split()[0] in LOOP_HEADS for s, _t in segments) else segments[:k]
+        before = segments if looped else segments[:k]
         if READ_BACK_RE.search(_expanded(seg)) and any(key_ref(s) for s, _t in before):
             out.add("*")
         nxt = segments[k + 1] if k + 1 < len(segments) else ("x", "")

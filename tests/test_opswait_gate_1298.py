@@ -21,6 +21,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from gates import opswait  # noqa: E402
 from tests._hook_state_cleanup import hermetic_hook_env  # noqa: E402
+import _guard_reach  # noqa: E402
 
 HOOK = REPO_ROOT / "hooks" / "block-ops-wait-without-waiting-on.sh"
 NOW = 1_800_000_000.0
@@ -348,7 +349,7 @@ class Hook(unittest.TestCase):
         self.assertIn("fail-closed", r.stderr)
 
     def test_registered_as_a_bash_pretooluse_hook(self):
-        cfg = json.loads((REPO_ROOT / "settings" / "hooks.json").read_text())
+        cfg = json.loads(_guard_reach.wired())
         cmds = [h.get("command", "")
                 for group in cfg["hooks"]["PreToolUse"]
                 if group.get("matcher") == "Bash"

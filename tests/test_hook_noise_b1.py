@@ -435,7 +435,7 @@ class RetiredDispatchGates(unittest.TestCase):
 
     def test_doctrine_names_no_retired_gate(self):
         for rel in ("skills/autopilot/SKILL.md", "agents/autopilot-worker.md",
-                    "agents/implementer.md", "hooks/situational-triggers.conf",
+                    "hooks/situational-triggers.conf",
                     ".claude/rules/internals-hooks.md", ".claude/rules/internals-gates.md"):
             text = (REPO / rel).read_text()
             for token in RETIRED + ("wdrain-pass", "WDRAIN-BYPASS"):

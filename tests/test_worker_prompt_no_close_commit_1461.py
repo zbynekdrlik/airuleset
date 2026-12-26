@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = ["agents/autopilot-worker.md", "agents/implementer.md", "skills/autopilot/SKILL.md",
+FILES = ["agents/autopilot-worker.md", "skills/autopilot/SKILL.md",
          "skills/batch-issue-development/SKILL.md", "skills/regression-test-first/SKILL.md"]
 CLOSE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*#(?:<[^>\s]+>|N\b|\d+)", re.I)
 NEG_BEFORE = re.compile(r"\b(?:never|refuses|not|no)\b[^.;]{0,40}$", re.I)

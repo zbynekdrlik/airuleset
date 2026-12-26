@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import airuleset  # noqa: E402
+import _guard_reach  # noqa: E402
 
 REPO = Path(airuleset.__file__).resolve().parent
 HOOK = REPO / "hooks" / "block-manual-remote-drain.sh"
@@ -63,7 +64,7 @@ class TestHookWiring(_Runner):
         self.assertTrue(HOOK.exists(), "hooks/block-manual-remote-drain.sh missing")
 
     def test_wired_into_pretooluse_bash(self):
-        cfg = json.loads((REPO / "settings" / "hooks.json").read_text())
+        cfg = json.loads(_guard_reach.wired())
         cmds = [h.get("command", "") for blk in cfg["hooks"]["PreToolUse"]
                 if blk.get("matcher") == "Bash" for h in blk.get("hooks", [])]
         self.assertTrue(any("block-manual-remote-drain.sh" in c for c in cmds),

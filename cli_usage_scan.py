@@ -22,6 +22,7 @@ RULE_FILE = re.compile(r"/airuleset/rules/([\w-]+)\.md$")       # Claude Code no
 INJECTED = re.compile(r'<project-rule source=\\"airuleset:[^"]*\\" file=\\"(skill|rule)s/([\w-]+)')
 HOOK = re.compile(r"airuleset/hooks/([\w-]+)\.(?:sh|py)")
 HOOK_ERROR = re.compile(r"\s*\w+(?::\S+)? hook error: \[[^\]]{0,120}?airuleset/hooks/([\w-]+)\.(?:sh|py)")
+DOOR = re.compile(r"(?:^|\]: )hooks/([\w-]+)\.sh: (no answer in \d+ s)?", re.M)       # which guards refused behind hooks/pre-bash.sh
 TYPED = re.compile(r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command-name>/?([\w:-]+)")
 WORTH = ('"Skill"', "<command-name>", '"subagent_type"', "/skills/", "/rules/", "airuleset.py", "airuleset/hooks/", "project-rule source")
 OWN = (".claude/commands", ".claude/skills", ".claude/hooks", ".claude/rules")
@@ -53,8 +54,11 @@ def _hooks(record, seen, content):
     kind, command = seen.get("type"), str(seen.get("command"))
     if kind == "hook_blocking_error":
         stopped = seen.get("blockingError")
-        command += " %s" % (stopped.get("command") if isinstance(stopped, dict) else "")
-    if kind == "hook_blocking_error" or kind == "hook_success" and any(str(seen.get(k) or "").strip() for k in ("stdout", "stderr", "content")):
+        if isinstance(stopped, dict):
+            command += " %s" % stopped.get("command")
+            stopped = stopped.get("blockingError")
+        return {("hook", name) for name in HOOK.findall(command)} | _behind_the_door(str(stopped))
+    if kind == "hook_success" and any(str(seen.get(k) or "").strip() for k in ("stdout", "stderr", "content")):
         return {("hook", name) for name in HOOK.findall(command)}
     if kind == "hook_cancelled":
         return {("late", name) for name in HOOK.findall(command)}
@@ -62,7 +66,11 @@ def _hooks(record, seen, content):
         return {("hook", name) for name in HOOK.findall(" ".join(map(str, record.get("hookErrors") or [])))}
     refused = [b.get("content") for b in content if isinstance(b, dict) and b.get("is_error")] if isinstance(content, list) else []
     texts = [r if isinstance(r, str) else " ".join(str(t.get("text") or "") for t in r or [] if isinstance(t, dict)) for r in refused]
-    return {("hook", m.group(1)) for m in map(HOOK_ERROR.match, texts) if m}
+    return {out for text in texts for m in [HOOK_ERROR.match(text)] if m for out in {("hook", m.group(1))} | _behind_the_door(text)}
+
+
+def _behind_the_door(text):
+    return {("late" if late else "hook", name) for name, late in DOOR.findall(text)}
 
 
 def traces(record, line, at_home=False):

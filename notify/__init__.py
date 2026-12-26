@@ -1511,52 +1511,6 @@ def compose_autopilot_card(repo, tickets, pr=None, version=None, merge_sha=None,
     return "\n".join(lines)
 
 
-# --- API-error detection (the CONCRETE stall signal) ---------------------
-# Claude Code marks a real, user-facing API error with `isApiErrorMessage` in the
-# session transcript and ends the turn on it, so the Stop hook's last assistant
-# message IS the error text (e.g. "API Error: Server is temporarily limiting
-# requests · Rate limited"). These are the genuine "work stopped" events — NOT a
-# board-silence guess — so notifying on them never false-positives.
-# A turn that ENDS on a CC API error leads with "API Error:" — the strongest,
-# safest signal (won't match an agent's normal prose).
-_API_ERROR_LEAD = re.compile(r"^\s*(api\s+error|claude\s+api\s+error)\b", re.IGNORECASE)
-# Specific CC error phrases for the rarer cases that don't lead with "API Error".
-# Deliberately precise — NOT a bare "rate limit"/"overloaded" substring, which
-# appears in normal dev talk ("fix the rate limiter config") and false-positived.
-_API_ERROR_PHRASE = re.compile(
-    r"(temporarily limiting requests"
-    r"|socket connection was closed unexpectedly"
-    r"|issue with the selected model"
-    r"|usage limit (reached|exceeded)"
-    r"|rate[ -]?limited\b"
-    r"|internal server error"
-    r"|service unavailable)",
-    re.IGNORECASE)
-# A bare "529"/"502" in prose ("the 529 did nothing") is NOT an error — a real CC
-# 529 leads with "API Error:" (the LEAD) or says "Overloaded", so the bare-number
-# alternative was removed (it false-pinged an agent's own status update).
-
-# Status markers prove the text is the agent's OWN message (it narrated a past
-# error inside a ⏳/✅/❓ update) — a genuine api error ABORTS the turn, so its
-# last_assistant_message is the bare banner with NO status marker.
-_AGENT_STATUS_RX = re.compile(r"⏳|✅|❓|NEEDS YOU|\bWORKING:|\bDONE:")
-
-
-def is_api_error(text):
-    """True if `text` (a turn's final assistant message) is a real Claude Code API
-    error that stopped the work — the concrete signal the notifier keys on. Precise
-    on purpose: a normal message that merely MENTIONS '529' / 'rate limiter' / a
-    status marker is NOT an error (the false positives that produced spam)."""
-    if not text:
-        return False
-    t = str(text).strip()
-    if len(t) > 600:                 # CC API-error lines are short; long = normal prose
-        return False
-    if _AGENT_STATUS_RX.search(t):   # the agent's own ⏳/✅/❓ status update, not an error
-        return False
-    return bool(_API_ERROR_LEAD.match(t) or _API_ERROR_PHRASE.search(t))
-
-
 def compose_api_error_alert(project, text):
     """Build the API-error ping (Slovak, Discord markdown) from the ACTUAL error
     text Claude Code surfaced. No @mention here — send() prepends it."""
@@ -3304,7 +3258,7 @@ def send(body, env=None, owner=None, dedup_key=None, dry_run=False,
     silent drop), never dry-run-mutating. The gate runs FIRST so a suppressed
     class never claims a dedup marker, resolves a channel, or reaches the
     network — and it covers every caller of this one chokepoint (watchdog jobs
-    1/6/16/19 + usage.py + the CLI `--api-error`) at once.
+    1/6/16/19 + usage.py) at once.
 
     #559: a KEYLESS send (`dedup_key` falsy) auto-derives a bounded-window
     content-hash key (`_auto_dedup_key`, AFTER the #546 gate + owner

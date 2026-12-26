@@ -375,12 +375,6 @@ class TestLauncherAndMergeShareTheTuple(unittest.TestCase):
         self.assertIn(expected, content)
         self.assertNotIn("{{MANAGED_ENV_UNSET}}", content)
 
-    def test_impl_launcher_unset_line_is_built_from_the_tuple(self):
-        content = cli_claude_scripts.render_claude_impl_launch_script()
-        expected = "unset " + " ".join(bd.MANAGED_ENV_DROP_KEYS)
-        self.assertIn(expected, content)
-        self.assertNotIn("{{MANAGED_ENV_UNSET}}", content)
-
     def test_render_helper_matches_the_tuple_exactly(self):
         # the launcher unset line has EXACTLY the tuple's names, in order —
         # a mutant that reorders or drops a name is caught here.
@@ -392,14 +386,10 @@ class TestLauncherAndMergeShareTheTuple(unittest.TestCase):
         # single source of truth: the raw constants must NOT hardcode the unset
         # line anymore — it is a {{placeholder}} substituted from the tuple.
         raw_main = cli_claude_scripts.CLAUDE_LAUNCH_SCRIPT_CONTENT
-        raw_impl = cli_claude_scripts.CLAUDE_IMPL_LAUNCH_SCRIPT_CONTENT
         literal = "unset %s %s" % (_MOUSE, _ALT)
         self.assertNotIn(literal, raw_main,
                          "the main launcher must build the unset from the tuple")
-        self.assertNotIn(literal, raw_impl,
-                         "the impl launcher must build the unset from the tuple")
         self.assertIn("{{MANAGED_ENV_UNSET}}", raw_main)
-        self.assertIn("{{MANAGED_ENV_UNSET}}", raw_impl)
 
     def test_merge_pops_exactly_the_same_tuple(self):
         # every drop key removed by the merge is a member of MANAGED_ENV_DROP_KEYS

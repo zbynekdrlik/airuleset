@@ -41,6 +41,8 @@ import pytest
 
 import watchdog as wd
 
+import _guard_reach
+
 
 @contextlib.contextmanager
 def _per_run_tempdir(base=None):
@@ -281,3 +283,9 @@ def _fake_ssh_password_file(monkeypatch):
         path.chmod(0o600)
         monkeypatch.setenv("AIRULESET_SSH_PASSWORD_FILE", str(path))
         yield path
+
+
+@pytest.fixture(autouse=True)
+def _a_refusing_guard_is_behind_the_door(monkeypatch):
+    """#1586: hooks/pre-bash.sh must start every guard that refuses a call in any test."""
+    monkeypatch.setattr("subprocess.run", _guard_reach.run)

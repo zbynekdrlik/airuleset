@@ -801,8 +801,7 @@ def model_segment(payload, managed_model=None):
     another model -- a Claude Code fallback is written only there.
 
     GREEN on any model somebody chose; RED + `FALLBACK` when Claude Code itself
-    switched to it (#1527), so the owner SEES a silent switch; never in the #1060
-    implementer window (a gateway model on purpose). `managed_model` is not read any
+    switched to it (#1527), so the owner SEES a silent switch. `managed_model` is not read any
     more; the installed shim still passes it."""
     if not isinstance(payload, dict):
         return ""
@@ -823,7 +822,7 @@ def model_segment(payload, managed_model=None):
     label = model_fallback.short_name(model_id) or burn.tier(model_id)
     if label == "other":
         return ""
-    if fell_back and os.environ.get("AIRULESET_ROLE") != "implementer":
+    if fell_back:
         return "\033[38;5;196m%s FALLBACK\033[0m" % label
     return "\033[38;5;40m%s\033[0m" % label
 
@@ -970,25 +969,6 @@ def account_email_segment(home=None):
     info, not shouting" intent while staying legible. Fails SILENTLY on any
     missing/malformed input."""
     try:
-        # #1060 L3a: the IMPLEMENTER window (started by the claude-impl launcher,
-        # AIRULESET_ROLE=implementer) authenticates to the gateway with a token,
-        # so its OAuth email is meaningless — the ACTIONABLE identity is WHICH
-        # model it is piloting: show `impl:<main alias>` instead. Every OTHER
-        # window (the main window 0, no role) shows the OAuth email as before —
-        # the marker alone never changes the render (the main window stays OAuth
-        # even on a marker box). The alias is the marker's `main`, falling back to
-        # the ANTHROPIC_MODEL the launcher exported.
-        if os.environ.get("AIRULESET_ROLE") == "implementer":
-            alias = ""
-            try:
-                from cli_model_backend import load_marker
-                mb = load_marker(home=home)
-                alias = mb["main"] if mb else ""
-            except Exception:
-                alias = ""
-            if not alias:
-                alias = os.environ.get("ANTHROPIC_MODEL") or "?"
-            return "\033[38;5;250mimpl:%s\033[0m" % alias
         d = _claude_json(home)
         if not isinstance(d, dict):
             return ""

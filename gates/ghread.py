@@ -188,8 +188,8 @@ def canonical_slug(cwd, runner=None):
 def resolve_slug(cwd, runner=None):
     """Back-compat alias for :func:`canonical_slug` (#1094 renamed the origin-only
     resolver to the shared fork-aware one; the name is kept for the
-    `gates.designdispatch` / `gates.commitdesign` gates that import it, which now
-    also read the canonical repo on a fork clone)."""
+    `gates.commitdesign` gate that imports it, which now
+    also reads the canonical repo on a fork clone)."""
     return canonical_slug(cwd, runner=runner)
 
 

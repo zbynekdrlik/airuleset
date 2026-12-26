@@ -131,7 +131,7 @@ class TestBootstrapRender(unittest.TestCase):
         cls.script = _render("fohmixer")
 
     def test_script_is_valid_bash(self):
-        for account in ("fohmixer", "claudy", "camera-box"):
+        for account in ("fohmixer", "claudy", "mediabox"):
             r = subprocess.run(["bash", "-n"], input=_render(account), text=True,
                                capture_output=True)
             self.assertEqual(r.returncode, 0, (account, r.stderr))

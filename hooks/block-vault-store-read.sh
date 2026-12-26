@@ -405,7 +405,7 @@ done
 # an empty one is not agent-reachable — while failing closed here would turn
 # any harness change that stops supplying a payload into a fleet-wide denial
 # of every Bash, Read, Grep and Glob call on every managed box.
-[ -z "${PAYLOAD//[$'\n\t ']/}" ] && exit 0
+[[ $PAYLOAD == *[!$'\n\t ']* ]] || exit 0          # `${PAYLOAD//…}` took 15 s for 88 KB
 
 fail_closed() {
     echo "" >&2

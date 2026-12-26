@@ -33,20 +33,7 @@ def _norm_model(m):
 
 
 def authorship_role(cwd):
-    """"implementer" iff this process is the dual-agent implementer window
-    (`AIRULESET_ROLE=implementer`, set by the managed `claude-impl` launcher);
-    else "worker" iff `cwd` is inside an isolated lane worktree, else "main".
-
-    #1060 L3b: the implementer runs its OWN Claude Code SESSION on the gateway
-    backend (window 1 `impl`), NOT a dispatched subagent, and its work lands in
-    a worktree — so the worktree test would otherwise stamp it "worker". The
-    env role is checked FIRST so an implementer session stamps
-    `Implemented-by: implementer <alias>` truthfully; the design-by gate keeps
-    demanding the Fable id from `main`, so an implementer that mistakenly posted
-    a `Design-by:` line stamps role `implementer` (!= main) and is refused.
-    The env is set by the MANAGED launcher (never a self-declared string a
-    weaker model types), and `Implemented-by:` is not the design-gate anti-spoof
-    surface (that only trusts `Design-by: main`), so keying on it is safe.
+    """"worker" iff `cwd` is inside an isolated lane worktree, else "main".
 
     Uses the raw cwd string AND its realpath (a symlinked worktree still
     resolves under `.claude/worktrees/`), matching the substring predicate the
@@ -54,8 +41,6 @@ def authorship_role(cwd):
     degenerate payload -- defaults to "main" (the safe direction: a raw comment
     that then carries `Design-by: main` from a genuine lane is caught by
     `gates.designbypost`; the dispatch gate is the real authority)."""
-    if os.environ.get("AIRULESET_ROLE") == "implementer":
-        return "implementer"
     if not cwd:
         return "main"
     raw = str(cwd)
@@ -134,20 +119,7 @@ def session_model(cwd, projects_dir=None, home=None):
     served model"): the fix-forward for the deploy defect where a busy main
     turn's 60-entry tail (all tool-result entries) or an api-error tail made the
     float reader return `''` -> `unknown` -> a refused legitimate design (#1061,
-    'Live defect after deploy'). The float reader keeps its own callers untouched.
-
-    #1060 L3b: for the dual-agent IMPLEMENTER window (`AIRULESET_ROLE=
-    implementer`), the model is the gateway ALIAS the managed launcher exported
-    as `ANTHROPIC_MODEL` (== the marker's `main`, e.g. `impl-main`), NOT the
-    transcript's resolved backend model — the alias stamps LITERALLY, mirroring
-    `statusbar.account_email_segment`'s `impl:<alias>` render. The launcher sets
-    the env (never a self-declared string), and the implementer stamp is not a
-    design-gate anti-spoof surface, so keying on it is safe. Falls through to the
-    transcript reader only when the env alias is unset (a bare `claude-impl`)."""
-    if os.environ.get("AIRULESET_ROLE") == "implementer":
-        alias = (os.environ.get("ANTHROPIC_MODEL") or "").strip()
-        if alias:
-            return alias
+    'Live defect after deploy'). The float reader keeps its own callers untouched."""
     try:
         from watchdog.transcripts import (find_active_transcript,
                                           transcript_newest_assistant_model)
@@ -256,8 +228,6 @@ def configured_model_with_provenance(cwd, projects_dir=None, home=None):
     """`(model, provenance)` for the session running in `cwd` (#1064) -- the
     stamp's PRIMARY identity (vs `session_model`'s API-SERVED model, which
     floats), PLUS how the launch model was learned. `provenance` is one of:
-      - `"alias"`   -- the dual-agent IMPLEMENTER alias (`AIRULESET_ROLE=
-        implementer` + `ANTHROPIC_MODEL`), a direct read of the launch id;
       - `"argv"`    -- the pane's claude argv `--model <id>`
         (`_pane_configured_model`), a direct read of the launch id;
       - `"managed-fallback"` -- the managed launch DEFAULT (`_managed_model`),
@@ -268,16 +238,12 @@ def configured_model_with_provenance(cwd, projects_dir=None, home=None):
         managed default is unresolvable) -- the honest, gate-refused direction.
 
     A `"managed-fallback"` is deliberately restricted to `role == "main"`: a
-    worker/implementer is launched with ANOTHER model, so returning the Fable id
+    worker is launched with ANOTHER model, so returning the Fable id
     there would FALSELY claim the main's launch identity (#1064 review 🟡1) -- a
     non-main with no direct read falls through to `("unknown", "unknown")` and the
     composer uses the truthful SERVED model. `projects_dir`/`home` are accepted
     for signature symmetry with `session_model`; the pane resolution keys on
     `cwd`."""
-    if os.environ.get("AIRULESET_ROLE") == "implementer":
-        alias = (os.environ.get("ANTHROPIC_MODEL") or "").strip()
-        if alias:
-            return _norm_model(alias), "alias"
     raw = None
     try:
         raw = _pane_configured_model(cwd)
@@ -314,7 +280,7 @@ def _stamp_value(role, configured, served, provenance="argv"):
     (demote the guess to UNKNOWN): the stamp becomes the truthful served id, the
     dispatch gate then refuses a non-Fable-authored design, and the operator
     fixes the launch. When served == managed (the normal main) or served is
-    unknown, the fallback stands as today. An `"argv"`/`"alias"` provenance is a
+    unknown, the fallback stands as today. An `"argv"` provenance is a
     real read, so configured always wins (the float suffix behaviour).
 
     When the configured model is unresolvable the served model (if known) becomes

@@ -1,20 +1,18 @@
-"""#369 — the WIRING layer: the four call-site families the ticket names
-explicitly (run-cards, idle ✅/❓, gk-request/bounce backstop, api-error) must
+"""#369 — the WIRING layer: the call-site families the ticket names
+explicitly (run-cards, idle ✅/❓, gk-request/bounce backstop) must
 actually PASS `project=` through to `notify.send()` / `--channel-id`, not just
 have the underlying mechanism exist. bounce/gk-request backstop wiring is
 covered directly in tests/test_bounce_backstop.py and tests/test_gk_request.py
 (their own `send_fn` fakes already capture kwargs); this file covers the
-remaining two: `_notify_run_card` and `notify --api-error`, plus the SHELL
-hook wiring (`notify-discord-send.sh` / `notify-api-error.sh`).
+rest: `_notify_run_card` and `notify --autopilot-done`, plus the SHELL hook
+wiring (`notify-discord-send.sh`).
 """
 
-import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 import unittest.mock as m
 from pathlib import Path
@@ -26,7 +24,6 @@ import notify                                              # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 AIRULESET = ROOT / "airuleset.py"
 SEND_HOOK = ROOT / "hooks" / "notify-discord-send.sh"
-API_ERROR_HOOK = ROOT / "hooks" / "notify-api-error.sh"
 
 
 class _HomeIsolated(unittest.TestCase):
@@ -136,47 +133,7 @@ class TestRunCardPassesProject(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
-# 2. notify --api-error routes via its EXISTING --project argument
-# --------------------------------------------------------------------------- #
-
-class TestApiErrorPassesProject(unittest.TestCase):
-
-    def _args(self, **over):
-        base = dict(api_error=True, run_card=False, autopilot_done=False,
-                    mention_prefix=False, content_dedup_claim=False, repo_name=False, newest_card=False,
-                    backfill_digest=False, provision_question_thread=False,
-                    provision_project_thread=False, project_label=False,
-                    record_question=False, edit_question=False,
-                    channel_id=False, owner=False, mirror_owners=False, question_ping_off=False,
-                    body=None, run=None, dry_run=False, dedup_key=None,
-                    session="s1", project="odoo-erp",
-                    text="API Error: Server is temporarily limiting requests "
-                        "· Rate limited")
-        base.update(over)
-        return m.Mock(**base)
-
-    def test_real_error_routes_send_with_the_raw_project_arg(self):
-        import airuleset
-        captured = {}
-
-        def fake_send(body, **k):
-            captured.update(k)
-            return "sent"
-
-        with m.patch("notify.send", side_effect=fake_send):
-            airuleset.cmd_notify(self._args())
-        self.assertEqual(captured.get("project"), "odoo-erp")
-
-    def test_normal_text_never_calls_send(self):
-        import airuleset
-        calls = []
-        with m.patch("notify.send", side_effect=lambda *a, **k: calls.append(1)):
-            airuleset.cmd_notify(self._args(text="I'll fix the rate limiter."))
-        self.assertEqual(calls, [])
-
-
-# --------------------------------------------------------------------------- #
-# 3. hooks/notify-discord-send.sh: project label computed via python,
+# 2. hooks/notify-discord-send.sh: project label computed via python,
 #    passed to --channel-id ONLY on the default (non-question) kind.
 # --------------------------------------------------------------------------- #
 
@@ -278,60 +235,7 @@ class TestSendHookProjectRouting(_HomeIsolated):
 
 
 # --------------------------------------------------------------------------- #
-# 4. hooks/notify-api-error.sh: RETIRED to a documented NO-OP (#546, owner
-#    directive 5333914691 — the api-error Discord ping class is banned; the
-#    watchdog's silent `continue` auto-resume is the only api-error reaction).
-#    These locks INVERT the old project-label contract: the hook must drain
-#    stdin, exit 0, and never invoke the notify api-error path at all.
-# --------------------------------------------------------------------------- #
-
-class TestApiErrorHookRetiredNoOp(unittest.TestCase):
-
-    def test_hook_source_is_a_documented_noop(self):
-        src = API_ERROR_HOOK.read_text()
-        self.assertIn("#546", src)          # cites the retiring directive
-        self.assertIn("exit 0", src)
-        # No LIVE (non-comment) line may still invoke the retired flow —
-        # comments documenting the retirement legitimately mention the flags.
-        live = [ln for ln in src.splitlines()
-                if ln.strip() and not ln.strip().startswith("#")]
-        for token in ("--api-error", "--project-label", "python3"):
-            self.assertFalse([ln for ln in live if token in ln],
-                             "live line still carries %s: %r"
-                             % (token, [ln for ln in live if token in ln]))
-
-    def test_hook_exits_zero_and_never_fires_api_error(self):
-        # Behavioural teeth: a fake python3 earlier on PATH logs any
-        # `notify --api-error` argv. On an api-error payload the retired
-        # hook must exit 0 and the log must stay EMPTY (no background job
-        # racing either — poll briefly before declaring silence).
-        log = Path(tempfile.mkdtemp(prefix="airuleset-apierr-noop-")) / "argv.log"
-        self.addCleanup(shutil.rmtree, log.parent, True)
-        d = Path(tempfile.mkdtemp(prefix="airuleset-fakepy3-"))
-        self.addCleanup(shutil.rmtree, d, True)
-        fake = d / "python3"
-        fake.write_text(
-            "#!/usr/bin/env bash\n"
-            "printf '%s\\n' \"$*\" >> " + "'" + str(log) + "'" + "\n"
-            "exit 0\n")
-        fake.chmod(0o755)
-        env = {**os.environ,
-               "PATH": str(d) + os.pathsep + os.environ.get("PATH", "")}
-        payload = json.dumps({
-            "last_assistant_message": "API Error: Server is temporarily "
-                                      "limiting requests · Rate limited",
-            "session_id": "s1", "cwd": str(ROOT)})
-        r = subprocess.run(["bash", str(API_ERROR_HOOK)], input=payload,
-                           capture_output=True, text=True, env=env)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(r.stdout.strip(), "", r.stdout)
-        time.sleep(1.0)   # a leaked `( ... ) &` job would land within this
-        logged = log.read_text() if log.exists() else ""
-        self.assertEqual(logged.strip(), "", logged)
-
-
-# --------------------------------------------------------------------------- #
-# 5. notify --autopilot-done (#369 review M1) also passes project=
+# 3. notify --autopilot-done (#369 review M1) also passes project=
 # --------------------------------------------------------------------------- #
 
 class TestAutopilotDonePassesProject(unittest.TestCase):
@@ -342,7 +246,7 @@ class TestAutopilotDonePassesProject(unittest.TestCase):
                     provision_question_thread=False, provision_project_thread=False,
                     project_label=False, record_question=False,
                     edit_question=False, channel_id=False, owner=False,
-                    mirror_owners=False, question_ping_off=False, api_error=False, body=None, run=None,
+                    mirror_owners=False, question_ping_off=False, body=None, run=None,
                     repo="zbynekdrlik/odoo-erp", pr=None, tickets_json="[]",
                     version="v1", merge_sha=None, review="ok",
                     done=None, remaining=None, dedup_key=None, dry_run=False)

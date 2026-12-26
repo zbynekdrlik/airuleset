@@ -61,7 +61,7 @@ NOT_FOR_AGY = {
     "block-worker-close-trigger": _CLAUDE,
     "nudge-module-context-cost": _CLAUDE, "nudge-old-builds": _CLAUDE, "post-record-subagent-bg-launch": _CLAUDE,
     "block-commit-without-design": _CLAUDE, "post-record-design-comment": _CLAUDE,
-    "block-banned-model": _OTHER, "block-meeting-analysis-delegation": _OTHER, "pre-ask-auto-answer": _OTHER,
+    "block-banned-model": _OTHER, "block-meeting-analysis-delegation": _OTHER,
     "redact-vault-output": "agy does not hand a tool's result to the hook",
     "session-start-mcp-fleet": "reads the MCP servers from Claude Code's settings",
     "block-stream-direct-pr-merge": _STREAM, "block-gk-request-without-selfservice": _STREAM,
@@ -69,9 +69,9 @@ NOT_FOR_AGY = {
     "block-subdev-ssh-misuse": _STREAM, "stop-check-bounce-unhandled": _STREAM,
     "block-prod-write-without-notification-budget": _ODOO, "block-discuss-archive": _ODOO,
     "block-discuss-thread-name": _ODOO, "block-odoo-message-post-without-html": _ODOO,
-    "block-client-board-doctrine": _ODOO, "stop-check-meeting-analysis": _ODOO,
+    "block-client-board-doctrine": _ODOO,
     "stop-check-ci": _CLAUDE, "stop-check-prose-violations": _REPORT,
-    "notify-discord-pending": "the owner reads agy in its own terminal", "notify-api-error": _CLAUDE,
+    "notify-discord-pending": "the owner reads agy in its own terminal",
 }
 _HOOK_RE = re.compile(r"/hooks/([\w-]+)\.sh")
 

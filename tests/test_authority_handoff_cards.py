@@ -1,5 +1,6 @@
 """authority_handoff_cards tests split out of the former monolithic `tests/test_authority_profiles.py`
 (#830). Moved VERBATIM; shared helpers live in `tests/authority_testlib.py`."""
+import _guard_reach
 from unittest import TestCase, main
 from unittest import mock as m
 from authority_testlib import (  # noqa: E402
@@ -133,7 +134,7 @@ class TestWorkerCarriesProfiles(TestCase):
 
     def test_close_guard_hook_is_wired(self):
         import json
-        d = json.loads(read("settings/hooks.json"))
+        d = json.loads(_guard_reach.wired())
         bash = [x for x in d["hooks"]["PreToolUse"] if x.get("matcher") == "Bash"][0]
         cmds = " ".join(h["command"] for h in bash["hooks"])
         self.assertIn("block-fork-no-merge-issue-close.sh", cmds)

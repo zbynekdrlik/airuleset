@@ -16,9 +16,6 @@ body file; this command
      by the PostToolUse `post-record-design-comment.sh` hook, but that hook keys
      on a literal `gh issue comment` Bash call and would not fire on this command's
      own `airuleset.py design-record` invocation, so design-record writes it here.
-
-The implementer's design check (`gates.designdispatch --issue N`) then
-reads the newest `Design-by:` stamp.
 """
 import os
 import subprocess
@@ -216,8 +213,8 @@ def post_and_record(issue, repo, raw_body, cwd, runner=None, projects_dir=None,
     if not ok:
         return False, "invalid design: " + "; ".join(reasons), None
     # #1061 fix-forward / #1064: never post a `Design-by: <role> unknown` stamp
-    # -- the implementer's design check (gates.designdispatch) would REFUSE a legitimately
-    # main-authored design (the deploy defect). Since #1064 the stamp records the
+    # -- the design-by audit would count a legitimately main-authored design as a
+    # violation (the deploy defect). Since #1064 the stamp records the
     # CONFIGURED (launch) model with the served model as an audit suffix, so a
     # busy-turn / API float no longer trips this: the model reads `unknown` ONLY
     # when NEITHER the configured (pane argv / MANAGED_MODEL) NOR the served

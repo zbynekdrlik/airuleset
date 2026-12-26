@@ -1,11 +1,9 @@
 """#804 — the durable expected-armed roster (`watchdog/roster.py`)."""
 import json
-import os
 import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import mock as m
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -89,45 +87,6 @@ class DeadEntries(unittest.TestCase):
         r = {"/repo/dead": {"sid": "s", "armed_ts": 1}}
         roster.dead_entries(r, set())
         self.assertEqual(r, {"/repo/dead": {"sid": "s", "armed_ts": 1}})
-
-
-class RosterCli(unittest.TestCase):
-    """`airuleset.py goal-roster` (list + --drop). The conftest
-    `_isolate_goal_roster` fixture points AIRULESET_GOAL_ROSTER_PATH at a
-    per-test file under pytest; the belt-and-braces setUp below ALSO isolates a
-    DIRECT `python3 tests/test_roster.py` (unittest.main, no conftest) so it can
-    never overwrite the developer's real ~/.claude/goal-roster.json."""
-
-    def setUp(self):
-        d = TemporaryDirectory()
-        self.addCleanup(d.cleanup)
-        self._env = m.patch.dict(
-            os.environ,
-            {"AIRULESET_GOAL_ROSTER_PATH": str(Path(d.name) / "goal-roster.json")})
-        self._env.start()
-        self.addCleanup(self._env.stop)
-
-    def _args(self, drop=""):
-        return type("A", (), {"drop": drop})()
-
-    def test_list_empty(self):
-        import airuleset
-        airuleset.cmd_goal_roster(self._args())  # no raise on empty
-
-    def test_list_then_drop(self):
-        import airuleset
-        r = {}
-        roster.upsert(r, "/repo/x", "sid1", "full", 1000)
-        roster.save_roster(r)
-        airuleset.cmd_goal_roster(self._args())  # lists (no raise)
-        airuleset.cmd_goal_roster(self._args(drop="/repo/x"))
-        self.assertEqual(roster.load_roster(), {})
-
-    def test_drop_absent_exits_nonzero(self):
-        import airuleset
-        with self.assertRaises(SystemExit) as cm:
-            airuleset.cmd_goal_roster(self._args(drop="/repo/nope"))
-        self.assertNotEqual(cm.exception.code, 0)
 
 
 if __name__ == "__main__":

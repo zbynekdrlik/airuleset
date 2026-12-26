@@ -182,9 +182,8 @@ class EverySelfReviewPathReadsTheLenses(TestCase):
     """The stream accounts exclude the lenses from the automatic rules, so every
     review surface names the main file and says to read it in full."""
 
-    def test_worker_implementer_and_main_review_gate(self):
-        for rel in ("agents/autopilot-worker.md", "agents/implementer.md",
-                    "skills/autopilot/SKILL.md"):
+    def test_worker_and_main_review_gate(self):
+        for rel in ("agents/autopilot-worker.md", "skills/autopilot/SKILL.md"):
             text = " ".join((REPO / rel).read_text().split())
             self.assertIn("gk-review-lenses.md", text, rel)
             self.assertIn("in full", text, rel)

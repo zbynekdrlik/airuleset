@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from gates.filing import parse, render  # noqa: E402
+import _guard_reach  # noqa: E402
 
 CLOSE_HOOK = ROOT / "hooks" / "block-close-with-open-checklist.sh"
 
@@ -183,7 +184,7 @@ class TestCloseWithOpenChecklist(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_hook_is_registered(self):
-        text = (ROOT / "settings" / "hooks.json").read_text(encoding="utf-8")
+        text = _guard_reach.wired()
         self.assertIn("hooks/block-close-with-open-checklist.sh", text)
 
     def test_close_without_repo_flag_resolves_the_cwd_remote(self):

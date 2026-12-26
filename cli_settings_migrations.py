@@ -19,8 +19,8 @@ A value airuleset did not write is the owner's own and is never deleted.
 
 from pathlib import Path
 
-# #1062 L2 era: the values match the old cli_model_backend.BACKEND_ENV_KEYS +
-# APIKEY_HELPER_PATH. Popped unconditionally (a no-op on a never-flipped box).
+# #1062 L2 era: the settings a box on the model gateway got. Popped
+# unconditionally (a no-op on a never-flipped box).
 _L2_STALE_ENV_KEYS = (
     "ANTHROPIC_BASE_URL",
     "ANTHROPIC_MODEL",

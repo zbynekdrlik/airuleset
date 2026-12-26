@@ -55,7 +55,7 @@ AIRULESET_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)/airul
 # call replaced was NEVER re-added as a fallback, so any --project-label
 # failure (python3 missing, airuleset.py unreadable) silently collapsed
 # PROJECT to the literal "unknown" for this repo's own HIGHEST-traffic
-# notification path — mirrors notify-api-error.sh's own fallback.
+# notification path.
 PROJECT=""
 if [ -n "$CWD" ]; then
     PROJECT=$(python3 "$AIRULESET_PY" notify --project-label --cwd "$CWD" 2>/dev/null || echo "")

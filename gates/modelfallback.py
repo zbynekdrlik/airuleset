@@ -17,8 +17,6 @@ transcript (`agent_transcript_path`, else
 with a message telling it to end and return (decision 30.9., 12 live cases).
 
 Exempt (ALLOW):
-  * the #1060 implementer window (`AIRULESET_ROLE=implementer`), which pilots
-    a gateway model on purpose;
   * `AIRULESET_MODEL_GUARD=off` in the environment (a deliberate headless run
     on another model, e.g. scripts/rules_ab_experiment.py) -- logged.
 FAIL-OPEN on everything else that is not a proven fallback: no transcript path,
@@ -132,8 +130,6 @@ def decide(payload_text, env=None):
         return None, None, ""
     if not isinstance(obj, dict):
         return None, None, ""
-    if env.get("AIRULESET_ROLE") == "implementer":
-        return None, None, ""                      # the #1060 implementer window
     if obj.get("agent_id"):
         return _decide_subagent(obj, env)          # only a proven fallback blocks
     tpath = obj.get("transcript_path")

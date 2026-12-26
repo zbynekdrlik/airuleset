@@ -37,6 +37,7 @@ from pathlib import Path
 import airuleset
 import cli_filedrop_watchdog  # #433 L-B: setup_watchdog_service moved here; patch the LEAF, not the facade
 import watchdog as wd
+import _guard_reach
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -613,7 +614,7 @@ class TestUnscopedTmuxKillGuardInspectsNeverInvokes(unittest.TestCase):
         return "\n".join(ln for ln in out if not ln.lstrip().startswith("#"))
 
     def _each_guard(self):
-        cfg = json.loads((REPO / "settings" / "hooks.json").read_text())
+        cfg = json.loads(_guard_reach.wired())
         wired = [h["command"]
                  for g in cfg["hooks"]["PreToolUse"] if g.get("matcher") == "Bash"
                  for h in g["hooks"]]

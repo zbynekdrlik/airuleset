@@ -15,8 +15,10 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import airuleset  # noqa: E402
 import cli_agy  # noqa: E402
+import cli_config  # noqa: E402
 from _hook_state_cleanup import sweep_session_files  # noqa: E402
 import cli_office_profile  # noqa: E402
+import _guard_reach  # noqa: E402
 
 MODULES, _ = airuleset.categorize_entries(cli_office_profile.profile_entries(None, airuleset.UNIVERSAL_PROFILE))
 # every check agy runs; the rest is in cli_agy.NOT_FOR_AGY with its reason
@@ -61,16 +63,18 @@ class Rules(unittest.TestCase):
 class Checks(unittest.TestCase):
     def test_every_hook_has_a_decision(self):
         """A new hook: does another AI program need it? Add it to RUNS or to NOT_FOR_AGY."""
-        doc = json.loads((ROOT / "settings/hooks.json").read_text())
+        doc = json.loads(_guard_reach.wired())
         names = {re.search(r"/hooks/([\w-]+)\.sh", h["command"]).group(1)
                  for groups in doc.get("hooks", doc).values() for g in groups for h in g["hooks"]}
-        self.assertEqual(names, RUNS | NO_EVENT | set(cli_agy.NOT_FOR_AGY))
+        self.assertEqual(names - {"pre-bash"}, RUNS | NO_EVENT | set(cli_agy.NOT_FOR_AGY))
         self.assertFalse(RUNS & set(cli_agy.NOT_FOR_AGY))
 
     def test_the_adapter_runs_what_is_decided(self):
         got = {n for ev in ("PreToolUse", "PostToolUse", "PostToolUseFailure")
                for t in [t for t, _ in cli_agy.TOOLS.values()] + MCP for n, _ in cli_agy.checks_for(ev, t)}
         got |= {n for ev in ("SessionStart", "Stop", "UserPromptSubmit") for n, _ in cli_agy.checks_for(ev)}
+        self.assertIn("pre-bash", got)                                      # which leaves out what is NOT_FOR_AGY
+        got = got - {"pre-bash"} | ({n for n, _s in cli_config.bash_guards()} - set(cli_agy.NOT_FOR_AGY))
         self.assertEqual(got, RUNS - {"session-start-stream-directives"})   # Claude's compact and clear
 
 
@@ -147,6 +151,14 @@ class Adapter(unittest.TestCase):
         r = self.tool("run_command", self.copy(one="exit 0\n"), CommandLine="ls")
         self.assertEqual(r["decision"], "deny")
         self.assertIn("two is missing", r["reason"])
+
+    def test_when_the_door_of_all_guards_breaks_nothing_runs(self):
+        adapter = self.copy(pre_bash="echo bad >&2; exit 1\n")
+        settings = adapter.parent.parent / "settings/hooks.json"
+        settings.write_text(json.dumps({"PreToolUse": [{"matcher": "Bash", "hooks": [{"command": "bash ~/x/hooks/pre-bash.sh", "timeout": 1}]}]}))
+        self.assertIn("failed (exit 1)", self.tool("run_command", adapter, CommandLine="ls")["reason"])
+        (adapter.parent.parent / "hooks/pre-bash.sh").write_text("sleep 30\n")
+        self.assertIn("did not finish", self.tool("run_command", adapter, CommandLine="ls")["reason"])
 
     def test_a_broken_guard_lets_go_and_the_model_reads_it_next(self):
         adapter = self.copy(one="echo bad >&2; exit 1\n", two="sleep 30\n")

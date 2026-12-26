@@ -38,6 +38,7 @@ HOOK = REPO_ROOT / "hooks" / "block-gk-request-without-selfservice.sh"
 
 sys.path.insert(0, str(REPO_ROOT))
 import airuleset  # noqa: E402
+import _guard_reach  # noqa: E402
 
 
 def run(cmd, user="david2", cwd=None, home=None):
@@ -234,7 +235,7 @@ class HookRegistered(TestCase):
     def test_hook_file_exists_executable_and_registered(self):
         self.assertTrue(HOOK.is_file(), "hook script missing: %s" % HOOK)
         hooks_json = json.loads(
-            (REPO_ROOT / "settings" / "hooks.json").read_text())
+            _guard_reach.wired())
         pretooluse = hooks_json["hooks"]["PreToolUse"]
         commands = [h["command"]
                     for group in pretooluse if group.get("matcher") == "Bash"

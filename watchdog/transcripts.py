@@ -677,7 +677,7 @@ def transcript_last_assistant_model(path):
     """The `message.model` id of the session's last REAL assistant message
     (same walk/skip semantics as `transcript_last_assistant_text` — synthetic/
     tool-only sentinels and an `isApiErrorMessage` entry are skipped), or `''`
-    if none / unreadable. #871: `airuleset.py model-audit` reads this per live
+    if none / unreadable. #871: watchdog job 41 reads this per live
     pane + subagent transcript to flag a session that FLOATED onto a model
     outside the exact-id allowlist (`model_changed` mid-lifetime — the launch
     pin fixes only LAUNCH, never the running session).

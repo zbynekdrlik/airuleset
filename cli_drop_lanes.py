@@ -108,7 +108,7 @@ _GENERATED_DROP_PORTS = {
     ("dev1", "autofocus"): 8921,   # #1495 (ss -Hltn on dev1 18.12.: free; ex pz-forecast, reverted)
     ("dev1", "dfb"): 8875,   # #1496 (ss -Hltn on dev1 18.12.: free)
     ("dev1", "vswitcher"): 8926,   # #1508 (ss -Hltn on dev1 22.12.: free; ex rig, declaration retired 21.12.)
-    ("dev1", "camera-box"): 8887,   # #1187 (ss -Hltn on dev1 23.12.: free)
+    ("dev1", "mediabox"): 8887,   # #1187 (ss -Hltn on dev1 23.12.: free)
     ("dev1", "nlvpn"): 8883, ("dev1", "resolume"): 8884, ("dev1", "nstack"): 8885, ("dev1", "smixer"): 8886, ("dev1", "astack"): 8888, ("dev1", "wstack"): 8889,   # #1568 (ss 25.12.: free), #1187, #1542, #1548 (ss -Hltn 24.12.: free)
     ("subdev", "david5"): 8911, ("subdev", "david6"): 8912,   # #1341 (ss -ltn: free)
     ("subdev", "david7"): 8913, ("subdev", "david8"): 8914,

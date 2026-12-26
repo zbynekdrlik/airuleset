@@ -39,7 +39,7 @@ TRACES = [
     (said("Skill", skill="plan-check"), {"skill:plan-check"}),
     (said("Agent", subagent_type="autopilot-worker", prompt="x"), {"agent:autopilot-worker"}),
     (said("Bash", command="python3 ~/devel/airuleset/airuleset.py share /tmp/a.html"), {"command:share"}),
-    (said("Bash", command="grep -n share airuleset.py; cat > note.md <<'EOF'\nrun python3 airuleset.py burn\nEOF\npython3 airuleset.py notify x"), {"command:notify"}),
+    (said("Bash", command="grep -n share airuleset.py; cat > note.md <<'EOF'\nrun python3 airuleset.py share\nEOF\npython3 airuleset.py notify x"), {"command:notify"}),
     (said("Read", file_path="/home/x/.claude/skills/autopilot/references/lane-recovery.md"), {"skill:autopilot"}),
     (said("Read", file_path="/home/x/.claude/rules/house-stack.md"), {"rule:house-stack"}),
     ({"type": "user", "timestamp": "2026-12-20T10:00:00Z", "message": {"content": "<command-message>autopilot</command-message>\n<command-name>/autopilot</command-name>"}},
