@@ -1119,13 +1119,10 @@ PROJECT_APP_SHIM_MARKER = "airuleset project-account GitHub App token shim (#119
 
 def wrapper_script(real_gh, python_exe, module_path, upstream=None,
                    observe=False):
-    """Return the bash shim text. It:
-      * passes through immediately for the internal refresh and for any call
-        with no ``AIRULESET_GH_POLLER=1`` (a human / interactive / hook call —
-        never throttled);
-      * for a poller, asks this module for the backoff (importing only this
-        module, so startup is cheap) and sleeps it before exec'ing the real gh;
-      * NEVER blocks — any error path exec's the real gh unchanged (fail-open).
+    """Return the bash shim text. It passes the internal refresh and every call without
+    ``AIRULESET_GH_POLLER=1`` (human, interactive, hook) straight through; for a poller it
+    asks this module for the backoff and sleeps it before the real gh. Any error path runs
+    the real gh unchanged (fail-open).
 
     ``upstream`` (defaults to ``real_gh``) is the depth-1 exec target baked at
     install time: the real gh binary on a plain box, OR the odoo-erp App-token
@@ -1140,11 +1137,8 @@ def wrapper_script(real_gh, python_exe, module_path, upstream=None,
     #1190). The App shim now lives at ``gh-app-shim`` (not a ``gh`` on PATH),
     so this resolves the real binary in one hop: ``gh -> gh-app-shim -> real gh``.
 
-    #1087 L1b exhaustion observation: on an ``observe`` box the depth-1 hop runs
-    the upstream (instead of exec) capturing stderr to a temp, re-emits it
-    unchanged, and on a ``rate limit exceeded`` / HTTP 403 / 429 line records
-    ``remaining=0`` (token-free, backgrounded). A plain box keeps the fast
-    ``exec`` path with zero behaviour change."""
+    #1087 L1b exhaustion: a poller's call on an ``observe`` box runs with its stderr
+    captured and re-emitted; a rate-limit line in it records ``remaining=0``."""
     if upstream is None:
         upstream = real_gh
     return """#!/usr/bin/env bash
@@ -1207,6 +1201,12 @@ fi
 # non-interactive, so buffering its stderr is harmless. The temp file is
 # trap-removed on exit (#1087 L1b N5) so a killed wrapper never leaks it.
 _run_upstream() {{
+  # #1575: gh hides only what follows a token's LAST underscore; an App token has several.
+  _words=" "; for _a in "$@"; do case "$_a" in -*) ;; *) _words="$_words$_a " ;; esac; done
+  case "$_words" in " auth status "*|" auth "*" status "*)
+    "$REAL_GH" "$@" 2>&1 | sed -E 's/(gh[a-z]_|github_pat_)[A-Za-z0-9_.*-]+/\\1****/g'
+    exit "${{PIPESTATUS[0]}}" ;;
+  esac
   if [ "$_OBSERVE" != "1" ] || [ "${{{poller_env}:-}}" != "1" ]; then
     exec "$REAL_GH" "$@"
   fi

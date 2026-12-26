@@ -33,7 +33,7 @@ The command itself does only Step 1 and Step 2. Step 3 onwards is the loop body:
 
 ```bash
 git fetch origin && git rev-parse --abbrev-ref HEAD && git status --porcelain   # dev, clean
-gh auth status
+gh api rate_limit --jq .resources.core.remaining   # logged in
 python3 ~/devel/airuleset/airuleset.py authority       # full | branch-merge | fork-no-merge
 python3 ~/devel/airuleset/airuleset.py core-quals --list     # full authority: the backlog
 python3 ~/devel/airuleset/airuleset.py slice-quals --list    # reduced authority: the backlog
