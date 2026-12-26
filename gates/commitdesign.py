@@ -47,22 +47,15 @@ def _bare_nodesign_block(audit_log_path):
 _BLOCK_TEMPLATE = """
 🚫 BLOCKED: no design comment posted yet for {list} (repo {repo}).
 {stale}{reject}
-Per autonomous-batch-issue-development.md's design-before-code step, post
-root cause + chosen approach + rejected alternative to the ticket BEFORE
-this commit. #414 (SOTA architecture) additionally requires a `Triage:`
-line (trivial / non-trivial — non-trivial needs 2-3 considered approaches
-with trade-offs, not one) and an `Architektúra:` section (structure/
-topology + the framework used, or an evidenced why-none-fits):
+Write the design on the ticket before the commit: root cause, chosen approach, rejected alternative, the line
+`Triage: trivial` or `Triage: non-trivial`, an `Architektúra:` section (structure + framework, or why none fits)
+and a `Shared-benefit:` line. One honest paragraph is enough for a trivial fix, a non-trivial one has 2-3 numbered
+approaches with their trade-offs.
 
-  gh issue comment <N> --body "<root cause> ... <chosen approach> ... <rejected alternative> ... Triage: trivial ... Architektúra: <structure> + <framework or why-none-fits> ..."
+  python3 ~/devel/airuleset/airuleset.py design-record --repo <owner/name> --issue <N> --body-file <file>      (--help prints the template)
 
-(or -F a body file). One honest paragraph is enough for a TRIVIAL scoped
-fix — it just has to exist, and it has to come before this commit. Once it
-posts, hooks/post-record-design-comment.sh records it automatically and
-this commit will go through.
-
-Bypass (rare, logged): add [no-design: <reason>] to this commit's message
-— never for a real feature/fix with a genuine design decision behind it.
+or `gh issue comment <N> --body-file <file>`. It is recorded by itself, then repeat the commit.
+Bypass (rare, logged): [no-design: <reason>] in the commit message, never for a real feature or fix.
 """
 
 

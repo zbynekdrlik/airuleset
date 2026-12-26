@@ -15,7 +15,7 @@ import airuleset  # noqa: E402
 
 SKILLS = ("autopilot-dialog", "autopilot-master", "claude-code-log",
           "ask-before-assuming-deep", "issue-planner", "mutation-sweep",
-          "odoo-discuss-xmlrpc", "rules-audit")
+          "odoo-discuss-xmlrpc", "process-subdev", "rules-audit")
 COMMANDS = ("autopilot-dialog", "autopilot-master", "issue-planner",
             "mutation-sweep", "rules-audit")
 AGENT = "ticket-validator"
@@ -33,13 +33,13 @@ HISTORY = ("docs/", "audits/", ".claude/rules-reference/")
 TEXTS = ("modules/", "skills/", "agents/", "rules/", "profiles/", "hooks/")
 
 # A path (also `ROOT / "skills" / "x"` and the `odoo-discuss-*` wildcard) or a
-# typed command.
+# typed command (`/process-subdev` may be typed: it is a command of the project odoo-erp).
 POINTER = re.compile(
     r"skills(?:/|\" / \")(?:%s)(?![\w-])|skills/odoo-discuss-\*"
     r"|agents(?:/|\" / \")%s(?![\w-])"
     r"|(?<![\w./~>-])/(?:%s)(?![\w-])"
     % ("|".join(SKILLS), AGENT, "|".join(COMMANDS)))
-NAME = re.compile(r"(?<![\w-])(?:%s)(?![\w-])" % "|".join(SKILLS + (AGENT,)))
+NAME = re.compile(r"(?<![\w-])(?:%s)(?![\w-])" % "|".join(sorted(set(SKILLS) - {"process-subdev"}) + [AGENT]))
 # What named the parts of the second step, in code as well as in text.
 SECOND = re.compile(
     r"(?<![\w-])(?:%s)(?![\w-])|meetinganalysis_stop"
@@ -106,12 +106,12 @@ class TestNothingPointsAtThem(unittest.TestCase):
         self.assertEqual(hits, [])
 
     def test_the_patterns_catch_every_form(self):
-        for text in ("skills/rules-audit/SKILL.md", "skills/odoo-discuss-*/x",
+        for text in ("skills/rules-audit/SKILL.md", "skills/odoo-discuss-*/x", "skills/process-subdev/SKILL.md",
                      "agents/ticket-validator.md", "run `/issue-planner`",
                      'ROOT / "skills" / "autopilot-master"'):
             self.assertRegex(text, POINTER)
         for text in ("/home/x/claude-code-log/run.py", "skills/autopilot/x",
-                     "/autopilot dialog", "skills/process-subdev/SKILL.md"):
+                     "/autopilot dialog", "odoo-erp's `/process-subdev`"):
             self.assertNotRegex(text, POINTER)
         for text in ("bash hooks/pre-ask-auto-answer.sh", "python3 airuleset.py burn --days 7",
                      "from cli_model_backend import load_marker", "~/.claude/airuleset-claude-impl.sh"):

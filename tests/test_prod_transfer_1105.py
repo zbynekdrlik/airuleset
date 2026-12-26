@@ -536,22 +536,11 @@ class TestComposerWiring(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
-# (k) DOCTRINE CONTENT LOCKS (window teeth) -- process-subdev + handover-compose
+# (k) DOCTRINE CONTENT LOCKS (window teeth) -- handover-compose
 # --------------------------------------------------------------------------- #
 class TestDoctrineLocks(unittest.TestCase):
-    PROCESS = (ROOT / "skills/process-subdev/SKILL.md").read_text(encoding="utf-8")
     HANDOVER = (ROOT / "skills/odoo-client-messaging/handover-compose.md").read_text(
         encoding="utf-8")
-
-    def test_process_subdev_has_prod_transfer_review_lens(self):
-        # The review frame gains a Prod-transfer lens tying erp-test parity to prod.
-        self.assertIn("Prod-transfer", self.PROCESS)
-        self.assertIn("erp-test", self.PROCESS)
-
-    def test_process_subdev_has_deploy_checkoff_and_labels(self):
-        self.assertIn("Prod-transfer-status:", self.PROCESS)
-        self.assertIn("needs-owner-action", self.PROCESS)
-        self.assertIn("ops-wait", self.PROCESS)
 
     def test_handover_compose_has_acceptance_block_bullet(self):
         self.assertIn("Prod-transfer", self.HANDOVER)

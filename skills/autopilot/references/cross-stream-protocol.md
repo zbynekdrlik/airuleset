@@ -2,7 +2,7 @@
 
 Read this when a ticket carries `prio:bounce`, `needs-gatekeeper`, `ready-for-review`, `gk-processing` or `verify-on-copy`, before filing a request to the gatekeeper, and for an epic that has sub-tickets.
 
-On a multi-stream project the sub-dev streams deliver slices and the gatekeeper (gk) reviews, merges and releases them to prod. airuleset owns this protocol. A repo-local command such as odoo-erp's `/process-subdev` supplies parameters, never a variant of its own. Other files cite these rules by number, so keep the numbering.
+On a multi-stream project the sub-dev streams deliver slices and the gatekeeper (gk) reviews, merges and releases them to prod. airuleset owns this protocol. The steps of a review are the project's own (odoo-erp: `.claude/commands/process-subdev.md`); they do not change these rules. Other files cite these rules by number, so keep the numbering.
 
 1. **Work travels as tickets.** Findings, bounces and re-hand-offs are written in full on the ticket, where they survive a compaction and a fresh worker can read them. A tmux message is at most a line or two that names the ticket, never a payload prompt into a working session, because that derails the task it is on. A busy pane gets nothing: its loop re-reads the backlog every turn, so the label alone inserts the work.
 
@@ -14,7 +14,7 @@ On a multi-stream project the sub-dev streams deliver slices and the gatekeeper 
    - While a `ready-for-review`, `needs-gatekeeper` or `gk-processing` ticket is open, it is the gatekeeper's obligation. `core-quals --count` then rightly stays above 0 and the full-authority loop keeps going until the hand-off is dealt with.
 
 4. **The exchange ends when the ticket is closed**, for a branch-merge stream after its slice was released to main. Until then somebody always holds it:
-   - `/process-subdev`'s own `/goal` for the stream holds through the whole bounce cycle: the fix, the new hand-off, the re-review. A run that ends with anything outstanding for its stream must leave its review loop armed.
+   - The gatekeeper's review loop holds through the whole bounce cycle: the fix, the new hand-off, the re-review. A run that ends with anything outstanding for its stream must leave its review loop armed.
    - The full `/autopilot` loop holds through its stop-proof (`core-quals`), which counts every hand-off label of rule 3 whatever stream owns the ticket. It may stop while a sub-dev is still fixing a bare bounce.
    - The stream's loop has no end; with an empty slice it waits on `airuleset.py stream-wait`.
    - Who closes: on odoo-erp the delivering stream closes its own ticket with an evidence `--comment`, once the gatekeeper has posted the review verdict and every queue label is gone. In a repo without that arrangement the maintainer closes it. `block-fork-no-merge-issue-close.sh` enforces this.

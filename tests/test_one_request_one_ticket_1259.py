@@ -53,13 +53,11 @@ class TestCapsRemoved1297(unittest.TestCase):
         self.assertFalse(hasattr(caps, "DAILY_CAP"))
         self.assertFalse(hasattr(caps, "CHAIN_WIDTH_CAP"))
 
-    def test_block_message_has_no_cap_and_planned_work_only_as_retired(self):
+    def test_block_message_has_no_cap_and_does_not_offer_planned_work(self):
         from gates.filing import render
-        self.assertNotIn("soft filing cap", render.BLOCK_MSG)
-        self.assertIn("`planned-work` is retired", render.BLOCK_MSG)
-        lists = [ln for ln in render.BLOCK_MSG.splitlines() if "| >300-loc |" in ln]
-        self.assertEqual(len(lists), 2)
-        self.assertFalse(any("planned-work" in ln for ln in lists), lists)
+        self.assertNotIn("filing cap", str(render.HELP))
+        self.assertNotIn("planned-work", str(render.HELP))       # its own reason names it
+        self.assertIn("A step of the same deliverable is no ticket", str(render.HELP))
 
 
 class TestFrontmatterYaml(unittest.TestCase):

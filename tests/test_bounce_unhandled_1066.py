@@ -11,7 +11,6 @@ RED-first (dispatch): these lock, with INJECTED fetch/cache seams (no network):
   * cli_quals._partition_workable — the 6474 combo stays workable (re-lock);
   * gates.questionscope — the infra-LABEL verdict is scoped by the asking
     window's role (INFRA window passes; FLOW window still routes to infra);
-  * skills/process-subdev/SKILL.md — the foreign-bounce re-home bullet.
 """
 import json
 import os
@@ -398,20 +397,6 @@ class QuestionScopeRole(unittest.TestCase):
             block, _ = qs.decide(self._payload(), u_count_fn=lambda c: 0,
                                  role_fn=lambda c: None)
         self.assertTrue(block)
-
-
-# --------------------------------------------------------------------------- #
-# Doctrine (#1066 item 5): the foreign-bounce re-home bullet.
-# --------------------------------------------------------------------------- #
-class ProcessSubdevReHome(unittest.TestCase):
-    def test_rehome_bullet_present(self):
-        txt = (REPO / "skills" / "process-subdev" / "SKILL.md").read_text()
-        low = txt.lower()
-        self.assertIn("re-home", low)
-        # the operative content: another repo/stream's PR + origin keeps ops-wait
-        self.assertIn("ops-wait", low)
-        self.assertTrue("another repo" in low or "another stream" in low
-                        or "other repo" in low)
 
 
 if __name__ == "__main__":

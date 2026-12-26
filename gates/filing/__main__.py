@@ -23,9 +23,9 @@ from gates.filing import render, worth
 from gates.filing.parse import (
     ACK_REACTION_CITE_RE, ALLOWED, CLIENT_MSG_ORIGIN_RE, CRITERION_RE,
     DEDUP_RE, LOC_NUM_RE, PRESENCE_GATED,
-    extract_heredocs, flag_value, is_issue_create,
-    resolve_body, split_top_level, strip_prefix, tokens_of,
-    _apply_cd, _chain_parent, _chain_parents, _clean_field,
+    extract_heredocs, flag_value, in_order, is_issue_create,
+    resolve_body, statements, strip_prefix, tokens_of,
+    Names, _SCRIPT_RE, _apply_cd, _chain_parent, _chain_parents, _clean_field,
     _explicit_stream_labels, _no_field_decoy, _target_repo_for_segment,
 )
 from gates.filing.caps import (
@@ -109,7 +109,7 @@ def _is_worker_filing(cmd):
     REST comment POST (`gh api …/issues/<N>/comments`) and a label/edit PATCH
     (`gh api …/issues/<N>`) return False -- they are not filings. A bare GET
     read has no field/POST signal and also returns False."""
-    for seg in split_top_level(cmd):
+    for seg in [*statements(extract_heredocs(cmd)[2]), *statements(cmd)]:      # a quote in a heredoc hides what follows it
         tk = strip_prefix(tokens_of(seg))
         if not tk:
             continue
@@ -266,7 +266,8 @@ def classify_command(cmd, sid, cwd, repo_dir, log_path, unattended):
     tuples (verdict, title, reason_or_crit, parents_str, target_repo, dedup).
     VERBATIM the bash classifier's heredoc/segment loop; the caller writes the
     log + renders + exits."""
-    file_bodies, direct_bodies, skeleton = extract_heredocs(cmd)
+    found = []
+    file_bodies, direct_bodies, skeleton = extract_heredocs(cmd, found)
     results = []  # (verdict, title, criterion_or_none, parents_str, target_repo, dedup_claim)
 
     # cwd-derived repo resolved BEFORE the loop as the caps' FALLBACK target.
@@ -278,16 +279,32 @@ def classify_command(cmd, sid, cwd, repo_dir, log_path, unattended):
     # #483 -- the effective cwd a relative `-F` body path resolves against,
     # folded forward by every leading `cd <dir>` segment.
     effective_cwd = cwd
+    names = Names(skeleton)
+    segs = list(statements(skeleton))
+    theirs = in_order(segs, found)      # each ticket is judged by what was written before it (#1588)
+    if theirs is not None:
+        file_bodies, direct_bodies = {}, {}
+    else:
+        names.scripts = list(direct_bodies.values())
 
-    for seg in split_top_level(skeleton):
+    for n, seg in enumerate(segs):
         if not seg.strip():
             continue
         tk = strip_prefix(tokens_of(seg))
+        for path in names.saw(seg, tk, effective_cwd):
+            file_bodies.pop(path, None)
+        for owner, delim, text in theirs[n] if theirs is not None else ():
+            if owner:
+                file_bodies[names.full(owner, effective_cwd) or owner] = text
+            else:
+                direct_bodies[delim] = text
+                if tk and _SCRIPT_RE.match(tk[0]):
+                    names.scripts.append(text)
         # #483 -- a `cd` segment changes where a later relative `-F` lives; fold
         # it into effective_cwd (unknowable target -> None, degrades to the
         # explicit not-readable reason) and move on -- it is never a filing.
         if tk and tk[0] == "cd":
-            effective_cwd = _apply_cd(effective_cwd, tk)
+            effective_cwd = _apply_cd(effective_cwd, tk, names)
             continue
         api_call = _api_creates_issue(tk)  # #1070 item 8: shared CREATE predicate (was broad is_api_issues_post -> #1080 FP)
         if not (is_issue_create(tk) or api_call):
@@ -300,7 +317,7 @@ def classify_command(cmd, sid, cwd, repo_dir, log_path, unattended):
                     title = tk[idx + 1][len("title="):]
                     break
         title = title or "(no title)"
-        body, body_err = resolve_body(tk, seg, api_call, effective_cwd, file_bodies, direct_bodies, cmd)
+        body, body_err = resolve_body(tk, seg, api_call, effective_cwd, file_bodies, direct_bodies, cmd, names)
         crit = None
         if body:
             # #1003 -- scan ALL `Scope-gate:` lines and PREFER one whose token is

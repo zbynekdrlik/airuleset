@@ -316,7 +316,7 @@ class ReworkFixedOrOneTicket(unittest.TestCase):
         self.assertFalse(hasattr(caps, "DAILY_CAP"))
         self.assertFalse(hasattr(caps, "UNCAPPED_ALWAYS"))
         self.assertNotIn("architecture-rework", parse.ALLOWED)
-        self.assertNotIn("architecture-rework", render.BLOCK_MSG)
+        self.assertNotIn("architecture-rework", str(render.HELP))
 
     def test_retired_criterion_names_its_own_reason(self):
         home = tempfile.mkdtemp(prefix="t1137-")

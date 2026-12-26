@@ -13,8 +13,8 @@ comprehensive-logging when both inject at message_post-code time (the split-body
 fix, adversarial review F2). The composition rules reach the model at PROPOSAL
 time via a hooks/situational-triggers.conf trigger (`odoo-discuss-handover`) on
 UserPromptSubmit (the owner/user instruction) AND AskUserQuestion (the owner-
-approval moment), earlier than the skill's code-time message_post row. A one-line
-pointer in process-subdev covers the gatekeeper's own release-tail handover.
+approval moment), earlier than the skill's code-time message_post row. The
+gatekeeper's own release-tail handover is in odoo-erp's review procedure.
 
 These are CONTENT-LOCK tests (single-line anchor + normalize-then-check so a
 markdown re-wrap can never silently break them) plus a functional injection test
@@ -38,7 +38,6 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILL = ROOT / "skills" / "odoo-client-messaging" / "SKILL.md"
 COMPOSE = ROOT / "skills" / "odoo-client-messaging" / "handover-compose.md"
 COMP_LOGGING = ROOT / "skills" / "comprehensive-logging" / "SKILL.md"
-PROCESS_SUBDEV = ROOT / "skills" / "process-subdev" / "SKILL.md"
 HOOK = ROOT / "hooks" / "inject-situational-rule.sh"
 CONF = ROOT / "hooks" / "situational-triggers.conf"
 
@@ -251,21 +250,6 @@ class TestHandoverTriggerInjection(TestCase):
 
     def test_unrelated_prompt_does_not_inject(self):
         self.assertFalse(self._prompt("Ako sa mas, aky je dnes den?", "s7"))
-
-
-class TestProcessSubdevPointer(TestCase):
-    """F4: the gatekeeper's release-tail pointer is a POINTER, not a restatement."""
-
-    def setUp(self):
-        self.t = norm(read(PROCESS_SUBDEV))
-
-    def test_points_at_the_companion(self):
-        self.assertIn("client-facing PROD Discuss handover", self.t)
-        self.assertIn("handover-compose.md", self.t)
-
-    def test_does_not_restate_all_five_rules(self):
-        self.assertNotIn("the self-blame reassurance", self.t)
-        self.assertNotIn("only functions already live on PROD", self.t)
 
 
 class TestHandoverBareFollowUpRecall(TestHandoverTriggerInjection):

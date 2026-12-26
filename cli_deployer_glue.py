@@ -69,7 +69,7 @@ def skill_names_for_user(user=None):
     names = list(airuleset.SKILL_NAMES)
     if user not in airuleset.MAINTAINER_USERS:
         names = [n for n in names if n not in airuleset.SKILLS_MAINTAINER_ONLY or n in extra]
-    # airuleset#827: the full-authority-only skills (deploy-ssh/process-subdev)
+    # airuleset#827: the full-authority-only skills (deploy-ssh, sota-upgrade)
     # go ONLY to an EXPLICIT full account. The prior
     # `AUTHORITY_BY_USER.get(user, "full") != "full"` shape was fail-OPEN — an
     # unmapped/forgotten stream account (in neither registry) fell to the "full"

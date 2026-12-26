@@ -518,39 +518,22 @@ if [ "$IS_ONESHOT_BLOCK" = "1" ]; then
     # assuming (as the loop-repeat message can) that the wait is long.
     if [ -n "$AGENT_ID" ]; then
         MSG=$(cat <<'ONESHOT_SUBMSG'
-BLOCKED (airuleset #210): this is the 3rd+ ONE-SHOT foreground CI status poll
-for __RUNID__ in this session — each one its OWN turn, re-sending your whole
-context for a single line of status (production burn: one dispatch did 157
-one-shot `gh run view` calls across 35 separate turns polling ONE run).
+BLOCKED (#210): the third single status check of __RUNID__ in this session. Each one is a turn that sends the
+whole context again for one line.
 
-You are a SUBAGENT. Do NOT launch a background waiter — a subagent with no
-pending foreground tool call is returned as "completed" and TERMINATES, so the
-poll's completion would fire to your parent and your work would silently die.
+You are a SUBAGENT: a background waiter would end you. For a short wait run ONE bounded foreground loop in one
+Bash call (up to about 9 minutes, `ci-monitoring.md`). For a longer one put the run id and its stage into your
+final message and RETURN, the supervisor waits.
 
-Do this instead, now:
-
-  • Wait is probably SHORT: run ONE bounded foreground loop in a single Bash
-    call (covers up to ~9 minutes — see ci-monitoring.md's "Foreground
-    bounded poll loop").
-  • Wait is LONG / multi-stage: report the run-id and current stage in your
-    FINAL message and RETURN. The supervisor owns long waits and will
-    re-dispatch a fresh worker for the next stage.
-
-This exact check is what just got blocked — it decays: once a short quiet
-period passes with no further polls on this run, a plain status check works
-again on its own:
-  gh run view __RUNID__ --json status,conclusion
-Deliberate exception (logged): append `# airuleset:poll-ok <reason>`.
+After a short quiet time a single check works again:
+  gh run view __CHECKID__ --json status,conclusion
+Exception (logged): append `# airuleset:poll-ok <reason>`.
 ONESHOT_SUBMSG
 )
     else
         MSG=$(cat <<'ONESHOT_MAINMSG'
-BLOCKED (airuleset #210): this is the 3rd+ ONE-SHOT foreground CI status poll
-for __RUNID__ in this session — each one its OWN turn, re-sending your whole
-context for a single line of status (production burn: one dispatch did 157
-one-shot `gh run view` calls across 35 separate turns polling ONE run).
-
-Pick ONE of these and stick to it — never keep issuing bare one-shot polls:
+BLOCKED (#210): the third single status check of __RUNID__ in this session. Each one is a turn that sends the
+whole context again for one line. Use one of these:
 
   • SHORT wait — ONE bounded foreground loop in a single Bash call:
 
@@ -589,15 +572,9 @@ Pick ONE of these and stick to it — never keep issuing bare one-shot polls:
     sleep 60
   done'
 
-If you are a SUBAGENT (autopilot-worker or any dispatched worker): do NOT run
-the background waiter. Backgrounding a wait TERMINATES you. Report the run-id
-+ current stage in your final message and RETURN — the supervisor owns it.
-
-This exact check is what just got blocked — it decays: once a short quiet
-period passes with no further polls on this run, a plain status check works
-again on its own:
-  gh run view __RUNID__ --json status,conclusion
-Deliberate exception (logged): append `# airuleset:poll-ok <reason>`.
+A SUBAGENT does not start the background waiter, it would end: it reports the run id and stage and RETURNs.
+After a short quiet time a single check works again: gh run view __CHECKID__ --json status,conclusion
+Exception (logged): append `# airuleset:poll-ok <reason>`.
 ONESHOT_MAINMSG
 )
     fi
@@ -605,38 +582,21 @@ elif [ -n "$AGENT_ID" ]; then
     # SUBAGENT: never offer a background waiter — launching one ends this
     # worker's life mid-CI. The long-wait contract is to hand back and return.
     MSG=$(cat <<'SUBMSG'
-BLOCKED (airuleset #118): this is a REPEAT foreground CI poll for __RUNID__ in
-this session. Loop 1 already came back non-terminal — that is measured proof
-the wait is LONG, and chaining 9-minute foreground polls re-sends your whole
-context once per poll (the 2026-07-28 burn: ~13 such turns on one run).
+BLOCKED (#118): a second foreground loop on __RUNID__. Loop 1 already came back non-terminal, so the wait is
+long, and each further loop sends the whole context again.
 
-You are a SUBAGENT. Do NOT launch a background waiter — a subagent with no
-pending foreground tool call is returned as "completed" and TERMINATES, so the
-poll's completion would fire to your parent and your work would silently die.
+You are a SUBAGENT: a background waiter would end you. Put the run id and its stage into your final message and
+RETURN, the supervisor waits and dispatches the next stage.
 
-Do this instead, now:
-
-  • report the run-id and the current stage in your FINAL message and RETURN.
-    The supervisor owns long / multi-stage waits (ci-monitoring.md); it will
-    re-dispatch a fresh worker for the next stage.
-
-Still allowed right now: ONE plain status check —
-  gh run view __RUNID__ --json status,conclusion
-(repeating that single check many times throttles too, then decays after a
-short quiet period — see #210 — it is never a permanent dead end)
-Deliberate exception (logged): append `# airuleset:poll-ok <reason>`.
+One plain check is still allowed: gh run view __CHECKID__ --json status,conclusion
+Exception (logged): append `# airuleset:poll-ok <reason>`.
 SUBMSG
 )
 else
     MSG=$(cat <<'MAINMSG'
-BLOCKED (airuleset #118): this is a REPEAT foreground CI poll for __RUNID__ in
-this session. Loop 1 already came back non-terminal — that is measured proof
-the wait is LONG. Every further 9-minute foreground poll is another TURN that
-re-sends your entire context for one line of status (the 2026-07-28 burn: ~13
-such turns on a single 2-hour run).
-
-Run THIS instead — ONE background waiter, `run_in_background: true`, which
-blocks to a terminal state and wakes you exactly once:
+BLOCKED (#118): a second foreground loop on __RUNID__. Loop 1 already came back non-terminal, so the wait is
+long, and each further loop sends the whole context again. Run ONE background waiter instead
+(`run_in_background: true`), it wakes you once:
 
   __PRELUDE__timeout "${AIRULESET_LONG_POLL_BUDGET_S:-10800}" bash -c 'i=0; while :; do
     i=$((i + 1))
@@ -658,23 +618,16 @@ On your NEXT turn, re-derive status from the durable resource (`gh run view
 __TARGET__`) rather than trusting silence, and relaunch ONE waiter if the old
 one is gone — a compaction boundary can orphan the notification handle.
 
-If you are a SUBAGENT (autopilot-worker or any dispatched worker): do NOT run
-the above. Backgrounding a wait TERMINATES you. Report the run-id + current
-stage in your final message and RETURN — the supervisor owns the wait.
-
-Still allowed right now: ONE plain status check —
-  gh run view __RUNID__ --json status,conclusion
-(repeating that single check many times throttles too, then decays after a
-short quiet period — see #210 — it is never a permanent dead end)
-A bare foreground `sleep` is separately blocked by the harness, so it is not a
-way around this. Deliberate exception (logged): append
-`# airuleset:poll-ok <reason>`.
+A SUBAGENT does not run it, it would end: it reports the run id and stage and RETURNs.
+One plain check is still allowed: gh run view __CHECKID__ --json status,conclusion
+Exception (logged): append `# airuleset:poll-ok <reason>`.
 MAINMSG
 )
 fi
 
 MSG=${MSG//__RUNID__/$ID_FOR_MSG}
 MSG=${MSG//__TARGET__/$WAITER_TARGET}
+MSG=${MSG//__CHECKID__/${RUN_ID:-<run id>}}
 MSG=${MSG//__PRELUDE__/$PRELUDE}
 printf '%s\n' "$MSG" >&2
 log_hook_block "block-ci-poll-repeat" "$CMD"

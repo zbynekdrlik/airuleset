@@ -21,7 +21,7 @@ Decision tree for a prod-STATE READ (is user X in group Y, a count, a setting, t
 
 Ask the gatekeeper only for what the refresh leaves out: the session store `/var/lib/odoo/sessions/`, odoo and nginx container logs, `~/.secrets`, docker and nginx runtime state (odoo-erp `.claude/rules/prod-ro-clone-accounts.md`). `hooks/block-gk-request-without-selfservice.sh` refuses such a request without a `Self-service-checked:` line, and one about data must cite `refresh <run-id|comment-id> at <ISO-UTC>` newer than the event. `stop-check-prose-violations.sh` blocks a "cannot verify on PROD" message to the owner that shows no attempt.
 
-Different from a state read is a code path that no test environment can trigger (a dead upstream feed, logic that only a real prod event starts). That is a legitimate `UNVERIFIED: <path>`, and the gatekeeper checks it at release (`skills/process-subdev`). "Cannot verify the state of prod" in a hand-off is not; it comes back as a finding.
+Different from a state read is a code path that no test environment can trigger (a dead upstream feed, logic that only a real prod event starts). That is a legitimate `UNVERIFIED: <path>`, and the gatekeeper checks it at release. "Cannot verify the state of prod" in a hand-off is not; it comes back as a finding.
 
 #### When something blocks the check
 

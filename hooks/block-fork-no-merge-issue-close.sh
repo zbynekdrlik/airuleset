@@ -841,7 +841,7 @@ if [ "$AUTH" = "branch-merge" ]; then
     echo "                       airuleset.py notify --run-card --handoff --repo <owner/name> --issue <N> --goal \"…\" --achieved \"…\"" >&2
     echo "    - OBSOLETE ticket: gh issue comment <N> --body \"OBSOLETE: <evidence>\"   (do NOT close)" >&2
     echo "" >&2
-    echo "  See agents/autopilot-worker.md (branch-merge) + skills/process-subdev/SKILL.md." >&2
+    echo "  See agents/autopilot-worker.md (branch-merge)." >&2
 else
     echo "BLOCKED: fork-no-merge stream — you may close ONLY your OWN (self-authored) issues." >&2
     echo "" >&2

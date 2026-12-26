@@ -152,13 +152,6 @@ class Doctrine(unittest.TestCase):
         self.assertIn("never open a new ticket", text)    # #1378
         self.assertNotIn("needs-gatekeeper", text)        # would re-queue a gk review
 
-    def test_gk_item_never_keeps_the_review_label(self):
-        t = (REPO / "skills/process-subdev/SKILL.md").read_text()
-        start = t.index("Open lines at ACCEPT")
-        window = " ".join(t[start:start + 1400].split())
-        self.assertNotIn("keep `needs-gatekeeper`", window)
-        self.assertIn("own `stream:core` ticket", window)
-        self.assertIn("`- [ ] #N`", window)
 
 
 if __name__ == "__main__":

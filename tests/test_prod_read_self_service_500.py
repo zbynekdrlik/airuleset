@@ -9,11 +9,11 @@ prod (`REFRESH-DEV-BOX-FROM-PROD: <stream>`, #473). Live incident: odoo-erp
 cannot verify", once after a single HTTP 500 whose body it never read, never
 once considering the fresh prod copy that exists for exactly this.
 
-These lock the doctrine on the THREE surfaces those sessions actually LOAD (a
+These lock the doctrine on the TWO surfaces those sessions actually LOAD (a
 surface they never load is a dead letter, #91): the always-on
 `autonomous-verification.md` (the topic owner — loaded by every stream worker
-AND the gatekeeper), the `autopilot-worker` agent def (every dispatched
-worker), and the `process-subdev` gatekeeper skill.
+AND the gatekeeper) and the `autopilot-worker` agent def (every dispatched
+worker). The review procedure itself is odoo-erp's own file.
 
 Teeth per #498 ("a window that also carries the why-prose has no teeth against
 a partial revert of the operative line"): each operative fact is asserted on
@@ -32,7 +32,6 @@ ROOT = Path(__file__).resolve().parent.parent
 AUTOVERIFY = ROOT / "modules" / "core" / "autonomous-verification.md"
 AUTOVERIFY_DEEP = ROOT / "skills" / "autonomous-verification-deep" / "DEEP.md"
 WORKER = ROOT / "agents" / "autopilot-worker.md"
-PROCESS_SUBDEV = ROOT / "skills" / "process-subdev" / "SKILL.md"
 
 # the repo-parameterised fresh-copy trigger the whole doctrine points at (#473);
 # its presence on a surface is what makes the self-service answer concrete rather
@@ -92,31 +91,6 @@ class TestAutopilotWorkerPointer(_TeethMixin, unittest.TestCase):
         self.t = read(WORKER)
 
     def test_trigger_present_on_the_worker_surface(self):
-        self.assertIn(REFRESH_TRIGGER, self.t)
-
-
-class TestProcessSubdevReadVsPathSplit(unittest.TestCase):
-    def setUp(self):
-        self.t = read(PROCESS_SUBDEV)
-
-    def _bullet(self):
-        i = self.t.index("Unverifiable-pre-prod paths")
-        j = self.t.index("Cross-instance blast radius", i)
-        return norm(self.t[i:j])
-
-    def test_bullet_splits_code_path_from_prod_state_read(self):
-        b = self._bullet()
-        # the new distinction: an un-exercisable CODE PATH stays UNVERIFIED, but
-        # a prod-STATE READ is answerable by a fresh copy → not unverifiable
-        self.assertIn("CODE PATH", b)
-        self.assertIn("prod-STATE READ", b)
-        self.assertIn(REFRESH_TRIGGER, b)
-
-    def test_cant_verify_prod_state_handoff_is_a_finding(self):
-        b = self._bullet()
-        self.assertIn("FINDING", b)
-
-    def test_trigger_present_on_the_gatekeeper_surface(self):
         self.assertIn(REFRESH_TRIGGER, self.t)
 
 

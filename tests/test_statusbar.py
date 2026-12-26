@@ -1075,7 +1075,7 @@ class RefreshCLI(unittest.TestCase):
     def test_refresh_rejects_a_bare_mention_or_a_gatekeeper_finding_comment(self):
         # #313 pt 2 adversarial review MAJOR-2: `_is_readiness_comment` is
         # the SAME precise, line-anchored matcher
-        # `skills/process-subdev/templates/subdev-handoff-match.sh` (#1500)
+        # odoo-erp's `subdev-handoff-match.sh` (#1500)
         # already enforces — a bare substring check re-introduces THAT
         # exact over-match incident. Two comments here would both trigger a
         # naive `"ready-for-review" in body.lower()` check and must NOT
