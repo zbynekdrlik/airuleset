@@ -249,7 +249,7 @@ def _filedrop_is_live(url, timeout=2):
     import urllib.error
     import urllib.request
     try:
-        urllib.request.urlopen(url, timeout=timeout)
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=timeout)
         return True
     except urllib.error.HTTPError:
         return True          # 404 at root is expected — the server answered
