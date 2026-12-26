@@ -231,12 +231,7 @@ def _isolate_goal_roster():
     with TemporaryDirectory() as d:
         with mock.patch.dict(os.environ,
                              {"AIRULESET_GOAL_ROSTER_PATH": str(Path(d) / "goal-roster.json"),
-                              "AIRULESET_NUDGE_FILE_DIR": str(Path(d) / "nudges"),  # #1157 s3
-                              # #858 re-review: cadence job owns its state file;
-                              # isolate it so a test never writes the developer's
-                              # real ~/.claude/mdreview-cadence.json.
-                              "AIRULESET_MDREVIEW_STATE_PATH":
-                              str(Path(d) / "mdreview-cadence.json")}):
+                              "AIRULESET_NUDGE_FILE_DIR": str(Path(d) / "nudges")}):  # #1157 s3
             yield
 
 

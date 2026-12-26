@@ -13,7 +13,7 @@ Root cause (confirmed in the STEP-0 validation + design comment on #745): no
 airuleset surface treated a reaction as a reply. The W-push doctrine
 (`statusline-vocabulary.md` W bullet — #607 „či neprišla odpoveď", the
 2026-08-16 „third party replies → CLEARS ops-wait", #570 `stale!`) reads only
-new messages; the `odoo-discuss-xmlrpc` skill covered POST + attachments, never
+new messages; the messaging skill covered POST + attachments, never
 reactions.
 
 Fix (extend the EXISTING mechanism — rule-intake gate step 3, exactly like

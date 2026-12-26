@@ -31,7 +31,7 @@ _QQ_T0="${EPOCHREALTIME:-}"
 #      GENERIC description ("výrobné vlákno"), never the exact quoted thread
 #      name. The owner reads the ping on their phone and cannot tell WHICH
 #      thread it goes to (montalu1 2026-08-24: "napriek pokynu … to tu znova
-#      nie je!!!"). The prose rule (skills/odoo-discuss-xmlrpc/handover-
+#      nie je!!!"). The prose rule (skills/odoo-client-messaging/handover-
 #      compose.md #632, of the #596/#609/#628 tool-call-gate family) failed
 #      AGAIN; Check 6 escalates it to the CHAT surface — the block validated
 #      here IS the phone ping, so the name is checked exactly where it must

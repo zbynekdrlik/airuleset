@@ -180,7 +180,7 @@ class TestPerBoxSkillScoping(TestCase):
                      "david2", "david3", "david4"):
             names = airuleset.skill_names_for_user(user)
             self.assertNotIn("deploy-ssh", names, user)
-            self.assertNotIn("mdreview", names, user)
+            self.assertNotIn("sota-upgrade", names, user)
             self.assertIn("autopilot", names, user)
 
     def test_hidden_on_demand_skills_stay_everywhere(self):
@@ -217,7 +217,7 @@ class TestPerBoxSkillScoping(TestCase):
                 self.assertNotIn("meeting-analysis",
                                  airuleset.skill_names_for_user(user), user)
             # extras never leak anything beyond the named skill
-            self.assertNotIn("mdreview", airuleset.skill_names_for_user("miva1"))
+            self.assertNotIn("sota-upgrade", airuleset.skill_names_for_user("miva1"))
         self.assertNotIn("meeting-analysis", airuleset.skill_names_for_user("miva1"))
         # every extras entry must name real skills (typo guard)
         for user, extras in airuleset.SKILLS_EXTRA_BY_USER.items():

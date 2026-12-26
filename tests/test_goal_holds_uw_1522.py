@@ -55,17 +55,12 @@ class EveryVariant(unittest.TestCase):
         self.assertEqual(gr.variant_check(), [])
 
 
-def _master_goal():
-    skill = (ROOT / "skills" / "autopilot-master" / "SKILL.md").read_text(encoding="utf-8")
-    return next(ln for ln in skill.splitlines() if ln.startswith("/goal "))
-
-
 class Watchdog(repoke._Base):
     CWD = "/home/newlevel/devel/holds"
 
     def test_a_goal_that_holds_over_a_question_is_never_cleared(self):
         """Clearing it would end the autopilot the owner wants to hold until U is 0."""
-        for payload, cleared in ((gr.render("full"), False), (_master_goal(), False),
+        for payload, cleared in ((gr.render("full"), False),
                                  (gr.previous_goal_lines()["full/-"], True)):
             proj, sid = self._dir(), "sess-holds"
             tpath = _write_goal_marker(proj, self.CWD, sid, "Goal set: " + payload[6:])
@@ -92,7 +87,7 @@ class QuestionGate(unittest.TestCase):
                                                "transcript_path": str(path)}), capture=capture, home=home)
 
     def test_a_goal_that_holds_never_ends_on_a_question(self):
-        for key, line in variants() + [("master", _master_goal())]:
+        for key, line in variants():
             block, reason = self._decide(line[6:])
             self.assertTrue(block, key)
             self.assertIn("stream-wait", reason)

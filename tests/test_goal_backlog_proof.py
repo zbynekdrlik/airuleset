@@ -39,7 +39,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILL = "skills/autopilot/SKILL.md"
-SKILL_MASTER = "skills/autopilot-master/SKILL.md"
 
 
 def read(rel):
@@ -49,10 +48,6 @@ def read(rel):
 def goal_lines():
     lines = re.findall(r"^/goal STOP CONDITIONS.*$", read(SKILL), re.MULTILINE)
     return lines
-
-
-def master_goal_lines():
-    return re.findall(r"^/goal MASTER LOOP.*$", read(SKILL_MASTER), re.MULTILINE)
 
 
 def b_lines():
@@ -469,112 +464,14 @@ class TheTemplatesMustFitClaudeCodesGoalCap(TestCase):
         self.assertEqual(len(goal_lines()), 3)
 
 
-class TheMasterLoopTemplateMustFitClaudeCodesGoalCapToo(TestCase):
-    """The #169 char-cap outage, one file over (#328).
-
-    `TheTemplatesMustFitClaudeCodesGoalCap` above locks `skills/autopilot/
-    SKILL.md`'s three worker-loop templates against Claude Code's 4000-char
-    `/goal` condition cap — but `skills/autopilot-master/SKILL.md` prints an
-    entirely separate `/goal MASTER LOOP` template that lock has never been
-    able to see (different file, different anchor phrase). #325 grew that
-    template by ~300 chars with nothing guarding it; this is that guard.
-
-    Same technique as the sibling lock: measure the REAL shipped text with
-    `len()`, never estimate, and pin the template COUNT alongside the length
-    so this can never pass by silently measuring an empty list.
-    """
-
-    CAP = 4000
-
-    def test_the_master_template_is_within_the_cap(self):
-        over = [(i, len(line)) for i, line in enumerate(master_goal_lines())
-                if len(line) > self.CAP]
-        self.assertEqual(
-            over, [],
-            "master template over Claude Code's %d-char /goal cap "
-            "(index, length): %r" % (self.CAP, over))
-
-    def test_there_is_still_exactly_one_master_template_to_check(self):
-        """Guards the assertion above against silently measuring nothing."""
-        self.assertEqual(len(master_goal_lines()), 1)
-
-    # #456: the LANES-FULL clause once pushed this template to 20 chars from
-    # the 4000 hard cap with NO guard (the #384-review adversarial finding).
-    # A dense single line can't spare the 150 the 3 worker templates keep, so
-    # it gets its own floor -- 120 is still ~7x the #384 incident precursor
-    # (11-18 chars). Crossing the hard cap disables goal-arming fleet-wide (#169).
-    MIN_MASTER_HEADROOM = 120
-
-    def test_the_master_template_keeps_healthy_headroom(self):
-        line = master_goal_lines()[0]
-        headroom = self.CAP - len(line)
-        self.assertGreaterEqual(
-            headroom, self.MIN_MASTER_HEADROOM,
-            "master /goal template headroom %d < %d -- trim it; a template that "
-            "creeps to the 4000 hard cap disables goal-arming fleet-wide (#169)"
-            % (headroom, self.MIN_MASTER_HEADROOM))
-
-
 class TestBatchDispatchMandate(TestCase):
     """#1137 (owner 25.10.2026) removed the #848 continuous-refill / lane-cap
     doctrine and the forced all-lanes-concurrent scheduler (Claude Code decides
     dispatch itself). What stays locked: the integration mutex serializes only
-    integration, the sub-dev review queue never starves, and the master's
-    per-cycle compact reminder."""
+    integration."""
 
-    def test_both_bodies_serialize_only_integration_under_the_mutex(self):
-        for rel in (SKILL, SKILL_MASTER):
-            self.assertIn("integration mutex", read(rel).lower(),
-                          "%s missing the integration-mutex" % rel)
-
-    def test_the_master_reviews_never_starve_and_concurrency_is_a_choice(self):
-        # #1137 review round: the review queue's no-starvation guarantee stays
-        # (template AND Step-3 body); the forced "ALL LANES CONCURRENTLY /
-        # never round-robin" scheduling is gone. Anchors sit on one physical
-        # line so a markdown reflow cannot split them (the wrap trap).
-        tpl = master_goal_lines()[0]
-        self.assertIn("review queue never starves", tpl.lower(),
-                      "master template dropped the reviews-never-starve guarantee")
-        self.assertNotIn("ALL LANES CONCURRENTLY", tpl)
-        body = read(SKILL_MASTER).lower()
-        self.assertIn("must never starve", body,
-                      "master Step-3 body dropped reviews' never-starve precedence")
-        self.assertNotIn("never round-robin", body)
-
-    def test_the_master_template_carries_the_per_cycle_compact_reminder(self):
-        # master_goal_lines()[0] IndexErrors if the template ever vanishes --
-        # a hard failure, guarding against silently measuring nothing.
-        # #848: the batch BATCH+COMPACT drain-window reminder is replaced by the
-        # per-cycle COMPACT reminder.
-        tpl = master_goal_lines()[0]
-        self.assertIn("COMPACT:", tpl,
-                      "master /goal template missing the #848 per-cycle COMPACT reminder")
-        self.assertNotIn("BATCH+COMPACT", tpl,
-                         "master /goal template still carries the retired BATCH+COMPACT reminder")
-        self.assertNotIn("DRAIN WINDOW", tpl,
-                         "master /goal template still carries the retired DRAIN WINDOW")
-
-    def test_the_master_template_reminder_is_continuous_not_batch(self):
-        # #1084: machine compacts are REMOVED; the COMPACT clause must name the
-        # removed state + #1084, and must NOT re-introduce the drained-batch /
-        # zero-live-tasks framing or a fixed 3-5 cap.
-        full = master_goal_lines()[0]
-        start = full.index("COMPACT:")
-        after = full[start + len("COMPACT:"):]
-        m = re.search(r"LANE 4", after)
-        clause = (after[:m.start()] if m else after).lower()
-        self.assertIn("removed", clause,
-                      "master COMPACT clause must name the removed state (#1084)")
-        self.assertIn("#1084", clause,
-                      "master COMPACT clause must cite #1084")
-        self.assertIn("native autocompact", clause,
-                      "master COMPACT clause must name the native autocompact replacement")
-        self.assertNotIn("zero live", clause,
-                         "master COMPACT clause must not carry the retired zero-live-tasks framing")
-        self.assertNotIn("drain window", clause,
-                         "master COMPACT clause must not carry the retired drain window")
-        self.assertIsNone(re.search(r"3[-–]5", clause),
-                          "master COMPACT clause must not name a fixed 3-5 cap")
+    def test_only_integration_is_serialized_under_the_mutex(self):
+        self.assertIn("integration mutex", read(SKILL).lower())
 
 
 if __name__ == "__main__":

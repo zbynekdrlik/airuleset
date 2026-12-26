@@ -1,6 +1,6 @@
 ---
 name: batch-issue-development
-description: Encouraged bundling of related issues — gate ≤300 LoC/issue, ≤4 issues/PR; single-feature-single-PR. Load at /autopilot or /issue-planner start.
+description: Encouraged bundling of related issues — gate ≤300 LoC/issue, ≤4 issues/PR; single-feature-single-PR. Load at /autopilot start.
 user-invocable: false
 ---
 

@@ -6,20 +6,15 @@ ticketov." The default `/autopilot` invocation must ask ZERO start-of-run
 questions: preflight -> banner -> print the /goal line -> stop, respecting
 existing `autopilot-skip` labels silently. The full interactive picker flow
 (Step 1b skip-review/add-skip, Step 1c close-obsolete) moves behind a new
-`dialog` argument, and a thin alias skill `autopilot-dialog` makes the literal
-`/autopilot-dialog` command work too.
+`dialog` argument.
 """
 
-import sys
 from pathlib import Path
 from unittest import TestCase, main
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import airuleset
-
 ROOT = Path(__file__).resolve().parent.parent
 SKILL = ROOT / "skills" / "autopilot" / "SKILL.md"
-ALIAS = ROOT / "skills" / "autopilot-dialog" / "SKILL.md"
+START_DIALOG = ROOT / "skills" / "autopilot" / "references" / "start-dialog.md"
 
 
 def read(p):
@@ -45,39 +40,16 @@ class TestUsageArgumentUpdated(TestCase):
         self.assertIn("`dialog`", t)
 
 
-class TestAutopilotDialogAliasSkill(TestCase):
-    def test_alias_skill_exists_and_registered(self):
-        self.assertTrue(ALIAS.exists())
-        self.assertIn("autopilot-dialog", airuleset.SKILL_NAMES)
+class TestDialogArgumentLeadsToBothPickers(TestCase):
+    def test_the_skill_branches_on_the_argument(self):
+        t = read(SKILL)
+        self.assertIn("With `dialog`, do Step 1b and 1c first", t)
+        self.assertIn("`references/start-dialog.md`", t)
 
-    def test_alias_skill_invokes_autopilot_with_dialog(self):
-        t = read(ALIAS)
-        self.assertIn("/autopilot dialog", t)
-        self.assertIn("Step 1b", t)
-        self.assertIn("Step 1c", t)
-
-    def test_alias_skill_frontmatter_is_user_invocable(self):
-        t = read(ALIAS)
-        self.assertIn("name: autopilot-dialog", t)
-        self.assertIn("user-invocable: true", t)
-
-    def test_alias_unrestricted_same_boxes_as_autopilot(self):
-        # autopilot itself carries no maintainer/full-authority scoping — the
-        # alias must not either, or /autopilot-dialog would silently vanish
-        # on exactly the boxes that also have plain /autopilot.
-        self.assertNotIn("autopilot-dialog", airuleset.SKILLS_MAINTAINER_ONLY)
-        self.assertNotIn("autopilot-dialog", airuleset.SKILLS_FULL_AUTHORITY_ONLY)
-        for user in ("newlevel", "gatekeeper", "david", "marek", "montalu"):
-            names = airuleset.skill_names_for_user(user)
-            self.assertIn("autopilot", names, user)
-            self.assertIn("autopilot-dialog", names, user)
-
-
-class TestValidateCoversNewSkill(TestCase):
-    def test_skill_names_list_resolves_to_a_real_file(self):
-        self.assertIn("autopilot-dialog", airuleset.SKILL_NAMES)
-        p = ROOT / "skills" / "autopilot-dialog" / "SKILL.md"
-        self.assertTrue(p.exists())
+    def test_both_pickers_are_described(self):
+        t = read(START_DIALOG)
+        self.assertIn("## Step 1b", t)
+        self.assertIn("## Step 1c", t)
 
 
 if __name__ == "__main__":

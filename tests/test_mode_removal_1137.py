@@ -168,13 +168,6 @@ class TestNoForcedLanes(unittest.TestCase):
         self.assertNotRegex(goal_registry._BUNDLE,
                             r"(?i)\b(must|always|never|only|required)\b")
 
-    def test_master_never_forces_concurrency(self):
-        text = _read("skills/autopilot-master/SKILL.md")
-        for banned in ("ALL LANES CONCURRENTLY", "never round-robin",
-                       "All lanes run in parallel", "in parallel — never one",
-                       "run concurrently throughout", "CONCURRENTLY, never"):
-            self.assertNotIn(banned, text, banned)
-
     def test_worker_docs_carry_no_round_or_default_isolation(self):
         for rel in ("agents/autopilot-worker.md", "skills/autopilot/SKILL.md"):
             text = _read(rel)
@@ -218,8 +211,7 @@ class TestNoForcedDelegation(unittest.TestCase):
 
     def test_no_surface_mandates_subagents(self):
         for rel in ("hooks/pre-ask-auto-answer.sh",
-                    "hooks/stop-check-prose-violations.sh",
-                    "skills/ask-before-assuming-deep/DEEP.md"):
+                    "hooks/stop-check-prose-violations.sh"):
             self.assertNotRegex(
                 _read(rel), r"(?i)always use subagent|proceed with subagent-driven"
                 r"|just dispatch subagents|\| \*\*Subagent\*\* \|", rel)

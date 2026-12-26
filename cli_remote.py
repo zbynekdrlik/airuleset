@@ -173,7 +173,7 @@ def _deployable_hosts(hosts=None):
     src = hosts if hosts is not None else airuleset.REMOTE_HOSTS
     # #870 F3: exclude the box's OWN entry (name == nodename) — post-cutover
     # dev1 sits in the fleet table, and a dev1-run fleet consumer (job 16 burn
-    # collector, context-baseline/mdreview/key-rotation --fleet) must never
+    # collector, context-baseline/key-rotation --fleet) must never
     # ssh dev1->dev1 with the controller-only push identity.
     me = platform.node()
     return [h for h in src
@@ -1754,8 +1754,6 @@ def _run_pass_a(repo_dir):
             Path(_lock_a) / "content-dedup")
         base["AIRULESET_GOAL_ROSTER_PATH"] = str(
             Path(_lock_a) / "goal-roster.json")
-        base["AIRULESET_MDREVIEW_STATE_PATH"] = str(
-            Path(_lock_a) / "mdreview-cadence.json")
         base["TMPDIR"] = str(_suite_a)
         env = _runner_shape_env(base, repo_dir, _home_a)
         # Build the CI argv from the deny-list.
@@ -1965,11 +1963,6 @@ def cmd_push(args):
         # same single-place-that-knows rule as the overrides above.
         test_env["AIRULESET_GOAL_ROSTER_PATH"] = str(
             Path(_lock_tmp) / "goal-roster.json")
-        # #858 re-review (dual-coverage): mdreview_cadence writes
-        # ~/.claude/mdreview-cadence.json by default; same pattern as the
-        # goal-roster isolation above.
-        test_env["AIRULESET_MDREVIEW_STATE_PATH"] = str(
-            Path(_lock_tmp) / "mdreview-cadence.json")
         # #1012 (dual-coverage): the exec-marker STATE dir seam. conftest.py's
         # per-run redirect is pytest-only and NEVER read by `unittest discover`,
         # so this is the single place the discover-gate run is isolated off the

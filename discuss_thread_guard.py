@@ -22,7 +22,7 @@ DESIGN NOTES (full rationale on issue #596's design comment):
     an UNRELATED Odoo op is never false-blocked (the ticket's explicit
     constraint). A CHANNEL create is signalled by any of: the RPC model+method
     ADJACENCY `"discuss.channel", "create"` (the exact execute_kw shape the
-    odoo-discuss-xmlrpc recipe uses); the ORM `['discuss.channel']<.chain()>
+    odoo-client-messaging recipe uses); the ORM `['discuss.channel']<.chain()>
     .create(` (a bounded run of `.sudo()`/`.with_context(...)` etc. allowed
     before `.create(`); or a JSON-RPC / call_kw body carrying BOTH
     `"model":"discuss.channel"` and `"method":"create"`. A `message_post`

@@ -5,7 +5,7 @@ thread, or a closing/handover message) unless it NAMES the exact target thread.
 Owner incident (montalu1 stream, 2026-08-24): a schvaľovacia otázka na odoslanie
 klientskej Discuss správy do an EXISTING thread named its target only by a
 GENERIC description ("výrobné vlákno") — not the exact quoted thread name. The
-prose rule (skills/odoo-discuss-xmlrpc/handover-compose.md #632: an approval
+prose rule (skills/odoo-client-messaging/handover-compose.md #632: an approval
 question names the exact target thread on its own `Vlákno:` line, quoted name +
 stream-number suffix, INCLUDING existing threads) failed AGAIN — owner: "napriek
 pokynu … to tu znova nie je!!!". #650 is the prose→hook escalation, in the same

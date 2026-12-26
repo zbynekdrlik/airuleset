@@ -25,7 +25,7 @@ class TestNoChannelPrescriptiveContent(TestCase):
     """Fleet doctrine surfaces must NOT contain channel-prescriptive tokens."""
 
     # Files that may legitimately mention XML-RPC / execute_kw (legacy guard
-    # code, history, the stub, Odoo-specific recipe companions that are
+    # code, history, Odoo-specific recipe companions that are
     # transport-specific by nature, modules mentioning XML-RPC in a non-
     # acceptance context).
     ALLOWLIST = {
@@ -35,15 +35,10 @@ class TestNoChannelPrescriptiveContent(TestCase):
         "hooks/block-fork-no-merge-issue-close.sh",
         # The close guard segment helper
         "hooks/close_guard_segment.py",
-        # The old stub skill (points at the new skill)
-        "skills/odoo-discuss-xmlrpc/SKILL.md",
-        # The old companion files (kept for stub foreign references)
-        "skills/odoo-discuss-xmlrpc/handover-compose.md",
-        "skills/odoo-discuss-xmlrpc/read-reactions.md",
-        "skills/odoo-discuss-xmlrpc/read-with-attachments.md",
-        # New companion files that carry Odoo-specific read recipes
-        # (these are transport-specific utilities, not acceptance channel
-        # prescription — they teach HOW to read, not WHERE to post)
+        # Companion files that carry Odoo-specific call recipes (transport-
+        # specific utilities, not acceptance channel prescription — they teach
+        # HOW to read or react, not WHERE to post)
+        "skills/odoo-client-messaging/add-reaction.md",
         "skills/odoo-client-messaging/read-reactions.md",
         "skills/odoo-client-messaging/read-with-attachments.md",
         # #1098 ff2: the project.task board-task read recipe, relocated verbatim
@@ -155,14 +150,6 @@ class TestNewSkillPointer(TestCase):
     def test_skill_is_channel_agnostic(self):
         content = self.SKILL.read_text()
         self.assertIn("channel-agnostic", content.lower())
-
-    def test_stub_at_old_path_exists(self):
-        stub = ROOT / "skills" / "odoo-discuss-xmlrpc" / "SKILL.md"
-        self.assertTrue(stub.exists(), "stub at old path must exist")
-        content = stub.read_text()
-        self.assertIn("RENAMED", content)
-        self.assertIn("odoo-client-messaging", content)
-
 
 if __name__ == "__main__":
     main()

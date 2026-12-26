@@ -6,10 +6,9 @@ claim was derived from a stale idle-snapshot shadow box; the client had
 renamed the teams on the real prod since the last refresh, so the claim was
 already false.
 
-These lock the verification-discipline caveat on the three surfaces where a
+These lock the verification-discipline caveat on the two surfaces where a
 session makes a claim about current PROD data — the `verify-issue-still-valid`
-skill's reproduce-LIVE step, the `ticket-validator` agent's reproduce step,
-and the `post-deploy-verification` skill. Teeth: each asserts the specific
+skill's reproduce-LIVE step and the `post-deploy-verification` skill. Teeth: each asserts the specific
 fresh-refresh + source/time rule that a revert would remove, and the
 RECREATE-only-for-code-iteration carve-out that keeps the rule from
 over-broadening onto code-state checks.
@@ -19,7 +18,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 VERIFY_SKILL = ROOT / "skills" / "verify-issue-still-valid" / "SKILL.md"
-VALIDATOR = ROOT / "agents" / "ticket-validator.md"
 POST_DEPLOY = ROOT / "skills" / "post-deploy-verification" / "SKILL.md"
 
 # every surface must carry the repo-parameterised refresh-trigger example, so
@@ -52,21 +50,6 @@ class TestVerifySkillShadowBoxCaveat(unittest.TestCase):
         self.assertIn("is enough only for testing code", self.n)
         # every prod-state claim states its source + time
         self.assertIn("state source and time", self.t)
-
-
-class TestTicketValidatorShadowBoxCaveat(unittest.TestCase):
-    def setUp(self):
-        self.t = read(VALIDATOR)
-        self.n = norm(self.t)
-
-    def test_reproduce_step_carries_the_shadow_caveat(self):
-        self.assertIn("On a prod-snapshot shadow box", self.t)
-        # scope the fresh-refresh requirement to the reproduce-step region
-        i = self.t.index("Reproduce the CURRENT behavior")
-        region = norm(self.t[i:i + 900])
-        self.assertIn("FRESH refresh from PROD", region)
-        self.assertIn("SOURCE + TIME", region)
-        self.assertIn(REFRESH_TRIGGER, self.t)
 
 
 class TestPostDeployShadowBoxCaveat(unittest.TestCase):

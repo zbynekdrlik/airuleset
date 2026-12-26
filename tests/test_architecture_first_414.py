@@ -8,8 +8,7 @@ loaded into every session via the always-on profile, not code with its
 own unit tests. This file is the "content test" the #414 dispatch calls
 for -- it exists so a future edit that silently drops or waters down the
 #414 wording gets caught the same way any other locked phrase in this
-repo is caught, and so a future `/mdreview` pass has something concrete
-to re-validate against.
+repo is caught.
 """
 from pathlib import Path
 from unittest import TestCase, main

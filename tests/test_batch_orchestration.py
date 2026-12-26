@@ -2,7 +2,7 @@
 continuous-refill / lane-count doctrine (#848) is REMOVED — Claude Code decides
 subagents, worktrees and order itself — so this file keeps only the still-true
 locks: machine compacts stay removed (#1084), the native autocompact preserves
-the armed `/goal`, and neither autopilot skill re-adds the retired batch
+the armed `/goal`, and the autopilot skill does not re-add the retired batch
 directive.
 """
 
@@ -17,7 +17,6 @@ sys.path.insert(0, str(ROOT / "tests"))
 import goal_registry as gr  # noqa: E402
 
 SKILL = "skills/autopilot/SKILL.md"
-SKILL_MASTER = "skills/autopilot-master/SKILL.md"
 
 
 def read(rel):
@@ -71,8 +70,8 @@ class TestNoBatchReversion(TestCase):
     """Negative lock (flip of #723's TestNoContinuousReversion): an ADDITIVE
     re-introduction of the retired batch phrasing ALONGSIDE the continuous text
     passes every positive-presence lock above, so guard the exact batch phrases
-    too, on BOTH skills. The membership check is case-insensitive so a lower-case
-    re-add cannot slip the lock. (Both bodies may still mention 'batch' inside a
+    too. The membership check is case-insensitive so a lower-case
+    re-add cannot slip the lock. (The body may still mention 'batch' inside a
     retiring/reversal negation — the banned phrases below are the affirmative
     directives only.)"""
 
@@ -89,13 +88,12 @@ class TestNoBatchReversion(TestCase):
         "batch cap",
     )
 
-    def test_neither_skill_re_adds_the_batch_directive(self):
-        for rel in (SKILL, SKILL_MASTER):
-            body = read(rel).lower()
-            present = [p for p in self.BANNED_AFFIRMATIVE if p.lower() in body]
-            self.assertEqual(present, [],
-                             "%s re-introduced the retired batch phrasing: %r"
-                             % (rel, present))
+    def test_the_skill_does_not_re_add_the_batch_directive(self):
+        body = read(SKILL).lower()
+        present = [p for p in self.BANNED_AFFIRMATIVE if p.lower() in body]
+        self.assertEqual(present, [],
+                         "%s re-introduced the retired batch phrasing: %r"
+                         % (SKILL, present))
 
 
 if __name__ == "__main__":

@@ -26,18 +26,17 @@ import design_gate as dg  # noqa: E402
 import notify  # noqa: E402
 
 SKILL = "skills/autopilot/SKILL.md"
-MASTER = "skills/autopilot-master/SKILL.md"
 SUBDEV = "skills/process-subdev/SKILL.md"
 WORKER = "agents/autopilot-worker.md"
 IMPL = "agents/implementer.md"
-VALIDATOR = "agents/ticket-validator.md"
+VALIDITY = "skills/verify-issue-still-valid/SKILL.md"
 REF = "skills/autopilot/references/"
 CROSS = REF + "cross-stream-protocol.md"
 RECOVERY = REF + "lane-recovery.md"
 DIALOG = REF + "start-dialog.md"
 ROLES = REF + "role-windows.md"
-FILES = (SKILL, MASTER, SUBDEV, WORKER, IMPL, VALIDATOR, CROSS, RECOVERY,
-         DIALOG, ROLES)
+FILES = (SKILL, SUBDEV, WORKER, IMPL, VALIDITY, CROSS, RECOVERY, DIALOG,
+         ROLES)
 
 # The documented limit for one on-demand file on a 200K window (issue 1505).
 MAX_CHARS = 40000
@@ -125,11 +124,14 @@ FACTS = {
           "do not fill up with unrelated ones"]),
         ("validation verdicts and who closes",
          "1b. **Validate every member**", "1c. **Write the design",
-         ["ticket-validator", "`overcome_confidence: hard`",
-          "leave it open", "ask the user, quoting the evidence",
-          "`cross_stream: conflict` — drop it", "wait for the overlap",
-          "`governing_design: conflict` — drop it and ask the user",
-          "`governing_design: follows`", "takes its dependent phases"]),
+         ["yourself before work starts", "`verify-issue-still-valid`",
+          "`STILL_VALID` — keep", "`PARTIAL` — keep",
+          "`OVERCOME` with a proof — close it", "leave it open",
+          "`UNCLEAR` — drop it", "ask the user, quoting the evidence",
+          "another stream's work — drop it even if it is valid",
+          "wait for the overlap",
+          "contradicts a governing decision — drop it and ask the user",
+          "follows one — keep it", "takes its dependent phases"]),
         ("the main writes every design before anyone codes",
          "1c. **Write the design yourself", "2. **Do the unit",
          ["for every member", "design-record --repo", "`Triage:`",
@@ -208,7 +210,7 @@ FACTS = {
           "`needs-answer`", "Ask it once",
           "Never end on `❓ NEEDS YOU` in an armed loop"]),
         ("the sweep closes only on evidence", "## Step 4a", None,
-         ["skipped ones included", "ticket-validator", "with `hard`",
+         ["skipped ones included", "as in step 1b", "`OVERCOME` with a proof",
           "`PARTIAL`", "leave it open", "ask the user",
           "Only evidence that a ticket is overcome closes it"]),
     ],
@@ -324,38 +326,23 @@ FACTS = {
          ["You never merge", "airuleset.py handoff", "is not for you",
           "LANE-RETURN: branch <branch> head <sha>", "SendMessage"]),
     ],
-    VALIDATOR: [
-        ("read-only", "# Ticket validator", "## What to establish",
-         ["You change nothing"]),
-        ("what it checks", "## What to establish", "## Verdict",
-         ["merged PRs", "closed issues", "FRESH refresh from PROD",
-          "SOURCE + TIME", "REFRESH-DEV-BOX-FROM-PROD", "git branch -r",
-          "gh pr list --state open", "files or domain",
-          "migrations/<version>/", "CI guard", "`needs-design`",
-          "`needs-decision`", "`Spec: #N §x`", "spec section"]),
-        ("hard needs proof", "- **OVERCOME**", None,
-         ["`hard` only with a concrete proof", "`soft`",
-          "the caller asks the user", "always present",
-          "links the other work and waits", "`follows`"]),
-    ],
-    MASTER: [
-        ("reviews never starve", "## Step 3", "- **LANE 2 RELEASE**",
-         ["must never starve", "does not idle while any lane has work",
-          "`needs-gatekeeper` together with `stream:<user>`",
-          "same depth as the first",
-          "run-card for EVERY ticket in the slice"]),
-        ("release window and approval", "- **LANE 2 RELEASE**",
-         "- **LANE 3 CORE**",
-         ["Only the PROD step waits", "Europe/Bratislava",
-          "spans midnight", "no re-ask", "both have to hold",
-          "ONE deduped notice per window", "in a ticket comment"]),
-        ("core and questions", "- **LANE 3 CORE**", "- **HOLD**",
-         ["ticket-validator", "integration mutex",
-          "Each merged ticket gets its run-card", "ONE at a time",
-          "day or night", "ticket-fallback"]),
-        ("hold", "- **HOLD**", None,
-         ["FOREGROUND sleep-poll", "Do not use a wakeup or schedule",
-          "Never type `/compact`"]),
+    VALIDITY: [
+        ("the code and the system decide", "### Is the ticket still true?",
+         "#### The verdict",
+         ["not the text of the ticket", "--state merged",
+          "Before any statement about current PROD data refresh the copy",
+          "state source and time", "REFRESH-DEV-BOX-FROM-PROD",
+          "--state closed"]),
+        ("overcome needs a proof", "#### The verdict", "#### Repos with",
+         ["STILL_VALID", "PARTIAL", "UNCLEAR", "takes a concrete proof",
+          "What you only infer is a question for the owner",
+          "`Spec: #N §x`", "spec section", "spec-change"]),
+        ("work that is not merged yet", "#### Repos with", None,
+         ["git branch -r", "gh pr list --state open", "same files or area",
+          "wait instead of starting blind", "use the same `migrations/",
+          "`needs-design`", "`needs-decision`",
+          "a contradiction is for the owner to decide",
+          "holds the ticket even when it is otherwise STILL_VALID"]),
     ],
     SUBDEV: [
         ("independent observer", "# Process a sub-dev", "## Repo parameters",
@@ -565,16 +552,9 @@ class TestTextsMatchTheCode(unittest.TestCase):
         handed = "merge_sha: 1a2b3c4d\nissue_state: #41=OPEN, #43=OPEN\n"
         self.assertEqual(notify.parse_worker_evidence(handed)["closed"], [])
 
-    def test_validator_verdict_fields(self):
-        text = read(VALIDATOR)
-        self.assertRegex(text, r"(?m)^cross_stream:\s*clear\s*\|\s*conflict:")
-        self.assertRegex(text, r"(?m)^governing_design:\s*clear\s*\|"
-                               r"\s*conflict:.*\|\s*follows:")
-
-    def test_agent_types_are_the_dispatched_ones(self):
-        for name in ("autopilot-worker", "ticket-validator"):
-            self.assertIn(name, read(SKILL))
-            self.assertIn("name: " + name, read("agents/%s.md" % name))
+    def test_the_agent_type_is_the_dispatched_one(self):
+        self.assertIn("subagent_type: autopilot-worker", read(SKILL))
+        self.assertIn("name: autopilot-worker", read(WORKER))
 
 
 class TestNoWayBack(unittest.TestCase):
@@ -583,8 +563,6 @@ class TestNoWayBack(unittest.TestCase):
         cite = re.compile(r"(?<![\w/])#\d{3,}\b")
         for rel in FILES:
             for ln in prose(rel).splitlines():
-                if rel == VALIDATOR and "Validate issue #567" in ln:
-                    continue
                 self.assertIsNone(cite.search(ln), (rel, ln[:120]))
 
     def test_one_read_takes_the_whole_file(self):

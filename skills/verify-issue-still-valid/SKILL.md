@@ -19,9 +19,11 @@ The code and the running system decide, not the text of the ticket.
 
 **Before you ask the owner something about a ticket**, check the same way that the code or a closed ticket does not already answer it, and say in the question what you checked.
 
-#### The `ticket-validator` subagent
+#### The verdict
 
-`/autopilot` (before it dispatches a ticket) and `/issue-planner` (before it selects one) must run the read-only `ticket-validator` first; its verdict decides whether the ticket is worked (STILL_VALID, PARTIAL, OVERCOME hard or soft, UNCLEAR). Those skills say how each verdict is handled.
+`/autopilot` gives every ticket one of four words before it is worked, and says what follows from each: STILL_VALID, PARTIAL (say what is still missing), OVERCOME, UNCLEAR (neither the code nor the system settles it). OVERCOME closes a ticket somebody may still need, so it takes a concrete proof: a merged PR that solved it, or a reproduction you ran. What you only infer is a question for the owner.
+
+A ticket with `Spec: #N §x`: read that spec section first. If the section or its `Settled questions` covers the ask, the ticket is overcome. If the ticket contradicts it, the owner decides and `airuleset.py spec-change` records it.
 
 #### Repos with several streams (`stream:*` labels)
 
@@ -30,4 +32,4 @@ A ticket can be valid against `main` and still collide with work that is not mer
 - **Other streams' work in flight:** `git fetch`, `git branch -r`, `gh pr list --state open --json number,headRefName,files`. If another stream is working on the same files or area, link the tickets and wait instead of starting blind. In a shared addon look for two open PRs that raise the manifest to the same version or use the same `migrations/<version>/` directory.
 - **The governing epic and open `needs-design` or `needs-decision` tickets:** a settled direction is followed and cited in the design comment; a contradiction is for the owner to decide.
 
-The validator reports these as `cross_stream` (`clear` / `conflict` / `n/a`) and `governing_design` (`clear` / `conflict` / `follows` / `n/a`). A `conflict` in either holds the ticket even when it is otherwise STILL_VALID.
+A conflict in either holds the ticket even when it is otherwise STILL_VALID.

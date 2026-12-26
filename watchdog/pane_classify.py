@@ -550,7 +550,7 @@ def pane_at_idle_prompt(captured):
     """True if the pane is IDLE at a free `❯` prompt — safe to type a self-check nudge.
 
     Job 4 / 4a REQUIRE this before sending a keystroke. A FOREGROUND subagent (a
-    ticket-validator, a Task/Agent dispatch) BLOCKS the parent, so the parent transcript
+    reviewer, a Task/Agent dispatch) BLOCKS the parent, so the parent transcript
     FREEZES and looks idle (`⏳ WORKING`, 30 min stale) while the session is very much
     ALIVE — and the pane shows the agent running with NO free `❯` prompt. Typing there
     does not land at a prompt, it INTERRUPTS the running agent (the observed "Agent

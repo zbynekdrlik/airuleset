@@ -34,7 +34,6 @@ from _hook_state_cleanup import hermetic_hook_env  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 HOOK = REPO / "hooks" / "pre-ask-auto-answer.sh"
-DEEP = REPO / "skills" / "ask-before-assuming-deep" / "DEEP.md"
 
 USER = {"id": 26905282, "login": "zbynekdrlik", "name": None}
 NOREPLY = "26905282+zbynekdrlik@users.noreply.github.com"
@@ -786,16 +785,6 @@ class TestPreAnswered(unittest.TestCase):
         r = self._ask("Should the order confirmation email show the "
                       "customer's name or the company name?")
         self.assertEqual(_verdict(r), "none", r.stderr)
-
-
-class TestDeepRow(unittest.TestCase):
-    def test_pre_answered_row_present(self):
-        text = DEEP.read_text(encoding="utf-8")
-        row = [ln for ln in text.splitlines()
-               if ln.startswith("|") and "noreply" in ln]
-        self.assertEqual(len(row), 1, "exactly one pre-answered noreply row")
-        self.assertIn("old history", row[0])
-        self.assertIn("never ask", row[0].lower())
 
 
 if __name__ == "__main__":

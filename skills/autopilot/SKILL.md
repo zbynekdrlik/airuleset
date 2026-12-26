@@ -19,7 +19,7 @@ How you get there is your judgement: inline or through subagents, how many at on
 - `manual` — for this run, stop every PR at green and wait for the user's "merge it".
 - `dialog` — first the interactive pickers of Step 1b and 1c, then the `/goal` line.
 
-The command itself does only Step 1 and Step 2. Step 3 onwards is the loop body: the armed `/goal` runs it every turn, and so does an unarmed session the user tells to continue. On a full-authority gatekeeper box prefer `/autopilot-master`, which runs this loop body as one lane next to stream reviews, releases and owner questions.
+The command itself does only Step 1 and Step 2. Step 3 onwards is the loop body: the armed `/goal` runs it every turn, and so does an unarmed session the user tells to continue. On the gatekeeper box each window has a role and works its own slice of the backlog (`references/role-windows.md`).
 
 **Read when the situation comes up** (`references/` is next to this file, `skills/` is `~/devel/airuleset/skills/`):
 
@@ -139,11 +139,11 @@ Only where `~/.claude/airuleset-model-backend.json` exists. The implementer is a
    - **Seed.** The oldest open `prio:bounce` ticket goes first; it means a reviewer returned the ticket to the stream that owns it. Get it with `core-quals --list --extra "label:prio:bounce"` (reduced: `slice-quals`), not a raw query, because the action column decides whether you implement it. Without a bounce, take the first `implement` row of `--list`; the list is already in priority order. A running unit is never preempted. A bounce that `slice-quals --bounces` tags `round3!` is in its third round or later: collect all earlier reviewer findings and rework the DESIGN before anyone writes code again.
    - **Grow by area.** Add open tickets from the seed's own area (the same `.claude/rules` area, module or files; a type label like `bug` is not an area) as long as each is at most about 300 LoC, the unit at most about 600 LoC and 4 issues, and none of them brings a schema migration, a public API break, a security-boundary change, a cross-cutting refactor or a design decision still open with the owner. Dependent phases of one feature belong in one unit as sequential commits, never one PR per phase (barring a live-DB backfill split). A ticket that breaks a limit ships alone, still as one PR. A small seed ships alone only when no open ticket of its area fits; do not fill up with unrelated ones.
 
-1b. **Validate every member** before work starts: dispatch the read-only `ticket-validator` (`Validate issue #<N> in <repo>`), in parallel for independent tickets. If a validator dies, go on without its verdict; the worker validates again anyway. Per member:
-   - `STILL_VALID` — keep. `PARTIAL` — keep, with `still_to_do` as the scope.
-   - `OVERCOME` with `overcome_confidence: hard` — close it with the validator's evidence as the comment (reduced authority: comment `OBSOLETE: <evidence>` and leave it open). With `soft`, or `UNCLEAR` — drop it from the unit and ask the user, quoting the evidence.
-   - `cross_stream: conflict` — drop it even if it is valid, link the overlapping stream or PR on the ticket and wait for the overlap to clear.
-   - `governing_design: conflict` — drop it and ask the user. `governing_design: follows` — keep it and carry that decision into the design.
+1b. **Validate every member** yourself before work starts, with the skill `verify-issue-still-valid`. Per member:
+   - `STILL_VALID` — keep. `PARTIAL` — keep, with what is still missing as the scope.
+   - `OVERCOME` with a proof — close it with that evidence as the comment (reduced authority: comment `OBSOLETE: <evidence>` and leave it open). `OVERCOME` that you only infer, or `UNCLEAR` — drop it from the unit and ask the user, quoting the evidence.
+   - It collides with another stream's work — drop it even if it is valid, link the overlapping stream or PR on the ticket and wait for the overlap to clear.
+   - It contradicts a governing decision — drop it and ask the user. It follows one — keep it and carry that decision into the design.
    - A dropped member takes its dependent phases with it; the others go on.
 
 1c. **Write the design yourself, for every member, before anyone codes.** Workers implement a decided design; they do not make one. Trace the root cause in the code and look at the whole repo, not only the ticket. A trivial ticket needs one honest paragraph. A new service, CLI, daemon or long-lived component, several valid approaches or an unclear cause need two or three numbered approaches with their trade-offs; a read-only consult subagent can help. Post it with
@@ -160,7 +160,7 @@ Only where `~/.claude/airuleset-model-backend.json` exists. The implementer is a
    - With the `manual` argument: `Stop at the green PR and return its URL; do not merge or deploy.`
    - For a worktree with full authority: that it runs in an isolated worktree, returns its branch name and worktree path, and does not push to `dev`/`main`, install, open a PR or fire a card. With reduced authority the worker delivers and hands off itself, also from a worktree. Do not name the main checkout path, not even as context; a worker told about it once edited it.
    - `Your scratchpad subdirectory for this dispatch (already created): <path>` after a `mkdir -p <scratchpad>/issues-<A>-<B>` before dispatch. All workers inherit one scratchpad, and equal file names overwrite each other.
-   - The validator's verdict, a short summary of the design, and for a unit that uses a shared test box the exact `--box <box>`.
+   - Your verdict from step 1b, a short summary of the design, and for a unit that uses a shared test box the exact `--box <box>`.
 
    Workers cannot file tickets; `block-ungated-issue-filing.sh` refuses it. They fix what they find in their lane and return `followup_candidates:` (title + why it is separate + its `Impact:` + estimated LoC). File only a candidate that is a real defect a user or the business hits, with its `Impact:` line and `Scope-gate: separate-work` in the body (the same hook refuses the issue without them), linked both ways (`Part of #N` and a `- [ ] #<new>` line), and drop the rest with one line on the PR or ticket. A return with a `filed:` line goes back to the lane.
 
@@ -242,6 +242,6 @@ These are questions to the owner and keep the loop open: a genuinely irreversibl
 Once, when the backlog empties, with or without `dialog`. The run changed a lot of code, so old tickets may now be moot.
 
 1. List every open issue, skipped ones included: `gh issue list --state open -L 200`. Take what the run merged from `docs/autopilot-log.md`.
-2. Validate each with `ticket-validator` (`Validate issue #<N> in <repo>; this run merged: <PRs and topics>`) and act on the verdict. `OVERCOME` with `hard` confidence: close it with the evidence. `PARTIAL`: comment what was delivered and what remains, and leave it open. `soft` or `UNCLEAR`: ask the user. `STILL_VALID`: leave it, and leave a skip label where it is.
+2. Validate each as in step 1b, against what this run merged. `OVERCOME` with a proof: close it with the evidence. `PARTIAL`: comment what was delivered and what remains, and leave it open. Only inferred, or `UNCLEAR`: ask the user. `STILL_VALID`: leave it, and leave a skip label where it is.
 3. Only evidence that a ticket is overcome closes it, never its subject.
 4. Put what was closed, rescoped and asked into the final report.

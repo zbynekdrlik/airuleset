@@ -105,17 +105,6 @@ class TestParseProfile(TestCase):
         prof = airuleset.UNIVERSAL_PROFILE.read_text()
         self.assertIn("modules/core/user-questions-slovak.md", prof)
 
-    def test_rust_windows_profile_includes_universal(self):
-        rw_entries = airuleset.parse_profile(
-            airuleset.REPO_DIR / "profiles" / "rust-windows.profile"
-        )
-        uni_entries = airuleset.parse_profile(airuleset.UNIVERSAL_PROFILE)
-        # All universal entries should be in rust-windows
-        for entry in uni_entries:
-            self.assertIn(entry, rw_entries, f"Missing from rust-windows: {entry}")
-        # rust-windows should have more
-        self.assertGreater(len(rw_entries), len(uni_entries))
-
 
 class TestCategorizeEntries(TestCase):
     def test_splits_modules_and_rules(self):
@@ -167,16 +156,6 @@ class TestSkillsExist(TestCase):
         for skill in airuleset.SKILL_NAMES:
             path = airuleset.REPO_DIR / "skills" / skill / "SKILL.md"
             self.assertTrue(path.exists(), f"Missing SKILL.md: {path}")
-
-    def test_architecture_check_is_user_invocable(self):
-        path = airuleset.REPO_DIR / "skills" / "architecture-check" / "SKILL.md"
-        content = path.read_text()
-        # Keys MUST live in the YAML frontmatter block (between the first two '---'
-        # fences), not merely somewhere in the prose body.
-        self.assertTrue(content.startswith("---"), "SKILL.md missing frontmatter fence")
-        frontmatter = content.split("---", 2)[1]
-        self.assertIn("user-invocable: true", frontmatter)
-        self.assertIn("disable-model-invocation: true", frontmatter)
 
     def test_autopilot_is_user_invocable(self):
         path = airuleset.REPO_DIR / "skills" / "autopilot" / "SKILL.md"
@@ -3559,7 +3538,7 @@ class TestManagedSubagentCapDefault(TestCase):
     `env` block's `CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION` (#288): the default
     200 is a CUMULATIVE per-session spawn cap, not a concurrency limit, and a
     long-running /goal-armed autopilot session (workers, reviewers,
-    validators, ticket-validators, verifiers, TURBO parallel lanes) burns
+    validators, verifiers, TURBO parallel lanes) burns
     through it inside a day — hit live on gatekeeper 2026-08-07 ('Subagent
     spawn limit reached (200 of 200 agents spawned)'), losing the Agent tool
     mid-run. Same unconditional-managed-default treatment as
