@@ -118,6 +118,14 @@ class AtThePush(unittest.TestCase):
         (self.repo / "app").mkdir()
         self.assertEqual(self.push(workflow(dynamic()), "x.yaml", self.repo / "app").returncode, 2)
 
+    def test_a_workflow_the_branch_did_not_change_is_not_its_matter(self):
+        """A stream's push is not stopped by a file that came with the main branch."""
+        old = self.push(workflow(dynamic()))
+        self.assertEqual(old.returncode, 2)
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.assertEqual(self.push(workflow(dynamic(cap=10)), "other.yml").returncode, 0)
+        self.assertEqual(self.push(workflow(dynamic(), dynamic("-b"))).returncode, 2)
+
     def test_a_repository_without_workflows_is_not_touched(self):
         self.git("commit", "-q", "--allow-empty", "-m", "x")
         r = subprocess.run([sys.executable, str(REPO / "hooks" / "ci_machine_share.py"), str(self.repo)],

@@ -37,6 +37,8 @@ In the repo:
 
 **Over 15 minutes** is a fault in the setup: add the missing settings above, split into 2–4 matrix jobs (`--shard 0/2`, `--shard 1/2`; cargo-mutants counts from 0), narrow the scope. Don't raise the timeout and don't remove the gate. A long-lived branch grows its diff towards the full tree, so merge small PRs often.
 
+**A matrix with more jobs gets `max-parallel: 10`.** All projects share about 40 GitHub machines, handed out in the order of arrival, so one run with hundreds of shards stops the CI of every other project. `pre-push-lint.sh` refuses a changed workflow that can hold more than 20 at once. The 20 minutes are for one job; a large PR then waits longer itself. When a project needs hundreds of shards, one mutant costs too much: let it build and test only its own crate.
+
 #### Full sweep
 
 A `workflow_dispatch` workflow (for example `.github/workflows/mutation-full.yml`), with no `schedule`, `push` or `pull_request` trigger, because a job of several hours would block development on shared runners. It runs sharded (`cargo mutants --shard ${{ matrix.shard }}/8 --baseline=skip`, `matrix.shard` 0 to 7), on GitHub-hosted runners; a repo bound to special hardware uses its own runner label, not the development runner. Survivors go into one `test-quality` ticket per sweep, with one `- [ ]` line per area. The job fails only when the tool itself could not run.
