@@ -43,12 +43,7 @@ def parse_profile(profile_path: Path) -> list[str]:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        if line.startswith("@include "):
-            included = line.split(None, 1)[1]
-            included_path = profile_path.parent / included
-            entries.extend(parse_profile(included_path))
-        else:
-            entries.append(line)
+        entries.append(line)
     return entries
 
 

@@ -1,7 +1,6 @@
 # Universal profile — modules imported into ~/.claude/CLAUDE.md
 # These apply to ALL projects via the global config.
 # Size = tracked metric, never a target. Review due when resolved size grows >10% since last audit.
-# Current (2026-05-30): Opus 4.6 literalism-optimized. Use /rules-audit to review periodically.
 
 modules/core/machine-identities.md
 modules/core/statusline-vocabulary.md
@@ -59,6 +58,7 @@ rules/database-migrations.md
 rules/guide-agent-eval.md
 rules/linux-box-swap.md
 rules/house-stack.md
+rules/rust-strictness.md
 rules/dante-naming.md
 modules/quality/version-on-dashboard.md
 modules/quality/comprehensive-logging.md

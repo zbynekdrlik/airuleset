@@ -55,20 +55,6 @@ def _checkout(row, home):
     return Path(p) if os.path.isabs(p) else Path(home) / p
 
 
-def is_install_link(link, repo_dir=REPO_DIR):
-    """The governance view: a managed link of THIS checkout, or one an
-    airuleset checkout of another account made (``.../airuleset/rules/<rule>``).
-    Install itself only ever replaces or removes ``is_managed_link``."""
-    link = Path(link)
-    if is_managed_link(link, repo_dir):
-        return True
-    try:
-        raw = os.readlink(link) if link.is_symlink() else ""
-    except OSError:
-        return False
-    return raw.endswith(os.sep + os.path.join("airuleset", "rules", RULE_NAME))
-
-
 def own_checkouts(user, host_keys, home, registry):
     """``[(row, checkout, is_rig)]`` for every row of ``user`` on this box
     whose checkout is a git checkout under this account. One real path

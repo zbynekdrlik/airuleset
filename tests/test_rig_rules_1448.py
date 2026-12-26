@@ -115,14 +115,13 @@ class TestReviewFixes(_Tree):
         self.sync([_row("obs", "obs", "~/devel/obs", True)], user="obs")
         self.assertFalse(os.path.lexists(self.link(lane)))
 
-    def test_another_accounts_airuleset_link_counts_for_governance_only(self):
+    def test_another_accounts_airuleset_link_is_never_removed(self):
         co = self.checkout("devel/obs")
         self.link(co).parent.mkdir(parents=True)
         self.link(co).symlink_to("/home/other/devel/airuleset/rules/" + rr.RULE_NAME)
-        self.assertTrue(rr.is_install_link(self.link(co), self.repo))
         self.assertFalse(rr.is_managed_link(self.link(co), self.repo))
         self.sync([_row("obs", "obs", "~/devel/obs", False)], user="obs")
-        self.assertTrue(os.path.lexists(self.link(co)))  # install never removes it
+        self.assertTrue(os.path.lexists(self.link(co)))
 
     def test_real_host_keys_split_newlevel_on_dev1_and_dev2(self):
         reg_rows = [_row("camera-box", "newlevel", "~/devel/camera-box", True),

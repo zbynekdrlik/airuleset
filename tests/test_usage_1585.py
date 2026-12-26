@@ -107,13 +107,26 @@ class Scan(unittest.TestCase):
         Path(self.home, ".claude/projects/-home-x-devel-app/b.jsonl.gz").write_bytes(gzip.compress(b"x" * 9000)[:30])
         self.assertEqual(self.used(), {"skill:plan-check": [1, "2026-12-20"]})
 
+    def test_a_memory_file_with_a_credential_is_named_without_it(self):
+        memory = Path(self.home, ".claude/projects/-home-x-devel-app/memory")
+        memory.mkdir(parents=True)
+        value = "gho_" + "a1" * 18
+        (memory / "deploy.md").write_text("the token is %s\n" % value)
+        (memory / "plain.md").write_text("nothing here\n")
+        Path(self.home, "devel").mkdir()
+        Path(self.home, "devel/airuleset").symlink_to(REPO)
+        found = scan.credentials(self.home)
+        self.assertEqual(found, ["~/.claude/projects/-home-x-devel-app/memory/deploy.md (github-oauth)"])
+
     def test_it_runs_on_stdin_as_on_an_account(self):
+        Path(self.home, "devel").mkdir()
+        Path(self.home, "devel/airuleset").symlink_to(REPO)
         self.session([dict(TRACES[0][0], timestamp=time.strftime("%Y-%m-%dT10:00:00Z"))], age_days=0)
         os.utime(self.home + "/.claude/projects/-home-x-devel-app/a.jsonl")
         r = subprocess.run([sys.executable, "-", "90"], input=Path(scan.__file__).read_text(), capture_output=True, text=True, env={**os.environ, "HOME": self.home})
         self.assertEqual(r.returncode, 0, r.stderr)
         answer = json.loads(r.stdout)
-        self.assertEqual((list(answer["used"]), answer["files"], answer["projects"]), (["skill:plan-check"], 1, []))
+        self.assertEqual((list(answer["used"]), answer["files"], answer["projects"], answer["credentials"]), (["skill:plan-check"], 1, [], []))
 
 
 class Projects(unittest.TestCase):
@@ -147,8 +160,20 @@ class Projects(unittest.TestCase):
         self.repo("airuleset")
         found = scan.projects(self.home, 90)
         self.assertEqual([p["project"] for p in found], ["app"])
-        self.assertEqual([f for f, _day in found[0]["own"]], [".claude/commands/resume.md", ".claude/settings.json", ".claude/skills/rig/SKILL.md"])
+        self.assertEqual([f for f, _day in found[0]["own"]], [".claude/commands/resume.md", ".claude/rules/area.md", ".claude/settings.json", ".claude/skills/rig/SKILL.md"])
         self.assertEqual(found[0]["last"], time.strftime("%Y-%m-%d", time.gmtime()))
+
+    def test_what_was_never_committed_counts_and_our_own_links_do_not(self):
+        app = self.repo("app")
+        self.commit(app, {"CLAUDE.md": "# app\n", ".gitignore": ".claude/\n"})
+        (app / ".claude/rules").mkdir(parents=True)
+        (app / ".claude/commands").mkdir()
+        (app / ".claude/commands/mine.md").write_text("x")
+        (app / ".claude/settings.local.json").write_text('{"permissions": {}}')
+        (app / ".claude/rules/av-rig-services.md").symlink_to(REPO / "rules/av-rig-services.md")
+        self.assertEqual([f for f, _day in scan.projects(self.home, 90)[0]["own"]], [".claude/commands/mine.md"])
+        (app / ".claude/settings.local.json").write_text('{"hooks": {"Stop": [{"hooks": [{"command": "x"}]}]}}')
+        self.assertEqual([f for f, _day in scan.projects(self.home, 90)[0]["own"]], [".claude/commands/mine.md", ".claude/settings.local.json"])
 
 
 class Verdict(unittest.TestCase):
@@ -197,12 +222,13 @@ class Collect(unittest.TestCase):
     def test_accounts_are_added_up_and_a_silent_one_is_named(self):
         hosts = [account("10.0.0.1", "a@dev1"), account("10.0.0.1", "b@dev1"), account("10.0.0.2", "c@box"), account("10.0.0.2", "d@box")]
         answers = {"controller": {"used": {"skill:x": [1, "2026-12-01"]}, "files": 1, "projects": []},
-                   "a@10.0.0.1": {"used": {"skill:x": [2, "2026-12-05"]}, "files": 1, "projects": [{"project": "erp", "last": "2026-12-01", "own": [["f", "2026-11-01"]]}]},
+                   "a@10.0.0.1": {"used": {"skill:x": [2, "2026-12-05"]}, "files": 1, "credentials": ["m.md (github-oauth)"], "projects": [{"project": "erp", "last": "2026-12-01", "own": [["f", "2026-11-01"]]}]},
                    "b@10.0.0.1": {"used": {"skill:x": [0, "2026-07-05"]}, "files": 1, "projects": [{"project": "erp", "last": "2026-12-09", "own": [["g", "2026-11-02"]]}]},
                    "c@10.0.0.2": {"used": {}, "files": 0, "projects": []}, "d@10.0.0.2": subprocess.TimeoutExpired("ssh", 1)}
-        used, projects, read, silent = self.collect(answers, hosts)
-        self.assertEqual(used, {"skill:x": (3, "2026-12-05")})
-        self.assertEqual(projects, {"erp": {"last": "2026-12-09", "own": {"f": "2026-11-01", "g": "2026-11-02"}}})
+        seen, read, silent = self.collect(answers, hosts)
+        self.assertEqual(seen["used"], {"skill:x": (3, "2026-12-05")})
+        self.assertEqual(seen["credentials"], ["a@dev1: m.md (github-oauth)"])
+        self.assertEqual(seen["projects"], {"erp": {"last": "2026-12-09", "own": {"f": "2026-11-01", "g": "2026-11-02"}}})
         self.assertEqual((read, silent), (4, ["d@box"]))
         self.assertTrue(all("BatchMode=yes" in a for a in self.argvs if "ssh" in a))
 
@@ -232,36 +258,44 @@ class FakeGh:
 class Ticket(unittest.TestCase):
 
     def test_what_projects_added_is_counted_and_a_hidden_command_is_named(self):
-        projects = {"erp": {"last": "", "own": {".claude/commands/resume.md": "", ".claude/commands/client-name.md": "", ".claude/skills/plan-check/SKILL.md": "", ".claude/settings.json": ""}},
-                    "quiet": {"last": "", "own": {}}}
-        lines = u.additions(projects, {"skill:plan-check", "rule:resume"})
-        self.assertEqual(lines, ["- [ ] erp: 2 command, 1 setting or import, 1 skill; hides `/plan-check`, `/resume`"])
+        projects = {"erp": {"last": "", "own": {".claude/commands/resume.md": "", ".claude/commands/client-name.md": "", ".claude/skills/plan-check/SKILL.md": "", ".claude/settings.json": "",
+                                                ".claude/rules/house-stack.md": "", ".claude/rules/plan-check.md": "", ".claude/hooks/read.sh": ""}},
+                    "quiet": {"last": "", "own": {}}, "read": {"last": "", "own": {".claude/hooks/read.sh": ""}}, "a-client": {"last": "", "own": {".claude/commands/x.md": ""}}}
+        lines = u.additions(projects, {"erp": [".claude/hooks/read.sh"], "read": [".claude/hooks/read.sh"]}, {"skill:plan-check", "rule:house-stack"}, {"erp", "quiet", "read"})
+        self.assertEqual(lines, ["- [ ] erp: 2 command, 2 rule, 1 setting or import, 1 skill; the name of one of ours or of Claude Code: "
+                                 "`.claude/commands/resume.md`, `.claude/rules/house-stack.md`, `.claude/skills/plan-check/SKILL.md`", "- [ ] 1 more, not public"])
+
+    def test_the_public_names_come_from_the_public_registry(self):
+        self.assertTrue({"songplayer", "presenter"} <= u.public_names())
+        self.assertNotIn("montalu-report", u.public_names())
 
     def test_nothing_to_do_is_no_ticket(self):
-        self.assertIsNone(u.body([], [], [], "", 60, ["x@y"], TODAY))
+        self.assertIsNone(u.body([], [], 0, "", "", 60, ["x@y"], TODAY))
 
     def test_the_text(self):
-        text = u.body([("skill:mdreview", "2026-07-09"), ("hook:x", "")], ["- [ ] erp: 1 command"], ["app", "erp"], "claude-opus-5-6", 60, ["d@box"], TODAY)
-        for line in ("- [ ] skill `mdreview`, last used 2026-07-09", "- [ ] hook `x`", "- [ ] erp: 1 command", "## The managed model is now claude-opus-5-6"):
+        text = u.body([("skill:mdreview", "2026-07-09"), ("hook:x", "")], ["- [ ] erp: 1 command"], 2, "app, erp", "claude-opus-5-6", 60, ["d@box"], TODAY)
+        for line in ("- [ ] skill `mdreview`, last used 2026-07-09", "- [ ] hook `x`", "- [ ] erp: 1 command", "## The managed model is now claude-opus-5-6",
+                     "- [ ] 2 memory files hold what looks like a credential: it moves to the key store of its account"):
             self.assertIn(line, text.splitlines())
         self.assertIn("Not read, so a part used only there looks unused: d@box.", text)
         self.assertIn("not yet through it: app, erp", text)
 
-    def review(self, last, gh, **used):
+    def review(self, last, gh, projects=None, **used):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(u, "RESULT", d + "/usage.json"):
             if last:
                 Path(d, "usage.json").write_text(json.dumps(last))
-            recent = {"app": {"last": "2026-12-20", "own": {}}, "done": {"last": "2026-12-20", "own": {}}, "asleep": {"last": "2026-09-01", "own": {}}}
-            with mock.patch.object(u, "shipped", return_value=({"skill:a"}, {"skill:a"})), mock.patch.object(u, "collect", return_value=(used, recent, 3, [])), \
-                    mock.patch.object(u, "managed_model", return_value="claude-opus-5-6"):
+            recent = projects or {"app": {"last": "2026-12-20", "own": {}}, "done": {"last": "2026-12-20", "own": {}}, "asleep": {"last": "2026-09-01", "own": {}}, "a-client": {"last": "2026-12-20", "own": {}}}
+            seen = {"used": used, "projects": recent, "credentials": []}
+            with mock.patch.object(u, "shipped", return_value=({"skill:a"}, {"skill:a"})), mock.patch.object(u, "collect", return_value=(seen, 3, [])), \
+                    mock.patch.object(u, "public_names", return_value={"app", "done", "asleep"}), mock.patch.object(u, "managed_model", return_value="claude-opus-5-6"):
                 said = u.review(gh, [], NOW, True)
             return said, json.loads(Path(d, "usage.json").read_text())
 
     def test_a_new_model_asks_for_the_projects_that_have_not_been_through_it(self):
-        gh = FakeGh(upgraded=["sota-upgrade: done, claude-opus-5-6, 2026-12-25", "sota-upgrade: app, claude-opus-5-5, 2026-10-01"])
+        gh = FakeGh(upgraded=["sota-upgrade: zbynekdrlik/done, claude-opus-5-6[1m], 2026-12-25", "sota-upgrade: app, claude-opus-5-5, 2026-10-01"])
         said, kept = self.review({"model": "claude-opus-5-5", "when": 1}, gh, **{"skill:a": (1, "2026-12-20")})
         text = gh.calls[-1][gh.calls[-1].index("--body") + 1]
-        self.assertTrue(text.rstrip().endswith("not yet through it: app"), text)
+        self.assertTrue(text.rstrip().endswith("not yet through it: app, 1 more, not public"), text)
         self.assertEqual((said.split()[1], kept["model"], kept["when"]), ("create", "claude-opus-5-6", NOW))
 
     def test_the_same_model_and_everything_used_closes_the_ticket(self):
@@ -269,11 +303,22 @@ class Ticket(unittest.TestCase):
         said, _kept = self.review({"model": "claude-opus-5-6", "when": 1}, gh, **{"skill:a": (1, "2026-12-20")})
         self.assertEqual((said, gh.did()), ("ticket: close 7", ["close"]))
 
+    def test_what_stood_on_a_closed_ticket_was_read_and_what_stands_on_an_open_one_stays(self):
+        now = {"app": {"last": "2026-12-20", "own": {".claude/commands/new.md": "", ".claude/commands/seen.md": ""}}}
+        last = {"model": "claude-opus-5-6", "when": 1, "new_model": True, "reviewed": {}, "projects": {"app": {"last": "", "own": {".claude/commands/seen.md": ""}}}}
+        for number, commands, model in ((None, 1, False), (7, 2, True)):
+            gh = FakeGh(open_number=number, title=u.TITLE)
+            _said, kept = self.review(last, gh, projects=now, **{"skill:a": (1, "2026-12-20")})
+            text = gh.calls[-1][gh.calls[-1].index("--body") + 1]
+            self.assertIn("- [ ] app: %d command" % commands, text.splitlines())
+            self.assertEqual(("## The managed model" in text, kept["new_model"]), (model, model))
+            self.assertEqual(kept["reviewed"], {} if number else {"app": [".claude/commands/seen.md"]})
+
     def test_a_ticket_that_cannot_be_written_leaves_no_result(self):
         def gh(argv, *a, **kw):
             return 1, "boom"
         with tempfile.TemporaryDirectory() as d, mock.patch.object(u, "RESULT", d + "/usage.json"), mock.patch.object(u, "shipped", return_value=(set(), set())), \
-                mock.patch.object(u, "collect", return_value=({}, {}, 3, [])):
+                mock.patch.object(u, "collect", return_value=({"used": {}, "projects": {}, "credentials": []}, 3, [])):
             with self.assertRaises(RuntimeError):
                 u.review(gh, [], NOW, True)
             self.assertFalse(os.path.exists(d + "/usage.json"))

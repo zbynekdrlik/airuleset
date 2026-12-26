@@ -1,8 +1,8 @@
 """The half of ``cli_usage.py`` that runs on every account, fed to ``python3 - <days>`` on stdin (#1585).
 
 Reads the Claude Code sessions of the account and prints JSON: which parts of airuleset were used, how often
-and on which day last, and what its projects added to their own ``.claude/``. Names, counts and dates only,
-never a text of a session. Compressed sessions count too: the disk guard packs those older than a week.
+and on which day last, what its projects added to their own ``.claude/``, and which memory files hold what looks
+like a credential. Names, counts and dates only, never a text of a session or a value. Compressed sessions count too: the disk guard packs those older than a week.
 """
 import datetime as dt
 import glob
@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 COMMAND = re.compile(r"airuleset\.py\s+([a-z][a-z-]+)")
 IN_SKILL = re.compile(r"/skills/([\w-]+)/")
@@ -22,7 +23,8 @@ HOOK = re.compile(r"airuleset/hooks/([\w-]+)\.(?:sh|py)")
 HOOK_ERROR = re.compile(r"hook error: \[?[^\]\"]{0,120}?airuleset/hooks/([\w-]+)\.(?:sh|py)")
 TYPED = re.compile(r"\s*(?:<command-message>[^<]*</command-message>\s*)?<command-name>/?([\w:-]+)")
 WORTH = ('"Skill"', "<command-name>", '"subagent_type"', "/skills/", "/rules/", "airuleset.py", "airuleset/hooks/", "project-rule source")
-OWN = (".claude/commands", ".claude/skills", ".claude/hooks")
+OWN = (".claude/commands", ".claude/skills", ".claude/hooks", ".claude/rules")
+SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
 
 
 def _asked(record, at_home):
@@ -139,18 +141,32 @@ def projects(home, days):
         if not whose or whose.group(1) == "airuleset":
             continue
         since, own, day = "--since=%d.days" % days, {}, ""
+
+        def real(name):
+            path = folder + "/" + name
+            return os.path.isfile(path) and not os.path.islink(path) and (not name.startswith(OWN[1]) or name.endswith("/SKILL.md"))
         for log in (_git(folder, "log", since, "--diff-filter=A", "--name-only", "--format=@%as", "--", *OWN),
-                    _git(folder, "log", since, "--name-only", "--format=@%as", "-G", '"command":|^@', "--", ".claude/settings.json", "CLAUDE.md")):
+                    _git(folder, "log", since, "--name-only", "--format=@%as", "-G", '"command":|^@', "--", SETTINGS[0], "CLAUDE.md")):
             for line in log.splitlines():
                 if line.startswith("@"):
                     day = line[1:]
-                elif line and os.path.exists(folder + "/" + line) and (not line.startswith(OWN[1]) or line.endswith("/SKILL.md")):
+                elif line and real(line):
                     own.setdefault(line, day)
+        for line in _git(folder, "ls-files", "-o", "--", *OWN, SETTINGS[1]).splitlines():        # never committed, but Claude Code reads it
+            if real(line) and (line != SETTINGS[1] or '"command":' in Path(folder, line).read_text(errors="replace")):
+                own.setdefault(line, dt.date.fromtimestamp(os.path.getmtime(folder + "/" + line)).isoformat())
         out.append({"project": whose.group(1), "last": _git(folder, "log", "-1", "--format=%as").strip(), "own": sorted(own.items())})
     return out
+
+
+def credentials(home):
+    """The memory files that hold what looks like a credential, by the patterns of the airuleset installed here."""
+    sys.path.insert(0, home + "/devel/airuleset")
+    from cli_privileges import scan_memory_credentials
+    return sorted("%s (%s)" % (f["path"], f["pattern"]) for f in scan_memory_credentials(Path(home)))
 
 
 if __name__ == "__main__":
     window, at = int(sys.argv[1]), os.path.expanduser("~")
     counted, read = scan(at, window, time.time())
-    json.dump({"used": counted, "files": read, "projects": projects(at, window)}, sys.stdout)
+    json.dump({"used": counted, "files": read, "projects": projects(at, window), "credentials": credentials(at)}, sys.stdout)

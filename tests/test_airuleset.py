@@ -105,17 +105,6 @@ class TestParseProfile(TestCase):
         prof = airuleset.UNIVERSAL_PROFILE.read_text()
         self.assertIn("modules/core/user-questions-slovak.md", prof)
 
-    def test_rust_windows_profile_includes_universal(self):
-        rw_entries = airuleset.parse_profile(
-            airuleset.REPO_DIR / "profiles" / "rust-windows.profile"
-        )
-        uni_entries = airuleset.parse_profile(airuleset.UNIVERSAL_PROFILE)
-        # All universal entries should be in rust-windows
-        for entry in uni_entries:
-            self.assertIn(entry, rw_entries, f"Missing from rust-windows: {entry}")
-        # rust-windows should have more
-        self.assertGreater(len(rw_entries), len(uni_entries))
-
 
 class TestCategorizeEntries(TestCase):
     def test_splits_modules_and_rules(self):

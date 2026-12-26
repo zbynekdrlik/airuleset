@@ -4,8 +4,9 @@
 ``python3 cli_usage.py`` on the controller counts on every account what was used in the last 90 days
 (``cli_usage_scan.py``) and names the skills, companion texts, rules, agents, hooks and subcommands nobody used.
 ``--ticket`` puts them on the one open airuleset ticket; the watchdog starts it once a month and when the managed
-model changes (job 43). The same ticket names what projects added to their own ``.claude/`` (#874) and, after a new
-model, the projects that have not been through ``/sota-upgrade`` with it (#1584). Modules are not counted: they load always.
+model changes (job 43). The same ticket names what projects added to their own ``.claude/`` (#874), memory files with
+credentials and, after a new model, the projects that have not been through ``/sota-upgrade`` with it (#1584). Not counted:
+modules and mods, which every session loads.
 """
 import argparse
 import datetime as dt
@@ -20,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent
-RESULT = "~/.claude/usage.json"         # the last review that reached its ticket: {"when", "model", "used", "projects", "silent"}
+RESULT = "~/.claude/usage.json"         # the last review that reached its ticket; private: what the public ticket only counts is here
 TITLE = "What airuleset ships and nobody used"
 DAYS = 90
 KEPT_DAYS = 183                         # then the reason is read again
@@ -77,7 +78,7 @@ def unused(now, then, used, today, kept=None):
 
 
 def collect(hosts, run=subprocess.run):
-    """(used, projects, accounts read, accounts not read). One account at a time on a box, the boxes side by side."""
+    """({"used", "projects", "credentials"}, accounts read, accounts not read). One account at a time on a box, the boxes side by side."""
     import cli_remote
     source = (REPO / "cli_usage_scan.py").read_text(encoding="utf-8")
     boxes = defaultdict(list)
@@ -98,8 +99,9 @@ def collect(hosts, run=subprocess.run):
         return answers
     with ThreadPoolExecutor(len(boxes)) as at_once:
         answers = [a for many in at_once.map(box, boxes.values()) for a in many]
-    used, projects = {}, {}
-    for _name, answer in answers:
+    used, projects, credentials = {}, {}, []
+    for account, answer in answers:
+        credentials += ["%s: %s" % (account, c) for c in (answer or {}).get("credentials", [])]
         for part, (count, last) in (answer or {}).get("used", {}).items():
             had = used.get(part, (0, ""))
             used[part] = (had[0] + count, max(had[1], last))
@@ -110,25 +112,32 @@ def collect(hosts, run=subprocess.run):
     silent = sorted(name for name, answer in answers if answer is None)
     if len(silent) * 4 > len(answers):
         raise RuntimeError("%d of %d accounts gave no answer" % (len(silent), len(answers)))
-    return used, projects, len(answers) - len(silent), silent
+    return {"used": used, "projects": projects, "credentials": credentials}, len(answers) - len(silent), silent
 
 
 def _name(path):
     return path.split("/")[-2] if path.endswith("/SKILL.md") else Path(path).stem
 
 
-def additions(projects, now):
-    """The lines about what projects added to their own ``.claude/``. The files stay in ``RESULT``: some projects are private."""
-    ours = {p.split(":")[1] for p in now if p.startswith(("skill:", "agent:"))}
-    out = []
+def public_names():
+    rows = json.loads((REPO / "projects-registry.json").read_text(encoding="utf-8"))
+    return {r["name"] for r in rows} | {r["github_repo"].split("/")[-1] for r in rows if r.get("github_repo")}
+
+
+def additions(projects, reviewed, now, public):
+    """The lines about what projects added to their own ``.claude/`` and nobody ``reviewed`` yet. A project outside the public registry is only counted."""
+    ours = {p.split(":")[1] for p in now if p.startswith(("skill:", "agent:"))} | BUILT_IN
+    rules, out, hidden = {p.split(":")[1] for p in now if p.startswith("rule:")}, [], 0
     for project, p in sorted(projects.items()):
-        kinds = Counter({"commands": "command", "skills": "skill", "hooks": "hook"}.get((f + "//").split("/")[1], "setting or import") for f in p["own"])
-        if not kinds:
-            continue
-        hides = sorted({_name(f) for f in p["own"] if f.startswith((".claude/commands/", ".claude/skills/")) and _name(f) in ours | BUILT_IN})
-        out.append("- [ ] %s: %s%s" % (project, ", ".join("%d %s" % (n, k) for k, n in sorted(kinds.items())),
-                                       "; hides %s" % ", ".join("`/%s`" % h for h in hides) if hides else ""))
-    return out
+        fresh = [f for f in p["own"] if f not in reviewed.get(project, ())]
+        if fresh and project not in public:
+            hidden += 1
+        elif fresh:
+            kinds = Counter({"commands": "command", "skills": "skill", "hooks": "hook", "rules": "rule"}.get((f + "//").split("/")[1], "setting or import") for f in fresh)
+            same = sorted("`%s`" % f for f in fresh if _name(f) in (rules if f.startswith(".claude/rules/") else ours if f.startswith((".claude/commands/", ".claude/skills/")) else ()))
+            out.append("- [ ] %s: %s%s" % (project, ", ".join("%d %s" % (n, k) for k, n in sorted(kinds.items())),
+                                           "; the name of one of ours or of Claude Code: %s" % ", ".join(same) if same else ""))
+    return out + (["- [ ] %d more, not public" % hidden] if hidden else [])
 
 
 def upgraded(gh, model):
@@ -136,25 +145,30 @@ def upgraded(gh, model):
     rc, out = gh(["issue", "list", "-R", "zbynekdrlik/airuleset", "--state", "all", "--limit", "500", "--search", 'in:title "sota-upgrade:"', "--json", "title"])
     if rc != 0:
         raise RuntimeError("gh issue list failed: %s" % out[-200:])
-    return {m[1] for m in (re.match(r"sota-upgrade: ([\w.-]+), (\S+), ", row["title"]) for row in json.loads(out)) if m and m[2] == model}
+    titles = (re.match(r"sota-upgrade: (?:[\w.-]+/)?([\w.-]+), ([^\s,\[]+)", row["title"]) for row in json.loads(out))
+    return {m[1] for m in titles if m and m[2] == model}
 
 
-def body(idle, own, due, model, accounts, silent, today):
+def body(idle, own, credentials, due, model, accounts, silent, today):
     """The text of the ticket, or None when there is nothing to do."""
-    day = "%d.%d.%d" % (today.day, today.month, today.year)
     out = []
     if idle:
         out += ["", "## Nobody used", "", "Find out why, then remove it, merge it or mend it. One that has to stay gets its reason in `cli_usage.KEPT`.", ""]
         out += ["- [ ] %s `%s`%s" % (*part.split(":"), ", last used %s" % last if last else "") for part, last in idle]
     if own:
-        out += ["", "## Projects added to their own `.claude/`", "", "Read each one (`~/.claude/usage.json` on the controller has the files): a copy of ours goes, a name that hides another command changes, what others need too moves here.", ""] + own
+        out += ["", "## Projects added to their own `.claude/`", "",
+                "Read each one: a copy of ours goes, a rule against ours goes, a name that hides another command changes, what others need too moves here.", ""] + own
+    if credentials:
+        out += ["", "## Memory", "", "- [ ] %d memory files hold what looks like a credential: it moves to the key store of its account" % credentials]
     if model:
-        out += ["", "## The managed model is now %s" % model, "", "- [ ] go through our own texts with the `prompt-audit` of the `claude-api` skill"]
+        out += ["", "## The managed model is now %s" % model, "", "- [ ] go through our rules, skills, agents and the messages of hooks with the `prompt-audit` of the `claude-api` skill",
+                "- [ ] read the list of Claude Code's own commands again (`cli_usage.BUILT_IN`)"]
         if due:
-            out += ["- [ ] offer the owner `/sota-upgrade`, one project at a time. Worked on in the last %d days and not yet through it: %s" % (ACTIVE_DAYS, ", ".join(due))]
+            out += ["- [ ] offer the owner `/sota-upgrade`, one project at a time. Worked on in the last %d days and not yet through it: %s" % (ACTIVE_DAYS, due)]
     if not out:
         return None
-    head = "The monthly look at what airuleset ships (#1585): %s, the last %d days on %d accounts. The next one replaces this text." % (day, DAYS, accounts)
+    head = "The monthly look at what airuleset ships (#1585): %d.%d.%d, the last %d days on %d accounts. The next one replaces this text. What it only counts is listed in `%s` on the controller." % (
+        today.day, today.month, today.year, DAYS, accounts, RESULT)
     return "\n".join([head] + (["Not read, so a part used only there looks unused: %s." % ", ".join(silent)] if silent else []) + out)
 
 
@@ -173,17 +187,27 @@ def managed_model():
 
 def review(gh, hosts, now, file_it, run=subprocess.run):
     from cli_ai_keys import _write, ticket
-    today, model = dt.date.fromtimestamp(now), managed_model()
+    from watchdog import disk_guard_exhausted as tickets
+    today, model, last, public = dt.date.fromtimestamp(now), managed_model(), last_review(), public_names()
     there, then = shipped()
-    used, projects, accounts, silent = collect(hosts, run)
-    new_model = model if last_review().get("model") != model else ""
-    first = (today - dt.timedelta(ACTIVE_DAYS)).isoformat()
-    due = sorted({p for p, v in projects.items() if v["last"] >= first} - upgraded(gh, model)) if new_model else []
-    text = body(unused(there, then, used, today), additions(projects, there), due, new_model, accounts, silent, today)
+    seen, accounts, silent = collect(hosts, run)
+    still_open, listed = tickets._open_ticket(gh, TITLE)
+    if not listed:
+        raise RuntimeError("gh issue list failed for %r" % TITLE)
+    # What stood on a ticket that is closed was read; what stands on an open one stays on it.
+    reviewed = last.get("reviewed", {}) if still_open else {p: sorted(v["own"]) for p, v in last.get("projects", {}).items()}
+    new_model, due = last.get("model") != model or bool(still_open and last.get("new_model")), ""
+    if new_model:
+        first = (today - dt.timedelta(ACTIVE_DAYS)).isoformat()
+        waiting = {p for p, v in seen["projects"].items() if v["last"] >= first} - upgraded(gh, model)
+        due = ", ".join(sorted(waiting & public) + (["%d more, not public" % len(waiting - public)] if waiting - public else []))
+    text = body(unused(there, then, seen["used"], today), additions(seen["projects"], reviewed, there, public), len(seen["credentials"]),
+                due, new_model and model, accounts, silent, today)
     if not file_it:
         return text or "Everything airuleset ships was used."
     said = ticket(gh, TITLE, text)
-    _write(RESULT, {"when": now, "model": model, "used": used, "projects": projects, "silent": silent})      # last: its age tells the watchdog when a review reached the ticket
+    # Last: its age tells the watchdog when a review reached the ticket.
+    _write(RESULT, {"when": now, "model": model, "new_model": new_model, "reviewed": reviewed, "silent": silent, **seen})
     return said
 
 
