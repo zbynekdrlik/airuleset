@@ -31,14 +31,20 @@ def _launch(*argv):
     return user_unit.launch("airuleset-ai-keys-where", str(REPO), [sys.executable, *argv], SEARCH_MAX_S)
 
 
-def _credit(now, ask, gh, dry_run):
-    _bought, left = cli_ai_keys.credit(ask)
+def _credit(now, ask, gh, due, dry_run):
+    bought, left = cli_ai_keys.credit(ask)
     rows = cli_ai_keys.spend(ask, ["api_key_id"], 7, dt.datetime.fromtimestamp(now, dt.timezone.utc))
     week = sum(r["total_usage"] for r in rows)
     text = cli_ai_keys.warning(left, week)
     line = "ai-credit: %.2f USD left, %.2f USD in the last week, " % (left, week)
     if dry_run:
         return line + "would say: %s" % text
+    if text:
+        due["bought"] = bought
+    elif bought <= due.get("bought", bought - 1):       # an empty account spends nothing and looks fine a week later
+        return line + "the ticket waits for a top-up"
+    else:
+        due.pop("bought", None)
     body = text and (text[0].upper() + text[1:] + ". All projects with an OpenRouter key share it. The owner tops it up on "
                      "https://openrouter.ai/settings/credits; this text follows the daily reading and the ticket closes by itself.")
     return line + cli_ai_keys.ticket(gh, TITLE, body, "needs-owner-action")
@@ -58,7 +64,7 @@ def run_job(now, state, persist=lambda: None, ask=None, gh=None, launch=None, pr
         persist()
     if step == "credit":
         from watchdog import disk_guard_exhausted
-        said, done = _credit(now, ask or cli_ai_keys.router, gh or disk_guard_exhausted.default_gh, dry_run), True
+        said, done = _credit(now, ask or cli_ai_keys.router, gh or disk_guard_exhausted.default_gh, due, dry_run), True
     elif dry_run:
         return ["ai-credit: would search for misplaced keys"]
     else:

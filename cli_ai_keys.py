@@ -95,18 +95,22 @@ def to_file(target, run=subprocess.run):
     return lambda value: run(ssh, input=value + "\n", text=True, check=True)
 
 
-def register(fingerprint, who, target=None):
-    """Write the new key, and the file it went to, into the private list of places."""
+def registered():
+    """The private list of places."""
+    with open(os.path.expanduser(PLACES)) as fh:
+        return json.load(fh)
+
+
+def register(known, fingerprint, who, target=None):
+    """Write the new key, and the file it went to, into the private list of places ``known``."""
     import airuleset  # L-E: via the facade
     places = os.path.expanduser(PLACES)
-    with open(places) as fh:
-        known = json.load(fh)
     where = []
     if target:
         login, _, path = target.partition(":")
         user, _, host = login.partition("@")
         box = next((h["name"] for h in airuleset.DISK_GUARD_ROOT_HOSTS if h["host"] == host), host)
-        where = ["%s:%s" % (box, path.replace("~/", "/home/%s/" % user, 1))]
+        where = ["%s:%s" % (box, path.replace("~/", os.path.join("/" if user == "root" else "/home", user, ""), 1))]
     known[fingerprint] = {"who": who, "where": where}
     with open(os.open(places + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
         json.dump(known, fh, indent=1)
@@ -149,22 +153,24 @@ SEARCH = r'''
 import hashlib, os, re, sys
 SERVICES = "OPENROUTER|ANTHROPIC|OPENAI|GEMINI|SONIOX|ASSEMBLYAI|ELEVENLABS|DEEPGRAM|GROQ|MISTRAL|DEEPSEEK|REPLICATE|RUNPOD|HUGGINGFACE"
 SHAPE = re.compile(rb"sk-or-v1-[0-9a-f]{64}|sk-ant-api\d\d-[\w\-]{80,120}|sk-(?:proj|svcacct)-[\w\-]{40,200}|\bAIza[\w\-]{35}")
-NAMED = re.compile(rb"\b[A-Z0-9_]*(?:" + SERVICES.encode() + rb")[A-Z0-9_]*(?:KEY|TOKEN)[\"']?\s*[=:]\s*[\"']?([\w\-.]{24,200})")
+NAMED = re.compile(rb"\b\w{0,40}(?:" + SERVICES.encode() + rb")\w{0,40}(?:KEY|TOKEN)[\"']?\s{0,9}[=:]\s{0,9}[\"']?([\w\-.]{24,200})", re.I)
 EXAMPLE = re.compile(rb"example|placeholder|dummy|your[_-]|xxxx|changeme", re.I)
 SKIP = {"simap1", "target", "node_modules", ".git", "venv", ".venv", "site-packages", ".cargo", ".rustup", "dist", "__pycache__",
         "file-history", "claude-code-transcripts", "pkg", "_work", "shell-snapshots", ".cache", "datasets"}
 CODE = (".rs", ".wasm", ".png", ".jpg", ".so", ".html", ".css", ".po", ".xml", ".lock")
-CONFIG = (".env", ".toml", ".json", ".yaml", ".yml", ".conf", ".ini", ".service")
+CONFIG = (".env", ".toml", ".json", ".yaml", ".yml", ".conf", ".ini", ".service", ".sh")
 def keys(path, data):
     found = set(SHAPE.findall(data))
     vault = "/.secrets/" in path
-    if vault or ".env" in path or path.endswith(CONFIG):
+    name = os.path.basename(path)
+    if vault or ".env" in name or name.endswith(CONFIG) or "." not in name[1:]:      # the last: .bashrc, /etc/environment
         found.update(NAMED.findall(data))
-    if vault and re.search(SERVICES, os.path.basename(path).upper()) and re.fullmatch(rb"[\w\-.]{24,200}", data.strip()):
+    if vault and re.search(SERVICES, name.upper()) and re.fullmatch(rb"[\w\-.]{24,200}", data.strip()):
         found.add(data.strip())
-    return {k for k in found if len(set(k)) > 11 and re.search(rb"\d", k) and not EXAMPLE.search(k)}
+    return {k for k in found if len(set(k)) > 8 and re.search(rb"\d", k) and not EXAMPLE.search(k)}
 tops = sys.argv[1:] or ["/home", "/root", "/etc", "/opt", "/srv", "/var/lib"]
-moved = [os.path.realpath(e.path) for top in tops if os.path.isdir(top) for e in os.scandir(top) if e.is_symlink() and e.is_dir()]
+moved = [os.path.realpath(e.path) for top in tops if os.path.isdir(top) for e in os.scandir(top)
+         if e.is_symlink() and e.is_dir() and e.name not in SKIP]
 for top in tops + [m for m in moved if not any((m + "/").startswith(t + "/") for t in tops)]:
     for folder, dirs, files in os.walk(top):
         conversations = os.path.basename(folder) == ".claude"
@@ -179,7 +185,7 @@ for top in tops + [m for m in moved if not any((m + "/").startswith(t + "/") for
             except OSError:
                 continue
             for key in sorted(keys(path, data)):
-                print(hashlib.sha256(key).hexdigest()[:8], path.replace("\n", "?").encode("utf-8", "replace").decode())
+                print(hashlib.sha256(key).hexdigest()[:8], "".join(c if c.isprintable() else "?" for c in path))
 '''
 
 
@@ -236,9 +242,17 @@ def where(file_it):
     """Search all boxes and compare with the private list of places; ``file_it`` puts what is wrong on the ticket."""
     import airuleset  # L-E: via the facade
     from watchdog import disk_guard_exhausted as tickets
-    found, silent = search(airuleset.DISK_GUARD_ROOT_HOSTS)
-    with open(os.path.expanduser(PLACES)) as fh:
-        wrong = misplaced(found, json.load(fh))
+    title = "AI keys: a key lies outside its project"
+    try:
+        known = registered()
+        found, silent = search(airuleset.DISK_GUARD_ROOT_HOSTS)
+        wrong = misplaced(found, known)
+    except Exception as e:
+        if not file_it:
+            raise
+        print("the search failed: %r" % e)      # nobody reads the journal of the weekly unit, so the ticket says it too
+        print(ticket(tickets.default_gh, title, "The search failed: %s (#1578). `python3 cli_ai_keys.py where` on the controller shows it." % type(e).__name__))
+        return 1
     for w in wrong:
         print("%s's key %s lies in %s:%s" % w)
     for box in silent:
@@ -247,7 +261,7 @@ def where(file_it):
     if file_it:      # public: whose key and on which box; the file stays in the unit's journal
         lines = sorted({"- %s's key %s on %s" % w[:3] for w in wrong}) + ["- %s was not searched" % s.split(":")[0] for s in silent]
         head = "What the last weekly search found (#1578); this text is replaced by the next one. The files: `python3 cli_ai_keys.py where` on the controller."
-        print(ticket(tickets.default_gh, "AI keys: a key lies outside its project", "\n".join([head, ""] + lines) if lines else None))
+        print(ticket(tickets.default_gh, title, "\n".join([head, ""] + lines) if lines else None))
     return 1 if wrong or silent else 0
 
 
@@ -283,9 +297,10 @@ def main(argv=None):
     if a.cmd == "where":
         return where(a.ticket)
     if a.cmd == "mint":
+        known = registered()        # first: a key that cannot be registered is not made
         fingerprint = mint(router, a.name, a.workspace, a.limit, to_secret(a.secret) if a.secret else to_file(a.to))
-        register(fingerprint, a.name, a.to)
         print("%s: made, %.2f USD a month, fingerprint %s" % (a.name, a.limit, fingerprint))
+        register(known, fingerprint, a.name, a.to)
     elif a.cmd == "spend":
         by = a.by.split(",")
         rows = spend(router, by, a.days, dt.datetime.now(dt.timezone.utc))

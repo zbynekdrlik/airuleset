@@ -34,7 +34,7 @@ class FakeRouter:
     """OpenRouter's answers, in the shapes of its documentation (26.12.2026)."""
 
     def __init__(self, rows=(), left=10.0, truncated=False, keys=KEYS, no_delete=False, bought=40.0):
-        self.bought, self.rows, self.left, self.truncated, self.keys, self.asked = list(rows), left, truncated, keys, []
+        self.bought, self.rows, self.left, self.truncated, self.keys, self.asked = bought, list(rows), left, truncated, keys, []
         self.deleted, self.no_delete = None, no_delete
 
     def __call__(self, path, body=None, method=None):
