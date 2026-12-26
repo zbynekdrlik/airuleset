@@ -157,7 +157,7 @@ def warning(left, last_week):
 
 
 # Runs as root on a box and prints "<first 8 hex digits of the key's SHA-256> <file>" per find, never a key.
-# simap1 is paused by the owner; the other names are build output, caches and conversations.
+# simap1 is paused by the owner; the other names are build output, caches, conversations, plugins and browsers.
 SEARCH = r'''
 import hashlib, os, re, sys
 SERVICES = "OPENROUTER|ANTHROPIC|OPENAI|GEMINI|SONIOX|ASSEMBLYAI|ELEVENLABS|DEEPGRAM|GROQ|MISTRAL|DEEPSEEK|REPLICATE|RUNPOD|HUGGINGFACE"
@@ -167,7 +167,8 @@ STARTS = (b"sk-or-v1-", b"sk-ant-api", b"sk-proj-", b"sk-svcacct-", b"AIza")
 WORDS = SERVICES.lower().encode().split(b"|")
 EXAMPLE = re.compile(rb"example|placeholder|dummy|your[_-]|xxxx|changeme", re.I)
 SKIP = {"simap1", "target", "node_modules", ".git", "venv", ".venv", "site-packages", ".cargo", ".rustup", "dist", "__pycache__",
-        "file-history", "claude-code-transcripts", "pkg", "_work", "shell-snapshots", ".cache", "datasets"}
+        "file-history", "claude-code-transcripts", "pkg", "_work", "shell-snapshots", ".cache", "datasets",
+        "marketplaces", ".playwright-mcp", "chrome-profile"}
 CODE = (".rs", ".wasm", ".png", ".jpg", ".so", ".html", ".css", ".po", ".xml", ".lock")
 CONFIG = (".env", ".toml", ".json", ".yaml", ".yml", ".conf", ".ini", ".service", ".sh")
 def keys(path, data):
