@@ -47,6 +47,10 @@ class ThePath(unittest.TestCase):
                 r = self.judge(before, path)
                 self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_words_in_a_title_bind_no_variable(self):
+        r = self.judge("S=DIR; echo 'wait for S, set S=1' \"read S\"; cat /dev/null\nS2=$S; cat > $S/a.md <<", "$S/a.md")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_the_home_folder(self):
         Path(self.dir, "a.md").write_text(GOOD)
         for path in ("~/a.md", "$HOME/a.md"):
@@ -59,7 +63,7 @@ class ThePath(unittest.TestCase):
         os.mkdir(self.dir + "/n")
         for before, path in (("S=DIR/n; cat > $S/a.md <<\nS=DIR", "$S/a.md"), ("for S in DIR; do true; done; S=DIR/n; cat > $S/a.md <<", "$S/a.md"),
                              ("S=DIR/n; cat > $S/a.md <<\nread S < x", "$S/a.md"), ("S=DIR/n; cat > $S/a.md <<\nunset S", "$S/a.md"),
-                             ("S=DIR/n; S+=x; cat > $S/a.md <<", "$S/a.md"),
+                             ("S=DIR/n; S+=x; cat > $S/a.md <<", "$S/a.md"), ("S=DIR/n; cat > $S/a.md <<\neval 'S=DIR'", "$S/a.md"),
                              ("S=$(pwd); cat > $S/a.md <<", "$S/b.md"), ("X=DIR/n; S='$X'; cat > $S/a.md <<", "DIR/n/a.md"),
                              ("S=DIR/n; cat > '$S/a.md' <<", "$S/a.md"), ("S=DIR/n; cat > $S/a.md <<", "'$S/a.md'"),
                              ('cat > "~/a.md" <<', "~/a.md")):

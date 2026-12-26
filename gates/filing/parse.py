@@ -136,8 +136,11 @@ class Names:
     text it was set to, `shaky` has the names that are bound more than once or by something else."""
 
     def __init__(self, skeleton):
-        bound = re.findall(r"(?<![\w$.%{/-])([A-Za-z_]\w*)\+?=", skeleton)
-        loose = set(re.findall(r"[A-Za-z_]\w*", " ".join(_BINDER_RE.findall(skeleton)))) | set(re.findall(r"([A-Za-z_]\w*)\+=", skeleton))
+        code = re.sub(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"", "''", skeleton)          # a title that says "for S" binds nothing
+        bound = re.findall(r"(?<![\w$.%{/-])([A-Za-z_]\w*)\+?=", code)
+        loose = set(re.findall(r"[A-Za-z_]\w*", " ".join(_BINDER_RE.findall(code)))) | set(re.findall(r"([A-Za-z_]\w*)\+=", code))
+        if re.search(r"\beval\b", code):
+            loose.update(bound)
         self.shaky = {n for n in set(bound) | loose if n in loose or bound.count(n) > 1}
         self.known = {} if "HOME" in bound else {"HOME": os.path.expanduser("~")}
         for seg in split_top_level(skeleton):
