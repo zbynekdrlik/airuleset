@@ -334,7 +334,7 @@ class Places(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0, "fa8ad1f3 /a b.env\n", "")
         found, silent = ai.search(self.HOSTS, run=run)
         gentle = "nice -n 15 ionice -c3 python3 -"
-        self.assertEqual(asked, [(["newlevel@192.0.2.1", "sudo -n " + gentle], True), (["root@192.0.2.2", gentle], True), (["sudo", "-n", *gentle.split()], True)])
+        self.assertCountEqual(asked, [(["newlevel@192.0.2.1", "sudo -n " + gentle], True), (["root@192.0.2.2", gentle], True), (["sudo", "-n", *gentle.split()], True)])
         self.assertEqual((found, silent), ([(b, "fa8ad1f3", "/a b.env") for b in ("dev1", "gk", "controller")], []))
 
     def test_a_box_that_does_not_answer_is_named_and_the_others_are_searched(self):

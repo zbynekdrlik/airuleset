@@ -19,6 +19,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 API = "https://openrouter.ai/api/v1"
 KEY_FILE = "~/.secrets/openrouter-management"
@@ -177,6 +178,9 @@ moved = [os.path.realpath(e.path) for top in tops if os.path.isdir(top) for e in
          if e.is_symlink() and e.is_dir() and e.name not in SKIP]
 for top in tops + [m for m in moved if not any((m + "/").startswith(t + "/") for t in tops)]:
     for folder, dirs, files in os.walk(top):
+        if "CACHEDIR.TAG" in files or ".rustc_info.json" in files:      # a cache or a build, whatever it is called
+            dirs[:] = []
+            continue
         conversations = os.path.basename(folder) == ".claude"
         dirs[:] = [] if folder.count("/") > 9 else [d for d in dirs if d not in SKIP and not (conversations and d == "projects")]
         for name in files:
@@ -198,13 +202,17 @@ def search(hosts, run=subprocess.run):
     gentle = "nice -n 15 ionice -c3 python3 -"
     jobs = [(h["name"], ["ssh", "-i", os.path.expanduser(h["identity"]), "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
                          "%s@%s" % (h.get("admin_user", "root"), h["host"]), ("sudo -n " if h.get("sudo") else "") + gentle]) for h in hosts]
-    found, silent = [], []
-    for box, argv in jobs + [("controller", ["sudo", "-n"] + gentle.split())]:
+    jobs.append(("controller", ["sudo", "-n"] + gentle.split()))
+
+    def one(job):
         try:
-            r = run(argv, input=SEARCH, capture_output=True, text=True, timeout=1800)
+            return run(job[1], input=SEARCH, capture_output=True, text=True, timeout=1800)
         except (OSError, subprocess.SubprocessError) as e:
-            silent.append("%s: %s" % (box, type(e).__name__))
-            continue
+            return subprocess.CompletedProcess(job[1], type(e).__name__, "", "")
+    with ThreadPoolExecutor(len(jobs)) as at_once:
+        results = list(at_once.map(one, jobs))
+    found, silent = [], []
+    for (box, _argv), r in zip(jobs, results):
         if r.returncode != 0:
             silent.append("%s: rc=%s %s" % (box, r.returncode, (r.stderr or "")[-200:]))
             continue
