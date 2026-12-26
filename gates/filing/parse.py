@@ -204,7 +204,7 @@ def _apply_cd(base, tk, names=None):
     return os.path.normpath(os.path.join(base, target))
 
 
-def _unreadable_body_err(bf, eff_cwd, cmd, want=None, stale=False):
+def _unreadable_body_err(bf, eff_cwd, cmd, want=None, stale=False, written=False):
     """#483 -- an actionable per-item block reason for a `-F <file>` disk
     path that could not be read, replacing the opaque `-> none`. Names the
     file, the effective cwd it was resolved against (or that it was
@@ -217,7 +217,7 @@ def _unreadable_body_err(bf, eff_cwd, cmd, want=None, stale=False):
     if want is None and "$" in bf:
         return ("body file '%s' cannot be known -- a variable is read only when it is set once in the "
                 "command, to plain text; write the full path" % bf)
-    if stale or ("> " + bf) in cmd or (">>" + bf) in cmd or (">" + bf) in cmd:
+    if written or ("> " + bf) in cmd or (">>" + bf) in cmd or (">" + bf) in cmd:
         return ("body file '%s' %s -- write the body file "
                 "in a SEPARATE Bash call first, then run gh issue create -F %s"
                 % (bf, "holds an older text, this command writes a new one" if stale else "does not exist yet", want or bf))
@@ -272,14 +272,16 @@ def resolve_body(tk, seg_line, is_api, eff_cwd, file_bodies, direct_bodies, cmd,
             path = os.path.join(eff_cwd, want)
         else:
             path = None  # relative -F under an unresolvable `cd` target
-        stale = path is not None and os.path.exists(path) and os.path.basename(want) in names.written
+        base = os.path.basename(want)
+        written = base in names.written or any(base and base in text and "write" in text for text in direct_bodies.values())
+        stale = written and path is not None and os.path.exists(path)
         if path is not None and not stale:
             try:
                 with open(path, "r", encoding="utf-8", errors="replace") as fh:
                     return fh.read(), None
             except OSError:
                 pass
-        return None, _unreadable_body_err(bf, eff_cwd, cmd, plain, stale)
+        return None, _unreadable_body_err(bf, eff_cwd, cmd, plain, stale, written)
     inline = flag_value(tk, ("--body",))
     if inline is not None:
         return inline, None
