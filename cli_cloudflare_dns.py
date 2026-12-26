@@ -59,6 +59,16 @@ MANAGED_RECORDS = [
         "requires_access_hostname": "dominika.newlevel.media",
     },
     {
+        # #1583: the alex webterm lane, the same shape.
+        "zone": "newlevel.media",
+        "name": "alex.newlevel.media",
+        "type": "CNAME",
+        "content": "f85ea304-920b-4ba4-96bc-a68001ce6fb4.cfargotunnel.com",
+        "proxied": True,
+        "comment": "airuleset-managed (#1583) — alex webterm lane",
+        "requires_access_hostname": "alex.newlevel.media",
+    },
+    {
         "zone": "newlevel.media",
         "name": "ar.newlevel.media",
         "type": "A",

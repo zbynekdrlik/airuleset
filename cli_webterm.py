@@ -240,6 +240,7 @@ def webterm_inventory(profile=profiles.OWNER):
               profiles.MAREK: profiles.marek_inventory,
               profiles.PATRIK: profiles.patrik_inventory,
               profiles.DOMINIKA: profiles.dominika_inventory,
+              profiles.ALEX: profiles.alex_inventory,
               profiles.OWNER: profiles.zbynek_inventory}
     if profile in leaves:
         return without_unreachable(leaves[profile]())
@@ -772,6 +773,7 @@ WEBTERM_DASHBOARD_TABS = {
     "patrik": ["sn-patrik"],
     # dominika.newlevel.media -- #1553 (owner 24.12.2026): ONE tab, the presenter window.
     "dominika": ["presenter"],
+    "alex": ["wall-songs"],   # alex.newlevel.media -- #1583 (owner 26.12.2026)
 }
 # marek.newlevel.media -- #1457 (owner 8.12.2026, answer "1"): DERIVED from the
 # owner's list (same tabs, same order) plus his own extras; never a hand copy.
@@ -1795,6 +1797,7 @@ _HUMAN_TO_MODULE = {
     "marek": "cli_webterm_marek",
     "patrik": "cli_webterm_patrik",   # #1432
     "dominika": "cli_webterm_dominika",   # #1553
+    "alex": "cli_webterm_alex",   # #1583
 }
 
 

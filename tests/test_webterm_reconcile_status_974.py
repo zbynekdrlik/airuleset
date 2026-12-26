@@ -50,9 +50,9 @@ class TestEnumerateStatusUnits(unittest.TestCase):
                     break
 
         self.assertEqual(found_profiles, expected_profiles,
-                         "Must enumerate all 5 profiles")
-        self.assertEqual(len(rendered), 10,
-                         "Must have 10 entries (5 profiles x 2 unit types)")
+                         "Must enumerate all 6 profiles")
+        self.assertEqual(len(rendered), 12,
+                         "Must have 12 entries (6 profiles x 2 unit types)")
 
         # Each ttyd entry should point to a launch script (.sh)
         for unit_name, path in rendered.items():
