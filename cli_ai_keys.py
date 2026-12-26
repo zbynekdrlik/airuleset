@@ -153,7 +153,8 @@ SEARCH = r'''
 import hashlib, os, re, sys
 SERVICES = "OPENROUTER|ANTHROPIC|OPENAI|GEMINI|SONIOX|ASSEMBLYAI|ELEVENLABS|DEEPGRAM|GROQ|MISTRAL|DEEPSEEK|REPLICATE|RUNPOD|HUGGINGFACE"
 SHAPE = re.compile(rb"sk-or-v1-[0-9a-f]{64}|sk-ant-api\d\d-[\w\-]{80,120}|sk-(?:proj|svcacct)-[\w\-]{40,200}|\bAIza[\w\-]{35}")
-NAMED = re.compile(rb"(?:" + SERVICES.encode() + rb")\w{0,40}(?:KEY|TOKEN)[\"']?\s{0,9}[=:]\s{0,9}[\"']?([\w\-.]{24,200})", re.I)
+NAMED = re.compile(rb"(?:" + SERVICES.lower().encode() + rb")\w{0,40}(?:key|token)[\"']?\s{0,9}[=:]\s{0,9}[\"']?([\w\-.]{24,200})")
+STARTS = (b"sk-or-v1-", b"sk-ant-api", b"sk-proj-", b"sk-svcacct-", b"AIza")
 WORDS = SERVICES.lower().encode().split(b"|")
 EXAMPLE = re.compile(rb"example|placeholder|dummy|your[_-]|xxxx|changeme", re.I)
 SKIP = {"simap1", "target", "node_modules", ".git", "venv", ".venv", "site-packages", ".cargo", ".rustup", "dist", "__pycache__",
@@ -161,13 +162,13 @@ SKIP = {"simap1", "target", "node_modules", ".git", "venv", ".venv", "site-packa
 CODE = (".rs", ".wasm", ".png", ".jpg", ".so", ".html", ".css", ".po", ".xml", ".lock")
 CONFIG = (".env", ".toml", ".json", ".yaml", ".yml", ".conf", ".ini", ".service", ".sh")
 def keys(path, data):
-    found = set(SHAPE.findall(data) if b"sk-" in data or b"AIza" in data else ())       # the plain look first: ten times faster
+    found = set(SHAPE.findall(data)) if any(s in data for s in STARTS) else set()       # the plain look first: ten times faster
     vault = "/.secrets/" in path
     name = os.path.basename(path)
     if vault or ".env" in name or name.endswith(CONFIG) or "." not in name[1:]:      # the last: .bashrc, /etc/environment
         low = data.lower()
         if any(s in low for s in WORDS):
-            found.update(NAMED.findall(data))
+            found.update(data[m.start(1):m.end(1)] for m in NAMED.finditer(low))
     if vault and re.search(SERVICES, name.upper()) and re.fullmatch(rb"[\w\-.]{24,200}", data.strip()):
         found.add(data.strip())
     return {k for k in found if len(set(k)) > 8 and re.search(rb"\d", k) and not EXAMPLE.search(k)}
