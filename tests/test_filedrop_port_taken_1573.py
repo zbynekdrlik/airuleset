@@ -190,7 +190,8 @@ class TheLiveCheck(Case):
         port, dead = free_ports(2)
         self.serve(port, uid=os.getuid())
         os.environ.update(http_proxy="http://%s:%d" % (HOST, dead), no_proxy="")
-        self.assertTrue(fw._filedrop_is_live("http://%s:%d/" % (HOST, port)))
+        with mock.patch("urllib.request._opener", None):     # it keeps the proxies of its first use
+            self.assertTrue(fw._filedrop_is_live("http://%s:%d/" % (HOST, port)))
 
 
 class TheAccountCheck(unittest.TestCase):
