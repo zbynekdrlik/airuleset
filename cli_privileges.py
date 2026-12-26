@@ -900,6 +900,8 @@ _MEMORY_TOKEN_PATTERNS = [
     (re.compile(r"(?<![A-Za-z0-9])xoxb-[0-9A-Za-z-]{20,}"), "slack-bot-token"),
     (re.compile(r"(?<![A-Za-z0-9])sk-(?:proj-)?[A-Za-z0-9_-]{20,}"), "openai-api-key"),
     (re.compile(r"(?<![A-Za-z0-9])cfat_[A-Za-z0-9_-]{20,}"), "cloudflare-account-token"),
+    # an older Cloudflare token has no prefix; on 60 accounts this met two of them and nothing else (#1587)
+    (re.compile(r"(?<![\w/+-])(?=[\w-]*[A-Z])(?=[\w-]*[a-z])(?=[\w-]*[0-9])[A-Za-z0-9_-]{40}(?![\w/+-])"), "40-character-token"),
 ]
 
 
