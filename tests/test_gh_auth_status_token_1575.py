@@ -16,7 +16,8 @@ import cli_gh_rate  # noqa: E402
 
 SECRET = "123456_eyJhbGciOi.JSUzI1-NiIs_InR5cCI6"
 FAKE_GH = """#!/usr/bin/env bash
-if [ "$1 $2" = "auth status" ]; then
+case " $* " in *" status "*) [ "$1" = api ] || said=1 ;; esac
+if [ -n "$said" ]; then
   echo "github.com"
   echo "  - Active account: true"
   echo "  - Token: ghs_%(s)s****** (GH_TOKEN)"
@@ -60,6 +61,14 @@ class ThroughTheWrapper(unittest.TestCase):
     def test_no_part_of_the_token_is_shown(self):
         self.assert_hidden(self.run_gh("auth", "status"))
         self.assert_hidden(self.run_gh("auth", "status", "--show-token"))
+        self.assert_hidden(self.run_gh("auth", "--show-token=true", "status"))
+        self.assert_hidden(self.run_gh("--hostname=github.com", "auth", "status"))
+
+    def test_every_form_of_a_token_is_hidden(self):
+        for prefix in ("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"):
+            self.gh = self.script("real/gh", "#!/bin/bash\necho \"Token: '%s%s', and\"\n" % (prefix, SECRET))
+            said = self.run_gh("auth", "status").stdout
+            self.assertTrue(said.startswith("Token: '%s***" % prefix) and "123456" not in said, said)
 
     def test_nor_in_an_account_whose_token_comes_from_the_app_shim(self):
         shim = self.script("bin/gh-app-shim", '#!/usr/bin/env bash\nexport GH_TOKEN=x\nexec gh "$@"\n')
