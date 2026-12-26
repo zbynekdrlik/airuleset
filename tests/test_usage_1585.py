@@ -39,7 +39,9 @@ TRACES = [
     (said("Skill", skill="plan-check"), {"skill:plan-check"}),
     (said("Agent", subagent_type="autopilot-worker", prompt="x"), {"agent:autopilot-worker"}),
     (said("Bash", command="python3 ~/devel/airuleset/airuleset.py share /tmp/a.html"), {"command:share"}),
+    (said("Bash", command="grep -n share airuleset.py; cat > note.md <<'EOF'\nrun python3 airuleset.py burn\nEOF\npython3 airuleset.py notify x"), {"command:notify"}),
     (said("Read", file_path="/home/x/.claude/skills/autopilot/references/lane-recovery.md"), {"skill:autopilot"}),
+    (said("Read", file_path="/home/x/.claude/rules/house-stack.md"), {"rule:house-stack"}),
     ({"type": "user", "timestamp": "2026-12-20T10:00:00Z", "message": {"content": "<command-message>autopilot</command-message>\n<command-name>/autopilot</command-name>"}},
      {"skill:autopilot"}),
     (seen(type="nested_memory", path="/home/x/devel/airuleset/rules/database-migrations.md", content={"type": "User"}), {"rule:database-migrations"}),
@@ -48,11 +50,16 @@ TRACES = [
     (seen(type="hook_additional_context", content=['<project-rule source="airuleset:dante" file="rules/dante-naming.md">\ntext']), {"rule:dante-naming"}),
     (seen(type="hook_success", command="bash ~/devel/airuleset/hooks/pre-push-lint.sh", stdout="ruff: fine", stderr=""), {"hook:pre-push-lint"}),
     (seen(type="hook_success", command="bash ~/devel/airuleset/hooks/stop-check-ci.sh", stdout="", stderr=""), set()),
+    (seen(type="hook_cancelled", command="bash ~/devel/airuleset/hooks/block-broad-pkill.sh"), {"late:block-broad-pkill"}),
+    (seen(type="hook_non_blocking_error", command="bash ~/devel/airuleset/hooks/block-broad-pkill.sh", stderr="python3: not found"), set()),
+    (seen(type="file", filename="tests/x.py", content='<project-rule source="airuleset:x" file="skills/odd/SKILL.md">'), set()),
     (seen(type="hook_blocking_error", blockingError={"blockingError": "no", "command": "bash ~/devel/airuleset/hooks/stop-check-status-marker.sh"}), {"hook:stop-check-status-marker"}),
     ({"type": "system", "subtype": "stop_hook_summary", "timestamp": "2026-12-20T10:00:00Z", "hookInfos": [{"command": "bash ~/devel/airuleset/hooks/stop-check-ci.sh"}],
       "hookErrors": ["[bash ~/devel/airuleset/hooks/stop-check-question-quality.sh]: no"]}, {"hook:stop-check-question-quality"}),
     ({"type": "user", "timestamp": "2026-12-20T10:00:00Z", "message": {"content": [{"type": "tool_result", "is_error": True, "content":
       "PreToolUse:Bash hook error: [bash ~/devel/airuleset/hooks/block-test-skips.sh]: refused"}]}}, {"hook:block-test-skips"}),
+    ({"type": "user", "timestamp": "2026-12-20T10:00:00Z", "message": {"content": [{"type": "tool_result", "content":
+      "a file that quotes PreToolUse:Bash hook error: [bash ~/devel/airuleset/hooks/block-test-skips.sh]: refused"}]}}, set()),
     ({"type": "api-request-blob", "timestamp": "2026-12-20T10:00:00Z", "blob": '<project-rule source="airuleset:x" file="skills/odd/SKILL.md">'}, set()),
     ({"type": "user", "isCompactSummary": True, "timestamp": "2026-12-20T10:00:00Z", "message": {"content": "<command-name>/mdreview</command-name>"}}, set()),
 ]
@@ -75,9 +82,10 @@ class Scan(unittest.TestCase):
         return scan.scan(self.home, 90, NOW)[0]
 
     def test_every_kind_of_trace(self):
-        for record, proves in TRACES:
+        for n, (record, proves) in enumerate(TRACES):
             with self.subTest(record=json.dumps(record)[:120]):
-                self.assertEqual({"%s:%s" % t for t in scan.traces(record, json.dumps(record))}, proves)
+                self.session([record], project="-home-x-devel-app", name="one.jsonl")
+                self.assertEqual(set(self.used()), proves)
 
     def test_a_packed_session_counts(self):
         self.session([TRACES[0][0]], name="old.jsonl.gz")
@@ -96,7 +104,7 @@ class Scan(unittest.TestCase):
         self.assertEqual(self.used(), {"skill:mdreview": [0, "2025-07-08"], "skill:autopilot": [1, "2026-12-26"]})
 
     def test_airulesets_own_work_on_a_skill_is_no_use_of_it(self):
-        read, run = said("Read", file_path="/x/skills/architecture-check/SKILL.md"), said("Bash", command="airuleset.py push")
+        read, run = said("Read", file_path="/x/skills/plan-check/SKILL.md"), said("Bash", command="python3 airuleset.py push")
         self.session([read, run], project="-home-airuleset-devel-airuleset--claude-worktrees-a")
         self.assertEqual(self.used(), {"command:push": [1, "2026-12-20"]})
 
@@ -104,7 +112,15 @@ class Scan(unittest.TestCase):
         self.session([TRACES[0][0]])
         with open(self.home + "/.claude/projects/-home-x-devel-app/a.jsonl", "a") as fh:
             fh.write('{"type":"user","x":"<command-name>\n[1, "<command-name>"]\n')
-        Path(self.home, ".claude/projects/-home-x-devel-app/b.jsonl.gz").write_bytes(gzip.compress(b"x" * 9000)[:30])
+        whole = gzip.compress(os.urandom(9000))
+        for name, data in (("cut", whole[:4000]), ("damaged", whole[:4000] + b"\0" * 40 + whole[4040:])):
+            path = Path(self.home, ".claude/projects/-home-x-devel-app/%s.jsonl.gz" % name)
+            path.write_bytes(data)
+            os.utime(path, (NOW - DAY,) * 2)
+        self.assertEqual(scan.scan(self.home, 90, NOW), ({"skill:plan-check": [1, "2026-12-20"]}, 1, 2))
+
+    def test_the_full_copy_of_a_shortened_session_counts(self):
+        self.session([TRACES[0][0]], name="a.jsonl.shrink-1766700000.gz")
         self.assertEqual(self.used(), {"skill:plan-check": [1, "2026-12-20"]})
 
     def test_a_memory_file_with_a_credential_is_named_without_it(self):
@@ -183,9 +199,23 @@ class Verdict(unittest.TestCase):
                         'SUBCOMMANDS = {\n    "push": cmd_push,\n    "gk-watch": cmd_gk_watch,\n}\n')
         self.assertEqual(found, {"skill:a", "skill:b-deep", "rule:r", "agent:w", "hook:stop", "command:push", "command:gk-watch"})
 
+    def test_shipped_compares_today_with_three_months_ago(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(u, "REPO", Path(d)):
+            subprocess.run(["git", "init", "-q", d], check=True)
+            for age, files in ((100, {"rules/old.md": "x", "airuleset.py": '"one": cmd_one, "two": cmd_two'}), (80, {"rules/young.md": "x", "hooks/new.sh": "x"})):
+                for name, text in files.items():
+                    Path(d, name).parent.mkdir(exist_ok=True)
+                    Path(d, name).write_text(text)
+                when = "%d +0000" % (time.time() - age * DAY)
+                subprocess.run(["git", "-C", d, "add", "-A"], check=True)
+                subprocess.run(["git", "-C", d, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qm", "x"], check=True,
+                               env={**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
+            old = {"rule:old", "command:one", "command:two"}
+            self.assertEqual(u.shipped(), (old | {"rule:young", "hook:new"}, old))
+
     def test_the_real_repository_has_all_kinds(self):
         found = u.parts([str(p.relative_to(REPO)) for f in u.FOLDERS for p in (REPO / f).rglob("*") if p.is_file()], (REPO / "airuleset.py").read_text())
-        for part in ("skill:autopilot", "skill:gh-cli-recipes-deep", "rule:house-stack", "agent:autopilot-worker", "hook:stop-check-ci", "command:push"):
+        for part in ("skill:autopilot", "skill:gh-cli-recipes-deep", "rule:house-stack", "agent:autopilot-worker", "hook:stop-check-ci", "command:push", "command:publish-app"):
             self.assertIn(part, found)
 
     def test_unused_is_old_enough_not_used_and_not_kept(self):
@@ -208,10 +238,15 @@ def account(host, name, **more):
 class Collect(unittest.TestCase):
 
     def collect(self, answers, hosts):
-        self.argvs = []
+        self.argvs, self.busy = [], {}
+        answers = {who: a if isinstance(a, Exception) else {"files": 1, "broken": 0, **a} for who, a in answers.items()}
 
         def run(argv, **kw):
             self.argvs.append(argv)
+            self.assertLess(self.busy.setdefault(argv[-2].split("@")[-1], 0), 1, "one account at a time on a box")
+            self.busy[argv[-2].split("@")[-1]] += 1
+            time.sleep(0.02)
+            self.busy[argv[-2].split("@")[-1]] -= 1
             self.assertIn("def scan(", kw["input"])
             who = next((a for a in argv if "@" in a and "=" not in a), "controller")
             if isinstance(answers.get(who), Exception):
@@ -233,17 +268,40 @@ class Collect(unittest.TestCase):
         self.assertTrue(all("BatchMode=yes" in a for a in self.argvs if "ssh" in a))
 
     def test_too_many_silent_accounts_are_no_verdict(self):
-        with self.assertRaisesRegex(RuntimeError, "2 of 3 accounts"):
-            self.collect({"controller": {"used": {}, "projects": []}}, [account("10.0.0.1", "a@dev1"), account("10.0.0.2", "c@box")])
+        fine = {"used": {}, "projects": []}
+        hosts = [account("10.0.0.%d" % n, "a@b%d" % n) for n in range(1, 8)]
+        for silent, verdict in ((2, True), (3, False)):         # of 8 accounts with the controller
+            answers = {"controller": fine, **{"a@10.0.0.%d" % n: fine for n in range(silent + 1, 8)}}
+            if verdict:
+                self.assertEqual(self.collect(answers, hosts)[2], ["a@b1", "a@b2"])
+            else:
+                with self.assertRaisesRegex(RuntimeError, "3 of 8 accounts gave no answer: a@b1, a@b2, a@b3"):
+                    self.collect(answers, hosts)
+
+    def test_an_account_whose_sessions_cannot_be_read_and_one_without_a_password_are_silent(self):
+        import cli_remote
+        hosts = [account("10.0.0.1", "a@dev1"), account("10.0.0.2", "c@box")] + [account("10.0.0.%d" % n, "a@b%d" % n) for n in range(3, 9)]
+        answers = {"controller": {"used": {}, "projects": []}, "a@10.0.0.1": {"used": {}, "projects": [], "files": 1, "broken": 9},
+                   **{"a@10.0.0.%d" % n: {"used": {}, "projects": []} for n in range(3, 9)}}
+        real = cli_remote._ssh_prefix
+
+        def prefix(host, need):
+            if host["name"] == "c@box":
+                raise OSError("no password file")
+            return real(host, need)
+        with mock.patch.object(cli_remote, "_ssh_prefix", prefix):
+            self.assertEqual(self.collect(answers, hosts)[2], ["a@dev1", "c@box"])
 
 
 class FakeGh:
     """The answers of ``gh`` for one title: an open ticket or none."""
 
-    def __init__(self, open_number=None, title=None, upgraded=()):
-        self.calls, self.open, self.title, self.upgraded = [], open_number, title, upgraded
+    def __init__(self, open_number=None, title=None, upgraded=(), body=""):
+        self.calls, self.open, self.title, self.upgraded, self.body = [], open_number, title, upgraded, body
 
     def __call__(self, argv, *a, **kw):
+        if argv[1] == "view":
+            return 0, json.dumps({"body": self.body})
         self.calls.append(list(argv))
         if argv[1] != "list":
             return 0, "https://github.com/zbynekdrlik/airuleset/issues/9\n"
@@ -270,11 +328,11 @@ class Ticket(unittest.TestCase):
         self.assertNotIn("montalu-report", u.public_names())
 
     def test_nothing_to_do_is_no_ticket(self):
-        self.assertIsNone(u.body([], [], 0, "", "", 60, ["x@y"], TODAY))
+        self.assertIsNone(u.body([], [], [], 0, "", "", 60, ["x@y"], TODAY))
 
     def test_the_text(self):
-        text = u.body([("skill:mdreview", "2026-07-09"), ("hook:x", "")], ["- [ ] erp: 1 command"], 2, "app, erp", "claude-opus-5-6", 60, ["d@box"], TODAY)
-        for line in ("- [ ] skill `mdreview`, last used 2026-07-09", "- [ ] hook `x`", "- [ ] erp: 1 command", "## The managed model is now claude-opus-5-6",
+        text = u.body([("skill:mdreview", "2026-07-09"), ("hook:x", "")], [("block-y", 700)], ["- [ ] erp: 1 command"], 2, "app, erp", "claude-opus-5-6", 60, ["d@box"], TODAY)
+        for line in ("- [ ] skill `mdreview`, last used 2026-07-09", "- [ ] hook `x`", "- [ ] erp: 1 command", "- [ ] `block-y`: 700 times", "## The managed model is now claude-opus-5-6",
                      "- [ ] 2 memory files hold what looks like a credential: it moves to the key store of its account"):
             self.assertIn(line, text.splitlines())
         self.assertIn("Not read, so a part used only there looks unused: d@box.", text)
@@ -314,6 +372,38 @@ class Ticket(unittest.TestCase):
             self.assertEqual(("## The managed model" in text, kept["new_model"]), (model, model))
             self.assertEqual(kept["reviewed"], {} if number else {"app": [".claude/commands/seen.md"]})
 
+    def test_a_hook_that_is_cut_off_all_the_time_is_a_line(self):
+        gh = FakeGh()
+        self.review({"model": "claude-opus-5-6", "when": 1}, gh, **{"skill:a": (1, "2026-12-20"), "late:block-y": (u.LATE, "2026-12-20"), "late:block-z": (u.LATE - 1, "2026-12-20")})
+        lines = gh.calls[-1][gh.calls[-1].index("--body") + 1].splitlines()
+        self.assertEqual([x for x in lines if x.startswith("- [")], ["- [ ] `block-y`: %d times" % u.LATE])
+
+    def test_what_was_ticked_stays_ticked_while_the_ticket_is_open(self):
+        gh = FakeGh(open_number=7, title=u.TITLE, body="intro\n- [x] skill `a` — merged into b\n- [ ] skill `b`\n")
+        text = u.ticked(gh, 7, "intro 2\n- [ ] skill `a`\n- [ ] skill `b`\n- [ ] skill `c`")
+        self.assertEqual(text, "intro 2\n- [x] skill `a` — merged into b\n- [ ] skill `b`\n- [ ] skill `c`")
+        _said, _kept = self.review({"model": "claude-opus-5-6", "when": 1}, gh)         # nobody used skill:a
+        self.assertIn("- [x] skill `a` — merged into b", gh.calls[-1][gh.calls[-1].index("--body") + 1].splitlines())
+
+    def test_a_damaged_result_file_is_no_review(self):
+        for text in ("", "[]", '{"when": null, "model": "m"}', "{"):
+            with tempfile.TemporaryDirectory() as d, mock.patch.object(u, "RESULT", d + "/usage.json"):
+                Path(d, "usage.json").write_text(text)
+                self.assertEqual(u.last_review(), {}, text)
+
+    def test_only_ticket_files_it_and_the_command_uses_the_real_fleet(self):
+        import cli_remote
+        for argv, files in (([], False), (["--ticket"], True)):
+            with mock.patch.object(u, "review", return_value="said") as review, mock.patch("sys.stdout"):
+                u.main(argv)
+            gh, hosts, _now, file_it = review.call_args.args
+            self.assertEqual((gh, hosts, file_it), (disk_guard_exhausted.default_gh, cli_remote._deployable_hosts(), files))
+        gh = FakeGh()
+        with mock.patch.object(u, "shipped", return_value=({"skill:a"}, {"skill:a"})), mock.patch.object(u, "last_review", return_value={}), \
+                mock.patch.object(u, "collect", return_value=({"used": {}, "projects": {}, "credentials": []}, 3, [])):
+            self.assertIn("- [ ] skill `a`", u.review(gh, [], NOW, False))
+        self.assertEqual(gh.did(), [])
+
     def test_a_ticket_that_cannot_be_written_leaves_no_result(self):
         def gh(argv, *a, **kw):
             return 1, "boom"
@@ -326,14 +416,18 @@ class Ticket(unittest.TestCase):
 
 class Job(unittest.TestCase):
 
-    def run_job(self, now, state, last, gh=None, here=True, **kw):
+    def run_job(self, now, state, last, gh=None, here=True, saves=True, starts=(True, "started"), **kw):
         self.started, self.gh, self.saved = [], gh or FakeGh(), []
 
         def launch(*argv):
             self.started.append(argv)
-            return True, "started"
+            return starts
+
+        def persist():
+            self.saved.append(json.dumps(state))
+            return saves
         with mock.patch.object(u, "managed_model", return_value="m1"):
-            return job.run_job(now, state, lambda: self.saved.append(json.dumps(state)), here=here, last=last, gh=self.gh, launch=launch, **kw)
+            return job.run_job(now, state, persist, here=here, last=last, gh=self.gh, launch=launch, **kw)
 
     def test_once_a_month_and_on_a_new_model(self):
         for last, starts in (({}, 1), ({"model": "m1", "when": NOW - 29 * DAY}, 0), ({"model": "m1", "when": NOW - 31 * DAY}, 1), ({"model": "m0", "when": NOW}, 1)):
@@ -370,9 +464,20 @@ class Job(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.run_job(NOW + DAY, state, {"model": "m1", "when": NOW + 60}, gh=lambda *a, **k: (1, "boom"))
         self.assertIn(job.STATE_KEY, state)
+        self.assertEqual(json.loads(self.saved[0])[job.STATE_KEY]["next"], NOW + 2 * DAY)
         self.assertEqual(self.run_job(NOW + DAY + 60, state, {"model": "m1", "when": NOW + 60}), [])
         self.run_job(NOW + 2 * DAY, state, {"model": "m1", "when": NOW + 60}, gh=FakeGh(open_number=8, title=job.FAILED))
         self.assertEqual((self.gh.did(), state), (["close"], {}))
+
+    def test_a_state_that_cannot_be_saved_starts_nothing_and_a_failed_start_is_said(self):
+        self.assertIn("cannot be saved", self.run_job(NOW, {}, {}, saves=False)[0])
+        self.assertEqual(self.started, [])
+        self.assertEqual(self.run_job(NOW, {}, {}, starts=(False, "systemd-run absent")), ["usage-review: systemd-run absent"])
+
+    def test_the_unit_gets_two_hours(self):
+        with mock.patch("watchdog.disk_guard_escalation.running_under_pytest", return_value=False), mock.patch.object(user_unit, "launch", return_value=(True, "started")) as launch:
+            job._launch("x.py", "--ticket")
+        self.assertEqual(launch.call_args.args, ("airuleset-usage-review", str(REPO), [sys.executable, "x.py", "--ticket"], 7200))
 
     def test_a_dry_run_changes_nothing(self):
         state = {}

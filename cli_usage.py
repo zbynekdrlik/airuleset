@@ -26,11 +26,13 @@ TITLE = "What airuleset ships and nobody used"
 DAYS = 90
 KEPT_DAYS = 183                         # then the reason is read again
 ACTIVE_DAYS = 30
+LATE = 100                              # a hook that hit its time limit so often in DAYS is worth a line
 FOLDERS = ("skills", "rules", "agents", "hooks")
 # Unused and staying: {"kind:name": (day, why)}. A guard against what cannot be undone, or work a session never shows.
 KEPT = {
     "command:disk-guard-root": ("2026-12-26", "the root timer of every box starts it, no session does"),
     "command:key-rotation": ("2026-12-26", "exchanges the push key on all accounts after a leak, which nobody plans"),
+    "hook:clear-question-dedup": ("2026-12-26", "forgets the questions already asked when a person types, and prints nothing"),
     "hook:notify-discord": ("2026-12-26", "sends the message about finished work and prints nothing"),
     "hook:notify-discord-send": ("2026-12-26", "the two notify-discord hooks start it, never a session"),
     "hook:post-record-design-comment": ("2026-12-26", "writes the marker block-commit-without-design reads, and prints nothing"),
@@ -46,7 +48,7 @@ tasks teleport terminal-setup theme undo update upgrade usage version voice work
 
 def parts(files, program):
     """{"kind:name"} of everything shipped, from the file names and the text of airuleset.py of one state of the repository."""
-    out = {"command:" + c for c in re.findall(r'^    "([a-z-]+)": cmd_', program, re.M)}
+    out = {"command:" + c for c in re.findall(r'"([a-z-]+)": cmd_', program)}
     for name in files:
         m = re.fullmatch(r"(skill|rule|agent|hook)s/([\w-]+)(/.+|\.md|\.sh)", name)
         if m and not (m[1] == "hook" and m[2].startswith("lib")):
@@ -84,18 +86,28 @@ def collect(hosts, run=subprocess.run):
     boxes = defaultdict(list)
     boxes[""].append(("controller", ["nice", "-n", "15", sys.executable, "-", str(DAYS)]))
     for h in hosts:
-        prefix, why = cli_remote._ssh_prefix(h, False)
-        argv = prefix and prefix + ["-o", "ConnectTimeout=15", "%s@%s" % (h.get("user", "newlevel"), h["host"]), "nice -n 15 python3 - %d" % DAYS]
-        boxes[h["host"]].append((h["name"], argv or ["false", str(why)]))
+        try:
+            prefix, _why = cli_remote._ssh_prefix(h, False)
+        except OSError as e:            # the shared password file is unusable: that account is silent, not the whole look
+            print("%s: %r" % (h["name"], e), file=sys.stderr)
+            prefix = ["false"]
+        boxes[h["host"]].append((h["name"], prefix + ["-o", "ConnectTimeout=15", "%s@%s" % (h.get("user", "newlevel"), h["host"]), "nice -n 15 python3 - %d" % DAYS]))
 
     def box(accounts):
         answers = []
         for name, argv in accounts:
+            answer, why = None, ""
             try:
                 r = run(argv, input=source, capture_output=True, text=True, errors="replace", timeout=1500)
-                answers.append((name, json.loads(r.stdout) if r.returncode == 0 else None))
-            except (OSError, ValueError, subprocess.SubprocessError):
-                answers.append((name, None))
+                why = "rc=%s %s" % (r.returncode, (r.stderr or "").strip()[-300:])
+                answer = json.loads(r.stdout) if r.returncode == 0 else None
+            except (OSError, ValueError, subprocess.SubprocessError) as e:
+                why += " %r" % e
+            if answer and answer["broken"] > answer["files"]:
+                answer = None
+            if answer is None:          # the journal of the unit is where the ticket sends the reader
+                print("%s gave no answer: %s" % (name, why), file=sys.stderr)
+            answers.append((name, answer))
         return answers
     with ThreadPoolExecutor(len(boxes)) as at_once:
         answers = [a for many in at_once.map(box, boxes.values()) for a in many]
@@ -111,7 +123,7 @@ def collect(hosts, run=subprocess.run):
             had["own"].update(p["own"])
     silent = sorted(name for name, answer in answers if answer is None)
     if len(silent) * 4 > len(answers):
-        raise RuntimeError("%d of %d accounts gave no answer" % (len(silent), len(answers)))
+        raise RuntimeError("%d of %d accounts gave no answer: %s" % (len(silent), len(answers), ", ".join(silent)))
     return {"used": used, "projects": projects, "credentials": credentials}, len(answers) - len(silent), silent
 
 
@@ -149,12 +161,15 @@ def upgraded(gh, model):
     return {m[1] for m in titles if m and m[2] == model}
 
 
-def body(idle, own, credentials, due, model, accounts, silent, today):
+def body(idle, late, own, credentials, due, model, accounts, silent, today):
     """The text of the ticket, or None when there is nothing to do."""
     out = []
     if idle:
         out += ["", "## Nobody used", "", "Find out why, then remove it, merge it or mend it. One that has to stay gets its reason in `cli_usage.KEPT`.", ""]
         out += ["- [ ] %s `%s`%s" % (*part.split(":"), ", last used %s" % last if last else "") for part, last in idle]
+    if late:
+        out += ["", "## Hooks that ran into their time limit", "", "A guard that is cut off guards nothing. Make it faster before you give it more time.", ""]
+        out += ["- [ ] `%s`: %d times" % (name, count) for name, count in late]
     if own:
         out += ["", "## Projects added to their own `.claude/`", "",
                 "Read each one: a copy of ours goes, a rule against ours goes, a name that hides another command changes, what others need too moves here.", ""] + own
@@ -173,11 +188,23 @@ def body(idle, own, credentials, due, model, accounts, silent, today):
 
 
 def last_review():
+    """What the last review wrote. A file that is missing or damaged is no review, so the next one is due."""
     try:
         with open(os.path.expanduser(RESULT), encoding="utf-8") as fh:
-            return json.load(fh)
-    except FileNotFoundError:
+            last = json.load(fh)
+    except (OSError, ValueError):
         return {}
+    return last if isinstance(last, dict) and isinstance(last.get("when"), (int, float)) else {}
+
+
+def ticked(gh, number, text):
+    """``text`` with the boxes ticked that are ticked on the open ticket ``number``: what is done stays done until the ticket closes."""
+    rc, out = gh(["issue", "view", str(number), "-R", "zbynekdrlik/airuleset", "--json", "body"])
+    if rc != 0:
+        raise RuntimeError("gh issue view %s failed: %s" % (number, out[-200:]))
+    done = [line[6:] for line in json.loads(out)["body"].splitlines() if line.startswith("- [x] ")]
+    lines = [(line, next((d for d in done if line.startswith("- [ ] ") and d.startswith(line[6:])), None)) for line in text.splitlines()]
+    return "\n".join("- [x] " + d if d else line for line, d in lines)
 
 
 def managed_model():
@@ -201,10 +228,13 @@ def review(gh, hosts, now, file_it, run=subprocess.run):
         first = (today - dt.timedelta(ACTIVE_DAYS)).isoformat()
         waiting = {p for p, v in seen["projects"].items() if v["last"] >= first} - upgraded(gh, model)
         due = ", ".join(sorted(waiting & public) + (["%d more, not public" % len(waiting - public)] if waiting - public else []))
-    text = body(unused(there, then, seen["used"], today), additions(seen["projects"], reviewed, there, public), len(seen["credentials"]),
+    late = sorted((p[5:], c) for p, (c, _last) in seen["used"].items() if p.startswith("late:") and c >= LATE)
+    text = body(unused(there, then, seen["used"], today), late, additions(seen["projects"], reviewed, there, public), len(seen["credentials"]),
                 due, new_model and model, accounts, silent, today)
     if not file_it:
         return text or "Everything airuleset ships was used."
+    if text and still_open:
+        text = ticked(gh, still_open, text)
     said = ticket(gh, TITLE, text)
     # Last: its age tells the watchdog when a review reached the ticket.
     _write(RESULT, {"when": now, "model": model, "new_model": new_model, "reviewed": reviewed, "silent": silent, **seen})

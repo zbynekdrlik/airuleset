@@ -14,7 +14,7 @@ DAY_S = 86400
 EVERY_S = 30 * DAY_S
 SILENT_S = 3 * DAY_S
 MAX_S = 2 * 3600
-MIN_BUDGET_S = 20
+MIN_BUDGET_S = 45
 FAILED = "The monthly look at what airuleset ships does not finish"
 REPO = Path(__file__).resolve().parent.parent
 
@@ -50,7 +50,8 @@ def run_job(now, state, persist=lambda: None, here=None, last=None, gh=None, lau
     if dry_run:
         return ["usage-review: would look which parts of airuleset nobody uses"]
     due = state[STATE_KEY] = {"since": (waited or {}).get("since", now), "next": now + DAY_S}
-    persist()           # before the step: a sweep that is killed in it does not repeat it every minute
+    if persist() is False:      # before the step, so that a killed sweep does not repeat it every minute; unsaved, it would
+        return ["usage-review: the state cannot be saved, not started"]
     said = ["usage-review: %s" % (launch or _launch)(str(REPO / "cli_usage.py"), "--ticket")[1]]
     if now - due["since"] >= SILENT_S:
         said.append("usage-review: " + ticket(gh, FAILED, "It has been due for %d days and has not reached its ticket (#1585). `journalctl --user -u airuleset-usage-review` "
