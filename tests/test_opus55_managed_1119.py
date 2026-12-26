@@ -111,30 +111,6 @@ class TestBanLock(TestCase):
         self.assertEqual(self._hook("opus"), 2)
 
 
-class TestDesignGateOpus55(TestCase):
-    """The #1061 design check accepts a `<main-model> main` design stamp for the
-    new managed main (claude-opus-5-5), while still accepting a Fable stamp
-    through the transition and refusing a worker/other-model stamp."""
-
-    def _ok(self, bodies):
-        from gates import designdispatch as dd
-        # No fable_id injected -> production accepted set (managed main + Fable).
-        return dd.check_issue(1119, "owner/repo", "/repo",
-                              fetch=lambda s, n, c: bodies)[0]
-
-    def test_accepts_opus_5_5_main(self):
-        self.assertTrue(self._ok(["Design-by: main claude-opus-5-5"]))
-
-    def test_accepts_opus_5_5_main_1m(self):
-        self.assertTrue(self._ok(["Design-by: main claude-opus-5-5[1m]"]))
-
-    def test_still_accepts_fable_main_transition(self):
-        self.assertTrue(self._ok(["Design-by: main claude-fable-5-1"]))
-
-    def test_blocks_worker_stamp(self):
-        self.assertFalse(self._ok(["Design-by: worker claude-opus-5-5"]))
-
-
 class TestBurnTier(TestCase):
     def test_opus_5_5_maps_to_opus_family_price_key(self):
         import burn

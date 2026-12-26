@@ -66,11 +66,6 @@ def _box(cls):
                       return_value=cls)
 
 
-def _no_marker():
-    # hermetic: never read this box's own #1060 model-backend marker file
-    return mock.patch("cli_tmux_provisioning._hook_marker", return_value=None)
-
-
 def _tmp_conf(content="# existing content\n"):
     d = Path(tempfile.mkdtemp())
     p = d / ".tmux.conf"
@@ -141,7 +136,7 @@ class TestControllerWindowBlock(unittest.TestCase):
     def test_controller_renders_ar_with_automatic_rename_off(self):
         p, _ = _tmp_conf()
         rec = _Rec()
-        with _box("controller"), _no_marker():
+        with _box("controller"):
             changed = tmuxprov.apply_stream_tmux_window_name(
                 p, user="airuleset", host="airuleset", run=rec)
         self.assertTrue(changed)
@@ -158,7 +153,7 @@ class TestControllerWindowBlock(unittest.TestCase):
 
     def test_controller_user_on_a_workstation_gets_no_block(self):
         p, _ = _tmp_conf()
-        with _box("workstation"), _no_marker():
+        with _box("workstation"):
             changed = tmuxprov.apply_stream_tmux_window_name(
                 p, user="airuleset", host="dev1", run=_Rec())
         self.assertFalse(changed)
@@ -169,7 +164,7 @@ class TestControllerWindowBlock(unittest.TestCase):
         for cls in ("controller", "workstation"):
             for box in ("dev1", "dev2"):
                 p, _ = _tmp_conf()
-                with _box(cls), _no_marker():
+                with _box(cls):
                     changed = tmuxprov.apply_stream_tmux_window_name(
                         p, user="newlevel", host=box, run=_Rec())
                 self.assertFalse(changed, (cls, box))
@@ -181,7 +176,7 @@ class TestControllerWindowBlock(unittest.TestCase):
     def test_owner_box_revert_unsets_only_its_own_index(self):
         rec = _Rec(windows="")
         p, _ = _tmp_conf()
-        with _box("workstation"), _no_marker():
+        with _box("workstation"):
             tmuxprov.apply_stream_tmux_window_name(
                 p, user="newlevel", host="dev1", run=rec)
         idx = tmuxprov.SESSION_CREATED_HOOK_INDEX["window-name"]
@@ -240,7 +235,7 @@ class TestNoUnindexedSessionCreatedWriter(unittest.TestCase):
         for user, host, cls in boxes:
             p, home = _tmp_conf("")
             rec = _Rec()
-            with _box(cls), _no_marker():
+            with _box(cls):
                 # the install order: window-name first, then the audit
                 tmuxprov.apply_stream_tmux_window_name(
                     p, user=user, host=host, run=rec)
@@ -258,7 +253,7 @@ class TestNoUnindexedSessionCreatedWriter(unittest.TestCase):
 
     def test_controller_conf_carries_both_writers_at_distinct_indexes(self):
         p, home = _tmp_conf("")
-        with _box("controller"), _no_marker():
+        with _box("controller"):
             tmuxprov.apply_stream_tmux_window_name(
                 p, user="airuleset", host="airuleset", run=_Rec())
             tmuxprov.apply_owner_session_created_audit(
@@ -292,8 +287,7 @@ class TestReviewFindings1124(unittest.TestCase):
         import cli_fleet
         windows = cli_fleet.box_windows("gatekeeper")
         self.assertTrue(windows, "gk declares managed windows")
-        with _no_marker():
-            line = tmuxprov._render_session_created_hook_line("gk", windows)
+        line = tmuxprov._render_session_created_hook_line("gk", windows)
         self.assertIn("$S", line)
         self.assertIsNone(re.search(r"(?<!\\)\$", line), line)
 

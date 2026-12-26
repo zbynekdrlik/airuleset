@@ -235,38 +235,6 @@ class TwoPanesOneCwd(_CwdSessions):
                                 "drop:owner-stop", paused_newest)
 
 
-class ImplWindowRespectsTheLatch(base._Pane):
-    """Review finding 6: `impl_window_presence` (#1060) recreated a missing
-    dual-agent impl window and resumed Claude there with no latch check; a
-    session the owner stopped in that cwd stays stopped."""
-
-    def _windows(self, calls):
-        def run(argv, timeout=8):
-            calls.append(list(argv))
-            return "miva1\t0\tmiva1\n" if argv[:2] == ["tmux", "list-windows"] else ""
-        return run
-
-    def test_a_latched_impl_cwd_is_not_relaunched(self):
-        from watchdog import tmux_io
-        self._append(*(OWNER_WORK + FACTS["pause"]))
-        _os().refresh({}, [], self.proj, NOW)
-        calls, logs = [], []
-        rc = tmux_io.impl_window_presence({"cwd": self.CWD},
-                                          run=self._windows(calls), logs=logs)
-        self.assertEqual(rc, "owner-stop", logs)
-        self.assertEqual([c for c in calls if c[:2] == ["tmux", "new-window"]], [])
-        self.assertTrue(any("owner-stop" in ln for ln in logs), logs)
-
-    def test_an_unlatched_impl_cwd_is_relaunched(self):
-        from watchdog import tmux_io
-        self._append(*OWNER_WORK)
-        _os().refresh({}, [], self.proj, NOW)
-        calls = []
-        rc = tmux_io.impl_window_presence({"cwd": self.CWD},
-                                          run=self._windows(calls), logs=[])
-        self.assertEqual(rc, "relaunched")
-
-
 class NoRelaunchIntoAShell(unittest.TestCase):
     """Review finding 7: the #804 mode-5 resurrect RELAUNCH (typing `claude
     --continue` into a dead stream's bare shell) is unreachable under the latch
@@ -521,48 +489,6 @@ class OwnerGrantOnAMachinePickedPane(base._Latched):
         self.assertTrue(ok, logs)
 
 
-class ImplWindowReadsItsOwnSession(_CwdSessions):
-    """Review 2, finding 5: the dual-agent impl window and the main window
-    share the marker cwd, so `cwd_latch` (the cwd's newest session) judged a
-    missing impl window by whichever session wrote last: a paused impl session
-    was missed, a paused main session held the impl window back. The impl
-    window's own session is remembered while it exists."""
-    CWD = "/home/miva1/devel/odoo/odoo-erp"
-
-    def _decide(self, starts):
-        from watchdog import tmux_io
-        with m.patch.object(base.wd, "_pane_claude_start_epoch",
-                            side_effect=lambda pid, run=None: starts.get(pid)):
-            _os().refresh({}, [("%M", self.CWD), ("%I", self.CWD)], self.proj,
-                          NOW, run=lambda argv, timeout=8: "")
-
-        def windows(lines):
-            return lambda argv, timeout=8: lines if argv[:2] == [
-                "tmux", "list-windows"] else ""
-        self.assertEqual(tmux_io.impl_window_presence(
-            {"cwd": self.CWD}, run=windows("miva1\t0\tmiva1\t%M\n"
-                                           "miva1\t1\timpl\t%I\n"), logs=[]),
-            "present")
-        logs = []
-        rc = tmux_io.impl_window_presence(
-            {"cwd": self.CWD}, run=windows("miva1\t0\tmiva1\t%M\n"), logs=logs)
-        return rc, logs
-
-    def test_a_paused_impl_session_is_not_relaunched(self):
-        self._session("SMAIN", [_u("sprav ticket 5", NOW - 900),
-                                base._a("robím", NOW - 5)], NOW - 5)
-        self._session("SIMPL", [_u("pauza", NOW - 600)], NOW - 600)
-        rc, logs = self._decide({"%M": NOW - 950, "%I": NOW - 620})
-        self.assertEqual(rc, "owner-stop", logs)
-
-    def test_a_paused_main_session_never_holds_the_impl_window(self):
-        self._session("SMAIN", [_u("pauza", NOW - 60)], NOW - 60)
-        self._session("SIMPL", [_u("sprav ticket 5", NOW - 900),
-                                base._a("robím", NOW - 300)], NOW - 300)
-        rc, logs = self._decide({"%M": NOW - 80, "%I": NOW - 950})
-        self.assertEqual(rc, "relaunched", logs)
-
-
 class ANeutralPromptIsAnOwnerAct(base._Pane):
     """Review 2, finding 7: a NEUTRAL owner prompt (one that merely contains a
     stop word) neither sets nor clears a latch, but it IS an owner act: a new
@@ -714,40 +640,6 @@ class OnlyAPaneOwnSessionIsPersisted(_CwdSessions):
         self.assertIsNone(_os().pane_latch("%A"))
         self.assertEqual((_os().pane_latch("%B") or {}).get("fact"), "pause")
         self.assertNotIn("fact", state.get(_os().STATE_KEY, {}).get("SA", {}))
-
-
-class ImplWindowRemembersOnlyAResolvedSession(_CwdSessions):
-    """Review 3, finding 3: while the impl window existed `note_window`
-    remembered whatever its pane mapped to — for an UNRESOLVED impl pane the
-    cwd's newest session, often the main window's — overwriting the impl
-    window's real session; the missing window was then judged by the main
-    session. Only a resolved (own) session is remembered."""
-    CWD = "/home/miva1/devel/odoo/odoo-erp"
-
-    def _sweep(self, state, starts, windows):
-        from watchdog import tmux_io
-        with m.patch.object(base.wd, "_pane_claude_start_epoch",
-                            side_effect=lambda pid, run=None: starts.get(pid)):
-            _os().refresh(state, [("%M", self.CWD), ("%I", self.CWD)], self.proj,
-                          NOW, run=lambda argv, timeout=8: "")
-        logs = []
-        rc = tmux_io.impl_window_presence(
-            {"cwd": self.CWD}, logs=logs, run=lambda argv, timeout=8: windows
-            if argv[:2] == ["tmux", "list-windows"] else "")
-        return rc, logs
-
-    def test_an_unresolved_sweep_keeps_the_remembered_impl_session(self):
-        self._session("SMAIN", [_u("sprav ticket 5", NOW - 900),
-                                base._a("robím", NOW - 5)], NOW - 5)
-        self._session("SIMPL", [_u("pauza", NOW - 600)], NOW - 600)
-        present = "miva1\t0\tmiva1\t%M\nmiva1\t1\timpl\t%I\n"
-        state = {}
-        self.assertEqual(self._sweep(state, {"%M": NOW - 950, "%I": NOW - 620},
-                                     present)[0], "present")   # SIMPL remembered
-        self.assertEqual(self._sweep(state, {"%M": NOW - 950}, present)[0],
-                         "present")                            # %I unresolved
-        rc, logs = self._sweep(state, {"%M": NOW - 950}, "miva1\t0\tmiva1\t%M\n")
-        self.assertEqual(rc, "owner-stop", logs)
 
 
 class LatchedLaneKeepsItsBookkeeping(unittest.TestCase):

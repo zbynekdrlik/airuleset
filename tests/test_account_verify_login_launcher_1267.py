@@ -263,7 +263,6 @@ class TestLauncherSinceMarker(unittest.TestCase):
         self.kw = dict(bashrc_path=self.d / ".bashrc",
                        script_path=c / "airuleset-claude-launch.sh",
                        history_script_path=c / "h.py", popup_script_path=c / "p.sh",
-                       impl_script_path=c / "i.sh", impl_prompt_path=c / "i.md",
                        user="fohmixer")
         self.since = c / "airuleset-launcher-since"
 

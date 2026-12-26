@@ -32,6 +32,10 @@ FOLDERS = ("skills", "rules", "agents", "hooks")
 KEPT = {
     "command:disk-guard-root": ("2026-12-26", "the root timer of every box starts it, no session does"),
     "command:key-rotation": ("2026-12-26", "exchanges the push key on all accounts after a leak, which nobody plans"),
+    "command:spec-change": ("2026-12-26", "the only way to record a decided deviation from a spec, and gates/spec.py sends people there"),
+    "hook:block-discuss-archive": ("2026-12-26", "guards against a rare, serious mistake and costs nothing while its word does not occur"),
+    "hook:block-discuss-thread-name": ("2026-12-26", "guards against a rare, serious mistake and costs nothing while its word does not occur"),
+    "hook:block-stream-direct-pr-merge": ("2026-12-26", "guards against a rare, serious mistake and costs nothing while its word does not occur"),
     "hook:clear-question-dedup": ("2026-12-26", "forgets the questions already asked when a person types, and prints nothing"),
     "hook:notify-discord": ("2026-12-26", "sends the message about finished work and prints nothing"),
     "hook:notify-discord-send": ("2026-12-26", "the two notify-discord hooks start it, never a session"),

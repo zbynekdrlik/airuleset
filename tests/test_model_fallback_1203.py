@@ -205,13 +205,6 @@ class StatuslineTranscriptWins(unittest.TestCase):
                 managed_model=MANAGED)
         self.assertEqual(seg, "\033[38;5;40mopus5.6\033[0m")
 
-    def test_implementer_window_never_shows_fallback(self):
-        with unittest.mock.patch.dict(os.environ, {"AIRULESET_ROLE": "implementer"}):
-            seg = statusbar.model_segment({"model": {"id": "claude-sonnet-5-5"}},
-                                           managed_model=MANAGED)
-        self.assertNotIn("FALLBACK", seg)
-
-
 class GateDecide(unittest.TestCase):
     def setUp(self):
         from gates import modelfallback
@@ -255,12 +248,6 @@ class GateDecide(unittest.TestCase):
         self.assertEqual(self.g.decide(self._payload(p, agent_id="a1"), env=self.env),
                          (None, None, ""))
 
-    def test_implementer_window_is_exempt(self):
-        p = _write(self, [_assistant("impl-main")])
-        self.assertEqual(self.g.decide(self._payload(p),
-                                       env={"AIRULESET_ROLE": "implementer"}),
-                         (None, None, ""))
-
     def test_a_model_nobody_switched_to_is_somebodys_choice(self):
         """#1527: all 15 blocks of two months hit a model the owner had picked, among them a
         session after `/clear`, whose new transcript has no `/model` row."""
@@ -302,7 +289,6 @@ class GateDecide(unittest.TestCase):
 class HookEndToEnd(unittest.TestCase):
     def _run(self, payload, **env_extra):
         env = hermetic_hook_env(self, **env_extra)
-        env.pop("AIRULESET_ROLE", None)
         env.pop("AIRULESET_MODEL_GUARD", None)
         r = subprocess.run(["bash", str(HOOK)], input=json.dumps(payload), text=True,
                            capture_output=True, env=env, timeout=60)

@@ -528,8 +528,7 @@ class TestHourlySnapshot(unittest.TestCase):
 
     def test_row_carries_the_agents_scope_tag(self):
         # #149: every row is stamped "scope": "agents" — the post-subagent-
-        # reconciliation marker _window_stats()/compare_changes() and
-        # hourly_burn_alert() use to keep pre- and post-#149 history from
+        # reconciliation marker hourly_burn_alert() uses to keep pre- and post-#149 history from
         # ever being compared as one continuous series.
         with TemporaryDirectory() as tmp:
             now = datetime.datetime.now(datetime.timezone.utc)
@@ -762,7 +761,7 @@ class TestFleetMerge(unittest.TestCase):
     def test_stale_flag_survives_the_merge_into_per_host(self):
         # #60 — a host whose _fleet_remote_row detected a wrong-hour tail
         # line comes in as {"error": ..., "stale": True}; merge must NOT
-        # drop the "stale" marker (it's how render_fleet tells "no sample
+        # drop the "stale" marker (it's how a reader of the file tells "no sample
         # yet" apart from a hard ssh/JSON failure).
         row = burn.merge_fleet_row("t", {
             "dev1": _host_row(1.0, 10, 100000),
@@ -1277,9 +1276,8 @@ class TestMedianHelper(unittest.TestCase):
 # --------------------------------------------------------------------------- #
 # #55 — the fleet job's REMOTE collector (watchdog job 16's `fleet_fetch`):
 # tails each REMOTE_HOSTS box's OWN already-written snapshots.jsonl over ssh
-# (never re-scans transcripts remotely — cheap, hourly-safe). Mirrors
-# _burn_remote_cmd/_burn_remote's own identity/sshpass split + fail-safe
-# contract exactly (never invent a new ssh shape).
+# (never re-scans transcripts remotely — cheap, hourly-safe), over
+# the shared `_remote_ssh_prefix` (never invent a new ssh shape).
 # --------------------------------------------------------------------------- #
 
 class TestFleetRemoteCmd(unittest.TestCase):

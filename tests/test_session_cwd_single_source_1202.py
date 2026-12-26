@@ -349,13 +349,11 @@ class TestLauncherResumeGuard(unittest.TestCase):
 
     def test_install_renders_the_accounts_declared_cwds(self):
         d = _tmpdir(self, "airuleset-1202-inst-")
-        paths = {k: d / k for k in ("script", "hist", "popup", "impl", "prompt")}
+        paths = {k: d / k for k in ("script", "hist", "popup")}
         (d / ".bashrc").write_text("")
         kw = dict(bashrc_path=d / ".bashrc", script_path=paths["script"],
                   history_script_path=paths["hist"],
-                  popup_script_path=paths["popup"],
-                  impl_script_path=paths["impl"],
-                  impl_prompt_path=paths["prompt"])
+                  popup_script_path=paths["popup"])
         cli_bashrc_appliers.apply_ultracode_launcher(user="slov1", **kw)
         self.assertIn("_declared_cwds=(%s)" % M1, paths["script"].read_text())
         cli_bashrc_appliers.apply_ultracode_launcher(user="newlevel", **kw)

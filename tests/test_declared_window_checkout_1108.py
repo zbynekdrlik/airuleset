@@ -14,7 +14,7 @@ Fix (Approach 1): a declared window MAY carry `repo`/`branch`;
 (`owner/name` only) / an unsafe `branch`. A new
 `cli_tmux_provisioning.ensure_declared_checkouts(windows, home, run)` clones an
 absent checkout at install (present -> untouched, failure -> a LOUD non-fatal
-line). The two window-command renderers guard the `new-window` with
+line). The window-command renderer guards the `new-window` with
 `[ ! -d <cwd> ]` so a missing cwd becomes a `>&2` line, never a `$HOME`
 session. `airuleset.py status` prints one `present|MISSING` line per declared
 window.
@@ -44,11 +44,6 @@ _GK3 = [
      "repo": "zbynekdrlik/odoo-erp", "branch": "develop",
      "role": "quality"},
 ]
-
-_MARKER = {"base_url": "http://gw", "key_file": "~/.secrets/k",
-           "main": "m", "sub": "s", "fast": "f",
-           "cwd": "/home/miva1/devel/odoo/odoo-erp"}
-
 
 class _CP:
     """Minimal CompletedProcess stand-in for a fake runner."""
@@ -319,27 +314,6 @@ class TestManagedBodyGuardsMissingCwd(unittest.TestCase):
         r = subprocess.run(["bash", "-n", str(script)],
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
-
-
-class TestImplSnippetGuardsMissingCwd(unittest.TestCase):
-    def setUp(self):
-        self.snip = ctp._impl_window_create_snippet(_MARKER)
-
-    def test_guard_present(self):
-        self.assertIn("[ ! -d ", self.snip)
-        self.assertIn('/home/miva1/devel/odoo/odoo-erp', self.snip)
-
-    def test_guard_writes_to_stderr(self):
-        self.assertIn(">&2", self.snip)
-
-    def test_no_single_quote(self):
-        self.assertNotIn("'", self.snip)
-
-    def test_still_creates_impl_window(self):
-        # #1037 / #1060 locks kept: the dedup, remain-on-exit and marker gate.
-        self.assertIn('new-window -d -t "$S" -n impl', self.snip)
-        self.assertIn("grep -Fxq impl", self.snip)
-        self.assertIn("remain-on-exit on", self.snip)
 
 
 class TestRenderedHookLineValid(unittest.TestCase):

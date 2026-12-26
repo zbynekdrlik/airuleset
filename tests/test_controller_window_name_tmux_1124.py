@@ -50,11 +50,9 @@ class TestControllerWindowNameRealTmux(unittest.TestCase):
         self.assertEqual(argv[0], "tmux")
         return self._tmux(*argv[1:])
 
-    def _patches(self):
-        return (mock.patch("cli_bashrc_appliers.default_box_class",
-                           return_value="controller"),
-                mock.patch("cli_tmux_provisioning._hook_marker",
-                           return_value=None))
+    def _on_the_controller(self):
+        return mock.patch("cli_bashrc_appliers.default_box_class",
+                          return_value="controller")
 
     def _window_names(self):
         res = self._tmux("list-windows", "-a", "-F",
@@ -69,8 +67,7 @@ class TestControllerWindowNameRealTmux(unittest.TestCase):
 
     def test_rendered_controller_conf_names_new_sessions_ar(self):
         conf = self.home / ".tmux.conf"
-        box, marker = self._patches()
-        with box, marker:
+        with self._on_the_controller():
             tmuxprov.apply_stream_tmux_window_name(
                 conf, user="airuleset", host="airuleset",
                 run=lambda argv: None)
@@ -91,8 +88,7 @@ class TestControllerWindowNameRealTmux(unittest.TestCase):
                          "sleep 60")
         self.assertEqual(res.returncode, 0, res.stderr)
         conf = self.home / ".tmux.conf"
-        box, marker = self._patches()
-        with box, marker:
+        with self._on_the_controller():
             tmuxprov.apply_stream_tmux_window_name(
                 conf, user="airuleset", host="airuleset", run=self._runner)
             tmuxprov.apply_owner_session_created_audit(
@@ -115,11 +111,9 @@ class TestControllerWindowNameRealTmux(unittest.TestCase):
         import cli_fleet
         windows = cli_fleet.box_windows("gatekeeper")
         conf = self.home / ".tmux.conf"
-        with mock.patch("cli_tmux_provisioning._hook_marker",
-                        return_value=None):
-            conf.write_text(
-                tmuxprov._render_session_created_hook_line("gk", windows))
-            value = tmuxprov._session_created_hook_value("gk", windows)
+        conf.write_text(
+            tmuxprov._render_session_created_hook_line("gk", windows))
+        value = tmuxprov._session_created_hook_value("gk", windows)
         res = self._tmux("-f", str(conf), "new-session", "-d", "-s", "t",
                          "sleep 60")
         self.assertEqual(res.returncode, 0, res.stderr)

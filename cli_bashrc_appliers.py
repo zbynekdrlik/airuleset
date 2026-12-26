@@ -63,22 +63,20 @@ from cli_session_cwd import (  # noqa: F401
     resolve_stream_cwd, session_chain_for)
 from cli_claude_scripts import (
     CLAUDE_LAUNCH_SCRIPT_DEST,
-    CLAUDE_IMPL_LAUNCH_SCRIPT_DEST,
-    CLAUDE_IMPLEMENTER_PROMPT_DEST,
     CLAUDE_HISTORY_SCRIPT_DEST,
     CLAUDE_HISTORY_POPUP_SCRIPT_DEST,
     render_claude_launch_script,
-    render_claude_impl_launch_script,
-    render_claude_implementer_prompt,
     render_claude_history_script,
     render_claude_history_popup_script,
 )
 # Retired files an older install put in ~/.claude, removed below: the #649
 # window-menu helper (prefix+w binds native `choose-tree -ZwG`) and the #1137
-# scope's BASH_ENV tool-OOM file + log (bash ignores a missing BASH_ENV file).
-# The tests hard-code the same literal names (a cross-check).
+# scope's BASH_ENV tool-OOM file + log (bash ignores a missing BASH_ENV file),
+# and the launcher, prompt and session id of the second window with another
+# model (#1585). The tests hard-code the same literal names (a cross-check).
 _RETIRED_CLAUDE_FILES = ("airuleset-tmux-window-menu.sh", "airuleset-tool-oom.sh",
-                         "airuleset-session-scope.log")
+                         "airuleset-session-scope.log", "airuleset-claude-impl.sh",
+                         "airuleset-implementer.md", "airuleset-implementer-session")
 
 # Canonical dup of the two ultracode marker sentinels -- byte-identical to
 # airuleset.ULTRACODE_MARK_* (which stay resident for tests). Needed at
@@ -97,10 +95,6 @@ ULTRACODE_BASHRC_BLOCK = (
     f'claude-ultracode() {{ "$HOME/.claude/{CLAUDE_LAUNCH_SCRIPT_DEST.name}" ultracode "$@"; }}\n'
     f'claude-plain() {{ "$HOME/.claude/{CLAUDE_LAUNCH_SCRIPT_DEST.name}" plain "$@"; }}\n'
     f'claude-fullscreen() {{ "$HOME/.claude/{CLAUDE_LAUNCH_SCRIPT_DEST.name}" fullscreen "$@"; }}\n'
-    # #1060 L3a: the IMPLEMENTER-window launcher (its OWN script — a separate
-    # process env from the main window). tmux window 1 runs it by absolute path;
-    # this wrapper is for interactive use. It refuses off a marker box.
-    f'claude-impl() {{ "$HOME/.claude/{CLAUDE_IMPL_LAUNCH_SCRIPT_DEST.name}" "$@"; }}\n'
     f'claude-history() {{ python3 "$HOME/.claude/{CLAUDE_HISTORY_SCRIPT_DEST.name}" "$@"; }}\n'
     f"{ULTRACODE_MARK_END}"
 )
@@ -110,8 +104,6 @@ LAUNCHER_SINCE_NAME = "airuleset-launcher-since"   # #1267, see apply_ultracode_
 def apply_ultracode_launcher(bashrc_path: Path = None, script_path: Path = None,
                               history_script_path: Path = None,
                               popup_script_path: Path = None,
-                              impl_script_path: Path = None,
-                              impl_prompt_path: Path = None,
                               user: str = None) -> bool:
     """Install/refresh the managed claude launcher (#77) AND the
     claude-history companion (#267 -- same mechanism, same self-heal
@@ -150,8 +142,6 @@ def apply_ultracode_launcher(bashrc_path: Path = None, script_path: Path = None,
     spath = script_path or CLAUDE_LAUNCH_SCRIPT_DEST
     hpath = history_script_path or CLAUDE_HISTORY_SCRIPT_DEST
     ppath = popup_script_path or CLAUDE_HISTORY_POPUP_SCRIPT_DEST
-    ipath = impl_script_path or CLAUDE_IMPL_LAUNCH_SCRIPT_DEST
-    ippath = impl_prompt_path or CLAUDE_IMPLEMENTER_PROMPT_DEST
 
     spath.parent.mkdir(parents=True, exist_ok=True)
     spath.write_text(render_claude_launch_script(render_launch_cwd_guard(
@@ -159,26 +149,6 @@ def apply_ultracode_launcher(bashrc_path: Path = None, script_path: Path = None,
     os.chmod(str(spath), 0o755)
     if not spath.exists():
         raise RuntimeError(f"claude launcher script missing right after write: {spath}")
-
-    # #1060 L3a: the claude-impl launcher — written UNCONDITIONALLY on every box
-    # (same self-heal discipline as the main launcher). It is inert off a
-    # marker box (it refuses at runtime), so a non-implementer box carries a
-    # harmless, never-run script; the impl tmux window + the marker gate its use.
-    ipath.parent.mkdir(parents=True, exist_ok=True)
-    ipath.write_text(render_claude_impl_launch_script())
-    os.chmod(str(ipath), 0o755)
-    if not ipath.exists():
-        raise RuntimeError(f"claude-impl launcher script missing right after write: {ipath}")
-
-    # #1060 L3b: the IMPLEMENTER system prompt (agents/implementer.md), rendered
-    # verbatim to ~/.claude/airuleset-implementer.md — the file the impl launcher
-    # loads with --append-system-prompt-file. Written UNCONDITIONALLY (same
-    # self-heal discipline as the launchers); inert off a marker box (only the
-    # impl window loads it), so a non-implementer box carries a harmless copy.
-    ippath.parent.mkdir(parents=True, exist_ok=True)
-    ippath.write_text(render_claude_implementer_prompt())
-    if not ippath.exists():
-        raise RuntimeError(f"implementer prompt missing right after write: {ippath}")
 
     hpath.parent.mkdir(parents=True, exist_ok=True)
     hpath.write_text(render_claude_history_script())
@@ -193,9 +163,9 @@ def apply_ultracode_launcher(bashrc_path: Path = None, script_path: Path = None,
         raise RuntimeError(f"claude-history popup script missing right after write: {ppath}")
 
     # CLEAN UP the retired files (`_RETIRED_CLAUDE_FILES`: the #649 window-menu
-    # helper, the #1137 scope files) co-located with the popup script (in
-    # production `~/.claude`), so an upgraded box does not keep dead files. `missing_ok=True` makes this a
-    # true no-op on a fresh box or a repeated push; unlink is best-effort (a
+    # helper, the #1137 scope files, the #1585 second window) co-located with the
+    # popup script (in production `~/.claude`), so an upgraded box does not keep
+    # dead files. `missing_ok=True` makes this a true no-op on a fresh box or a repeated push; unlink is best-effort (a
     # stray permission error must never break the launcher install). Unlike the
     # #613-r2 helper (whose deploy had to precede the `w` bind, since that bind
     # invoked it by path), the native `choose-tree -ZwG` bind references NO
@@ -265,20 +235,6 @@ def render_tmux_attach_block(default_session: str) -> str:
         raise ValueError(
             "unsafe tmux default session name for #651 block: %r"
             % (default_session,))
-    impl_launcher = "$HOME/.claude/%s" % CLAUDE_IMPL_LAUNCH_SCRIPT_DEST.name
-    # #1037: run the launcher inside a login shell that SURVIVES claude's /exit
-    # (drops to a bash prompt in the impl cwd; `claude` relaunches), instead of
-    # tmux closing the whole window when the launcher's `exec claude` ends. This
-    # MIRRORS cli_tmux_provisioning._window_shell_command — cli_tmux_provisioning
-    # imports THIS module (lower layer), so a reverse import would invert the
-    # dependency direction; the shape is drift-locked to the canonical helper in
-    # tests/test_declared_window_exit_1037.py. Double quotes only (this block
-    # already carries single quotes, so no run-shell single-quote constraint).
-    # #1037 live-fix: leading `set -m` (job control) gives the launcher its own
-    # process group so tmux reports `claude` (not `bash`) — mirrors
-    # cli_tmux_provisioning._window_shell_command, drift-locked in
-    # test_declared_window_exit_1037.py.
-    impl_window_cmd = 'bash -lc "set -m; %s; exec bash -l"' % impl_launcher
     lines = [
         TMUX_ATTACH_MARK_START,
         "# #651: `tmux new -t <name>` is the GROUP-target form -- it always",
@@ -290,59 +246,13 @@ def render_tmux_attach_block(default_session: str) -> str:
         "# never sees these functions, so nothing automated can be rewritten.",
         "case $- in",
         "  *i*)",
-        "    # #1060 L3a: attach-or-create, plus window 1 `impl` on a",
-        "    # model-backend MARKER box when the session is NEWLY created (never",
-        "    # on attach to an existing session, never keystrokes into a pane).",
-        "    # One block serves every box: the marker + has-session checks run",
-        "    # here at shell time, so a non-marker box gets exactly window 0.",
-        "    _airuleset_tmux_attach() {",
-        '      local _s="$1"',
-        '      if [ -f "$HOME/.claude/airuleset-model-backend.json" ] && '
-        '! command tmux has-session -t "$_s" 2>/dev/null; then',
-        # L3a review: the impl window must open in the stream's PROJECT dir, not
-        # the shell's inherited cwd (else it opens the wrong project + its session
-        # transcript lands under the wrong project dir). Read the marker's `cwd` at
-        # shell time (same python-parse pattern as the launcher, quoted).
-        '        local _impl_cwd',
-        r'''        _impl_cwd="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("cwd") or "")' "$HOME/.claude/airuleset-model-backend.json" 2>/dev/null || true)"''',
-        '        command tmux new-session -d -s "$_s"',
-        # #1060 L3b DEDUP: `new-session -d` above ALSO fires the `-g
-        # session-created` hook, which on a marker box now creates the impl
-        # window too (and the watchdog is a third creator) — so create it here
-        # ONLY when no impl window exists yet, so an interactive-ssh session
-        # never gets two. (Non-run-shell context -> a single `#{window_name}`.)
-        # Residual (review 🔵): the `-g` hook's create runs in an async
-        # `run-shell`, so this synchronous check-then-create can in principle
-        # race it and both create. Harmless on the phase-1 path (miva1 is
-        # webterm-only: its session comes up via the ForceCommand `new-session
-        # -A` = a SINGLE creator, this bashrc block never runs there), the gk
-        # declared-windows precedent uses the same shape with no observed
-        # double, and the watchdog reconciler dedups on its next sweep.
-        '        if ! command tmux list-windows -t "$_s" '
-        "-F '#{window_name}' 2>/dev/null | grep -Fxq impl; then",
-        '          if [ -n "$_impl_cwd" ] && [ -d "$_impl_cwd" ]; then',
-        ('            command tmux new-window -d -t "$_s" -n impl -c "$_impl_cwd" %s'
-         % impl_window_cmd),
-        "          else",
-        ('            command tmux new-window -d -t "$_s" -n impl %s'
-         % impl_window_cmd),
-        "          fi",
-        # L3a review A 🔵: keep the impl pane visible if the launcher REFUSES
-        # (exit 1, e.g. a misprovisioned key/cwd) so its LOUD stderr is readable
-        # instead of the pane silently vanishing at the owner-present cutover.
-        '          command tmux set-window-option -t "$_s:impl" remain-on-exit on '
-        '2>/dev/null || true',
-        "        fi",
-        "      fi",
-        '      command tmux new-session -A -s "$_s"',
-        "    }",
-        ('    t() { _airuleset_tmux_attach "${1:-%s}"; }'
+        ('    t() { command tmux new-session -A -s "${1:-%s}"; }'
          % default_session),
         "    tmux() {",
         '      if [ "$#" -eq 3 ] && [ "$2" = "-t" ]; then',
         '        case "$1" in',
         "          new|new-session|a|attach|attach-session)",
-        '            _airuleset_tmux_attach "$3"; return ;;',
+        '            command tmux new-session -A -s "$3"; return ;;',
         "        esac",
         "      fi",
         '      command tmux "$@"',

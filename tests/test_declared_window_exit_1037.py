@@ -1,5 +1,4 @@
-"""#1037: a DECLARED managed window (gk-infra, gk-quality on gk; the d3 impl
-window) must run the managed launcher INSIDE a login shell that SURVIVES the
+"""#1037: a DECLARED managed window (gk-infra, gk-quality on gk) must run the managed launcher INSIDE a login shell that SURVIVES the
 claude ``/exit`` -- so the owner drops to a bash prompt in the window's cwd and
 types ``claude`` (the bashrc wrapper) to relaunch, exactly like the primary
 window on every box. Owner escalation 21.9.2026: "NIKDE to takto nemam, vsade sa
@@ -7,7 +6,7 @@ mozem exitnut do bashu a vratit naspat cez spustenie claude cmd. Tak to mam aj v
 gk."
 
 Defect (main a0b2c040): ``cli_tmux_provisioning._managed_windows_create_body``
-and ``_impl_window_create_snippet`` render the managed launcher AS the pane's
+rendered the managed launcher AS the pane's
 window command (``new-window ... "$HOME/.claude/airuleset-claude-launch.sh"
 default``); the launcher itself ends in ``exec claude ...``, so the pane's only
 process is claude and tmux CLOSES the whole window when claude exits.
@@ -18,7 +17,7 @@ as a CHILD (its own ``exec claude`` replaces only the child), so on claude exit
 control returns to the parent bash, which ``exec``s an interactive LOGIN shell in
 the window's cwd. Only DOUBLE quotes are used (the create body lives inside the
 session-created hook's single-quoted ``run-shell`` body), so the hook wrapping
-stays valid. Both renderers share the helper; the live-apply path reuses the
+stays valid. The live-apply path reuses the
 create body and picks it up unchanged.
 """
 
@@ -134,44 +133,6 @@ class TestManagedWindowsCreateBodyWrapsLauncher(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
 
-class TestImplWindowSnippetWrapsLauncher(unittest.TestCase):
-    # SCOPE: this covers ONLY the session-created-hook impl creator
-    # (`_impl_window_create_snippet`). The impl window has TWO OTHER creators
-    # NOT wrapped by #1037 (out of this lane's cli_tmux_provisioning scope) —
-    # the bashrc attach block (cli_bashrc_appliers.py ~295,298) and the watchdog
-    # relaunch (watchdog/tmux_io.py ~471) — so impl is NOT yet fixed fleet-wide;
-    # see the #1037 followup. gk-infra / gk-quality (the owner's actual
-    # complaint) ARE fully fixed via _managed_windows_create_body.
-    _MARKER = {"base_url": "http://gw", "key_file": "~/.secrets/k",
-               "main": "m", "sub": "s", "fast": "f",
-               "cwd": "/home/miva1/devel/odoo/odoo-erp"}
-
-    def setUp(self):
-        self.snip = ctp._impl_window_create_snippet(self._MARKER)
-
-    def test_impl_launcher_is_wrapped(self):
-        self.assertIn(
-            'bash -lc "set -m; $HOME/.claude/airuleset-claude-impl.sh; '
-            'exec bash -l"',
-            self.snip)
-        self.assertIn("bash -lc", self.snip)
-        self.assertIn("set -m;", self.snip)
-        self.assertIn("exec bash -l", self.snip)
-
-    def test_impl_never_a_bare_launcher(self):
-        # the defective bare-launcher shape (quote right after .sh) must be gone.
-        self.assertNotIn('"$HOME/.claude/airuleset-claude-impl.sh"', self.snip)
-
-    def test_impl_keeps_its_dedup_remain_and_no_single_quote(self):
-        # #1060 L3b intent kept byte-identical: name dedup, remain-on-exit, the
-        # marker gate, and NO single quote (outer run-shell single-quote wrap).
-        self.assertIn('new-window -d -t "$S" -n impl', self.snip)
-        self.assertIn("grep -Fxq impl", self.snip)
-        self.assertIn("remain-on-exit on", self.snip)
-        self.assertIn("airuleset-model-backend.json", self.snip)
-        self.assertNotIn("'", self.snip)
-
-
 class TestSessionCreatedHookStillValid(unittest.TestCase):
     def test_hook_line_and_body_valid_no_single_quote(self):
         # the conf hook LINE renders and parses (bash -n), and the run-shell body
@@ -184,7 +145,7 @@ class TestSessionCreatedHookStillValid(unittest.TestCase):
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
-        value = ctp._session_created_hook_value("gk", _GK3, marker=None)
+        value = ctp._session_created_hook_value("gk", _GK3)
         # extract the single-quoted run-shell body and assert it is single-quote
         # clean and carries the wrapper.
         body = value.split("run-shell '", 1)[1].rsplit("'", 1)[0]
@@ -262,139 +223,11 @@ class TestWrapperFallsThroughToLoginShellAtRuntime(unittest.TestCase):
         self.assertLess(out.index("LAUNCHER_RAN"), out.index("RECORDER_RAN"), out)
 
 
-# --------------------------------------------------------------------------- #
-# #1037 follow-up: the impl window has THREE creators — the session-created hook
-# snippet (above), the bashrc attach block, and the watchdog relaunch. All THREE
-# must wrap the launcher in the surviving login shell, or the owner's "exit to
-# bash everywhere" mandate is inconsistent per box (whichever creator won the
-# race decides the pane's fate). The bashrc block and the watchdog live in lower
-# / cross-layer modules that must not import cli_tmux_provisioning, so they MIRROR
-# the one-line wrapper; the drift-lock below ties all three to the canonical
-# `_window_shell_command` shape.
-# --------------------------------------------------------------------------- #
-
-import cli_bashrc_appliers  # noqa: E402
-import watchdog.tmux_io as _tmux_io  # noqa: E402
-
-_IMPL = "airuleset-claude-impl.sh"
-
-
-class _FakeTmuxRun:
-    """Minimal watchdog run(argv): returns canned list-windows output, records
-    every argv."""
-
-    def __init__(self, windows_output=""):
-        self.windows_output = windows_output
-        self.calls = []
-
-    def __call__(self, argv):
-        self.calls.append(list(argv))
-        if argv[:2] == ["tmux", "list-windows"]:
-            return self.windows_output
-        return ""
-
-    def new_window_calls(self):
-        return [c for c in self.calls if c[:2] == ["tmux", "new-window"]]
-
-
-class TestBashrcAttachBlockWrapsImplLauncher(unittest.TestCase):
-    def setUp(self):
-        self.block = cli_bashrc_appliers.render_tmux_attach_block("miva1")
-
-    def test_impl_launcher_is_wrapped_in_both_branches(self):
-        # exactly the two impl new-window branches (with cwd + without), each
-        # wrapping the launcher in the surviving login shell, with job control.
-        wrapped = 'bash -lc "set -m; $HOME/.claude/%s; exec bash -l"' % _IMPL
-        self.assertEqual(self.block.count(wrapped), 2, self.block)
-        self.assertEqual(self.block.count("bash -lc"), 2)
-        self.assertEqual(self.block.count("set -m;"), 2)
-        self.assertEqual(self.block.count("exec bash -l"), 2)
-
-    def test_never_a_bare_impl_launcher(self):
-        # the OLD bare shape (launcher double-quoted as the pane command) is gone.
-        self.assertNotIn('-n impl -c "$_impl_cwd" "$HOME/.claude/%s"' % _IMPL,
-                         self.block)
-        self.assertNotIn('-n impl "$HOME/.claude/%s"' % _IMPL, self.block)
-
-    def test_intent_preserved(self):
-        # the cwd branch prefix, the dedup, and remain-on-exit are unchanged.
-        self.assertIn('-n impl -c "$_impl_cwd"', self.block)
-        self.assertIn("grep -Fxq impl", self.block)
-        self.assertIn("remain-on-exit on", self.block)
-
-
-class TestWatchdogRelaunchWrapsImplLauncher(unittest.TestCase):
-    _MARKER = {"base_url": "http://gw", "key_file": "~/.secrets/k",
-               "main": "m", "sub": "s", "fast": "f",
-               "cwd": "/home/miva1/devel/odoo/odoo-erp"}
-
-    def _relaunch_argv(self):
-        fake = _FakeTmuxRun("miva1\t0\tmiva1\n")
-        rc = _tmux_io.impl_window_presence(self._MARKER, run=fake, logs=[])
-        self.assertEqual(rc, "relaunched")
-        nw = fake.new_window_calls()
-        self.assertEqual(len(nw), 1, nw)
-        return nw[0]
-
-    def test_relaunch_argv_wraps_the_launcher(self):
-        argv = self._relaunch_argv()
-        self.assertIn("bash", argv)
-        i = argv.index("bash")
-        self.assertEqual(argv[i:i + 2], ["bash", "-lc"], argv)
-        inner = argv[i + 2]
-        self.assertTrue(inner.startswith("set -m; "), inner)   # job control
-        self.assertTrue(inner.endswith("; exec bash -l"), inner)
-        self.assertIn(_IMPL, inner)
-
-    def test_relaunch_never_appends_a_bare_launcher(self):
-        argv = self._relaunch_argv()
-        # the final arg is the wrapper's inner command, NOT the bare launcher
-        # path (which would end in `.sh`, closing the whole tmux window on exit).
-        self.assertFalse(argv[-1].endswith(_IMPL), argv)
-        self.assertTrue(argv[-1].endswith("; exec bash -l"), argv)
-
-
-class TestThreeImplRenderersDriftLock(unittest.TestCase):
-    """All three impl-window creators produce the SAME wrapper shape, tied to the
-    canonical cli_tmux_provisioning._window_shell_command. The bashrc block and
-    the watchdog MIRROR the one-liner (they must not import cli_tmux_provisioning);
-    this lock fails the moment any of the three drifts from the canonical shape."""
-
-    _MARKER = {"base_url": "http://gw", "key_file": "~/.secrets/k",
-               "main": "m", "sub": "s", "fast": "f",
-               "cwd": "/home/miva1/devel/odoo/odoo-erp"}
-
+class TestWrapperShape(unittest.TestCase):
     def test_canonical_shape(self):
         # #1037 live: `set -m` gives the child its own process group.
         self.assertEqual(ctp._window_shell_command("L"),
                          'bash -lc "set -m; L; exec bash -l"')
-
-    def test_all_three_match_the_canonical_shape(self):
-        canonical = ctp._window_shell_command("$HOME/.claude/%s" % _IMPL)
-        self.assertIn("set -m;", canonical)
-
-        # 1) session-created hook snippet
-        snip = ctp._impl_window_create_snippet(self._MARKER)
-        self.assertIn(canonical, snip)
-
-        # 2) bashrc attach block (mirror)
-        block = cli_bashrc_appliers.render_tmux_attach_block("miva1")
-        self.assertIn(canonical, block)
-
-        # 3) watchdog relaunch argv (mirror; $HOME expanded to an abs path)
-        fake = _FakeTmuxRun("miva1\t0\tmiva1\n")
-        _tmux_io.impl_window_presence(self._MARKER, run=fake, logs=[])
-        argv = fake.new_window_calls()[0]
-        i = argv.index("bash")
-        inner = argv[i + 2]            # "set -m; <abs launcher>; exec bash -l"
-        _PRE, _SUF = "set -m; ", "; exec bash -l"
-        self.assertTrue(inner.startswith(_PRE), inner)
-        self.assertTrue(inner.endswith(_SUF), inner)
-        launcher_part = inner[len(_PRE):-len(_SUF)]      # bare "<abs launcher>"
-        # the canonical wraps the SAME bare launcher into the SAME argv string
-        self.assertEqual('bash -lc "%s"' % inner,
-                         ctp._window_shell_command(launcher_part))
-        self.assertTrue(launcher_part.endswith(_IMPL), launcher_part)
 
 
 # --------------------------------------------------------------------------- #

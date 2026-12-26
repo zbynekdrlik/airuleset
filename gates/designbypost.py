@@ -1,11 +1,10 @@
 """gates.designbypost -- the `Design-by: main` anti-spoof block (#1061 item 1).
 Entry for hooks/block-design-by-spoof.sh.
 
-A lane author (a dispatched worker in a worktree, or the #1060 implementer
-session) must not sign its own design as the main's: gates.designdispatch trusts
-that stamp, and `airuleset.py design-record` writes the true one. So a raw
-`gh issue comment` of a lane author with `Design-by: main` is refused; everything
-else passes. Bypass: `# airuleset:design-by-ok <reason>` in the command (logged to
+A lane author (a dispatched worker in a worktree) must not sign its own design as
+the main's: the review and the design-by audit trust that stamp, and
+`airuleset.py design-record` writes the true one. So a raw `gh issue comment` of a
+lane author with `Design-by: main` is refused; everything else passes. Bypass: `# airuleset:design-by-ok <reason>` in the command (logged to
 ~/.claude/design-by-gate.log).
 
 Stdlib only at import; cli_authorship is imported lazily.
@@ -83,9 +82,8 @@ def _log(kind, cwd, extra=""):
 
 
 def _is_lane_worker(cwd):
-    # a worker (worktree cwd) or the implementer (AIRULESET_ROLE, #1060)
     import cli_authorship
-    return cli_authorship.authorship_role(cwd) in ("worker", "implementer")
+    return cli_authorship.authorship_role(cwd) == "worker"
 
 
 def _spoofs(cmd, cwd):
@@ -117,7 +115,7 @@ def evaluate(cmd, cwd):
     if not _is_lane_worker(cwd):
         return "allow", "not a lane worktree cwd (main may stamp Design-by: main)"
     if _spoofs(cmd, cwd):
-        return "block", "a lane author (worker/implementer) comment post carries `Design-by: main`"
+        return "block", "a lane author (worker) comment post carries `Design-by: main`"
     return "allow", "no Design-by: main in a lane-author comment"
 
 

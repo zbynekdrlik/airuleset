@@ -130,7 +130,6 @@ class GateDecide(unittest.TestCase):
     def test_hook_end_to_end_allows_pz_server_on_opus_4_6(self):
         p = _transcript(self, PZ_KEY, [_assistant(PZ)])
         env = hermetic_hook_env(self)
-        env.pop("AIRULESET_ROLE", None)
         env.pop("AIRULESET_MODEL_GUARD", None)
         r = subprocess.run(["bash", str(HOOK)], text=True, capture_output=True, env=env,
                            input=json.dumps({"tool_name": "Read", "transcript_path": p}),
@@ -205,20 +204,6 @@ class Launcher(unittest.TestCase):
 
     def test_plain_mode_passes_no_model(self):
         self.assertNotIn("--model", self._run("pz-server", fn="claude-plain"))
-
-
-class DesignGate(unittest.TestCase):
-    def _check(self, slug, stamp):
-        from gates import designdispatch
-        return designdispatch.check_issue(5, slug, "/x", fetch=lambda s, n, c: [stamp])
-
-    def test_pz_server_accepts_its_own_main_model(self):
-        self.assertEqual(self._check("zbynekdrlik/pz-server", "Design-by: main %s" % PZ),
-                         (True, "ok"))
-
-    def test_another_repo_refuses_opus_4_6(self):
-        ok, _why = self._check("zbynekdrlik/restreamer", "Design-by: main %s" % PZ)
-        self.assertFalse(ok)
 
 
 if __name__ == "__main__":

@@ -1760,15 +1760,14 @@ def cmd_install(args):
     except Exception as e:
         print(f"  volume status error (non-fatal): {e}", file=sys.stderr)
 
-    # --- 3b-quinque-quater-pre2. Managed model gateway (#1062 L1):
-    # controller-only, and only when an alias map exists. venv + pinned
-    # litellm[proxy] + systemd --user unit + health probe. A LOUD no-op on
-    # every other box class and when no map has been configured yet. Non-fatal
-    # (its own LOUD failure lines carry the detail). ---
+    # --- 3b-quinque-quater-pre2. The model gateway of an ended trial goes (#1585). ---
     try:
-        maybe_setup_model_gateway()
+        from cli_retired_gateway import remove_gateway
+        gateway_line = remove_gateway()
+        if gateway_line:
+            print(f"  {gateway_line}")
     except Exception as e:
-        print(f"  model-gateway install error (non-fatal): {e}", file=sys.stderr)
+        print(f"  model gateway removal error (non-fatal): {e}", file=sys.stderr)
 
     # --- 3b-quinque-quater. Managed swap (#992/#993): a swapless box gets a /swapfile
     # (RAM, [2,8] GB; sudo -n, non-fatal). ---
@@ -9225,15 +9224,6 @@ def _register_leaf_parsers(sub):
                      _register_close_released_parser, _register_fetch_parser, _register_rules_split_parser):
         register(sub)
 
-# --- #1062 L1: managed LiteLLM model gateway CLI leaf ---
-from cli_model_gateway import (  # noqa: E402, F401
-    cmd_model_gateway as cmd_model_gateway,
-    maybe_setup_model_gateway as maybe_setup_model_gateway,
-)
-from cli_model_backend import (  # noqa: E402, F401  #1060 L3a (re-scopes #1062 L2)
-    cmd_model_backend as cmd_model_backend,
-)
-
 # --- #857: context-baseline CLI leaf ---
 from cli_context_baseline import (  # noqa: E402, F401
     cmd_context_baseline as cmd_context_baseline,
@@ -10233,61 +10223,6 @@ def main():
     p_nudges.add_argument("--fleet", action="store_true",
                           help="Run the verb on every non-paused box via ssh")
 
-    # --- #1062 L1: managed LiteLLM model gateway (controller) ---
-    p_mg = sub.add_parser(
-        "model-gateway",
-        help="#1062 L1: the managed LiteLLM model gateway on the controller — "
-             "status | set <alias> <provider/model> | spend [--since ISO]. "
-             "`set` rewrites the central alias map + yaml and reloads the "
-             "service (no box visit); `spend` reads the file-based spend log.")
-    p_mg.add_argument("mg_action", nargs="?", default="status",
-                      choices=["status", "set", "spend"],
-                      help="status (default) = show the alias map + service "
-                           "state; set <alias> <provider/model> = point a tier "
-                           "alias at a model; spend = $ per alias per day")
-    p_mg.add_argument("mg_args", nargs="*",
-                      help="for `set`: the <alias> and the <provider/model> "
-                           "target (e.g. impl-main openrouter/deepseek/"
-                           "deepseek-v4.1-flash)")
-    p_mg.add_argument("--since", default=None,
-                      help="`spend`: ISO8601 lower bound (e.g. 2026-09-01)")
-
-    # --- #1062 L2: per-box model-backend switch (controller-side registry) ---
-    p_mb = sub.add_parser(
-        "model-backend",
-        help="#1060 L3a: register a box's IMPLEMENTER window on the controller model "
-             "gateway — status | set <user@host> [--main A --sub B --fast C "
-             "--base-url URL --key-file PATH] | clear <user@host>. `set`/`clear` "
-             "maintain the controller registry; the NEXT push ships/removes the "
-             "per-box marker + gateway key.")
-    p_mb.add_argument("mb_action", nargs="?", default="status",
-                      choices=["status", "set", "clear"],
-                      help="status (default) = show the registry + this box's "
-                           "marker; set <user@host> = register a box; clear "
-                           "<user@host> = deregister + remove the marker on it")
-    p_mb.add_argument("mb_args", nargs="*",
-                      help="for set/clear: the <user@host> target (e.g. miva1@subdev)")
-    p_mb.add_argument("--main", default=None,
-                      help="set: the main-tier alias (default impl-main)")
-    p_mb.add_argument("--sub", default=None,
-                      help="set: the sub/subagent-tier alias (default impl-sub)")
-    p_mb.add_argument("--fast", default=None,
-                      help="set: the fast/haiku-tier alias (default impl-fast)")
-    p_mb.add_argument("--base-url", dest="base_url", default=None,
-                      help="set: REQUIRED — the gateway base URL; the controller "
-                           "gateway is loopback-only and refused (#1358)")
-    p_mb.add_argument("--key-file", dest="key_file", default=None,
-                      help="set: the on-target token file (default "
-                           "~/.secrets/model-gateway.key)")
-    p_mb.add_argument("--cwd", dest="cwd", default=None,
-                      help="set: REQUIRED — the implementer window's PROJECT dir "
-                           "on the target (absolute, e.g. "
-                           "/home/miva1/devel/odoo/odoo-erp)")
-    p_mb.add_argument("--registry-only", dest="registry_only",
-                      action="store_true",
-                      help="clear: only drop the registry entry; do NOT ssh a "
-                           "removal to the target (the next push reconciles)")
-
     # #999: the EXPLICIT operator command for the managed volume step. install
     # NEVER relocates (idempotent config only); this is the only path that
     # mounts + relocates. --plan (default) is a dry-run; --apply executes.
@@ -10431,10 +10366,7 @@ def cmd_goal_inventory(args):
         # shipped no-role lines: renders, under budget, NO turn cap, required
         # clauses present, bundle + role clauses correct.
         variant_errs = gr.variant_check()
-        # #1060 L3b — lock the SKILL BODY's DUAL dispatch clause (SendMessage to
-        # the implementer window; ticket-poll fallback), same discipline.
-        dual_errs = gr.skill_dual_drift(skill_text)
-        if d or variant_errs or dual_errs:
+        if d or variant_errs:
             if d:
                 print("goal-inventory: DRIFT — SKILL.md /goal lines differ from "
                       "the registry (run: airuleset.py goal-inventory --write):")
@@ -10443,10 +10375,6 @@ def cmd_goal_inventory(args):
             if variant_errs:
                 print("goal-inventory: VARIANT check failed (#998):")
                 for e in variant_errs:
-                    print("  %s" % e)
-            if dual_errs:
-                print("goal-inventory: DUAL skill-body check failed (#1060 L3b):")
-                for e in dual_errs:
                     print("  %s" % e)
             sys.exit(1)
         print("goal-inventory: SKILL.md matches the registry (%d profiles) + "
@@ -10858,8 +10786,6 @@ SUBCOMMANDS = {
     "prod-transfer": cmd_prod_transfer,
     "account-bootstrap": cmd_account_bootstrap,
     "nudges": cmd_nudges,
-    "model-gateway": cmd_model_gateway,
-    "model-backend": cmd_model_backend,
     "volume": cmd_volume,
     "labels": cmd_labels,
     "stream-priority": cmd_stream_priority,

@@ -4,8 +4,7 @@ in their own hook-driven suites: test_block_commit_without_design.py /
 test_main_implementation_guard.py).
 
 Items covered here:
-  1. designdispatch surfaces a `gate-unavailable:<reason>` from the comment read
-     as its block reason (never "no design") -- the GraphQL-exhaustion FP.
+  1. [retired with `check_issue`, issue 1585; commitdesign keeps its own test]
   2. [retired with the dispatch-time `evaluate`, issue 1137 B1]
   5. design-record `--help` prints the section template (+ collect-all pin).
   7. the filing net-drain ratchet applies to ATTENDED filings too.
@@ -21,7 +20,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import gates.designdispatch as dd
 from gates.filing.__main__ import classify_command
 
 # #1046: some items call dd.* IN-PROCESS, which reads model_lineup / airuleset
@@ -44,39 +42,6 @@ def tearDownModule():
     else:
         os.environ["HOME"] = _A1046_ORIG_HOME
     shutil.rmtree(_A1046_HOME, ignore_errors=True)
-
-
-class Item1DispatchGateUnavailable(unittest.TestCase):
-    def test_check_issue_surfaces_gate_unavailable_not_no_design(self):
-        # fetch reports the read itself failed (quota) -> the block reason is the
-        # gate-unavailable string, NEVER a "no Design-by:" / "no design" message.
-        def fetch(slug, number, cwd):
-            return None, "gate-unavailable: GitHub read unavailable (rate limit)"
-        ok, reason = dd.check_issue(1061, "o/r", "/repo", fetch=fetch,
-                                    fable_id="claude-fable-5-1")
-        self.assertFalse(ok)
-        self.assertIn("gate-unavailable", reason)
-        self.assertNotIn("no `Design-by:`", reason)
-        self.assertNotIn("has no", reason)
-
-    def test_backward_compatible_none_fetch_still_generic_fail_closed(self):
-        # the pre-#1070 fetch contract (a bare None on gh error) still blocks
-        # with the generic fail-closed reason -- unchanged.
-        def fetch(slug, number, cwd):
-            return None
-        ok, reason = dd.check_issue(1061, "o/r", "/repo", fetch=fetch,
-                                    fable_id="claude-fable-5-1")
-        self.assertFalse(ok)
-        self.assertIn("could not read", reason)
-        self.assertNotIn("gate-unavailable", reason)
-
-    def test_success_tuple_shape_is_accepted(self):
-        # the new (bodies, err) tuple contract works for the happy path too.
-        def fetch(slug, number, cwd):
-            return (["## design\nDesign-by: main claude-fable-5-1"], None)
-        ok, reason = dd.check_issue(1061, "o/r", "/repo", fetch=fetch,
-                                    fable_id="claude-fable-5-1")
-        self.assertTrue(ok, reason)
 
 
 class Item5DesignRecordHelp(unittest.TestCase):

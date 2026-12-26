@@ -26,13 +26,11 @@ class TestScopeModuleGone(unittest.TestCase):
     def test_module_file_is_gone(self):
         self.assertFalse((REPO / "cli_session_scope.py").exists())
 
-    def test_launchers_exec_claude_directly(self):
-        for render in (cli_claude_scripts.render_claude_launch_script,
-                       cli_claude_scripts.render_claude_impl_launch_script):
-            text = render()
-            for token in _GONE:
-                self.assertNotIn(token, text, (render.__name__, token))
-            self.assertIn("exec claude", text, render.__name__)
+    def test_the_launcher_execs_claude_directly(self):
+        text = cli_claude_scripts.render_claude_launch_script()
+        for token in _GONE:
+            self.assertNotIn(token, text, token)
+        self.assertIn("exec claude", text)
 
     def test_install_neither_writes_nor_adopts(self):
         self.assertNotIn("cli_session_scope", inspect.getsource(airuleset.cmd_install))
@@ -57,8 +55,7 @@ class TestInstallDropsScopeFiles(unittest.TestCase):
         for path in stale:
             path.write_text("stale\n")
         airuleset.apply_ultracode_launcher(
-            d / ".bashrc", claude / "l.sh", claude / "h.py", claude / "pp.sh",
-            claude / "impl.sh", claude / "impl.md")
+            d / ".bashrc", claude / "l.sh", claude / "h.py", claude / "pp.sh")
         self.assertEqual([p.name for p in stale if p.exists()], [])
 
 

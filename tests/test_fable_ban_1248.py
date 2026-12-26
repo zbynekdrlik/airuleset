@@ -183,7 +183,7 @@ class TestReviewFixes(TestCase):
     def test_doctrine_never_calls_the_main_or_its_review_fable(self):
         stale = re.compile(r"Fable (main|MAIN|review|id)|\(Fable\)|Fable MAIN")
         for rel in ("modules/quality/architecture-first.md", "skills/autopilot/SKILL.md",
-                    "agents/implementer.md", "agents/autopilot-worker.md",
+                    "agents/autopilot-worker.md",
                     "skills/completion-report-deep/DEEP.md", "skills/meeting-analysis/SKILL.md",
                     "goal_registry.py"):
             with open(os.path.join(REPO, rel), encoding="utf-8") as fh:

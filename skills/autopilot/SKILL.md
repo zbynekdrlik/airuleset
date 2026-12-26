@@ -128,12 +128,6 @@ End the message with this block and stop. Do not dispatch a worker from the bare
 
 **Dependencies.** A ticket whose body, or the last supervisor comment that starts with it, says `Depends-on: #N[, #M]` (also `owner/repo#N`) stays counted but is not started until every named ticket is closed. `--count-dispatchable` counts what can start now, `--dep-wait` lists the rest. A cycle or an unreadable reference counts as open. Write the line when you triage a ticket that has to come after another one.
 
-### Step 3.0 — Dispatch channel on a dual box
-
-Only where `~/.claude/airuleset-model-backend.json` exists. The implementer is a separate Claude Code session in window 1 (`impl`), driven by `agents/implementer.md`; you still design, review, integrate and fire the card. The clause is checked against `goal_registry.py`, so keep it verbatim:
-
-> DUAL dispatch (model-backend marker present) — dispatch each unit to the IMPLEMENTER window, NEVER an in-session Agent(autopilot-worker): ListAgents → SendMessage(to the impl session) the SAME per-ticket prompt; the wait = the implementer's return message OR a ticket poll for LANE-RETURN (the Approach-3 fallback); everything after the return (main review, integrate, run-card) is UNCHANGED; no impl session → journal `dual: implementer session missing — dispatch left on the ticket` and continue other work — NEVER fall back to an in-session Opus autopilot-worker on a dual box (that breaks the pilot's per-alias measurement).
-
 1. **Choose the unit.**
    - **Wait debt first.** Before starting a new unit, read the `# W-summary:` line of `--ops-wait`. If it says `OVER-THRESHOLD` (more than 8 members) or its `oldest=` member has clearly been parked too long, go through the members first: close those whose event or confirmation has landed, unpark those that can move, push the rest with a cited blocker. If that does not reduce the bucket, propose a consolidation to the owner.
    - **Seed.** The oldest open `prio:bounce` ticket goes first; it means a reviewer returned the ticket to the stream that owns it. Get it with `core-quals --list --extra "label:prio:bounce"` (reduced: `slice-quals`), not a raw query, because the action column decides whether you implement it. Without a bounce, take the first `implement` row of `--list`; the list is already in priority order. A running unit is never preempted. A bounce that `slice-quals --bounces` tags `round3!` is in its third round or later: collect all earlier reviewer findings and rework the DESIGN before anyone writes code again.
