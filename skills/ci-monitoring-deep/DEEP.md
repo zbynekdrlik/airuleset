@@ -81,4 +81,4 @@ fi
 
 `gh run view <run-id> --log-failed`, fix the cause, push, follow the new run. A self-hosted runner we maintain is ours to repair over SSH. After the merge follow the main run and every release or deploy workflow to the end.
 
-**Queued for a long time while GitHub's status page is green:** all projects share about 40 machines, and another project's run holds them. Wait. A run cancelled and started again goes to the end of the queue. `gh api --paginate "repos/zbynekdrlik/<repo>/actions/runs/<id>/jobs?per_page=100" --jq '.jobs[].status' | sort | uniq -c` counts the jobs of a run that you suspect; tell its project when it holds more than 20.
+**A job for GitHub's own machines is queued for a long time while GitHub's status page is green:** all projects share about 40 machines, and another project's run holds them. Wait (a job for a self-hosted runner waits for that runner: look at it). A run cancelled and started again goes to the end of the queue. `gh api --paginate "repos/zbynekdrlik/<repo>/actions/runs/<id>/jobs?per_page=100" --jq '.jobs[].status' | sort | uniq -c` counts the jobs of a run that you suspect; tell its project when it holds more than 20.

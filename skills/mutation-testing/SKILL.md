@@ -37,7 +37,7 @@ In the repo:
 
 **Over 15 minutes** is a fault in the setup: add the missing settings above, split into 2–4 matrix jobs (`--shard 0/2`, `--shard 1/2`; cargo-mutants counts from 0), narrow the scope. Don't raise the timeout and don't remove the gate. A long-lived branch grows its diff towards the full tree, so merge small PRs often.
 
-**A matrix with more jobs gets `max-parallel: 10`.** All projects share about 40 GitHub machines, handed out in the order of arrival, so one run with hundreds of shards stops the CI of every other project. `pre-push-lint.sh` refuses a changed workflow that can hold more than 20 at once. The 20 minutes are for one job; a large PR then waits longer itself. When a project needs hundreds of shards, one mutant costs too much: let it build and test only its own crate.
+**A matrix with more jobs gets `max-parallel: 10`.** All projects share about 40 GitHub machines, handed out in the order of arrival, so one run with hundreds of shards stops the CI of every other project. `pre-push-lint.sh` refuses a changed workflow that can hold more than 20 at once and names the number that fits. The 20 minutes are for one job; a large PR then waits longer itself. Compute the number of shards from the mutants in the diff (`cargo mutants --list --in-diff`, as in songplayer's `ci.yml`): with a fixed 200 each shard only builds. When a project needs hundreds of shards, one mutant costs too much: let it build and test only its own crate, and share the built target between the shards.
 
 #### Full sweep
 

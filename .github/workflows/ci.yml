@@ -74,7 +74,7 @@ jobs:
           setfacl --version
 
       - name: Install Python test tooling
-        run: pip install --no-input pytest==8.3.2 pytest-xdist==3.8.0 ruff==0.16.2
+        run: pip install --no-input pytest==8.3.2 pytest-xdist==3.8.0 ruff==0.16.2 pyyaml==6.0.2
 
       - name: Ruff lint
         run: ruff check .
