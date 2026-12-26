@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -296,6 +297,20 @@ class Search(unittest.TestCase):
     def test_a_home_that_was_moved_behind_a_link_is_searched(self):
         self.assertEqual(self.found({"disk/runner/.env": self.KEY, "root/x": ""}, [("root/runner", "disk/runner")]), ["%s disk/runner/.env" % self.fp(self.KEY)])
         self.assertEqual(self.found({"disk/s/.env": self.KEY, "root/x": ""}, [("root/simap1", "disk/s")]), [])
+
+    def test_what_a_build_wrote_is_left_out_whatever_its_folder_is_called(self):
+        files = {"root/target-win/%s" % n: "x" for n in ("CACHEDIR.TAG", "a.txt")}
+        self.assertEqual(self.found({**files, "root/target-win/d/x.env": self.KEY, "root/target-win/y.env": self.KEY}), [])
+        self.assertEqual(self.found({"root/target-win/d/x.env": self.KEY}), ["%s root/target-win/d/x.env" % self.fp(self.KEY)])
+
+    def test_the_servers_are_searched_at_the_same_time(self):
+        together = threading.Barrier(3, timeout=10)
+
+        def run(argv, **kw):
+            together.wait()
+            return subprocess.CompletedProcess(argv, 0, "aaaaaaaa /x\n", "")
+        hosts = [{"name": n, "host": n, "identity": "k"} for n in ("a", "b")]
+        self.assertEqual(ai.search(hosts, run=run), ([(n, "aaaaaaaa", "/x") for n in ("a", "b", "controller")], []))
 
     def test_a_line_break_in_a_file_name_breaks_nothing(self):
         for odd in "\n\r\f\x85\u2028":
