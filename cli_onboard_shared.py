@@ -8,13 +8,19 @@ runner of the tray check, so ``--host`` checks the remote tree.
 import os
 
 import cli_onboard_tray as _tray
+from cli_stack_scope import SCAN_DEPTH, SKIP_DIRS
 
 # dependency (or the call in own browser code): (what it does, the stack that has it)
 PARTS = {
     "instant-acme": ("HTTPS under the public name", "wstack"),
+    "rustls-acme": ("HTTPS under the public name", "wstack"),
     "tray-icon": ("the tray icon", "wstack"),
+    "ksni": ("the tray icon", "wstack"),
     "registerProcessor": ("listening in the browser", "wstack"),
 }
+# A sound processor that has an output plays; one with inputs alone is a microphone.
+PLAYER = ["-type", "f", "(", "-name", "*.js", "-o", "-name", "*.ts", "-o", "-name", "*.html", ")",
+          "-exec", "grep", "-qF", "registerProcessor(", "{}", ";", "-exec", "grep", "-lE", r"process\([^)]*,", "{}", "+"]
 
 
 def own_copies(path, name, host=None, run=None):
@@ -23,9 +29,9 @@ def own_copies(path, name, host=None, run=None):
     found = set()
     for _manifest, doc in _tray._read_manifests(root, host=host, run=run):
         found |= _tray._deps(doc)[0]
-    worklet = _tray._pruned_find(root, ["-type", "f", "(", "-name", "*.js", "-o", "-name", "*.rs", ")",
-                                        "-exec", "grep", "-l", "registerProcessor(", "{}", "+"])
-    if any(f.endswith((".js", ".rs")) for f in _tray._find_stdout(worklet, root, host=host, run=run).split()):
+    player = ["find", "-H", root, "-mindepth", "1", "-maxdepth", str(SCAN_DEPTH), "(", "-type", "d", "(",
+              *_tray._or_names((*SKIP_DIRS, "target*", ".*")), ")", ")", "-prune", "-o", *PLAYER]
+    if any(f.startswith("/") for f in _tray._find_stdout(player, root, host=host, run=run).splitlines()):
         found.add("registerProcessor")
-    return [{"kind": "own-copy", "detail": "%s: %s comes from `%s` (rules/house-stack.md, Shared parts); a ticket for the move, then the copy goes" % (part, what, owner)}
+    return [{"kind": "own-copy", "detail": "%s: %s comes from `%s` (rules/house-stack.md, Shared parts); a ticket for the move, or a line there why this is something else" % (part, what, owner)}
             for part, (what, owner) in PARTS.items() if part in found and name != owner]

@@ -25,6 +25,8 @@ API = "https://openrouter.ai/api/v1"
 KEY_FILE = "~/.secrets/openrouter-management"
 PUSH_KEY = "~/.secrets/airuleset_push_ed25519"
 PLACES = "~/.claude/ai-keys.json"      # private: {fingerprint: {"who": project, "where": ["box:/path prefix", …]}}
+FOUND = "~/.claude/ai-keys-found.json"       # the finds of the last weekly search
+FLOOR = 2.0       # USD
 PAGE = 100          # keys in one answer of OpenRouter
 
 
@@ -102,20 +104,23 @@ def registered():
         return json.load(fh)
 
 
-def register(known, fingerprint, who, target=None):
-    """Write the new key, and the file it went to, into the private list of places ``known``."""
+def _write(name, doc):
+    path = os.path.expanduser(name)
+    with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
+        json.dump(doc, fh, indent=1)
+    os.replace(path + ".new", path)
+
+
+def register(fingerprint, who, target=None):
+    """Write the new key, and the file it went to, into the private list of places."""
     import airuleset  # L-E: via the facade
-    places = os.path.expanduser(PLACES)
     where = []
     if target:
         login, _, path = target.partition(":")
         user, _, host = login.partition("@")
         box = next((h["name"] for h in airuleset.DISK_GUARD_ROOT_HOSTS if h["host"] == host), host)
         where = ["%s:%s" % (box, path.replace("~/", os.path.join("/" if user == "root" else "/home", user, ""), 1))]
-    known[fingerprint] = {"who": who, "where": where}
-    with open(os.open(places + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
-        json.dump(known, fh, indent=1)
-    os.replace(places + ".new", places)
+    _write(PLACES, {**registered(), fingerprint: {"who": who, "where": where}})
 
 
 def credit(ask):
@@ -139,11 +144,14 @@ def spend(ask, by, days, now):
 
 
 def warning(left, last_week):
-    """What to tell the owner about the credit, or None while it lasts another week like the last one."""
+    """What to tell the owner about the credit, or None while it lasts another week like the last one.
+    The last ``FLOOR`` dollars are always a warning: an empty account spends nothing and would look fine a week later."""
     if left <= 0:
         return "the OpenRouter credit is empty, every AI function that uses it has stopped"
-    if left >= last_week:
+    if left >= max(last_week, FLOOR):
         return None
+    if left >= last_week:
+        return "the OpenRouter credit is down to %.2f USD" % left
     days = int(left / (last_week / 7))
     return "the OpenRouter credit (%.2f USD) lasts %s" % (left, "less than a day" if days < 1 else "about %d day%s" % (days, "s"[:days > 1]))
 
@@ -154,7 +162,7 @@ SEARCH = r'''
 import hashlib, os, re, sys
 SERVICES = "OPENROUTER|ANTHROPIC|OPENAI|GEMINI|SONIOX|ASSEMBLYAI|ELEVENLABS|DEEPGRAM|GROQ|MISTRAL|DEEPSEEK|REPLICATE|RUNPOD|HUGGINGFACE"
 SHAPE = re.compile(rb"sk-or-v1-[0-9a-f]{64}|sk-ant-api\d\d-[\w\-]{80,120}|sk-(?:proj|svcacct)-[\w\-]{40,200}|\bAIza[\w\-]{35}")
-NAMED = re.compile(rb"(?:" + SERVICES.lower().encode() + rb")\w{0,40}(?:key|token)[\"']?\s{0,9}[=:]\s{0,9}[\"']?([\w\-.]{24,200})")
+NAMED = re.compile(rb"(?:" + SERVICES.lower().encode() + rb")[\w\-\]\s\"':{]{0,40}(?:key|token)[\"']?\s{0,40}[=:]\s{0,40}[\"']?([\w\-.]{24,200})")
 STARTS = (b"sk-or-v1-", b"sk-ant-api", b"sk-proj-", b"sk-svcacct-", b"AIza")
 WORDS = SERVICES.lower().encode().split(b"|")
 EXAMPLE = re.compile(rb"example|placeholder|dummy|your[_-]|xxxx|changeme", re.I)
@@ -166,23 +174,28 @@ def keys(path, data):
     found = set(SHAPE.findall(data)) if any(s in data for s in STARTS) else set()       # the plain look first: ten times faster
     vault = "/.secrets/" in path
     name = os.path.basename(path)
-    if vault or ".env" in name or name.endswith(CONFIG) or "." not in name[1:]:      # the last: .bashrc, /etc/environment
+    if vault or ".env" in path or name.endswith(CONFIG) or "." not in name[1:]:      # the last: .bashrc, /etc/environment
         low = data.lower()
         if any(s in low for s in WORDS):
             found.update(data[m.start(1):m.end(1)] for m in NAMED.finditer(low))
     if vault and re.search(SERVICES, name.upper()) and re.fullmatch(rb"[\w\-.]{24,200}", data.strip()):
         found.add(data.strip())
     return {k for k in found if len(set(k)) > 8 and re.search(rb"\d", k) and not EXAMPLE.search(k)}
+def made_by_a_tool(folder, files):      # a cache or a build, whatever it is called
+    if "CACHEDIR.TAG" not in files:
+        return ".rustc_info.json" in files
+    try:
+        with open(os.path.join(folder, "CACHEDIR.TAG"), "rb") as fh:
+            return fh.read(43) == b"Signature: 8a477f597d28d172789f06886806bc55"
+    except OSError:
+        return False
 tops = sys.argv[1:] or ["/home", "/root", "/etc", "/opt", "/srv", "/var/lib"]
 moved = [os.path.realpath(e.path) for top in tops if os.path.isdir(top) for e in os.scandir(top)
          if e.is_symlink() and e.is_dir() and e.name not in SKIP]
 for top in tops + [m for m in moved if not any((m + "/").startswith(t + "/") for t in tops)]:
     for folder, dirs, files in os.walk(top):
-        if "CACHEDIR.TAG" in files or ".rustc_info.json" in files:      # a cache or a build, whatever it is called
-            dirs[:] = []
-            continue
         conversations = os.path.basename(folder) == ".claude"
-        dirs[:] = [] if folder.count("/") > 9 else [d for d in dirs if d not in SKIP and not (conversations and d == "projects")]
+        dirs[:] = [] if folder.count("/") > 9 or made_by_a_tool(folder, files) else [d for d in dirs if d not in SKIP and not (conversations and d == "projects")]
         for name in files:
             path = os.path.join(folder, name)
             try:
@@ -206,7 +219,7 @@ def search(hosts, run=subprocess.run):
 
     def one(job):
         try:
-            return run(job[1], input=SEARCH, capture_output=True, text=True, timeout=1800)
+            return run(job[1], input=SEARCH, capture_output=True, text=True, errors="replace", timeout=1800)
         except (OSError, subprocess.SubprocessError) as e:
             return subprocess.CompletedProcess(job[1], type(e).__name__, "", "")
     with ThreadPoolExecutor(len(jobs)) as at_once:
@@ -258,6 +271,10 @@ def where(file_it):
     try:
         known = registered()
         found, silent = search(airuleset.DISK_GUARD_ROOT_HOSTS)
+        off = {s.split(":")[0] for s in silent}
+        if off and os.path.exists(os.path.expanduser(FOUND)):       # what lay there the last time is still to be mended
+            with open(os.path.expanduser(FOUND)) as fh:
+                found += [tuple(f) for f in json.load(fh) if f[0] in off]
         wrong = misplaced(found, known)
     except Exception as e:
         if not file_it:
@@ -274,6 +291,7 @@ def where(file_it):
         lines = sorted({"- %s's key %s on %s" % w[:3] for w in wrong}) + ["- %s was not searched" % s.split(":")[0] for s in silent]
         head = "What the last weekly search found (#1578); this text is replaced by the next one. The files: `python3 cli_ai_keys.py where` on the controller."
         print(ticket(tickets.default_gh, title, "\n".join([head, ""] + lines) if lines else None))
+        _write(FOUND, found)        # last: its age tells the watchdog when a search last reached the ticket
     return 1 if wrong or silent else 0
 
 
@@ -309,10 +327,10 @@ def main(argv=None):
     if a.cmd == "where":
         return where(a.ticket)
     if a.cmd == "mint":
-        known = registered()        # first: a key that cannot be registered is not made
+        registered()        # first: a key that cannot be registered is not made
         fingerprint = mint(router, a.name, a.workspace, a.limit, to_secret(a.secret) if a.secret else to_file(a.to))
         print("%s: made, %.2f USD a month, fingerprint %s" % (a.name, a.limit, fingerprint))
-        register(known, fingerprint, a.name, a.to)
+        register(fingerprint, a.name, a.to)
     elif a.cmd == "spend":
         by = a.by.split(",")
         rows = spend(router, by, a.days, dt.datetime.now(dt.timezone.utc))

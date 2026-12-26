@@ -592,11 +592,8 @@ def audit_drift(path, host=None, run=None, claude_md=None, entry=None,
     items = [(t, "`## Stack` table names %s" % t) for t in stack_table_techs(claude_md)]
     try:
         items += deviation(path, host=host, run=run)
-    except StackCheckUnverified as e:
-        rows.append({"kind": "unverified-stack", "detail": str(e)})
-    try:
         rows += cli_onboard_shared.own_copies(path, entry.get("name"), host=host, run=run)
-    except cli_onboard_shared._tray.TrayCheckUnverified as e:
+    except (StackCheckUnverified, cli_onboard_shared._tray.TrayCheckUnverified) as e:
         rows.append({"kind": "unverified-stack", "detail": str(e)})
     for tech, evidence in items:
         if not exception_covers(claude_md, tech):

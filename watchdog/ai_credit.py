@@ -16,10 +16,11 @@ import cli_ai_keys
 
 STATE_KEY = "ai_credit"
 TITLE = "The OpenRouter credit runs out"
-EVERY_S = {"credit": 86400, "places": 7 * 86400}
+DAY_S = 86400
+SEARCH_S = 7 * DAY_S     # after the last search that reached its ticket; one that did not is tried again a day later
 RETRY_S = 3600           # after a failed step
 MIN_BUDGET_S = 45        # two requests of at most 15 s and a gh call
-SEARCH_MAX_S = 10800     # five boxes of at most 30 minutes
+SEARCH_MAX_S = 3600      # all boxes at once, each at most 30 minutes
 REPO = Path(__file__).resolve().parent.parent
 
 
@@ -31,31 +32,33 @@ def _launch(*argv):
     return user_unit.launch("airuleset-ai-keys-where", str(REPO), [sys.executable, *argv], SEARCH_MAX_S)
 
 
-def _credit(now, ask, gh, due, dry_run):
-    bought, left = cli_ai_keys.credit(ask)
+def _credit(now, ask, gh, dry_run):
+    _bought, left = cli_ai_keys.credit(ask)
     rows = cli_ai_keys.spend(ask, ["api_key_id"], 7, dt.datetime.fromtimestamp(now, dt.timezone.utc))
     week = sum(r["total_usage"] for r in rows)
     text = cli_ai_keys.warning(left, week)
     line = "ai-credit: %.2f USD left, %.2f USD in the last week, " % (left, week)
     if dry_run:
         return line + "would say: %s" % text
-    if text:
-        due["bought"] = bought
-    elif bought <= due.get("bought", bought - 1):       # an empty account spends nothing and looks fine a week later
-        return line + "the ticket waits for a top-up"
-    else:
-        due.pop("bought", None)
     body = text and (text[0].upper() + text[1:] + ". All projects with an OpenRouter key share it. The owner tops it up on "
                      "https://openrouter.ai/settings/credits; this text follows the daily reading and the ticket closes by itself.")
     return line + cli_ai_keys.ticket(gh, TITLE, body, "needs-owner-action")
 
 
-def run_job(now, state, persist=lambda: None, ask=None, gh=None, launch=None, present=None, dry_run=False):
+def _searched():
+    try:
+        return os.path.getmtime(os.path.expanduser(cli_ai_keys.FOUND))
+    except OSError:
+        return 0
+
+
+def run_job(now, state, persist=lambda: None, ask=None, gh=None, launch=None, present=None, searched=None, dry_run=False):
     """Log lines of the step that was due. A failed one is raised (the registry logs it) and tried again in an hour."""
     if present is None:
         present = os.path.exists(os.path.expanduser(cli_ai_keys.KEY_FILE))
     due = dict(state.get(STATE_KEY) or {})
-    step = next((s for s in EVERY_S if now >= due.get(s, 0)), None)
+    search_at = max(due.get("places", 0), (_searched() if searched is None else searched) + SEARCH_S)
+    step = "credit" if now >= due.get("credit", 0) else "places" if now >= search_at else None
     if not present or not step:
         return []
     if not dry_run:             # saved before the step: a sweep that is killed in it does not repeat it every minute
@@ -64,12 +67,12 @@ def run_job(now, state, persist=lambda: None, ask=None, gh=None, launch=None, pr
         persist()
     if step == "credit":
         from watchdog import disk_guard_exhausted
-        said, done = _credit(now, ask or cli_ai_keys.router, gh or disk_guard_exhausted.default_gh, due, dry_run), True
+        said, done = _credit(now, ask or cli_ai_keys.router, gh or disk_guard_exhausted.default_gh, dry_run), True
     elif dry_run:
         return ["ai-credit: would search for misplaced keys"]
     else:
         done, why = (launch or _launch)(str(REPO / "cli_ai_keys.py"), "where", "--ticket")
         said = "ai-credit: search for misplaced keys: %s" % why
     if done:
-        due[step] = now + EVERY_S[step]
+        due[step] = now + DAY_S
     return [said]

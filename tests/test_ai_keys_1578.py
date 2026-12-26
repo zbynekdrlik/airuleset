@@ -316,11 +316,10 @@ class Search(unittest.TestCase):
         self.assertEqual(self.found({"disk/s/.env": self.KEY, "root/x": ""}, [("root/simap1", "disk/s")]), [])
 
     def test_what_a_build_wrote_is_left_out_whatever_its_folder_is_called(self):
-        inside, beside = "root/target-win/d/x.env", "root/target-win/y.env"
-        hit = lambda path: "%s %s" % (self.fp(self.KEY), path)
-        tree = {inside: self.KEY, beside: self.KEY}
-        for marker, text, left in (("CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n", [hit(beside)]), (".rustc_info.json", "{}", [hit(beside)]),
-                                   ("CACHEDIR.TAG", "", [hit(inside), hit(beside)]), ("a.txt", "x", [hit(inside), hit(beside)])):
+        tree = {"root/target-win/" + name: self.KEY for name in ("d/x.env", "y.env")}
+        inside, beside = ("%s %s" % (self.fp(self.KEY), path) for path in tree)
+        for marker, text, left in (("CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n", [beside]), (".rustc_info.json", "{}", [beside]),
+                                   ("CACHEDIR.TAG", "", [inside, beside]), ("a.txt", "x", [inside, beside])):
             self.assertEqual(self.found({**tree, "root/target-win/" + marker: text}), left, (marker, text))
 
     def test_the_servers_are_searched_at_the_same_time(self):
