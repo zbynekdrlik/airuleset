@@ -1260,7 +1260,7 @@ def gk_request_backstop(now, run, state, send_fn, home=None, dry_run=False,
             body = ("⚠️ **%s: %d needs-gatekeeper žiadostí čaká**\n> Sub-dev "
                     "stream žiada akciu supervízora (%s), ale nebeží žiadna "
                     "supervízorská Claude session. Spusti session v `%s` — "
-                    "master loop si žiadosti zoberie."
+                    "gatekeeper si žiadosti zoberie."
                     % (name, len(tickets), tick_str, root))
             seen[name] = {"tickets": tickets, "ts": int(now),
                           "reping_count": count, "pane_seen": new_pane_seen,

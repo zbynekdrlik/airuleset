@@ -47,16 +47,6 @@ class TestNoNightDayDifference(TestCase):
                 for tok in self.NIGHT_TOKENS:
                     self.assertNotIn(tok, t, f"{f}: night gate token {tok!r}")
 
-    def test_master_skill_no_night_gate(self):
-        # The autopilot-master LANE 4 must not carry a sleep-window deferral;
-        # the airuleset:release-window DEPLOY window (a repo deploy-timing
-        # param, out of scope) legitimately keeps TZ=Europe/Bratislava.
-        t = read("skills/autopilot-master/SKILL.md")
-        for tok in ("sleep window", "sleep-window", "00:00-06:00", "even at night"):
-            self.assertNotIn(tok, t, f"night gate token {tok!r} must be gone (#791)")
-        self.assertIn("24/7", t)
-
-
 class TestUnansweredQuestionReaskedFull(TestCase):
     """#45 (user, 2026-07-25): an unanswered question must never be referenced
     by allusion after an intervening conversation ("pýtal som sa skôr") — it

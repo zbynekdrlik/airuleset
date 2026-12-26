@@ -342,9 +342,6 @@ class ReviewRoundText(unittest.TestCase):
         self.assertNotIn("never files another one", vod)
         self.assertIn("add it in that same work", vod)
         self.assertIn("add it in that web work", _norm(_read("skills/autopilot/SKILL.md")))
-        ip = _norm(_read("skills/issue-planner/SKILL.md"))
-        self.assertIn("first commit of the next web work; it needs no "
-                      "question and no ticket of its own", ip)
 
     def test_hook_cites_a_real_heading(self):
         hook = _read("hooks/stop-check-prose-violations.sh")
@@ -379,8 +376,6 @@ class DoctrineRecordsOnTicket(unittest.TestCase):
             "skills/version-on-dashboard/SKILL.md": ["gh issue create", "File it as the FIRST issue",
                                                      "File the foundation issue"],
             "skills/autopilot/SKILL.md": ["foundation issue is the FIRST work item"],
-            "skills/ask-before-assuming-deep/DEEP.md": ["NEVER needs approval",
-                                                        "work to be filed immediately"],
         }
         for rel, phrases in banned.items():
             text = _norm(_read(rel))

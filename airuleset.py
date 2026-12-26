@@ -169,7 +169,7 @@ def is_banned_model_for_audit(value):
 # own default `CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION` is 200, and on CC
 # builds up to 2.1.223 it is a CUMULATIVE per-session spawn cap, not a
 # concurrency limit — every dispatch across the whole life of a session
-# (workers, reviewers, ticket-validators, verifiers, TURBO parallel lanes)
+# (workers, reviewers, verifiers, TURBO parallel lanes)
 # counts against it. A long-running `/goal`-armed autopilot session burns
 # through 200 dispatches inside a single day and then loses the `Agent` tool
 # entirely ("Subagent spawn limit reached (200 of 200 agents spawned)") —
@@ -325,7 +325,7 @@ from cli_webterm_only import (  # noqa: E402, F401
 
 
 # Skills directories in the repo that should be symlinked
-SKILL_NAMES = ["ci-monitor", "deploy-ssh", "windows-remote-gui", "issue-planner", "plan-check", "rules-audit", "sota-upgrade", "autopilot", "autopilot-dialog", "mutation-sweep", "meeting-analysis", "playbook-review", "playbook-cleanup", "mutation-testing", "batch-issue-development", "view-image-urls", "version-on-dashboard", "process-subdev", "autopilot-master",
+SKILL_NAMES = ["ci-monitor", "deploy-ssh", "windows-remote-gui", "plan-check", "sota-upgrade", "autopilot", "meeting-analysis", "playbook-review", "playbook-cleanup", "mutation-testing", "batch-issue-development", "view-image-urls", "version-on-dashboard", "process-subdev",
                # Ruleset trim wave 2 (#37, 2026-07-25) — situational always-on
                # modules moved VERBATIM to hidden (user-invocable: false)
                # on-demand skills. See test_ruleset_conversion_wave2.py.
@@ -335,11 +335,6 @@ SKILL_NAMES = ["ci-monitor", "deploy-ssh", "windows-remote-gui", "issue-planner"
                "post-deploy-verification", "regression-test-first", "ci-push-discipline",
                "comprehensive-logging", "verify-launched-work-liveness", "pr-merge-policy",
                "deliver-files-as-urls", "notification-mechanics", "cloudflare-api-tokens",
-               # #420 (2026-08-14) — adopt claude-code-log (external, maintained)
-               # for transcript browsing/HTML export; hidden on-demand skill,
-               # deploys everywhere. Documents the #410 gzip interplay (reads
-               # only plain .jsonl; claude-history is the gzip-aware fallback).
-               "claude-code-log",
                # #95 item 9 (2026-08-09) — the STREDNÁ CESTA split of
                # user-questions-slovak.md: long template/examples moved
                # VERBATIM to this hidden, on-demand skill, auto-loaded via
@@ -347,13 +342,9 @@ SKILL_NAMES = ["ci-monitor", "deploy-ssh", "windows-remote-gui", "issue-planner"
                # (every box asks questions, so this deploys everywhere,
                # like its "Ruleset trim wave 2" siblings above).
                "user-questions-slovak",
-               # #465 (2026-08-14) — the verified Odoo Discuss XML-RPC
-               # message_post recipe (body_is_html=True, post-then-rewrite
-               # BANNED). FREEZE-compliant surface for #464 (a new hook is
-               # banned); hidden on-demand, deploys everywhere at zero
-               # slash-noise cost, description-triggered when a session
-               # posts to an Odoo Discuss channel over XML-RPC.
-               "odoo-discuss-xmlrpc", "odoo-client-messaging",
+               # Client messages in Odoo: hidden on-demand, loaded by a trigger
+               # row when a session writes a message_post call.
+               "odoo-client-messaging",
                # #569 (2026-08-19) — thin wrapper over `airuleset.py
                # onboard-project`; all onboarding logic lives in the CLI
                # (cli_onboard.py), the skill just invokes + reports. Deploys
@@ -365,19 +356,18 @@ SKILL_NAMES = ["ci-monitor", "deploy-ssh", "windows-remote-gui", "issue-planner"
 # Skills deploy per USER at install time; every user-invocable skill shows in that
 # box's slash-command list, so an irrelevant skill is pure noise there. Two scopes:
 #   MAINTAINER_ONLY — relevant only on the airuleset-maintainer's own boxes
-#     (newlevel@dev1/dev2, airuleset@controller): airuleset self-maintenance
-#     (rules-audit), personal workflows (meeting-analysis), tooling
-#     (windows-remote-gui = win-* MCP rigs, mutation-sweep = his
-#     Rust/mutation-era repos). Sub-dev / gatekeeper boxes never invoke these.
+#     (newlevel@dev1/dev2, airuleset@controller):
+#     personal workflows (meeting-analysis), tooling (windows-remote-gui = win-*
+#     MCP rigs). Sub-dev / gatekeeper boxes never invoke these.
 #   FULL_AUTHORITY_ONLY — deploys are OUTSIDE a reduced-authority stream's job
-#     (pr-merge-policy scope), so deploy-ssh stays off david/marek/montalu boxes.
+#     (pr-merge-policy scope), so deploy-ssh stays off david/marek/montalu boxes;
+#     the rebuild of a whole project (sota-upgrade) is the owner's too.
 # Hidden on-demand skills (user-invocable: false — mutation-testing,
 # batch-issue-development, view-image-urls, version-on-dashboard) deploy EVERYWHERE:
 # rule stubs point at them and they never appear in the slash list, so they cost
 # nothing. install prunes previously-linked skills that fall outside the box's set.
-SKILLS_MAINTAINER_ONLY = {"rules-audit", "meeting-analysis",
-                          "mutation-sweep", "windows-remote-gui"}
-SKILLS_FULL_AUTHORITY_ONLY = {"deploy-ssh", "sota-upgrade", "process-subdev", "autopilot-master"}
+SKILLS_MAINTAINER_ONLY = {"meeting-analysis", "windows-remote-gui"}
+SKILLS_FULL_AUTHORITY_ONLY = {"deploy-ssh", "sota-upgrade", "process-subdev"}
 MAINTAINER_USERS = {"newlevel", "airuleset"}
 # Per-user re-grants: a scoped-away skill that IS relevant on one specific box
 # (`{"<user>": {"<skill>"}}`). Empty since the montalu1..8 meeting-analysis
@@ -454,10 +444,10 @@ from cli_deployer_glue import (  # noqa: E402
 CAVEMAN_STATUSLINE_COMMAND = f'bash "{CAVEMAN_SHIM_DEST}"'
 
 # Subagent definitions (single .md files) symlinked into ~/.claude/agents/.
-# Only the two worker agents survive (#991). They carry NO `model:` pin, so Claude
-# Code runs them on the main's model natively (#1173 — no forced subagent env);
-# the working model chooses TYPE/MODEL/COUNT natively.
-AGENT_NAMES = ["autopilot-worker", "ticket-validator"]
+# The worker carries NO `model:` pin, so Claude Code runs it on the main's model
+# natively (#1173 — no forced subagent env); the working model chooses
+# TYPE/MODEL/COUNT natively.
+AGENT_NAMES = ["autopilot-worker"]
 
 HOOKS_JSON = REPO_DIR / "settings" / "hooks.json"
 

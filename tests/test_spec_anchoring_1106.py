@@ -492,8 +492,8 @@ class TestNudgeClauseWiring(unittest.TestCase):
 
 
 class TestDoctrinePresence(unittest.TestCase):
-    def test_ticket_validator_mentions_spec(self):
-        t = (ROOT / "agents/ticket-validator.md").read_text(encoding="utf-8")
+    def test_the_validity_check_mentions_spec(self):
+        t = (ROOT / "skills/verify-issue-still-valid/SKILL.md").read_text(encoding="utf-8")
         # a strong assertion, not the weak substring "Spec" (R1#9).
         self.assertIn("`Spec: #N §x`", t)
         self.assertIn("spec section", t)

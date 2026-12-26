@@ -60,7 +60,7 @@ class _Base(TestCase):
         for attr, val in (
             ("AGENTS_DIR", self.agents_dir),
             ("SKILLS_DIR", self.skills_dir),
-            ("AGENT_NAMES", ["autopilot-worker", "ticket-validator"]),
+            ("AGENT_NAMES", ["autopilot-worker", "second-agent"]),
             ("SKILL_NAMES", ["ci-monitor", "deploy-ssh"]),
         ):
             p = mock.patch.object(airuleset, attr, val)

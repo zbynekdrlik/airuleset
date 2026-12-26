@@ -203,21 +203,6 @@ class TestCompactBoundaryRemoved1084(TestCase):
         self.assertNotIn("čakám na compact hranice várky", t)
         self.assertNotIn("hold:compact-pending", t)
 
-    def test_compact_machinery_gone_from_the_autopilot_master_skill_too(self):
-        # #1084 doctrine-drift lock: the gatekeeper MASTER loop skill must NOT
-        # instruct any compact-request call or the removed HOLD ordering, and must
-        # name the #1084 removed state.
-        master = (ROOT / "skills/autopilot-master/SKILL.md").read_text(
-            encoding="utf-8")
-        self.assertNotIn("compacting then dispatching", master)
-        self.assertNotIn("compact-request --self", master)
-        self.assertNotIn("compact-request --status", master)
-        # #1084: the master skill must name the removed state.
-        flat = " ".join(master.split())
-        self.assertIn("REMOVED", flat)
-        self.assertIn("#1084", flat)
-
-
 class TestLoadBearingInvariantsSurviveTheRefactor(TestCase):
     """Belt-and-suspenders: the composed render must still carry every
     load-bearing token the shipped `/goal` line always had (the same invariants

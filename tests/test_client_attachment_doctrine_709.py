@@ -9,7 +9,7 @@ had attached a screenshot (ir.attachment 13204) circling the exact UI element
 the text alone did not make clear. Root cause (confirmed in the STEP-0
 validation + design comment on the ticket): no airuleset surface anywhere
 mandated fetching attachment_ids on a client-message read — `view-image-urls`
-covered only a pasted URL; `odoo-discuss-xmlrpc` covered only POSTING.
+covered only a pasted URL; the messaging skill covered only POSTING.
 
 Fix, four small edits inside the EXISTING mechanism (rule-intake gate step 3:
 extend the owning module, never invent a parallel one):
@@ -18,7 +18,7 @@ extend the owning module, never invent a parallel one):
      per test_dynamic_application.py) gets one short generalized paragraph.
   2. `skills/view-image-urls/SKILL.md` gets a matching "system / client-
      message attachments" section.
-  3. A NEW companion `skills/odoo-discuss-xmlrpc/read-with-attachments.md`
+  3. A NEW companion `skills/odoo-client-messaging/read-with-attachments.md`
      carries the concrete Odoo XML-RPC recipe — mirroring the file's
      EXISTING SKILL.md/handover-compose.md split (SKILL.md must stay lean
      enough to co-fit comprehensive-logging on a `.py` message_post write,
@@ -217,7 +217,7 @@ class TestTriggerRow(TestCase):
         self.assertEqual(len(pairs), len(set(pairs)), "duplicate (topic, tool) in table")
 
     def test_existing_message_post_row_untouched(self):
-        topic, tool, pattern, body = self.by_topic["odoo-discuss-xmlrpc"]
+        topic, tool, pattern, body = self.by_topic["odoo-client-messaging"]
         self.assertEqual(tool, "Write|Edit")
         self.assertEqual(pattern, "message_post")
         self.assertEqual(body, "skills/odoo-client-messaging/SKILL.md")

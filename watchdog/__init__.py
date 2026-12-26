@@ -1261,7 +1261,7 @@ _FOREIGN_TMUX_USERS = ()
 # ~30 min, repos this box touches are checked for open requests; a live IDLE
 # supervisor pane gets a typed nudge (machine-prefixed — job 10 auto-Enters a
 # lost submit), a BUSY pane gets NOTHING (the label alone is the queue
-# insertion — the master loop's lane scheduler picks it up next turn), a repo
+# insertion — the gatekeeper picks it up next turn), a repo
 # with NO live pane gets ONE deduped Discord ping. Reduced-stream homes
 # (david/marek/montalu) are never nudged — the requester must not be told
 # about its own request; only a full-authority session works these.
@@ -4541,7 +4541,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
                     logs.append("skip in-mode (working-stall) %s" % (project or pid))
                     continue
                 # NEVER type into a pane that is NOT at a free `❯` idle prompt. A FOREGROUND
-                # subagent (a ticket-validator, a Task/Agent dispatch) BLOCKS the parent, so
+                # subagent (a reviewer, a Task/Agent dispatch) BLOCKS the parent, so
                 # its transcript freezes and looks 30-min-idle while the session is ALIVE and
                 # the pane shows the agent running — a nudge keystroke there INTERRUPTS the
                 # live work (the observed "Agent Validate issue #233 · Interrupted" incident).

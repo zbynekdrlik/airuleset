@@ -59,21 +59,6 @@ class _CoverageMixin:
                         "stub should be smaller than companion (enforcement-core only)")
 
 
-class TestAskBeforeAssumingDeep(_CoverageMixin, TestCase):
-    MODULE_REL = "modules/core/ask-before-assuming.md"
-    COMPANION_REL = "skills/ask-before-assuming-deep/DEEP.md"
-
-
-    def test_companion_has_table(self):
-        self.assertIn("Subagent or sequential/inline", self.companion)
-
-    def test_companion_has_visual_companion(self):
-        self.assertIn("visual companion", self.companion)
-
-    def test_table_not_in_stub(self):
-        self.assertNotIn("Subagent or sequential/inline", self.stub)
-
-
 class TestGhCliRecipesDeep(_CoverageMixin, TestCase):
     MODULE_REL = "modules/core/gh-cli-recipes.md"
     COMPANION_REL = "skills/gh-cli-recipes-deep/DEEP.md"
@@ -251,17 +236,6 @@ class TestAqdInjection(_InjectorTestBase):
         self.assertNotIn("gh pr merge --admin", out)
 
 
-class TestAskBeforeAssumingInjection(_InjectorTestBase):
-    """ask-before-assuming-deep fires on AskUserQuestion (pass 2 after user-questions-slovak)."""
-
-    def test_ask_user_question_injects_pass2(self):
-        self._prime_and_inject(
-            "AskUserQuestion",
-            {"question": "Which option?", "options": []},
-            "Subagent or sequential/inline",
-        )
-
-
 class TestContextRatchetBatch4a(TestCase):
     """The ratchet ceiling was stepped DOWN for batch 4a."""
 
@@ -297,36 +271,12 @@ class TestTriggerRowsRegistered(TestCase):
         """situational-triggers.conf has all batch 4a topic rows."""
         conf = _read("hooks/situational-triggers.conf")
         for topic in [
-            "ask-before-assuming-deep",
             "gh-cli-recipes-deep",
             "no-dropped-work-deep",
             "complete-planned-work-deep",
             "autonomous-quality-discipline-deep",
         ]:
             self.assertIn(topic, conf, f"Missing topic row: {topic}")
-
-
-class TestMaxBodySoftCap(TestCase):
-    """Near-MAX_BODY companions must stay under a soft cap (#576 precedent)."""
-
-    # inject-situational-rule.sh MAX_BODY=24000; soft cap = 23700 (300 B margin)
-    SOFT_CAP = 23700
-
-    def _companion_len(self, rel):
-        """Return the frontmatter-stripped body length (what the injector measures)."""
-        text = _read(rel)
-        # strip YAML frontmatter if present
-        if text.startswith("---"):
-            end = text.find("\n---\n", 3)
-            if end > 0:
-                text = text[end + 5:]
-        return len(text.strip())
-
-
-    def test_ask_before_assuming_deep_under_cap(self):
-        sz = self._companion_len("skills/ask-before-assuming-deep/DEEP.md")
-        self.assertLessEqual(sz, self.SOFT_CAP,
-                             f"ask-before-assuming-deep {sz} > {self.SOFT_CAP}")
 
 
 if __name__ == "__main__":

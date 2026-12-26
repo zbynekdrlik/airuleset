@@ -56,7 +56,7 @@ class TestWorkerCycleReadsMainDesign(TestCase):
 
 
 class TestAmbientDesignFirstClause(TestCase):
-    """The user's complaint covers /issue-planner and hand-run sessions too,
+    """The user's complaint covers hand-run sessions too,
     not only autopilot workers -- so one short clause returns to the always-on
     module. One sentence, NOT the 152 lines e9d1022 removed."""
 

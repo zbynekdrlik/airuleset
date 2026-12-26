@@ -70,13 +70,12 @@ class TestBannedModels(TestCase):
 
 
 class TestAgentNames(TestCase):
-    """Only the two env-default-model worker agents survive — the
+    """Only the worker agent, on the main's model, survives — the
     fable-advisor / sonnet-implementer / sonnet-mechanical tier agents are
     deleted (native selection replaces them)."""
 
-    def test_only_two_agents(self):
-        self.assertEqual(airuleset.AGENT_NAMES,
-                         ["autopilot-worker", "ticket-validator"])
+    def test_only_the_worker(self):
+        self.assertEqual(airuleset.AGENT_NAMES, ["autopilot-worker"])
 
     def test_agent_files_on_disk_match(self):
         # agents/ holds the dispatchable subagent definitions (AGENT_NAMES,

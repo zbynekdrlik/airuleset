@@ -7,7 +7,7 @@ statement; earlier montalu / montalu2). Each stream kept private notes, so the
 lesson never spread.
 
 Fix (this ticket): the canonical composition rules live in ONE companion file,
-skills/odoo-discuss-xmlrpc/handover-compose.md — kept SEPARATE from the skill's
+skills/odoo-client-messaging/handover-compose.md — kept SEPARATE from the skill's
 SKILL.md posting recipe so the recipe stays lean and always co-fits with
 comprehensive-logging when both inject at message_post-code time (the split-body
 fix, adversarial review F2). The composition rules reach the model at PROPOSAL
@@ -135,8 +135,8 @@ class TestHandoverTriggerRow(TestCase):
         self.assertEqual(body, COMPOSE_BODY_REL)
 
     def test_message_post_row_still_on_the_lean_recipe(self):
-        self.assertIn("odoo-discuss-xmlrpc", self.by_topic)
-        self.assertEqual(self.by_topic["odoo-discuss-xmlrpc"][3], SKILL_BODY_REL)
+        self.assertIn("odoo-client-messaging", self.by_topic)
+        self.assertEqual(self.by_topic["odoo-client-messaging"][3], SKILL_BODY_REL)
 
     def test_topic_tool_pairs_still_unique(self):
         pairs = [(r[0], r[1]) for r in self.rows]
