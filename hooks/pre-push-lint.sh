@@ -49,11 +49,12 @@ grep -qE <<<"$INPUT" ':refs/autopilot-wip/|(--delete|[[:space:]]-d)[[:space:]]+r
 # in the session cwd (another checkout, another branch), so judging git state
 # there linted 3296 unrelated files on david7@subdev. push_dir.py tracks `cd`
 # and `-C` up to the first `git push` (shared tokenizer, git_write_classify).
+_HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # before any cd
 START_CWD=$(printf '%s' "$PAYLOAD" | python3 -c 'import json,sys
 try: print(json.load(sys.stdin).get("cwd","") or "")
 except Exception: pass' 2>/dev/null || echo "")
 [ -z "$START_CWD" ] && START_CWD="$PWD"
-PUSH_DIR=$(printf '%s' "$INPUT" | python3 "$(dirname "${BASH_SOURCE[0]}")/push_dir.py" - "$START_CWD" 2>/dev/null || echo "")
+PUSH_DIR=$(printf '%s' "$INPUT" | python3 "$_HOOK_DIR/push_dir.py" - "$START_CWD" 2>/dev/null || echo "")
 if [ -n "$PUSH_DIR" ]; then
     cd "$PUSH_DIR" 2>/dev/null || exit 0
 elif [ "$PUSH_REGEX_HIT" -ne 1 ]; then
@@ -359,6 +360,14 @@ if [ -f "package.json" ] && grep -q '"lint"' package.json 2>/dev/null; then
         echo "BLOCKED: npm lint failed. Fix issues before pushing."
         FAILED=1
     fi
+fi
+
+# #1576: one CI run must not take the machines of every other project. Exit 3 = refused,
+# any other end of the check (a crash too) lets the push through.
+if [ -d "$GIT_ROOT/.github/workflows" ]; then
+    _SHARE_RC=0
+    _capped python3 "$_HOOK_DIR/ci_machine_share.py" "$GIT_ROOT" || _SHARE_RC=$?
+    [ "$_SHARE_RC" -eq 3 ] && FAILED=1
 fi
 
 if [ "$FAILED" -ne 0 ]; then
