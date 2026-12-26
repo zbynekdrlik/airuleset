@@ -84,7 +84,7 @@
     "filedrop/vault_server.py": 585,
     "gates/__init__.py": 109,
     "gates/audit.py": 335,
-    "gates/commitdesign.py": 248,
+    "gates/commitdesign.py": 241,
     "gates/commitmsg.py": 232,
     "gates/design/__init__.py": 21,
     "gates/design/classifiers.py": 541,

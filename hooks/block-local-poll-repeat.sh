@@ -273,80 +273,45 @@ fi
 
 if [ -n "$AGENT_ID" ]; then
     MSG=$(cat <<'SUBMSG'
-BLOCKED (airuleset #119): this is a REPEAT foreground wait in this session — the
-same normalised loop shape already came back without its condition met, which is
-measured proof this wait is LONG. Every repeat is another TURN that re-sends
-your entire context to learn the condition still does not hold.
+BLOCKED (#119): the same foreground wait a second time. The first came back without its condition, so the wait
+is long, and each repeat sends the whole context again.
 
-You are a SUBAGENT, so the two usual answers are both unavailable to you:
+You are a SUBAGENT: do NOT end your turn and start no background waiter, both would end you. Raise this call's own
+`timeout` (up to 600000 ms) and let ONE loop cover the wait, bounded on `SECONDS`. If one call is not enough,
+put what you wait for into your final message and RETURN, the supervisor waits.
 
-  • do NOT launch a background waiter — a subagent with no pending foreground
-    tool call is returned as "completed" and TERMINATES, so your work would
-    silently die;
-  • do NOT end your turn to wait for a task-notification, for the same reason.
-
-Do this instead, now: raise THIS Bash call's own `timeout` parameter toward its
-600000 ms cap and let ONE foreground loop cover the whole wait, self-bounded on
-`SECONDS` so it returns gracefully instead of being SIGTERM'd mid-poll. If the
-wait is longer than one call can cover, report what you are waiting on in your
-FINAL message and RETURN — the supervisor owns long waits (ci-monitoring.md).
-
-Deliberate exception (logged): append `# airuleset:poll-ok <reason>`.
+Exception (logged): append `# airuleset:poll-ok <reason>`.
 SUBMSG
 )
 elif [ "$WAIT_KIND" = "task" ]; then
     MSG=$(cat <<'TASKMSG'
-BLOCKED (airuleset #119): this is a REPEAT foreground poll of a Claude Code
-background-task artefact in this session. Loop 1 already came back without the
-condition met.
+BLOCKED (#119): a second foreground poll of a background task of Claude Code.
 
-The harness ALREADY wakes you with a task-notification when a dispatched agent
-or a `run_in_background` Bash job finishes. This loop cannot make that arrive
-sooner — it only costs one full-context turn per iteration batch, which is the
-largest single burn shape measured on these boxes.
+The harness ALREADY wakes you with a task-notification when an agent or a `run_in_background` job finishes, and
+this loop does not make it come sooner. End your turn. If you think a notification was lost at a compaction
+(anthropics/claude-code#29193), look ONCE:
 
-Do this instead, now:
+  stat -Lc '%s %Y' <the output file>      # stat -L: the path is a link, without -L you see the link
 
-  • end your turn and let the notification arrive; or
-  • if you believe a notification was LOST — a compaction boundary can orphan
-    the task handle (anthropics/claude-code#29193) — re-derive ONCE from the
-    durable artefact, never in a loop:
-
-      stat -Lc '%s %Y' <the output file>
-
-    `-L` is not optional: that path is a SYMLINK into the agent's own
-    transcript, so a plain `stat` describes the link (a constant 139 bytes) and
-    reads as a dead agent while it is actively writing.
-
-Deliberate exception (logged): append `# airuleset:poll-ok <reason>`.
+Exception (logged): append `# airuleset:poll-ok <reason>`.
 TASKMSG
 )
 else
     MSG=$(cat <<'GENMSG'
-BLOCKED (airuleset #119): this is a REPEAT foreground wait in this session — the
-same normalised loop shape already came back without its condition met, which is
-measured proof this wait is LONG. Every repeat is another TURN that re-sends
-your entire context to learn the condition still does not hold.
+BLOCKED (#119): the same foreground wait a second time. The first came back without its condition, so the wait
+is long, and each repeat sends the whole context again.
 
-Nothing will wake you for this kind of wait: a log line, a file appearing, an
-ssh/remote state or a process exiting raises no task-notification. So ONE call
-has to cover the whole wait.
-
-Run THIS instead — ONE background waiter, `run_in_background: true`, which
-blocks until the condition holds and wakes you exactly once:
+Nothing will wake you for this kind of wait (a log line, a file, a remote state, a process), so ONE background
+waiter has to cover it (`run_in_background: true`); it wakes you once:
 
   timeout "${AIRULESET_LONG_POLL_BUDGET_S:-10800}" bash -c 'until <your condition>; do
     sleep 30
   done'
 
-On your NEXT turn, re-derive from the durable artefact rather than trusting
-silence, and relaunch ONE waiter if the old one is gone.
+On your next turn look at the real state, and start it again if it is gone. A SUBAGENT does not run it, it would
+end: it raises this call's `timeout` (up to 600000 ms) so that one loop covers the wait.
 
-If you are a SUBAGENT (autopilot-worker or any dispatched worker): do NOT run
-the above — backgrounding a wait TERMINATES you. Raise this call's own `timeout`
-toward its 600000 ms cap so one foreground loop covers the wait.
-
-Deliberate exception (logged): append `# airuleset:poll-ok <reason>`.
+Exception (logged): append `# airuleset:poll-ok <reason>`.
 GENMSG
 )
 fi
