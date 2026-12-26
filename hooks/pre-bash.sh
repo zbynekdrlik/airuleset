@@ -102,7 +102,7 @@ case $t in *-prod*) guard block-prod-write-without-notification-budget ;; esac
 case $t in *netaudio*) guard block-dante-change-outside-dcontroller ;; esac
 
 case $t in *pkill*|*killall*|*pgrep*) guard block-broad-pkill ;; esac
-case $t in *pkill*|*killall*|*pgrep*|*kill-server*|*kill-session*|*kill-pane*|*kill-window*|*kill-client*) guard block-unscoped-tmux-kill ;; esac
+case $t in *tmux*) case $t in *kill*|*pgrep*) guard block-unscoped-tmux-kill ;; esac ;; esac
 case $t in
     *rgrep*) guard block-root-recursive-grep ;;
     *grep*) [[ ! ${t#*grep} =~ -[^\ ]*r|recurs ]] || guard block-root-recursive-grep ;;
