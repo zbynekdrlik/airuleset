@@ -22,6 +22,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from unittest import TestCase, main
+import _guard_reach
 
 HOOK = (Path(__file__).resolve().parent.parent / "hooks"
         / "block-foreign-airuleset-write.sh")
@@ -288,8 +289,7 @@ class AutopilotLockComposite790(TestCase):
 
 class HookWired(TestCase):
     def test_registered_in_settings_fragment(self):
-        cfg = json.loads((Path(__file__).resolve().parent.parent / "settings"
-                          / "hooks.json").read_text())
+        cfg = json.loads(_guard_reach.wired())
         cmds = [h.get("command", "") for blk in cfg["hooks"]["PreToolUse"]
                 if blk.get("matcher") == "Bash" for h in blk.get("hooks", [])]
         self.assertTrue(any("block-foreign-airuleset-write.sh" in c

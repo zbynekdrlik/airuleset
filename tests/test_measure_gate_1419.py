@@ -22,6 +22,7 @@ import time
 import unittest
 from pathlib import Path
 from unittest import mock
+import _guard_reach
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -662,7 +663,7 @@ class TestRigSshHook(unittest.TestCase):
         self.assertIn("broken on purpose", logs)
 
     def test_wired_under_pretooluse_bash(self):
-        settings = json.loads((ROOT / "settings" / "hooks.json").read_text())
+        settings = json.loads(_guard_reach.wired())
         commands = [h["command"] for block in settings["hooks"]["PreToolUse"]
                     if block.get("matcher") == "Bash" for h in block["hooks"]]
         self.assertIn("bash ~/devel/airuleset/hooks/block-rig-ssh-polling.sh", commands)

@@ -45,7 +45,7 @@ class WhichGuards(unittest.TestCase):
         for command, name in {
             "ssh a 'reboot'": "block-destructive-remote", "python3 - <<'EOF'\nimport os\nos.system('ssh a reboot')\nEOF": "block-destructive-remote",
             "git push --force": "block-history-rewrite", "git \\\n  push -f": "pre-push-test-check", "x\ngh issue create -t a": "block-ungated-issue-filing",
-            "PKILL -f x": "block-broad-pkill", "cat ~/.claude/projects/a/b.jsonl": "block-own-transcript-read", "scp a.py h:/x": "block-odoo-message-post-without-html",
+            "PKILL -f x": "block-broad-pkill", "timeout 60 docker run --rm odoo:19 id": "block-heavy-build-toolchain", "cat ~/.claude/projects/a/b.jsonl": "block-own-transcript-read", "scp a.py h:/x": "block-odoo-message-post-without-html",
             "while :; do gh pr view 1; sleep 30; done": "block-local-poll-repeat", "python3 ~/devel/airuleset/airuleset.py push": "block-foreign-airuleset-write",
         }.items():
             self.assertIn(name, which(command), command)

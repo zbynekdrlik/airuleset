@@ -19,7 +19,7 @@ Details of each area are in `.claude/rules/internals-<area>.md`, which load when
 - `modules/` — always-on rules; `profiles/` lists which ones load
 - `rules/` — rules with `paths:`, loaded with matching files
 - `skills/` — procedures, and companion texts that `hooks/situational-triggers.conf` injects on an action
-- `hooks/` + `settings/hooks.json` — checks that must hold every time
+- `hooks/` + `settings/hooks.json` — checks that must hold every time; a guard of Bash commands is one line in `hooks/pre-bash.sh`
 - `mods/` — Claude Code mods, linked into `~/.claude/skills/` by install
 - `agents/`, `airuleset.py` and `cli_*.py` (stdlib only)
 

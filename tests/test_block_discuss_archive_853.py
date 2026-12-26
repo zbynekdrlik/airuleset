@@ -13,6 +13,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import _guard_reach
 
 HOOK = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -160,8 +161,7 @@ class TestHookWired(unittest.TestCase):
     """The hook is registered in settings/hooks.json."""
 
     def test_hook_in_settings(self):
-        with open(SETTINGS) as f:
-            data = json.load(f)
+        data = json.loads(_guard_reach.wired())
         bash_hooks = data["hooks"]["PreToolUse"]
         commands = []
         for entry in bash_hooks:

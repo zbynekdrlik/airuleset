@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _hook_state_cleanup import hermetic_hook_env  # noqa: E402
+import _guard_reach  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 HOOK = REPO / "hooks" / "block-repo-create-outside-airuleset.sh"
@@ -79,7 +80,7 @@ class TestRepoCreateHook(unittest.TestCase):
         self.assertIn("owner order", log)
 
     def test_it_is_wired_as_a_bash_hook(self):
-        text = (REPO / "settings" / "hooks.json").read_text()
+        text = _guard_reach.wired()
         self.assertIn("block-repo-create-outside-airuleset.sh", text)
 
 

@@ -31,6 +31,7 @@ from pathlib import Path
 from unittest import TestCase, main
 
 from _hook_state_cleanup import MODULE_HOOK_HOME, hermetic_hook_env  # noqa: E402  (#1046 hermetic HOME)
+import _guard_reach  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 SKILL = REPO / "skills" / "verify-launched-work-liveness" / "SKILL.md"
@@ -39,7 +40,6 @@ SKILL = REPO / "skills" / "verify-launched-work-liveness" / "SKILL.md"
 # the always-on ci-monitoring.md module into its situational companion.
 CI_MONITORING = REPO / "skills" / "ci-monitoring-deep" / "DEEP.md"
 HOOK = REPO / "hooks" / "block-broad-pkill.sh"
-HOOKS_JSON = REPO / "settings" / "hooks.json"
 
 # Same harness hang-guard rationale as tests/test_working_liveness.py (#444):
 # the hook does bounded work, but this box runs many concurrent full-suite
@@ -110,7 +110,7 @@ class TestHookWiring(TestCase):
         self.assertTrue(HOOK.stat().st_mode & 0o111, "hook not executable")
 
     def test_wired_under_pretooluse_bash(self):
-        cfg = json.loads(_text(HOOKS_JSON))
+        cfg = json.loads(_guard_reach.wired())
         bash_groups = [
             g for g in cfg["hooks"]["PreToolUse"] if g.get("matcher") == "Bash"
         ]

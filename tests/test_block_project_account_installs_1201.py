@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "hooks"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import _project_markers as markers  # noqa: E402
+import _guard_reach  # noqa: E402
 
 BLOCKED = [
     "rustup toolchain install 1.98.1",
@@ -156,7 +157,7 @@ class TestProjectAccountBlocks(unittest.TestCase):
 class TestRegistration(unittest.TestCase):
 
     def test_registered_as_a_bash_pretooluse_hook(self):
-        data = json.loads((ROOT / "settings" / "hooks.json").read_text())
+        data = json.loads(_guard_reach.wired())
         cmds = [h["command"] for grp in data["hooks"]["PreToolUse"]
                 if grp["matcher"] == "Bash" for h in grp["hooks"]]
         self.assertIn(

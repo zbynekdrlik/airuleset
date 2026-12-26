@@ -22,6 +22,7 @@ import unittest
 from pathlib import Path
 
 from _hook_state_cleanup import MODULE_HOOK_HOME  # noqa: E402  (#1046 hermetic HOME)
+import _guard_reach  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOK = ROOT / "hooks" / "block-odoo-message-post-without-html.sh"
@@ -145,7 +146,7 @@ class TestHookWired(unittest.TestCase):
         self.assertIn("block-odoo-message-post-without-html.sh", text)
 
     def _hooks_for_matcher(self, matcher):
-        data = json.loads(SETTINGS.read_text())
+        data = json.loads(_guard_reach.wired())
         pre = data.get("hooks", {}).get("PreToolUse", [])
         cmds = []
         for entry in pre:

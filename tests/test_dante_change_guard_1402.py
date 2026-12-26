@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import _guard_reach
 
 REPO = Path(__file__).resolve().parent.parent
 HOOK = REPO / "hooks" / "block-dante-change-outside-dcontroller.sh"
@@ -156,7 +157,7 @@ class ReviewRound1(unittest.TestCase):
 
 class Registered(unittest.TestCase):
     def test_hook_is_in_the_pretooluse_bash_chain(self):
-        doc = json.loads((REPO / "settings" / "hooks.json").read_text())
+        doc = json.loads(_guard_reach.wired())
         cmds = [h.get("command", "") for entry in doc["hooks"]["PreToolUse"]
                 if entry.get("matcher") == "Bash" for h in entry.get("hooks", [])]
         self.assertTrue(any(HOOK.name in c for c in cmds))

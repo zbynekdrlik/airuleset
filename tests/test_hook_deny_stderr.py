@@ -32,6 +32,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from unittest import TestCase, main, skipUnless
+import _guard_reach
 
 ROOT = Path(__file__).resolve().parent.parent
 HOOKS = ROOT / "hooks"
@@ -52,7 +53,7 @@ def _bash_pretooluse_hooks():
     hook is covered automatically. Same shape as
     `TestBashHookStdinContract._bash_hooks_from_settings` in
     test_airuleset.py (the STDIN sibling of this STDERR contract)."""
-    cfg = json.loads((ROOT / "settings" / "hooks.json").read_text())
+    cfg = json.loads(_guard_reach.wired())
     names = []
     for entry in cfg.get("hooks", {}).get("PreToolUse", []):
         if entry.get("matcher") != "Bash":
