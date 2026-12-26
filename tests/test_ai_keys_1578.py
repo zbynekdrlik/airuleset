@@ -308,8 +308,10 @@ class Search(unittest.TestCase):
         self.assertEqual(self.found({"root/a.env": "ANTHROPIC_MODEL=claude-opus-5-6-and-some-more-text-1\nOPENAI_API_KEY=your-key-goes-here-0123456789abcdef\n"
                                                    "OPENROUTER_API_KEY=sk-or-v1-%s\n" % ("0" * 64)}), [])
 
-    def test_conversations_are_not_read(self):
-        self.assertEqual(self.found({"root/a/.claude/projects/x/s.jsonl": self.KEY}), [])
+    def test_conversations_plugins_and_what_a_browser_kept_are_not_read(self):
+        """A plugin's tests hold invented keys, a browser the public ones of the pages it opened."""
+        for path in (".claude/projects/x/s.jsonl", ".claude/plugins/marketplaces/m/a_test.go", "p/.playwright-mcp/console.log", "p/chrome-profile/x.ldb"):
+            self.assertEqual(self.found({"root/a/" + path: self.KEY}), [], path)
 
     def test_a_home_that_was_moved_behind_a_link_is_searched(self):
         self.assertEqual(self.found({"disk/runner/.env": self.KEY, "root/x": ""}, [("root/runner", "disk/runner")]), ["%s disk/runner/.env" % self.fp(self.KEY)])
