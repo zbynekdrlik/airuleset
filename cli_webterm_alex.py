@@ -4,10 +4,11 @@ The shape of ``cli_webterm_patrik.py``: a controller-born lane for one person be
 tunnel. ONE tab, the session of the project account wall-songs@dev1, the same one the owner
 opens (``profiles.alex_inventory``).
 
-SECURITY NOTE. The connect allowlist and the forced-command key open that one account: no sudo,
-and of secrets only the certificate and the service token of the project's own page. The person
-has no account and no key; the Access allow-list, read from the controller's private
-``webterm-people.json``, is the whole authorization.
+SECURITY NOTE. The connect allowlist and the forced-command key open that one account, without
+sudo. In its window the person can do what the project can: its Claude, its write access to the
+wall-songs repository, its computers behind the fleet gateway, the certificate and the service
+token of its page, its peer links. The person has no account and no key; the Access allow-list,
+read from the controller's private ``webterm-people.json``, is the whole authorization.
 """
 import cli_webterm_lane as lane
 import cli_webterm_profiles as profiles
@@ -22,7 +23,8 @@ _ALEX_GO_LIVE = (
     "  webterm(alex): needs setup to go live (#1583):\n"
     "    1. The lane key %s and its public half in\n"
     "       cli_webterm_only.WEBTERM_CONTROLLER_LANE_PUBKEYS.\n"
-    "    2. Its line on wall-songs@dev1: airuleset.py account-bootstrap wall-songs.\n"
+    "    2. Its line on wall-songs@dev1: airuleset.py account-bootstrap\n"
+    "       --apply wall-songs.\n"
     "    3. The address in ~/.config/airuleset/webterm-people.json, then\n"
     "       `airuleset.py webterm-access --apply`; the next install adds the CNAME.\n"
     % profiles.WEBTERM_ALEX_IDENTITY)

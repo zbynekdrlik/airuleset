@@ -11,8 +11,10 @@ import cli_cloudflare_dns as dns  # noqa: E402
 import cli_drop_gateway as dg  # noqa: E402
 import cli_webterm as w  # noqa: E402
 import cli_webterm_access as access  # noqa: E402
+import cli_webterm_alex as alex  # noqa: E402
 import cli_webterm_only as wo  # noqa: E402
 import cli_webterm_profiles as p  # noqa: E402
+import cli_webterm_pwa as pwa  # noqa: E402
 
 ACCT = "wall-songs"
 
@@ -24,6 +26,13 @@ class TheLane(unittest.TestCase):
         self.assertEqual(w.WEBTERM_DASHBOARD_TABS["alex"], [ACCT])
         self.assertEqual(e["identity"], "~/.secrets/webterm_alex_ed25519")
         self.assertNotIn("u_tenant", e)
+
+    def test_the_lane_runs_on_its_own_list_never_the_owners(self):
+        profile = alex._spec().profile
+        self.assertEqual(profile, p.ALEX)
+        for entries in (w.webterm_inventory(profile=profile), p.profile_inventory(profile, p.zbynek_inventory())):
+            self.assertEqual([e["id"] for e in entries], [ACCT])
+        self.assertEqual(pwa.APP_NAMES[profile], ("Webterm alex", "alex"))
 
     def test_it_is_the_owners_session_not_a_second_claude(self):
         (mine,) = p.alex_inventory()
@@ -41,7 +50,7 @@ class TheLane(unittest.TestCase):
 
     def test_the_address_comes_from_the_private_file(self):
         self.assertEqual(access.WEBTERM_ACCESS_APPS["alex"]["hostname"], "alex.newlevel.media")
-        self.assertIn('private_people("alex")', Path(access.__file__).read_text(encoding="utf-8"))
+        self.assertIn('"allowed_emails": private_people("alex"),\n', Path(access.__file__).read_text(encoding="utf-8"))
 
     def test_the_name_waits_for_the_login(self):
         (r,) = [r for r in dns.MANAGED_RECORDS if r["name"] == "alex.newlevel.media"]
