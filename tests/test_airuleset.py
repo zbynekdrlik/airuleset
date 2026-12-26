@@ -4058,7 +4058,7 @@ class TestStreamAuthorityHasNotifyRouting(TestCase):
 class TestReadinessCommentMatcher(TestCase):
     """`_is_readiness_comment` (#313 pt 2 adversarial review MAJOR-2) is a
     precise, LINE-ANCHORED matcher — the SAME contract
-    `skills/process-subdev/templates/subdev-handoff-match.sh` (#1500)
+    odoo-erp's `subdev-handoff-match.sh` (#1500)
     already enforces for the repo's own hand-off-label GitHub Actions
     workflow. A bare `"ready-for-review" in body.lower()` substring check
     re-introduces the EXACT over-match incident #1500 was written to fix:

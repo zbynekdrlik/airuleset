@@ -498,9 +498,6 @@ class TestDoctrinePresence(unittest.TestCase):
         self.assertIn("`Spec: #N §x`", t)
         self.assertIn("spec section", t)
 
-    def test_process_subdev_mentions_spec_check(self):
-        t = (ROOT / "skills/process-subdev/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("Spec-check", t)
 
 
 # --------------------------------------------------------------------------- #

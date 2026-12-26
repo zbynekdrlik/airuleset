@@ -23,6 +23,7 @@ from unittest import TestCase, main
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 ROOT = Path(__file__).resolve().parent.parent
+CROSS_STREAM = ROOT / "skills" / "autopilot" / "references" / "cross-stream-protocol.md"
 
 
 def read(rel):
@@ -202,3 +203,32 @@ class TestBounceMeansOneThingInAllThreeHomes(TestCase):
                 if ln.startswith("/goal STOP CONDITIONS")][1]
         self.assertIn("prio:bounce", line)
         self.assertIn("my prio:bounce tickets", line)
+
+
+class TestCrossStreamProtocolRecordsCarveOutHandoff(TestCase):
+    """#498 -- the canonical cross-stream protocol (rule 7's home) must record
+    that a carve-out stream's HAND-OFF arrives via `needs-gatekeeper`, DISTINCT
+    from a bare `needs-gatekeeper` stream->supervisor ACTION request (which
+    never carries `stream:<user>`). That distinction is what makes the review
+    queue's `(ready-for-review UNION needs-gatekeeper) AND stream:<stream>`
+    union safe."""
+
+    def test_carve_out_handoff_documented(self):
+        flat = " ".join(CROSS_STREAM.read_text(encoding="utf-8").split())
+        self.assertIn("needs-gatekeeper", flat)
+        self.assertTrue(
+            "carve-out" in flat.lower(),
+            "cross-stream protocol must record the carve-out hand-off path")
+
+    def test_action_request_distinguished_by_stream_label(self):
+        # #498 review (rev 2, MINOR): assert the DISTINGUISHER, not just that
+        # `stream:` appears somewhere near (which is near-tautological). The
+        # carve-out-vs-action-request rule turns on the action-request carrying
+        # `handed-by:<user>` and NEVER `stream:<user>`. All four tokens are
+        # unique to rule 8 in this file, so a whole-file assertion locks the
+        # distinction without a drift-prone fixed-width window.
+        flat = " ".join(CROSS_STREAM.read_text(encoding="utf-8").split())
+        self.assertIn("carve-out", flat.lower())
+        self.assertIn("stream:", flat)
+        self.assertIn("handed-by", flat)
+        self.assertIn("action-request", flat.lower().replace(" ", "-"))

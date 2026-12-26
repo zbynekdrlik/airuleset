@@ -325,7 +325,7 @@ from cli_webterm_only import (  # noqa: E402, F401
 
 
 # Skills directories in the repo that should be symlinked
-SKILL_NAMES = ["ci-monitor", "deploy-ssh", "windows-remote-gui", "plan-check", "sota-upgrade", "autopilot", "meeting-analysis", "playbook-review", "playbook-cleanup", "mutation-testing", "batch-issue-development", "view-image-urls", "version-on-dashboard", "process-subdev",
+SKILL_NAMES = ["ci-monitor", "deploy-ssh", "windows-remote-gui", "plan-check", "sota-upgrade", "autopilot", "meeting-analysis", "playbook-review", "playbook-cleanup", "mutation-testing", "batch-issue-development", "view-image-urls", "version-on-dashboard",
                # Ruleset trim wave 2 (#37, 2026-07-25) — situational always-on
                # modules moved VERBATIM to hidden (user-invocable: false)
                # on-demand skills. See test_ruleset_conversion_wave2.py.
@@ -367,7 +367,7 @@ SKILL_NAMES = ["ci-monitor", "deploy-ssh", "windows-remote-gui", "plan-check", "
 # rule stubs point at them and they never appear in the slash list, so they cost
 # nothing. install prunes previously-linked skills that fall outside the box's set.
 SKILLS_MAINTAINER_ONLY = {"meeting-analysis", "windows-remote-gui"}
-SKILLS_FULL_AUTHORITY_ONLY = {"deploy-ssh", "sota-upgrade", "process-subdev"}
+SKILLS_FULL_AUTHORITY_ONLY = {"deploy-ssh", "sota-upgrade"}
 MAINTAINER_USERS = {"newlevel", "airuleset"}
 # Per-user re-grants: a scoped-away skill that IS relevant on one specific box
 # (`{"<user>": {"<skill>"}}`). Empty since the montalu1..8 meeting-analysis
@@ -3573,7 +3573,7 @@ _HANDOFF_COMMENT_CHECK_LIMIT = 40
 
 # #313 pt 2 adversarial review MAJOR-2: a bare `"ready-for-review" in
 # body.lower()` substring check re-introduces the EXACT over-match incident
-# `skills/process-subdev/templates/subdev-handoff-match.sh` (#1500) was
+# the hand-off workflow of odoo-erp (`subdev-handoff-match.sh`, #1500) was
 # written to fix -- a GATEKEEPER finding/review comment, or any comment
 # merely MENTIONING the marker mid-sentence (live incident 2026-07-14 on
 # odoo-erp#1489: "**Po READY-FOR-REVIEW pokračujem hneď.**"), falsely reads

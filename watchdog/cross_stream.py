@@ -1311,7 +1311,7 @@ def gk_request_backstop(now, run, state, send_fn, home=None, dry_run=False,
 # attributable to a reduced sub-dev stream (a `handed-by:<stream>` label). The
 # "line-is-present-but-it-is-a-pure-read" case is NOT mechanized (it would be a
 # banned prose classifier) — it stays the gatekeeper's own manual triage step
-# (documented in skills/process-subdev). A code-review hand-off
+# (the project's own review procedure). A code-review hand-off
 # (`stream:<x>`/`ready-for-review`) is NEVER bounced (rule 8).
 # --------------------------------------------------------------------------- #
 

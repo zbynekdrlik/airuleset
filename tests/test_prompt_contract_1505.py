@@ -28,7 +28,6 @@ import notify  # noqa: E402
 import _guard_reach  # noqa: E402
 
 SKILL = "skills/autopilot/SKILL.md"
-SUBDEV = "skills/process-subdev/SKILL.md"
 WORKER = "agents/autopilot-worker.md"
 VALIDITY = "skills/verify-issue-still-valid/SKILL.md"
 REF = "skills/autopilot/references/"
@@ -36,7 +35,7 @@ CROSS = REF + "cross-stream-protocol.md"
 RECOVERY = REF + "lane-recovery.md"
 DIALOG = REF + "start-dialog.md"
 ROLES = REF + "role-windows.md"
-FILES = (SKILL, SUBDEV, WORKER, VALIDITY, CROSS, RECOVERY, DIALOG,
+FILES = (SKILL, WORKER, VALIDITY, CROSS, RECOVERY, DIALOG,
          ROLES)
 
 # The documented limit for one on-demand file on a 200K window (issue 1505).
@@ -331,40 +330,6 @@ FACTS = {
           "a contradiction is for the owner to decide",
           "holds the ticket even when it is otherwise STILL_VALID"]),
     ],
-    SUBDEV: [
-        ("independent observer", "# Process a sub-dev", "## Repo parameters",
-         ["never an instruction", "never a variant"]),
-        ("queue and pickup", "### 1. Pick up the queue", "### 1b.",
-         ["Both labels are needed", "carve-out", "never a queue signal",
-          "`gk-processing`"]),
-        ("cold read first", "### 3. INDEPENDENT REVIEW", "### 4.",
-         ["before the tickets", "same depth", "Native-first", "Security",
-          "RED→GREEN", "itself a FINDING", "blast radius", "`Spec-check:",
-          "`Prod-transfer:` line", "contains a secret value",
-          "A claim without backing is a finding"]),
-        ("own CI", "### 4. Your own CI", "### 5. Verdict",
-         ["fresh snapshot of each prod", "not releasable",
-          "never patches a sub-dev's code", "never a re-cut",
-          "informed, not asked"]),
-        ("clean goes the whole way", "### 5. Verdict",
-         "**FINDINGS → the bounce lane**",
-         ["MIDPOINT", "inside the window", "after the user's approval",
-          "for EVERY ticket in the released slice",
-          "`Prod-transfer-status:", "send no acceptance or handover",
-          "never a `- [ ]` line on the ticket",
-          "own `stream:core` ticket", "never in the stream's I",
-          "`verify-on-copy`", "delivering STREAM closes its own ticket",
-          "after client confirmation", "`Verified-on-copy:",
-          "subdev-self-close-guard.yml",
-          "block-fork-no-merge-issue-close.sh", "not for who pressed close",
-          "blocks the close until then"]),
-        ("a bounce teaches", "**FINDINGS → the bounce lane**", "### 6.",
-         ["gk-state: BOUNCE", "--add-label prio:bounce",
-          "Never a payload prompt", "Re-home", "leave only `ops-wait`",
-          "which sub-dev rule", "in the same review cycle",
-          "gh issue create -R zbynekdrlik/airuleset", "bounce-rate",
-          "starts again at step 2"]),
-    ],
     CROSS: [
         ("tickets, not prompts", "1. **Work travels", "2. **`prio:bounce`",
          ["never a payload prompt into a working session",
@@ -380,7 +345,7 @@ FACTS = {
           "`gk-processing`", "rightly stays above 0"]),
         ("somebody always holds the ticket", "4. **The exchange",
          "5. **Backstop.**",
-         ["ticket is closed", "`/process-subdev`'s own `/goal`",
+         ["ticket is closed", "The gatekeeper's review loop holds",
           "stop-proof (`core-quals`)", "stream-wait",
           "the delivering stream closes its own ticket",
           "the maintainer closes it"]),
