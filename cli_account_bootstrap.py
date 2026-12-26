@@ -455,7 +455,7 @@ SERVICE_ACCOUNTS = {
         "github_app": True, "repo_secrets": [], "release_reads": ["zbynekdrlik/nstack"], "tools": [],
         "secrets": ["cloudflare-wsongssnv-acme", "wsongssnv_cf_service_token.json"],   # #1539: its certificate, its check behind the login (until 24.12.2027)
         "project_dir": "devel/wall-songs", "tmux_session": "wall-songs",
-        "webterm_sessions": {h: {"preferred": "wall-songs", "start_dir_chain": ["devel/wall-songs"]} for h in ("zbynek", "marek")},
+        "webterm_sessions": {h: {"preferred": "wall-songs", "start_dir_chain": ["devel/wall-songs"]} for h in ("zbynek", "marek", "alex")},   # alex: #1583
     },
     # #1394 (owner 23.11.): the owner's private Bazos/Bazar sales scripts move from newlevel@dev2
     # to dev1, with the privacy plugin off for this account only. No repo: the ads stay off GitHub;

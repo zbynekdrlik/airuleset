@@ -60,7 +60,7 @@ class TestAllLanesOnController(_BoxClassPinned):
     def test_lane_host_has_exactly_four_humans(self):
         """The expected set: zbynek, david, marek (palo removed 3.11.2026,
         dominika and timo retired 3.12.2026, #1426; patrik added 4.12., #1432)."""
-        self.assertEqual(set(p.LANE_HOST.keys()), {"zbynek", "david", "marek", "patrik", "dominika"})
+        self.assertEqual(set(p.LANE_HOST.keys()), {"zbynek", "david", "marek", "patrik", "dominika", "alex"})   # alex: #1583
 
 
 # ── subdev and dev1 webterm install is a no-op ─────────────────────────
@@ -98,7 +98,7 @@ class TestControllerGetsAllLanes(_BoxClassPinned):
 
     def test_profile_for_host_set_controller(self):
         result = p.profile_for_host_set("controller")
-        expected = frozenset({p.OWNER, p.DAVID, p.MAREK, p.PATRIK, p.DOMINIKA})   # #1432, #1553
+        expected = frozenset({p.OWNER, p.DAVID, p.MAREK, p.PATRIK, p.DOMINIKA, p.ALEX})   # #1432, #1553, #1583
         self.assertEqual(result, expected)
 
 

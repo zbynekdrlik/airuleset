@@ -858,7 +858,7 @@ class TestControllerLanePubkeys(unittest.TestCase):
     """#870 F4b: the WEBTERM_CONTROLLER_LANE_PUBKEYS table is filled."""
 
     # dominika + timo lane keys left with their lanes (#1426)
-    EXPECTED_HUMANS = {"zbynek", "david", "marek", "patrik", "dominika"}   # #1432, #1553
+    EXPECTED_HUMANS = {"zbynek", "david", "marek", "patrik", "dominika", "alex"}   # #1432, #1553, #1583
 
     def test_all_lane_humans_present(self):
         self.assertEqual(

@@ -39,9 +39,9 @@ class TestEnumerateStatusUnits(unittest.TestCase):
         with patch("cli_webterm_reconcile._box_class", return_value="controller"):
             rendered = rec.enumerate_status_units()
 
-        # All 5 profiles (palo removed 3.11.2026; dominika + timo retired
+        # All 6 profiles (alex: #1583; palo removed 3.11.2026; dominika + timo retired
         # 3.12.2026, #1426; patrik added 4.12.2026, #1432) — ttyd + gateway
-        expected_profiles = {"zbynek", "david", "marek", "patrik", "dominika"}
+        expected_profiles = {"zbynek", "david", "marek", "patrik", "dominika", "alex"}
         found_profiles = set()
         for unit_name in rendered:
             for profile in expected_profiles:
@@ -50,9 +50,9 @@ class TestEnumerateStatusUnits(unittest.TestCase):
                     break
 
         self.assertEqual(found_profiles, expected_profiles,
-                         "Must enumerate all 5 profiles")
-        self.assertEqual(len(rendered), 10,
-                         "Must have 10 entries (5 profiles x 2 unit types)")
+                         "Must enumerate all 6 profiles")
+        self.assertEqual(len(rendered), 12,
+                         "Must have 12 entries (6 profiles x 2 unit types)")
 
         # Each ttyd entry should point to a launch script (.sh)
         for unit_name, path in rendered.items():
@@ -95,7 +95,7 @@ class TestEnumerateStatusUnits(unittest.TestCase):
 
         # Check exact unit names from the _spec() derivation
         expected_units = set()
-        for profile in ["zbynek", "david", "marek", "patrik", "dominika"]:
+        for profile in ["zbynek", "david", "marek", "patrik", "dominika", "alex"]:
             expected_units.add("webterm-%s-ttyd.service" % profile)
             expected_units.add("webterm-%s-gateway.service" % profile)
 

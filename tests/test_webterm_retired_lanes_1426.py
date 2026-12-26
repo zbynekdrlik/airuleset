@@ -106,7 +106,7 @@ class TestRemainingLanesConsistent(unittest.TestCase):
                           access.WEBTERM_ACCESS_APPS, human)
             self.assertIn(human, w._HUMAN_TO_MODULE, human)
             self.assertIn(host, {"controller", "subdev", "dev1"}, human)
-        self.assertEqual(set(p.LANE_HOST), {"zbynek", "david", "marek", "patrik", "dominika"})   # #1432, #1553
+        self.assertEqual(set(p.LANE_HOST), {"zbynek", "david", "marek", "patrik", "dominika", "alex"})   # #1432, #1553, #1583
 
 
 class TestDominikaAccountStaysInert(unittest.TestCase):

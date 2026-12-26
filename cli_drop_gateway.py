@@ -327,7 +327,7 @@ def _webterm_readers():
             for name, inv in (("david", _wp.david_inventory),
                               ("marek", _wp.marek_inventory),
                               ("patrik", _wp.patrik_inventory),
-                              ("dominika", _wp.dominika_inventory))
+                              ("dominika", _wp.dominika_inventory), ("alex", _wp.alex_inventory))
             if name in _wo.WEBTERM_CONTROLLER_LANE_PUBKEYS]
 
 

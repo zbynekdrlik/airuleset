@@ -98,6 +98,12 @@ WEBTERM_CONTROLLER_LANE_PUBKEYS = {
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOyUYoamoor8GYQ1Uc3SN8WMQvHG"
         "nlaqhgjyizoxe1fq webterm-dominika-controller"
     ),
+    # #1583: minted on the controller 26.12.2026 (~/.secrets/webterm_alex_ed25519);
+    # the only target is wall-songs@dev1.
+    "alex": (
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC6Xy4nxyBQ80Y4VBNja5IaTGjOk"
+        "Ly4OLN+d4A1RVLAa webterm-alex-controller"
+    ),
 }
 
 # #870 incident 2 fix: which webterm-only user accounts each human's

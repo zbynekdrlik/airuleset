@@ -108,14 +108,14 @@ class TestWallSongsAccount(unittest.TestCase):
         self.assertNotIn(ACCT, [c.args[0] for c in s.call_args_list])
         self.assertNotIn(ACCT, accts)
 
-    def test_the_tab_opens_the_project_chat_for_marek_and_owner_only(self):
-        self.assertEqual(set(self.spec["webterm_sessions"]), {"zbynek", "marek"})
+    def test_the_tab_opens_the_project_chat_for_the_owner_marek_and_alex_only(self):
+        self.assertEqual(set(self.spec["webterm_sessions"]), {"zbynek", "marek", "alex"})   # alex: #1583
         for human in ("zbynek", "marek"):
             self.assertEqual(self.spec["webterm_sessions"][human]["start_dir_chain"],
                              ["devel/wall-songs"])
             tabs = w.WEBTERM_DASHBOARD_TABS[human]
             self.assertEqual(tabs.index(ACCT), tabs.index("restreamer") + 1)
-        for human in sorted(set(w.WEBTERM_DASHBOARD_TABS) - {"zbynek", "marek"}):
+        for human in sorted(set(w.WEBTERM_DASHBOARD_TABS) - {"zbynek", "marek", "alex"}):
             self.assertNotIn(ACCT, w.WEBTERM_DASHBOARD_TABS[human])
         for inv in (profiles.marek_inventory(), profiles.zbynek_inventory()):
             (entry,) = [e for e in inv if e["id"] == ACCT]

@@ -144,6 +144,13 @@ WEBTERM_ACCESS_APPS = {
         "allowed_emails": private_people("dominika"),
         "session_duration": "720h",
     },
+    # alex.newlevel.media — one tab, wall-songs (#1583, owner 26.12.2026); the address as above.
+    "alex": {
+        "hostname": "alex.newlevel.media",
+        "name": "webterm — alex",
+        "allowed_emails": private_people("alex"),
+        "session_duration": "720h",
+    },
     # timo.newlevel.media was RETIRED (#1426, owner 3.12.2026: never used); its
     # Access app was deleted live, not by a reconcile.
     # claudy.newlevel.media — the claudy dashboard public hostname (#983,
