@@ -63,6 +63,11 @@ class HowManyAtOnce(unittest.TestCase):
         self.assertIn("max-parallel: 10`", self.verdict(dynamic()))
         self.assertIn("max-parallel: 1`", self.verdict(*[dynamic("-%d" % i) for i in range(30)]))
 
+    def test_without_room_beside_the_others_all_of_them_get_a_number(self):
+        three = [dynamic("-a", 10), dynamic("-b", 10), dynamic("-c", 10)]
+        for jobs in (three, three[:2] + [dynamic("-c", 50)]):
+            self.assertRegex(self.verdict(*jobs), "max-parallel: 6`.*mutation-a, mutation-b, mutation-c")
+
     def test_a_long_list_needs_a_limit_a_short_one_does_not(self):
         numbers = "shard: %s\n" % list(range(200))
         self.assertIn("200", self.verdict(matrix(numbers)))
@@ -81,6 +86,7 @@ class HowManyAtOnce(unittest.TestCase):
         self.assertIsNone(self.verdict(matrix(grid + "exclude: [{os: a}]\n")))
         self.assertIsNone(self.verdict(matrix("n: %s\ninclude: [{n: 0, x: 1}, {y: 2}]\n" % list(range(20)))))
         self.assertIn("21", self.verdict(matrix("n: %s\ninclude: [{n: 99}]\n" % list(range(20)))))
+        self.assertIsNone(self.verdict(matrix("n: [1, 2]\ninclude: [x]\nexclude: [y]\n")))
 
     def test_the_whole_matrix_can_be_an_expression(self):
         job = ("\n  m:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix: ${{ fromJSON(needs.x.outputs.m) }}\n"
@@ -161,6 +167,14 @@ class AtThePush(unittest.TestCase):
         self.push(workflow())
         self.git("branch", "work")
         self.push(workflow(dynamic()))
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "work")
+        self.assertEqual(self.push(workflow(), "other.yml").returncode, 0)
+
+    def test_an_old_large_matrix_the_main_branch_has_mended_since_is_not_its_matter(self):
+        self.push(workflow(dynamic()))
+        self.git("branch", "work")
+        self.push(workflow(dynamic(cap=10)))
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.git("checkout", "-q", "work")
         self.assertEqual(self.push(workflow(), "other.yml").returncode, 0)
