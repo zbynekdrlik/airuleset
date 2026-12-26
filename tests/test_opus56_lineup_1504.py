@@ -23,7 +23,7 @@ import cli_fleet  # noqa: E402
 import model_fallback as mf  # noqa: E402
 import model_lineup  # noqa: E402
 from _hook_state_cleanup import MODULE_HOOK_HOME  # noqa: E402
-from gates import designdispatch as dd  # noqa: E402
+from test_audit_design_by_1061 import accepts  # noqa: E402
 from test_model_fallback_1203 import _assistant, _marker, _model_cmd, _write  # noqa: E402
 import statusbar  # noqa: E402
 
@@ -152,8 +152,7 @@ class Footer(unittest.TestCase):
 
 class DesignByGate(unittest.TestCase):
     def _ok(self, stamp):
-        return dd.check_issue(1504, "owner/repo", "/repo",
-                              fetch=lambda slug, number, cwd: [stamp])[0]
+        return accepts(stamp)
 
     def test_a_design_stamped_by_opus_5_6_passes(self):
         self.assertTrue(self._ok("Design-by: main claude-opus-5-6"))

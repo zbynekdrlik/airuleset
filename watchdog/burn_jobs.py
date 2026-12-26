@@ -39,7 +39,7 @@ from pathlib import Path
 # whether it got better or worse, AUTOMATICALLY — he must not have to check
 # anything himself. Once per hour, append this host's $/msgs/avg-context/
 # by-model row for the PREVIOUS full hour to `burn-history/snapshots.jsonl`
-# — the raw feed `airuleset.py burn --compare` reads. Reuses
+# — the feed job 16 merges over all boxes. Reuses
 # `burn.hourly_snapshot()` (itself built on `burn.scan()`'s existing
 # per-line parser) — no duplicate transcript parsing anywhere in this path.
 # --------------------------------------------------------------------------- #

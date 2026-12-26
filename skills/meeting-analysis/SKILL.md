@@ -105,7 +105,7 @@ It writes `frames_kept/scr_NNN_tSSSSS.jpg`, one per distinct screen. An hour giv
 
 Open each `frames_kept/scr_*.jpg` and write `screen_inventory.md`: which system and screen it is, every field, column, value, status and button, the capability it implies, and what the speaker says about it at that time (`transcript.txt`, `speaker_turns.json`). Shown documents go word for word into `*_verbatim.md`.
 
-The first line of `screen_inventory.md`, `NOTES.md` and `MAPPING.md` is the authorship stamp `Analysed-by: main <model>`, and the final report repeats it; `stop-check-meeting-analysis.sh` checks both. Run this from the session's directory, not from WORK:
+The first line of `screen_inventory.md`, `NOTES.md` and `MAPPING.md` is the authorship stamp `Analysed-by: main <model>`, and the final report repeats it. Run this from the session's directory, not from WORK:
 
 ```bash
 PYTHONPATH=$HOME/devel/airuleset python3 -c 'import cli_authorship,os;print(cli_authorship.stamp_line("Analysed", os.getcwd()))'

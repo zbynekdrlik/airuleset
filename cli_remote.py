@@ -154,7 +154,7 @@ def _deployable_hosts(hosts=None):
     per-run `--skip` invocation option. EVERY ssh path that iterates
     REMOTE_HOSTS — `_deploy_to_all_remotes()`, `provision_subdev_soniox_key()`,
     the hourly fleet-burn collector (`_watchdog_fleet_fetch`, watchdog job
-    16), `cmd_burn --host` — filters here (`webterm_inventory()` via `cli_fleet.
+    16) — filters here (`webterm_inventory()` via `cli_fleet.
     unreachable_accounts`, #1341), so a pending OR paused target is NEVER contacted:
     a password/pubkey attempt against a non-existent (pending) or
     deliberately-off-limits (paused) account is exactly the fail2ban/
@@ -276,160 +276,6 @@ def provision_subdev_soniox_key(hosts=None, run=None, source: Path = None,
     return failed
 
 
-def provision_model_backend_markers(hosts=None, run=None, skip_names=None,
-                                    control_opts=None, registry_path=None,
-                                    master_key_source=None):
-    """#1062 L2: ship the per-box model-backend marker + the gateway master key
-    to every deployable target named in the controller-side registry
-    (~/.claude/airuleset-model-backends.json). A TRUE no-op when the registry is
-    empty (the common push touches nothing — the source is never read). For each
-    registered target: the SAME gateway master key (0600 → ~/.secrets/
-    model-gateway.key) then that target's OWN marker (0600 → ~/.claude/
-    airuleset-model-backend.json). LOUD on a missing master key (every target
-    reported failed) — never a silent skip (the gk Discord `.env` lesson).
-
-    The master key is an OWNER SECRET, so its delivery REQUIRES a pinned ssh
-    identity (`require_identity=True`) — a registered box without one is refused,
-    never flipped over the fleet-shared password; its marker leg is then skipped
-    too (no keyless half-flip). `skip_names` (the deploy loop's `auth_failed`),
-    `control_opts` (connection reuse) mirror provision_subdev_soniox_key.
-    Returns [(name, reason)] failures.
-
-    Removal for a target dropped from the registry is done by
-    `remove_model_backend_markers` (invoked by `model-backend clear`), never by
-    this shipper (which only ever ADDS to registered targets)."""
-    import subprocess
-    run = run or subprocess.run
-    control_opts = list(control_opts or [])
-    import cli_model_backend as mbk
-    reg = mbk.load_registry(path=registry_path)
-    if not reg:
-        return []  # no box flipped → true no-op (never reads ~/.secrets)
-    members = [h for h in _deployable_hosts(hosts) if h["name"] in reg]
-    if not members:
-        return []
-
-    members, failed = mbk.drop_unreachable_targets(members, reg)  # #1358
-    skip = set(skip_names or ())
-    deliverable = []
-    for h in members:
-        if h["name"] in skip:
-            print("  ⚠ model-backend delivery to %s SKIPPED — its deploy leg "
-                  "already failed auth this run (see the FAILED line above); "
-                  "not opening a second ssh connection against a known-"
-                  "unprovisioned/unreachable account." % h["name"],
-                  file=sys.stderr)
-            failed.append((h["name"], "skipped-known-auth-failure"))
-        else:
-            deliverable.append(h)
-    if not deliverable:
-        return failed
-
-    key = mbk.read_gateway_master_key(source=master_key_source)
-    if not key:
-        src = master_key_source or "~/.secrets/model-gateway.master"
-        print("  ⚠ MODEL-GATEWAY MASTER KEY MISSING (%s) — cannot flip %d "
-              "box(es) onto the gateway. Run the L1 gateway install on the "
-              "controller first (`airuleset.py install` after "
-              "`model-gateway set …`)." % (src, len(deliverable)),
-              file=sys.stderr)
-        return failed + [(h["name"], "model-gateway-master-key-missing")
-                         for h in deliverable]
-
-    # 1. the master key (owner secret → pinned identity required) to every target.
-    failed.extend(_deliver_secret_to_hosts(
-        deliverable, key,
-        "umask 077; mkdir -p ~/.secrets; cat > ~/.secrets/model-gateway.key "
-        "&& chmod 600 ~/.secrets/model-gateway.key",
-        "model-gateway key", run, control_opts=control_opts,
-        require_identity=True))
-
-    # 2. each target's OWN marker — only onto a box whose key leg SUCCEEDED
-    #    (never a keyless half-flip).
-    key_failed = {name for name, _reason in failed}
-    for h in deliverable:
-        if h["name"] in key_failed:
-            continue
-        try:
-            marker_value = mbk.marker_json(reg[h["name"]])
-        except mbk.ModelBackendError as e:
-            print("  ⚠ model-backend: registry entry for %s is malformed (%s) "
-                  "— skipping its marker." % (h["name"], e), file=sys.stderr)
-            failed.append((h["name"], "registry-entry-malformed"))
-            continue
-        marker_fails = _deliver_secret_to_hosts(
-            [h], marker_value,
-            "umask 077; mkdir -p ~/.claude; cat > "
-            "~/.claude/airuleset-model-backend.json && chmod 600 "
-            "~/.claude/airuleset-model-backend.json",
-            "model-backend marker", run, control_opts=control_opts,
-            require_identity=True)
-        failed.extend(marker_fails)
-        if marker_fails:
-            continue
-        # #1062 L2 review B-MAJOR1 (one-push flip): the per-host `install` in the
-        # deploy loop ran BEFORE this delivery, so without this the box would
-        # pick up the new marker + launcher only on the NEXT push. Re-run install
-        # on the just-flipped target NOW (#1060 L3a: install re-renders the
-        # ~/.bashrc impl-window block + the claude-impl launcher; settings.json
-        # is NOT changed by the marker anymore — the main window stays OAuth/Fable)
-        # so ONE push readies it; the impl window then appears at the next session
-        # (re)start. BEST-EFFORT: an install-flip failure is a WARN, never a
-        # delivery `failed` entry — the marker IS delivered, so a slow/failed
-        # re-run just defers to the box's next install (the SAFE direction). Long
-        # timeout: a full install is far slower than a secret write.
-        repo_path = h.get("repo_path", "~/devel/airuleset")
-        flip_fails = _deliver_secret_to_hosts(
-            [h], "",
-            "cd %s && python3 airuleset.py install" % repo_path,
-            "model-backend install-flip", run, control_opts=control_opts,
-            require_identity=True, timeout=600)
-        for name, reason in flip_fails:
-            print("  ⚠ model-backend: install-flip on %s did not complete (%s) "
-                  "— the marker is delivered; the box flips on its next install."
-                  % (name, reason), file=sys.stderr)
-    # #1060 L3a addendum: after delivery, report (read-only) any live claude
-    # session on each target that predates this flip — it keeps its OLD
-    # backend/model until restarted (never killed here).
-    report_live_claude_processes(deliverable, run=run, control_opts=control_opts)
-    return failed
-
-
-def remove_model_backend_markers(targets, run=None, control_opts=None):
-    """#1062 L2 (kept for #1060 L3a): ship an idempotent removal (`rm -f` the
-    marker + the key + any STALE apiKeyHelper script from the old L2) to each
-    host entry in `targets` — the on-target half of `model-backend clear`
-    ("clear removes both"). #1060 L3a: the marker no longer WRITES settings.json,
-    but a box flipped under the old L2 still carries the L2-era ANTHROPIC_* env +
-    managed apiKeyHelper there — those are self-healed on the box's NEXT install
-    (apply_managed_settings_defaults pops them UNCONDITIONALLY); the impl launcher
-    + statusline just stop consuming a now-absent marker at the next session
-    start. The stale `airuleset-model-gateway-apikey.sh` `rm` cleans up the L2
-    helper SCRIPT file itself (a no-op on a never-flipped box). Returns
-    [(name, reason)]
-    failures. `rm -f` ignores the piped stdin and is a no-op on a never-markered
-    box. After the removal, reports (read-only) any live claude session that
-    predates the clear — it keeps its OLD credential until restarted (the
-    incident this addendum exists for). `require_identity=True`: never ride an
-    owner-secret box over the shared password."""
-    import subprocess
-    run = run or subprocess.run
-    if not targets:
-        return []
-    control_opts = list(control_opts or [])
-    fails = _deliver_secret_to_hosts(
-        targets, "",
-        "rm -f ~/.claude/airuleset-model-backend.json "
-        "~/.secrets/model-gateway.key ~/.claude/airuleset-model-gateway-apikey.sh",
-        "model-backend removal", run, control_opts=control_opts,
-        require_identity=True)
-    # #1060 L3a addendum: LOUD read-only report of live claude sessions that keep
-    # the old backend until restarted (incident: a clear removed the key under a
-    # running `--model` session, which then 400'd every turn). Never kills.
-    report_live_claude_processes(targets, run=run, control_opts=control_opts)
-    return fails
-
-
 # FORWARD-TRIGGER (#659 review): the Pattern-B secret-delivery surface
 # (_deliver_secret_to_hosts + the two provision_* callers + their source-read
 # helpers) is cohesive with this module's deploy loop and stays here for now
@@ -467,48 +313,6 @@ def _ssh_prefix(remote, require_identity):
     # call can burn at most one fail2ban-countable strike instead of up to three.
     return ([*cli_ssh_password.sshpass_argv(), "ssh", *hostkey_opts,
              "-o", "NumberOfPasswordPrompts=1"], None)
-
-
-# #1224: a scoped session's argv[0] is the resolved path (systemd-run --scope)
-LIVE_CLAUDE_PGREP = "pgrep -u $(id -u) -af '(^|/)claude '"
-
-
-def report_live_claude_processes(targets, run=None, control_opts=None,
-                                 require_identity=True):
-    """#1060 L3a (supervisor addendum): after a `model-backend set`/`clear`
-    delivery, REPORT (READ-ONLY, never kill, never keystroke) the live `claude`
-    processes on each target that were started BEFORE this change — they keep
-    their old backend/model + credential until restarted. Incident (2026-09-18):
-    a `clear miva1@subdev` removed the gateway key underneath a running
-    `claude --model pilot-main` session, which then failed EVERY turn with
-    `API Error: 400 No connected db` (a non-refreshable credential) until the
-    owner restarted it. Best-effort: a target we cannot reach / cannot check is
-    silent; a box without a pinned identity is skipped (never ridden over the
-    shared password for a read either). Returns [(name, count)] for tests."""
-    import subprocess
-    run = run or subprocess.run
-    control_opts = list(control_opts or [])
-    results = []
-    for remote in targets or []:
-        ssh_prefix, _reason = _ssh_prefix(remote, require_identity)
-        if ssh_prefix is None:
-            continue
-        argv = ssh_prefix + control_opts + [
-            f"{remote['user']}@{remote['host']}",
-            LIVE_CLAUDE_PGREP]
-        try:
-            r = run(argv, input="", capture_output=True, text=True, timeout=20)
-        except Exception:
-            continue  # unreachable / timeout — can't determine, stay quiet
-        lines = [ln for ln in (r.stdout or "").splitlines() if ln.strip()]
-        if lines:
-            print("  model-backend: %s has %d live claude process(es) started "
-                  "before this change — they keep their old backend/model until "
-                  "restarted:" % (remote["name"], len(lines)))
-            for ln in lines:
-                print("    %s" % ln)
-        results.append((remote["name"], len(lines)))
-    return results
 
 
 def _deliver_secret_to_hosts(targets, value, remote_write_cmd, noun, run,
@@ -1640,16 +1444,6 @@ def _deploy_to_all_remotes(failed, auth_failed):
         failed.extend(provision_subdev_soniox_key(skip_names=auth_failed,
                                                     control_opts=control_opts))
         failed.extend(__import__("cli_fetch").provision_fleet_fetch_credential(skip_names=auth_failed, control_opts=control_opts))  # #1299: fleet fetch token to every account
-
-        # 3b-bis. #1062 L2: ship the per-box model-backend marker + gateway
-        # master key to every target in the controller-side registry. A TRUE
-        # no-op when no box is flipped (empty registry → nothing read, nothing
-        # shipped). Shares this run's control_opts (connection reuse) and the
-        # deploy loop's auth_failed set, exactly like the Soniox phase.
-        print(f"\n{'=' * 50}")
-        print("Delivering model-backend markers to flipped boxes (if any)...")
-        failed.extend(provision_model_backend_markers(skip_names=auth_failed,
-                                                       control_opts=control_opts))
 
         # #659/#669: the "3c. deliver headless OAuth token to owner_vps targets"
         # phase that once stood here was REMOVED -- login/auth ON a target is

@@ -30,14 +30,13 @@ import _guard_reach  # noqa: E402
 SKILL = "skills/autopilot/SKILL.md"
 SUBDEV = "skills/process-subdev/SKILL.md"
 WORKER = "agents/autopilot-worker.md"
-IMPL = "agents/implementer.md"
 VALIDITY = "skills/verify-issue-still-valid/SKILL.md"
 REF = "skills/autopilot/references/"
 CROSS = REF + "cross-stream-protocol.md"
 RECOVERY = REF + "lane-recovery.md"
 DIALOG = REF + "start-dialog.md"
 ROLES = REF + "role-windows.md"
-FILES = (SKILL, SUBDEV, WORKER, IMPL, VALIDITY, CROSS, RECOVERY, DIALOG,
+FILES = (SKILL, SUBDEV, WORKER, VALIDITY, CROSS, RECOVERY, DIALOG,
          ROLES)
 
 # The documented limit for one on-demand file on a 200K window (issue 1505).
@@ -110,7 +109,7 @@ FACTS = {
          "The evaluator reads only", "End the message with this block",
          ["stream-wait", "never the full-authority loop",
           "Do not use a wakeup or schedule mechanism"]),
-        ("order is not scope", "**ORDER, NEVER SCOPE.**", "### Step 3.0",
+        ("order is not scope", "**ORDER, NEVER SCOPE.**", "1. **Choose the",
          ["never only in a ⏳ line", "`Depends-on: #N[, #M]`",
           "not started until every named ticket is closed"]),
         ("wait debt, bounce first, the bundling limits",
@@ -314,20 +313,6 @@ FACTS = {
           "`needs-answer`", "Never ask about live events",
           "You cannot file tickets", "Never apply `autopilot-skip`"]),
     ],
-    IMPL: [
-        ("the design gate comes first", "## Before you start", "## Implement",
-         ["python3 -m gates.designdispatch --issue <N>", "Do not implement",
-          "`Design-question:`", "`Anchors-confirmed:`",
-          "Never author a design", "leave it open"]),
-        ("lane rules", "## Implement", "## Hand over",
-         ["`.claude/worktrees/`", "never write there", "(RED)", "(GREEN)",
-          "refs/autopilot-wip/<branch>", "two fresh `general-purpose`",
-          "gk-review-lenses.md", "in full", "Fix every finding",
-          "post the result as a comment on each issue"]),
-        ("the main integrates", "## Hand over", None,
-         ["You never merge", "airuleset.py handoff", "is not for you",
-          "LANE-RETURN: branch <branch> head <sha>", "SendMessage"]),
-    ],
     VALIDITY: [
         ("the code and the system decide", "### Is the ticket still true?",
          "#### The verdict",
@@ -517,12 +502,11 @@ class TestTextsMatchTheCode(unittest.TestCase):
                     self.assertIn(flag, r.stdout)
 
     def test_comment_formats_pass_their_classifiers(self):
-        for rel in (WORKER, IMPL):
-            m = re.search(r"`(LANE-RETURN: branch[^`]+)`", prose(rel))
-            line = (m.group(1).replace("<branch>", "worktree-agent-a1b2c3")
-                    .replace("<sha>", "1a2b3c4"))
-            ok, why = dg.classify_lane_return_comment(line)
-            self.assertTrue(ok, (rel, why))
+        m = re.search(r"`(LANE-RETURN: branch[^`]+)`", prose(WORKER))
+        line = (m.group(1).replace("<branch>", "worktree-agent-a1b2c3")
+                .replace("<sha>", "1a2b3c4"))
+        ok, why = dg.classify_lane_return_comment(line)
+        self.assertTrue(ok, why)
         ok, why = dg.classify_validation_comment(
             "Reproduced on the live app and with a failing test: the import "
             "still happens twice on current code.")

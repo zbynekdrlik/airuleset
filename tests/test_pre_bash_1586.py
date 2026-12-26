@@ -23,7 +23,7 @@ def payload(command, **more):
 
 
 def which(command, **more):
-    r = subprocess.run(["bash", str(DOOR), "--which"], input=payload(command, **more), capture_output=True, text=True, check=True)
+    r = subprocess.run(["bash", str(DOOR), "--which"], input=payload(command, **more), capture_output=True, text=True, check=True, env=dict(os.environ))
     return r.stdout.split()
 
 

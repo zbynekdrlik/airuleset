@@ -22,10 +22,8 @@ import os
 import sys
 import unittest
 import unittest.mock as m
-from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -548,28 +546,6 @@ class TestSweepOldTranscripts(unittest.TestCase):
         self.assertFalse((d / "old.jsonl").exists())
 
 
-class TestSweepTranscriptsCLICommand(unittest.TestCase):
-    def test_dry_run_reports_and_prints_log_path(self):
-        with m.patch.object(cli_scratch_sweep, "sweep_old_transcripts") as fake:
-            fake.return_value = [
-                {"path": "/home/x/.claude/projects/p/old.jsonl",
-                 "reason": "would compress (dry-run)", "size": 570574, "removed": False},
-                {"path": "/home/x/.claude/projects/p/young.jsonl",
-                 "reason": "too recent (1.0d < 30d)", "removed": False},
-            ]
-            args = SimpleNamespace(dry_run=True, min_age_days=None, min_size_bytes=None)
-            buf = StringIO()
-            with m.patch("sys.stdout", buf):
-                airuleset.cmd_sweep_transcripts(args)
-            out = buf.getvalue()
-        self.assertIn("WOULD COMPRESS", out)
-        self.assertIn("old.jsonl", out)
-        self.assertIn("skip", out)
-        self.assertIn(str(airuleset.TRANSCRIPT_COMPRESS_LOG_PATH), out)
-        fake.assert_called_once()
-        self.assertTrue(fake.call_args.kwargs.get("force"))
-
-
 # ---------------------------------------------------------------------------
 # cmd_install() wiring -- report-only unless AIRULESET_TRANSCRIPT_COMPRESS_LIVE=1
 # ---------------------------------------------------------------------------
@@ -619,12 +595,6 @@ class TestCmdInstallTranscriptWiring(unittest.TestCase):
                 airuleset._run_transcript_compress_step()
             fake.assert_called_once()
             self.assertTrue(fake.call_args.kwargs.get("dry_run"))
-
-
-class TestSubcommandRegistration(unittest.TestCase):
-    def test_sweep_transcripts_registered(self):
-        self.assertIs(airuleset.SUBCOMMANDS["sweep-transcripts"],
-                      airuleset.cmd_sweep_transcripts)
 
 
 if __name__ == "__main__":

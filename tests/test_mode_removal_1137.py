@@ -17,6 +17,7 @@ import subprocess
 import sys
 import unittest
 import unittest.mock as m
+import uuid
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -30,7 +31,7 @@ import goal_registry  # noqa: E402
 import watchdog as wd  # noqa: E402
 from watchdog import goal, stash  # noqa: E402
 
-from _hook_state_cleanup import hermetic_hook_env  # noqa: E402
+from _hook_state_cleanup import hermetic_hook_env, sweep_session_files  # noqa: E402
 from _goal_arm_helpers import (  # noqa: E402
     GOAL_ARMED_CAP,
     DeliverGoalFakeTmux,
@@ -196,25 +197,24 @@ class TestNoForcedLanes(unittest.TestCase):
 class TestNoForcedDelegation(unittest.TestCase):
     """Review B3: the pre-answered "subagent or inline?" question is still never
     asked, but the answer is Claude's own call, not "always subagent"."""
-    HOOK = REPO / "hooks" / "pre-ask-auto-answer.sh"
+    HOOK = "hooks/stop-check-prose-violations.sh"
 
-    def test_pre_ask_blocks_and_leaves_the_choice_to_claude(self):
-        q = "Two execution options: Subagent-Driven or Inline Execution?"
-        payload = {"tool_name": "AskUserQuestion",
-                   "tool_input": {"questions": [{"question": q}]}}
-        r = subprocess.run(["bash", str(self.HOOK)], input=json.dumps(payload),
-                           capture_output=True, text=True, timeout=10,
+    def test_the_question_is_refused_and_the_choice_left_to_claude(self):
+        sid = "t1137-" + uuid.uuid4().hex[:10]
+        self.addCleanup(sweep_session_files, sid)
+        payload = {"session_id": sid, "last_assistant_message":
+                   "Two execution options: Subagent-Driven or Inline Execution?"}
+        r = subprocess.run(["bash", str(REPO / self.HOOK)], input=json.dumps(payload),
+                           capture_output=True, text=True, timeout=30,
                            env=hermetic_hook_env(self))
-        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn('"block"', r.stdout, r.stderr)
         self.assertNotRegex(r.stderr, r"(?i)always use subagent")
         self.assertIn("yourself", r.stderr)
 
     def test_no_surface_mandates_subagents(self):
-        for rel in ("hooks/pre-ask-auto-answer.sh",
-                    "hooks/stop-check-prose-violations.sh"):
-            self.assertNotRegex(
-                _read(rel), r"(?i)always use subagent|proceed with subagent-driven"
-                r"|just dispatch subagents|\| \*\*Subagent\*\* \|", rel)
+        self.assertNotRegex(
+            _read(self.HOOK), r"(?i)always use subagent|proceed with subagent-driven"
+            r"|just dispatch subagents|\| \*\*Subagent\*\* \|")
 
 
 class TestLiveDocsNameNoRemovedGates(unittest.TestCase):

@@ -49,8 +49,7 @@ class TestModelFloatAuditJob(TestCase):
         self.assertEqual(out, [])
 
     def test_dated_served_id_for_allowlisted_tier_not_flagged(self):
-        # #871 adversarial review 🔴3a: same audit-tolerance requirement as
-        # cli_model_audit.py -- Job 41 must not journal a false model-float
+        # #871 adversarial review 🔴3a: Job 41 must not journal a false model-float
         # violation for a served dated-snapshot id of an allowlisted tier.
         panes = [("%p", "/d")]
         find = _find({"/d": 1})
@@ -95,14 +94,14 @@ class TestModelFloatAuditJob(TestCase):
 
     def test_only_recent_subagent_journaled_via_the_real_recency_helper(self):
         # #871 integration: wiring `subagent_transcripts` to
-        # cli_model_audit._subagent_transcripts (the real production seam,
+        # model_audit_job.subagent_transcripts (the real production seam,
         # watchdog/__init__.py) means a long-dead (3-day-old) subagent
         # transcript is never journaled, only a fresh one.
         import os
         import tempfile
         import time
 
-        import cli_model_audit
+        from watchdog.model_audit_job import subagent_transcripts
         from watchdog.transcripts import transcript_last_assistant_model
 
         with tempfile.TemporaryDirectory() as d:
@@ -129,7 +128,7 @@ class TestModelFloatAuditJob(TestCase):
             find = lambda pd, cwd: (main_path, 0.0)  # noqa: E731
             out = model_float_audit_job(
                 now, {}, panes, "/proj", transcript_last_assistant_model,
-                find, cli_model_audit._subagent_transcripts,
+                find, subagent_transcripts,
                 due_fn=lambda *a, **k: True)
             # both recent.jsonl and old.jsonl carry the SAME banned model, so
             # a working recency filter is what collapses this to exactly ONE

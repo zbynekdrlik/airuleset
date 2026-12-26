@@ -270,10 +270,6 @@ def check_usage(now, state, send_fn, fetch=None, owner=None, dry_run=False,
         return ""
     u["last_check"] = int(now)
     state["usage"] = u
-    # #1060 L3a: the MAIN session is on the Anthropic OAuth login even on a
-    # model-backend marker box (the gateway backend is scoped to the IMPLEMENTER
-    # window only, not settings.json), so the OAuth usage poll always runs — the
-    # #1062 L2 marker skip is removed.
     data = fetch()
     if not data:
         return ""                          # 429 / error → try again next interval

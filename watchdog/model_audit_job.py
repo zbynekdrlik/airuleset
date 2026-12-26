@@ -2,7 +2,7 @@
 
 Hourly, reads the newest-assistant model of every live pane's MAIN transcript
 and every RECENT subagent transcript under it (recency-windowed — see
-`cli_model_audit.MODEL_AUDIT_SUBAGENT_RECENCY_S`, #871 fix), and JOURNALS any
+`MODEL_AUDIT_SUBAGENT_RECENCY_S`, #871 fix), and JOURNALS any
 model on the BAN-LIST (`airuleset.BANNED_MODELS` — Opus 5; #991 narrowed this
 from the exact-id allowlist to the ban-list, since the working model may
 legitimately float onto sonnet/haiku/another allowlisted tier). The audit is
@@ -21,7 +21,49 @@ relaunch (which re-lands the launch pin). Read-only — never keystrokes, never
 writes (feedback_never_keystroke_human_active_pane / no_manual_pane_nudges).
 """
 
+import glob
+import os
+import time
+
 MODEL_AUDIT_INTERVAL_S = 3600
+
+# #871 — a live pane's `subagents/` dir accumulates EVERY subagent this
+# session has EVER dispatched, over its whole multi-week lifetime. Walking
+# the WHOLE history (the pre-fix behaviour) reported ~1200 long-dead
+# subagents on a single audit run -- weeks-old, already-terminated
+# `claude-opus-5` transcripts from before the ban even existed are not a
+# live FLOAT risk. The audit is about sessions that CAN STILL FLOAT, i.e.
+# LIVE state only, so a subagent transcript is considered ONLY when its
+# mtime is within this window of "now".
+MODEL_AUDIT_SUBAGENT_RECENCY_S = 7200  # 2h
+
+
+def subagent_transcripts(main_path, now=None,
+                         recency=MODEL_AUDIT_SUBAGENT_RECENCY_S):
+    """Every subagent transcript under a main transcript's session dir --
+    `<main.parent>/<main.stem>/subagents/**/*.jsonl` (the #6 layout) -- whose
+    mtime is within `recency` seconds of `now` (default: time.time() at call
+    time). A transcript older than the window is a dead historical subagent,
+    not a live float risk, and is excluded (#871). [] on any error / no
+    subagents dir / an unreadable file. Read-only."""
+    try:
+        base = os.path.join(os.path.dirname(main_path),
+                            os.path.splitext(os.path.basename(main_path))[0],
+                            "subagents")
+        if not os.path.isdir(base):
+            return []
+        when = time.time() if now is None else now
+        out = []
+        for p in sorted(glob.glob(os.path.join(base, "**", "*.jsonl"),
+                                  recursive=True)):
+            try:
+                if (when - os.path.getmtime(p)) <= recency:
+                    out.append(p)
+            except OSError:
+                continue
+        return out
+    except OSError:
+        return []
 
 
 def _flag(read_model, path, kind, pane, cwd, out):
@@ -47,9 +89,8 @@ def model_float_audit_job(now, state, panes, projects_dir, read_model,
     uniform job signature.
 
     `subagent_transcripts(main_path, now)` returns EVERY subagent transcript
-    path within the shared recency window (in production wiring, this is
-    `cli_model_audit._subagent_transcripts` — one definition of "recent
-    enough", shared with the manual CLI, #871). A transcript path already
+    path within the recency window (in production wiring, this is
+    `subagent_transcripts` above). A transcript path already
     flagged for an earlier pane in this SAME sweep (e.g. two panes resolving
     to the same main transcript) is checked at most once."""
     if due_fn is None:

@@ -261,16 +261,6 @@ class TestFleetCollectors(_FakeHome):
         expected = self.make_file()
         self.assert_reads_file(cli_burn._remote_ssh_prefix(NOKEY), expected)
 
-    def test_burn_missing_file_warns_one_host(self):
-        out, err = self._no_ssh(cli_burn._burn_remote, NOKEY, 7)
-        self.assertIsNone(out)
-        self.assertIn(CREATE_HINT, err)
-
-    def test_delegation_missing_file_warns_one_host(self):
-        out, err = self._no_ssh(cli_burn._delegation_remote, NOKEY, 24)
-        self.assertIsNone(out)
-        self.assertIn(CREATE_HINT, err)
-
     def test_fleet_row_missing_file_is_an_error_slot(self):
         row, _ = self._no_ssh(cli_burn._fleet_remote_row, NOKEY, 1)
         self.assertIn("SshPasswordFileError", row["error"])

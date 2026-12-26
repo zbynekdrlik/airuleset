@@ -102,22 +102,6 @@ class TestLauncherUnsetsMouseEnv(unittest.TestCase):
                     "the unset must be unconditional (plain gets it too), never "
                     "guarded by the mode")
 
-    def test_impl_launcher_also_unsets_before_its_exec(self):
-        # The implementer-window launcher (#1060 L3a) ALSO execs claude — on a
-        # model-backend box it inherits the same stray shell export, so it must
-        # own the toggle too (both adversarial reviews' finding #1). The unset
-        # must appear before its (single) `exec claude` lines.
-        content = cli_claude_scripts.render_claude_impl_launch_script()
-        self.assertIn(_UNSET, content)
-        lines = content.splitlines()
-        unset_line = next(i for i, ln in enumerate(lines) if _UNSET in ln)
-        exec_lines = [i for i, ln in enumerate(lines) if _LAUNCH_SITE.search(ln)]
-        self.assertTrue(exec_lines, "no launch site in the impl launcher")
-        for ei in exec_lines:
-            self.assertLess(unset_line, ei,
-                            "the impl launcher must unset before every exec")
-
-
 # --------------------------------------------------------------------------- #
 # (b) runtime: a real subprocess launch strips the inherited vars from the child
 # --------------------------------------------------------------------------- #

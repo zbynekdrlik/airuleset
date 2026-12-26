@@ -3351,35 +3351,6 @@ class TestIssueRefTitles(TestCase):
         self.assertIn("modules/core/issue-reference-context.md", entries)
 
 
-class TestPreAskAutoAnswerMergeQuestions(TestCase):
-    """Merge-permission questions are pre-answered → hook exits 2."""
-
-    HOOK = airuleset.REPO_DIR / "hooks" / "pre-ask-auto-answer.sh"
-
-    def _run(self, question):
-        payload = json.dumps({"tool_input": {"questions": [{"question": question}]}})
-        return subprocess.run(["bash", str(self.HOOK)], input=payload,
-                              capture_output=True, text=True, env=hermetic_hook_env(self))
-
-    def test_merge_permission_question_blocked(self):
-        r = self._run("PR #5 is green — should I merge now or wait for your approval?")
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("BLOCKED", r.stderr)
-
-    def test_want_me_to_merge_blocked(self):
-        r = self._run("All gates green. Want me to merge the PR?")
-        self.assertEqual(r.returncode, 2)
-
-    def test_design_question_allowed(self):
-        r = self._run("Which wording for the reset button label: 'Reset' or 'Clear'?")
-        self.assertEqual(r.returncode, 0)
-
-    def test_design_merge_question_allowed(self):
-        # "merge" about code design (not a PR) must NOT be blocked
-        r = self._run("Should I merge these two config structs into one type?")
-        self.assertEqual(r.returncode, 0)
-
-
 class TestManagedSettingsDefaults(TestCase):
     """apply_managed_settings_defaults sets the persistent effortLevel=high
     default in every managed project, preserving all other settings keys,
@@ -8108,36 +8079,6 @@ class TestDiscordAutopilotNotify(TestCase):
         self.assertIn("ticket dokončený", one)
         self.assertIn("2 tickety dokončené", two)
 
-    # --- API-error notifier (the CONCRETE stall signal) ------------------
-    def test_is_api_error_catches_real_cc_errors(self):
-        for t in [
-            "API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited",
-            "API Error: The socket connection was closed unexpectedly.",
-            "There's an issue with the selected model (claude-fable-5-1). It may not exist...",
-            "API Error: Overloaded",
-            "Claude usage limit reached. Try again later.",
-        ]:
-            self.assertTrue(self.notify.is_api_error(t), t)
-
-    def test_is_api_error_rejects_normal_prose(self):
-        # the false positives that caused spam — normal work that MENTIONS the words
-        for t in [
-            "✅ DONE: nasadené v1.2.3",
-            "I'll fix the rate limiter config in src/limiter.py and add a test.",
-            "The server was overloaded so I added caching to reduce load.",
-            "Pridal som rate limit do API endpointu podľa zadania.",
-            "⏳ WORKING: monitorujem CI",
-            # REGRESSION (odoo-slovnormal false ping): an agent ⏳ WORKING update
-            # that NARRATES a past 529 must NOT be read as an api error.
-            "Re-dispatched (the 529 did nothing — fresh start). Worker building the "
-            "production workflow. ⏳ WORKING: staviam stav-workflow → demo → PROD. "
-            "Ozvem sa.",
-            # a bare "529" in prose, no status marker → still not an error
-            "Re-dispatched after the 529 cleared, fresh start on the workflow.",
-            "",
-        ]:
-            self.assertFalse(self.notify.is_api_error(t), t)
-
     def test_api_error_alert_uses_real_text(self):
         a = self.notify.compose_api_error_alert(
             "zbynekdrlik/odoo-erp",
@@ -8146,40 +8087,6 @@ class TestDiscordAutopilotNotify(TestCase):
         self.assertNotIn("zbynekdrlik/odoo-erp", a)   # name only
         self.assertIn("API chyba", a)
         self.assertIn("Rate limited", a)              # the ACTUAL error text
-
-    def test_cli_api_error_is_suppressed(self):
-        # #546 (policy inversion): the api-error Discord ping class is
-        # owner-suppressed at notify.send(), so the CLI --api-error path POSTs
-        # NOTHING even for a real error — it prints "suppressed", never the
-        # @mention / "API chyba" body. The is_api_error false-positive guard is
-        # UNCHANGED: normal prose still produces no output at all.
-        home = self._env_home()
-        env = {**os.environ, "HOME": home, "AIRULESET_NOTIFY_OWNER": "zbynek"}
-        real = subprocess.run(
-            [sys.executable, str(self.AIRULESET), "notify", "--api-error",
-             "--dry-run", "--project", "odoo-erp", "--session", "s1", "--text",
-             "API Error: Server is temporarily limiting requests · Rate limited"],
-            capture_output=True, text=True, env=env)
-        self.assertEqual(real.stdout.strip(), "suppressed")
-        self.assertNotIn("<@111222333>", real.stdout)   # no owner ping
-        self.assertNotIn("API chyba", real.stdout)      # no alert body
-        normal = subprocess.run(
-            [sys.executable, str(self.AIRULESET), "notify", "--api-error",
-             "--dry-run", "--project", "odoo-erp", "--session", "s1", "--text",
-             "I'll fix the rate limiter config and add a test."],
-            capture_output=True, text=True, env=env)
-        self.assertEqual(normal.stdout.strip(), "")   # not an error → nothing
-
-    def test_api_error_hook_is_a_retired_noop(self):
-        # #546: the api-error Stop-ping is RETIRED. The hook stays WIRED (a
-        # documented no-op — settings/hooks.json untouched) but no longer calls
-        # `notify --api-error` or parses the transcript.
-        src = (airuleset.REPO_DIR / "settings" / "hooks.json").read_text()
-        self.assertIn("notify-api-error.sh", src)          # still wired
-        hook = (airuleset.REPO_DIR / "hooks" / "notify-api-error.sh").read_text()
-        self.assertNotIn("--api-error", hook)              # no longer pings
-        self.assertNotIn("last_assistant_message", hook)   # no longer parses
-        self.assertIn("546", hook)                         # documents the retirement
 
     def test_card_header_shows_repo_name_not_owner(self):
         # The @mention already names the person; an "owner/" prefix in the header
@@ -8737,7 +8644,7 @@ class TestDiscordAutopilotNotify(TestCase):
                       mention_prefix=False, content_dedup_claim=False, repo_name=False, newest_card=False,
                       backfill_digest=False, record_question=False,
                       edit_question=False, channel_id=False, owner=False,
-                      mirror_owners=False, question_ping_off=False, run_card=False, api_error=False,
+                      mirror_owners=False, question_ping_off=False, run_card=False, 
                       body=None, owner_name="zbynek")
         import io
         import contextlib
@@ -8755,7 +8662,7 @@ class TestDiscordAutopilotNotify(TestCase):
                       mention_prefix=False, content_dedup_claim=False, repo_name=False, newest_card=False,
                       backfill_digest=False, record_question=False,
                       edit_question=False, channel_id=False, owner=False,
-                      mirror_owners=False, question_ping_off=False, run_card=False, api_error=False,
+                      mirror_owners=False, question_ping_off=False, run_card=False, 
                       body=None, owner_name=None)
         with m.patch("notify.resolve_owner", return_value="marek"), \
                 m.patch("notify.provision_question_thread",
@@ -8777,7 +8684,7 @@ class TestDiscordAutopilotNotify(TestCase):
                       mention_prefix=False, content_dedup_claim=False, repo_name=False, newest_card=False,
                       backfill_digest=False, record_question=False,
                       edit_question=False, channel_id=False, owner=False,
-                      mirror_owners=False, question_ping_off=False, run_card=False, api_error=False,
+                      mirror_owners=False, question_ping_off=False, run_card=False, 
                       body=None, owner_name="zbynek")
         with m.patch("notify.provision_question_thread", return_value=""), \
                 m.patch("notify.log_delivery"):
@@ -8795,7 +8702,7 @@ class TestDiscordAutopilotNotify(TestCase):
                       mention_prefix=False, content_dedup_claim=False, repo_name=False, newest_card=False,
                       backfill_digest=False, record_question=False,
                       edit_question=False, channel_id=False, owner=False,
-                      mirror_owners=False, question_ping_off=False, run_card=False, api_error=False,
+                      mirror_owners=False, question_ping_off=False, run_card=False, 
                       body=None, owner_name="zbynek")
         with m.patch("notify.provision_question_thread", return_value=""), \
                 m.patch("notify.log_delivery") as fake_log:
@@ -8815,7 +8722,7 @@ class TestDiscordAutopilotNotify(TestCase):
                       mention_prefix=False, content_dedup_claim=False, repo_name=False, newest_card=False,
                       backfill_digest=False, record_question=False,
                       edit_question=False, channel_id=False, owner=False,
-                      mirror_owners=False, question_ping_off=False, run_card=False, api_error=False,
+                      mirror_owners=False, question_ping_off=False, run_card=False, 
                       body=None, owner_name="zbynek")
         import io
         import contextlib
@@ -8837,7 +8744,7 @@ class TestDiscordAutopilotNotify(TestCase):
                       mention_prefix=False, content_dedup_claim=False, repo_name=False, newest_card=False,
                       backfill_digest=False, record_question=False,
                       edit_question=False, channel_id=False, owner=False,
-                      mirror_owners=False, question_ping_off=False, run_card=False, api_error=False,
+                      mirror_owners=False, question_ping_off=False, run_card=False, 
                       body=None, owner_name="zbynek")
         with m.patch("notify.provision_question_thread",
                      return_value="q1") as fake:
@@ -8855,7 +8762,7 @@ class TestDiscordAutopilotNotify(TestCase):
                       mention_prefix=False, content_dedup_claim=False, repo_name=False, newest_card=False,
                       backfill_digest=False, record_question=False,
                       edit_question=False, channel_id=False, owner=False,
-                      mirror_owners=False, question_ping_off=False, run_card=False, api_error=False,
+                      mirror_owners=False, question_ping_off=False, run_card=False, 
                       body=None, owner_name="Zbynek ")
         with m.patch("notify.provision_question_thread",
                      return_value="q1") as fake:

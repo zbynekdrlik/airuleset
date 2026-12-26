@@ -452,32 +452,18 @@ def apply_managed_settings_defaults(settings: dict) -> dict:
     except Exception as e:  # noqa: BLE001 — best-effort, never break install
         import sys
         print("  ⚠ playwright env: box-class read failed: %r" % e, file=sys.stderr)
-    # #1060 L3a: the per-box model-backend marker NO LONGER touches settings.json.
-    # settings.json is shared by EVERY Claude the user runs, so writing the gateway
-    # backend env here flipped the stream's MAIN Claude onto DeepSeek — the
-    # 2026-09-18 miva1 incident (#1062 correction). The gateway backend is now
-    # scoped to the IMPLEMENTER window ONLY, by the `claude-impl` launcher
-    # (cli_claude_scripts) which reads the marker at shell time and exports the env
-    # for THAT process; the main window keeps MANAGED_MODEL + OAuth.
-    #
-    # SELF-HEAL (L3a review B 🔴): #1062 L2 shipped these ANTHROPIC_* keys +
-    # apiKeyHelper INTO the shared settings.json of a flipped box, and this
-    # renderer MERGES onto the existing settings (`result = dict(settings)` above
-    # PRESERVES every existing key). Deleting the L2 write branch without a pop
-    # would leave a previously-flipped box's MAIN window still on the gateway
-    # (ANTHROPIC_MODEL env overriding the healed `model:`), i.e. the fix would not
-    # fix its own incident. So POP the L2-era keys UNCONDITIONALLY (a no-op on a
-    # never-flipped box — popping an absent key is byte-identical), and pop the
-    # apiKeyHelper ONLY when it points at the L2 managed script (never a user's
-    # own). #1173 heals the retired CLAUDE_CODE_SUBAGENT_MODEL in the same call
-    # (before the L2 pop, which erases the fingerprint it reads). This keeps the
-    # marker byte-identity (both marker/no-marker paths pop the same keys).
+    # An earlier install wrote ANTHROPIC_* keys + an apiKeyHelper of a model
+    # gateway into this file, and this renderer MERGES onto the existing settings
+    # (`result = dict(settings)` above PRESERVES every existing key), so a box
+    # that once had them would keep its Claude on that gateway. They are popped
+    # on every install (a no-op where they are absent), the apiKeyHelper ONLY when
+    # it points at our own script (never a user's own). #1173 heals the retired
+    # CLAUDE_CODE_SUBAGENT_MODEL in the same call (before that pop, which erases
+    # the fingerprint it reads).
     heal_retired_managed_settings(result, sys.stderr)
-    # #1060 L3a: BOTH managed sessions (main window 0 + impl window 1) accept
-    # cross-session SendMessage so the L3b dispatch channel (main -> impl wake-up)
-    # works. Unconditional (per-user setting), so it never breaks the marker
-    # byte-identity above. See Claude Code cross-session-messaging docs
-    # (crossSessionInbound: accept|hold|refuse) + airuleset#1060.
+    # The Claude sessions of one account may write to each other (SendMessage).
+    # See Claude Code cross-session-messaging docs
+    # (crossSessionInbound: accept|hold|refuse).
     result["crossSessionInbound"] = "accept"
     result["cleanupPeriodDays"] = airuleset.MANAGED_CLEANUP_PERIOD_DAYS
     return result

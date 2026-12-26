@@ -21,8 +21,7 @@ LIFECYCLE (as SHIPPED — all driven from `goal_lane_sweep`, no cross-job hooks)
     changes).
   * REMOVE (drop): a DEFINITE goal-clear observed in the sweep (`glance.goal_armed
     is False` -- the stream is no longer expected-armed, whether a user `/goal
-    clear` or a self-unarm) drops the entry; so does the explicit CLI
-    `airuleset.py goal-roster --drop <cwd>`. A transient armed-UNKNOWN (`None`)
+    clear` or a self-unarm) drops the entry. A transient armed-UNKNOWN (`None`)
     never drops. When the owner goal kill-switch is set the sweep returns EARLY
     and never touches the roster (entries ride inertly, no census runs) -- they
     re-populate when it is re-enabled. A watchdog GUESS never removes an entry:
@@ -125,7 +124,7 @@ def upsert(roster, cwd, sid, authority, now):
 
 def drop(roster, cwd):
     """Remove stream `cwd` from the roster (an EXPLICIT deprovision event only —
-    user clear / owner-disable / CLI drop). Returns True iff an entry was present.
+    user clear / owner-disable). Returns True iff an entry was present.
     Never raises."""
     if not isinstance(roster, dict):
         return False

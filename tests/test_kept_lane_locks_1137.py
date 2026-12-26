@@ -12,8 +12,6 @@ untested. They are restored here, adapted minimally (originals in
   live worker, a lane merged into `dev` (the `dev_ref` clause), a lane merged
   into main despite a stale `dev`, and a process left in a merged worktree
   (`alive_tx` vs `alive`) (tests/test_sequential_worktree_lane_1229.py);
-* `cli_remote.LIVE_CLAUDE_PGREP` matching a full-path argv[0]
-  (tests/test_session_scope_1224.py);
 * the `--list-dispatchable` output format (tests/test_lanefill_1078.py).
 """
 import contextlib
@@ -174,25 +172,6 @@ class TestMergedLaneLeftover(_RepoCase):
         _git(self.repo, "merge", "--no-ff", "-q", "-m", "integrate",
              "worktree-agent-old")
         self.assertEqual(self._states(live_ids={"agent-old"}), ["live"])
-
-
-class TestLiveSessionCount(unittest.TestCase):
-    """The push's live-session report must see a claude launched with a
-    resolved argv[0] (`/home/<u>/.local/bin/claude …`)."""
-
-    def test_the_push_report_matches_a_full_path_argv0(self):
-        import cli_remote
-        argv = ["bash", "-c", cli_remote.LIVE_CLAUDE_PGREP]
-        with tempfile.TemporaryDirectory() as d:
-            proc = subprocess.Popen(
-                ["bash", "-c", "exec -a %s/.local/bin/claude sleep 30" % d])
-            time.sleep(0.2)              # let the exec land before pgrep reads argv
-            try:
-                out = subprocess.run(argv, capture_output=True, text=True)
-                self.assertIn(str(proc.pid), out.stdout.split())
-            finally:
-                proc.kill()
-                proc.wait()
 
 
 class TestListDispatchable(unittest.TestCase):

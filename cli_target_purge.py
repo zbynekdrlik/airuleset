@@ -11,9 +11,8 @@ watchdog/usage.py / burn_jobs.py / cards.py / repo_health.py and
 cli_vault.py (H) / cli_autopilot_lock.py (K) / cli_burn.py (J) /
 cli_quals.py+cli_quals_cmd.py (I) / cli_worktree_sweep.py (L1)).
 airuleset.py keeps `from cli_target_purge import (...)` re-exports at the
-old definition sites, so cmd_install's non-fatal sweep steps,
-SUBCOMMANDS["sweep-cli-versions"] and tests' `airuleset.<helper>(...)`-style
-direct references all keep working unchanged.
+old definition sites, so cmd_install's non-fatal sweep steps and tests'
+`airuleset.<helper>(...)`-style direct references all keep working unchanged.
 
 This is the BASE half of the disk-hygiene sweep region: it holds the four
 shared disk-stat helpers (`_human_size`, `_target_in_live_use`,
@@ -170,7 +169,7 @@ def _dir_stats(path):
 # comment). Mirrors #315/#345's own shape exactly: discovery separated from
 # destruction, own log+state file, cadence-gated (FREEZE: no new watchdog
 # job, so a plain state-file stamp rate-limits this instead), wired as a
-# non-fatal cmd_install() step plus a manual/testable CLI entry point.
+# non-fatal cmd_install() step.
 
 CLI_VERSION_LOG_PATH = CLAUDE_DIR / "cli-version-sweep.log"
 CLI_VERSION_STATE_PATH = CLAUDE_DIR / "cli-version-sweep-state.json"
@@ -438,8 +437,7 @@ def sweep_stale_cli_versions(home=None, versions_dir=None, dry_run: bool = False
 
     Cadence-gated via its own state file, mirroring #315/#345 exactly --
     never leans on the 60s watchdog timer (FREEZE: no new job).
-    `force=True` (the CLI's own manual invocation) or `dry_run=True` always
-    bypasses the gate."""
+    `force=True` or `dry_run=True` always bypasses the gate."""
     import time as _time
     now = _time.time() if now is None else now
     log_path = Path(log_path) if log_path else CLI_VERSION_LOG_PATH
@@ -517,37 +515,3 @@ def sweep_stale_cli_versions(home=None, versions_dir=None, dry_run: bool = False
             print("  cli-version-sweep: could not write state %s: %s" % (state_path, e), file=sys.stderr)
 
     return results
-
-
-def cmd_sweep_cli_versions(args):
-    """`airuleset.py sweep-cli-versions [--dry-run] [--min-age-days N]` --
-    manual/testable entry point for the #355 CLI-version sweep. Always
-    `force=True` (bypasses the cadence gate that guards the automatic
-    install/push wiring -- a deliberate manual call should never be
-    silently skipped)."""
-    print("airuleset sweep-cli-versions")
-    print("=" * 50)
-    dry_run = bool(getattr(args, "dry_run", False))
-    min_age_days = getattr(args, "min_age_days", None)
-    results = sweep_stale_cli_versions(dry_run=dry_run, force=True, min_age_days=min_age_days)
-    for r in results:
-        if r.get("path") is None:
-            print("  ERROR: %s" % r.get("reason", ""))
-            continue
-        acted = (str(r.get("reason", "")).startswith("would remove")
-                if dry_run else bool(r.get("removed")))
-        if acted:
-            tag = "WOULD REMOVE" if dry_run else "REMOVED"
-        else:
-            tag = "skip"
-        print("  %s: %s (version %s) -- %s" % (
-            tag, r["path"], r.get("version"), r.get("reason", "")))
-    acted_rows = [r for r in results
-                 if (str(r.get("reason", "")).startswith("would remove")
-                     if dry_run else r.get("removed"))]
-    total = sum(r.get("size", 0) or 0 for r in acted_rows)
-    print()
-    verb = "would be " if dry_run else ""
-    print("%d CLI version(s) %sremoved, %s %sreclaimed." % (
-        len(acted_rows), verb, _human_size(total), verb))
-    print("Log: %s" % CLI_VERSION_LOG_PATH)

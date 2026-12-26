@@ -163,12 +163,6 @@ class TestLaunchScriptsDoNotExport(TestCase):
         import cli_claude_scripts as cs
         self.assertNotIn(KEY, cs.render_claude_launch_script())
 
-    def test_impl_launcher_no_export(self):
-        import cli_claude_scripts as cs
-        rendered = cs.render_claude_impl_launch_script()
-        self.assertNotRegex(rendered, r"(?m)^\s*export\s+" + KEY + r"\b")
-
-
 class TestOwnAgentsInheritMain(TestCase):
     """Quality floor: airuleset's own workers carry `model: inherit`, which
     Claude Code resolves to the main's model BEFORE it reads a (kept, hand-set)

@@ -121,8 +121,6 @@ class TestDeployLoopReappliesAfterTheHarvest(_TempCache):
                 mock.patch.object(gl, "read_golive_live_hosts", return_value={}), \
                 mock.patch.object(cli_remote, "provision_subdev_soniox_key",
                                   return_value=[]), \
-                mock.patch.object(cli_remote, "provision_model_backend_markers",
-                                  return_value=[]), \
                 mock.patch.object(ct, "reapply_after_harvest",
                                   side_effect=lambda ch, **k: handed.append(list(ch))), \
                 _quiet():

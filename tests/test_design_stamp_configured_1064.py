@@ -1,7 +1,7 @@
 """#1064 -- the `Design-by:` stamp records the session's CONFIGURED (launch)
 model and carries the SERVED (API-returned) model only as an audit suffix, so an
 API model FLOAT (a Fable-launched main served another model one turn) never makes
-the dispatch gate refuse the Fable main's own design.
+the design-by audit refuse the Fable main's own design.
 
 `cli_authorship.session_model` = the newest served model in the transcript (kept
 for the audit suffix). `cli_authorship.configured_model` = the launch identity:
@@ -10,9 +10,8 @@ primitive, seamed via `_pane_configured_model`), else the managed default
 (`_managed_model`, MANAGED_MODEL normalised), else `unknown`. `stamp_line` shows
 the configured id and appends ` (served: <served>)` ONLY when the served model
 is known AND differs -- today's stamps stay byte-identical when they match. The
-dispatch gate `check_issue` keys on the configured id (accepted set unchanged);
-its `_DESIGN_BY_RE` tolerates + captures the served suffix; the anti-spoof gate
-and the model-float audit are untouched.
+design-by audit keys on the configured id; `_DESIGN_BY_RE` tolerates + captures
+the served suffix; the anti-spoof gate and the model-float audit are untouched.
 """
 import json
 import os
@@ -25,11 +24,13 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "tests"))
 
 import cli_authorship  # noqa: E402
 import cli_design_record as dr  # noqa: E402
 from gates import designbypost as dbp  # noqa: E402
 from gates import designdispatch as dd  # noqa: E402
+from test_audit_design_by_1061 import accepts  # noqa: E402
 from watchdog.transcripts import encode_project_dir  # noqa: E402
 
 # #1046: some classes call dbp/dd IN-PROCESS, which _logs to
@@ -90,7 +91,7 @@ class TestConfiguredModel(unittest.TestCase):
                              cli_authorship.UNKNOWN_MODEL)
 
     def test_worker_no_pane_falls_through_to_unknown_not_managed(self):
-        # #1064 review 🟡1: a paneless worker/implementer must NOT get the
+        # #1064 review 🟡1: a paneless worker must NOT get the
         # MANAGED_MODEL (Opus 5.5, #1119) fallback -- that would falsely claim the main's
         # launch id. configured_model returns UNKNOWN so the stamp uses the
         # truthful served model. (The MAIN keeps the MANAGED_MODEL fallback.)
@@ -99,24 +100,6 @@ class TestConfiguredModel(unittest.TestCase):
                         return_value=None):
             self.assertEqual(cli_authorship.configured_model(wt),
                              cli_authorship.UNKNOWN_MODEL)
-
-    def test_implementer_alias_is_the_configured_model(self):
-        saved = {k: os.environ.get(k)
-                 for k in ("AIRULESET_ROLE", "ANTHROPIC_MODEL")}
-        os.environ["AIRULESET_ROLE"] = "implementer"
-        os.environ["ANTHROPIC_MODEL"] = "impl-main"
-        try:
-            self.assertEqual(
-                cli_authorship.configured_model(
-                    "/home/x/.claude/worktrees/agent-a"),
-                "impl-main")
-        finally:
-            for k, v in saved.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
-
 
 class TestStampSuffix(unittest.TestCase):
     def setUp(self):
@@ -196,10 +179,10 @@ class TestManagedFallbackProvenance(unittest.TestCase):
     """#1064 review 🟡3 (owner ruling: NOT an accepted residual — close it). A
     MANAGED_MODEL fallback is only the launcher's DEFAULT guess, not a read of the
     actual launch id, so it must NOT stamp Fable for an off-policy MAIN whose real
-    (served) model differs — that would let the dispatch gate ACCEPT a non-Fable
+    (served) model differs — that would let the audit ACCEPT a non-Fable
     -authored design (the miva1 hand-launched-non-Fable-main class). The stamp
     composer demotes a `managed-fallback` configured model to the truthful served
-    model when they disagree; an `argv`/`alias` provenance keeps the float
+    model when they disagree; an `argv` provenance keeps the float
     behaviour."""
 
     def setUp(self):
@@ -216,11 +199,8 @@ class TestManagedFallbackProvenance(unittest.TestCase):
         with mock.patch("cli_authorship._pane_configured_model",
                         return_value=None):
             self.assertEqual(self._stamp(), "Design-by: main claude-opus-5")
-        ok, _ = dd.check_issue(
-            1064, "o/r", "/repo",
-            fetch=lambda s, n, c: (["Design-by: main claude-opus-5"], None),
-            fable_id=FABLE)
-        self.assertFalse(ok, "the gate must refuse a non-Fable served stamp")
+        self.assertFalse(accepts("Design-by: main claude-opus-5"),
+                         "a non-main served stamp is no main design")
 
     def test_b_argv_fable_plus_served_differs_keeps_float_suffix(self):
         _write_transcript(self.pd, MAIN_CWD, "claude-opus-5")
@@ -229,13 +209,8 @@ class TestManagedFallbackProvenance(unittest.TestCase):
             self.assertEqual(
                 self._stamp(),
                 "Design-by: main claude-fable-5-1 (served: claude-opus-5)")
-        ok, _ = dd.check_issue(
-            1064, "o/r", "/repo",
-            fetch=lambda s, n, c: (
-                ["Design-by: main claude-fable-5-1 (served: claude-opus-5)"],
-                None),
-            fable_id=FABLE)
-        self.assertTrue(ok, "the argv-Fable float stamp must still be accepted")
+        self.assertTrue(accepts("Design-by: main claude-fable-5-1 (served: claude-opus-5)"),
+                        "the argv-Fable float stamp must still be accepted")
 
     def test_c_fallback_plus_served_equals_keeps_today_stamp(self):
         # #1119: served == the managed-fallback configured model (Opus 5.6, #1504) -> no
@@ -274,45 +249,19 @@ class TestManagedFallbackProvenance(unittest.TestCase):
             self.assertEqual(cli_authorship.configured_model(MAIN_CWD), MANAGED)
 
 
-class TestDispatchGateSuffix(unittest.TestCase):
+class TestAuditReadsTheSuffix(unittest.TestCase):
     def test_suffixed_main_stamp_accepted(self):
-        ok, _ = dd.check_issue(
-            1064, "o/r", "/repo",
-            fetch=lambda s, n, c: (
-                ["Design-by: main claude-fable-5-1 (served: claude-opus-5)"],
-                None),
-            fable_id=FABLE)
-        self.assertTrue(ok)
+        self.assertTrue(accepts("Design-by: main claude-fable-5-1 (served: claude-opus-5)"))
 
     def test_bare_pre_fix_float_stamp_refused(self):
         # a pre-fix post carrying only the served id (no configured suffix).
-        ok, reason = dd.check_issue(
-            1064, "o/r", "/repo",
-            fetch=lambda s, n, c: (["Design-by: main claude-opus-5"], None),
-            fable_id=FABLE)
-        self.assertFalse(ok)
-        self.assertIn("claude-opus-5", reason)
+        self.assertFalse(accepts("Design-by: main claude-opus-5"))
 
     def test_worker_suffixed_stamp_still_refused(self):
-        ok, _ = dd.check_issue(
-            1064, "o/r", "/repo",
-            fetch=lambda s, n, c: (
-                ["Design-by: worker claude-opus-4-8 (served: claude-opus-5)"],
-                None),
-            fable_id=FABLE)
-        self.assertFalse(ok)
+        self.assertFalse(accepts("Design-by: worker claude-opus-5-6 (served: claude-opus-5)"))
 
-    def test_refused_suffixed_stamp_reason_names_served(self):
-        # a refused suffixed stamp (configured not fable) surfaces the served id.
-        ok, reason = dd.check_issue(
-            1064, "o/r", "/repo",
-            fetch=lambda s, n, c: (
-                ["Design-by: main claude-opus-4-8 (served: claude-opus-5)"],
-                None),
-            fable_id=FABLE)
-        self.assertFalse(ok)
-        self.assertIn("claude-opus-4-8", reason)
-        self.assertIn("claude-opus-5", reason)
+    def test_a_suffix_never_saves_a_wrong_configured_model(self):
+        self.assertFalse(accepts("Design-by: main claude-opus-4-8 (served: claude-opus-5-6)"))
 
     def test_regex_captures_role_model_and_served(self):
         m = dd._DESIGN_BY_RE.search(
@@ -320,13 +269,6 @@ class TestDispatchGateSuffix(unittest.TestCase):
         self.assertEqual(m.group("role"), "main")
         self.assertEqual(m.group("model"), "claude-fable-5-1")
         self.assertEqual(m.group("served"), "claude-opus-5")
-
-    def test_newest_design_by_still_two_tuple(self):
-        # the (role, model) 2-tuple contract is unchanged; served is separate.
-        self.assertEqual(
-            dd.newest_design_by(
-                ["Design-by: main claude-fable-5-1 (served: claude-opus-5)"]),
-            ("main", "claude-fable-5-1"))
 
 
 class TestAntiSpoofUnchanged(unittest.TestCase):
@@ -388,11 +330,8 @@ class TestDesignRecordFloat(unittest.TestCase):
         self.assertIn(
             "Design-by: main claude-fable-5-1 (served: claude-opus-5)",
             posted["body"])
-        # the composed float stamp is ACCEPTED by the dispatch gate.
-        okg, _ = dd.check_issue(
-            1064, "o/r", "/repo",
-            fetch=lambda s, n, c: ([posted["body"]], None), fable_id=FABLE)
-        self.assertTrue(okg, "the float stamp must pass the dispatch gate")
+        # the composed float stamp counts as the main's own design.
+        self.assertTrue(accepts(posted["body"]))
 
     def test_post_and_record_refuses_only_when_neither_resolves(self):
         # no transcript (served unknown) AND configured unresolvable -> refuse.
