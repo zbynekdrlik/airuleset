@@ -1,4 +1,4 @@
-"""Token-spend attribution — `airuleset.py burn`.
+"""Token-spend attribution: the hourly row, its fleet merge and the two alerts.
 
 Ported from a scratch analyzer that measured the 2026-07 burn behind the
 whole cost-fix package (#37): ~$13,600 across all 6 managed boxes over 8
@@ -11,9 +11,8 @@ measurement justified (`MANAGED_MODEL` in airuleset.py).
 Walks `~/.claude/projects/` (Claude Code's own transcript store — every
 top-level session file AND every nested `subagents/agent-*.jsonl`, #149),
 parses each assistant `message.usage` entry, and aggregates by model / day /
-project / main-vs-sidechain. stdlib only — no deps, so a report can be piped
-back from a remote box by invoking that box's own already-deployed
-`airuleset.py burn --json` over ssh (see `airuleset._burn_remote`).
+project / main-vs-sidechain. The watchdog calls it once an hour (jobs 13, 16
+and 19, `watchdog/burn_jobs.py`); claudy reads the merged file. stdlib only.
 """
 import datetime
 import gzip
@@ -23,9 +22,9 @@ import zlib
 from collections import defaultdict
 from pathlib import Path
 
-from .fleet_tail import (_parse_ts, burn_alert_since, compare_since,  # noqa: F401
-                         _reset_dt, fleet_view_since, in_weekly_window,
-                         read_rows_since, shared_weekly_window, weekly_window_start)
+from .fleet_tail import (_parse_ts, burn_alert_since, _reset_dt,  # noqa: F401
+                         in_weekly_window, read_rows_since,
+                         shared_weekly_window, weekly_window_start)
 from .host_detail import (FLEET_WEEKLY_CANDIDATE_MAX_AGE, SessionAgg,  # noqa: F401
                           _weekly_candidate_is_fresh, session_id_of,
                           snapshot_sessions, weekly_windows)
@@ -43,8 +42,8 @@ class _SafeGzLines:
     report. This wrapper restores that property for the gz path — the readers
     keep using `with fh:` / `for line in fh:` unchanged, and a decompression
     failure simply stops the file early (partial data already read is kept),
-    never propagating out to crash `scan` / `scan_split` / `scan_dispatches`
-    (and the watchdog burn jobs / fleet-over-ssh report that call them)."""
+    never propagating out to crash `scan` (and the watchdog burn jobs that
+    call it)."""
 
     def __init__(self, fh):
         self._fh = fh
@@ -131,7 +130,7 @@ def scan(root, days=7, now=None):
     `isSidechain` — which appears ONLY there — was always False and
     `main_vs_sidechain` reported a false 100%-MAIN split). All three of
     `_split_transcripts()`'s kinds (main/sub/other) are scanned here — spend
-    is spend, unlike `scan_split()` which deliberately skips "other".
+    is spend.
 
     Returns the printable {in, cache_w, cache_r, out, usd, msgs} shape per
     bucket, grouped by model / day / project / main-vs-sidechain. A file
@@ -139,14 +138,12 @@ def scan(root, days=7, now=None):
     (cheap on a directory with years of transcripts); a line without `usage`
     or with an unparsable timestamp is skipped.
 
-    Aggregation is per-REQUEST, not per-line (#149, same fix as #150 gave
-    `scan_split()`): Claude Code writes one API response as several
+    Aggregation is per-REQUEST, not per-line (#149): Claude Code writes one API response as several
     transcript lines (one per content block — `thinking`, then each
     `tool_use`), each carrying a COPY of the same request-level `usage` —
     counting every line inflated turns/tokens ~2.13x on real data. Each
     file's lines are first folded into per-request state via the shared
-    `_fold_usage_line()` helper (the exact mechanism `scan_split()` already
-    uses), then aggregated ONCE per request — which also means an all-zero-
+    `_fold_usage_line()` helper, then aggregated ONCE per request — which also means an all-zero-
     usage line (the `<synthetic>` interrupt/error placeholder shape) is
     dropped before it ever reaches `by_model`/`msgs`, since
     `_fold_usage_line()` folds nothing for it. Tool-use counting is the one
@@ -154,8 +151,7 @@ def scan(root, days=7, now=None):
     lines, so `by_hour_tools` still inspects every raw LINE's content,
     independent of the request fold. A folded request whose timestamp is
     OUTSIDE `[cutoff, now]` is dropped too — both too old AND future-dated
-    (a clock-skew/malformed-timestamp artifact), matching `scan_split()`'s
-    own `t < cutoff or t > now` check."""
+    (a clock-skew/malformed-timestamp artifact)."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     cutoff = now - datetime.timedelta(days=days)
     agg = defaultdict(_empty_row)
@@ -277,126 +273,21 @@ def scan(root, days=7, now=None):
     }
 
 
-def local_report(days=7, root=None):
-    """`scan()` over THIS box's own transcript store, tagged with host/user
-    so a multi-host `merge_reports()` can attribute spend per box."""
-    root = root or os.path.expanduser("~/.claude/projects")
-    data = scan(root, days=days)
-    data["host"] = os.uname().nodename
-    data["user"] = os.environ.get("USER", "?")
-    return data
-
-
 def _blank_row():
     return {"in": 0, "cache_w": 0, "cache_r": 0, "out": 0, "usd": 0.0, "msgs": 0}
 
-
-def _add_row(dst, src):
-    for k in ("in", "cache_w", "cache_r", "out", "msgs"):
-        dst[k] += src.get(k, 0)
-    dst["usd"] += src.get("usd", 0.0)
-
-
-def merge_reports(reports):
-    """Merge N per-host `local_report()`-shaped reports into one combined
-    aggregate + a `by_host` breakdown. `by_project` keys are prefixed
-    `<host>:<project>` so the same project name on two boxes doesn't collide."""
-    combined = {
-        "by_model": defaultdict(_blank_row),
-        "by_day": defaultdict(_blank_row),
-        "by_project": defaultdict(_blank_row),
-        "by_host": defaultdict(_blank_row),
-        "files_scanned": 0,
-        "usage_lines": 0,
-    }
-    for rep in reports:
-        host = rep.get("host") or "?"
-        combined["files_scanned"] += rep.get("files_scanned", 0)
-        combined["usage_lines"] += rep.get("usage_lines", 0)
-        for k, v in (rep.get("by_model") or {}).items():
-            _add_row(combined["by_model"][k], v)
-            _add_row(combined["by_host"][host], v)
-        for k, v in (rep.get("by_day") or {}).items():
-            _add_row(combined["by_day"][k], v)
-        for k, v in (rep.get("by_project") or {}).items():
-            _add_row(combined["by_project"][host + ":" + k], v)
-    for bucket in ("by_model", "by_day", "by_project", "by_host"):
-        combined[bucket] = {
-            k: {**v, "usd": round(v["usd"], 2)}
-            for k, v in sorted(combined[bucket].items(), key=lambda kv: -kv[1]["usd"])
-        }
-    return combined
-
-
-def _fmt_int(n):
-    return format(int(round(n)), ",")
-
-
-def render_human(combined, days):
-    """Compact human table: total, per-model with % share, per-host (only
-    when >1 host), per-day, top projects, and the single most diagnostic
-    number — avg context tokens (cache read+write) per assistant message."""
-    lines = []
-    total_usd = sum(v["usd"] for v in combined["by_model"].values())
-    total_msgs = sum(v["msgs"] for v in combined["by_model"].values())
-    lines.append("airuleset burn -- last %d day(s)" % days)
-    lines.append("  total: $%.2f across %d assistant messages (%d transcript files)"
-                  % (total_usd, total_msgs, combined["files_scanned"]))
-    lines.append("")
-    lines.append("  by model:")
-    for model, v in combined["by_model"].items():
-        pct = (v["usd"] / total_usd * 100) if total_usd else 0.0
-        lines.append("    %-28s $%9.2f  (%5.1f%%)  %6d msgs"
-                      % (model, v["usd"], pct, v["msgs"]))
-    if len(combined.get("by_host") or {}) > 1:
-        lines.append("")
-        lines.append("  by host:")
-        for host, v in combined["by_host"].items():
-            lines.append("    %-16s $%9.2f  %6d msgs" % (host, v["usd"], v["msgs"]))
-    lines.append("")
-    lines.append("  by day:")
-    for day, v in sorted(combined["by_day"].items()):
-        lines.append("    %-12s $%9.2f  %6d msgs" % (day, v["usd"], v["msgs"]))
-    lines.append("")
-    lines.append("  top projects:")
-    top = sorted(combined["by_project"].items(), key=lambda kv: -kv[1]["usd"])[:10]
-    for proj, v in top:
-        lines.append("    %-40s $%9.2f  %6d msgs" % (proj, v["usd"], v["msgs"]))
-    cache_tokens = sum(v["cache_r"] + v["cache_w"] for v in combined["by_model"].values())
-    if total_msgs:
-        lines.append("")
-        lines.append("  avg context/msg: %s tokens (cache read+write / message)"
-                      % _fmt_int(cache_tokens / total_msgs))
-    return "\n".join(lines)
-
-
-# --------------------------------------------------------------------------- #
-# #37 follow-up (2026-07-25) — the AUTOMATIC before/after feedback loop. The
-# managed-default-model fix only applies going forward; the user asked to
-# "change things one step at a time and measure hourly whether it got better
-# or worse, automatically — he must not have to check anything himself."
-# `airuleset.py watchdog` writes an hourly row (`hourly_snapshot`, called
-# from `watchdog.burn_snapshot_job`) to `snapshots.jsonl`; `mark_change`
-# records WHEN a change was made to `changes.jsonl`; `compare_changes` /
-# `render_compare` are the arithmetic + report behind `burn --compare`.
-# --------------------------------------------------------------------------- #
 
 def burn_history_dir():
     """`~/.claude/burn-history/` — resolved at CALL time (never a frozen
     module-level constant): `Path.home()` reads `$HOME` when invoked, and a
     constant computed at import time would freeze whatever `$HOME` was at
     first `import burn` — silently wrong for any test (or any caller) that
-    points `$HOME` elsewhere afterward. Mirrors `local_report()`'s own
-    `os.path.expanduser(...)`-inside-the-function convention."""
+    points `$HOME` elsewhere afterward."""
     return Path.home() / ".claude" / "burn-history"
 
 
 def snapshots_path():
     return burn_history_dir() / "snapshots.jsonl"
-
-
-def changes_path():
-    return burn_history_dir() / "changes.jsonl"
 
 
 def hourly_snapshot(now, root=None, host=None, user=None, days=2,
@@ -412,15 +303,14 @@ def hourly_snapshot(now, root=None, host=None, user=None, days=2,
     opens (a small window trivially covers "the previous hour" since a
     file's mtime cutoff check is on WALL-CLOCK age, not on the target hour);
     it is not the reporting window itself. `now` must be a timezone-aware
-    datetime (the same convention `scan()`/`local_report()` use).
+    datetime (the same convention `scan()` uses).
 
     `"scope": "agents"` (#149) marks this row as belonging to the post-
     reconciliation era, where `scan()` (and therefore this figure) includes
     subagent spend alongside main-session spend. A row written before #149
-    has NO `scope` key at all — `_window_stats()`/`compare_changes()` and
-    `hourly_burn_alert()` both only compare rows that carry the SAME scope,
-    so a before/after that straddles the deploy boundary never reads as a
-    false regression or a false spike.
+    has NO `scope` key at all — `hourly_burn_alert()` only compares rows that
+    carry the SAME scope, so an hour after the deploy boundary never reads as
+    a false spike.
 
     `"account_email"` (#269) is the SAME field `watchdog.write_usage_cache()`
     already writes into `~/.claude/airuleset-usage-cache.json` (the field
@@ -481,7 +371,7 @@ def hourly_snapshot(now, root=None, host=None, user=None, days=2,
 def _read_jsonl(path):
     """Every parseable JSON object line in `path`, skipping blank/malformed
     lines. Never raises — a corrupt/missing history file must not break
-    `burn --compare` or the hourly snapshot job."""
+    the hourly jobs."""
     rows = []
     try:
         with open(path, "r", errors="replace") as f:
@@ -500,24 +390,6 @@ def _read_jsonl(path):
 
 def load_snapshots(path=None):
     return _read_jsonl(path or snapshots_path())
-
-
-def load_changes(path=None):
-    return _read_jsonl(path or changes_path())
-
-
-def mark_change(text, path=None, host=None, now=None):
-    """Append `{"ts", "host", "text"}` to `changes.jsonl` — records WHEN a
-    change was made so `--compare` can measure before vs after it. `now`
-    lets a caller back-date a mark from a known event (e.g. a git commit
-    timestamp) recorded after the fact; defaults to the current time."""
-    path = Path(path or changes_path())
-    path.parent.mkdir(parents=True, exist_ok=True)
-    now = now or datetime.datetime.now(datetime.timezone.utc)
-    row = {"ts": now.isoformat(), "host": host or os.uname().nodename, "text": text}
-    with open(path, "a") as f:
-        f.write(json.dumps(row) + "\n")
-    return str(path)
 
 
 def hour_bucket_of_ts(ts_str):
@@ -542,129 +414,6 @@ def hour_bucket_of_ts(ts_str):
     return int(dt.timestamp() // 3600)
 
 
-def _window_stats(rows, start, end):
-    """Mean usd / avg_ctx / msgs across snapshot rows whose `ts` falls in
-    [start, end). `n=0` (all other fields None) when the window is empty —
-    e.g. a change made minutes ago has no "after" data yet. Never raises on
-    a malformed row (a bad `ts` is simply excluded).
-
-    #149: ONLY rows tagged `scope == "agents"` (the post-subagent-
-    reconciliation era `hourly_snapshot()` stamps) participate. A row from
-    before #149 has no `scope` key and is excluded outright — never
-    silently mixed with post-#149 figures, which would otherwise read a
-    genuine ~2x jump at the deploy boundary as a real regression. A window
-    containing only pre-#149 rows returns the SAME empty shape as a window
-    with no rows at all (`n=0`) — history is never rewritten, it simply
-    doesn't count toward a scope-tagged comparison."""
-    sel = []
-    for r in rows:
-        if r.get("scope") != "agents":
-            continue
-        t = _parse_ts(r.get("ts"))
-        if t is not None and start <= t < end:
-            sel.append(r)
-    n = len(sel)
-    if not n:
-        return {"n": 0, "usd_h": None, "avg_ctx": None, "msgs_h": None}
-    return {
-        "n": n,
-        "usd_h": sum(r.get("usd", 0.0) for r in sel) / n,
-        "avg_ctx": sum(r.get("avg_ctx", 0) for r in sel) / n,
-        "msgs_h": sum(r.get("msgs", 0) for r in sel) / n,
-    }
-
-
-def compare_changes(snapshots, changes, window_hours=6):
-    """Per recorded change (chronological), the mean $/h, avg_ctx and msgs/h
-    for `window_hours` immediately BEFORE vs AFTER it, from the hourly
-    `snapshots` rows. A change with an unparsable `ts` is skipped — never
-    raises on ragged input, this feeds a Slovak terminal report the user
-    checks casually."""
-    win = datetime.timedelta(hours=window_hours)
-    dated = sorted(
-        (c for c in changes if _parse_ts(c.get("ts")) is not None),
-        key=lambda c: _parse_ts(c["ts"]))
-    out = []
-    for c in dated:
-        t = _parse_ts(c["ts"])
-        out.append({
-            "ts": c["ts"], "host": c.get("host", "?"), "text": c.get("text", ""),
-            "before": _window_stats(snapshots, t - win, t),
-            "after": _window_stats(snapshots, t, t + win),
-        })
-    return out
-
-
-def _pct_delta(before, after):
-    if before is None or after is None or not before:
-        return None
-    return (after - before) / before * 100.0
-
-
-def _fmt_window(w):
-    if not w["n"]:
-        return "ziadne data"
-    return "$%.2f/h * ctx %s * %.1f msg/h (n=%d vzoriek)" % (
-        w["usd_h"], _fmt_int(w["avg_ctx"]), w["msgs_h"], w["n"])
-
-
-def _fmt_delta(before, after, lower_is_better=True):
-    pct = _pct_delta(before, after)
-    if pct is None:
-        return ""
-    arrow = "lepšie" if (pct < 0) == lower_is_better else "horšie"
-    if pct == 0:
-        arrow = "bez zmeny"
-    return "%+.1f%% (%s)" % (pct, arrow)
-
-
-def render_compare(results, window_hours=6, fleet_results=None):
-    """Slovak, terminal-readable before/after report — the user's automatic
-    feedback loop: for every recorded change, mean $/h, avg context and
-    msgs/h in the `window_hours` immediately before vs after it, with the
-    delta and a lepšie/horšie direction on cost + context (lower is
-    better; msgs/h is shown without a verdict — more messages isn't
-    inherently good or bad).
-
-    `fleet_results` (optional, #55 point D) is the SAME `compare_changes()`
-    shape computed over the whole monitored fleet instead of just this host
-    (via `fleet_compare_rows()` + `compare_changes()` — no separate
-    before/after arithmetic). Matched to `results` by the change's `ts` (both
-    lists were built from the identical `changes` argument, so they carry the
-    same set of timestamps) — when found, an extra "Sada" block is printed
-    under that change's own before/after."""
-    if not results:
-        return ("airuleset burn --compare -- zatial nie su zaznamenane ziadne "
-                "zmeny. Pouzi `airuleset.py burn --mark \"<text>\"` po kazdej "
-                "zmene, ktoru chces takto sledovat.")
-    lines = ["airuleset burn --compare -- pred/po pre kazdu zaznamenanu zmenu "
-             "(okno %dh)" % window_hours, ""]
-    fleet_by_ts = {r["ts"]: r for r in (fleet_results or [])}
-    for r in results:
-        lines.append("Zmena: %s" % r["text"])
-        lines.append("  Kedy: %s (host %s)" % (r["ts"], r["host"]))
-        b, a = r["before"], r["after"]
-        lines.append("  Pred: %s" % _fmt_window(b))
-        lines.append("  Po:   %s" % _fmt_window(a))
-        if b["n"] and a["n"]:
-            usd_d = _fmt_delta(b["usd_h"], a["usd_h"])
-            ctx_d = _fmt_delta(b["avg_ctx"], a["avg_ctx"])
-            msgs_pct = _pct_delta(b["msgs_h"], a["msgs_h"])
-            msgs_d = ("%+.1f%%" % msgs_pct) if msgs_pct is not None else "?"
-            lines.append("  Zmena: $/h %s | ctx %s | msg/h %s"
-                         % (usd_d, ctx_d, msgs_d))
-        fr = fleet_by_ts.get(r["ts"])
-        if fr:
-            fb, fa = fr["before"], fr["after"]
-            lines.append("  Sada (cela monitorovana sada):")
-            lines.append("    Pred: %s" % _fmt_window(fb))
-            lines.append("    Po:   %s" % _fmt_window(fa))
-            if fb["n"] and fa["n"]:
-                lines.append("    Zmena: $/h %s" % _fmt_delta(fb["usd_h"], fa["usd_h"]))
-        lines.append("")
-    return "\n".join(lines).rstrip()
-
-
 # --------------------------------------------------------------------------- #
 # #55 follow-up (2026-07-25) — FLEET monitoring. Job 13 above only ever
 # measured THIS box. The user's ask: "zacat aj v hodinovych intervaloch
@@ -672,7 +421,7 @@ def render_compare(results, window_hours=6, fleet_results=None):
 # i.e. dev1, dev2, gatekeeper, and montalu/marek/david@subdev, merged into ONE
 # hourly view, with an automatic sustainability read against the weekly
 # token-usage cache and a budget-exceeded ping. The network/ssh collection
-# lives in airuleset.py (`_watchdog_fleet_fetch`, mirroring `_burn_remote`) —
+# lives in `cli_burn._watchdog_fleet_fetch` —
 # everything HERE stays a pure function over already-collected data, per the
 # ticket's own testing note ("burn/ je cista funkcia nad datami").
 # --------------------------------------------------------------------------- #
@@ -726,9 +475,8 @@ def merge_fleet_row(ts, host_rows, weekly_pct=None, resets_at=None):
     A `"stale": True` marker on an input row (set by
     `airuleset._fleet_remote_row` when the remote's latest line is for the
     WRONG hour — #60) is carried through into `per_host` unchanged, so
-    `render_fleet` can render it distinctly (a dash, "no sample for this
-    hour yet") from a hard collection failure (`ERR`, "couldn't reach the
-    host at all") — both are excluded from the totals the same way, but
+    a reader can tell "no sample for this hour yet" from a hard collection
+    failure ("couldn't reach the host at all") — both are excluded from the totals the same way, but
     they mean different things to the reader.
 
     #149/F6 (STRICT unanimity, not best-effort): the merged row carries
@@ -783,14 +531,12 @@ def merge_fleet_row(ts, host_rows, weekly_pct=None, resets_at=None):
                           # OWN local usage cache, fetched over the SAME ssh
                           # round-trip by `_fleet_remote_row`) — present but
                           # None when unavailable (mirrors account_email's
-                          # own present-but-blank convention); validated
-                          # (numeric, not a guess) by `group_fleet_by_account`.
+                          # own present-but-blank convention).
                           "weekly_pct": row.get("weekly_pct"),
                           "resets_at": row.get("resets_at"),
                           # #286-review: the WRITE TIME of the remote cache
-                          # this candidate came from — `group_fleet_by_account`
-                          # uses it to refuse a stale candidate, mirroring
-                          # `weekly_pct`'s own present-but-None convention.
+                          # this percent came from, so a reader can refuse a
+                          # stale one; present but None like `weekly_pct`.
                           "weekly_ts": row.get("weekly_ts")}
         for k in ("sessions", "weekly_window"):      # #1154, additive
             if k in row:
@@ -841,192 +587,6 @@ def weekly_budget(cache, now=None):
     return {"weekly_pct": pct, "resets_at": resets_at,
             "remaining_days": round(remaining_days, 2),
             "budget_pct_per_day": round(budget, 2) if budget is not None else None}
-
-
-def group_fleet_by_account(per_host, cache=None, now=None):
-    """#269 — box->Anthropic-account mapping + subtotal, over a `per_host`
-    dict (the shape `merge_fleet_row()` writes, typically the LATEST
-    `fleet.jsonl` row's `per_host` — mirroring how `fleet_trend()`/
-    `fleet_sustainability()` already key off "latest"). Returns a list of
-    `{"account", "hosts", "total_usd", "weekly_pct", "resets_at"}` dicts:
-
-    - Grouped by `account_email` (#212's field, carried through by
-      `merge_fleet_row()` since #269) — boxes sharing the same account are
-      grouped together and their `usd` subtotaled.
-    - A host row that is `error`/`stale`/missing/not-a-dict contributes
-      NOTHING (mirrors `merge_fleet_row()`'s own contributor exclusion from
-      every total — a box that couldn't be reached must not silently
-      subtract from, or falsely pad, an account's real subtotal).
-    - Real accounts are sorted ALPHABETICALLY for a stable, deterministic
-      order; any host whose `account_email` is blank (missing, unreadable
-      local cache, or a pre-#269 row) is collected into a single trailing
-      "unknown" bucket (`"account": None`) — placed LAST, never merged into
-      a real account by guessing, and never dropped.
-    - `weekly_pct`/`resets_at` (#286): for each REAL account, every
-      contributing host's OWN carried `weekly_pct`/`resets_at` (from that
-      host's OWN local usage cache — fetched over the SAME ssh round-trip
-      by `airuleset._fleet_remote_row`, piggybacking on the existing
-      `merge_fleet_row()` per-host whitelist, never a new remote read) is a
-      candidate window, PLUS — for the ONE account matching
-      `cache.get("account_email")` (the box actually RUNNING the report) —
-      that box's own `cache`-derived window (the pre-#286 mechanism,
-      still needed since `REMOTE_HOSTS` never includes the reporting box
-      itself, so its own account otherwise has no other candidate at all;
-      this LOCAL window is a live read on THIS call and is never staleness-
-      gated, unlike the cross-host candidates below). A cross-host
-      candidate is trusted ONLY when its own `weekly_ts` (the write time of
-      the REMOTE box's usage cache — see `_fleet_remote_row`) is within
-      `FLEET_WEEKLY_CANDIDATE_MAX_AGE` (6h, #286-review) of `now` — a
-      candidate with no `weekly_ts` at all (a legacy pre-#286 row) is NEVER
-      trusted by omission. Among the remaining FRESH candidates for an
-      account, the MAX percent wins — mirroring `shared_weekly_window()`'s
-      own multiple-matching-entries convention, now applied across boxes
-      instead of within one cache. Zero fresh candidates (every
-      contributing host's own cache was unreadable/stale/too old, AND it
-      isn't the reporting box's own account) leaves the window `None` —
-      rendered as "?" by `render_fleet()`, NEVER fabricated. The
-      unknown-account bucket (`"account": None`) NEVER collects or receives
-      a window under any circumstance, even when `cache`'s own
-      `account_email` happens to also be blank (`None == None` would
-      otherwise wrongly match it) — see
-      `test_unknown_bucket_never_leaks_the_local_boxs_window_even_when_its_own_account_email_is_blank`.
-
-    Never raises: an empty/None `per_host` returns `[]`. Also never raises on
-    a malformed field crossing this legacy-file/ssh-tailed boundary — a
-    non-string `account_email` (a corrupted local cache, a hand-edited
-    `fleet.jsonl`) is treated exactly like a missing one (unknown bucket),
-    never sorted/hashed as-is (the account key must be `str` or `None` for
-    both `sorted()` and the dict grouping to stay safe); a non-numeric or
-    boolean `weekly_pct` on a host row is silently excluded from the
-    candidate list (`isinstance(x, (int, float)) and not isinstance(x, bool)`
-    — `isinstance(True, int)` is `True` in Python, so the bool exclusion is
-    explicit, never implicit)."""
-    groups = {}
-    for host, v in (per_host or {}).items():
-        if not v or not isinstance(v, dict) or v.get("error"):
-            continue
-        acct = v.get("account_email")
-        acct = acct if isinstance(acct, str) and acct else None
-        g = groups.setdefault(acct, {"hosts": [], "total_usd": 0.0, "windows": []})
-        g["hosts"].append(host)
-        g["total_usd"] += v.get("usd", 0.0) or 0.0
-        if acct is not None:
-            pct = v.get("weekly_pct")
-            if isinstance(pct, (int, float)) and not isinstance(pct, bool):
-                g["windows"].append((pct, v.get("resets_at"), v.get("weekly_ts")))
-    cache = cache if isinstance(cache, dict) else None
-    wk = shared_weekly_window(cache) if cache else None
-    my_account = (cache or {}).get("account_email") or None
-    if now is None:
-        now_dt = datetime.datetime.now(datetime.timezone.utc)
-    elif isinstance(now, datetime.datetime):
-        now_dt = now
-    else:
-        now_dt = datetime.datetime.fromtimestamp(float(now), datetime.timezone.utc)
-    now_epoch = now_dt.timestamp()
-    out = []
-    for acct in sorted(k for k in groups if k is not None):
-        g = groups[acct]
-        candidates = [(pct, resets_at) for (pct, resets_at, ts) in g["windows"]
-                     if _weekly_candidate_is_fresh(ts, now_epoch)]
-        if wk and acct == my_account:
-            candidates.append(wk)
-        weekly_pct, resets_at = (max(candidates, key=lambda c: c[0])
-                                 if candidates else (None, None))
-        out.append({"account": acct, "hosts": sorted(g["hosts"]),
-                    "total_usd": round(g["total_usd"], 4),
-                    "weekly_pct": weekly_pct, "resets_at": resets_at})
-    if None in groups:
-        g = groups[None]
-        out.append({"account": None, "hosts": sorted(g["hosts"]),
-                    "total_usd": round(g["total_usd"], 4),
-                    "weekly_pct": None, "resets_at": None})
-    return out
-
-
-def _valid_host_set(row):
-    """The set of hosts in `row['per_host']` that carry a REAL (non-error,
-    non-stale) sample — the "which hosts actually contributed to this hour's
-    total" set #60 needs to decide whether two hours are even comparable."""
-    return frozenset(h for h, v in (row.get("per_host") or {}).items()
-                     if not (v or {}).get("error"))
-
-
-def fleet_trend(rows, n_prev=3):
-    """Latest fleet row vs the mean of the up-to-`n_prev` rows immediately
-    before it — total AND per-host $ (lower is better, `_fmt_delta`'s
-    default). None when fewer than 2 rows exist (nothing to compare yet).
-
-    The TOTAL comparison (#60) is restricted to previous hours whose set of
-    HOSTS-WITH-A-REAL-SAMPLE exactly matches the latest hour's — comparing
-    totals across hours where a different subset of hosts responded produces
-    a meaningless delta (the live incident: 5/6 hosts double-counted a stale
-    row, and the total's coincidental stability read as "-39.8% (lepšie)").
-    When NO previous hour in the window has a matching host set, `total`
-    reports `"comparable": False` with a Slovak `"reason"` instead of a
-    percent. The by-host comparison is UNAFFECTED — each host's own trend
-    already tolerates a missing/error sample on either side (a host that
-    goes stale for one hour still gets its own before/after compared on the
-    hours where it DID have data).
-
-    The TOTAL comparison ALSO requires a matching `scope` (#149) — a prior
-    hour whose host set happens to match latest's but whose `scope` doesn't
-    (a hour straddling the subagent-reconciliation deploy) is not a real
-    comparison either: live it printed a false "-21.5% (lepšie)" comparing
-    a tagged latest against an untagged prev. A latest row with no `scope`
-    key compares only against other untagged rows, so old-vs-old history
-    stays comparable mid-rollout too."""
-    if len(rows) < 2:
-        return None
-    latest = rows[-1]
-    prev = rows[max(0, len(rows) - 1 - n_prev):-1]
-    if not prev:
-        return None
-
-    def _mean(vals):
-        vals = [v for v in vals if v is not None]
-        return sum(vals) / len(vals) if vals else None
-
-    latest_hosts = _valid_host_set(latest)
-    latest_scope = latest.get("scope")
-    comparable_prev = [r for r in prev
-                       if _valid_host_set(r) == latest_hosts
-                       and r.get("scope") == latest_scope]
-    total_latest = latest.get("total_usd")
-    if comparable_prev:
-        total_prev_mean = _mean(r.get("total_usd") for r in comparable_prev)
-        total_out = {
-            "latest": total_latest, "prev_mean": total_prev_mean,
-            "delta": _fmt_delta(total_prev_mean, total_latest)
-                    if total_prev_mean is not None else "",
-            "comparable": True,
-        }
-    else:
-        total_out = {
-            "latest": total_latest, "prev_mean": None, "delta": "",
-            "comparable": False,
-            "reason": "neporovnatelne (ina mnozina hostov malo vzorku)",
-        }
-    out = {"total": total_out, "by_host": {}}
-    hosts = set()
-    for r in [latest] + prev:
-        hosts.update((r.get("per_host") or {}).keys())
-
-    def _usd_of(row, host):
-        ph = (row.get("per_host") or {}).get(host)
-        if not ph or "error" in ph:
-            return None
-        return ph.get("usd")
-
-    for h in hosts:
-        prev_mean = _mean(_usd_of(r, h) for r in prev)
-        latest_val = _usd_of(latest, h)
-        out["by_host"][h] = {
-            "latest": latest_val, "prev_mean": prev_mean,
-            "delta": _fmt_delta(prev_mean, latest_val)
-                    if (prev_mean is not None and latest_val is not None) else "",
-        }
-    return out
 
 
 MIN_PACE_SPAN_H = 12   # hours of in-window samples before a pace is given
@@ -1112,124 +672,6 @@ def fleet_budget_alert(rows, cache, now=None):
              budget.get("remaining_days") or 0.0, top_host or "?",
              (" (%s)" % top_model) if top_model else ""))
     return {"message": msg, "top_host": top_host, "top_model": top_model}
-
-
-def fleet_compare_rows(fleet_rows):
-    """Normalize fleet.jsonl rows into the snapshot-shaped `{ts, usd,
-    avg_ctx, msgs[, scope]}` `compare_changes()`/`_window_stats()` already
-    understand — reuses the SAME before/after windowing arithmetic for the
-    whole-fleet view (#55 point D), no duplicate logic.
-
-    `scope` is carried through when the source fleet row carries it (key
-    omitted otherwise, mirroring `merge_fleet_row()`'s own conditional
-    tagging) — `_window_stats()` only counts rows tagged `scope ==
-    "agents"`, so dropping this field here silently discarded every fleet
-    row from `burn --compare`'s fleet half, no matter how much real history
-    existed."""
-    out = []
-    for r in fleet_rows:
-        row = {"ts": r.get("ts"), "usd": r.get("total_usd", 0.0),
-               "avg_ctx": r.get("weighted_avg_ctx", 0), "msgs": r.get("total_msgs", 0)}
-        if r.get("scope") is not None:
-            row["scope"] = r.get("scope")
-        out.append(row)
-    return out
-
-
-def render_fleet(rows, hours=24, cache=None, now=None):
-    """Slovak, terminal-readable fleet report (`airuleset.py burn --fleet`):
-    the last `hours` hourly rows (per host $ + total, plus how many of the
-    monitored hosts actually have a sample for that hour — #60), the trend
-    (latest vs mean of the previous 3 — refuses to show a percent when the
-    host set differs, #60), and the sustainability verdict against the
-    weekly usage-cache budget.
-
-    A host's per_host entry renders as `—` (dash) when it is STALE (#60:
-    no sample yet for this hour — `"stale": True`, set by
-    `airuleset._fleet_remote_row`'s hour-match check) — distinct from both
-    `ERR` (a hard collection failure: ssh unreachable, bad JSON) and
-    `$0.00` (a real, verified zero-usage sample); conflating "no data yet"
-    with "spent nothing" was the false -39.8% trend the ticket reported.
-
-    Also prints an "ucty" (accounts) section (#269, cross-account real
-    windows since #286): the LATEST hour's `per_host` grouped by Anthropic
-    subscription account via `group_fleet_by_account()` — box list + $
-    subtotal per account, a real `%`/reset for EVERY account with at least
-    one reachable contributing host (its own, or the reporting box's own
-    for its own account), an honest "% neznamy" only when genuinely no
-    host of that account could be resolved (see `group_fleet_by_account()`'s
-    own docstring for why), and any host with no known account_email in its
-    own trailing "neznamy ucet" bucket."""
-    if not rows:
-        return ("airuleset burn --fleet -- zatial nie su zaznamenane ziadne "
-                "fleet snapshoty. Bezi len na koordinatorovi (dev1) — pockaj "
-                "aspon jednu hodinu po nasadeni #55.")
-    shown = rows[-hours:] if hours else rows
-    lines = ["airuleset burn --fleet -- monitorovana sada, poslednych %d "
-             "hodinovych vzoriek" % len(shown), ""]
-    for r in shown:
-        parts = []
-        per_host = r.get("per_host") or {}
-        valid_n = 0
-        for h, v in sorted(per_host.items()):
-            if v.get("stale"):
-                parts.append("%s=—" % h)
-            elif "error" in v:
-                parts.append("%s=ERR" % h)
-            else:
-                parts.append("%s=$%.2f" % (h, v.get("usd", 0.0)))
-                valid_n += 1
-        note = ("  (%d/%d hostov ma vzorku pre tuto hodinu)" % (valid_n, len(per_host))
-                if per_host else "")
-        lines.append("  %s  total=$%.2f  msgs=%d  ctx=%s  [%s]%s"
-                     % (r.get("ts", "?"), r.get("total_usd", 0.0), r.get("total_msgs", 0),
-                        _fmt_int(r.get("weighted_avg_ctx", 0)), ", ".join(parts), note))
-    latest_per_host = (shown[-1].get("per_host") or {}) if shown else {}
-    acct_groups = group_fleet_by_account(latest_per_host, cache, now=now)
-    lines.append("")
-    lines.append("  ucty (box -> Anthropic ucet, poslednej hodiny):")
-    if not acct_groups:
-        lines.append("    (ziadne dostupne data o uctoch pre tuto hodinu)")
-    for g in acct_groups:
-        label = g["account"] or "neznamy ucet"
-        if g["weekly_pct"] is not None:
-            window = ("  (tyzdenny limit %s%%, reset %s)"
-                      % (g["weekly_pct"], g["resets_at"] or "?"))
-        elif g["account"] is None:
-            window = ""
-        else:
-            window = "  (% neznamy — nepodarilo sa zistit z ziadneho boxu tohto uctu)"
-        lines.append("    %s: %s  celkovo=$%.2f%s"
-                     % (label, ", ".join(g["hosts"]), g["total_usd"], window))
-    trend = fleet_trend(rows)
-    if trend:
-        lines.append("")
-        lines.append("  trend (posledna hodina vs priemer predoslych 3):")
-        t = trend["total"]
-        if t.get("comparable", True):
-            lines.append("    total: $%.2f (priemer $%.2f)  %s"
-                         % (t["latest"] or 0.0, t["prev_mean"] or 0.0, t["delta"]))
-        else:
-            lines.append("    total: $%.2f  %s"
-                         % (t["latest"] or 0.0, t.get("reason", "neporovnatelne")))
-        for h, v in sorted(trend["by_host"].items()):
-            if v["latest"] is None:
-                continue
-            lines.append("    %-16s $%.2f (priemer $%.2f)  %s"
-                         % (h, v["latest"], v["prev_mean"] or 0.0, v["delta"]))
-    sus = fleet_sustainability(rows, cache, now=now)
-    lines.append("")
-    lines.append("  udrzatelnost:")
-    b = sus.get("budget")
-    if b:
-        lines.append("    tyzdenny limit: %.0f%%  (reset za %.2f dna)"
-                     % (b["weekly_pct"], b["remaining_days"] or 0.0))
-        if b.get("budget_pct_per_day") is not None:
-            lines.append("    rozpocet: %.2f %%/den" % b["budget_pct_per_day"])
-    if sus.get("observed_pct_per_day") is not None:
-        lines.append("    aktualne tempo: %.2f %%/den" % sus["observed_pct_per_day"])
-    lines.append("    verdikt: %s" % sus.get("verdict", "?"))
-    return "\n".join(lines)
 
 
 # --------------------------------------------------------------------------- #
@@ -1377,6 +819,10 @@ def hourly_burn_alert(rows, abs_usd=None, rel_mult=None, rel_window=None,
            "message": render_burn_alert(latest, prev_rows, prev_pct, cur_pct)}
 
 
+def _fmt_int(n):
+    return format(int(round(n)), ",")
+
+
 def render_burn_alert(latest, prev_rows, prev_pct=None, cur_pct=None):
     """Slovak, phone-readable burn-alert message -- the ticket's own
     example format: `Spotreba 14:00 -- $64.88 (337 sprav), tyzdenne 77 ->
@@ -1407,120 +853,6 @@ def render_burn_alert(latest, prev_rows, prev_pct=None, cur_pct=None):
         lines.append("predchadzajuce %d %s: " % (n, unit) + " · ".join(
             "$%.2f" % (r.get("total_usd", 0.0) or 0.0) for r in prev3))
     return "\n".join(lines)
-
-
-# --------------------------------------------------------------------------- #
-# #130 — the standing MAIN vs SUBAGENT cost meter (`airuleset.py delegation`).
-#
-# ROOT CAUSE this exists to fix: a PER-PROJECT, per-request-deduped MAIN vs
-# SUBAGENT split over a short (default 12h) window — `scan()`'s own bucket
-# set (by model / day / hour / project) had no such split at all, and
-# building one required the SAME request-dedup fix #150 later gave `scan()`
-# itself (below). `scan_split()` was purpose-built rather than retrofitted
-# onto `scan()`'s older shape.
-#
-# Until #149 re-baselined it, `scan()` was ALSO left deliberately additive-
-# only next to this module, for a separate reason: `scan()` fed
-# `hourly_snapshot()` -> the watchdog's hourly `snapshots.jsonl` ->
-# `compare_changes()`, the fleet feed, and `hourly_burn_alert()`'s live
-# thresholds, and folding subagent spend into it would have roughly doubled
-# every hourly figure against a history recorded without it — re-firing the
-# burn alerts on the discontinuity itself rather than on a real spike, which
-# #130 explicitly excluded as out of scope. #149 reconciled that
-# discontinuity directly: `scan()` now walks the same subagent-reachable
-# tree this module always has (`_split_transcripts()`), and every row this
-# module's `hourly_snapshot()`/`merge_fleet_row()` produce carries a
-# `scope` tag so pre- and post-#149 history is never compared as if it were
-# one continuous series.
-# --------------------------------------------------------------------------- #
-
-# Relative units, NOT a price. This is the Opus row of PRICE divided by 5, i.e.
-# deliberately TIER-NEUTRAL: the unit measures VOLUME and does not silently
-# absorb model-tier drift (tracked separately). Every rendering prints it.
-COST_UNIT_WEIGHTS = {"in": 1.0, "cache_w": 1.25, "cache_r": 0.1, "out": 5.0}
-
-_SPLIT_COUNTERS = ("turns", "in", "cache_w", "cache_r", "out", "sessions")
-
-
-def cost_units(row):
-    """The stated weighting applied to one row. Relative units — never a price."""
-    return sum(float(row.get(k, 0) or 0) * w
-               for k, w in COST_UNIT_WEIGHTS.items())
-
-
-def ctx_per_turn(row):
-    """Mean INPUT context carried per turn = (input + cache_write + cache_read)
-    / turns. Zero turns yields 0 rather than dividing by zero."""
-    turns = row.get("turns", 0) or 0
-    if not turns:
-        return 0
-    ctx = sum(int(row.get(k, 0) or 0) for k in ("in", "cache_w", "cache_r"))
-    return int(round(ctx / turns))
-
-
-def _split_row():
-    return {k: 0 for k in _SPLIT_COUNTERS}
-
-
-def _split_add(dst, src):
-    """Sum RAW counters only. Derived fields (`units`, `ctx_per_turn`) are
-    recomputed by `finalize_split_row` after merging — summing a mean would be
-    wrong, and a remote box's JSON carries both."""
-    for k in _SPLIT_COUNTERS:
-        dst[k] = dst.get(k, 0) + int(src.get(k, 0) or 0)
-
-
-def finalize_split_row(row):
-    out = {k: int(row.get(k, 0) or 0) for k in _SPLIT_COUNTERS}
-    out["units"] = round(cost_units(out), 1)
-    out["ctx_per_turn"] = ctx_per_turn(out)
-    return out
-
-
-def _git_remote_url(cwd):
-    import subprocess
-    r = subprocess.run(["git", "-C", cwd, "remote", "get-url", "origin"],
-                       capture_output=True, text=True, timeout=10)
-    if r.returncode != 0:
-        return None
-    return r.stdout.strip()
-
-
-def repo_of_cwd(cwd, _runner=None):
-    """`owner/name` for the repo checked out at `cwd`, or None.
-
-    The project DIRECTORY NAME cannot be used for this: Claude Code encodes the
-    cwd by replacing `/` with `-`, and a literal `-` in a path segment encodes
-    identically — `-home-newlevel-devel-forestshop-parovanie-produktov` is
-    ambiguous between two real paths. The `cwd` field recorded on the transcript
-    lines themselves is unambiguous, so that is what this takes.
-
-    Returns None (never a guess) when git is unavailable, the path is not a
-    checkout, or the remote URL does not parse — a project with no resolvable
-    repo simply gets no cost-per-ticket denominator.
-    """
-    if not cwd:
-        return None
-    runner = _runner or _git_remote_url
-    try:
-        url = runner(cwd)
-    except Exception:
-        return None
-    if not url:
-        return None
-    u = str(url).strip()
-    if u.endswith(".git"):
-        u = u[:-4]
-    if "://" in u:
-        parts = u.split("://", 1)[1].split("/")[1:]
-    elif "@" in u and ":" in u:
-        parts = u.split(":", 1)[1].split("/")
-    else:
-        parts = u.split("/")
-    parts = [p for p in parts if p]
-    if len(parts) < 2:
-        return None
-    return "/".join(parts[-2:])
 
 
 def _split_transcripts(root):
@@ -1609,786 +941,3 @@ def _fold_usage_line(e, order, reqs):
     r["cache_r"] = int(u.get("cache_read_input_tokens") or 0)
     r["out"] = max(int(r.get("out", 0)), int(u.get("output_tokens") or 0))
     return rid
-
-
-def scan_split(root, hours=12, now=None, repo_resolver=None):
-    """Per-project MAIN vs SUBAGENT token attribution over a `hours` window.
-
-    Every line is bucketed by ITS OWN `timestamp`. File mtime is used ONLY as a
-    cheap skip filter — a file last written before the window cannot contain an
-    in-window line — never as a line's time; #130 is explicit that mtime has
-    produced wrong answers here before.
-    """
-    now = now or datetime.datetime.now(datetime.timezone.utc)
-    cutoff = now - datetime.timedelta(hours=hours)
-    resolver = repo_of_cwd if repo_resolver is None else repo_resolver
-    projects = {}
-    files = 0
-    lines = 0
-    skipped_other = 0
-    for path, proj, kind in _split_transcripts(root):
-        if kind == "other":
-            skipped_other += 1
-            continue
-        try:
-            mt = datetime.datetime.fromtimestamp(
-                os.path.getmtime(path), datetime.timezone.utc)
-            if mt < cutoff:
-                continue
-        except OSError:
-            continue
-        files += 1
-        row = _split_row()
-        cwd = None
-        try:
-            fh = _open_transcript(path)
-        except OSError:
-            continue
-        with fh:
-            order = []
-            reqs = {}
-            req_cwd = {}
-            for line in fh:
-                if '"usage"' not in line:
-                    continue
-                try:
-                    e = json.loads(line)
-                except ValueError:
-                    continue
-                rid = _fold_usage_line(e, order, reqs)
-                if rid is not None:
-                    req_cwd[rid] = e.get("cwd") or req_cwd.get(rid)
-            # One request may span several lines (#150) — dedupe FIRST, then
-            # window-filter and aggregate by the LAST-seen timestamp of each
-            # deduped request, never per raw line.
-            for rid in order:
-                r = reqs[rid]
-                t = r.get("ts")
-                if t is None or t < cutoff or t > now:
-                    continue
-                lines += 1
-                row["turns"] += 1
-                row["in"] += r["in"]
-                row["cache_w"] += r["cache_w"]
-                row["cache_r"] += r["cache_r"]
-                row["out"] += r["out"]
-                if cwd is None:
-                    cwd = req_cwd.get(rid)
-        if not row["turns"]:
-            continue
-        row["sessions"] = 1
-        slot = projects.setdefault(
-            proj, {"cwd": None, "main": _split_row(), "sub": _split_row()})
-        if slot["cwd"] is None:
-            slot["cwd"] = cwd
-        _split_add(slot[kind], row)
-    out = {}
-    for proj, slot in sorted(projects.items()):
-        out[proj] = {
-            "cwd": slot["cwd"],
-            "repo": resolver(slot["cwd"]) if slot["cwd"] else None,
-            "main": finalize_split_row(slot["main"]),
-            "sub": finalize_split_row(slot["sub"]),
-        }
-    return {
-        "hours": hours,
-        "window_start": cutoff.isoformat(),
-        "window_end": now.isoformat(),
-        "weights": dict(COST_UNIT_WEIGHTS),
-        "files_scanned": files,
-        "usage_lines": lines,
-        "skipped_other": skipped_other,
-        "projects": out,
-    }
-
-
-def split_report(hours=12, root=None):
-    """`scan_split()` over THIS box's transcript store, tagged host/user so a
-    multi-host `merge_splits()` can attribute per box."""
-    root = root or os.path.expanduser("~/.claude/projects")
-    data = scan_split(root, hours=hours)
-    data["host"] = os.uname().nodename
-    data["user"] = os.environ.get("USER", "?")
-    return data
-
-
-def _split_rows_of(rep):
-    """Yield `(host, project, row)` from EITHER report shape.
-
-    A local `split_report()` carries `projects` keyed by project, with the host
-    on the report. A REMOTE box is collected by invoking its own deployed
-    `airuleset.py delegation --json`, which prints the ALREADY-MERGED shape:
-    `by_project` keyed `<host>:<project>`, with the host on each row. Reading
-    only the first shape made every remote box parse cleanly and contribute
-    nothing — a reachable-but-empty box is indistinguishable from an idle one,
-    so the coordinator printed a dev1-only table as a fleet total with no WARN.
-    """
-    host = rep.get("host") or "?"
-    projects = rep.get("projects")
-    if isinstance(projects, dict):
-        for proj, prow in projects.items():
-            if isinstance(prow, dict):
-                yield host, proj, prow
-        return
-    merged = rep.get("by_project")
-    if isinstance(merged, dict):
-        for key, prow in merged.items():
-            if not isinstance(prow, dict):
-                continue
-            # The row's OWN host wins — it names the box the work ran on, not
-            # the box that collected it.
-            rhost = prow.get("host") or (
-                key.split(":", 1)[0] if ":" in key else host)
-            rproj = prow.get("project") or (
-                key.split(":", 1)[1] if ":" in key else key)
-            yield rhost, rproj, prow
-
-
-def merge_splits(reports):
-    """Merge N reports of EITHER shape (see `_split_rows_of`). `by_project`
-    keys are `<host>:<project>` so the same project name on two boxes cannot
-    collide."""
-    by_project = {}
-    totals = {"main": _split_row(), "sub": _split_row()}
-    files = 0
-    usage_lines = 0
-    hours = None
-    for rep in reports:
-        if not isinstance(rep, dict):
-            continue
-        if rep.get("hours"):
-            hours = rep["hours"]
-        files += int(rep.get("files_scanned", 0) or 0)
-        usage_lines += int(rep.get("usage_lines", 0) or 0)
-        for host, proj, prow in _split_rows_of(rep):
-            key = "%s:%s" % (host, proj)
-            dst = by_project.setdefault(key, {
-                "host": host, "project": proj,
-                "cwd": prow.get("cwd"), "repo": prow.get("repo"),
-                "main": _split_row(), "sub": _split_row(),
-                "closed_tickets": None, "units_per_ticket": None,
-            })
-            if dst.get("repo") is None:
-                dst["repo"] = prow.get("repo")
-            if dst.get("cwd") is None:
-                dst["cwd"] = prow.get("cwd")
-            for kind in ("main", "sub"):
-                src = prow.get(kind) or {}
-                _split_add(dst[kind], src)
-                _split_add(totals[kind], src)
-    for row in by_project.values():
-        for kind in ("main", "sub"):
-            row[kind] = finalize_split_row(row[kind])
-    ordered = dict(sorted(
-        by_project.items(),
-        key=lambda kv: -(kv[1]["main"]["units"] + kv[1]["sub"]["units"])))
-    return {
-        "hours": hours,
-        "weights": dict(COST_UNIT_WEIGHTS),
-        "files_scanned": files,
-        "usage_lines": usage_lines,
-        "by_project": ordered,
-        "totals": {k: finalize_split_row(v) for k, v in totals.items()},
-    }
-
-
-def units_per_ticket(units, closed):
-    """Cost per completed ticket, or None when nothing closed in the window.
-
-    None, never zero and never infinity: camera-box's real 12h measurement was
-    131.3M units against 0 closed tickets, which is a spend with no ticket — a
-    materially different statement from "cheap per ticket", and the rendering
-    must not be able to blur the two."""
-    if not closed:
-        return None
-    return float(units) / float(closed)
-
-
-def _fmt_units(u):
-    u = float(u or 0)
-    if abs(u) >= 1e6:
-        return "%.1fM" % (u / 1e6)
-    if abs(u) >= 1e3:
-        return "%.1fk" % (u / 1e3)
-    return "%.0f" % u
-
-
-def render_split(merged, hours=12):
-    """Human table. States the weighting on every render and never prints a
-    currency figure — the unit is relative, and #130 requires it not be
-    presented as a price."""
-    w = merged.get("weights") or COST_UNIT_WEIGHTS
-    rows = merged.get("by_project") or {}
-    totals = merged.get("totals") or {}
-    grand = sum((totals.get(k) or {}).get("units", 0) for k in ("main", "sub"))
-    out = []
-    out.append("airuleset delegation -- MAIN vs SUBAGENT, last %sh" % hours)
-    out.append("  weighting (relative units, NOT a price): "
-               "input x%.2f + cache_write x%.2f + cache_read x%.2f + output x%.2f"
-               % (w.get("in", 0), w.get("cache_w", 0),
-                  w.get("cache_r", 0), w.get("out", 0)))
-    out.append("")
-    out.append("  %-34s %-5s %8s %9s %10s %10s %7s"
-               % ("host:project", "row", "turns", "sessions", "units",
-                  "ctx/turn", "share"))
-    for key, row in rows.items():
-        for kind, label in (("main", "MAIN"), ("sub", "SUB")):
-            r = row.get(kind) or {}
-            share = (r.get("units", 0) / grand * 100) if grand else 0.0
-            out.append("  %-34s %-5s %8s %9s %10s %10s %6.1f%%"
-                       % (key if kind == "main" else "", label,
-                          _fmt_int(r.get("turns", 0)),
-                          _fmt_int(r.get("sessions", 0)),
-                          _fmt_units(r.get("units", 0)),
-                          _fmt_int(r.get("ctx_per_turn", 0)),
-                          share))
-        closed = row.get("closed_tickets")
-        if closed is not None:
-            m = (row.get("main") or {}).get("units", 0)
-            s = (row.get("sub") or {}).get("units", 0)
-            pm = units_per_ticket(m, closed)
-            ps = units_per_ticket(s, closed)
-            if pm is None or ps is None:
-                out.append("  %-34s per closed ticket: — (0 closed in window, "
-                           "%s units spent)" % ("", _fmt_units(m + s)))
-            else:
-                out.append("  %-34s per closed ticket (%d closed): "
-                           "MAIN %s · SUB %s"
-                           % ("", closed, _fmt_units(pm), _fmt_units(ps)))
-    out.append("")
-    for kind, label in (("main", "MAIN"), ("sub", "SUB")):
-        r = totals.get(kind) or {}
-        share = (r.get("units", 0) / grand * 100) if grand else 0.0
-        out.append("  TOTAL %-5s %s turns · %s units (%.1f%%) · %s ctx/turn"
-                   % (label, _fmt_int(r.get("turns", 0)),
-                      _fmt_units(r.get("units", 0)), share,
-                      _fmt_int(r.get("ctx_per_turn", 0))))
-    return "\n".join(out)
-
-
-# --------------------------------------------------------------------------- #
-# #131 — per-DISPATCH floor vs in-dispatch growth (`delegation --floor`).
-#
-# ROOT CAUSE this exists to fix: #130's `scan_split()` answers "how much does a
-# subagent turn carry on average" and nothing else. Its per-file loop (see
-# above) sums every usage line of a transcript into one accumulator row and
-# discards per-line ordering, and `ctx_per_turn()` is a single MEAN over the
-# whole window — so the split #131 asks for (the fixed prefix a dispatch starts
-# with, vs the growth it accumulates) is not merely hard to read out of #130's
-# output, it has no representation in it.
-#
-# Two counting errors are corrected here, both of which made the earlier hand
-# figures wrong:
-#
-#   1. A transcript LINE IS NOT A TURN. Claude Code writes ONE assistant API
-#      response as several lines — one per content block (`thinking`, then each
-#      `tool_use`) — and every one of those lines carries a COPY of the same
-#      request-level `usage`. Measured on a real transcript
-#      (`agent-a8f4affe3e4d342cb.jsonl`): 236 usage lines, 111 distinct
-#      `requestId`s, with one request spread over 9 lines each restating the
-#      same `cache_read_input_tokens: 118,307`. Counting lines inflates turns
-#      ~2x and multiply-counts identical input tokens, so everything here
-#      dedupes by `requestId` first.
-#
-#   2. A FILE IS NOT AN IN-WINDOW DISPATCH. A dispatch that began before the
-#      window has no floor inside it — its first in-window request is already
-#      carrying accumulated growth. Those straddlers are excluded from every
-#      distribution and reported as their own count, rather than being averaged
-#      in as if they were floors.
-#
-# Additive, exactly as #130 was: `scan()` is untouched. `scan_split()` ALSO
-# dedupes by `requestId` now (#150, fixed) — it shares the exact fold used
-# here (`_fold_usage_line`, defined above `scan_split()`) rather than
-# reimplementing it, so this counting error #1 no longer applies to either
-# instrument. That WAS a baseline move (`scan_split()`'s reported `turns` and
-# `units` dropped ~2x against history recorded line-based) — #150 took it
-# deliberately, because unlike `scan()` (which #130 explicitly declined to
-# re-baseline), `scan_split()` has no persisted history and no alert
-# thresholds: it feeds only `split_report()` / `airuleset.py delegation`, so
-# there was no baseline to protect and the reported numbers simply became
-# correct.
-# --------------------------------------------------------------------------- #
-
-_DISPATCH_COUNTERS = ("in", "cache_w", "cache_r", "out")
-
-
-def distribution(values):
-    """n / min / p25 / median / p75 / p90 / max / mean over `values`.
-
-    Returns None — never a row of zeros — for an empty input, because #131's
-    whole complaint is that a single fabricated summary number hides the shape
-    of the data. Quantiles use the nearest-rank convention, so every reported
-    value is an OBSERVED one rather than an interpolation between two
-    dispatches that do not exist.
-    """
-    vals = sorted(float(v) for v in values)
-    if not vals:
-        return None
-
-    def q(p):
-        idx = int(round(p * (len(vals) - 1)))
-        return vals[idx]
-
-    return {
-        "n": len(vals),
-        "min": int(vals[0]),
-        "p25": int(q(0.25)),
-        "median": int(q(0.5)),
-        "p75": int(q(0.75)),
-        "p90": int(q(0.9)),
-        "max": int(vals[-1]),
-        "mean": int(round(sum(vals) / len(vals))),
-    }
-
-
-def read_dispatch(path):
-    """One `agent-*.jsonl` transcript reduced to ONE dispatch row.
-
-    Requests are keyed by `requestId` (falling back to `message.id`) in
-    first-appearance order, and each key keeps the LAST usage snapshot seen for
-    it: the trailing content block of a response carries the request's real
-    `output_tokens`, while the earlier blocks carry partial values. The input
-    side is identical on every line of a request, so taking the last is also
-    correct for context.
-
-    `attribution_agent` (#211) is the FIRST `attributionAgent` value seen on
-    any line -- Claude Code's own per-line stamp on a dispatched worker's
-    transcript (present even though the child transcript never records
-    `subagent_type` directly). It is a FALLBACK for `scan_dispatches`, used
-    only when the parent-transcript join yields nothing.
-
-    Returns None when the file holds no usage line at all.
-    """
-    order = []
-    reqs = {}
-    prompt_chars = None
-    skill_chars = 0
-    tool_names = 0
-    cwd = None
-    model = None
-    attribution = None
-    try:
-        fh = _open_transcript(path)
-    except OSError:
-        return None
-    with fh:
-        for line in fh:
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            if cwd is None:
-                cwd = e.get("cwd")
-            if attribution is None:
-                attribution = e.get("attributionAgent")
-            etype = e.get("type")
-            if etype == "attachment":
-                a = e.get("attachment") or {}
-                if a.get("type") == "skill_listing":
-                    skill_chars = len(a.get("content") or "")
-                elif a.get("type") == "deferred_tools_delta":
-                    tool_names = len(a.get("addedNames") or [])
-                continue
-            msg = e.get("message") or {}
-            if prompt_chars is None and etype == "user":
-                c = msg.get("content")
-                if c is not None:
-                    prompt_chars = len(c if isinstance(c, str)
-                                       else json.dumps(c))
-            # Dedup/last-wins/synthetic-placeholder-drop is shared with
-            # scan_split() (#150) — see _fold_usage_line's own docstring.
-            rid = _fold_usage_line(e, order, reqs)
-            if rid is not None:
-                model = model or msg.get("model")
-    if not order:
-        return None
-    ctx = lambda r: r["in"] + r["cache_w"] + r["cache_r"]  # noqa: E731
-    first, last = reqs[order[0]], reqs[order[-1]]
-    row = {
-        "path": path,
-        "agent_id": _agent_id_of(path),
-        "cwd": cwd,
-        "model": model,
-        "turns": len(order),
-        "floor": ctx(first),
-        "last": ctx(last),
-        "growth": ctx(last) - ctx(first),
-        "total_ctx": sum(ctx(reqs[k]) for k in order),
-        "started": first.get("ts"),
-        "ended": last.get("ts"),
-        "prompt_chars": prompt_chars or 0,
-        "skill_listing_chars": skill_chars,
-        "deferred_tool_names": tool_names,
-        "attribution_agent": attribution,
-    }
-    for k in _DISPATCH_COUNTERS:
-        row[k] = sum(reqs[j][k] for j in order)
-    row["units"] = round(cost_units(row), 1)
-    return row
-
-
-def _agent_id_of(path):
-    base = os.path.basename(path)
-    # #1117: a gzipped sub-transcript is `agent-<id>.jsonl.gz`.
-    if base.endswith(".gz"):
-        base = base[:-len(".gz")]
-    if base.startswith("agent-") and base.endswith(".jsonl"):
-        return base[len("agent-"):-len(".jsonl")]
-    return None
-
-
-def agent_types_from_parent(parent_path, agent_ids):
-    """Map `agentId` -> the `subagent_type` its dispatch was launched with.
-
-    The subagent transcript itself never records the type. The PARENT session
-    transcript does, indirectly: the `tool_result` of the `Agent`/`Task` call
-    quotes the new `agentId`, and its `tool_use_id` resolves to the `tool_use`
-    block carrying `input.subagent_type`. This join is worth its cost because
-    the measurement shows the dispatch floor is bimodal by agent TYPE and by
-    almost nothing else.
-
-    Deliberately UNWINDOWED — this reads the whole parent file regardless of
-    any report window; only the caller's SPEND stays windowed (#211: a filed
-    hypothesis that a launching `tool_use` outside the window broke the join
-    did not reproduce empirically, because this was already true).
-
-    #211: `pending[aid]` keeps EVERY candidate `tool_use_id` a matching
-    `tool_result` names, in file order, not just the last one seen. A single
-    overwrite was the real bug — a LATER, unrelated tool_result can mention
-    the same agent id substring (measured live: a `TaskStop` call's own
-    confirmation text, "Successfully stopped task: <id> ...", echoes it) and
-    its tool_use_id is never in `uses` (TaskStop is not Agent/Task), so an
-    unconditional overwrite silently discarded the correct EARLIER match —
-    the real launch, which does resolve. Trying every candidate in order and
-    keeping the first that resolves survives any number of such later
-    mentions.
-
-    An id that cannot be resolved through any candidate is simply absent
-    from the mapping — callers report None (or fall back to the child
-    transcript's own `attributionAgent` stamp) rather than guessing a type.
-    """
-    wanted = set(agent_ids or ())
-    out = {}
-    # #1117: the parent transcript path is built as `<sid>.jsonl`; if the disk
-    # guard gzipped it, fall back to the `.jsonl.gz` twin.
-    if not os.path.exists(parent_path) and os.path.exists(parent_path + ".gz"):
-        parent_path = parent_path + ".gz"
-    if not wanted or not os.path.exists(parent_path):
-        return out
-    uses = {}
-    pending = {}
-    try:
-        fh = _open_transcript(parent_path)
-    except OSError:
-        return out
-    with fh:
-        for line in fh:
-            if '"tool_use"' not in line and '"tool_result"' not in line:
-                continue
-            try:
-                e = json.loads(line)
-            except ValueError:
-                continue
-            content = (e.get("message") or {}).get("content")
-            if not isinstance(content, list):
-                continue
-            for b in content:
-                if not isinstance(b, dict):
-                    continue
-                if b.get("type") == "tool_use" and b.get("name") in ("Agent",
-                                                                     "Task"):
-                    inp = b.get("input") or {}
-                    uses[b.get("id")] = inp.get("subagent_type") or "(default)"
-                elif b.get("type") == "tool_result":
-                    blob = json.dumps(b.get("content"))
-                    for aid in wanted:
-                        if aid in blob:
-                            pending.setdefault(aid, []).append(
-                                b.get("tool_use_id"))
-    # Review follow-up (#210 sibling pass): a resolved value is ALWAYS drawn
-    # from `uses`, never invented — `tid in uses` is the sole resolution
-    # test, and `uses` is populated ONLY by a real Agent/Task `tool_use`
-    # block (the launch itself, added above). That is the launch-before-
-    # mention invariant this whole function relies on: a candidate resolves
-    # only because its launch was genuinely seen, never through a coincidental
-    # substring match on some OTHER tool's tool_use_id.
-    for aid, tids in pending.items():
-        for tid in tids:
-            if tid in uses:
-                out[aid] = uses[tid]
-                assert out[aid] in uses.values()  # cheap: drawn from uses, not invented
-                break
-    return out
-
-
-def scan_dispatches(root, hours=12, now=None):
-    """Per-DISPATCH floor / growth / turn rows over a `hours` window.
-
-    Only dispatches whose FIRST request falls inside the window are returned —
-    see the header comment. `straddling` counts the rest, so an unusually large
-    straddler count is visible instead of quietly shrinking the sample.
-    """
-    now = now or datetime.datetime.now(datetime.timezone.utc)
-    cutoff = now - datetime.timedelta(hours=hours)
-    rows = []
-    straddling = 0
-    files = 0
-    by_parent = {}
-    for path, proj, kind in _split_transcripts(root):
-        if kind != "sub":
-            continue
-        try:
-            mt = datetime.datetime.fromtimestamp(
-                os.path.getmtime(path), datetime.timezone.utc)
-            if mt < cutoff:
-                continue
-        except OSError:
-            continue
-        files += 1
-        row = read_dispatch(path)
-        if row is None:
-            continue
-        started = row.get("started")
-        if started is None or started < cutoff or started > now:
-            straddling += 1
-            continue
-        row["project"] = proj
-        rows.append(row)
-        # `<root>/<project>/<sid>/subagents/agent-*.jsonl` -> the parent
-        # session transcript is `<root>/<project>/<sid>.jsonl`.
-        session_dir = os.path.dirname(os.path.dirname(path))
-        by_parent.setdefault(session_dir + ".jsonl", set()).add(row["agent_id"])
-    types = {}
-    for parent, ids in by_parent.items():
-        types.update(agent_types_from_parent(parent, ids))
-    for row in rows:
-        # #211: the parent-transcript join is the primary source; fall back
-        # to the child's own `attributionAgent` stamp only when the join
-        # resolves nothing at all. This `or` fallback depends on a join hit
-        # NEVER being falsy: `agent_types_from_parent` only ever stores
-        # `inp.get("subagent_type") or "(default)"` into `uses` (never "",
-        # never None), so `types.get(...)` is either a genuine non-empty
-        # string or a real miss (None) — never a falsy hit that would wrongly
-        # fall through to the attribution stamp.
-        row["agent_type"] = (types.get(row["agent_id"])
-                             or row.get("attribution_agent"))
-        row["started"] = row["started"].isoformat() if row["started"] else None
-        row["ended"] = row["ended"].isoformat() if row["ended"] else None
-    rows.sort(key=lambda r: -r["total_ctx"])
-    return {
-        "hours": hours,
-        "window_start": cutoff.isoformat(),
-        "window_end": now.isoformat(),
-        "weights": dict(COST_UNIT_WEIGHTS),
-        "files_scanned": files,
-        "straddling": straddling,
-        "dispatches": rows,
-        "distributions": {
-            "floor": distribution([r["floor"] for r in rows]),
-            "last": distribution([r["last"] for r in rows]),
-            "growth": distribution([r["growth"] for r in rows]),
-            "turns": distribution([r["turns"] for r in rows]),
-        },
-        "accounting": floor_growth_totals(rows),
-        "by_agent_type": by_agent_type(rows),
-    }
-
-
-def floor_growth_totals(rows):
-    """Split total subagent context into the floor re-sent every turn and the
-    growth accumulated inside dispatches — in TOKENS and, separately, in COST.
-
-    The two are very different answers and reporting only the first overstates
-    the lever: the floor is cache-WRITTEN once (weight 1.25) and cache-READ on
-    every later turn (weight 0.1), so its share of spend is far below its share
-    of tokens. The cost figures are a stated MODEL — floor x 1.25 once, then
-    floor x 0.1 x (turns - 1) — not a re-derivation from the raw buckets, since
-    a request's cache_read cannot be split into "floor part" and "growth part"
-    from the transcript alone.
-    """
-    total_ctx = sum(r["total_ctx"] for r in rows)
-    floor_ctx = sum(r["floor"] * r["turns"] for r in rows)
-    units = sum(float(r.get("units", 0) or 0) for r in rows)
-    w = COST_UNIT_WEIGHTS
-    write_units = sum(r["floor"] * w["cache_w"] for r in rows)
-    read_units = sum(r["floor"] * max(0, r["turns"] - 1) * w["cache_r"]
-                     for r in rows)
-    floor_units = write_units + read_units
-    return {
-        "dispatches": len(rows),
-        "context": {
-            "total": total_ctx,
-            "floor": floor_ctx,
-            "growth": total_ctx - floor_ctx,
-            "floor_share": (floor_ctx / total_ctx) if total_ctx else None,
-        },
-        "cost": {
-            "total_units": round(units, 1),
-            "floor_write_units": round(write_units, 1),
-            "floor_read_units": round(read_units, 1),
-            "floor_units": round(floor_units, 1),
-            "floor_share": (floor_units / units) if units else None,
-        },
-    }
-
-
-def by_agent_type(rows):
-    """Floor / turns / spend grouped by `subagent_type`.
-
-    This grouping is the finding, not a convenience: the floor is bimodal by
-    agent type, so a fleet-wide mean of it describes no real dispatch.
-    """
-    groups = {}
-    for r in rows:
-        groups.setdefault(r.get("agent_type") or "(unresolved)", []).append(r)
-    out = {}
-    for name, g in groups.items():
-        acc = floor_growth_totals(g)
-        out[name] = {
-            "n": len(g),
-            "floor": distribution([r["floor"] for r in g]),
-            "turns": distribution([r["turns"] for r in g]),
-            "last": distribution([r["last"] for r in g]),
-            "total_ctx": acc["context"]["total"],
-            "units": acc["cost"]["total_units"],
-            "floor_share_ctx": acc["context"]["floor_share"],
-        }
-    return dict(sorted(out.items(), key=lambda kv: -kv[1]["total_ctx"]))
-
-
-def import_closure_chars(path, _seen=None):
-    """Characters in `path` plus every file it pulls in via a leading `@import`.
-
-    This is what "the always-on ruleset" actually costs a dispatch:
-    `~/.claude/CLAUDE.md` is a thin index and its 59 `@`-imported modules are
-    the body. Each file counts ONCE (Claude Code injects it once), and a cycle
-    terminates rather than recursing — both properties are locked by tests.
-    Missing files count 0, so a partially-installed box under-reports instead
-    of raising.
-    """
-    import re
-    seen = _seen if _seen is not None else set()
-    p = os.path.abspath(os.path.expanduser(path))
-    if p in seen or not os.path.isfile(p):
-        return 0
-    seen.add(p)
-    try:
-        text = open(p, "r", errors="replace").read()
-    except OSError:
-        return 0
-    total = len(text)
-    for m in re.finditer(r"^@(\S+)", text, re.M):
-        ref = m.group(1)
-        if not ref.startswith(("/", "~")):
-            ref = os.path.join(os.path.dirname(p), ref)
-        total += import_closure_chars(ref, seen)
-    return total
-
-
-#: Named parts of a dispatch floor, in the order they are reported. Only these
-#: are attributable from the box's own files plus the transcript; everything
-#: else lands in the residual, which is NAMED rather than folded into a part.
-FLOOR_PART_ORDER = ("always_on_ruleset", "project_claude_md",
-                    "agent_definition", "skill_listing", "dispatch_prompt")
-
-RESIDUAL_IS = ("base agent system prompt + loaded tool schemas + MCP server "
-               "instructions — not recoverable from a transcript")
-
-
-def floor_attribution(floor, chars, chars_per_token):
-    """Attribute a measured floor to named parts at a stated chars-per-token.
-
-    `chars` are real sizes: the transcript's own `skill_listing` content and
-    dispatch prompt (exact), and the `@import` closure of the global and
-    project `CLAUDE.md` plus the agent definition (read off disk). The rate is
-    a parameter, not a constant, so the caller states which calibration it
-    used and the number can be re-derived.
-
-    The residual is reported, never absorbed. A NEGATIVE residual means the
-    parts priced above what the dispatch actually carried — that is a real
-    result (the floor did not contain everything assumed), so it is surfaced as
-    `over_attributed` instead of being clamped to zero.
-    """
-    rate = float(chars_per_token or 0)
-    parts = {}
-    for name in FLOOR_PART_ORDER:
-        c = int(chars.get(name, 0) or 0)
-        parts[name] = int(round(c / rate)) if rate else 0
-    attributed = sum(parts.values())
-    residual = int(floor) - attributed
-    return {
-        "floor": int(floor),
-        "chars_per_token": rate,
-        "parts": parts,
-        "attributed": attributed,
-        "residual": residual,
-        "residual_is": RESIDUAL_IS,
-        "over_attributed": residual < 0,
-    }
-
-
-def render_floor(report, hours=12):
-    """Human table for `delegation --floor`. Distributions, never one mean."""
-    d = report.get("distributions") or {}
-    acc = report.get("accounting") or {}
-    ctx = acc.get("context") or {}
-    cost = acc.get("cost") or {}
-    w = report.get("weights") or COST_UNIT_WEIGHTS
-    out = []
-    out.append("airuleset delegation --floor -- per-DISPATCH floor vs "
-               "in-dispatch growth, last %sh" % hours)
-    out.append("  one row per dispatch (agent-*.jsonl); requests deduped by "
-               "requestId, because one API response is written as several "
-               "transcript lines")
-    out.append("  %d dispatches STARTED in window · %d straddling (began "
-               "earlier, no floor inside the window) · %d files read"
-               % (len(report.get("dispatches") or []),
-                  report.get("straddling", 0),
-                  report.get("files_scanned", 0)))
-    out.append("  weighting (relative units, NOT a price): "
-               "input x%.2f + cache_write x%.2f + cache_read x%.2f + "
-               "output x%.2f" % (w.get("in", 0), w.get("cache_w", 0),
-                                 w.get("cache_r", 0), w.get("out", 0)))
-    out.append("")
-    out.append("  %-10s %5s %10s %10s %10s %10s %10s %10s"
-               % ("", "n", "min", "p25", "median", "p75", "p90", "max"))
-    for key, label in (("floor", "FLOOR"), ("last", "last turn"),
-                       ("growth", "growth"), ("turns", "turns")):
-        row = d.get(key)
-        if not row:
-            out.append("  %-10s (no dispatches)" % label)
-            continue
-        out.append("  %-10s %5d %10s %10s %10s %10s %10s %10s"
-                   % (label, row["n"], _fmt_int(row["min"]),
-                      _fmt_int(row["p25"]), _fmt_int(row["median"]),
-                      _fmt_int(row["p75"]), _fmt_int(row["p90"]),
-                      _fmt_int(row["max"])))
-    out.append("")
-    if ctx.get("floor_share") is None:
-        out.append("  no dispatches in window — no floor/growth split")
-    else:
-        out.append("  CONTEXT TOKENS: floor re-sent every turn %s (%.1f%%) · "
-                   "in-dispatch growth %s (%.1f%%)"
-                   % (_fmt_units(ctx["floor"]), 100 * ctx["floor_share"],
-                      _fmt_units(ctx["growth"]),
-                      100 * (1 - ctx["floor_share"])))
-        out.append("  COST UNITS (floor written once x%.2f, then re-read "
-                   "x%.2f): floor %s (%.1f%%) · rest %s"
-                   % (w.get("cache_w", 0), w.get("cache_r", 0),
-                      _fmt_units(cost["floor_units"]),
-                      100 * (cost["floor_share"] or 0),
-                      _fmt_units((cost["total_units"] or 0)
-                                 - cost["floor_units"])))
-    types = report.get("by_agent_type") or {}
-    if types:
-        out.append("")
-        out.append("  %-26s %5s %12s %12s %12s"
-                   % ("subagent_type", "n", "floor med", "turns med",
-                      "units"))
-        for name, row in types.items():
-            fl = (row.get("floor") or {}).get("median", 0)
-            tu = (row.get("turns") or {}).get("median", 0)
-            out.append("  %-26s %5d %12s %12s %12s"
-                       % (name[:26], row["n"], _fmt_int(fl), _fmt_int(tu),
-                          _fmt_units(row["units"])))
-    return "\n".join(out)

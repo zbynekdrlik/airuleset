@@ -59,18 +59,6 @@ from _hook_state_cleanup import MODULE_HOOK_HOME, hermetic_hook_env, sweep_sessi
 HOOKS = airuleset.REPO_DIR / "hooks"
 
 
-def _run_pre_ask(text):
-    """PreToolUse(AskUserQuestion) hook — exit 2 means the tool call itself
-    is blocked before the question ever reaches the user. No session id in
-    this payload at all, so no per-session counter file to sweep."""
-    payload = json.dumps({"tool_input": {"question": text}})
-    p = subprocess.run(
-        ["bash", str(HOOKS / "pre-ask-auto-answer.sh")],
-        input=payload, capture_output=True, text=True, env={**os.environ, "HOME": MODULE_HOOK_HOME}
-    )
-    return p.returncode == 2
-
-
 def _run_stop_prose(text):
     """Stop hook — {"decision":"block"} on stdout means the same question
     written as prose (not the AskUserQuestion tool) is also hard-blocked.
@@ -107,27 +95,15 @@ def _run_stop_untracked_work(text):
     return '"decision"' in p.stdout and '"block"' in p.stdout
 
 
-class TestPreAskAutoAnswerCoversDroppedRows(TestCase):
-    """The 3 rows that GENUINELY stayed dropped — hooks/pre-ask-auto-answer.sh
-    hard-blocks the AskUserQuestion tool call itself (exit code 2)."""
+class TestStopCheckProseCoversDroppedRows(TestCase):
+    """The 3 rows that GENUINELY stayed dropped: the question is refused at the
+    end of a message (a Stop gate)."""
 
     def test_dispatch_now_or_hold_for_review_blocked(self):
-        self.assertTrue(_run_pre_ask(
+        self.assertTrue(_run_stop_prose(
             "Plan committed locally as abc123. Dispatch all tasks via "
             "subagent-driven-development now, or hold for your review "
             "of the plan first?"))
-
-    def test_admin_merge_shortcut_menu_blocked(self):
-        self.assertTrue(_run_pre_ask(
-            "Realistic options: admin-merge / close PR / stop runner"))
-
-    def test_merge_despite_failing_check_blocked(self):
-        self.assertTrue(_run_pre_ask("Should I merge despite the failing check?"))
-
-
-class TestStopCheckProseCoversDroppedRows(TestCase):
-    """The same 2 of the 3 surviving rows that ALSO hard-block as prose
-    (a Stop-gate, not the AskUserQuestion tool)."""
 
     def test_admin_merge_realistic_options_prose_blocked(self):
         self.assertTrue(_run_stop_prose(
@@ -155,22 +131,18 @@ class TestSurvivingRowsAlsoCoverSlovak(TestCase):
     coverage on top of the new detectors, not the row's only protection."""
 
     def test_dispatch_now_or_hold_slovak_blocked(self):
-        self.assertTrue(_run_pre_ask(
+        self.assertTrue(_run_stop_prose(
             "Plán je commitnutý ako abc123. Mám hneď spustiť subagentov "
             "cez subagent-driven-development, alebo počkať na tvoju "
             "kontrolu plánu?"))
 
     def test_admin_merge_slovak_blocked(self):
-        self.assertTrue(_run_pre_ask(
-            "Ako naložiť s týmto gated PR? Reálne možnosti: admin-merge "
-            "/ zavrieť PR / zastaviť runner."))
         self.assertTrue(_run_stop_prose(
             "Ako naložiť s týmto gated PR? Reálne možnosti: admin-merge "
             "/ zavrieť PR / zastaviť runner."))
 
     def test_merge_despite_slovak_blocked(self):
         msg = "Mám to zmergovať napriek zlyhávajúcej kontrole? Chceš aby som spravil admin-merge?"
-        self.assertTrue(_run_pre_ask(msg))
         self.assertTrue(_run_stop_prose(msg))
 
 
@@ -470,7 +442,6 @@ class TestRevertedRowsNoLongerClaimedAsHookCovered(TestCase):
     def test_reverted_slovak_phrases_not_blocked_by_any_hook(self):
         for phrase in self.REVERTED_SLOVAK_PHRASES:
             with self.subTest(phrase=phrase):
-                self.assertFalse(_run_pre_ask(phrase), f"pre-ask blocked: {phrase!r}")
                 self.assertFalse(_run_stop_prose(phrase), f"stop-prose blocked: {phrase!r}")
                 self.assertFalse(
                     _run_stop_untracked_work(phrase),
@@ -481,17 +452,15 @@ class TestKeptRowsRemainUncoveredByHooks(TestCase):
     """The 9 rows that STAYED KEPT since a89024a are the ones with NO
     matching hook pattern — this is the negative control proving the drop
     decisions above weren't just "every row blocks something": these
-    representative phrases must NOT be hard-blocked by any of the three
-    hooks."""
+    representative phrases must NOT be hard-blocked by either hook."""
 
     KEPT_PHRASES = [
         "Where should I place the diagnostic QR code?",
         # NOTE: deliberately avoids the standalone phrase "which approach?" —
-        # that wording alone trips pre-ask-auto-answer.sh's UNRELATED
-        # process-pause pattern (`which (approach|execution|...)\?`), a
-        # coincidental match on wording, not real coverage of this row's
-        # actual intent (self-invented technical obstacles). This is
-        # exactly the false-positive rejected-alternative-2 in #95's
+        # that wording alone trips the prose check's UNRELATED process-pause
+        # pattern (`which (approach|execution)`), a coincidental match on
+        # wording, not real coverage of this row's actual intent
+        # (self-invented technical obstacles). This is exactly the false-positive rejected-alternative-2 in #95's
         # design comment — the negative control must not reintroduce it.
         "Feature X I designed hit a technical wall — investigate the "
         "cause, ship an estimate, or show n/a?",
@@ -507,7 +476,6 @@ class TestKeptRowsRemainUncoveredByHooks(TestCase):
     def test_kept_phrases_not_blocked_by_any_hook(self):
         for phrase in self.KEPT_PHRASES:
             with self.subTest(phrase=phrase):
-                self.assertFalse(_run_pre_ask(phrase), f"pre-ask blocked: {phrase!r}")
                 self.assertFalse(_run_stop_prose(phrase), f"stop-prose blocked: {phrase!r}")
                 self.assertFalse(
                     _run_stop_untracked_work(phrase),

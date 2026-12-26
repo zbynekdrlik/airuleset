@@ -246,15 +246,6 @@ class TestDocstringUpdates(unittest.TestCase):
         self.assertNotIn("dev1", doc,
                          "fleet_burn_job docstring still references 'dev1'")
 
-    def test_cli_burn_coordinator_comment_no_dev1(self):
-        """cli_burn.py's coordinator comment must say 'controller', not 'dev1'."""
-        import cli_burn
-        import inspect
-        source = inspect.getsource(cli_burn.cmd_burn)
-        self.assertNotIn("coordinator-only (dev1)", source,
-                         "cli_burn.py still documents coordinator as 'dev1'")
-
-
 # ---------------------------------------------------------------------------
 # run_once shared_fleet_path parameter wiring
 # ---------------------------------------------------------------------------

@@ -123,11 +123,6 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ~/devel/airuleset/hooks/pre-ask-auto-answer.sh",
-            "timeout": 5
-          },
-          {
-            "type": "command",
             "command": "bash ~/devel/airuleset/hooks/inject-situational-rule.sh"
           }
         ]
@@ -432,11 +427,6 @@
           },
           {
             "type": "command",
-            "command": "bash ~/devel/airuleset/hooks/stop-check-meeting-analysis.sh",
-            "timeout": 10
-          },
-          {
-            "type": "command",
             "command": "bash ~/devel/airuleset/hooks/stop-check-prod-gating.sh",
             "timeout": 5
           },
@@ -454,11 +444,6 @@
             "type": "command",
             "command": "bash ~/devel/airuleset/hooks/notify-discord-pending.sh",
             "timeout": 20
-          },
-          {
-            "type": "command",
-            "command": "bash ~/devel/airuleset/hooks/notify-api-error.sh",
-            "timeout": 8
           }
         ]
       }

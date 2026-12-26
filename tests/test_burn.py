@@ -1,21 +1,15 @@
-"""Token-spend attribution (`airuleset.py burn`) — ported from the scratch
-analyzer that measured the 2026-07 burn behind the whole cost-fix package:
+"""Token-spend attribution (`burn/`) — ported from the scratch analyzer that measured the 2026-07 burn behind the whole cost-fix package:
 ~$13,600 across all 6 managed boxes over 8 days, 76% Fable 5 (running as the
 MAIN session model, not the advisor the rules mandate), 92% of that spend in
 input context (cache read + cache write) vs 8% output. stdlib only, no
-network — walks local `~/.claude/projects/*/*.jsonl` transcripts and prices
-per-Mtok. `--host` collects a remote box over ssh by invoking that box's OWN
-already-deployed `airuleset.py burn --json` (never scp).
+network — walks local `~/.claude/projects/` transcripts and prices per-Mtok.
+The watchdog of the controller tails every box's hourly row over ssh.
 """
-import argparse
-import contextlib
 import datetime
 import inspect
-import io
 import json
 import os
 import sys
-import time
 import unittest
 import unittest.mock as m
 from pathlib import Path
@@ -107,11 +101,8 @@ class TestScan(unittest.TestCase):
             report = burn.scan(tmp, days=7, now=now)
             self.assertEqual(report["usage_lines"], 1)
 
-    def test_a_future_dated_line_is_dropped_like_scan_split_already_drops_it(self):
-        # F10: scan()'s request loop only checked `t < cutoff`, never
-        # `t > now` -- scan_split() (line ~1364) already drops future-dated
-        # lines (a clock-skew / malformed-timestamp artifact). Bring scan()
-        # to the same shape.
+    def test_a_future_dated_line_is_dropped(self):
+        # F10: a clock-skew / malformed-timestamp artifact.
         with TemporaryDirectory() as tmp:
             now = datetime.datetime.now(datetime.timezone.utc)
             future_ts = (now + datetime.timedelta(days=1)).isoformat()
@@ -121,6 +112,155 @@ class TestScan(unittest.TestCase):
             report = burn.scan(tmp, days=7, now=now)
             self.assertEqual(report["usage_lines"], 0)
             self.assertEqual(report["by_model"], {})
+
+
+UTC = datetime.timezone.utc
+
+
+def _usage_line(ts, model="claude-opus-5", i=0, cw=0, cr=0, o=0, sidechain=False,
+                cwd="/home/newlevel/devel/demo", rid=None):
+    line = {
+        "timestamp": ts.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+        "isSidechain": sidechain,
+        "cwd": cwd,
+        "message": {"model": model, "usage": {
+            "input_tokens": i, "cache_creation_input_tokens": cw,
+            "cache_read_input_tokens": cr, "output_tokens": o}},
+    }
+    if rid is not None:
+        line["requestId"] = rid
+    return json.dumps(line)
+
+
+def _write_main(root, project, session, lines):
+    d = Path(root) / project
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / (session + ".jsonl")
+    p.write_text("\n".join(lines) + "\n")
+    return p
+
+
+def _write_sub(root, project, session, agent, lines):
+    d = Path(root) / project / session / "subagents"
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / (agent + ".jsonl")
+    p.write_text("\n".join(lines) + "\n")
+    return p
+
+
+def _tool_usage_line(ts, tools, rid, cr=0, o=0, sidechain=False,
+                     model="claude-opus-5"):
+    """A `scan()`-shaped assistant line carrying BOTH a `usage` snapshot AND
+    `tool_use` content blocks — mirrors `TestDispatchRatioMeasurement80.
+    _tool_line` below, plus a `requestId` so several such lines
+    can share one folded request."""
+    content = [{"type": "tool_use", "id": "t%d" % i, "name": n, "input": {}}
+              for i, n in enumerate(tools)]
+    return json.dumps({
+        "timestamp": ts.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+        "isSidechain": sidechain,
+        "requestId": rid,
+        "type": "assistant",
+        "message": {"model": model, "content": content, "usage": {
+            "input_tokens": 0, "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": cr, "output_tokens": o}},
+    })
+
+
+class TestScanRequestDedup(unittest.TestCase):
+    """#149: `scan()` now folds usage lines per REQUEST via the shared
+    `_fold_usage_line()` helper (#150) instead of per LINE — one request spread over several
+    transcript lines counts as ONE message with the LAST usage snapshot,
+    both on the main tree and (newly reachable, #149) the subagents tree.
+    Without this, adding subagent files to `scan()`'s discovery alone would
+    have inflated the new totals ~2x and multiply-counted tokens, exactly
+    the second half of the root cause the ticket names."""
+
+    def test_two_lines_sharing_a_request_id_count_as_one_msg_with_the_last_snapshot(self):
+        now = datetime.datetime.now(UTC)
+        with TemporaryDirectory() as root:
+            _write_sub(root, "proj", "s1", "agent-a1", [
+                _usage_line(now, cr=1000, o=5, rid="req-1", sidechain=True),   # partial
+                _usage_line(now, cr=1000, o=42, rid="req-1", sidechain=True),  # final
+            ])
+            report = burn.scan(root, days=1, now=now)
+        side = report["main_vs_sidechain"]
+        self.assertEqual(sum(v["msgs"] for v in side.values()), 1, side)
+        self.assertEqual(sum(v["out"] for v in side.values()), 42, side)
+        self.assertEqual(report["usage_lines"], 1)
+
+    def test_tool_use_counting_still_sees_every_line_of_a_multi_line_request(self):
+        # One MAIN request spread over two lines (thinking-block usage
+        # snapshot restated on the tool_use line too, as Claude Code really
+        # writes it) — the Bash block on line 1 and the Agent block on line
+        # 2 must BOTH be counted, even though token/usd/msgs aggregation
+        # folds the whole request down to a single message.
+        now = datetime.datetime(2026, 7, 26, 15, 5, 0, tzinfo=UTC)
+        prev_hour = (now - datetime.timedelta(hours=1)).astimezone().replace(
+            minute=0, second=0, microsecond=0)
+        with TemporaryDirectory() as root:
+            _write_main(root, "proj", "s1", [
+                _tool_usage_line(prev_hour, ["Bash"], "req-1", cr=1000, o=0),
+                _tool_usage_line(prev_hour, ["Agent"], "req-1", cr=1000, o=7),
+            ])
+            report = burn.scan(root, days=1, now=now)
+        hour_key = prev_hour.strftime("%Y-%m-%dT%H:00")
+        tools = report["by_hour_main_tools"][hour_key]
+        self.assertEqual(tools["bash"], 1, tools)
+        self.assertEqual(tools["agent"], 1, tools)
+        # and the request itself still folds to ONE message with the LAST
+        # (final) usage snapshot.
+        self.assertEqual(report["usage_lines"], 1)
+        self.assertEqual(report["by_model"]["claude-opus-5"]["out"], 7)
+
+    def _lines(self, *lines):
+        with TemporaryDirectory() as root:
+            p = _write_main(root, "proj", "s1", lines)
+            os.utime(p, None)          # the file is fresh, whatever its lines say
+            return burn.scan(root, days=1)
+
+    def test_two_requests_are_two_messages(self):
+        now = datetime.datetime.now(UTC)
+        report = self._lines(_usage_line(now, cr=100, rid="req-1"), _usage_line(now, cr=100, rid="req-1"),
+                             _usage_line(now, cr=50, rid="req-2"))
+        self.assertEqual(report["by_model"]["claude-opus-5"]["msgs"], 2)
+        self.assertEqual(report["by_model"]["claude-opus-5"]["cache_r"], 150)
+
+    def test_the_message_id_stands_in_for_a_missing_request_id(self):
+        now = datetime.datetime.now(UTC)
+        lines = [json.loads(_usage_line(now, cr=200, o=o)) for o in (0, 5)]
+        for line in lines:
+            line["message"]["id"] = "msg-1"
+        report = self._lines(*map(json.dumps, lines))
+        self.assertEqual(report["by_model"]["claude-opus-5"]["msgs"], 1)
+        self.assertEqual(report["by_model"]["claude-opus-5"]["out"], 5)
+
+    def test_an_entry_without_any_token_is_no_request(self):
+        """Claude Code writes such a placeholder after an interrupt or an error."""
+        now = datetime.datetime.now(UTC)
+        report = self._lines(_usage_line(now, cw=100000, rid="req-1"),
+                             _usage_line(now, model="<synthetic>", rid="a2beb015"))
+        self.assertEqual(report["usage_lines"], 1)
+        self.assertNotIn("<synthetic>", report["by_model"])
+
+    def test_the_time_of_the_line_decides_not_the_time_of_the_file(self):
+        now = datetime.datetime.now(UTC)
+        report = self._lines(_usage_line(now - datetime.timedelta(hours=40), cr=7),
+                             _usage_line(now - datetime.timedelta(hours=1), cr=11))
+        self.assertEqual(report["usage_lines"], 1)
+        self.assertEqual(report["by_model"]["claude-opus-5"]["cache_r"], 11)
+
+    def test_subagent_transcripts_are_reached_too(self):
+        """A two-level glob never opened them and reported 100 % main (#149)."""
+        now = datetime.datetime.now(UTC)
+        with TemporaryDirectory() as root:
+            _write_main(root, "proj", "s1", [_usage_line(now, cr=1000)])
+            _write_sub(root, "proj", "s1", "agent-a1",
+                       [_usage_line(now, cr=999000, sidechain=True)])
+            report = burn.scan(root, days=1, now=now)
+        self.assertEqual(report["files_scanned"], 2)
+        self.assertTrue(any(k.startswith("sidechain|") for k in report["main_vs_sidechain"]),
+                        report["main_vs_sidechain"])
 
 
 class TestScanGzippedTranscripts(unittest.TestCase):
@@ -258,189 +398,9 @@ class TestScanGzippedTranscripts(unittest.TestCase):
             self.assertEqual(report["by_model"]["claude-sonnet-5"]["in"], 100)
             self.assertEqual(report["by_model"]["claude-sonnet-5"]["msgs"], 1)
 
-    def test_scan_dispatches_reads_gzipped_subagent_transcript(self):
-        # scan_dispatches / read_dispatch / _agent_id_of must all handle a
-        # gzipped agent-<id>.jsonl.gz (the shared _split_transcripts feeds it).
-        now = datetime.datetime.now(datetime.timezone.utc)
-        lines = [
-            _line("claude-opus-5", i=500, cw=1000, o=40, ts=now.isoformat()),
-            _line("claude-opus-5", i=500, cw=1000, o=440, ts=now.isoformat()),
-        ]
-        with TemporaryDirectory() as tmp_plain, TemporaryDirectory() as tmp_gz:
-            dp = Path(tmp_plain) / "proj" / "s1" / "subagents"
-            dp.mkdir(parents=True, exist_ok=True)
-            (dp / "agent-xyz.jsonl").write_text("\n".join(lines) + "\n")
-            self._write_gz(tmp_gz, "proj", "agent-xyz", lines,
-                           subdir=os.path.join("s1", "subagents"))
-            rp = burn.scan_dispatches(tmp_plain, hours=12, now=now)
-            rg = burn.scan_dispatches(tmp_gz, hours=12, now=now)
-            self.assertEqual(rg["files_scanned"], 1)
-            self.assertEqual(len(rg["dispatches"]), 1)
-            # _agent_id_of must strip the trailing .gz
-            self.assertEqual(rg["dispatches"][0]["agent_id"], "xyz")
-            for k in ("turns", "floor", "total_ctx", "out"):
-                self.assertEqual(rg["dispatches"][0][k],
-                                 rp["dispatches"][0][k], k)
-
-    def test_scan_dispatches_out_of_window_gz_subagent_not_opened(self):
-        import gzip as _gzip
-        real_gzip_open = _gzip.open
-        now = datetime.datetime.now(datetime.timezone.utc)
-        with TemporaryDirectory() as tmp:
-            p = self._write_gz(
-                tmp, "proj", "agent-old",
-                [_line("claude-opus-5", i=1, o=1, ts=now.isoformat())],
-                subdir=os.path.join("s1", "subagents"))
-            old_ts = (now - datetime.timedelta(days=30)).timestamp()
-            os.utime(p, (old_ts, old_ts))
-
-            def _boom(*a, **k):
-                raise AssertionError("out-of-window gz sub must not be opened")
-
-            with m.patch.object(burn.gzip, "open", _boom):
-                data = burn.scan_dispatches(tmp, hours=12, now=now)
-            self.assertEqual(data["files_scanned"], 0)
-        self.assertIs(_gzip.open, real_gzip_open)
-
-    def test_agent_types_from_parent_falls_back_to_gzipped_parent(self):
-        # #1117: the parent path is built as `<sid>.jsonl`; if the disk guard
-        # gzipped it, agent_types_from_parent must read the `.jsonl.gz` twin.
-        now = datetime.datetime.now(datetime.timezone.utc)
-        parent_lines = [
-            json.dumps({
-                "timestamp": now.isoformat(), "type": "assistant",
-                "message": {"role": "assistant", "content": [
-                    {"type": "tool_use", "id": "toolu_1", "name": "Agent",
-                     "input": {"subagent_type": "Explore"}}]}}),
-            json.dumps({
-                "timestamp": now.isoformat(), "type": "user",
-                "message": {"role": "user", "content": [
-                    {"type": "tool_result", "tool_use_id": "toolu_1",
-                     "content": "agentId: abc123 started"}]}}),
-        ]
-        with TemporaryDirectory() as tmp:
-            d = Path(tmp) / "proj"
-            d.mkdir(parents=True, exist_ok=True)
-            with __import__("gzip").open(d / "s1.jsonl.gz", "wt") as f:
-                f.write("\n".join(parent_lines) + "\n")
-            # caller passes the PLAIN path (which does not exist); the fallback
-            # must find the .gz twin
-            plain_parent = str(d / "s1.jsonl")
-            self.assertFalse(os.path.exists(plain_parent))
-            out = burn.agent_types_from_parent(plain_parent, {"abc123"})
-            self.assertEqual(out.get("abc123"), "Explore")
-
-
-class TestLocalReport(unittest.TestCase):
-    def test_adds_host_and_user(self):
-        with TemporaryDirectory() as tmp:
-            report = burn.local_report(days=1, root=tmp)
-            self.assertIn("host", report)
-            self.assertIn("user", report)
-            self.assertEqual(report["files_scanned"], 0)
-
-
-class TestMergeReports(unittest.TestCase):
-    ROW_A = {"in": 1, "cache_w": 0, "cache_r": 1, "out": 1, "usd": 1.5, "msgs": 3}
-    ROW_B = {"in": 1, "cache_w": 0, "cache_r": 1, "out": 1, "usd": 0.5, "msgs": 2}
-
-    def test_merges_two_hosts_into_by_host_and_by_project(self):
-        r1 = {"host": "dev1", "files_scanned": 2, "usage_lines": 5,
-              "by_model": {"claude-opus-5": dict(self.ROW_A)},
-              "by_day": {"2026-07-20": dict(self.ROW_A)},
-              "by_project": {"proj-a": dict(self.ROW_A)}}
-        r2 = {"host": "dev2", "files_scanned": 1, "usage_lines": 2,
-              "by_model": {"claude-opus-5": dict(self.ROW_B)},
-              "by_day": {"2026-07-20": dict(self.ROW_B)},
-              "by_project": {"proj-a": dict(self.ROW_B)}}
-        combined = burn.merge_reports([r1, r2])
-        self.assertEqual(combined["by_model"]["claude-opus-5"]["usd"], 2.0)
-        self.assertEqual(combined["by_host"]["dev1"]["usd"], 1.5)
-        self.assertEqual(combined["by_host"]["dev2"]["usd"], 0.5)
-        self.assertIn("dev1:proj-a", combined["by_project"])
-        self.assertIn("dev2:proj-a", combined["by_project"])
-        self.assertEqual(combined["files_scanned"], 3)
-
-    def test_single_report_still_produces_by_host(self):
-        r1 = {"host": "dev1", "files_scanned": 1, "usage_lines": 1,
-              "by_model": {"claude-sonnet-5": dict(self.ROW_A)},
-              "by_day": {"2026-07-20": dict(self.ROW_A)},
-              "by_project": {"proj-a": dict(self.ROW_A)}}
-        combined = burn.merge_reports([r1])
-        self.assertEqual(combined["by_host"]["dev1"]["usd"], 1.5)
-
-
-class TestRenderHuman(unittest.TestCase):
-    def test_includes_total_by_model_and_avg_context(self):
-        combined = burn.merge_reports([{
-            "host": "dev1", "files_scanned": 1, "usage_lines": 10,
-            "by_model": {"claude-opus-5": {"in": 0, "cache_w": 0,
-                                            "cache_r": 1000000, "out": 0,
-                                            "usd": 5.0, "msgs": 10}},
-            "by_day": {"2026-07-20": {"in": 0, "cache_w": 0,
-                                       "cache_r": 1000000, "out": 0,
-                                       "usd": 5.0, "msgs": 10}},
-            "by_project": {"proj-a": {"in": 0, "cache_w": 0,
-                                       "cache_r": 1000000, "out": 0,
-                                       "usd": 5.0, "msgs": 10}},
-        }])
-        out = burn.render_human(combined, days=7)
-        self.assertIn("$5.00", out)
-        self.assertIn("claude-opus-5", out)
-        self.assertIn("avg context/msg", out)
-        self.assertIn("100,000", out)   # 1,000,000 cache tokens / 10 msgs
-
-    def test_by_host_section_only_shown_for_multiple_hosts(self):
-        one_host = burn.merge_reports([{
-            "host": "dev1", "files_scanned": 0, "usage_lines": 0,
-            "by_model": {}, "by_day": {}, "by_project": {}}])
-        self.assertNotIn("by host:", burn.render_human(one_host, days=7))
-        two_hosts = burn.merge_reports([
-            {"host": "dev1", "files_scanned": 0, "usage_lines": 0,
-             "by_model": {"m": {"in": 0, "cache_w": 0, "cache_r": 0, "out": 0,
-                                 "usd": 1.0, "msgs": 1}},
-             "by_day": {}, "by_project": {}},
-            {"host": "dev2", "files_scanned": 0, "usage_lines": 0,
-             "by_model": {"m": {"in": 0, "cache_w": 0, "cache_r": 0, "out": 0,
-                                 "usd": 1.0, "msgs": 1}},
-             "by_day": {}, "by_project": {}},
-        ])
-        self.assertIn("by host:", burn.render_human(two_hosts, days=7))
-
-
-class TestCmdBurnRegistration(unittest.TestCase):
-    def test_registered_in_subcommands(self):
-        self.assertIn("burn", airuleset.SUBCOMMANDS)
-        self.assertTrue(callable(airuleset.SUBCOMMANDS["burn"]))
-
-    def test_remote_cmd_uses_identity_when_present(self):
-        remote = {"name": "gatekeeper", "host": "1.2.3.4", "user": "gatekeeper",
-                  "repo_path": "~/devel/airuleset",
-                  "identity": "~/.secrets/gatekeeper_access_ed25519"}
-        cmd = airuleset._burn_remote_cmd(remote, days=7)
-        self.assertIn("-i", cmd)
-        self.assertNotIn("sshpass", cmd)
-        self.assertIn("gatekeeper@1.2.3.4", cmd)
-        self.assertIn("airuleset.py burn --json --days 7", " ".join(cmd))
-
-    def test_remote_cmd_uses_sshpass_without_identity(self):
-        remote = {"name": "dev2", "host": "5.6.7.8", "user": "newlevel",
-                  "repo_path": "~/devel/airuleset"}
-        cmd = airuleset._burn_remote_cmd(remote, days=3)
-        self.assertIn("sshpass", cmd)
-        self.assertIn("newlevel@5.6.7.8", cmd)
-        self.assertIn("airuleset.py burn --json --days 3", " ".join(cmd))
-
-    def test_unknown_host_name_exits_nonzero(self):
-        with self.assertRaises(SystemExit) as ctx:
-            airuleset.cmd_burn(argparse.Namespace(days=7, json=True,
-                                                   host="not-a-real-box"))
-        self.assertNotEqual(ctx.exception.code, 0)
-
-
 # --------------------------------------------------------------------------- #
 # #342: `_remote_ssh_prefix()` is the ONE shared ssh-command builder
-# `_burn_remote_cmd`/`_delegation_remote_cmd` both call — it never got the
+# every collection calls — it never got the
 # same two per-connection retry-cap flags a sibling ticket (#341) already
 # added to `_deploy_to_all_remotes` and `provision_subdev_soniox_key()`:
 # `-o BatchMode=yes` on the identity (pubkey) branch (a failed pubkey
@@ -469,49 +429,10 @@ class TestRemoteSshPrefixHardeningFlags(unittest.TestCase):
         self.assertIn("BatchMode=yes", argv)
 
 
-class TestCmdBurnEndToEnd(unittest.TestCase):
-    def _with_home(self, fn):
-        with TemporaryDirectory() as home:
-            projects = Path(home) / ".claude" / "projects"
-            _write(str(projects), "proj-x", "s1", [
-                _line("claude-sonnet-5", i=10, cr=1000, o=20)])
-            old_home = os.environ.get("HOME")
-            os.environ["HOME"] = home
-            try:
-                return fn()
-            finally:
-                if old_home is not None:
-                    os.environ["HOME"] = old_home
-
-    def test_prints_human_table_by_default(self):
-        def run():
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                airuleset.cmd_burn(argparse.Namespace(days=7, json=False, host=None))
-            return buf.getvalue()
-        out = self._with_home(run)
-        self.assertIn("total:", out)
-        self.assertIn("claude-sonnet-5", out)
-
-    def test_json_flag_prints_valid_json(self):
-        def run():
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                airuleset.cmd_burn(argparse.Namespace(days=7, json=True, host=None))
-            return buf.getvalue()
-        out = self._with_home(run)
-        data = json.loads(out)
-        self.assertIn("by_model", data)
-        self.assertIn("claude-sonnet-5", data["by_model"])
-
-
 # --------------------------------------------------------------------------- #
-# #37 follow-up: hourly burn snapshots + `burn --compare` — the AUTOMATIC
-# before/after feedback loop the user asked for ("meraj hodinovo a povedz mi
-# ci sa to zlepsilo alebo zhorsilo, sam"). scan() gains an HOUR-granularity
-# bucket (reusing its existing per-line parser — no second parser),
-# hourly_snapshot() picks one hour's row out of it, and compare_changes()/
-# render_compare() are the arithmetic + Slovak report behind --compare.
+# #37 follow-up: hourly burn snapshots. scan() has an HOUR-granularity bucket
+# (reusing its existing per-line parser — no second parser) and
+# hourly_snapshot() picks one hour's row out of it.
 # --------------------------------------------------------------------------- #
 
 
@@ -772,27 +693,7 @@ class TestDispatchRatioMeasurement80(unittest.TestCase):
         self.assertEqual(row["total_main_agent"], 0)
 
 
-class TestChangesAndSnapshotsIO(unittest.TestCase):
-    def test_mark_change_appends_json_line(self):
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "changes.jsonl"
-            burn.mark_change(
-                "krok 1: test", path=path, host="dev1",
-                now=datetime.datetime(2026, 7, 25, 10, 0, tzinfo=datetime.timezone.utc))
-            rows = burn.load_changes(path=path)
-            self.assertEqual(len(rows), 1)
-            self.assertEqual(rows[0]["text"], "krok 1: test")
-            self.assertEqual(rows[0]["host"], "dev1")
-            self.assertEqual(rows[0]["ts"], "2026-07-25T10:00:00+00:00")
-
-    def test_mark_change_appends_not_overwrites(self):
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "changes.jsonl"
-            burn.mark_change("a", path=path)
-            burn.mark_change("b", path=path)
-            rows = burn.load_changes(path=path)
-            self.assertEqual([r["text"] for r in rows], ["a", "b"])
-
+class TestSnapshotsIO(unittest.TestCase):
     def test_load_snapshots_skips_malformed_lines(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "snapshots.jsonl"
@@ -802,164 +703,11 @@ class TestChangesAndSnapshotsIO(unittest.TestCase):
 
     def test_load_missing_file_returns_empty(self):
         self.assertEqual(burn.load_snapshots(path="/nonexistent/path.jsonl"), [])
-        self.assertEqual(burn.load_changes(path="/nonexistent/path.jsonl"), [])
-
-
-class TestCompareChanges(unittest.TestCase):
-    # #149: every fixture row defaults to "scope": "agents" (the shape a
-    # real post-#149 hourly_snapshot() row now carries), since
-    # _window_stats() ignores any row that lacks it — pass scope=None to
-    # build a pre-#149-shaped row for the tests that specifically exercise
-    # that exclusion.
-    def _snap(self, ts, usd, avg_ctx, msgs, scope="agents"):
-        row = {"ts": ts, "host": "dev1", "user": "z", "window_h": 1,
-               "usd": usd, "msgs": msgs, "avg_ctx": avg_ctx, "by_model": {}}
-        if scope is not None:
-            row["scope"] = scope
-        return row
-
-    def test_computes_before_after_means_and_deltas(self):
-        change_ts = datetime.datetime(2026, 7, 25, 12, 0, tzinfo=datetime.timezone.utc)
-        snaps = [
-            self._snap("2026-07-25T10:00:00+00:00", 1.0, 200000, 10),
-            self._snap("2026-07-25T11:00:00+00:00", 1.0, 200000, 10),
-            self._snap("2026-07-25T12:00:00+00:00", 0.5, 100000, 12),
-            self._snap("2026-07-25T13:00:00+00:00", 0.5, 100000, 12),
-        ]
-        changes = [{"ts": change_ts.isoformat(), "host": "dev1", "text": "krok 1"}]
-        results = burn.compare_changes(snaps, changes, window_hours=2)
-        self.assertEqual(len(results), 1)
-        r = results[0]
-        self.assertEqual(r["before"]["n"], 2)
-        self.assertEqual(r["before"]["usd_h"], 1.0)
-        self.assertEqual(r["after"]["n"], 2)
-        self.assertEqual(r["after"]["usd_h"], 0.5)
-        self.assertEqual(r["after"]["avg_ctx"], 100000)
-
-    def test_no_data_in_window_reports_zero_n(self):
-        change_ts = datetime.datetime(2026, 7, 25, 12, 0, tzinfo=datetime.timezone.utc)
-        changes = [{"ts": change_ts.isoformat(), "host": "dev1", "text": "krok X"}]
-        results = burn.compare_changes([], changes, window_hours=6)
-        self.assertEqual(results[0]["before"]["n"], 0)
-        self.assertEqual(results[0]["after"]["n"], 0)
-
-    def test_changes_sorted_chronologically(self):
-        c1 = {"ts": "2026-07-25T12:00:00+00:00", "host": "dev1", "text": "second"}
-        c2 = {"ts": "2026-07-25T08:00:00+00:00", "host": "dev1", "text": "first"}
-        results = burn.compare_changes([], [c1, c2], window_hours=1)
-        self.assertEqual([r["text"] for r in results], ["first", "second"])
-
-    def test_rows_without_the_scope_tag_are_excluded_not_mixed_in(self):
-        # #149: a snapshot row from before the scope tag existed (the
-        # main-only era) must never silently participate in a comparison —
-        # a window containing ONLY such rows reports the SAME empty shape
-        # (n=0) as a window with no rows at all, never a false "before" or
-        # "after" figure built from pre-#149 data.
-        change_ts = datetime.datetime(2026, 7, 25, 12, 0, tzinfo=datetime.timezone.utc)
-        snaps = [
-            self._snap("2026-07-25T10:00:00+00:00", 1.0, 200000, 10, scope=None),
-            self._snap("2026-07-25T13:00:00+00:00", 0.5, 100000, 12, scope=None),
-        ]
-        changes = [{"ts": change_ts.isoformat(), "host": "dev1", "text": "krok 1"}]
-        results = burn.compare_changes(snaps, changes, window_hours=2)
-        self.assertEqual(results[0]["before"]["n"], 0)
-        self.assertEqual(results[0]["after"]["n"], 0)
-
-    def test_bad_ts_change_is_skipped_not_crashed(self):
-        results = burn.compare_changes([], [{"ts": "not-a-date", "text": "bad"}],
-                                       window_hours=1)
-        self.assertEqual(results, [])
-
-
-class TestRenderCompare(unittest.TestCase):
-    def test_no_changes_renders_hint(self):
-        out = burn.render_compare([], window_hours=6)
-        self.assertIn("--mark", out)
-
-    def test_includes_change_text_and_direction(self):
-        results = [{
-            "ts": "2026-07-25T12:00:00+00:00", "host": "dev1",
-            "text": "krok 1: opus default",
-            "before": {"n": 3, "usd_h": 1.0, "avg_ctx": 200000, "msgs_h": 10},
-            "after": {"n": 3, "usd_h": 0.4, "avg_ctx": 90000, "msgs_h": 11},
-        }]
-        out = burn.render_compare(results, window_hours=6)
-        self.assertIn("krok 1: opus default", out)
-        self.assertIn("lepšie", out)
-
-    def test_worse_direction_is_labeled(self):
-        results = [{
-            "ts": "2026-07-25T12:00:00+00:00", "host": "dev1", "text": "krok X",
-            "before": {"n": 1, "usd_h": 0.4, "avg_ctx": 90000, "msgs_h": 11},
-            "after": {"n": 1, "usd_h": 1.0, "avg_ctx": 200000, "msgs_h": 10},
-        }]
-        out = burn.render_compare(results, window_hours=6)
-        self.assertIn("horšie", out)
-
-    def test_missing_window_data_does_not_crash(self):
-        results = [{
-            "ts": "2026-07-25T12:00:00+00:00", "host": "dev1", "text": "krok Y",
-            "before": {"n": 0, "usd_h": None, "avg_ctx": None, "msgs_h": None},
-            "after": {"n": 0, "usd_h": None, "avg_ctx": None, "msgs_h": None},
-        }]
-        out = burn.render_compare(results, window_hours=6)
-        self.assertIn("krok Y", out)
-
-
-class TestCmdBurnMarkAndCompare(unittest.TestCase):
-    def _with_home(self, fn):
-        with TemporaryDirectory() as home:
-            old_home = os.environ.get("HOME")
-            os.environ["HOME"] = home
-            try:
-                return fn()
-            finally:
-                if old_home is not None:
-                    os.environ["HOME"] = old_home
-
-    def test_mark_writes_to_changes_jsonl_under_home(self):
-        def run():
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                airuleset.cmd_burn(argparse.Namespace(
-                    days=7, json=False, host=None, mark="krok 1 test",
-                    compare=False, window=None, mark_ts=None))
-            path = Path(os.environ["HOME"]) / ".claude" / "burn-history" / "changes.jsonl"
-            rows = burn.load_changes(path=path)
-            return buf.getvalue(), rows
-        out, rows = self._with_home(run)
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["text"], "krok 1 test")
-        self.assertIn("krok 1 test", out)
-
-    def test_mark_ts_backdates_the_change(self):
-        def run():
-            with contextlib.redirect_stdout(io.StringIO()):
-                airuleset.cmd_burn(argparse.Namespace(
-                    days=7, json=False, host=None, mark="krok 1b",
-                    compare=False, window=None,
-                    mark_ts="2026-07-25T13:15:14+02:00"))
-            path = Path(os.environ["HOME"]) / ".claude" / "burn-history" / "changes.jsonl"
-            return burn.load_changes(path=path)
-        rows = self._with_home(run)
-        self.assertEqual(rows[0]["ts"], "2026-07-25T13:15:14+02:00")
-
-    def test_compare_with_no_data_prints_hint(self):
-        def run():
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                airuleset.cmd_burn(argparse.Namespace(
-                    days=7, json=False, host=None, mark=None, compare=True,
-                    window=6, mark_ts=None))
-            return buf.getvalue()
-        out = self._with_home(run)
-        self.assertIn("--mark", out)
 
 
 # --------------------------------------------------------------------------- #
-# #55 — FLEET monitoring: fleet.jsonl merge, weekly-budget sustainability,
-# trend, the budget-exceeded alert trigger, `burn --fleet`, and the
-# `--compare` fleet extension.
+# #55 — FLEET monitoring: fleet.jsonl merge, weekly-budget sustainability and
+# the budget-exceeded alert trigger.
 # --------------------------------------------------------------------------- #
 
 def _host_row(usd, msgs, avg_ctx, by_model=None):
@@ -1122,271 +870,6 @@ class TestFleetMerge(unittest.TestCase):
         self.assertIsNone(merged["per_host"]["dev1"]["weekly_ts"])
 
 
-class TestGroupFleetByAccount(unittest.TestCase):
-    """#269: box->account mapping + subtotal for `airuleset.py burn --fleet`."""
-
-    def _row(self, usd, account_email, error=False, stale=False):
-        if error:
-            e = {"error": "ssh timeout"}
-            if stale:
-                e["stale"] = True
-            return e
-        r = dict(_host_row(usd, 10, 100000))
-        r["account_email"] = account_email
-        return r
-
-    def test_boxes_with_the_same_account_are_grouped_and_subtotaled(self):
-        per_host = {
-            "dev1": self._row(1.0, "z@example.com"),
-            "dev2": self._row(2.0, "z@example.com"),
-            "gk": self._row(5.0, "other@example.com"),
-        }
-        groups = burn.group_fleet_by_account(per_host)
-        by_account = {g["account"]: g for g in groups}
-        self.assertEqual(sorted(by_account["z@example.com"]["hosts"]), ["dev1", "dev2"])
-        self.assertEqual(by_account["z@example.com"]["total_usd"], 3.0)
-        self.assertEqual(by_account["other@example.com"]["hosts"], ["gk"])
-        self.assertEqual(by_account["other@example.com"]["total_usd"], 5.0)
-
-    def test_unknown_account_bucket_collects_blank_account_email_hosts(self):
-        per_host = {
-            "dev1": self._row(1.0, "z@example.com"),
-            "old-box": self._row(2.0, ""),
-        }
-        groups = burn.group_fleet_by_account(per_host)
-        by_account = {g["account"]: g for g in groups}
-        self.assertIn(None, by_account)
-        self.assertEqual(by_account[None]["hosts"], ["old-box"])
-        self.assertEqual(by_account[None]["total_usd"], 2.0)
-
-    def test_error_and_stale_hosts_contribute_nothing(self):
-        per_host = {
-            "dev1": self._row(1.0, "z@example.com"),
-            "gk": self._row(0, "z@example.com", error=True),
-            "montalu": self._row(0, "z@example.com", error=True, stale=True),
-        }
-        groups = burn.group_fleet_by_account(per_host)
-        g = [x for x in groups if x["account"] == "z@example.com"][0]
-        self.assertEqual(g["hosts"], ["dev1"])
-        self.assertEqual(g["total_usd"], 1.0)
-
-    def test_accounts_are_sorted_alphabetically_stable_ordering(self):
-        per_host = {
-            "c-box": self._row(1.0, "charlie@example.com"),
-            "a-box": self._row(1.0, "alpha@example.com"),
-            "b-box": self._row(1.0, "bravo@example.com"),
-        }
-        groups = burn.group_fleet_by_account(per_host)
-        accounts = [g["account"] for g in groups]
-        self.assertEqual(accounts, ["alpha@example.com", "bravo@example.com",
-                                    "charlie@example.com"])
-
-    def test_unknown_bucket_is_always_last(self):
-        per_host = {
-            "old-box": self._row(1.0, ""),
-            "z-box": self._row(1.0, "zzz@example.com"),
-        }
-        groups = burn.group_fleet_by_account(per_host)
-        accounts = [g["account"] for g in groups]
-        self.assertEqual(accounts, ["zzz@example.com", None])
-
-    def test_multiple_real_accounts_plus_unknown_bucket_together(self):
-        # #269 review finding t4: no prior fixture combined MORE THAN TWO
-        # real accounts WITH an unknown bucket in one call.
-        per_host = {
-            "c-box": self._row(1.0, "charlie@example.com"),
-            "old-box": self._row(1.0, ""),
-            "a-box": self._row(1.0, "alpha@example.com"),
-            "b-box": self._row(1.0, "bravo@example.com"),
-        }
-        groups = burn.group_fleet_by_account(per_host)
-        accounts = [g["account"] for g in groups]
-        self.assertEqual(accounts, ["alpha@example.com", "bravo@example.com",
-                                    "charlie@example.com", None])
-
-    def test_weekly_pct_and_resets_at_populated_only_for_the_reporting_boxs_own_account(self):
-        # #286: this fixture's "gk" row never carries its OWN weekly_pct
-        # (the new cross-account source), so it correctly still resolves to
-        # (None, None) -- zero candidates, never fabricated. This is now
-        # one case of the general rule ("no candidate window -> unknown"),
-        # not "foreign accounts can never resolve" -- see
-        # test_foreign_accounts_own_weekly_pct_now_resolves_from_its_own_host_row
-        # for the actual new cross-account behavior.
-        per_host = {
-            "dev1": self._row(1.0, "z@example.com"),
-            "gk": self._row(2.0, "other@example.com"),
-        }
-        cache = {"account_email": "z@example.com", "windows": [
-            {"group": "weekly", "percent": 42, "model": None,
-             "resets_at": "2026-08-10T00:00:00+00:00"},
-        ]}
-        groups = burn.group_fleet_by_account(per_host, cache=cache)
-        by_account = {g["account"]: g for g in groups}
-        self.assertEqual(by_account["z@example.com"]["weekly_pct"], 42)
-        self.assertEqual(by_account["z@example.com"]["resets_at"],
-                         "2026-08-10T00:00:00+00:00")
-        self.assertIsNone(by_account["other@example.com"]["weekly_pct"])
-        self.assertIsNone(by_account["other@example.com"]["resets_at"])
-
-    def test_foreign_accounts_own_weekly_pct_now_resolves_from_its_own_host_row(self):
-        # #286: the actual cross-account fix -- a foreign account's host row
-        # now carries ITS OWN weekly_pct/resets_at (from that host's own
-        # local usage cache, fetched over the SAME collection round trip) --
-        # no longer only the reporting box's own account can ever resolve.
-        # #286-review: both candidates need a FRESH weekly_ts now that the
-        # cross-host selection is staleness-gated -- see the dedicated
-        # freshness tests below for the gate itself.
-        fresh = time.time() - 3600
-        per_host = {
-            "dev1": {**self._row(1.0, "z@example.com"), "weekly_pct": 10,
-                    "resets_at": "2026-08-05T00:00:00+00:00", "weekly_ts": fresh},
-            "gk": {**self._row(2.0, "other@example.com"), "weekly_pct": 77,
-                  "resets_at": "2026-08-12T00:00:00+00:00", "weekly_ts": fresh},
-        }
-        groups = burn.group_fleet_by_account(per_host)
-        by_account = {g["account"]: g for g in groups}
-        self.assertEqual(by_account["other@example.com"]["weekly_pct"], 77)
-        self.assertEqual(by_account["other@example.com"]["resets_at"],
-                         "2026-08-12T00:00:00+00:00")
-
-    def test_a_stale_cross_host_candidate_loses_to_a_fresher_lower_one(self):
-        # #286-review 🟡 (adversarial review of the branch): the cross-host
-        # MAX-percent selection must not let a STALE candidate (a remote
-        # box whose own watchdog stopped refreshing its usage cache) beat a
-        # FRESHER, correct candidate from another box on the SAME account
-        # purely because its stale percent happens to be numerically
-        # higher. Mirrors watchdog.usage.FABLE_GATE_MAX_AGE's own 6h
-        # staleness bound for this EXACT cache file -- burn must never
-        # import watchdog (see usage_cache_path()'s own docstring), so the
-        # bound is a deliberate mirror, never a shared import.
-        now = time.time()
-        stale_ts = now - (6 * 3600) - 3600   # 7h old -- past the 6h bound
-        fresh_ts = now - 3600                # 1h old -- comfortably fresh
-        per_host = {
-            "stale-box": {**self._row(1.0, "z@example.com"), "weekly_pct": 99,
-                         "resets_at": "stale-reset", "weekly_ts": stale_ts},
-            "fresh-box": {**self._row(1.0, "z@example.com"), "weekly_pct": 10,
-                         "resets_at": "fresh-reset", "weekly_ts": fresh_ts},
-        }
-        groups = burn.group_fleet_by_account(per_host)
-        g = [x for x in groups if x["account"] == "z@example.com"][0]
-        self.assertEqual(g["weekly_pct"], 10)
-        self.assertEqual(g["resets_at"], "fresh-reset")
-
-    def test_a_cross_host_candidate_with_no_weekly_ts_is_never_trusted(self):
-        # A legacy/pre-#286-fix host row (weekly_pct present, no weekly_ts
-        # at all) must never be treated as "fresh" by omission -- absence
-        # of a timestamp is unmeasurable, not zero age.
-        per_host = {"stale-box": {**self._row(1.0, "z@example.com"),
-                                  "weekly_pct": 99, "resets_at": "x"}}
-        groups = burn.group_fleet_by_account(per_host)
-        g = [x for x in groups if x["account"] == "z@example.com"][0]
-        self.assertIsNone(g["weekly_pct"])
-        self.assertIsNone(g["resets_at"])
-
-    def test_multiple_hosts_same_account_take_the_max_percent(self):
-        # mirrors shared_weekly_window's own multiple-matching-entries
-        # convention, now applied across two boxes sharing one account.
-        # #286-review: both candidates need a FRESH weekly_ts now that the
-        # cross-host selection is staleness-gated.
-        fresh = time.time() - 3600
-        per_host = {
-            "dev1": {**self._row(1.0, "z@example.com"), "weekly_pct": 10,
-                    "resets_at": "a", "weekly_ts": fresh},
-            "dev2": {**self._row(1.0, "z@example.com"), "weekly_pct": 55,
-                    "resets_at": "b", "weekly_ts": fresh},
-        }
-        groups = burn.group_fleet_by_account(per_host)
-        g = [x for x in groups if x["account"] == "z@example.com"][0]
-        self.assertEqual(g["weekly_pct"], 55)
-        self.assertEqual(g["resets_at"], "b")
-
-    def test_non_numeric_weekly_pct_on_a_host_row_is_ignored_not_crashed(self):
-        per_host = {"dev1": {**self._row(1.0, "z@example.com"),
-                            "weekly_pct": "not-a-number", "resets_at": "x"}}
-        groups = burn.group_fleet_by_account(per_host)
-        self.assertIsNone(groups[0]["weekly_pct"])
-
-    def test_bool_weekly_pct_is_ignored_not_treated_as_a_real_percent(self):
-        # isinstance(True, int) is True in Python -- must be excluded
-        # explicitly, mirroring shared_weekly_window's own guard.
-        per_host = {"dev1": {**self._row(1.0, "z@example.com"),
-                            "weekly_pct": True, "resets_at": "x"}}
-        groups = burn.group_fleet_by_account(per_host)
-        self.assertIsNone(groups[0]["weekly_pct"])
-
-    def test_error_hosts_own_weekly_pct_is_never_used(self):
-        # error/stale rows already contribute nothing (the pre-existing
-        # test_error_and_stale_hosts_contribute_nothing) -- confirm that
-        # invariant extends to the new weekly fields too.
-        per_host = {"gk": self._row(0, "z@example.com", error=True)}
-        groups = burn.group_fleet_by_account(per_host)
-        self.assertEqual(groups, [])
-
-    def test_reporting_boxs_own_cache_still_wins_when_no_host_row_carries_it(self):
-        # dev1 is never in REMOTE_HOSTS -- its own row (built locally, never
-        # through _fleet_remote_row) never carries weekly_pct, so the
-        # existing cache= mechanism must stay the ONLY source for its own
-        # account.
-        per_host = {"dev1": self._row(1.0, "z@example.com")}
-        cache = {"account_email": "z@example.com", "windows": [
-            {"group": "weekly", "percent": 42, "model": None,
-             "resets_at": "2026-08-10T00:00:00+00:00"}]}
-        groups = burn.group_fleet_by_account(per_host, cache=cache)
-        self.assertEqual(groups[0]["weekly_pct"], 42)
-
-    def test_no_cache_never_populates_any_window(self):
-        per_host = {"dev1": self._row(1.0, "z@example.com")}
-        groups = burn.group_fleet_by_account(per_host, cache=None)
-        self.assertIsNone(groups[0]["weekly_pct"])
-
-    def test_unknown_bucket_never_leaks_the_local_boxs_window_even_when_its_own_account_email_is_blank(self):
-        # #269 review finding m4: the unknown/blank-account bucket must NEVER
-        # get weekly_pct/resets_at, even when the reporting box's OWN cache
-        # has account_email == "" (so `my_account` is also None) -- a naive
-        # implementation reusing "wk if wk and acct == my_account" for the
-        # None bucket would wrongly evaluate None == None and leak the local
-        # box's real weekly window onto a group of hosts that may not even
-        # share that account.
-        per_host = {"old-box": self._row(1.0, "")}
-        cache = {"account_email": "", "windows": [
-            {"group": "weekly", "percent": 77, "model": None,
-             "resets_at": "2026-08-01T00:00:00+00:00"},
-        ]}
-        groups = burn.group_fleet_by_account(per_host, cache=cache)
-        self.assertIsNone(groups[0]["account"])
-        self.assertIsNone(groups[0]["weekly_pct"])
-        self.assertIsNone(groups[0]["resets_at"])
-
-    def test_non_string_account_email_never_crashes_the_sort(self):
-        # #269 review finding m1: a corrupted local cache or a hand-edited
-        # fleet.jsonl can carry a non-string account_email crossing this
-        # legacy-file/ssh-tailed boundary (#55's isinstance-validation
-        # rule). Must land in the unknown bucket, never raise on sort/hash.
-        per_host = {
-            "dev1": self._row(1.0, "z@example.com"),
-            "bad-box": {**_host_row(2.0, 10, 100000), "account_email": 5},
-            "worse-box": {**_host_row(3.0, 10, 100000), "account_email": ["x"]},
-        }
-        groups = burn.group_fleet_by_account(per_host)
-        by_account = {g["account"]: g for g in groups}
-        self.assertIn(None, by_account)
-        self.assertEqual(sorted(by_account[None]["hosts"]), ["bad-box", "worse-box"])
-        self.assertEqual(by_account["z@example.com"]["hosts"], ["dev1"])
-
-    def test_non_dict_cache_never_crashes(self):
-        # A caller passing a malformed cache (e.g. the raw non-dict shape
-        # #269 review finding m2 also covers for hourly_snapshot) must not
-        # crash group_fleet_by_account either.
-        per_host = {"dev1": self._row(1.0, "z@example.com")}
-        groups = burn.group_fleet_by_account(per_host, cache="not-a-dict")
-        self.assertIsNone(groups[0]["weekly_pct"])
-
-    def test_empty_per_host_yields_no_groups_not_a_crash(self):
-        self.assertEqual(burn.group_fleet_by_account({}), [])
-        self.assertEqual(burn.group_fleet_by_account(None), [])
-
-
 class TestFleetPathAndIO(unittest.TestCase):
     def test_load_fleet_missing_file_is_empty(self):
         self.assertEqual(burn.load_fleet(path="/nonexistent/fleet.jsonl"), [])
@@ -1436,96 +919,6 @@ class TestWeeklyBudget(unittest.TestCase):
         self.assertEqual(b["weekly_pct"], 10)
         self.assertIsNone(b["remaining_days"])
         self.assertIsNone(b["budget_pct_per_day"])
-
-
-class TestFleetTrend(unittest.TestCase):
-    def _row(self, ts, total_usd, per_host):
-        return {"ts": ts, "total_usd": total_usd, "per_host": per_host}
-
-    def test_needs_at_least_two_rows(self):
-        self.assertIsNone(burn.fleet_trend([]))
-        self.assertIsNone(burn.fleet_trend([self._row("t0", 1.0, {})]))
-
-    def test_latest_vs_mean_of_previous(self):
-        rows = [
-            self._row("t0", 2.0, {"dev1": _host_row(2.0, 5, 1000)}),
-            self._row("t1", 4.0, {"dev1": _host_row(4.0, 5, 1000)}),
-            self._row("t2", 1.0, {"dev1": _host_row(1.0, 5, 1000)}),
-        ]
-        trend = burn.fleet_trend(rows, n_prev=3)
-        self.assertEqual(trend["total"]["prev_mean"], 3.0)
-        self.assertEqual(trend["total"]["latest"], 1.0)
-        self.assertIn("lepšie", trend["total"]["delta"])
-        self.assertEqual(trend["by_host"]["dev1"]["prev_mean"], 3.0)
-        self.assertEqual(trend["by_host"]["dev1"]["latest"], 1.0)
-
-    def test_a_host_with_an_error_row_is_excluded_from_its_own_trend(self):
-        rows = [
-            self._row("t0", 1.0, {"dev1": _host_row(1.0, 1, 100)}),
-            self._row("t1", 1.0, {"dev1": {"error": "down"}}),
-        ]
-        trend = burn.fleet_trend(rows)
-        self.assertIsNone(trend["by_host"]["dev1"]["latest"])
-        # #60 — the host set changed (dev1 valid -> dev1 error), so the
-        # TOTAL must refuse to compare, even though by_host still degrades
-        # gracefully per-host.
-        self.assertFalse(trend["total"]["comparable"])
-
-    def test_total_comparable_when_host_set_matches_across_hours(self):
-        rows = [
-            self._row("t0", 5.0, {"dev1": _host_row(2.0, 5, 1000), "dev2": _host_row(3.0, 5, 1000)}),
-            self._row("t1", 4.0, {"dev1": _host_row(1.0, 5, 1000), "dev2": _host_row(3.0, 5, 1000)}),
-        ]
-        trend = burn.fleet_trend(rows)
-        self.assertTrue(trend["total"]["comparable"])
-        self.assertEqual(trend["total"]["prev_mean"], 5.0)
-        self.assertEqual(trend["total"]["latest"], 4.0)
-
-    def test_total_not_comparable_when_latest_host_set_differs_from_all_prev(self):
-        # #60 core regression scenario: 2 prior hours both had dev1+dev2
-        # valid; the latest hour has dev2 gone stale -- the total must NOT
-        # be compared against those 2 hours (that produced the live false
-        # "-39.8% (lepšie)" trend).
-        rows = [
-            self._row("t0", 5.0, {"dev1": _host_row(2.0, 5, 1000), "dev2": _host_row(3.0, 5, 1000)}),
-            self._row("t1", 5.0, {"dev1": _host_row(2.0, 5, 1000), "dev2": _host_row(3.0, 5, 1000)}),
-            self._row("t2", 2.0, {"dev1": _host_row(2.0, 5, 1000),
-                                  "dev2": {"error": "no sample for hour X", "stale": True}}),
-        ]
-        trend = burn.fleet_trend(rows, n_prev=3)
-        self.assertFalse(trend["total"]["comparable"])
-        self.assertIn("neporovnat", trend["total"]["reason"])
-        self.assertIsNone(trend["total"]["prev_mean"])
-        # by_host for dev1 (present + valid every hour) still works normally
-        self.assertEqual(trend["by_host"]["dev1"]["latest"], 2.0)
-
-    def test_total_not_comparable_across_a_scope_boundary(self):
-        # F2: fleet_trend() compared total_usd across the #149 scope
-        # boundary -- a tagged latest hour against an untagged prev hour
-        # (SAME host set) live printed a false "-21.5% (lepšie)". comparable_
-        # prev must additionally require the SAME scope as latest, not just
-        # the same host set.
-        prev = self._row("t0", 5.0, {"dev1": _host_row(5.0, 5, 1000)})
-        # prev carries no "scope" key at all -- pre-#149 shaped.
-        latest = self._row("t1", 100.0, {"dev1": _host_row(100.0, 5, 1000)})
-        latest["scope"] = "agents"
-        trend = burn.fleet_trend([prev, latest])
-        self.assertFalse(trend["total"]["comparable"])
-        self.assertIsNone(trend["total"]["prev_mean"])
-
-    def test_total_comparable_when_scope_matches_across_hours(self):
-        # F2, positive case: SAME scope on both sides (same host set too)
-        # still compares normally -- the fix narrows the comparison, it
-        # doesn't disable it.
-        prev = self._row("t0", 5.0, {"dev1": _host_row(5.0, 5, 1000)})
-        prev["scope"] = "agents"
-        latest = self._row("t1", 100.0, {"dev1": _host_row(100.0, 5, 1000)})
-        latest["scope"] = "agents"
-        trend = burn.fleet_trend([prev, latest])
-        self.assertTrue(trend["total"]["comparable"])
-        self.assertEqual(trend["total"]["prev_mean"], 5.0)
-        self.assertEqual(trend["total"]["latest"], 100.0)
-        self.assertEqual(trend["by_host"]["dev1"]["prev_mean"], 5.0)
 
 
 class TestObservedPctPerDay(unittest.TestCase):
@@ -1881,246 +1274,6 @@ class TestMedianHelper(unittest.TestCase):
         self.assertEqual(burn._median([5.0]), 5.0)
 
 
-class TestFleetCompareRows(unittest.TestCase):
-    def test_normalizes_to_snapshot_shape(self):
-        rows = [{"ts": "t0", "total_usd": 3.0, "weighted_avg_ctx": 500, "total_msgs": 7}]
-        got = burn.fleet_compare_rows(rows)
-        self.assertEqual(got, [{"ts": "t0", "usd": 3.0, "avg_ctx": 500, "msgs": 7}])
-
-    def test_scope_is_carried_through(self):
-        # F1: fleet_compare_rows() used to rebuild rows without "scope" --
-        # _window_stats() (via compare_changes()) filters on
-        # r.get("scope") == "agents", so every normalized row got silently
-        # dropped and `burn --compare`'s fleet half never had any data.
-        rows = [{"ts": "t0", "total_usd": 3.0, "weighted_avg_ctx": 500,
-                "total_msgs": 7, "scope": "agents"}]
-        got = burn.fleet_compare_rows(rows)
-        self.assertEqual(got[0]["scope"], "agents")
-
-    def test_scope_tag_end_to_end_through_compare_changes(self):
-        # F1: the real regression -- fleet_compare_rows() feeding
-        # compare_changes() with genuinely scope-tagged fleet rows must
-        # yield NON-EMPTY before/after stats, not "ziadne data" forever.
-        fleet_rows = [
-            {"ts": "2026-07-31T09:00:00+00:00", "total_usd": 4.0,
-             "weighted_avg_ctx": 900, "total_msgs": 9, "scope": "agents"},
-            {"ts": "2026-07-31T10:00:00+00:00", "total_usd": 5.0,
-             "weighted_avg_ctx": 1000, "total_msgs": 10, "scope": "agents"},
-        ]
-        snap_rows = burn.fleet_compare_rows(fleet_rows)
-        changes = [{"ts": "2026-07-31T10:30:00+00:00", "host": "dev1",
-                   "text": "zmena"}]
-        results = burn.compare_changes(snap_rows, changes, window_hours=6)
-        self.assertEqual(len(results), 1)
-        self.assertGreater(results[0]["before"]["n"], 0, results[0])
-
-
-class TestRenderFleet(unittest.TestCase):
-    def test_empty_rows_prints_hint(self):
-        out = burn.render_fleet([])
-        self.assertIn("--fleet", out)
-
-    def test_renders_table_and_hosts(self):
-        rows = [{"ts": "2026-07-25T17:00:00+00:00", "total_usd": 4.0, "total_msgs": 40,
-                "weighted_avg_ctx": 250000, "per_host": {
-                    "dev1": _host_row(1.0, 10, 100000),
-                    "dev2": {"error": "ssh timeout"},
-                }}]
-        out = burn.render_fleet(rows)
-        self.assertIn("dev1=$1.00", out)
-        self.assertIn("dev2=ERR", out)
-        self.assertIn("total=$4.00", out)
-
-    def test_includes_sustainability_verdict(self):
-        rows = [{"ts": "2026-07-25T17:00:00+00:00", "total_usd": 1.0, "total_msgs": 1,
-                "weighted_avg_ctx": 1000, "per_host": {}}]
-        out = burn.render_fleet(rows, cache=None)
-        self.assertIn("verdikt:", out)
-        self.assertIn("cache", out)
-
-    def test_stale_host_renders_as_dash_not_err_or_dollar(self):
-        # #60 — a stale (wrong-hour) host must render distinctly from BOTH a
-        # hard collection error (ERR) and a genuine $0.00 sample.
-        rows = [{"ts": "2026-07-25T17:00:00+00:00", "total_usd": 1.0, "total_msgs": 10,
-                "weighted_avg_ctx": 100000, "per_host": {
-                    "dev1": _host_row(1.0, 10, 100000),
-                    "gk": {"error": "no sample for hour 123 (latest ...)", "stale": True},
-                }}]
-        out = burn.render_fleet(rows)
-        self.assertIn("gk=—", out)
-        self.assertNotIn("gk=ERR", out)
-        self.assertNotIn("gk=$0.00", out)
-
-    def test_row_note_shows_how_many_hosts_have_a_sample(self):
-        rows = [{"ts": "2026-07-25T17:00:00+00:00", "total_usd": 1.0, "total_msgs": 10,
-                "weighted_avg_ctx": 100000, "per_host": {
-                    "dev1": _host_row(1.0, 10, 100000),
-                    "gk": {"error": "no sample for hour 123", "stale": True},
-                    "montalu": {"error": "ssh timeout"},
-                }}]
-        out = burn.render_fleet(rows)
-        self.assertIn("1/3", out)
-        self.assertIn("hostov ma vzorku", out)
-
-    def test_trend_not_comparable_prints_reason_not_percent(self):
-        rows = [
-            {"ts": "t0", "total_usd": 5.0, "total_msgs": 10, "weighted_avg_ctx": 1000,
-             "per_host": {"dev1": _host_row(2.0, 5, 1000), "dev2": _host_row(3.0, 5, 1000)}},
-            {"ts": "t1", "total_usd": 2.0, "total_msgs": 5, "weighted_avg_ctx": 1000,
-             "per_host": {"dev1": _host_row(2.0, 5, 1000),
-                          "dev2": {"error": "stale", "stale": True}}},
-        ]
-        out = burn.render_fleet(rows)
-        self.assertIn("neporovnat", out)
-
-    def test_renders_grouped_by_account_section(self):
-        # #269: box->account grouping + subtotal, alongside the existing
-        # per-host $ line. Assert the ACCOUNT SECTION's own subtotal text
-        # ("celkovo=$4.00") and joined host list, not just substrings that
-        # happen to also appear in the pre-existing per-hour $ line.
-        rows = [{"ts": "2026-07-25T17:00:00+00:00", "total_usd": 4.0, "total_msgs": 40,
-                "weighted_avg_ctx": 250000, "per_host": {
-                    "dev1": {**_host_row(1.0, 10, 100000), "account_email": "z@example.com"},
-                    "dev2": {**_host_row(3.0, 30, 300000), "account_email": "z@example.com"},
-                }}]
-        out = burn.render_fleet(rows)
-        flat = out.replace("ú", "u").replace("č", "c")
-        self.assertIn("ucty", flat)
-        self.assertIn("z@example.com: dev1, dev2  celkovo=$4.00", out)
-
-    def test_renders_the_reporting_boxs_own_window_when_the_cache_is_passed(self):
-        # #269 review finding M1 (mutant: group_fleet_by_account() called
-        # with NO cache argument would still pass every OTHER render test,
-        # since none of them assert the window text is actually present).
-        rows = [{"ts": "t", "total_usd": 1.0, "total_msgs": 10, "weighted_avg_ctx": 1000,
-                "per_host": {
-                    "dev1": {**_host_row(1.0, 10, 1000), "account_email": "z@example.com"},
-                    "gk": {**_host_row(2.0, 10, 1000), "account_email": "other@example.com"},
-                }}]
-        cache = {"account_email": "z@example.com", "windows": [
-            {"group": "weekly", "percent": 42, "model": None,
-             "resets_at": "2026-08-10T00:00:00+00:00"},
-        ]}
-        out = burn.render_fleet(rows, cache=cache)
-        self.assertIn("tyzdenny limit 42%", out)
-        self.assertIn("2026-08-10T00:00:00+00:00", out)
-        self.assertIn("% neznamy", out)
-
-    def test_uses_the_latest_hour_not_the_first_for_the_account_grouping(self):
-        # #269 review finding M1 (mutant: shown[0] instead of shown[-1] --
-        # every other fixture is a single-row list, so this invariant is
-        # otherwise unpinned).
-        rows = [
-            {"ts": "t0", "total_usd": 1.0, "total_msgs": 1, "weighted_avg_ctx": 1,
-             "per_host": {"old-box": {**_host_row(1.0, 1, 1), "account_email": "old@x.com"}}},
-            {"ts": "t1", "total_usd": 1.0, "total_msgs": 1, "weighted_avg_ctx": 1,
-             "per_host": {"new-box": {**_host_row(1.0, 1, 1), "account_email": "new@x.com"}}},
-        ]
-        out = burn.render_fleet(rows)
-        section = out.split("ucty")[-1]
-        self.assertIn("new@x.com", section)
-        self.assertNotIn("old@x.com", section)
-
-    def test_renders_a_foreign_accounts_real_window_from_its_own_host_row(self):
-        # #286: no cache= argument passed at all -- the foreign account's
-        # own host row is the only source, and it must be used.
-        # #286-review: needs a FRESH weekly_ts (no explicit now= passed to
-        # render_fleet either, so this is fresh relative to real wall-clock
-        # -- no boundary-crossing risk, the delta is milliseconds).
-        rows = [{"ts": "t", "total_usd": 2.0, "total_msgs": 10,
-                "weighted_avg_ctx": 1000, "per_host": {
-                    "gk": {**_host_row(2.0, 10, 1000),
-                          "account_email": "other@example.com",
-                          "weekly_pct": 77,
-                          "resets_at": "2026-08-12T00:00:00+00:00",
-                          "weekly_ts": time.time()},
-                }}]
-        out = burn.render_fleet(rows)
-        self.assertIn("tyzdenny limit 77%", out)
-        self.assertIn("2026-08-12T00:00:00+00:00", out)
-
-    def test_unknown_account_hosts_render_in_their_own_bucket(self):
-        rows = [{"ts": "2026-07-25T17:00:00+00:00", "total_usd": 1.0, "total_msgs": 10,
-                "weighted_avg_ctx": 100000, "per_host": {
-                    "old-box": _host_row(1.0, 10, 100000),
-                }}]
-        out = burn.render_fleet(rows)
-        self.assertIn("neznamy ucet: old-box  celkovo=$1.00", out)
-
-    def test_no_per_host_data_does_not_crash_the_account_section(self):
-        rows = [{"ts": "t", "total_usd": 0.0, "total_msgs": 0,
-                "weighted_avg_ctx": 0, "per_host": {}}]
-        out = burn.render_fleet(rows)
-        self.assertIsInstance(out, str)
-
-
-class TestCmdBurnFleet(unittest.TestCase):
-    def _with_home(self, fn):
-        with TemporaryDirectory() as home:
-            old_home = os.environ.get("HOME")
-            os.environ["HOME"] = home
-            try:
-                return fn()
-            finally:
-                if old_home is not None:
-                    os.environ["HOME"] = old_home
-
-    def test_fleet_with_no_data_prints_hint(self):
-        def run():
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                airuleset.cmd_burn(argparse.Namespace(
-                    days=7, json=False, host=None, mark=None, compare=False,
-                    window=None, mark_ts=None, fleet=True, hours=24))
-            return buf.getvalue()
-        out = self._with_home(run)
-        self.assertIn("--fleet", out)
-
-    def test_fleet_renders_written_rows(self):
-        def run():
-            path = Path(os.environ["HOME"]) / ".claude" / "burn-history" / "fleet.jsonl"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({
-                "ts": "2026-07-25T17:00:00+00:00", "total_usd": 2.0, "total_msgs": 5,
-                "weighted_avg_ctx": 1000, "per_host": {"dev1": _host_row(2.0, 5, 1000)},
-            }) + "\n")
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                airuleset.cmd_burn(argparse.Namespace(
-                    days=7, json=False, host=None, mark=None, compare=False,
-                    window=None, mark_ts=None, fleet=True, hours=24))
-            return buf.getvalue()
-        out = self._with_home(run)
-        self.assertIn("dev1=$2.00", out)
-
-    def test_compare_includes_fleet_block_when_fleet_data_exists(self):
-        def run():
-            home = Path(os.environ["HOME"])
-            change_ts = "2026-07-25T12:00:00+00:00"
-            burn.mark_change("krok 1", now=datetime.datetime.fromisoformat(change_ts))
-            fleet_p = home / ".claude" / "burn-history" / "fleet.jsonl"
-            fleet_p.parent.mkdir(parents=True, exist_ok=True)
-            with open(fleet_p, "a") as f:
-                for ts, usd in [("2026-07-25T10:00:00+00:00", 2.0),
-                               ("2026-07-25T13:00:00+00:00", 1.0)]:
-                    f.write(json.dumps({"ts": ts, "total_usd": usd, "total_msgs": 5,
-                                        "weighted_avg_ctx": 1000, "per_host": {}}) + "\n")
-            snap_p = home / ".claude" / "burn-history" / "snapshots.jsonl"
-            with open(snap_p, "a") as f:
-                for ts, usd in [("2026-07-25T10:00:00+00:00", 2.0),
-                               ("2026-07-25T13:00:00+00:00", 1.0)]:
-                    f.write(json.dumps({"ts": ts, "host": "dev1", "user": "z", "window_h": 1,
-                                        "usd": usd, "msgs": 5, "avg_ctx": 1000, "by_model": {}}) + "\n")
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                airuleset.cmd_burn(argparse.Namespace(
-                    days=7, json=False, host=None, mark=None, compare=True,
-                    window=6, mark_ts=None))
-            return buf.getvalue()
-        out = self._with_home(run)
-        self.assertIn("Sada (cela monitorovana sada):", out)
-
-
 # --------------------------------------------------------------------------- #
 # #55 — the fleet job's REMOTE collector (watchdog job 16's `fleet_fetch`):
 # tails each REMOTE_HOSTS box's OWN already-written snapshots.jsonl over ssh
@@ -2147,10 +1300,9 @@ class TestFleetRemoteCmd(unittest.TestCase):
         self.assertIn("sshpass", cmd)
         self.assertIn("newlevel@5.6.7.8", cmd)
 
-    # -- #342: job 16's fleet fetch must inherit the SAME per-connection
-    # retry-cap hardening `_burn_remote_cmd`/`_delegation_remote_cmd` get
-    # via `_remote_ssh_prefix()` -- never a parallel, independently-
-    # maintained ssh shape that can silently drift unhardened. --
+    # -- #342: job 16's fleet fetch must inherit the per-connection
+    # retry-cap hardening of `_remote_ssh_prefix()` -- never a parallel,
+    # independently-maintained ssh shape that can silently drift unhardened. --
 
     def test_sshpass_branch_caps_password_prompts_to_one(self):
         remote = {"name": "dev2", "host": "5.6.7.8", "user": "newlevel",
@@ -2171,8 +1323,7 @@ class TestFleetRemoteCmd(unittest.TestCase):
         """Reuse the sanctioned mechanism -- never invent a new ssh shape.
 
         Compares against `_remote_ssh_prefix()` directly (the shared
-        builder), not just `_burn_remote_cmd` -- proving `_fleet_remote_cmd`
-        genuinely calls the shared function rather than merely happening to
+        builder) -- proving `_fleet_remote_cmd` genuinely calls the shared function rather than merely happening to
         produce the same flags via its own independent, driftable copy."""
         remote = {"name": "gatekeeper", "host": "1.2.3.4", "user": "gatekeeper",
                   "repo_path": "~/devel/airuleset",

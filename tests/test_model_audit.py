@@ -1,9 +1,6 @@
-"""#871 — airuleset.py model-audit (read-only allowlist float check).
-
-Locks (a) watchdog.transcripts.transcript_last_assistant_model reading the
-newest-assistant `model` from a fixture transcript, and (b) the pure
-cli_model_audit.audit_model_floats core flagging any model outside the exact-id
-allowlist (airuleset.MODEL_TIERS), main + subagent, via injected fns.
+"""#871 — what the hourly model audit (watchdog job 41) reads: the newest served
+model of a transcript, the recent subagent transcripts, and the ban list. The
+job itself is in test_model_float_audit_job.py.
 """
 import json
 import sys
@@ -14,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import airuleset  # noqa: E402
-import cli_model_audit  # noqa: E402
+from watchdog.model_audit_job import subagent_transcripts  # noqa: E402
 from watchdog.transcripts import transcript_last_assistant_model  # noqa: E402
 
 
@@ -85,105 +82,11 @@ class TestLastAssistantModel(TestCase):
             self.assertEqual(transcript_last_assistant_model(p), "claude-fable-5-1")
 
 
-class TestAuditModelFloats(TestCase):
-    def _fake_find(self, model_by_cwd):
-        def find(projects_dir, cwd):
-            m = model_by_cwd.get(cwd)
-            return ("/x/%s.jsonl" % cwd.strip("/").replace("/", "_"), 0.0) if m else None
-        return find
-
-    def test_flags_banned_main_and_sub(self):
-        panes = [("%p1", "/a"), ("%p2", "/b")]
-        # #991 ban-list: /a main + sub floated onto Opus 5 (BANNED); /b main on
-        # the allowlisted sonnet (ok — never flagged).
-        model_of = {
-            "/x/a.jsonl": "claude-opus-5",
-            "/x/a.jsonl#sub0": "claude-opus-5",
-            "/x/b.jsonl": "claude-sonnet-5",
-        }
-        find = self._fake_find({"/a": "claude-opus-5", "/b": "claude-sonnet-5"})
-        read = lambda p: model_of.get(str(p), "")  # noqa: E731
-        subs = lambda main: [str(main) + "#sub0"] if str(main).endswith("a.jsonl") else []  # noqa: E731
-
-        recs = cli_model_audit.audit_model_floats(panes, "/proj", find, read,
-                                                  subagent_iter=subs)
-        by = {(r["cwd"], r["kind"]): r for r in recs}
-        self.assertTrue(by[("/a", "main")]["banned"])
-        self.assertEqual(by[("/a", "main")]["model"], "claude-opus-5")
-        self.assertTrue(by[("/a", "sub")]["banned"])
-        self.assertFalse(by[("/b", "main")]["banned"])
-
-    def test_allowlisted_models_never_flagged(self):
-        panes = [("%p", "/c")]
-        find = self._fake_find({"/c": "claude-opus-4-8"})
-        for allowed in airuleset.MODEL_TIERS.values():
-            read = lambda p, a=allowed: a  # noqa: E731
-            recs = cli_model_audit.audit_model_floats(panes, "/proj", find, read,
-                                                      subagent_iter=lambda m: [])
-            self.assertEqual(len(recs), 1)
-            self.assertFalse(recs[0]["banned"], "%s must be ok" % allowed)
-
-    def test_no_transcript_yields_no_record(self):
-        panes = [("%p", "/none")]
-        recs = cli_model_audit.audit_model_floats(
-            panes, "/proj", lambda pd, cwd: None, lambda p: "x",
-            subagent_iter=lambda m: [])
-        self.assertEqual(recs, [])
-
-    def test_dated_served_id_for_allowlisted_tier_not_flagged(self):
-        # #871 adversarial review 🔴3a: Anthropic sometimes serves a DATED
-        # snapshot id for an allowlisted tier (claude-haiku-4-5-20251001) —
-        # the audit must not flag it BANNED.
-        panes = [("%p", "/d")]
-        find = self._fake_find({"/d": "claude-haiku-4-5-20251001"})
-        read = lambda p: "claude-haiku-4-5-20251001"  # noqa: E731
-        recs = cli_model_audit.audit_model_floats(panes, "/proj", find, read,
-                                                  subagent_iter=lambda m: [])
-        self.assertEqual(len(recs), 1)
-        self.assertFalse(recs[0]["banned"], recs[0])
-
-    def test_dedupes_a_subagent_transcript_reported_more_than_once(self):
-        # #871: two panes resolving to the SAME main transcript (or a
-        # subagent_iter that yields the same path twice for any other
-        # reason) must not double-report the same sub transcript.
-        panes = [("%p1", "/a"), ("%p2", "/a")]
-        model_of = {"/x/a.jsonl": "claude-sonnet-5",
-                    "/x/a.jsonl#sub0": "claude-fable-5-1"}
-        find = self._fake_find({"/a": "claude-sonnet-5"})
-        read = lambda p: model_of.get(str(p), "")  # noqa: E731
-        subs = lambda main: [str(main) + "#sub0"]  # noqa: E731
-
-        recs = cli_model_audit.audit_model_floats(panes, "/proj", find, read,
-                                                  subagent_iter=subs)
-        sub_recs = [r for r in recs if r["kind"] == "sub"]
-        self.assertEqual(len(sub_recs), 1, sub_recs)
-
-    def test_allowlisted_tier_not_flagged(self):
-        # #1248: Fable left the allowlist (banned); an allowlisted tier stays silent.
-        panes = [("%p", "/e")]
-        find = self._fake_find({"/e": "claude-sonnet-5-5"})
-        read = lambda p: "claude-sonnet-5-5"  # noqa: E731
-        recs = cli_model_audit.audit_model_floats(panes, "/proj", find, read,
-                                                  subagent_iter=lambda m: [])
-        self.assertEqual(len(recs), 1)
-        self.assertFalse(recs[0]["banned"], recs[0])
-
-    def test_opus5_flagged_as_banned(self):
-        # #991: the audit is BAN-LIST — a pane floated onto Opus 5 is flagged.
-        panes = [("%p", "/e")]
-        find = self._fake_find({"/e": "claude-opus-5"})
-        read = lambda p: "claude-opus-5"  # noqa: E731
-        recs = cli_model_audit.audit_model_floats(panes, "/proj", find, read,
-                                                  subagent_iter=lambda m: [])
-        self.assertEqual(len(recs), 1)
-        self.assertTrue(recs[0]["banned"], recs[0])
-
-
 class TestSubagentRecencyWindow(TestCase):
     """#871 RED: a live pane's `subagents/` dir accumulates EVERY
     subagent ever dispatched in that session's whole lifetime (weeks) --
-    `_subagent_transcripts` must consider only those written within
-    `cli_model_audit.MODEL_AUDIT_SUBAGENT_RECENCY_S` seconds of now. A
+    `subagent_transcripts` must consider only those written within
+    `MODEL_AUDIT_SUBAGENT_RECENCY_S` seconds of now. A
     long-dead historical subagent (banned model, from before the ban even
     existed) is not a live FLOAT risk and must not be reported."""
 
@@ -194,32 +97,6 @@ class TestSubagentRecencyWindow(TestCase):
         os_makedirs = _os.makedirs
         os_makedirs(subdir, exist_ok=True)
         return main_path, subdir
-
-    def test_old_subagent_excluded_only_recent_reported(self):
-        import os
-        import tempfile
-        import time
-
-        with tempfile.TemporaryDirectory() as d:
-            main_path, subdir = self._session_dir(d)
-            _write_transcript(Path(main_path), "claude-sonnet-5")
-            recent = os.path.join(subdir, "recent.jsonl")
-            old = os.path.join(subdir, "old.jsonl")
-            _write_transcript(Path(recent), "claude-opus-5")  # BANNED
-            _write_transcript(Path(old), "claude-opus-5")     # BANNED, stale
-            now = time.time()
-            os.utime(recent, (now, now))
-            three_days_ago = now - 3 * 86400
-            os.utime(old, (three_days_ago, three_days_ago))
-
-            panes = [("%p", "/proj")]
-            find = lambda pd, cwd: (main_path, 0.0)  # noqa: E731
-            recs = cli_model_audit.audit_model_floats(
-                panes, "/proj", find, transcript_last_assistant_model)
-            sub_recs = [r for r in recs if r["kind"] == "sub"]
-            self.assertEqual(len(sub_recs), 1, sub_recs)
-            self.assertEqual(sub_recs[0]["transcript"], recent)
-            self.assertTrue(sub_recs[0]["banned"])
 
     def test_subagent_transcripts_helper_filters_by_mtime(self):
         import os
@@ -236,7 +113,7 @@ class TestSubagentRecencyWindow(TestCase):
             os.utime(recent, (now, now))
             os.utime(old, (now - 3 * 86400, now - 3 * 86400))
 
-            out = cli_model_audit._subagent_transcripts(main_path, now=now)
+            out = subagent_transcripts(main_path, now=now)
             self.assertEqual(out, [recent])
 
 

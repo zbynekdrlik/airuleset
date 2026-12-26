@@ -7,7 +7,7 @@ continuation — same verbatim-move + facade-re-export pattern as the sibling
 `cli_target_purge.py` and the earlier H/K/J/I/L1 leaves). airuleset.py keeps
 `from cli_scratch_sweep import (...)` re-exports at the old definition
 sites, so cmd_install's non-fatal sweep steps,
-SUBCOMMANDS["sweep-claude-scratch"]/["sweep-transcripts"] and tests'
+SUBCOMMANDS["sweep-claude-scratch"] and tests'
 `airuleset.sweep_old_transcripts(...)`-style direct references all keep
 working unchanged.
 
@@ -1324,8 +1324,7 @@ def sweep_airuleset_state(tmp_dir=None, uid=None, dry_run: bool = False, now=Non
 # ("história nesmie miznúť" -- the user's own explicit requirement,
 # 2026-08-11). Same sweep shape as #315/#345/#355 above (discovery
 # separated from action, own log+state file, cadence-gated -- FREEZE: no
-# new watchdog job, no new hook), wired as a non-fatal cmd_install() step
-# plus a manual/testable CLI entry point.
+# new watchdog job, no new hook), wired as a non-fatal cmd_install() step.
 #
 # SCOPE (v1, #410): the MAIN (top-level, per-project) transcripts -- the
 # direct *.jsonl children of a `~/.claude/projects/<encoded-cwd>/`
@@ -1348,7 +1347,7 @@ def sweep_airuleset_state(tmp_dir=None, uid=None, dry_run: bool = False, now=Non
 # ad-hoc `**/*.jsonl` corpus scanners was addressed by AUDITING every
 # in-repo `subagents` reader (#1117):
 #   - BOUNDED well under the 7d gzip floor, so a gzipped file is always
-#     outside the window: `cli_model_audit` (2h), `cli_lane_liveness` /
+#     outside the window: `watchdog.model_audit_job` (2h), `cli_lane_liveness` /
 #     `watchdog.transcripts.count_live_workers` / `_count_live_subagents`
 #     (15min). `watchdog.transcripts.newest_subagent_transcript` is
 #     additionally fail-safe (None when the newest is gzipped).
@@ -1801,8 +1800,7 @@ def sweep_old_transcripts(home=None, projects_dir=None, dry_run: bool = True,
 
     Cadence-gated via its own state file, mirroring #315/#345/#355
     exactly -- never leans on the 60s watchdog timer (FREEZE: no new
-    job). `force=True` (the CLI's own manual invocation) or `dry_run=True`
-    always bypasses the gate."""
+    job). `force=True` or `dry_run=True` always bypasses the gate."""
     import time as _time
     now = _time.time() if now is None else now
     log_path = Path(log_path) if log_path else TRANSCRIPT_COMPRESS_LOG_PATH
@@ -1894,49 +1892,6 @@ def sweep_old_transcripts(home=None, projects_dir=None, dry_run: bool = True,
             print("  transcript-compress: could not write state %s: %s" % (state_path, e), file=sys.stderr)
 
     return results
-
-
-def cmd_sweep_transcripts(args):
-    """`airuleset.py sweep-transcripts [--dry-run] [--min-age-days N]
-    [--min-size-bytes N]` -- manual/testable entry point for the #410
-    gzip-at-rest transcript-compression sweep. Always `force=True`
-    (bypasses the cadence gate that guards the automatic install/push
-    wiring -- a deliberate manual call should never be silently skipped).
-
-    `--dry-run` is OPT-IN here (default False -- LIVE), matching #355's
-    own sibling sweep commands' established convention exactly: an
-    explicit, human-typed subcommand NAME is the real "opt-in" signal for
-    a manual invocation, `--dry-run` is the safety escape hatch on top of
-    it -- unlike `cmd_install()`'s own AUTOMATIC wiring, which stays
-    report-only by default (see the module comment above)."""
-    print("airuleset sweep-transcripts")
-    print("=" * 50)
-    dry_run = bool(getattr(args, "dry_run", False))
-    min_age_days = getattr(args, "min_age_days", None)
-    min_size_bytes = getattr(args, "min_size_bytes", None)
-    results = sweep_old_transcripts(dry_run=dry_run, force=True,
-                                    min_age_days=min_age_days,
-                                    min_size_bytes=min_size_bytes)
-    for r in results:
-        if r.get("path") is None:
-            print("  ERROR: %s" % r.get("reason", ""))
-            continue
-        acted = (str(r.get("reason", "")).startswith("would compress")
-                if dry_run else bool(r.get("removed")))
-        if acted:
-            tag = "WOULD COMPRESS" if dry_run else "COMPRESSED"
-        else:
-            tag = "skip"
-        print("  %s: %s -- %s" % (tag, r["path"], r.get("reason", "")))
-    acted_rows = [r for r in results
-                 if (str(r.get("reason", "")).startswith("would compress")
-                     if dry_run else r.get("removed"))]
-    total = sum(r.get("size", 0) or 0 for r in acted_rows)
-    print()
-    verb = "would be " if dry_run else ""
-    print("%d transcript(s) %scompressed, %s %sreclaimed (never deleted -- gzip-at-rest)." % (
-        len(acted_rows), verb, _human_size(total), verb))
-    print("Log: %s" % TRANSCRIPT_COMPRESS_LOG_PATH)
 
 
 def _run_transcript_compress_step(sweep_fn=None):

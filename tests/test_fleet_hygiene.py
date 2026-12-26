@@ -24,7 +24,6 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import airuleset                                          # noqa: E402
-import cli_target_purge                                   # noqa: E402
 import cli_scratch_sweep                                  # noqa: E402
 
 NOW = 1786176246.0          # fixed; never time.time() (repo convention)
@@ -502,34 +501,6 @@ class TestSweepStaleCliVersions(unittest.TestCase):
         self.assertIn("2.1.226", text)   # current row is logged too (SKIP)
 
 
-class TestCliVersionCLICommand(unittest.TestCase):
-    def setUp(self):
-        self._tmp = TemporaryDirectory(prefix="airuleset-cliver-cli-")
-        self.addCleanup(self._tmp.cleanup)
-        self.root = Path(self._tmp.name)
-
-    def test_dry_run_reports_and_prints_log_path(self):
-        vdir = _mk_versions(self.root, [("2.1.223", 30), ("2.1.226", 0)])
-        with m.patch.object(cli_target_purge, "sweep_stale_cli_versions") as fake_sweep:
-            fake_sweep.return_value = [
-                {"path": str(vdir / "2.1.223"), "version": "2.1.223",
-                 "reason": "would remove (dry-run)", "size": 4096, "removed": False},
-                {"path": str(vdir / "2.1.226"), "version": "2.1.226",
-                 "reason": "current version -- never deleted", "removed": False},
-            ]
-            args = SimpleNamespace(dry_run=True, min_age_days=None)
-            buf = StringIO()
-            with m.patch("sys.stdout", buf):
-                airuleset.cmd_sweep_cli_versions(args)
-            out = buf.getvalue()
-        self.assertIn("WOULD REMOVE", out)
-        self.assertIn("2.1.223", out)
-        self.assertIn("skip", out)
-        self.assertIn(str(airuleset.CLI_VERSION_LOG_PATH), out)
-        fake_sweep.assert_called_once()
-        self.assertTrue(fake_sweep.call_args.kwargs.get("force"))
-
-
 # ---------------------------------------------------------------------------
 # _claude_scratch_root / discover_claude_scratch_candidates
 # ---------------------------------------------------------------------------
@@ -982,9 +953,7 @@ class TestClaudeScratchCLICommand(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class TestSubcommandRegistration(unittest.TestCase):
-    def test_both_new_subcommands_registered(self):
-        self.assertIs(airuleset.SUBCOMMANDS["sweep-cli-versions"],
-                      airuleset.cmd_sweep_cli_versions)
+    def test_registered(self):
         self.assertIs(airuleset.SUBCOMMANDS["sweep-claude-scratch"],
                       airuleset.cmd_sweep_claude_scratch)
 

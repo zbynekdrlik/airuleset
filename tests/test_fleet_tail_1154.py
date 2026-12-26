@@ -7,20 +7,16 @@ exactly what a full read filtered to `ts >= since` returns, in file order.
 (claudy reads it as history).
 
 Each caller passes the window it actually uses — asserted per caller below:
-job 19 (`burn_alert_job`) is bounded relative to the NEWEST row, `burn
---compare` to the earliest change mark; job 16 (`fleet_burn_job`), `burn
---fleet` and job 35 (conformance heartbeat) genuinely consume the full history
-and keep `since=None`.
+job 19 (`burn_alert_job`) is bounded relative to the NEWEST row, job 16
+(`fleet_burn_job`) to the current weekly window; job 35 (conformance heartbeat)
+genuinely consumes the full history and keeps `since=None`.
 
 Synthetic files in temp dirs only — never the real fleet.jsonl, no network.
 """
-import contextlib
 import datetime
-import io
 import json
 import os
 import sys
-import types
 import unittest
 import unittest.mock as m
 from pathlib import Path
@@ -29,7 +25,6 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import burn  # noqa: E402
-import cli_burn  # noqa: E402
 import watchdog as wd  # noqa: E402
 from watchdog import conformance_heartbeat as hb  # noqa: E402
 
@@ -491,136 +486,6 @@ class HeartbeatFullHistory(unittest.TestCase):
                 1_800_000_000.0, {}, send_fn=None, dry_run=True,
                 hosts_fn=lambda: [], feed_mtimes_fn=lambda: (None, None))
         self.assertEqual([c["since"] for c in calls], [None])
-
-
-def _args(**kw):
-    base = {"mark": None, "mark_ts": None, "compare": False, "window": None,
-            "fleet": False, "hours": None, "days": None, "host": None}
-    base.update(kw)
-    return types.SimpleNamespace(**base)
-
-
-class CliBurnWindows(unittest.TestCase):
-    def _changes(self):
-        return [{"ts": (T0 + datetime.timedelta(hours=60)).isoformat(), "text": "b"},
-                {"ts": (T0 + datetime.timedelta(hours=40)).astimezone(CEST).isoformat(),
-                 "text": "a"},
-                {"ts": "garbage", "text": "skipped by compare_changes"}]
-
-    def test_compare_since_is_earliest_change_minus_window_minus_margin(self):
-        ch = self._changes()
-        self.assertEqual(burn.compare_since(ch, 6),
-                         T0 + datetime.timedelta(hours=40 - 6) - _ft().COMPARE_SINCE_MARGIN)
-        self.assertEqual(_ft().COMPARE_SINCE_MARGIN, datetime.timedelta(hours=1))
-        naive = ch + [{"ts": "2026-07-01T05:00:00", "text": "naive"}]
-        self.assertIsNone(burn.compare_since(naive, 6))
-
-    def test_compare_since_never_passes_the_newest_row(self):
-        # review F3: a full read printed the "Sada" block (ziadne data) when
-        # the file had rows but none in any change window; the bound is
-        # clamped to the newest row so that block survives.
-        with TemporaryDirectory() as d:
-            p = Path(d) / "fleet.jsonl"
-            _write_lines(p, [json.dumps(_row(i)) for i in range(10)])
-            late = [{"ts": (T0 + datetime.timedelta(days=30)).isoformat(), "text": "x"}]
-            self.assertEqual(burn.compare_since(late, 6, p), burn._parse_ts(_row(9)["ts"]))
-            self.assertEqual(len(burn.load_fleet(p, since=burn.compare_since(late, 6, p))), 1)
-
-    def test_no_dated_change_reads_nothing(self):
-        with TemporaryDirectory() as d:
-            p = Path(d) / "fleet.jsonl"
-            _write_lines(p, [json.dumps(_row(i)) for i in range(5)])
-            s = burn.compare_since([{"ts": "garbage"}], 6)
-            self.assertEqual(burn.load_fleet(p, since=s), [])
-
-    def test_bounded_compare_equals_full_compare(self):
-        with TemporaryDirectory() as d:
-            p = Path(d) / "fleet.jsonl"
-            _write_lines(p, [json.dumps(_row(i, usd=i % 13)) for i in range(120)])
-            ch = self._changes()
-            for w in (1, 6, 24):
-                full = burn.compare_changes(burn.fleet_compare_rows(burn.load_fleet(p)), ch, w)
-                bounded = burn.compare_changes(burn.fleet_compare_rows(
-                    burn.load_fleet(p, since=burn.compare_since(ch, w))), ch, w)
-                self.assertEqual(bounded, full, w)
-
-    def _cmd_compare(self, fleet, changes, full=False):
-        real = burn.load_fleet
-        out = io.StringIO()
-        with m.patch.object(burn, "load_changes", lambda: changes), \
-                m.patch.object(burn, "load_snapshots", lambda: []), \
-                m.patch.object(burn, "fleet_path", lambda: fleet), \
-                m.patch.object(burn, "load_fleet", lambda path=None, since=None: real(
-                    path, since=None if full else since)), \
-                contextlib.redirect_stdout(out):
-            cli_burn.cmd_burn(_args(compare=True, window=6))
-        return out.getvalue()
-
-    def test_cmd_burn_compare_passes_compare_since(self):
-        ch = self._changes()
-        calls = []
-        with TemporaryDirectory() as d:
-            p = Path(d) / "fleet.jsonl"
-            _write_lines(p, [json.dumps(_row(i)) for i in range(80)])
-            with m.patch.object(burn, "load_changes", lambda: ch), \
-                    m.patch.object(burn, "load_snapshots", lambda: []), \
-                    m.patch.object(burn, "fleet_path", lambda: p), \
-                    m.patch.object(burn, "load_fleet",
-                                   lambda path=None, since=None: calls.append(since) or []), \
-                    contextlib.redirect_stdout(io.StringIO()):
-                cli_burn.cmd_burn(_args(compare=True, window=6))
-            self.assertEqual(calls, [burn.compare_since(ch, 6, p)])
-
-    def test_cmd_burn_compare_output_matches_the_full_read(self):
-        with TemporaryDirectory() as d:
-            p = Path(d) / "fleet.jsonl"
-            _write_lines(p, [json.dumps(_row(i, usd=i % 7)) for i in range(80)])
-            late = [{"ts": (T0 + datetime.timedelta(days=30)).isoformat(), "text": "x",
-                     "host": "h"}]
-            for ch in (self._changes(), late, []):
-                self.assertEqual(self._cmd_compare(p, ch), self._cmd_compare(p, ch, full=True))
-
-    def test_fleet_view_since(self):
-        with TemporaryDirectory() as d:
-            p = Path(d) / "fleet.jsonl"
-            rows = [_row(i) for i in range(200)]
-            _write_lines(p, [json.dumps(r) for r in rows])
-            newest = T0 + datetime.timedelta(hours=199)
-            reset = (newest + datetime.timedelta(days=7) - datetime.timedelta(hours=10))
-            cache = _cache(reset.isoformat())
-            ws = newest - datetime.timedelta(hours=10)
-            # 24 shown hours reach further back than the window start
-            self.assertEqual(burn.fleet_view_since(p, cache, 24),
-                             burn._parse_ts(rows[-24]["ts"]))
-            # 2 hours: the trend's 4 rows and the window start; the window wins
-            self.assertEqual(burn.fleet_view_since(p, cache, 2), ws)
-            self.assertIsNone(burn.fleet_view_since(p, {}, 24))
-            self.assertIsNone(burn.fleet_view_since(p, cache, 500))  # fewer rows than shown
-            for hours in (0, None, -3, True, "24"):     # render_fleet shows ALL / a slice
-                self.assertIsNone(burn.fleet_view_since(p, cache, hours), hours)
-
-    def test_cmd_burn_fleet_output_matches_the_full_read(self):
-        with TemporaryDirectory() as d:
-            p = Path(d) / "fleet.jsonl"
-            rows = _two_weeks()
-            _write_lines(p, [json.dumps(r) for r in rows])
-            for cache in (_cache(RESET_B.isoformat(), 20), {}):
-                outs = []
-                for full in (False, True):
-                    real = burn.load_fleet
-                    calls = []
-                    buf = io.StringIO()
-                    with m.patch.object(burn, "fleet_path", lambda: p), \
-                            m.patch.object(burn, "load_usage_cache", lambda c=cache: c), \
-                            m.patch.object(burn, "load_fleet", lambda path=None, since=None, f=full:
-                                           calls.append(since) or real(path, since=None if f else since)), \
-                            contextlib.redirect_stdout(buf):
-                        cli_burn.cmd_burn(_args(fleet=True, hours=2))
-                    outs.append(buf.getvalue())
-                self.assertEqual(outs[0], outs[1])
-                self.assertEqual(calls, [burn.fleet_view_since(p, cache, 2)])
-                if cache:
-                    self.assertIn("aktualne tempo: 20.00 %/den", outs[0])
 
 
 if __name__ == "__main__":

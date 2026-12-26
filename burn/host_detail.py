@@ -23,9 +23,8 @@ from collections import defaultdict
 # current. Mirrors `watchdog.usage.FABLE_GATE_MAX_AGE`'s own 6h staleness bound
 # for this EXACT same cache file (`~/.claude/airuleset-usage-cache.json`) — a
 # deliberate MIRROR, never a shared import: `burn` must never import
-# `watchdog`, which already imports `burn`. Shared by
-# `burn.group_fleet_by_account()`'s cross-host candidates and #1154's
-# `weekly_window` `stale` flag, so both freshness verdicts always agree.
+# `watchdog`, which already imports `burn`. Decides #1154's `weekly_window`
+# `stale` flag.
 FLEET_WEEKLY_CANDIDATE_MAX_AGE = 6 * 3600
 
 ALL_MODELS_SCOPE = "all-models"

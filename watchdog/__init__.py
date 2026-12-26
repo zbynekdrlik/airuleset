@@ -104,9 +104,8 @@ WHY A POLLER, NOT A HOOK
 ------------------------
 When a turn dies on an API error (529 overloaded, ConnectionRefused, rate/usage
 limit) Claude Code ABORTS the turn — it does NOT reliably fire the `Stop` hook
-with the error as `last_assistant_message`. So the `notify-api-error.sh` Stop
-hook is blind to exactly the event it was meant to catch (the user saw 529s in 3
-projects and got no ping). A timer that reads each `claude` pane's transcript +
+with the error as `last_assistant_message`. So a Stop hook is blind to exactly
+this event (the user saw 529s in 3 projects and got no ping). A timer that reads each `claude` pane's transcript +
 screen catches the stall reliably. This is the community pattern (amux,
 claude-auto-retry): watch the tmux panes, steer a resume message in.
 
@@ -2284,12 +2283,6 @@ from watchdog import model_audit_job as model_audit_job  # noqa: E402,F401
 # under pressure).
 from watchdog import disk_guard as disk_guard  # noqa: E402,F401
 
-# #871 — Job 41's subagent enumeration reuses `cli_model_audit`'s own
-# recency-windowed helper (MODEL_AUDIT_SUBAGENT_RECENCY_S) rather than a
-# second definition of "recent enough" — `cli_model_audit.py` imports only
-# stdlib at its top level (no `watchdog`/`airuleset` import there), so this
-# is cycle-free.
-from cli_model_audit import _subagent_transcripts as _model_audit_subagent_transcripts  # noqa: E402
 # #841 leg C — the owner-daily root-level finding surface Job 40 records at
 # CRITICAL pressure (stdlib-only, no top-level watchdog/notify import → no
 # cycle, never pings; a SESSION reads the finding cache and raises the ❓).
@@ -2787,9 +2780,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           restart at all. Number retained, never reused (#102 convention).
       (13) HOURLY BURN SNAPSHOT (#37) — once per hour, append this host's
           $/msgs/avg-context row for the PREVIOUS full hour to
-          `burn-history/snapshots.jsonl` (burn_snapshot_job) — the feed
-          `airuleset.py burn --compare` reads, so a change's cost impact is
-          measured automatically, with nothing for the user to check.
+          `burn-history/snapshots.jsonl` (burn_snapshot_job) — the feed job
+          16 merges over all boxes.
       (14) /COMPACT AT TICKET BOUNDARIES — REMOVED (#1084, 2026-09-19, owner
           ROZHODNUTÉ: "už tie compacty vôbec nechcem … samotné deploye na
           targety by to mali zabezpečiť"). Machine-triggered compacts are gone
@@ -5533,8 +5525,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     # materialized — no second `list_claude_panes` tmux call). MACHINE-CHANNEL
     # ONLY (the #850 repo-health class): journals a `model-float …` line per
     # live pane/RECENT subagent (recency-windowed, #871 fix — a subagent
-    # transcript is considered only within `_model_audit_subagent_transcripts`'s
-    # shared window, never the whole multi-week dispatch history) on a model
+    # transcript is considered only within `model_audit_job.subagent_transcripts`'s
+    # window, never the whole multi-week dispatch history) on a model
     # outside the exact-id allowlist (airuleset.MODEL_TIERS) — a session that
     # floated off the launch pin — and NEVER pings the owner. Read-only; the
     # remedy is the owner's `/model` or a relaunch. `due_fn=lambda: True`
@@ -5546,7 +5538,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
          lambda: model_audit_job.model_float_audit_job(
              now, state, panes,
              projects_dir, transcript_last_assistant_model,
-             find_active_transcript, _model_audit_subagent_transcripts,
+             find_active_transcript, model_audit_job.subagent_transcripts,
              dry_run=dry_run, due_fn=lambda *a, **k: True),
          "model-float-audit error")
 

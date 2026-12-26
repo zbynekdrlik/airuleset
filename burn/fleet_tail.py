@@ -26,27 +26,13 @@ caller a one-line change and makes the windows unit-testable:
   `rel_window <= 0` ("every prior" there) or when the file holds too few rows.
   Documented change: a trailing line with no `ts` used to become `rows[-1]`,
   which silently skipped the hour. Now the real newest row is evaluated.
-- `compare_since` — `burn --compare` (`compare_changes`) only reads
-  `[change - window, change + window)`. The bound is the earliest dated
-  change - window - 1 h, clamped to the newest row so that `if fleet_rows:`
-  still prints the "Sada" block exactly as a full read did. With no dated
-  change the report is empty whatever the rows, so nothing is read. A naive
-  change ts returns None: `compare_changes` already compares it with aware
-  rows, so the full-read path is kept.
-- `weekly_window_start` — job 16 (`fleet_budget_alert`) and the pace in
-  `burn --fleet`. Both reach `fleet_sustainability`, which (ROZHODNUTE,
-  #1154) measures the pace INSIDE the current weekly window only
+- `weekly_window_start` — job 16 (`fleet_budget_alert`). It reaches
+  `fleet_sustainability`, which (ROZHODNUTE, #1154) measures the pace INSIDE the current weekly window only
   (`in_weekly_window`: `ts >= resets_at - 7d`, and a row carrying its own
   `resets_at` must be within 5 min of the current one, which drops a
   stale-cache row that still reports the previous week). So job 16 passes
   `since = resets_at - 7d`. An unknown or unparseable `resets_at` keeps the
   full read.
-- `fleet_view_since` — `burn --fleet` also shows the last `hours` rows and a
-  trend over the last 4, so its bound is the older of the window start and
-  the `max(hours, 4)`-th newest row. Fewer rows than that keeps the full
-  read, and so does a non-positive or non-int `hours` (`render_fleet`
-  then shows all rows or a slice). For rows with a parseable `ts` its
-  output is identical to a full read.
 - Full history (`since=None`) is kept by job 35 (conformance heartbeat),
   whose `last_fresh` is unbounded on purpose (#543 F3).
 
@@ -55,18 +41,13 @@ It must never import `burn`, because `burn` imports FROM here. It is stdlib
 only. A naive `since` is a caller bug and raises ValueError.
 """
 import datetime
-import itertools
 import json
 
 BLOCK_SIZE = 1 << 16
-COMPARE_SINCE_MARGIN = datetime.timedelta(hours=1)
 WEEK = datetime.timedelta(days=7)
 # live resets_at jitters by < 1 s; a reset minutes apart is another account's
 # series (review F5: 1 h mixed two accounts 50 min apart into 1440 %/day)
 RESET_MATCH = datetime.timedelta(minutes=5)
-_READS_NOTHING = datetime.datetime.max.replace(tzinfo=datetime.timezone.utc)
-
-
 def _parse_ts(s):
     """ISO-8601 (`Z` accepted) -> datetime, or None. Canonical home (#1154);
     `burn._parse_ts` re-exports it."""
@@ -164,25 +145,6 @@ def burn_alert_since(path, rel_window):
     return datetime.datetime.fromtimestamp(got[-1][1], datetime.timezone.utc)
 
 
-def compare_since(changes, window_hours, path=None):
-    """`burn --compare`'s bound (see module doc)."""
-    stamps = []
-    for c in changes or []:
-        t = _parse_ts(c.get("ts")) if isinstance(c, dict) else None
-        if t is None:
-            continue
-        if t.tzinfo is None or t.utcoffset() is None:
-            return None
-        stamps.append(t)
-    if not stamps:
-        return _READS_NOTHING
-    since = min(stamps) - datetime.timedelta(hours=window_hours) - COMPARE_SINCE_MARGIN
-    newest = _scan(path, lambda _row, _t: True) if path is not None else None
-    if newest:
-        since = min(since, datetime.datetime.fromtimestamp(newest[0][1], datetime.timezone.utc))
-    return since
-
-
 def shared_weekly_window(cache):
     """(percent, resets_at) for the ACCOUNT-WIDE weekly window (model is
     falsy — the per-model weekly windows, e.g. Fable's, are a DIFFERENT
@@ -228,14 +190,3 @@ def in_weekly_window(row, resets_at):
     return own is None or abs(own - reset) <= RESET_MATCH
 
 
-def fleet_view_since(path, cache, hours):
-    """`burn --fleet`'s bound (see module doc), or None for a full read."""
-    wk = shared_weekly_window(cache) if isinstance(cache, dict) else None
-    start = weekly_window_start(wk[1]) if wk else None
-    if start is None or isinstance(hours, bool) or not isinstance(hours, int) or hours <= 0:
-        return None
-    n = max(hours, 4)
-    got = _scan(path, lambda _row, _t, c=itertools.count(1): next(c) >= n)
-    if not got or len(got) < n:
-        return None
-    return min(start, datetime.datetime.fromtimestamp(got[-1][1], datetime.timezone.utc))

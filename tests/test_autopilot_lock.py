@@ -817,48 +817,23 @@ class TestSweepAutopilotLockLitter(TestCase):
                          "and must be swept in the same pass")
 
 
-class TestSweepAutopilotLocksCommand(TestCase):
-    def test_registered_in_subcommands_table(self):
-        sys.path.insert(0, str(REPO))
-        import airuleset
-        self.assertIs(airuleset.SUBCOMMANDS["sweep-autopilot-locks"],
-                      airuleset.cmd_sweep_autopilot_locks)
-
-    def test_cli_dry_run_reports_without_deleting(self):
-        # #409 review finding 3: the original version of this test asserted
-        # only that the fixture file still exists and that "would be"
-        # appears SOMEWHERE in stdout -- both are true even if the CLI does
-        # NOTHING at all (an empty sweep's own summary line unconditionally
-        # reads "0 ... would be removed."). Mutation-confirmed: pointing
-        # `lock_dir` at a nonexistent path, or having discovery ignore
-        # AIRULESET_AUTOPILOT_LOCK_DIR entirely, both left the OLD
-        # assertions green. Assert the SPECIFIC path is named under a real
-        # "WOULD REMOVE" tag, and that the count is exactly 1.
+class TestSweepReadsTheDirectoryFromTheEnvironment(TestCase):
+    def test_a_dry_run_names_the_litter_and_deletes_nothing(self):
         import json
-        import os as _os
-        import subprocess as _sp
+        import os
+        from unittest import mock
+        import cli_autopilot_lock
         scratch = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, scratch, ignore_errors=True)
-        dp = dead_pid()
         p = Path(scratch) / "airuleset-autopilot-zzz.lock"
-        p.write_text(json.dumps({"pid": dp, "repo": "/tmp/x"}))
-        stamp = _os.path.getmtime(p) - 7200
-        _os.utime(p, (stamp, stamp))
-        env = dict(_os.environ)
-        env["AIRULESET_AUTOPILOT_LOCK_DIR"] = scratch
-        r = _sp.run(
-            [sys.executable, str(REPO / "airuleset.py"), "sweep-autopilot-locks",
-             "--dry-run"],
-            capture_output=True, text=True, timeout=30, env=env,
-        )
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertTrue(p.exists(), "dry-run must never delete anything")
-        self.assertIn("WOULD REMOVE: %s" % p, r.stdout,
-                      "the specific candidate path must actually be named, "
-                      "not just the word 'would' appearing anywhere")
-        self.assertIn("1 autopilot-lock litter artifact(s) would be removed.",
-                      r.stdout)
-
+        p.write_text(json.dumps({"pid": dead_pid(), "repo": "/tmp/x"}))
+        stamp = os.path.getmtime(p) - 7200
+        os.utime(p, (stamp, stamp))
+        with mock.patch.dict(os.environ, {"AIRULESET_AUTOPILOT_LOCK_DIR": scratch}):
+            rows = cli_autopilot_lock.sweep_autopilot_lock_litter(dry_run=True)
+        self.assertEqual([r["path"] for r in rows
+                          if str(r.get("reason", "")).startswith("would remove")], [str(p)])
+        self.assertTrue(p.exists())
 
 
 if __name__ == "__main__":

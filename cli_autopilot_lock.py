@@ -5,10 +5,8 @@ continuation — same verbatim-move + facade-re-export pattern as
 watchdog/usage.py / burn_jobs.py / cards.py / repo_health.py and
 cli_vault.py). airuleset.py keeps `from cli_autopilot_lock import (...)`
 re-exports at the old definition site, so `SUBCOMMANDS["autopilot-lock"]`,
-`SUBCOMMANDS["sweep-autopilot-locks"]`, cmd_install's litter-sweep step,
-main()'s AUTOPILOT_LOCK_LITTER_MIN_AGE_S_DEFAULT argparse default and
-tests' `airuleset._autopilot_lock_path`-style direct references all keep
-working unchanged.
+cmd_install's litter-sweep step and tests' `airuleset._autopilot_lock_path`-style
+direct references all keep working unchanged.
 
 This module is deliberately SELF-CONTAINED: stdlib only — no reference
 back into airuleset.py, so there is no import-cycle surface in either the
@@ -617,8 +615,7 @@ def sweep_autopilot_lock_litter(lock_dir=None, dry_run: bool = False, now=None,
 
     Cadence-gated via its own state file, mirroring #315/#345/#355 exactly
     -- never leans on the 60s watchdog timer (FREEZE: no new job).
-    `force=True` (the CLI's own manual invocation) or `dry_run=True`
-    always bypasses the gate. Idempotent for its ACTIONS (never re-removes
+    `force=True` or `dry_run=True` always bypasses the gate. Idempotent for its ACTIONS (never re-removes
     what a prior sweep already removed); NOT a full no-op even once the
     reclaimable backlog is cleared, since a real fraction of pre-#385 rows
     (a pid-1-pinned lock, a non-empty legacy directory) is permanently
@@ -758,36 +755,3 @@ def sweep_autopilot_lock_litter(lock_dir=None, dry_run: bool = False, now=None,
                   file=sys.stderr)
 
     return results
-
-
-def cmd_sweep_autopilot_locks(args):
-    """`airuleset.py sweep-autopilot-locks [--dry-run] [--min-age-s N]` --
-    manual/testable entry point for the #409 one-time autopilot-lock
-    litter cleanup (a follow-up to #385, which stopped the ongoing leak
-    but never swept what had already accumulated). Always `force=True`
-    (bypasses the cadence gate that guards the automatic install/push
-    wiring -- a deliberate manual call should never be silently skipped)."""
-    print("airuleset sweep-autopilot-locks")
-    print("=" * 50)
-    dry_run = bool(getattr(args, "dry_run", False))
-    min_age_s = getattr(args, "min_age_s", None)
-    results = sweep_autopilot_lock_litter(dry_run=dry_run, force=True, min_age_s=min_age_s)
-    for r in results:
-        if r.get("path") is None:
-            print("  ERROR: %s" % r.get("reason", ""))
-            continue
-        acted = (str(r.get("reason", "")).startswith("would remove")
-                if dry_run else bool(r.get("removed")))
-        if acted:
-            tag = "WOULD REMOVE" if dry_run else "REMOVED"
-        else:
-            tag = "skip"
-        print("  %s: %s (kind %s) -- %s" % (
-            tag, r["path"], r.get("kind"), r.get("reason", "")))
-    acted_rows = [r for r in results
-                 if (str(r.get("reason", "")).startswith("would remove")
-                     if dry_run else r.get("removed"))]
-    print()
-    verb = "would be " if dry_run else ""
-    print("%d autopilot-lock litter artifact(s) %sremoved." % (len(acted_rows), verb))
-    print("Log: %s" % AUTOPILOT_LOCK_LITTER_LOG_PATH)

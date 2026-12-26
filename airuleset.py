@@ -803,7 +803,6 @@ from cli_target_purge import (  # noqa: E402
     discover_cli_version_candidates as discover_cli_version_candidates,
     _log_cli_version_sweep_results as _log_cli_version_sweep_results,
     sweep_stale_cli_versions as sweep_stale_cli_versions,
-    cmd_sweep_cli_versions as cmd_sweep_cli_versions,
 )
 
 
@@ -855,7 +854,6 @@ from cli_scratch_sweep import (  # noqa: E402
     _compress_transcript_file as _compress_transcript_file,
     _log_transcript_compress_results as _log_transcript_compress_results,
     sweep_old_transcripts as sweep_old_transcripts,
-    cmd_sweep_transcripts as cmd_sweep_transcripts,
     _run_transcript_compress_step as _run_transcript_compress_step,
 )
 
@@ -3200,28 +3198,6 @@ def cmd_notify(args):
 
     if getattr(args, "run_card", False):
         _notify_run_card(args, compose_autopilot_card, send)
-        return
-
-    if getattr(args, "api_error", False):
-        # #546: RETIRED. The Stop hook that used to call this is now a no-op
-        # (hooks/notify-api-error.sh), so this branch is dead in production and
-        # kept only as defence-in-depth: the `apierr:` dedup_key below is an
-        # owner-suppressed alert class (SUPPRESSED_ALERT_PREFIXES), so send()
-        # POSTs nothing and returns "suppressed". The composition still runs so
-        # the false-positive guard (is_api_error) keeps its "normal prose → say
-        # nothing" contract byte-for-byte.
-        from notify import compose_api_error_alert, is_api_error
-        text = args.text or ""
-        if not is_api_error(text):
-            return  # not a real API error → say nothing (no false ping)
-        import hashlib
-        project = args.project or ""
-        sess = args.session or ""
-        h = hashlib.sha1(text.strip().encode()).hexdigest()[:12]
-        dedup = args.dedup_key or ("apierr:%s:%s" % (sess, h))
-        body = compose_api_error_alert(project, text)
-        print(send(body, dedup_key=dedup, dry_run=args.dry_run,
-                   project=project or None))
         return
 
     if getattr(args, "autopilot_done", False):
@@ -8261,40 +8237,6 @@ def cmd_goal_arm(args):
     sys.stdout.write(word)
 
 
-def cmd_goal_roster(args):
-    """#804 -- inspect / edit the durable expected-armed roster. Default: list
-    every rostered stream (cwd, sid, authority, armed_ts). `--drop <cwd>`
-    explicitly deprovisions a stream (the sanctioned EXPLICIT removal event: a
-    user retired that stream on purpose), so the DEAD-SESSION census stops
-    surfacing it. A read-only helper otherwise -- the census/upsert own the
-    roster's normal lifecycle."""
-    from watchdog import roster as _roster_mod
-    reg = _roster_mod.load_roster()
-    drop = (getattr(args, "drop", "") or "").strip()
-    if drop:
-        if _roster_mod.drop(reg, drop):
-            if _roster_mod.save_roster(reg):
-                print("goal-roster: dropped %s" % drop)
-            else:
-                print("goal-roster: dropped %s in memory but the roster file "
-                      "could not be written (unwritable ~/.claude?)" % drop,
-                      file=sys.stderr)
-                sys.exit(1)
-        else:
-            print("goal-roster: %s not in roster" % drop, file=sys.stderr)
-            sys.exit(1)
-        return
-    if not reg:
-        print("goal-roster: empty (no expected-armed streams recorded)")
-        return
-    for cwd, e in reg.items():
-        if not isinstance(e, dict):
-            continue
-        print("%s\tsid=%s\tauthority=%s\tarmed_ts=%s\tlast_seen_ts=%s"
-              % (cwd, e.get("sid", "?"), e.get("authority", "?"),
-                 e.get("armed_ts", "?"), e.get("last_seen_ts", "?")))
-
-
 # --- #433 cluster L-E: the autopilot authority profiles (AUTHORITY_PROFILES +
 # AUTHORITY_BY_USER) promoted to the constants-only leaf cli_fleet.py —
 # re-exported here so every resident reader + every shipped leaf that reads
@@ -9182,33 +9124,17 @@ from cli_vault import (  # noqa: E402
 )
 
 
-# --- #433 cluster J: the whole burn/delegation CLI cluster
-# (the burn/fleet/delegation remote helpers + _FLEET_CACHE_MARKER,
-# cmd_burn, cmd_delegation, and the #131/#130 delegation-meter helpers) lives in
-# cli_burn.py now — re-exported here so every existing reference (SUBCOMMANDS,
-# main()'s argparse wiring, cmd_watchdog's `fleet_fetch = _watchdog_fleet_fetch`,
-# tests' airuleset._X access) keeps resolving through this module unchanged.
-# cli_burn.py is a self-contained leaf; its 3 REMOTE_HOSTS-referencing functions
-# reach that shared deploy registry via a lazily-placed deferred `import
-# airuleset` (C/D technique), never a module-top back-import.
-from cli_model_audit import cmd_model_audit as cmd_model_audit  # noqa: E402
+# --- #433 cluster J: the hourly collection of every account's spend row lives in
+# cli_burn.py — re-exported here for cmd_watchdog's `fleet_fetch =
+# _watchdog_fleet_fetch` and tests' airuleset._X access.
 from cli_burn import (  # noqa: E402
-    _burn_remote_cmd as _burn_remote_cmd,
     _remote_ssh_prefix as _remote_ssh_prefix,
-    _burn_remote as _burn_remote,
     _FLEET_CACHE_MARKER as _FLEET_CACHE_MARKER,
     _fleet_remote_cmd as _fleet_remote_cmd,
     _hour_bucket_of_ts as _hour_bucket_of_ts,
     _parse_fleet_cache_section as _parse_fleet_cache_section,
     _fleet_remote_row as _fleet_remote_row,
     _watchdog_fleet_fetch as _watchdog_fleet_fetch,
-    cmd_burn as cmd_burn,
-    _delegation_remote_cmd as _delegation_remote_cmd,
-    _delegation_remote as _delegation_remote,
-    _gh_closed_issues_json as _gh_closed_issues_json,
-    _closed_ticket_count as _closed_ticket_count,
-    _attach_ticket_counts as _attach_ticket_counts,
-    cmd_delegation as cmd_delegation,
 )
 
 
@@ -9216,7 +9142,7 @@ from cli_burn import (  # noqa: E402
 # the #409 lock-litter discover/sweep + its constants, and the /proc campaign-
 # ancestry helpers) lives in cli_autopilot_lock.py now — re-exported here so
 # every existing reference (SUBCOMMANDS wiring, cmd_install's litter-sweep
-# step, main()'s argparse default, tests' airuleset._autopilot_lock_* attrs)
+# step, tests' airuleset._autopilot_lock_* attrs)
 # keeps resolving through this module unchanged.
 from cli_autopilot_lock import (  # noqa: E402
     AUTOPILOT_LOCK_LITTER_LOG_PATH as AUTOPILOT_LOCK_LITTER_LOG_PATH,
@@ -9234,7 +9160,6 @@ from cli_autopilot_lock import (  # noqa: E402
     _proc_parent_pid as _proc_parent_pid,
     _log_autopilot_lock_litter_sweep_results as _log_autopilot_lock_litter_sweep_results,
     cmd_autopilot_lock as cmd_autopilot_lock,
-    cmd_sweep_autopilot_locks as cmd_sweep_autopilot_locks,
     discover_autopilot_lock_litter as discover_autopilot_lock_litter,
     sweep_autopilot_lock_litter as sweep_autopilot_lock_litter,
 )
@@ -9446,29 +9371,6 @@ def main():
     p_sweep_lane.add_argument("--dry-run", dest="dry_run", action="store_true",
                               help="Report what would be reclaimed without deleting anything")
 
-    # --- Old Claude CLI binary sweep: manual/testable entry point (#355) --
-    p_sweep_cli = sub.add_parser(
-        "sweep-cli-versions",
-        help="Reclaim old Claude CLI binaries under ~/.local/share/claude/"
-             "versions/ -- keeps current + one rollback version (#355)")
-    p_sweep_cli.add_argument("--dry-run", dest="dry_run", action="store_true",
-                             help="Report what would be removed without deleting anything")
-    p_sweep_cli.add_argument("--min-age-days", dest="min_age_days", type=int, default=None,
-                             help=f"Age threshold in days for a NON-kept version "
-                                  f"(default {CLI_VERSION_MIN_AGE_DAYS_DEFAULT})")
-
-    # --- Autopilot-lock litter one-time cleanup: manual/testable entry
-    # point (#409, a follow-up to #385) -------------------------------
-    p_sweep_locks = sub.add_parser(
-        "sweep-autopilot-locks",
-        help="Reclaim pre-#385 autopilot-lock litter (.lock/.lock.mutex/"
-             ".lock-real-target) accumulated in the real system tempdir (#409)")
-    p_sweep_locks.add_argument("--dry-run", dest="dry_run", action="store_true",
-                               help="Report what would be removed without deleting anything")
-    p_sweep_locks.add_argument("--min-age-s", dest="min_age_s", type=float, default=None,
-                               help=f"Age threshold in seconds "
-                                    f"(default {AUTOPILOT_LOCK_LITTER_MIN_AGE_S_DEFAULT})")
-
     # --- Claude scratch/tmp sweep: manual/testable entry point (#355) -----
     p_sweep_scratch = sub.add_parser(
         "sweep-claude-scratch",
@@ -9491,20 +9393,6 @@ def main():
     p_sweep_stray.add_argument("--min-age-days", dest="min_age_days", type=int, default=None,
                                help=f"Age threshold in days "
                                     f"(default {CLAUDE_SCRATCH_MIN_AGE_DAYS_DEFAULT})")
-
-    # --- Transcript gzip-at-rest sweep: manual/testable entry point (#410) --
-    p_sweep_transcripts = sub.add_parser(
-        "sweep-transcripts",
-        help="Gzip-at-rest old session transcripts under ~/.claude/projects/ "
-             "-- NEVER deletes, top-level transcripts only (#410)")
-    p_sweep_transcripts.add_argument("--dry-run", dest="dry_run", action="store_true",
-                                     help="Report what would be compressed without touching anything")
-    p_sweep_transcripts.add_argument("--min-age-days", dest="min_age_days", type=int, default=None,
-                                     help=f"Age threshold in days "
-                                          f"(default {TRANSCRIPT_COMPRESS_MIN_AGE_DAYS_DEFAULT})")
-    p_sweep_transcripts.add_argument("--min-size-bytes", dest="min_size_bytes", type=int, default=None,
-                                     help=f"Size floor in bytes "
-                                          f"(default {TRANSCRIPT_COMPRESS_MIN_SIZE_BYTES_DEFAULT})")
 
     # --- File-Drop: share (give the user a clickable LAN URL) + filedrop (control)
     p_share = sub.add_parser(
@@ -9636,10 +9524,6 @@ def main():
     # NOTE: `--cwd` already exists further down (--record-question) and is
     # reused by --repo-name; re-declaring it raises ArgumentError at import
     # and breaks EVERY `notify` subcommand.
-    p_notify.add_argument("--api-error", dest="api_error", action="store_true",
-                          help="RETIRED (#546): the api-error Discord ping class "
-                               "is owner-suppressed at notify.send(); this now "
-                               "posts nothing and prints 'suppressed'")
     p_notify.add_argument("--record-question", dest="record_question",
                           action="store_true",
                           help="Record a ❓ ping's Discord message id → the session "
@@ -9670,12 +9554,10 @@ def main():
     p_notify.add_argument("--channel", help="Discord channel/thread id the ❓ ping "
                                             "was posted to (--record-question)")
     p_notify.add_argument("--cwd", help="Project cwd of the asking session (--record-question)")
-    p_notify.add_argument("--text", help="The turn's last assistant message (API-error check)")
-    p_notify.add_argument("--session", help="Session id (API-error dedup scope / --record-question)")
+    p_notify.add_argument("--session", help="Session id (--record-question)")
     p_notify.add_argument("--project",
-                          help="Project LABEL (#369) — used for the API-error "
-                               "ping's message text, and (with --channel-id or "
-                               "--provision-project-thread) to route/provision "
+                          help="Project LABEL (#369) — with --channel-id or "
+                               "--provision-project-thread it routes/provisions "
                                "the owner's PER-PROJECT thread. Ignored by "
                                "--channel-id when --kind is 'questions' (the "
                                "questions thread stays centralized, by design)")
@@ -9742,15 +9624,6 @@ def main():
                              "resolution the /autopilot skill's own "
                              "printed line already used, so they can "
                              "never disagree.")
-
-    p_roster = sub.add_parser(
-        "goal-roster",
-        help="Inspect / edit the #804 durable expected-armed roster "
-             "(~/.claude/goal-roster.json). Default: list. `--drop <cwd>` "
-             "explicitly deprovisions a stream (a user retired it) so the "
-             "DEAD-SESSION census stops surfacing it.")
-    p_roster.add_argument("--drop", metavar="CWD", default="",
-                          help="Remove this stream (cwd) from the roster.")
 
     p_tickets = sub.add_parser(
         "tickets-status",
@@ -9861,17 +9734,6 @@ def main():
     p_mt.add_argument("--json", action="store_true",
                       help="machine-readable output (JSON is the only mode)")
 
-    p_maudit = sub.add_parser(
-        "model-audit",
-        help="#871/#991 READ-ONLY: list every live pane's (and its subagents') "
-             "newest served model, flag any BANNED model (BANNED_MODELS). "
-             "Never keystrokes, never writes. Exit 1 if any banned model is live.")
-    p_maudit.add_argument("--json", action="store_true",
-                          help="machine-readable output")
-    p_maudit.add_argument("--violations-only", dest="violations_only",
-                          action="store_true",
-                          help="print only flagged (banned) rows")
-
     # --- #870 F1: fleet push-key rotation (3-phase state machine) ----------
     p_kr = sub.add_parser(
         "key-rotation",
@@ -9961,56 +9823,6 @@ def main():
                             "once-per-episode dedup, no re-ask) — call after asking")
     p_dgr.add_argument("--json", action="store_true",
                        help="print the finding as JSON (null when none)")
-
-    p_burn = sub.add_parser(
-        "burn",
-        help="Token-spend report from local Claude Code transcripts — "
-             "by model / day / project")
-    p_burn.add_argument("--days", type=int, default=7,
-                        help="Lookback window in days (default 7)")
-    p_burn.add_argument("--json", action="store_true",
-                        help="Print the raw aggregated JSON instead of a table")
-    p_burn.add_argument("--host", default=None,
-                        help="Also collect a remote box by REMOTE_HOSTS name, "
-                             "or 'all' for every managed remote (over ssh)")
-    p_burn.add_argument("--mark", default=None,
-                        help="Record a change NOW to burn-history/changes.jsonl "
-                             "(the automatic --compare feedback loop, #37)")
-    p_burn.add_argument("--mark-ts", dest="mark_ts", default=None,
-                        help="Backdate --mark to this ISO8601 timestamp "
-                             "(e.g. a git commit's --format=%%cI)")
-    p_burn.add_argument("--compare", action="store_true",
-                        help="Print mean $/h, avg context, msgs/h before vs "
-                             "after each --mark'd change (--window hours each side)")
-    p_burn.add_argument("--window", type=int, default=None,
-                        help="--compare lookback/lookahead window in hours (default 6)")
-    p_burn.add_argument("--fleet", action="store_true",
-                        help="Print the monitored-fleet hourly report (#55) — "
-                             "per-host + total $, trend, sustainability verdict")
-    p_burn.add_argument("--hours", type=int, default=None,
-                        help="--fleet lookback window in hours (default 24)")
-
-    p_del = sub.add_parser(
-        "delegation",
-        help="MAIN vs SUBAGENT cost meter — per box, per project: turns, "
-             "token sums, weighted units, mean context per turn")
-    p_del.add_argument("--hours", type=int, default=12,
-                       help="Lookback window in hours (default 12)")
-    p_del.add_argument("--json", action="store_true",
-                       help="Print the raw merged JSON instead of a table")
-    p_del.add_argument("--host", default=None,
-                       help="Also collect a remote box by REMOTE_HOSTS name, "
-                            "or 'all' for every managed remote (read-only, over ssh)")
-    p_del.add_argument("--tickets", action="store_true",
-                       help="Join closed-issue counts per repo and report cost "
-                            "per completed ticket (needs gh; opt-in)")
-    p_del.add_argument("--root", default=None,
-                       help="Transcript store to scan (default ~/.claude/projects)")
-    p_del.add_argument("--floor", action="store_true",
-                       help="Per-DISPATCH report (#131): the fixed floor a "
-                            "dispatch starts with vs the growth it "
-                            "accumulates, as distributions, plus turns per "
-                            "dispatch and a per-subagent_type breakdown")
 
     p_up = sub.add_parser(
         "upload",
@@ -11009,24 +10821,18 @@ SUBCOMMANDS = {
     "push": cmd_push,
     "sweep-worktrees": cmd_sweep_worktrees,
     "sweep-lane-targets": cmd_purge_lane_targets,
-    "sweep-cli-versions": cmd_sweep_cli_versions,
-    "sweep-autopilot-locks": cmd_sweep_autopilot_locks,
     "sweep-claude-scratch": cmd_sweep_claude_scratch,
     "sweep-stray-tmp": cmd_sweep_stray_tmp,
-    "sweep-transcripts": cmd_sweep_transcripts,
     "share": cmd_share,
     "filedrop": cmd_filedrop,
     "notify": cmd_notify,
     "watchdog": cmd_watchdog,
     "goal-arm": cmd_goal_arm,
-    "goal-roster": cmd_goal_roster,
     "privileges": cmd_privileges,
     "webterm-access": cmd_webterm_access,
     "webterm-only": cmd_webterm_only,
     "drop-gateway": cmd_drop_gateway,
     "disk-guard-root": cmd_disk_guard_root,
-    "burn": cmd_burn,
-    "delegation": cmd_delegation,
     "authority": cmd_authority,
     "slice-quals": cmd_slice_quals,
     "stream-wait": cmd_stream_wait,
@@ -11043,7 +10849,6 @@ SUBCOMMANDS = {
     "onboard-project": cmd_onboard_project,
     "goal-inventory": cmd_goal_inventory,
     "gh-rate": cmd_gh_rate,
-    "model-audit": cmd_model_audit,
     "model-tiers": cmd_model_tiers,
     "context-baseline": cmd_context_baseline,
     "key-rotation": cmd_key_rotation,

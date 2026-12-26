@@ -163,12 +163,6 @@ class TestAskUserQuestionWiring(TestCase):
             any("inject-situational-rule.sh" in c for c in cmds),
             "inject-situational-rule.sh is not wired onto the AskUserQuestion matcher",
         )
-        # the pre-existing hook must still be there too — this is an
-        # EXTENSION of the matcher, never a replacement.
-        self.assertTrue(
-            any("pre-ask-auto-answer.sh" in c for c in cmds),
-            "pre-ask-auto-answer.sh must stay wired — this is an addition, not a swap",
-        )
 
     def test_skill_names_includes_the_new_skill(self):
         import sys

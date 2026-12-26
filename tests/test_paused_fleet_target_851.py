@@ -56,7 +56,7 @@ class TestDeployableHostsExcludesPaused(TestCase):
     (`_deployable_hosts`, #537's `pending` idiom) must ALSO exclude a paused
     entry — this is what protects the deploy loop, soniox leg, hourly
     fleet-burn collector (job 16 -> job 35's dead-fleet alarm default
-    `hosts_fn`), `cmd_burn --host`, and `webterm_inventory()` all at once."""
+    `hosts_fn`) and `webterm_inventory()` all at once."""
 
     def _hosts(self):
         return [
