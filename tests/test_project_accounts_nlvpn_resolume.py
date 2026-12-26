@@ -99,11 +99,12 @@ class TestTheAccounts(unittest.TestCase):
             self.assertIn("|".join(sorted(("smixer", other))), dev1["topics"])
 
     def test_the_two_stacks_talk_with_every_project_that_has_their_parts(self):
-        """The owner, 25.12.2026, #1568: all at once."""
+        """The owner, 25.12.2026, #1568: all at once; 26.12.: every project of ours with a page. dsync is reached through dstack (#1280)."""
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
         for stack, others in (("astack", {"smixer", "iemmixer", "fohmixer", "dfb", "wstack"}),
                               ("wstack", {"wall-songs", "smixer", "fohmixer", "iemmixer", "songplayer", "intercom",
-                                          "vswitcher", "shading", "restreamer", "dcontroller", "astack"})):
+                                          "vswitcher", "shading", "restreamer", "dcontroller", "astack",
+                                          "presenter", "wall-bridge", "dstack"})):
             self.assertEqual({o for p in dev1["links"] if stack in p for o in p} - {stack}, {"airuleset", *others})
 
     def test_the_gateway_may_write_the_config_of_smixer(self):
