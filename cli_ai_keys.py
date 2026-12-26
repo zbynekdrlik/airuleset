@@ -153,7 +153,7 @@ SEARCH = r'''
 import hashlib, os, re, sys
 SERVICES = "OPENROUTER|ANTHROPIC|OPENAI|GEMINI|SONIOX|ASSEMBLYAI|ELEVENLABS|DEEPGRAM|GROQ|MISTRAL|DEEPSEEK|REPLICATE|RUNPOD|HUGGINGFACE"
 SHAPE = re.compile(rb"sk-or-v1-[0-9a-f]{64}|sk-ant-api\d\d-[\w\-]{80,120}|sk-(?:proj|svcacct)-[\w\-]{40,200}|\bAIza[\w\-]{35}")
-NAMED = re.compile(rb"\b\w{0,40}(?:" + SERVICES.encode() + rb")\w{0,40}(?:KEY|TOKEN)[\"']?\s{0,9}[=:]\s{0,9}[\"']?([\w\-.]{24,200})", re.I)
+NAMED = re.compile(rb"(?:" + SERVICES.encode() + rb")\w{0,40}(?:KEY|TOKEN)[\"']?\s{0,9}[=:]\s{0,9}[\"']?([\w\-.]{24,200})", re.I)
 EXAMPLE = re.compile(rb"example|placeholder|dummy|your[_-]|xxxx|changeme", re.I)
 SKIP = {"simap1", "target", "node_modules", ".git", "venv", ".venv", "site-packages", ".cargo", ".rustup", "dist", "__pycache__",
         "file-history", "claude-code-transcripts", "pkg", "_work", "shell-snapshots", ".cache", "datasets"}

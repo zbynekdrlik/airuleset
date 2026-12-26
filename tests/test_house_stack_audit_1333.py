@@ -274,9 +274,9 @@ class TestStackAudit(unittest.TestCase):
                  "web/app.js": "x();\n" * 1298, "web/sw.js": "x\n" * 40,
                  "web/index.html": _page("/app.js", "/sw.js")}
         rows = self._audit(files)
-        self.assertEqual(_kinds(rows), {"stack-deviation"})
+        self.assertEqual(_kinds(rows), {"own-copy", "stack-deviation"})      # its icon of that time, #1579
         self.assertIn("javascript: hand-written JS web UI: 1298 lines in web/app.js",
-                      rows[0]["detail"])
+                      rows[-1]["detail"])
 
     def test_js_in_a_trunk_dir_or_a_leptos_or_wasm_bindgen_crate_is_exempt(self):
         files = {"panel/Trunk.toml": "[build]\n", "panel/static/interop.js": "x\n" * 300,

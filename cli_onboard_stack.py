@@ -32,6 +32,7 @@ import sys
 import tomllib
 from pathlib import Path, PurePosixPath
 
+import cli_onboard_shared
 from cli_onboard_exec import _exec, _read_file, _resolve_remote_path
 from cli_onboard_tray import _deps as _cargo_deps
 from cli_stack_scope import (HOUSE, REGISTRY_FILENAME, SCAN_DEPTH, SKIP_DIRS, STACK_IDS,
@@ -564,7 +565,8 @@ def audit_drift(path, host=None, run=None, claude_md=None, entry=None,
     """The `--audit` rows for one registry row (`entry`): `stack-unpinned` when
     it has no known `stack`; for a `house` row only, one `stack-deviation` row
     per technology without its marker, or `unverified-stack` when the target
-    could not be read (never shown as clean); plus every marker and the gate's
+    could not be read (never shown as clean), and `own-copy` per part a shared
+    stack has (#1579); plus every marker and the gate's
     ALLOW-MARKER lines as notes (`NOTE_KINDS`). [] otherwise."""
     entry = entry or {}
     stack = entry.get("stack")
@@ -591,6 +593,10 @@ def audit_drift(path, host=None, run=None, claude_md=None, entry=None,
     try:
         items += deviation(path, host=host, run=run)
     except StackCheckUnverified as e:
+        rows.append({"kind": "unverified-stack", "detail": str(e)})
+    try:
+        rows += cli_onboard_shared.own_copies(path, entry.get("name"), host=host, run=run)
+    except cli_onboard_shared._tray.TrayCheckUnverified as e:
         rows.append({"kind": "unverified-stack", "detail": str(e)})
     for tech, evidence in items:
         if not exception_covers(claude_md, tech):

@@ -89,7 +89,7 @@ class TestHouseStackRule(unittest.TestCase):
                 "axum + tokio", "`GET /api/status`", "WebSocket",
                 "Leptos (latest 0.8.x) CSR → WASM", "built by Trunk", "PWA",
                 "version visible on the dashboard",
-                "`tray-icon` in a `<prefix>-tray` crate",
+                "`wstack-tray` (from `wstack`, by a git tag) in a `<prefix>-tray` crate",
                 "`windows` crate Direct3D 11", "NDI between PCs, Spout inside one PC",
                 "paced on vblank",
                 "`cargo build --release --target x86_64-pc-windows-gnu`",
@@ -101,8 +101,7 @@ class TestHouseStackRule(unittest.TestCase):
         for needle in ("fohmixer `crates/fohmixer-ui`",
                        "songplayer `sp-server` (`/api/v1/status` with the version, "
                        "WebSocket); fohmixer `fohmixer-hub` (`/api/version`, WebSocket)",
-                       "wall-bridge `crates/wb-tray` (tray-icon, Windows); intercom "
-                       "`tray` (tray-icon, Linux / gtk); fohmixer `crates/fohmixer-tray` "
+                       "intercom `tray` (`wstack-tray`); fohmixer `crates/fohmixer-tray` "
                        "(Tauri 2 tray, no window)",
                        "songplayer `sp-gpu`", "`wb-spout`", "`wb-scanout`",
                        "Spout senders"):
@@ -115,7 +114,7 @@ class TestHouseStackRule(unittest.TestCase):
             "A new standalone app or deployable (a new repo, or a new deployable inside a "
             "house project) is built on this stack",
             "Read it before you choose any technology, in an empty repo too",
-            "An existing project keeps its own stack: the `stack` field of its row in "
+            "Its stack is the `stack` field of its row in "
             "airuleset's `projects-registry.json`",
             "Only airuleset sets that field",
             "A new repo of a kind that has a platform id follows that platform, and "
@@ -131,7 +130,7 @@ class TestHouseStackRule(unittest.TestCase):
             "Not a reference: wall-bridge's dashboard",
             "release artefacts come from the CI Windows runner; the local check is the dev1 "
             "cross-build",
-            "`tray-icon` in a `<prefix>-tray` crate, or the Tauri 2 tray (no window needed)",
+            "`wstack-tray` (from `wstack`, by a git tag) in a `<prefix>-tray` crate; an app that is built with Tauri 2 uses its tray (no window needed)",
         ),
         "#### Exceptions": (
             "Another technology in a house project needs the owner's approval, recorded in "
