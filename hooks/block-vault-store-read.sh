@@ -521,7 +521,7 @@ if [ -n "$KEYS$NAMES" ]; then
 fi
 echo "  A value that is read by hand stays in the transcript for good." >&2
 if [ "$STORE" = 1 ]; then
-    echo "  Stored value: $AR exec <NAME> -- <cmd>   (the child gets it, its output is filtered)" >&2
+    echo "  Stored value: $AR exec <NAME> -- <cmd>   (the child gets it as \$NAME, or on stdin with --stdin; its output is filtered)" >&2
     echo "  Without the value: secret list | status <NAME> | inspect <path>. Remove: secret forget <NAME>." >&2
     echo "  A new value from the owner: secret request <NAME>, never in the chat." >&2
 fi

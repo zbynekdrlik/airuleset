@@ -19,14 +19,14 @@ A step of the same deliverable is no ticket: it is a `- [ ]` line in the descrip
 # how the reason starts -> what to do; a reason that says it itself is not listed
 HELP = (
     (("no-scope-gate", "invalid-scope-gate", "none", "unspecified"), _GATE),
-    (("body-unresolved",), "Write the text to a file and pass it with `--body-file <absolute path>`."),
+    (("body-unresolved",), "Write the text to a file and pass it with `--body-file <absolute path>`, in `gh api` with `-F body=@<absolute path>`."),
     (("no-dedup-line",), "Search the open and the closed issues, then add the line `Dedup-checked: <what you searched for>`."),
     (("near-duplicate:in-this-batch",), "Two tickets of this command look alike: make them one ticket, or file the second one in a call of its own."),
     (("near-duplicate:#",), "Write it on that issue, or name it as `#N` in the text when this one really is another thing."),
     (("chain-depth-cap",), "The ticket this one follows up is itself the follow-up of a review. Fix it in this change, or put it on the first ticket."),
     (("loc-mismatch",), "The text claims `>300-loc` and names 300 lines or fewer: fix it in this change."),
     (("missing-stream-label",), "Add `-l stream:<your own stream>`."),
-    (("stream-routing",), "The label names another stream: keep it, add the line `Stream-routing: <why it belongs there>` and `-l needs-gatekeeper`."),
+    (("stream-routing",), "The label names another stream. If that is a slip, correct it; else keep it, add the line `Stream-routing: <why it belongs there>` and `-l needs-gatekeeper`."),
     (("presence-required",), "Quote the owner's message in the text, with the word `verbatim` and its date, today or yesterday, written like 26.12.2026, or use the criterion that fits."),
     (("net-flow-brake",), "Fix it now, or put it as a `- [ ]` line into the DESCRIPTION of the ticket it belongs to, or drop it. The brake is on because the stream filed more Claude-born tickets than it closed in 72 hours."),
 )

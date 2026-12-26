@@ -526,7 +526,7 @@ Bash call (up to about 9 minutes, `ci-monitoring.md`). For a longer one put the 
 final message and RETURN, the supervisor waits.
 
 After a short quiet time a single check works again:
-  gh run view __RUNID__ --json status,conclusion
+  gh run view __CHECKID__ --json status,conclusion
 Exception (logged): append `# airuleset:poll-ok <reason>`.
 ONESHOT_SUBMSG
 )
@@ -573,7 +573,7 @@ whole context again for one line. Use one of these:
   done'
 
 A SUBAGENT does not start the background waiter, it would end: it reports the run id and stage and RETURNs.
-After a short quiet time a single check works again: gh run view __RUNID__ --json status,conclusion
+After a short quiet time a single check works again: gh run view __CHECKID__ --json status,conclusion
 Exception (logged): append `# airuleset:poll-ok <reason>`.
 ONESHOT_MAINMSG
 )
@@ -588,7 +588,7 @@ long, and each further loop sends the whole context again.
 You are a SUBAGENT: a background waiter would end you. Put the run id and its stage into your final message and
 RETURN, the supervisor waits and dispatches the next stage.
 
-One plain check is still allowed: gh run view __RUNID__ --json status,conclusion
+One plain check is still allowed: gh run view __CHECKID__ --json status,conclusion
 Exception (logged): append `# airuleset:poll-ok <reason>`.
 SUBMSG
 )
@@ -619,7 +619,7 @@ __TARGET__`) rather than trusting silence, and relaunch ONE waiter if the old
 one is gone — a compaction boundary can orphan the notification handle.
 
 A SUBAGENT does not run it, it would end: it reports the run id and stage and RETURNs.
-One plain check is still allowed: gh run view __RUNID__ --json status,conclusion
+One plain check is still allowed: gh run view __CHECKID__ --json status,conclusion
 Exception (logged): append `# airuleset:poll-ok <reason>`.
 MAINMSG
 )
@@ -627,6 +627,7 @@ fi
 
 MSG=${MSG//__RUNID__/$ID_FOR_MSG}
 MSG=${MSG//__TARGET__/$WAITER_TARGET}
+MSG=${MSG//__CHECKID__/${RUN_ID:-<run id>}}
 MSG=${MSG//__PRELUDE__/$PRELUDE}
 printf '%s\n' "$MSG" >&2
 log_hook_block "block-ci-poll-repeat" "$CMD"

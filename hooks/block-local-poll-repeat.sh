@@ -276,7 +276,7 @@ if [ -n "$AGENT_ID" ]; then
 BLOCKED (#119): the same foreground wait a second time. The first came back without its condition, so the wait
 is long, and each repeat sends the whole context again.
 
-You are a SUBAGENT: do NOT end your turn and start no background waiter, both would end you. Raise this call's own
+You are a SUBAGENT: do NOT end your turn to wait for a notification and start no background waiter, both would end you. Raise this call's own
 `timeout` (up to 600000 ms) and let ONE loop cover the wait, bounded on `SECONDS`. If one call is not enough,
 put what you wait for into your final message and RETURN, the supervisor waits.
 

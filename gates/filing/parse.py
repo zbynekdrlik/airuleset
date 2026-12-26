@@ -21,6 +21,15 @@ from gates.shellcmd import split_top_level  # noqa: F401 -- re-exported (the ONE
 from gates.heredocowner import heredoc_owner_file, previous_code_line  # which FILE a `cat > FILE <<X` line writes (#1461)
 
 HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1\s*$")
+# a heredoc with more behind it on its line: `cat <<'EOF' > F`, `cat > F <<'EOF' && gh …` (#1588)
+_TAILED_RE = re.compile(r"(?<!<)<<-?[ \t]*(['\"]?)(\w+)\1(?=[ \t]*(?:[>|&;)]|\d>))")
+_TRIGGER_RE = re.compile(r"(?<!<)<<-?[ \t]*(['\"]?)(\w+)\1")
+_INLINE_CAT_RE = re.compile(r"\s*\$\(\s*cat\s+<<-?\s*(['\"]?)(\w+)\1")
+_HIDDEN_RE = re.compile(r"\s*(?:\$\(|`|\$\{?\w+\}?\s*$)")
+# what a filing may stand in: `if …`, `timeout 60 …`, `( … )`, `N=$( … )`, `echo "$( … )"`
+_AROUND_RE = re.compile(r"""\s*(?:(?:if|while|until|!|time|nohup|\{|timeout(?:[ \t]+-\S+)*[ \t]+\d\w*)\s+|\(\s*
+    |(?:(?:export|local|echo|printf[ \t]+\S+)[ \t]+)?(?:[A-Za-z_]\w*=)?"?\$\(\s*)""", re.X)
+_SCRIPT_RE = re.compile(r"(?:python|node|perl|ruby|bash|sh)[\d.]*$")
 
 
 ALLOWED = {
@@ -75,6 +84,20 @@ def tokens_of(segment):
         return shlex.split(segment, comments=True)
     except ValueError:
         return segment.split()
+
+
+def statements(text):
+    """The statements of a command; one that files a ticket is taken out of what stands around it."""
+    for seg in split_top_level(text):
+        inner = seg
+        while ("issue create" in inner or "gh api" in inner) and (m := _AROUND_RE.match(inner)):
+            inner = inner[m.end():]
+            if m[0].rstrip().endswith("("):
+                inner = re.sub(r"\)\"?\s*$", "", inner)
+        if inner is seg:
+            yield seg
+        else:
+            yield from split_top_level(inner)
 
 
 def strip_prefix(tk):
@@ -142,14 +165,14 @@ class Names:
 
     def __init__(self, skeleton):
         code = _TEXT_RE.sub(lambda m: "" if m[0][0] == "#" else "''", skeleton)
-        bound = re.findall(r"(?<![\w$.%{/-])([A-Za-z_]\w*)\+?=", code)
+        bound = re.findall(r"(?<![\w$.%{/-])(?<!-[fF] )(?<!field )([A-Za-z_]\w*)\+?=", code)
         others = _LOOP_RE.findall(code) + _BINDER_RE.findall(code) + _COUNT_RE.findall(code)
         loose = set(re.findall(r"\b[A-Za-z_]\w*", " ".join(others))) | set(re.findall(r"\b([A-Za-z_]\w*)\+=", code))
         if re.search(r"\beval\b", code):
             loose.update(bound)
         self.shaky = {n for n in set(bound) | loose if n in loose or bound.count(n) > 1}
         self.known = {} if "HOME" in bound else {"HOME": os.path.expanduser("~")}
-        self.written = set()
+        self.written, self.vague, self.scripts = set(), set(), []
         for seg in split_top_level(skeleton):
             tk = tokens_of(seg)
             tk = tk[1:] if tk[:1] == ["export"] else tk
@@ -166,15 +189,47 @@ class Names:
         word = _VAR_RE.sub(lambda m: self.known.get(m[1] or m[2], "$"), word.replace('"', ""))
         return word if _PLAIN_PATH_RE.fullmatch(word) else None
 
-    def saw(self, tk):
-        """Note the files that this statement writes over: `> FILE`, `tee FILE`, `cp|mv … FILE`."""
-        files = [tk[i + 1] if t in (">", ">|", "1>") else t.lstrip("1>|") for i, t in enumerate(tk)
-                 if t in (">", ">|", "1>") and i + 1 < len(tk) or re.match(r"1?>\|?[^>&|]", t)]
+    def full(self, word, cwd):
+        """The whole path behind `word` in the folder `cwd`, or None when it cannot be known."""
+        path = None if word.startswith('"~') else self.path(word)
+        return os.path.normpath(os.path.join(cwd or "/", path)) if path and (cwd or os.path.isabs(path)) else None
+
+    def saw(self, seg, tk, cwd):
+        """The files that this statement writes over: `> FILE`, `tee FILE`, `cp|mv … FILE`. They are noted
+        in `written`, one whose folder is not known by its bare name in `vague`."""
+        if "'>'" in seg or '">"' in seg:
+            tk = strip_prefix(tokens_of(re.sub(r"(['\"])>\1", "''", seg)))
+        files, args, skip = [], [], False
+        for i, t in enumerate(tk[1:], 1):
+            if skip:
+                skip = False
+            elif m := re.match(r"(\d*|&)(>>?|<)[|&]?(.*)", t, re.S):
+                skip = not m[3]
+                target = m[3] or (tk[i + 1] if i + 1 < len(tk) else "")
+                if m[2] == ">" and m[1] in ("", "1", "&") and target:
+                    files.append(target)
+            elif not t.startswith("-"):
+                args.append(t)
         if tk[:1] == ["tee"] and not {"-a", "--append"} & set(tk):
-            files += [t for t in tk[1:] if not t.startswith("-")]
-        elif tk[:1] in (["cp"], ["mv"]):
-            files += tk[-1:]
-        self.written.update(os.path.basename(f) for t in files for f in (t, self.path(t) or t))
+            files += args
+        elif tk[:1] in (["cp"], ["mv"]) and len(args) > 1:
+            *sources, to = args
+            whole = self.full(to, cwd)
+            if to.endswith(("/", ".")) or whole and os.path.isdir(whole):
+                files += [to.rstrip("/") + "/" + os.path.basename(self.path(x) or x) for x in sources]
+            else:
+                files.append(to)
+        known = {f: self.full(f, cwd) for f in files}
+        self.written.update(w for w in known.values() if w)
+        self.vague.update(os.path.basename(f) for f, w in known.items() if not w)
+        return [w for w in known.values() if w]
+
+    def writes(self, bf, full):
+        """Whether a statement seen so far writes over the file `bf` (`full` when its path is known)."""
+        base = os.path.basename(full or bf)
+        script = re.compile(r"(?<![\w.-])%s(?!\.?\w)" % re.escape(base))
+        return (full in self.written if full else base in map(os.path.basename, self.written)) or base in self.vague \
+            or any("write" in text and script.search(text) for text in self.scripts)
 
     def same(self, owner, word):
         """Whether the file a `cat >` writes (`owner`, quotes as written) is the one `-F word` names."""
@@ -246,8 +301,10 @@ def resolve_body(tk, seg_line, is_api, eff_cwd, file_bodies, direct_bodies, cmd,
         for idx, t in enumerate(tk):
             if t in ("-f", "-F", "--field", "--raw-field") and idx + 1 < len(tk):
                 v = tk[idx + 1]
+                if v.startswith("body=@") and t in ("-F", "--field"):
+                    return _body_of_file(v[len("body=@"):], seg_line, eff_cwd, file_bodies, cmd, names)
                 if v.startswith("body="):
-                    return v[len("body="):], None
+                    return _inline_body(v[len("body="):], direct_bodies), None
             elif t.startswith(("-f", "-F", "--field=", "--raw-field=")) and "=" in t:
                 # -fbody=x / --field=body=x shapes — best-effort only.
                 pass
@@ -259,33 +316,48 @@ def resolve_body(tk, seg_line, is_api, eff_cwd, file_bodies, direct_bodies, cmd,
             if m and m.group(2) in direct_bodies:
                 return direct_bodies[m.group(2)], None
             return None, None
-        names = names or Names(cmd)
-        word = "'%s'" % bf if "$" in bf and "'%s'" % bf in seg_line else bf       # between single quotes gh gets the $ itself
-        for owner in reversed(file_bodies):
-            if names.same(owner, word):
-                return file_bodies[owner], None
-        plain = names.path(word)
-        want = plain or bf
-        if os.path.isabs(want):
-            path = want
-        elif eff_cwd is not None:
-            path = os.path.join(eff_cwd, want)
-        else:
-            path = None  # relative -F under an unresolvable `cd` target
-        base = os.path.basename(want)
-        written = base in names.written or any(base and base in text and "write" in text for text in direct_bodies.values())
-        stale = written and path is not None and os.path.exists(path)
-        if path is not None and not stale:
-            try:
-                with open(path, "r", encoding="utf-8", errors="replace") as fh:
-                    return fh.read(), None
-            except OSError:
-                pass
-        return None, _unreadable_body_err(bf, eff_cwd, cmd, plain, stale, written)
-    inline = flag_value(tk, ("--body",))
+        return _body_of_file(bf, seg_line, eff_cwd, file_bodies, cmd, names)
+    inline = flag_value(tk, ("-b", "--body"))
     if inline is not None:
-        return inline, None
+        return _inline_body(inline, direct_bodies), None
     return None, None
+
+
+def _inline_body(text, direct_bodies):
+    """A text in the command itself; None when it stands behind a variable or a command that is not read."""
+    m = _INLINE_CAT_RE.match(text)
+    if m:
+        return direct_bodies.get(m[2])
+    return None if _HIDDEN_RE.match(text) else text
+
+
+def _body_of_file(bf, seg_line, eff_cwd, file_bodies, cmd, names):
+    """(text, None) of the file that gh will read, or (None, why it is not known)."""
+    names = names or Names(cmd)
+    word = "'%s'" % bf if "$" in bf and "'%s'" % bf in seg_line else bf       # between single quotes gh gets the $ itself
+    full = names.full(word, eff_cwd)
+    if full in file_bodies:
+        return file_bodies[full], None
+    for owner in reversed(file_bodies):
+        if names.same(owner, word):
+            return file_bodies[owner], None
+    plain = names.path(word)
+    want = plain or bf
+    if os.path.isabs(want):
+        path = want
+    elif eff_cwd is not None:
+        path = os.path.join(eff_cwd, want)
+    else:
+        path = None  # relative -F under an unresolvable `cd` target
+    written = names.writes(want, full)
+    stale = written and path is not None and os.path.exists(path)
+    if path is not None and not stale:
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                return fh.read(), None
+        except OSError:
+            pass
+    return None, _unreadable_body_err(bf, eff_cwd, cmd, plain, stale, written)
 
 
 CRITERION_RE = re.compile(r'(?m)^\s*Scope-gate:\s*(\S+)')
@@ -525,12 +597,26 @@ def _explicit_stream_labels(tk, is_api):
     return [lb for lb in _all_labels(tk, is_api) if STREAM_LABEL_RE.match(lb)]
 
 
-def extract_heredocs(cmd):
+def in_order(segs, heredocs):
+    """The heredocs of each statement, or None when they cannot be told apart. `heredocs`: (owner, delim, text)."""
+    out, k = [], 0
+    for seg in segs:
+        got = []
+        for m in _TRIGGER_RE.finditer(seg):
+            if k < len(heredocs) and m[2] == heredocs[k][1]:
+                got.append(heredocs[k])
+                k += 1
+        out.append(got)
+    return out if k == len(heredocs) else None
+
+
+def extract_heredocs(cmd, found=None):
     """Two passes over `cmd`, VERBATIM from the hook's own pass 1 + pass 2:
     (1) locate every heredoc, capture its body, note whether its trigger line
     is `cat > FILE <<DELIM` (file-attached) or bare (direct-attached);
     (2) blank the heredoc BODY spans out of the skeleton so segment
-    classification still sees the command + the `<<DELIM` marker. Returns
+    classification still sees the command + the `<<DELIM` marker. `found`, a list,
+    gets every heredoc in its order as (owner or None, delim, text). Returns
     `(file_bodies, direct_bodies, skeleton)`."""
     lines = cmd.split("\n")
     n = len(lines)
@@ -541,9 +627,13 @@ def extract_heredocs(cmd):
     while i < n:
         line = lines[i]
         mm = HEREDOC_RE.search(line.rstrip())
+        tail = ""
         if not mm:
-            i += 1
-            continue
+            mm = _TAILED_RE.search(line)
+            tail = line[mm.end():].strip() if mm else ""
+            if not mm or mm[2] not in {x.strip() for x in lines[i + 1:]}:
+                i += 1
+                continue
         delim = mm.group(2)
         strip_leading = mm.group(0).startswith("<<-")  # the operator, never quoted text
         body = []
@@ -555,7 +645,9 @@ def extract_heredocs(cmd):
             body.append(lines[j])
             j += 1
         body_text = "\n".join(body)
-        owner = heredoc_owner_file(line, previous_code_line(lines, i))
+        owner = heredoc_owner_file(line[:mm.end()], previous_code_line(lines, i)) if tail[:2] in ("", "&&") or tail[0] == ";" else None
+        if found is not None:
+            found.append((owner, delim, body_text))
         if owner:
             file_bodies.pop(owner, None)       # the last one written stands last
             file_bodies[owner] = body_text
