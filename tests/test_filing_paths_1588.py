@@ -95,6 +95,56 @@ class ThePath(unittest.TestCase):
         there.unlink()
         self.assertIn("SEPARATE", run(cmd.replace(script % there, "open('%s', 'w').write('x')" % there), cwd=self.dir).stderr)
 
+    def test_a_ticket_filed_inside_a_substitution_is_judged_too(self):
+        """A fifth of all tickets are filed as `N=$(gh issue create … | tail -1)`, none of them was read."""
+        for form in ("N=$(gh issue create -t 'a new one' -F DIR/a.md | tail -1); echo $N", 'N="$(gh issue create -t "a new one" -F DIR/a.md)"',
+                     "echo $(gh issue create -t 'a new one' -F DIR/a.md)", "cd DIR && N=$(gh issue create -t 'a new one' -F a.md 2>&1)",
+                     "(gh issue create -t 'a new one' -F DIR/a.md)", "if gh issue create -t 'a new one' -F DIR/a.md; then echo ok; fi",
+                     "timeout 60 gh issue create -t 'a new one' -F DIR/a.md", "cat > DIR/b.md <<'EOF' && gh issue create -t 'a new one' -F DIR/a.md\nDon't\nEOF",
+                     "cat <<'EOF' > DIR/b.md\nDon't\nEOF\ngh issue create -t 'a new one' -F DIR/a.md"):
+            for text, code in ((GOOD, 0), (BAD, 2)):
+                Path(self.dir, "a.md").write_text(text)
+                with self.subTest(form, code=code):
+                    r = run(form.replace("DIR", self.dir), cwd=self.dir)
+                    self.assertEqual(r.returncode, code, r.stderr)
+        worker = run(form.replace("DIR", self.dir), cwd=self.dir, agent_id="a1")
+        self.assertIn("WORKER", worker.stderr)
+        self.assertEqual(run("N=$(gh issue create -t x -b y)", agent_id="a1").returncode, 2)
+
+    def test_a_text_inside_the_command_is_read(self):
+        inside = "gh issue create -t 'a new one' --body \"$(cat <<'EOF'\n%s\nEOF\n)\""
+        self.assertEqual(run(inside % GOOD).returncode, 0)
+        self.assertIn("no-scope-gate", run(inside % BAD).stderr)
+        for hidden in ('B=x; gh issue create -t one --body "$B"', 'gh issue create -t one --body "$(cat x.md)"'):
+            self.assertIn("body-unresolved", run(hidden).stderr)
+
+    def test_each_ticket_has_the_text_that_was_written_before_it(self):
+        two = "cat > DIR/a.md <<'EOF'\n%s\nEOF\ngh issue create -t 'the lamp' -F DIR/a.md\ncat > DIR/a.md <<'EOF'\n%s\nEOF\ngh issue create -t 'a door' -F DIR/a.md"
+        for texts, bad in (((GOOD, GOOD), ()), ((BAD, GOOD), ("the lamp",)), ((GOOD, BAD), ("a door",))):
+            told = run((two % texts).replace("DIR", self.dir), cwd=self.dir).stderr
+            for title in ("the lamp", "a door"):
+                self.assertEqual('"%s" ->' % title in told, title in bad, told)
+
+    def test_a_file_of_the_same_name_elsewhere_changes_nothing(self):
+        Path(self.dir, "a.md").write_text(GOOD)
+        for before in ("cp DIR/a.md DIR/n/a.md", "gh issue view 5 > DIR/n/a.md", "grep -c '>' DIR/a.md", "cp DIR/x DIR/n/",
+                       "python3 - <<'EOF'\nopen('DIR/data.md', 'w').write('x')\nEOF"):
+            with self.subTest(before):
+                r = self.judge(before, "DIR/a.md")
+                self.assertEqual(r.returncode, 0, r.stderr)
+        for before in ("cp DIR/n/a.md DIR/", "cd DIR; cp n/a.md .", "cp -f DIR/b DIR/a.md 2>/dev/null"):
+            with self.subTest(before):
+                self.assertEqual(self.judge(before, "DIR/a.md").returncode, 2)
+
+    def test_the_folder_of_the_command_is_part_of_the_path(self):
+        Path(self.dir, "a.md").write_text(BAD)
+        self.assertEqual(self.judge("cd DIR && cat > a.md <<", "DIR/a.md").returncode, 0)
+
+    def test_an_api_call_with_a_file(self):
+        Path(self.dir, "a.md").write_text(GOOD)
+        r = run("gh api repos/o/r/issues -f title='a new one' -F body=@%s/a.md" % self.dir, cwd=self.dir)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_the_heredoc_in_front_of_its_file(self):
         Path(self.dir, "a.md").write_text(GOOD)
         r = run("S=%s\ncat <<'EOF' > $S/a.md\n%s\nEOF\ngh issue create -t 'a new one' -F $S/a.md" % (self.dir, BAD), cwd=self.dir)
