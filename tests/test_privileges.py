@@ -315,6 +315,15 @@ class TestMemoryCredScan(unittest.TestCase):
         self.assertIn("github-pat", patterns_found)
         self.assertIn("cloudflare-account-token", patterns_found)
 
+    def test_a_token_without_a_prefix_is_found_and_a_commit_is_not(self):
+        """An older Cloudflare token is 40 characters and nothing else; two such stood in notes for months (#1587)."""
+        mem_dir = self.home / ".claude" / "projects" / "-test" / "memory"
+        mem_dir.mkdir(parents=True)
+        (mem_dir / "a.md").write_text("commit %s, /srv/%s/x\n" % ("0a1b2c3d" * 5, "Ab1-" * 10))
+        self.assertEqual(p.scan_memory_credentials(self.home), [])
+        (mem_dir / "a.md").write_text("Master:\n\n    %s\n" % ("Ab1-" * 10))
+        self.assertEqual([f["pattern"] for f in p.scan_memory_credentials(self.home)], ["40-character-token"])
+
     def test_build_report_includes_memory(self):
         mem_dir = self.home / ".claude" / "projects" / "-test" / "memory"
         mem_dir.mkdir(parents=True)
