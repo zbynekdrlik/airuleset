@@ -92,7 +92,7 @@ EXPECTED_STANDALONE = [
     "erp_heartbeat",                    # (51) — #959 erp-test box heartbeat
     "watch_triggers",                   # (52) — #1163 watch-steered window triggers
     "checkout_freshness",               # (53) — #1176 checkout freshness enforcement
-    "triage_notice", "close_released",   # (55) #1404; (56) #1435
+    "triage_notice", "close_released", "ai_credit",   # (55) #1404; (56) #1435; (58) #1578
 ]
 
 # The one non-job registry entry: emits the owner kill-switch DISABLED lines at

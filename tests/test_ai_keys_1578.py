@@ -1,12 +1,15 @@
 """#1578: the overview of the paid AI keys reads OpenRouter's own accounting and never shows a key."""
+import contextlib
 import datetime as dt
 import hashlib
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
@@ -117,6 +120,7 @@ class Warning(unittest.TestCase):
     def test_a_week_of_credit_is_enough_less_is_a_warning(self):
         self.assertIsNone(ai.warning(left=8.0, last_week=7.0))
         self.assertIn("about 3 days", ai.warning(left=3.0, last_week=7.0))
+        self.assertIn("less than a day", ai.warning(left=0.4, last_week=7.0))
 
     def test_an_empty_account_warns_even_when_nothing_is_spent_any_more(self):
         self.assertIn("empty", ai.warning(left=-0.05, last_week=0.0))
@@ -146,6 +150,30 @@ class Places(unittest.TestCase):
             (Path(d) / "x" / "note.md").write_text("no key here\n")
             out = subprocess.run([sys.executable, "-", d], input=ai.SEARCH, capture_output=True, text=True, check=True).stdout
         self.assertEqual(out, "%s %s/x/ai.env\n" % (hashlib.sha256(key.encode()).hexdigest()[:8], d))
+
+    def run_command(self, *argv):
+        """The command itself, with the search and the list of places replaced."""
+        filed = []
+        with tempfile.TemporaryDirectory() as d:
+            known = Path(d) / "known.json"
+            known.write_text(json.dumps(self.KNOWN))
+            with mock.patch.object(ai, "PLACES", str(known)), \
+                    mock.patch.object(ai, "search", lambda hosts: [("dev1", "fa8ad1f3", "/home/songplayer/private.env")]), \
+                    mock.patch.object(ai, "file_once", lambda gh, title, body, label=None: filed.append(body) or "filed"), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = ai.main(["where", *argv])
+        return rc, out.getvalue(), filed
+
+    def test_the_command_shows_the_file_and_fails(self):
+        rc, out, filed = self.run_command()
+        self.assertEqual((rc, filed), (1, []))
+        self.assertIn("presenter's key fa8ad1f3 lies in dev1:/home/songplayer/private.env", out)
+
+    def test_the_public_ticket_names_project_and_box_but_not_the_file(self):
+        rc, _out, (body,) = self.run_command("--ticket")
+        self.assertEqual(rc, 0)
+        self.assertIn("- [ ] presenter's key fa8ad1f3 on dev1", body)
+        self.assertNotIn("private.env", body)
 
     def test_a_box_that_does_not_answer_is_an_error_not_a_clean_result(self):
         def run(argv, **kw):
@@ -181,7 +209,7 @@ class DailyJob(unittest.TestCase):
         (argv,) = self.created()
         self.assertIn(job.TITLE, argv)
         self.assertIn("needs-owner-action", argv)
-        self.assertIn("about 1 day", " ".join(argv))
+        self.assertRegex(" ".join(argv), r"lasts about 1 day\.")
 
     def test_an_open_ticket_is_not_filed_twice(self):
         self.run_job(left=1.0, week=7.0, open_titles=[job.TITLE])
