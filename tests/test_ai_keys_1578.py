@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -32,8 +33,8 @@ NEW = "sk-or-v1-" + "0a" * 32
 class FakeRouter:
     """OpenRouter's answers, in the shapes of its documentation (26.12.2026)."""
 
-    def __init__(self, rows=(), left=10.0, truncated=False, keys=KEYS, no_delete=False):
-        self.rows, self.left, self.truncated, self.keys, self.asked = list(rows), left, truncated, keys, []
+    def __init__(self, rows=(), left=10.0, truncated=False, keys=KEYS, no_delete=False, bought=40.0):
+        self.bought, self.rows, self.left, self.truncated, self.keys, self.asked = list(rows), left, truncated, keys, []
         self.deleted, self.no_delete = None, no_delete
 
     def __call__(self, path, body=None, method=None):
@@ -48,7 +49,7 @@ class FakeRouter:
         if path == "/keys" and body:
             return {"key": NEW, "data": {"hash": "a69425ec99"}}
         if path == "/credits":
-            return {"data": {"total_credits": 40.0, "total_usage": 40.0 - self.left}}
+            return {"data": {"total_credits": self.bought, "total_usage": self.bought - self.left}}
         if path.startswith("/keys"):
             start = int(path.partition("offset=")[2] or 0)
             mine = self.keys if "workspace_id=w1" in path else []
@@ -197,9 +198,17 @@ class Mint(unittest.TestCase):
         self.assertIn("fa8ad1f3", known)
         return got, known["a69425ec"]
 
+    def test_no_key_is_made_when_it_could_not_be_registered(self):
+        router = FakeRouter()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ai, "PLACES", d + "/none.json"), mock.patch.object(ai, "router", router):
+            with self.assertRaises(OSError):
+                ai.main(["mint", "x", "--workspace", "presenter", "--limit", "5", "--secret", "o/r:N"])
+        self.assertEqual(router.asked, [])
+
     def test_the_new_key_is_registered_with_its_place(self):
         self.assertEqual(self.made("--to", "newlevel@100.82.64.27:~/x/key"),
                          ([("file", "newlevel@100.82.64.27:~/x/key")], {"who": "presenter-pp", "where": ["dev2:/home/newlevel/x/key"]}))
+        self.assertEqual(self.made("--to", "root@100.82.64.27:~/key")[1]["where"], ["dev2:/root/key"])
         self.assertEqual(self.made("--secret", "o/r:NAME"), ([("secret", "o/r:NAME")], {"who": "presenter-pp", "where": []}))
 
 
@@ -267,6 +276,16 @@ class Search(unittest.TestCase):
         self.assertEqual(self.found({"root/a.env": 'SONIOX_API_KEY="%s"\n' % self.SONIOX, "root/.secrets/listen-soniox-api-key": self.SONIOX + "\n"}),
                          ["%s root/.secrets/listen-soniox-api-key" % self.fp(self.SONIOX), "%s root/a.env" % self.fp(self.SONIOX)])
 
+    def test_a_key_without_a_shape_of_its_own_is_found_by_its_name(self):
+        for name, line in ((".bashrc", "export SONIOX_API_KEY=%s"), ("run.sh", "SONIOX_API_KEY='%s' ./x"), ("default", "SONIOX_API_KEY=%s"),
+                           ("a.toml", 'soniox_api_key = "%s"'), ("a.json", '{"sonioxApiKey": "%s"}')):
+            self.assertEqual(self.found({"root/" + name: line % self.SONIOX + "\n"}), ["%s root/%s" % (self.fp(self.SONIOX), name)])
+
+    def test_a_long_run_of_one_word_does_not_hold_it_up(self):
+        began = time.monotonic()
+        self.found({"root/a.json": "OPENAI" * 33000})
+        self.assertLess(time.monotonic() - began, 5)
+
     def test_a_model_name_and_an_example_are_no_keys(self):
         self.assertEqual(self.found({"root/a.env": "ANTHROPIC_MODEL=claude-opus-5-6-and-some-more-text-1\nOPENAI_API_KEY=your-key-goes-here-0123456789abcdef\n"
                                                    "OPENROUTER_API_KEY=sk-or-v1-%s\n" % ("0" * 64)}), [])
@@ -276,9 +295,11 @@ class Search(unittest.TestCase):
 
     def test_a_home_that_was_moved_behind_a_link_is_searched(self):
         self.assertEqual(self.found({"disk/runner/.env": self.KEY, "root/x": ""}, [("root/runner", "disk/runner")]), ["%s disk/runner/.env" % self.fp(self.KEY)])
+        self.assertEqual(self.found({"disk/s/.env": self.KEY, "root/x": ""}, [("root/simap1", "disk/s")]), [])
 
     def test_a_line_break_in_a_file_name_breaks_nothing(self):
-        self.assertEqual(self.found({"root/a\nb/x.env": self.KEY}), ["%s root/a?b/x.env" % self.fp(self.KEY)])
+        for odd in "\n\r\f\x85\u2028":
+            self.assertEqual(self.found({"root/a%sb/x.env" % odd: self.KEY}), ["%s root/a?b/x.env" % self.fp(self.KEY)])
 
 
 class Places(unittest.TestCase):
@@ -309,11 +330,11 @@ class Places(unittest.TestCase):
         found, silent = ai.search(self.HOSTS, run=run)
         self.assertEqual(([b for b, _f, _p in found], [s.split(":")[0] for s in silent]), (["controller"], ["dev1", "gk"]))
 
-    def command(self, *argv, found=(("dev1", "fa8ad1f3", "/home/songplayer/private.env"),), silent=()):
+    def command(self, *argv, found=(("dev1", "fa8ad1f3", "/home/songplayer/private.env"),), silent=(), known_text=None):
         said = []
         with tempfile.TemporaryDirectory() as d:
             known = Path(d) / "known.json"
-            known.write_text(json.dumps(self.KNOWN))
+            known.write_text(json.dumps(self.KNOWN) if known_text is None else known_text)
             with mock.patch.object(ai, "PLACES", str(known)), mock.patch.object(ai, "search", lambda hosts: (list(found), list(silent))), \
                     mock.patch.object(ai, "ticket", lambda gh, title, body, label=None: said.append(body) or "filed"), \
                     contextlib.redirect_stdout(io.StringIO()) as out:
@@ -334,6 +355,12 @@ class Places(unittest.TestCase):
         _rc, _out, (body,) = self.command("--ticket", found=(), silent=["dev2: rc=255"])
         self.assertIn("- dev2 was not searched", body)
 
+    def test_a_search_that_failed_is_on_the_ticket(self):
+        _rc, _out, (body,) = self.command("--ticket", known_text="{damaged")
+        self.assertIn("The search failed: JSONDecodeError", body)
+        with self.assertRaises(ValueError):
+            self.command(known_text="{damaged")
+
     def test_a_clean_search_closes_the_ticket(self):
         self.assertEqual(self.command("--ticket", found=())[2], [None])
 
@@ -342,9 +369,9 @@ class DailyJob(unittest.TestCase):
     T = 1798275600.0
     DAY = 86400
 
-    def run_job(self, left, week, open_titles=(), state=None, starts=True, **kw):
+    def run_job(self, left, week, open_titles=(), state=None, starts=True, bought=40.0, **kw):
         self.gh, self.started, self.saved = FakeGh(open_titles), [], []
-        self.router = FakeRouter([{"api_key_id": "presenter", "total_usage": week, "request_count": 3}], left=left)
+        self.router = FakeRouter([{"api_key_id": "presenter", "total_usage": week, "request_count": 3}], left=left, bought=bought)
         self.state = {} if state is None else state
         kw = {"present": True, **kw}
         return job.run_job(self.T, self.state, ask=self.router, gh=self.gh, launch=lambda *a: self.started.append(a) or (starts, "why"),
@@ -358,12 +385,17 @@ class DailyJob(unittest.TestCase):
         start = self.router.asked[-1][1]["time_range"]["start"]
         self.assertEqual((self.T - dt.datetime.fromisoformat(start.replace("Z", "+00:00")).timestamp()) // self.DAY, 7)
 
-    def test_the_open_ticket_says_how_it_is_now_and_closes_after_a_top_up(self):
+    def test_the_open_ticket_says_how_it_is_now_and_closes_after_a_top_up_only(self):
+        """An empty account spends nothing: a week later the little that is left would look like enough."""
         self.run_job(left=0.0, week=7.0, open_titles=[job.TITLE])
         self.assertEqual(self.gh.did("create"), [])
         self.assertIn("empty", self.gh.did("edit")[0][-1])
-        self.run_job(left=30.0, week=7.0, open_titles=[job.TITLE])
-        self.assertEqual(len(self.gh.did("close")), 1)
+        state = {job.STATE_KEY: {"bought": 40.0}}
+        self.run_job(left=0.3, week=0.0, open_titles=[job.TITLE], state=state)
+        self.assertEqual((self.gh.did("close"), self.state[job.STATE_KEY]["bought"]), ([], 40.0))
+        state = {job.STATE_KEY: {"bought": 40.0}}
+        self.run_job(left=30.0, week=7.0, open_titles=[job.TITLE], state=state, bought=70.0)
+        self.assertEqual((len(self.gh.did("close")), "bought" in self.state[job.STATE_KEY]), (1, False))
 
     def test_one_step_a_sweep_the_credit_daily_the_search_weekly(self):
         self.run_job(30.0, 3.0)
@@ -419,7 +451,7 @@ class TheWholeSweep(unittest.TestCase):
         gh, units, saved, logs = self.sweep()
         self.assertEqual(len(gh.did("create")), 1, logs)
         self.assertEqual([(u[0], u[2][-2:]) for u in units], [("airuleset-ai-keys-where", ["where", "--ticket"])])
-        self.assertEqual(saved, {"credit": DailyJob.T + 86400, "places": DailyJob.T + self.LATER + 7 * 86400})
+        self.assertEqual(saved, {"bought": 40.0, "credit": DailyJob.T + 86400, "places": DailyJob.T + self.LATER + 7 * 86400})
 
     def test_a_dry_run_and_a_switched_off_job_do_nothing(self):
         for kw in ({"dry_run": True}, {"enabled": False}):
