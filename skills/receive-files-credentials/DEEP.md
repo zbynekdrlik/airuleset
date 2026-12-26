@@ -2,7 +2,7 @@
 
 #### First: is the credential needed at all?
 
-airuleset holds the infrastructure rights for all projects. Never ask the owner to mint or type a high-privilege key for one project. A project keeps only credentials that its product or CI uses regularly, limited to its own resources. Anything account-wide, organisation-level, admin or rare goes to airuleset as an issue with the label `infra-request`, plus a peer message when you are linked (a ticket alone wakes no session); airuleset applies the change and posts the result. For root, sudo or MCP access to a box, airuleset passes the need to remoteos, and remoteos confirms with the owner. Existing keys are removed only with the owner's OK per key, and `newlevel` access stays as it is.
+airuleset holds the infrastructure rights for all projects. Never ask the owner to mint or type a high-privilege key for one project. A project keeps only credentials that its product or CI uses regularly, limited to its own resources. Anything account-wide, organisation-level, admin or rare goes to airuleset as an issue with the label `infra-request`, plus a peer message when you are linked (a ticket alone wakes no session); airuleset applies the change and posts the result. A key for a paid AI service comes from airuleset too: one per project and place, with a monthly limit, never another project's key; the project logs what each call was for. For root, sudo or MCP access to a box, airuleset passes the need to remoteos, and remoteos confirms with the owner. Existing keys are removed only with the owner's OK per key, and `newlevel` access stays as it is.
 
 #### Receiving CREDENTIALS FROM the User
 

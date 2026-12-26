@@ -6,6 +6,7 @@ What a call was for is logged by the project itself.
 
     python3 cli_ai_keys.py                         # every key, its month, its limit, the credit left
     python3 cli_ai_keys.py spend [--days 30] [--by api_key_id,model] [--key HASH]
+    python3 cli_ai_keys.py where [--ticket]        # does a key lie outside its project?
     python3 cli_ai_keys.py mint NAME --workspace W --limit USD (--secret OWNER/REPO:NAME | --to USER@HOST:FILE)
 """
 import argparse
@@ -21,6 +22,7 @@ import urllib.request
 API = "https://openrouter.ai/api/v1"
 KEY_FILE = "~/.secrets/openrouter-management"
 PUSH_KEY = "~/.secrets/airuleset_push_ed25519"
+PLACES = "~/.claude/ai-keys.json"      # private: {fingerprint: {"who": project, "where": ["box:/path prefix", …]}}
 PAGE = 100          # keys in one answer of OpenRouter
 WARN_DAYS = 7
 
@@ -114,7 +116,89 @@ def warning(left, last_week):
         return "the OpenRouter credit is empty, every AI function that uses it has stopped"
     if last_week <= 0 or left / (last_week / 7) >= WARN_DAYS:
         return None
-    return "the OpenRouter credit (%.2f USD) lasts about %d days" % (left, left / (last_week / 7))
+    days = int(left / (last_week / 7))
+    return "the OpenRouter credit (%.2f USD) lasts %s" % (left, "less than a day" if days < 1 else "about %d day%s" % (days, "s"[:days > 1]))
+
+
+# Runs as root on a box and prints "<first 8 hex digits of the key's SHA-256> <file>" per find, never a key.
+# simap1 is paused by the owner; the other names are build output, caches and conversations.
+SEARCH = r'''
+import hashlib, os, re, sys
+KEY = re.compile(rb"sk-or-v1-[0-9a-f]{64}")
+SKIP = {"simap1", "target", "node_modules", ".git", "venv", ".venv", "site-packages", ".cargo", ".rustup", "dist", "__pycache__",
+        "projects", "file-history", "claude-code-transcripts", "vms", "images", "pkg", "_work", "shell-snapshots", ".cache", "datasets"}
+CODE = (".rs", ".ts", ".js", ".wasm", ".png", ".jpg", ".so", ".html", ".css", ".po", ".xml", ".lock")
+for root in sys.argv[1:] or ["/home", "/root", "/etc", "/opt", "/srv", "/var/lib"]:
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [] if folder.count("/") > 9 else [d for d in dirs if d not in SKIP]
+        for name in files:
+            path = os.path.join(folder, name)
+            try:
+                if name.endswith(CODE) or os.path.islink(path) or not os.path.isfile(path) or not 70 <= os.path.getsize(path) <= 3000000:
+                    continue
+                with open(path, "rb") as fh:
+                    data = fh.read()
+            except OSError:
+                continue
+            for key in sorted(set(KEY.findall(data))):
+                print(hashlib.sha256(key).hexdigest()[:8], path)
+'''
+
+
+def search(hosts, run=subprocess.run):
+    """[(box, fingerprint, file)] of the OpenRouter keys on the controller and ``hosts``; a silent box is an error."""
+    gentle = "nice -n 15 ionice -c3 python3 -"
+    jobs = [("controller", ["sudo", "-n"] + gentle.split())]
+    for h in hosts:
+        jobs.append((h["name"], ["ssh", "-i", os.path.expanduser(h["identity"]), "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
+                                 "%s@%s" % (h.get("admin_user", "root"), h["host"]), ("sudo -n " if h.get("sudo") else "") + gentle]))
+    found = []
+    for box, argv in jobs[1:] + jobs[:1]:
+        r = run(argv, input=SEARCH, capture_output=True, text=True, timeout=1800)
+        if r.returncode != 0:
+            raise RuntimeError("%s was not searched: rc=%s %s" % (box, r.returncode, (r.stderr or "")[-200:]))
+        found += [(box, *line.split(" ", 1)) for line in r.stdout.splitlines()]
+    return found
+
+
+def misplaced(found, known):
+    """[(whose, fingerprint, box, file)] of the finds outside the places ``known`` allows; an unregistered key has none."""
+    out = []
+    for box, fingerprint, path in found:
+        entry = known.get(fingerprint, {"who": "unknown", "where": []})
+        if not any((box + ":" + path).startswith(place) for place in entry["where"]):
+            out.append((entry["who"], fingerprint, box, path))
+    return out
+
+
+def file_once(gh, title, body, label=None):
+    """Create the airuleset ticket ``title`` unless it is open already."""
+    from watchdog import disk_guard_exhausted as tickets
+    number, listed = tickets._open_ticket(gh, title)
+    if not listed:
+        raise RuntimeError("gh issue list failed, %r is not filed" % title)
+    if number:
+        return "#%s is open already" % number
+    rc, out = gh(["issue", "create", "-R", tickets.REPO, "--title", title, "--body", body] + (["--label", label] if label else []))
+    if rc != 0:
+        raise RuntimeError("gh issue create failed: %s" % out[-200:])
+    return "filed " + out.strip()
+
+
+def where(ticket):
+    """Search all boxes and compare with the private list of allowed places; ``ticket`` files what is wrong."""
+    import airuleset  # L-E: via the facade
+    from watchdog import disk_guard_exhausted as tickets
+    with open(os.path.expanduser(PLACES)) as fh:
+        wrong = misplaced(search(airuleset.DISK_GUARD_ROOT_HOSTS), json.load(fh))
+    for w in wrong:
+        print("%s's key %s lies in %s:%s" % w)
+    print("%d misplaced" % len(wrong))
+    if wrong and ticket:      # public: whose key and on which box; the file stays in the unit's journal
+        lines = sorted({"- [ ] %s's key %s on %s" % w[:3] for w in wrong})
+        print(file_once(tickets.default_gh, "AI keys: a key lies outside its project", "\n".join(
+            ["Found by the weekly search (#1578). The files: `python3 cli_ai_keys.py where` on the controller.", ""] + lines)))
+    return 1 if wrong and not ticket else 0
 
 
 def overview(ask):
@@ -141,10 +225,14 @@ def main(argv=None):
     mt.add_argument("name")
     mt.add_argument("--workspace", required=True)
     mt.add_argument("--limit", type=float, required=True, help="USD a month")
-    where = mt.add_mutually_exclusive_group(required=True)
-    where.add_argument("--secret", help="GitHub secret, OWNER/REPO:NAME")
-    where.add_argument("--to", help="new file of another account, USER@HOST:FILE")
+    target = mt.add_mutually_exclusive_group(required=True)
+    target.add_argument("--secret", help="GitHub secret, OWNER/REPO:NAME")
+    target.add_argument("--to", help="new file of another account, USER@HOST:FILE")
+    wh = sub.add_parser("where", help="search all boxes for a key outside its project")
+    wh.add_argument("--ticket", action="store_true", help="file what is wrong")
     a = ap.parse_args(argv)
+    if a.cmd == "where":
+        return where(a.ticket)
     if a.cmd == "mint":
         print(mint(router, a.name, a.workspace, a.limit, to_secret(a.secret) if a.secret else to_file(a.to)))
         return 0
