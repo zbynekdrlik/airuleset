@@ -5,12 +5,14 @@ through a variable the same command had set, and wrote 4,600 characters each tim
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
-from gates.filing import render  # noqa: E402
+from gates.filing import parse, render  # noqa: E402
+from gates.heredocowner import heredoc_owner_file  # noqa: E402
 from test_scope_gate import run  # noqa: E402
 
 GOOD = "Dedup-checked: searched open issues, none\nTwo repos share one rig.\nScope-gate: cross-cutting"
@@ -72,6 +74,59 @@ class ThePath(unittest.TestCase):
                 self.assertEqual(r.returncode, 2, "let through: %s" % before)
                 self.assertIn("body file", r.stderr)
 
+    def test_a_file_the_command_writes_itself_is_not_judged_by_its_old_text(self):
+        """The good text on the disk is left from an earlier ticket, `gh` sends the new one."""
+        Path(self.dir, "a.md").write_text(GOOD)
+        for before, path in (("S=DIR; cat > $S/a.md < DIR/n", "$S/a.md"), ("S=DIR; printf 'a bug' > $S/a.md", "$S/a.md"),
+                             ("echo 'a bug' | tee DIR/a.md", "DIR/a.md"), ("S=DIR; cp $S/n $S/a.md", "$S/a.md"),
+                             ("S=DIR; echo x; cd $S && cat > a.md <<", "$S/a.md"), ('S=DIR; echo bug >"$S/a.md"', "$S/a.md")):
+            with self.subTest(before):
+                r = self.judge(before, path, BAD)
+                self.assertEqual(r.returncode, 2, "let through: %s" % before)
+                self.assertIn("holds an older text", r.stderr)
+
+    def test_the_heredoc_in_front_of_its_file(self):
+        Path(self.dir, "a.md").write_text(GOOD)
+        r = run("S=%s\ncat <<'EOF' > $S/a.md\n%s\nEOF\ngh issue create -t 'a new one' -F $S/a.md" % (self.dir, BAD), cwd=self.dir)
+        self.assertEqual(r.returncode, 2, r.stderr)
+
+    def test_a_command_that_reads_or_extends_the_file_changes_nothing(self):
+        Path(self.dir, "a.md").write_text(GOOD)
+        for before in ("wc -c DIR/a.md", "echo more >> DIR/a.md", "gh issue list > DIR/b.md", "S=DIR; grep -c Scope $S/a.md 2>/dev/null"):
+            with self.subTest(before):
+                r = self.judge(before, "DIR/a.md")
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_counter_and_a_second_value_make_a_name_unknown(self):
+        for n in ("a1", "a2"):
+            Path(self.dir, n + ".md").write_text(GOOD if n == "a1" else BAD)
+        for cmd in ("S=DIR; n=1; for t in one two; do gh issue create -t $t -F $S/a$n.md; ((n++)); done",
+                    "S=DIR; n=1; for t in one two; do gh issue create -t $t -F $S/a$n.md; : $((n++)); done",
+                    "f=DIR/a1.md; gh issue create -t 'don'\\''t do it' -F $f; f=DIR/a2.md; gh issue create -t 'the 2nd' -F $f"):
+            with self.subTest(cmd):
+                r = run(cmd.replace("DIR", self.dir), cwd=self.dir)
+                self.assertEqual(r.returncode, 2, "let through: %s" % cmd)
+                self.assertIn("write the full path", r.stderr)
+
+    def test_words_that_only_look_like_a_binder(self):
+        Path(self.dir, "a.md").write_text(GOOD)
+        for before in ("S=DIR; /usr/local/bin/lint $S/a.md", "S=DIR\n# text for S, set S= later", "S=DIR; for p in $S/a.md; do wc $p; done",
+                       "S=DIR; read -r a < $S/a.md", "S=DIR; ~/.local/bin/x $S/a.md"):
+            with self.subTest(before):
+                r = self.judge(before, "$S/a.md")
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_only_a_mkdir_that_cannot_fail_on_a_folder_that_is_there(self):
+        self.assertEqual(heredoc_owner_file("mkdir -p /x/y /z && cat > /x/a.md <<'EOF'"), "/x/a.md")
+        self.assertIsNone(heredoc_owner_file("mkdir /x && cat > /x/a.md <<'EOF'"))
+
+    def test_a_long_command_is_read_at_once(self):
+        began = time.monotonic()
+        heredoc_owner_file("mkdir -p x; " * 22 + "cut <<'EOF'")
+        for text in ('S=/x; echo "' + 'a\\"' * 40000, "S=/x; " + "a1" * 40000, "S=/x; " + "((" * 40000, "S=/x; " + "read a " * 20000):
+            parse.Names(text)
+        self.assertLess(time.monotonic() - began, 5)
+
 
 class TheAnswer(unittest.TestCase):
     def refusal(self, body, title="a new one"):
@@ -82,7 +137,8 @@ class TheAnswer(unittest.TestCase):
     def test_it_says_what_is_wrong_and_what_to_do_and_nothing_else(self):
         told = self.refusal("A small bug.")
         self.assertIn("no-scope-gate", told)
-        self.assertIn("Scope-gate: separate-work", told)
+        for line in ("Scope-gate: separate-work", "Dedup-checked: <", "Impact: <who is hit and how>", "Requested by owner/repo#N"):
+            self.assertIn(line, told)
         for other in ("Stream-routing", "net-flow", "dismiss", "chain"):
             self.assertNotIn(other, told)
         self.assertLess(len(told), 1100)
@@ -97,10 +153,18 @@ class TheAnswer(unittest.TestCase):
         self.assertEqual(render.render_block(two).count("Dedup-checked:"), 1)
 
     def test_every_reason_of_the_gate_comes_with_a_way_out(self):
-        for reason in ("chain-depth-cap", "loc-mismatch", "missing-stream-label", "stream-routing-unjustified", "near-duplicate:#5",
+        for reason in ("chain-depth-cap", "loc-mismatch", "missing-stream-label", "stream-routing-unjustified", "near-duplicate:#5", "near-duplicate:in-this-batch",
                        "no-dedup-line", "invalid-scope-gate:owner", "none", "net-flow-brake (x)", "presence-required (y)"):
             told = render.render_block([("BLOCK", "t", reason, "", "o/r", "")])
-            self.assertGreater(len(told.split(reason, 1)[1].strip()), 40, reason)
+            self.assertGreater(len(told.split(reason, 1)[1].replace(render.LAST, "").strip()), 40, reason)
+
+    def test_two_alike_in_one_command_are_not_told_to_name_a_number_they_do_not_have(self):
+        told = render.render_block([("BLOCK", "t", "near-duplicate:in-this-batch", "", "o/r", "")])
+        self.assertNotIn("#N", told)
+        self.assertIn("one ticket", told)
+
+    def test_the_form_of_the_date_is_named(self):
+        self.assertIn("26.12.2026", render.render_block([("BLOCK", "t", "presence-required (y)", "", "o/r", "")]))
 
 
 if __name__ == "__main__":
