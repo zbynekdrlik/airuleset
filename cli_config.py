@@ -193,7 +193,8 @@ def bash_guards() -> list:
     """[(name, seconds)] of the guards behind hooks/pre-bash.sh, in their order."""
     import airuleset
     text = (airuleset.REPO_DIR / "hooks/pre-bash.sh").read_text()
-    return [(name, int(seconds or 20)) for name, seconds in re.findall(r"^(?:case .*\) |    )?guard ([a-z][\w-]+)(?: (\d+))?(?: |$)", text, re.M)]
+    found = re.findall(r"^(?:[^#\n]*(?:\)|\|\|) | *)guard ([a-z][\w-]+)(?: (\d+))?(?: |$)", text, re.M)
+    return list({name: (name, int(seconds or 20)) for name, seconds in found}.values())
 
 
 def merge_hooks_into_settings(hooks_config: dict, existing_settings: dict) -> dict:

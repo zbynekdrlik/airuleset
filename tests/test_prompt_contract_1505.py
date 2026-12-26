@@ -25,6 +25,8 @@ sys.path.insert(0, str(ROOT))
 import design_gate as dg  # noqa: E402
 import notify  # noqa: E402
 
+import _guard_reach  # noqa: E402
+
 SKILL = "skills/autopilot/SKILL.md"
 SUBDEV = "skills/process-subdev/SKILL.md"
 WORKER = "agents/autopilot-worker.md"
@@ -472,7 +474,7 @@ class TestFacts(unittest.TestCase):
 class TestTextsMatchTheCode(unittest.TestCase):
 
     def test_named_hooks_exist_and_are_registered(self):
-        wired = read("settings/hooks.json")
+        wired = _guard_reach.wired()
         for rel in FILES:
             for name in set(re.findall(r"`((?:block|stop|subagent-stop)-"
                                        r"[\w-]+\.sh)`", prose(rel))):

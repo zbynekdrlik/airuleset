@@ -27,13 +27,14 @@ def is_bash_call(payload):
         call = json.loads(payload)
     except ValueError:
         return False                    # a call nobody can read is the vault guard's, which always runs
-    return isinstance(call, dict) and call.get("tool_name", "Bash") == "Bash" and bool((call.get("tool_input") or {}).get("command"))
+    given = call.get("tool_input") if isinstance(call, dict) and call.get("tool_name", "Bash") == "Bash" else None
+    return isinstance(given, dict) and isinstance(given.get("command"), str) and bool(given["command"])
 
 
 def run(*args, **kw):
     done = _real_run(*args, **kw)
     name = guard_of(args[0] if args else kw.get("args"))
-    if name and done.returncode == 2 and kw.get("input"):
+    if name and done.returncode == 2 and kw.get("input") and "fail-closed" not in str(done.stderr):       # a guard that broke judged no words
         text = kw["input"] if isinstance(kw["input"], str) else kw["input"].decode("utf-8", "replace")
         if is_bash_call(text):
             started = _real_run(["bash", str(DOOR), "--which"], input=text, capture_output=True, text=True, check=True).stdout.split()

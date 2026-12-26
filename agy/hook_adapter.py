@@ -202,13 +202,14 @@ def run(name, seconds, payload, project):
                            env={**os.environ, "CLAUDE_PROJECT_DIR": project,
                                 "AIRULESET_SKIP_GUARDS": " ".join(cli_agy.NOT_FOR_AGY)})   # hooks/pre-bash.sh leaves them out
     except subprocess.TimeoutExpired:
-        return None, None, "The airuleset check %s did not finish in %d s, so it did not decide." % (name, seconds)
+        late = "The airuleset check %s did not finish in %d s, so it did not decide." % (name, seconds)
+        return (late, None, None) if name == "pre-bash" else (None, None, late)      # all guards of a command stand behind it
     out, err = p.stdout.strip(), p.stderr.strip()
     if p.returncode == 2:
         return err or out or "Refused by " + name, None, None
     if p.returncode:
-        return None, None, "The airuleset check %s failed (exit %d), so it did not decide: %s" % (
-            name, p.returncode, err[-300:])
+        broken = "The airuleset check %s failed (exit %d), so it did not decide: %s" % (name, p.returncode, err[-300:])
+        return (broken, None, None) if name == "pre-bash" else (None, None, broken)
     try:
         doc = json.loads(out)
     except ValueError:                    # airuleset:script-ok plain text is context for some events

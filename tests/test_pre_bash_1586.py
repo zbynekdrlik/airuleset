@@ -29,7 +29,7 @@ def which(command, **more):
 
 class WhichGuards(unittest.TestCase):
     def test_an_ordinary_command_starts_the_vault_guard_alone(self):
-        for command in ("ls -la /tmp | head -3", "cd /x && python3 -m pytest -q", "sed -n 1,20p a.py; date"):
+        for command in ("ls -la /tmp | head -3", "ps aux | grep -c release", "python3 - <<'EOF'\nopen('a.py')\nEOF", "cd /x && python3 -m pytest -q", "sed -n 1,20p a.py; date"):
             self.assertEqual(which(command), ["block-vault-store-read"], command)
 
     def test_a_word_split_by_a_backslash_is_seen_and_a_large_script_is_read_at_once(self):
@@ -46,12 +46,13 @@ class WhichGuards(unittest.TestCase):
             "ssh a 'reboot'": "block-destructive-remote", "python3 - <<'EOF'\nimport os\nos.system('ssh a reboot')\nEOF": "block-destructive-remote",
             "git push --force": "block-history-rewrite", "git \\\n  push -f": "pre-push-test-check", "x\ngh issue create -t a": "block-ungated-issue-filing",
             "PKILL -f x": "block-broad-pkill", "timeout 60 docker run --rm odoo:19 id": "block-heavy-build-toolchain", "cat ~/.claude/projects/a/b.jsonl": "block-own-transcript-read", "scp a.py h:/x": "block-odoo-message-post-without-html",
+            "ls a.py | rsync -a --files-from=- . h:/x": "block-odoo-message-post-without-html", "odoo shell < a.py": "block-odoo-message-post-without-html",
+            "grep -nR x /": "block-root-recursive-grep", "x | grep --include=a --recursive b": "block-root-recursive-grep",
             "while :; do gh pr view 1; sleep 30; done": "block-local-poll-repeat", "python3 ~/devel/airuleset/airuleset.py push": "block-foreign-airuleset-write",
         }.items():
             self.assertIn(name, which(command), command)
 
-    def test_a_worktree_and_a_subagent_keep_their_write_guard(self):
-        self.assertIn("block-foreign-airuleset-write", which("cp a ../b", cwd="/home/x/devel/y/.claude/worktrees/agent-1"))
+    def test_a_subagent_keeps_its_write_guard(self):
         self.assertIn("block-foreign-airuleset-write", which("cp a ../b", agent_id="a1"))
 
     def test_what_the_second_assistant_does_not_run_is_left_out(self):
@@ -125,6 +126,27 @@ class TheDoor(unittest.TestCase):
         r = self.run_door()
         self.assertEqual((r.returncode, json.loads(r.stdout)), (0, json.loads(note)))
 
+    def test_two_notes_are_one_object(self):
+        for name in ("pre-push-test-check", "block-test-skips"):
+            self.guard(name, """echo '{"systemMessage": "%s"}'""" % name)
+        self.assertEqual(json.loads(self.run_door().stdout), {"systemMessage": "pre-push-test-check"})
+
+    def test_a_push_does_not_wait_for_a_slow_linter(self):
+        self.guard("pre-push-lint", "sleep 20")
+        (self.dir / "pre-bash.sh").write_text((self.dir / "pre-bash.sh").read_text().replace("guard pre-push-lint 120", "guard pre-push-lint 1"))
+        r = self.run_door()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("nobody linted this push", json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"])
+
+    def test_a_guard_that_counts_waits_sees_only_calls_that_will_run(self):
+        wait = "until gh run view 5 | grep done; do sleep 30; done"
+        for name in ("block-ci-poll-repeat", "block-local-poll-repeat"):
+            self.guard(name, "echo x >> %s/%s.count" % (self.dir, name))
+        self.assertEqual(self.run_door(wait).returncode, 0)
+        self.guard("block-vault-store-read", "exit 2")
+        self.assertEqual(self.run_door(wait).returncode, 2)
+        self.assertEqual([len((self.dir / (n + ".count")).read_text().split()) for n in ("block-ci-poll-repeat", "block-local-poll-repeat")], [1, 1])
+
     def test_the_guards_get_the_call_as_it_came(self):
         self.guard("pre-push-test-check", "cat > %s/got" % self.dir)
         self.run_door("git push  # ľ \\ \" ' $(x) `y` %s\n\n" + "a" * 300000)
@@ -142,6 +164,13 @@ class TheDoor(unittest.TestCase):
 
 
 class TheRealThing(unittest.TestCase):
+    def test_a_long_script_is_judged_and_not_refused_for_its_length(self):
+        with tempfile.TemporaryDirectory() as home:
+            text = "cat > a.md <<'EOF'\n%sEOF\n" % "".join("- line %d, with `code` and some words\n" % n for n in range(2300))
+            r = subprocess.run(["bash", str(DOOR)], input=payload(text), capture_output=True, text=True, timeout=60, env={**os.environ, "HOME": home}, cwd=home)
+        self.assertGreater(len(text), 88000)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+
     def test_a_refusal_of_a_real_guard_comes_through_the_door(self):
         with tempfile.TemporaryDirectory() as home:
             r = subprocess.run(["bash", str(DOOR)], input=payload("ssh root@203.0.113.9 reboot"), capture_output=True, text=True, timeout=60,

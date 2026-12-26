@@ -152,6 +152,14 @@ class Adapter(unittest.TestCase):
         self.assertEqual(r["decision"], "deny")
         self.assertIn("two is missing", r["reason"])
 
+    def test_when_the_door_of_all_guards_breaks_nothing_runs(self):
+        adapter = self.copy(pre_bash="echo bad >&2; exit 1\n")
+        settings = adapter.parent.parent / "settings/hooks.json"
+        settings.write_text(json.dumps({"PreToolUse": [{"matcher": "Bash", "hooks": [{"command": "bash ~/x/hooks/pre-bash.sh", "timeout": 1}]}]}))
+        self.assertIn("failed (exit 1)", self.tool("run_command", adapter, CommandLine="ls")["reason"])
+        (adapter.parent.parent / "hooks/pre-bash.sh").write_text("sleep 30\n")
+        self.assertIn("did not finish", self.tool("run_command", adapter, CommandLine="ls")["reason"])
+
     def test_a_broken_guard_lets_go_and_the_model_reads_it_next(self):
         adapter = self.copy(one="echo bad >&2; exit 1\n", two="sleep 30\n")
         text = adapter.parent.parent / "settings/hooks.json"

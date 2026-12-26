@@ -32,15 +32,16 @@ import re
 import unittest
 from pathlib import Path
 
+import _guard_reach
+
 ROOT = Path(__file__).resolve().parent.parent
 WORKER_MD = ROOT / "agents" / "autopilot-worker.md"
-HOOKS_JSON = ROOT / "settings" / "hooks.json"
 AGENTS_DIR = ROOT / "agents"
 
 
 def _hook_registrations():
     """`{hook_filename: {(event, matcher), ...}}` from settings/hooks.json."""
-    data = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))["hooks"]
+    data = json.loads(_guard_reach.wired())["hooks"]
     out = {}
     for event, entries in data.items():
         for entry in entries:
