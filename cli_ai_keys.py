@@ -1,0 +1,347 @@
+"""Overview of the paid AI keys (#1578): who has which, what it spends, how long the credit lasts, where the keys lie.
+
+One key per project and place; OpenRouter does the accounting, this only reads it with the
+management key, which lies on the controller alone and cannot pay for a model request.
+What a call was for is logged by the project itself.
+
+    python3 cli_ai_keys.py                         # every OpenRouter key, its month, its limit, the credit left
+    python3 cli_ai_keys.py spend [--days 30] [--by api_key_id,model]
+    python3 cli_ai_keys.py where [--ticket]        # does a key of any AI service lie outside its project?
+    python3 cli_ai_keys.py mint NAME --workspace W --limit USD (--secret OWNER/REPO:NAME | --to USER@HOST:FILE)
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+API = "https://openrouter.ai/api/v1"
+KEY_FILE = "~/.secrets/openrouter-management"
+PUSH_KEY = "~/.secrets/airuleset_push_ed25519"
+PLACES = "~/.claude/ai-keys.json"      # private: {fingerprint: {"who": project, "where": ["box:/path prefix", …]}}
+FOUND = "~/.claude/ai-keys-found.json"       # the finds of the last weekly search
+FLOOR = 2.0       # USD
+PAGE = 100          # keys in one answer of OpenRouter
+
+
+def router(path, body=None, method=None):
+    """One request to OpenRouter's management API; the answer as Python data."""
+    with open(os.path.expanduser(KEY_FILE), "rb") as fh:
+        key = fh.read().strip()
+    if not re.fullmatch(rb"[!-~]+", key):       # http.client would put the whole header into its error
+        raise RuntimeError("the management key file is damaged, its content is not one word")
+    request = urllib.request.Request(
+        API + path, data=None if body is None else json.dumps(body).encode(), method=method,
+        headers={"Authorization": "Bearer " + key.decode(), "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=15) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError("OpenRouter %s: %s %s" % (path, e.code, e.read(300).decode("utf-8", "replace"))) from e
+
+
+def workspaces(ask):
+    """Name → id. A key belongs to one workspace and is listed only there."""
+    return {w["name"]: w["id"] for w in ask("/workspaces")["data"]}
+
+
+def keys(ask):
+    """All keys of all workspaces, disabled ones too."""
+    out = []
+    for name, wid in workspaces(ask).items():
+        page, start = None, 0
+        while page is None or len(page) == PAGE:
+            page = ask("/keys?include_disabled=true&workspace_id=%s&offset=%d" % (wid, start))["data"]
+            out += [dict(k, workspace=name) for k in page]
+            start += len(page)
+    return out
+
+
+def mint(ask, name, workspace, limit, deliver):
+    """Make a key with a monthly limit, hand its value to ``deliver`` alone, return its fingerprint.
+    One that does not arrive is deleted."""
+    known = workspaces(ask)
+    if workspace not in known:
+        raise RuntimeError("no workspace %r, there are: %s" % (workspace, ", ".join(known)))
+    if any(k["name"] == name for k in keys(ask)):
+        raise RuntimeError("a key named %r exists" % name)
+    new = ask("/keys", {"name": name, "workspace_id": known[workspace], "limit": limit, "limit_reset": "monthly"})
+    fingerprint = new["data"]["hash"][:8]
+    try:
+        deliver(new["key"])
+    except BaseException as e:
+        try:
+            ask("/keys/" + new["data"]["hash"], method="DELETE")
+        except Exception:
+            raise RuntimeError("%s (%s) did not arrive and is still active, delete it on openrouter.ai" % (name, fingerprint)) from e
+        raise
+    return fingerprint
+
+
+def to_secret(target):
+    """Deliver into a GitHub secret, ``owner/repo:NAME``."""
+    repo, _, name = target.partition(":")
+    return lambda value: subprocess.run(["gh", "secret", "set", name, "-R", repo], input=value, text=True, check=True)
+
+
+def to_file(target, run=subprocess.run):
+    """Deliver into a new file (mode 600) of another account, ``user@host:path``; an existing file stays as it is."""
+    host, _, path = target.partition(":")
+    quoted = "~/" + shlex.quote(path[2:]) if path.startswith("~/") else shlex.quote(path)
+    ssh = ["ssh", "-i", os.path.expanduser(PUSH_KEY), "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", host, "set -Ceu; umask 077; cat > " + quoted]
+    return lambda value: run(ssh, input=value + "\n", text=True, check=True)
+
+
+def registered():
+    """The private list of places."""
+    with open(os.path.expanduser(PLACES)) as fh:
+        return json.load(fh)
+
+
+def _write(name, doc):
+    path = os.path.expanduser(name)
+    with open(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
+        json.dump(doc, fh, indent=1)
+    os.replace(path + ".new", path)
+
+
+def register(fingerprint, who, target=None):
+    """Write the new key, and the file it went to, into the private list of places."""
+    import airuleset  # L-E: via the facade
+    where = []
+    if target:
+        login, _, path = target.partition(":")
+        user, _, host = login.partition("@")
+        box = next((h["name"] for h in airuleset.DISK_GUARD_ROOT_HOSTS if h["host"] == host), host)
+        where = ["%s:%s" % (box, path.replace("~/", os.path.join("/" if user == "root" else "/home", user, ""), 1))]
+    _write(PLACES, {**registered(), fingerprint: {"who": who, "where": where}})
+
+
+def credit(ask):
+    """(bought, left) in USD."""
+    d = ask("/credits")["data"]
+    return d["total_credits"], d["total_credits"] - d["total_usage"]
+
+
+def spend(ask, by, days, now):
+    """Rows of spend and requests grouped by ``by`` over ``days`` whole days up to ``now``."""
+    start = (now - dt.timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+    body = {"metrics": ["total_usage", "request_count"], "dimensions": [d for d in by if d != "date"],
+            "order_by": {"field": "total_usage", "direction": "desc"}, "limit": 5000,
+            "time_range": {"start": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "end": now.strftime("%Y-%m-%dT%H:%M:%SZ")}}
+    if "date" in by:
+        body["granularity"] = "day"
+    data = ask("/analytics/query", body)["data"]
+    if data["metadata"].get("truncated"):
+        raise RuntimeError("OpenRouter's answer is truncated, the sum would be too small: ask for fewer days")
+    return [dict(r, total_usage=float(r["total_usage"] or 0), request_count=int(r["request_count"] or 0)) for r in data["data"]]
+
+
+def warning(left, last_week):
+    """What to tell the owner about the credit, or None while it lasts another week like the last one.
+    The last ``FLOOR`` dollars are always a warning: an empty account spends nothing and would look fine a week later."""
+    if left <= 0:
+        return "the OpenRouter credit is empty, every AI function that uses it has stopped"
+    if left >= max(last_week, FLOOR):
+        return None
+    if left >= last_week:
+        return "the OpenRouter credit is down to %.2f USD" % left
+    days = int(left / (last_week / 7))
+    return "the OpenRouter credit (%.2f USD) lasts %s" % (left, "less than a day" if days < 1 else "about %d day%s" % (days, "s"[:days > 1]))
+
+
+# Runs as root on a box and prints "<first 8 hex digits of the key's SHA-256> <file>" per find, never a key.
+# simap1 is paused by the owner; the other names are build output, caches, conversations, plugins and browsers.
+SEARCH = r'''
+import hashlib, os, re, sys
+SERVICES = "OPENROUTER|ANTHROPIC|OPENAI|GEMINI|SONIOX|ASSEMBLYAI|ELEVENLABS|DEEPGRAM|GROQ|MISTRAL|DEEPSEEK|REPLICATE|RUNPOD|HUGGINGFACE"
+SHAPE = re.compile(rb"sk-or-v1-[0-9a-f]{64}|sk-ant-api\d\d-[\w\-]{80,120}|sk-(?:proj|svcacct)-[\w\-]{40,200}|\bAIza[\w\-]{35}")
+NAMED = re.compile(rb"(?:" + SERVICES.lower().encode() + rb")[\w\-\]\s\"':{]{0,40}(?:key|token)[\"']?\s{0,40}[=:]\s{0,40}[\"']?([\w\-.]{24,200})")
+STARTS = (b"sk-or-v1-", b"sk-ant-api", b"sk-proj-", b"sk-svcacct-", b"AIza")
+WORDS = SERVICES.lower().encode().split(b"|")
+EXAMPLE = re.compile(rb"example|placeholder|dummy|your[_-]|xxxx|changeme", re.I)
+SKIP = {"simap1", "target", "node_modules", ".git", "venv", ".venv", "site-packages", ".cargo", ".rustup", "dist", "__pycache__",
+        "file-history", "claude-code-transcripts", "pkg", "_work", "shell-snapshots", ".cache", "datasets",
+        "marketplaces", ".playwright-mcp", "chrome-profile"}
+CODE = (".rs", ".wasm", ".png", ".jpg", ".so", ".html", ".css", ".po", ".xml", ".lock")
+CONFIG = (".env", ".toml", ".json", ".yaml", ".yml", ".conf", ".ini", ".service", ".sh")
+def keys(path, data):
+    found = set(SHAPE.findall(data)) if any(s in data for s in STARTS) else set()       # the plain look first: ten times faster
+    vault = "/.secrets/" in path
+    name = os.path.basename(path)
+    if vault or ".env" in path or name.endswith(CONFIG) or "." not in name[1:]:      # the last: .bashrc, /etc/environment
+        low = data.lower()
+        if any(s in low for s in WORDS):
+            found.update(data[m.start(1):m.end(1)] for m in NAMED.finditer(low))
+    if vault and re.search(SERVICES, name.upper()) and re.fullmatch(rb"[\w\-.]{24,200}", data.strip()):
+        found.add(data.strip())
+    return {k for k in found if len(set(k)) > 8 and re.search(rb"\d", k) and not EXAMPLE.search(k)}
+def made_by_a_tool(folder, files):      # a cache or a build, whatever it is called
+    if "CACHEDIR.TAG" not in files:
+        return ".rustc_info.json" in files
+    try:
+        with open(os.path.join(folder, "CACHEDIR.TAG"), "rb") as fh:
+            return fh.read(43) == b"Signature: 8a477f597d28d172789f06886806bc55"
+    except OSError:
+        return False
+tops = sys.argv[1:] or ["/home", "/root", "/etc", "/opt", "/srv", "/var/lib"]
+moved = [os.path.realpath(e.path) for top in tops if os.path.isdir(top) for e in os.scandir(top)
+         if e.is_symlink() and e.is_dir() and e.name not in SKIP]
+for top in tops + [m for m in moved if not any((m + "/").startswith(t + "/") for t in tops)]:
+    for folder, dirs, files in os.walk(top):
+        conversations = os.path.basename(folder) == ".claude"
+        dirs[:] = [] if folder.count("/") > 9 or made_by_a_tool(folder, files) else [d for d in dirs if d not in SKIP and not (conversations and d == "projects")]
+        for name in files:
+            path = os.path.join(folder, name)
+            try:
+                if name.endswith(CODE) or os.path.islink(path) or not os.path.isfile(path) or not 24 <= os.path.getsize(path) <= 3000000:
+                    continue
+                with open(path, "rb") as fh:
+                    data = fh.read()
+            except OSError:
+                continue
+            for key in sorted(keys(path, data)):
+                print(hashlib.sha256(key).hexdigest()[:8], "".join(c if c.isprintable() else "?" for c in path))
+'''
+
+
+def search(hosts, run=subprocess.run):
+    """([(box, fingerprint, file)], ["box: why it was not searched"]) of ``hosts`` and the controller."""
+    gentle = "nice -n 15 ionice -c3 python3 -"
+    jobs = [(h["name"], ["ssh", "-i", os.path.expanduser(h["identity"]), "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
+                         "%s@%s" % (h.get("admin_user", "root"), h["host"]), ("sudo -n " if h.get("sudo") else "") + gentle]) for h in hosts]
+    jobs.append(("controller", ["sudo", "-n"] + gentle.split()))
+
+    def one(job):
+        try:
+            return run(job[1], input=SEARCH, capture_output=True, text=True, errors="replace", timeout=1800)
+        except (OSError, subprocess.SubprocessError) as e:
+            return subprocess.CompletedProcess(job[1], type(e).__name__, "", "")
+    with ThreadPoolExecutor(len(jobs)) as at_once:
+        results = list(at_once.map(one, jobs))
+    found, silent = [], []
+    for (box, _argv), r in zip(jobs, results):
+        if r.returncode != 0:
+            silent.append("%s: rc=%s %s" % (box, r.returncode, (r.stderr or "")[-200:]))
+            continue
+        found += [(box, *line.split(" ", 1)) for line in r.stdout.splitlines()]
+    return found, silent
+
+
+def misplaced(found, known):
+    """[(whose, fingerprint, box, file)] of the finds outside the places ``known`` allows; an unregistered key has none."""
+    out = []
+    for box, fingerprint, path in found:
+        entry = known.get(fingerprint, {"who": "unregistered", "where": []})
+        if not any((box + ":" + path).startswith(place) for place in entry["where"]):
+            out.append((entry["who"], fingerprint, box, path))
+    return out
+
+
+def ticket(gh, title, body, label=None):
+    """Keep the one open airuleset ticket ``title`` true: ``body`` is how it is now, None = nothing is wrong any more."""
+    from watchdog import disk_guard_exhausted as tickets
+    number, listed = tickets._open_ticket(gh, title)
+    if not listed:
+        raise RuntimeError("gh issue list failed for %r" % title)
+    if number and body:
+        did, argv = "edit", [str(number), "-R", tickets.REPO, "--body", body]
+    elif number:
+        did, argv = "close", [str(number), "-R", tickets.REPO, "--comment", "The last look found nothing wrong any more."]
+    elif body:
+        did, argv = "create", ["-R", tickets.REPO, "--title", title, "--body", body] + (["--label", label] if label else [])
+    else:
+        return "nothing to file"
+    rc, out = gh(["issue", did] + argv)
+    if rc != 0:
+        raise RuntimeError("gh issue %s failed: %s" % (did, out[-200:]))
+    return "ticket: %s %s" % (did, number or out.strip())
+
+
+def where(file_it):
+    """Search all boxes and compare with the private list of places; ``file_it`` puts what is wrong on the ticket."""
+    import airuleset  # L-E: via the facade
+    from watchdog import disk_guard_exhausted as tickets
+    title = "AI keys: a key lies outside its project"
+    try:
+        known = registered()
+        found, silent = search(airuleset.DISK_GUARD_ROOT_HOSTS)
+        off = {s.split(":")[0] for s in silent}
+        if off and os.path.exists(os.path.expanduser(FOUND)):       # what lay there the last time is still to be mended
+            with open(os.path.expanduser(FOUND)) as fh:
+                found += [tuple(f) for f in json.load(fh) if f[0] in off]
+        wrong = misplaced(found, known)
+    except Exception as e:
+        if not file_it:
+            raise
+        print("the search failed: %r" % e)      # nobody reads the journal of the weekly unit, so the ticket says it too
+        print(ticket(tickets.default_gh, title, "The search failed: %s (#1578). `python3 cli_ai_keys.py where` on the controller shows it." % type(e).__name__))
+        return 1
+    for w in wrong:
+        print("%s's key %s lies in %s:%s" % w)
+    for box in silent:
+        print("not searched: " + box)
+    print("%d finds, %d misplaced, %d boxes not searched" % (len(found), len(wrong), len(silent)))
+    if file_it:      # public: whose key and on which box; the file stays in the unit's journal
+        lines = sorted({"- %s's key %s on %s" % w[:3] for w in wrong}) + ["- %s was not searched" % s.split(":")[0] for s in silent]
+        head = "What the last weekly search found (#1578); this text is replaced by the next one. The files: `python3 cli_ai_keys.py where` on the controller."
+        print(ticket(tickets.default_gh, title, "\n".join([head, ""] + lines) if lines else None))
+        _write(FOUND, found)        # last: its age tells the watchdog when a search last reached the ticket
+    return 1 if wrong or silent else 0
+
+
+def overview(ask):
+    all_keys = sorted(keys(ask), key=lambda k: -k["usage"])
+    bought, left = credit(ask)
+    lines = ["%-18s %-18s %-9s %7s %7s  %s" % ("workspace", "key", "print", "ever", "month", "limit")]
+    for k in all_keys:
+        limit = "no limit" if k.get("limit") is None else "%.2f %s" % (k["limit"], k.get("limit_reset") or "in all")
+        lines.append("%-18s %-18s %-9s %7.2f %7.2f  %s%s" % (
+            k["workspace"], k["name"], k["hash"][:8], k["usage"], k.get("usage_monthly") or 0, limit, "  off" if k.get("disabled") else ""))
+    lines.append("spent by deleted keys or the chat: %.2f USD" % (bought - left - sum(k["usage"] for k in all_keys)))
+    lines.append("credit left: %.2f of %.2f USD" % (left, bought))
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd")
+    sp = sub.add_parser("spend")
+    sp.add_argument("--days", type=int, default=30)
+    sp.add_argument("--by", default="api_key_id,model", help="date is a day")
+    mt = sub.add_parser("mint")
+    mt.add_argument("name")
+    mt.add_argument("--workspace", required=True)
+    mt.add_argument("--limit", type=float, required=True, help="USD a month")
+    target = mt.add_mutually_exclusive_group(required=True)
+    target.add_argument("--secret", help="GitHub secret, OWNER/REPO:NAME")
+    target.add_argument("--to", help="new file of another account, USER@HOST:FILE")
+    wh = sub.add_parser("where", help="search all boxes for a key outside its project")
+    wh.add_argument("--ticket", action="store_true", help="put what is wrong on the airuleset ticket")
+    a = ap.parse_args(argv)
+    if a.cmd == "where":
+        return where(a.ticket)
+    if a.cmd == "mint":
+        registered()        # first: a key that cannot be registered is not made
+        fingerprint = mint(router, a.name, a.workspace, a.limit, to_secret(a.secret) if a.secret else to_file(a.to))
+        print("%s: made, %.2f USD a month, fingerprint %s" % (a.name, a.limit, fingerprint))
+        register(fingerprint, a.name, a.to)
+    elif a.cmd == "spend":
+        by = a.by.split(",")
+        rows = spend(router, by, a.days, dt.datetime.now(dt.timezone.utc))
+        for r in rows:
+            print("%9.4f %6d  %s" % (r["total_usage"], r["request_count"], "  ".join(str(r.get("date__day" if d == "date" else d)) for d in by)))
+        print("%9.4f %6d  together" % (sum(r["total_usage"] for r in rows), sum(r["request_count"] for r in rows)))
+    else:
+        print(overview(router))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
