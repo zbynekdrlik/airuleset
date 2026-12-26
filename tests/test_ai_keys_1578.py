@@ -86,8 +86,8 @@ class Spend(unittest.TestCase):
 class Mint(unittest.TestCase):
     def test_the_new_key_goes_to_its_place_and_is_not_returned(self):
         router, got = FakeRouter(), []
-        said = ai.mint(router, "presenter-snv", "presenter", 10.0, got.append)
-        self.assertEqual(router.asked[-1], ("/keys", {"name": "presenter-snv", "workspace_id": "w1", "limit": 10.0, "limit_reset": "monthly"}))
+        said = ai.mint(router, "presenter-pp", "presenter", 10.0, got.append)
+        self.assertEqual(router.asked[-1], ("/keys", {"name": "presenter-pp", "workspace_id": "w1", "limit": 10.0, "limit_reset": "monthly"}))
         self.assertEqual(got, ["sk-or-v1-" + "0a" * 32])
         self.assertNotIn("0a0a", str(said))
 
@@ -96,7 +96,7 @@ class Mint(unittest.TestCase):
             raise OSError("no connection")
         router = FakeRouter()
         with self.assertRaises(OSError):
-            ai.mint(router, "presenter-snv", "presenter", 10.0, lost)
+            ai.mint(router, "presenter-pp", "presenter", 10.0, lost)
         self.assertEqual(router.deleted, "/keys/new")
 
     def test_a_name_that_exists_is_not_made_twice(self):
