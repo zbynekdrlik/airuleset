@@ -93,10 +93,10 @@ class TestSeparateWorkFiles(unittest.TestCase):
         self.assertIn("chain-depth-cap", r.stderr)
 
     def test_no_message_tells_a_session_to_fold_work_into_an_existing_ticket(self):
-        for text in (render.BLOCK_MSG, render.WORKER_MSG):
+        for text in (str(render.HELP), render.WORKER_MSG):
             self.assertNotIn("fold", text.lower())
             self.assertNotIn("belongs ON", text)
-        self.assertIn("separate-work", render.BLOCK_MSG)
+        self.assertIn("separate-work", str(render.HELP))
 
 
 def _close_gh(tmpdir, issues, fail=False):

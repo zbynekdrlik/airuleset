@@ -537,13 +537,11 @@ class TestDoctrine1378(unittest.TestCase):
         return (ROOT / rel).read_text(encoding="utf-8")
 
     def test_block_wall_names_the_bar_and_the_brake(self):
-        from gates.filing import render
-        low = render.BLOCK_MSG.lower()
-        self.assertNotIn("no net-drain brake", low)
-        self.assertNotIn("fold", low)
-        self.assertIn("Impact: <who is hit and how>", render.BLOCK_MSG)
-        self.assertIn("net-flow-brake", render.BLOCK_MSG)
-        self.assertIn("DESCRIPTION", render.BLOCK_MSG)
+        from gates.filing import render, worth
+        self.assertNotIn("fold", str(render.HELP).lower())
+        self.assertIn("Impact: <who is hit and how>", worth.impact_reason("no such line"))
+        told = render.render_block([("BLOCK", "t", worth._brake_reason("stream:x", 5, 2), "", "o/r", "")])
+        self.assertIn("DESCRIPTION", told)
         self.assertIn("Impact:", render.WORKER_MSG)
 
 
@@ -629,7 +627,7 @@ class TestBrakeWordingMatchesRule1378(unittest.TestCase):
         from gates.filing import render
         deep = (Path(__file__).resolve().parents[1] / "skills" / "no-dropped-work-deep"
                 / "DEEP.md").read_text(encoding="utf-8")
-        for text in (render.BLOCK_MSG, deep):
+        for text in (str(render.HELP), deep):
             self.assertNotIn("at least as many", text)
-        self.assertIn("filed more Claude-born tickets than it closed", render.BLOCK_MSG)
+        self.assertIn("filed more Claude-born tickets than it closed", str(render.HELP))
         self.assertIn("filed more Claude-born tickets than it closed", deep)

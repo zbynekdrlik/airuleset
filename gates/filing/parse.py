@@ -125,7 +125,45 @@ def _cd_target(tk):
     return target
 
 
-def _apply_cd(base, tk):
+# what may bind a variable apart from a plain `NAME=text` statement
+_BINDER_RE = re.compile(r"\b(?:for|select|read|readarray|mapfile|getopts|unset|let|local|declare|typeset|readonly|printf[ \t]+-v)\b[^\n;&|]*")
+_VAR_RE = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+_PLAIN_PATH_RE = re.compile(r"[\w./@%+=:,-]+")
+
+
+class Names:
+    """The variables of one command, as far as its text tells (#1588): `known` maps a name to the plain
+    text it was set to, `shaky` has the names that are bound more than once or by something else."""
+
+    def __init__(self, skeleton):
+        bound = re.findall(r"(?<![\w$.%{/-])([A-Za-z_]\w*)\+?=", skeleton)
+        loose = set(re.findall(r"[A-Za-z_]\w*", " ".join(_BINDER_RE.findall(skeleton)))) | set(re.findall(r"([A-Za-z_]\w*)\+=", skeleton))
+        self.shaky = {n for n in set(bound) | loose if n in loose or bound.count(n) > 1}
+        self.known = {} if "HOME" in bound else {"HOME": os.path.expanduser("~")}
+        for seg in split_top_level(skeleton):
+            tk = tokens_of(seg)
+            tk = tk[1:] if tk[:1] == ["export"] else tk
+            if tk and all(ASSIGN_RE.match(t) for t in tk) and not ("'" in seg and "$" in seg):
+                for name, _, value in (t.partition("=") for t in tk):
+                    value = self.path(value)
+                    if value and name not in self.shaky:
+                        self.known[name] = value
+
+    def path(self, word):
+        """What the shell makes of `word`, or None when that cannot be known."""
+        if word.startswith("~/"):
+            word = "$HOME" + word[1:]
+        word = _VAR_RE.sub(lambda m: self.known.get(m[1] or m[2], "$"), word.replace('"', ""))
+        return word if _PLAIN_PATH_RE.fullmatch(word) else None
+
+    def same(self, owner, word):
+        """Whether the file a `cat >` writes (`owner`, quotes as written) is the one `-F word` names."""
+        if "'" in owner + word or owner.startswith('"~') or any((m[1] or m[2]) in self.shaky for m in _VAR_RE.finditer(owner + " " + word)):
+            return False
+        return owner.replace('"', "") == word or self.path(owner) is not None and self.path(owner) == self.path(word)
+
+
+def _apply_cd(base, tk, names=None):
     """Fold one `cd <dir>` segment into the running effective cwd (#483).
     Returns the new effective cwd, or None once it becomes unknowable -- a
     later relative -F then degrades to the explicit not-readable message
@@ -134,6 +172,8 @@ def _apply_cd(base, tk):
     normpath-joined onto the current effective cwd, which STARTS as the
     hook's own cwd (== the shell's own starting cwd), so a no-`cd` command
     resolves exactly as before this fix."""
+    if names:
+        tk = [names.path(t) or t for t in tk]
     target = _cd_target(tk)
     if target is None:
         return None
@@ -168,7 +208,7 @@ def _unreadable_body_err(bf, eff_cwd, cmd):
             "against %s; use an absolute -F path" % (bf, where))
 
 
-def resolve_body(tk, seg_line, is_api, eff_cwd, file_bodies, direct_bodies, cmd):
+def resolve_body(tk, seg_line, is_api, eff_cwd, file_bodies, direct_bodies, cmd, names=None):
     """Returns (body_text_or_None, err_or_None). `err` is set ONLY when a
     `-F <file>` DISK path was present but could not be read (#483) -- it
     carries the explicit, actionable block reason instead of the old opaque
@@ -196,12 +236,16 @@ def resolve_body(tk, seg_line, is_api, eff_cwd, file_bodies, direct_bodies, cmd)
             if m and m.group(2) in direct_bodies:
                 return direct_bodies[m.group(2)], None
             return None, None
-        if bf in file_bodies:
-            return file_bodies[bf], None
-        if os.path.isabs(bf):
-            path = bf
+        names = names or Names(cmd)
+        word = "'%s'" % bf if "$" in bf and "'%s'" % bf in seg_line else bf       # between single quotes gh gets the $ itself
+        for owner in reversed(file_bodies):
+            if names.same(owner, word):
+                return file_bodies[owner], None
+        want = names.path(word) or bf
+        if os.path.isabs(want):
+            path = want
         elif eff_cwd is not None:
-            path = os.path.join(eff_cwd, bf)
+            path = os.path.join(eff_cwd, want)
         else:
             path = None  # relative -F under an unresolvable `cd` target
         if path is not None:

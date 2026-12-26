@@ -1864,7 +1864,7 @@ class TestScopePreferAccepted1003(TestCase):
         r = run(body_cmd("prose only", self._PROSE))
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertIn("invalid-scope-gate:>300", r.stderr)
-        self.assertIn("must be EXACTLY", r.stderr)
+        self.assertIn("exactly so", r.stderr)
         self.assertIn("cross-cutting", r.stderr)  # accepted-criteria list present
 
     def test_prose_mention_is_not_treated_as_the_gate_line(self):

@@ -1,28 +1,38 @@
-"""gates.filing.render -- the block-message text + summary formatting for the
-ungated-issue-filing gate (#1020 Part 2).
+"""gates.filing.render -- what the gate for new tickets answers (#1020 Part 2, #1588).
 
-WORKER_MSG and BLOCK_MSG are VERBATIM the two `cat >&2 <<'MSG' ... MSG` walls the
-bash hook printed (byte-for-byte, including the em-dashes and the exact
-accepted-criteria list). `render_block` reproduces the hook's exact stderr layout
-on a classifier block: the `🚫 BLOCKED — per-item reason:` header, one
-`  - "<title>" -> <reason>` line per blocked item, a trailing blank line (the
-printf's own `\n` after the summary), then BLOCK_MSG.
+`WORKER_MSG` goes to a subagent. `render_block` names each refused ticket with its reason and adds, once
+per kind of reason, what to do about it. It used to print all rules for every reason: 4,600 characters,
+2,900 times in 90 days.
 """
 
 SUMMARY_HEADER = "\U0001f6ab BLOCKED \u2014 per-item reason:"
 
 WORKER_MSG = 'BLOCKED: you are a worktree WORKER (subagent) — you may NOT `gh issue create`\n(nor a `gh api …/issues` POST, nor a `gh api graphql … createIssue`) a new\nGitHub issue. A worker FIXES what it finds in-lane, in THIS branch — a small\nadjacent problem, a flaky test, a review finding all land here.\n\nA genuinely separate deliverable you found (a different request, a task for\nanother project, a defect outside this change) goes in your RETURN block as a\n`followup_candidates:` line (title + why it is separate + its\n`Impact: <who is hit and how>` + est. LoC). The SUPERVISOR files only a real\ndefect (#1378) and drops the rest with a line, never the worker (#842). A\nreturn containing a `filed:` line is REJECTED at integration and the lane is\nsent back.\n'
 
-BLOCK_MSG = 'A `Scope-gate:` line must be EXACTLY `Scope-gate: <criterion>` where <criterion>\nis ONE of: separate-work | >300-loc | schema-migration | api-break |\nsecurity-boundary | cross-cutting | needs-user-decision | user-request.\n`separate-work` (#1297) = a separate deliverable: a different request, a task\nanother project hands over, or a defect outside the change in hand. A step of\nthe SAME deliverable is no filing reason (`planned-work` is retired): it is a\n`- [ ]` line in that ticket\'s description. A PROSE self-audit line (e.g.\n`Scope-gate: >300 LoC? nie; …`) is NOT the gate line; put the single accepted\ncriterion on its own line (a proper gate line elsewhere in the body wins).\n\nBlocked because: (a) no valid `Scope-gate:` line, (b) this issue\'s own PARENT\n(the "#N follow-up" it names) is ITSELF a review-finding follow-up — a depth-2\nchain (#311: follow-ups of follow-ups, unbounded), (c) the body claims\n`Scope-gate: >300-loc` but states a line count of 300 or fewer (#311),\n(d) no `Dedup-checked: <what you searched>` line (#329), (e) an existing OPEN\nissue (or an earlier sibling in THIS batch) has a near-duplicate title and this\none does not reference it by `#N` (#329), (h) this repo is stream-aware and\nthis filing (from a sub-dev stream account) carries no `stream:<x>` label\n(#390), (i) it carries a `stream:<x>` label of a DIFFERENT stream with no\n`Stream-routing: <reason>` line (#390), or (i2) it HAS a `Stream-routing:`\nline but lacks `-l needs-gatekeeper` (#962).\n\nUNATTENDED sessions only (#842): (j) `presence-required` — `user-request` is\naccepted only while the OWNER is PRESENT (or the body quotes an owner message\nwith `verbatim` and today\'s/yesterday\'s date — #962). (k) `dismissal-word` —\nthe body dismisses a test failure (flaky / pre-existing / intermittent / out of\nscope); FIX the test/root cause, do not file its excuse.\n\nA Claude-born ticket (#1378: `separate-work` with no `Requested by owner/repo#N`\nhandover from ANOTHER project) also needs: (l) `no-impact` /\n`impact-not-a-defect` — an `Impact: <who is hit and how>` line naming a real\ndefect (wrong money, lost/wrong data, a legal deadline, a broken screen/flow,\nsecurity, blocked work); a nit, cleanup or 🔵 finding is fixed in the PR in\nhand or dropped with one line, never a ticket; (m) `net-flow-brake` — its\nstream (or repo) filed more Claude-born tickets than it closed as completed\nin 72 h: put the item as a `- [ ]` line in the DESCRIPTION of the\nticket it belongs to (never a comment), fix it now, or drop it. Related items\nof one screen or one flow are ONE ticket with description lines. A filed\nticket is linked both ways — `Part of #<parent>` in its body (`Requested by\nowner/repo#N` across repos), `- [ ] #<new>` in the parent\'s description.\n\nFix NOW — one of:\n  1. A small fix inside the change you are making: just fix it, OR\n  2. Add a `Dedup-checked: <what you searched for>` line if it is missing, OR\n  3. Reference the existing near-duplicate issue by `#N` instead of filing\n     a new one, OR\n  4. For (a) only, add the accepted criterion on its own line (never switch\n     the criterion to escape (l)/(m)):\n       Scope-gate: <criterion>\n     where <criterion> is one of:\n       separate-work | >300-loc | schema-migration | api-break |\n       security-boundary | cross-cutting | needs-user-decision | user-request\n     OR\n  5. Add an explicit `-l stream:<your-own-stream>` label matching YOUR OWN\n     stream (#390) -- or, when this ticket genuinely belongs to a\n     DIFFERENT stream (or is a core/shared-infra ticket), keep that\n     stream\'s label, add a `Stream-routing: <reason>` line to the body,\n     AND add `-l needs-gatekeeper` to auto-route it to the gatekeeper\n     for triage (#962), OR\n  6. For (l)/(m): state the real defect in an `Impact:` line, or record the\n     item as a `- [ ]` line in the DESCRIPTION of the ticket it belongs to\n     (never a comment), or drop it with one line in the PR/ticket.\n\nThis is a LOGGED, falsifiable claim (~/.claude/scope-gate.log) — it does not\nverify the criterion is true, only that you affirmatively claimed one instead\nof silently filing. See modules/quality/no-dropped-work.md. Genuine bypass:\nappend `# airuleset:scope-gate-ok <reason>` to the command (audited, #1378).\n'
+_GATE = """Put one of these lines into the text of the ticket, exactly so:
+  Scope-gate: separate-work   (another deliverable: a different request, a task for another project, a defect outside this change)
+  Scope-gate: user-request   (the owner asked for this ticket)
+Also accepted: >300-loc, schema-migration, api-break, security-boundary, cross-cutting, needs-user-decision.
+A step of the same deliverable is no ticket: it is a `- [ ]` line in the description of the ticket it belongs to. A small fix is made now."""
+
+# how the reason starts -> what to do; a reason that says it itself is not listed
+HELP = (
+    (("no-scope-gate", "invalid-scope-gate", "none", "unspecified"), _GATE),
+    (("body-unresolved",), "Write the text to a file and pass it with `--body-file <absolute path>`."),
+    (("no-dedup-line",), "Search the open and the closed issues, then add the line `Dedup-checked: <what you searched for>`."),
+    (("near-duplicate",), "Write it on that issue, or name it as `#N` in the text when this one really is another thing."),
+    (("chain-depth-cap",), "The ticket this one follows up is itself the follow-up of a review. Fix it in this change, or put it on the first ticket."),
+    (("loc-mismatch",), "The text claims `>300-loc` and names 300 lines or fewer: fix it in this change."),
+    (("missing-stream-label",), "Add `-l stream:<your own stream>`."),
+    (("stream-routing",), "The label names another stream: keep it, add the line `Stream-routing: <why it belongs there>` and `-l needs-gatekeeper`."),
+    (("presence-required",), "Quote the owner's message in the text, with the word `verbatim` and its date (today or yesterday), or use the criterion that fits."),
+    (("net-flow-brake",), "Fix it now, or put it as a `- [ ]` line into the DESCRIPTION of the ticket it belongs to, or drop it. The brake is on because the stream filed more Claude-born tickets than it closed in 72 hours."),
+)
+LAST = "A wrong refusal: append `# airuleset:scope-gate-ok <reason>` to the command (it is logged)."
+
 
 def render_block(results):
-    """Full stderr text for a classifier block, byte-identical to the bash
-    hook: summary header + one line per BLOCK result + a trailing blank line,
-    then the BLOCK_MSG wall. `results` is the list of
-    (verdict, title, reason, parents_str, target_repo, dedup) tuples."""
-    parts = [SUMMARY_HEADER]
-    for verdict, title, reason, _parents, _repo, _dedup in results:
-        if verdict == "BLOCK":
-            parts.append('  - "%s" -> %s' % (title, reason or "none"))
-    summary_part = "\n".join(parts) + "\n\n"
-    return summary_part + BLOCK_MSG
+    """The text for stderr. `results`: (verdict, title, reason, parents, target repo, dedup claim) per ticket."""
+    refused = [(title, reason or "none") for verdict, title, reason, _p, _r, _d in results if verdict == "BLOCK"]
+    help_ = [text for starts, text in HELP if any(reason.startswith(starts) for _t, reason in refused)]
+    return "\n".join([SUMMARY_HEADER, *('  - "%s" -> %s' % r for r in refused), "", *help_, LAST]) + "\n"

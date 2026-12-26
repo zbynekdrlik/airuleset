@@ -9,8 +9,8 @@ It ALLOWS a short list of shapes and returns None for everything else (the
 #1353 lesson: every parser that tried to extract the "real" part of a shell
 line opened a fail-open). The whole line must be, in order:
 
-- zero or more ``cd <word>`` / ``[export] NAME=<word>`` segments (not a
-  readonly name, not ``PATH``), each followed by ``&&`` or ``;``;
+- zero or more ``cd <word>`` / ``mkdir [-p] <word>…`` / ``[export] NAME=<word>``
+  segments (not a readonly name, not ``PATH``), each followed by ``&&`` or ``;``;
 - then ``cat >[>] <word>``, optionally ``2>/dev/null`` / ``</dev/null``, then
   ``<<DELIM``.
 
@@ -20,10 +20,10 @@ quotes come off FILE only around plain text (no ``$``, ``~``, space). Nothing
 else may appear: no other command, no ``#``, ``(``, ``{``, ``|``, ``\\``, no
 second heredoc. A trigger whose previous line ends in ``||``, ``|``, ``\\``,
 ``then``, ``do``, ``else``, ``{`` or ``(`` gives None too (the cat would be
-skipped, piped or grouped). Accepted residuals: a failing ``cd`` skips the
-cat; ``X &&`` on the previous line (the batch recipe ``gh issue create … &&``
-/ ``cat > next.md <<EOF``) skips it when X fails; a trigger nested deeper
-inside a multi-line ``if``/loop body.
+skipped, piped or grouped). Accepted residuals: a failing ``cd`` or ``mkdir``
+skips the cat; ``X &&`` on the previous line (the batch recipe ``gh issue
+create … &&`` / ``cat > next.md <<EOF``) skips it when X fails; a trigger
+nested deeper inside a multi-line ``if``/loop body.
 Stdlib only, no I/O, linear regexes (every alternative starts on a different
 character).
 """
@@ -36,7 +36,7 @@ _DQ = r'"(?:[^"\\`$\n]|' + _DOLLAR + r')*"'
 _WORD = r"(?:[\w./~@%+=:,-]|" + _DOLLAR + "|" + _SQ + "|" + _DQ + ")+"
 # readonly names fail the assignment (bash skips the cat); PATH= makes cat fail
 _REFUSED = r"(?!(?:UID|EUID|PPID|BASHOPTS|SHELLOPTS|BASH_VERSINFO|GROUPS|PATH)=)"
-_SEGMENT = (r"(?:cd[ \t]+" + _WORD + r"|(?:export[ \t]+)?" + _REFUSED
+_SEGMENT = (r"(?:cd[ \t]+" + _WORD + r"|mkdir(?:[ \t]+-p)?(?:[ \t]+" + _WORD + r")+|(?:export[ \t]+)?" + _REFUSED
             + _NAME + r"=(?:" + _WORD + r")?)")
 _TRIGGER_RE = re.compile(
     r"^[ \t]*(?:" + _SEGMENT + r"[ \t]*(?:&&|;)[ \t]*)*"

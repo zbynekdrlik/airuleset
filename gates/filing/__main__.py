@@ -25,7 +25,7 @@ from gates.filing.parse import (
     DEDUP_RE, LOC_NUM_RE, PRESENCE_GATED,
     extract_heredocs, flag_value, is_issue_create,
     resolve_body, split_top_level, strip_prefix, tokens_of,
-    _apply_cd, _chain_parent, _chain_parents, _clean_field,
+    Names, _apply_cd, _chain_parent, _chain_parents, _clean_field,
     _explicit_stream_labels, _no_field_decoy, _target_repo_for_segment,
 )
 from gates.filing.caps import (
@@ -278,6 +278,7 @@ def classify_command(cmd, sid, cwd, repo_dir, log_path, unattended):
     # #483 -- the effective cwd a relative `-F` body path resolves against,
     # folded forward by every leading `cd <dir>` segment.
     effective_cwd = cwd
+    names = Names(skeleton)
 
     for seg in split_top_level(skeleton):
         if not seg.strip():
@@ -287,7 +288,7 @@ def classify_command(cmd, sid, cwd, repo_dir, log_path, unattended):
         # it into effective_cwd (unknowable target -> None, degrades to the
         # explicit not-readable reason) and move on -- it is never a filing.
         if tk and tk[0] == "cd":
-            effective_cwd = _apply_cd(effective_cwd, tk)
+            effective_cwd = _apply_cd(effective_cwd, tk, names)
             continue
         api_call = _api_creates_issue(tk)  # #1070 item 8: shared CREATE predicate (was broad is_api_issues_post -> #1080 FP)
         if not (is_issue_create(tk) or api_call):
@@ -300,7 +301,7 @@ def classify_command(cmd, sid, cwd, repo_dir, log_path, unattended):
                     title = tk[idx + 1][len("title="):]
                     break
         title = title or "(no title)"
-        body, body_err = resolve_body(tk, seg, api_call, effective_cwd, file_bodies, direct_bodies, cmd)
+        body, body_err = resolve_body(tk, seg, api_call, effective_cwd, file_bodies, direct_bodies, cmd, names)
         crit = None
         if body:
             # #1003 -- scan ALL `Scope-gate:` lines and PREFER one whose token is

@@ -206,7 +206,7 @@ class TestRender(unittest.TestCase):
         out = render.render_block(results)
         self.assertTrue(out.startswith(render.SUMMARY_HEADER))
         self.assertIn('  - "my title" -> no-scope-gate', out)
-        self.assertIn("must be EXACTLY", out)  # the MSG wall follows
+        self.assertIn("Scope-gate: separate-work", out)  # what to do follows
 
     def test_worker_msg_present(self):
         self.assertIn("followup_candidates", render.WORKER_MSG)
