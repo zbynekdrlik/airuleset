@@ -183,7 +183,8 @@ class ThePath(unittest.TestCase):
     def test_a_long_command_is_read_at_once(self):
         began = time.monotonic()
         heredoc_owner_file("mkdir -p x; " * 22 + "cut <<'EOF'")
-        for text in ('S=/x; echo "' + 'a\\"' * 40000, "S=/x; " + "a1" * 40000, "S=/x; " + "((" * 40000, "S=/x; " + "read a " * 20000):
+        for text in ('S=/x; echo "' + 'a\\"' * 40000, "S=/x; " + "a1" * 40000, "S=/x; " + "((" * 40000, "S=/x; " + "read a " * 20000,
+                     " ".join("v%d=1" % n for n in range(30000))):
             parse.Names(text)
         self.assertLess(time.monotonic() - began, 5)
 

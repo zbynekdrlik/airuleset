@@ -16,6 +16,7 @@ tests/test_gates_filing_char.py characterization pins.
 import os
 import re
 import shlex
+from collections import Counter
 
 from gates.shellcmd import split_top_level  # noqa: F401 -- re-exported (the ONE #1020 unification, was a 4th copy)
 from gates.heredocowner import heredoc_owner_file, previous_code_line  # which FILE a `cat > FILE <<X` line writes (#1461)
@@ -170,7 +171,7 @@ class Names:
         loose = set(re.findall(r"\b[A-Za-z_]\w*", " ".join(others))) | set(re.findall(r"\b([A-Za-z_]\w*)\+=", code))
         if re.search(r"\beval\b", code):
             loose.update(bound)
-        self.shaky = {n for n in set(bound) | loose if n in loose or bound.count(n) > 1}
+        self.shaky = loose | {n for n, times in Counter(bound).items() if times > 1}
         self.known = {} if "HOME" in bound else {"HOME": os.path.expanduser("~")}
         self.written, self.vague, self.scripts = set(), set(), []
         for seg in split_top_level(skeleton):
