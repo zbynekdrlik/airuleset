@@ -1202,10 +1202,11 @@ fi
 # trap-removed on exit (#1087 L1b N5) so a killed wrapper never leaks it.
 _run_upstream() {{
   # #1575: gh hides only what follows a token's LAST underscore; an App token has several.
-  if [ "${{1:-}} ${{2:-}}" = "auth status" ]; then
-    "$REAL_GH" "$@" 2>&1 | sed -E 's/(gh[a-z]_|github_pat_)[^[:space:]]+/\\1****/g'
-    exit "${{PIPESTATUS[0]}}"
-  fi
+  _words=" "; for _a in "$@"; do case "$_a" in -*) ;; *) _words="$_words$_a " ;; esac; done
+  case "$_words" in " auth status "*|" auth "*" status "*)
+    "$REAL_GH" "$@" 2>&1 | sed -E 's/(gh[a-z]_|github_pat_)[A-Za-z0-9_.*-]+/\\1****/g'
+    exit "${{PIPESTATUS[0]}}" ;;
+  esac
   if [ "$_OBSERVE" != "1" ] || [ "${{{poller_env}:-}}" != "1" ]; then
     exec "$REAL_GH" "$@"
   fi
