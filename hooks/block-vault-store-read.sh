@@ -519,44 +519,19 @@ if [ -n "$KEYS$NAMES" ]; then
     done
     echo "" >&2
 fi
-echo "  A value read this way lands in the session transcript, survives" >&2
-echo "  compaction, and cannot be revoked — the exact leak the credential" >&2
-echo "  channel exists to prevent." >&2
-echo "" >&2
+echo "  A value that is read by hand stays in the transcript for good." >&2
 if [ "$STORE" = 1 ]; then
-    echo "  Use a STORED value WITHOUT seeing it:" >&2
-    echo "    python3 ~/devel/airuleset/airuleset.py secret exec <NAME> -- <cmd>" >&2
-    echo "  It hands the value to the child through the environment (or --stdin)," >&2
-    echo "  captures fd 1/2 and filters the value out of them." >&2
-    echo "" >&2
-    echo "  Metadata, without the value:  secret list  /  secret status <NAME>  /  secret inspect <path>" >&2
-    echo "  Remove it:                    secret forget <NAME>" >&2
-    echo "  Get a NEW value from the user: secret request <NAME>  (never ask in chat)" >&2
-    echo "" >&2
+    echo "  Stored value: $AR exec <NAME> -- <cmd>   (the child gets it, its output is filtered)" >&2
+    echo "  Without the value: secret list | status <NAME> | inspect <path>. Remove: secret forget <NAME>." >&2
+    echo "  A new value from the owner: secret request <NAME>, never in the chat." >&2
 fi
 if [ "$KEYFILE" = 1 ]; then
-    echo "  A plain key file (~/.secrets/<name>):" >&2
-    echo "    check its FORMAT (bytes, lines, trailing newline, NAME= names, hash," >&2
-    echo "    owner, mode) without the value:" >&2
-    echo "      python3 ~/devel/airuleset/airuleset.py secret inspect <path>" >&2
-    echo "    (piped only into a text filter: ... 2>&1 | head)" >&2
-    echo "    USE it without printing it: as a key argument (ssh/scp/sftp -i <path>," >&2
-    echo "    rsync -e 'ssh -i <path>'), from a script invoked by path, or inline:" >&2
-    echo "      python3 ~/devel/airuleset/airuleset.py secret exec --file <path> --env KEY -- <cmd>" >&2
-    echo "    (the value reaches the child as \$KEY, or on stdin with --stdin; fd 1/2" >&2
-    echo "    are filtered). Public material: ssh-keygen -l|-y -f <key>, a *.pub file." >&2
-    echo "    Odoo posting: python3 scripts/odoo_post.py|odoo-task-sync.py … --key-file <path>." >&2
-    echo "    Metadata heads, unpiped: ls / stat / test / wc -c / sha256sum" >&2
-    echo "    (ls / stat also piped only into a text filter: ls <dir> | grep x)." >&2
-    echo "    Naming a path in PROSE: gh issue|pr … --body/--title, git commit -m." >&2
-    echo "" >&2
+    echo "  Key file: use it as a key argument (ssh/scp/sftp -i <path>, rsync -e 'ssh -i <path>')," >&2
+    echo "    from a script started by its path, or with $AR exec --file <path> --env KEY -- <cmd>." >&2
+    echo "    Its format without the value: $AR inspect <path>." >&2
+    echo "    Odoo posting: python3 scripts/odoo_post.py|odoo-task-sync.py … --key-file <path>. Public half: ssh-keygen -y -f <path>." >&2
+    echo "    Unpiped ls, stat, wc -c, sha256sum of it are fine; so is its path in gh --body/--title and git commit -m." >&2
 fi
-echo "  HONEST LIMIT: this is a GUARDRAIL, not a security boundary. The agent's" >&2
-echo "  uid holds NOPASSWD sudo on these boxes, so no store location is beyond" >&2
-echo "  its reach; what this guarantees is that the unsafe path is refused by" >&2
-echo "  default and that circumventing it leaves an artifact." >&2
-echo "" >&2
-echo "  Bypass (user-instructed only, logged): AIRULESET_ALLOW_VAULT_READ=1." >&2
-echo "  There is deliberately no inline marker — see the hook's header." >&2
-echo "" >&2
+echo "  Only on the owner's order (logged): AIRULESET_ALLOW_VAULT_READ=1. No marker in the command does it." >&2
+echo "  This is a guardrail, not a security boundary." >&2
 exit 2
