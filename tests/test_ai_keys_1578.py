@@ -22,13 +22,21 @@ class FakeRouter:
     def __init__(self, rows=(), left=10.0, truncated=False, keys=KEYS):
         self.rows, self.left, self.truncated, self.keys, self.asked = list(rows), left, truncated, keys, []
 
-    def __call__(self, path, body=None):
+    def __call__(self, path, body=None, method=None):
         self.asked.append((path, body))
+        if method == "DELETE":
+            self.deleted = path
+            return {"deleted": True}
+        if path == "/workspaces":
+            return {"data": [{"id": "w1", "name": "presenter"}, {"id": "w2", "name": "odoo"}]}
+        if path == "/keys" and body:
+            return {"key": "sk-or-v1-" + "0a" * 32, "data": {"hash": "new"}}
         if path == "/credits":
             return {"data": {"total_credits": 40.0, "total_usage": 40.0 - self.left}}
         if path.startswith("/keys"):
             start = int(path.partition("offset=")[2] or 0)
-            return {"data": self.keys[start:start + 100]}
+            mine = self.keys if "workspace_id=w1" in path else []
+            return {"data": mine[start:start + 100]}
         if path == "/analytics/query":
             return {"data": {"data": self.rows, "metadata": {"truncated": self.truncated}}}
         raise AssertionError(path)
@@ -51,6 +59,9 @@ class Overview(unittest.TestCase):
         many = [dict(KEYS[0], name="k%d" % i, hash=str(i)) for i in range(230)]
         self.assertEqual(len(ai.keys(FakeRouter(keys=many))), 230)
 
+    def test_each_key_names_its_workspace(self):
+        self.assertRegex(ai.overview(FakeRouter()), r"presenter +presenter-snv")
+
 
 class Spend(unittest.TestCase):
     ROWS = [{"api_key_id": "presenter-snv", "model": "google/gemini-3.8-flash", "total_usage": 3.2, "request_count": "96"},
@@ -70,6 +81,31 @@ class Spend(unittest.TestCase):
     def test_a_cut_answer_is_an_error_not_a_smaller_sum(self):
         with self.assertRaisesRegex(RuntimeError, "truncated"):
             ai.spend(FakeRouter(self.ROWS, truncated=True), ["model"], 30, NOW)
+
+
+class Mint(unittest.TestCase):
+    def test_the_new_key_goes_to_its_place_and_is_not_returned(self):
+        router, got = FakeRouter(), []
+        said = ai.mint(router, "presenter-snv", "presenter", 10.0, got.append)
+        self.assertEqual(router.asked[-1], ("/keys", {"name": "presenter-snv", "workspace_id": "w1", "limit": 10.0, "limit_reset": "monthly"}))
+        self.assertEqual(got, ["sk-or-v1-" + "0a" * 32])
+        self.assertNotIn("0a0a", str(said))
+
+    def test_a_key_that_did_not_arrive_is_deleted_again(self):
+        def lost(value):
+            raise OSError("no connection")
+        router = FakeRouter()
+        with self.assertRaises(OSError):
+            ai.mint(router, "presenter-snv", "presenter", 10.0, lost)
+        self.assertEqual(router.deleted, "/keys/new")
+
+    def test_a_name_that_exists_is_not_made_twice(self):
+        with self.assertRaisesRegex(RuntimeError, "exists"):
+            ai.mint(FakeRouter(), "old", "presenter", 10.0, print)
+
+    def test_an_unknown_workspace_is_named(self):
+        with self.assertRaisesRegex(RuntimeError, "presenter, odoo"):
+            ai.mint(FakeRouter(), "x", "nowhere", 10.0, print)
 
 
 class Warning(unittest.TestCase):
