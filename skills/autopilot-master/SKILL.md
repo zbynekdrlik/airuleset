@@ -15,7 +15,7 @@ This file only schedules. Paths that start with `skills/` are under `~/devel/air
 ## Step 1 — Print the lane board
 
 ```bash
-git fetch origin && gh auth status
+git fetch origin && gh api rate_limit --jq .resources.core.remaining   # logged in
 # Per stream: hand-offs waiting. A carve-out stream hands off via needs-gatekeeper,
 # so take both labels, but count a row as a review hand-off only if it also carries
 # stream:<user>; without it, it is an action-request, not a review.
