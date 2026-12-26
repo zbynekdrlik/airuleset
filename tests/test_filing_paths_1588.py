@@ -85,6 +85,16 @@ class ThePath(unittest.TestCase):
                 self.assertEqual(r.returncode, 2, "let through: %s" % before)
                 self.assertIn("holds an older text", r.stderr)
 
+    def test_a_script_in_the_command_writes_the_file(self):
+        there = Path(self.dir, "a.md")
+        for script, code in (("open('%s', 'w').write('a bug')", 2), ("print(len(open('%s').read()))", 0)):
+            there.write_text(GOOD)
+            cmd = "python3 - <<'EOF'\n%s\nEOF\ngh issue create -t 'a new one' -F %s" % (script % there, there)
+            r = run(cmd, cwd=self.dir)
+            self.assertEqual(r.returncode, code, r.stderr)
+        there.unlink()
+        self.assertIn("SEPARATE", run(cmd.replace(script % there, "open('%s', 'w').write('x')" % there), cwd=self.dir).stderr)
+
     def test_the_heredoc_in_front_of_its_file(self):
         Path(self.dir, "a.md").write_text(GOOD)
         r = run("S=%s\ncat <<'EOF' > $S/a.md\n%s\nEOF\ngh issue create -t 'a new one' -F $S/a.md" % (self.dir, BAD), cwd=self.dir)
