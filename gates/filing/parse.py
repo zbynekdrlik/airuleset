@@ -125,24 +125,31 @@ def _cd_target(tk):
     return target
 
 
-# what may bind a variable apart from a plain `NAME=text` statement
-_BINDER_RE = re.compile(r"\b(?:for|select|read|readarray|mapfile|getopts|unset|let|local|declare|typeset|readonly|printf[ \t]+-v)\b[^\n;&|]*")
+# text that binds nothing: an escaped character, quotes (an open one runs to the end), a comment
+_TEXT_RE = re.compile(r"\\.|'[^']*(?:'|\Z)|\"(?:[^\"\\]|\\.)*(?:\"|\Z)|(?<![^\s;&|()])#[^\n]*", re.S)
+# what binds a name apart from `NAME=text`: a loop, a command, a counter in (( ))
+_LOOP_RE = re.compile(r"(?<![\w./$-])(?:for|select)[ \t]+([A-Za-z_]\w*)")
+_BINDER_RE = re.compile(r"(?<![\w./$-])(?:read|readarray|mapfile|getopts|unset|let|local|declare|typeset|readonly|printf[ \t]+-v)[ \t]([^\n;&|<]*)")
+_COUNT_RE = re.compile(r"\(\(([^()\n]*(?:\+\+|--)[^()\n]*)")
 _VAR_RE = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
 _PLAIN_PATH_RE = re.compile(r"[\w./@%+=:,-]+")
 
 
 class Names:
     """The variables of one command, as far as its text tells (#1588): `known` maps a name to the plain
-    text it was set to, `shaky` has the names that are bound more than once or by something else."""
+    text it was set to, `shaky` has the names that are bound more than once or by something else.
+    `written` has the names of the files the statements seen so far write over (`saw`)."""
 
     def __init__(self, skeleton):
-        code = re.sub(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"", "''", skeleton)          # a title that says "for S" binds nothing
+        code = _TEXT_RE.sub(lambda m: "" if m[0][0] == "#" else "''", skeleton)
         bound = re.findall(r"(?<![\w$.%{/-])([A-Za-z_]\w*)\+?=", code)
-        loose = set(re.findall(r"[A-Za-z_]\w*", " ".join(_BINDER_RE.findall(code)))) | set(re.findall(r"([A-Za-z_]\w*)\+=", code))
+        others = _LOOP_RE.findall(code) + _BINDER_RE.findall(code) + _COUNT_RE.findall(code)
+        loose = set(re.findall(r"\b[A-Za-z_]\w*", " ".join(others))) | set(re.findall(r"\b([A-Za-z_]\w*)\+=", code))
         if re.search(r"\beval\b", code):
             loose.update(bound)
         self.shaky = {n for n in set(bound) | loose if n in loose or bound.count(n) > 1}
         self.known = {} if "HOME" in bound else {"HOME": os.path.expanduser("~")}
+        self.written = set()
         for seg in split_top_level(skeleton):
             tk = tokens_of(seg)
             tk = tk[1:] if tk[:1] == ["export"] else tk
@@ -158,6 +165,16 @@ class Names:
             word = "$HOME" + word[1:]
         word = _VAR_RE.sub(lambda m: self.known.get(m[1] or m[2], "$"), word.replace('"', ""))
         return word if _PLAIN_PATH_RE.fullmatch(word) else None
+
+    def saw(self, tk):
+        """Note the files that this statement writes over: `> FILE`, `tee FILE`, `cp|mv … FILE`."""
+        files = [tk[i + 1] if t in (">", ">|", "1>") else t.lstrip("1>|") for i, t in enumerate(tk)
+                 if t in (">", ">|", "1>") and i + 1 < len(tk) or re.match(r"1?>\|?[^>&|]", t)]
+        if tk[:1] == ["tee"] and not {"-a", "--append"} & set(tk):
+            files += [t for t in tk[1:] if not t.startswith("-")]
+        elif tk[:1] in (["cp"], ["mv"]):
+            files += tk[-1:]
+        self.written.update(os.path.basename(f) for t in files for f in (t, self.path(t) or t))
 
     def same(self, owner, word):
         """Whether the file a `cat >` writes (`owner`, quotes as written) is the one `-F word` names."""
@@ -187,21 +204,24 @@ def _apply_cd(base, tk, names=None):
     return os.path.normpath(os.path.join(base, target))
 
 
-def _unreadable_body_err(bf, eff_cwd, cmd):
+def _unreadable_body_err(bf, eff_cwd, cmd, want=None, stale=False):
     """#483 -- an actionable per-item block reason for a `-F <file>` disk
     path that could not be read, replacing the opaque `-> none`. Names the
     file, the effective cwd it was resolved against (or that it was
     unresolvable), and the fix (an absolute -F path). One line -- it crosses
     the tab-separated hand-off to bash (see _clean_field).
     #988: when the same compound command contains a redirect writing the
-    same file, give a clear "write in a SEPARATE command" message."""
-    # #988: check if the raw command creates this file via redirect/heredoc
-    basename = os.path.basename(bf)
-    if basename and ("> " + bf) in cmd or (">>" + bf) in cmd or \
-            (">" + bf) in cmd:
-        return ("body file '%s' does not exist yet -- write the body file "
+    same file, give a clear "write in a SEPARATE command" message. `want` is
+    the path when it is known (a variable does not live on in the next call),
+    `stale`: the file is there with a text this command writes over (#1588)."""
+    if want is None and "$" in bf:
+        return ("body file '%s' cannot be known -- a variable is read only when it is set once in the "
+                "command, to plain text; write the full path" % bf)
+    if stale or ("> " + bf) in cmd or (">>" + bf) in cmd or (">" + bf) in cmd:
+        return ("body file '%s' %s -- write the body file "
                 "in a SEPARATE Bash call first, then run gh issue create -F %s"
-                % (bf, bf))
+                % (bf, "holds an older text, this command writes a new one" if stale else "does not exist yet", want or bf))
+    bf = want or bf
     if os.path.isabs(bf):
         return ("body file '%s' not readable -- path is missing or unreadable "
                 "(check the absolute -F path)" % bf)
@@ -244,20 +264,22 @@ def resolve_body(tk, seg_line, is_api, eff_cwd, file_bodies, direct_bodies, cmd,
         for owner in reversed(file_bodies):
             if names.same(owner, word):
                 return file_bodies[owner], None
-        want = names.path(word) or bf
+        plain = names.path(word)
+        want = plain or bf
         if os.path.isabs(want):
             path = want
         elif eff_cwd is not None:
             path = os.path.join(eff_cwd, want)
         else:
             path = None  # relative -F under an unresolvable `cd` target
-        if path is not None:
+        stale = path is not None and os.path.exists(path) and os.path.basename(want) in names.written
+        if path is not None and not stale:
             try:
                 with open(path, "r", encoding="utf-8", errors="replace") as fh:
                     return fh.read(), None
             except OSError:
                 pass
-        return None, _unreadable_body_err(bf, eff_cwd, cmd)
+        return None, _unreadable_body_err(bf, eff_cwd, cmd, plain, stale)
     inline = flag_value(tk, ("--body",))
     if inline is not None:
         return inline, None
@@ -533,6 +555,7 @@ def extract_heredocs(cmd):
         body_text = "\n".join(body)
         owner = heredoc_owner_file(line, previous_code_line(lines, i))
         if owner:
+            file_bodies.pop(owner, None)       # the last one written stands last
             file_bodies[owner] = body_text
         else:
             direct_bodies[delim] = body_text

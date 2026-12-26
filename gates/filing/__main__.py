@@ -284,6 +284,7 @@ def classify_command(cmd, sid, cwd, repo_dir, log_path, unattended):
         if not seg.strip():
             continue
         tk = strip_prefix(tokens_of(seg))
+        names.saw(tk)
         # #483 -- a `cd` segment changes where a later relative `-F` lives; fold
         # it into effective_cwd (unknowable target -> None, degrades to the
         # explicit not-readable reason) and move on -- it is never a filing.

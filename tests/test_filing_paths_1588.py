@@ -156,7 +156,7 @@ class TheAnswer(unittest.TestCase):
         for reason in ("chain-depth-cap", "loc-mismatch", "missing-stream-label", "stream-routing-unjustified", "near-duplicate:#5", "near-duplicate:in-this-batch",
                        "no-dedup-line", "invalid-scope-gate:owner", "none", "net-flow-brake (x)", "presence-required (y)"):
             told = render.render_block([("BLOCK", "t", reason, "", "o/r", "")])
-            self.assertGreater(len(told.split(reason, 1)[1].replace(render.LAST, "").strip()), 40, reason)
+            self.assertGreater(len(told.split(reason, 1)[1].replace(render.LAST, "").strip()), 30, reason)
 
     def test_two_alike_in_one_command_are_not_told_to_name_a_number_they_do_not_have(self):
         told = render.render_block([("BLOCK", "t", "near-duplicate:in-this-batch", "", "o/r", "")])

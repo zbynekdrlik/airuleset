@@ -71,7 +71,8 @@ class HeredocOwner(TestCase):
     """Review round 1: a heredoc counts as FILE's body only when `cat > FILE`
     owns the `<<DELIM` and always runs once the line runs. Each command below
     feeds a valid body to something that never reaches FILE, while FILE on disk
-    holds a stale body with no Scope-gate line, which is what `gh` reads."""
+    holds a stale body with no Scope-gate line, which is what `gh` reads. Since
+    #1588 the gate judges neither text and says so."""
 
     def _stale(self):
         d = tempfile.mkdtemp(prefix="ar1461-own-")
@@ -80,15 +81,15 @@ class HeredocOwner(TestCase):
         f.write_text(NO_GATE + "\n", encoding="utf-8")
         return d, str(f)
 
-    def _blocks(self, first_line, f):
+    def _blocks(self, first_line, f, why="holds an older text"):
         cmd = "%s\n%s\nEOF\ngh issue create -t 'owner' -F %s" % (first_line, VALID, f)
         r = run(cmd)
         self.assertEqual(r.returncode, 2, "fail-open for: %s\n%s" % (first_line, r.stderr))
-        self.assertIn("no-scope-gate", r.stderr)
+        self.assertIn(why, r.stderr)
 
     def test_quoted_semicolon_is_not_a_separator(self):
         d, f = self._stale()
-        self._blocks("echo \"x; cat > %s \" <<'EOF'" % f, f)
+        self._blocks("echo \"x; cat > %s \" <<'EOF'" % f, f, "no-scope-gate")       # nothing writes the file
 
     def test_comment_line_opens_no_heredoc_for_cat(self):
         d, f = self._stale()
@@ -149,7 +150,7 @@ class HeredocOwner(TestCase):
                "gh issue create -t 'if' -F %s" % (f, VALID, f))
         r = run(cmd)
         self.assertEqual(r.returncode, 2, r.stderr)
-        self.assertIn("no-scope-gate", r.stderr)
+        self.assertIn("holds an older text", r.stderr)
 
     def test_subshell_writes_another_file(self):
         d, f = self._stale()
@@ -157,7 +158,7 @@ class HeredocOwner(TestCase):
                "gh issue create -t 'sub' -F stale.md" % VALID)
         r = run(cmd, cwd=d)
         self.assertEqual(r.returncode, 2, r.stderr)
-        self.assertIn("no-scope-gate", r.stderr)
+        self.assertIn("holds an older text", r.stderr)
 
     def test_cat_continued_from_a_conditional_line(self):
         d, f = self._stale()
@@ -165,7 +166,7 @@ class HeredocOwner(TestCase):
                "gh issue create -t 'continued' -F %s" % (f, f, VALID, f))
         r = run(cmd)
         self.assertEqual(r.returncode, 2, r.stderr)
-        self.assertIn("no-scope-gate", r.stderr)
+        self.assertIn("holds an older text", r.stderr)
 
 
 if __name__ == "__main__":

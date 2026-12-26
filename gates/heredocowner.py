@@ -9,7 +9,7 @@ It ALLOWS a short list of shapes and returns None for everything else (the
 #1353 lesson: every parser that tried to extract the "real" part of a shell
 line opened a fail-open). The whole line must be, in order:
 
-- zero or more ``cd <word>`` / ``mkdir [-p] <word>…`` / ``[export] NAME=<word>``
+- zero or more ``cd <word>`` / ``mkdir -p <word>…`` / ``[export] NAME=<word>``
   segments (not a readonly name, not ``PATH``), each followed by ``&&`` or ``;``;
 - then ``cat >[>] <word>``, optionally ``2>/dev/null`` / ``</dev/null``, then
   ``<<DELIM``.
@@ -36,7 +36,7 @@ _DQ = r'"(?:[^"\\`$\n]|' + _DOLLAR + r')*"'
 _WORD = r"(?:[\w./~@%+=:,-]|" + _DOLLAR + "|" + _SQ + "|" + _DQ + ")+"
 # readonly names fail the assignment (bash skips the cat); PATH= makes cat fail
 _REFUSED = r"(?!(?:UID|EUID|PPID|BASHOPTS|SHELLOPTS|BASH_VERSINFO|GROUPS|PATH)=)"
-_SEGMENT = (r"(?:cd[ \t]+" + _WORD + r"|mkdir(?:[ \t]+-p)?(?:[ \t]+" + _WORD + r")+|(?:export[ \t]+)?" + _REFUSED
+_SEGMENT = (r"(?:cd[ \t]+" + _WORD + r"|mkdir[ \t]+-p(?:[ \t]+" + _WORD + r")+|(?:export[ \t]+)?" + _REFUSED
             + _NAME + r"=(?:" + _WORD + r")?)")
 _TRIGGER_RE = re.compile(
     r"^[ \t]*(?:" + _SEGMENT + r"[ \t]*(?:&&|;)[ \t]*)*"
