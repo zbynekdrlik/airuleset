@@ -36,8 +36,9 @@ def _size(matrix):
     include, exclude = matrix.get("include", []), matrix.get("exclude", [])
     if not all(isinstance(v, list) for v in (*axes.values(), include)):
         return None
+    include, exclude = ([e for e in entries if isinstance(e, dict)] for entries in (include, exclude if isinstance(exclude, list) else []))
     jobs = [dict(zip(axes, values)) for values in itertools.islice(itertools.product(*axes.values()), 1000)] if axes else []
-    for gone in exclude if isinstance(exclude, list) else []:
+    for gone in exclude:
         jobs = [j for j in jobs if not all(j.get(k) == v for k, v in gone.items())]
     # an entry that fits a job extends it, any other one is a job of its own
     return len(jobs) + sum(not any(all(j[k] == v for k, v in more.items() if k in j) for j in jobs) for more in include)
@@ -66,8 +67,10 @@ def verdict(text):
     held = {name: at_once for name, at_once in held.items() if at_once != (0, 0)}
     if all(n is not None for n, _size in held.values()) and sum(n for n, _size in held.values()) <= SHARE:
         return None
-    large = [name for name, (n, _size) in held.items() if n is None or n > PER_MATRIX] or list(held)
+    large = [name for name, (n, _size) in held.items() if n is None or n > PER_MATRIX]
     room = SHARE - sum(n for name, (n, _size) in held.items() if name not in large)
+    if not large or room < len(large):     # the others leave no room: a number for all of them
+        large, room = list(held), SHARE
     said = ", ".join("%s (%s)" % (name, "%d at once" % n if n is not None else "as many as the run computes")
                      for name, (n, _size) in held.items())
     return ("one run can take more than %d of the about 40 GitHub machines that all projects of the account share: "
