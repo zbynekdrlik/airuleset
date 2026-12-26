@@ -3,6 +3,7 @@
 gh hides what follows a token's LAST underscore. The App tokens of the project accounts hold base64url text with
 underscores of its own: of 390 characters 319 stood in the transcript of every session that ran the preflight.
 """
+import json
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,12 @@ class ThroughTheWrapper(unittest.TestCase):
         self.assert_hidden(self.run_gh("auth", "status", "--show-token"))
         self.assert_hidden(self.run_gh("auth", "--show-token=true", "status"))
         self.assert_hidden(self.run_gh("--hostname=github.com", "auth", "status"))
+        self.assert_hidden(self.run_gh("auth", "-h", "github.com", "status"))
+
+    def test_the_newer_ghs_json_stays_json(self):
+        self.gh = self.script("real/gh", "#!/bin/bash\necho '{\"token\":\"ghs_%s\",\"state\":\"ok\"}'\n" % SECRET)
+        said = json.loads(self.run_gh("auth", "status", "--json", "hosts", "--show-token").stdout)
+        self.assertEqual(said, {"token": "ghs_****", "state": "ok"})
 
     def test_every_form_of_a_token_is_hidden(self):
         for prefix in ("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"):
