@@ -33,7 +33,9 @@ class Repo(unittest.TestCase):
         shim.chmod(0o755)
 
     def git(self, *args):
-        return subprocess.run(["git", *args], cwd=self.w, env={**os.environ, **ENV}, check=True, capture_output=True, text=True).stdout
+        self.clock = getattr(self, "clock", 1_790_000_000) + 60      # no two commits in the same second
+        dates = {"GIT_AUTHOR_DATE": "%d +0000" % self.clock, "GIT_COMMITTER_DATE": "%d +0000" % self.clock}
+        return subprocess.run(["git", *args], cwd=self.w, env={**os.environ, **ENV, **dates}, check=True, capture_output=True, text=True).stdout
 
     def put(self, name, text, mode="w"):
         p = self.w / name
@@ -100,6 +102,7 @@ class OnceForAllFiles(Repo):
     def test_a_skip_that_came_with_develop_is_not_this_push(self):
         self.build(4)
         self.git("checkout", "-q", "d")
+        self.put("tests/test b plus.py", SKIP + "def test_t():\n    assert 4 == 4\n")
         self.commit("theirs", tests__test_f1=SKIP + "def test_t():\n    assert 4 == 4\n")
         self.git("push", "-q", "origin", "d:develop")
         self.git("checkout", "-q", "work")
