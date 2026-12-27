@@ -15,8 +15,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import cli_publish_app as pa                 # noqa: E402
-import cli_venue_bypass_apps as table        # noqa: E402
-from test_venue_bypass_1370 import SOURCES, TUN, FakeCF, _clients  # noqa: E402
+import cli_published_apps as table           # noqa: E402
+from test_publish_app_1370 import APPS, TUN, FakeCF, _clients  # noqa: E402
 
 HOST = "listen.newlevel.media"
 
@@ -30,9 +30,6 @@ class TestPublicTable(unittest.TestCase):
         self.assertIn("1403", table.PUBLIC_APPS[HOST])
         self.assertIn("1407", table.PUBLIC_APPS["listen-pp.newlevel.media"])
 
-    def test_no_host_is_both_public_and_venue_bypass(self):
-        self.assertFalse(set(table.PUBLIC_APPS) & set(table.VENUE_BYPASS_APPS))
-
 
 class TestPublishPublic(unittest.TestCase):
 
@@ -44,7 +41,7 @@ class TestPublishPublic(unittest.TestCase):
         return rc, out.getvalue()
 
     def test_public_host_gets_ingress_and_dns_but_no_access_app(self):
-        fake = FakeCF(SOURCES)
+        fake = FakeCF(APPS)
         rc, log = self._publish(HOST, fake, dry_run=False, public=True)
         self.assertEqual(rc, 0, log)
         kinds = [p.split("/")[3] if "/accounts/" in p else "zones"
@@ -62,7 +59,7 @@ class TestPublishPublic(unittest.TestCase):
         self.assertIsNone(pa.plan_ingress([dict(rule, hostname="other.newlevel.media")], rule)[0])
 
     def test_public_refused_for_a_host_not_in_the_table(self):
-        fake = FakeCF(SOURCES)
+        fake = FakeCF(APPS)
         rc, log = self._publish("newapp.newlevel.media", fake, dry_run=False,
                                 public=True)
         self.assertEqual(rc, 2)
@@ -73,27 +70,20 @@ class TestPublishPublic(unittest.TestCase):
     def test_public_with_an_existing_access_app_stops_before_ingress(self):
         app = {"id": "a1", "domain": HOST, "policies": [
             {"decision": "allow", "include": [{"email": {"email": "o@x"}}]}]}
-        fake = FakeCF(SOURCES + [app])
+        fake = FakeCF(APPS + [app])
         rc, log = self._publish(HOST, fake, dry_run=False, public=True)
         self.assertEqual(rc, 1, log)
         self.assertEqual(fake.writes, [])
         self.assertNotIn("ingress", fake.order)
 
-    def test_public_and_venue_bypass_together_are_refused(self):
-        fake = FakeCF(SOURCES)
-        rc, _log = self._publish(HOST, fake, dry_run=False, public=True,
-                                 venue_bypass=True)
-        self.assertEqual(rc, 2)
-        self.assertEqual(fake.order, [])
-
     def test_table_host_without_public_still_gets_access_first(self):
-        fake = FakeCF(SOURCES)
+        fake = FakeCF(APPS)
         rc, log = self._publish(HOST, fake, dry_run=False)
         self.assertEqual(rc, 0, log)
         self.assertIn("/access/apps", fake.writes[0][1])
 
     def test_dry_run_public_writes_nothing(self):
-        fake = FakeCF(SOURCES)
+        fake = FakeCF(APPS)
         rc, log = self._publish(HOST, fake, dry_run=True, public=True)
         self.assertEqual(rc, 0, log)
         self.assertEqual(fake.writes, [])
@@ -101,19 +91,19 @@ class TestPublishPublic(unittest.TestCase):
 
     def test_path_scoped_access_app_under_the_host_stops(self):
         app = {"id": "p1", "domain": HOST + "/admin", "policies": []}
-        fake = FakeCF(SOURCES + [app])
+        fake = FakeCF(APPS + [app])
         rc, log = self._publish(HOST, fake, dry_run=False, public=True)
         self.assertEqual(rc, 1, log)
         self.assertEqual(fake.writes, [])
 
     def test_longer_host_with_the_same_prefix_is_not_a_hit(self):
         app = {"id": "o1", "domain": "listenx.newlevel.media", "policies": []}
-        fake = FakeCF(SOURCES + [app])
+        fake = FakeCF(APPS + [app])
         rc, log = self._publish(HOST, fake, dry_run=True, public=True)
         self.assertEqual(rc, 0, log)
 
     def test_paged_access_listing_fails_closed(self):
-        fake = FakeCF(SOURCES)
+        fake = FakeCF(APPS)
 
         def paged(method, path, body):
             st, b = fake(method, path, body)
@@ -136,7 +126,7 @@ class TestPublishPublic(unittest.TestCase):
         args = pa.register_parser(sub).parse_args(
             [HOST, "--tunnel", TUN, "--origin", "http://localhost:8099",
              "--public", "--apply"])
-        fake = FakeCF(SOURCES)
+        fake = FakeCF(APPS)
         args._clients = _clients(fake)
         args._is_worktree_fn = lambda: False
         out = io.StringIO()

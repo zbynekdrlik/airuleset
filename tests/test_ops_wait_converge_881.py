@@ -255,10 +255,10 @@ class TestConvergeAndStale(unittest.TestCase):
         ow = {100: {"number": 100, "createdAt": old,
                      "labels": [{"name": "ops-wait"}],
                      "title": "test convergence"}}
-        # ages: no target (converge!), very old own_cited (stale!)
-        ages = {"own": time.time() - 200000, "any": time.time() - 200000,
-                "own_cited": time.time() - 200000,
-                "own_oldest": time.time() - 200000,
+        # ages: no target (converge!), very old own_cited (stale!). Eight days, because only
+        # working time counts: of 200000 s before a Sunday less than a day is left.
+        week = time.time() - 8 * 86400
+        ages = {"own": week, "any": week, "own_cited": week, "own_oldest": week,
                 "own_final_reminder": None, "own_target": None}
         with mock.patch.object(airuleset, "_stream_self_login", lambda: "me"), \
                 mock.patch.object(airuleset, "_issue_comment_ages",
