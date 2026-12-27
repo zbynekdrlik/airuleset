@@ -59,32 +59,11 @@ _BYPASS_RE = re.compile(r'#\s*airuleset:test-skip-ok\s+[^#]+')
 _git = pushscope.git
 
 
-def _dest_line_set(tf, dest_ref, cwd=None):
-    """#1003 -- stripped, non-empty lines present in the DESTINATION version of
-    ``tf`` (a line already there rode in via a merge, not this push). Empty set
-    when unreadable -> nothing excluded (fail toward flagging)."""
-    r = _git(["show", "%s:%s" % (dest_ref, tf)], cwd)
-    if not r or r.returncode != 0:
-        return set()
-    return set(ln.strip() for ln in r.stdout.splitlines() if ln.strip())
-
-
-def _suspect(hunks):
-    """Is there anything in these added lines at all that could be refused? Nearly every file ends here."""
-    for added in hunks:
-        text = "\n".join(added)
-        if EMPTY_BODY.search(text) or any(pat.search(text) for pat, _lbl in PATTERNS):
-            return True
-    return False
-
-
-def scan_test_file(tf, hunks, dest_ref, cwd=None):
-    """Return (violations, excluded_banned) for one test file's added lines (``pushscope.added_lines``)."""
+def scan_test_file(tf, hunks, dest):
+    """Return (violations, excluded_banned) for the added lines of one test file (``pushscope.added_lines``).
+    ``dest`` -- the lines the destination already has: they rode in with a merge, not with this push (#1003)."""
     violations = []
     excluded_banned = False
-    if not _suspect(hunks):
-        return violations, excluded_banned
-    dest = _dest_line_set(tf, dest_ref, cwd)
     for added_lines in hunks:
         kept = []
         for raw in added_lines:
@@ -175,8 +154,9 @@ def _target_violations(project, cwd, head, cur):
         return []
     violations, excluded_banned = [], False
     tests = [tf for tf in pushscope.changed_files(base_ref, cwd, head) if _TEST_NAME_RE.search(tf) and _CODE_EXT_RE.search(tf)]
-    for tf, hunks in pushscope.added_lines(base_ref, tests, cwd, head).items():
-        v, ex = scan_test_file(tf, hunks, dest_ref, cwd)
+    added = list(pushscope.added_lines(base_ref, tests, cwd, head))
+    for (tf, hunks), dest in zip(added, pushscope.lines_at(dest_ref, [a[0] for a in added], cwd)):
+        v, ex = scan_test_file(tf, hunks, dest)
         violations.extend(v)
         excluded_banned = excluded_banned or ex
     if excluded_banned:
@@ -215,6 +195,9 @@ def main():
         violations = [v for t in targets for v in _target_violations(project, *t)]
     except SystemExit:
         raise
+    except pushscope.NoAnswer as exc:
+        emit_block_stderr(pushscope.refuse("The check for skipped tests", exc, "`# airuleset:test-skip-ok <reason>` in the last commit message"))
+        return
     except Exception as exc:  # noqa: BLE001 -- fail CLOSED, but HONESTLY
         emit_block_stderr(_FAILCLOSED_MSG % (exc,))
         return

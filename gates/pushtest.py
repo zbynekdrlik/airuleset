@@ -39,11 +39,6 @@ _BARE_NOTEST_RE = re.compile(r'\[no-test\](\s|$)', re.MULTILINE)
 _git = pushscope.git
 
 
-def _stdout(args):
-    r = _git(args)
-    return (r.stdout or "") if (r and r.returncode == 0) else ""
-
-
 def _is_docs_only(files):
     """True iff there is >=1 file and EVERY file is a docs/prose/image path."""
     any_f = False
@@ -119,10 +114,7 @@ def _fixes_before_a_test(commits, bypassed, project):
     if not fixes:
         return []
     # an inline test (Rust's #[test] beside the code) in or before the fix counts like a test file
-    text = _stdout(["log", "--no-walk=unsorted", "-p", "-U0", "--no-color", "--no-ext-diff", "--pretty=format:%x00%H"]
-                   + [c[0] for c in commits[:fixes[-1] + 1]])
-    inline = next((rec[:40] for rec in text.split("\0")[1:]
-                   if any(ln.startswith("+") and _INLINE_TEST_RE.search(ln) for ln in rec.splitlines())), None)
+    inline = pushscope.first_adding(_INLINE_TEST_RE, [c[0] for c in commits[:fixes[-1] + 1]])
     end = next((i for i, c in enumerate(commits) if c[0] == inline), len(commits))
     return [commits[i][:2] for i in fixes if i < end]
 
@@ -134,6 +126,13 @@ def _warn(msg):
 
 
 def main():
+    try:
+        _judge()
+    except pushscope.NoAnswer as exc:
+        emit_block_stderr(pushscope.refuse("The check that a fix has its test first", exc, "`[no-test: <reason>]` in the last commit message"))
+
+
+def _judge():
     payload = read_payload()
     cmd = command_of(payload)
 
@@ -167,25 +166,16 @@ def main():
     changed = pushscope.changed_files(base_ref)
     if not changed:
         sys.exit(0)
-    commits = pushscope.commits(base_ref, _stdout)
+    commits = pushscope.commits(base_ref)
     bypassed, exempt = pushbypass.scan(commits, project)  # #1162 ruling b
 
     feature_changes = [f for f in changed
                        if _FEATURE_EXT_RE.search(f) and not _FEATURE_EXCLUDE_RE.search(f) and f not in exempt]
     test_changes = [f for f in changed if _TEST_NAME_RE.search(f)]
 
-    # Inline tests (or a test-signal commit subject) in the branch?
-    inline_test_added = False
-    diff_added = _stdout(["diff", "-U0", "%s...HEAD" % base_ref])
-    for ln in diff_added.splitlines():
-        if ln.startswith("+") and _INLINE_TEST_RE.search(ln):
-            inline_test_added = True
-            break
-    if not inline_test_added:
-        inline_test_added = any(_TEST_SUBJECT_RE.search(c[1]) for c in commits)
-
-    # Gate 1: feature code but no test (path-named OR inline).
-    if feature_changes and not test_changes and not inline_test_added:
+    # Gate 1: feature code but no test (path-named, OR inline, OR a test-signal commit subject).
+    if (feature_changes and not test_changes and not any(_TEST_SUBJECT_RE.search(c[1]) for c in commits)
+            and not pushscope.adds(_INLINE_TEST_RE, base_ref)):
         head = "\n".join("    " + f for f in feature_changes[:10])
         emit_block_stderr(_GATE1_MSG % head)
 
