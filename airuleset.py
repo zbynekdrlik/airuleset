@@ -1760,14 +1760,14 @@ def cmd_install(args):
     except Exception as e:
         print(f"  volume status error (non-fatal): {e}", file=sys.stderr)
 
-    # --- 3b-quinque-quater-pre2. The model gateway of an ended trial goes (#1585). ---
+    # --- 3b-quinque-quater-pre2. The units of parts that are gone (#1476). ---
     try:
-        from cli_retired_gateway import remove_gateway
-        gateway_line = remove_gateway()
-        if gateway_line:
-            print(f"  {gateway_line}")
+        from cli_retired_units import remove_units
+        units_line = remove_units()
+        if units_line:
+            print(f"  {units_line}")
     except Exception as e:
-        print(f"  model gateway removal error (non-fatal): {e}", file=sys.stderr)
+        print(f"  retired units removal error (non-fatal): {e}", file=sys.stderr)
 
     # --- 3b-quinque-quater. Managed swap (#992/#993): a swapless box gets a /swapfile
     # (RAM, [2,8] GB; sudo -n, non-fatal). ---
@@ -2096,7 +2096,6 @@ def cmd_install(args):
     except Exception as e:
         print(f"  watchdog setup error (non-fatal): {e}", file=sys.stderr)
     maybe_setup_project_gh_token_timer()   # #1190: controller-only, never raises
-    maybe_setup_venue_bypass_timer()       # #1370: controller-only, never raises
     maybe_refresh_project_gh_app_shim()    # #1199: project accounts only, never raises
     maybe_respawn_stale_project_panes()    # #1310: a pane older than claude() gets it
     __import__("cli_rig_rules").maybe_link_rig_rules()  # #1448: av-rig rule into rig checkouts only, never raises
@@ -9172,7 +9171,6 @@ from cli_project_gh_token import (  # noqa: E402, F401
     register_parser as _register_project_gh_token_parser,
 )
 from cli_pane_respawn import maybe_respawn_stale_project_panes  # noqa: E402, F401
-from cli_venue_bypass import cmd_venue_bypass_sync, maybe_setup_timer as maybe_setup_venue_bypass_timer, register_parser as _register_venue_bypass_parser  # noqa: E402, F401  #1370
 from cli_publish_app import cmd_publish_app, register_parser as _register_publish_app_parser  # noqa: E402, F401  #1370
 # --- #1224: print the last delivered ❓ block (never read the own transcript) ---
 import cli_owner_notice  # noqa: E402 - #1300 owner notice -> footer U
@@ -9189,7 +9187,7 @@ def _register_leaf_parsers(sub):
     """Leaf modules owning their argparse subparser (#1138/#1171/#1184/#1396)."""
     for register in (_register_stream_priority_parser, _register_box_queue_parser,
                      _register_accounts_parser, _register_project_gh_token_parser,
-                     _register_question_block_parser, _register_venue_bypass_parser, _register_publish_app_parser,
+                     _register_question_block_parser, _register_publish_app_parser,
                      _register_session_shrink_parser, _register_decisions_parser, _register_measure_parser,
                      _register_close_released_parser, _register_fetch_parser, _register_rules_split_parser):
         register(sub)
@@ -10762,7 +10760,7 @@ SUBCOMMANDS = {
     "accounts": cmd_accounts,
     "project-gh-token": cmd_project_gh_token,
     "question-block": cmd_question_block,
-    "venue-bypass-sync": cmd_venue_bypass_sync, "publish-app": cmd_publish_app,  # #1370
+    "publish-app": cmd_publish_app,  # #1370
     "session-shrink": cmd_session_shrink, "decisions": cmd_decisions,  # #1395 #1396
     "rules-split": cmd_rules_split,  # #1505
 }

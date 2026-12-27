@@ -49,7 +49,7 @@ SECOND = re.compile(
     r"|AIRULESET_ROLE|impl_window|_DUAL_DISPATCH|skill_dual_drift"
     % ("|".join(HOOKS), "|".join(SUBCOMMANDS)))
 # They name what an older install left on a machine, to take it away.
-LEFTOVERS = ("cli_retired_gateway.py", "cli_bashrc_appliers.py", "cli_settings_migrations.py",
+LEFTOVERS = ("cli_bashrc_appliers.py", "cli_settings_migrations.py",
              "tests/test_dual_pilot_gone_1585.py")
 
 

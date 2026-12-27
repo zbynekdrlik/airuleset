@@ -13,12 +13,12 @@ Reference: fohmixer#17 and #26, also iemmixer. The aim is that nobody has to kee
 
 A box whose :443 already belongs to an HTTPS front (nginx with certbot on the strih computers, installed by camera-box) keeps that one front. The app is one more site of it, serves plain HTTP behind it, and points 4 and 6 do not apply. The project that installs the front adds the site and its certificate. The name goes into the box's running tunnel, with `--origin-server-name` set to the app's own name.
 
-**Apps without their own TLS** (shading): tunnel, Access and the venue-LAN bypass. The bypass is an opt-in per app that only the owner confirms; the default is Access only. Apps are listed in `VENUE_BYPASS_APPS`, and `venue-bypass-sync` updates the addresses every 3 minutes. New apps use the standard above.
+**No app opens without a login because of the address it is asked from.** On the church LAN the router's entry (point 3) leads to the app itself. One exception is still in use and stays for now: presenter's own on `prsnv` and `prpp` (zbynekdrlik/presenter#1152).
 
 **Tool** (on the controller, prints the plan without `--apply`):
 
 ```bash
-python3 airuleset.py publish-app <host>.newlevel.media --tunnel <uuid> --origin https://127.0.0.1:443 [--venue-bypass] [--apply]
+python3 airuleset.py publish-app <host>.newlevel.media --tunnel <uuid> --origin https://127.0.0.1:443 [--apply]
 ```
 
 **Before `--apply` compare the tunnel with the box.** The plan's `tunnel:` line has the connector; on the box `http://127.0.0.1:20241/ready` (the `--metrics` address of its `cloudflared`) must give the same `connectorId`. A tunnel of another computer gives the same login page, and only the owner sees the error behind it. Afterwards `/config` there shows the new name.
