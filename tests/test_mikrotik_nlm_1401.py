@@ -54,6 +54,10 @@ class Declaration(unittest.TestCase):
         for grant in ("devices", "rtprio", "userns", "nic_noqueue"):
             self.assertFalse(self.spec.get(grant), grant)
 
+    def test_its_token_reaches_the_private_repository_of_its_tickets(self):
+        """The owner hid `network` on 27.12.2026 (#1582); its tickets and decisions are this project's."""
+        self.assertEqual(self.spec["extra_repos"], ["zbynekdrlik/network"])
+
     def test_policy_constant_is_the_declared_sudo(self):
         for key, value in policy.MIKROTIK_NLM_NET_SUDO.items():
             self.assertEqual(self.spec[key], value, key)
