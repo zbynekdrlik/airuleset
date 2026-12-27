@@ -1,9 +1,5 @@
-"""#1370 — venue-bypass sync + publish-app, with injected fake Cloudflare clients.
-
-Owner 19.11.2026: the venue-LAN bypass is an opt-in PER APP that the owner
-confirms; the IPs come from presenter's auto-synced bypass (presenter#977);
-a published app = Access FIRST, then tunnel ingress, then a proxied CNAME.
-"""
+"""#1370: publish-app with injected fake Cloudflare clients: a published app = Access FIRST,
+then tunnel ingress, then a proxied CNAME."""
 import copy
 import io
 import sys
@@ -17,31 +13,20 @@ sys.path.insert(0, str(ROOT))
 
 import cli_cloudflare_dns as dns            # noqa: E402
 import cli_publish_app as pa                 # noqa: E402
+import cli_published_apps as table           # noqa: E402
 import cli_tunnel_remote_config as trc       # noqa: E402
-import cli_venue_bypass as vb                # noqa: E402
-import cli_venue_bypass_apps as table        # noqa: E402
 import cli_webterm_access as wa              # noqa: E402
 
-NAME = table.BYPASS_POLICY_NAME
-SNV, PP = "85.248.11.235/32", "95.102.87.189/32"
 TUN = "e2332e11-6408-4568-a1ed-a097492a1356"
 
 
-def _src(host, ips, name="presenter on-site network (no login)"):
-    return {"id": "src-" + host, "domain": host, "policies": [
-        {"id": "b-" + host, "name": name, "decision": "bypass", "precedence": 1,
-         "include": [{"ip": {"ip": ip}} for ip in ips]},
-        {"id": "a-" + host, "name": "presenter allowed users", "decision": "allow",
-         "precedence": 2, "include": [{"email": {"email": "o@x"}}]}]}
+def _app(host, app_id=None):
+    return {"id": app_id or "app-" + host, "domain": host, "policies": [
+        {"id": "allow-" + host, "name": "allowed", "decision": "allow", "precedence": 1,
+         "include": [{"email": {"email": "o@x"}}]}]}
 
 
-def _target(host, ips=None, app_id=None):
-    pols = [{"id": "allow-" + host, "name": "allowed", "decision": "allow",
-             "precedence": 2, "include": [{"email": {"email": "o@x"}}]}]
-    if ips is not None:
-        pols.insert(0, {"id": "byp-" + host, "name": NAME, "decision": "bypass",
-                        "precedence": 1, "include": [{"ip": {"ip": i}} for i in ips]})
-    return {"id": app_id or "app-" + host, "domain": host, "policies": pols}
+RULE = "No app opens without a login because of the address"
 
 
 class FakeCF:
@@ -110,170 +95,43 @@ def _clients(fake):
             dns.DnsClient(token="t", transport=fake))
 
 
-SOURCES = [_src("prsnv.newlevel.media", [SNV]), _src("prpp.newlevel.media", [PP]),
-           {"id": "h", "domain": "prsnv.newlevel.media/healthz", "policies": [
-               {"name": "healthz", "decision": "bypass", "include": [{"everyone": {}}]}]}]
+APPS = [_app("prsnv.newlevel.media"), _app("prpp.newlevel.media")]
 
 
 class TestTable(unittest.TestCase):
-
-    def test_table_is_the_owner_confirmed_apps_each_with_a_confirmation(self):
-        # dcontroller added by the owner 11.12.2026 (issue 1475)
-        self.assertEqual(set(table.VENUE_BYPASS_APPS),
-                         {"shading.newlevel.media", "shadingpp.newlevel.media",
-                          "dcontroller.newlevel.media"})
-        for why in table.VENUE_BYPASS_APPS.values():
-            self.assertIn("owner", why)
-            self.assertRegex(why, r"issue (1370|1475) comment 'ROZHODNUTÉ")
 
     def test_default_allow_list_is_the_claudy_pair(self):
         self.assertEqual(list(table.PUBLISH_ALLOWED_EMAILS),
                          wa.WEBTERM_ACCESS_APPS["claudy"]["allowed_emails"])
 
     def test_data_leaf_imports_nothing(self):
-        src = (ROOT / "cli_venue_bypass_apps.py").read_text()
+        src = (ROOT / "cli_published_apps.py").read_text()
         self.assertNotIn("\nimport ", src)
         self.assertNotIn("\nfrom ", src)
 
 
-class TestSync(unittest.TestCase):
+class TestListing(unittest.TestCase):
 
-    def _run(self, apps, dry_run=False, **kw):
-        fake = FakeCF(apps, **kw)
-        out = io.StringIO()
-        rc = vb.sync(_access(fake), dry_run=dry_run, out=out)
-        return rc, fake, out.getvalue()
+    def test_an_unreadable_listing_is_no_empty_one(self):
+        with self.assertRaisesRegex(pa.ListingError, "HTTP 403"):
+            pa.list_apps(_access(FakeCF(APPS, list_status=403)))
 
-    def test_stale_target_is_updated_to_the_source_union_and_allow_untouched(self):
-        rc, fake, log = self._run(SOURCES + [
-            _target("dcontroller.newlevel.media", [SNV, PP]),
-            _target("shading.newlevel.media", ["1.2.3.4/32"]),
-            _target("shadingpp.newlevel.media", [SNV, PP])])
-        self.assertEqual(rc, 0, log)
-        self.assertEqual(len(fake.writes), 1)
-        method, path, body = fake.writes[0]
-        self.assertEqual(method, "PUT")
-        self.assertTrue(path.endswith("/apps/app-shading.newlevel.media/policies/"
-                                      "byp-shading.newlevel.media"))
-        self.assertEqual(body["decision"], "bypass")
-        self.assertEqual(body["name"], NAME)
-        self.assertEqual([i["ip"]["ip"] for i in body["include"]], [SNV, PP])
-        self.assertIn("1.2.3.4/32 -> %s, %s" % (SNV, PP), log)
-        self.assertIn("unchanged", log)
-        self.assertFalse(any("allow-" in p for _m, p, _b in fake.writes))
-
-    def test_missing_bypass_is_created_on_a_free_precedence(self):
-        rc, fake, log = self._run(SOURCES + [
-            _target("dcontroller.newlevel.media", [SNV, PP]),
-            _target("shading.newlevel.media"),
-            _target("shadingpp.newlevel.media", [SNV, PP])])
-        self.assertEqual(rc, 0, log)
-        (method, path, body), = fake.writes
-        self.assertEqual(method, "POST")
-        self.assertTrue(path.endswith("/apps/app-shading.newlevel.media/policies"))
-        self.assertEqual(body["precedence"], 1)
-
-    def test_dry_run_writes_nothing(self):
-        rc, fake, log = self._run(SOURCES + [
-            _target("dcontroller.newlevel.media", [SNV, PP]),
-            _target("shading.newlevel.media", ["1.2.3.4/32"]),
-            _target("shadingpp.newlevel.media")], dry_run=True)
-        self.assertEqual(rc, 0)
-        self.assertEqual(fake.writes, [])
-        self.assertIn("[would]", log)
-
-    def test_source_without_bypass_fails_loud_and_writes_nothing(self):
-        no_bypass = _src("prpp.newlevel.media", [PP])
-        no_bypass["policies"] = no_bypass["policies"][1:]
-        rc, fake, log = self._run([SOURCES[0], no_bypass,
-                                   _target("shading.newlevel.media", ["1.2.3.4/32"]),
-                                   _target("shadingpp.newlevel.media", [SNV])])
-        self.assertEqual(rc, 1)
-        self.assertEqual(fake.writes, [])
-        self.assertIn("no bypass", log)
-        self.assertIn("NOTHING written", log)
-
-    def test_missing_source_app_fails_loud(self):
-        rc, fake, log = self._run([SOURCES[0], _target("shading.newlevel.media", [SNV])])
-        self.assertEqual(rc, 1)
-        self.assertEqual(fake.writes, [])
-        self.assertIn("prpp.newlevel.media not found", log)
-
-    def test_unreadable_api_fails_loud_and_never_removes(self):
-        rc, fake, log = self._run(SOURCES, list_status=403)
-        self.assertEqual(rc, 1)
-        self.assertEqual(fake.writes, [])
-        self.assertIn("HTTP 403", log)
-
-    def test_source_bypass_for_everyone_is_refused(self):
-        bad = _src("prpp.newlevel.media", [PP])
-        bad["policies"][0]["include"] = [{"everyone": {}}]
-        rc, fake, log = self._run([SOURCES[0], bad,
-                                   _target("shading.newlevel.media", [SNV])])
-        self.assertEqual(rc, 1)
-        self.assertEqual(fake.writes, [])
-
-    def test_non_table_app_with_the_managed_name_is_reported_never_touched(self):
-        rc, fake, log = self._run(SOURCES + [
-            _target("shading.newlevel.media", [SNV, PP]),
-            _target("shadingpp.newlevel.media", [SNV, PP]),
-            _target("secret-app.newlevel.media", ["9.9.9.9/32"])])
-        self.assertEqual(rc, 1)
-        self.assertEqual(fake.writes, [])
-        self.assertIn("[REPORT] secret-app.newlevel.media", log)
-        self.assertIn("NOT in VENUE_BYPASS_APPS", log)
-
-    def test_table_app_without_access_app_is_an_error(self):
-        rc, fake, log = self._run(SOURCES + [_target("shading.newlevel.media", [SNV, PP])])
-        self.assertEqual(rc, 1)
-        self.assertIn("shadingpp.newlevel.media: no Access app", log)
-
-    def test_paged_listing_is_refused(self):
-        fake = FakeCF(SOURCES)
-        orig = fake.__call__
+    def test_a_paged_listing_is_refused(self):
+        fake = FakeCF(APPS)
 
         def paged(method, path, body):
-            st, d = orig(method, path, body)
-            if method == "GET" and "/access/apps" in path:
-                d["result_info"] = {"total_count": 500}
+            st, d = fake(method, path, body)
+            d["result_info"] = {"total_count": 500}
             return st, d
-        rc = vb.sync(_access(paged), dry_run=False, out=io.StringIO())
-        self.assertEqual(rc, 1)
-        self.assertEqual(fake.writes, [])
-
-
-class TestCli(unittest.TestCase):
+        with self.assertRaisesRegex(pa.ListingError, "paged"):
+            pa.list_apps(_access(paged))
 
     def test_apply_from_a_worktree_is_refused_before_any_client(self):
-        args = types.SimpleNamespace(apply=True, _is_worktree_fn=lambda: True)
-        with mock.patch.object(vb, "load_client",
-                               side_effect=AssertionError("token read")), \
+        args = types.SimpleNamespace(host="newapp.newlevel.media", tunnel=TUN, origin="https://127.0.0.1:443",
+                                     apply=True, _is_worktree_fn=lambda: True)
+        with mock.patch.object(pa, "_clients", side_effect=AssertionError("token read")), \
                 mock.patch("sys.stdout", new_callable=io.StringIO):
-            self.assertEqual(vb.cmd_venue_bypass_sync(args), 1)
-
-    def test_timer_only_on_the_controller_airuleset_account(self):
-        calls = []
-
-        def systemctl(argv):
-            calls.append(argv)
-            return 0, "", ""
-        import tempfile
-        with tempfile.TemporaryDirectory() as d:
-            self.assertIsNone(vb.setup_timer(box_class_fn=lambda: "dev", user="airuleset",
-                                             systemctl=systemctl, unit_dir=d))
-            self.assertIsNone(vb.setup_timer(box_class_fn=lambda: "controller",
-                                             user="newlevel", systemctl=systemctl,
-                                             unit_dir=d))
-            self.assertEqual(calls, [])
-            with mock.patch("sys.stdout", new_callable=io.StringIO):
-                self.assertTrue(vb.setup_timer(box_class_fn=lambda: "controller",
-                                               user="airuleset", systemctl=systemctl,
-                                               unit_dir=d))
-            svc = (Path(d) / vb.SERVICE_UNIT).read_text()
-            tmr = (Path(d) / vb.TIMER_UNIT).read_text()
-        self.assertIn("venue-bypass-sync --apply", svc)
-        self.assertIn("OnCalendar=*:0/3", tmr)   # presenter 30.11.: a moved site waited up to an hour
-        self.assertIn(["enable", "--now", vb.TIMER_UNIT], calls)
+            self.assertEqual(pa.cmd_publish_app(args), 1)
 
 
 class TestPublishApp(unittest.TestCase):
@@ -286,7 +144,7 @@ class TestPublishApp(unittest.TestCase):
         return rc, out.getvalue()
 
     def test_order_is_access_then_ingress_then_dns(self):
-        fake = FakeCF(SOURCES)
+        fake = FakeCF(APPS)
         rc, log = self._publish("newapp.newlevel.media", fake, dry_run=False,
                                 origin_server_name="newapp.newlevel.media")
         self.assertEqual(rc, 0, log)
@@ -315,7 +173,7 @@ class TestPublishApp(unittest.TestCase):
         """#1561: an app of the MBC computer went into the FOH computer's tunnel;
         the plan showed a bare UUID and the login page came all the same."""
         for dry in (True, False):
-            rc, log = self._publish("newapp.newlevel.media", FakeCF(SOURCES), dry_run=dry)
+            rc, log = self._publish("newapp.newlevel.media", FakeCF(APPS), dry_run=dry)
             self.assertEqual(rc, 0, log)
             line = [ln for ln in log.splitlines() if "tunnel:" in ln]
             self.assertEqual(len(line), 1, log)
@@ -324,59 +182,21 @@ class TestPublishApp(unittest.TestCase):
             self.assertLess(log.index("tunnel:"), log.index("ingress:"))
 
     def test_a_tunnel_without_a_connector_is_named_so(self):
-        fake = FakeCF(SOURCES)
+        fake = FakeCF(APPS)
         fake.tunnel_info, fake.connectors = {"name": "new", "status": "inactive"}, None
         fake.config["ingress"] = [{"service": "http_status:404"}]
         _rc, log = self._publish("newapp.newlevel.media", fake, dry_run=True)
         self.assertIn("tunnel: new, inactive, serves nothing yet, connector NONE", log)
 
     def test_dry_run_writes_nothing(self):
-        fake = FakeCF(SOURCES)
+        fake = FakeCF(APPS)
         rc, log = self._publish("newapp.newlevel.media", fake, dry_run=True)
         self.assertEqual(rc, 0, log)
         self.assertEqual(fake.writes, [])
         self.assertEqual(log.count("[would]"), 3)
 
-    def test_venue_bypass_refused_without_table_membership(self):
-        fake = FakeCF(SOURCES)
-        rc, log = self._publish("newapp.newlevel.media", fake, dry_run=False,
-                                venue_bypass=True)
-        self.assertEqual(rc, 2)
-        self.assertEqual(fake.writes, [])
-        self.assertEqual(fake.order, [])
-        self.assertIn("OWNER confirms", log)
-
-    def test_cli_refuses_bypass_before_worktree_or_token(self):
-        args = types.SimpleNamespace(host="newapp.newlevel.media", tunnel=TUN,
-                                     origin="https://127.0.0.1:443", venue_bypass=True,
-                                     apply=True, _is_worktree_fn=lambda: False)
-        with mock.patch.object(pa, "_clients", side_effect=AssertionError("token")), \
-                mock.patch("sys.stdout", new_callable=io.StringIO) as out:
-            self.assertEqual(pa.cmd_publish_app(args), 2)
-        self.assertIn("VENUE_BYPASS_APPS", out.getvalue())
-
-    def test_table_host_gets_the_bypass_from_the_source(self):
-        fake = FakeCF(SOURCES + [_target("shading.newlevel.media")])
-        rc, log = self._publish("shading.newlevel.media", fake, dry_run=False,
-                                venue_bypass=True)
-        self.assertEqual(rc, 0, log)
-        posted = [b for m, p, b in fake.writes if p.endswith("/policies")]
-        self.assertEqual(len(posted), 1)
-        self.assertEqual(posted[0]["precedence"], 1)
-        self.assertEqual([i["ip"]["ip"] for i in posted[0]["include"]], [SNV, PP])
-
-    def test_new_app_with_bypass_puts_allow_second_and_bypass_first(self):
-        fake = FakeCF(SOURCES)
-        rc, log = self._publish("shading.newlevel.media", fake, dry_run=False,
-                                venue_bypass=True)
-        self.assertEqual(rc, 0, log)
-        app = fake.writes[0][2]
-        self.assertEqual(app["policies"][0]["precedence"], 2)
-        posted = [b for m, p, b in fake.writes if p.endswith("/policies")]
-        self.assertEqual([b["precedence"] for b in posted], [1])
-
     def test_locally_managed_tunnel_is_refused_and_dns_never_runs(self):
-        fake = FakeCF(SOURCES, tunnel_remote=False)
+        fake = FakeCF(APPS, tunnel_remote=False)
         rc, log = self._publish("newapp.newlevel.media", fake, dry_run=False)
         self.assertEqual(rc, 1)
         self.assertNotIn("dns", fake.order)
@@ -384,7 +204,7 @@ class TestPublishApp(unittest.TestCase):
         self.assertIn("LOCALLY managed", log)
 
     def test_existing_a_record_is_a_conflict(self):
-        fake = FakeCF(SOURCES, records={"A": {"id": "a", "content": "10.77.9.202"}})
+        fake = FakeCF(APPS, records={"A": {"id": "a", "content": "10.77.9.202"}})
         rc, log = self._publish("newapp.newlevel.media", fake, dry_run=False)
         self.assertEqual(rc, 1)
         self.assertFalse(any(p.startswith("/zones") and m == "POST"
@@ -393,7 +213,7 @@ class TestPublishApp(unittest.TestCase):
 
     def test_second_run_is_idempotent(self):
         host = "newapp.newlevel.media"
-        fake = FakeCF(SOURCES + [_target(host)],
+        fake = FakeCF(APPS + [_app(host)],
                       ingress=[{"hostname": host, "service": "https://127.0.0.1:443"},
                                {"service": "http_status:404"}],
                       records={"CNAME": {"id": "c", "content": TUN + ".cfargotunnel.com"}})
@@ -403,7 +223,7 @@ class TestPublishApp(unittest.TestCase):
 
     def test_host_routed_elsewhere_is_refused(self):
         host = "newapp.newlevel.media"
-        fake = FakeCF(SOURCES, ingress=[{"hostname": host, "service": "http://b"},
+        fake = FakeCF(APPS, ingress=[{"hostname": host, "service": "http://b"},
                                         {"service": "http_status:404"}])
         rc, log = self._publish(host, fake, dry_run=False)
         self.assertEqual(rc, 1)
@@ -442,8 +262,7 @@ class TestGlobalRule(unittest.TestCase):
         body = " ".join(self.COMPANION.read_text().split())
         for phrase in ("CNAME to a local-only name", "never a plain A record",
                        "renewed in-process", "no external probe, alert or ticket", "check_lan_dns",
-                       "opt-in per app", "only the owner confirms",
-                       "the default is Access only", "VENUE_BYPASS_APPS",
+                       "after the owner confirms that app", RULE,
                        "does not ask the owner how",
                        "gh issue create -R zbynekdrlik/airuleset", "Access app first"):
             self.assertIn(phrase, body)
@@ -453,25 +272,25 @@ class TestGlobalRule(unittest.TestCase):
         ctx = self._hook({"session_id": "s1370a", "tool_name": "Bash", "tool_input": {
             "command": "python3 airuleset.py publish-app x.newlevel.media --tunnel u "
                        "--origin https://127.0.0.1:443"}})
-        self.assertIn("opt-in per app", ctx)
+        self.assertIn(RULE, ctx)
 
     def test_cofits_with_the_cloudflare_token_body(self):
         ctx = self._hook({"session_id": "s1370b", "tool_name": "Bash", "tool_input": {
             "command": "curl -s https://api.cloudflare.com/client/v4/zones; "
                        "python3 airuleset.py publish-app x.newlevel.media"}})
-        self.assertIn("opt-in per app", ctx)
+        self.assertIn(RULE, ctx)
         self.assertIn("published-apps.md", ctx)
         self.assertIn("cloudflare-api-tokens/SKILL.md", ctx)
 
     def test_prompt_asking_for_access_injects(self):
         ctx = self._hook({"session_id": "s1370c", "hook_event_name": "UserPromptSubmit",
                           "prompt": "daj appku za Cloudflare Access a bez hesla v zbore"})
-        self.assertIn("opt-in per app", ctx)
+        self.assertIn(RULE, ctx)
 
     def test_unrelated_command_does_not_inject(self):
         ctx = self._hook({"session_id": "s1370d", "tool_name": "Bash",
                           "tool_input": {"command": "python3 -m pytest tests/test_publish.py"}})
-        self.assertNotIn("opt-in per app", ctx)
+        self.assertNotIn(RULE, ctx)
 
 
 if __name__ == "__main__":

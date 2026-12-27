@@ -5,29 +5,24 @@ A published app = its box's Cloudflare tunnel + a Cloudflare Access app (owner
 cez cloudflare auth"). Never a router change.
 
     airuleset.py publish-app <host> --tunnel <uuid> --origin <url>
-        [--origin-server-name X] [--venue-bypass] [--apply]
+        [--origin-server-name X] [--apply]
 
 The order is fixed, and a failed step stops the chain:
   1. Access app FIRST (self_hosted, 730h, allow = the people list below, owner +
      marek for a host that is not in it). A proxied
      CNAME before the Access app exists would serve the origin to the whole
      internet (the #983/#1115 exposure class). An existing app is left as is.
-  2. `--venue-bypass` only: the host must be in the owner-confirmed table
-     `cli_venue_bypass_apps.VENUE_BYPASS_APPS`, else REFUSED before any call
-     (owner 19.11.2026: the LAN bypass is an opt-in per app that the owner
-     confirms). The bypass gets the venue IPs exactly as the hourly
-     `venue-bypass-sync` does (same code).
-  3. Tunnel ingress, remotely managed (`cli_tunnel_remote_config`): the line
+  2. Tunnel ingress, remotely managed (`cli_tunnel_remote_config`): the line
      `tunnel:` names what stands behind the UUID, the rule is inserted before
      the catch-all, every other rule and config key kept. A locally managed
      tunnel is refused (a PUT would convert it and its local ingress would stop
      counting); a host routed elsewhere is refused.
-  4. Proxied CNAME `<uuid>.cfargotunnel.com`, create-only
+  3. Proxied CNAME `<uuid>.cfargotunnel.com`, create-only
      (`cli_drop_golive.ensure_cname_create_only`); an existing A/AAAA record or
      a CNAME pointing elsewhere is a conflict, never overwritten.
 
 `--public` (issue 1403) replaces step 1: only a host in the owner-confirmed
-`cli_venue_bypass_apps.PUBLIC_APPS` table, and the host must have NO Access app
+`cli_published_apps.PUBLIC_APPS` table, and the host must have NO Access app
 (an existing one stops the chain, untouched). The app limits what it serves.
 
 Dry-run by default (reads only, prints the plan). `--apply` writes, and is
@@ -60,8 +55,7 @@ import os
 import re
 import sys
 
-import cli_venue_bypass as vb
-import cli_venue_bypass_apps as table
+import cli_published_apps as table
 import cli_webterm_access as wa
 
 ZONE = "newlevel.media"
@@ -69,17 +63,52 @@ _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 _LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _ORIGIN_RE = re.compile(r"^(?:https?://[^\s]+|unix:/[^\s]+|http_status:\d{3})$")
 
-REFUSE_BYPASS = (
-    "REFUSED: %s is not in VENUE_BYPASS_APPS (cli_venue_bypass_apps.py). The "
-    "venue-LAN bypass is an opt-in PER APP that the OWNER confirms for THAT app "
-    "(owner 19.11.2026, issue 1370). Default = Cloudflare Access only. Ask "
-    "airuleset (gh issue create -R zbynekdrlik/airuleset) to record the owner's "
-    "confirmation in the table; nothing was changed.")
-
 REFUSE_PUBLIC = (
-    "REFUSED: %s is not in PUBLIC_APPS (cli_venue_bypass_apps.py). A public app "
+    "REFUSED: %s is not in PUBLIC_APPS (cli_published_apps.py). A public app "
     "(no Cloudflare Access) is an opt-in PER APP that the OWNER confirms (issue "
     "1403). Default = Cloudflare Access only; nothing was changed.")
+
+
+class ListingError(Exception):
+    """The list of Access apps cannot be trusted: nothing is judged by it."""
+
+
+def list_apps(client):
+    st, body = client._call("GET", client._base("/apps?per_page=1000"))
+    if not wa._ok(st, body):
+        raise ListingError("cannot read Access apps (HTTP %s): %s"
+                           % (st, wa._first_err(body)))
+    apps = body.get("result") or []
+    total = (body.get("result_info") or {}).get("total_count")
+    if isinstance(total, int) and total > len(apps):
+        raise ListingError("Access app listing is paged (%d of %d) — refusing "
+                           "to judge a partial listing" % (len(apps), total))
+    return apps
+
+
+def load_client():
+    """The Access client, token never printed. None + a stderr line on failure."""
+    try:
+        token = wa._load_token()
+    except OSError as e:
+        print("publish-app: cannot read token %s: %s"
+              % (wa.WEBTERM_ACCESS_TOKEN_FILE, e), file=sys.stderr)
+        return None
+    if not token:
+        print("publish-app: token file %s is empty"
+              % wa.WEBTERM_ACCESS_TOKEN_FILE, file=sys.stderr)
+        return None
+    return wa.AccessClient(wa.WEBTERM_ACCESS_ACCOUNT_ID, token=token)
+
+
+def refused_from_worktree(what, is_worktree_fn=None):
+    """True (after the shared LOUD line) when a live write runs from a git
+    worktree checkout (#1115/#972)."""
+    import cli_drop_lanes as dl
+    if (is_worktree_fn or dl._repo_is_worktree_checkout)():
+        dl._refuse_worktree_live_write(what)
+        return True
+    return False
 
 
 def _host_error(host, zone=ZONE):
@@ -107,11 +136,10 @@ def validate(host, tunnel_id, origin, zone=ZONE):
     return None
 
 
-def access_payload(host, allow_precedence=1, extras=None):
-    """The new app with its allow policy inline. With a venue bypass to follow,
-    the allow takes precedence 2 so the bypass gets 1 (like the live apps)."""
+def access_payload(host, extras=None):
+    """The new app with its allow policy inline."""
     allow = {"name": table.PUBLISH_ALLOW_POLICY_NAME, "decision": "allow",
-             "precedence": allow_precedence,
+             "precedence": 1,
              "include": [{"email": {"email": e}} for e in allowed(extras)]}
     return {"name": "app — %s" % host, "domain": host, "type": "self_hosted",
             "session_duration": table.PUBLISH_SESSION_DURATION,
@@ -149,43 +177,43 @@ def plan_ingress(ingress, rule):
 # Steps (each returns True on ok and prints its line)
 # --------------------------------------------------------------------------- #
 
-def step_access(client, host, *, dry_run, out, allow_precedence=1, extras=None):
+def step_access(client, host, *, dry_run, out, extras=None):
     app, (st, body) = client.find_app_by_domain(host)
     if st != 200:
         print("  [ERROR] access: cannot read Access apps (HTTP %s): %s"
               % (st, wa._first_err(body)), file=out)
-        return False, None
+        return False
     if app is not None:
         allows = [p for p in app.get("policies") or [] if p.get("decision") == "allow"]
         if not allows:
             print("  [ERROR] access: app %s exists with NO allow policy — fix by hand"
                   % host, file=out)
-            return False, app
+            return False
         have = set().union(*(_email_keys(p.get("include")) for p in allows))
         if extras is not None and have != {e.casefold() for e in allowed(extras)}:
             print("  [ERROR] access: app %s exists with another list of people than the "
                   "people config — run --sync-people --apply first" % host, file=out)
-            return False, app
+            return False
         if isinstance(extras, WholeList) and (wide := lets_in_others(app, people_policy(app)[0] or {})):
             print("  [ERROR] access: app %s: %s lets in others than the `only` list — fix "
                   "by hand" % (host, wide), file=out)
-            return False, app
+            return False
         print("  [ok] access: app %s exists (id %s) — unchanged" % (host, app.get("id")),
               file=out)
-        return True, app
+        return True
     if dry_run:
         print("  [would] access: create app %s (730h, allow %d address(es)%s)"
               % (host, len(allowed(extras)), ", the whole list from the people config"
                  if isinstance(extras, WholeList) else ", the default pair included"), file=out)
-        return True, None
-    st, body = client.create_app(access_payload(host, allow_precedence, extras))
+        return True
+    st, body = client.create_app(access_payload(host, extras))
     if not wa._ok(st, body):
         print("  [ERROR] access: create app FAILED (HTTP %s): %s"
               % (st, _safe_err(body)), file=out)
-        return False, None
+        return False
     app = body.get("result") or {}
     print("  [changed] access: created app %s (id %s)" % (host, app.get("id")), file=out)
-    return True, app
+    return True
 
 
 def _covers(domain, host):
@@ -200,8 +228,8 @@ def step_no_access(client, host, *, out):
     listing is the paged-guarded `list_apps`, so a partial listing fails closed.
     An existing app is left untouched and stops the chain."""
     try:
-        apps = vb.list_apps(client)
-    except vb.SourceError as e:
+        apps = list_apps(client)
+    except ListingError as e:
         print("  [ERROR] access: %s" % e, file=out)
         return False
     hits = [a for a in apps if _covers(a.get("domain"), host)]
@@ -214,20 +242,6 @@ def step_no_access(client, host, *, out):
     print("  [ok] access: no Access app on %s or its paths — PUBLIC by owner "
           "confirmation: %s" % (host, table.PUBLIC_APPS[host]), file=out)
     return True
-
-
-def step_bypass(client, host, app, *, dry_run, out):
-    try:
-        ips = vb.source_ips(vb._apps_by_domain(vb.list_apps(client)))
-    except vb.SourceError as e:
-        print("  [FAIL] bypass: presenter source unusable: %s — no bypass written" % e,
-              file=out)
-        return False
-    if app is None:     # dry run of a new app
-        print("  [would] bypass: create %r on %s with %s"
-              % (table.BYPASS_POLICY_NAME, host, ", ".join(sorted(ips))), file=out)
-        return True
-    return vb.reconcile_app(client, app, ips, dry_run=dry_run, out=out)
 
 
 def tunnel_line(tunnel, connectors, ingress):
@@ -317,13 +331,12 @@ def step_dns(client, host, tunnel_id, *, dry_run, out, zone=ZONE):
     return True
 
 
-def publish(host, tunnel_id, origin, *, origin_server_name=None, venue_bypass=False,
+def publish(host, tunnel_id, origin, *, origin_server_name=None,
             dry_run=True, access_client, tunnel_client, dns_client, out=None,
-            apps_table=None, public=False, public_table=None, extras=None):
+            public=False, public_table=None, extras=None):
     """Run the four steps in order; returns the exit code. `extras`: the host's
     entry of the people config, so a new app never opens to anybody else."""
     out = out if out is not None else sys.stdout
-    apps_table = table.VENUE_BYPASS_APPS if apps_table is None else apps_table
     public_table = table.PUBLIC_APPS if public_table is None else public_table
     host = (host or "").strip().lower()
     tunnel_id = (tunnel_id or "").strip().lower()
@@ -331,23 +344,15 @@ def publish(host, tunnel_id, origin, *, origin_server_name=None, venue_bypass=Fa
     if err:
         print("publish-app: REFUSED: " + err, file=out)
         return 2
-    if venue_bypass and host not in apps_table:
-        print("publish-app: " + REFUSE_BYPASS % host, file=out)
-        return 2
-    if public and (venue_bypass or host not in public_table):
-        print("publish-app: " + (REFUSE_PUBLIC % host if host not in public_table
-                                 else "REFUSED: --public and --venue-bypass "
-                                      "exclude each other"), file=out)
+    if public and host not in public_table:
+        print("publish-app: " + REFUSE_PUBLIC % host, file=out)
         return 2
     print("publish-app %s [%s]" % (host, "DRY-RUN (no writes)" if dry_run else "APPLY"),
           file=out)
     if public:
-        ok, app = step_no_access(access_client, host, out=out), None
+        ok = step_no_access(access_client, host, out=out)
     else:
-        ok, app = step_access(access_client, host, dry_run=dry_run, out=out,
-                              allow_precedence=2 if venue_bypass else 1, extras=extras)
-    if ok and venue_bypass:
-        ok = step_bypass(access_client, host, app, dry_run=dry_run, out=out)
+        ok = step_access(access_client, host, dry_run=dry_run, out=out, extras=extras)
     if ok:
         ok = step_ingress(tunnel_client, tunnel_id,
                           ingress_rule(host, origin, origin_server_name),
@@ -697,8 +702,8 @@ def sync_people(client, people, *, dry_run=True, out=None):
         print("  nothing listed", file=out)
         return 0
     try:
-        apps = vb.list_apps(client)
-    except vb.SourceError as e:
+        apps = list_apps(client)
+    except ListingError as e:
         print("  [ERROR] %s — nothing written" % _redact(e), file=out)
         return 1
     except _TRANSPORT_ERRORS as e:
@@ -727,7 +732,6 @@ def _cmd_sync_people(args, dry_run):
     given = [flag for flag, attr in (("<host>", "host"), ("--tunnel", "tunnel"),
                                      ("--origin", "origin"),
                                      ("--origin-server-name", "origin_server_name"),
-                                     ("--venue-bypass", "venue_bypass"),
                                      ("--public", "public"))
              if getattr(args, attr, None)]
     if given:
@@ -739,7 +743,7 @@ def _cmd_sync_people(args, dry_run):
     except PeopleConfigError as e:
         print("publish-app --sync-people: %s" % e)
         return 1
-    if not dry_run and vb.refused_from_worktree(
+    if not dry_run and refused_from_worktree(
             "publish-app --sync-people --apply", getattr(args, "_is_worktree_fn", None)):
         return 1
     client = getattr(args, "_access_client", None)
@@ -747,7 +751,7 @@ def _cmd_sync_people(args, dry_run):
         print("publish-app --sync-people: REFUSING the real Cloudflare API under "
               "pytest — inject a client")
         return 1
-    client = client or vb.load_client()
+    client = client or load_client()
     if client is None:
         return 1
     return sync_people(client, people, dry_run=dry_run)
@@ -760,7 +764,7 @@ def _cmd_sync_people(args, dry_run):
 def _clients():
     import cli_cloudflare_dns as dns
     import cli_tunnel_remote_config as trc
-    access = vb.load_client()
+    access = load_client()
     tunnel = trc.load_client()
     if tunnel is None:
         print("publish-app: no tunnel token at %s" % trc.TOKEN_FILE, file=sys.stderr)
@@ -784,10 +788,7 @@ def cmd_publish_app(args):
               "(only --sync-people takes none)")
         return 2
     host = (args.host or "").strip().lower()
-    if getattr(args, "venue_bypass", False) and host not in table.VENUE_BYPASS_APPS:
-        print("publish-app: " + REFUSE_BYPASS % host)
-        return 2
-    if not dry_run and vb.refused_from_worktree(
+    if not dry_run and refused_from_worktree(
             "publish-app --apply", getattr(args, "_is_worktree_fn", None)):
         return 1
     try:
@@ -795,8 +796,7 @@ def cmd_publish_app(args):
     except PeopleConfigError as e:
         print("publish-app: %s" % e)
         return 1
-    if (extras is not None and getattr(args, "public", False)
-            or isinstance(extras, WholeList) and getattr(args, "venue_bypass", False)):
+    if extras is not None and getattr(args, "public", False):
         print("publish-app: REFUSED: %s has a list of people in the people config, so it "
               "is never opened without a login" % host)
         return 2
@@ -806,7 +806,6 @@ def cmd_publish_app(args):
     access, tunnel, dns_client = clients
     return publish(host, args.tunnel, args.origin,
                    origin_server_name=getattr(args, "origin_server_name", None),
-                   venue_bypass=getattr(args, "venue_bypass", False),
                    public=getattr(args, "public", False),
                    dry_run=dry_run, access_client=access, tunnel_client=tunnel,
                    dns_client=dns_client, extras=extras)
@@ -827,9 +826,6 @@ def register_parser(sub):
                         "publish)")
     p.add_argument("--origin-server-name", dest="origin_server_name", default=None,
                    help="originRequest.originServerName (TLS SNI to the origin)")
-    p.add_argument("--venue-bypass", dest="venue_bypass", action="store_true",
-                   help="add the venue-LAN bypass (only for a host in "
-                        "VENUE_BYPASS_APPS — the owner confirms each app)")
     p.add_argument("--public", action="store_true",
                    help="NO Access app (only for a host in PUBLIC_APPS — the "
                         "owner confirms each app, issue 1403)")

@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT))
 import cli_drop_gateway as dg               # noqa: E402
 import cli_publish_app as pa                 # noqa: E402
 import cli_service_routes as sr              # noqa: E402
-import cli_venue_bypass_apps as table        # noqa: E402
+import cli_published_apps as table           # noqa: E402
 import cli_webterm_access as wa              # noqa: E402
 
 AT = "@"
@@ -252,7 +252,7 @@ class TestSync(_NoNetwork):
                 self.made.append(payload)
                 return create or (200, {"success": True, "result": {"id": "new"}})
         out = io.StringIO()
-        ok, _app_ = pa.step_access(Client(), SNV, dry_run=False, out=out, extras=extras)
+        ok = pa.step_access(Client(), SNV, dry_run=False, out=out, extras=extras)
         self.assertNoAddress(out.getvalue())
         return ok, out.getvalue()
 
@@ -707,7 +707,7 @@ class TestCli(_NoNetwork):
 
     def _args(self, people_file, **kw):
         base = dict(host=None, tunnel=None, origin=None, origin_server_name=None,
-                    venue_bypass=False, public=False, apply=False, sync_people=True,
+                    public=False, apply=False, sync_people=True,
                     _people_file=str(people_file), _is_worktree_fn=lambda: False)
         base.update(kw)
         return types.SimpleNamespace(**base)
@@ -738,7 +738,7 @@ class TestCli(_NoNetwork):
 
     def test_publish_arguments_are_refused_with_sync_people(self):
         for kw in ({"host": SNV}, {"tunnel": "t"}, {"origin": "https://x"},
-                   {"venue_bypass": True}, {"public": True}):
+                   {"public": True}):
             with self.subTest(kw=kw):
                 rc, log = self._run(self._args(self._people({}), **kw))
                 self.assertEqual(rc, 2)
@@ -746,7 +746,7 @@ class TestCli(_NoNetwork):
 
     def test_malformed_config_is_rc1_before_any_client(self):
         path = self._people({SNV: [READER, READER]})
-        with mock.patch.object(pa.vb, "load_client",
+        with mock.patch.object(pa, "load_client",
                                side_effect=AssertionError("token read")):
             rc, log = self._run(self._args(path))
         self.assertEqual(rc, 1)
@@ -754,7 +754,7 @@ class TestCli(_NoNetwork):
 
     def test_missing_config_is_rc1(self):
         args = self._args(Path(tempfile.gettempdir()) / "absent-1442.json")
-        with mock.patch.object(pa.vb, "load_client",
+        with mock.patch.object(pa, "load_client",
                                side_effect=AssertionError("token read")):
             rc, log = self._run(args)
         self.assertEqual(rc, 1)
@@ -767,14 +767,14 @@ class TestCli(_NoNetwork):
                           _is_worktree_fn=lambda: True,
                           _access_client=wa.AccessClient("acc", token="t",
                                                          transport=refuse))
-        with mock.patch.object(pa.vb, "load_client",
+        with mock.patch.object(pa, "load_client",
                                side_effect=AssertionError("token read")):
             rc, log = self._run(args)
         self.assertEqual(rc, 1)
         self.assertIn("from a git worktree checkout", log)
 
     def test_real_client_is_refused_under_pytest(self):
-        with mock.patch.object(pa.vb, "load_client",
+        with mock.patch.object(pa, "load_client",
                                side_effect=AssertionError("token read")), \
                 mock.patch.dict(pa.os.environ, {"PYTEST_CURRENT_TEST": "t"}):
             rc, log = self._run(self._args(self._people({SNV: [READER]})))
@@ -782,13 +782,11 @@ class TestCli(_NoNetwork):
         self.assertIn("pytest", log)
 
     def test_a_host_with_a_list_is_never_published_without_a_login(self):
-        for entry, flag in (({"only": [READER]}, "public"), ([READER], "public"), ([], "public"),
-                            ({"only": [READER]}, "venue_bypass")):
+        for entry in ({"only": [READER]}, [READER], []):
             path = self._people({SNV: entry})
-            with mock.patch.object(pa.table, "VENUE_BYPASS_APPS", {SNV: "x"}):
-                rc, log = self._run(self._args(path, sync_people=False, host=SNV, origin="http://127.0.0.1:1", **{flag: True},
-                                               tunnel="00000000-0000-0000-0000-000000000000", _clients=(None, None, None)))
-            self.assertEqual(rc, 2, (entry, flag, log))
+            rc, log = self._run(self._args(path, sync_people=False, host=SNV, origin="http://127.0.0.1:1", public=True,
+                                           tunnel="00000000-0000-0000-0000-000000000000", _clients=(None, None, None)))
+            self.assertEqual(rc, 2, (entry, log))
             self.assertIn("people config", log)
 
     def test_publish_without_tunnel_or_origin_is_refused(self):

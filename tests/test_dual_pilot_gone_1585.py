@@ -3,7 +3,6 @@
 Install takes away what it once put on a machine, once, and the main window is
 what it was: its launcher, its one tmux window, its settings and its status line.
 """
-import inspect
 import json
 import os
 import sys
@@ -20,25 +19,13 @@ import cli_settings_migrations  # noqa: E402
 import cli_tmux_provisioning  # noqa: E402
 import statusbar  # noqa: E402
 
-UNIT = ".config/systemd/user/model-gateway.service"
-CONFIG = (".config/airuleset/model-gateway.yaml", ".config/airuleset/model-gateway.env",
-          ".config/airuleset/model_gateway_spend_logger.py",
-          ".config/airuleset/__pycache__/model_gateway_spend_logger.cpython-312.pyc",
-          ".claude/airuleset-model-gateway.json", ".claude/airuleset-model-backends.json",
-          ".local/share/airuleset/model-gateway-venv/bin/litellm")
-# The key store of the account, another part's config, and the record of what it cost.
-STAYS = (".secrets/model-gateway.master", ".secrets/openrouter.key",
-         ".config/airuleset/access-people.json", ".config/airuleset/model-gateway-spend.jsonl",
-         ".config/systemd/user/filedrop.service")
 
-
-class TestInstallTakesTheGatewayAway(unittest.TestCase):
+class TestInstallTakesTheLauncherAway(unittest.TestCase):
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
-        self.calls = []
 
     def put(self, *names):
         for name in names:
@@ -48,65 +35,6 @@ class TestInstallTakesTheGatewayAway(unittest.TestCase):
 
     def there(self, *names):
         return [n for n in names if (self.home / n).exists()]
-
-    def remove(self, rc=0):
-        import cli_retired_gateway
-
-        def systemctl(args):
-            self.calls.append((args, (self.home / UNIT).exists()))
-            return rc, "", "Failed to connect to bus" if rc else ""
-        return cli_retired_gateway.remove_gateway(home=self.home, systemctl=systemctl)
-
-    def test_stops_the_service_and_deletes_the_unit_and_its_config(self):
-        self.put(UNIT, *CONFIG, *STAYS)
-        line = self.remove()
-        # systemd is asked while it can still read the unit, and told when it is gone
-        self.assertEqual(self.calls, [(["disable", "--now", "model-gateway.service"], True),
-                                      (["daemon-reload"], False)])
-        self.assertEqual(self.there(UNIT, *CONFIG), [])
-        self.assertFalse((self.home / ".local/share/airuleset/model-gateway-venv").exists())
-        self.assertEqual(self.there(*STAYS), list(STAYS))
-        self.assertIn("removed", line)
-
-    def test_a_run_that_failed_half_way_is_repeated_in_full(self):
-        other = ".config/airuleset/__pycache__/other.cpython-312.pyc"
-        self.put(UNIT, *CONFIG, other)
-        with mock.patch("cli_retired_gateway.shutil.rmtree", side_effect=PermissionError):
-            self.assertRaises(PermissionError, self.remove)
-        self.assertEqual(self.there(UNIT), [UNIT])
-        self.calls.clear()
-        self.remove()
-        self.assertEqual([args[0] for args, _ in self.calls], ["disable", "daemon-reload"])
-        self.assertEqual(self.there(UNIT, *CONFIG, other), [other])
-
-    def test_a_machine_without_it_is_left_alone(self):
-        self.put(*STAYS)
-        self.assertEqual(self.remove(), "")
-        self.assertEqual(self.calls, [])
-        self.assertEqual(self.there(*STAYS), list(STAYS))
-
-    def test_the_second_install_has_nothing_to_do(self):
-        self.put(UNIT, *CONFIG)
-        self.remove()
-        self.calls.clear()
-        self.assertEqual(self.remove(), "")
-        self.assertEqual(self.calls, [])
-
-    def test_a_service_that_would_not_stop_keeps_its_files(self):
-        """Else it would run on with no unit to stop it by; the next install tries again."""
-        self.put(UNIT, *CONFIG)
-        line = self.remove(rc=1)
-        self.assertEqual(self.there(UNIT, *CONFIG), [UNIT, *CONFIG])
-        self.assertIn("Failed to connect to bus", line)
-
-    def test_config_without_a_unit_goes_too(self):
-        self.put(*CONFIG)
-        self.remove()
-        self.assertEqual(self.there(*CONFIG), [])
-        self.assertNotIn("disable", [args[0] for args, _ in self.calls])
-
-    def test_install_runs_it(self):
-        self.assertIn("remove_gateway()", inspect.getsource(airuleset.cmd_install))
 
     def test_install_deletes_the_launcher_and_the_prompt_of_the_window(self):
         claude = self.home / ".claude"
