@@ -27,7 +27,8 @@ This leaf closes that category, not one account:
   at its limit, and Claude itself crashed.
 * An account's service manager and its services start with 0 (#1533). Ubuntu gives
   them 100 and 200, which counts like 2.9 GB at a limit of 14.5 GB: the kernel ended
-  the manager with all its timers before the test that had filled the memory.
+  the manager with all its timers before the test that had filled the memory. When a process of a service is
+  ended, the service goes on (#1523): systemd's default stops it, and a CI runner went down with one test.
 
 * An account's window is in the account's slice (#1558). A tmux server stays in the slice of the
   session that started it, so one started by root or newlevel counted for them.
@@ -50,7 +51,7 @@ USER_MANAGER_PATH = "/etc/systemd/system/user@.service.d/50-airuleset-oom.conf"
 USER_SERVICES_PATH = "/etc/systemd/user.conf.d/50-airuleset-oom.conf"
 
 ACCOUNT_MAX_PCT = 40      # a host's `memory_guard` may name another share; same ceiling as the project accounts (#1416) and subdev (#1321)
-ACCOUNT_SWAP_MAX = "2G"   # same as #1416
+ACCOUNT_SWAP_MAX = "2G"   # same as #1416; a host's `memory_swap` may name more (#1523: full at 2 GB, the kernel ended CI jobs with 25 GB of swap free)
 ALL_USERS_MAX_PCT = 90    # leaves ~10 % of RAM to system.slice (sshd, tailscale, journald)
 PROTECT_MEMORY_MIN = "128M"
 
@@ -64,11 +65,11 @@ def _pct(memory_guard):
     return ACCOUNT_MAX_PCT if memory_guard is True else memory_guard
 
 
-def render_user_template(memory_guard=True):
+def render_user_template(memory_guard=True, memory_swap=None):
     return ("# Managed by airuleset (#1224). Caps EVERY account, so one account never\n"
             "# takes the box. A project account's own user-<uid>.slice.d drop-in wins.\n"
             "[Slice]\nMemoryHigh=infinity\nMemoryMax=%d%%\nMemorySwapMax=%s\n"
-            % (_pct(memory_guard), ACCOUNT_SWAP_MAX))
+            % (_pct(memory_guard), memory_swap or ACCOUNT_SWAP_MAX))
 
 
 def render_root_exempt():
@@ -97,7 +98,7 @@ def user_manager_files():
     """(path, content): the size alone decides which program ends at an account's limit."""
     head = "# Managed by airuleset (#1533): at the memory limit the biggest program ends, not the small services.\n"
     return [(USER_MANAGER_PATH, head + "[Service]\nOOMScoreAdjust=0\n"),
-            (USER_SERVICES_PATH, head + "[Manager]\nDefaultOOMScoreAdjust=0\n")]
+            (USER_SERVICES_PATH, head + "[Manager]\nDefaultOOMScoreAdjust=0\nDefaultOOMPolicy=continue\n")]
 
 
 def render_cargo_config(jobs):
@@ -106,9 +107,9 @@ def render_cargo_config(jobs):
             "[build]\njobs = %d\n" % jobs)
 
 
-def guard_files(cargo_jobs=None, memory_guard=True):
+def guard_files(cargo_jobs=None, memory_guard=True, memory_swap=None):
     """(path, content, mode) triples for ``cli_disk_guard_root``'s installer."""
-    files = [(USER_TEMPLATE_PATH, render_user_template(memory_guard), "0644"),
+    files = [(USER_TEMPLATE_PATH, render_user_template(memory_guard, memory_swap), "0644"),
              (ROOT_EXEMPT_PATH, render_root_exempt(), "0644"),
              (USER_SLICE_PATH, render_user_slice(), "0644")]
     files += [(protect_path(s), render_protect(s), "0644") for s in PROTECTED_SERVICES]
@@ -124,7 +125,7 @@ def build_manager_step():
     return r'''for mg_d in "${MG_RUN:-/run/user}"/*/systemd/private; do
     mg_u=${mg_d%/systemd/private}; mg_u=${mg_u##*/}; mg_n=$(id -nu "$mg_u" 2>/dev/null) || continue
     mg_c="timeout -k 2 5 runuser -u $mg_n -- env XDG_RUNTIME_DIR=/run/user/$mg_u systemctl --user"   # root's own limit
-    [ "$($mg_c show -p DefaultOOMScoreAdjust --value 2>/dev/null)" = 0 ] || $mg_c daemon-reload || true
+    [ "$($mg_c show -p DefaultOOMPolicy --value 2>/dev/null)" = continue ] || $mg_c daemon-reload || true
 done
 find "${MG_CGROOT:-/sys/fs/cgroup}/user.slice" -path '*/user@*.service/*' -name cgroup.procs -exec cat {} + 2>/dev/null |
     sed "s|.*|${MG_PROC:-/proc}/&/oom_score_adj|" | { xargs -r grep -lsxE '100|200' || true; } |
