@@ -261,7 +261,8 @@ def build_readback(memory_guard=True):
         '    if [ "$mg_v" = max ] || [ "$mg_v" -gt $((mg_total * %d / 100)) ]; then echo "  ⚠ '
         'DISK-GUARD-ROOT VERIFY FAIL: $mg_s has no MemoryMax (memory.max=$mg_v)" >&2; fail=1; fi'
         % ALL_USERS_MAX_PCT,
-        '    if [ "$(cat "${mg_f%/*}/memory.swap.max" 2>/dev/null || echo max)" = max ]; then echo "  ⚠ '
+        '    mg_v=$(cat "${mg_f%/*}/memory.swap.max" 2>/dev/null || echo max)    # no slice any more = logged out',
+        '    if [ "$mg_v" = max ] && [ -d "${mg_f%/*}" ]; then echo "  ⚠ '
         'DISK-GUARD-ROOT VERIFY FAIL: $mg_s has no MemorySwapMax" >&2; fail=1; fi',
         'done',
         '[ "$mg_n" -gt 0 ] || { echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: no account cgroup '
