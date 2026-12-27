@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from gates import pushtest  # noqa: E402
+from gates import pushscope  # noqa: E402
 
 
 class TestPushtestNonUtf8Diff1139(unittest.TestCase):
@@ -32,7 +32,7 @@ class TestPushtestNonUtf8Diff1139(unittest.TestCase):
             old = os.getcwd()
             os.chdir(d)
             self.addCleanup(os.chdir, old)
-            out = pushtest._stdout(["diff", "-U0", "HEAD~1...HEAD"])
+            out = "\n".join(pushscope.read(["diff", "-U0", "HEAD~1...HEAD"]))
             self.assertIn("legacy", out)
 
 
