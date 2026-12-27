@@ -52,9 +52,10 @@ def is_wip_backup_push(cmd):
 
 def git(args, cwd=None):
     """The one way the guards of a push ask git; None when it did not answer. Names come unquoted, and a byte that is
-    no UTF-8 (#1139) is replaced: the guards look for ASCII patterns only."""
+    no UTF-8 (#1139) is replaced: the guards look for ASCII patterns only. A commit without a parent is the edge of a
+    shallow clone; it brings nothing, although git would list the whole repository for it."""
     try:
-        return subprocess.run(["git", "-c", "core.quotePath=false"] + args, cwd=cwd, capture_output=True,
+        return subprocess.run(["git", "-c", "core.quotePath=false", "-c", "log.showRoot=false"] + args, cwd=cwd, capture_output=True,
                               text=True, errors="replace", timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
