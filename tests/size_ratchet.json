@@ -313,7 +313,7 @@
     "tests/test_goal_turn_boundary.py": 103,
     "tests/test_goal_undeterminable_pane.py": 111,
     "tests/test_goal_variants_998.py": 232,
-    "tests/test_handoff_gate.py": 884,
+    "tests/test_handoff_gate.py": 888,
     "tests/test_handoff_gate_contract_1044.py": 266,
     "tests/test_handoff_reviewed_by_1061.py": 95,
     "tests/test_handoff_template_969.py": 405,
