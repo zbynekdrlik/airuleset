@@ -30,11 +30,11 @@ def interval(home, worst_pct, interval_s):
 
 
 def note(home, freed, worst_pct, complete):
-    """After a real drain. One the poll's budget cut short says nothing unless it freed something."""
+    """After a real drain. One the poll's budget cut short goes on with the next poll."""
     from watchdog import disk_guard as dg
     idle, _pct = _read(home)
     if freed >= dg.LOW_YIELD_THRESHOLD:
         idle = 0
-    elif complete:
-        idle += 1
+    else:
+        idle = idle + 1 if complete else min(idle, IDLE_DRAINS - 1)
     dg._dgt.put_text(dg._guard_dir(home) / NAME, json.dumps({"idle": idle, "pct": worst_pct}))
