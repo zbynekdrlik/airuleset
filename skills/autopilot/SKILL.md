@@ -65,7 +65,7 @@ If the `autopilot-worker` subagent is missing, run `python3 ~/devel/airuleset/ai
 - Every `U` ticket needs a question the owner has actually received. `--waiting` tags one without it `no-question!`; ask it now, one question at a time. A `queued` acceptance draft waits its turn and is no defect.
 - When the owner asks "U N?" or "otázky na mňa?", ask the first `U` ticket as its own complete question block, and the next one after his answer. The `--waiting` table is for you; he cannot decide from a compressed list, and `stop-check-prose-violations.sh` blocks three or more per-ticket questions in one message.
 
-**Do not sort tickets by risk.** Never flag, bucket, warn about or suggest skipping a ticket because it touches prod, hardware, a live stream or a rig, and never ask about off-air windows. Such a ticket is worked on the rig like any other; the user alone guards live timing (`approval-scope.md`).
+**Do not sort tickets by risk.** Never flag, bucket, warn about or suggest skipping a ticket because it touches prod, hardware, a live stream or a rig, and never ask about off-air windows. Such a ticket is worked on the rig like any other; the user alone guards live timing (`approval-scope.md`). A rig project also follows dcontroller's plan of events (`rules/av-rig-services.md`).
 
 **A web project without a visible version label:** add it in that web work, first (`version-on-dashboard.md`); the deploy cannot be verified without it.
 
