@@ -2592,7 +2592,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              bounceflip_fetch=None, cred_mtime_fn=None, proc_start_fn=None,
              erp_heartbeat_enabled=False, watch_triggers_enabled=False, checkout_freshness_enabled=False,
              triage_notice_enabled=False, close_released_enabled=False, ai_credit_enabled=False, discord_feed_enabled=False):
-    """Scan every `claude` pane once. 59 numbered jobs per poll — 48 LIVE and 11
+    """Scan every `claude` pane once. 60 numbered jobs per poll — 49 LIVE and 11
     RETIRED (57 in #1434; 54 in #1527; 12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
     #1137; 49 in #1306; 14 in #1084 — the slot stays registered as a
     journal-only tombstone), whose numbers are kept addressable so historical log lines
@@ -3438,7 +3438,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (55) W/I RE-TRIAGE (#1404) — `triage_notice_enabled`, not on a paused box: a project pane gets one `w-triage` notice a day (per 3 days, and only unarmed, where `partition-audit` is on) naming its rotting W / hidden-U I tickets. `triage_notice.py` SSOT.
       (57) REMOVED (#1434): Claude Code 2.1.352 stopped the growth of the session files that it restarted sessions for.
       (58) START-AGAIN (#1536) — starts again the sessions that a restart of the box or a crash ended, never one the owner closed. `start_again.py` SSOT.
-      (59) AI CREDIT (#1578) — `ai_credit_enabled`, not on a paused box, only where OpenRouter's management key lies: the shared credit daily, a ticket for the owner when it lasts under a week; weekly a search for keys outside their project. `ai_credit.py` SSOT. (60) DISCORD FEED (#1601) — `discord_feed_enabled`, only on the controller: once a day a Discord thread the owner named for a project is written into its account. `discord_feed.py` SSOT.
+      (59) AI CREDIT (#1578) — `ai_credit_enabled`, not on a paused box, only where OpenRouter's management key lies: the shared credit daily, a ticket for the owner when it lasts under a week; weekly a search for keys outside their project. `ai_credit.py` SSOT.
+      (60) DISCORD FEED (#1601) — `discord_feed_enabled`, only on the controller: once a day a Discord thread the owner named for a project is written into its account, three days without one are a ticket. `discord_feed.py` SSOT.
 
     PAUSED BOX (#851/#1032): when `box_paused` is True — the box's OWN fleet entry
     carries `paused` (a stream the owner froze), resolved once in `cmd_watchdog`
@@ -5548,8 +5549,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     # `reaper_ps_fetch is not None` (same as Jobs 37/38 — wired =
     # cmd_watchdog passes the real ps reader). Finds dead sessions' bash
     # poll loops (PPID chain → init, poll target terminal) and SIGKILLs
-    # them. Conservative: never kills a loop with a live Claude ancestor.
-    # Log-only (journal), never Discord (#546).
+    # them, never one with a live Claude ancestor. Log-only (#546).
     _add("orphan_poll_reaper", lambda: reaper_ps_fetch is not None,
          lambda: priority_policy.orphan_poll_reaper(
              ps_fetch=reaper_ps_fetch, kill_fn=reaper_kill_fn,
