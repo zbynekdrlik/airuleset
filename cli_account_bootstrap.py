@@ -369,7 +369,7 @@ SERVICE_ACCOUNTS = {
     # #1401: the SNV/PZ MikroTik network work leaves newlevel; one root tool, no raw nmcli/tcpdump.
     "mikrotik-nlm": {
         "host": "dev1", **policy.MIKROTIK_NLM_NET_SUDO,
-        "repo": "zbynekdrlik/mikrotik-nlm", "github_app": True, "repo_secrets": [],
+        "repo": "zbynekdrlik/mikrotik-nlm", "extra_repos": ["zbynekdrlik/network"], "github_app": True, "repo_secrets": [],   # its tickets, private since 27.12. (#1582)
         "secrets": ["pp-mikrotik-ro"],   # shared with camera-box: a copy
         "project_dir": "devel/mikrotik", "tmux_session": "mikrotik-nlm",
         "webterm_sessions": {h: {"preferred": "mikrotik-nlm", "start_dir_chain": ["devel/mikrotik"]} for h in ("zbynek", "marek")},
