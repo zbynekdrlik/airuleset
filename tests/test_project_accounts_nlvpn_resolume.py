@@ -9,7 +9,9 @@ project on the model of dstack; vstack writes its first part and hands it over.
 on the computer mbc; he named its links and its one machine.
 
 #1568 (owner 25.12.2026): wstack and astack, the shared parts that each application had for
-itself: wstack what is around a page, server and browser half together, astack what happens to sound."""
+itself: wstack what is around a page, server and browser half together, astack what happens to sound.
+
+#1600 (owner 27.12.2026): content-creator makes short clips from the Sunday recordings."""
 import json
 import unittest
 from pathlib import Path
@@ -30,6 +32,7 @@ ACCOUNTS = {
     "smixer": ("dev1", "100.104.8.125", "devel/smixer", 8886),
     "astack": ("dev1", "100.104.8.125", "devel/astack", 8888),
     "wstack": ("dev1", "100.104.8.125", "devel/wstack", 8889),
+    "content-creator": ("dev1", "100.104.8.125", "devel/content-creator", 8930),
 }
 
 
