@@ -54,8 +54,10 @@ class TestInstallRemovesTheTimer(unittest.TestCase):
         for name in (*UNITS, "webterm.service"):
             (self.dir / name).write_text("x")
         self.assertIn("venue-bypass-sync.timer", self.remove())
+        # reset-failed: a service that failed last stays listed after its file is gone
         self.assertEqual(self.calls, [(["disable", "--now", *UNITS], sorted((*UNITS, "webterm.service"))),
-                                      (["daemon-reload"], ["webterm.service"])])
+                                      (["daemon-reload"], ["webterm.service"]),
+                                      (["reset-failed", *UNITS], ["webterm.service"])])
 
     def test_a_timer_that_would_not_stop_keeps_its_units(self):
         """Else it would write the exemption back every three minutes with nothing to stop it by."""
@@ -67,6 +69,14 @@ class TestInstallRemovesTheTimer(unittest.TestCase):
     def test_an_account_without_it_is_left_alone(self):
         (self.dir / "webterm.service").write_text("x")
         self.assertEqual((self.remove(), self.calls), ("", []))
+
+    def test_a_test_never_reaches_the_real_units(self):
+        import cli_retired_units
+        self.assertEqual(cli_retired_units.remove_units(home=self.home), "")
+        for name in UNITS:
+            (self.dir / name).write_text("x")
+        self.assertEqual(cli_retired_units.remove_units(home=self.home), "")
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), sorted(UNITS))
 
     def test_install_runs_it(self):
         self.assertIn("remove_units()", inspect.getsource(airuleset.cmd_install))
