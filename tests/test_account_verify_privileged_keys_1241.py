@@ -72,6 +72,10 @@ class TestCheck(unittest.TestCase):
             ok, _ = reach.check_privileged_keys({"secrets": []}, {"keys": {"read": ["yes"], "name": [name]}})
             self.assertEqual(ok, not shared, name)
 
+    def test_a_key_two_projects_share_is_declared_in_both(self):
+        for account in ("fohmixer", "smixer"):      # #1595: smixer reads the hall's state from fohmixer's hub
+            self.assertIn("fohmixer-happening-token", bootstrap.account_spec(account)["secrets"], account)
+
     def test_the_reviewed_ones_are_declared(self):
         self.assertEqual(bootstrap.account_spec("devbridge")["secrets"], ["cloudflare-devbridge-acme"])
         self.assertEqual(bootstrap.account_spec("fleet-backup")["secrets"], ["hetzner-api-token", "hetzner-storagebox-main-password"])
