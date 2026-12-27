@@ -96,27 +96,10 @@ fi
 HIT=$(printf '%s\n' "$OUT" | sed -n '2p')
 
 cat >&2 <<MSG
+BLOCKED: this commit message would close a ticket by itself ("$HIT"). GitHub closes it when the branch is merged, before the supervisor has checked the result; the supervisor closes tickets, not a worker.
 
-🚫 BLOCKED: your commit message contains a GitHub close-trigger ("$HIT").
+Keep close/fix/resolve and their forms away from the number: "fix the parser, see #564", "review [green] #564" or "... (#564)". Also blocked are "fix: #N", "owner/repo#N", "GH-N" and an issue URL right after such a word.
 
-You are a worktree / autopilot WORKER. GitHub auto-closes the referenced issue
-the instant the supervisor merges your branch to the default branch — which
-BYPASSES the evidence-based review the supervisor closes the ticket with
-(MEMORY.md #152/#348; live incident #564). Workers NEVER close tickets.
-
-Reword the message so no close keyword (close/closes/closed, fix/fixes/fixed,
-resolve/resolves/resolved) sits next to a "#N" ref:
-
-  * reference the ticket in PARENTHESES:  "... review (#564)"
-  * or keep the keyword away from the ref:  "fix the parser — see #564"
-                                            "review [green] #564"  (a token between them)
-
-The FULL close grammar GitHub honours is: KEYWORD + optional ":" + optional
-whitespace + "#N" (also "owner/repo#N", "GH-N", an issue URL) — so "fix #N",
-"fix: #N", "Fixes:#N" all auto-close and are all blocked; "(#N)" never does.
-
-Bypass (rare, logged): add  # airuleset:close-trigger-ok <reason>  to the command
-as a real shell comment (NOT inside the message) — never for a real worker
-commit (the supervisor owns closing the ticket).
+If this is no worker's commit, add the shell comment \`# airuleset:close-trigger-ok <reason>\` to the command, outside the message.
 MSG
 exit 2

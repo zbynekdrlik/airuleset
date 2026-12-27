@@ -452,19 +452,10 @@ else
 fi
 
 cat >&2 <<'EOF'
-🚫 BLOCKED: the airuleset repo is written ONLY from its own session.
+BLOCKED: only airuleset's own session writes its repository; this session belongs to another project.
 
-This session belongs to a DIFFERENT project. If you found an airuleset
-problem (watchdog, hooks, statusline, rules, deploy targets), do ONE of:
+A fault in a hook, a rule, the footer or a deploy goes there as a ticket: `gh issue create -R zbynekdrlik/airuleset -t "<problem>" -F /path/body.md`. If the person asked for a change of airuleset itself, tell them this window is another project's.
 
-  1. File a ticket for the airuleset stream (stays fully allowed):
-       gh issue create -R zbynekdrlik/airuleset -t "<problem>" -F body.md
-  2. Tell the user they typed into the wrong tmux window and the prompt
-     belongs to the airuleset session.
-
-Never commit/push/pull */devel/airuleset or run airuleset.py push/install
-from a foreign session — the airuleset stream must own its own changes
-(incident 2026-07-23). Deliberate one-off bypass (logged):
-append  # airuleset:foreign-ok <reason>
+For an agreed exception end the command with `# airuleset:foreign-ok <reason>` (logged).
 EOF
 exit 2
