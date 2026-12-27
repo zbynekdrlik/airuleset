@@ -646,6 +646,10 @@
         [
           "dstack",
           "wstack"
+        ],
+        [
+          "airuleset",
+          "content-creator"
         ]
       ],
       "topics": {
@@ -809,7 +813,8 @@
         "songplayer|wall-songs": "the LED wall in SNV: what songs-snv sends to Arena while SongPlayer plays, and when either side stops its senders for a test (owner 25.12.2026, airuleset#1567)",
         "presenter|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 26.12.2026, airuleset#1568)",
         "wall-bridge|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 26.12.2026, airuleset#1568)",
-        "dstack|wstack": "the tray icon of wstack in dstack, and in dsync through dstack: what is needed from it, releases, and the copy that is then deleted (owner 26.12.2026, airuleset#1568)"
+        "dstack|wstack": "the tray icon of wstack in dstack, and in dsync through dstack: what is needed from it, releases, and the copy that is then deleted (owner 26.12.2026, airuleset#1568)",
+        "airuleset|content-creator": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session"
       }
     },
     "subdev": {

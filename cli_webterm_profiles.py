@@ -608,6 +608,7 @@ def zbynek_inventory():
         dev1_project_entry("smixer", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1548
         dev1_project_entry("astack", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1568
         dev1_project_entry("wstack", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1568
+        dev1_project_entry("content-creator", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1600
         dev1_project_entry("eft5000", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1488
         *(subdev_project_entry(a, WEBTERM_ZBYNEK_IDENTITY, "owner")   # #1348, #1432 owner 4.12.
           for a in ("pz-server", "sn-patrik", "sn-david")),
