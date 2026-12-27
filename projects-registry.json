@@ -691,5 +691,17 @@
     "onboarded": "2026-12-25",
     "account": "wstack",
     "stack": "house"
+  },
+  {
+    "name": "content-creator",
+    "host": "dev1",
+    "path": "/home/content-creator/devel/content-creator",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-12-27",
+    "account": "content-creator",
+    "stack": "house"
   }
 ]
