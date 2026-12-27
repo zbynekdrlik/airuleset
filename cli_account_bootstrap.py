@@ -148,7 +148,7 @@ SERVICE_ACCOUNTS = {
     # exactly two root-owned dev1 installer scripts the live migration installs
     # (main's design, #1186 issuecomment-5894645187: a narrow rule, never an
     # admin account); webterm is the owner. (#1232: no network reach rule.)
-    "mediabox": {   # camera-box until the cutover on 27.12. (camera-box#1599); the repository is renamed then
+    "mediabox": {   # camera-box in `newlevel` until 27.12.2026 (#1187, mediabox#1599)
         "host": "dev1",
         "sudo": False,   # dev1's own dantesync and log receiver are airuleset's (#1187)
         # the first six live in ~/.config/camera-box/ (its inventory of 23.12., #1187)
@@ -156,7 +156,7 @@ SERVICE_ACCOUNTS = {
                     "obs-ws-pass", "rig-lease-token", "pp-mikrotik-ro", "rig-wifi-ssid", "rig-wifi-password",
                     "rig-wifi-ssid-new", "rig-wifi-password-new", "rustdesk-permanent-password"],
         "github_app": True, "repo_secrets": [], "tools": [],
-        "repo": "zbynekdrlik/camera-box", "release_reads": ["zbynekdrlik/nstack"],   # #1546
+        "repo": "zbynekdrlik/mediabox", "release_reads": ["zbynekdrlik/nstack"],   # #1546
         "project_dir": "devel/mediabox",
         "tmux_session": "mediabox",
         "webterm_sessions": {

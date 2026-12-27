@@ -173,20 +173,20 @@ class LiveAccount(unittest.TestCase):
         self.assertFalse(cli_accounts.is_legacy_account(ACCT))
         self.assertNotIn(ACCT, [r["name"] for r in cli_accounts.legacy_inventory(reg)])
         self.assertEqual(len(cli_accounts.legacy_inventory(reg)), cli_accounts.LEGACY_CEILING)
-        self.assertEqual(cli_accounts.LEGACY_CEILING, 13)   # #1306: 3 montalu rows retired; #1430: akcie; #1431: remoteos-mcp
+        self.assertEqual(cli_accounts.LEGACY_CEILING, 12)   # #1306: 3 montalu rows retired; #1430: akcie; #1431: remoteos-mcp; #1187: mediabox
 
     def test_peer_links_renamed_with_their_topics(self):
         import json
         links = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))
         dev1 = links["hosts"]["dev1"]
         pairs = sorted(sorted(p) for p in dev1["links"] if ACCT in p)
-        for peer in ("airuleset", "camera-box", "dasio", "dstack", "fleet-backup", "iemmixer"):
+        for peer in ("airuleset", "mediabox", "dasio", "dstack", "fleet-backup", "iemmixer"):
             self.assertIn(sorted([peer, ACCT]), pairs)
         self.assertEqual(dev1["topics"]["airuleset|mikrotik-nlm"], INFRA_TOPIC)
         text = json.dumps(links)
         self.assertNotRegex(text, r'(?<![\w-])mikrotik(?![\w-])')
         self.assertIn("mikrotik-nlm owns the devices and their credentials",
-                      dev1["topics"]["camera-box|mikrotik-nlm"])
+                      dev1["topics"]["mediabox|mikrotik-nlm"])
         self.assertEqual(cpc.validate_links(cpc.load_links(), cpc.load_registry()), [])
 
 

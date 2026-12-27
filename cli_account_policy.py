@@ -54,7 +54,7 @@ REMOTEOS_GATEWAY_TARGETS["fleet-backup"] = "~/.claude/mcp-configs/backup.mcp.jso
 NEWLEVEL_REMOTE_WRITERS = {host: [{"key": REMOTEOS_GATEWAY_KEY,
                                    "path": "~/.claude/mcp-configs/%s.mcp.json" % n} for n in names]
                            for host, names in (
-    ("dev1", ("camera-box", "pz_forecast", "voiceagent", "davinci-resolve")),
+    ("dev1", ("pz_forecast", "voiceagent", "davinci-resolve")),
     ("dev2", ("codex-bridge", "presenter", "tuke")))}
 
 

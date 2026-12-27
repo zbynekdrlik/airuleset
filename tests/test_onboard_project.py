@@ -442,7 +442,7 @@ class TestRegistrySeedAndWiring(unittest.TestCase):
         names = {e["name"] for e in entries}
         # spot-check the current managed set (dev1 + dev2)
         # #1306: the montalu rows left with the client (owner 3.12.2026).
-        for expected in ("camera-box", "email-extractor", "forecasting-storage"):
+        for expected in ("mediabox", "email-extractor", "forecasting-storage"):
             self.assertIn(expected, names, expected)
         # #1126: forestshop was removed from dev1 on 2026-09-23 (owner) — the
         # retired parovanie-produktov checkout is no longer a managed project.

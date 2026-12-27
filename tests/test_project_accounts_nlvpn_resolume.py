@@ -87,14 +87,14 @@ class TestTheAccounts(unittest.TestCase):
         """songplayer: nstack builds and tests on the PC it runs on (owner 24.12.2026, #1549); the five others 25.12. (#1557)."""
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
         self.assertEqual({o for p in dev1["links"] if "nstack" in p for o in p} - {"nstack"}, {
-            "airuleset", "vstack", "songplayer", "wall-songs", "shading", "vswitcher", "camera-box", "presenter"})
+            "airuleset", "vstack", "songplayer", "wall-songs", "shading", "vswitcher", "mediabox", "presenter"})
         self.assertIn("resolume-snv", dev1["topics"]["nstack|songplayer"])
         self.assertIn("vdisplay", dev1["topics"]["nstack|vstack"])
 
     def test_smixer_talks_with_those_the_owner_named(self):
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
         others = {o for p in dev1["links"] if "smixer" in p for o in p} - {"smixer"}
-        self.assertEqual(others, {"airuleset", "dstack", "dasio", "dcontroller", "camera-box", "fohmixer", "astack", "wstack"})
+        self.assertEqual(others, {"airuleset", "dstack", "dasio", "dcontroller", "mediabox", "fohmixer", "astack", "wstack"})
         for other in others:
             self.assertIn("|".join(sorted(("smixer", other))), dev1["topics"])
 

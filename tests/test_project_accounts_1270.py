@@ -50,7 +50,7 @@ class TestLinks(unittest.TestCase):
         self.assertEqual(cpc.validate_links(cpc.load_links(), cpc.load_registry()), [])
 
     def test_dante_stack_is_the_hub_for_dante_questions(self):
-        for other in ("dasio", "iemmixer", "camera-box", "fohmixer"):
+        for other in ("dasio", "iemmixer", "mediabox", "fohmixer"):
             self.assertIn(frozenset(("dstack", other)), self.links, other)
 
     def test_consumers_are_not_linked_to_each_other_for_dante(self):
@@ -58,10 +58,10 @@ class TestLinks(unittest.TestCase):
         # 3.11.2026 (owner): dasio, iemmixer and camera-box are linked for
         # rig windows and tests; none of those links carries Dante work,
         # which stays with dstack.
-        for pair in (("iemmixer", "dasio"), ("camera-box", "dasio")):
+        for pair in (("iemmixer", "dasio"), ("mediabox", "dasio")):
             self.assertNotIn("dante", self.links[frozenset(pair)].lower(), pair)
         self.assertIn("goes to dstack",
-                      self.links[frozenset(("iemmixer", "camera-box"))])
+                      self.links[frozenset(("iemmixer", "mediabox"))])
 
     def test_the_two_mixers_talk_about_their_shared_band_data(self):
         # owner 30.10.: "prepoj cez peers fohmixer a iemmixer"

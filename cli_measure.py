@@ -63,7 +63,7 @@ DEFAULT_ROOT = "/var/lib/airuleset/measure"
 ROOT_ENV = "AIRULESET_MEASURE_ROOT"
 AS_ENV = "AIRULESET_MEASURE_AS"
 # hostname -> (where the rig's registry is, the name to write under there). presenter is the
-# only project on dev2 that measures the rig (#1408); newlevel on dev1 is camera-box.
+# only project on dev2 that measures the rig (#1408); on dev1 each one has its own account.
 REGISTRY_AT = {"dev2": ("newlevel@100.104.8.125", "presenter")}
 PREFLIGHT_MAX_AGE_S = 15 * 60
 WINDOW_MAX_S = 12 * 3600

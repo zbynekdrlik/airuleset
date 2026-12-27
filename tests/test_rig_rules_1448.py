@@ -256,7 +256,7 @@ class TestInstallStep(_Tree):
 
 
 class TestRegistryAndRule(unittest.TestCase):
-    RIG = {"camera-box", "presenter", "dcontroller", "dstack", "dasio", "dsync", "vstack",
+    RIG = {"mediabox", "presenter", "dcontroller", "dstack", "dasio", "dsync", "vstack",
            "obs", "fohmixer", "iemmixer", "reaperiem", "songplayer", "restreamer", "shading",
            "intercom", "wall-bridge", "wall-songs", "companion-updater",
            "tally",   # #1482: the camera tally lamps + the strih service (owner 14.12.2026)

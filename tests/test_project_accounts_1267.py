@@ -233,21 +233,21 @@ class TestPeerLinks(unittest.TestCase):
     def test_the_owner_named_links(self):
         pairs = cpc.load_links()["hosts"]["dev1"]["links"]
         self.assertIn(["songplayer", "wall-bridge"], pairs)
-        self.assertIn(["camera-box", "songplayer"], pairs)
+        self.assertIn(["mediabox", "songplayer"], pairs)
         self.assertEqual(cpc.validate_links(cpc.load_links(), cpc.load_registry()), [])
 
     def test_root_leg_names_only_existing_accounts(self):
-        # camera-box and songplayer run under newlevel today; a pending
+        # every linked project of dev1 has its own account; a pending
         # wall-bridge never reaches the root script's `account missing` exit 3
         with _pending():
             accts = cpc.accounts_for_host("dev1")
-        self.assertEqual(accts, ["airuleset-peer", "akcie", "astack", "autofocus", "bakerion-ai-peer", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz", "newlevel", "nlch-finances", "nlvpn", "nstack", "obs", "presenter-peer", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "tally", "tuke", "vstack", "vswitcher", "wall-songs", "wstack"])
+        self.assertEqual(accts, ["airuleset-peer", "akcie", "astack", "autofocus", "bakerion-ai-peer", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mediabox", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "presenter-peer", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "tally", "tuke", "vstack", "vswitcher", "wall-songs", "wstack"])
         self.assertNotIn("wall-bridge", cpc.render_tmpfiles(accts))
 
     def test_wall_bridge_joins_once_live(self):
         self.assertEqual(cpc.accounts_for_host("dev1"),
-                         ["airuleset-peer", "akcie", "astack", "autofocus", "bakerion-ai-peer", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mikrotik-nlm", "mikrotik-pz",
-                          "newlevel", "nlch-finances", "nlvpn", "nstack", "obs", "presenter-peer", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "songplayer", "tally", "tuke", "vstack", "vswitcher", "wall-bridge", "wall-songs", "wstack"])
+                         ["airuleset-peer", "akcie", "astack", "autofocus", "bakerion-ai-peer", "bazos", "blinderkitten", "companion-updater", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mediabox", "mikrotik-nlm", "mikrotik-pz",
+                          "nlch-finances", "nlvpn", "nstack", "obs", "presenter-peer", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "songplayer", "tally", "tuke", "vstack", "vswitcher", "wall-bridge", "wall-songs", "wstack"])
 
 
 if __name__ == "__main__":
