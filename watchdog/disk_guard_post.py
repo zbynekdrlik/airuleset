@@ -86,6 +86,7 @@ def after_drain(status, home, now, dry_run, timer, planners_fn, scratch_rows,
     crit = effective_critical_pct(statvfs_fn)
     post = dg.disk_status(statvfs_fn=statvfs_fn, dev_fn=dev_fn, mounts=mounts, now=now)
     if not dry_run:
+        dg._dgi.note(home, status.get("drain_freed", 0), post["worst_pct"], not timer.cut_short)
         _record_exhausted(status, post, home, statvfs_fn, timer.cut_short,
                           du_budget_s=_budget_left(timer))
     # #892: only on the DEFAULT planners path (an injected planners_fn = test;

@@ -2770,14 +2770,14 @@ def execute_drain(status, home, planners, recheck_fn, do_action_fn,
                         head=a.get("head"), contained_in=a.get("contained_in"))
                 rung_freed += (freed or 0)
                 rung_acted += 1
+                status["drain_freed"] = status.get("drain_freed", 0) + (freed or 0)    # #1596
             if skips.summary():
                 rung_lines.append(_log_line(now, "SKIP-MORE", "rung=" + _label, skips.hidden_bytes, skips.summary()))
             logs.extend(rung_lines)
             _append_log(log_path, rung_lines)
         if rung_acted > 0:                  # a rung that only skipped gets no summary
             pending = (_label, worst, rung_freed)
-            # #965 R3 fix: record the rung's yield for low-yield tracking;
-            # #1216: a rung the budget cut is deferred, not low-yield
+            # #965: the rung's yield; #1216: a rung the budget cut is deferred, not low-yield
             if not dry_run and not cut_in_rung:
                 _record_rung_yield(home, _label, freed=rung_freed, now=now)
     if pending is not None:
@@ -3147,7 +3147,7 @@ def _cadence_allows_drain(worst_pct, due, dry_run):
 # watchdog/disk_guard_quota.py leaf; re-exported here (#950 API).
 from watchdog.disk_guard_quota import (  # noqa: E402,F401
     QUOTA_DRAIN_PCT, QUOTA_TARGET_PCT, read_quota_pct as _read_quota_pct)
-from watchdog import disk_guard_quota as _dgq  # noqa: E402
+from watchdog import disk_guard_idle as _dgi, disk_guard_quota as _dgq  # noqa: E402
 
 
 def _stamp_due(home, name, now, min_interval_s=None):
@@ -3472,7 +3472,7 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
     # #925: growth-aware boost — if worst_pct rose since the last cached value,
     # bypass the cadence gate (the drain has something new to act on).
     growth_boost = _is_shared and _growth_detected(home, status["worst_pct"])
-    cadence_due = _drain_due(home, now, effective_interval)
+    cadence_due = _drain_due(home, now, _dgi.interval(home, status["worst_pct"], effective_interval, dry_run))   # #1596
     # #1140: per-account quota (shared-stream only) — read BEFORE the decision
     with timer.step("quota-read", logs):
         q = _dgq.quota_state(status, home, now, (_is_shared or _dgq.project_account_on_shared_box()) and not is_root,
