@@ -21,7 +21,8 @@ This leaf closes that category, not one account:
   even when several accounts run high at once.
 * ``ssh.service`` and ``tailscaled.service`` get ``MemoryMin``: their pages are
   never reclaimed, so ssh answers while users thrash (owner 15.12.: "ssh má bežať
-  v pamäti"). tailscaled also gets ``OOMScoreAdjust=-1000``; ssh must NOT (#1533):
+  v pamäti"). ``system.slice`` gets the sum of both (#1523): the kernel gives a
+  service no more than its parent has. tailscaled also gets ``OOMScoreAdjust=-1000``; ssh must NOT (#1533):
   sshd puts its own listener at -1000 and gives every login the value it was
   started with, so with a value on the unit nothing in an account could be ended
   at its limit, and Claude itself crashed.
@@ -45,14 +46,16 @@ USER_TEMPLATE_PATH = "/etc/systemd/system/user-.slice.d/50-airuleset-memcap.conf
 ROOT_EXEMPT_PATH = "/etc/systemd/system/user-0.slice.d/50-airuleset-memcap.conf"
 USER_SLICE_PATH = "/etc/systemd/system/user.slice.d/50-airuleset-memcap.conf"
 PROTECTED_SERVICES = ("ssh", "tailscaled")
+SYSTEM_SLICE_PATH = "/etc/systemd/system/system.slice.d/50-airuleset-protect.conf"
 CARGO_CONFIG_PATH = "/.cargo/config.toml"
 USER_MANAGER_PATH = "/etc/systemd/system/user@.service.d/50-airuleset-oom.conf"
 USER_SERVICES_PATH = "/etc/systemd/user.conf.d/50-airuleset-oom.conf"
 
 ACCOUNT_MAX_PCT = 40      # a host's `memory_guard` may name another share; same ceiling as the project accounts (#1416) and subdev (#1321)
-ACCOUNT_SWAP_MAX = "2G"   # same as #1416
+ACCOUNT_SWAP_MAX = "2G"   # same as #1416; a host's `memory_swap` may name more (#1523: full at 2 GB, the kernel ended CI jobs with 25 GB of swap free)
 ALL_USERS_MAX_PCT = 90    # leaves ~10 % of RAM to system.slice (sshd, tailscale, journald)
 PROTECT_MEMORY_MIN = "128M"
+PARENT_MEMORY_MIN = 256     # MB, one share for each of PROTECTED_SERVICES
 
 
 def protect_path(service):
@@ -64,11 +67,11 @@ def _pct(memory_guard):
     return ACCOUNT_MAX_PCT if memory_guard is True else memory_guard
 
 
-def render_user_template(memory_guard=True):
+def render_user_template(memory_guard=True, memory_swap=None):
     return ("# Managed by airuleset (#1224). Caps EVERY account, so one account never\n"
             "# takes the box. A project account's own user-<uid>.slice.d drop-in wins.\n"
             "[Slice]\nMemoryHigh=infinity\nMemoryMax=%d%%\nMemorySwapMax=%s\n"
-            % (_pct(memory_guard), ACCOUNT_SWAP_MAX))
+            % (_pct(memory_guard), memory_swap or ACCOUNT_SWAP_MAX))
 
 
 def render_root_exempt():
@@ -93,6 +96,20 @@ def render_protect(service, adjust=-1000):
             "[Service]\nOOMScoreAdjust=%d\nMemoryMin=%s\n" % (adjust, PROTECT_MEMORY_MIN))
 
 
+def render_parent():
+    return ("# Managed by airuleset (#1523). ssh and tailscaled keep 128 MB each, and the kernel gives\n"
+            "# them no more than their parent has.\n"
+            "[Slice]\nMemoryMin=%dM\n" % PARENT_MEMORY_MIN)
+
+
+def build_parent_step():
+    """Shell after ``daemon-reload`` and ``fail=0``: the kernel's own value for ``system.slice``, else ``fail=1``."""
+    return r'''mg_k=$(cat "${MG_CGROOT:-/sys/fs/cgroup}/system.slice/memory.min" 2>/dev/null || echo 0)
+if [ "$mg_k" != max ] && [ "$mg_k" -lt %d ]; then
+    echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: system.slice keeps $mg_k bytes for ssh and tailscaled (#1523)" >&2; fail=1; fi''' % (
+        PARENT_MEMORY_MIN << 20)
+
+
 def user_manager_files():
     """(path, content): the size alone decides which program ends at an account's limit."""
     head = "# Managed by airuleset (#1533): at the memory limit the biggest program ends, not the small services.\n"
@@ -106,11 +123,12 @@ def render_cargo_config(jobs):
             "[build]\njobs = %d\n" % jobs)
 
 
-def guard_files(cargo_jobs=None, memory_guard=True):
+def guard_files(cargo_jobs=None, memory_guard=True, memory_swap=None):
     """(path, content, mode) triples for ``cli_disk_guard_root``'s installer."""
-    files = [(USER_TEMPLATE_PATH, render_user_template(memory_guard), "0644"),
+    files = [(USER_TEMPLATE_PATH, render_user_template(memory_guard, memory_swap), "0644"),
              (ROOT_EXEMPT_PATH, render_root_exempt(), "0644"),
-             (USER_SLICE_PATH, render_user_slice(), "0644")]
+             (USER_SLICE_PATH, render_user_slice(), "0644"),
+             (SYSTEM_SLICE_PATH, render_parent(), "0644")]
     files += [(protect_path(s), render_protect(s), "0644") for s in PROTECTED_SERVICES]
     files += [(path, text, "0644") for path, text in user_manager_files()]
     if cargo_jobs:
@@ -229,7 +247,7 @@ done'''
 def build_readback(memory_guard=True):
     """Shell read-back run after ``daemon-reload``: every live account cgroup
     (the kernel's ``memory.max``, not the unit config) is capped below
-    ``ALL_USERS_MAX_PCT`` of RAM, at least one is checked, ssh passes
+    ``ALL_USERS_MAX_PCT`` of RAM and has a limit of swap, at least one is checked, ssh passes
     ``build_ssh_step`` and tailscaled (when installed) is OOM-protected, else ``fail=1``.
     ``MG_CGROOT`` and ``MG_PROC`` override ``/sys/fs/cgroup`` and ``/proc`` for tests."""
     return "\n".join([
@@ -243,12 +261,16 @@ def build_readback(memory_guard=True):
         '    if [ "$mg_v" = max ] || [ "$mg_v" -gt $((mg_total * %d / 100)) ]; then echo "  ⚠ '
         'DISK-GUARD-ROOT VERIFY FAIL: $mg_s has no MemoryMax (memory.max=$mg_v)" >&2; fail=1; fi'
         % ALL_USERS_MAX_PCT,
+        '    mg_v=$(cat "${mg_f%/*}/memory.swap.max" 2>/dev/null || echo max)    # no slice any more = logged out',
+        '    if [ "$mg_v" = max ] && [ -d "${mg_f%/*}" ]; then echo "  ⚠ '
+        'DISK-GUARD-ROOT VERIFY FAIL: $mg_s has no MemorySwapMax" >&2; fail=1; fi',
         'done',
         '[ "$mg_n" -gt 0 ] || { echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: no account cgroup '
         'checked" >&2; fail=1; }',
         'if systemctl cat tailscaled.service >/dev/null 2>&1 && '
         '[ "$(systemctl show -p OOMScoreAdjust --value tailscaled.service)" != -1000 ]; then',
         '    echo "  ⚠ DISK-GUARD-ROOT VERIFY FAIL: tailscaled.service not OOM-protected" >&2; fail=1; fi',
+        build_parent_step(),
         build_manager_step(),
         build_ssh_step(),
         build_window_step(),
