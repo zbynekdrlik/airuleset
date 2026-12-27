@@ -176,6 +176,17 @@ class OnceForAllCommits(Repo):
         self.assertEqual(rc, 2)
         self.assertIn("fix: early", said)
 
+    def test_a_commit_without_a_parent_brings_no_files_of_its_own(self):
+        """The edge of a shallow clone looks like a commit that adds the whole repository, tests included."""
+        self.build(1)
+        self.git("checkout", "-q", "--orphan", "edge")
+        self.commit("edge of the clone")
+        self.commit("fix: early", src__a="A = 2\n")
+        self.commit("test: late", tests__test_l="def test_l():\n    assert 1 == 1\n    assert 2 == 2\n")
+        rc, said, _ = self.push("pre-push-test-check")
+        self.assertEqual(rc, 2)
+        self.assertIn("fix: early", said)
+
 
 if __name__ == "__main__":
     unittest.main()
