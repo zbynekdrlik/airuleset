@@ -64,6 +64,32 @@ class IdleDrain(unittest.TestCase):
         self.idle(pct=91)
         self.assertTrue(self.poll(601, 92))
 
+    def test_a_disk_that_fell_and_fills_again_is_searched(self):
+        self.idle(pct=92)
+        self.assertFalse(self.poll(601, 84))
+        self.assertTrue(self.poll(601, 90))
+
+    def test_one_percent_to_and_fro_is_no_growth(self):
+        self.idle(pct=92)
+        self.assertFalse(self.poll(601, 91))
+        self.assertFalse(self.poll(601, 92))
+
+    def test_a_dry_run_leaves_the_note_alone(self):
+        self.idle(pct=92)
+        self.poll(601, 84, dry_run=True)
+        self.assertFalse(self.poll(601, 90))
+
+    def test_what_all_deletions_freed_counts_together(self):
+        self.idle()
+        half = {"cls": "tmp-test", "path": str(self.home / "a"), "bytes": 600_000, "kind": "delete"}
+        self.poll(3601, planners_fn=lambda _h, _n: [("tmp-test", lambda: [half, half])])
+        self.assertTrue(self.poll(601))
+
+    def test_a_crumb_is_no_find(self):
+        for _ in range(3):
+            self.assertTrue(self.poll(601, frees=4096))
+        self.assertFalse(self.poll(601))
+
     def test_a_find_brings_the_short_interval_back(self):
         self.idle()
         self.assertTrue(self.poll(3601, frees=5 * MB))
@@ -99,6 +125,8 @@ class IdleDrain(unittest.TestCase):
     def test_a_broken_note_means_the_short_interval(self):
         self.idle()
         (self.home / ".claude" / "disk-guard" / "idle-drains.json").write_text("[]", encoding="utf-8")
+        self.assertTrue(self.poll(601))
+        (self.home / ".claude" / "disk-guard" / "idle-drains.json").write_text('{"idle": Infinity, "pct": 92}', encoding="utf-8")
         self.assertTrue(self.poll(601))
 
 
