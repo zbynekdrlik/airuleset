@@ -55,7 +55,7 @@ answers() {             # reads what the started guards say
             2:*) refused+="hooks/${names[i]}.sh: ${said:-$out}"$'\n' ;;
             124:pre-push-lint | 137:pre-push-lint)            # a slow linter guards nothing; CI lints too
                 note=${note:-'{"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "The linter did not finish in time, so nobody linted this push here. CI does."}}'} ;;
-            124:* | 137:* | :*) refused+="hooks/${names[i]}.sh: no answer in ${limits[i]} s, the box is busy. That says nothing about the command: run it again."$'\n' ;;
+            124:* | 137:* | :*) refused+="hooks/${names[i]}.sh: no answer in ${limits[i]} s (load $(cut -d' ' -f1 /proc/loadavg) on $(nproc) cores). That says nothing about the command: run it again. Twice in a row on a box with little load, the guard itself is slow: report it to airuleset with the command."$'\n' ;;
             *) refused+="hooks/${names[i]}.sh: broke down (exit $rc), so nobody checked this command. Report it to airuleset: ${said:-$out}"$'\n' ;;
         esac
     done
