@@ -9,7 +9,6 @@ bypass are verbatim from the bash original. Bypass:
 text of a same-call commit), logged to test-skip-bypasses.log via gates.audit.
 """
 import re
-import subprocess
 import sys
 
 from gates import command_of, emit_block_stderr, read_payload
@@ -50,7 +49,6 @@ EMPTY_BODY = re.compile(
     r'|\b(?:it|test)\([^,]+,\s*(?:async\s*)?\(\)\s*=>\s*\{\s*\}\)',
     re.MULTILINE,
 )
-HUNK_HEADER_RE = re.compile(r'(?m)^@@.*@@.*$')
 
 _TEST_NAME_RE = re.compile(r'(?i)(test|spec|e2e|playwright)')
 _CODE_EXT_RE = re.compile(
@@ -58,12 +56,7 @@ _CODE_EXT_RE = re.compile(
 _BYPASS_RE = re.compile(r'#\s*airuleset:test-skip-ok\s+[^#]+')
 
 
-def _git(args, cwd=None):
-    try:
-        return subprocess.run(["git"] + args, cwd=cwd, capture_output=True,
-                              text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return None
+_git = pushscope.git
 
 
 def _dest_line_set(tf, dest_ref, cwd=None):
@@ -76,18 +69,23 @@ def _dest_line_set(tf, dest_ref, cwd=None):
     return set(ln.strip() for ln in r.stdout.splitlines() if ln.strip())
 
 
-def scan_test_file(tf, base_ref, dest_ref, cwd=None, head="HEAD"):
-    """Return (violations, excluded_banned) for one test file's added lines."""
+def _suspect(hunks):
+    """Is there anything in these added lines at all that could be refused? Nearly every file ends here."""
+    for added in hunks:
+        text = "\n".join(added)
+        if EMPTY_BODY.search(text) or any(pat.search(text) for pat, _lbl in PATTERNS):
+            return True
+    return False
+
+
+def scan_test_file(tf, hunks, dest_ref, cwd=None):
+    """Return (violations, excluded_banned) for one test file's added lines (``pushscope.added_lines``)."""
     violations = []
     excluded_banned = False
-    dest = _dest_line_set(tf, dest_ref, cwd)
-    r = _git(["diff", "-U0", "%s...%s" % (base_ref, head), "--", tf], cwd)
-    if not r:
+    if not _suspect(hunks):
         return violations, excluded_banned
-    out = r.stdout or ""
-    for hunk in HUNK_HEADER_RE.split(out):
-        added_lines = [ln[1:] for ln in hunk.splitlines()
-                       if ln.startswith("+") and not ln.startswith("+++")]
+    dest = _dest_line_set(tf, dest_ref, cwd)
+    for added_lines in hunks:
         kept = []
         for raw in added_lines:
             if _COMMENT_LINE_RE.match(raw):
@@ -176,12 +174,11 @@ def _target_violations(project, cwd, head, cur):
             reason))
         return []
     violations, excluded_banned = [], False
-    for tf in pushscope.changed_files(base_ref, cwd, head):
-        tf = tf.strip()
-        if tf and _TEST_NAME_RE.search(tf) and _CODE_EXT_RE.search(tf):
-            v, ex = scan_test_file(tf, base_ref, dest_ref, cwd, head)
-            violations.extend(v)
-            excluded_banned = excluded_banned or ex
+    tests = [tf for tf in pushscope.changed_files(base_ref, cwd, head) if _TEST_NAME_RE.search(tf) and _CODE_EXT_RE.search(tf)]
+    for tf, hunks in pushscope.added_lines(base_ref, tests, cwd, head).items():
+        v, ex = scan_test_file(tf, hunks, dest_ref, cwd)
+        violations.extend(v)
+        excluded_banned = excluded_banned or ex
     if excluded_banned:
         audit.append_line(_AUDIT_LOG,
                           "%s  project=%s  merge-in banned line(s) excluded from scan "

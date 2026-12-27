@@ -12,7 +12,6 @@ in-range commit's own message (that commit only, gates.pushbypass, #1162).
 """
 import os
 import re
-import subprocess
 import sys
 
 from gates import command_of, emit_block_stderr, read_payload
@@ -37,15 +36,7 @@ _BUGFIX_BODY_RE = re.compile(r'(?i)(closes|fixes|resolves)\s+#[0-9]+')
 _BARE_NOTEST_RE = re.compile(r'\[no-test\](\s|$)', re.MULTILINE)
 
 
-def _git(args, cwd=None):
-    try:
-        # #1139: errors="replace" — a non-UTF-8 byte anywhere in a diff must
-        # never crash the gate (it only scans ASCII patterns, so a replaced
-        # byte can never hide a violation).
-        return subprocess.run(["git"] + args, cwd=cwd, capture_output=True,
-                              text=True, errors="replace", timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return None
+_git = pushscope.git
 
 
 def _stdout(args):
@@ -111,6 +102,31 @@ _BARE_NOTEST_MSG = (
 )
 
 
+def _fixes_before_a_test(commits, bypassed, project):
+    """``[(sha, subject), ...]`` of the fixes that stand before the first commit with a test. After that one nothing
+    can be refused, so git is asked for the text of commits only when a fix stands in front of it (#1591)."""
+    first = next((i for i, (_sha, subject, _body, files) in enumerate(commits)
+                  if _TEST_SUBJECT_RE.search(subject) or any(_TEST_NAME_RE.search(f) for f in files)), len(commits))
+    fixes = []
+    for i, (sha, subject, body, files) in enumerate(commits[:first]):
+        if sha in bypassed or not (_BUGFIX_SUBJECT_RE.search(subject) or _BUGFIX_BODY_RE.search(body)):
+            continue
+        if _is_docs_only(files):
+            audit.append_line(_AUDIT_LOG, "%s  project=%s  sha=%s  docs-only fix commit — exempt "
+                              "from RED-order gate (#1003)" % (audit.iso_now(), project, sha[:9]))
+        else:
+            fixes.append(i)
+    if not fixes:
+        return []
+    # an inline test (Rust's #[test] beside the code) in or before the fix counts like a test file
+    text = _stdout(["log", "--no-walk=unsorted", "-p", "-U0", "--no-color", "--no-ext-diff", "--pretty=format:%x00%H"]
+                   + [c[0] for c in commits[:fixes[-1] + 1]])
+    inline = next((rec[:40] for rec in text.split("\0")[1:]
+                   if any(ln.startswith("+") and _INLINE_TEST_RE.search(ln) for ln in rec.splitlines())), None)
+    end = next((i for i, c in enumerate(commits) if c[0] == inline), len(commits))
+    return [commits[i][:2] for i in fixes if i < end]
+
+
 def _warn(msg):
     # stderr-only: the adapter runs this module with 1>&2 (the old hook's
     # `exec 1>&2`), so a stdout write would double the warning on stderr.
@@ -151,7 +167,8 @@ def main():
     changed = pushscope.changed_files(base_ref)
     if not changed:
         sys.exit(0)
-    bypassed, exempt = pushbypass.scan(base_ref, _stdout, project)  # #1162 ruling b
+    commits = pushscope.commits(base_ref, _stdout)
+    bypassed, exempt = pushbypass.scan(commits, project)  # #1162 ruling b
 
     feature_changes = [f for f in changed
                        if _FEATURE_EXT_RE.search(f) and not _FEATURE_EXCLUDE_RE.search(f) and f not in exempt]
@@ -165,11 +182,7 @@ def main():
             inline_test_added = True
             break
     if not inline_test_added:
-        subjects = _stdout(["log", "--pretty=%s", "%s..HEAD" % base_ref])
-        for subj in subjects.splitlines():
-            if _TEST_SUBJECT_RE.search(subj):
-                inline_test_added = True
-                break
+        inline_test_added = any(_TEST_SUBJECT_RE.search(c[1]) for c in commits)
 
     # Gate 1: feature code but no test (path-named OR inline).
     if feature_changes and not test_changes and not inline_test_added:
@@ -177,38 +190,7 @@ def main():
         emit_block_stderr(_GATE1_MSG % head)
 
     # Gate 2: RED-before-GREEN order.
-    commits = _stdout(["log", "--reverse", "--pretty=%H", "%s..HEAD" % base_ref]).split()
-    bug_fix_before_test = []
-    if commits:
-        seen_test_commit = False
-        for sha in commits:
-            subject = _stdout(["log", "-1", "--pretty=%s", sha])
-            body = _stdout(["log", "-1", "--pretty=%b", sha])
-            files = _stdout(["diff-tree", "--no-commit-id", "--name-only", "-r", sha]).splitlines()
-
-            if any(_TEST_NAME_RE.search(f) for f in files):
-                seen_test_commit = True
-            if not seen_test_commit and _TEST_SUBJECT_RE.search(subject):
-                seen_test_commit = True
-            if not seen_test_commit:
-                added = _stdout(["diff-tree", "--no-commit-id", "-p", "-r", sha])
-                for ln in added.splitlines():
-                    if ln.startswith("+") and _INLINE_TEST_RE.search(ln):
-                        seen_test_commit = True
-                        break
-
-            is_bugfix = bool(_BUGFIX_SUBJECT_RE.search(subject) or _BUGFIX_BODY_RE.search(body))
-            if is_bugfix and _is_docs_only(files):
-                is_bugfix = False
-                short = _stdout(["log", "-1", "--pretty=%h", sha]).strip() or sha
-                audit.append_line(_AUDIT_LOG,
-                                  "%s  project=%s  sha=%s  docs-only fix commit — exempt "
-                                  "from RED-order gate (#1003)" % (audit.iso_now(), project, short))
-
-            if is_bugfix and not seen_test_commit and sha not in bypassed:
-                one = _stdout(["log", "-1", "--pretty=%h %s", sha]).rstrip("\n")
-                bug_fix_before_test.append("    " + one)
-
+    bug_fix_before_test = ["    %s %s" % (sha[:9], subject) for sha, subject in _fixes_before_a_test(commits, bypassed, project)]
     if bug_fix_before_test:
         emit_block_stderr(_GATE2_MSG % ("\n".join(bug_fix_before_test)))
 

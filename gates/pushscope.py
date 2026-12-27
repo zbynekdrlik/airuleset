@@ -50,12 +50,17 @@ def is_wip_backup_push(cmd):
     return bool(_WIP_BACKUP_RE.search(cmd or ""))
 
 
-def _git(args, cwd=None):
+def git(args, cwd=None):
+    """The one way the guards of a push ask git; None when it did not answer. Names come unquoted, and a byte that is
+    no UTF-8 (#1139) is replaced: the guards look for ASCII patterns only."""
     try:
-        return subprocess.run(["git"] + args, cwd=cwd, capture_output=True,
-                              text=True, timeout=10)
+        return subprocess.run(["git", "-c", "core.quotePath=false"] + args, cwd=cwd, capture_output=True,
+                              text=True, errors="replace", timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+_git = git
 
 
 def is_inside_work_tree(cwd=None):
@@ -156,3 +161,40 @@ def changed_files(base_ref, cwd=None, head="HEAD"):
     if not r or r.returncode != 0:
         return []
     return [ln for ln in (r.stdout or "").splitlines() if ln]
+
+
+# A guard asks git once for everything a push brings, never once per file or commit: with hundreds of files or
+# thousands of commits that took 10 to 78 s, and a guard without an answer refuses the push (#1591).
+_FILES_AT_ONCE = 1000                    # names on one command line
+_SECTION_RE = re.compile(r"(?m)^diff --git ")
+_HUNK_RE = re.compile(r"(?m)^@@.*@@.*$")
+
+
+def added_lines(base_ref, files, cwd=None, head="HEAD"):
+    """``{file: [the added lines of one hunk, ...]}`` of ``base_ref...head`` for ``files``. A diff git cannot make
+    (no such base) is empty, as in ``changed_files``; one it does not deliver in time is an error, no all-clear."""
+    out = {}
+    for i in range(0, len(files), _FILES_AT_ONCE):
+        r = git(["diff", "-U0", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
+                 "%s...%s" % (base_ref, head), "--"] + files[i:i + _FILES_AT_ONCE], cwd)
+        if r is None:
+            raise RuntimeError("git did not deliver the diff of %d files" % len(files))
+        # -U0: every line of content starts with + or -, so only a header starts with `diff --git`
+        for section in _SECTION_RE.split(r.stdout or "")[1:]:
+            header, *hunks = _HUNK_RE.split(section)
+            name = next((ln[6:].rstrip("\t") for ln in header.splitlines() if ln.startswith("+++ b/")), "")
+            if name:                         # a deleted file has none
+                out.setdefault(name, []).extend([ln[1:] for ln in h.splitlines() if ln.startswith("+")] for h in hunks)
+    return out
+
+
+def commits(base_ref, stdout_fn):
+    """``[(sha, subject, body, files), ...]`` of ``base_ref..HEAD``, oldest first, from one ``git log``."""
+    raw = stdout_fn(["log", "--reverse", "--name-only", "--no-renames", "--pretty=format:%x00%H%x1f%s%x1f%b%x1f",
+                     "%s..HEAD" % base_ref])
+    out = []
+    for rec in raw.split("\0")[1:]:
+        sha, subject, rest = rec.split("\x1f", 2)
+        body, _, names = rest.rpartition("\x1f")
+        out.append((sha, subject, body, [ln for ln in names.splitlines() if ln]))
+    return out
