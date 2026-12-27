@@ -2,6 +2,8 @@
 memory cap (only bootstrapped project accounts got one, #1416). Every account on
 a shared workstation is capped by a user-.slice TEMPLATE, root is exempt, and
 ssh/tailscaled are OOM-protected."""
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -68,6 +70,13 @@ class TheBiggestProgramGoesFirst(unittest.TestCase):
             self.assertIn("[Service]\nOOMScoreAdjust=0\n", files["/etc/systemd/system/user@.service.d/50-airuleset-oom.conf"])
             self.assertIn("[Manager]\nDefaultOOMScoreAdjust=0\n", files["/etc/systemd/user.conf.d/50-airuleset-oom.conf"])
 
+    def test_the_end_of_one_process_is_not_the_end_of_its_service(self):
+        """#1523 (dev2, 27.12.2026): systemd stops a service when the kernel ends one process of it, so a test
+        that went over the limit took the CI runner with it, and the runner's other work."""
+        for files in (dict((p, c) for p, c, _m in mg.guard_files()), dict(shared.guard_files())):
+            body = files["/etc/systemd/user.conf.d/50-airuleset-oom.conf"]
+            self.assertIn("\nDefaultOOMPolicy=continue\n", body[body.index("[Manager]"):])
+
     def test_a_running_manager_reads_the_new_value(self):
         """Without it the services it starts keep 200 until the next start of the box."""
         with tempfile.TemporaryDirectory() as d:
@@ -76,7 +85,7 @@ class TheBiggestProgramGoesFirst(unittest.TestCase):
             os.makedirs(os.path.join(d, "run", "1008"))                       # no manager runs there
             os.makedirs(os.path.join(d, "bin"))
             for name, body in (("id", 'case "$2" in 1006) echo dasio ;; 1007) echo vstack ;; *) exit 1 ;; esac'),
-                               ("runuser", 'echo "$*" >> %s/log; case "$*" in *vstack*show*) echo 0 ;; *show*) echo 200 ;; esac; '
+                               ("runuser", 'echo "$*" >> %s/log; case "$*" in *vstack*show*OOMPolicy*) echo continue ;; *show*) echo stop ;; esac; '
                                            'case "$*" in *daemon-reload*) exit 1 ;; esac' % d)):
                 with open(os.path.join(d, "bin", name), "w") as f:
                     f.write("#!/bin/bash\n%s\n" % body)
@@ -140,6 +149,28 @@ class InstalledOnWorkstations(unittest.TestCase):
         self.assertNotIn("MemoryMax=40%", s)
         self.assertIn("accounts MemoryMax 60%", s)
         self.assertIn("MemoryMax=40%\n", g.build_apply_script(memory_guard=True))
+
+    def test_a_box_with_a_lot_of_free_swap_lets_its_accounts_use_more_of_it(self):
+        """#1523 (dev2, 27.12.2026): the training of one account may not be swapped, the 2 GB of `newlevel` were full,
+        and the kernel ended the CI of nlch-finances with 25 of 32 GB of swap free."""
+        by_name = {h["name"]: h.get("memory_swap") for h in cli_fleet.DISK_GUARD_ROOT_HOSTS}
+        self.assertEqual({n: v for n, v in by_name.items() if v}, {"dev2": "8G"})
+        s = g.build_apply_script(memory_guard=75, memory_swap="8G")
+        self.assertIn("MemoryMax=75%\nMemorySwapMax=8G\n", s)
+        self.assertNotIn("MemorySwapMax=2G", s)
+        self.assertIn("MemoryMax=40%\nMemorySwapMax=2G\n", g.build_apply_script(memory_guard=True))
+
+    def test_every_host_gets_its_own_values(self):
+        """What a host declares reaches the script that is sent to it."""
+        scripts, hosts = {}, [h for h in cli_fleet.DISK_GUARD_ROOT_HOSTS if h.get("memory_guard")]
+
+        def run(argv, **_kw):
+            scripts[next(h["name"] for h in hosts if argv[-2].endswith("@" + h["host"]))] = argv[-1]
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(g.provision_disk_guard_root(hosts, run=run), [])
+        self.assertIn("MemorySwapMax=8G", scripts["dev2"])
+        self.assertIn("MemorySwapMax=2G", scripts["dev1"])
 
     def test_one_cargo_build_never_takes_the_whole_box(self):
         """#1523 (dev1, 22.12.2026): no job limit anywhere, eight builds of 16 compilers each,
