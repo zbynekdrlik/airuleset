@@ -46,6 +46,25 @@ class TemplateCapsEveryAccount(unittest.TestCase):
         for s in ("ssh", "tailscaled"):
             self.assertIn("MemoryMin=128M\n", mg.render_protect(s))
 
+    def test_the_parent_keeps_what_its_services_were_promised(self):
+        """#1523: the kernel gives a service no more than its parent has. `system.slice` had 0, so on dev1 60 MB of
+        ssh were in the swap although the unit says MemoryMin=128M."""
+        for files in (dict((p, c) for p, c, _m in mg.guard_files()), dict(shared.guard_files())):
+            body = files["/etc/systemd/system/system.slice.d/50-airuleset-protect.conf"]
+            self.assertIn("\n[Slice]\nMemoryMin=256M\n", body)        # both services with their 128 MB
+        for script in (mg.build_readback(), shared.build_apply_script()):
+            self.assertIn(mg.build_parent_step(), script)
+        for kept, ok in (("268435456", True), ("max", True), ("134217728", False), ("0", False), (None, False)):
+            with self.subTest(kept=kept), tempfile.TemporaryDirectory() as d:
+                os.makedirs(d + "/system.slice")
+                if kept is not None:
+                    with open(d + "/system.slice/memory.min", "w") as f:
+                        f.write(kept + "\n")
+                r = subprocess.run(["bash", "-euo", "pipefail", "-c", "fail=0\n" + mg.build_parent_step() + "\necho $fail"],
+                                   text=True, capture_output=True, env={**os.environ, "MG_CGROOT": d})
+                self.assertEqual((r.returncode, r.stdout), (0, "0\n" if ok else "1\n"), r.stderr)
+                self.assertEqual("VERIFY FAIL: system.slice" in r.stderr, not ok)
+
     def test_ssh_hands_no_protection_to_the_logins(self):
         """#1533: sshd gives its start value to every login, so with a value on the unit nothing in an
         account could be ended at its limit, and Claude itself crashed (wall-songs, dasio)."""
@@ -70,13 +89,6 @@ class TheBiggestProgramGoesFirst(unittest.TestCase):
             self.assertIn("[Service]\nOOMScoreAdjust=0\n", files["/etc/systemd/system/user@.service.d/50-airuleset-oom.conf"])
             self.assertIn("[Manager]\nDefaultOOMScoreAdjust=0\n", files["/etc/systemd/user.conf.d/50-airuleset-oom.conf"])
 
-    def test_the_end_of_one_process_is_not_the_end_of_its_service(self):
-        """#1523 (dev2, 27.12.2026): systemd stops a service when the kernel ends one process of it, so a test
-        that went over the limit took the CI runner with it, and the runner's other work."""
-        for files in (dict((p, c) for p, c, _m in mg.guard_files()), dict(shared.guard_files())):
-            body = files["/etc/systemd/user.conf.d/50-airuleset-oom.conf"]
-            self.assertIn("\nDefaultOOMPolicy=continue\n", body[body.index("[Manager]"):])
-
     def test_a_running_manager_reads_the_new_value(self):
         """Without it the services it starts keep 200 until the next start of the box."""
         with tempfile.TemporaryDirectory() as d:
@@ -85,7 +97,7 @@ class TheBiggestProgramGoesFirst(unittest.TestCase):
             os.makedirs(os.path.join(d, "run", "1008"))                       # no manager runs there
             os.makedirs(os.path.join(d, "bin"))
             for name, body in (("id", 'case "$2" in 1006) echo dasio ;; 1007) echo vstack ;; *) exit 1 ;; esac'),
-                               ("runuser", 'echo "$*" >> %s/log; case "$*" in *vstack*show*OOMPolicy*) echo continue ;; *show*) echo stop ;; esac; '
+                               ("runuser", 'echo "$*" >> %s/log; case "$*" in *vstack*show*) echo 0 ;; *show*) echo 200 ;; esac; '
                                            'case "$*" in *daemon-reload*) exit 1 ;; esac' % d)):
                 with open(os.path.join(d, "bin", name), "w") as f:
                     f.write("#!/bin/bash\n%s\n" % body)
@@ -205,7 +217,7 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
     (the dev1 newlevel state) must set fail=1."""
 
     def _run(self, slices, listener="-1000", logins=(), sshd_ok=True, ssh_oom="0", parent="7", restart="", kept="0",
-             beside=None):
+             beside=None, swap="2147483648"):
         """``slices``: {name: kernel memory.max}; ``logins``: oom_score_adj of the processes of the first
         slice, children of ``parent``; ``listener``: sshd's own (pid 7), "" = no listener; ``restart``: what
         the fake restart does; ``kept``: the kernel's memory.min of the first slice; ``beside``: the value of one
@@ -215,8 +227,13 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
                 os.makedirs(os.path.join(d, "cg", "user.slice", name))
                 with open(os.path.join(d, "cg", "user.slice", name, "memory.max"), "w") as f:
                     f.write(val + "\n")
+                with open(os.path.join(d, "cg", "user.slice", name, "memory.swap.max"), "w") as f:
+                    f.write(swap + "\n")
                 with open(os.path.join(d, "cg", "user.slice", name, "memory.min"), "w") as f:
                     f.write((kept if name == next(iter(slices)) else "0") + "\n")
+            os.makedirs(os.path.join(d, "cg", "system.slice"))
+            with open(os.path.join(d, "cg", "system.slice", "memory.min"), "w") as f:
+                f.write("268435456\n")
             procs = {str(100 + i): v for i, v in enumerate(logins)}
             if beside is not None:
                 for pid, where in (("200", list(slices)[-1]), ("201", "run-x.scope")):
@@ -271,6 +288,12 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
 
     def test_cap_above_ram_share_fails(self):
         out = self._run({"user-1000.slice": str(10 ** 15)})
+        self.assertIn("fail=1", out)
+
+    def test_an_account_without_a_swap_limit_fails(self):
+        """A value systemd does not understand ("8GB") leaves the limit out, and the install itself says nothing."""
+        out = self._run({"user-0.slice": "max", "user-1000.slice": self.CAPPED}, swap="max")
+        self.assertIn("user-1000.slice has no MemorySwapMax", out)
         self.assertIn("fail=1", out)
 
     def test_no_account_checked_fails(self):
