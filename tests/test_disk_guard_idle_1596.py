@@ -80,6 +80,16 @@ class IdleDrain(unittest.TestCase):
         self.idle(pct=96)
         self.assertTrue(self.poll(60, 96))
 
+    def test_a_drain_cut_short_goes_on_with_the_next_poll(self):
+        self.idle(pct=91)
+        ran = []
+        rungs = [(name, lambda name=name: ran.append(name) or []) for name in ("scratch", "tmp-test")]
+        self.poll(601, 92, planners_fn=lambda _h, _n: rungs, budget_s=0)
+        self.assertEqual(ran, ["scratch"], "the budget was spent after one rung")
+        self.poll(601, 92, planners_fn=lambda _h, _n: rungs)
+        self.assertEqual(ran, ["scratch", "tmp-test"], "the rung it had no time for")
+        self.assertFalse(self.poll(601, 92))
+
     def test_a_dry_run_counts_for_nothing(self):
         for _ in range(4):
             self.poll(601, dry_run=True)
