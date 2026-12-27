@@ -52,8 +52,11 @@ class TemplateCapsEveryAccount(unittest.TestCase):
         for files in (dict((p, c) for p, c, _m in mg.guard_files()), dict(shared.guard_files())):
             body = files["/etc/systemd/system/system.slice.d/50-airuleset-protect.conf"]
             self.assertIn("\n[Slice]\nMemoryMin=256M\n", body)        # both services with their 128 MB
-        for script in (mg.build_readback(), shared.build_apply_script()):
-            self.assertIn(mg.build_parent_step(), script)
+        for script in (g.build_apply_script(memory_guard=True), shared.build_apply_script()):
+            before, after = script.split(mg.build_parent_step())
+            self.assertIn("\nsystemctl daemon-reload", before)
+            self.assertIn("\nfail=0", before)
+            self.assertNotIn("fail=0", after.split("exit 4")[0])          # nothing forgets what the step found
         for kept, ok in (("268435456", True), ("max", True), ("134217728", False), ("0", False), (None, False)):
             with self.subTest(kept=kept), tempfile.TemporaryDirectory() as d:
                 os.makedirs(d + "/system.slice")
@@ -217,18 +220,21 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
     (the dev1 newlevel state) must set fail=1."""
 
     def _run(self, slices, listener="-1000", logins=(), sshd_ok=True, ssh_oom="0", parent="7", restart="", kept="0",
-             beside=None, swap="2147483648"):
+             beside=None, swap="2147483648", cat=""):
         """``slices``: {name: kernel memory.max}; ``logins``: oom_score_adj of the processes of the first
         slice, children of ``parent``; ``listener``: sshd's own (pid 7), "" = no listener; ``restart``: what
         the fake restart does; ``kept``: the kernel's memory.min of the first slice; ``beside``: the value of one
-        process each in the last slice and in a scope outside of all accounts. Read through MG_CGROOT and MG_PROC."""
+        process each in the last slice and in a scope outside of all accounts; ``swap``: the kernel's memory.swap.max of
+        the accounts, None = no such file, root has no limit; ``cat``: what a fake ``cat`` does first. Read through
+        MG_CGROOT and MG_PROC."""
         with tempfile.TemporaryDirectory() as d:
             for name, val in slices.items():
                 os.makedirs(os.path.join(d, "cg", "user.slice", name))
                 with open(os.path.join(d, "cg", "user.slice", name, "memory.max"), "w") as f:
                     f.write(val + "\n")
-                with open(os.path.join(d, "cg", "user.slice", name, "memory.swap.max"), "w") as f:
-                    f.write(swap + "\n")
+                if swap is not None:
+                    with open(os.path.join(d, "cg", "user.slice", name, "memory.swap.max"), "w") as f:
+                        f.write(("max" if name == "user-0.slice" else swap) + "\n")
                 with open(os.path.join(d, "cg", "user.slice", name, "memory.min"), "w") as f:
                     f.write((kept if name == next(iter(slices)) else "0") + "\n")
             os.makedirs(os.path.join(d, "cg", "system.slice"))
@@ -265,6 +271,9 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
                         '  cat*) exit 1 ;;\n'   # tailscaled not installed: skipped
                         "esac\n" % (ssh_oom, "7" if listener else "0", restart or "exit 0"))
             os.chmod(fake, 0o755)
+            with open(os.path.join(d, "cat"), "w") as f:
+                f.write('#!/bin/bash\n%s\nexec /bin/cat "$@"\n' % cat)
+            os.chmod(os.path.join(d, "cat"), 0o755)
             script = "fail=0\n" + mg.build_readback() + '\necho "fail=$fail"\n'
             env = {**os.environ, "PATH": d + ":" + os.environ["PATH"],
                    "MG_CGROOT": os.path.join(d, "cg"), "MG_PROC": os.path.join(d, "proc"), "MG_PAUSE": "0.3", "MG_RUN": d}
@@ -292,9 +301,16 @@ class ReadbackFailsOnUncappedSlice(unittest.TestCase):
 
     def test_an_account_without_a_swap_limit_fails(self):
         """A value systemd does not understand ("8GB") leaves the limit out, and the install itself says nothing."""
-        out = self._run({"user-0.slice": "max", "user-1000.slice": self.CAPPED}, swap="max")
-        self.assertIn("user-1000.slice has no MemorySwapMax", out)
-        self.assertIn("fail=1", out)
+        for swap in ("max", None):
+            out = self._run({"user-0.slice": "max", "user-1000.slice": self.CAPPED}, swap=swap)
+            self.assertIn("user-1000.slice has no MemorySwapMax", out)
+            self.assertIn("fail=1", out)
+
+    def test_an_account_that_logs_out_during_the_check_is_no_failure(self):
+        gone = 'case "$1" in */user-1050.slice/memory.swap.max) rm -r "${1%/*}" ;; esac'
+        out = self._run({"user-1000.slice": self.CAPPED, "user-1050.slice": self.CAPPED}, cat=gone)
+        self.assertNotIn("user-1050.slice has no", out)
+        self.assertIn("fail=0", out)
 
     def test_no_account_checked_fails(self):
         out = self._run({"user-0.slice": "max"})
