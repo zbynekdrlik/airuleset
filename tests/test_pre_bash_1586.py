@@ -113,6 +113,8 @@ class TheDoor(unittest.TestCase):
         r = self.run_door()
         self.assertEqual(r.returncode, 2)
         self.assertRegex(r.stderr, r"hooks/pre-push-test-check\.sh: no answer in 1 s")
+        self.assertRegex(r.stderr, r"load \d+\.\d+ on \d+ cores")   # a slow guard is not a busy box (#1591)
+        self.assertIn("Twice in a row", r.stderr)
 
     def test_a_guard_that_breaks_down_refuses(self):
         self.guard("pre-push-test-check", "no-such-command-1586")
