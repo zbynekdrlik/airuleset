@@ -123,26 +123,8 @@ DIRTY=$(git status --porcelain --untracked-files=no 2>/dev/null || echo "")
 REPO=$(basename "$(git rev-parse --show-toplevel 2>/dev/null || echo '?')")
 HEAD_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo '?')
 
-echo "" >&2
-echo "🚫 BLOCKED: Refusing a remote transfer from a DIRTY working tree." >&2
-echo "" >&2
-echo "  Repo: $REPO   HEAD: $HEAD_SHA" >&2
-echo "  Uncommitted tracked changes that would ship UNREVIEWED on a push:" >&2
+echo "🚫 BLOCKED: this copies the working tree of $REPO to another machine, and it has changes that are in no commit (HEAD $HEAD_SHA):" >&2
 head -20 <<<"$DIRTY" | sed 's/^/    /' >&2
-echo "" >&2
-echo "  A deploy copies the WORKING TREE, not HEAD. These changes are not in" >&2
-echo "  git — an accidental file-write revert ships straight to production." >&2
-echo "" >&2
-echo "  Fix: commit, revert, or stash these first, then deploy the COMMIT:" >&2
-echo "    git status              # see what diverged" >&2
-echo "    git diff                # confirm it is intentional" >&2
-echo "    git add -A && git commit -m '...'   # or: git restore <file>" >&2
-echo "  Then re-run the deploy and diff-verify the remote against HEAD." >&2
-echo "" >&2
-echo "  This guard is conservative: it also blocks pulls / remote-to-remote" >&2
-echo "  copies while dirty (the safe direction). For a genuine non-push, or a" >&2
-echo "  non-repo transfer, bypass with AIRULESET_ALLOW_DIRTY_DEPLOY=1 or add" >&2
-echo "  '# airuleset:deploy-dirty-ok' to the command." >&2
-echo "  See modules/deploy/deploy-from-clean-tree.md." >&2
-echo "" >&2
+echo "Commit them (or \`git restore <file>\`), copy again and compare the remote with HEAD." >&2
+echo "Copying from a remote, or a file outside the repo: end the command with \`# airuleset:deploy-dirty-ok <reason>\`." >&2
 exit 2

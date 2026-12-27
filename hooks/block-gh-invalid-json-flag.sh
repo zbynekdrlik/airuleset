@@ -150,27 +150,11 @@ PYEOF
 [ "$RC" -eq 2 ] || exit 0
 
 cat >&2 <<'MSG'
-BLOCKED: `gh issue/pr create|edit|comment|close` has NO `--json` flag — this call
-fails and creates/changes NOTHING. Only the READ subcommands (`gh issue|pr
-list|view`) accept `--json`. Do NOT retry the invented flag. Use the recipe
-(gh-cli-recipes.md):
+BLOCKED: `gh issue|pr create|edit|comment|close` has no `--json` flag, so nothing would be created or changed. Only `list` and `view` have it.
 
-  • Create + capture the new number (it is printed as the issue/PR URL):
-      num=$(gh issue create -t "Title" -F body.md -l bug | grep -oE '[0-9]+$')
-      # PR:  num=$(gh pr create -t "Title" -F body.md -B main | grep -oE '[0-9]+$')
+- The number of a new ticket is in the URL that `create` prints: `num=$(gh issue create -t "Title" -F /path/body.md | grep -oE '[0-9]+$')`
+- Read fields afterwards: `gh issue view "$num" --json number,title,state,url`
 
-  • Body with backticks / $ / % / newlines → write a file (or a quoted heredoc)
-    and pass it with -F/--body-file; NEVER an inline --body "...", the shell
-    mangles it:
-      cat > body.md <<'EOF'
-      ... body text, $ and ` are safe here ...
-      EOF
-      gh issue create -t "Title" -F body.md
-
-  • To READ fields back, THAT is where --json lives:
-      gh issue view "$num" --json number,title,state,url
-      gh issue list --json number,title,labels --jq '.[].number'
-
-To bypass for a real edge: append `# airuleset:gh-ok` to the command.
+A long body goes through a file (`-F`). For a real exception end the command with `# airuleset:gh-ok`.
 MSG
 exit 2

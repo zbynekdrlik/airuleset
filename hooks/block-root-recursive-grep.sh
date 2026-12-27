@@ -419,35 +419,12 @@ PYEOF
 
 [ "$RC" -eq 2 ] || exit 0
 
-echo "Refused root: $ROOT — scope it: grep -rn \"<pattern>\" . (the repo), a subdir, or one file." >&2
+echo "Refused root: $ROOT" >&2
 cat >&2 <<'MSG'
-BLOCKED: a RECURSIVE grep whose search ROOT is `/` or another huge non-repo
-root (`/home`, `~`, `$HOME`, `~/.claude` or its `projects/` transcript tree,
-a top-level system dir). #776/#865 — the shape that spawns a runaway ugrep or
-a multi-GB grep.
+BLOCKED: a recursive grep over a whole home, `~/.claude` or a system folder. Bash `grep` runs as ugrep here: over such a root it loops at full CPU for days or fills the memory with transcripts of several GB.
 
-WHY: Claude Code shadows every Bash `grep` into `ugrep -G --ignore-files ...`
-(shell-snapshots), and the bundled ugrep 7.5.0 busy-loops at 100% CPU forever
-on a whole-filesystem recursive scan; the child orphans when the tool call
-times out and runs for DAYS (subdev #774, upstream cc#81916). The ~/.claude
-tree contains multi-GB JSONL transcripts — a recursive grep there ate 21 GB
-RSS+swap on subdev for 71 min (#865).
+Name a smaller root: `grep -rn "<pattern>" .` in the repo, a subdirectory, or one file; the Grep tool does the same. Under `~/.claude`: `projects/<repo>/memory/`, `work-products/<dir>/`, or one session file (`tail -c 200000 <session>.jsonl | grep …`).
 
-Do this instead:
-
-  • Use the Grep tool — it does NOT shadow to ugrep and is repo-scoped.
-  • If you must use Bash grep, SCOPE the root to the repo or a subdir:
-      grep -rn "pattern" .            (cwd/repo)
-      grep -rn "pattern" ./src        (a subdir)
-      grep -rn "pattern" path/to/dir  (a specific tree)
-  • Under ~/.claude, scope it: ~/.claude/projects/<repo>/memory/,
-    ~/.claude/work-products/<dir>/, or the ONE session file:
-      grep "pattern" <session>.jsonl          (one file)
-      tail -c 200000 <session>.jsonl | grep   (bounded tail)
-
-A non-recursive grep, or a recursive grep with a scoped root, passes freely.
-
-Genuine one-off exception: append `# airuleset:root-grep-ok <reason>` to the
-offending command as a trailing COMMENT.
+If the wide search is really needed, end the command with the comment `# airuleset:root-grep-ok <reason>`.
 MSG
 exit 2
