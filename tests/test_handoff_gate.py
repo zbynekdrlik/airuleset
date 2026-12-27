@@ -845,6 +845,8 @@ class TestBodyFilePassthrough1044(unittest.TestCase):
             with p1, p2, \
                  m.patch("airuleset._stream_self_login", return_value="montalu"), \
                  m.patch("airuleset._bounce_round", return_value=1), \
+                 m.patch("subprocess.run",
+                         side_effect=self._subprocess_side_effect(self._HEAD)), \
                  m.patch("sys.stdout", buf):
                 rc = airuleset.cmd_handoff(self._make_args(bp))
             self.assertEqual(1, rc)
@@ -865,6 +867,8 @@ class TestBodyFilePassthrough1044(unittest.TestCase):
             with p1, p2, \
                  m.patch("airuleset._stream_self_login", return_value="montalu"), \
                  m.patch("airuleset._bounce_round", return_value=1), \
+                 m.patch("subprocess.run",
+                         side_effect=self._subprocess_side_effect(self._HEAD)), \
                  m.patch("sys.stdout", buf):
                 rc = airuleset.cmd_handoff(self._make_args(bp))
             self.assertEqual(1, rc)
