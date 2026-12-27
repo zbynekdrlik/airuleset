@@ -127,7 +127,7 @@ SERVICE_ACCOUNTS = {
         "sudo": False,
         "secrets": ["fohmixer-engineer-pin", "cloudflare-fohmixer-analytics",   # #1206
                     "cloudflare-fohmixer-access-audit", "cloudflared-fohmixer-token",
-                    "cloudflare-fohmixer-acme-dns"],
+                    "cloudflare-fohmixer-acme-dns", "fohmixer-happening-token"],   # the last one: smixer has the same (#1595)
         "repo": "zbynekdrlik/fohmixer",
         # #1190: a 1-hour token scoped to this repo, minted on the controller
         # by the newlevel-project-accounts App (cli_project_gh_token).
@@ -438,7 +438,7 @@ SERVICE_ACCOUNTS = {
     # New private repos, baseline tools, owner tab only: #1458 blinderkitten, #1482 tally (camera tally
     # lights; arduino-cli only in GitHub CI). #1411 rig was retired 21.12.2026 (the rig went to dcontroller).
     **{a: {"host": "dev1", "sudo": False, "repo": "zbynekdrlik/" + a,
-           "github_app": True, "repo_secrets": [], "secrets": [],
+           "github_app": True, "repo_secrets": [], "secrets": ["fohmixer-happening-token"] if a == "smixer" else [],
            "tools": ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if a in ("vswitcher", "smixer", "wstack") else [],   # #1532
            "release_reads": ["zbynekdrlik/nstack"] if a == "vswitcher" else [],   # #1555
            "project_dir": "devel/" + a, "tmux_session": a,
