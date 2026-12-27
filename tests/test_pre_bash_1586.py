@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import cli_config
@@ -113,6 +114,21 @@ class TheDoor(unittest.TestCase):
         r = self.run_door()
         self.assertEqual(r.returncode, 2)
         self.assertRegex(r.stderr, r"hooks/pre-push-test-check\.sh: no answer in 1 s")
+        self.assertRegex(r.stderr, r"load \d+\.\d+ on \d+ cores")   # a slow guard is not a busy box (#1591)
+        self.assertIn("Twice in a row", r.stderr)
+
+    def test_no_refusal_is_lost_when_the_load_cannot_be_read(self):
+        self.guard("pre-push-test-check", "sleep 20")
+        self.guard("block-history-rewrite", "echo 'no force' >&2; exit 2")
+        tools = self.dir / "tools"
+        tools.mkdir()
+        (tools / "nproc").write_text("#!/bin/sh\nexit 1\n")
+        (tools / "nproc").chmod(0o755)
+        with mock.patch.dict(os.environ, PATH="%s:%s" % (tools, os.environ["PATH"])):
+            r = self.run_door()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("no answer in 1 s", r.stderr)
+        self.assertIn("no force", r.stderr)
 
     def test_a_guard_that_breaks_down_refuses(self):
         self.guard("pre-push-test-check", "no-such-command-1586")

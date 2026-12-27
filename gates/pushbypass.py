@@ -20,11 +20,6 @@ NOTEST_REASON_RE = re.compile(r'\[no-test:\s*[^\]]+\]')
 _LOGGED_SHA_RE = re.compile(r'\bsha=([0-9a-f]{7,40})\b')
 
 
-def _touched(sha, stdout_fn):
-    out = stdout_fn(["diff-tree", "--no-commit-id", "--name-only", "-r", sha])
-    return {ln for ln in out.splitlines() if ln}
-
-
 def _already_logged(sha):
     """True iff the audit log already names ``sha`` (full or abbreviated, the
     latest-commit bypass logs ``%h``). An unreadable log reads as not logged."""
@@ -37,27 +32,18 @@ def _already_logged(sha):
     return any(sha.startswith(tok) for tok in _LOGGED_SHA_RE.findall(text))
 
 
-def scan(base_ref, stdout_fn, project):
-    """Scan ``base_ref..HEAD`` for commits whose own message carries
-    ``[no-test: <reason>]``. Returns ``(bypassed, exempt_files)``: ``bypassed``
+def scan(commits, project):
+    """Scan the commits of a push (``pushscope.commits``) for those whose own message
+    carries ``[no-test: <reason>]``. Returns ``(bypassed, exempt_files)``: ``bypassed``
     is the set of their full shas; ``exempt_files`` the files touched ONLY by
-    bypassed commits (a file a normal commit also touched stays gated).
-    ``stdout_fn(args)`` runs git and returns stdout ("" on failure)."""
-    raw = stdout_fn(["log", "--pretty=%H%x1f%B%x1e", "%s..HEAD" % base_ref])
-    bypassed, normal = {}, []
-    for rec in raw.split("\x1e"):
-        sha, sep, body = rec.lstrip("\n").partition("\x1f")
-        if not sep:
-            continue
-        m = NOTEST_REASON_RE.search(body.replace("\n", " "))
+    bypassed commits (a file a normal commit also touched stays gated)."""
+    bypassed, exempt, gated = {}, set(), set()
+    for sha, subject, body, files in commits:
+        m = NOTEST_REASON_RE.search(("%s\n\n%s" % (subject, body)).replace("\n", " "))
         if m:
             bypassed[sha] = m.group(0)
-        else:
-            normal.append(sha)
-    if not bypassed:  # the common push: no per-commit diff-tree calls at all
-        return set(), set()
-    exempt =set().union(*[_touched(s, stdout_fn) for s in bypassed])
-    exempt -= set().union(*[_touched(s, stdout_fn) for s in normal])
+        (exempt if m else gated).update(files)
+    exempt -= gated
     for sha, marker in bypassed.items():
         if not _already_logged(sha):
             audit.append_line(AUDIT_LOG, "%s  project=%s  sha=%s  %s (in-range commit, #1162)"

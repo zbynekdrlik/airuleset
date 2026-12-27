@@ -9,7 +9,6 @@ bypass are verbatim from the bash original. Bypass:
 text of a same-call commit), logged to test-skip-bypasses.log via gates.audit.
 """
 import re
-import subprocess
 import sys
 
 from gates import command_of, emit_block_stderr, read_payload
@@ -50,7 +49,6 @@ EMPTY_BODY = re.compile(
     r'|\b(?:it|test)\([^,]+,\s*(?:async\s*)?\(\)\s*=>\s*\{\s*\}\)',
     re.MULTILINE,
 )
-HUNK_HEADER_RE = re.compile(r'(?m)^@@.*@@.*$')
 
 _TEST_NAME_RE = re.compile(r'(?i)(test|spec|e2e|playwright)')
 _CODE_EXT_RE = re.compile(
@@ -58,36 +56,15 @@ _CODE_EXT_RE = re.compile(
 _BYPASS_RE = re.compile(r'#\s*airuleset:test-skip-ok\s+[^#]+')
 
 
-def _git(args, cwd=None):
-    try:
-        return subprocess.run(["git"] + args, cwd=cwd, capture_output=True,
-                              text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return None
+_git = pushscope.git
 
 
-def _dest_line_set(tf, dest_ref, cwd=None):
-    """#1003 -- stripped, non-empty lines present in the DESTINATION version of
-    ``tf`` (a line already there rode in via a merge, not this push). Empty set
-    when unreadable -> nothing excluded (fail toward flagging)."""
-    r = _git(["show", "%s:%s" % (dest_ref, tf)], cwd)
-    if not r or r.returncode != 0:
-        return set()
-    return set(ln.strip() for ln in r.stdout.splitlines() if ln.strip())
-
-
-def scan_test_file(tf, base_ref, dest_ref, cwd=None, head="HEAD"):
-    """Return (violations, excluded_banned) for one test file's added lines."""
+def scan_test_file(tf, hunks, dest):
+    """Return (violations, excluded_banned) for the added lines of one test file (``pushscope.added_lines``).
+    ``dest`` -- the lines the destination already has: they rode in with a merge, not with this push (#1003)."""
     violations = []
     excluded_banned = False
-    dest = _dest_line_set(tf, dest_ref, cwd)
-    r = _git(["diff", "-U0", "%s...%s" % (base_ref, head), "--", tf], cwd)
-    if not r:
-        return violations, excluded_banned
-    out = r.stdout or ""
-    for hunk in HUNK_HEADER_RE.split(out):
-        added_lines = [ln[1:] for ln in hunk.splitlines()
-                       if ln.startswith("+") and not ln.startswith("+++")]
+    for added_lines in hunks:
         kept = []
         for raw in added_lines:
             if _COMMENT_LINE_RE.match(raw):
@@ -176,12 +153,12 @@ def _target_violations(project, cwd, head, cur):
             reason))
         return []
     violations, excluded_banned = [], False
-    for tf in pushscope.changed_files(base_ref, cwd, head):
-        tf = tf.strip()
-        if tf and _TEST_NAME_RE.search(tf) and _CODE_EXT_RE.search(tf):
-            v, ex = scan_test_file(tf, base_ref, dest_ref, cwd, head)
-            violations.extend(v)
-            excluded_banned = excluded_banned or ex
+    tests = [tf for tf in pushscope.changed_files(base_ref, cwd, head) if _TEST_NAME_RE.search(tf) and _CODE_EXT_RE.search(tf)]
+    added = list(pushscope.added_lines(base_ref, tests, cwd, head))
+    for (tf, hunks), dest in zip(added, pushscope.lines_at(dest_ref, [a[0] for a in added], cwd)):
+        v, ex = scan_test_file(tf, hunks, dest)
+        violations.extend(v)
+        excluded_banned = excluded_banned or ex
     if excluded_banned:
         audit.append_line(_AUDIT_LOG,
                           "%s  project=%s  merge-in banned line(s) excluded from scan "
@@ -218,6 +195,9 @@ def main():
         violations = [v for t in targets for v in _target_violations(project, *t)]
     except SystemExit:
         raise
+    except pushscope.NoAnswer as exc:
+        emit_block_stderr(pushscope.refuse("The check for skipped tests", exc, "`# airuleset:test-skip-ok <reason>` in the last commit message"))
+        return
     except Exception as exc:  # noqa: BLE001 -- fail CLOSED, but HONESTLY
         emit_block_stderr(_FAILCLOSED_MSG % (exc,))
         return
