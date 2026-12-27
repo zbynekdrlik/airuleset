@@ -3472,7 +3472,7 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
     # #925: growth-aware boost — if worst_pct rose since the last cached value,
     # bypass the cadence gate (the drain has something new to act on).
     growth_boost = _is_shared and _growth_detected(home, status["worst_pct"])
-    cadence_due = _drain_due(home, now, _dgi.interval(home, status["worst_pct"], effective_interval))   # #1596
+    cadence_due = _drain_due(home, now, _dgi.interval(home, status["worst_pct"], effective_interval, dry_run))   # #1596
     # #1140: per-account quota (shared-stream only) — read BEFORE the decision
     with timer.step("quota-read", logs):
         q = _dgq.quota_state(status, home, now, (_is_shared or _dgq.project_account_on_shared_box()) and not is_root,

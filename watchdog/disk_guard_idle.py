@@ -4,12 +4,13 @@ Over 80 % each account searches its home and /tmp for something to delete, every
 minutes. On dev1 38 accounts did that 1,259 times in three hours for next to nothing, which
 took one of its 16 threads. After ``IDLE_DRAINS`` complete drains in a row that freed less
 than ``LOW_YIELD_THRESHOLD``, the next one waits ``IDLE_INTERVAL_S``, unless the disk is
-fuller than at the last one. From ``DISK_CRITICAL_PCT`` on, ``run_disk_guard`` drains on every
+fuller than at the last one or than it has been since. From ``DISK_CRITICAL_PCT`` on, ``run_disk_guard`` drains on every
 poll whatever this says."""
 import json
 
 IDLE_DRAINS = 3
 IDLE_INTERVAL_S = 3600
+FELL_PCT = 2          # a smaller fall is flicker between two percents, not room that fills again
 NAME = "idle-drains.json"
 
 
@@ -19,14 +20,23 @@ def _read(home):
     try:
         d = json.loads((dg._guard_dir(home) / NAME).read_text(encoding="utf-8"))
         return int(d["idle"]), float(d["pct"])
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
         return 0, 0.0
 
 
-def interval(home, worst_pct, interval_s):
+def _write(home, idle, pct):
+    from watchdog import disk_guard as dg
+    dg._dgt.put_text(dg._guard_dir(home) / NAME, json.dumps({"idle": idle, "pct": pct}))
+
+
+def interval(home, worst_pct, interval_s, dry_run=False):
     """The least seconds between two drains; ``interval_s`` None is the caller's default."""
     idle, pct = _read(home)
-    return IDLE_INTERVAL_S if idle >= IDLE_DRAINS and worst_pct <= pct else interval_s
+    if idle < IDLE_DRAINS or worst_pct > pct:
+        return interval_s
+    if worst_pct <= pct - FELL_PCT and not dry_run:
+        _write(home, idle, worst_pct)
+    return IDLE_INTERVAL_S
 
 
 def note(home, freed, worst_pct, complete):
@@ -37,4 +47,4 @@ def note(home, freed, worst_pct, complete):
         idle = 0
     else:
         idle = idle + 1 if complete else min(idle, IDLE_DRAINS - 1)
-    dg._dgt.put_text(dg._guard_dir(home) / NAME, json.dumps({"idle": idle, "pct": worst_pct}))
+    _write(home, idle, worst_pct)
