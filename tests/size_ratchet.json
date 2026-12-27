@@ -459,7 +459,7 @@
     "tests/test_prose_gate_u_summary.py": 238,
     "tests/test_prose_gate_undeterminable.py": 430,
     "tests/test_push_gate_runner_shape.py": 218,
-    "tests/test_push_guards_git_once_1591.py": 344,
+    "tests/test_push_guards_git_once_1591.py": 347,
     "tests/test_pwedge_content_idle.py": 240,
     "tests/test_quality_bypass_gate.py": 186,
     "tests/test_quals_merged_1083.py": 163,
