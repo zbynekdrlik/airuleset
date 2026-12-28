@@ -7,6 +7,7 @@ a temporary folder and a scripted `gh`, no network.
 """
 
 import io
+import itertools
 import json
 import os
 import sys
@@ -26,27 +27,33 @@ from test_stream_wait_1128 import Clock, ScriptedFetch, row  # noqa: E402
 
 SLUG = "zbynekdrlik/airuleset"
 SID = "0f0f0f0f-1111-2222-3333-444444444444"
-LOOK = "2026-12-28T08:00:00Z"       # what the last look saw
+DAY = "2026-12-28T%sZ"
+LOOK = DAY % "08:00:00"       # what the last look saw
 WAIT = ("ops-wait",)
+HOME, OTHER = "/home/x/devel/airuleset", "/home/x/devel/dstack"
+_ids = itertools.count(1)
 
 
-def used(command, ts="2026-12-28T08:05:00.100Z", cwd="/home/x/devel/airuleset", name="Bash"):
-    return {"type": "assistant", "timestamp": ts, "cwd": cwd,
-            "message": {"content": [{"type": "tool_use", "id": "t1", "name": name, "input": {"command": command}}]}}
-
-
-def result(text, ts="2026-12-28T08:05:01.500Z", as_list=False):
-    return {"type": "user", "timestamp": ts,
-            "message": {"content": [{"type": "tool_result", "tool_use_id": "t1",
-                                     "content": [{"type": "text", "text": text}] if as_list else text}]}}
+def call(command, output="", start="08:05:00.100", end="08:05:01.500", cwd=HOME, **more):
+    """A Bash call and its result, as the two transcript entries they are."""
+    name = "toolu_%d" % next(_ids)
+    return [{"type": "assistant", "timestamp": DAY % start, "cwd": cwd,
+             "message": {"content": [{"type": "text", "text": "x"},
+                                     {"type": "tool_use", "id": name, "name": "Bash", "input": {"command": command}}]}},
+            {"type": "user", "timestamp": DAY % end,
+             "message": {"content": [dict({"type": "tool_result", "tool_use_id": name, "content": output}, **more)]}}]
 
 
 def url(cid, n=7):
-    return "https://github.com/%s/issues/%d#issuecomment-%d" % (SLUG, n, cid)
+    return "https://github.com/%s/issues/%d#issuecomment-%d\n" % (SLUG, n, cid)
 
 
-def comment(cid, at="2026-12-28T08:05:01Z", body="x"):
-    return {"id": cid, "updated_at": at, "body": body}
+def comment(cid, clock="08:05:01", body="x"):
+    return {"id": cid, "updated_at": DAY % clock, "body": body}
+
+
+def at(clock, *labels):
+    return (DAY % clock, labels or WAIT)
 
 
 class Base(unittest.TestCase):
@@ -54,229 +61,315 @@ class Base(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
-        self.comments, self.rc = {}, 0
+        self.comments, self.issues, self.rc, self.asked = {}, {}, 0, []
         for patch in (unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": SID}),
                       unittest.mock.patch.object(ow.Path, "home", return_value=self.home),
                       unittest.mock.patch.object(ghread, "_run", side_effect=self.gh),
+                      unittest.mock.patch.object(ghread, "_gh_env", return_value={"GH_CONFIG_DIR": "house"}),
                       unittest.mock.patch.object(ghread, "canonical_slug", side_effect=self.slug)):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def gh(self, argv, *_a):
-        self.asked = argv[2]
-        n = int(argv[2].split("/issues/")[1].split("/")[0])
-        return self.rc, json.dumps(self.comments.get(n, [])), "boom" if self.rc else ""
+    def gh(self, argv, _cwd, _timeout, env, _runner):
+        self.asked.append(argv[2])
+        if env != {"GH_CONFIG_DIR": "house"}:
+            return 4, "", "no login"
+        n, _, comments = argv[2].split("/issues/")[1].partition("/")
+        answer = self.comments.get(int(n), []) if comments else self.issues[int(n)]
+        return self.rc, json.dumps(answer), "boom" if self.rc else ""
 
     @staticmethod
     def slug(directory, *_a):
-        return SLUG if directory is None or "airuleset" in directory else "zbynekdrlik/other"
+        return "Zbynekdrlik/airuleset" if directory is None or "airuleset" in directory else "zbynekdrlik/other"
 
-    def transcript(self, *entries, tail=""):
+    def transcript(self, *calls, tail="", head=""):
         folder = self.home / ".claude" / "projects" / "-home-x-devel-airuleset"
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / (SID + ".jsonl")).write_text("".join(json.dumps(e) + "\n" for e in entries) + tail)
+        entries = [e for c in calls for e in (c if isinstance(c, list) else [c])]
+        (folder / (SID + ".jsonl")).write_text(head + "".join(json.dumps(e) + "\n" for e in entries) + tail)
 
-    def known(self, new, old=(LOOK, WAIT), n=7):
+    def own(self, new, old=(LOOK, WAIT), n=7):
         self.err = io.StringIO()
         with redirect_stderr(self.err):
-            return ow.known_changes({} if old is None else {n: old}, {} if new is None else {n: new}, "/r/airuleset")
+            got = ow.own_changes({n: old}, {} if new is None else {n: new}, "/r/airuleset")
+        self.assertIn(got, (set(), {n}))
+        return bool(got)
+
+    def left(self, clock="08:05:01", state="closed", labels=WAIT):
+        self.issues[7] = {"state": state, "updated_at": DAY % clock, "labels": [{"name": lb} for lb in labels]}
 
 
 class TestComments(Base):
-    LATER = ("2026-12-28T08:05:01Z", WAIT)
+    POST = "gh issue comment 7 --body-file b.md"
 
-    def test_a_comment_this_session_posted_is_known(self):
-        self.comments = {7: [comment(501)]}
-        self.transcript(used("gh issue comment 7 --body-file b.md"), result(url(501) + "\n"))
-        self.assertEqual(self.known(self.LATER), {7})
-        self.assertIn("issues/7/comments?since=" + LOOK, self.asked)
+    def test_a_comment_this_session_posted(self):
+        self.comments = {7: [comment(400, "08:00:00"), comment(501)]}
+        self.transcript(call(self.POST, url(501)))
+        self.assertTrue(self.own(at("08:05:02")))
+        self.assertIn("issues/7/comments?since=" + LOOK, self.asked[0])
+        self.transcript(call("python3 airuleset.py design-record --issue 7 --body-file d.md", "posted " + url(501)))
+        self.assertTrue(self.own(at("08:05:01")))
 
-    def test_a_comment_this_session_read_is_known(self):
-        self.comments = {7: [comment(501)]}
-        self.transcript(result("[{\"url\": \"%s\"}]" % url(501), as_list=True))
-        self.assertEqual(self.known(self.LATER), {7})
-
-    def test_a_foreign_comment_is_not(self):
+    def test_a_foreign_comment_wakes_alone_and_beside_an_own_one(self):
         self.comments = {7: [comment(777)]}
-        self.transcript(used("gh issue comment 8 --body hi"), result(url(501, 8)))
-        self.assertEqual(self.known(self.LATER), set())
+        self.transcript(call("gh issue comment 8 --body hi", url(501, 8)))
+        self.assertFalse(self.own(at("08:05:01")))
+        self.comments = {7: [comment(501), comment(777, "08:04:00")]}
+        self.transcript(call(self.POST, url(501)))
+        self.assertFalse(self.own(at("08:05:01")))
 
-    def test_a_foreign_comment_beside_an_own_one_is_not(self):
-        self.comments = {7: [comment(501), comment(777, "2026-12-28T08:04:00Z")]}
-        self.transcript(used("gh issue comment 7 --body hi"), result(url(501)))
-        self.assertEqual(self.known(self.LATER), set())
-
-    def test_a_comment_edited_after_the_session_saw_it_is_not(self):
-        self.comments = {7: [comment(501, "2026-12-28T08:09:00Z")]}
-        self.transcript(result(url(501)))
-        self.assertEqual(self.known(("2026-12-28T08:09:00Z", WAIT)), set())
-
-    def test_an_own_edit_of_a_comment_is_known_when_it_is_done(self):
-        self.comments = {7: [comment(400, "2026-12-28T08:06:30Z")]}
-        patch = used("gh api -X PATCH repos/%s/issues/comments/400 -F body=@b.md --silent" % SLUG)
-        self.transcript(patch, result("", ts="2026-12-28T08:06:31Z"))
-        self.assertEqual(self.known(("2026-12-28T08:06:30Z", WAIT)), {7})
-        self.transcript(patch, result("", ts="2026-12-28T08:05:09Z"))
-        self.assertEqual(self.known(("2026-12-28T08:06:30Z", WAIT)), set())
-        self.transcript(used("gh api repos/%s/issues/comments/400" % SLUG), result("{}", ts="2026-12-28T08:06:31Z"))
-        self.assertEqual(self.known(("2026-12-28T08:06:30Z", WAIT)), set())
-
-    def test_what_the_last_look_saw_is_not_asked_about_again(self):
-        self.comments = {7: [comment(400, LOOK), comment(501)]}
-        self.transcript(result(url(501)))
-        self.assertEqual(self.known(self.LATER), {7})
-
-    def test_a_link_in_a_message_of_somebody_is_no_read(self):
+    def test_a_comment_only_read_or_linked_wakes(self):
         self.comments = {7: [comment(777)]}
-        self.transcript({"type": "user", "timestamp": "2026-12-28T08:06:00Z",
-                         "message": {"content": "peer: please read " + url(777)}})
-        self.assertEqual(self.known(self.LATER), set())
+        for command in ("gh issue view 7 --json comments --jq '.comments[].url'", "gh issue view 7 --comments"):
+            self.transcript(call(command, "the verdict is at " + url(777)))
+            self.assertFalse(self.own(at("08:05:01")))
+        # read in the call that posted, but written by somebody else before it
+        self.comments = {7: [comment(777, "08:03:00"), comment(501)]}
+        self.transcript(call(self.POST + "; gh issue view 7 --json comments", url(501) + url(777)))
+        self.assertFalse(self.own(at("08:05:01")))
+
+    def test_an_own_comment_somebody_edited_later_wakes(self):
+        self.comments = {7: [comment(501, "08:09:00")]}
+        self.transcript(call(self.POST, url(501)))
+        self.assertFalse(self.own(at("08:09:00")))
+
+    def test_an_own_edit_of_a_comment(self):
+        self.comments = {7: [comment(400)]}
+        self.transcript(call("gh api -X PATCH repos/%s/issues/comments/400 -F body=@b.md --silent" % SLUG))
+        self.assertTrue(self.own(at("08:05:01")))
+        self.transcript(call("gh api repos/%s/issues/comments/400" % SLUG))
+        self.assertFalse(self.own(at("08:05:01")))
+
+    def test_more_than_one_page_wakes(self):
+        self.comments = {7: [comment(501)] * ow.PAGE}
+        self.transcript(call(self.POST, url(501)))
+        self.assertFalse(self.own(at("08:05:01")))
+        self.assertIn("more comments than one page", self.err.getvalue())
 
 
 class TestLabelsAndCloses(Base):
-    AT = "2026-12-28T08:05:01Z"
+    def test_an_own_relabel(self):
+        self.transcript(call("cd %s; gh issue edit 7 --add-label needs-answer,x --remove-label ops-wait" % HOME))
+        self.assertTrue(self.own(at("08:05:01", "needs-answer", "x")))
+        self.assertFalse(self.own(at("08:05:01", "needs-answer", "prio:bounce", "x")))
 
-    def test_an_own_relabel_is_known(self):
-        self.transcript(used("cd /home/x/devel/airuleset; gh issue edit 7 --add-label needs-answer,prio:bounce"))
-        self.assertEqual(self.known((self.AT, ("needs-answer", "ops-wait", "prio:bounce"))), {7})
+    def test_the_direction_of_a_label_counts(self):
+        self.transcript(call("gh issue edit 7 --remove-label prio:bounce"))
+        self.assertFalse(self.own(at("08:05:01", "ops-wait", "prio:bounce")))
+        self.transcript(call("gh issue edit 7 --add-label ops-wait"))
+        self.assertFalse(self.own(at("08:05:01", "x"), old=(LOOK, ("ops-wait", "x"))))
 
-    def test_a_foreign_label_beside_an_own_one_is_not(self):
-        self.transcript(used("gh issue edit 7 --add-label needs-answer"))
-        self.assertEqual(self.known((self.AT, ("needs-answer", "ops-wait", "prio:bounce"))), set())
+    def test_an_own_write_explains_nothing_that_came_after_it(self):
+        self.transcript(call("gh issue edit 7 --body-file b.md --remove-label ops-wait", start="08:00:00", end="08:00:01"))
+        self.assertTrue(self.own(at("08:00:02")))
+        self.assertFalse(self.own(at("12:00:00")))
+        self.assertFalse(self.own(at("12:00:00", "x"), old=(LOOK, ("ops-wait", "x"))))
+        self.comments = {7: [comment(501, "08:00:01")]}
+        self.transcript(call("gh issue comment 7 --body hi", url(501), start="08:00:00", end="08:00:01"))
+        self.assertTrue(self.own(at("08:00:02")))
+        self.assertFalse(self.own(at("08:30:00")))
 
-    def test_a_foreign_relabel_with_an_own_comment_is_not(self):
+    def test_a_foreign_relabel_beside_an_own_comment_wakes(self):
         self.comments = {7: [comment(501)]}
-        self.transcript(used("gh issue comment 7 --body hi"), result(url(501)))
-        self.assertEqual(self.known((self.AT, ("ops-wait", "prio:bounce"))), set())
+        self.transcript(call("gh issue comment 7 --body hi", url(501)))
+        self.assertFalse(self.own(at("08:05:01", "ops-wait", "prio:bounce")))
 
-    def test_an_own_close_is_known_and_a_foreign_one_is_not(self):
-        self.transcript(used("gh issue close 7 -R %s --comment 'done'" % SLUG))
-        self.assertEqual(self.known(None), {7})
-        self.transcript(used("gh issue close 8"))
-        self.assertEqual(self.known(None), set())
+    def test_an_own_close(self):
+        self.left()
+        self.transcript(call("gh issue close 7 -R %s --reason completed" % SLUG))
+        self.assertTrue(self.own(None))
+        self.left("08:30:00")                       # something happened on it after that
+        self.assertFalse(self.own(None))
+        self.left()
+        for command in ("gh issue close 8", "gh issue edit 7 --body-file b.md", "gh issue close 8 -c 7",
+                        "gh issue close 8 --comment 'see 7'", "gh issue close 7 --help"):
+            with self.subTest(command=command):
+                self.transcript(call(command))
+                self.assertFalse(self.own(None))
+
+    def test_a_ticket_relabelled_out_of_the_set(self):
+        self.left(state="open", labels=("ops-wait", "autopilot-skip"))
+        self.transcript(call("gh issue edit 7 --add-label autopilot-skip"))
+        self.assertTrue(self.own(None))
+        self.transcript(call("gh issue edit 7 --title x"))
+        self.assertFalse(self.own(None))
+
+    def test_an_own_close_that_somebody_took_back_wakes(self):
+        self.transcript(call("gh issue close 7"))
+        self.assertFalse(self.own(at("08:07:00")))
 
     def test_the_comment_given_to_the_close_is_known_by_its_text(self):
-        self.comments = {7: [comment(501, body="Done, 1.7.2 is live.\n")]}
-        self.transcript(used("gh issue close 7 --comment 'Done, 1.7.2 is live.'"), result("Closed issue"))
-        self.assertEqual(self.known(None), {7})
-        self.comments = {7: [comment(501, body="Please do not close this.")]}
-        self.assertEqual(self.known(None), set())
+        self.left()
+        self.transcript(call("gh issue close 7 --comment 'Done, 1.7.2 is live.'", "Closed issue"))
+        for body, own in (("Done, 1.7.2 is live.\n", True), ("Please do not close this.", False), ("", False)):
+            with self.subTest(body=body):
+                self.comments = {7: [comment(501, body=body)]}
+                self.assertEqual(self.own(None), own)
+        # the same words, but not written by that call
+        self.comments = {7: [comment(501, "08:03:00", "Done, 1.7.2 is live.")]}
+        self.assertFalse(self.own(None))
         self.comments = {7: [comment(501, body="")]}
-        self.transcript(used("gh issue close 7"))
-        self.assertEqual(self.known(None), set())
+        self.transcript(call("gh issue close 7"))
+        self.assertFalse(self.own(None))
 
-    def test_an_own_close_does_not_hide_a_foreign_comment(self):
-        self.comments = {7: [comment(777)]}
-        self.transcript(used("gh issue close 7"))
-        self.assertEqual(self.known(None), set())
+    def test_a_refused_command_did_nothing(self):
+        self.left()
+        self.transcript(call("gh issue close 7", "BLOCKED by a hook", is_error=True))
+        self.assertFalse(self.own(None))
 
-    def test_an_own_edit_of_the_description_is_known(self):
-        self.transcript(used("gh issue edit 7 --body-file b.md"))
-        self.assertEqual(self.known((self.AT, WAIT)), {7})
-
-    def test_a_change_nobody_can_place_is_not(self):
-        self.transcript(used("gh issue view 7"), result("title"))
-        self.assertEqual(self.known((self.AT, WAIT)), set())
-
-    def test_the_same_number_in_another_repository_is_not(self):
-        for command, cwd in (("gh issue close 7 -R zbynekdrlik/other", "/home/x/devel/airuleset"),
-                             ("cd /home/x/devel/dstack && gh issue close 7", "/home/x/devel/airuleset"),
-                             ("cd $D && gh issue close 7", "/home/x/devel/airuleset"),
-                             ("gh issue close 7", "/home/x/devel/dstack"), ("gh issue close 7", None)):
-            with self.subTest(command=command, cwd=cwd):
-                self.transcript(used(command, cwd=cwd))
-                self.assertEqual(self.known(None), set())
-
-    def test_words_about_a_command_are_no_command(self):
-        for command in ("echo gh issue close 7", "git commit -m 'gh issue close 7'",
-                        "cat > x.md <<'EOF'\ngh issue close 7\nEOF"):
-            with self.subTest(command=command):
-                self.transcript(used(command))
-                self.assertEqual(self.known(None), set())
+    def test_a_change_nobody_can_place_wakes(self):
+        self.transcript(call("gh issue view 7", "title"))
+        self.assertFalse(self.own(at("08:05:01")))
 
     def test_a_command_before_the_last_look_is_not_the_reason(self):
-        self.transcript(used("gh issue close 7", ts="2026-12-28T07:30:00Z"))
-        self.assertEqual(self.known(None), set())
+        # #8, quiet since long, changed as well: its longer span is not the one of #7
+        self.transcript(call("gh issue edit 7 --add-label prio:bounce", start="07:30:00", end="07:30:01"),
+                        call("gh issue comment 7 --body hi", url(501)))
+        self.comments = {7: [comment(501)], 8: []}
+        got = ow.own_changes({7: (LOOK, WAIT), 8: at("05:00:00")},
+                             {7: at("08:05:01", "ops-wait", "prio:bounce"), 8: at("08:05:01")}, "/r/airuleset")
+        self.assertEqual(got, set())
 
-    def test_a_ticket_that_came_in_always_wakes(self):
-        self.comments = {7: [comment(501)]}
-        self.transcript(used("gh issue edit 7 --remove-label autopilot-skip"), result(url(501)))
-        self.assertEqual(self.known((self.AT, ()), old=None), set())
+    def test_two_own_changes_each_in_its_own_span(self):
+        self.transcript(call("gh issue edit 8 --add-label x", start="06:00:00", end="06:00:01"), call("gh issue edit 7 --title x"))
+        got = ow.own_changes({7: (LOOK, WAIT), 8: at("05:00:00")},
+                             {7: at("08:05:01"), 8: at("06:00:01", "ops-wait", "x")}, "/r/airuleset")
+        self.assertEqual(got, {7, 8})
+
+
+class TestWhoseTicketItIs(Base):
+    def test_the_same_number_in_another_repository_wakes(self):
+        self.left()
+        for command, cwd in (("gh issue close 7 -R zbynekdrlik/other", HOME), ("gh issue close 7 -Rzbynekdrlik/other", HOME),
+                             ("gh issue close https://github.com/zbynekdrlik/other/issues/7", HOME),
+                             ("cd %s && gh issue close 7" % OTHER, HOME), ("cd $D && gh issue close 7", HOME),
+                             ("(cd ../dstack && gh issue close 7 --reason completed)", HOME),
+                             ("pushd ../dstack; gh issue close 7", HOME), ("export GH_REPO=a/b; gh issue close 7", HOME),
+                             ("gh issue close 7", OTHER), ("gh issue close 7", None)):
+            with self.subTest(command=command, cwd=cwd):
+                self.transcript(call(command, cwd=cwd))
+                self.assertFalse(self.own(None))
+        self.transcript(call("(cd ../dstack; gh issue close 7 -R ZbynekDrlik/airuleset; true)"))
+        self.assertTrue(self.own(None))
+
+    def test_words_about_a_command_are_no_command(self):
+        self.left()
+        for command in ("echo gh issue close 7", "git commit -m 'gh issue close 7'", "ssh box 'gh issue close 7'",
+                        "for n in 7; do gh issue close $n; done", "cat > x.md <<'EOF'\ngh issue close 7\nEOF",
+                        "cat <<'EOF' > x.md\ngh issue close 7\nEOF"):
+            with self.subTest(command=command):
+                self.transcript(call(command))
+                self.assertFalse(self.own(None))
+
+    def test_a_subagent_in_the_same_file_is_not_this_session(self):
+        self.left()
+        self.transcript([dict(e, isSidechain=True) for e in call("gh issue close 7")])
+        self.assertFalse(self.own(None))
 
 
 class TestUnsureWakes(Base):
-    NEW = ("2026-12-28T08:05:01Z", WAIT)
+    def setUp(self):
+        super().setUp()
+        self.comments = {7: [comment(501)]}
+        self.post = call("gh issue comment 7 --body-file b.md", url(501))
+        self.new = at("08:05:01")
 
     def test_no_transcript_no_session_id_or_a_failed_read(self):
-        self.comments = {7: [comment(501)]}
-        self.assertEqual(self.known(self.NEW), set())
-        self.transcript(result(url(501)))
+        self.assertFalse(self.own(self.new))
+        self.transcript(self.post)
+        self.assertTrue(self.own(self.new))
         with unittest.mock.patch.dict(os.environ):
             del os.environ["CLAUDE_CODE_SESSION_ID"]
-            self.assertEqual(self.known(self.NEW), set())
+            self.assertFalse(self.own(self.new))
         self.rc = 1
-        self.assertEqual(self.known(self.NEW), set())
-        self.assertIn("comments of #7 not read (boom)", self.err.getvalue())
+        self.assertFalse(self.own(self.new))
+        self.assertIn("own writes unreadable (ValueError: repos/Zbynekdrlik/airuleset/issues/7/comments: boom)", self.err.getvalue())
 
-    def test_an_answer_nobody_can_parse_is_logged_and_wakes(self):
-        self.comments = {7: [{"id": 501}]}
-        self.transcript(result(url(501)))
-        self.assertEqual(self.known(self.NEW), set())
-        self.assertIn("own writes unreadable (KeyError", self.err.getvalue())
+    def test_an_answer_nobody_can_parse_is_logged(self):
+        self.transcript(self.post)
+        for answer, name in (([{"id": 501}], "KeyError"), ([None], "TypeError")):
+            self.comments = {7: answer}
+            self.assertFalse(self.own(self.new))
+            self.assertIn("own writes unreadable (" + name, self.err.getvalue())
 
-    def test_a_half_written_last_line_and_odd_entries_do_no_harm(self):
-        self.comments = {7: [comment(501)]}
-        self.transcript(result(url(501)), {"type": "x", "timestamp": None, "m": url(1)}, ["issuecomment-1"],
-                        {"type": "user", "timestamp": "2026-12-28T08:06:00Z", "message": {"content": [{"type": "tool_result", "content": None}, "issuecomment-2"]}},
-                        tail='{"type": "user", "issuecomment-')
-        self.assertEqual(self.known(self.NEW), {7})
+    def test_odd_entries_do_no_harm(self):
+        odd = {"type": "x", "timestamp": DAY % "08:04:00", "message": "gh issue"}
+        self.transcript(odd, dict(odd, timestamp=None), dict(odd, message={"content": ["gh issue", {"type": "tool_result"}]}),
+                        "gh issue", dict(odd, message={"content": [{"type": "tool_use", "name": "Bash", "input": None}]}),
+                        self.post, head='{"half gh issue\n["gh issue"]\n', tail='{"type": "user", "gh issue')
+        self.assertTrue(self.own(self.new))
 
     def test_only_the_end_of_a_big_transcript_is_read(self):
-        self.comments = {7: [comment(501)]}
-        self.transcript(result(url(501)), *[result("issuecomment- filler " * 20) for _ in range(20)])
-        with unittest.mock.patch.object(ow, "TAIL_BYTES", 2000):
-            self.assertEqual(self.known(self.NEW), set())
+        self.transcript(self.post, *[call("gh issue view 9", "filler " * 40) for _ in range(20)])
+        with unittest.mock.patch.object(ow, "TAIL_BYTES", 4000):
+            self.assertFalse(self.own(self.new))
+        self.assertTrue(self.own(self.new))
+
+    def test_a_ticket_that_came_in_or_very_many_changes_wake_without_a_read(self):
+        self.transcript(self.post)
+        self.assertEqual(ow.own_changes({}, {7: self.new}, "/r/airuleset"), set())
+        many = range(1, ow.MAX_CHANGED + 2)
+        self.assertEqual(ow.own_changes({n: (LOOK, WAIT) for n in many}, {n: self.new for n in many}, "/r/airuleset"), set())
+        self.assertEqual(self.asked, [])
 
 
 class TestTheWaiter(unittest.TestCase):
     A, B, C = ({7: row(7, t), 8: row(8, u)} for t, u in (("T1", "T1"), ("T2", "T1"), ("T2", "T2")))
 
-    def run_wait(self, polls, known):
-        clock, asked, err = Clock(), [], io.StringIO()
+    def run_wait(self, polls, own):
+        clock, asked, err, kept = Clock(), [], io.StringIO(), []
 
-        def known_fn(old, new):
-            asked.append((old, new))
-            return known(old, new)
+        def own_fn(old, new):
+            asked.append((old, new, list(kept)))
+            return own
         with redirect_stderr(err):
             verdict, lines, stats = sw.wait_for_change(
                 ScriptedFetch([(p, None) for p in polls]), 300, 3600, now_fn=clock.now, sleep_fn=clock.sleep,
-                backoff_fn=lambda: 0, known_fn=known_fn)
+                backoff_fn=lambda: 0, own_fn=own_fn, record_fn=kept.append)
+        self.assertEqual(kept[-1], sw.fingerprint(polls[-1]))
         return verdict, lines, stats["polls"], asked, err.getvalue()
 
     def test_an_own_change_keeps_it_waiting_for_the_next_one(self):
-        verdict, lines, polls, asked, err = self.run_wait([self.A, self.B, self.B, self.C], lambda o, n: {7})
+        verdict, lines, polls, asked, err = self.run_wait([self.A, self.B, self.B, self.C], {7})
         self.assertEqual((verdict, lines, polls), ("changed", ["#8 updated (new activity)"], 4))
         self.assertIn("own change of #7, still waiting", err)
         # the second question starts from the state after the own change
         self.assertEqual(asked[1][0], sw.fingerprint(self.B))
+        # and a waiter killed over a question has not yet kept what it asked about
+        self.assertNotIn(sw.fingerprint(self.C), asked[1][2])
 
     def test_a_foreign_change_beside_an_own_one_wakes_and_is_the_only_one_named(self):
-        verdict, lines, polls, _asked, _err = self.run_wait([self.A, self.C], lambda o, n: {7})
+        verdict, lines, polls, _asked, _err = self.run_wait([self.A, self.C], {7})
         self.assertEqual((verdict, lines, polls), ("changed", ["#8 updated (new activity)"], 2))
 
-    def test_the_command_asks_about_this_repository(self):
+    def test_an_own_change_that_made_work_wakes(self):
+        # an answered question goes back into I, a closed blocker frees what waited for it
+        with unittest.mock.patch.object(ow, "own_changes", return_value={1}) as own, \
+                unittest.mock.patch.object(sw, "idle_gate", return_value=([], [])) as gate:
+            self.assertEqual(sw.own_and_idle("o", "n", "/r", True), {1})
+            own.assert_called_once_with("o", "n", "/r")
+            gate.assert_called_once_with("/r", core=True)
+            for work in ((["9\tanswered"], []), ([], ["9\tbounce"])):
+                gate.return_value = work
+                self.assertEqual(sw.own_and_idle("o", "n", "/r", False), set())
+            gate.reset_mock()
+            own.return_value = set()
+            self.assertEqual(sw.own_and_idle("o", "n", "/r", True), set())
+            gate.assert_not_called()
+
+    def test_the_command_asks_it(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 unittest.mock.patch.object(sw, "STATE_DIR", tmp), \
                 unittest.mock.patch.object(sw, "_repo_root", return_value="/r"), \
                 unittest.mock.patch.object(sw, "is_core", return_value=True), \
-                unittest.mock.patch.object(sw, "idle_gate", return_value=([], [])), \
                 unittest.mock.patch.object(sw, "in_flight", return_value=(None, [])), \
+                unittest.mock.patch.object(sw, "idle_gate", return_value=([], [])), \
+                unittest.mock.patch.object(sw, "own_and_idle", return_value={1}) as ask, \
                 unittest.mock.patch.object(sw, "wait_for_change", return_value=("heartbeat", [], {"polls": 1, "errors": 0, "holds": 0})) as wait, \
-                unittest.mock.patch.object(ow, "known_changes", return_value={1}) as known, \
                 unittest.mock.patch("sys.stdout", io.StringIO()):
             self.assertEqual(sw.run(unittest.mock.Mock(interval=300, max=60, left=False, track=None)), 0)
-            self.assertEqual(wait.call_args.kwargs["known_fn"]("o", "n"), {1})
-        known.assert_called_once_with("o", "n", "/r")
+            self.assertEqual(wait.call_args.kwargs["own_fn"]("o", "n"), {1})
+        ask.assert_called_once_with("o", "n", "/r", True)
 
 
 if __name__ == "__main__":
