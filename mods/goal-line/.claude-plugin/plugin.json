@@ -1,0 +1,5 @@
+{
+  "name": "goal-line",
+  "version": "1.0.0",
+  "description": "Sets today's /goal line of airuleset when an old one is sent again from the prompt history"
+}
