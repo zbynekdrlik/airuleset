@@ -105,7 +105,7 @@ FACTS = {
           "evidence `--comment`", "review verdict",
           "dropped every queue label"]),
         ("a stream loop idles on one waiter",
-         "The evaluator reads only", "End the message with this block",
+         "The evaluator reads only", "When the command said",
          ["stream-wait", "never the full-authority loop",
           "Do not use a wakeup or schedule mechanism"]),
         ("order is not scope", "**ORDER, NEVER SCOPE.**", "1. **Choose the",
