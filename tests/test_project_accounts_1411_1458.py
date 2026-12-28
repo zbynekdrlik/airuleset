@@ -126,13 +126,13 @@ class TestNewProjectAccountsPending(unittest.TestCase):
                 self.assertFalse(cli_accounts.is_legacy_account(acct))
                 self.assertNotIn(acct, [r["name"] for r in cli_accounts.legacy_inventory(reg)])
 
-    def test_only_the_airuleset_peer_link_for_now(self):
+    def test_the_named_peer_links(self):
         links = _json("peer-links.json")
         dev1 = links["hosts"]["dev1"]
         for acct in ACCTS:
             with self.subTest(acct=acct):
                 pairs = sorted(sorted(p) for p in dev1["links"] if acct in p)
-                self.assertEqual(pairs, [sorted(["airuleset", acct])])
+                self.assertEqual(pairs, [["airuleset", acct], [acct, "shading"]])   # shading: owner 28.12.2026, #1612
                 self.assertEqual(dev1["topics"]["airuleset|%s" % acct], INFRA_TOPIC)
         self.assertEqual(cpc.validate_links(links, _json("projects-registry.json")), [])
 
