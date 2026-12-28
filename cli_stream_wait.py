@@ -30,8 +30,8 @@ heartbeat. `updatedAt` moves on every comment, label change and reopen, so a gk
 verdict, a bounce, a client reply and a new stream ticket all wake it. The last
 fingerprint seen is PERSISTED per repo (`STATE_DIR`), so a change that landed
 while no waiter ran (the loop was working, or between its slice check and this
-launch) wakes the FIRST poll instead of being absorbed into a fresh baseline;
-the price is one extra wake after the loop's own writes.
+launch) wakes the FIRST poll instead of being absorbed into a fresh baseline.
+What the session wrote or read itself wakes nobody (`cli_own_writes`).
 
 Failure posture: a gh error, an unresolvable identity or any exception inside
 a poll is NEVER a change -- it is counted and retried next poll; a gh-rate
@@ -74,10 +74,12 @@ def fingerprint(rows):
     return fp
 
 
-def describe_change(old, new):
-    """Human lines naming what moved between two fingerprints (never empty
-    when they differ): new tickets, tickets that left the slice, and tickets
-    whose labels (`+x`/`-y`) or updatedAt (a comment / reopen) changed."""
+def describe_change(old, new, known=()):
+    """Human lines naming what moved between two fingerprints: new tickets,
+    tickets that left the slice, and tickets whose labels (`+x`/`-y`) or
+    updatedAt (a comment / reopen) changed. `known` tickets are left out; without
+    them it is never empty when the two differ."""
+    old, new = ({n: v for n, v in fp.items() if n not in known} for fp in (old, new))
     lines = []
     for n in sorted(set(new) - set(old)):
         lines.append("#%s new in the slice" % n)
@@ -214,10 +216,11 @@ def _check_bounds(interval, max_s):
 
 def wait_for_change(fetch, interval, max_s, now_fn=time.monotonic,
                     sleep_fn=time.sleep, backoff_fn=_default_backoff,
-                    baseline=None, record_fn=None):
+                    baseline=None, record_fn=None, known_fn=None):
     """Poll `fetch` every `interval` s until its fingerprint differs from
     `baseline` (the persisted one; else the first successful poll), or `max_s`
-    s elapse. `record_fn(fp)` sees every successful poll. Returns
+    s elapse. `record_fn(fp)` sees every successful poll; `known_fn(old, new)` names
+    the tickets whose change the session knows already, which is none. Returns
     `(verdict, lines, stats)`: verdict "changed" (lines = what moved) or
     "heartbeat" (lines = []); stats counts polls / errors / rate holds.
     Never sleeps past the deadline; an error or a rate hold is no change."""
@@ -241,7 +244,13 @@ def wait_for_change(fetch, interval, max_s, now_fn=time.monotonic,
                 if baseline is None:
                     baseline = fp
                 elif fp != baseline:
-                    return "changed", describe_change(baseline, fp), stats
+                    known = known_fn(baseline, fp) if known_fn is not None else ()
+                    lines = describe_change(baseline, fp, known)
+                    if lines:
+                        return "changed", lines, stats
+                    sys.stderr.write("stream-wait: this session's own change of %s, still waiting\n"
+                                     % ", ".join("#%d" % n for n in sorted(known)))
+                    baseline = fp
         remaining = deadline - now_fn()
         if remaining <= 0:
             return "heartbeat", [], stats
@@ -570,6 +579,7 @@ def run(args):
     interval = getattr(args, "interval", DEFAULT_INTERVAL_S)
     try:
         root = _repo_root()
+        import cli_own_writes
         core = is_core(root)
         if getattr(args, "left", False) is True:
             return left(root)
@@ -595,7 +605,8 @@ def run(args):
         path = state_path(root or os.getcwd())
         verdict, lines, stats = wait_for_change(
             make_fetch(root), interval, max_s, baseline=load_baseline(path),
-            record_fn=lambda fp: save_baseline(path, fp))
+            record_fn=lambda fp: save_baseline(path, fp),
+            known_fn=lambda old, new: cli_own_writes.known_changes(old, new, root))
     except ValueError as exc:
         print("stream-wait: %s" % exc, file=sys.stderr)
         return 2
