@@ -310,7 +310,7 @@ def rot_numbers_for(root, home=None):
     seen, found = [], False
     for path in sorted(statusbar.cache_dir(home).glob("*.json")):
         entry = statusbar._load(path)
-        if not isinstance(entry, dict) or entry.get("root") != str(root):
+        if not isinstance(entry, dict) or entry.get("root") != statusbar.ticket_home(root):
             continue
         stamp = entry.get("ts")
         if not isinstance(stamp, (int, float)) or time.time() - stamp > FOOTER_MAX_AGE_S:
