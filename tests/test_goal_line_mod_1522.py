@@ -14,7 +14,9 @@ import goal_registry as registry
 
 ROOT = Path(__file__).resolve().parent.parent
 MOD = ROOT / "mods" / "goal-line"
-PREVIOUS = json.loads((ROOT / "goal_lines_previous.json").read_text(encoding="utf-8"))
+# a copy: goal_lines_previous.json moves on with every change of a clause
+OLD = (ROOT / "tests" / "fixtures" / "goal-line-retired-1522.txt").read_text(encoding="utf-8").strip().removeprefix("/goal ")
+BEGINNING = "STOP CONDITIONS — the loop is DONE the moment EITHER holds"
 NOW = registry.render_goal_line("full", None)
 
 HARNESS = """
@@ -43,12 +45,14 @@ def said(line, code=0):
     return {"exitCode": code, "stdout": line + "\n", "stderr": ""}
 
 
-@pytest.mark.parametrize("kind", sorted(PREVIOUS))
-def test_every_line_of_the_wording_before_becomes_the_line_of_today(kind):
-    got = goal(PREVIOUS[kind].removeprefix("/goal "), said(NOW))
+@pytest.mark.parametrize("old", [OLD, BEGINNING + ", both checkable: (A) … Or stop after 200 turns.", " " + OLD.replace(" ", "\n", 5)])
+def test_a_line_of_the_retired_wording_becomes_the_line_of_today(old):
+    got = goal(old, said(NOW))
     assert got["hooks"] == [["command.run", {"command": "goal"}]]
     assert "/goal " + got["args"] == NOW
-    assert len(got["calls"]) == 1 and len(got["toasts"]) == 1
+    assert len(got["calls"]) == 1
+    (toast,) = got["toasts"]
+    assert "dopíš" in toast                 # what the owner added to the old line is not in the new one
 
 
 @pytest.mark.parametrize("args", ["", "clear", "all tests pass", "make EITHER of the two work",
@@ -60,18 +64,24 @@ def test_any_other_goal_is_set_as_typed_and_costs_nothing(args):
 
 @pytest.mark.parametrize("run", [None, said("", 0), said(NOW, 1), said("None"), said("Traceback (most recent call last):")])
 def test_without_the_line_of_today_the_typed_one_stays(run):
-    old = PREVIOUS["full/-"].removeprefix("/goal ")
-    got = goal(old, run)
-    assert (got["args"], got["toasts"]) == (old, [])
+    got = goal(OLD, run)
+    assert got["args"] == OLD
+    (toast,) = got["toasts"]
+    assert "/autopilot" in toast            # never silent: this goal ends with the first open question
 
 
-def test_the_command_of_the_mod_prints_the_line_of_the_window_it_runs_in(tmp_path):
+@pytest.mark.parametrize("marker, folder", [("full", ""), ("fork-no-merge", ""), ("fork-no-merge", "src/deep")])
+def test_the_command_of_the_mod_prints_the_line_of_the_project_it_runs_in(tmp_path, marker, folder):
+    project = tmp_path / "project"
+    (project / folder).mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    (project / "CLAUDE.md").write_text("<!-- airuleset:authority=%s -->\n" % marker)
     for link, target in (("devel/airuleset", ROOT), (".claude/skills/autopilot", ROOT / "skills" / "autopilot")):
         (tmp_path / link).parent.mkdir(parents=True)
         (tmp_path / link).symlink_to(target)
-    argv = goal(PREVIOUS["full/-"].removeprefix("/goal "), said(NOW))["calls"][0]
-    r = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, timeout=60, env={**os.environ, "HOME": str(tmp_path)})
-    want = registry.render_goal_line(airuleset.resolve_authority(str(ROOT)), None)
+    argv = goal(OLD, said(NOW))["calls"][0]
+    r = subprocess.run(argv, cwd=project / folder, capture_output=True, text=True, timeout=60, env={**os.environ, "HOME": str(tmp_path)})
+    want = registry.render_goal_line(airuleset.resolve_authority(str(project)), None)
     assert (r.returncode, r.stdout.strip()) == (0, want), r.stderr
 
 
