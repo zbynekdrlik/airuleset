@@ -84,7 +84,8 @@ class TestGenerate(unittest.TestCase):
         def verdict(command):
             payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": "/tmp"})
             return subprocess.run(["bash", str(ROOT / "hooks" / "block-vault-store-read.sh")], input=payload,
-                                  capture_output=True, text=True, timeout=60).returncode
+                                  capture_output=True, text=True, timeout=60,
+                                  env={**os.environ, "HOME": str(self.home)}).returncode
         call = "python3 ~/devel/airuleset/airuleset.py secret generate --persist ~/%s/hall-key" % KEYS
         self.assertEqual(verdict(call), 0)
         self.assertEqual(verdict(call + " && cat ~/%s/hall-key" % KEYS), 2)
