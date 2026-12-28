@@ -3248,7 +3248,7 @@ def cmd_notify(args):
             args.body, owner=owner, dedup_key=args.dedup_key, dry_run=args.dry_run)
         print(status)
         cli_owner_notice.after_send(args, status, root)
-        if __import__("notify.relay", fromlist=["x"]).tell_route(args):   # #1621: a dry run of a page
+        if __import__("notify.relay", fromlist=["x"]).page_exit(args, status, owner):   # #1621: nobody was told
             sys.exit(1)
         return
 

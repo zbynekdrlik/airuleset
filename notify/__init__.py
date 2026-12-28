@@ -3301,13 +3301,13 @@ def send(body, env=None, owner=None, dedup_key=None, dry_run=False,
                          key=dedup_key or "", reason=blocked[owner])
         return ("suppressed", None) if return_message_id else "suppressed"
 
-    # #559: a keyless send gets a bounded-window content-hash key, so it is deduped
-    # and traceable. After owner resolution: the owner is folded into the key.
+    # #559: a keyless send gets a content-hash key of a bounded window (the owner is in it)
     if not dedup_key:
         dedup_key = _auto_dedup_key(body, owner)
     if dedup_key.startswith("page:") and not dry_run and not env.get("DISCORD_BOT_TOKEN"):
         # #1621: the account of this computer that has the token posts it
-        status, why = __import__("notify.relay", fromlist=["x"]).ask({"key": dedup_key, "body": body})
+        status, why = __import__("notify.relay", fromlist=["x"]).ask(
+            {"key": dedup_key, "body": (body or "")[:_MAX_CONTENT], "owner": owner})
         log_delivery(status, kind="relay", key=dedup_key, reason=why)
         return (status, None) if return_message_id else status
 
