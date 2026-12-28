@@ -146,6 +146,10 @@ def resolve_self_pane(run=None, projects_dir=None, pane_env=None):
     if not cwd:
         return pane_id, "", ""
     pdir = projects_dir or watchdog.PROJECTS_DIR
+    # #1610: two sessions can share a folder; Claude Code tells its own tools which one they serve
+    own = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip() if pane_env is None else ""
+    if own and (Path(pdir) / watchdog.encode_project_dir(cwd) / (own + ".jsonl")).is_file():
+        return pane_id, cwd, own
     tinfo = watchdog.find_active_transcript(pdir, cwd)
     if not tinfo:
         return pane_id, cwd, ""

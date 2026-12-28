@@ -113,7 +113,7 @@ The three lines below are generated. To change one, edit `goal_registry.py` and 
 
 The evaluator reads only the transcript, so a proof is a pasted command with its output, and `✅ DONE:` ends one unit, never the full-authority loop. When in doubt, continue. A stream loop has no done state, because hand-offs, bounces and client replies keep arriving: with nothing dispatchable it keeps one background `airuleset.py stream-wait` running, which exits on the first change in the slice or after an hour, and ends `⏳ WORKING`. Do not use a wakeup or schedule mechanism inside an armed goal; it fires the next turn at once and burns tokens.
 
-End the message with this block and stop. Do not dispatch a worker from the bare command; without an armed goal it would do one ticket and then nothing.
+When the command said "the goal comes by itself", end the message with this block and stop. When it said anything else (the watchdog is off, the goal was stopped here, nothing was recorded), say that in its place and ask the owner to paste the line. Do not dispatch a worker from the bare command; without an armed goal it would do one ticket and then nothing.
 
 ```
 Autopilot pre <repo> je pripravený, otvorených tiketov je N. Riadok /goal sa o pár sekúnd vloží sám a práca sa rozbehne.

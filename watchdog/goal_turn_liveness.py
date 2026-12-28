@@ -25,7 +25,7 @@ only made the goal late.
 Two consumers in `deliver_goal`:
 
   * PRE-keystroke gate: transcript younger than `GOAL_TURN_LIVE_WINDOW_S`
-    → the turn is live → `skip:busy-transcript`, zero keystrokes (a
+    and no `turn_ended` → the turn is live → `skip:busy-transcript`, zero keystrokes (a
     NON-terminal, non-counting defer; the next sweep re-evaluates once the
     turn ends — within one sweep of the printing turn's end, since the window
     is shorter than the 60 s sweep cadence).

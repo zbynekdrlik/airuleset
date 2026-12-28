@@ -1584,11 +1584,15 @@ def deliver_goal(sid, cwd, text, authority, run=None, projects_dir=None,
     # (fall through to the render gate, never a new wedge). `_tage` (the
     # pre-keystroke age) is reused by the confirm split (`_verify_fail_word`).
     _tage = _turn_liveness.transcript_age_s(tpath, now)
-    if _turn_liveness.turn_live(_tage) and not _turn_liveness.turn_ended(tpath, sid):   # #1610
+    # #1610: another session can share the folder, so ask this one's own file whether it is done
+    _own = _arm_confirm._own_transcript(projects_dir, cwd, sid)
+    _own_age = _turn_liveness.transcript_age_s(_own, now)
+    _own, _own_age = (tpath, _tage) if _own_age is None else (_own, _own_age)
+    if _turn_liveness.turn_live(_own_age) and not _turn_liveness.turn_ended(_own, sid):
         # #1110-review -- clamp a small-negative live age (a write a moment ahead
         # of the frozen sweep `now`, within the future-skew floor) to 0 so the
         # human-facing "advanced Ns ago" never renders a negative "advanced -3s".
-        _tage_ago = max(0, int(_tage))
+        _tage_ago = max(0, int(_own_age))
         _log_goal_sync("SKIP busy-transcript sid=%s cwd=%s tage=%d"
                        % (sid, cwd, _tage_ago))
         if out is not None:

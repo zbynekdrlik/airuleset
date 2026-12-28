@@ -8195,7 +8195,7 @@ def cmd_goal_arm(args):
     word = _goal_mod._goal_sync_attempt(sid, cwd, text, authority,
                                         "self-callback")
     sys.stdout.write(word)
-    if word not in _goal_mod._GOAL_TERMINAL_WORDS and word != "skip:no-session" and _soon.start(sid, cwd):
+    if word not in _goal_mod._GOAL_TERMINAL_WORDS | {"skip:no-session", "skip:disabled"} and _soon.start(sid):
         print("\ngoal-arm: recorded; the goal comes by itself a few seconds after this answer ends", file=sys.stderr)
 
 
