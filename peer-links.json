@@ -381,6 +381,14 @@
         ],
         [
           "autofocus",
+          "fohmixer"
+        ],
+        [
+          "blinderkitten",
+          "shading"
+        ],
+        [
+          "autofocus",
           "vstack"
         ],
         [
@@ -640,6 +648,14 @@
           "wstack"
         ],
         [
+          "content-creator",
+          "presenter"
+        ],
+        [
+          "content-creator",
+          "remoteos-mcp"
+        ],
+        [
           "wall-bridge",
           "wstack"
         ],
@@ -747,6 +763,8 @@
         "airuleset|autofocus": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "autofocus|mediabox": "camera focus on the rig boxes: autofocus measures and drives focus, mediabox owns the box images and installs (owner 18.12., airuleset#1495)",
         "autofocus|shading": "lens and image control on the same cameras: autofocus sets focus, shading the exposure and colour; agree who drives which camera setting when (airuleset#1495)",
+        "autofocus|fohmixer": "what goes on in the hall: scene, speech or music, which speaking microphones are open (fohmixer's /api/happening), so that autofocus can follow it (owner 28.12.2026, autofocus#32)",
+        "blinderkitten|shading": "what the lights do: strength and colour on the pastor, the worship team and the background, read by the camera grader, which changes no light (owner 28.12.2026, blinderkitten#45)",
         "autofocus|vstack": "the camera capture path autofocus reads frames from (JPEG XS, capture losses, vdisplay) and its frame timing (owner 18.12., airuleset#1495)",
         "airuleset|dfb": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "dasio|dfb": "the FOH PC's audio devices and ASIO: where dfb's live feedback-removal module runs and which device it takes mic/PA from (owner 18.12., airuleset#1496)",
@@ -814,6 +832,8 @@
         "presenter|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 26.12.2026, airuleset#1568)",
         "wall-bridge|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 26.12.2026, airuleset#1568)",
         "dstack|wstack": "the tray icon of wstack in dstack, and in dsync through dstack: what is needed from it, releases, and the copy that is then deleted (owner 26.12.2026, airuleset#1568)",
+        "content-creator|presenter": "the transcript of a recorded service: which day is there, how it is read, what is wrong or missing in it; presenter makes it, content-creator cuts the clips from it (owner 28.12.2026, airuleset#1600)",
+        "content-creator|remoteos-mcp": "reading the recordings on linux-strih-snv and linux-stream-snv: access, tools and copies that fail; remoteos-mcp owns the gateway (owner 28.12.2026, airuleset#1600)",
         "airuleset|content-creator": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session"
       }
     },

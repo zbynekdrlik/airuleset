@@ -87,7 +87,7 @@ Only the user can type `/goal`, so print the line that matches the authority pro
 python3 ~/devel/airuleset/airuleset.py goal-arm --self
 ```
 
-It records the request for this session, and the line types itself a few seconds after your answer ends (the watchdog delivers it when that fails). The loop is armed only when `Goal set:` appears in the transcript or `◎ /goal` in the footer; do not claim more than that. A goal exists only because the owner typed `/autopilot` in that session, and nothing re-arms it after a reboot.
+It records the request for this session, and the watchdog types the line a few seconds after your answer ends. The loop is armed only when `Goal set:` appears in the transcript or `◎ /goal` in the footer; do not claim more than that. A goal exists only because the owner typed `/autopilot` in that session, and nothing re-arms it after a reboot.
 
 In a declared role window print none of the blocks below; the window has its own variant (`references/role-windows.md`).
 
