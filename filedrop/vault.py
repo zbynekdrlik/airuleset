@@ -714,8 +714,12 @@ def persist_durable(path, value, overwrite=False):
         raise SecretError(
             "could not write durable credential %s: %s (a symlink at a durable "
             "path is never followed)" % (real, e)) from e
-    with os.fdopen(fd, "wb") as f:
-        f.write(_durable_bytes(value))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(_durable_bytes(value))
+    except OSError as e:                     # a full disk: an empty file would pass for a key
+        real.unlink(missing_ok=True)
+        raise SecretError("could not write durable credential %s: %s" % (real, e)) from e
     try:
         # O_TRUNC keeps a pre-existing file's mode; re-tighten to 0600.
         os.chmod(str(real), 0o600)
