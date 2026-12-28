@@ -42,7 +42,7 @@ class TestDsyncAccount(unittest.TestCase):
         hosts = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))["hosts"]
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "obs" in p)
         self.assertEqual(pairs, [["airuleset", "obs"], ["dcontroller", "obs"], ["dstack", "obs"],
-                                 ["mediabox", "obs"], ["obs", "vstack"],   # dcontroller: owner 14.12.2026, #1485
+                                 ["mediabox", "obs"], ["obs", "streamer"], ["obs", "vstack"],   # dcontroller: owner 14.12.2026, #1485; streamer 28.12., #1622
                                  ["obs", "vswitcher"]])   # owner 22.12.2026, #1508
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "obs")], 8903)
         self.assertEqual(bootstrap.validate_account("obs", bootstrap.account_spec("obs")), [])
@@ -63,7 +63,7 @@ class TestDsyncAccount(unittest.TestCase):
         self.assertEqual(pairs, [["airuleset", "vstack"], ["autofocus", "vstack"], ["dcontroller", "vstack"],
                                  ["dstack", "vstack"], ["intercom", "vstack"], ["mediabox", "vstack"],   # and two more: #1557
                                  ["nstack", "vstack"], ["obs", "vstack"], ["shading", "vstack"], ["songplayer", "vstack"],   # nstack #1542, owner 15.12.2026, autofocus 18.12. (#1495)
-                                 ["vstack", "vswitcher"], ["vstack", "wall-bridge"], ["vstack", "wall-songs"]])   # owner 22.12.2026, #1508, #1514
+                                 ["streamer", "vstack"], ["vstack", "vswitcher"], ["vstack", "wall-bridge"], ["vstack", "wall-songs"]])   # owner 22.12.2026, #1508, #1514
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "vstack")], 8905)
         self.assertEqual(bootstrap.validate_account("vstack", bootstrap.account_spec("vstack")), [])
 
