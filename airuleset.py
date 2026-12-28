@@ -2173,7 +2173,7 @@ def cmd_install(args):
     except Exception as e:
         print(f"  peer channel setup error (non-fatal): {e}", file=sys.stderr)
     install_failed |= not __import__("cli_account_moves").install_step()  # 6b-4 (#1493): no switch dialog
-    install_failed |= not __import__("cli_agent_model").install_step(REPO_DIR, CLAUDE_DIR, SETTINGS_JSON)  # 6c (#1509)
+    install_failed |= not __import__("cli_mods").install_step(REPO_DIR, CLAUDE_DIR, SETTINGS_JSON)  # 6c (#1509)
 
     # --- 7. Discord notify config: warn LOUDLY if this host has no .env ---
     try:
@@ -2382,7 +2382,7 @@ def check_skill_parity(skills_dir=None, user=None):
         installed = {p.name for p in sd.iterdir()}
     return {
         "missing": sorted(expected - installed),
-        "extra": sorted(installed - expected - {"agent-model"}),   # the mod, linked by cli_agent_model
+        "extra": sorted(installed - expected - set(__import__("cli_mods").MODS)),
     }
 
 
@@ -2508,12 +2508,13 @@ def cmd_status(args):
     # symlink as a row and returns its name, so it is excluded from the foreign
     # "Unmanaged skills" list below (it is airuleset-owned, not foreign).
     stale_owned = _check_skill_symlinks(skill_names_for_user())
-    print(_check_symlink_health(SKILLS_DIR / "agent-model", REPO_DIR / "mods" / "agent-model", "agent-model (mod)"))
+    mods = __import__("cli_mods").MODS
+    print(*(_check_symlink_health(SKILLS_DIR / m, REPO_DIR / "mods" / m, m + " (mod)") for m in mods), sep="\n")
 
     # Other skills present
     if SKILLS_DIR.exists():
         all_skills = {p.name for p in SKILLS_DIR.iterdir()}
-        managed = {*SKILL_NAMES, "agent-model"}
+        managed = {*SKILL_NAMES, *mods}
         unmanaged = all_skills - managed - stale_owned
         if unmanaged:
             print(f"\n  Unmanaged skills: {', '.join(sorted(unmanaged))}")
