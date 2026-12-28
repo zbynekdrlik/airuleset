@@ -37,14 +37,19 @@ def _reason(*comments, labels=None, **extra):
     return opswait.unbacked_reason(dict(ages, **extra), NOW.timestamp())
 
 
+# since 28.12.2026 every wait is asked every three days whether it has to wait at all
+# (test_must_wait_1522.py); the tests of the line and its date below carry the answer
+ASKED = _comment(0.5, "Must-wait: the answer — Marcel has it, asked today")
+
+
 class WaitAge(unittest.TestCase):
     def test_a_renewed_comment_does_not_extend_the_wait(self):
-        reason = _reason(*[_wait(d) for d in range(10, -1, -1)])
-        self.assertIn("waits 10 days", reason)
-        self.assertIn("another way", reason)
+        self.assertIn("in W for 10 days", _reason(*[_wait(d) for d in range(10, -1, -1)]))
+        self.assertEqual(_reason(*[_wait(d) for d in range(10, -1, -1)], ASKED), "")
 
-    def test_a_week_is_allowed(self):
-        self.assertEqual(_reason(*[_wait(d) for d in range(6, -1, -2)]), "")
+    def test_three_days_are_allowed(self):
+        self.assertEqual(_reason(*[_wait(d) for d in (3, 2, 0)]), "")
+        self.assertTrue(_reason(*[_wait(d) for d in (4, 2, 0)]))
 
     def test_neither_another_party_nor_a_quiet_week_starts_it_again(self):
         # 32 of 36 old tickets did one of the two on 22.12.2026 and nothing moved; without
@@ -52,38 +57,21 @@ class WaitAge(unittest.TestCase):
         self.assertTrue(_reason(_wait(9), _wait(7), _wait(5, "Yamaha support"), _wait(2, "Yamaha support")))
         self.assertTrue(_reason(_wait(30), _wait(28), _wait(4), _wait(1)))
 
-    def test_a_dated_event_holds_until_its_date(self):
-        old = [_wait(d) for d in range(12, -1, -2)]
+    def test_a_dated_event_needs_no_push_before_its_date(self):
+        old = [_wait(d) for d in range(12, 3, -2)] + [ASKED]
         self.assertEqual(_reason(*old, _comment(12, "Ops-wait-target: release 2.301 by 2026-12-28")), "")
         self.assertIn("has passed", _reason(*old[:-1], _comment(1, "Ops-wait-target: release 2.301 by 2026-12-20")))
+        self.assertIn("days old", _reason(_wait(6)))
 
-    def test_a_date_moved_again_and_again_holds_nothing(self):
+    def test_a_date_moved_again_and_again_does_not_spare_the_question(self):
         old = [_wait(d) for d in range(12, -1, -2)]
         moved = [_comment(d, "Ops-wait-target: release by 2026-12-%d" % day)
                  for d, day in ((12, 14), (8, 18), (4, 28))]
-        self.assertIn("waits 12 days", _reason(*old, *moved))
-        self.assertIn("same event moved 3 times", _reason(*old, *moved))
-        self.assertEqual(_reason(*old, *moved[1:]), "")          # moved once
-
-    def test_the_date_of_a_new_step_is_not_a_moved_one(self):
-        """shading#41 waited for a router name, then for the PP rig: another event. Nine live
-        tickets went back to I for it (review, 22.12.2026)."""
-        steps = [("dcontroller — the router name for shading.newlevel.media — DNS", "2026-12-15"),
-                 ("restreamer — stream-pp on 0.29.76 — its version", "2026-12-18"),
-                 ("camera-box — the PP rig is switched on — its page", "2026-12-27")]
-        comments = [_comment(9 - 3 * i, "Waiting-on: %s\nOps-wait-target: %s" % s) for i, s in enumerate(steps)]
-        self.assertEqual(_reason(*comments), "")
-        same = [_comment(9 - 2 * i, "Waiting-on: Marcel — PP router v7.%d is installed — phone\n"
-                         "Ops-wait-target: PP router v7.%d by 2026-12-%d" % (i, i, 24 + i)) for i in range(4)]
-        self.assertIn("same event moved 4 times", _reason(*same))
-
-    def test_a_dated_event_needs_no_new_line_every_three_days(self):
-        """The bucket and the `stale!` tag must agree (review)."""
-        self.assertEqual(_reason(_wait(6), _comment(6, "Ops-wait-target: delivery by 2026-12-30")), "")
-        self.assertIn("days old", _reason(_wait(6)))
+        self.assertIn("nobody asked", _reason(*old, *moved))
+        self.assertEqual(_reason(*old, *moved, ASKED), "")
 
     def test_the_date_is_read_the_way_sessions_write_it(self):
-        old = [_wait(d) for d in range(12, -1, -2)]
+        old = [_wait(d) for d in range(12, 3, -2)] + [ASKED]
         for line in ("Ops-wait-target: 2026-12-27", "- **Ops-wait-target:** the SNV service by 2026-12-27",
                      "**Ops-wait-target: release by 2026-12-27** (was 2026-12-20)",
                      "Ops-wait-target: release by 2026-12-27, then the read-back"):
@@ -92,7 +80,7 @@ class WaitAge(unittest.TestCase):
         self.assertEqual(cli_quals._comment_ops_wait_target(two), "2026-12-30")
         self.assertEqual(cli_quals._comment_ops_wait_target("Ops-wait-target: 2026-12-20 -> 2026-12-31"), "2026-12-31")
         for line in ("Ops-wait-target: after the holidays", "Ops-wait-target: release by 2026-13-45"):
-            self.assertIn("has no date like", _reason(*old, _comment(1, line)), line)
+            self.assertIn("has no date like", _reason(*old[:-1], _comment(1, line)), line)
 
     def test_a_link_to_the_request_is_a_source(self):
         """The refusal asks for "its link on the ticket"; these two did not count (review)."""
@@ -103,23 +91,23 @@ class WaitAge(unittest.TestCase):
 
     def test_a_date_set_by_another_login_counts(self):
         """The wait line counts from any author, so its date does too."""
-        old = [_wait(d) for d in range(12, -1, -2)]
+        old = [_wait(d) for d in range(12, 3, -2)] + [ASKED]
         self.assertEqual(_reason(*old, _comment(1, "Ops-wait-target: x by 2026-12-27", "peer-bot")), "")
 
     def test_the_wait_counts_from_the_label(self):
         lines = [_wait(40), _wait(38), _wait(1)]
         self.assertEqual(_reason(*lines, labels=[_label(40), _label(34, False), _label(2)]), "")
-        self.assertIn("waits 8 days", _reason(_wait(1), labels=[_label(8)]))
+        self.assertIn("for 8 days", _reason(_wait(1), labels=[_label(8)]))
 
-    def test_taking_the_label_off_for_an_hour_does_not_restart_it(self):
+    def test_a_label_set_again_is_a_new_wait(self):
+        """The gate asks for a fresh `Waiting-on:` line then, and three days later comes the question."""
         labels = [_label(9), _label(3, False), _label(2.95)]
-        self.assertIn("waits 9 days", _reason(_wait(1), labels=labels))
+        self.assertEqual(_reason(_wait(1), labels=labels), "")
 
     def test_dates_of_an_earlier_wait_do_not_count(self):
-        dates = [_comment(d, "Ops-wait-target: x by 2026-%s" % day)
-                 for d, day in ((60, "11-01"), (50, "11-10"), (8, "12-30"))]
-        labels = [_label(60), _label(30, False), _label(8)]
-        self.assertEqual(_reason(_wait(60), _wait(1), *dates, labels=labels), "")
+        labels = [_label(60), _label(30, False), _label(2)]
+        self.assertIn("has passed", _reason(_wait(60), _comment(1, "Ops-wait-target: x by 2026-12-20"), _wait(3), labels=labels))
+        self.assertEqual(_reason(_wait(60), _comment(50, "Ops-wait-target: x by 2026-11-10"), _wait(1), labels=labels), "")
 
     def test_of_a_long_thread_only_the_newest_comments_are_read(self):
         """What they show is certain, a line they do not show is not missing."""
