@@ -176,9 +176,10 @@ def reconcile_access_for_lane(lane, dry_run=True, access_client=None,
                                             access_client=client)
     if not ok:
         return ok, action, msg
-    return ok, action, "%s; %s; %s" % (
+    return ok, action, "%s; %s; %s; %s" % (
         msg, apply_healthz_bypass(client, lane.host, dry_run=dry_run),
-        apply_share_fetch_app(client, spec, dry_run=dry_run))
+        apply_share_fetch_app(client, spec, dry_run=dry_run),
+        apply_public_share(client, lane.host, dry_run=dry_run))
 
 
 # #1299: the ONE fleet Cloudflare Access service token ("fleet-fetch · claude")
@@ -225,29 +226,12 @@ def apply_share_fetch_app(client, spec, dry_run=True, token_id=None):
     Returns a one-line summary. With no fleet token id it is PENDING and makes
     no API call. A failure is LOUD (stderr + the summary) but never un-lives
     the lane: the host app already protects `/s/`, only machine fetch waits."""
-    import cli_webterm_access as acc
     host = spec.get("hostname")
     token_id = token_id if token_id is not None else FLEET_FETCH_SERVICE_TOKEN_ID
     if token_id is None:
         return "share-fetch app PENDING (no fleet service token id yet)"
-    try:
-        payload = share_fetch_app_payload(host, spec, token_id)
-        app, (st, body) = client.find_app_by_domain(payload["domain"])
-        verb = "create" if app is None else "update"
-        if st != 200:
-            msg = "cannot read Access apps (HTTP %s): %s" % (st, acc._first_err(body))
-        elif dry_run:
-            return "share-fetch (dry-run): would %s %s" % (verb, payload["domain"])
-        else:
-            st, body = (client.create_app(payload) if app is None
-                        else client.update_app(app["id"], payload))
-            if acc._ok(st, body):
-                return "share-fetch %sd %s" % (verb, payload["domain"])
-            msg = "%s failed (HTTP %s): %s" % (verb, st, acc._first_err(body))
-    except Exception as e:           # loud, never un-lives the lane (below)
-        msg = "%s: %s" % (type(e).__name__, e)
-    print("drop-lanes: %s share-fetch app FAILED: %s" % (host, msg), file=sys.stderr)
-    return "!!! share-fetch app FAILED: %s" % msg
+    return _upsert_path_app(client, host, lambda: share_fetch_app_payload(host, spec, token_id),
+                            "share-fetch", dry_run)
 
 
 HEALTHZ_BYPASS_POLICY = "drop healthz probe bypass (#1192)"
@@ -277,29 +261,57 @@ def healthz_bypass_payload(host):
 
 
 def apply_healthz_bypass(client, host, dry_run=True):
-    """Idempotently upsert the `<host>/healthz` bypass app (GET, then create or
-    update by exact domain). Returns a one-line summary. A failure is LOUD
-    (stderr + the summary) but never un-lives the lane: Access itself is in
-    place, and without the bypass the probe keeps today's 302 note."""
+    """Idempotently upsert the `<host>/healthz` bypass app. A failure is LOUD but
+    never un-lives the lane: Access itself is in place, and without the bypass
+    the probe keeps today's 302 note."""
+    return _upsert_path_app(client, host, lambda: healthz_bypass_payload(host), "healthz bypass", dry_run)
+
+
+def public_share_payload(host):
+    """The path-scoped Access app `<host>/s/public` (#1617, owner 28.12.2026: a
+    project makes a link without a login by itself, `share --public`). Everybody
+    passes, on that path only; the file server answers there only for files that
+    were shared as public, so an ordinary link cannot be opened through it."""
+    if not _BARE_HOSTNAME.fullmatch(host or ""):
+        raise ValueError("public share app needs a bare hostname, got %r" % host)
+    from filedrop import PUBLIC_DIR
+    return {
+        "name": "drop public links — %s" % host,
+        "domain": "%s/s/%s" % (host, PUBLIC_DIR),
+        "type": "self_hosted",
+        "app_launcher_visible": False,
+        "policies": [{"name": "links shared as public (#1617)", "decision": "bypass",
+                      "precedence": 1, "include": [{"everyone": {}}]}],
+    }
+
+
+def apply_public_share(client, host, dry_run=True):
+    """Upsert the `<host>/s/public` app; without it `share --public` gives no link."""
+    return _upsert_path_app(client, host, lambda: public_share_payload(host), "public links", dry_run)
+
+
+def _upsert_path_app(client, host, make_payload, what, dry_run):
+    """Create or update (never delete) one app of a path, by its exact domain.
+    Returns a one-line summary; a failure also goes to stderr."""
     import cli_webterm_access as acc
     try:
-        payload = healthz_bypass_payload(host)
+        payload = make_payload()
         app, (st, body) = client.find_app_by_domain(payload["domain"])
         verb = "create" if app is None else "update"
         if st != 200:
             msg = "cannot read Access apps (HTTP %s): %s" % (st, acc._first_err(body))
         elif dry_run:
-            return "healthz bypass (dry-run): would %s %s" % (verb, payload["domain"])
+            return "%s (dry-run): would %s %s" % (what, verb, payload["domain"])
         else:
             st, body = (client.create_app(payload) if app is None
                         else client.update_app(app["id"], payload))
             if acc._ok(st, body):
-                return "healthz bypass %sd %s" % (verb, payload["domain"])
+                return "%s %sd %s" % (what, verb, payload["domain"])
             msg = "%s failed (HTTP %s): %s" % (verb, st, acc._first_err(body))
     except Exception as e:           # a transport/timeout error must not un-live
         msg = "%s: %s" % (type(e).__name__, e)   # the lane — loud, below
-    print("drop-lanes: %s healthz bypass FAILED: %s" % (host, msg), file=sys.stderr)
-    return "!!! healthz bypass FAILED: %s" % msg
+    print("drop-lanes: %s %s FAILED: %s" % (host, what, msg), file=sys.stderr)
+    return "!!! %s FAILED: %s" % (what, msg)
 
 
 def _access_client_or_refusal(access_client, dry_run, is_worktree_fn):

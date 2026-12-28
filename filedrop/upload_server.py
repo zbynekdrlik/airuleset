@@ -39,8 +39,11 @@ import sys
 import tempfile
 import threading
 import unicodedata
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from urllib.parse import unquote
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))    # launched by path
+from filedrop.one_request import OneRequest  # noqa: E402
 
 if len(sys.argv) < 5:
     sys.exit("usage: upload_server.py <token> <port> <bind_ips_csv> <dest_dir> [ttl_seconds]")
@@ -225,8 +228,7 @@ function uploadOne(files,idx){
 </script></html>"""
 
 
-class H(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
+class H(OneRequest):
     timeout = 60
 
     def log_message(self, *a):
@@ -360,8 +362,6 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code)
         for k, v in (headers or {}).items():
             self.send_header(k, v)
-        if code >= 400:
-            self.send_header("Connection", "close")
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()

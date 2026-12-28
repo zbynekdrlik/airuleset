@@ -378,12 +378,14 @@ def public_url_line(host, token):
             "jednorazový token]" % (host, token))
 
 
-def public_share_url_line(host, token_name, access=True):
+def public_share_url_line(host, token_name, access=True, days=None):
     """The advertised public HTTPS SHARE URL + its transport (#1114). `token_name`
     is the `<token>/<name>` suffix; the `/s/` prefix routes it (at the tunnel) to
     the persistent filedrop service. Mirrors `public_url_line`'s labelled shape;
     the label reflects whether Cloudflare Access fronts this lane (#1114 review —
-    a token-only lane must not claim Access)."""
+    a token-only lane must not claim Access). `days`: a `share --public` link (#1617)."""
+    if days:
+        return "https://%s/s/%s   [otvorí ho ktokoľvek bez prihlásenia, platí %d dní]" % (host, token_name, days)
     transport = ("šifrované (TLS), Access" if access
                  else "šifrované (TLS), jednorazový token")
     return "https://%s/s/%s   [verejné cez Cloudflare tunnel — %s]" % (

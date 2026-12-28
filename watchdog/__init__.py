@@ -2281,6 +2281,7 @@ from watchdog import model_audit_job as model_audit_job  # noqa: E402,F401
 # import at its top level → no cycle; reuses the per-class discovery functions
 # under pressure).
 from watchdog import disk_guard as disk_guard  # noqa: E402,F401
+from watchdog import apart as apart  # noqa: E402,F401
 
 # #841 leg C — the owner-daily root-level finding surface Job 40 records at
 # CRITICAL pressure (stdlib-only, no top-level watchdog/notify import → no
@@ -5012,7 +5013,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     _add("burn_snapshot_job", lambda: burn_snapshot_path,
          lambda: burn_snapshot_job(now, state, snapshot_path=burn_snapshot_path,
                                    transcripts_root=str(projects_dir),
-                                   dry_run=dry_run),
+                                   dry_run=dry_run, start=apart.start_burn),
          "burn-snapshot error")
 
     # #69 — shared per-sweep set. #1084 L2: job 14 (/compact delivery) is
@@ -5497,7 +5498,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     # invariants live in the job. The ROOT/system-scope legs (other users'
     # /tmp, /var/log, system journal, apt, logrotate/fail2ban) are #841. #1067: budget_s.
     _add("disk_guard", lambda: disk_guard_enabled,
-         lambda: disk_guard.run_disk_guard(now, dry_run=dry_run, budget_s=remaining_budget_s()),
+         lambda: disk_guard.run_disk_guard(now, dry_run=dry_run, budget_s=remaining_budget_s(), start=apart.start_disk_guard),
          "disk-guard error", min_budget=_BUDGET_MIN_DISK_DRAIN_S)
 
     # Job 41 — MODEL-FLOAT AUDIT (#871). ALWAYS wired (reads local transcripts

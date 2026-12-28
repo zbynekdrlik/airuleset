@@ -12,7 +12,7 @@ A push starts a CI run of 15 to 20 minutes, so push once per cycle.
 
 1. Bump the version if it is due (`version-bumping.md`).
 2. Merge the base: `git fetch origin && git merge origin/<base>`. Being behind means CI runs on an old state and a conflict costs a second run. `pre-push-base-sync.sh` blocks a push that would create a conflicting PR; resolve the conflict instead of bypassing it.
-3. Run the linter and fix what it finds: Rust `cargo fmt --all --check`, Python `ruff check .`, Node.js `npm run lint`. Local builds and tests are allowed; CI on the GitHub runners stays the merge gate.
+3. Run the linter and fix what it finds: Rust `cargo fmt --all --check`, Python `ruff check .`, Node.js `npm run lint`. Test here what you changed; the whole project is built and tested by CI, the merge gate.
 4. Look for a run already going on the branch: `gh run list --branch <branch> --limit 10 --json status,databaseId,headSha,event` (`--status` takes a single value, so filter for `in_progress` and `queued` yourself).
 
 **After the push**

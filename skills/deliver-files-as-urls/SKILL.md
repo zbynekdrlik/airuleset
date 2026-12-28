@@ -14,6 +14,7 @@ It copies the file to the box's file-drop service, checks that the link answers 
 
 - **No URL and exit 1:** the public lane is missing or down. Repair it (`airuleset.py drop-gateway`, `airuleset.py filedrop status`). Don't fall back to a path or to a tailscale or LAN address; `--private` prints those only when the owner asks for one.
 - **A file with credentials** is not shared this way: `secret show` (`skills/receive-files-credentials/DEEP.md`).
+- **For somebody else** (who posts the clip, a customer): `share --public <path>`. The link opens without a login for anybody who has it, and ends after 14 days. Use it when the owner wants to pass the file on or publish it, not for private data. An ordinary link shows them a login page.
 - **A file from the owner** comes through `airuleset.py upload` (`receive-files-via-upload-url.md`).
 
 #### A design or proposal for approval

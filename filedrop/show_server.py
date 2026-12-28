@@ -61,13 +61,14 @@ import json
 import os
 import sys
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 # Launched BY PATH, so sys.path[0] is filedrop/ itself and `import filedrop`
 # would fail. The store is imported rather than re-implemented on purpose:
 # exactly ONE piece of code reads a credential value.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from filedrop.one_request import OneRequest  # noqa: E402
 from filedrop.vault import (MAX_SECRET_BYTES, SecretError,  # noqa: E402
                             check_name, log_event, read_show_file,
                             read_value, show_log_label, validate_show_file)
@@ -297,8 +298,7 @@ _serve_lock = threading.Lock()
 _served = False
 
 
-class H(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
+class H(OneRequest):
     timeout = 60
 
     def log_message(self, *a):
