@@ -4,8 +4,8 @@ caller's repository, so nobody makes a personal token for it.
 
 An ENVIRONMENT secret, not a repository one: GitHub reads a repository secret when the
 run is queued, and restreamer's gate job starts over two hours later, when an hour-long
-token is dead. An environment's secrets are read when the job starts, and only `main` and
-a `v*` tag get into it."""
+token is dead. An environment's secrets are read when the job starts, and only `main` gets
+into it."""
 import json
 import sys
 import unittest
@@ -30,7 +30,7 @@ MINTED = {"token": TOKEN, "expires_at": "2030-01-01T01:00:00Z"}
 
 class TestMint(unittest.TestCase):
 
-    def _mint(self, targets, *, mint=None, rc=0, stderr=b"", environment=True):
+    def _mint(self, targets, *, mint=None, rc=0, stderr=b"", environment=True, refuse=None):
         self.minted, self.ran = [], []
 
         def fake_mint(installation, repo, jwt, *, permissions=None, extra=(), urlopen=None):
@@ -43,9 +43,10 @@ class TestMint(unittest.TestCase):
             self.ran.append((argv, kw.get("input")))
             if argv[:2] == ["gh", "api"]:
                 missing = len(argv) == 3 and environment is False
-                have = [{"name": n} for n in (("main", "v*") if environment is True else environment or ())]
-                return SimpleNamespace(returncode=int(missing), stdout=json.dumps({"branch_policies": have}).encode(),
-                                       stderr=b"gh: Not Found (HTTP 404)" if missing else b"")
+                have = [{"name": n, "type": k} for n, k in ((("main", "branch"),) if environment is True else environment or ())]
+                refused = refuse is not None and refuse in argv
+                return SimpleNamespace(returncode=int(missing or refused), stdout=json.dumps({"branch_policies": have}).encode(),
+                                       stderr=b"gh: Not Found (HTTP 404)" if missing else b"gh: HTTP 403" if refused else b"")
             return SimpleNamespace(returncode=rc, stdout=b"", stderr=stderr)
         out, err = StringIO(), StringIO()
         with mock.patch.object(tok, "mint_token", fake_mint), redirect_stdout(out), redirect_stderr(err):
@@ -63,20 +64,34 @@ class TestMint(unittest.TestCase):
         self.assertEqual(records, {RIG: {"ok": True, "name": "START_DCONTROLLER_TOKEN", "expires_at": MINTED["expires_at"], "minted_at": tok._iso(0)}})
         self.assertIn("restreamer: START_DCONTROLLER_TOKEN set", self.out)
 
-    def test_a_missing_environment_is_made_first_and_only_main_and_a_release_tag_get_in(self):
+    def test_a_missing_environment_is_made_first_and_only_main_gets_in(self):
         self.assertEqual(self._mint([RIG], environment=False)[0], 0)
         base = "repos/zbynekdrlik/restreamer/environments/start-runs"
         asked = [(argv[2:], json.loads(body) if body else None) for argv, body in self.ran if argv[:2] == ["gh", "api"]]
         self.assertEqual(asked, [
             ([base + "/deployment-branch-policies"], None),
             (["-X", "PUT", base, "--input", "-"], {"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}),
-            (["-X", "POST", base + "/deployment-branch-policies", "--input", "-"], {"name": "main", "type": "branch"}),
-            (["-X", "POST", base + "/deployment-branch-policies", "--input", "-"], {"name": "v*", "type": "tag"})])
+            (["-X", "POST", base + "/deployment-branch-policies", "--input", "-"], {"name": "main", "type": "branch"})])
         self.assertEqual(self.ran[-1][0][:3], ["gh", "secret", "set"])         # the secret last: never in an open environment
 
     def test_a_half_made_environment_is_finished(self):
-        self.assertEqual(self._mint([RIG], environment=("main",))[0], 0)
-        self.assertEqual([json.loads(body)["name"] for argv, body in self.ran if "POST" in argv], ["v*"])
+        self.assertEqual(self._mint([RIG], environment=())[0], 0)
+        self.assertEqual([json.loads(body)["name"] for argv, body in self.ran if "POST" in argv], ["main"])
+
+    def test_another_door_keeps_the_secret_out(self):
+        for doors in ((("main", "branch"), ("*", "branch")), (("main", "tag"),), (("v*", "tag"), ("main", "branch"))):
+            with self.subTest(doors=doors):
+                rc, _records = self._mint([RIG], environment=doors)
+                self.assertEqual(rc, 1)
+                self.assertIn("also lets in", self.err)
+                self.assertEqual([argv for argv, _b in self.ran if argv[1] == "secret" or "-X" in argv], [])
+
+    def test_a_refused_change_of_the_environment_keeps_the_secret_out(self):
+        for verb in ("PUT", "POST"):
+            with self.subTest(verb=verb):
+                self.assertEqual(self._mint([RIG], environment=False, refuse=verb)[0], 1)
+                self.assertIn("environments/start-runs", self.err)
+                self.assertEqual([argv for argv, _b in self.ran if argv[1] == "secret"], [])
 
     def test_an_unreadable_environment_sets_no_secret(self):
         def run(argv, **kw):
@@ -124,6 +139,7 @@ class TestAFailureIsSeen(unittest.TestCase):
     def test_the_status_names_it(self):
         with mock.patch.object(tok, "read_state", return_value=self.OK):
             self.assertEqual(start.status_line("restreamer"), "starts runs in: 1 OK")
+            self.assertEqual(start.status_line("restreamer", now=1_900_000_000), "starts runs in: 0 OK; FAILED: zbynekdrlik/dcontroller (expired)")
         with mock.patch.object(tok, "read_state", return_value={"starts": {RIG: {"ok": False, "error": "HTTP 403"}}}):
             self.assertEqual(start.status_line("restreamer"), "starts runs in: 0 OK; FAILED: zbynekdrlik/dcontroller (HTTP 403)")
         with mock.patch.object(tok, "read_state", return_value={"ok": True}):
