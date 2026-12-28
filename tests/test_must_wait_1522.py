@@ -1,0 +1,241 @@
+"""#1522, second round: a wait has to be justified, not only looked at.
+
+Owner, 28.12.2026: "ved keby sa to apon raz za 3dni preslo samo ci cez nudge alebo cez
+goal, no to ze to ostava furt na mna a kazdy projekt hnije je zle!!!" In eight days the
+owner asked 17 sessions by hand whether their waiting tickets can move, and most could:
+each had a date ahead that the project had set itself, and the daily look asked only
+whether that event had come. So three days after the label, or after the last
+`Must-wait:` line, a ticket counts in I until somebody has asked whether it waits at all.
+And `autopilot-skip` stays only with the owner's word on the ticket."""
+import json
+import sys
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import cli_deferred_return as skips  # noqa: E402
+import cli_quals  # noqa: E402
+import cli_stream_wait as waiter  # noqa: E402
+import cli_ticket_state as state  # noqa: E402
+from gates import opswait  # noqa: E402
+from watchdog import close_released_job, triage_notice  # noqa: E402
+
+DAY = 86400
+NOW = 1798452000.0                                    # 2026-12-28T10:00:00Z
+DATED = {"waiting_on": NOW - 3600, "own_target": "2026-12-31", "own_target_ts": NOW - 3600, "wait_targets": 1}
+ASK = "whether it has to wait"
+
+
+def _ages(**kw):
+    return dict(DATED, **kw)
+
+
+def _c(iso, body, login="me-bot"):
+    return {"createdAt": iso, "author": {"login": login}, "body": body}
+
+
+class TestThreeDays(unittest.TestCase):
+
+    def test_a_date_ahead_and_a_fresh_line_do_not_spare_the_question(self):
+        self.assertIn(ASK, opswait.unbacked_reason(_ages(wait_since=NOW - 3 * DAY - 1), NOW))
+        self.assertIn("5 days", opswait.unbacked_reason(_ages(wait_since=NOW - 5 * DAY), NOW))
+
+    def test_the_first_three_days_are_free(self):
+        self.assertEqual(opswait.unbacked_reason(_ages(wait_since=NOW - 3 * DAY), NOW), "")
+
+    def test_the_answer_counts_for_three_days(self):
+        old = NOW - 20 * DAY
+        self.assertEqual(opswait.unbacked_reason(_ages(wait_since=old, must_wait=NOW - 3 * DAY), NOW), "")
+        self.assertIn(ASK, opswait.unbacked_reason(_ages(wait_since=old, must_wait=NOW - 3 * DAY - 1), NOW))
+
+    def test_an_answer_from_an_earlier_wait_is_older_than_this_one(self):
+        ages = _ages(wait_since=NOW - 1 * DAY, must_wait=NOW - 40 * DAY)
+        self.assertEqual(opswait.unbacked_reason(ages, NOW), "")
+
+    def test_a_wait_without_a_date_is_asked_too_and_still_ends_after_seven_days(self):
+        ages = {"waiting_on": NOW - 3600, "wait_since": NOW - 4 * DAY}
+        self.assertIn(ASK, opswait.unbacked_reason(ages, NOW))
+        ages = {"waiting_on": NOW - 3600, "wait_since": NOW - 8 * DAY, "must_wait": NOW - 3600}
+        self.assertIn("8 days", opswait.unbacked_reason(ages, NOW))
+
+    def test_a_passed_date_is_named_before_the_question(self):
+        self.assertIn("has passed", opswait.unbacked_reason(_ages(wait_since=NOW - 9 * DAY, own_target="2026-12-27"), NOW))
+
+    def test_of_a_long_thread_only_what_is_proven(self):
+        ages = {"waiting_on": None, "partial": True, "label_since": NOW - 30 * DAY, "wait_since": NOW - 30 * DAY}
+        # the comments read go back four days, so an answer of the last three would be among them
+        self.assertIn(ASK, opswait.unbacked_reason(dict(ages, read_from=NOW - 4 * DAY), NOW))
+        self.assertIsNone(opswait.unbacked_reason(dict(ages, read_from=NOW - 2 * DAY), NOW))
+        self.assertEqual(opswait.unbacked_reason(_ages(partial=True, wait_since=NOW - 30 * DAY, read_from=NOW - 2 * DAY), NOW), "")
+
+    def test_an_unknown_begin_asks_nothing(self):
+        self.assertEqual(opswait.unbacked_reason(dict(DATED), NOW), "")
+
+
+class TestTheLine(unittest.TestCase):
+
+    def _must(self, *bodies):
+        rows = [_c("2026-12-2%dT08:00:00Z" % i, b) for i, b in enumerate(bodies, 1)]
+        return cli_quals._ages_from_comments(rows, "me-bot")["must_wait"]
+
+    def test_the_newest_line_counts(self):
+        line = "Look of today.\n\nMust-wait: the picture on a real phone — the crew brings one on Thursday"
+        self.assertEqual(self._must(line, "nothing", "- **Must-wait:** the iPad - only the hall has one", "later"),
+                         cli_quals._parse_iso_ts("2026-12-23T08:00:00Z"))
+
+    def test_what_is_no_answer(self):
+        for body in ("Must-wait: yes", "Must-wait: <what is left> — <why nobody can do it before then>", "Must-wait:",
+                     "> Must-wait: the iPad — only the hall has one", "```\nMust-wait: the iPad — only the hall has one\n```",
+                     "Must-wait: the iPad —", "It must wait: the iPad — only the hall has one"):
+            with self.subTest(body=body):
+                self.assertIsNone(self._must(body))
+
+
+class TestWhereItShows(unittest.TestCase):
+
+    def test_the_ticket_counts_in_i_and_says_what_to_ask(self):
+        reason = opswait.unbacked_reason(_ages(wait_since=NOW - 4 * DAY), NOW)
+        row = {"number": 5, "labels": [{"name": "ops-wait"}]}
+        bucket, why = state.classify(row, state.Facts(wait_unbacked=reason))
+        self.assertEqual(bucket, "I")
+        self.assertIn("ops-wait", why)                       # the waiter shows the reason of these rows only
+        self.assertIn(ASK, why)
+        self.assertNotIn("no third-party wait", why)
+
+    def _refuse(self, *lines):
+        out = StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(waiter._refuse(list(lines), []), 3)
+        return out.getvalue()
+
+    def test_the_refusal_prints_the_questions_once_and_only_then(self):
+        row = "%d\tPhone picture (ops-wait: %s)"
+        due = opswait.unbacked_reason(_ages(wait_since=NOW - 4 * DAY), NOW)
+        text = self._refuse(row % (5, due), row % (6, due))
+        self.assertEqual(text.count(opswait.QUESTIONS), 1)
+        self.assertNotIn(opswait.QUESTIONS, self._refuse("7\tplain work"))
+
+    def test_the_questions_are_the_five_that_moved_the_tickets(self):
+        for part in ("waits for nobody", "our own choice", "proven today", "owner decide it now", "another open ticket",
+                     "Must-wait: <what is left> — <why nobody can do it before then>"):
+            self.assertIn(part, opswait.QUESTIONS)
+
+    def test_the_nudge_asks_the_same_and_fits(self):
+        text = triage_notice.notice_text([(1000 + n, "x") for n in range(60)], [(2000 + n, "y") for n in range(60)])
+        self.assertLessEqual(len(text), triage_notice.NUDGE_MAX_CHARS)
+        for part in ("does it have to wait at all", "Must-wait: ", "Waiting-on: ", "#1000", "#2000"):
+            self.assertIn(part, text)
+
+
+def _issue(n, *comments, body=""):
+    return {"number": n, "title": "t%d" % n, "body": body, "labels": [{"name": "autopilot-skip"}],
+            "comments": [{"body": c} for c in comments]}
+
+
+class TestSkip(unittest.TestCase):
+
+    WORDS = (   # live shapes, 28.12.2026
+        "ROZHODNUTÉ (owner 1.10.2026, verbatim): \"zatial nech je skip\"",
+        "**ROZHODNUTÉ (owner, 23.12.2026, 23:37, in the chat):** \"odlozit\" = the move is postponed, without a date.",
+        "Owner, 16.12.2026 (verbatim): \"nechat odlozenu\". The ticket stays postponed.",
+        "## ROZHODNUTÉ: ticket zostáva odložený (majiteľ, 2026-08-12)",
+        "ROZHODNUTÉ (Zbyněk, david1 session, 2.11.2026): „odložiť\". Layer 1 stays on PROD",
+        "**DECIDED (owner, 25.11.2026): the modes rework is skipped for now.**",
+        "Parked (david3, 22.12.2026) per the owner's ruling of 3.12.: no design or code until then")
+    NONE = (
+        "",
+        "Question to the owner (18.12.2026, after the validity check of all 25 `autopilot-skip` tickets): six stay skipped",
+        "ROZHODNUTÉ (gatekeeper, 2026-08-16): camera-QR lane ODLOŽENÁ — netreba ho",
+        "ROZHODNUTÉ (owner, 1.12.2026): build it with the new library",
+        "blocked on upstream, not autopilot-workable now")
+
+    def _run(self, issues, apply=True):
+        calls = []
+
+        def gh(argv):
+            calls.append(argv)
+            return type("R", (), {"returncode": 0, "stdout": json.dumps(issues) if argv[1] == "list" else "", "stderr": ""})()
+        lines = skips.run("o/r", apply=apply, gh_fn=gh, today="2026-12-28")
+        return lines, [c for c in calls if c[1] != "list"]
+
+    def test_the_owners_word_keeps_it(self):
+        for i, text in enumerate(self.WORDS):
+            with self.subTest(text=text[:40]):
+                self.assertEqual(self._run([_issue(i, "first", text, "last")]), ([], []))
+                self.assertEqual(self._run([_issue(i, body=text)]), ([], []))
+
+    def test_a_date_ahead_keeps_it(self):
+        self.assertEqual(self._run([_issue(1, "Deferred-until: 2027-01-07")]), ([], []))
+
+    def test_without_it_the_label_goes_and_the_ticket_says_why(self):
+        for i, text in enumerate(self.NONE):
+            with self.subTest(text=text[:40]):
+                lines, calls = self._run([_issue(i, text)])
+                self.assertEqual([c for c in calls if c[1] == "edit"], [["issue", "edit", str(i), "-R", "o/r", "--remove-label", "autopilot-skip"]])
+                body = [c for c in calls if c[1] == "comment"][0][-1]
+                self.assertIn("ROZHODNUTÉ (owner", body)           # how to put it back when the owner did say so
+                self.assertIn("#%d " % i, lines[0])
+                self.assertFalse(skips.owner_skip(_issue(9, body)))   # our own comment is not the owner's word
+
+    def test_a_dry_run_only_names_it(self):
+        lines, calls = self._run([_issue(4)], apply=False)
+        self.assertEqual((len(lines), calls), (1, []))
+
+    def test_a_refused_label_change_leaves_no_comment(self):
+        calls = []
+
+        def gh(argv):
+            calls.append(argv)
+            return type("R", (), {"returncode": int(argv[1] == "edit"), "stdout": json.dumps([_issue(4)]) if argv[1] == "list" else "",
+                                  "stderr": "HTTP 403"})()
+        lines = skips.run("o/r", apply=True, gh_fn=gh, today="2026-12-28")
+        self.assertIn("FAILED", lines[0])
+        self.assertNotIn("comment", [c[1] for c in calls])
+
+
+class TestJob(unittest.TestCase):
+
+    def test_a_project_box_runs_the_return_and_closes_nothing(self):
+        for box, argv in (("workstation", ["--skips", "--apply"]), ("controller", ["--skips", "--apply"]),
+                          ("shared-stream", ["close-released", "--apply"]), ("gk", ["close-released", "--apply"])):
+            with self.subTest(box=box), mock.patch.object(close_released_job, "_box_class", return_value=box), \
+                    mock.patch("watchdog.disk_guard_escalation.running_under_pytest", return_value=False), \
+                    mock.patch.object(close_released_job, "fresh_roots", return_value=["/r"]), \
+                    mock.patch("watchdog.user_unit.launch", return_value=(True, "")) as launch:
+                self.assertEqual(close_released_job.run_job(NOW, {}), ["/r"])
+                self.assertEqual(launch.call_args.args[2][-2:], argv)
+
+    def test_skips_alone_never_reaches_the_closer(self):
+        import cli_close_released as closer
+        with mock.patch.object(skips, "run", return_value=["#4 back"]) as run, mock.patch.object(closer, "_slug", return_value="o/r"), \
+                mock.patch.object(closer, "run_for") as close, redirect_stdout(StringIO()) as out:
+            self.assertEqual(closer.cmd_close_released(mock.Mock(apply=True, rot=False, skips=True)), 0)
+        close.assert_not_called()
+        run.assert_called_once_with("o/r", apply=True)
+        self.assertIn("#4 back", out.getvalue())
+
+
+class TestTheListPutsThemFirst(unittest.TestCase):
+
+    def test_a_ticket_back_from_w_comes_before_new_work_and_is_marked(self):
+        import cli_quals_cmd
+        import cli_ticket_route
+        rows = {n: {"number": n, "title": "t%d" % n, "createdAt": "2026-12-%02dT00:00:00Z" % n, "labels": labels}
+                for n, labels in ((1, []), (2, [{"name": "ops-wait"}]), (3, []))}
+        facts = state.TicketFacts(wait_unbacked={2: "it is 4 days in W"})
+        buckets = state.bucketize(rows, facts, state.Box())
+        cli_ticket_route.mark_rows(buckets, facts)
+        with redirect_stdout(StringIO()) as out:
+            cli_quals_cmd._print_issue_rows(buckets["I"])
+        lines = [ln for ln in out.getvalue().splitlines() if not ln.startswith("#")]
+        self.assertEqual([ln.split("\t")[0] for ln in lines], ["2", "1", "3"])
+        self.assertTrue(lines[0].endswith("t2 [back from W]"))
+        self.assertNotIn("back from W", lines[1] + lines[2])
+
+
+if __name__ == "__main__":
+    unittest.main()
