@@ -86,7 +86,7 @@ class TestLocalMutants(unittest.TestCase):
                         "cargo mutants $(git diff --name-only | sed 's/^/-f /')", 'm() { cargo mutants "$@"; }; m -f a.rs'):
             with self.subTest(command=command):
                 self.assertEqual(self.ask(command).returncode, 0)
-        for command in ("cargo mutants --in-diff $S/pr.diff -o $S/mut", 'cargo mutants --in-diff "$D" --jobs $N -- $T'):
+        for command in ("cargo mutants --in-diff $S/pr.diff -o $S/mut > $S/log 2>&1", 'cargo mutants --in-diff "$D" --jobs $N -- $T'):
             with self.subTest(command=command):
                 self.assertEqual(self.ask(command).returncode, 2)
 

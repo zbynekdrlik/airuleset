@@ -23,6 +23,9 @@ _RUNNERS = {"setsid", "systemd-run", "taskset", "chrt", "flock"}     # their own
 # The splitter cuts at `&` and `(`. These belong to the command, so they are rewritten first.
 _REDIRECTS = ((re.compile(r"\d*>&\d+"), " "), (re.compile(r"&>>?"), " >"), (re.compile(r"[<>]\((?!\()"), "$("))
 _UNREADABLE = re.compile(r"[$*?`]")                                 # `cd "$OTHER"`; `*` stands for `$(…)`
+_ELSEWHERE = re.compile(r"-C|--chdir|--working-directory|WorkingDirectory=")   # `env -C X`, `systemd-run -p …`
+_CD_INSIDE = re.compile(r"\$\(\s*(?:cd|pushd)\b")
+_ODD_HEREDOC = re.compile(r"<<-?\s*(?:\\|'[^'\n]*[^\w.'\n-]|\"[^\"\n]*[^\w.\"\n-])")     # `<<\EOF`, `<<'END NOTE'`
 
 
 def words(segment):
@@ -45,9 +48,12 @@ def run_args(tk):
 
 
 def is_whole(args):
-    """Neither limited to files or functions nor a question about the program."""
+    """Neither limited to files or functions nor a question about the program. A variable that is
+    no option's value and no file of a redirect (`$ARGS`, `"$@"`) may hold a limit, so it counts as one."""
     own = args[:args.index("--")] if "--" in args else args
-    return not any(_LIMITS.match(a) or _HARMLESS.match(a) for a in own)
+    values = [bool(re.match(r"-[^=]*$|\d*[<>]+$", before)) for before in ["", *own]]
+    return not any(_LIMITS.match(a) or _HARMLESS.match(a) or (_UNREADABLE.match(a) and not value)
+                   for a, value in zip(own, values))
 
 
 def _join(here, path):
@@ -77,11 +83,16 @@ def folder(args, here):
 
 
 def runs_mutants(workflow):
-    """Its text has a trigger of every push and a step with the mutation tests, not only their name."""
-    lines = [re.sub(r"(^|\s)#.*", "", line) for line in workflow.splitlines()]
-    return (any(re.search(r"\b(?:pull_request|push)\b", line) for line in lines)
-            and any(re.search(r"\bcargo[- ]mutants\b", line) and not re.match(r"\s*(?:-\s*)?name:", line)
-                    for line in lines))
+    """It starts on every push or pull request, and one of its commands is ``cargo mutants``."""
+    lines = [re.sub(r"(^|\s)#.*", "", line).rstrip() for line in workflow.splitlines()]
+    head = next((i for i, line in enumerate(lines) if re.match(r"['\"]?on['\"]?:", line)), len(lines))
+    rest = next((i for i in range(head + 1, len(lines)) if re.match(r"\S", lines[i])), len(lines))
+    when = "\n".join(lines[head:rest])
+    if not (re.search(r"\bpull_request\b", when)
+            or (re.search(r"\bpush\b", when) and ("branches:" in when or "tags:" not in when))):
+        return False
+    return any(re.search(r"\bcargo (?:\+\S+ )?mutants\b", line)
+               and not re.search(r"\becho\b|\bname:|\bdescription:|--version", line) for line in lines[rest:])
 
 
 def job_of(path):
@@ -102,6 +113,8 @@ def job_of(path):
 
 def refused(text, here, depth=0):
     """The workflow that makes this call needless, or None."""
+    if _ODD_HEREDOC.search(text):
+        return None
     text, comments = split_comments(split_heredocs(text)[0])
     if any(_OK.match(c) for c in comments):
         return None
@@ -109,7 +122,8 @@ def refused(text, here, depth=0):
         text = rx.sub(instead, text)
     outside = []                                                    # the folders around each open `(`
     for segment, end in split_segments(text):
-        tk = strip_prefix(words(segment))
+        said = words(segment)
+        tk = strip_prefix(said)
         script = shell_script(tk)
         args = run_args(tk)
         if tk and tk[0] in ("cd", "pushd", "popd"):
@@ -119,7 +133,8 @@ def refused(text, here, depth=0):
             if job:
                 return job
         elif args is not None and is_whole(args):
-            at = folder(args, here)
+            front = said[:next(i for i, w in enumerate(said) if os.path.basename(w).startswith("cargo"))]
+            at = None if any(_ELSEWHERE.match(w) for w in front) else folder(args, here)
             job = at and job_of(at)
             if job:
                 return job
@@ -127,6 +142,8 @@ def refused(text, here, depth=0):
             outside.append(here)
         elif end == ")" and outside:                                # the `)` of a `$(…)` looks the same
             here = outside.pop() if "$(" not in text else None
+        elif end == ")" and _CD_INSIDE.search(text):                # its `cd` ends with it
+            here = None
     return None
 
 
