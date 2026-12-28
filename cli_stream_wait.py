@@ -384,19 +384,23 @@ def _now():
 
 
 def newest_waits(numbers, root):
-    """`{W ticket: (time, text)}`, its newest valid `Waiting-on:` line. Unreadable is {} (logged)."""
+    """`{W ticket: (time, text)}`, its newest valid `Waiting-on:` line, or None when no ticket could be read."""
     import cli_quals
     from gates import opswait
     out = {}
     try:
-        for n, (comments, _labels, _partial) in _wait_comments(numbers, root).items():
+        read = _wait_comments(numbers, root)
+        if not read:
+            raise ValueError("no ticket read")
+        for n, (comments, _labels, _partial) in read.items():
             lines = [(cli_quals._parse_iso_ts(c.get("createdAt")), rest) for c in comments or []
                      for rest, problem in opswait.waiting_on_lines(c.get("body")) if not problem]
             lines = [x for x in lines if x[0] is not None]
             if lines:
                 out[n] = max(lines, key=lambda x: x[0])
-    except Exception as exc:  # noqa: BLE001 -- the question is asked without them; logged
+    except Exception as exc:  # noqa: BLE001 -- the question comes at the next start; logged
         sys.stderr.write("stream-wait: wait lines unreadable (%s: %s)\n" % (type(exc).__name__, exc))
+        return None
     return out
 
 
@@ -410,13 +414,15 @@ def review(root, core):
             asked = float(fh.read())
     except (OSError, ValueError):          # airuleset:script-ok never asked yet
         asked = 0.0
+    asked = asked if asked <= now else 0.0  # the clock ran ahead
     if now - asked < REVIEW_NEWER_S or _default_backoff() > 0:
         return []
     rows = [ln.split("\t") for ln in _gate_part({"ops_wait": True}, "ops-wait", core)]
     rows = {int(r[0]): r[4] for r in rows if len(r) >= 5 and r[0].isdigit()
             and not {"tacit-wait", "tacit-close?"} & set(r[3].split())}   # a client's silence has its own end
-    waits = newest_waits(set(rows), root) if rows else {}
-    if not rows or (now - asked < REVIEW_EVERY_S and not any(ts > asked for ts, _text in waits.values())):
+    waits = newest_waits(set(rows), root) if rows else None
+    if waits is None or (now - asked < REVIEW_EVERY_S       # a line of the first hour is the answer to the question
+                         and not any(ts > asked + 3600 for ts, _text in waits.values())):
         return []
     try:
         os.makedirs(STATE_DIR, exist_ok=True)
@@ -425,8 +431,7 @@ def review(root, core):
     except OSError as exc:
         sys.stderr.write("stream-wait: the question is not asked, its time cannot be kept (%r)\n" % exc)
         return []
-    return ["  #%d %s -- %s" % (n, title[:90], waits[n][1][:220] if n in waits else "no readable `Waiting-on:` line")
-            for n, title in sorted(rows.items())]
+    return ["  #%d %s%s" % (n, title[:90], " -- " + waits[n][1][:220] if n in waits else "") for n, title in sorted(rows.items())]
 
 
 # `--ops-wait` tags that mean "not simply waiting", in the words the loop acts on.

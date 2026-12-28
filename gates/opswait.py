@@ -105,15 +105,18 @@ QUESTIONS = (
 REVIEW = (
     "stream-wait: REFUSED once -- nothing else is left to do, so here is the owner's question about the whole list: "
     "\"W %d: do they really have to rot here?\" Judge each by its live state, not by what you wrote on it before:\n%s\n"
-    "(1) It waits for a fault or a chance (the next hold, a lost block, a first real run)? Bring it about yourself today: "
-    "load, a slow or cut network, a replayed recording, a second device. (2) A project of ours holds it? Ask it by peer for "
-    "the day and its ticket, or do the part without it; its ordinary next release is no wait of yours. (3) Two wait for the "
+    "(1) It waits for a fault or a chance (the next hold, a lost block, a first real run)? Bring it about yourself today, on a "
+    "test path and not on what others are using (on the rig only while dcontroller's plan allows it): load, a slow or cut "
+    "network, a replayed recording, a second device. (2) Another project of ours holds it? Ask it for the day and its ticket, "
+    "or do the part without it; its ordinary next release is no wait of yours, unless it carries your merged work. (3) Two wait for the "
     "same event or check? Make them one ticket. (4) A service or a date? Prove today all that can be proven without it, so "
     "that the event only confirms. (5) The event is over, or the line names somebody who does not hold it? Correct it. "
     "Do what comes out of it now. Then start stream-wait again: it lets you wait. It asks again tomorrow, or a few hours "
     "after a new `Waiting-on:` line.")
 _NAME_FILES = tuple(str(Path(__file__).resolve().parent.parent / f) for f in ("projects-registry.json", "peer-links.json"))
-_TICKET_RE = re.compile(r"#\d+|/issues/\d+|/pull/\d+")
+_TICKET_RE = re.compile(r"(?<=[\w.-])#\d+|/issues/\d+|/pull/\d+")       # a bare `#N` is a ticket of the asker
+# a project holds it through what it releases or runs; "PP's sound team" is somebody else
+_ITS_WORK = r"(?:next |own |ordinary )*(?:release|session|deploy|install|version)"
 _FENCE_OPEN_RE = re.compile(r"[ \t]*(`{3,}|~{3,})(?P<info>[^\n]*)")
 # Separators between party / event / check: an em or en dash, or a spaced
 # `--` / `-`.
@@ -260,10 +263,14 @@ def own_projects():
 
 def _held_by_a_project(holder):
     """True when the holder of a wait is a project of ours: its name or "their own projects"
-    begins the part. A team or a person beside a project's name is somebody else."""
+    begins the part. A team or a person beside a project's name is somebody else, and so are
+    TUKE, OBS or Resolume: our projects are written small, as their repositories are."""
+    if re.match(r"(?i)(?:our|their|its|other|seven|\d+) (?:own )?projects?(?:['’]|\W*$|[ ,(]+(?:%s|of ours))" % _ITS_WORK, holder):
+        return True
     names = "|".join(re.escape(n) for n in sorted(own_projects(), key=len, reverse=True))
-    return bool(re.match(r"(?i)(?:(?:the|project|projekt) )*(?:(?:our|their|its|other) (?:own )?projects?\b%s)"
-                         % (r"|(?:%s)(?![\w-])(?!['’]s )" % names if names else ""), holder))
+    return bool(names and re.match(
+        r"(?:(?:the )?%s\w* of )?(?:(?:the |our |n[aá][sš] )?(?:project|projekt\w*) |our |zbynekdrlik/)?"
+        r"(?:%s)(?![\w-])(?:(?!['’]s )|(?=['’]s %s))" % (_ITS_WORK, names, _ITS_WORK), holder))
 
 
 def must_waits(text):
@@ -282,7 +289,8 @@ def must_waits(text):
                    else "it waits for the owner: ask, and label it `needs-answer`" if _OWNER_WAIT_RE.search(_LINK_RE.sub("", rest))
                    else "an order of our own is no reason to wait" if _OWN_ORDER_RE.search(rest)
                    else "a project of ours holds it: name its ticket (`repo#N`), filed there and told by peer"
-                   if _held_by_a_project(parts[1]) and not _TICKET_RE.search(rest) else "")
+                   if _held_by_a_project(parts[1]) and not _TICKET_RE.search(rest)
+                   and "`%s`" % parts[1].split("`")[0] not in rest else "")       # `dsync` is the program, not the project
         out.append((rest.lower(), problem))
     return out
 
@@ -290,9 +298,10 @@ def must_waits(text):
 def newest_must_wait(lines):
     """`(time, why not)` from `[(ts, line, problem)]` of a whole thread: the newest line that
     answers, and why a newer one does not. The same words again are no new look."""
-    said, note, seen = None, "", set()
+    said, note, seen, refused = None, "", set(), {ts: p for ts, _line, p in lines if "its ticket" in p}
     for ts, line, problem in sorted(lines):
-        problem = problem or ("it repeats an earlier one word for word" if line in seen else "")
+        # a good line covers no other of the same comment: the part a project of ours holds is work
+        problem = problem or refused.get(ts) or ("it repeats an earlier one word for word" if line in seen else "")
         seen.add(line)
         said, note = (said, problem) if problem else (ts, "")
     return said, note
@@ -387,9 +396,10 @@ def _wait_over(ages, now, max_age):
     anchor = max(t for t in (line_ts, ages.get("own_cited"), ages.get("must_wait")) if _ts(t))
     if now - anchor <= max_age:
         return ""
+    note = ages.get("must_note")
     return ("the newest `Waiting-on:` line is %d days old and no cited push "
-            "is newer than %d days%s" % ((now - line_ts) // 86400, max_age // 86400,
-                                         _date_hint(ages)))
+            "is newer than %d days%s%s" % ((now - line_ts) // 86400, max_age // 86400,
+                                           "; its newest `Must-wait:` line does not count: " + note if note else "", _date_hint(ages)))
 
 
 def _date_hint(ages):

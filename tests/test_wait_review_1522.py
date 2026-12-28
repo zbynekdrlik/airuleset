@@ -55,7 +55,7 @@ class TestTheListIsAskedAbout(_Core):
 
     def test_a_wait_written_since_then_is_asked_about_the_same_day(self):
         self._run()
-        self.now += 1 * HOUR
+        self.now += 2 * HOUR
         self.lines[7] = (self.now, "zbynek-nb — the next long Wi-Fi hold — the journal")
         self.now += 1 * HOUR
         self.assertEqual(self._run()[0], 0)            # not at every new line
