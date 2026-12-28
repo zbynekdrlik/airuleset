@@ -9348,9 +9348,11 @@ def main():
 
     # --- File-Drop: share (give the user a clickable LAN URL) + filedrop (control)
     p_share = sub.add_parser(
-        "share", help="Copy a file into the file-drop server and print its LAN URL")
+        "share", help="Copy a file into the file-drop server and print its URL")
     p_share.add_argument("path", help="Path to the file to serve to the user")
-    p_share.add_argument("--private", action="store_true", help=PRIVATE_FLAG_HELP)
+    who = p_share.add_mutually_exclusive_group()
+    who.add_argument("--public", action="store_true", help="a link that opens without a login, for anybody who has it")
+    who.add_argument("--private", action="store_true", help=PRIVATE_FLAG_HELP)
 
     p_filedrop = sub.add_parser("filedrop", help="File-drop service control")
     p_filedrop.add_argument("filedrop_action", nargs="?", default=None,

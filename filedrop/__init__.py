@@ -77,6 +77,7 @@ PORT = int(_env_port) if _env_port else (persisted_port() or default_port_for_ui
 FILEDROP_DIR = Path(os.environ.get(
     "FILEDROP_DIR", str(Path.home() / ".claude" / "filedrop")))
 
+PUBLIC_DIR = "public"      # `share --public` (#1617): no login on `<host>/s/public/`; shorter than any token
 TOKEN_BYTES = 16                                   # secrets.token_urlsafe(16) -> 128-bit, ~22 chars
 MAX_SHARE_BYTES = int(os.environ.get("FILEDROP_MAX_BYTES", str(512 * 1024 * 1024)))   # 512 MB / file
 PRUNE_AGE_S = int(os.environ.get("FILEDROP_TTL_S", str(14 * 24 * 3600)))              # drop after 14 days

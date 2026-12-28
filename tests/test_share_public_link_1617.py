@@ -152,7 +152,7 @@ class TestCommand(unittest.TestCase):
     def test_the_flag(self):
         import airuleset
         seen = []
-        with mock.patch.object(airuleset, "cmd_share", lambda args: seen.append(args.public)), \
+        with mock.patch.dict(airuleset.SUBCOMMANDS, share=lambda args: seen.append(args.public)), \
                 contextlib.redirect_stderr(io.StringIO()):
             for flags in ([], ["--public"], ["--public", "--private"]):
                 with mock.patch("sys.argv", ["airuleset.py", "share", *flags, "x"]), contextlib.suppress(SystemExit):

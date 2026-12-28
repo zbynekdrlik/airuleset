@@ -10,13 +10,12 @@ import hashlib
 import mimetypes
 import os
 import re
-import shutil
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from . import FILEDROP_DIR, PORT, host_ip
+from . import FILEDROP_DIR, PORT, PUBLIC_DIR, host_ip
 
 # token = secrets.token_urlsafe(>=16) -> url-safe base64 alphabet only.
 _TOKEN_RE = re.compile(r"\A[A-Za-z0-9_-]{16,128}\Z")
@@ -83,14 +82,16 @@ def safe_resolve(raw_path, base_dir):
     # `/s/<token>/<name>` resolves identically to `/<token>/<name>` — everything
     # below (strict token/name alphabets, containment, is_file) is unchanged, so
     # `/s/` alone and any traversal still 404.
-    if len(parts) == 3 and parts[0] == "s":
+    if len(parts) > 2 and parts[0] == "s":
         parts = parts[1:]
+    base = Path(base_dir).resolve()
+    if len(parts) == 3 and parts[0] == PUBLIC_DIR:      # #1617: no login in front of it, so only its own folder
+        parts, base = parts[1:], base / PUBLIC_DIR
     if len(parts) != 2:
         return None
     token, name = parts
     if not _TOKEN_RE.match(token) or not _NAME_RE.match(name):
         return None
-    base = Path(base_dir).resolve()
     candidate = (base / token / name).resolve()
     try:
         candidate.relative_to(base)          # containment: must stay under base
@@ -99,6 +100,20 @@ def safe_resolve(raw_path, base_dir):
     if not candidate.is_file():
         return None
     return candidate
+
+
+def byte_range(header, size):
+    """`(first, last)` of a `Range` header for one part of a file of `size` bytes, None for the
+    whole file (no header, several parts, nothing readable), False when no such part exists."""
+    m = re.fullmatch(r"bytes=(\d{0,18})-(\d{0,18})", (header or "").strip())
+    if not m or not any(m.groups()):
+        return None
+    first, last = m.groups()
+    if not first:                                       # the last N bytes
+        return (max(0, size - int(last)), size - 1) if int(last) and size else False
+    if last and int(last) < int(first):
+        return None
+    return (int(first), min(int(last or size), size - 1)) if int(first) < size else False
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -153,9 +168,17 @@ class Handler(BaseHTTPRequestHandler):
         try:
             ctype, _enc = mimetypes.guess_type(str(target))
             ctype = _with_charset_if_textual(ctype) or "application/octet-stream"
-            self.send_response(200)
+            # A video player asks for parts and may refuse a file it gets only whole (#1617).
+            # Nothing here has a validator, so `If-Range` can only mean the whole file.
+            part = None if self.headers.get("If-Range") else byte_range(self.headers.get("Range"), size)
+            first, last = part or (0, size - 1)
+            left = 0 if part is False else last + 1 - first
+            self.send_response(416 if part is False else 206 if part else 200)
+            if part is not None:
+                self.send_header("Content-Range", f"bytes {f'{first}-{last}' if part else '*'}/{size}")
+            self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(size))
+            self.send_header("Content-Length", str(left))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Disposition",
                              f'inline; filename="{target.name}"')
@@ -163,7 +186,10 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             if not head:
                 try:
-                    shutil.copyfileobj(f, self.wfile)   # stream — never load whole file in RAM
+                    f.seek(first)
+                    while left > 0 and (chunk := f.read(min(left, 1 << 16))):   # never the whole file in RAM
+                        self.wfile.write(chunk)
+                        left -= len(chunk)
                 except (BrokenPipeError, ConnectionResetError):
                     # Client aborted the download (closed the tab / stopped playback).
                     # Not an error — swallow it so journald isn't spammed with a
