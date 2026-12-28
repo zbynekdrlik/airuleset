@@ -198,6 +198,10 @@ class TestDeclaration(unittest.TestCase):
                          ["DENYLIST"])
         self.assertEqual(bootstrap.validate_all(), {})
 
+    def test_restreamer_allows_the_values_of_its_own_hetzner_project(self):      # #1618
+        self.assertEqual(sorted(bootstrap.SERVICE_ACCOUNTS["restreamer"]["repo_secrets"]),
+                         ["HETZNER_API_TOKEN", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"])
+
     def test_bad_repo_secrets_are_refused(self):
         base = dict(bootstrap.SERVICE_ACCOUNTS["fohmixer"])
         for bad, needle in ((["denylist"], "secret name"),
