@@ -290,5 +290,32 @@ class TestTheWords(unittest.TestCase):
         self.assertIn("vloží sám", text)
 
 
+class TestTheSweepIsNotHeldUp(unittest.TestCase):
+
+    def test_the_disk_guard_deletes_a_folder_a_test_left_without_write_permission(self):
+        """pytest cannot remove such a folder and renames it to garbage-*; the guard failed on six of
+        them in every sweep of newlevel@dev1, which then took over a minute (28.12.2026)."""
+        from watchdog import disk_guard
+        with TemporaryDirectory() as d:
+            top = Path(d, "garbage-1")
+            (top / "root" / "usr").mkdir(parents=True)
+            (top / "root" / "usr" / "f").write_text("x")
+            (top / "root" / "usr").chmod(0o500)
+            disk_guard._rm_path(str(top))
+            self.assertFalse(top.exists())
+
+    def test_what_cannot_be_deleted_is_still_a_failure(self):
+        from watchdog import disk_guard
+        with TemporaryDirectory() as d:
+            ran = []
+
+            def run(argv, **kw):
+                ran.append(argv[0])
+                return mock.Mock(returncode=1, check_returncode=mock.Mock(side_effect=OSError("busy")))
+            with self.assertRaises(OSError):
+                disk_guard._rm_path(d, run_fn=run)
+            self.assertEqual(ran, ["rm", "chmod", "rm"])
+
+
 if __name__ == "__main__":
     unittest.main()
