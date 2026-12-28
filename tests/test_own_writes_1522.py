@@ -62,7 +62,7 @@ class Base(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
-        self.comments, self.issues, self.rc, self.asked, self.edited = {}, {}, 0, [], None
+        self.comments, self.issues, self.rc, self.asked, self.edits = {}, {}, 0, [], None
         for patch in (unittest.mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": SID}),
                       unittest.mock.patch.object(ow.Path, "home", return_value=self.home),
                       unittest.mock.patch.object(ghread, "_run", side_effect=self.gh),
@@ -94,7 +94,7 @@ class Base(unittest.TestCase):
         (folder / (SID + ".jsonl")).write_text(head + "".join(json.dumps(e) + "\n" for e in entries) + tail)
 
     def github(self, n, stamp, labels, state="OPEN"):
-        self.issues[n] = {"state": state, "updatedAt": stamp, "lastEditedAt": self.edited and DAY % self.edited,
+        self.issues[n] = {"state": state, "updatedAt": stamp, "userContentEdits": self.edits and {"nodes": [{"editedAt": DAY % e} for e in self.edits]},
                           "labels": {"nodes": [{"name": lb} for lb in labels]}}
 
     def own(self, new, old=(LOOK, WAIT), n=7, now=None):
@@ -188,7 +188,7 @@ class TestLabelsAndCloses(Base):
 
     def test_a_foreign_edit_of_the_description_wakes(self):
         self.comments = {7: [comment(501, "08:15:00")]}
-        self.edited = "08:10:00"
+        self.edits = ["08:10:00"]
         post = call("gh issue comment 7 --body hi", url(501), start="08:15:00", end="08:15:01")
         self.transcript(post)
         self.assertFalse(self.own(at("08:15:00")))
@@ -198,7 +198,13 @@ class TestLabelsAndCloses(Base):
         self.assertTrue(self.own(at("08:15:00")))
         self.transcript(call("gh issue edit 7 --body-file b.md"), post)      # an own edit, five minutes earlier
         self.assertFalse(self.own(at("08:15:00")))
-        self.edited = "08:00:00"                    # the last look saw it
+        self.edits = ["08:15:00", "08:10:00"]       # an own one after it: did it see the line that came in?
+        both = call("gh issue edit 7 --body-file b.md; gh issue comment 7 --body hi", url(501), start="08:15:00", end="08:15:01")
+        self.transcript(both)
+        self.assertFalse(self.own(at("08:15:00")))
+        self.edits = ["08:15:00"]
+        self.assertTrue(self.own(at("08:15:00")))
+        self.edits = ["08:00:00"]                   # the last look saw it
         self.transcript(post)
         self.assertTrue(self.own(at("08:15:00")))
 
@@ -255,7 +261,7 @@ class TestLabelsAndCloses(Base):
     def test_the_usual_ways_to_write_the_command(self):
         for command in ("gh issue edit 7 --title x 2>&1 | tail -1", "gh issue edit 7 --title=x > /dev/null 2>&1", "gh issue edit 7 -t x &>/tmp/o",
                         "cat > b.md <<EOF\ngh issue close 7\nEOF\ngh issue edit 7 --body-file b.md", "x=$(date); gh issue edit 7 -t \"$x (a)\"",
-                        "cd ~/airuleset && gh issue edit 7 --title x || exit 1", "# don't\ngh issue edit 7 --title 'x'", "gh issue edit 6 7 --title x"):
+                        "cd ~/airuleset && gh issue edit 7 --title x || exit 1", "# don't\ngh issue edit 7 --title 'x'", "gh issue edit 7 --title \"a \\\"b\\\" #c\" # it's", "gh issue edit 6 7 --title x"):
             with self.subTest(command=command):
                 self.transcript(call(command))
                 self.assertTrue(self.own(at("08:05:01")))
@@ -329,7 +335,10 @@ class TestWhoseTicketItIs(Base):
         for command in ("echo gh issue close 7", "git commit -m 'gh issue close 7'", "ssh box 'gh issue close 7'",
                         "for n in 7; do gh issue close $n; done", "cat > x.md <<'EOF'\ngh issue close 7\nEOF",
                         "cat <<'EOF' > x.md\ngh issue close 7\nEOF", "cat > x.md <<\\EOF\ngh issue close 7\nEOF",
-                        "# later; gh issue close 7"):
+                        "# later; gh issue close 7", "true # later; gh issue close 7",
+                        "git commit -m \"fix\n#1522 done\"\ngh issue comment 9 --body \"Plan:\ngh issue close 7\nend\"",
+                        "gh issue comment 9 --body \"Next \\\"release\\\" step:\ngh issue close 7\nend\"",
+                        "true # don't\ngh issue comment 9 --body 'Plan:\ngh issue close 7\nend'"):
             with self.subTest(command=command):
                 self.transcript(call(command))
                 self.assertFalse(self.own(None))
