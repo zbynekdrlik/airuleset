@@ -3,10 +3,12 @@
 dev1, 28.12.2026: 34 looks at every link of 1,700 processes, 119,000 reads. At a load of 100 that
 took 75 to 97 s, the unit was killed at its two minutes, and from 11:40 no pass cleaned the disk."""
 import os
+import subprocess
 import time
 from unittest import mock
 
 import cli_scratch_sweep as cs
+import watchdog.disk_guard as dg
 
 DAY = 86400.0
 
@@ -65,3 +67,19 @@ def test_without_proc_nothing_is_a_candidate(tmp_path):
     rows = _discover(tmp_path, now, tmp_path / "no-proc")
     assert all(r["reason"] for r in rows)
     assert all(c["reason"] for r in rows for c in r.get("stale_children", ()))
+
+
+def test_a_folder_taken_into_use_after_the_look_stays(tmp_path):
+    """A folder that belongs to no session has no session to ask, so the processes are read again."""
+    loose = tmp_path / ("claude-%d" % os.getuid()) / "fswatch-probe-1"
+    loose.mkdir(parents=True)
+    held = subprocess.Popen(["sleep", "60"], cwd=loose)
+    try:
+        action = {"kind": "delete", "cls": "scratch", "path": str(loose), "bytes": 1}
+        assert dg._perform_action(action, sudo_ok=False, now=time.time()) == -1
+        assert loose.is_dir()
+    finally:
+        held.kill()
+        held.wait()
+    assert dg._perform_action(action, sudo_ok=False, now=time.time()) == 1
+    assert not loose.exists()

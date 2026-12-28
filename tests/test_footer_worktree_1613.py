@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 
 import airuleset  # noqa: E402
 import cli_ticket_facts  # noqa: E402
+import cli_ticket_rot  # noqa: E402
 import statusbar  # noqa: E402
 from gates import bounce_unhandled  # noqa: E402
 
@@ -62,6 +63,11 @@ class TestFooterInAWorktree(unittest.TestCase):
         cli_ticket_facts.refresh(TREE, "x/shop", [], gh_fn=lambda *a, **kw: None, home=self.home, released_fn=lambda *a: {})
         kept = json.loads(cli_ticket_facts.cache_path(PROJECT, self.home).read_text(encoding="utf-8"))
         self.assertEqual(kept["root"], PROJECT)         # the sweep drops the facts of a folder that is gone
+
+    def test_the_rows_that_rot_are_read_from_the_worktree_too(self):
+        (self.store / "shop.json").write_text(json.dumps({"root": PROJECT, "ts": time.time(), "rot_numbers": [5]}))
+        self.assertEqual(cli_ticket_rot.rot_numbers_for(PROJECT, self.home), [5])
+        self.assertEqual(cli_ticket_rot.rot_numbers_for(TREE, self.home), [5])
 
     def test_the_refresh_reads_the_project_not_the_worktree(self):
         """Its root is kept with the numbers: a removed worktree would take them along."""

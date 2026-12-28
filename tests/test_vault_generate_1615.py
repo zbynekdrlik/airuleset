@@ -65,6 +65,24 @@ class TestGenerate(unittest.TestCase):
         self.assertFalse((self.home / "top-item").exists())
         self.assertEqual(self.home.stat().st_mode, mode)
 
+    def test_the_key_folder_itself_is_no_place(self):
+        for there in (False, True):
+            with self.subTest(there=there):
+                if there:
+                    self.key.parent.mkdir()
+                mode = self.home.stat().st_mode
+                self.assertEqual(self.run_it("--persist", "~/" + KEYS).returncode, 2)
+                self.assertEqual((self.home / KEYS).exists(), there)
+                self.assertEqual(self.home.stat().st_mode, mode)
+
+    def test_a_failed_write_is_one_kind_of_error(self):
+        self.key.parent.mkdir()
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}), \
+                mock.patch("filedrop.vault._durable_bytes", side_effect=OSError(28, "No space left on device")), \
+                mock.patch("pathlib.Path.unlink", side_effect=PermissionError(13, "no")):
+            with self.assertRaises(vault.SecretError):
+                vault.persist_durable(self.key, b"value")
+
     def test_a_failed_write_leaves_no_empty_key(self):
         self.key.parent.mkdir()
         with mock.patch.dict(os.environ, {"HOME": str(self.home)}), \

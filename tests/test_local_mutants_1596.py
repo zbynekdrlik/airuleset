@@ -5,6 +5,7 @@ the same job in its CI on GitHub's free machines."""
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,10 @@ from pathlib import Path
 import _guard_reach
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "hooks"))
+
+import guard_shell_cmd  # noqa: E402
+
 HOOK = REPO / "hooks" / "block-local-mutants.sh"
 JOB = "on: [push, pull_request]\njobs:\n  mutants:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo mutants --in-diff pr.diff\n"
 
@@ -76,12 +81,38 @@ class TestLocalMutants(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self.ask(command).returncode, 0)
 
+    def test_words_nobody_can_read_pass_but_a_value_in_a_variable_is_no_limit(self):
+        for command in ('ARGS="-f src/gain.rs"; cargo mutants $ARGS', 'cargo mutants --jobs 2 "${A[@]}"',
+                        "cargo mutants $(git diff --name-only | sed 's/^/-f /')", 'm() { cargo mutants "$@"; }; m -f a.rs'):
+            with self.subTest(command=command):
+                self.assertEqual(self.ask(command).returncode, 0)
+        for command in ("cargo mutants --in-diff $S/pr.diff -o $S/mut", 'cargo mutants --in-diff "$D" --jobs $N -- $T'):
+            with self.subTest(command=command):
+                self.assertEqual(self.ask(command).returncode, 2)
+
+    def test_a_folder_given_to_the_program_in_front_passes(self):
+        for command in ("env -C %s cargo mutants", "env --chdir=%s cargo mutants",
+                        "systemd-run --user --working-directory=%s cargo mutants", "systemd-run -p WorkingDirectory=%s cargo mutants"):
+            with self.subTest(command=command):
+                self.assertEqual(self.ask(command % self.without).returncode, 0)
+        self.assertEqual(self.ask("V=$(cd %s && git log); cargo mutants" % self.with_job, self.without).returncode, 0)
+
     def test_only_a_job_of_every_push_counts(self):
+        step = "jobs:\n  a:\n    steps:\n      - run: %s\n"
+        run = "cargo mutants --in-diff pr.diff"
         for name, workflow in (("by hand", JOB.replace("on: [push, pull_request]", "on: workflow_dispatch")),
+                               ("a sweep that pushes", "on:\n  schedule:\n    - cron: '0 3 * * 0'\n" + step % (run + " && git push")),
+                               ("tags", "on:\n  push:\n    tags: ['v*']\n" + step % run),
+                               ("said", "on: push\n" + step % "echo 'no cargo mutants here'"),
+                               ("cached", "on: push\njobs:\n  a:\n    steps:\n      - with: { path: ~/.cache/cargo-mutants }\n"),
                                ("a name", "on: push\njobs:\n  a:\n    name: no cargo mutants here yet\n"),
                                ("a comment", "on: push\njobs:\n  a:\n    steps: []   # cargo mutants runs by hand\n")):
             with self.subTest(name=name):
                 self.assertEqual(self.ask("cargo mutants", self.checkout(name, workflow)).returncode, 0)
+        for name, head in (("block", "on:\n  push:\n    branches: [dev, main]\n    tags: ['v*']\n\n"),
+                           ("pull", "\"on\":\n  # each change\n  pull_request:\n"), ("list", "on: [pull_request]\n")):
+            with self.subTest(name=name):
+                self.assertEqual(self.ask("cargo mutants", self.checkout(name, head + step % run)).returncode, 2)
 
     def test_a_project_without_the_job_runs_it_here(self):
         self.assertEqual(self.ask("cargo mutants --in-diff x.diff", self.without).returncode, 0)
@@ -101,7 +132,7 @@ class TestLocalMutants(unittest.TestCase):
                         "# don't push yet\ngit commit -m 'ci: shards; cargo mutants in four'",
                         "echo it\\'s; git commit -m 'a; cargo mutants b'",
                         "cat > n.md <<'END-OF-NOTE'\ncargo mutants\nEND-OF-NOTE",
-                        "cat <<A - <<B\nx\nA\ncargo mutants\nB",
+                        "cat > n.md <<\\EOF\ncargo mutants\nEOF", "cat > n.md <<'END NOTE'\ncargo mutants\nEND NOTE",
                         "cargo test --all-targets", "cargo install cargo-mutants",
                         "grep -n 'cargo mutants' .github/workflows/ci.yml",
                         "git commit -m 'ci: cargo mutants in four shards'",
@@ -129,6 +160,15 @@ class TestLocalMutants(unittest.TestCase):
         done = subprocess.run(["bash", str(lone)], input=payload, capture_output=True, text=True, timeout=30,
                               env={**os.environ, "HOME": str(self.root)})
         self.assertEqual(done.returncode, 0)
+
+    def test_a_second_heredoc_mark_on_the_line_hides_no_command(self):
+        """One reader for five guards: what is only quoted there must not swallow the commands after it."""
+        for opener in ("cat > /tmp/x <<'EOF' && echo \"see <<B\"", "cat > /tmp/x <<EOF; echo $((1<<4))",
+                       "cat > /tmp/x <<EOF  # like <<FOO"):
+            with self.subTest(opener=opener):
+                text, docs = guard_shell_cmd.split_heredocs(opener + "\nbody\nEOF\ncargo mutants\n")
+                self.assertIn("cargo mutants", text)
+                self.assertEqual([body for _opener, body in docs], ["body"])
 
     def test_the_skill_says_where_the_run_belongs(self):
         text = (REPO / "skills/mutation-testing/SKILL.md").read_text(encoding="utf-8")
