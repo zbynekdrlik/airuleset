@@ -219,6 +219,7 @@ class TestSkip(unittest.TestCase):
         "**DECIDED (owner, 25.11.2026): the modes rework is skipped for now.**",
         "Parked (david3, 22.12.2026) per the owner's ruling of 3.12.: no design or code until then",
         "Labeled `autopilot-skip` at /autopilot 2026-08-02: not autopilot-workable now (user decision)",
+        "PONECHÁVAM skip. Dôvod: upgrade platformy je veľký projekt, ktorý owner zámerne plánuje.",       # odoo-erp#787
         "ROZHODNUTÉ (owner): neriešiť teraz", "ROZHODNUTÉ (Marek, 2.12.): on hold until the new rig",
         "ROZHODNUTÉ (owner, 28.12.2026): skip, picked at the start of /autopilot (airuleset #1522)")
     NONE = (

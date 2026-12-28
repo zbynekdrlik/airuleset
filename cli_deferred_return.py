@@ -29,7 +29,8 @@ SKIP, BACK = "autopilot-skip", "needs-decision"
 
 _OWNER = r"(?:owner|majite[lľ]|vlastn[ií]k|zbyn|marek)"
 _RULED = r"(?:ROZHODNUT|DECIDED|ruling|verbatim)"
-_WORD_RX = re.compile(r"(?i)%s[^\n]{0,80}?%s|%s[^\n]{0,80}?%s|\((?:owner|user) decision\)" % (_RULED, _OWNER, _OWNER, _RULED))
+_WORD_RX = re.compile(r"(?i)%s[^\n]{0,80}?%s|%s[^\n]{0,80}?%s|%s z[aá]merne|\((?:owner|user) decision\)"
+                      % (_RULED, _OWNER, _OWNER, _RULED, _OWNER))
 _OFF_RX = re.compile(r"(?i)\bskip|odlo[zž]|odklad|postpon|defer|put off|\bpark|zatia[lľ]|for now|\blater\b|on hold|"
                      r"nerie[sš]i|teraz nie|not (?:now|bought|autopilot-workable)")
 _NEAR = 400                 # the put-off word stands beside the ruling, before or after it
