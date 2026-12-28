@@ -154,7 +154,8 @@ SERVICE_ACCOUNTS = {
         # the first six live in ~/.config/camera-box/ (its inventory of 23.12., #1187)
         "secrets": ["av-soak.env", "dantesync-fleet.env", "netcfg-drift.env", "interkom-public",
                     "obs-ws-pass", "rig-lease-token", "pp-mikrotik-ro", "rig-wifi-ssid", "rig-wifi-password",
-                    "rig-wifi-ssid-new", "rig-wifi-password-new", "rustdesk-permanent-password"],
+                    "rig-wifi-ssid-new", "rig-wifi-password-new", "rustdesk-permanent-password",
+                    "fohmixer-happening-token"],   # autofocus on the cameras reads the open microphones (#1616)
         "github_app": True, "repo_secrets": [], "tools": [],
         "repo": "zbynekdrlik/mediabox", "release_reads": ["zbynekdrlik/nstack"],   # #1546
         "starts_runs_in": ["zbynekdrlik/dcontroller"],   # #1608: its release test
