@@ -12,8 +12,11 @@ export const register = on => {
     } catch {
       // the goal is set as it was typed
     }
-    if (!line.startsWith('/goal STOP CONDITIONS')) return next(e)
-    $.ui.toast('Starý riadok /goal som vymenil za dnešný.')
+    if (!line.startsWith('/goal STOP CONDITIONS')) {
+      $.ui.toast('Pozor, toto je starý riadok /goal, skončí pri prvej otázke. Dnešný nastaví /autopilot.')
+      return next(e)
+    }
+    $.ui.toast('Starý riadok /goal som vymenil za dnešný. Ak si k nemu niečo pridal, dopíš to znova.')
     return next({ ...e, args: line.slice('/goal '.length) })
   })
 }

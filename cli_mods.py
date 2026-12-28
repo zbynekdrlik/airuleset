@@ -9,7 +9,7 @@ install only links them there.
   the user's own and stays (#1492).
 - `goal-line` (#1522): a `/goal` line of ours in the wording that ended with an
   open question, sent again out of the prompt history, sets the line of today.
-  It asks `cli_mods.py goal-line` for it, in the folder of the session.
+  It asks `cli_mods.py goal-line` for it, which answers for the project the session is in.
 """
 import json
 import os
@@ -62,5 +62,6 @@ def install_step(repo_dir, claude_dir, settings_path):
 
 
 if __name__ == "__main__" and sys.argv[1:] == ["goal-line"]:
+    from cli_quals import _repo_root
     from watchdog.goal import _default_rearm_fn
-    print(_default_rearm_fn(os.getcwd())[0] or "")
+    print(_default_rearm_fn(_repo_root() or os.getcwd())[0] or "")
