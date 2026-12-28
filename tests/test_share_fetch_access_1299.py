@@ -100,6 +100,18 @@ class TestReconcile(unittest.TestCase):
                 lane or _lane(), dry_run=dry_run,
                 access_client=_client(transport), access_specs={HOST: SPEC})
 
+    def test_a_guest_opens_the_shared_files_and_nothing_else_of_the_lane(self):
+        """The person who posts the clips (#1617): an address of the private file, in no output."""
+        t = StatefulAccess()
+        with mock.patch.object(acc, "private_people", lambda lane: ["guest@example.org"] if lane == HOST else []):
+            ok, _a, msg = self.reconcile(t)
+        self.assertTrue(ok, msg)
+        doms = {a["domain"]: a["policies"][0]["include"] for a in t.apps}
+        mails = lambda include: [i["email"]["email"] for i in include if "email" in i]  # noqa: E731
+        self.assertEqual(mails(doms[HOST + "/s/"]), [*SPEC["allowed_emails"], "guest@example.org"])
+        self.assertEqual(mails(doms[HOST]), SPEC["allowed_emails"])
+        self.assertNotIn("guest", msg)
+
     def test_creates_host_healthz_and_share_apps(self):
         t = StatefulAccess()
         ok, _a, msg = self.reconcile(t)
