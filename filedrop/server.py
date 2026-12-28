@@ -11,11 +11,13 @@ import mimetypes
 import os
 import re
 import sys
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import time
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from . import FILEDROP_DIR, PORT, PUBLIC_DIR, host_ip
+from . import FILEDROP_DIR, PORT, PRUNE_AGE_S, PUBLIC_DIR, host_ip
+from .one_request import OneRequest
 
 # token = secrets.token_urlsafe(>=16) -> url-safe base64 alphabet only.
 _TOKEN_RE = re.compile(r"\A[A-Za-z0-9_-]{16,128}\Z")
@@ -99,6 +101,8 @@ def safe_resolve(raw_path, base_dir):
         return None
     if not candidate.is_file():
         return None
+    if base.name == PUBLIC_DIR and time.time() - candidate.parent.stat().st_mtime > PRUNE_AGE_S:
+        return None                         # `prune` runs only when something else is shared
     return candidate
 
 
@@ -116,9 +120,8 @@ def byte_range(header, size):
     return (int(first), min(int(last or size), size - 1)) if int(first) < size else False
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(OneRequest):
     server_version = "filedrop/0.1"
-    protocol_version = "HTTP/1.1"
     timeout = 30                              # slow-loris guard (socket read timeout)
 
     def log_message(self, fmt, *args):
@@ -190,6 +193,8 @@ class Handler(BaseHTTPRequestHandler):
                     while left > 0 and (chunk := f.read(min(left, 1 << 16))):   # never the whole file in RAM
                         self.wfile.write(chunk)
                         left -= len(chunk)
+                    if left > 0:                        # the file got shorter meanwhile
+                        self.close_connection = True
                 except (BrokenPipeError, ConnectionResetError):
                     # Client aborted the download (closed the tab / stopped playback).
                     # Not an error — swallow it so journald isn't spammed with a
