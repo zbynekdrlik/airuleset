@@ -388,6 +388,10 @@
           "shading"
         ],
         [
+          "blinderkitten",
+          "wall-songs"
+        ],
+        [
           "autofocus",
           "vstack"
         ],
@@ -764,6 +768,7 @@
         "autofocus|mediabox": "camera focus on the rig boxes: autofocus measures and drives focus, mediabox owns the box images and installs (owner 18.12., airuleset#1495)",
         "autofocus|shading": "lens and image control on the same cameras: autofocus sets focus, shading the exposure and colour; agree who drives which camera setting when (airuleset#1495)",
         "autofocus|fohmixer": "what goes on in the hall: scene, speech or music, which speaking microphones are open (fohmixer's /api/happening), so that autofocus can follow it (owner 28.12.2026, autofocus#32)",
+        "blinderkitten|wall-songs": "the colour scenes of the lights that wall-songs starts with a song's background on songs-snv, and the trials with the real lights (owner 28.12.2026, blinderkitten#49)",
         "blinderkitten|shading": "what the lights do: strength and colour on the pastor, the worship team and the background, read by the camera grader, which changes no light (owner 28.12.2026, blinderkitten#45)",
         "autofocus|vstack": "the camera capture path autofocus reads frames from (JPEG XS, capture losses, vdisplay) and its frame timing (owner 18.12., airuleset#1495)",
         "airuleset|dfb": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",

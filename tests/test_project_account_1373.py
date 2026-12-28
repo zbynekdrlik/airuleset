@@ -54,7 +54,8 @@ class TestRestreamerAccount(unittest.TestCase):
         self.assertEqual(self.spec["host"], "dev1")
         self.assertEqual(self.spec["repo"], "zbynekdrlik/restreamer")
         self.assertIs(self.spec["github_app"], True)
-        self.assertEqual(self.spec["repo_secrets"], [])   # all 20 CI secrets already set
+        self.assertEqual(sorted(self.spec["repo_secrets"]),
+                         ["HETZNER_API_TOKEN", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"])     # #1618
         self.assertEqual(self.spec["project_dir"], "devel/restreamer")
         self.assertEqual(self.spec["tmux_session"], "restreamer")
         for grant in ("devices", "rtprio", "userns", "system_packages", "sudo_commands"):
