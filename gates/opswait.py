@@ -89,7 +89,7 @@ _OWNER_WAIT_RE = re.compile(
 _OWN_ORDER_RE = re.compile(r"(?i)\b(?:our|my|project'?s) own (?:order|choice|plan|date|decision)|\bown (?:choice|order)\b|"
                            r"\b(?:na[sš]e?|vlastn[eéyý]) (?:vlastn[eéyý] )?(?:poradie|rozhodnutie|term[ií]n|pl[aá]n)")
 # an address or `owner/repo#N` is no word of the reason
-_LINK_RE = re.compile(r"https?://\S+|[\w.-]+/[\w.-]+(?:#\d+)?")
+_LINK_RE = re.compile(r"https?://\S+|(?<![\w.-])[\w.-]+/[\w.-]+(?:#\d+)?")
 # #1522: what the owner had to ask 17 sessions by hand in eight days, and the answers
 # that moved the tickets. A date of our own making had kept each of them in W.
 ASK = "whether it has to wait"
@@ -107,16 +107,21 @@ REVIEW = (
     "\"W %d: do they really have to rot here?\" Judge each by its live state, not by what you wrote on it before:\n%s\n"
     "(1) It waits for a fault or a chance (the next hold, a lost block, a first real run)? Bring it about yourself today, on a "
     "test path and not on what others are using (on the rig only while dcontroller's plan allows it): load, a slow or cut "
-    "network, a replayed recording, a second device. (2) Another project of ours holds it? Ask it for the day and its ticket, "
-    "or do the part without it; its ordinary next release is no wait of yours, unless it carries your merged work. (3) Two wait for the "
-    "same event or check? Make them one ticket. (4) A service or a date? Prove today all that can be proven without it, so "
-    "that the event only confirms. (5) The event is over, or the line names somebody who does not hold it? Correct it. "
+    "network, a replayed recording, a second device. (2) Another project of ours holds it? Ask it by peer for the day and its "
+    "ticket (file one there when there is none), or do the part without it; its ordinary next release is no wait of yours, "
+    "unless it carries your merged work. (3) Two tickets have only the same last look left? Move it to one and close the "
+    "other; separate deliverables stay separate. (4) It waits for a church service or another date? Prove today all that can be "
+    "proven without it, so that the event only confirms. (5) The event has come? Run the check and finish the ticket. The line "
+    "names somebody who does not hold it? Correct it. "
     "Do what comes out of it now. Then start stream-wait again: it lets you wait. It asks again tomorrow, or a few hours "
     "after a new `Waiting-on:` line.")
-_NAME_FILES = tuple(str(Path(__file__).resolve().parent.parent / f) for f in ("projects-registry.json", "peer-links.json"))
+_NAME_FILES = (str(Path(__file__).resolve().parent.parent / "projects-registry.json"),)   # a peer link may lead to a person
 _TICKET_RE = re.compile(r"(?<=[\w.-])#\d+|/issues/\d+|/pull/\d+")       # a bare `#N` is a ticket of the asker
-# a project holds it through what it releases or runs; "PP's sound team" is somebody else
-_ITS_WORK = r"(?:next |own |ordinary )*(?:release|session|deploy|install|version)"
+# a project holds it through what it releases, runs or does; "PP's sound team" is somebody else
+_WORK = r"(?:next |own |ordinary )*(?:release|session|deploy|install|version|claude)"
+_DOES = r"(?:installs|deploys|releases|builds|updates|ships|fixes|adds|has to|must|is to|will|still|needs|does)\b"
+_DET = r"(?:(?:the|an?|next|our|their|its|other|own|each|every|all|two|three|four|five|six|seven|eight|nine|ten|\d+|n[aá][sš]) )*"
+_OUR_PROJECTS_RE = re.compile(r"(?i)%s(?:projects?(?: of ours|\W*$)|projects(?:['’,;:]| ?\(| %s)|project['’]s %s)" % (_DET, _WORK, _WORK))
 _FENCE_OPEN_RE = re.compile(r"[ \t]*(`{3,}|~{3,})(?P<info>[^\n]*)")
 # Separators between party / event / check: an em or en dash, or a spaced
 # `--` / `-`.
@@ -249,28 +254,24 @@ def _names(files):
         except (OSError, ValueError) as exc:
             print("opswait: %s not read (%s)" % (f, type(exc).__name__), file=sys.stderr)
             continue
-        if isinstance(doc, list):
-            out |= {(p.get("github_repo") or p.get("name") or "").split("/")[-1].lower() for p in doc}
-        else:
-            out |= {n.lower() for h in doc["hosts"].values() for pair in h.get("links") or [] for n in pair}
+        out |= {(p.get("github_repo") or p.get("name") or "").split("/")[-1].lower() for p in doc}
     return frozenset(out - {""})
 
 
 def own_projects():
-    """The names of the owner's projects: the registry and the peer links."""
+    """The names of the owner's projects, as their repositories are called."""
     return _names(tuple(_NAME_FILES))
 
 
 def _held_by_a_project(holder):
-    """True when the holder of a wait is a project of ours: its name or "their own projects"
-    begins the part. A team or a person beside a project's name is somebody else, and so are
-    TUKE, OBS or Resolume: our projects are written small, as their repositories are."""
-    if re.match(r"(?i)(?:our|their|its|other|seven|\d+) (?:own )?projects?(?:['’]|\W*$|[ ,(]+(?:%s|of ours))" % _ITS_WORK, holder):
-        return True
+    """True when the holder of a wait is a project of ours: "their own projects", or its name with
+    what it releases, runs or does. A team, a supplier or a person beside the name is somebody
+    else, and so are TUKE, OBS or Resolume: our projects are written small, as their repositories are."""
+    holder = holder[:200].replace("`", "").replace("*", "")
     names = "|".join(re.escape(n) for n in sorted(own_projects(), key=len, reverse=True))
-    return bool(names and re.match(
-        r"(?:(?:the )?%s\w* of )?(?:(?:the |our |n[aá][sš] )?(?:project|projekt\w*) |our |zbynekdrlik/)?"
-        r"(?:%s)(?![\w-])(?:(?!['’]s )|(?=['’]s %s))" % (_ITS_WORK, names, _ITS_WORK), holder))
+    return bool(_OUR_PROJECTS_RE.match(holder) or names and re.match(
+        r"(?i:%s(?:%s\w* of )?%s(?:(?:project|projekt\w*) )?(?:zbynekdrlik/)?)(?:%s)(?![\w-])(?i:['’]s %s| %s| %s|\W*$|[,;:(])"
+        % (_DET, _WORK, _DET, names, _WORK, _WORK, _DOES), holder))
 
 
 def must_waits(text):
@@ -289,8 +290,7 @@ def must_waits(text):
                    else "it waits for the owner: ask, and label it `needs-answer`" if _OWNER_WAIT_RE.search(_LINK_RE.sub("", rest))
                    else "an order of our own is no reason to wait" if _OWN_ORDER_RE.search(rest)
                    else "a project of ours holds it: name its ticket (`repo#N`), filed there and told by peer"
-                   if _held_by_a_project(parts[1]) and not _TICKET_RE.search(rest)
-                   and "`%s`" % parts[1].split("`")[0] not in rest else "")       # `dsync` is the program, not the project
+                   if _held_by_a_project(parts[1]) and not _TICKET_RE.search(rest) else "")
         out.append((rest.lower(), problem))
     return out
 
@@ -302,7 +302,8 @@ def newest_must_wait(lines):
     for ts, line, problem in sorted(lines):
         # a good line covers no other of the same comment: the part a project of ours holds is work
         problem = problem or refused.get(ts) or ("it repeats an earlier one word for word" if line in seen else "")
-        seen.add(line)
+        if ts not in refused:
+            seen.add(line)
         said, note = (said, problem) if problem else (ts, "")
     return said, note
 

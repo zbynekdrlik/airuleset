@@ -397,7 +397,8 @@ def newest_waits(numbers, root):
                      for rest, problem in opswait.waiting_on_lines(c.get("body")) if not problem]
             lines = [x for x in lines if x[0] is not None]
             if lines:
-                out[n] = max(lines, key=lambda x: x[0])
+                text = max(lines, key=lambda x: x[0])[1]
+                out[n] = (min(ts for ts, same in lines if same == text), text)    # repeated words are no new wait
     except Exception as exc:  # noqa: BLE001 -- the question comes at the next start; logged
         sys.stderr.write("stream-wait: wait lines unreadable (%s: %s)\n" % (type(exc).__name__, exc))
         return None
@@ -421,8 +422,8 @@ def review(root, core):
     rows = {int(r[0]): r[4] for r in rows if len(r) >= 5 and r[0].isdigit()
             and not {"tacit-wait", "tacit-close?"} & set(r[3].split())}   # a client's silence has its own end
     waits = newest_waits(set(rows), root) if rows else None
-    if waits is None or (now - asked < REVIEW_EVERY_S       # a line of the first hour is the answer to the question
-                         and not any(ts > asked + 3600 for ts, _text in waits.values())):
+    if waits is None or (now - asked < REVIEW_EVERY_S       # a line of the first hours is the answer to the question
+                         and not any(ts > asked + REVIEW_NEWER_S for ts, _text in waits.values())):
         return []
     try:
         os.makedirs(STATE_DIR, exist_ok=True)

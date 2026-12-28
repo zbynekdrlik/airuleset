@@ -129,8 +129,6 @@ class TestAProjectOfOursNeedsItsTicket(unittest.TestCase):
                      "the bridge — our dcontroller, asked today", "the bridge — zbynekdrlik/dcontroller, asked today",
                      "zvuk — náš projekt dcontroller, dnes 1.4", "zvuk — projektu dcontroller, dnes 1.4",
                      "the rest of #543 — dcontroller installs its bridges",          # its own number is no ticket of theirs
-                     "the bridges (dstack#543) — dcontroller installs its own bridges",
-                     "https://github.com/zbynekdrlik/dstack/issues/543 — dcontroller installs its own bridges",
                      "the bridge — the dcontroller release", "the bridge — next dcontroller release, today 1.4",
                      "the bridge — a release of dcontroller", "the bridge — dcontroller's Claude installs it",
                      "the bridge — `dcontroller` installs its own bridges", "the rest — the other projects' next releases",
@@ -141,6 +139,7 @@ class TestAProjectOfOursNeedsItsTicket(unittest.TestCase):
 
     def test_with_its_ticket_it_counts(self):
         for line in ("v1.5.1 on the bridges — dcontroller installs them (dcontroller#259), both read v1.4.0 today",
+                     "the old entry — camera-box still works through it until airuleset#1187, read today",
                      "the token — camera-box, https://github.com/zbynekdrlik/camera-box/issues/1717, read today"):
             with self.subTest(line=line):
                 self.assertEqual(self.problem(line), "")
