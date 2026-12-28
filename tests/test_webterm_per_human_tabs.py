@@ -50,7 +50,7 @@ ZBYNEK_EXCLUDED = [
 ]
 # The owner's expected tab ALIASES, in his order (spinbike -> "sb").
 ZBYNEK_ALIAS_ORDER = [
-    "ar", "claudy", "fohmixer", "varos", "wall-bri", "songplay", "dstack", "dasio", "iemmixer", "dcontrol", "dsync", "intercom", "obs", "shading", "vstack", "nlch-fin", "tuke", "mt-pz", "devbridg", "fleet-ba", "comp", "restream", "wsongs", "bazos", "mt-nlm", "akcie", "remoteos", "blinderk", "tally", "eft5000", "autofocu", "dfb", "vswitche", "nlvpn", "resolume", "nstack", "smixer", "astack", "wstack", "content",   # 8-char cut (#1363 comp, #1390 wsongs)
+    "ar", "claudy", "fohmixer", "varos", "wall-bri", "songplay", "dstack", "dasio", "iemmixer", "dcontrol", "dsync", "intercom", "obs", "shading", "vstack", "nlch-fin", "tuke", "mt-pz", "devbridg", "fleet-ba", "comp", "restream", "wsongs", "bazos", "mt-nlm", "akcie", "remoteos", "blinderk", "tally", "eft5000", "autofocu", "dfb", "vswitche", "nlvpn", "resolume", "nstack", "smixer", "astack", "wstack", "content", "streamer",   # 8-char cut (#1363 comp, #1390 wsongs)
     "dev1", "dev2", "gk",
     "pz-srv", "sn-pat", "sn-david",   # #1348, #1432
     "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "miva", "sb",
