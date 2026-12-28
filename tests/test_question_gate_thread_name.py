@@ -138,7 +138,29 @@ DISCUSS_MENTION_NO_INTENT = (
 )
 
 
+# The verb "odovzdávať" (to pass on) is no handover message: a question between
+# our own projects, refused on 28.12.2026 (ref issue 1461) — must PASS.
+PASSING_ON_VERB = (
+    "**Otázka — projekt content-creator (krátke videá z nedeľných nahrávok):** "
+    "Nový projekt môže zatiaľ písať len mne. Dnes večer som preto za neho "
+    "trikrát odovzdával správy iným projektom.\n"
+    "\n"
+    "• **áno** (odporúčam): prepojím ho priamo s obidvoma\n"
+    "• **nie**: správy bude naďalej posielať cezo mňa\n"
+    "\n"
+    "❓ ASKED: Môžem prepojiť content-creator priamo s presenterom?\n"
+)
+
+# The same family as an adjective IS the handover message — must BLOCK.
+HANDOVER_NO_NAME = CLOSING_NO_NAME.replace("uzavieracej", "odovzdávacej")
+
+
 class TestClientPostingQuestionMustNameThread(_HookCase):
+
+    def test_handover_message_without_thread_name_is_blocked(self):
+        self.assertIn("odovzdávacej správy", HANDOVER_NO_NAME)
+        r = self._run(HANDOVER_NO_NAME)
+        self.assertIn("Vlákno", self._reason(r))
 
     def test_montalu1_no_thread_name_is_blocked(self):
         """RED-capable: the montalu1 failure shape (client-posting approval,
@@ -171,6 +193,11 @@ class TestNamedAndOrdinaryQuestionsPass(_HookCase):
             self._blocked(r),
             "a client-posting question that DOES name the exact thread on a "
             "Vlákno: line was wrongly blocked: %s" % self._reason(r))
+
+    def test_passing_messages_on_is_no_handover_message(self):
+        r = self._run(PASSING_ON_VERB)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self._blocked(r), self._reason(r))
 
     def test_ordinary_design_question_passes(self):
         r = self._run(ORDINARY_DESIGN)
