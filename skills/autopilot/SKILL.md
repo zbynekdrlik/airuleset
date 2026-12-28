@@ -87,7 +87,7 @@ Only the user can type `/goal`, so print the line that matches the authority pro
 python3 ~/devel/airuleset/airuleset.py goal-arm --self
 ```
 
-It records the request for this session and delivers it at once, or through the watchdog as soon as the pane is quiet. The loop is armed only when `Goal set:` appears in the transcript or `◎ /goal` in the footer; do not claim more than that. A goal exists only because the owner typed `/autopilot` in that session, and nothing re-arms it after a reboot.
+It records the request for this session, and the line types itself a few seconds after your answer ends (the watchdog delivers it when that fails). The loop is armed only when `Goal set:` appears in the transcript or `◎ /goal` in the footer; do not claim more than that. A goal exists only because the owner typed `/autopilot` in that session, and nothing re-arms it after a reboot.
 
 In a declared role window print none of the blocks below; the window has its own variant (`references/role-windows.md`).
 
@@ -116,10 +116,9 @@ The evaluator reads only the transcript, so a proof is a pasted command with its
 End the message with this block and stop. Do not dispatch a worker from the bare command; without an armed goal it would do one ticket and then nothing.
 
 ```
-**Otázka — projekt <repo> (<čo projekt robí>):** autopilot je pripravený — backlog má N otvorených ticketov.
-• Vlož /goal riadok vyššie (odporúčam) — loop sa rozbehne a ide sám
-• Nič nevkladaj — autopilot sa nespustí
-❓ NEEDS YOU: vlož /goal riadok vyššie a autopilot sa rozbehne
+Autopilot pre <repo> je pripravený, otvorených tiketov je N. Riadok /goal sa o pár sekúnd vloží sám a práca sa rozbehne.
+Keby sa do dvoch minút nič nestalo, vlož ho z tejto správy ručne.
+✅ DONE: autopilot je pripravený, cieľ sa vloží sám
 ```
 
 ## Step 3 — Per-issue cycle (the loop body)
