@@ -99,14 +99,24 @@ class TestTheLine(unittest.TestCase):
     def test_the_ways_sessions_write_it(self):
         for body in ("`Must-wait: the iPad — only the hall has one`", "Must-wait: the iPad, because only the hall has one",
                      "Must-wait (28.12.): the iPad — only the hall has one", "**Must-wait**: iPad — len v sále",
-                     "- `Must-wait:` line 3 – Yamaha has not answered case 4411"):
+                     "- `Must-wait:` line 3 – Yamaha has not answered case 4411",
+                     "The look of today is above (#68). Must-wait: the services until 17.1. — the hall gives no other day",   # wall-songs#1
+                     "1. Must-wait: the iPad — only the hall has one", "- [ ] Must-wait: the iPad — only the hall has one",
+                     "### Must-wait: the iPad — only the hall has one",
+                     # the owner named, and still not the one who is waited for
+                     "Must-wait: its account — the move runs on 28.12. (zbynekdrlik/airuleset#1187, that replaced #1184)",      # camera-box#1705
+                     "Must-wait: the till — the owner decided on 23.12. that shops switch first; Webglobe has not moved the domain",
+                     "Must-wait: the domain — the owner of the domain (Webglobe) has not replied to the mail of 27.12.",
+                     "Must-wait: the shop — https://github.com/zbynekdrlik/devbridge/issues/9 waits for the courier, no parcel yet"):
             with self.subTest(body=body):
                 self.assertIsNotNone(self._must(body))
 
     def test_what_is_no_answer(self):
         for body in ("Must-wait: yes", "Must-wait: <what is left> — <who outside us holds it, what you saw today>", "Must-wait:",
                      "> Must-wait: the iPad — only the hall has one", "```\nMust-wait: the iPad — only the hall has one\n```",
-                     "Must-wait: the iPad —", "It must wait: the iPad — only the hall has one"):
+                     "Must-wait: the iPad —", "It must wait: the iPad — only the hall has one",
+                     "> He wrote. Must-wait: the iPad — only the hall has one",
+                     "The line `Must-wait: the iPad — only the hall has one` is missing"):
             with self.subTest(body=body):
                 self.assertIsNone(self._must(body))
 
@@ -114,6 +124,11 @@ class TestTheLine(unittest.TestCase):
         for body, why in (("Must-wait: yes", "two parts"),
                           ("Must-wait: the colours — the owner has not answered yet", "needs-answer"),
                           ("Must-wait: farby — čaká na majiteľa, kým rozhodne", "needs-answer"),
+                          ("Must-wait: farby — majiteľ ešte neodpovedal", "needs-answer"),
+                          ("Must-wait: the picture — the owner has to test it", "needs-answer"),
+                          ("Must-wait: the picture — owner", "needs-answer"),
+                          ("Must-wait: the name — until the owner decides", "needs-answer"),
+                          ("Must-wait: krok 3 — naše vlastné poradie", "order of our own"),
                           ("Must-wait: step 3 — our own order, step 2 comes first", "order of our own")):
             with self.subTest(body=body):
                 ages = self._ages(body)
@@ -131,6 +146,12 @@ class TestTheLine(unittest.TestCase):
         ages = self._ages(line, line, line + ", asked again on 28.12.")
         self.assertEqual((ages["must_wait"], ages["must_note"]), (cli_quals._parse_iso_ts("2026-12-23T08:00:00Z"), ""))
 
+    def test_fences(self):
+        for text, left in (("a\n```\nb\n```\nc", "a\nc"), ("a\n```sh\nb\n~~~\nc\n  ```  \nd", "a\nd"), ("a\n```\nb", "a\n```\nb"),
+                           ("````\n```\nb\n````\nc", "c"), ("```\na\n```\nb\n```\nc\n```\nd", "b\nd"), ("a `b` c", "a `b` c"), (None, "")):
+            with self.subTest(text=text):
+                self.assertEqual(opswait.strip_fences(text), left)
+
     def test_any_login_may_answer(self):
         rows = [_c("2026-12-21T08:00:00Z", "Must-wait: the iPad — only the hall has one", "other-bot")]
         self.assertIsNotNone(cli_quals._ages_from_comments(rows, "me-bot")["must_wait"])
@@ -140,6 +161,9 @@ class TestTheLine(unittest.TestCase):
         t = time.monotonic()
         self.assertIsNone(self._must("Must-wait: a" + " " * 60000 + "b"))
         self.assertEqual(opswait.line_problem("a" + " " * 60000 + "b"), "shape")
+        self.assertIsNone(cli_quals._comment_ops_wait_target("Ops-wait-target: a" + " " * 60000 + "b"))
+        fences = "".join("%s\n" % ("`" * (3 + i % 200)) for i in range(600)) + "~~~x\n" * 9000
+        self.assertIsNone(self._must(fences))
         self.assertLess(time.monotonic() - t, 2)
 
 
@@ -194,7 +218,7 @@ class TestSkip(unittest.TestCase):
         "ROZHODNUTÉ (Zbyněk, david1 session, 2.11.2026): „odložiť\". Layer 1 stays on PROD",
         "**DECIDED (owner, 25.11.2026): the modes rework is skipped for now.**",
         "Parked (david3, 22.12.2026) per the owner's ruling of 3.12.: no design or code until then",
-        "Labeled `autopilot-skip` at /autopilot 2026-08-02: deferred (user decision)",
+        "Labeled `autopilot-skip` at /autopilot 2026-08-02: not autopilot-workable now (user decision)",
         "ROZHODNUTÉ (owner): neriešiť teraz", "ROZHODNUTÉ (Marek, 2.12.): on hold until the new rig",
         "ROZHODNUTÉ (owner, 28.12.2026): skip, picked at the start of /autopilot (airuleset #1522)")
     NONE = (
@@ -205,6 +229,7 @@ class TestSkip(unittest.TestCase):
         "Parked with `autopilot-skip`: needs a design first",
         "ROZHODNUTÉ (owner): take it out of `autopilot-skip`, do it today",
         "ROZHODNUTÉ (owner, 1.12.2026): build it. " + "x" * 500 + " The old part is deferred.",
+        "ROZHODNUTÉ (owner, 1.12.2026): build it now, the old service will stop",
         "blocked on upstream, not autopilot-workable now")
 
     def _run(self, issues, apply=True):
@@ -221,6 +246,16 @@ class TestSkip(unittest.TestCase):
             with self.subTest(text=text[:40]):
                 self.assertEqual(self._run([_issue(i, "first", text, "last")]), ([], []))
                 self.assertEqual(self._run([_issue(i, body=text)]), ([], []))
+
+    def test_a_date_far_ahead_needs_the_owners_word(self):
+        far = "Deferred-until: 2028-12-31"
+        self.assertIn("remove-label", str(self._run([_issue(1, far)])[1]))
+        self.assertEqual(self._run([_issue(1, "ROZHODNUTÉ (owner, 1.12.): odložiť\n" + far)]), ([], []))
+
+    def test_the_same_comment_comes_twice_at_most(self):
+        for already, comments in ((0, 1), (1, 1), (2, 0), (5, 0)):
+            _lines, calls = self._run([_issue(1, *[skips._BACK_TEXT] * already)])
+            self.assertEqual([sum(c[1] == kind for c in calls) for kind in ("edit", "comment")], [1, comments], already)
 
     def test_a_long_thread_is_read_to_its_end(self):
         """`gh issue list` gives the first 100 comments: odoo-erp#10101 has 181 and its date is in the last."""
@@ -300,7 +335,8 @@ class TestJob(unittest.TestCase):
 
     def test_a_failed_read_is_a_failed_unit(self):
         import cli_close_released as closer
-        for line, rc in (("deferred-return: gh issue list failed", 1), ("#4 FAILED: HTTP 403", 1), ("#4 back", 0)):
+        for line, rc in (("deferred-return: gh issue list failed", 1), ("#4 return FAILED: HTTP 403", 1),
+                         ("#4 not read, it stays as it is", 1), ("#4 returned to I — a login FAILED: 403, not read", 0)):
             with self.subTest(line=line), mock.patch.object(skips, "run", return_value=[line]), \
                     mock.patch.object(closer, "_slug", return_value="o/r"), redirect_stdout(StringIO()):
                 self.assertEqual(closer.cmd_close_released(mock.Mock(apply=True, rot=False, skips=True)), rc)
@@ -326,7 +362,7 @@ class TestTheListPutsThemFirst(unittest.TestCase):
             cli_quals_cmd._print_issue_rows(buckets["I"])
         lines = [ln for ln in out.getvalue().splitlines() if not ln.startswith("#")]
         self.assertEqual([ln.split("\t")[0] for ln in lines], ["2", "1", "3"])
-        self.assertTrue(lines[0].endswith("t2 [back from W]"))
+        self.assertTrue(lines[0].endswith("t2 [back from W: it is 4 days in W]"))       # the reason too, a line can be refused
         self.assertNotIn("back from W", lines[1] + lines[2])
         self.assertIn("One ticket at a time", cli_ticket_rot.asked_back(buckets["I"]))
         self.assertEqual(cli_ticket_rot.asked_back({1: rows[1]}), "")

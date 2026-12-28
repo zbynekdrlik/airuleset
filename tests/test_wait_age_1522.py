@@ -99,10 +99,10 @@ class WaitAge(unittest.TestCase):
         self.assertEqual(_reason(*lines, labels=[_label(40), _label(34, False), _label(2)]), "")
         self.assertIn("for 8 days", _reason(_wait(1), labels=[_label(8)]))
 
-    def test_a_label_set_again_is_a_new_wait(self):
-        """The gate asks for a fresh `Waiting-on:` line then, and three days later comes the question."""
-        labels = [_label(9), _label(3, False), _label(2.95)]
-        self.assertEqual(_reason(_wait(1), labels=labels), "")
+    def test_a_label_set_again_within_a_day_is_the_same_wait(self):
+        """9 of 27 tickets were labelled anew within a day (28.12.2026); the question would never come."""
+        self.assertIn("for 9 days", _reason(_wait(1), labels=[_label(9), _label(3, False), _label(2.95)]))
+        self.assertEqual(_reason(_wait(1), labels=[_label(9), _label(4, False), _label(2)]), "")
 
     def test_dates_of_an_earlier_wait_do_not_count(self):
         labels = [_label(60), _label(30, False), _label(2)]
