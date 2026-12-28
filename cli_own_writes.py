@@ -14,7 +14,7 @@ its end and its output. A change is the session's own when all of this holds:
 - the ticket stands now as the last look and this session's `gh issue edit`, `close`
   and `reopen` for it since then, played one after the other, leave it: the same
   labels, open or closed;
-- its description was last edited before the last look or by such an `edit`;
+- every edit of its description since the last look is such an `edit`;
 - nothing happened on the ticket after the last of these writes.
 
 Anything else wakes: a comment only read, a write of a subagent or of a script that
@@ -37,7 +37,7 @@ CLOCK_SKEW_S = 5                    # GitHub's clock against this box's
 SAME_WRITE_S = 2                    # a comment and the `updatedAt` it causes
 LONG_CALL_S = 90                    # what a longer call did, and when, is not plain
 PAGE = 100
-MAX_CHANGED = 20                    # one read or two for each: more than this is no idle box
+MAX_CHANGED = 20                    # a read for each: more than this is no idle box
 _CALL_WORDS = (b"gh issue", b"design-record", b"issues/comments/")
 _COMMENT_ID_RE = re.compile(r"#issuecomment-(\d+)")
 _PATCHED_RE = re.compile(r"issues/comments/(\d+)")
@@ -45,7 +45,8 @@ _POSTS_RE = re.compile(r"\bgh\s+issue\s+comment\b|\bdesign-record\b")
 _WRITE_RE = re.compile(r"\bgh\s+issue\s+(?:edit|close|reopen)\b")
 _ELSEWHERE_RE = re.compile(r"^\s*\(|`|\bGH_REPO\b|\b(?:pushd|popd)\b")   # what follows may run in another place
 _REDIRECT_RE = re.compile(r"\s(?:\d?>&\d|(?:\d|&)?>>?\s*[^\s;&|<>()'\"]+)")
-_COMMENT_LINE_RE = re.compile(r"(?m)^\s*#.*$")
+_ESCAPED_RE = re.compile(r"\\([\\\"])")
+_QUOTE, _SLASH = "\ue000", "\ue001"       # an escaped one, which ends no quoted text
 _HEREDOC_RE = re.compile(r"(?<!<)<<(?!<)")
 _ISSUE_VERBS = {"edit": ("--add-label", "--remove-label", "--add-assignee", "--remove-assignee",
                          "--add-project", "--remove-project", "--milestone", "-m", "--title", "-t",
@@ -55,8 +56,9 @@ _ISSUE_VERBS = {"edit": ("--add-label", "--remove-label", "--add-assignee", "--r
 
 Call = namedtuple("Call", "start end command cwd output")
 Write = namedtuple("Write", "verb number repo directory added removed text body")
-Now = namedtuple("Now", "stamp labels closed edited")       # a ticket as GitHub shows it at this moment
-_NOW_GQL = "issue(number:%d){state updatedAt lastEditedAt labels(first:100){nodes{name}}}"
+Now = namedtuple("Now", "stamp labels closed edits")        # a ticket as GitHub shows it at this moment
+_NOW_GQL = ("issue(number:%d){state updatedAt labels(first:100){nodes{name}} "
+            "userContentEdits(first:100){nodes{editedAt}}}")
 
 
 def _epoch(stamp):
@@ -136,6 +138,22 @@ def _one_write(tokens, directory):
     return [Write(verb, n, repo.lower() if repo else None, directory, *names, text, body) for n in numbers]
 
 
+def _without_comments(text):
+    """`text` without its shell comments: an apostrophe in one would open a quoted text."""
+    out, quote = [], None
+    for line in text.split("\n"):
+        for i, c in enumerate(line):
+            if quote:
+                quote = None if c == quote else quote
+            elif c in "'\"":
+                quote = c
+            elif c == "#" and (i == 0 or line[i - 1] in " \t;&|("):
+                line = line[:i]
+                break
+        out.append(line)
+    return "\n".join(out)
+
+
 def issue_writes(command, cwd):
     """The `gh issue edit|close|reopen` of one Bash command, as `Write`s. `directory` is
     None where the command does not show plainly in which repository it runs."""
@@ -143,7 +161,8 @@ def issue_writes(command, cwd):
     from gates.shellcmd import split_top_level, strip_quoted
     if not _WRITE_RE.search(command):
         return []
-    skeleton = _COMMENT_LINE_RE.sub("", selfservice._capture_heredocs(command)[2])
+    skeleton = _ESCAPED_RE.sub(lambda m: _QUOTE if m[1] == '"' else _SLASH, selfservice._capture_heredocs(command)[2])
+    skeleton = _without_comments(skeleton)
     if any(_HEREDOC_RE.search(ln) and not selfservice._HEREDOC_RE.search(ln.rstrip()) for ln in skeleton.split("\n")):
         return []                   # a heredoc whose body is still in the text
     skeleton = _REDIRECT_RE.sub(" ", skeleton)
@@ -153,7 +172,7 @@ def issue_writes(command, cwd):
         if _ELSEWHERE_RE.search(bare) or bare.count("(") != bare.count(")"):
             directory = None
         try:
-            tokens = shlex.split(segment, comments=True)
+            tokens = [w.replace(_QUOTE, '"').replace(_SLASH, "\\") for w in shlex.split(segment)]
         except ValueError:
             continue
         if tokens[:1] == ["cd"]:
@@ -196,7 +215,7 @@ class Session:
             closed = w.verb == "close" if w.verb != "edit" else closed
         if labels != set(now.labels) or closed != now.closed:
             return False
-        if now.edited and now.edited > after and not any(w.body and during(call, now.edited) for w, call in writes):
+        if not all(any(w.body and during(call, at) for w, call in writes) for at in now.edits if at > after):
             return False
         until = [edited + SAME_WRITE_S for _cid, edited, _text in comments]
         until += [call.end + CLOCK_SKEW_S for _w, call in writes]
@@ -221,7 +240,8 @@ def tickets_now(slug, numbers, root):
     cli_gh_rate_cost.record_query_cost("stream-wait-own", answer)
     found = answer["data"]["repository"]
     return {n: Now(_epoch(i["updatedAt"]), [lb["name"] for lb in i["labels"]["nodes"]], i["state"] != "OPEN",
-                   i["lastEditedAt"] and _epoch(i["lastEditedAt"])) for n in numbers for i in [found["i%d" % n]]}
+                   [_epoch(e["editedAt"]) for e in (i["userContentEdits"] or {}).get("nodes") or []])
+            for n in numbers for i in [found["i%d" % n]]}
 
 
 def comments_since(slug, number, stamp, root):
