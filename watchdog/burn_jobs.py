@@ -46,23 +46,22 @@ from pathlib import Path
 
 
 def burn_snapshot_job(now, state, snapshot_path=None, transcripts_root=None,
-                      host=None, user=None, dry_run=False, usage_cache_path=None):
-    """Job 13 — see the section comment. Guarded by `state['burn_snapshot_hour']`
-    so the 60s sweep cadence writes AT MOST once per UTC-epoch hour, no matter
-    how many times this fires inside that hour. `dry_run`: compute + log, but
-    never write the file or claim the hour (so a later real sweep still
-    writes it). Best-effort: exceptions are the caller's (run_once's)
-    responsibility to catch, same as every other job.
-
-    `usage_cache_path` (#269) is a thin pass-through to
-    `burn.hourly_snapshot()`'s own param (which stamps `account_email` onto
-    the row) — unset (the production default, `cmd_watchdog`'s real wiring)
-    means the real local `~/.claude/airuleset-usage-cache.json`; tests pass
-    an isolated path so they never read this box's own real cache file."""
+                      host=None, user=None, dry_run=False, usage_cache_path=None, start=None):
+    """Job 13 — see the section comment. `state['burn_snapshot_hour']` lets it
+    write at most once per UTC-epoch hour. `dry_run`: compute + log, but
+    never write the file or claim the hour. Exceptions are run_once's to catch.
+    `usage_cache_path` (#269) goes to `burn.hourly_snapshot()`; unset means the real one."""
     import burn as burn_mod
     hour_bucket = int(now // 3600)
     if state.get("burn_snapshot_hour") == hour_bucket:
         return []
+    if start and not dry_run:           # #1611: counted beside the sweep, its row says that it is done
+        path = Path(snapshot_path)
+        if path.exists() and path.stat().st_mtime // 3600 == hour_bucket:
+            state["burn_snapshot_hour"] = hour_bucket
+            return []
+        if start(now, path, transcripts_root)[0]:
+            return []
     now_dt = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
     row = burn_mod.hourly_snapshot(now_dt, root=transcripts_root, host=host, user=user,
                                    usage_cache_path=usage_cache_path)

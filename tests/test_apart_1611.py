@@ -60,11 +60,12 @@ def test_when_the_unit_does_not_start_the_pass_cleans_as_before(tmp_path, quiet)
     assert cleaned == [True]
 
 
-def test_an_unknown_outcome_is_not_cleaned_twice(tmp_path, quiet):
+def test_an_unknown_outcome_is_not_cleaned_twice(monkeypatch):
     from watchdog import user_unit
-    cleaned = []
-    _guard(tmp_path, 91, lambda: (False, user_unit.TIMEOUT_WHY), cleaned)
-    assert cleaned == []
+    monkeypatch.setattr(apart, "running_under_pytest", lambda: False)
+    for why, beside in ((user_unit.TIMEOUT_WHY, True), ("systemd-run absent", False)):
+        monkeypatch.setattr(user_unit, "launch", lambda *a, **k: (False, why))
+        assert apart.start_disk_guard() == (beside, why)
 
 
 def test_a_dry_run_starts_nothing(tmp_path, quiet):
@@ -130,7 +131,7 @@ def test_the_units(monkeypatch):
     assert "SyslogIdentifier=api-watchdog" in dkw["properties"]
     assert "AIRULESET_" in dkw["env_prefixes"]                      # the box's own ~/.claude/watchdog.env
     assert dargv[0] == bargv[0] == sys.executable
-    assert bargv[-3:] == ["burn", str(NOW), "/x/snapshots.jsonl"] or bargv[-4:] == ["burn", str(NOW), "/x/snapshots.jsonl", "/x/projects"]
+    assert dargv[-1] == "disk-guard" and bargv[-4:] == ["burn", str(NOW), "/x/snapshots.jsonl", "/x/projects"]
 
 
 def test_the_count_as_its_own_process(tmp_path):

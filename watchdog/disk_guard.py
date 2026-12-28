@@ -3414,7 +3414,7 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
                    geteuid_fn=None, mounts=None, min_drain_interval_s=None,
                    planners_fn=None, sudo_probe_fn=None, scratch_discover_fn=None,
                    top_consumers_fn=None, box_class_fn=None,
-                   quota_usage_fn=None, du_fn=None, clock_fn=None, budget_s=None):
+                   quota_usage_fn=None, du_fn=None, clock_fn=None, budget_s=None, start=None):
     """Watchdog Job 40. Every poll: compute pressure + write the footer cache.
     Only at ≥80 % (and not as root, cadence-gated, single-instance): run the
     drain ladder over this user's own home; if still ≥90 % after, escalate. At
@@ -3433,7 +3433,8 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
     cache key is populated only on the ``planners_fn is None`` path). #1140: shared-
     stream QUOTA pressure is a second drain source — see ``disk_guard_quota``.
     #1067: every step is timed and the ladder honours a wall budget capped by
-    the sweep's ``budget_s`` (``disk_guard_timing``; ``clock_fn`` injectable)."""
+    the sweep's ``budget_s`` (``disk_guard_timing``; ``clock_fn`` injectable).
+    #1611: with ``start`` a poll that would clean only starts this beside the sweep."""
     now = time.time() if now is None else now
     home = home or os.path.expanduser("~")
     timer = _dgt.PollTimer(clock_fn=clock_fn, budget_s=budget_s, now=now,
@@ -3446,11 +3447,8 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
         return logs + ["disk-guard: status error: %r" % e]
     geteuid_fn = geteuid_fn or os.geteuid
     is_root = geteuid_fn() == 0
-    # #863 review 2 + #892: whether a per-user drain runs THIS poll. The
-    # largest_live_scratch visibility discovery (a du-heavy walk) runs at most
-    # ONCE per drain and ONLY when a drain runs (gated on the SAME cadence as
-    # the drain -- not a second full discovery every poll in the 80-95 % band),
-    # and its rows are SHARED with the scratch drain planner below.
+    # #863 review 2 + #892: whether a per-user drain runs THIS poll. The scratch
+    # discovery (a du-heavy walk) runs only with a drain, whose planner shares its rows.
     # #892: third cadence tier — in the 90-94 % footer-red band, the WHOLE
     # ladder runs with a shorter interval (CRITICAL_DRAIN_INTERVAL_S = 120 s)
     # instead of the normal 600 s. 95 %+ stays every-poll (unchanged).
@@ -3482,6 +3480,20 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
                   and _cadence_allows_drain(
                       max(status["worst_pct"], q.pct if q.pressure and not q.exhausted else 0),
                       cadence_due or growth_boost or q.growth, dry_run=dry_run))
+    # #920: prevention pass at 70-79%
+    # #939: on shared-stream boxes, fire at ANY pressure level with target_pct=0
+    # (execute_drain's under-target STOP never fires when target=0) so worktree
+    # cleanup runs proactively on the hourly cadence. #1067 1f: gated on its OWN
+    # `last-prevention` stamp — `last-drain` is never written by this pass.
+    _prev_target = 0 if _is_shared and status["worst_pct"] < PREVENTION_PCT else None
+    will_prevent = (not fs_pressure and not q.pressure and not is_root
+                    and status["worst_pct"] >= (0 if _is_shared else PREVENTION_PCT)
+                    and _cadence_allows_drain(status["worst_pct"], _prevention_due(home, now, effective_interval)
+                                              or growth_boost, dry_run=dry_run))
+    if start and not dry_run and (will_drain or will_prevent):
+        beside, how = start()
+        if beside:
+            return logs + ["disk-guard: %d%%, cleaning runs beside the sweep (%s)" % (status["worst_pct"], how)]
     with timer.step("volume", logs):    # #1393: the data volume's own pressure, before root scratch
         logs += _dgv.run_pass(status, home, now, dry_run, is_root, timer, statvfs_fn, geteuid_fn, _is_shared)
     scratch_rows = None
@@ -3559,19 +3571,7 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
         logs.append("disk-guard: cache write failed: %r" % e)
     with timer.step("target-cap", logs):   # #1318: size cap, every poll, any level
         _dtc.run_pass(home, now, dry_run, logs, is_root)    # due? -> a detached run
-    # #920: prevention pass at 70-79%
-    # #939: on shared-stream boxes, fire at ANY pressure level with target_pct=0
-    # (execute_drain's under-target STOP never fires when target=0) so worktree
-    # cleanup runs proactively on the hourly cadence. #1067 1f: gated on its OWN
-    # `last-prevention` stamp — `last-drain` is never written by this pass.
-    _prev_threshold = 0 if _is_shared else PREVENTION_PCT
-    _prev_target = 0 if _is_shared and status["worst_pct"] < PREVENTION_PCT else None
-    if (not fs_pressure and not q.pressure
-            and status["worst_pct"] >= _prev_threshold
-            and not is_root
-            and _cadence_allows_drain(status["worst_pct"],
-                                      _prevention_due(home, now, effective_interval)
-                                      or growth_boost, dry_run=dry_run)):
+    if will_prevent:
         with timer.step("prevention", logs):
             logs += _run_prevention_pass(
                 status, home, now, dry_run, scratch_rows,
