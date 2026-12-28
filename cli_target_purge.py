@@ -137,12 +137,10 @@ def _target_in_live_use(target_dir, proc_dir=None) -> bool:
     return False
 
 
-def _dir_stats(path):
-    """(total_size_bytes, newest_mtime_or_None) for every regular file
-    under `path`, via one bounded `os.walk`. `os.lstat` (never `stat`) on
-    each entry so a symlinked file inside the tree reports the LINK's own
-    metadata rather than following it out -- pairs with `os.walk`'s own
-    default `followlinks=False` for directories. Sparse files count allocated bytes (#1472)."""
+def _dir_stats(path, stop_after=None):
+    """(size_bytes, newest_mtime_or_None) of the files under `path`; links are never followed and
+    count as themselves, sparse files by their allocated bytes (#1472). With `stop_after` the walk
+    ends at the first file written after it, and the size is partial."""
     total = 0
     newest = None
     for dirpath, dirnames, filenames in os.walk(path, topdown=True, onerror=lambda e: None):
@@ -155,6 +153,8 @@ def _dir_stats(path):
             total += min(st.st_size, st.st_blocks * 512)
             if newest is None or st.st_mtime > newest:
                 newest = st.st_mtime
+                if stop_after is not None and newest > stop_after:
+                    return total, newest
     return total, newest
 
 

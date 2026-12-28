@@ -38,8 +38,7 @@ from pathlib import Path
 # globals at import, so a File-B sweep resolves them HERE. A test patching a
 # shared helper while driving a File-B function must target
 # `cli_scratch_sweep.<helper>` (e.g. gzip.open, _target_in_live_use), NOT
-# `cli_target_purge.<helper>`/`airuleset.<helper>` — both halves call
-# `_target_in_live_use` (transcript DISCOVERY uses `cli_live_snapshot`, #1216).
+# `cli_target_purge.<helper>`; DISCOVERY uses `cli_live_snapshot` (#1216, #1611).
 from cli_target_purge import (
     _human_size,
     _target_in_live_use,
@@ -48,7 +47,7 @@ from cli_target_purge import (
 )
 from cli_scratch_children import expand_live_children, refused_at_act  # #1355
 from cli_scratch_use import child_in_use, scratch_use_stat
-import cli_live_snapshot  # one look at the processes for a whole discovery (#1216, #1611)
+import cli_live_snapshot
 import cli_scratch_names  # #1506: which session a scratch folder belongs to
 import cli_volume_session  # #1393: every per-uid scratch root (legacy /tmp + the data volume)
 
@@ -308,8 +307,7 @@ def _session_liveness(cp, cwd_key, uuid, home, now, proc_dir, known, in_use=None
     an fd inside the subtree; the registry maps uuid->a live pid; or a fresh
     transcript). `_SESS_DEAD`: determinable, no live signal. `_SESS_UNDET`: the
     liveness signals could not be read (no /proc, a registry error) -- KEPT, but
-    never counted as a real live session (review 5). ``in_use`` answers for a whole
-    discovery; without it the processes are read now (the check before a delete)."""
+    never counted as a real live session (review 5). Without ``in_use`` the processes are read now."""
     in_use = in_use or cli_live_snapshot.batch_checker(proc_dir)
     proc_ok = _proc_readable(proc_dir)
     if not uuid:                   # a short name of no known session (#1506)
