@@ -132,7 +132,7 @@ class TestNewProjectAccountsPending(unittest.TestCase):
         for acct in ACCTS:
             with self.subTest(acct=acct):
                 pairs = sorted(sorted(p) for p in dev1["links"] if acct in p)
-                self.assertEqual(pairs, [["airuleset", acct], [acct, "shading"]])   # shading: owner 28.12.2026, #1612
+                self.assertEqual(pairs, [["airuleset", acct], [acct, "shading"], [acct, "wall-songs"]])   # owner 28.12.2026, #1612
                 self.assertEqual(dev1["topics"]["airuleset|%s" % acct], INFRA_TOPIC)
         self.assertEqual(cpc.validate_links(links, _json("projects-registry.json")), [])
 
