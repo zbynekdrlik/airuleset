@@ -146,6 +146,24 @@ class TestOneRequestIsOneRequest(Files):
                 self.assertEqual(got.count(b"HTTP/1.1 "), 1, (line, size, got[:300]))
                 self.assertEqual(got.count(b"Connection: close"), 1, got[:300])
 
+    def test_a_header_the_parser_gives_up_on_does_not_hide_a_body(self):
+        inner = b"GET %s HTTP/1.1\r\nHost: x\r\n\r\n" % self.share(False).encode()
+        n = b"%d" % len(inner)
+        for bad in (b"Content-Length : " + n, b"Content-Length\t: " + n, b"Transfer-Encoding : chunked",
+                    b"no colon here\r\nContent-Length: " + n, b"A b: 1\r\nContent-Length: " + n,
+                    b"X\x00: 1\r\nContent-Length: " + n, b"X\xe1: 1\r\nContent-Length: " + n,
+                    b"X: 1\r\r\nContent-Length: " + n, b"Host: x\r\n Content-Length: " + n,
+                    b"Content-Length: 0\xa0", b"Content-Length: 0\r\n " + n):
+            got = self.talk(b"POST /healthz/s HTTP/1.1\r\nA: b\r\n" + bad + b"\r\n\r\n" + inner)
+            self.assertEqual(got.count(b"HTTP/1.1 "), 1, (bad, got[:300]))
+
+    def test_the_answer_says_that_the_connection_ends_not_the_go_ahead_before_it(self):
+        got = self.talk(b"POST /x HTTP/1.1\r\nHost: x\r\nConnection: close\r\nExpect: 100-continue\r\nContent-Length: 1\r\n\r\nx")
+        go, _sep, answer = got.partition(b"\r\n\r\n")
+        self.assertIn(b"100 Continue", go)
+        self.assertNotIn(b"Connection", go)
+        self.assertEqual(answer.count(b"Connection: close"), 1)
+
     def test_requests_without_a_body_still_share_a_connection(self):
         one = b"GET %s HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n" % self.share(False).encode()
         got = self.talk(one * 3)

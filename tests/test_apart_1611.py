@@ -98,18 +98,84 @@ def test_the_hourly_count_is_started_once_and_noted_when_its_row_is_there(tmp_pa
     _count(tmp_path, state, start)
     _count(tmp_path, state, start, NOW + 60)
     assert len(starts) == 2 and "burn_snapshot_hour" not in state and not snap.exists()
-    snap.write_text("{}\n")
-    os.utime(snap, (NOW + 70, NOW + 70))
+    snap.write_text('{"ts": "2026-12-28T15:00:00+01:00"}\n')             # the hour that ended at 15:00 UTC
     assert _count(tmp_path, state, start, NOW + 120) == []
     assert state["burn_snapshot_hour"] == int(NOW // 3600) and len(starts) == 2
 
 
-def test_a_row_of_the_hour_before_does_not_count(tmp_path):
-    snap, starts = tmp_path / "snapshots.jsonl", []
-    snap.write_text("{}\n")
-    os.utime(snap, (NOW - 3600, NOW - 3600))
-    _count(tmp_path, {}, lambda *a: starts.append(1) or (True, "started"))
-    assert starts == [1]
+@pytest.mark.parametrize("row", ['{"ts": "2026-12-28T13:00:00+00:00"}', "", '{"ts": null}', "{}", '{"ts": "2026-'])
+def test_only_the_row_of_the_last_hour_says_that_it_is_counted(tmp_path, row):
+    """A count that ended after the turn of the hour, or a write that failed, left a fresh file."""
+    snap, starts, state = tmp_path / "snapshots.jsonl", [], {}
+    snap.write_text(row + "\n")
+    os.utime(snap, (NOW, NOW))
+    _count(tmp_path, state, lambda *a: starts.append(1) or (True, "started"))
+    assert starts == [1] and state == {}
+
+
+def test_the_unit_does_not_count_an_hour_twice(tmp_path):
+    state = {}
+    _count(tmp_path, state, None)
+    assert _count(tmp_path, {}, None) == []
+    assert len((tmp_path / "snapshots.jsonl").read_text().splitlines()) == 1
+
+
+def test_the_sum_of_the_house_waits_for_the_controllers_own_row(tmp_path):
+    local, fleet = tmp_path / "snapshots.jsonl", tmp_path / "fleet.jsonl"
+    old, new = ('{"ts": "2026-12-28T%d:00:00+00:00", "host": "ctl", "usd": 1, "msgs": 1, "avg_ctx": 1}\n' % h for h in (13, 14))
+
+    def merge(minute, state):
+        return wd.fleet_burn_job(NOW + (minute - 2) * 60, state, [], lambda *a, **k: True, local_snapshot_path=local,
+                                 fleet_path=fleet, usage_cache={})
+    local.write_text(old)
+    state = {}
+    assert merge(5, state) == [] and merge(20, state) == [] and state == {} and not fleet.exists()
+    local.write_text(old + new)
+    merge(21, state)
+    assert "error" not in json.loads(fleet.read_text())["per_host"]["ctl"] and state
+    local.write_text(old)                                   # it never came: the others are not kept waiting
+    fleet.unlink()
+    merge(25, {})
+    assert "error" in json.loads(fleet.read_text())["per_host"]["ctl"]
+
+
+def test_the_sweep_leaves_the_units_note_alone(tmp_path):
+    """The note names the step a killed run was in; a sweep beside it neither replaces nor removes it."""
+    unit = subprocess.Popen(["sleep", "60"])
+    try:
+        note = tmp_path / dg._dgt.INFLIGHT_NAME
+        note.write_text(json.dumps({"label": "scratch-discovery", "poll": NOW, "pid": unit.pid}))
+        before = note.read_text()
+        sweep = dg._dgt.PollTimer(state_dir=tmp_path, now=NOW + 60)
+        with sweep.step("quota-read", []):
+            assert note.read_text() == before
+        assert note.read_text() == before and sweep.lines == []
+    finally:
+        unit.kill()
+        unit.wait()
+    assert "scratch-discovery" in dg._dgt.PollTimer(state_dir=tmp_path, now=NOW + 120).lines[0]
+
+
+def test_a_sweep_waits_while_the_cleaning_runs(tmp_path, quiet):
+    """At a time when no cleaning is due: it would write an older picture over the unit's."""
+    _guard(tmp_path, 85, None, [])                          # a drain ran just now
+    status = tmp_path / ".claude" / "disk-guard" / "status.json"
+    lock = dg._acquire_lock(str(tmp_path))
+    before = [p.read_text() for p in tmp_path.rglob("status.json")]
+    try:
+        logs = _guard(tmp_path, 86, lambda: (True, "exists"), [])
+    finally:
+        dg._release_lock(lock)
+    assert any("beside" in ln for ln in logs), (logs, status)
+    assert [p.read_text() for p in tmp_path.rglob("status.json")] == before
+
+
+def test_the_unit_has_time_for_more_than_one_step(monkeypatch):
+    seen = []
+    monkeypatch.setattr(dg, "run_disk_guard", lambda now: seen.append(dg._dgt.PollTimer().budget_s) or [])
+    monkeypatch.setattr(dg._dgt, "DISK_GUARD_BUDGET_S", dg._dgt.DISK_GUARD_BUDGET_S)
+    apart.main(["disk-guard"])
+    assert seen[0] >= 240 and seen[0] + 300 <= apart.MAX_S
 
 
 def test_when_its_unit_does_not_start_the_pass_counts_as_before(tmp_path):
