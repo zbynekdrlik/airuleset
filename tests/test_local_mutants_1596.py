@@ -126,7 +126,9 @@ class TestLocalMutants(unittest.TestCase):
         lone.parent.mkdir()
         lone.write_text(HOOK.read_text())
         payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "cargo mutants"}, "cwd": str(self.with_job)})
-        self.assertEqual(subprocess.run(["bash", str(lone)], input=payload, capture_output=True, text=True, timeout=30).returncode, 0)
+        done = subprocess.run(["bash", str(lone)], input=payload, capture_output=True, text=True, timeout=30,
+                              env={**os.environ, "HOME": str(self.root)})
+        self.assertEqual(done.returncode, 0)
 
     def test_the_skill_says_where_the_run_belongs(self):
         text = (REPO / "skills/mutation-testing/SKILL.md").read_text(encoding="utf-8")

@@ -74,7 +74,8 @@ class TestGenerate(unittest.TestCase):
         self.assertFalse(self.key.exists())
 
     def test_a_place_in_a_repository_is_refused(self):
-        subprocess.run(["git", "init", "-q", str(self.home / "repo")], check=True, timeout=30)
+        subprocess.run(["git", "init", "-q", str(self.home / "repo")], check=True, timeout=30,
+                       env={**os.environ, "HOME": str(self.home)})
         r = self.run_it("--persist", str(self.home / "repo" / "key"))
         self.assertEqual(r.returncode, 2)
         self.assertFalse((self.home / "repo" / "key").exists())
