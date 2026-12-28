@@ -1,6 +1,12 @@
 """#1608: the CI of one project may start a workflow of another one, and nothing else
 there. The controller mints the token every half hour and keeps it as a secret of the
-caller's repository, so nobody makes a personal token for it."""
+caller's repository, so nobody makes a personal token for it.
+
+An ENVIRONMENT secret, not a repository one: GitHub reads a repository secret when the
+run is queued, and restreamer's gate job starts over two hours later, when an hour-long
+token is dead. An environment's secrets are read when the job starts, and only `main` and
+a `v*` tag get into it."""
+import json
 import sys
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -14,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cli_account_bootstrap as bootstrap  # noqa: E402
 import cli_account_policy as policy  # noqa: E402
 import cli_project_gh_token as tok  # noqa: E402
+import cli_project_gh_token_retry as retry  # noqa: E402
 import cli_project_start_token as start  # noqa: E402
 
 RIG = "zbynekdrlik/dcontroller"
@@ -23,7 +30,7 @@ MINTED = {"token": TOKEN, "expires_at": "2030-01-01T01:00:00Z"}
 
 class TestMint(unittest.TestCase):
 
-    def _mint(self, targets, *, mint=None, rc=0, stderr=b""):
+    def _mint(self, targets, *, mint=None, rc=0, stderr=b"", environment=True):
         self.minted, self.ran = [], []
 
         def fake_mint(installation, repo, jwt, *, permissions=None, extra=(), urlopen=None):
@@ -34,6 +41,11 @@ class TestMint(unittest.TestCase):
 
         def run(argv, **kw):
             self.ran.append((argv, kw.get("input")))
+            if argv[:2] == ["gh", "api"]:
+                missing = len(argv) == 3 and environment is False
+                have = [{"name": n} for n in (("main", "v*") if environment is True else environment or ())]
+                return SimpleNamespace(returncode=int(missing), stdout=json.dumps({"branch_policies": have}).encode(),
+                                       stderr=b"gh: Not Found (HTTP 404)" if missing else b"")
             return SimpleNamespace(returncode=rc, stdout=b"", stderr=stderr)
         out, err = StringIO(), StringIO()
         with mock.patch.object(tok, "mint_token", fake_mint), redirect_stdout(out), redirect_stderr(err):
@@ -46,9 +58,34 @@ class TestMint(unittest.TestCase):
         rc, records = self._mint([RIG])
         self.assertEqual(rc, 0)
         self.assertEqual(self.minted, [(7, RIG, {"actions": "write", "metadata": "read"}, ())])
-        self.assertEqual(self.ran, [(["gh", "secret", "set", "START_DCONTROLLER_TOKEN", "-R", "zbynekdrlik/restreamer"], TOKEN.encode())])
+        self.assertEqual(self.ran, [(["gh", "api", "repos/zbynekdrlik/restreamer/environments/start-runs/deployment-branch-policies"], None),
+                                    (["gh", "secret", "set", "START_DCONTROLLER_TOKEN", "-R", "zbynekdrlik/restreamer", "--env", "start-runs"], TOKEN.encode())])
         self.assertEqual(records, {RIG: {"ok": True, "name": "START_DCONTROLLER_TOKEN", "expires_at": MINTED["expires_at"], "minted_at": tok._iso(0)}})
         self.assertIn("restreamer: START_DCONTROLLER_TOKEN set", self.out)
+
+    def test_a_missing_environment_is_made_first_and_only_main_and_a_release_tag_get_in(self):
+        self.assertEqual(self._mint([RIG], environment=False)[0], 0)
+        base = "repos/zbynekdrlik/restreamer/environments/start-runs"
+        asked = [(argv[2:], json.loads(body) if body else None) for argv, body in self.ran if argv[:2] == ["gh", "api"]]
+        self.assertEqual(asked, [
+            ([base + "/deployment-branch-policies"], None),
+            (["-X", "PUT", base, "--input", "-"], {"deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}),
+            (["-X", "POST", base + "/deployment-branch-policies", "--input", "-"], {"name": "main", "type": "branch"}),
+            (["-X", "POST", base + "/deployment-branch-policies", "--input", "-"], {"name": "v*", "type": "tag"})])
+        self.assertEqual(self.ran[-1][0][:3], ["gh", "secret", "set"])         # the secret last: never in an open environment
+
+    def test_a_half_made_environment_is_finished(self):
+        self.assertEqual(self._mint([RIG], environment=("main",))[0], 0)
+        self.assertEqual([json.loads(body)["name"] for argv, body in self.ran if "POST" in argv], ["v*"])
+
+    def test_an_unreadable_environment_sets_no_secret(self):
+        def run(argv, **kw):
+            self.assertEqual(argv[:2], ["gh", "api"])
+            return SimpleNamespace(returncode=1, stdout=b"", stderr=b"gh: HTTP 502")
+        with mock.patch.object(tok, "mint_token", return_value=MINTED), redirect_stderr(StringIO()) as err:
+            rc, _records = start.mint_start_tokens("restreamer", "zbynekdrlik/restreamer", 7, "jwt", 0, targets=[RIG], run=run)
+        self.assertEqual(rc, 1)
+        self.assertIn("HTTP 502", err.getvalue())
 
     def test_nothing_is_asked_without_the_row(self):
         self.assertEqual(self._mint([]), (0, {}))
@@ -71,6 +108,31 @@ class TestMint(unittest.TestCase):
         for repo, name in ((RIG, "START_DCONTROLLER_TOKEN"), ("zbynekdrlik/camera-box", "START_CAMERA_BOX_TOKEN")):
             self.assertEqual(start.secret_name(repo), name)
             self.assertTrue(policy.is_secret_name(name))
+
+
+class TestAFailureIsSeen(unittest.TestCase):
+
+    OK = {"ok": True, "expires_at": "2030-01-01T01:00:00Z", "starts": {RIG: {"ok": True, "expires_at": "2030-01-01T01:00:00Z"}}}
+
+    def test_a_failed_or_old_start_token_is_minted_again_within_five_minutes(self):
+        import calendar
+        now = calendar.timegm((2030, 1, 1, 0, 5, 0))
+        self.assertFalse(retry.is_due(self.OK, now))
+        self.assertTrue(retry.is_due(dict(self.OK, starts={RIG: {"ok": False}}), now))
+        self.assertTrue(retry.is_due(dict(self.OK, starts={RIG: {"ok": True, "expires_at": "2030-01-01T00:10:00Z"}}), now))
+
+    def test_the_status_names_it(self):
+        with mock.patch.object(tok, "read_state", return_value=self.OK):
+            self.assertEqual(start.status_line("restreamer"), "starts runs in: 1 OK")
+        with mock.patch.object(tok, "read_state", return_value={"starts": {RIG: {"ok": False, "error": "HTTP 403"}}}):
+            self.assertEqual(start.status_line("restreamer"), "starts runs in: 0 OK; FAILED: zbynekdrlik/dcontroller (HTTP 403)")
+        with mock.patch.object(tok, "read_state", return_value={"ok": True}):
+            self.assertEqual(start.status_line("restreamer"), "")
+
+    def test_a_failed_mint_of_the_account_keeps_the_record(self):
+        with mock.patch.object(tok, "read_state", return_value=self.OK), mock.patch.object(tok, "_write_state") as state, redirect_stderr(StringIO()):
+            tok._fail("restreamer", "zbynekdrlik/restreamer", "down", 0, False, None)
+        self.assertEqual(state.call_args.args[1]["starts"], self.OK["starts"])
 
 
 class TestAccount(unittest.TestCase):
@@ -100,7 +162,7 @@ class TestAccount(unittest.TestCase):
     def test_a_wrong_row_is_refused(self):
         spec = dict(bootstrap.SERVICE_ACCOUNTS["restreamer"])
         for bad in ("zbynekdrlik/dcontroller", ["other/rig"], ["zbynekdrlik/Rig"], ["zbynekdrlik/airuleset"],
-                    ["zbynekdrlik/restreamer"], [RIG, RIG], [None]):
+                    ["zbynekdrlik/restreamer"], [RIG, RIG], [None], ["zbynekdrlik/a-b", "zbynekdrlik/a.b"]):
             with self.subTest(bad=bad):
                 errors = bootstrap.validate_account("restreamer", dict(spec, starts_runs_in=bad))
                 self.assertIn("starts_runs_in", "; ".join(errors))
