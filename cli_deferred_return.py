@@ -5,11 +5,16 @@ When the owner defers a decision, the stream parks the ticket with
 `Deferred-until: YYYY-MM-DD` on the ticket (body or a comment; the NEWEST line
 wins). On that date (Europe/Bratislava) this pass swaps `autopilot-skip` back to
 `needs-decision` and comments why, so the ticket is in U again and the session
-asks the question anew. A skip WITHOUT such a line is never touched: those are
-the owner's own exclusions.
+asks the question anew.
 
-It runs after the close-released pass (Job 56: hourly per checkout on stream
-boxes and the gk box, its own transient unit), dry when that run is dry.
+#1522: a skip stays only with the owner's word on the ticket (`owner_skip`). A
+ticket without it goes back into I with a comment: on 28.12.2026 restreamer had
+seven of them, skipped since 8.10. by nobody's decision, and a question asked on one
+of them was never seen, because the label hides the ticket.
+
+It runs in Job 56, hourly per checkout and in its own transient unit: after the
+close-released pass on stream boxes and the gk box, alone (`--skips`) on a project
+box, dry when that run is dry.
 Owner 3.12.2026: "ak su u2 odlzoene nemali by svietit v U ... za 2 tyzdne sa
 znova presunut do U".
 """
@@ -22,6 +27,27 @@ LINE_RX = re.compile(r"\bDeferred-until:\s*`?(\d{4}-\d{2}-\d{2})\b")   # anywher
 SKIP, BACK = "autopilot-skip", "needs-decision"
 
 
+_MARK = "(airuleset #1522)"
+_OWNER = r"(?:owner|majite[lľ]|vlastn[ií]k|zbyn)"
+_RULED = r"(?:ROZHODNUT|DECIDED|DECISION|ruling|verbatim)"
+_WORD_RX = re.compile(r"(?i)%s[^\n]{0,80}?%s|%s[^\n]{0,80}?%s" % (_RULED, _OWNER, _OWNER, _RULED))
+_OFF_RX = re.compile(r"(?i)\bskip|odlo[zž]|odklad|postpon|defer|put off|\bpark|zatia[lľ]|for now|\blater\b")
+_BACK_TEXT = ("Back into work: `autopilot-skip` stays only with the owner's word on the ticket, and there is none here. "
+              "Read it against today's code: close it, do it, or ask the owner. If the owner did say so, write "
+              "`ROZHODNUTÉ (owner, <date>): skip, \"<the owner's words>\"`, with `Deferred-until: YYYY-MM-DD` when it has an "
+              "end, and set the label again. " + _MARK)
+
+
+def _texts(issue):
+    return [issue.get("body") or ""] + [(c or {}).get("body") or "" for c in issue.get("comments") or []]
+
+
+def owner_skip(issue):
+    """True when one text of the ticket holds a decision of the owner that puts it off (tried on
+    the 25 skipped tickets of 28.12.2026 and restreamer's seven)."""
+    return any(_WORD_RX.search(t) and _OFF_RX.search(t) for t in _texts(issue) if _MARK not in t)
+
+
 def today_local():
     from zoneinfo import ZoneInfo
     return datetime.datetime.now(ZoneInfo("Europe/Bratislava")).date().isoformat()
@@ -30,10 +56,8 @@ def today_local():
 def deferred_date(issue):
     """The newest valid `Deferred-until:` date of an issue (body, then comments
     in order), or None."""
-    texts = [issue.get("body") or ""] + [(c or {}).get("body") or ""
-                                         for c in issue.get("comments") or []]
     found = None
-    for text in texts:
+    for text in _texts(issue):
         for m in LINE_RX.finditer(text):
             try:
                 datetime.date.fromisoformat(m.group(1))
@@ -91,4 +115,16 @@ def run(slug, apply=False, gh_fn=None, today=None):
             "in U (`%s` -> `%s`). The session asks it anew. (airuleset #1427)"
             % (date, SKIP, BACK)])
         lines.append("#%d returned to U (Deferred-until %s) — %s" % (number, date, title))
+    for issue in issues:
+        if deferred_date(issue) or owner_skip(issue):
+            continue
+        number, title = issue["number"], issue.get("title") or ""
+        if apply:
+            e = gh(["issue", "edit", str(number), "-R", slug, "--remove-label", SKIP])
+            if e.returncode != 0:
+                lines.append("#%d return FAILED: %s" % (number, (e.stderr or "").strip()[:200]))
+                continue
+            gh(["issue", "comment", str(number), "-R", slug, "--body", _BACK_TEXT])
+        lines.append("#%d %s to I (skipped without the owner's word) — %s"
+                     % (number, "returned" if apply else "would return", title))
     return lines

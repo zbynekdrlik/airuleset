@@ -156,11 +156,14 @@ def mark_rows(buckets, facts):
     reopened): `slice-quals --list` prints them first, `record` counts them.
     `_merged` (#1559): part of it is merged and waits for the release, so a
     session that picks from the list does not build that part again;
-    `_unread`: only because nobody has read its lines yet."""
+    `_unread`: only because nobody has read its lines yet. `_back` (#1522): its wait is
+    over or due for the question, a short reading that comes before new work."""
     for n, row in buckets.get("I", {}).items():
         fact = facts.of(n)
         if isinstance(row, dict) and (fact.merged or fact.on_main == ts.PENDING):
             row["_merged"], row["_unread"] = True, fact.open_work == cli_ticket_facts.UNREAD
+        if isinstance(row, dict) and fact.wait_unbacked:
+            row["_back"] = True
     for rank, n in enumerate(ts.rot_order(buckets, facts)):
         row = buckets["I"][n]
         if isinstance(row, dict):

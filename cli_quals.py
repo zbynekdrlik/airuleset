@@ -1483,7 +1483,7 @@ def _ages_from_comments(comments, self_login, label_nodes=None):
     own_target = None                                # #881: newest valid target date
     own_target_event = None                          # #944: event text of the winning target
     own_target_ts = 0                                # comment ts of the winning target
-    waiting_on = None                                # #1298: newest valid Waiting-on:
+    waiting_on = must_wait = None                    # #1298, #1522: newest valid Waiting-on:, Must-wait:
     since, target_dates = None, []                   # #1522: first wait line, re-dated how often
     step, read_from = "", None                       # what the newest wait line is about
     unread_ts = 0                                    # the newest target line without a date
@@ -1504,6 +1504,8 @@ def _ages_from_comments(comments, self_login, label_nodes=None):
             waiting_on = ts if waiting_on is None else max(waiting_on, ts)
             since = ts if since is None else min(since, ts)
             step = opswait.step_of(c.get("body"))
+        if opswait.has_must_wait(c.get("body")):          # #1522: somebody asked whether it has to wait
+            must_wait = ts if must_wait is None else max(must_wait, ts)
         # #881: the newest comment (of any author, like the line above, #1522)
         # with a valid `Ops-wait-target: <event> by <date>`. Newest comment-ts
         # wins (revising a target = posting a newer comment), not the date in it.
@@ -1545,7 +1547,7 @@ def _ages_from_comments(comments, self_login, label_nodes=None):
             "own_final_reminder": own_final_reminder,
             "own_target": own_target,
             "own_target_event": own_target_event, "own_target_ts": own_target_ts or None,
-            "waiting_on": waiting_on}
+            "waiting_on": waiting_on, "must_wait": must_wait}
 
 
 def _issue_comment_ages(number, self_login, now, cwd=None):

@@ -11,6 +11,8 @@ Ops-wait-target: <event> by <YYYY-MM-DD>
 
 `gates/opswait.py` refuses the label without the first line. The third party is never the owner, us, the gatekeeper or "time". With an `Ops-wait-target: <event> by <YYYY-MM-DD>` still ahead the ticket stays in `W` without a push, but with a daily look: run the check and comment what you saw (`stream-wait` refuses while one is owed); the date of one event may move once, a new step brings its own date. Back into `I` go a date that has passed and, without a date ahead, a `Waiting-on:` line older than 3 days with no newer push that cites a source (a link, a `#N`, a version, a message id) or 7 days since the label, however fresh the last comment is. Then take another way: another contact, a workaround, a question to the owner, closing.
 
+**Must it wait at all?** Three days after the label, date or not, the ticket is back in `I` (first in `--list`, marked `[back from W]`), because a date we set ourselves once kept most waits alive that nobody needed. Read the whole ticket and ask: which open line waits for nobody, is the order or the date our own choice, can the same be proven today in another place or another way, can the owner decide it now, is only one look left that fits another open ticket. Do what moves. What still has to wait gets a comment line `Must-wait: <what is left> — <why nobody can do it before then>`, which holds for three days.
+
 **What belongs in `W`**
 
 - A question or an acceptance message sent to a client (`needs-acceptance` + `ops-wait`). You post it in the client's channel, set the label, check for an answer at least every hour and remove the label when it came.

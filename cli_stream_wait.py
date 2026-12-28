@@ -557,6 +557,7 @@ def own_and_idle(old, new, root, core, max_s):
 
 def _refuse(dispatchable, bounces):
     """#1329: print the waiting work and the refusal; exit code 3."""
+    from gates import opswait
     print("stream-wait: REFUSED -- work is waiting, the loop is not "
           "idle; exit 3 is not 'gone', relaunching refuses again until each "
           "ticket below is worked or parked in W/U. Work it now (a priority "
@@ -567,6 +568,8 @@ def _refuse(dispatchable, bounces):
     for ln in dispatchable:
         num, _, title = ln.partition("\t")
         print("  #%s %s" % (num, title))
+    if any(opswait.ASK in ln for ln in dispatchable):
+        print(opswait.QUESTIONS)
     for ln in bounces:
         print("  #%s unhandled gk BOUNCE -- rework it or ask the owner"
               % ln.partition("\t")[0])

@@ -37,7 +37,9 @@ Two halves share the parse:
   that carries the label for more than 7 days (`label_since`; the first valid
   line where the label's events are not known) counts in I, not W. While such
   a date is ahead (for one event moved once at most) it stays W with a daily look
-  instead of a push (#1522) (`cli_ticket_state.classify`, fact `wait_unbacked`, read
+  instead of a push (#1522). A date does not spare it the question `ASK`: three days
+  after the label or the last `Must-wait:` line it counts in I until somebody has
+  asked it and written why it stays (`cli_ticket_state.classify`, fact `wait_unbacked`, read
   by `cli_ticket_facts` from the W comment prefetch).
 
 STDLIB only; no airuleset import at module import time.
@@ -71,8 +73,19 @@ LABEL_EVENTS_GQL = ("timelineItems(last: 60, itemTypes: [LABELED_EVENT, UNLABELE
 
 # The line: start of a line (indent, a `- ` bullet and `**` bold allowed, never
 # a `>` quote), the key (`Waiting-on` / `Waiting on`), a colon.
-_LINE_RE = re.compile(r"(?im)^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?Waiting[- ]on"
-                      r"(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*(?P<rest>[^\n]*)$")
+_KEY = (r"(?im)^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?%s[- ]%s"
+        r"(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*(?P<rest>[^\n]*)$")
+_LINE_RE = re.compile(_KEY % ("Waiting", "on"))
+_MUST_RE = re.compile(_KEY % ("Must", "wait"))
+# #1522: what the owner had to ask 17 sessions by hand in eight days, and the answers
+# that moved the tickets. A date of our own making had kept each of them in W.
+ASK = "whether it has to wait"
+QUESTIONS = (
+    "Asked of a wait every three days: not \"has the event come?\" but \"does it have to wait at all?\" Read the whole "
+    "ticket. (1) Which open line waits for nobody? Do it now. (2) Is the order or the date our own choice? Drop it. "
+    "(3) Can the same be proven today in another place or another way? (4) Can the owner decide it now? Ask. "
+    "(5) Is only one look left that fits another open ticket? Move the line there and close. What still has to wait "
+    "gets a comment line `Must-wait: <what is left> — <why nobody can do it before then>`.")
 # A fenced code block (an example, never a statement) is dropped first.
 _FENCE_RE = re.compile(r"(?ms)^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?^[ \t]*\1[ \t]*$")
 # Separators between party / event / check: an em or en dash, or a spaced
@@ -174,6 +187,16 @@ def has_valid_waiting_on(text):
     return any(not problem for _rest, problem in waiting_on_lines(text))
 
 
+def has_must_wait(text):
+    """True when `text` says on a line of its own what is left and why nobody can do it
+    sooner (`Must-wait: <what> — <why>`, both filled in)."""
+    for m in _MUST_RE.finditer(_FENCE_RE.sub("", text) if isinstance(text, str) else ""):
+        parts = [p.strip(" *_`.") for p in _SEP_RE.split(m.group("rest").strip())]
+        if len(parts) >= 2 and all(p and not _PLACEHOLDER_RE.match(p) for p in parts[:2]):
+            return True
+    return False
+
+
 def _ts(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
@@ -228,7 +251,30 @@ def label_since(events):
 
 
 def unbacked_reason(ages, now, max_age=STALE_S):
-    """The READ-TIME verdict for one plain ops-wait ticket from its comment
+    """Why a plain ops-wait ticket counts in I: its wait is over (`_wait_over`), or
+    nobody asked for three days `ASK` (`_question_due`). "" = backed (stays W),
+    None = unknown (the row keeps W)."""
+    verdict = _wait_over(ages, now, max_age)
+    return verdict or (_question_due(ages, now) if isinstance(ages, dict) else "") or verdict
+
+
+def _question_due(ages, now):
+    """The reason when neither the label nor a `Must-wait:` line (`must_wait`, its
+    newest comment) is younger than three days, else "". A date ahead changes nothing:
+    the project wrote it itself (#1522)."""
+    since, said = ages.get("wait_since"), ages.get("must_wait")
+    if not _ts(since):
+        return ""
+    since = max(since, said) if _ts(said) else since
+    if now - since <= STALE_S:
+        return ""
+    if ages.get("partial") and (ages.get("read_from") or now) > now - STALE_S:
+        return ""                                  # an answer may lie before the comments read
+    return "for %d days nobody asked %s" % ((now - since) // 86400, ASK)
+
+
+def _wait_over(ages, now, max_age):
+    """The verdict on the wait line and its date for one plain ops-wait ticket from its comment
     ages (`cli_quals._ages_from_comments`: `waiting_on` = newest comment with a
     valid line, `own_cited` = newest cited own push, `own_target` /
     `own_target_ts` = the newest own `Ops-wait-target:` date and its comment
