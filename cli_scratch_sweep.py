@@ -450,10 +450,9 @@ def scratch_session_live_recheck(path, home=None, now=None, proc_dir=None,
     executor (#863 review 4). Returns True (REFUSE the delete) iff `path` is a
     `<cwd_key>/<session-uuid>` per-session scratch dir that is now LIVE or
     UNDETERMINABLE (`_session_liveness` != dead) -- a session that raced live
-    (a `claude --resume <uuid>`) since plan time. A path that is NOT a
-    per-session uuid dir returns False (a whole-cwd-key / loose-file / wt-* /
-    tmp-stray delete is out of scope here and proceeds). Fail-safe: for a uuid
-    path, any error -> True (KEEP). #1195 item 5: a `<uuid>/scratchpad/<child>`
+    (a `claude --resume <uuid>`) since plan time. Any other path (a whole
+    cwd-key, a loose file, wt-*) is refused when a process is in it now: the plan
+    asked one earlier snapshot (#1611). Fail-safe: any error -> True (KEEP). #1195 item 5: a `<uuid>/scratchpad/<child>`
     is refused when it was read/written within the child floor or is held open
     since the plan (`cli_scratch_use.child_in_use`). #1195 item 7: the floor is
     `child_min_age_days` when given (the floor the plan used), else the 2-day
@@ -470,7 +469,7 @@ def scratch_session_live_recheck(path, home=None, now=None, proc_dir=None,
         known = known or cli_scratch_names.Sessions(home)
         session = known.of(p)
         if session is None:
-            return False
+            return _target_in_live_use(p, proc_dir=proc_dir)
     except Exception:
         # Fable review 2 blue 2: a path we cannot even classify should
         # refuse the delete (fail-safe KEEP), not allow it.
