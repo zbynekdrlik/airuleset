@@ -47,6 +47,7 @@ class _Core(unittest.TestCase):
                 (cli_quals_cmd, "cmd_core_quals", core),
                 (sw, "closed_blockers", lambda numbers, root: dict(self.refs)),
                 (sw, "looks_due", lambda numbers, root: set(self.looks)),
+                (sw, "review", lambda root, core: []),               # tests/test_wait_review_1522.py
                 (sw, "wait_for_change", wait), (sw, "_refresh_facts", self.refreshed.append), (sw, "_default_backoff", lambda: 0),
                 (sw, "close_owed_rows", mock.Mock(side_effect=AssertionError("a stream's job")))):
             p = mock.patch.object(target, name, value)
