@@ -25,7 +25,6 @@ Invoked as `python3 -P -m gates.bounce_unhandled` with the Stop payload on
 stdin; exit 2 (reason on STDERR) = block, exit 0 = allow.
 Dry-run: echo '{"last_assistant_message":"…","cwd":"/repo"}' | python3 -m gates.bounce_unhandled
 """
-import hashlib
 import os
 import re
 import time
@@ -43,8 +42,14 @@ def _grace_seconds():
         return 1800
 
 
+def _key(cwd):
+    """The name under which the footer keeps this project (a worktree is its project's, #1613)."""
+    import statusbar
+    return statusbar.cwd_key(cwd)
+
+
 def _cache_path(cwd, home=None):
-    key = hashlib.sha1(str(cwd).encode()).hexdigest()[:12]
+    key = _key(cwd)
     base = home or os.path.expanduser("~")
     return os.path.join(base, ".claude", "tickets-status", key + ".json")
 
@@ -78,7 +83,7 @@ def _acked(msg, n):
 
 
 def _ack_state_path(cwd, home=None):
-    key = hashlib.sha1(str(cwd).encode()).hexdigest()[:12]
+    key = _key(cwd)
     base = home or os.path.expanduser("~")
     return os.path.join(base, ".claude", "bounce-ack", key + ".json")
 
