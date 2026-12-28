@@ -36,6 +36,7 @@ from typing import Optional, Union
 # facade and used across the repo). cli_quals imports THIS module lazily inside
 # `_partition_workable`, so there is no import-time cycle.
 import cli_quals
+from gates import opswait
 
 BUCKETS = ("I", "P", "M", "C", "U", "W", "gk")
 HIDDEN = "hidden"   # #1141 slice 2: counted on the owning stream's box, not here
@@ -520,8 +521,9 @@ def classify(row, facts=None, box=None, number=None):
     if facts is None or bucket in ("U", HIDDEN):
         return bucket, reason
     if bucket == "W" and reason == _W_OPS_REASON and facts.wait_unbacked:
-        bucket, reason = "I", ("ops-wait with no third-party wait: %s, so it "
-                               "is workable here (#1298)" % facts.wait_unbacked)
+        asked = opswait.ASK in facts.wait_unbacked      # #1522: the wait is written, but nobody questioned it
+        bucket, reason = "I", ("ops-wait%s: %s, so it is workable here (#1298)"
+                               % ("" if asked else " with no third-party wait", facts.wait_unbacked))
     names = _names(labels)
     if facts.on_main in (DEPLOYED, RELEASED):
         veto = _c_veto(labels, names, facts)

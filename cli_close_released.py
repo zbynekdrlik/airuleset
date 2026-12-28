@@ -274,10 +274,12 @@ def cmd_close_released(args):
         print("\n".join(cli_ticket_rot.worksheet(
             root, _slug(root), lambda a: _default_gh(a).stdout)))
         return 0
-    _res, lines = run_for(root, apply=getattr(args, "apply", False) is True)
-    print("\n".join(lines) if lines else "close-released: no owed (C) rows")
-    print("\n".join(__import__("cli_deferred_return").run(_slug(root), apply=getattr(args, "apply", False) is True)) or "deferred-return: nothing due")   # #1427
-    return 0
+    if getattr(args, "skips", False) is not True:
+        _res, lines = run_for(root, apply=getattr(args, "apply", False) is True)
+        print("\n".join(lines) if lines else "close-released: no owed (C) rows")
+    back = __import__("cli_deferred_return").run(_slug(root), apply=getattr(args, "apply", False) is True)   # #1427
+    print("\n".join(back) or "deferred-return: nothing due")
+    return int(any(re.match(r"deferred-return:|#\d+ (?:return FAILED|not read)", ln) for ln in back))
 
 
 def register_parser(sub):
@@ -286,6 +288,8 @@ def register_parser(sub):
         help="#1428: close this stream box's owed C rows (fix on main and live) "
              "with an evidence comment, after the close guard; dry run unless --apply")
     p.add_argument("--apply", action="store_true", help="really close (default: list)")
+    p.add_argument("--skips", action="store_true",
+                   help="#1522: close nothing, only give back the skipped tickets whose date came or that have no word of the owner")
     p.add_argument("--rot", action="store_true",
                    help="#1435: list the ROT rows (live fix, open lines idle > 2 days) "
                         "with every open line and its disposition hint; read-only")

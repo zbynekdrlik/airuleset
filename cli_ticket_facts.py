@@ -22,7 +22,7 @@ Facts no label can give (#1141 slice 3), read into a
   when one does not yet (M), RELEASED when the repo declares no deploy state
   (C). An unreadable registry, a partial PROD read, an unreadable PROD
   version or an unparseable release version leaves the ticket out (unknown).
-- `wait_unbacked` (#1298): for the PLAIN `ops-wait` W rows only
+- `wait_unbacked` (#1298, and #1522: nobody asked for three days whether it has to wait): for the PLAIN `ops-wait` W rows only
   (`cli_ticket_state.plain_ops_wait`), why the row has no valid third-party
   wait (`gates.opswait.unbacked_reason`: no `Waiting-on:` line, one older
   than 3 days with no newer cited push, or a passed own `Ops-wait-target:`
