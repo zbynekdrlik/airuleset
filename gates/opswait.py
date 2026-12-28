@@ -43,12 +43,14 @@ Two halves share the parse:
 
 STDLIB only; no airuleset import at module import time.
 """
+import functools
 import json
 import os
 import re
 import sys
 import unicodedata
 from datetime import datetime, timezone
+from pathlib import Path
 
 from gates import command_of, field_of, read_payload
 from gates.labeledit import _ISSUE_URL_RE
@@ -87,7 +89,7 @@ _OWNER_WAIT_RE = re.compile(
 _OWN_ORDER_RE = re.compile(r"(?i)\b(?:our|my|project'?s) own (?:order|choice|plan|date|decision)|\bown (?:choice|order)\b|"
                            r"\b(?:na[sš]e?|vlastn[eéyý]) (?:vlastn[eéyý] )?(?:poradie|rozhodnutie|term[ií]n|pl[aá]n)")
 # an address or `owner/repo#N` is no word of the reason
-_LINK_RE = re.compile(r"https?://\S+|[\w.-]+/[\w.-]+(?:#\d+)?")
+_LINK_RE = re.compile(r"https?://\S+|(?<![\w.-])[\w.-]+/[\w.-]+(?:#\d+)?")
 # #1522: what the owner had to ask 17 sessions by hand in eight days, and the answers
 # that moved the tickets. A date of our own making had kept each of them in W.
 ASK = "whether it has to wait"
@@ -97,7 +99,29 @@ QUESTIONS = (
     "or the date our own choice? Drop it. (3) Can the same be proven today in another place or another way? (4) Can the owner "
     "decide it now? Ask, then it is U. (5) Is only one look left that fits another open ticket? Move the line there and close. "
     "What still has to wait gets a comment line `Must-wait: <what is left> — <who outside us holds it, what you saw today>`, "
-    "which holds for three days, and a new `Waiting-on:` line or date when the row says that the old one is over.")
+    "which holds for three days (a project of ours counts with its ticket `repo#N`), and a new `Waiting-on:` line or date when the row says that the old one is over.")
+# #1522, third round: what the owner asked dstack and dcontroller on the evening of 28.12.2026.
+# Eight hours after dstack had justified four waits one by one, three of its six could move.
+REVIEW = (
+    "stream-wait: REFUSED once -- nothing else is left to do, so here is the owner's question about the whole list: "
+    "\"W %d: do they really have to rot here?\" Judge each by its live state, not by what you wrote on it before:\n%s\n"
+    "(1) It waits for a fault or a chance (the next hold, a lost block, a first real run)? Bring it about yourself today, on a "
+    "test path and not on what others are using (on the rig only while dcontroller's plan allows it): load, a slow or cut "
+    "network, a replayed recording, a second device. (2) Another project of ours holds it? Ask it by peer for the day and its "
+    "ticket (file one there when there is none), or do the part without it; its ordinary next release is no wait of yours, "
+    "unless it carries your merged work. (3) Two tickets have only the same last look left? Move it to one and close the "
+    "other; separate deliverables stay separate. (4) It waits for a church service or another date? Prove today all that can be "
+    "proven without it, so that the event only confirms. (5) The event has come? Run the check and finish the ticket. The line "
+    "names somebody who does not hold it? Correct it. "
+    "Do what comes out of it now. Then start stream-wait again: it lets you wait. It asks again tomorrow, or a few hours "
+    "after a new `Waiting-on:` line.")
+_NAME_FILES = (str(Path(__file__).resolve().parent.parent / "projects-registry.json"),)   # a peer link may lead to a person
+_TICKET_RE = re.compile(r"(?<=[\w.-])#\d+|/issues/\d+|/pull/\d+")       # a bare `#N` is a ticket of the asker
+# a project holds it through what it releases, runs or does; "PP's sound team" is somebody else
+_WORK = r"(?:next |own |ordinary )*(?:release|session|deploy|install|version|claude)"
+_DOES = r"(?:installs|deploys|releases|builds|updates|ships|fixes|adds|has to|must|is to|will|still|needs|does)\b"
+_DET = r"(?:(?:the|an?|next|our|their|its|other|own|each|every|all|two|three|four|five|six|seven|eight|nine|ten|\d+|n[aá][sš]) )*"
+_OUR_PROJECTS_RE = re.compile(r"(?i)%s(?:projects?(?: of ours|\W*$)|projects(?:['’,;:]| ?\(| %s)|project['’]s %s)" % (_DET, _WORK, _WORK))
 _FENCE_OPEN_RE = re.compile(r"[ \t]*(`{3,}|~{3,})(?P<info>[^\n]*)")
 # Separators between party / event / check: an em or en dash, or a spaced
 # `--` / `-`.
@@ -221,10 +245,39 @@ def strip_fences(text):
     return "\n".join(out)
 
 
+@functools.lru_cache(maxsize=4)
+def _names(files):
+    out = set()
+    for f in files:
+        try:
+            doc = json.loads(Path(f).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print("opswait: %s not read (%s)" % (f, type(exc).__name__), file=sys.stderr)
+            continue
+        out |= {(p.get("github_repo") or p.get("name") or "").split("/")[-1].lower() for p in doc}
+    return frozenset(out - {""})
+
+
+def own_projects():
+    """The names of the owner's projects, as their repositories are called."""
+    return _names(tuple(_NAME_FILES))
+
+
+def _held_by_a_project(holder):
+    """True when the holder of a wait is a project of ours: "their own projects", or its name with
+    what it releases, runs or does. A team, a supplier or a person beside the name is somebody
+    else, and so are TUKE, OBS or Resolume: our projects are written small, as their repositories are."""
+    holder = holder[:200].replace("`", "").replace("*", "")
+    names = "|".join(re.escape(n) for n in sorted(own_projects(), key=len, reverse=True))
+    return bool(_OUR_PROJECTS_RE.match(holder) or names and re.match(
+        r"(?i:%s(?:%s\w* of )?%s(?:(?:project|projekt\w*) )?(?:zbynekdrlik/)?)(?:%s)(?![\w-])(?i:['’]s %s| %s| %s|\W*$|[,;:(])"
+        % (_DET, _WORK, _DET, names, _WORK, _WORK, _DOES), holder))
+
+
 def must_waits(text):
     """`[(normalised line, problem)]` for every `Must-wait:` line in `text`: what is left and
-    who holds it, both filled in. Waiting for the owner is U, and an order of our own is
-    what the question is there to drop."""
+    who holds it, both filled in. Waiting for the owner is U, an order of our own is
+    what the question is there to drop, and a project of ours holds it only with its ticket."""
     out = []
     text = strip_fences(text)
     for m in _MUST_RE.finditer(text):
@@ -235,7 +288,9 @@ def must_waits(text):
         problem = ("it needs two parts, `<what is left> — <who outside us holds it, what you saw today>`"
                    if len(parts) < 2 or not all(parts[:2]) or any(_PLACEHOLDER_RE.match(p) for p in parts[:2])
                    else "it waits for the owner: ask, and label it `needs-answer`" if _OWNER_WAIT_RE.search(_LINK_RE.sub("", rest))
-                   else "an order of our own is no reason to wait" if _OWN_ORDER_RE.search(rest) else "")
+                   else "an order of our own is no reason to wait" if _OWN_ORDER_RE.search(rest)
+                   else "a project of ours holds it: name its ticket (`repo#N`), filed there and told by peer"
+                   if _held_by_a_project(parts[1]) and not _TICKET_RE.search(rest) else "")
         out.append((rest.lower(), problem))
     return out
 
@@ -243,10 +298,12 @@ def must_waits(text):
 def newest_must_wait(lines):
     """`(time, why not)` from `[(ts, line, problem)]` of a whole thread: the newest line that
     answers, and why a newer one does not. The same words again are no new look."""
-    said, note, seen = None, "", set()
+    said, note, seen, refused = None, "", set(), {ts: p for ts, _line, p in lines if "its ticket" in p}
     for ts, line, problem in sorted(lines):
-        problem = problem or ("it repeats an earlier one word for word" if line in seen else "")
-        seen.add(line)
+        # a good line covers no other of the same comment: the part a project of ours holds is work
+        problem = problem or refused.get(ts) or ("it repeats an earlier one word for word" if line in seen else "")
+        if ts not in refused:
+            seen.add(line)
         said, note = (said, problem) if problem else (ts, "")
     return said, note
 
@@ -340,9 +397,10 @@ def _wait_over(ages, now, max_age):
     anchor = max(t for t in (line_ts, ages.get("own_cited"), ages.get("must_wait")) if _ts(t))
     if now - anchor <= max_age:
         return ""
+    note = ages.get("must_note")
     return ("the newest `Waiting-on:` line is %d days old and no cited push "
-            "is newer than %d days%s" % ((now - line_ts) // 86400, max_age // 86400,
-                                         _date_hint(ages)))
+            "is newer than %d days%s%s" % ((now - line_ts) // 86400, max_age // 86400,
+                                           "; its newest `Must-wait:` line does not count: " + note if note else "", _date_hint(ages)))
 
 
 def _date_hint(ages):
