@@ -99,6 +99,11 @@ class Question(unittest.TestCase):
         self.assertEqual(stop_hook(self.HOOK, question("Hra má nový level. " * 33)), "")
         self.assertIn("wall of text", stop_hook(self.HOOK, question("Hra má nový level. " * 55)))
 
+    def test_passing_messages_on_is_no_handover_to_a_client(self):
+        self.assertEqual(stop_hook(self.HOOK, question("Dnes som za neho odovzdával správy iným projektom.")), "")
+        for kind in ("odovzdávacej", "odovzdávkovej", "odovzdávajúcej", "odovzdávky, čiže", "uzavieracej"):
+            self.assertIn("Vlákno", stop_hook(self.HOOK, question("Mám hotové znenie %s správy." % kind)), kind)
+
 
 class AskPile(unittest.TestCase):
     HOOK = "stop-check-prose-violations.sh"
