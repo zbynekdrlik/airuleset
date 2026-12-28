@@ -27,15 +27,17 @@ LINE_RX = re.compile(r"\bDeferred-until:\s*`?(\d{4}-\d{2}-\d{2})\b")   # anywher
 SKIP, BACK = "autopilot-skip", "needs-decision"
 
 
-_MARK = "(airuleset #1522)"
-_OWNER = r"(?:owner|majite[lľ]|vlastn[ií]k|zbyn)"
-_RULED = r"(?:ROZHODNUT|DECIDED|DECISION|ruling|verbatim)"
-_WORD_RX = re.compile(r"(?i)%s[^\n]{0,80}?%s|%s[^\n]{0,80}?%s" % (_RULED, _OWNER, _OWNER, _RULED))
-_OFF_RX = re.compile(r"(?i)\bskip|odlo[zž]|odklad|postpon|defer|put off|\bpark|zatia[lľ]|for now|\blater\b")
+_OWNER = r"(?:owner|majite[lľ]|vlastn[ií]k|zbyn|marek)"
+_RULED = r"(?:ROZHODNUT|DECIDED|ruling|verbatim)"
+_WORD_RX = re.compile(r"(?i)%s[^\n]{0,80}?%s|%s[^\n]{0,80}?%s|\((?:owner|user) decision\)" % (_RULED, _OWNER, _OWNER, _RULED))
+_OFF_RX = re.compile(r"(?i)\bskip|odlo[zž]|odklad|postpon|defer|put off|\bpark|zatia[lľ]|for now|\blater\b|on hold|"
+                     r"nerie[sš]i|teraz nie|\bstop\b|not (?:now|bought)")
+_NEAR = 400                 # the put-off word stands beside the ruling, before or after it
 _BACK_TEXT = ("Back into work: `autopilot-skip` stays only with the owner's word on the ticket, and there is none here. "
               "Read it against today's code: close it, do it, or ask the owner. If the owner did say so, write "
               "`ROZHODNUTÉ (owner, <date>): skip, \"<the owner's words>\"`, with `Deferred-until: YYYY-MM-DD` when it has an "
-              "end, and set the label again. " + _MARK)
+              "end, and set the label again. (airuleset #1522)")
+_MANY = 100                 # `gh issue list` gives a thread's first 100 comments, `gh issue view` all
 
 
 def _texts(issue):
@@ -43,9 +45,15 @@ def _texts(issue):
 
 
 def owner_skip(issue):
-    """True when one text of the ticket holds a decision of the owner that puts it off (tried on
-    the 25 skipped tickets of 28.12.2026 and restreamer's seven)."""
-    return any(_WORD_RX.search(t) and _OFF_RX.search(t) for t in _texts(issue) if _MARK not in t)
+    """True when a text of the ticket holds a decision of the owner that puts it off (tried on the
+    25 skipped tickets of 28.12.2026 and restreamer's seven). The label's own name says nothing."""
+    for text in _texts(issue):
+        if text.startswith(_BACK_TEXT[:60]):
+            continue
+        text = text.replace(SKIP, "")
+        if any(_OFF_RX.search(text, max(0, m.start() - _NEAR), m.end() + _NEAR) for m in _WORD_RX.finditer(text)):
+            return True
+    return False
 
 
 def today_local():
@@ -81,7 +89,20 @@ def due(issues, today):
 
 
 def _default_gh(argv):
-    return subprocess.run(["gh", *argv], capture_output=True, text=True, timeout=60)
+    import airuleset
+    # the unit's PATH finds the bare gh first, which has no login on a project account
+    return subprocess.run(["gh", *argv], capture_output=True, text=True, timeout=60, env=airuleset._gh_env())
+
+
+def _whole(issue, slug, gh):
+    """The issue with every comment; None when a long thread cannot be read (then it stays as it is)."""
+    if len(issue.get("comments") or []) < _MANY:
+        return issue
+    r = gh(["issue", "view", str(issue["number"]), "-R", slug, "--json", "body,comments"])
+    try:
+        return dict(issue, **json.loads(r.stdout)) if r.returncode == 0 else None
+    except (ValueError, TypeError):
+        return None
 
 
 def run(slug, apply=False, gh_fn=None, today=None):
@@ -100,7 +121,9 @@ def run(slug, apply=False, gh_fn=None, today=None):
         issues = json.loads(r.stdout or "[]")
     except ValueError:
         return ["deferred-return: unreadable gh output"]
-    lines = []
+    whole = [_whole(i, slug, gh) for i in issues]
+    lines = ["#%d not read, it stays as it is" % i["number"] for i, w in zip(issues, whole) if w is None]
+    issues = [w for w in whole if w is not None]
     for number, date, title in due(issues, today):
         if not apply:
             lines.append("#%d would return to U (Deferred-until %s) — %s" % (number, date, title))

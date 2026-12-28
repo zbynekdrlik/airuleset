@@ -118,6 +118,12 @@ def sort_rank(row):
     return (0, rot.get("rank", 0)) if isinstance(rot, dict) else (1, 0) if row.get("_back") else (2, 0)
 
 
+def asked_back(rows):
+    """What `--list` prints under its legend when a wait came back: the questions (#1522)."""
+    from gates.opswait import QUESTIONS
+    return "\n# [back from W]: " + QUESTIONS if any(r.get("_back") for r in rows.values()) else ""
+
+
 def _epoch(stamp):
     try:
         return float(calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")))

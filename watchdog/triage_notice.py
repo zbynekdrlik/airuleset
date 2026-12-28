@@ -15,8 +15,8 @@ pane), at most once per REPEAT_S and only when there is something to triage:
 
 - W rot: a plain `ops-wait` ticket whose wait is unbacked — no valid
   `Waiting-on:` line, one older than 3 days with no newer cited push, a
-  passed `Ops-wait-target:` date, 7 days without a date still ahead, or 3 days
-  in which nobody asked whether it has to wait at all (#1522)
+  passed `Ops-wait-target:` date, or 3 days in which nobody asked whether it
+  has to wait at all (#1522)
   (`gates.opswait.unbacked_reason`, the SAME predicate and the same comment
   parse `cli_quals._ages_from_comments` the footer fact `wait_unbacked` uses);
 - a hidden owner step: an I ticket with no U label whose newest OWN comment
@@ -233,9 +233,9 @@ def _join_capped(head, nums, budget):
 
 _TAIL = (" Ask of EACH: does it have to wait at all? Do the lines that wait for nobody, drop an order "
          "or date of our own choice, prove it another way, let the owner decide now "
-         "(`needs-answer` / `needs-owner-action`), or close it. What really waits gets "
-         "`Waiting-on: <3rd party> — <event> — <check>` with today's request and "
-         "`Must-wait: <what is left> — <why nobody can do it before then>`.")
+         "(`needs-answer` / `needs-owner-action`), or close it. What really waits needs "
+         "`Waiting-on: <3rd party> — <event> — <check>` (asked today, unless its date is ahead) and "
+         "`Must-wait: <what is left> — <who outside us holds it, what you saw today>`.")
 
 
 def notice_text(w, u):

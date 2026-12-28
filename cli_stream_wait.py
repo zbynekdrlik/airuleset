@@ -568,7 +568,7 @@ def _refuse(dispatchable, bounces):
     for ln in dispatchable:
         num, _, title = ln.partition("\t")
         print("  #%s %s" % (num, title))
-    if any(opswait.ASK in ln for ln in dispatchable):
+    if any("ops-wait" in ln for ln in dispatchable):
         print(opswait.QUESTIONS)
     for ln in bounces:
         print("  #%s unhandled gk BOUNCE -- rework it or ask the owner"

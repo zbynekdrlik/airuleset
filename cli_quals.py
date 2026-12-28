@@ -1483,9 +1483,8 @@ def _ages_from_comments(comments, self_login, label_nodes=None):
     own_target = None                                # #881: newest valid target date
     own_target_event = None                          # #944: event text of the winning target
     own_target_ts = 0                                # comment ts of the winning target
-    waiting_on = must_wait = None                    # #1298, #1522: newest valid Waiting-on:, Must-wait:
-    since, target_dates = None, []                   # #1522: first wait line, re-dated how often
-    step, read_from = "", None                       # what the newest wait line is about
+    waiting_on = None                                # #1298: newest valid Waiting-on:
+    since, musts, read_from = None, [], None         # #1522: the first wait line, every `Must-wait:` line
     unread_ts = 0                                    # the newest target line without a date
     for c in comments:
         if not isinstance(c, dict):
@@ -1503,15 +1502,12 @@ def _ages_from_comments(comments, self_login, label_nodes=None):
         if opswait.has_valid_waiting_on(c.get("body")):
             waiting_on = ts if waiting_on is None else max(waiting_on, ts)
             since = ts if since is None else min(since, ts)
-            step = opswait.step_of(c.get("body"))
-        if opswait.has_must_wait(c.get("body")):          # #1522: somebody asked whether it has to wait
-            must_wait = ts if must_wait is None else max(must_wait, ts)
+        musts += [(ts, line, problem) for line, problem in opswait.must_waits(c.get("body"))]
         # #881: the newest comment (of any author, like the line above, #1522)
         # with a valid `Ops-wait-target: <event> by <date>`. Newest comment-ts
         # wins (revising a target = posting a newer comment), not the date in it.
         tgt_event, tgt_date = _comment_ops_wait_target_full(c.get("body"))
         if tgt_date is not None:
-            target_dates.append((ts, tgt_date, opswait.step_words("%s %s" % (tgt_event or "", step))))
             if own_target is None or ts > own_target_ts:
                 own_target, own_target_event, own_target_ts = tgt_date, tgt_event, ts
         elif isinstance(c.get("body"), str) and _OPS_WAIT_TARGET_KEY_RX.search(c["body"]):
@@ -1533,21 +1529,16 @@ def _ages_from_comments(comments, self_login, label_nodes=None):
     events = [(_parse_iso_ts(n.get("createdAt")), n.get("__typename") == "LabeledEvent")
               for n in label_nodes or [] if isinstance(n, dict)
               and (n.get("label") or {}).get("name") == opswait.OPS_WAIT_LABEL]
-    label_since = opswait.label_since([e for e in events if e[0] is not None])
-    since = label_since or since
-    newest = max(target_dates, key=lambda t: t[0])[2] if target_dates else set()
-    return {"own": own_ts, "any": any_ts, "wait_since": since,
-            # the comment comes before its label, so a day earlier still belongs to this wait
-            "wait_targets": len({d for t, d, about in target_dates
-                                 if since is not None and t >= since - opswait.LABEL_GAP_S
-                                 and opswait.same_step(about, newest)}),
-            "label_since": label_since, "read_from": read_from,
+    label_since = opswait.newest_label([e for e in events if e[0] is not None])
+    must_wait, must_note = opswait.newest_must_wait(musts)
+    return {"own": own_ts, "any": any_ts, "wait_since": label_since or since,
+            "must_wait": must_wait, "must_note": must_note, "label_since": label_since, "read_from": read_from,
             "target_unread": unread_ts > own_target_ts,
             "own_cited": own_cited, "own_oldest": own_oldest,
             "own_final_reminder": own_final_reminder,
             "own_target": own_target,
             "own_target_event": own_target_event, "own_target_ts": own_target_ts or None,
-            "waiting_on": waiting_on, "must_wait": must_wait}
+            "waiting_on": waiting_on}
 
 
 def _issue_comment_ages(number, self_login, now, cwd=None):
