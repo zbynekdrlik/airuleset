@@ -31,14 +31,15 @@ Two halves share the parse:
   ticket/slug (logged), the #539 never-false-accuse direction. Every box is
   gated. Log ~/.claude/opswait-gate.log; bypass `# airuleset:opswait-ok
   <reason>` (the reason is logged).
-- READ TIME (`unbacked_reason`): a plain ops-wait row whose newest valid line
-  is missing, or older than `STALE_S` (3 days, #1404) with no newer cited own
-  push, or whose own `Ops-wait-target: <event> by <date>` date has passed, or
-  that carries the label for more than 7 days (`label_since`; the first valid
-  line where the label's events are not known) counts in I, not W. While such
-  a date is ahead (for one event moved once at most) it stays W with a daily look
-  instead of a push (#1522) (`cli_ticket_state.classify`, fact `wait_unbacked`, read
-  by `cli_ticket_facts` from the W comment prefetch).
+- READ TIME (`unbacked_reason`): a plain ops-wait row counts in I, not W, when its
+  newest valid line is missing, or older than `STALE_S` (3 days, #1404) with nothing
+  newer to back it (a cited own push, a `Must-wait:` line, a date ahead), or when its
+  `Ops-wait-target: <event> by <date>` has passed, or (#1522) when for three days
+  nobody asked `ASK`. The date does not spare it that question: the project writes the
+  date itself, and on 28.12.2026 such dates had kept most waits alive that nobody
+  needed. The answer is a `Must-wait:` line (`must_waits`); it holds for three days.
+  (`cli_ticket_state.classify`, fact `wait_unbacked`, read by `cli_ticket_facts` from
+  the W comment prefetch).
 
 STDLIB only; no airuleset import at module import time.
 """
@@ -61,20 +62,43 @@ OPS_WAIT_LABEL = "ops-wait"
 BYPASS_MARKER = "airuleset:opswait-ok"
 FRESH_S = 30 * 60               # a ticket comment counts this long at label time
 STALE_S = 3 * 24 * 3600         # read time: an older line needs a newer cited push (#1404)
-MAX_WAIT_S = 7 * 24 * 3600      # a wait without a dated event ends here, however fresh its comment (#1522)
-MAX_TARGETS = 2                 # the date of one event may move once; its third holds nothing
-LABEL_GAP_S = 24 * 3600         # the label off for less than this is the same wait
 # The label's events in a GraphQL issue node, for `label_since`.
+LABEL_GAP_S = 24 * 3600         # the label off for less than this is the same wait
 LABEL_EVENTS_GQL = ("timelineItems(last: 60, itemTypes: [LABELED_EVENT, UNLABELED_EVENT]) { nodes { "
                     "__typename ... on LabeledEvent { createdAt label { name } } "
                     "... on UnlabeledEvent { createdAt label { name } } } }")
 
 # The line: start of a line (indent, a `- ` bullet and `**` bold allowed, never
 # a `>` quote), the key (`Waiting-on` / `Waiting on`), a colon.
-_LINE_RE = re.compile(r"(?im)^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?Waiting[- ]on"
-                      r"(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*(?P<rest>[^\n]*)$")
-# A fenced code block (an example, never a statement) is dropped first.
-_FENCE_RE = re.compile(r"(?ms)^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?^[ \t]*\1[ \t]*$")
+_KEY = (r"(?im)^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?%s[- ]%s"
+        r"(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*(?P<rest>[^\n]*)$")
+_LINE_RE = re.compile(_KEY % ("Waiting", "on"))
+# its key stands at the start of a line (a list item, a heading) or of a sentence, never in a quotation
+_MUST_RE = re.compile(r"(?im)(?:^[ \t]*(?:[-*+][ \t]+|\d+[.)][ \t]+|#+[ \t]+)?(?:\[[ x]\][ \t]+)?|(?<=[.!?):;][ \t]))[*_`]{0,3}"
+                      r"Must[- ]wait(?:[ \t]*\([^)\n]{0,40}\))?[*_`]{0,3}[ \t]*:[*_`]{0,3}[ \t]*(?P<rest>[^\n]*)$")
+_WHY_RE = re.compile(r" ?[—–] ?| --? |,? (?:because|lebo|preto[zž]e) ", re.IGNORECASE)
+# waiting for the owner is U: "until the owner decides", "čaká na majiteľa"; not a decision of the
+# owner that is told, not another owner ("the owner of the domain")
+_OWNER = r"(?:(?:the )?owner(?!s?\W+(?:of|v)\b)|majite[lľ]\w*|vlastn[ií]k\w*|zbyn[eě]?k\w*)"
+_OWNER_WAIT_RE = re.compile(
+    r"(?i)\b(?:wait\w*|[cč]ak\w*) (?:for|on|na) %(o)s\b|\b(?:until|before|k[yý]m|a[zž]|dokia[lľ]) (?:\w+ )?%(o)s\b"
+    r"|\b%(o)s (?:still |yet |also )?(?:must|has to|have to|needs? to|should|is to|mus[ií]|m[aá]|has not|hasn't|did not|didn't|"
+    r"e[sš]te|ne(?:odpoved|rozhod|povedal|potvrd|schv[aá]l))|[—–-] (?:len |only )?%(o)s\W*$" % {"o": _OWNER})
+_OWN_ORDER_RE = re.compile(r"(?i)\b(?:our|my|project'?s) own (?:order|choice|plan|date|decision)|\bown (?:choice|order)\b|"
+                           r"\b(?:na[sš]e?|vlastn[eéyý]) (?:vlastn[eéyý] )?(?:poradie|rozhodnutie|term[ií]n|pl[aá]n)")
+# an address or `owner/repo#N` is no word of the reason
+_LINK_RE = re.compile(r"https?://\S+|[\w.-]+/[\w.-]+(?:#\d+)?")
+# #1522: what the owner had to ask 17 sessions by hand in eight days, and the answers
+# that moved the tickets. A date of our own making had kept each of them in W.
+ASK = "whether it has to wait"
+QUESTIONS = (
+    "Asked of every ticket that comes back from W: not \"has the event come?\" but \"does it have to wait at all?\" One "
+    "ticket at a time, read it whole, act before the next. (1) Which open line waits for nobody? Do it now. (2) Is the order "
+    "or the date our own choice? Drop it. (3) Can the same be proven today in another place or another way? (4) Can the owner "
+    "decide it now? Ask, then it is U. (5) Is only one look left that fits another open ticket? Move the line there and close. "
+    "What still has to wait gets a comment line `Must-wait: <what is left> — <who outside us holds it, what you saw today>`, "
+    "which holds for three days, and a new `Waiting-on:` line or date when the row says that the old one is over.")
+_FENCE_OPEN_RE = re.compile(r"[ \t]*(`{3,}|~{3,})(?P<info>[^\n]*)")
 # Separators between party / event / check: an em or en dash, or a spaced
 # `--` / `-`.
 _SEP_RE = re.compile(r"[ \t]*[—–][ \t]*|[ \t]+--?[ \t]+")
@@ -150,7 +174,7 @@ def party_problem(party):
 
 def line_problem(rest):
     """Why one `Waiting-on:` line's text after the colon is invalid, or ""."""
-    parts = [p.strip() for p in _SEP_RE.split((rest or "").strip(), maxsplit=2)]
+    parts = [p.strip() for p in _SEP_RE.split(re.sub(r"[ \t]+", " ", (rest or "").strip()), maxsplit=2)]
     if len(parts) < 3 or not all(parts):
         return "shape"
     if any(_PLACEHOLDER_RE.match(p) for p in parts):
@@ -163,7 +187,7 @@ def waiting_on_lines(text):
     blocks skipped)."""
     if not isinstance(text, str):
         return []
-    text = _FENCE_RE.sub("", text)
+    text = strip_fences(text)
     return [(m.group("rest").strip(), line_problem(m.group("rest")))
             for m in _LINE_RE.finditer(text)]
 
@@ -172,6 +196,59 @@ def has_valid_waiting_on(text):
     """True when `text` carries at least one valid `Waiting-on:` line (several
     waits may be listed; one valid third-party wait is enough)."""
     return any(not problem for _rest, problem in waiting_on_lines(text))
+
+
+def strip_fences(text):
+    """`text` without its fenced code blocks (an example, never a statement). A fence that is
+    never closed hides nothing. One pass: a comment is untrusted and can be 64 kB of fences."""
+    lines = text.split("\n") if isinstance(text, str) else []
+    closers = {}
+    for i in range(len(lines) - 1, -1, -1):
+        mark = lines[i].strip(" \t\r")
+        if len(mark) >= 3 and mark[0] in "`~" and not mark.strip(mark[0]):
+            closers.setdefault(mark, []).append(i)
+    out, i = [], 0
+    while i < len(lines):
+        m = _FENCE_OPEN_RE.match(lines[i])
+        ends = closers.get(m.group(1), []) if m else []
+        while ends and ends[-1] <= i:
+            ends.pop()
+        if ends:
+            i = ends[-1]
+        else:
+            out.append(lines[i])
+        i += 1
+    return "\n".join(out)
+
+
+def must_waits(text):
+    """`[(normalised line, problem)]` for every `Must-wait:` line in `text`: what is left and
+    who holds it, both filled in. Waiting for the owner is U, and an order of our own is
+    what the question is there to drop."""
+    out = []
+    text = strip_fences(text)
+    for m in _MUST_RE.finditer(text):
+        if text[text.rfind("\n", 0, m.start("rest")) + 1:].lstrip().startswith(">"):
+            continue                               # a quotation
+        rest = re.sub(r"\s+", " ", m.group("rest")).strip(" *_`")
+        parts = [p.strip(" *_`.") for p in _WHY_RE.split(rest)]
+        problem = ("it needs two parts, `<what is left> — <who outside us holds it, what you saw today>`"
+                   if len(parts) < 2 or not all(parts[:2]) or any(_PLACEHOLDER_RE.match(p) for p in parts[:2])
+                   else "it waits for the owner: ask, and label it `needs-answer`" if _OWNER_WAIT_RE.search(_LINK_RE.sub("", rest))
+                   else "an order of our own is no reason to wait" if _OWN_ORDER_RE.search(rest) else "")
+        out.append((rest.lower(), problem))
+    return out
+
+
+def newest_must_wait(lines):
+    """`(time, why not)` from `[(ts, line, problem)]` of a whole thread: the newest line that
+    answers, and why a newer one does not. The same words again are no new look."""
+    said, note, seen = None, "", set()
+    for ts, line, problem in sorted(lines):
+        problem = problem or ("it repeats an earlier one word for word" if line in seen else "")
+        seen.add(line)
+        said, note = (said, problem) if problem else (ts, "")
+    return said, note
 
 
 def _ts(v):
@@ -195,29 +272,10 @@ def target_ahead(target, now):
                 and not _target_passed(target, now))
 
 
-def step_words(text):
-    """What a wait line or a target's event is about: its longer words, cut to six
-    letters (Slovak endings), and its `#N`; numbers and versions change with each try."""
-    text = "".join(ch for ch in unicodedata.normalize("NFKD", (text or "").lower())
-                   if not unicodedata.combining(ch))
-    return {w[:6] for w in re.findall(r"[a-z]{4,}|#\d+", text)}
-
-
-def step_of(body):
-    """The party and the event of the body's last valid wait line."""
-    lines = [rest for rest, problem in waiting_on_lines(body) if not problem]
-    return " ".join(_SEP_RE.split(lines[-1])[:2]) if lines else ""
-
-
-def same_step(a, b):
-    """True when two waits are about one event (tuned on 32 live tickets,
-    22.12.2026). Without words on a side nothing tells them apart."""
-    return not a or not b or len(a & b) >= 0.6 * min(len(a), len(b))
-
-
 def label_since(events):
     """When the current wait began, from the ticket's `ops-wait` label events
-    `[(ts, on)]`, or None. Off for less than LABEL_GAP_S does not end a wait."""
+    `[(ts, on)]`, or None. Off for less than LABEL_GAP_S does not end a wait: 9 of 27
+    tickets were labelled anew within a day (28.12.2026), and the question would never come."""
     start = off = None
     for ts, on in sorted(events):
         if not on:
@@ -228,7 +286,32 @@ def label_since(events):
 
 
 def unbacked_reason(ages, now, max_age=STALE_S):
-    """The READ-TIME verdict for one plain ops-wait ticket from its comment
+    """Why a plain ops-wait ticket counts in I: its wait is over (`_wait_over`), or
+    nobody asked for three days `ASK` (`_question_due`). "" = backed (stays W),
+    None = unknown (the row keeps W)."""
+    verdict = _wait_over(ages, now, max_age)
+    return verdict or (_question_due(ages, now) if isinstance(ages, dict) else "") or verdict
+
+
+def _question_due(ages, now):
+    """The reason when neither the label nor a `Must-wait:` line is younger than three
+    days, else "". A date ahead changes nothing (#1522)."""
+    since, said = ages.get("wait_since"), ages.get("must_wait")
+    if not _ts(since):
+        return ""
+    asked = max(since, said) if _ts(said) else since
+    if now - asked <= STALE_S:
+        return ""
+    if ages.get("partial") and (ages.get("read_from") or now) > now - STALE_S:
+        return ""                                  # an answer may lie before the comments read
+    note = ages.get("must_note")
+    return "for %d days nobody asked %s (in W for %d days)%s%s" % (
+        (now - asked) // 86400, ASK, (now - since) // 86400,
+        "; its newest `Must-wait:` line does not count: " + note if note else "", _date_hint(ages))
+
+
+def _wait_over(ages, now, max_age):
+    """The verdict on the wait line and its date for one plain ops-wait ticket from its comment
     ages (`cli_quals._ages_from_comments`: `waiting_on` = newest comment with a
     valid line, `own_cited` = newest cited own push, `own_target` /
     `own_target_ts` = the newest own `Ops-wait-target:` date and its comment
@@ -252,16 +335,11 @@ def unbacked_reason(ages, now, max_age=STALE_S):
     if not isinstance(line_ts, (int, float)) or isinstance(line_ts, bool):
         return (None if partial else
                 "no valid `Waiting-on: <third party> — <event> — <check>` line")
-    if target_ahead(ages.get("own_target"), now) \
-            and (ages.get("wait_targets") or 1) <= MAX_TARGETS:
-        return ""                                  # W until its date, with a daily look
-    anchor = line_ts
-    cited = ages.get("own_cited")
-    if isinstance(cited, (int, float)) and not isinstance(cited, bool) \
-            and cited > anchor:
-        anchor = cited
+    if target_ahead(ages.get("own_target"), now):
+        return ""                                  # no push before its date, but a daily look
+    anchor = max(t for t in (line_ts, ages.get("own_cited"), ages.get("must_wait")) if _ts(t))
     if now - anchor <= max_age:
-        return _too_long(ages, now)
+        return ""
     return ("the newest `Waiting-on:` line is %d days old and no cited push "
             "is newer than %d days%s" % ((now - line_ts) // 86400, max_age // 86400,
                                          _date_hint(ages)))
@@ -270,20 +348,6 @@ def unbacked_reason(ages, now, max_age=STALE_S):
 def _date_hint(ages):
     return ("; its newest `Ops-wait-target:` line has no date like 2026-12-31"
             if ages.get("target_unread") else "")
-
-
-def _too_long(ages, now):
-    """The reason a freshly commented wait is over all the same, or "" (#1522)."""
-    since = ages.get("wait_since")
-    if not _ts(since) or now - since <= MAX_WAIT_S:
-        return ""
-    waits = "it waits %d days and a new comment does not extend that" % ((now - since) // 86400)
-    if target_ahead(ages.get("own_target"), now):
-        return waits + ("; the date of the same event moved %d times: find another way "
-                        "(another contact, a workaround), or close it" % ages.get("wait_targets"))
-    return waits + ("%s: find another way (another contact, a workaround), close it, or name "
-                    "the day it ends with `Ops-wait-target: <event> by <YYYY-MM-DD>`"
-                    % _date_hint(ages))
 
 
 # --------------------------------------------------------------------------- #
@@ -530,10 +594,11 @@ def block_message(blocks):
         "  Waiting-on: <third party> — <the concrete event> — <how you check it>",
         "Waiting on the OWNER is U: `--add-label needs-owner-action` (his manual "
         "step) or `needs-answer` (his answer). Work you can do yourself stays in "
-        "I: no parking label. The line is re-read later: none or >3 d old, "
-        "a passed date, or 7 days of waiting counts in I. When the day is known add "
-        "`Ops-wait-target: <event> by <YYYY-MM-DD>`: it then stays W until that day, with a "
-        "daily look at its check.",
+        "I: no parking label. When the day is known add `Ops-wait-target: <event> by "
+        "<YYYY-MM-DD>`: no push is owed before it, only a daily look at its check. Date or "
+        "not, after three days the ticket is back in I until somebody has asked whether it "
+        "has to wait at all; `Must-wait: <what is left> — <who outside us holds it, what you saw "
+        "today>` then gives it three more.",
         "Bypass (rare, logged): `# %s <reason>`." % BYPASS_MARKER,
     ]
     return "\n".join(lines)

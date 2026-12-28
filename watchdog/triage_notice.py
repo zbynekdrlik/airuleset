@@ -15,7 +15,8 @@ pane), at most once per REPEAT_S and only when there is something to triage:
 
 - W rot: a plain `ops-wait` ticket whose wait is unbacked — no valid
   `Waiting-on:` line, one older than 3 days with no newer cited push, a
-  passed `Ops-wait-target:` date, or 7 days without a date still ahead
+  passed `Ops-wait-target:` date, or 3 days in which nobody asked whether it
+  has to wait at all (#1522)
   (`gates.opswait.unbacked_reason`, the SAME predicate and the same comment
   parse `cli_quals._ages_from_comments` the footer fact `wait_unbacked` uses);
 - a hidden owner step: an I ticket with no U label whose newest OWN comment
@@ -230,11 +231,11 @@ def _join_capped(head, nums, budget):
     return out + (" +%d more" % rest if rest else "")
 
 
-_TAIL = (" For EACH ticket do ONE now: work it or find another way; ask the third party "
-         "today and link the request in a `Waiting-on: <3rd party> — <event> — <check>` "
-         "comment (+ `Ops-wait-target: <event> by <YYYY-MM-DD>` when a date is known); "
-         "move it to U with a concrete owner ask (`needs-owner-action` / `needs-answer`); "
-         "or close it. A comment that only says it still waits changes nothing.")
+_TAIL = (" Ask of EACH: does it have to wait at all? Do the lines that wait for nobody, drop an order "
+         "or date of our own choice, prove it another way, let the owner decide now "
+         "(`needs-answer` / `needs-owner-action`), or close it. What really waits needs "
+         "`Waiting-on: <3rd party> — <event> — <check>` (asked today, unless its date is ahead) and "
+         "`Must-wait: <what is left> — <who outside us holds it, what you saw today>`.")
 
 
 def notice_text(w, u):
@@ -243,7 +244,7 @@ def notice_text(w, u):
     budget = NUDGE_MAX_CHARS - len(head) - len(_TAIL)
     parts = []
     if w:
-        parts.append(_join_capped(" W with no fresh third-party wait or a passed target: ",
+        parts.append(_join_capped(" In W too long, or without a wait that holds: ",
                                   [n for n, _ in w], budget // (2 if u else 1)))
     if u:
         parts.append(_join_capped(" I that waits on a person / on-site slot (U?): ",

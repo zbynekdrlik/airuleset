@@ -61,7 +61,7 @@ If the `autopilot-worker` subagent is missing, run `python3 ~/devel/airuleset/ai
 
 - The owner is never a third party. If completion needs him, the ticket is `U`, never `W`.
 - To park in `W`: ask the third party, comment `Waiting-on: <party> — <event> — <check>` (the label gate refuses `ops-wait` without it), then add `ops-wait`. That also covers merged work waiting for a named release stage, an umbrella ticket waiting for another ticket, a client thread deferred to go-live, and a close without a thread that the owner ruled and that waits on an outside event. You set and clear the label, with evidence; nothing does it for you.
-- A `W` ticket gets pushed every day: a concrete ask to the third party and a fresh look at the blocker's source, recorded in a comment that cites the source (a link, a version, a message id, a `#N`). Only a citing comment clears the `stale!` tag. A wait for a dated event carries `Ops-wait-target: <event> by <YYYY-MM-DD>`. Until that day nobody has to be asked again, but the daily look stays: run the check that the `Waiting-on:` line names and write the result, because an event can come early and a wait can turn out to need nothing. Without such a date a ticket stays in `W` for 7 days from its first `Waiting-on:` line; after that it is `I` again and needs another way: another contact, a workaround, a question to the owner, or closing. For a ticket waiting on a release, read the deployed version every working cycle, at least hourly (`recheck!` marks an overdue one).
+- A `W` ticket gets pushed every day: a concrete ask to the third party and a fresh look at the blocker's source, recorded in a comment that cites the source (a link, a version, a message id, a `#N`). Only a citing comment clears the `stale!` tag. A wait for a dated event carries `Ops-wait-target: <event> by <YYYY-MM-DD>`. Until that day nobody has to be asked again, but the daily look stays: run the check that the `Waiting-on:` line names and write the result, because an event can come early and a wait can turn out to need nothing. Every three days, date or not, a ticket comes back to `I` (first in `--list`, marked `[back from W]`) with the question the owner used to ask by hand: does it have to wait at all? Which line waits for nobody, is the order or the date our own choice, can it be proven today in another way, can the owner decide it now? Do what moves, one ticket at a time; what stays gets `Must-wait: <what is left> — <who outside us holds it, what you saw today>`. For a ticket waiting on a release, read the deployed version every working cycle, at least hourly (`recheck!` marks an overdue one).
 - Every `U` ticket needs a question the owner has actually received. `--waiting` tags one without it `no-question!`; ask it now, one question at a time. A `queued` acceptance draft waits its turn and is no defect.
 - When the owner asks "U N?" or "otázky na mňa?", ask the first `U` ticket as its own complete question block, and the next one after his answer. The `--waiting` table is for you; he cannot decide from a compressed list, and `stop-check-prose-violations.sh` blocks three or more per-ticket questions in one message.
 
@@ -71,7 +71,7 @@ If the `autopilot-worker` subagent is missing, run `python3 ~/devel/airuleset/ai
 
 **Banner.** Print `autopilot · merge=<auto|manual> · authority=<profile> · I N · U M · W K · solving the whole backlog`. When `U` or `W` is not zero, list their members with tag and title below it, so the owner sees what waits without asking.
 
-**Then branch on the argument.** With `dialog`, do Step 1b and 1c first. Without it, go straight to Step 2: existing `autopilot-skip` labels stay as they are, nothing is closed and nothing is asked.
+**Then branch on the argument.** With `dialog`, do Step 1b and 1c first. Without it, go straight to Step 2: existing `autopilot-skip` labels stay as they are, nothing is closed and nothing is asked. (A skip without the owner's word on the ticket loses its label by itself within the hour, `cli_deferred_return.py`.)
 
 ### Step 1b — Skip review and picker (dialog only)
 
@@ -87,7 +87,7 @@ Only the user can type `/goal`, so print the line that matches the authority pro
 python3 ~/devel/airuleset/airuleset.py goal-arm --self
 ```
 
-It records the request for this session and delivers it at once, or through the watchdog as soon as the pane is quiet. The loop is armed only when `Goal set:` appears in the transcript or `◎ /goal` in the footer; do not claim more than that. A goal exists only because the owner typed `/autopilot` in that session, and nothing re-arms it after a reboot.
+It records the request for this session, and the line types itself a few seconds after your answer ends (the watchdog delivers it when that fails). The loop is armed only when `Goal set:` appears in the transcript or `◎ /goal` in the footer; do not claim more than that. A goal exists only because the owner typed `/autopilot` in that session, and nothing re-arms it after a reboot.
 
 In a declared role window print none of the blocks below; the window has its own variant (`references/role-windows.md`).
 
@@ -113,13 +113,12 @@ The three lines below are generated. To change one, edit `goal_registry.py` and 
 
 The evaluator reads only the transcript, so a proof is a pasted command with its output, and `✅ DONE:` ends one unit, never the full-authority loop. When in doubt, continue. A stream loop has no done state, because hand-offs, bounces and client replies keep arriving: with nothing dispatchable it keeps one background `airuleset.py stream-wait` running, which exits on the first change in the slice or after an hour, and ends `⏳ WORKING`. Do not use a wakeup or schedule mechanism inside an armed goal; it fires the next turn at once and burns tokens.
 
-End the message with this block and stop. Do not dispatch a worker from the bare command; without an armed goal it would do one ticket and then nothing.
+When the command said "the goal comes by itself", end the message with this block and stop. When it said anything else (the watchdog is off, the goal was stopped here, nothing was recorded), say that in its place and ask the owner to paste the line. Do not dispatch a worker from the bare command; without an armed goal it would do one ticket and then nothing.
 
 ```
-**Otázka — projekt <repo> (<čo projekt robí>):** autopilot je pripravený — backlog má N otvorených ticketov.
-• Vlož /goal riadok vyššie (odporúčam) — loop sa rozbehne a ide sám
-• Nič nevkladaj — autopilot sa nespustí
-❓ NEEDS YOU: vlož /goal riadok vyššie a autopilot sa rozbehne
+Autopilot pre <repo> je pripravený, otvorených tiketov je N. Riadok /goal sa o pár sekúnd vloží sám a práca sa rozbehne.
+Keby sa do dvoch minút nič nestalo, vlož ho z tejto správy ručne.
+✅ DONE: autopilot je pripravený, cieľ sa vloží sám
 ```
 
 ## Step 3 — Per-issue cycle (the loop body)

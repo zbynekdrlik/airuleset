@@ -959,8 +959,8 @@ def _flag_items(w_members, release_landed, stagnation_count=0,
     no_target = len(_no_target_numbers(w_members))
     if no_target:
         items.append(
-            "NO-TARGET %d (#881 -- W bez Ops-wait-target; doplň "
-            "'Ops-wait-target: <event> by <YYYY-MM-DD>')."
+            "NO-TARGET %d (#881 -- W bez dátumu: musí to čakať? Rob, čo "
+            "nečaká na nikoho; ak je deň známy, 'Ops-wait-target: <event> by <YYYY-MM-DD>')."
             % no_target)
     stale = len(_stale_numbers(w_members))
     if stale:

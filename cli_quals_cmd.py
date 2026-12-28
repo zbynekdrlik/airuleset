@@ -13,6 +13,7 @@ import json
 import os
 import sys
 
+from cli_ticket_rot import asked_back
 
 # #993 -- the top lane-priority label. A row carrying it sorts BEFORE every
 # other row in every seed listing (rank 0), so the /goal loop's oldest-picks-
@@ -24,10 +25,8 @@ ARCHITECTURE_REWORK_LABEL = "architecture-rework"
 # #1101 -- the `--list` legend header. ONE `#`-prefixed line printed BEFORE the
 # rows on the `--list` path of BOTH cmd_core_quals and cmd_slice_quals (never on
 # --count/--waiting/--ops-wait/--audit), so a session reading the obligation
-# column can never disown its own `action-only` hand-offs as "gk-infra / stream /
-# not mine" (the owner-escalated regression: the gk FLOW session narrated its
-# footer `I 24` away as "17 patria gk-infra" while they were its OWN
-# gk-processing pickups, 0 carried `infra`). It is a non-member line by the #754
+# column can never disown its own `action-only` hand-offs as "not mine". Under it the
+# questions for what came back from W (#1522). It is a non-member line by the #754
 # contract (a leading `#`), so every consumer that skips `#` lines reads the data
 # rows unchanged. No TAB, so `startswith("#")` alone identifies it.
 _LIST_LEGEND = (
@@ -210,7 +209,7 @@ def _print_issue_rows(rows, own_stream=None, reason_fn=None, flag_numbers=None,
             action = _row_action(row, own_stream)
         rot = row.get("_rot") if isinstance(row.get("_rot"), dict) else None   # #1435
         title = (row.get("title") or "") + (" [ROT %dd]" % rot.get("days", 0) if rot else "")
-        title += " [merged, not released]" if row.get("_merged") else ""    # #1559
+        title += (" [merged, not released]" if row.get("_merged") else "") + (" [back from W: %s]" % row["_back"] if row.get("_back") else "")   # #1559, #1522
         if reason_fn is None:
             print("%s\t%s\t%s\t%s" % (n, row.get("createdAt") or "", action, title))
         else:
@@ -1023,7 +1022,7 @@ def cmd_slice_quals(args):
     # released row is never selected as lane work. Printed as
     # a trailing block, not interleaved, so the workable candidates read first.
     _dep_map, _slug, _ok = _dep_wait_map_for(unhandled, root)
-    print(_LIST_LEGEND)   # #1101: the obligation-column legend, ONE `#` line
+    print(_LIST_LEGEND + asked_back(unhandled))   # #1101: the obligation-column legend, ONE `#` line
     _print_issue_rows(unhandled, own_stream=user, dep_wait_map=_dep_map)
     # #1141: the route already role-filtered them; every C row (fix live:
     # close it) joins, and a released row the facts call M/P stays listed.
@@ -1594,7 +1593,7 @@ def cmd_core_quals(args):
     # stream-labelled row in its obligation set is action-only. #993 item 7:
     # dep-aware action column (--list).
     _dep_map, _slug, _ok = _dep_wait_map_for(workable, root)
-    print(_LIST_LEGEND)   # #1101: the obligation-column legend, ONE `#` line
+    print(_LIST_LEGEND + asked_back(workable))   # #1101: the obligation-column legend, ONE `#` line
     _print_issue_rows(workable, own_stream=None, dep_wait_map=_dep_map)
     if _b["C"]:   # #1141: C left I (fix live: close it), so --list names it
         _print_issue_rows(_b["C"], own_stream=None,

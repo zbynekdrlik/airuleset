@@ -1578,17 +1578,18 @@ def deliver_goal(sid, cwd, text, authority, run=None, projects_dir=None,
     # turn appends an entry at every tool round. When it was written within the
     # live window, DEFER with ZERO keystrokes -- never type a /goal into a
     # running turn (the swallowed-Enter + attempt-cap DROP the dev1 songplayer
-    # 22.9. hit). A zero-keystroke, non-terminal, non-counting defer (not in
-    # `_GOAL_KEYSTROKE_SKIPS`): the next sweep re-evaluates once the turn ends. A
-    # missing/unreadable transcript is NOT a liveness signal -> no defer here
-    # (fall through to the render gate, never a new wedge). `_tage` (the
-    # pre-keystroke age) is reused by the confirm split (`_verify_fail_word`).
+    # 22.9. hit); the next sweep looks again. A missing transcript is NOT a liveness
+    # signal -> the render gate decides. `_tage` is reused by `_verify_fail_word`.
     _tage = _turn_liveness.transcript_age_s(tpath, now)
-    if _turn_liveness.turn_live(_tage):
+    # #1610: another session can share the folder, so ask this one's own file whether it is done
+    _own = _arm_confirm._own_transcript(projects_dir, cwd, sid)
+    _own_age = _turn_liveness.transcript_age_s(_own, now)
+    _own, _own_age = (tpath, _tage) if _own_age is None else (_own, _own_age)
+    if _turn_liveness.turn_live(_own_age) and not _turn_liveness.turn_ended(_own, sid):
         # #1110-review -- clamp a small-negative live age (a write a moment ahead
         # of the frozen sweep `now`, within the future-skew floor) to 0 so the
         # human-facing "advanced Ns ago" never renders a negative "advanced -3s".
-        _tage_ago = max(0, int(_tage))
+        _tage_ago = max(0, int(_own_age))
         _log_goal_sync("SKIP busy-transcript sid=%s cwd=%s tage=%d"
                        % (sid, cwd, _tage_ago))
         if out is not None:

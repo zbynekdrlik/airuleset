@@ -9,7 +9,9 @@ Waiting-on: <third party> — <the concrete event> — <how it is checked>
 Ops-wait-target: <event> by <YYYY-MM-DD>
 ```
 
-`gates/opswait.py` refuses the label without the first line. The third party is never the owner, us, the gatekeeper or "time". With an `Ops-wait-target: <event> by <YYYY-MM-DD>` still ahead the ticket stays in `W` without a push, but with a daily look: run the check and comment what you saw (`stream-wait` refuses while one is owed); the date of one event may move once, a new step brings its own date. Back into `I` go a date that has passed and, without a date ahead, a `Waiting-on:` line older than 3 days with no newer push that cites a source (a link, a `#N`, a version, a message id) or 7 days since the label, however fresh the last comment is. Then take another way: another contact, a workaround, a question to the owner, closing.
+`gates/opswait.py` refuses the label without the first line. The third party is never the owner, us, the gatekeeper or "time". With an `Ops-wait-target: <event> by <YYYY-MM-DD>` still ahead the ticket stays in `W` without a push, but with a daily look: run the check and comment what you saw (`stream-wait` refuses while one is owed); a new step brings its own date. Back into `I` go a date that has passed and, without a date ahead, a `Waiting-on:` line older than 3 days with no newer push that cites a source (a link, a `#N`, a version, a message id). Then take another way: another contact, a workaround, a question to the owner, closing.
+
+**Must it wait at all?** Three days after the label, date or not, the ticket is back in `I` (first in `--list`, marked `[back from W]`), because a date we set ourselves once kept most waits alive that nobody needed. Read the whole ticket and ask: which open line waits for nobody, is the order or the date our own choice, can the same be proven today in another place or another way, can the owner decide it now, is only one look left that fits another open ticket. One ticket at a time, and act before the next. What still has to wait gets a comment line `Must-wait: <what is left> — <who outside us holds it, what you saw today>`, which holds for three days. Waiting for the owner is `U`, an order of our own is no reason, and the same words twice are no new look: such a line does not count.
 
 **What belongs in `W`**
 
@@ -47,7 +49,7 @@ Ops-wait-target: <event> by <YYYY-MM-DD>
 | `tacit-wait` | inside the 3-day window: wait, no reminder |
 | `tacit-close?` | the window is over: confirm that the reminder was sent and nobody reacted, then close |
 | `converge!` | the target date passed, or older than 14 days without one: decide now — close, unpark, or a new target with a source |
-| `no-target!` | no `Ops-wait-target:` line |
+| `no-target!` | no `Ops-wait-target:` line: add one when the day is known, never an invented date |
 | `deploy-target!` | the target is a deploy: check the live version |
 
 The last line starting with `#` sums up the bucket. `OVER-THRESHOLD >8` (`OPS_WAIT_WDRAIN_THRESHOLD`) means: go through all of `W` before you start new `I` work and give every ticket a verdict (close, unpark, or a cited blocker). If it stays above 8, send the owner a `❓` with a proposal how to consolidate. The aim is `I 0`, `U 0`, `W 0`; a `W` ticket holds the loop open until it moves.

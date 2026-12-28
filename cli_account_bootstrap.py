@@ -71,7 +71,7 @@ _NEVER_PROJECT_ACCOUNTS = frozenset({"newlevel", "root", "airuleset",
 _ALLOWED_KEYS = frozenset({
     "host", "sudo", "sudo_reason", "sudo_commands",
     "secrets", "webterm_sessions", "system_packages", "repo",
-    "project_dir", "tmux_session", "role", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "release_reads", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less", "memory_max_pct", "toolchain", "remote_writers",
+    "project_dir", "tmux_session", "role", "github_app", "repo_secrets", "tools", "code_only", "handover", "statuses_write", "extra_repos", "release_reads", "starts_runs_in", "rtprio", "devices", "nic_noqueue", "target_cap_gb", "cargo_full_debug", "userns", "builtin_plugins_off", "repo_less", "memory_max_pct", "toolchain", "remote_writers",
 })
 
 # The defaults every declaration inherits. They are the SAFE direction: no
@@ -157,6 +157,7 @@ SERVICE_ACCOUNTS = {
                     "rig-wifi-ssid-new", "rig-wifi-password-new", "rustdesk-permanent-password"],
         "github_app": True, "repo_secrets": [], "tools": [],
         "repo": "zbynekdrlik/mediabox", "release_reads": ["zbynekdrlik/nstack"],   # #1546
+        "starts_runs_in": ["zbynekdrlik/dcontroller"],   # #1608: its release test
         "project_dir": "devel/mediabox",
         "tmux_session": "mediabox",
         "webterm_sessions": {
@@ -411,6 +412,7 @@ SERVICE_ACCOUNTS = {
     "restreamer": {
         "host": "dev1", "sudo": False, "repo": "zbynekdrlik/restreamer",   # public
         "github_app": True, "repo_secrets": [],   # its 20 CI secrets are set already
+        "starts_runs_in": ["zbynekdrlik/dcontroller"],   # #1608: the rig's release test
         "tools": ["rust-target:wasm32-unknown-unknown", "cargo:trunk", "cargo:cargo-mutants@27.1.0",
                   "cargo:cargo-audit", "binaryen:version_131", "playwright:1.58.2/chromium"],
         "secrets": ["stream-lan.env", "manager-server.env",   # in ~/.restreamer-secrets/

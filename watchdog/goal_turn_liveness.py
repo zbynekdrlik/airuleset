@@ -17,13 +17,15 @@ tool round (measured on dev1: 2–8 s gaps). This leaf reads the transcript's mt
 FRESHNESS — the SAME `age = now − stat.st_mtime` liveness formula
 `watchdog.session_status.read_status` (and `find_active_transcript`) already use,
 applied to the transcript path — never a second, differently-behaving mtime
-convention. It is STAT-ONLY: it NEVER reads the transcript's (potentially
-hundreds-of-MB) content.
+convention. The age is STAT-ONLY; `turn_ended` (#1610) reads the last TAIL_BYTES of the
+(potentially hundreds-of-MB) file, because its last dated row says outright that the
+turn is over: after `/autopilot` nothing else is ever written, so waiting for silence
+only made the goal late.
 
 Two consumers in `deliver_goal`:
 
   * PRE-keystroke gate: transcript younger than `GOAL_TURN_LIVE_WINDOW_S`
-    → the turn is live → `skip:busy-transcript`, zero keystrokes (a
+    and no `turn_ended` → the turn is live → `skip:busy-transcript`, zero keystrokes (a
     NON-terminal, non-counting defer; the next sweep re-evaluates once the
     turn ends — within one sweep of the printing turn's end, since the window
     is shorter than the 60 s sweep cadence).
@@ -45,7 +47,11 @@ Fail-safe throughout: a missing / unreadable / future-dated transcript is NOT a
 liveness signal — the gate falls through to the existing render gate (never a new
 wedge), and the confirm split defaults to the existing counted `verify-failed`.
 """
+import json
 import os
+from pathlib import Path
+
+TAIL_BYTES = 256 * 1024      # an answer's closing rows are a few KB
 
 # Default live window: a transcript written within this many seconds of `now`
 # means the turn is (probably) still running. Chosen SHORTER than the ~60 s job-9
@@ -100,6 +106,34 @@ def transcript_age_s(tpath, now):
     except OSError:
         return None
     return now - mtime
+
+
+def turn_ended(tpath, sid=None):
+    """True when the newest dated row of the session itself is the `turn_duration` that
+    Claude Code writes at the end of a turn (#1610). Rows without a time (`mode`,
+    `last-prompt`, ...) follow it and say nothing. Unreadable, half written or the file of
+    another session than `sid` = False."""
+    if not tpath or (sid and Path(tpath).stem != sid):
+        return False
+    try:
+        with open(tpath, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - TAIL_BYTES))
+            lines = fh.read().splitlines()
+    except OSError:
+        return False
+    for raw in reversed(lines[1:] if size > TAIL_BYTES else lines):
+        try:
+            row = json.loads(raw)
+        except ValueError:
+            return False
+        if isinstance(row, dict) and row.get("timestamp") and not row.get("isSidechain") and row.get("type") in _TURN_ROWS:
+            return row["type"] == "system" and row.get("subtype") == "turn_duration"
+    return False
+
+
+_TURN_ROWS = ("user", "assistant", "system", "attachment")
 
 
 def turn_live(age, window_s=None, env=None):

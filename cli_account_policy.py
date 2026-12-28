@@ -330,7 +330,7 @@ def validate_github_app(spec, account=None, declared=()):
     if "code_only" in spec and not isinstance(spec["code_only"], bool):
         return ["code_only must be True or False (#1220, gates.codeonly)"]
     return (validate_repo_secrets(spec, account, declared) + validate_extra_repos(spec, account, declared)
-            + validate_release_reads(spec))
+            + validate_release_reads(spec) + validate_starts_runs(spec))
 
 
 def validate_extra_repos(spec, account=None, declared=()):
@@ -363,22 +363,37 @@ def validate_release_reads(spec):
     reads contents and files issues). Same owner as ``repo``; never airuleset, its
     own repo or one it already writes (``extra_repos``). Lower case: gh-app-shim looks
     for the token under the lower-case name."""
-    reads = spec.get("release_reads", [])
+    return _other_repos(spec, "release_reads")
+
+
+def validate_starts_runs(spec):
+    """#1608: the repos in which this repo's CI may start a workflow
+    (``cli_project_start_token``), under the same conditions, each with a secret name of its own."""
+    errs = _other_repos(spec, "starts_runs_in")
+    if not errs:
+        from cli_project_start_token import secret_name
+        names = [secret_name(r) for r in spec.get("starts_runs_in", [])]
+        errs = ["starts_runs_in: two repos share the secret %s" % n for n in sorted({n for n in names if names.count(n) > 1})]
+    return errs
+
+
+def _other_repos(spec, key):
+    reads = spec.get(key, [])
     if not isinstance(reads, list):
-        return ["release_reads must be a list of owner/name"]
+        return ["%s must be a list of owner/name" % key]
     if reads and spec.get("github_app") is not True:
-        return ["release_reads needs github_app: True (the token that reads them)"]
+        return ["%s needs github_app: True (the App that mints the token)" % key]
     repo = str(spec.get("repo") or "").lower()
     own = {"zbynekdrlik/airuleset", repo} | {str(r).lower() for r in spec.get("extra_repos") or []}
     errs, seen = [], set()
     for r in reads:
         low = str(r).lower()
         if not (isinstance(r, str) and re.fullmatch(r"[a-z0-9_.-]+/[a-z0-9_.-]+", r)):
-            errs.append("release_reads: %r is not owner/name in lower case" % (r,))
+            errs.append("%s: %r is not owner/name in lower case" % (key, r))
         elif low.split("/")[0] != repo.split("/")[0]:
-            errs.append("release_reads: %s has another owner than %s" % (r, spec.get("repo")))
+            errs.append("%s: %s has another owner than %s" % (key, r, spec.get("repo")))
         elif low in own or low in seen:
-            errs.append("release_reads: %s is airuleset, a repo the account writes or a duplicate" % r)
+            errs.append("%s: %s is airuleset, a repo the account writes or a duplicate" % (key, r))
         seen.add(low)
     return errs
 
@@ -444,7 +459,7 @@ def validate_builtin_plugins_off(spec):
 # #1394 round 2: an account whose data never goes to GitHub declares it, never
 # by leaving `repo` out (claudy has a real repo and declares neither key). It
 # keeps its airuleset issues token (#1199): `cli_project_gh_token_repoless`.
-_REPO_KEYS = ("repo", "extra_repos", "release_reads", "repo_secrets", "code_only", "statuses_write", "handover")
+_REPO_KEYS = ("repo", "extra_repos", "release_reads", "starts_runs_in", "repo_secrets", "code_only", "statuses_write", "handover")
 
 
 def validate_repo_less(spec):

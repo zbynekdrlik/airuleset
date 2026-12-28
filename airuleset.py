@@ -8142,29 +8142,21 @@ def cmd_watchdog(args):
 
 
 def cmd_goal_arm(args):
-    """The ONE proven entry point for the collapsed `/goal` arming model
-    (#403 -- see `watchdog/goal.py`'s own module docstring for the full
-    design). Called by the `/autopilot` skill's Step 2, as the session's
-    OWN last tool call right after PRINTING the `/goal` line -- that print
-    IS the callback moment.
+    """The one entry point for arming a `/goal` (#403, `watchdog/goal.py`): the last tool
+    call of the `/autopilot` skill, right after it printed the line.
 
-    `--self`: resolves the calling SESSION's own pane/cwd/sid via
-    `$TMUX_PANE` (the SAME `compact.resolve_self_pane()` job 14 already
-    uses -- a `/goal` session and a `/compact` session are the identical
-    kind of caller, so nothing new is needed here). The authority profile
-    is `--template` if given, else `resolve_authority(cwd)` -- matching
-    exactly what the skill's own printed `/goal` line was computed from,
-    so the two can never disagree. The exact shipped template text for
-    that profile is resolved fresh (`goal.goal_template_for_authority`,
-    never a stale copy), the request is recorded, and ONE immediate
-    synchronous delivery attempt is made. Prints the disposition word
-    verbatim (`sent` / `expired` / `skip:<reason>`) so the calling turn's own
-    decision log stays
-    honest -- though the REAL delivery path is the periodic sweep (job 9,
-    `goal.goal_sweep`) picking the still-pending request back up once the
-    pane genuinely goes idle."""
+    `--self` resolves the session's own pane, cwd and sid from `$TMUX_PANE`. The authority
+    profile is `--template` or `resolve_authority(cwd)`, as for the printed line, and its
+    text is read fresh. The request is recorded and tried once; the word is printed as it
+    is (`sent` / `expired` / `skip:<reason>`). The pane is busy with this very turn, so the
+    watchdog's sweep types it (job 9, `goal.goal_sweep`), and one transient unit
+    (`--wake <sid>`, #1610) starts that sweep as soon as the turn is over."""
     from watchdog import goal as _goal_mod
     from watchdog import compact as _compact_mod
+    from watchdog import goal_arm_soon as _soon
+    if getattr(args, "wake", ""):
+        print("goal-arm --wake: %s" % _soon.wake(args.wake))
+        return
     if not getattr(args, "self", False):
         print("goal-arm: nothing to do (only --self is supported)",
               file=sys.stderr)
@@ -8203,6 +8195,8 @@ def cmd_goal_arm(args):
     word = _goal_mod._goal_sync_attempt(sid, cwd, text, authority,
                                         "self-callback")
     sys.stdout.write(word)
+    if word not in _goal_mod._GOAL_TERMINAL_WORDS | {"skip:no-session", "skip:disabled"} and _soon.start(sid):
+        print("\ngoal-arm: recorded; the goal comes by itself a few seconds after this answer ends", file=sys.stderr)
 
 
 # --- #433 cluster L-E: the autopilot authority profiles (AUTHORITY_PROFILES +
@@ -9575,6 +9569,8 @@ def main():
                              "synchronous delivery. The ONLY supported "
                              "mode -- goal-arming has exactly one proven "
                              "origin, unlike compact's two.")
+    p_garm.add_argument("--wake", default="", metavar="SID",
+                        help="#1610: the body of the unit --self starts: wait for the end of the turn, then start the sweep")
     p_garm.add_argument("--template", default="",
                         help="Authority profile to arm (full / "
                              "branch-merge / fork-no-merge). Defaults to "

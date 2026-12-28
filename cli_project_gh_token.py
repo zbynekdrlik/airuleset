@@ -62,6 +62,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from cli_project_gh_token_peers import mint_issues_token, mint_peer_tokens  # noqa: F401  (re-export)
+from cli_project_start_token import mint_start_tokens
 from cli_project_gh_shim import _SHIM, PROJECT_SHIM_MARKER  # noqa: F401  (re-export)
 
 APP_ID = 5131368
@@ -449,8 +450,9 @@ def _fail(account, repo, error, now, dry_run, directory):
                                    else prev.get("last_ok_expires_at"))}
         if isinstance(prev.get("airuleset"), dict):
             record["airuleset"] = prev["airuleset"]
-        if isinstance(prev.get("peers"), dict):
-            record["peers"] = prev["peers"]
+        for part in ("peers", "starts"):
+            if isinstance(prev.get(part), dict):
+                record[part] = prev[part]
         _write_state(account, record, directory)
     return 1
 
@@ -530,14 +532,16 @@ def mint_account(account, *, key_path=None, dry_run=False, now=None, run=None,
                                       exclude=spec.get("extra_repos") or (),
                                       release_reads=spec.get("release_reads") or (),
                                       urlopen=urlopen, run=run)
+    start_rc, starts = mint_start_tokens(account, repo, installation, jwt, now, targets=spec.get("starts_runs_in") or (),
+                                         urlopen=urlopen, run=run)          # #1608
     _write_state(account, {"ok": True, "account": account, "repo": repo,
                            "scope": [repo] + extras, "extra_skipped": skipped,
                            "installation_id": installation,
                            "expires_at": minted["expires_at"],
                            "minted_at": _iso(now), "target": remote["name"],
-                           "airuleset": air, "peers": peers},
+                           "airuleset": air, "peers": peers, "starts": starts},
                  directory)
-    return air_rc or peer_rc
+    return air_rc or peer_rc or start_rc
 
 
 # --------------------------------------------------------------------------- #

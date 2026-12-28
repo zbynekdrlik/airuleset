@@ -82,8 +82,11 @@ def is_due(state, now):
     the account its token."""
     if not isinstance(state, dict) or state.get("ok") is not True:
         return True
-    exp = _expires_epoch(state.get("expires_at"))
-    return exp is None or exp - now < DUE_MARGIN_S
+    starts = state.get("starts") if isinstance(state.get("starts"), dict) else {}      # #1608
+    if any(not st.get("ok") for st in starts.values()):
+        return True
+    ends = [_expires_epoch(st.get("expires_at")) for st in (state, *starts.values())]
+    return any(exp is None or exp - now < DUE_MARGIN_S for exp in ends)
 
 
 def due_accounts(accounts, *, now, directory=None):

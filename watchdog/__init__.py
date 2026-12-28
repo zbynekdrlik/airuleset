@@ -5091,7 +5091,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
             handled=compact_handled_this_sweep, send_fn=send_fn,
             sleep_fn=sleep_fn)
     _add("goal_sweep", lambda: goal_jobs_enabled and not _goal_jobs_disabled,
-         _job_goal_sweep, "goal-sweep error")
+         _job_goal_sweep, "goal-sweep error", calm_ok=True)   # #1610: the session waits in silence for its goal
 
     # Job 20 — GOAL DARK-WATCH + LANE-OCCUPANCY NUDGE (#403, collapsing the
     # old `goal_rearm`'s 968-line re-arm/drift/outage/forensics machinery):
