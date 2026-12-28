@@ -411,7 +411,7 @@ SERVICE_ACCOUNTS = {
     # wasm-bindgen pin: CI's differ from dstack's/devbridge's on the shared cargo bin. Playwright = its untracked lock.
     "restreamer": {
         "host": "dev1", "sudo": False, "repo": "zbynekdrlik/restreamer",   # public
-        "github_app": True, "repo_secrets": [],   # its 20 CI secrets are set already
+        "github_app": True, "repo_secrets": ["HETZNER_API_TOKEN", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"],   # #1618; the rest is set
         "starts_runs_in": ["zbynekdrlik/dcontroller"],   # #1608: the rig's release test
         "tools": ["rust-target:wasm32-unknown-unknown", "cargo:trunk", "cargo:cargo-mutants@27.1.0",
                   "cargo:cargo-audit", "binaryen:version_131", "playwright:1.58.2/chromium"],
