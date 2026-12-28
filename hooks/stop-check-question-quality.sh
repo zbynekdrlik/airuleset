@@ -759,7 +759,7 @@ if [ -z "$VIOLATION" ]; then
     # bracket newline trap: `[^\n]` excludes the letter 'n', not a newline).
     DIR_THREAD_RX='(^|[^[:alpha:]])do[[:space:]]+.{0,25}(vl[áa]kn|discuss)'
     # … OR a closing / handover CLIENT message ("odovzdávacia", not the verb "odovzdával správy").
-    CLOSING_RX='uzavierac.{0,25}spr[áa]v|(odovzd[áa]vac|handover).{0,25}spr[áa]v'
+    CLOSING_RX='uzavierac.{0,25}spr[áa]v|(odovzd[áa]v(ac|k|aj[úu]c)|handover).{0,25}spr[áa]v'
     # NAMED = a QUOTED thread name ending in the stream-number digit (the #632
     # canonical „<human name> <N>"). A bare `Vlákno:` LABEL with a generic value
     # („výrobné vlákno") is deliberately NOT accepted — accepting the label
