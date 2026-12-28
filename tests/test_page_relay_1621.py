@@ -171,7 +171,7 @@ class TestWhatTheOtherSideTakes(Both):
         stop = threading.Event()
 
         def dribble():
-            while not stop.wait(0.05):
+            while not stop.wait(0.002):      # faster than any pause between two reads
                 try:
                     ours.send(b" ")
                 except OSError:
@@ -181,7 +181,7 @@ class TestWhatTheOtherSideTakes(Both):
         with ours, m.patch.object(relay, "READ", 0.4), redirect_stdout(io.StringIO()):
             begun = time.monotonic()
             relay.serve(theirs)
-            self.assertLess(time.monotonic() - begun, 5)
+            self.assertLess(time.monotonic() - begun, 2)
             stop.set()
             t.join(5)
 
@@ -329,6 +329,20 @@ class TestInstall(Both):
         self.calls.clear()
         self.assertTrue(self.step())
         self.assertIn(["restart", "airuleset-page.socket"], self.calls)     # the failed one is made up for
+
+    def test_a_failed_update_leaves_the_relay_that_worked(self):
+        self.assertTrue(self.step())
+        unit = self.dir / ".config/systemd/user/airuleset-page@.service"
+        before = unit.read_text()
+        self.rc = 1
+        with m.patch.object(relay, "SERVICE_UNIT", before + "# newer\n"):
+            self.assertFalse(self.step())
+            self.assertEqual(unit.read_text(), before)
+            self.rc = 0
+            self.calls.clear()
+            self.assertTrue(self.step())
+        self.assertIn("# newer", unit.read_text())
+        self.assertIn(["restart", "airuleset-page.socket"], self.calls)
 
     def test_a_folder_that_cannot_be_written_fails_only_this_step(self):
         (self.dir / ".config").write_text("a file where the folder belongs")
