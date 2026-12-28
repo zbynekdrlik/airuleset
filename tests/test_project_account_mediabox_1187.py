@@ -31,8 +31,7 @@ class MediaboxAccount(unittest.TestCase):
         self.assertEqual(set(bootstrap.account_spec(ACCT)["secrets"]), {
             "av-soak.env", "dantesync-fleet.env", "netcfg-drift.env", "interkom-public", "obs-ws-pass",
             "rig-lease-token", "pp-mikrotik-ro", "rig-wifi-ssid", "rig-wifi-password",
-            "rig-wifi-ssid-new", "rig-wifi-password-new", "rustdesk-permanent-password",
-            "fohmixer-happening-token"})
+            "rig-wifi-ssid-new", "rig-wifi-password-new", "rustdesk-permanent-password", "fohmixer-happening-token"})
 
     def test_the_project_lives_in_its_own_account_under_the_new_name(self):
         (entry,) = [h for h in cli_fleet.REMOTE_HOSTS if h.get("user") == ACCT]
