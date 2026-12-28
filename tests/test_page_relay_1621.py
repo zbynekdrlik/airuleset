@@ -13,6 +13,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import unittest.mock as m
 from contextlib import redirect_stderr, redirect_stdout
@@ -27,7 +28,8 @@ import notify  # noqa: E402
 from notify import relay  # noqa: E402
 
 ME = notify._current_user()
-TOKEN = {"DISCORD_BOT_TOKEN": "t", "DISCORD_NOTIFICATION_CHANNEL_ID": "42"}
+TOKEN = {"DISCORD_BOT_TOKEN": "t", "DISCORD_NOTIFICATION_CHANNEL_ID": "42",
+         "DISCORD_NOTIFICATION_CHANNEL_ZBYNEK": "77", "DISCORD_MENTION_ZBYNEK": "1234567"}
 
 
 class Both(unittest.TestCase):
@@ -80,17 +82,35 @@ class TestAPageReachesTheOwner(Both):
     def test_the_account_with_the_token_posts_it(self):
         self.listen()
         self.assertEqual(self.page(), "sent")
-        self.assertEqual([(t, c) for t, c, _ in self.posted], [("t", "42")])
-        self.assertIn("Hodiny v Poprade vypadli", self.posted[0][2])
+        self.assertEqual(self.posted, [("t", "77", "<@1234567> Hodiny v Poprade vypadli")])
+
+    def test_it_goes_to_the_owner_the_caller_named(self):
+        self.env.update(DISCORD_NOTIFICATION_CHANNEL_DAVID="88")
+        self.listen()
+        self.assertEqual(notify.send("x", env={}, owner="david", dedup_key="page:a:1"), "sent")
+        self.assertEqual(self.posted[0][1], "88")
+
+    def test_a_long_page_is_cut_and_not_refused(self):
+        self.listen(3)
+        for n, body in enumerate(("x" * 400_000, "č" * 60_000, "🔴" * 5_000)):
+            self.assertEqual(self.page(key="page:long-%d:1" % n, body=body), "sent")
+            self.assertLessEqual(len(self.posted[n][2]), 1900)
 
     def test_the_caller_keeps_its_two_part_answer(self):
         self.listen()
         self.assertEqual(self.page(return_message_id=True), ("sent", None))
 
-    def test_the_same_check_pages_once_in_ten_minutes_whoever_asks(self):
-        self.listen(2)
+    def test_the_same_check_pages_once_in_ten_minutes(self):
+        self.listen(3)
         self.assertEqual([self.page(key="page:clocks-pp:1"), self.page(key="page:clocks-pp:2")], ["sent", "dedup"])
-        self.assertEqual(len(self.posted), 1)
+        self.assertEqual(self.page(key="page:clocks-snv:1"), "sent")
+
+    def test_two_accounts_with_the_same_name_of_a_check_do_not_silence_each_other(self):
+        long = "c" * 64
+        keys = [relay.own_key(a, "page:%s:7" % c) for a in ("mediabox", "dcontroller") for c in ("disk", long, long[:-1] + "d")]
+        self.assertEqual(len(set(keys)), 6)
+        for k in keys:
+            self.assertEqual(notify.page_dedup_key(k, now=4200), k)     # still a page for the owner's policy
 
     def test_an_account_with_a_token_posts_itself(self):
         self.assertEqual(notify.send("x", env=dict(TOKEN), owner="zbynek", dedup_key="page:a:1"), "sent")
@@ -146,6 +166,29 @@ class TestWhatTheOtherSideTakes(Both):
                     self.assertEqual(self.ask({"key": key, "body": "x"})[0], "refused")
         self.assertEqual(self.posted, [])
 
+    def test_a_caller_that_dribbles_is_let_go(self):
+        ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        stop = threading.Event()
+
+        def dribble():
+            while not stop.wait(0.05):
+                try:
+                    ours.send(b" ")
+                except OSError:
+                    return
+        t = threading.Thread(target=dribble, daemon=True)
+        t.start()
+        with ours, m.patch.object(relay, "READ", 0.4), redirect_stdout(io.StringIO()):
+            begun = time.monotonic()
+            relay.serve(theirs)
+            self.assertLess(time.monotonic() - begun, 5)
+            stop.set()
+            t.join(5)
+
+    def test_only_an_owner(self):
+        self.listen()
+        self.assertEqual(relay.ask({"key": "page:a:1", "body": "x", "owner": "no body"})[0], "refused")
+
     def test_only_a_text(self):
         for body in ("", "  ", None, 5, ["x"]):
             with self.subTest(body=body):
@@ -175,11 +218,11 @@ class TestWhatTheOtherSideTakes(Both):
 class TestTheCheck(Both):
     """`notify --dry-run` with a page says how it would go, without sending it."""
 
-    def cli(self, key="page:clocks-pp:1"):
-        args = SimpleNamespace(body="x", dedup_key=key, dry_run=True)
+    def cli(self, key="page:clocks-pp:1", status="dry-run", dry_run=True):
+        args = SimpleNamespace(body="x", dedup_key=key, dry_run=dry_run)
         err = io.StringIO()
         with redirect_stderr(err):
-            code = relay.tell_route(args)
+            code = relay.page_exit(args, status, "zbynek")
         return code, err.getvalue()
 
     def test_through_the_other_account(self):
@@ -202,23 +245,41 @@ class TestTheCheck(Both):
         self.assertEqual(self.cli()[0], 0)
 
     def test_a_token_without_a_channel_is_nowhere(self):
-        self.env.pop("DISCORD_NOTIFICATION_CHANNEL_ID")
+        self.env = {"DISCORD_BOT_TOKEN": "t"}
         self.assertEqual(self.cli()[0], 1)
 
     def test_other_keys_and_real_sends_say_nothing(self):
         self.assertEqual(self.cli(key="acctblock:x"), (0, ""))
-        self.assertEqual(relay.tell_route(SimpleNamespace(body="x", dedup_key="page:a:1", dry_run=False)), 0)
+        self.assertEqual(self.cli(key="acctblock:x", status="no-config", dry_run=False), (0, ""))
+
+    def test_a_real_page_that_nobody_got_is_an_error_of_the_command(self):
+        for status, code in (("sent", 0), ("dedup", 0), ("no-config", 1), ("refused", 1), ("error", 1), ("suppressed", 1)):
+            with self.subTest(status=status):
+                self.assertEqual(self.cli(status=status, dry_run=False)[0], code)
+
+    def command(self, *more, key="page:clocks-pp:1"):
+        out, err = io.StringIO(), io.StringIO()
+        argv = ["airuleset.py", "notify", "--body", "x", "--dedup-key", key, *more]
+        with m.patch.object(sys, "argv", argv), redirect_stdout(out), redirect_stderr(err):
+            try:
+                airuleset.main()
+                code = 0
+            except SystemExit as end:
+                code = end.code or 0
+        return code, out.getvalue(), err.getvalue()
 
     def test_the_command_ends_with_an_error_when_nobody_would_be_told(self):
-        argv = ["airuleset.py", "notify", "--body", "x", "--dedup-key", "page:clocks-pp:1", "--dry-run"]
-        out, err = io.StringIO(), io.StringIO()
         self.env.clear()
-        with m.patch.object(sys, "argv", argv), redirect_stdout(out), redirect_stderr(err):
-            with self.assertRaises(SystemExit) as end:
-                airuleset.main()
-        self.assertEqual(end.exception.code, 1)
-        self.assertIn("dry-run", out.getvalue())
-        self.assertIn("NOWHERE", err.getvalue())
+        code, out, err = self.command("--dry-run")
+        self.assertEqual((code, "dry-run" in out, "NOWHERE" in err), (1, True, True))
+        self.assertEqual(self.command()[0], 1)
+
+    def test_a_name_the_policy_drops_is_an_error_too(self):
+        with m.patch.dict(os.environ, {"AIRULESET_NOTIFY_OWNER": "zbynek"}):
+            for more in (["--dry-run"], []):
+                code, _out, err = self.command(*more, key="page:capture_loss:1")
+                self.assertEqual((code, "NOWHERE" in err), (1, True))
+        self.assertEqual(self.posted, [])
 
 
 class TestInstall(Both):
@@ -263,6 +324,14 @@ class TestInstall(Both):
 
     def test_a_socket_that_does_not_start_fails_the_install(self):
         self.rc = 1
+        self.assertFalse(self.step())
+        self.rc = 0
+        self.calls.clear()
+        self.assertTrue(self.step())
+        self.assertIn(["restart", "airuleset-page.socket"], self.calls)     # the failed one is made up for
+
+    def test_a_folder_that_cannot_be_written_fails_only_this_step(self):
+        (self.dir / ".config").write_text("a file where the folder belongs")
         self.assertFalse(self.step())
 
     def test_the_real_program_answers_on_its_standard_input(self):
