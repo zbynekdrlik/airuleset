@@ -504,11 +504,15 @@ def _with_reasons(work, root, core):
                   if core and bucket == "C"]
 
 
+def _cap(totals, core):
+    return IN_CI_MAX_S if (totals or {}).get("P") else DEFAULT_MAX_S if core and (totals or {}).get("M") else None
+
+
 def in_flight(root, core):
     """`(seconds, lines)`: how long to wait at most while a PR is in CI or a merged
     fix is not live, and their names. Neither end changes a ticket."""
     rows, totals = explained(root, core)
-    cap = IN_CI_MAX_S if (totals or {}).get("P") else DEFAULT_MAX_S if core and (totals or {}).get("M") else None
+    cap = _cap(totals, core)
     return cap, ["#%s %s" % (n, title) for n, bucket, _r, title in rows or []
                  if cap and bucket in ("P", "M")]
 
@@ -533,12 +537,22 @@ def idle_gate(root, backoff_fn=_default_backoff, core=False):
     return work + wait_debts(root, core), bounces
 
 
-def own_and_idle(old, new, root, core):
-    """The tickets this session changed itself, or none when the box has work now: an own
-    `needs-answer` taken off puts a ticket into I, an own close frees what waited for it."""
-    import cli_own_writes
-    own = cli_own_writes.own_changes(old, new, root)
-    return own if own and not any(idle_gate(root, core=core)) else set()
+def own_and_idle(old, new, root, core, max_s):
+    """The tickets this session changed itself, or none when the box is not idle any more:
+    an own `needs-answer` taken off puts a ticket into I, an own close frees what waited
+    for it, an own PR is looked at sooner than `max_s`. Any doubt or failure is none (logged)."""
+    try:
+        import cli_own_writes
+        own = cli_own_writes.own_changes(old, new, root)
+        if own != {n for n in set(old) | set(new) if old.get(n) != new.get(n)}:
+            return own              # somebody else's change ends the wait anyway
+        totals = explained(root, core)[1]
+        idle = (totals is not None and _default_backoff() <= 0 and (_cap(totals, core) or max_s) >= max_s
+                and not any(idle_gate(root, core=core)))
+        return own if idle else set()
+    except Exception as exc:  # noqa: BLE001 -- unsure is a wake, never a dead waiter; logged
+        sys.stderr.write("stream-wait: own change not checked (%s: %s)\n" % (type(exc).__name__, exc))
+        return set()
 
 
 def _refuse(dispatchable, bounces):
@@ -613,7 +627,7 @@ def run(args):
         verdict, lines, stats = wait_for_change(
             make_fetch(root), interval, max_s, baseline=load_baseline(path),
             record_fn=lambda fp: save_baseline(path, fp),
-            own_fn=lambda old, new: own_and_idle(old, new, root, core))
+            own_fn=lambda old, new: own_and_idle(old, new, root, core, max_s))
     except ValueError as exc:
         print("stream-wait: %s" % exc, file=sys.stderr)
         return 2

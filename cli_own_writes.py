@@ -11,17 +11,16 @@ its end and its output. A change is the session's own when all of this holds:
 - every comment made or edited since the last look was written while a call of this
   session ran that posted it (its id is in the output), patched it, or closed the
   ticket with that text;
-- every label that came was added, and every label that went was removed, by a
-  `gh issue edit` of this session for that ticket of this repository since the last
-  look; a closed ticket was closed by its `gh issue close`;
+- the ticket stands now as the last look and this session's `gh issue edit`, `close`
+  and `reopen` for it since then, played one after the other, leave it: the same
+  labels, open or closed;
+- its description was last edited before the last look or by such an `edit`;
 - nothing happened on the ticket after the last of these writes.
 
 Anything else wakes: a comment only read, a write of a subagent or of a script that
-prints no id, a refused command, a repository that is not plain from the command, a
-transcript that cannot be read. A missed answer costs hours, one wake too many costs
-a turn. One gap is accepted: a description that somebody else edited between the last
-look and a later write of this session on the same ticket, for the ticket shows
-neither the edit nor its author here.
+prints no id, a refused command, a call that also waited for something, a repository
+that is not plain from the command, a transcript that cannot be read. A missed answer
+costs hours, one wake too many costs a turn.
 """
 
 import json
@@ -36,15 +35,18 @@ from pathlib import Path
 TAIL_BYTES = 32 * 1024 * 1024       # the end of a transcript, enough for days of an idle loop
 CLOCK_SKEW_S = 5                    # GitHub's clock against this box's
 SAME_WRITE_S = 2                    # a comment and the `updatedAt` it causes
+LONG_CALL_S = 90                    # what a longer call did, and when, is not plain
 PAGE = 100
 MAX_CHANGED = 20                    # one read or two for each: more than this is no idle box
-_CALL_WORDS = (b"gh issue", b"gh pr", b"design-record", b"issues/comments/")
+_CALL_WORDS = (b"gh issue", b"design-record", b"issues/comments/")
 _COMMENT_ID_RE = re.compile(r"#issuecomment-(\d+)")
 _PATCHED_RE = re.compile(r"issues/comments/(\d+)")
-_POSTS_RE = re.compile(r"\bgh\s+(?:issue|pr)\s+comment\b|\bdesign-record\b")
+_POSTS_RE = re.compile(r"\bgh\s+issue\s+comment\b|\bdesign-record\b")
 _WRITE_RE = re.compile(r"\bgh\s+issue\s+(?:edit|close|reopen)\b")
-_ELSEWHERE_RE = re.compile(r"[()`]|\bGH_REPO\b|\b(?:pushd|popd)\b")   # the directory is not plain
-_HEREDOC_MIDLINE_RE = re.compile(r"(?<!<)<<-?\s*(['\"]?)\w+\1[ \t]*[^\s]")   # its body is not cut out
+_ELSEWHERE_RE = re.compile(r"^\s*\(|`|\bGH_REPO\b|\b(?:pushd|popd)\b")   # what follows may run in another place
+_REDIRECT_RE = re.compile(r"\s(?:\d?>&\d|(?:\d|&)?>>?\s*[^\s;&|<>()'\"]+)")
+_COMMENT_LINE_RE = re.compile(r"(?m)^\s*#.*$")
+_HEREDOC_RE = re.compile(r"(?<!<)<<(?!<)")
 _ISSUE_VERBS = {"edit": ("--add-label", "--remove-label", "--add-assignee", "--remove-assignee",
                          "--add-project", "--remove-project", "--milestone", "-m", "--title", "-t",
                          "--body", "-b", "--body-file", "-F"),
@@ -52,7 +54,9 @@ _ISSUE_VERBS = {"edit": ("--add-label", "--remove-label", "--add-assignee", "--r
                 "reopen": ("--comment", "-c")}
 
 Call = namedtuple("Call", "start end command cwd output")
-Write = namedtuple("Write", "verb number repo directory added removed text")
+Write = namedtuple("Write", "verb number repo directory added removed text body")
+Now = namedtuple("Now", "stamp labels closed edited")       # a ticket as GitHub shows it at this moment
+_NOW_GQL = "issue(number:%d){state updatedAt lastEditedAt labels(first:100){nodes{name}}}"
 
 
 def _epoch(stamp):
@@ -85,14 +89,13 @@ def calls_since(path, since):
         size = os.fstat(fh.fileno()).st_size
         if size > TAIL_BYTES:
             fh.seek(size - TAIL_BYTES)
-            fh.readline()
         for line in fh:
             if not (any(word in line for word in _CALL_WORDS) or any(call_id in line for call_id in begun)):
                 continue
             try:
                 entry = json.loads(line)
             except ValueError:
-                continue            # the last line may be half written
+                continue            # the first and the last line may be half a line
             if not isinstance(entry, dict) or entry.get("isSidechain"):
                 continue
             ts, message = _epoch(entry.get("timestamp")), entry.get("message")
@@ -105,7 +108,7 @@ def calls_since(path, since):
                         ts, (block.get("input") or {}).get("command") or "", entry.get("cwd"))
                 elif block.get("type") == "tool_result" and str(block.get("tool_use_id")).encode() in begun:
                     start, command, cwd = begun.pop(block["tool_use_id"].encode())
-                    if ts >= since and not block.get("is_error"):
+                    if since <= ts <= start + LONG_CALL_S and not block.get("is_error"):
                         calls.append(Call(start, ts, command, cwd, _result_text(block)))
     return calls
 
@@ -129,7 +132,8 @@ def _one_write(tokens, directory):
     names = [{n.strip() for v in values.get(flag, ()) for n in v.split(",")} for flag in ("--add-label", "--remove-label")]
     repo = (values.get("-R") or values.get("--repo") or [None])[-1]
     text = (values.get("--comment") or values.get("-c") or [None])[-1] if verb != "edit" else None
-    return [Write(verb, n, repo.lower() if repo else None, directory, *names, text) for n in numbers]
+    body = any(flag in values for flag in ("--body", "-b", "--body-file", "-F"))
+    return [Write(verb, n, repo.lower() if repo else None, directory, *names, text, body) for n in numbers]
 
 
 def issue_writes(command, cwd):
@@ -137,17 +141,25 @@ def issue_writes(command, cwd):
     None where the command does not show plainly in which repository it runs."""
     from gates import selfservice
     from gates.shellcmd import split_top_level, strip_quoted
-    if not _WRITE_RE.search(command) or _HEREDOC_MIDLINE_RE.search(command):
+    if not _WRITE_RE.search(command):
         return []
-    skeleton = selfservice._capture_heredocs(command)[2]
-    out, directory = [], None if _ELSEWHERE_RE.search(strip_quoted(skeleton)) else cwd
+    skeleton = _COMMENT_LINE_RE.sub("", selfservice._capture_heredocs(command)[2])
+    if any(_HEREDOC_RE.search(ln) and not selfservice._HEREDOC_RE.search(ln.rstrip()) for ln in skeleton.split("\n")):
+        return []                   # a heredoc whose body is still in the text
+    skeleton = _REDIRECT_RE.sub(" ", skeleton)
+    out, directory = [], cwd
     for segment in split_top_level(skeleton):
+        bare = strip_quoted(segment)
+        if _ELSEWHERE_RE.search(bare) or bare.count("(") != bare.count(")"):
+            directory = None
         try:
             tokens = shlex.split(segment, comments=True)
         except ValueError:
             continue
         if tokens[:1] == ["cd"]:
-            directory = directory and selfservice._apply_cd(directory, tokens)
+            directory = directory and selfservice._apply_cd(directory, [os.path.expanduser(w) for w in tokens])
+        elif "cd" in tokens:        # `{ cd x`, `then cd x`
+            directory = None
         elif tokens[:2] == ["gh", "issue"] and tokens[2:3] and tokens[2] in _ISSUE_VERBS:
             out += _one_write(tokens, directory)
     return out
@@ -166,9 +178,9 @@ class Session:
                 if (write.repo or (slug_of(write.directory) or "").lower()) == slug.lower():
                     self.writes.setdefault(write.number, []).append((write, call))
 
-    def made(self, number, old, new, state, comments):
-        """`old` / `new` = `(updatedAt, labels)`, `state` = open / closed now, `comments` =
-        `[(id, last edit, text)]` since `old`."""
+    def made(self, number, old, now, comments):
+        """Is the way from `old` (`(updatedAt, labels)`) to `now` this session's own?
+        `comments` = `[(id, last edit, text)]` since `old`."""
         after = _epoch(old[0])
         writes = [(w, call) for w, call in self.writes.get(number, ()) if call.end >= after]
 
@@ -178,29 +190,43 @@ class Session:
             if not (any(cid == own and during(call, edited) for own, call in self.posts)
                     or any(w.text and w.text.strip() == (text or "").strip() and during(call, edited) for w, call in writes)):
                 return False
-        added = {name for w, _call in writes for name in w.added}
-        removed = {name for w, _call in writes for name in w.removed}
-        if set(new[1]) - set(old[1]) - added or set(old[1]) - set(new[1]) - removed:
+        labels, closed = set(old[1]), False
+        for w, _call in writes:
+            labels = (labels | w.added) - w.removed
+            closed = w.verb == "close" if w.verb != "edit" else closed
+        if labels != set(now.labels) or closed != now.closed:
             return False
-        if state != "open" and not any(w.verb == "close" for w, _call in writes):
+        if now.edited and now.edited > after and not any(w.body and during(call, now.edited) for w, call in writes):
             return False
         until = [edited + SAME_WRITE_S for _cid, edited, _text in comments]
         until += [call.end + CLOCK_SKEW_S for _w, call in writes]
-        return bool(until) and _epoch(new[0]) <= max(until)
+        return bool(until) and now.stamp <= max(until)
 
 
-def _gh(path, root):
-    """The answer of one REST read; ValueError when there is none."""
+def _gh(args, root):
+    """The answer of one `gh api` read; ValueError when there is none."""
     from gates import ghread
-    rc, out, err = ghread._run(["gh", "api", path], root, 30, ghread._gh_env(), None)
+    rc, out, err = ghread._run(["gh", "api"] + args, root, 30, ghread._gh_env(), None)
     if rc != 0:
-        raise ValueError("%s: %s" % (path.split("?")[0], (err or "").strip()[-120:]))
+        raise ValueError("%s: %s" % (args[0].split("?")[0], (err or "").strip()[-120:]))
     return json.loads(out)
+
+
+def tickets_now(slug, numbers, root):
+    """`{number: Now}`, one read for all of them. The search the waiter polls lags behind."""
+    import cli_gh_rate_cost
+    query = 'query={rateLimit{cost remaining} repository(owner:"%s",name:"%s"){%s}}' % (
+        *slug.split("/", 1), " ".join("i%d: %s" % (n, _NOW_GQL % n) for n in numbers))
+    answer = _gh(["graphql", "-f", query], root)
+    cli_gh_rate_cost.record_query_cost("stream-wait-own", answer)
+    found = answer["data"]["repository"]
+    return {n: Now(_epoch(i["updatedAt"]), [lb["name"] for lb in i["labels"]["nodes"]], i["state"] != "OPEN",
+                   i["lastEditedAt"] and _epoch(i["lastEditedAt"])) for n in numbers for i in [found["i%d" % n]]}
 
 
 def comments_since(slug, number, stamp, root):
     """`[(id, epoch of the last edit, text)]` of the comments made or edited after `stamp`."""
-    rows = _gh("repos/%s/issues/%d/comments?since=%s&per_page=%d" % (slug, number, stamp, PAGE), root)
+    rows = _gh(["repos/%s/issues/%d/comments?since=%s&per_page=%d" % (slug, number, stamp, PAGE)], root)
     if len(rows) >= PAGE:
         raise ValueError("#%d has more comments than one page" % number)
     after = _epoch(stamp)
@@ -224,13 +250,12 @@ def own_changes(old, new, root):
                 slugs[directory] = ghread.canonical_slug(directory)
             return slugs[directory]
         session = Session(calls_since(path, min(_epoch(old[n][0]) for n in changed)), slug, slug_of)
-        own = set()
+        now, own = tickets_now(slug, changed, root), set()
         for n in changed:
-            now, state = new.get(n), "open"
-            if now is None:         # it left the set: closed, or relabelled out of it
-                issue = _gh("repos/%s/issues/%d" % (slug, n), root)
-                now, state = (issue["updated_at"], [lb["name"] for lb in issue["labels"]]), issue["state"]
-            if session.made(n, old[n], now, state, comments_since(slug, n, old[n][0], root)):
+            seen = new.get(n)       # None = it left the set, so it must look different now
+            if now[n].stamp < _epoch(seen[0]) if seen else not now[n].closed and set(now[n].labels) == set(old[n][1]):
+                continue            # GitHub answered with an older state than the change
+            if session.made(n, old[n], now[n], comments_since(slug, n, old[n][0], root)):
                 own.add(n)
         return own
     except Exception as exc:  # noqa: BLE001 -- unsure is a wake, never a dead waiter; logged
