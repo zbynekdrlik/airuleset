@@ -2363,10 +2363,8 @@ def _prevention_planners(home, now, scratch_rows=None, wt_cache=False):
 # action execution
 # --------------------------------------------------------------------------- #
 def _rm_path(path, sudo=False, run_fn=None):
-    """Delete a file or directory, never crossing a filesystem
-    (``--one-file-system``). TOCTOU re-verify (review 🟡): re-lstat immediately
-    and REFUSE a path that has become a symlink since discovery (never delete
-    THROUGH a symlink). When ``sudo`` (a root-owned cache class + NOPASSWD sudo
+    """Delete a file or directory, never crossing a filesystem. Re-lstat immediately and
+    REFUSE a path that has become a symlink since discovery (TOCTOU). When ``sudo`` (a root-owned cache class + NOPASSWD sudo
     present, #854) the delete goes through ``sudo -n rm`` for BOTH files and dirs
     (an unprivileged ``os.unlink`` cannot remove a root-owned file). Raises on
     failure (the caller logs it)."""
@@ -2382,8 +2380,10 @@ def _rm_path(path, sudo=False, run_fn=None):
         run_fn(["sudo", "-n", "rm", "-rf", "--one-file-system", "--", path],
                check=True, capture_output=True, text=True, timeout=300)
     elif os.path.isdir(path):
-        run_fn(["rm", "-rf", "--one-file-system", "--", path],
-               check=True, capture_output=True, text=True, timeout=300)
+        rm = ["rm", "-rf", "--one-file-system", "--", path]
+        if run_fn(rm, capture_output=True, text=True, timeout=300).returncode:   # #1610: a folder without `w`
+            run_fn(["chmod", "-R", "u+rwX", "--", path], capture_output=True, text=True, timeout=300)
+            run_fn(rm, capture_output=True, text=True, timeout=300).check_returncode()
     else:
         os.unlink(path)
 
