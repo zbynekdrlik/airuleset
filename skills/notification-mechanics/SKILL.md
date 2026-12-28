@@ -18,7 +18,7 @@ For changing or debugging the notify hooks and the card. What a session writes i
 #### What is suppressed
 
 - **Owner policy.** `notify.OWNER_PING_ALLOW` lists per owner the dedup-key classes that may reach their Discord. For zbynek: `acctblock:`, `credential-dead:`, `conformance-hb:`, `healthz:<host>:down|recovery:` and `page:<check>:<bucket>`. Everything else is not posted and is logged as `suppressed`: in `notify.send()` for Python senders, through `notify --question-ping-off` for the shell path. A suppressed send with a key writes its marker as `suppressed`, which `marker_delivered` counts as delivered, so no gate waits for it. david is not listed and gets everything.
-- **`page:<check>`** is for an outage that stops production. The key is rewritten to a 10-minute bucket, so one check pages at most once per 10 minutes.
+- **`page:<check>`** is for an outage that stops production. The key is rewritten to a 10-minute bucket, so one check pages at most once per 10 minutes (again at once when Discord gave no answer). An account without the bot token hands it to `newlevel` on its computer (`notify/relay.py`); `notify` exits 1 for a page nobody got, and with `--dry-run` for one nobody would get; judge by the exit code.
 - **Alert classes for the machine only** (`SUPPRESSED_ALERT_PREFIXES`: api errors, session limit, usage, token burn, fleet budget, OAuth revoke, autocompact thrash) never reach a device; `send()` returns `suppressed` and logs one line. The watchdog's automatic `continue` does not go through `send()` and is not affected. A dead fleet is reported by the conformance heartbeat (watchdog job 35).
 - **Repo-health findings** (watchdog job 27, net drift) are written only to the journal and the footer's `I N▲`; there is no send call.
 
