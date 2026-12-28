@@ -38,7 +38,7 @@ FACTS = {
     "core/issue-reference-context.md": ["gh issue view <N> --json title", "/odoo/discuss?active_id=", "/odoo/project/<pid>/tasks/<tid>"],
     "core/pr-merge-policy.md": ["clean", "UNSTABLE", "--admin", "airuleset:merge=manual", "airuleset.py authority"],
     "core/ci-monitoring.md": ["every job", "gh run view <run-id> --log-failed", "block-ci-poll-repeat.sh", "block-subagent-bg-ci-poll.sh"],
-    "core/tdd-workflow.md": ["before the fix", "read-only", "once, and the full suite once", "Playwright"],
+    "core/tdd-workflow.md": ["before the fix", "read-only", "once. The full suite runs in CI", "Playwright"],
     "core/autonomous-verification.md": ["UNVERIFIED:", "REFRESH-DEV-BOX-FROM-PROD", "the owner is not the tester"],
     "core/project-playbook-maintenance.md": [".claude/rules/<area>.md", "paths:", "40,000", "rules-split", "Under 200 lines", "never go into these files"],
     "core/user-questions-slovak.md": ["Slovak", "**Otázka — projekt", "(odporúčam)", "one decision", "stop-check-question-quality.sh"],
