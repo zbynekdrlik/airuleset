@@ -1,7 +1,7 @@
 """#1521 -- the airuleset rules and checks for `agy` (Antigravity CLI), beside Claude Code.
 
 Owner, 22.12.2026: a project is switched from Claude Code to another AI program and
-back without setting it up by hand. The sources stay the same: the modules of the
+back without setting it up by hand (the step: docs/switch-to-agy.md). The sources stay the same: the modules of the
 profile, `settings/hooks.json` with the scripts in `hooks/`, and the peer channel.
 `install` writes for an account in AGY_ACCOUNTS one agy plugin,
 `~/.gemini/config/plugins/airuleset/`:

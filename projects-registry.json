@@ -703,5 +703,18 @@
     "onboarded": "2026-12-27",
     "account": "content-creator",
     "stack": "house"
+  },
+  {
+    "name": "streamer",
+    "host": "dev1",
+    "path": "/home/streamer/devel/streamer",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2026-12-28",
+    "account": "streamer",
+    "stack": "house",
+    "domain": "av-rig"
   }
 ]
