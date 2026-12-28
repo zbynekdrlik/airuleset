@@ -105,7 +105,7 @@ class TestReconcile(unittest.TestCase):
         ok, _a, msg = self.reconcile(t)
         self.assertTrue(ok, msg)
         doms = {a["domain"]: a for a in t.apps}
-        self.assertEqual(set(doms), {HOST, HOST + "/healthz", HOST + "/s/"})
+        self.assertEqual(set(doms), {HOST, HOST + "/healthz", HOST + "/s/", HOST + "/s/public"})
         decisions = [p["decision"] for p in doms[HOST + "/s/"]["policies"]]
         self.assertEqual(decisions, ["allow", "non_identity"])
         self.assertIn("share-fetch", msg)
