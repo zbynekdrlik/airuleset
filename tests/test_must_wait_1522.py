@@ -56,11 +56,17 @@ class TestThreeDays(unittest.TestCase):
         ages = _ages(wait_since=NOW - 1 * DAY, must_wait=NOW - 40 * DAY)
         self.assertEqual(opswait.unbacked_reason(ages, NOW), "")
 
-    def test_a_wait_without_a_date_is_asked_too_and_still_ends_after_seven_days(self):
+    def test_a_wait_without_a_date_is_asked_the_same_way_however_long_it_lasts(self):
+        """There was a second rule beside it: seven days without a date and it was over. An honest
+        wait without a date could then not be kept, and a date had to be made up."""
         ages = {"waiting_on": NOW - 3600, "wait_since": NOW - 4 * DAY}
         self.assertIn(ASK, opswait.unbacked_reason(ages, NOW))
-        ages = {"waiting_on": NOW - 3600, "wait_since": NOW - 8 * DAY, "must_wait": NOW - 3600}
-        self.assertIn("8 days", opswait.unbacked_reason(ages, NOW))
+        for days in (8, 80):
+            ages = {"waiting_on": NOW - 9 * DAY, "wait_since": NOW - days * DAY, "must_wait": NOW - 3600}
+            self.assertEqual(opswait.unbacked_reason(ages, NOW), "")
+        ages["must_wait"] = NOW - 4 * DAY
+        ages["waiting_on"] = NOW - 3600
+        self.assertIn("in W for 80 days", opswait.unbacked_reason(ages, NOW))
 
     def test_a_passed_date_is_named_before_the_question(self):
         self.assertIn("has passed", opswait.unbacked_reason(_ages(wait_since=NOW - 9 * DAY, own_target="2026-12-27"), NOW))
@@ -78,21 +84,63 @@ class TestThreeDays(unittest.TestCase):
 
 class TestTheLine(unittest.TestCase):
 
-    def _must(self, *bodies):
+    def _ages(self, *bodies):
         rows = [_c("2026-12-2%dT08:00:00Z" % i, b) for i, b in enumerate(bodies, 1)]
-        return cli_quals._ages_from_comments(rows, "me-bot")["must_wait"]
+        return cli_quals._ages_from_comments(rows, "me-bot")
+
+    def _must(self, *bodies):
+        return self._ages(*bodies)["must_wait"]
 
     def test_the_newest_line_counts(self):
         line = "Look of today.\n\nMust-wait: the picture on a real phone — the crew brings one on Thursday"
         self.assertEqual(self._must(line, "nothing", "- **Must-wait:** the iPad - only the hall has one", "later"),
                          cli_quals._parse_iso_ts("2026-12-23T08:00:00Z"))
 
+    def test_the_ways_sessions_write_it(self):
+        for body in ("`Must-wait: the iPad — only the hall has one`", "Must-wait: the iPad, because only the hall has one",
+                     "Must-wait (28.12.): the iPad — only the hall has one", "**Must-wait**: iPad — len v sále",
+                     "- `Must-wait:` line 3 – Yamaha has not answered case 4411"):
+            with self.subTest(body=body):
+                self.assertIsNotNone(self._must(body))
+
     def test_what_is_no_answer(self):
-        for body in ("Must-wait: yes", "Must-wait: <what is left> — <why nobody can do it before then>", "Must-wait:",
+        for body in ("Must-wait: yes", "Must-wait: <what is left> — <who outside us holds it, what you saw today>", "Must-wait:",
                      "> Must-wait: the iPad — only the hall has one", "```\nMust-wait: the iPad — only the hall has one\n```",
                      "Must-wait: the iPad —", "It must wait: the iPad — only the hall has one"):
             with self.subTest(body=body):
                 self.assertIsNone(self._must(body))
+
+    def test_a_line_that_does_not_count_says_why(self):
+        for body, why in (("Must-wait: yes", "two parts"),
+                          ("Must-wait: the colours — the owner has not answered yet", "needs-answer"),
+                          ("Must-wait: farby — čaká na majiteľa, kým rozhodne", "needs-answer"),
+                          ("Must-wait: step 3 — our own order, step 2 comes first", "order of our own")):
+            with self.subTest(body=body):
+                ages = self._ages(body)
+                self.assertIsNone(ages["must_wait"])
+                self.assertIn(why, ages["must_note"])
+                reason = opswait.unbacked_reason(dict(ages, **_ages(wait_since=NOW - 9 * DAY)), NOW)
+                self.assertIn("does not count", reason)
+                self.assertIn(why, reason)
+
+    def test_the_same_words_again_are_no_new_look(self):
+        line = "Must-wait: the firmware — Yamaha has not answered case 4411"
+        ages = self._ages(line, "look", line.replace("Yamaha", "yamaha") + " ")
+        self.assertEqual(ages["must_wait"], cli_quals._parse_iso_ts("2026-12-21T08:00:00Z"))
+        self.assertIn("word for word", ages["must_note"])
+        ages = self._ages(line, line, line + ", asked again on 28.12.")
+        self.assertEqual((ages["must_wait"], ages["must_note"]), (cli_quals._parse_iso_ts("2026-12-23T08:00:00Z"), ""))
+
+    def test_any_login_may_answer(self):
+        rows = [_c("2026-12-21T08:00:00Z", "Must-wait: the iPad — only the hall has one", "other-bot")]
+        self.assertIsNotNone(cli_quals._ages_from_comments(rows, "me-bot")["must_wait"])
+
+    def test_a_long_run_of_blanks_is_read_quickly(self):
+        import time
+        t = time.monotonic()
+        self.assertIsNone(self._must("Must-wait: a" + " " * 60000 + "b"))
+        self.assertEqual(opswait.line_problem("a" + " " * 60000 + "b"), "shape")
+        self.assertLess(time.monotonic() - t, 2)
 
 
 class TestWhereItShows(unittest.TestCase):
@@ -121,7 +169,7 @@ class TestWhereItShows(unittest.TestCase):
 
     def test_the_questions_are_the_five_that_moved_the_tickets(self):
         for part in ("waits for nobody", "our own choice", "proven today", "owner decide it now", "another open ticket",
-                     "Must-wait: <what is left> — <why nobody can do it before then>"):
+                     "One ticket at a time", "Must-wait: <what is left> — <who outside us holds it, what you saw today>"):
             self.assertIn(part, opswait.QUESTIONS)
 
     def test_the_nudge_asks_the_same_and_fits(self):
@@ -145,12 +193,18 @@ class TestSkip(unittest.TestCase):
         "## ROZHODNUTÉ: ticket zostáva odložený (majiteľ, 2026-08-12)",
         "ROZHODNUTÉ (Zbyněk, david1 session, 2.11.2026): „odložiť\". Layer 1 stays on PROD",
         "**DECIDED (owner, 25.11.2026): the modes rework is skipped for now.**",
-        "Parked (david3, 22.12.2026) per the owner's ruling of 3.12.: no design or code until then")
+        "Parked (david3, 22.12.2026) per the owner's ruling of 3.12.: no design or code until then",
+        "Labeled `autopilot-skip` at /autopilot 2026-08-02: deferred (user decision)",
+        "ROZHODNUTÉ (owner): neriešiť teraz", "ROZHODNUTÉ (Marek, 2.12.): on hold until the new rig",
+        "ROZHODNUTÉ (owner, 28.12.2026): skip, picked at the start of /autopilot (airuleset #1522)")
     NONE = (
         "",
         "Question to the owner (18.12.2026, after the validity check of all 25 `autopilot-skip` tickets): six stay skipped",
         "ROZHODNUTÉ (gatekeeper, 2026-08-16): camera-QR lane ODLOŽENÁ — netreba ho",
         "ROZHODNUTÉ (owner, 1.12.2026): build it with the new library",
+        "Parked with `autopilot-skip`: needs a design first",
+        "ROZHODNUTÉ (owner): take it out of `autopilot-skip`, do it today",
+        "ROZHODNUTÉ (owner, 1.12.2026): build it. " + "x" * 500 + " The old part is deferred.",
         "blocked on upstream, not autopilot-workable now")
 
     def _run(self, issues, apply=True):
@@ -167,6 +221,32 @@ class TestSkip(unittest.TestCase):
             with self.subTest(text=text[:40]):
                 self.assertEqual(self._run([_issue(i, "first", text, "last")]), ([], []))
                 self.assertEqual(self._run([_issue(i, body=text)]), ([], []))
+
+    def test_a_long_thread_is_read_to_its_end(self):
+        """`gh issue list` gives the first 100 comments: odoo-erp#10101 has 181 and its date is in the last."""
+        first = _issue(7, *["c"] * 100)
+        whole = dict(first, comments=[{"body": "c"}] * 180 + [{"body": "Deferred-until: 2027-01-07"}])
+
+        def run(rc, today="2026-12-28"):
+            calls = []
+
+            def gh(argv):
+                calls.append(argv[1])
+                out = json.dumps([first] if argv[1] == "list" else whole)
+                return type("R", (), {"returncode": rc if argv[1] == "view" else 0, "stdout": out, "stderr": ""})()
+            return skips.run("o/r", apply=True, gh_fn=gh, today=today), calls
+        self.assertEqual(run(0), ([], ["list", "view"]))
+        self.assertIn("edit", run(0, "2027-01-08")[1])
+        lines, calls = run(1)
+        self.assertNotIn("edit", calls)
+        self.assertIn("not read", lines[0])
+
+    def test_gh_runs_with_the_login_of_the_account(self):
+        import airuleset
+        with mock.patch.object(airuleset, "_gh_env", return_value={"GH_TOKEN": "t"}), \
+                mock.patch.object(skips.subprocess, "run") as run:
+            skips._default_gh(["issue", "list"])
+        self.assertEqual(run.call_args.kwargs["env"], {"GH_TOKEN": "t"})
 
     def test_a_date_ahead_keeps_it(self):
         self.assertEqual(self._run([_issue(1, "Deferred-until: 2027-01-07")]), ([], []))
@@ -218,12 +298,25 @@ class TestJob(unittest.TestCase):
         run.assert_called_once_with("o/r", apply=True)
         self.assertIn("#4 back", out.getvalue())
 
+    def test_a_failed_read_is_a_failed_unit(self):
+        import cli_close_released as closer
+        for line, rc in (("deferred-return: gh issue list failed", 1), ("#4 FAILED: HTTP 403", 1), ("#4 back", 0)):
+            with self.subTest(line=line), mock.patch.object(skips, "run", return_value=[line]), \
+                    mock.patch.object(closer, "_slug", return_value="o/r"), redirect_stdout(StringIO()):
+                self.assertEqual(closer.cmd_close_released(mock.Mock(apply=True, rot=False, skips=True)), rc)
+
+    def test_the_command_knows_the_option(self):
+        out = __import__("subprocess").run([sys.executable, str(Path(skips.__file__).with_name("airuleset.py")), "close-released", "--help"],
+                                           capture_output=True, text=True).stdout
+        self.assertIn("--skips", out)
+
 
 class TestTheListPutsThemFirst(unittest.TestCase):
 
     def test_a_ticket_back_from_w_comes_before_new_work_and_is_marked(self):
         import cli_quals_cmd
         import cli_ticket_route
+        import cli_ticket_rot
         rows = {n: {"number": n, "title": "t%d" % n, "createdAt": "2026-12-%02dT00:00:00Z" % n, "labels": labels}
                 for n, labels in ((1, []), (2, [{"name": "ops-wait"}]), (3, []))}
         facts = state.TicketFacts(wait_unbacked={2: "it is 4 days in W"})
@@ -235,6 +328,14 @@ class TestTheListPutsThemFirst(unittest.TestCase):
         self.assertEqual([ln.split("\t")[0] for ln in lines], ["2", "1", "3"])
         self.assertTrue(lines[0].endswith("t2 [back from W]"))
         self.assertNotIn("back from W", lines[1] + lines[2])
+        self.assertIn("One ticket at a time", cli_ticket_rot.asked_back(buckets["I"]))
+        self.assertEqual(cli_ticket_rot.asked_back({1: rows[1]}), "")
+
+    def test_a_rotting_fix_stays_before_it(self):
+        import cli_ticket_rot
+        ranks = [cli_ticket_rot.sort_rank(r) for r in ({"_rot": {"days": 3}, "_back": True}, {"_back": True}, {})]
+        self.assertEqual(ranks, sorted(ranks))
+        self.assertEqual(len(set(ranks)), 3)
 
 
 if __name__ == "__main__":
