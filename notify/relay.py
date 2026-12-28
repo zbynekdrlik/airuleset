@@ -73,7 +73,10 @@ def _uid(conn):
 def _read(conn, limit, seconds):
     data, end = b"", time.monotonic() + seconds
     while len(data) <= limit:
-        conn.settimeout(max(0.01, end - time.monotonic()))
+        left = end - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("not whole after %s s" % seconds)
+        conn.settimeout(left)
         part = conn.recv(65_536)
         if not part:
             break
@@ -202,13 +205,14 @@ def install_step(user=None, systemctl=_systemctl):
     if ((user or notify._current_user()) != ACCOUNT or not os.path.isdir(notify.PROJECT_ACCOUNT_MARKER_DIR)
             or not _own_env().get("DISCORD_BOT_TOKEN")):
         return True
-    units, changed = Path.home() / ".config/systemd/user", []
+    units, changed = Path.home() / ".config/systemd/user", {}
     try:
         units.mkdir(parents=True, exist_ok=True)
         for name, text in ((UNIT + ".socket", SOCKET_UNIT), (UNIT + "@.service", SERVICE_UNIT)):
             path = units / name
-            if not path.exists() or path.read_text() != text:
-                changed.append(path)
+            old = path.read_text() if path.exists() else None
+            if old != text:
+                changed[path] = old
                 path.write_text(text)
         todo = [["daemon-reload"], ["enable", "--now", UNIT + ".socket"]]
         for args in todo + ([["restart", UNIT + ".socket"]] if changed else []):
@@ -216,8 +220,8 @@ def install_step(user=None, systemctl=_systemctl):
             if rc:
                 raise OSError("systemctl %s: %s" % (" ".join(args), err.strip()))
     except OSError as exc:
-        for path in changed:               # the next install sees them as changed again
-            path.unlink(missing_ok=True)
+        for path, old in changed.items():  # what worked goes on, and the next install tries again
+            path.unlink(missing_ok=True) if old is None else path.write_text(old)
         print("  page relay: not started: %s" % exc, file=sys.stderr)
         return False
     print("  page relay: %s takes the pages of the project accounts" % ACCOUNT)
