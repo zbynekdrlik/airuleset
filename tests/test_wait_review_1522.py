@@ -64,6 +64,23 @@ class TestTheListIsAskedAbout(_Core):
         self.assertEqual(rc, 3)
         self.assertIn("the next long Wi-Fi hold", text)
 
+    def test_a_line_written_as_the_answer_does_not_ask_again(self):
+        self._run()
+        self.lines[7] = (self.now + HOUR / 2, "the vendor — the corrected event — its mail")
+        self.now += 5 * HOUR
+        self.assertEqual(self._run()[0], 0)
+
+    def test_a_list_that_cannot_be_read_does_not_use_up_the_question(self):
+        with mock.patch.object(sw, "newest_waits", lambda numbers, root: None):
+            self.assertEqual(self._run()[0], 0)
+        self.assertEqual(self._run()[0], 3)
+
+    def test_a_clock_that_ran_ahead_does_not_silence_it(self):
+        self.now += 7 * 24 * HOUR
+        self._run()
+        self.now -= 7 * 24 * HOUR
+        self.assertEqual(self._run()[0], 3)
+
     def test_nothing_waits_nothing_is_asked(self):
         self.out["ops_wait"] = ""
         self.assertEqual(self._run()[0], 0)
@@ -98,7 +115,11 @@ class TestAProjectOfOursNeedsItsTicket(unittest.TestCase):
     def test_without_a_ticket_it_is_no_reason(self):
         for line in ("the rest of the devices — their own projects' next releases (camera-box, songplayer), today still 1.3.0",
                      "v1.5.1 on the bridges — dcontroller installs its own bridges, both read v1.4.0 today",
-                     "the bridge — the project dasio, asked today"):
+                     "the bridge — the project dasio, asked today", "Win+K — songplayer's next release, today 1.3.0",
+                     "the start — dcontroller's session installs it", "the name — next release of camera-box",
+                     "the bridge — our dcontroller, asked today", "the bridge — zbynekdrlik/dcontroller, asked today",
+                     "zvuk — náš projekt dcontroller, dnes 1.4", "zvuk — projektu dcontroller, dnes 1.4",
+                     "the rest of #543 — dcontroller installs its bridges"):          # its own number is no ticket of theirs
             with self.subTest(line=line):
                 self.assertIn("its ticket", self.problem(line))
 
@@ -112,9 +133,23 @@ class TestAProjectOfOursNeedsItsTicket(unittest.TestCase):
         for line in ("the proof on dsg — PP's sound team switches LV1 on, dcontroller shows it off today",
                      "a whole service with the songs — Poprad's team plays it on 30.12.2026",
                      "the text — Patrik, asked today through devbridge",
-                     "the look — presenters at the service of 31.12.2026"):
+                     "the look — presenters at the service of 31.12.2026", "the look — the presenter reads it on Sunday",
+                     "the account — TUKE, mail sent today", "the fix — OBS upstream merges it", "the bug — Resolume support answers",
+                     "the date — their project manager, asked today", "the paper — other project partners confirm",
+                     "the step of the clock at 03:00 — `dsync` makes it only then, for the whole house at once"):
             with self.subTest(line=line):
                 self.assertEqual(self.problem(line), "")
+
+    def test_a_good_line_beside_it_does_not_cover_it(self):
+        both = [(5.0, rest, problem) for rest, problem in opswait.must_waits(
+            "Must-wait: the notebooks — with their owners, off today\nMust-wait: the devices — their own projects' next releases")]
+        said, note = opswait.newest_must_wait(both)
+        self.assertIsNone(said)
+        self.assertIn("its ticket", note)
+
+    def test_the_ticket_says_it_also_when_the_wait_line_is_old(self):
+        ages = {"waiting_on": 0.0, "wait_since": 0.0, "must_wait": None, "must_note": "a project of ours holds it: name its ticket"}
+        self.assertIn("name its ticket", opswait.unbacked_reason(ages, 5 * 86400.0))
 
     def test_the_names_are_those_of_the_house(self):
         names = opswait.own_projects()
@@ -135,9 +170,11 @@ class TestWhatIsRead(unittest.TestCase):
         self.assertAlmostEqual(got[7][0], 1_798_452_000.0)
         self.assertNotIn(8, got)
 
-    def test_an_unreadable_list_is_empty_and_told(self):
+    def test_an_unreadable_list_is_none(self):
         with mock.patch.object(sw, "_wait_comments", side_effect=ValueError("no")), mock.patch("sys.stderr"):
-            self.assertEqual(sw.newest_waits({7}, "/r"), {})
+            self.assertIsNone(sw.newest_waits({7}, "/r"))
+        with mock.patch.object(sw, "_wait_comments", lambda numbers, root: {}), mock.patch("sys.stderr"):
+            self.assertIsNone(sw.newest_waits({7}, "/r"))
 
 
 if __name__ == "__main__":
