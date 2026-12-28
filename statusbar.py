@@ -63,8 +63,14 @@ def progress_dir(home=None):
     return _claude_dir(home) / "autopilot-progress"
 
 
+def ticket_home(cwd):
+    """The project folder of a session's folder: one below `.claude/worktrees/` is the project's
+    (#1613). Its tickets are the project's, and a new worktree has no numbers of its own yet."""
+    return str(cwd).split("/.claude/worktrees/", 1)[0]
+
+
 def cwd_key(cwd):
-    return hashlib.sha1(str(cwd).encode()).hexdigest()[:12]
+    return hashlib.sha1(ticket_home(cwd).encode()).hexdigest()[:12]
 
 
 def _load(path):

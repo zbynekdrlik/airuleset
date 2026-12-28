@@ -192,7 +192,8 @@ class TestMinterSkipsPending(unittest.TestCase):
                 redirect_stdout(out):
             rc = pgt.cmd_project_gh_token(mock.Mock(
                 action="mint", account=None, all=True, dry_run=False, key=None))
-        return rc, [c.args[0] for c in m.call_args_list], out.getvalue()
+        # several at once (#1556): who comes first is chance
+        return rc, sorted(c.args[0] for c in m.call_args_list), out.getvalue()
 
     def test_mint_all_skips_pending_accounts_loudly(self):
         self.assertEqual(pgt.github_app_accounts(),

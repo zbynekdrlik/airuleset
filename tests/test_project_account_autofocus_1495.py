@@ -34,7 +34,7 @@ class TestAutofocusAccount(unittest.TestCase):
         self.assertIs(spec["sudo"], False)
         self.assertEqual((spec["host"], spec["repo"]), ("dev1", "zbynekdrlik/autofocus"))
         self.assertIs(spec["github_app"], True)
-        self.assertEqual((spec["repo_secrets"], spec["secrets"], spec["tools"]), ([], [], []))
+        self.assertEqual((spec["repo_secrets"], spec["secrets"], spec["tools"]), ([], ["fohmixer-happening-token"], []))
         self.assertEqual((spec["project_dir"], spec["tmux_session"]), ("devel/autofocus", ACCT))
         for grant in ("devices", "rtprio", "userns", "system_packages", "sudo_commands", "extra_repos"):
             self.assertFalse(spec.get(grant), grant)
@@ -67,8 +67,8 @@ class TestAutofocusAccount(unittest.TestCase):
         links = _json("peer-links.json")
         dev1 = links["hosts"]["dev1"]
         self.assertEqual(sorted(sorted(p) for p in dev1["links"] if ACCT in p),
-                         [["airuleset", ACCT], [ACCT, "camera-box"], [ACCT, "shading"], [ACCT, "vstack"],
-                          [ACCT, "vswitcher"]])   # vswitcher: owner 22.12.2026, #1508
+                         [["airuleset", ACCT], [ACCT, "camera-box"], [ACCT, "fohmixer"], [ACCT, "shading"], [ACCT, "vstack"],
+                          [ACCT, "vswitcher"]])   # vswitcher: owner 22.12.2026, #1508; fohmixer: 28.12.2026, #1612
         self.assertEqual(dev1["topics"]["airuleset|autofocus"], INFRA_TOPIC)
         for other in ("camera-box", "shading", "vstack"):
             self.assertIn("autofocus", dev1["topics"]["autofocus|" + other])

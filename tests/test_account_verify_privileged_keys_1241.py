@@ -73,7 +73,7 @@ class TestCheck(unittest.TestCase):
             self.assertEqual(ok, not shared, name)
 
     def test_a_key_two_projects_share_is_declared_in_both(self):
-        for account in ("fohmixer", "smixer"):      # #1595: smixer reads the hall's state from fohmixer's hub
+        for account in ("fohmixer", "smixer", "autofocus"):      # #1595, #1614: they read the hall's state from fohmixer's hub
             self.assertIn("fohmixer-happening-token", bootstrap.account_spec(account)["secrets"], account)
 
     def test_the_reviewed_ones_are_declared(self):

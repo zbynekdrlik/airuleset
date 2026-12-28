@@ -51,7 +51,7 @@ class TestDsyncAccount(unittest.TestCase):
         # companion-updater added 18.11.2026 by owner decision (#1363)
         hosts = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))["hosts"]
         pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "shading" in p)
-        self.assertEqual(pairs, [["airuleset", "shading"], ["autofocus", "shading"], ["camera-box", "shading"],
+        self.assertEqual(pairs, [["airuleset", "shading"], ["autofocus", "shading"], ["blinderkitten", "shading"], ["camera-box", "shading"],
                                  ["companion-updater", "shading"], ["dcontroller", "shading"],
                                  ["nstack", "shading"], ["shading", "vstack"], ["shading", "vswitcher"], ["shading", "wstack"]])   # #1485, #1495, #1557, #1508, #1568
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "shading")], 8904)
