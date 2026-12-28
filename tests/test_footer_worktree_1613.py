@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 
 import airuleset  # noqa: E402
 import statusbar  # noqa: E402
+from gates import bounce_unhandled  # noqa: E402
 
 PROJECT = "/home/x/devel/shop"
 TREE = PROJECT + "/.claude/worktrees/i7"
@@ -46,6 +47,12 @@ class TestFooterInAWorktree(unittest.TestCase):
                        PROJECT + "/.claude/worktrees-old/i7", "/home/x/devel/shop2"):
             with self.subTest(folder=folder):
                 self.assertNotIn("U 5", statusbar.tickets_segment(folder, home=self.home, spawn=False))
+
+    def test_the_check_of_returned_tickets_reads_the_same_file(self):
+        for path in (bounce_unhandled._cache_path, bounce_unhandled._ack_state_path):
+            self.assertEqual(path(TREE, self.home), path(PROJECT, self.home))
+        self.assertEqual(bounce_unhandled._cache_path(TREE, self.home),
+                         str(self.store / (statusbar.cwd_key(PROJECT) + ".json")))
 
     def test_the_refresh_reads_the_project_not_the_worktree(self):
         """Its root is kept with the numbers: a removed worktree would take them along."""
