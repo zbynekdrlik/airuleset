@@ -38,8 +38,7 @@ from pathlib import Path
 # globals at import, so a File-B sweep resolves them HERE. A test patching a
 # shared helper while driving a File-B function must target
 # `cli_scratch_sweep.<helper>` (e.g. gzip.open, _target_in_live_use), NOT
-# `cli_target_purge.<helper>`/`airuleset.<helper>` — both halves call
-# `_target_in_live_use` (transcript DISCOVERY uses `cli_live_snapshot`, #1216).
+# `cli_target_purge.<helper>`; DISCOVERY uses `cli_live_snapshot` (#1216, #1611).
 from cli_target_purge import (
     _human_size,
     _target_in_live_use,
@@ -48,6 +47,7 @@ from cli_target_purge import (
 )
 from cli_scratch_children import expand_live_children, refused_at_act  # #1355
 from cli_scratch_use import child_in_use, scratch_use_stat
+import cli_live_snapshot
 import cli_scratch_names  # #1506: which session a scratch folder belongs to
 import cli_volume_session  # #1393: every per-uid scratch root (legacy /tmp + the data volume)
 
@@ -164,13 +164,14 @@ def discover_claude_scratch_candidates(tmp_dir=None, uid=None, now=None,
     min_age_days = _min_age_days_env(min_age_days, "AIRULESET_CLAUDE_SCRATCH_MIN_AGE_DAYS",
                                      CLAUDE_SCRATCH_MIN_AGE_DAYS_DEFAULT)
     uid = os.getuid() if uid is None else uid
+    in_use = cli_live_snapshot.batch_checker(proc_dir)     # one look at the processes for all of them (#1611)
     return [r for root in cli_volume_session.own_scratch_roots(tmp_dir, uid, roots)
             for r in _discover_scratch_root(root, uid, now, min_age_days, proc_dir,
-                                            home, child_min_age_days)]
+                                            home, child_min_age_days, in_use)]
 
 
 def _discover_scratch_root(root, uid, now, min_age_days, proc_dir, home,
-                           child_min_age_days):
+                           child_min_age_days, in_use):
     """One root (name + owner + symlink checked per root; missing = nothing)."""
     if root.is_symlink() or not root.is_dir():
         return []
@@ -191,7 +192,7 @@ def _discover_scratch_root(root, uid, now, min_age_days, proc_dir, home,
         # A loose file / symlink at the scratch root -> whole-entry handling. A cwd-key
         # dir or `s/` (#1506) is descended to its sessions (#863).
         if p.is_symlink() or not p.is_dir():
-            out.append(_classify_scratch_entry(p, now, min_age_days, proc_dir))
+            out.append(_classify_scratch_entry(p, now, min_age_days, in_use))
             continue
         short = cli_scratch_names.is_short_dir(p)
         try:
@@ -199,22 +200,22 @@ def _discover_scratch_root(root, uid, now, min_age_days, proc_dir, home,
         except OSError as e:
             # an unreadable cwd-key dir -> whole-entry handling; `s/` holds living sessions
             out.append({"path": str(p), "reason": "could not list (%s) -- kept" % e} if short
-                       else _classify_scratch_entry(p, now, min_age_days, proc_dir))
+                       else _classify_scratch_entry(p, now, min_age_days, in_use))
             continue
         sessions = {cp.name: (key, uuid) for cp, key, uuid in known.within(p, children)}
         if not sessions and not short:
             # no session subdirs -> today's exact whole-cwd-key handling
-            out.append(_classify_scratch_entry(p, now, min_age_days, proc_dir))
+            out.append(_classify_scratch_entry(p, now, min_age_days, in_use))
             continue
         for c in children:
             if c in sessions:
                 out.append(_classify_scratch_session(
                     p / c, cwd_key=sessions[c][0], uuid=sessions[c][1], now=now,
                     min_age_days=min_age_days, proc_dir=proc_dir, home=home,
-                    child_min_age_days=child_min_age_days, known=known))
+                    child_min_age_days=child_min_age_days, known=known, in_use=in_use))
             else:
                 # another entry directly under a cwd-key -> whole-entry
-                out.append(_classify_scratch_entry(p / c, now, min_age_days, proc_dir))
+                out.append(_classify_scratch_entry(p / c, now, min_age_days, in_use))
 
     return out
 
@@ -299,20 +300,20 @@ def _session_registry_signal(uuid, home, now, proc_dir, known) -> str:
         return _SESS_UNDET
 
 
-def _session_liveness(cp, cwd_key, uuid, home, now, proc_dir, known) -> str:
+def _session_liveness(cp, cwd_key, uuid, home, now, proc_dir, known, in_use=None) -> str:
     """Tri-state liveness of a `<cwd_key>/<uuid>` scratch SUBTREE (#863) -- the
     combined verdict `_classify_scratch_session` and the drain TOCTOU re-check
     both use. `_SESS_LIVE`: a determinable positive signal (a live process holds
     an fd inside the subtree; the registry maps uuid->a live pid; or a fresh
     transcript). `_SESS_DEAD`: determinable, no live signal. `_SESS_UNDET`: the
     liveness signals could not be read (no /proc, a registry error) -- KEPT, but
-    never counted as a real live session (review 5)."""
+    never counted as a real live session (review 5). Without ``in_use`` the processes are read now."""
+    in_use = in_use or cli_live_snapshot.batch_checker(proc_dir)
     proc_ok = _proc_readable(proc_dir)
     if not uuid:                   # a short name of no known session (#1506)
         left = proc_ok and not known.problem and cli_scratch_names.is_leftover(cp, now)
-        return _SESS_DEAD if left and not _target_in_live_use(cp, proc_dir=proc_dir) else _SESS_UNDET
-    if proc_ok and any(_target_in_live_use(d, proc_dir=proc_dir)
-                       for d in cli_scratch_names.folders_of(cp, cwd_key, uuid)):
+        return _SESS_DEAD if left and not in_use(cp) else _SESS_UNDET
+    if proc_ok and any(in_use(d) for d in cli_scratch_names.folders_of(cp, cwd_key, uuid)):
         return _SESS_LIVE
     sig = _session_registry_signal(uuid, home, now, proc_dir, known)
     if sig == _SESS_LIVE:
@@ -338,12 +339,12 @@ SCRATCHPAD_CHILD_CRITICAL_AGE_DAYS = 1.2
 
 
 def discover_stale_scratchpad_children(session_path, now, min_age_days=None,
-                                       proc_dir=None):
+                                       proc_dir=None, in_use=None):
     """Per-child aging INSIDE a live session's ``scratchpad/`` (#849 ask 2).
     Each top-level child of ``<session>/scratchpad/`` is aged independently by
     its LAST USE -- newest max(mtime, atime) of its files (#1195 item 5,
     ``cli_scratch_use``): a script read daily but never rewritten is in use.
-    Past ``min_age_days`` with ``_target_in_live_use`` False it is a genuine
+    Past ``min_age_days`` with no process in it (``in_use``) it is a genuine
     candidate (reason=None); old by mtime but recently read -> a kept row.
     Returns ``[{path, size, reason, cls, floor_days}]``; ``floor_days`` is the
     floor the row was planned under, which the act-time re-check reuses (#1195
@@ -354,6 +355,7 @@ def discover_stale_scratchpad_children(session_path, now, min_age_days=None,
     if not sp.is_dir() or sp.is_symlink():
         return []
     cutoff = min_age_days * 86400
+    in_use = in_use or cli_live_snapshot.batch_checker(proc_dir)
     out = []
     try:
         children = sorted(os.listdir(sp))
@@ -376,7 +378,7 @@ def discover_stale_scratchpad_children(session_path, now, min_age_days=None,
                 out.append({"path": str(child), "size": size_bytes, "cls": "scratch",
                             "reason": "read within %sd (atime) -- in use, kept" % min_age_days})
             continue
-        if _target_in_live_use(child, proc_dir=proc_dir):
+        if in_use(child):
             out.append({"path": str(child), "size": size_bytes, "cls": "scratch",
                         "reason": "in live use (open fd / cwd) -- kept"})
             continue
@@ -386,7 +388,7 @@ def discover_stale_scratchpad_children(session_path, now, min_age_days=None,
 
 
 def _classify_scratch_session(cp, cwd_key, uuid, now, min_age_days, proc_dir, home,
-                              child_min_age_days=None, known=None):
+                              child_min_age_days=None, known=None, in_use=None):
     """Per-session (#863) classification of a `<cwd-key>/<session-uuid>` subdir.
     LIVENESS FIRST (tri-state `_session_liveness`): a genuinely LIVE session (a
     live process fd on the subtree, the AUTHORITATIVE sessions registry mapping
@@ -415,18 +417,19 @@ def _classify_scratch_session(cp, cwd_key, uuid, now, min_age_days, proc_dir, ho
     # #1195 item 5: mtime only (not atime) -- this age decides only a DEAD session
     entry["age_days"] = (now - newest_mtime) / 86400.0
     known = known or cli_scratch_names.Sessions(home)
-    liveness = _session_liveness(cp, cwd_key, uuid, home, now, proc_dir, known)
+    in_use = in_use or cli_live_snapshot.batch_checker(proc_dir)
+    liveness = _session_liveness(cp, cwd_key, uuid, home, now, proc_dir, known, in_use)
     if liveness == _SESS_LIVE:
         entry["live"] = True
         entry["reason"] = ("live session %s -- kept unconditionally "
                            "(visibility only)" % uuid)
         entry["stale_children"] = discover_stale_scratchpad_children(
-            cp, now, min_age_days=child_min_age_days, proc_dir=proc_dir)
+            cp, now, min_age_days=child_min_age_days, in_use=in_use)
         return entry
     if liveness == _SESS_UNDET:
         entry["reason"] = "liveness undeterminable%s -- kept" % (known.problem and " (%s)" % known.problem)
         entry["stale_children"] = discover_stale_scratchpad_children(
-            cp, now, min_age_days=child_min_age_days, proc_dir=proc_dir)
+            cp, now, min_age_days=child_min_age_days, in_use=in_use)
         return entry
     if uuid and entry["age_days"] >= min_age_days:
         # #1506: old here, but its transcript or its other folder may be newer
@@ -447,10 +450,9 @@ def scratch_session_live_recheck(path, home=None, now=None, proc_dir=None,
     executor (#863 review 4). Returns True (REFUSE the delete) iff `path` is a
     `<cwd_key>/<session-uuid>` per-session scratch dir that is now LIVE or
     UNDETERMINABLE (`_session_liveness` != dead) -- a session that raced live
-    (a `claude --resume <uuid>`) since plan time. A path that is NOT a
-    per-session uuid dir returns False (a whole-cwd-key / loose-file / wt-* /
-    tmp-stray delete is out of scope here and proceeds). Fail-safe: for a uuid
-    path, any error -> True (KEEP). #1195 item 5: a `<uuid>/scratchpad/<child>`
+    (a `claude --resume <uuid>`) since plan time. Any other path (a whole
+    cwd-key, a loose file, wt-*) is refused when a process is in it now: the plan
+    asked one earlier snapshot (#1611). Fail-safe: any error -> True (KEEP). #1195 item 5: a `<uuid>/scratchpad/<child>`
     is refused when it was read/written within the child floor or is held open
     since the plan (`cli_scratch_use.child_in_use`). #1195 item 7: the floor is
     `child_min_age_days` when given (the floor the plan used), else the 2-day
@@ -467,7 +469,7 @@ def scratch_session_live_recheck(path, home=None, now=None, proc_dir=None,
         known = known or cli_scratch_names.Sessions(home)
         session = known.of(p)
         if session is None:
-            return False
+            return _target_in_live_use(p, proc_dir=proc_dir)
     except Exception:
         # Fable review 2 blue 2: a path we cannot even classify should
         # refuse the delete (fail-safe KEEP), not allow it.
@@ -514,7 +516,7 @@ def _remove_empty_cwd_key_dirs(cwd_key_dirs, uid=None, dry_run=False):
     return out
 
 
-def _classify_scratch_entry(p, now, min_age_days, proc_dir):
+def _classify_scratch_entry(p, now, min_age_days, in_use):
     """Shared per-entry safety classification for `discover_claude_scratch_
     candidates` (#355) AND `discover_stray_worktree_tmp_candidates` (#380) --
     the TWO discovery functions share this ONE implementation of every
@@ -542,7 +544,7 @@ def _classify_scratch_entry(p, now, min_age_days, proc_dir):
     if age_days < min_age_days:
         entry["reason"] = "too recent (%.1fd < %sd)" % (age_days, min_age_days)
         return entry
-    if _target_in_live_use(p, proc_dir=proc_dir):
+    if in_use(p):
         entry["reason"] = "in live use (or undeterminable) -- skipped"
         return entry
     return entry   # reason stays None -- genuine candidate
@@ -593,7 +595,7 @@ def discover_stray_worktree_tmp_candidates(tmp_dir=None, uid=None, now=None,
     except OSError as e:
         return [{"path": None, "reason": "could not list %s: %s" % (root, e)}]
 
-    out = []
+    out, in_use = [], cli_live_snapshot.batch_checker(proc_dir)
     for p in candidates:
         try:
             lst = os.lstat(str(p))
@@ -601,7 +603,7 @@ def discover_stray_worktree_tmp_candidates(tmp_dir=None, uid=None, now=None,
             continue   # gone between glob and lstat -- nothing to report
         if lst.st_uid != uid:
             continue   # never even classify a foreign-owned wt-* entry
-        out.append(_classify_scratch_entry(p, now, min_age_days, proc_dir))
+        out.append(_classify_scratch_entry(p, now, min_age_days, in_use))
 
     return out
 
@@ -1506,8 +1508,7 @@ def discover_old_transcript_candidates(home=None, projects_dir=None, now=None,
     except OSError as e:
         return [{"path": None, "reason": "could not list %s: %s" % (pdir, e)}]
 
-    from cli_live_snapshot import batch_checker
-    live_fn = batch_checker(proc_dir)   # #1216: ONE /proc pass for both legs
+    live_fn = cli_live_snapshot.batch_checker(proc_dir)   # #1216: ONE /proc pass for both legs
     out = []
     for name in names:
         d = pdir / name

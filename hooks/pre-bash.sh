@@ -110,6 +110,7 @@ esac
 case $t in *gradle*|*kotlin*|*aapt*|*sdkmanager*|*avdmanager*|*emulator*|*qemu-system*|*npm*|*npx*|*yarn*|*bunx*|*eas*--local*|*jest*|*tsc*|*eslint*|*vitest*|*odoo-bin*|*docker*odoo*|*podman*odoo*)
     guard block-heavy-build-toolchain ;;
 esac
+case $t in *mutants*) guard block-local-mutants ;; esac
 case $t in *rustup*|*pip*|*playwright*|*npm*|*yarn*|*cargo*|*uv*) guard block-project-account-local-installs ;; esac
 
 case $t in *discuss.channel*)

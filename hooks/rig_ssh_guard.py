@@ -34,7 +34,7 @@ ssh, an ssh_config alias nobody declared, a script file or ``python -c`` that
 runs ssh, a nested ``ssh hop 'ssh box …'``.
 
 Bypass of (a) and (b) (logged with its reason): ``# airuleset:rig-ssh-ok <reason>``
-as a shell comment (``shell_comments``: never inside quotes or a heredoc body). ``main()`` exits 2 with the
+as a shell comment (``split_comments``: never inside quotes or a heredoc body). ``main()`` exits 2 with the
 message on STDOUT (the bash wrapper routes it to stderr), 0 otherwise; ANY
 internal error FAILS OPEN (exit 0) and is logged, so a bug never blocks every
 Bash call.
@@ -51,7 +51,7 @@ sys.path.insert(0, HERE)
 IMPORT_ERROR = None
 try:   # a broken sibling must fail OPEN and be logged, never crash the hook unlogged
     from guard_shell_cmd import (
-        SHELLS, shell_script, split_heredocs, strip_prefix, tokens)
+        SHELLS, shell_script, split_comments, split_heredocs, strip_prefix, tokens)
     from vault_guard_shell import SUBST_PLACEHOLDER, split_segments
     from tuning_cmd import split_redirections, tuning_in
 except Exception as exc:  # noqa: BLE001
@@ -280,30 +280,6 @@ that history (rules/shared-box-tuning.md).
 """
 
 
-def shell_comments(text):
-    """The shell comments of ``text`` (outside quotes, a ``#`` that starts a
-    word), each without its ``#``."""
-    out, i, n, quote = [], 0, len(text), None
-    while i < n:
-        c = text[i]
-        if quote == "'":
-            quote = None if c == "'" else quote
-        elif c == "\\":
-            i += 1                                   # an escaped char, also in "…"
-        elif quote == '"':
-            quote = None if c == '"' else quote
-        elif c in "'\"":
-            quote = c
-        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
-            j = text.find("\n", i)
-            j = n if j < 0 else j
-            out.append(text[i + 1:j])
-            i = j
-            continue
-        i += 1
-    return out
-
-
 def _marker(comments, rx):
     for comment in comments:
         m = rx.match(comment)
@@ -354,7 +330,7 @@ def verdict(cmd, measure):
                        "(measure check %s)." % (measure.describe(held[0]),
                                                 _declared(box, boxes), box)
                 break
-    comments = shell_comments(split_heredocs(cmd)[0])
+    comments = split_comments(split_heredocs(cmd)[0])[1]
     notes = []
     if what:
         reason = _marker(comments, BYPASS_RE)

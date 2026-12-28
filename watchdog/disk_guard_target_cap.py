@@ -61,8 +61,9 @@ import sys
 import time
 
 from watchdog import disk_guard_cargo_sweep as cs
-from watchdog.disk_guard_stale_build import (WORK_PRODUCTS, _cargo_targets, _hold_build_locks, _scratch_roots,
-                                             _scratch_targets, profile_children, read_small_json)
+from watchdog.disk_guard_stale_build import (WORK_PRODUCTS, _cargo_targets, _hold_build_locks, _is_cargo_target,
+                                             _scratch_roots, _scratch_targets, _subdirs, profile_children,
+                                             read_small_json)
 
 CLS = "target-cap"
 DEFAULT_CAP_GB = 40
@@ -721,11 +722,20 @@ def _owners(target, home):
     return os.path.join("", WORK_PRODUCTS, "") in target or _protected_owner_path(target, home) is not None
 
 
+def _cache_targets(home):
+    """Targets directly in ``~/.cache``, which the walk over the home does not enter (#1611)."""
+    try:
+        return [d for d in _subdirs(os.path.join(home, ".cache")) if _is_cargo_target(d, any_name=True)]
+    except OSError:         # none, or not ours to read
+        return []
+
+
 def _targets(home, now, state, dry_run):
     """The account's Cargo targets, in its home and its scratchpads (dev1, 23.12.: 47 GB in one
     session's): walked at most once per MEASURE_INTERVAL_S. Another ``home`` has no scratchpads."""
     if dry_run or state.get("list") is None or now - state.get("listed", 0) >= MEASURE_INTERVAL_S:
-        found = _cargo_targets(home, any_name=True)      # single units only, so any name is safe
+        found = _cargo_targets(home, any_name=True)     # single units only, so any name is safe
+        found += [t for t in _cache_targets(home) if os.path.realpath(t) not in {os.path.realpath(f) for f in found}]
         if os.path.realpath(home) == os.path.realpath(os.path.expanduser("~")):
             found += _scratch_targets(_scratch_roots(None))
         if not dry_run:

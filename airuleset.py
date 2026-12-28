@@ -9798,6 +9798,7 @@ def main():
                             "names share ONE page with a field each, #603) | "
                             "status | list | inspect PATH (a key file's format, never its value — #1153) | "
                             "relay --from NAME:PATH --to NAME:PATH (a key file to another fleet account, facts only — issue 1494) | "
+                            "generate --persist PATH (a new random key for our own programs, shows only its hash) | "
                             "exec NAME|--file PATH -- CMD (hand the value to a child; a "
                             "name LOCKED to a template ignores CMD and runs "
                             "its own command instead, #154) | "

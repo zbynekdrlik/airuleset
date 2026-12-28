@@ -17,6 +17,7 @@ A file they send you to read goes through `upload`; a value you will only hand t
 
 - `secret request <NAME> --persist ~/.secrets/<name>` writes a mode-600 file at the moment the owner submits it (`--persist-map NAME1=path1,NAME2=path2` for several).
 - Requested without it: `secret exec <NAME> --persist ~/.secrets/<name> -- <cmd>` writes the file while the value is still there. It never overwrites an existing file.
+- A key that two of our own programs share comes from no person: `secret generate --persist ~/.secrets/<name>` makes it and prints only its SHA-256.
 - A one-time value (a bootstrap for a rotation) is not persisted. `--persist` refuses a path tracked by git.
 
 **Using a stored file:** read `~/.secrets/<name>` first and the vault only when it is missing. `hooks/block-vault-store-read.sh` refuses to read it inside a Bash call (`cat`, `head`, `$(<…)`, `python3 -c open(…)`), because the value would land in the transcript. Instead:

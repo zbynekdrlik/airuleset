@@ -116,6 +116,7 @@ thing is DELIBERATELY absent:
      What is delivered is the SAME thing the read-guard hook already
      delivers for values: refused by default, not by reflex — never more.
 """
+import contextlib
 import json
 import os
 import re
@@ -701,9 +702,7 @@ def persist_durable(path, value, overwrite=False):
         real.parent.mkdir(parents=True, exist_ok=True)
         os.chmod(str(real.parent), 0o700)
     except OSError:
-        # airuleset:script-ok best-effort tightening of a shared dir; the
-        # per-FILE 0600 below is the mode that actually protects the value.
-        pass
+        pass            # airuleset:script-ok the per-FILE 0600 below protects the value
     flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW
     flags |= os.O_TRUNC if overwrite else os.O_EXCL
     try:
@@ -711,17 +710,18 @@ def persist_durable(path, value, overwrite=False):
     except FileExistsError:
         return False                     # durable-first: leave the existing copy
     except OSError as e:
-        raise SecretError(
-            "could not write durable credential %s: %s (a symlink at a durable "
-            "path is never followed)" % (real, e)) from e
-    with os.fdopen(fd, "wb") as f:
-        f.write(_durable_bytes(value))
+        raise SecretError("could not write durable credential %s: %s (a symlink is never followed)" % (real, e)) from e
     try:
-        # O_TRUNC keeps a pre-existing file's mode; re-tighten to 0600.
-        os.chmod(str(real), 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(_durable_bytes(value))
+    except OSError as e:                     # a full disk: an empty file would pass for a key
+        with contextlib.suppress(OSError):
+            real.unlink()
+        raise SecretError("could not write durable credential %s: %s" % (real, e)) from e
+    try:
+        os.chmod(str(real), 0o600)      # O_TRUNC keeps a pre-existing file's mode
     except OSError:
-        # airuleset:script-ok created 0600 via os.open; this only re-tightens.
-        pass
+        pass            # airuleset:script-ok created 0600 via os.open; this only re-tightens
     return True
 
 

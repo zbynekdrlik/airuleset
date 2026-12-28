@@ -105,10 +105,10 @@ _PR_QUERY_NO_CHECKS = _PR_QUERY.replace(" statusCheckRollup{state}", "")
 
 def cache_path(root, home=None):
     """`~/.claude/tickets-status/facts-<hash of the repo root>.json` — keyed on
-    the root (the footer and the quals commands resolve the same root, while
-    their slugs can differ on a fork clone, #1141 slice 1). The #689 cache
+    the project's root, also from a worktree (the footer writes it for the project, the
+    quals commands read it, #1613; slugs can differ on a fork clone, #1141 slice 1). The #689 cache
     sweep drops it once its `root` is gone or its `ts` is a week old."""
-    key = hashlib.sha1(os.path.realpath(str(root)).encode()).hexdigest()[:16]
+    key = hashlib.sha1(os.path.realpath(statusbar.ticket_home(root)).encode()).hexdigest()[:16]
     return statusbar.cache_dir(home) / ("facts-%s.json" % key)
 
 
@@ -562,7 +562,7 @@ def refresh(root, slug, numbers, *, gh_fn, merged=(), handed=None, home=None,
         prev, {int(n) for n in (wait or ()) if str(n).isdecimal()}, now,
         root, own_stream, wait_fn, slug=slug, stamp_fn=stamp_fn)
     _write(path, {
-        "ts": now, "root": str(root), "pr_ts": pr_ts,
+        "ts": now, "root": statusbar.ticket_home(root), "pr_ts": pr_ts,
         "pipeline": None if prs is None else sorted(n for n, c in prs.items()
                                                     if c),
         "open_pr": None if prs is None else sorted(prs),
