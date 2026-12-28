@@ -8,8 +8,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from filedrop import vault  # noqa: E402
+
 KEYS = "." + "secrets"
 
 
@@ -52,6 +57,21 @@ class TestGenerate(unittest.TestCase):
                 r = self.run_it(*args)
                 self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
                 self.assertFalse((self.home / KEYS).exists())
+
+    def test_a_place_outside_the_key_folder_is_refused(self):
+        mode = self.home.stat().st_mode
+        r = self.run_it("--persist", str(self.home / "top-item"))
+        self.assertEqual(r.returncode, 2)
+        self.assertFalse((self.home / "top-item").exists())
+        self.assertEqual(self.home.stat().st_mode, mode)
+
+    def test_a_failed_write_leaves_no_empty_key(self):
+        self.key.parent.mkdir()
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}), \
+                mock.patch("filedrop.vault._durable_bytes", side_effect=OSError(28, "No space left on device")):
+            with self.assertRaisesRegex(vault.SecretError, "No space left"):
+                vault.persist_durable(self.key, b"value")
+        self.assertFalse(self.key.exists())
 
     def test_a_place_in_a_repository_is_refused(self):
         subprocess.run(["git", "init", "-q", str(self.home / "repo")], check=True, timeout=30)

@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import airuleset  # noqa: E402
+import cli_ticket_facts  # noqa: E402
 import statusbar  # noqa: E402
 from gates import bounce_unhandled  # noqa: E402
 
@@ -53,6 +54,14 @@ class TestFooterInAWorktree(unittest.TestCase):
             self.assertEqual(path(TREE, self.home), path(PROJECT, self.home))
         self.assertEqual(bounce_unhandled._cache_path(TREE, self.home),
                          str(self.store / (statusbar.cwd_key(PROJECT) + ".json")))
+
+    def test_the_facts_of_the_tickets_are_the_projects_too(self):
+        """The footer writes them for the project, `stream-wait` and `core-quals` read them from the worktree."""
+        self.assertEqual(cli_ticket_facts.cache_path(TREE, self.home), cli_ticket_facts.cache_path(PROJECT, self.home))
+        self.assertNotEqual(cli_ticket_facts.cache_path(PROJECT + "2", self.home), cli_ticket_facts.cache_path(PROJECT, self.home))
+        cli_ticket_facts.refresh(TREE, "x/shop", [], gh_fn=lambda *a, **kw: None, home=self.home, released_fn=lambda *a: {})
+        kept = json.loads(cli_ticket_facts.cache_path(PROJECT, self.home).read_text(encoding="utf-8"))
+        self.assertEqual(kept["root"], PROJECT)         # the sweep drops the facts of a folder that is gone
 
     def test_the_refresh_reads_the_project_not_the_worktree(self):
         """Its root is kept with the numbers: a removed worktree would take them along."""
