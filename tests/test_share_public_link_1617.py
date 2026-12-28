@@ -8,6 +8,7 @@ import contextlib
 import http.client
 import io
 import os
+import socket
 import tempfile
 import threading
 import time
@@ -61,6 +62,14 @@ class TestWhatThePublicPathServes(Files):
         for bad in ("/s/public", "/s/public/", "/s/public/clip.mp4"):
             self.assertIsNone(fserver.safe_resolve(bad, self.base), bad)
 
+    def test_a_public_link_ends_after_14_days_also_when_nothing_is_shared_any_more(self):
+        path, ordinary = self.share(True), self.share(False)
+        for p in (path, ordinary):
+            folder = fserver.safe_resolve(p, self.base).parent
+            os.utime(folder, (time.time() - 15 * 86400,) * 2)
+        self.assertIsNone(fserver.safe_resolve(path, self.base))
+        self.assertIsNotNone(fserver.safe_resolve(ordinary, self.base))       # behind the login, as before
+
     def test_old_public_files_go_and_fresh_ones_stay(self):
         old, fresh = self.share(True), self.share(True)
         folder = fserver.safe_resolve(old, self.base).parent
@@ -109,6 +118,43 @@ class TestPartsOfAFile(Files):
     def test_head_of_a_part(self):
         status, headers, body = self.get("bytes=0-1", method="HEAD")
         self.assertEqual((status, headers["Content-Length"], body), (206, "2", b""))
+
+
+class TestOneRequestIsOneRequest(Files):
+    """What a request carries is never read as the next one: behind the tunnel the visitors share
+    a connection, so a body could ask for a file its sender may not see (review of #1617)."""
+
+    def talk(self, raw):
+        srv = fserver.make_server("127.0.0.1", 0, base_dir=self.base)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        with socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=10) as s:
+            s.sendall(raw)
+            s.shutdown(socket.SHUT_WR)
+            got = b""
+            while chunk := s.recv(1 << 16):
+                got += chunk
+        return got
+
+    def test_a_body_is_not_the_next_request(self):
+        inner = b"GET %s HTTP/1.1\r\nHost: x\r\n\r\n" % self.share(False).encode()
+        for line in (b"POST /s/public/x", b"GET /s/public/x", b"HEAD /healthz/s", b"PUT /healthz/s"):
+            for size in (b"Content-Length: %d\r\n" % len(inner), b"Transfer-Encoding: chunked\r\n",
+                         b"Content-Length: 0\r\nContent-Length: %d\r\n" % len(inner)):
+                got = self.talk(line + b" HTTP/1.1\r\nHost: x\r\n" + size + b"\r\n" + inner)
+                self.assertEqual(got.count(b"HTTP/1.1 "), 1, (line, size, got[:300]))
+                self.assertEqual(got.count(b"Connection: close"), 1, got[:300])
+
+    def test_requests_without_a_body_still_share_a_connection(self):
+        one = b"GET %s HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n" % self.share(False).encode()
+        got = self.talk(one * 3)
+        self.assertEqual((got.count(b"HTTP/1.1 200"), got.count(b"Connection: close")), (3, 0))
+
+    def test_every_small_server_has_it(self):
+        folder = Path(fserver.__file__).parent
+        found = [p.name for p in sorted(folder.glob("*.py")) if "BaseHTTPRequestHandler)" in p.read_text(encoding="utf-8")]
+        self.assertEqual(found, ["one_request.py"])
 
 
 class TestCommand(unittest.TestCase):
