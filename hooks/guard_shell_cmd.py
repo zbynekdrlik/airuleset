@@ -77,20 +77,43 @@ def split_heredocs(text):
     documentation (a ticket comment or commit message quoting a banned shape)
     — unless the opener feeds it to a SHELL, which runs it (``classify``)."""
     lines, out, docs, i = text.split("\n"), [], [], 0
-    rx = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)(\w+)\1")  # #1419: never a <<< here-string
+    rx = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)(\w[\w.-]*)\1")  # #1419: never a <<< here-string
     while i < len(lines):
         line = lines[i]
         out.append(line)
         i += 1
-        m = rx.search(line)
-        if not m:
-            continue
-        body = []
-        while i < len(lines):
-            cur = lines[i].lstrip("\t") if "<<-" in line else lines[i]
-            i += 1
-            if cur == m.group(2):
-                break
-            body.append(cur)
-        docs.append((line[:m.start()], "\n".join(body)))
+        for m in rx.finditer(line):             # `cat <<A <<B`: the bodies follow one another
+            body = []
+            while i < len(lines):
+                cur = lines[i].lstrip("\t") if "<<-" in line else lines[i]
+                i += 1
+                if cur == m.group(2):
+                    break
+                body.append(cur)
+            docs.append((line[:m.start()], "\n".join(body)))
     return "\n".join(out), docs
+
+
+def split_comments(text):
+    """``(text without its shell comments, [each comment without its #])``: a ``#`` that starts a
+    word outside quotes. Heredoc bodies come out first (``split_heredocs``)."""
+    kept, comments, i, start, n, quote = [], [], 0, 0, len(text), None
+    while i < n:
+        c = text[i]
+        if quote == "'":
+            quote = None if c == "'" else quote
+        elif c == "\\":
+            i += 1                                   # an escaped char, also in "…"
+        elif quote == '"':
+            quote = None if c == '"' else quote
+        elif c in "'\"":
+            quote = c
+        elif c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            comments.append(text[i + 1:j])
+            kept.append(text[start:i])
+            i = start = j
+            continue
+        i += 1
+    return "".join(kept) + text[start:], comments
