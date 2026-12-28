@@ -142,6 +142,7 @@ class PollTimer:
         self.cut_short = False
         self.rungs = {}                 # ladder -> rungs run this poll
         self._stack = []
+        self._beside = False            # another run is alive and has a note
         self.lines = []
         self._report_killed_step()
 
@@ -155,6 +156,7 @@ class PollTimer:
             return
         pid = crumb.get("pid")
         if isinstance(pid, int) and pid != os.getpid() and _pid_alive(pid):
+            self._beside = True         # its note stays until it ends (#1611)
             return
         if not _unlink(self.state_dir / INFLIGHT_NAME):
             return
@@ -168,7 +170,7 @@ class PollTimer:
         return _load_json(self.state_dir / name) if self.state_dir is not None else None
 
     def _put(self, name, data):
-        if self.state_dir is None:
+        if self.state_dir is None or (self._beside and name == INFLIGHT_NAME):
             return
         if data is None:
             _unlink(self.state_dir / name)

@@ -3219,6 +3219,12 @@ def _acquire_lock(home):
     return fd
 
 
+def _drain_runs(home):
+    fd = _acquire_lock(home)
+    _release_lock(fd)
+    return fd is None
+
+
 def _release_lock(fd):
     if fd is None or fd is _LOCK_UNAVAILABLE:
         return
@@ -3452,9 +3458,7 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
     # #892: third cadence tier — in the 90-94 % footer-red band, the WHOLE
     # ladder runs with a shorter interval (CRITICAL_DRAIN_INTERVAL_S = 120 s)
     # instead of the normal 600 s. 95 %+ stays every-poll (unchanged).
-    # #925: on a shared-stream box, a SINGLE hourly interval replaces both the
-    # 600 s and 120 s tiers at 70-94 %. Growth-aware boost (worst_pct rose
-    # since last poll) fires the drain immediately regardless of cadence.
+    # #925: on a shared-stream box, one hourly interval replaces both at 70-94 %.
     effective_interval = min_drain_interval_s
     _box_cls_fn = box_class_fn or _default_box_class
     _is_shared = False
@@ -3467,8 +3471,7 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
             effective_interval = SHARED_STREAM_DRAIN_INTERVAL_S
         elif CRITICAL_PCT <= status["worst_pct"] < DISK_CRITICAL_PCT:
             effective_interval = CRITICAL_DRAIN_INTERVAL_S
-    # #925: growth-aware boost — if worst_pct rose since the last cached value,
-    # bypass the cadence gate (the drain has something new to act on).
+    # #925: fuller than at the last poll: the drain has something new to act on
     growth_boost = _is_shared and _growth_detected(home, status["worst_pct"])
     cadence_due = _drain_due(home, now, _dgi.interval(home, status["worst_pct"], effective_interval, dry_run))   # #1596
     # #1140: per-account quota (shared-stream only) — read BEFORE the decision
@@ -3480,17 +3483,14 @@ def run_disk_guard(now=None, home=None, dry_run=False, statvfs_fn=None, dev_fn=N
                   and _cadence_allows_drain(
                       max(status["worst_pct"], q.pct if q.pressure and not q.exhausted else 0),
                       cadence_due or growth_boost or q.growth, dry_run=dry_run))
-    # #920: prevention pass at 70-79%
-    # #939: on shared-stream boxes, fire at ANY pressure level with target_pct=0
-    # (execute_drain's under-target STOP never fires when target=0) so worktree
-    # cleanup runs proactively on the hourly cadence. #1067 1f: gated on its OWN
-    # `last-prevention` stamp — `last-drain` is never written by this pass.
+    # #920: prevention pass at 70-79 %; on shared-stream boxes at any level (#939), with
+    # target 0, which never stops it. Its own stamp `last-prevention` (#1067), never `last-drain`.
     _prev_target = 0 if _is_shared and status["worst_pct"] < PREVENTION_PCT else None
     will_prevent = (not fs_pressure and not q.pressure and not is_root
                     and status["worst_pct"] >= (0 if _is_shared else PREVENTION_PCT)
                     and _cadence_allows_drain(status["worst_pct"], _prevention_due(home, now, effective_interval)
                                               or growth_boost, dry_run=dry_run))
-    if start and not dry_run and (will_drain or will_prevent):
+    if start and not dry_run and (will_drain or will_prevent or _drain_runs(home)):
         beside, how = start()
         if beside:
             return logs + ["disk-guard: %d%%, cleaning runs beside the sweep (%s)" % (status["worst_pct"], how)]

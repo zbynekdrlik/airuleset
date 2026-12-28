@@ -17,6 +17,7 @@ from watchdog import user_unit
 from watchdog.disk_guard_escalation import running_under_pytest
 
 MAX_S = 900
+CLEAN_S = 300               # after it the cleaning starts no further step; in the sweep it is 45 s
 CODE = "import sys; from watchdog import apart; apart.main(sys.argv[1:])"
 
 
@@ -44,5 +45,6 @@ def main(argv):
     if argv[0] == "burn":
         lines = burn_jobs.burn_snapshot_job(float(argv[1]), {}, snapshot_path=argv[2], transcripts_root=argv[3])
     else:
+        disk_guard._dgt.DISK_GUARD_BUDGET_S = CLEAN_S
         lines = disk_guard.run_disk_guard(time.time())
     print("\n".join(lines), flush=True)
