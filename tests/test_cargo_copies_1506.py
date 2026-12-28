@@ -503,6 +503,26 @@ class Reach(unittest.TestCase):
             _target(home).rename(other)
             self.assertEqual(tc._targets(home, NOW, {}, True), [str(other)])
 
+    def test_a_target_in_the_cache_folder_is_under_the_cap_too(self):
+        """vswitcher, 28.12.2026: `~/.cache/vsw-build80` held 52 GB, no rule saw it (#1611)."""
+        with tempfile.TemporaryDirectory() as home:
+            other = Path(home) / ".cache" / "vsw-build80"
+            self.assertEqual(tc._targets(home, NOW, {}, True), [])       # no cache folder at all
+            other.parent.mkdir()
+            _target(home).rename(other)
+            (other.parent / "ms-playwright" / "deep").mkdir(parents=True)
+            (other.parent / "link").symlink_to(other)
+            self.assertEqual(tc._targets(home, NOW, {}, True), [str(other)])
+            self.assertEqual(sb._cargo_targets(home), [])                # whole folders go nowhere from here
+            (other / "debug" / ".cargo-lock").unlink()                   # not proven to be Cargo's
+            self.assertEqual(tc._targets(home, NOW, {}, True), [])
+
+    def test_an_unreadable_cache_folder_hides_no_other_target(self):
+        with tempfile.TemporaryDirectory() as home:
+            mine = _target(home)
+            (Path(home) / ".cache").write_text("not a folder")
+            self.assertEqual(tc._targets(home, NOW, {}, True), [str(mine)])
+
     def test_a_disk_is_full_over_85_percent_of_what_the_account_can_use(self):
         """``df``'s own percentage, on the disk of that target."""
         for used, avail, full in ((850, 150, False), (851, 149, True), (950, 50, True), (100, 900, False)):
