@@ -467,18 +467,19 @@ def _safe_dir_size(path, dir_stats_fn=None):
         return 0
 
 
-def _safe_dir_newest_mtime(path, dir_stats_fn=None):
+def _safe_dir_newest_mtime(path, dir_stats_fn=None, stop_after=None):
     """#935-C: the NEWEST file mtime inside ``path`` (recursive walk), or the
     dir's own mtime if the walk finds no files / is empty. Used by the tmp-test
     rung to compute age from CONTENT freshness (not the dir entry's own mtime,
     which is bumped by adding/removing entries and misses stale content).
+    With ``stop_after`` the first file written after it is the answer (#1611).
     Returns a float epoch, or None on total failure (fail-safe: caller keeps)."""
     try:
         if dir_stats_fn is not None:
             _, newest = dir_stats_fn(path)
         else:
             from cli_target_purge import _dir_stats
-            _, newest = _dir_stats(path)
+            _, newest = _dir_stats(path, stop_after)
         if newest is not None:
             return newest
         # empty subtree — fall back to the dir's own mtime (#355 pattern)
@@ -1803,8 +1804,7 @@ def discover_stale_tmp_test_dirs(tmp_dir="/tmp", now=None,
                 continue
             if st.st_uid != uid:
                 continue  # foreign user — not ours to reclaim
-            # #935-C: use the NEWEST file mtime inside the dir, not st_mtime
-            newest_mtime = _safe_dir_newest_mtime(str(entry), dir_stats_fn)
+            newest_mtime = _safe_dir_newest_mtime(str(entry), dir_stats_fn, stop_after=now - cutoff)
             if newest_mtime is None:
                 out.append({"cls": "tmp-test", "path": str(entry), "bytes": 0,
                             "reason": "could not determine newest mtime — kept"})

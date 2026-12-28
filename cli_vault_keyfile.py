@@ -465,6 +465,8 @@ def cmd_generate(args):
         real = st.validate_durable_path(args.persist)
     except st.SecretError as e:
         fail(str(e), 2)
+    if os.path.realpath(os.path.expanduser("~/" + KEY_ROOT_NAME)) not in map(str, real.parents):
+        fail("the new file goes under ~/%s/, not to %s" % (KEY_ROOT_NAME, real), 2)
     value = secrets.token_hex(32).encode()
     try:
         written = st.persist_durable(real, value)

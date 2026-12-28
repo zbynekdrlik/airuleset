@@ -517,6 +517,14 @@ class Reach(unittest.TestCase):
             (other / "debug" / ".cargo-lock").unlink()                   # not proven to be Cargo's
             self.assertEqual(tc._targets(home, NOW, {}, True), [])
 
+    def test_a_cache_folder_that_links_into_the_home_counts_once(self):
+        with tempfile.TemporaryDirectory() as home:
+            other = Path(home) / "big" / "vsw-build80"
+            other.parent.mkdir()
+            _target(home).rename(other)
+            (Path(home) / ".cache").symlink_to(other.parent)
+            self.assertEqual(tc._targets(home, NOW, {}, True), [str(other)])
+
     def test_an_unreadable_cache_folder_hides_no_other_target(self):
         with tempfile.TemporaryDirectory() as home:
             mine = _target(home)

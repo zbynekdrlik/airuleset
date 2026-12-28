@@ -13,6 +13,8 @@ Coverage shows that tests run the code; mutation testing shows that they would n
 
 A surviving mutant in your diff means a missing assertion: write it and push again.
 
+The whole run belongs to CI, where it is free: by hand it builds the project again on the computer all projects share (`block-local-mutants.sh` refuses it when a workflow has the job). To look at one survivor before the push: `cargo mutants -f <file> --re <function>`.
+
 #### Rust PR gate (cargo-mutants)
 
 ```yaml

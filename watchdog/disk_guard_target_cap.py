@@ -734,7 +734,8 @@ def _targets(home, now, state, dry_run):
     """The account's Cargo targets, in its home and its scratchpads (dev1, 23.12.: 47 GB in one
     session's): walked at most once per MEASURE_INTERVAL_S. Another ``home`` has no scratchpads."""
     if dry_run or state.get("list") is None or now - state.get("listed", 0) >= MEASURE_INTERVAL_S:
-        found = _cargo_targets(home, any_name=True) + _cache_targets(home)   # single units only, so any name is safe
+        found = _cargo_targets(home, any_name=True)     # single units only, so any name is safe
+        found += [t for t in _cache_targets(home) if os.path.realpath(t) not in {os.path.realpath(f) for f in found}]
         if os.path.realpath(home) == os.path.realpath(os.path.expanduser("~")):
             found += _scratch_targets(_scratch_roots(None))
         if not dry_run:

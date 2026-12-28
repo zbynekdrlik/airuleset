@@ -91,11 +91,13 @@ def after_drain(status, home, now, dry_run, timer, planners_fn, scratch_rows,
                           du_budget_s=_budget_left(timer))
     # #892: only on the DEFAULT planners path (an injected planners_fn = test;
     # the walk would re-discover scratch, doubling the du walk).
+    top = None
     if planners_fn is None and not timer.cut_short:
         try:
-            with timer.step("top-consumers", logs):
-                top = dg._collect_top_consumers(home, now, limit=3, scratch_rows=scratch_rows)
-            post["top_consumers"] = [{"path": p, "bytes": b} for p, b in top]
+            with timer.step("top-consumers", logs):         # one walk serves the escalation below too (#1611)
+                top = dg._collect_top_consumers(home, now, limit=5 if post["level"] == "critical" else 3,
+                                                scratch_rows=scratch_rows)
+            post["top_consumers"] = [{"path": p, "bytes": b} for p, b in top[:3]]
             post["top_consumers_ts"] = now
             if "largest_live_scratch" in status:
                 post["largest_live_scratch"] = status["largest_live_scratch"]
@@ -107,6 +109,8 @@ def after_drain(status, home, now, dry_run, timer, planners_fn, scratch_rows,
     if post["level"] == "critical":
         if timer.cut_short:
             top_now = _cached_top(status)
+        elif top is not None and top_consumers_fn is None:
+            top_now = top
         else:
             with timer.step("top-consumers", logs):
                 top_now = (top_consumers_fn(home, now, limit=5) if top_consumers_fn is not None

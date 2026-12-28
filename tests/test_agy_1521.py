@@ -29,6 +29,7 @@ RUNS = {
     "block-ungated-issue-filing", "block-blind-label-flip", "block-ops-wait-without-waiting-on",
     "pre-deploy-clean-tree", "pre-push-base-sync", "block-destructive-remote", "block-manual-remote-drain",
     "block-broad-pkill", "block-root-recursive-grep", "block-heavy-build-toolchain",
+    "block-local-mutants",
     "block-project-account-local-installs", "block-dante-change-outside-dcontroller", "block-rig-ssh-polling",
     "block-unscoped-tmux-kill", "block-close-with-open-checklist", "stop-check-prod-gating",
     "inject-situational-rule", "pre-write-script-check", "block-frontend-framework", "post-push-ci-cleanup",
