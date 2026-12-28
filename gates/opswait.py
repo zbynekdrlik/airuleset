@@ -43,12 +43,14 @@ Two halves share the parse:
 
 STDLIB only; no airuleset import at module import time.
 """
+import functools
 import json
 import os
 import re
 import sys
 import unicodedata
 from datetime import datetime, timezone
+from pathlib import Path
 
 from gates import command_of, field_of, read_payload
 from gates.labeledit import _ISSUE_URL_RE
@@ -97,7 +99,21 @@ QUESTIONS = (
     "or the date our own choice? Drop it. (3) Can the same be proven today in another place or another way? (4) Can the owner "
     "decide it now? Ask, then it is U. (5) Is only one look left that fits another open ticket? Move the line there and close. "
     "What still has to wait gets a comment line `Must-wait: <what is left> — <who outside us holds it, what you saw today>`, "
-    "which holds for three days, and a new `Waiting-on:` line or date when the row says that the old one is over.")
+    "which holds for three days (a project of ours counts with its ticket `repo#N`), and a new `Waiting-on:` line or date when the row says that the old one is over.")
+# #1522, third round: what the owner asked dstack and dcontroller on the evening of 28.12.2026.
+# Eight hours after dstack had justified four waits one by one, three of its six could move.
+REVIEW = (
+    "stream-wait: REFUSED once -- nothing else is left to do, so here is the owner's question about the whole list: "
+    "\"W %d: do they really have to rot here?\" Judge each by its live state, not by what you wrote on it before:\n%s\n"
+    "(1) It waits for a fault or a chance (the next hold, a lost block, a first real run)? Bring it about yourself today: "
+    "load, a slow or cut network, a replayed recording, a second device. (2) A project of ours holds it? Ask it by peer for "
+    "the day and its ticket, or do the part without it; its ordinary next release is no wait of yours. (3) Two wait for the "
+    "same event or check? Make them one ticket. (4) A service or a date? Prove today all that can be proven without it, so "
+    "that the event only confirms. (5) The event is over, or the line names somebody who does not hold it? Correct it. "
+    "Do what comes out of it now. Then start stream-wait again: it lets you wait. It asks again tomorrow, or a few hours "
+    "after a new `Waiting-on:` line.")
+_NAME_FILES = tuple(str(Path(__file__).resolve().parent.parent / f) for f in ("projects-registry.json", "peer-links.json"))
+_TICKET_RE = re.compile(r"#\d+|/issues/\d+|/pull/\d+")
 _FENCE_OPEN_RE = re.compile(r"[ \t]*(`{3,}|~{3,})(?P<info>[^\n]*)")
 # Separators between party / event / check: an em or en dash, or a spaced
 # `--` / `-`.
@@ -221,10 +237,39 @@ def strip_fences(text):
     return "\n".join(out)
 
 
+@functools.lru_cache(maxsize=4)
+def _names(files):
+    out = set()
+    for f in files:
+        try:
+            doc = json.loads(Path(f).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print("opswait: %s not read (%s)" % (f, type(exc).__name__), file=sys.stderr)
+            continue
+        if isinstance(doc, list):
+            out |= {(p.get("github_repo") or p.get("name") or "").split("/")[-1].lower() for p in doc}
+        else:
+            out |= {n.lower() for h in doc["hosts"].values() for pair in h.get("links") or [] for n in pair}
+    return frozenset(out - {""})
+
+
+def own_projects():
+    """The names of the owner's projects: the registry and the peer links."""
+    return _names(tuple(_NAME_FILES))
+
+
+def _held_by_a_project(holder):
+    """True when the holder of a wait is a project of ours: its name or "their own projects"
+    begins the part. A team or a person beside a project's name is somebody else."""
+    names = "|".join(re.escape(n) for n in sorted(own_projects(), key=len, reverse=True))
+    return bool(re.match(r"(?i)(?:(?:the|project|projekt) )*(?:(?:our|their|its|other) (?:own )?projects?\b%s)"
+                         % (r"|(?:%s)(?![\w-])(?!['’]s )" % names if names else ""), holder))
+
+
 def must_waits(text):
     """`[(normalised line, problem)]` for every `Must-wait:` line in `text`: what is left and
-    who holds it, both filled in. Waiting for the owner is U, and an order of our own is
-    what the question is there to drop."""
+    who holds it, both filled in. Waiting for the owner is U, an order of our own is
+    what the question is there to drop, and a project of ours holds it only with its ticket."""
     out = []
     text = strip_fences(text)
     for m in _MUST_RE.finditer(text):
@@ -235,7 +280,9 @@ def must_waits(text):
         problem = ("it needs two parts, `<what is left> — <who outside us holds it, what you saw today>`"
                    if len(parts) < 2 or not all(parts[:2]) or any(_PLACEHOLDER_RE.match(p) for p in parts[:2])
                    else "it waits for the owner: ask, and label it `needs-answer`" if _OWNER_WAIT_RE.search(_LINK_RE.sub("", rest))
-                   else "an order of our own is no reason to wait" if _OWN_ORDER_RE.search(rest) else "")
+                   else "an order of our own is no reason to wait" if _OWN_ORDER_RE.search(rest)
+                   else "a project of ours holds it: name its ticket (`repo#N`), filed there and told by peer"
+                   if _held_by_a_project(parts[1]) and not _TICKET_RE.search(rest) else "")
         out.append((rest.lower(), problem))
     return out
 
