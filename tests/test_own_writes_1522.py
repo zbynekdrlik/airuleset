@@ -465,6 +465,7 @@ class TestTheWaiter(unittest.TestCase):
                 unittest.mock.patch.object(sw, "is_core", return_value=True), \
                 unittest.mock.patch.object(sw, "in_flight", return_value=(None, [])), \
                 unittest.mock.patch.object(sw, "idle_gate", return_value=([], [])), \
+                unittest.mock.patch.object(sw, "review", return_value=[]), \
                 unittest.mock.patch.object(sw, "own_and_idle", return_value={1}) as ask, \
                 unittest.mock.patch.object(sw, "wait_for_change", return_value=("heartbeat", [], {"polls": 1, "errors": 0, "holds": 0})) as wait, \
                 unittest.mock.patch("sys.stdout", io.StringIO()):

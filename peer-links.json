@@ -670,6 +670,54 @@
         [
           "airuleset",
           "content-creator"
+        ],
+        [
+          "airuleset",
+          "streamer"
+        ],
+        [
+          "streamer",
+          "vswitcher"
+        ],
+        [
+          "streamer",
+          "vstack"
+        ],
+        [
+          "nstack",
+          "streamer"
+        ],
+        [
+          "dstack",
+          "streamer"
+        ],
+        [
+          "dasio",
+          "streamer"
+        ],
+        [
+          "obs",
+          "streamer"
+        ],
+        [
+          "camera-box",
+          "streamer"
+        ],
+        [
+          "dcontroller",
+          "streamer"
+        ],
+        [
+          "presenter",
+          "streamer"
+        ],
+        [
+          "companion-updater",
+          "streamer"
+        ],
+        [
+          "streamer",
+          "wstack"
         ]
       ],
       "topics": {
@@ -839,7 +887,19 @@
         "dstack|wstack": "the tray icon of wstack in dstack, and in dsync through dstack: what is needed from it, releases, and the copy that is then deleted (owner 26.12.2026, airuleset#1568)",
         "content-creator|presenter": "the transcript of a recorded service: which day is there, how it is read, what is wrong or missing in it; presenter makes it, content-creator cuts the clips from it (owner 28.12.2026, airuleset#1600)",
         "content-creator|remoteos-mcp": "reading the recordings on linux-strih-snv and linux-stream-snv: access, tools and copies that fail; remoteos-mcp owns the gateway (owner 28.12.2026, airuleset#1600)",
-        "airuleset|content-creator": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session"
+        "airuleset|content-creator": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "airuleset|streamer": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "streamer|vswitcher": "the strih's program going into the stream, and the parts and lessons both applications share; each owns its own (owner 28.12.2026, airuleset#1622)",
+        "streamer|vstack": "the shared video libraries: a need or bug goes to vstack, streamer only moves the pinned tag (owner 28.12.2026, airuleset#1622)",
+        "nstack|streamer": "network video: a need or bug goes to nstack, streamer only moves the pinned version (owner 28.12.2026, airuleset#1622)",
+        "dstack|streamer": "the stream's Dante audio: a need or bug goes to dstack, streamer only moves the stack version (owner 28.12.2026, airuleset#1622)",
+        "dasio|streamer": "the mix that dasio sends over Dante towards the stream, and restarts that interrupt it; dasio owns its devices (owner 28.12.2026, airuleset#1622)",
+        "obs|streamer": "streamer is to replace the forked OBS on the stream; obs knows how it works today and keeps it running until the takeover (owner 28.12.2026, airuleset#1622)",
+        "camera-box|streamer": "the stream computers: camera-box owns their images and the deploy and pins what runs there (owner 28.12.2026, airuleset#1622)",
+        "dcontroller|streamer": "the stream on the rig: status, settings, the rig test and the lease; dcontroller owns the rig, streamer its app (owner 28.12.2026, airuleset#1622)",
+        "presenter|streamer": "what presenter puts into the stream's picture and what it reads from there; presenter owns its app (owner 28.12.2026, airuleset#1622)",
+        "companion-updater|streamer": "the Companion module for streamer: commands and feedback for the Stream Deck, beside the one for stream-obs (owner 28.12.2026, airuleset#1622)",
+        "streamer|wstack": "shared parts around a web page: what the project needs from wstack, releases, and no copy of its own (owner 28.12.2026, airuleset#1622)"
       }
     },
     "subdev": {

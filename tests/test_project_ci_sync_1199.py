@@ -475,7 +475,7 @@ class TestWiring(unittest.TestCase):
             rc = pgt.cmd_project_gh_token(self.ns())
         self.assertEqual(rc, 0)
         # + dstack, dasio (#1270 live 30.10.), dcontroller (#1273), bazos (#1394 live 23.11.), mikrotik-nlm (#1401 live 27.11.)
-        self.assertEqual(order, ["mint"] * 43 + ["sync"])   # #1187: +camera-box, nlvpn, resolume, #1508: +vswitcher, #1411: -rig (retired 21.12.), #1496: +dfb, #1495: +autofocus, #1488: +eft5000, #1432: +4 subdev, #1348: -pz-forecast, #1430: +akcie, #1431: +remoteos-mcp, #1411/#1458: +rig +blinderkitten, #1316: +claudy
+        self.assertEqual(order, ["mint"] * 44 + ["sync"])   # #1187: +camera-box, nlvpn, resolume, #1508: +vswitcher, #1411: -rig (retired 21.12.), #1496: +dfb, #1495: +autofocus, #1488: +eft5000, #1432: +4 subdev, #1348: -pz-forecast, #1430: +akcie, #1431: +remoteos-mcp, #1411/#1458: +rig +blinderkitten, #1316: +claudy
         self.assertEqual(s.call_args.kwargs.get("dry_run"), False)
 
     def test_a_sync_crash_is_loud_but_never_breaks_the_mint(self):
@@ -485,7 +485,7 @@ class TestWiring(unittest.TestCase):
                                   side_effect=RuntimeError("x")), \
                 redirect_stderr(err):
             rc = pgt.cmd_project_gh_token(self.ns())
-        self.assertEqual(m.call_count, 43)   # #1187: +camera-box, nlvpn, resolume, #1508: +vswitcher, #1411: -rig (retired 21.12.), #1496: +dfb, #1495: +autofocus, #1488: +eft5000, #1432: +4 subdev, #1348: -pz-forecast, #1430: +akcie, #1431: +remoteos-mcp, #1411/#1458: +2, #1316: +claudy
+        self.assertEqual(m.call_count, 44)   # #1187: +camera-box, nlvpn, resolume, #1508: +vswitcher, #1411: -rig (retired 21.12.), #1496: +dfb, #1495: +autofocus, #1488: +eft5000, #1432: +4 subdev, #1348: -pz-forecast, #1430: +akcie, #1431: +remoteos-mcp, #1411/#1458: +2, #1316: +claudy
         self.assertEqual(rc, 1)
         self.assertIn("secret-sync", err.getvalue())
 
@@ -521,7 +521,7 @@ class TestWiring(unittest.TestCase):
         with mock.patch.object(_sync(), "sync_account", return_value=0) as s:
             _sync().sync_all(run=lambda *a, **k: None)
         self.assertEqual([c.args[0] for c in s.call_args_list],
-                         ["akcie", "astack", "autofocus", "blinderkitten", "claudy", "companion-updater", "content-creator", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mediabox", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "songplayer", "tally", "tuke", "varos", "vstack", "vswitcher", "wall-bridge", "wall-songs", "wstack"])
+                         ["akcie", "astack", "autofocus", "blinderkitten", "claudy", "companion-updater", "content-creator", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mediabox", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "songplayer", "streamer", "tally", "tuke", "varos", "vstack", "vswitcher", "wall-bridge", "wall-songs", "wstack"])
 
 
 # --------------------------------------------------------------------------- #

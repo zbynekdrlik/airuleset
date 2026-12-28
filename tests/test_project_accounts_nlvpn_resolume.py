@@ -11,7 +11,9 @@ on the computer mbc; he named its links and its one machine.
 #1568 (owner 25.12.2026): wstack and astack, the shared parts that each application had for
 itself: wstack what is around a page, server and browser half together, astack what happens to sound.
 
-#1600 (owner 27.12.2026): content-creator makes short clips from the Sunday recordings."""
+#1600 (owner 27.12.2026): content-creator makes short clips from the Sunday recordings.
+
+#1622 (owner 28.12.2026): streamer replaces OBS on the stream computers, as vswitcher does on the strih."""
 import json
 import unittest
 from pathlib import Path
@@ -33,6 +35,7 @@ ACCOUNTS = {
     "astack": ("dev1", "100.104.8.125", "devel/astack", 8888),
     "wstack": ("dev1", "100.104.8.125", "devel/wstack", 8889),
     "content-creator": ("dev1", "100.104.8.125", "devel/content-creator", 8930),
+    "streamer": ("dev1", "100.104.8.125", "devel/streamer", 8932),
 }
 
 
@@ -55,7 +58,7 @@ class TestTheAccounts(unittest.TestCase):
                 self.assertEqual((spec["repo_secrets"], spec["secrets"]),
                                  ([], {"smixer": ["fohmixer-happening-token"], "content-creator": ["presenter-transcripts-key"]}.get(acct, [])))   # #1595, #1615
                 # smixer has a web page and wstack makes parts of pages, so they need the browsers of their tests
-                self.assertEqual(spec["tools"], ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if acct in ("smixer", "wstack") else [])
+                self.assertEqual(spec["tools"], ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if acct in ("smixer", "wstack", "streamer") else [])
                 self.assertNotIn("meta skuid", bootstrap.render_root_bootstrap(acct))   # #1232
 
     def test_a_live_target_with_full_authority(self):
@@ -91,7 +94,7 @@ class TestTheAccounts(unittest.TestCase):
         """songplayer: nstack builds and tests on the PC it runs on (owner 24.12.2026, #1549); the five others 25.12. (#1557)."""
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
         self.assertEqual({o for p in dev1["links"] if "nstack" in p for o in p} - {"nstack"}, {
-            "airuleset", "vstack", "songplayer", "wall-songs", "shading", "vswitcher", "camera-box", "presenter"})
+            "airuleset", "vstack", "songplayer", "wall-songs", "shading", "vswitcher", "camera-box", "presenter", "streamer"})
         self.assertIn("resolume-snv", dev1["topics"]["nstack|songplayer"])
         self.assertIn("vdisplay", dev1["topics"]["nstack|vstack"])
 
@@ -108,7 +111,7 @@ class TestTheAccounts(unittest.TestCase):
         for stack, others in (("astack", {"smixer", "iemmixer", "fohmixer", "dfb", "wstack"}),
                               ("wstack", {"wall-songs", "smixer", "fohmixer", "iemmixer", "songplayer", "intercom",
                                           "vswitcher", "shading", "restreamer", "dcontroller", "astack",
-                                          "presenter", "wall-bridge", "dstack"})):
+                                          "presenter", "wall-bridge", "dstack", "streamer"})):
             self.assertEqual({o for p in dev1["links"] if stack in p for o in p} - {stack}, {"airuleset", *others})
 
     def test_the_gateway_may_write_the_config_of_smixer(self):
@@ -117,6 +120,16 @@ class TestTheAccounts(unittest.TestCase):
     def test_content_creator_reads_the_recordings_through_the_gateway(self):
         """The owner, 27.12.2026, #1600: it takes Sunday's recording from strih-snv."""
         self.assertEqual(policy.REMOTEOS_GATEWAY_TARGETS["content-creator"], "~/.claude/mcp-configs/content-creator.mcp.json")
+
+    def test_streamer_talks_with_those_of_vswitcher_and_reaches_its_machines(self):
+        """The owner, 28.12.2026, #1622: "podobne ako vswitcher"."""
+        dev1 = _json("peer-links.json")["hosts"]["dev1"]
+        others = {o for p in dev1["links"] if "streamer" in p for o in p} - {"streamer"}
+        self.assertEqual(others, {"airuleset", "vswitcher", "vstack", "nstack", "dstack", "dasio", "obs", "camera-box",
+                                  "dcontroller", "presenter", "companion-updater", "wstack"})
+        for other in others:
+            self.assertIn("|".join(sorted(("streamer", other))), {"|".join(sorted(k.split("|"))) for k in dev1["topics"]})
+        self.assertEqual(policy.REMOTEOS_GATEWAY_TARGETS["streamer"], "~/.claude/mcp-configs/streamer.mcp.json")
 
     def test_each_can_ask_airuleset(self):
         links = _json("peer-links.json")

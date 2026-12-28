@@ -54,6 +54,8 @@ DEFAULT_INTERVAL_S = 300
 DEFAULT_MAX_S = 3600
 IN_CI_MAX_S = 900               # a PR is in CI: its end changes no ticket
 LOOK_EVERY_S = 24 * 3600        # a W ticket with a date ahead (#1522)
+REVIEW_EVERY_S = 20 * 3600      # the owner's question about the whole W list (#1522)
+REVIEW_NEWER_S = 4 * 3600       # the same, when a wait was written since the last time
 CORE_MAX_S = 6 * 3600           # a push falls due once a day, so four launches a day see it
 OWNER = "zbynekdrlik"
 _REF_RE = re.compile(r"(?<![\w/.#-])(?:(?:([\w-]+)/)?([A-Za-z][\w.-]*))?#(\d{1,6})\b")
@@ -377,6 +379,62 @@ def closed_blockers(numbers, root):
         return {}
 
 
+def _now():
+    return time.time()
+
+
+def newest_waits(numbers, root):
+    """`{W ticket: (time, text)}`, its newest valid `Waiting-on:` line, or None when no ticket could be read."""
+    import cli_quals
+    from gates import opswait
+    out = {}
+    try:
+        read = _wait_comments(numbers, root)
+        if not read:
+            raise ValueError("no ticket read")
+        for n, (comments, _labels, _partial) in read.items():
+            lines = [(cli_quals._parse_iso_ts(c.get("createdAt")), rest) for c in comments or []
+                     for rest, problem in opswait.waiting_on_lines(c.get("body")) if not problem]
+            lines = [x for x in lines if x[0] is not None]
+            if lines:
+                text = max(lines, key=lambda x: x[0])[1]
+                out[n] = (min(ts for ts, same in lines if same == text), text)    # repeated words are no new wait
+    except Exception as exc:  # noqa: BLE001 -- the question comes at the next start; logged
+        sys.stderr.write("stream-wait: wait lines unreadable (%s: %s)\n" % (type(exc).__name__, exc))
+        return None
+    return out
+
+
+def review(root, core):
+    """The W list, one line a ticket, when the owner's question about it is due
+    (`opswait.REVIEW`), else []. Due once in REVIEW_EVERY_S, sooner (REVIEW_NEWER_S) when a
+    wait was written since. Asked is asked: the next start waits, so it can never wedge a loop."""
+    path, now = state_path(root or os.getcwd()) + ".asked", _now()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            asked = float(fh.read())
+    except (OSError, ValueError):          # airuleset:script-ok never asked yet
+        asked = 0.0
+    asked = asked if asked <= now else 0.0  # the clock ran ahead
+    if now - asked < REVIEW_NEWER_S or _default_backoff() > 0:
+        return []
+    rows = [ln.split("\t") for ln in _gate_part({"ops_wait": True}, "ops-wait", core)]
+    rows = {int(r[0]): r[4] for r in rows if len(r) >= 5 and r[0].isdigit()
+            and not {"tacit-wait", "tacit-close?"} & set(r[3].split())}   # a client's silence has its own end
+    waits = newest_waits(set(rows), root) if rows else None
+    if waits is None or (now - asked < REVIEW_EVERY_S       # a line of the first hours is the answer to the question
+                         and not any(ts > asked + REVIEW_NEWER_S for ts, _text in waits.values())):
+        return []
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(repr(now))
+    except OSError as exc:
+        sys.stderr.write("stream-wait: the question is not asked, its time cannot be kept (%r)\n" % exc)
+        return []
+    return ["  #%d %s%s" % (n, title[:90], " -- " + waits[n][1][:220] if n in waits else "") for n, title in sorted(rows.items())]
+
+
 # `--ops-wait` tags that mean "not simply waiting", in the words the loop acts on.
 # `converge!` (the ticket's age) and `unpark?` (main has the release, PROD may wait
 # for its window) are none: no push clears them. The second one only adds its hint.
@@ -600,7 +658,8 @@ def add_arguments(p):
 def run(args):
     """The `stream-wait` command body -> exit code (0 changed/heartbeat,
     2 refused: invalid bounds, 3 refused: work is dispatchable, a bounce is
-    unhandled (#1329) or a W ticket is not simply waiting (#1522))."""
+    unhandled (#1329), a W ticket is not simply waiting, or the question about the
+    whole W list is due (#1522))."""
     interval = getattr(args, "interval", DEFAULT_INTERVAL_S)
     try:
         root = _repo_root()
@@ -622,6 +681,11 @@ def run(args):
         dispatchable, bounces = idle_gate(root, core=core)
         if dispatchable or bounces:
             return _refuse(dispatchable, bounces)
+        waiting = review(root, core)
+        if waiting:
+            from gates import opswait
+            print(opswait.REVIEW % (len(waiting), "\n".join(waiting)))
+            return 3
         cap, lines = in_flight(root, core)
         if lines:
             print("stream-wait: in CI or merged and not live yet, look at them yourself: " + "; ".join(lines))
