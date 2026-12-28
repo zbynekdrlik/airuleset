@@ -435,7 +435,7 @@ def cmd_share(args):
     exit 1. A missing lane refuses before the file is copied; reachability (a
     5xx, a timeout, a dead tunnel or origin) needs the token so is checked
     after (the unshared copy ages out with the file-drop's prune). `--private`
-    alone prints the tailscale/LAN URLs instead.
+    alone prints the tailscale/LAN URLs instead. `--public` (#1617): opens without a login.
 
     Prints URLs on stdout (easy to copy); diagnostics go to stderr. The local
     file-drop service must be up (both channels proxy to it) — if it is down, one
@@ -444,10 +444,11 @@ def cmd_share(args):
 
     import cli_drop_gateway as _dg
     import cli_vault_delivery as _vd
-    from filedrop import advertise_urls
+    from filedrop import PRUNE_AGE_S, advertise_urls
     from filedrop.server import instance_id
     from filedrop.share import ShareError, share
     private = bool(getattr(args, "private", False))
+    public = bool(getattr(args, "public", False))
     if private:                     # #1362: no tailscale bind on the controller
         _vd.refuse_private_on_controller("share")
     if not private:                 # #1192: refuse BEFORE any side effect
@@ -457,7 +458,7 @@ def cmd_share(args):
             lane_full = None        # select_lane names the reason, loudly
         public_host, _drop_port, bind_ip = _vd.select_lane("share", lane_full, False)
     try:
-        url, dest = share(args.path)
+        url, dest = share(args.path, public=True) if public else share(args.path)
     except ShareError as e:
         print(f"share: {e}", file=sys.stderr)
         sys.exit(1)
@@ -493,6 +494,9 @@ def cmd_share(args):
     # is not bound on a tailscale box, so its /s/ would 502 — never advertise it).
     origin_live = _filedrop_is_live(f"http://{bind_ip}:{sp.port}/")
     status = _public_share_status(public_url) if origin_live else None
+    if public and origin_live and status == 302:
+        print(_vd.refusal_line("share", "https://%s/ asks for a login" % public_host), file=sys.stderr)
+        sys.exit(1)
     if origin_live and status == 302:
         # #1238: Access answered at the EDGE, which proves nothing about the /s/
         # ROUTE (a new lane has none until its port harvest). Prove the route:
@@ -514,7 +518,8 @@ def cmd_share(args):
         _access = bool(getattr(_dg.drop_lane_for_account(), "access", True))
     except Exception:
         _access = True
-    print(_dg.public_share_url_line(public_host, token_name, access=_access))
+    print(_dg.public_share_url_line(public_host, token_name, access=_access,
+                                    days=PRUNE_AGE_S // 86400 if public else None))
 
 
 def _filedrop_status():

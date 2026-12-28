@@ -45,23 +45,27 @@ from pathlib import Path
 # --------------------------------------------------------------------------- #
 
 
-def burn_snapshot_job(now, state, snapshot_path=None, transcripts_root=None,
-                      host=None, user=None, dry_run=False, usage_cache_path=None):
-    """Job 13 — see the section comment. Guarded by `state['burn_snapshot_hour']`
-    so the 60s sweep cadence writes AT MOST once per UTC-epoch hour, no matter
-    how many times this fires inside that hour. `dry_run`: compute + log, but
-    never write the file or claim the hour (so a later real sweep still
-    writes it). Best-effort: exceptions are the caller's (run_once's)
-    responsibility to catch, same as every other job.
+def _last_row_hour(path):
+    import burn as burn_mod
+    rows = burn_mod.load_snapshots(path)
+    return burn_mod.hour_bucket_of_ts(rows[-1].get("ts")) if rows else None
 
-    `usage_cache_path` (#269) is a thin pass-through to
-    `burn.hourly_snapshot()`'s own param (which stamps `account_email` onto
-    the row) — unset (the production default, `cmd_watchdog`'s real wiring)
-    means the real local `~/.claude/airuleset-usage-cache.json`; tests pass
-    an isolated path so they never read this box's own real cache file."""
+
+def burn_snapshot_job(now, state, snapshot_path=None, transcripts_root=None,
+                      host=None, user=None, dry_run=False, usage_cache_path=None, start=None):
+    """Job 13 — see the section comment. `state['burn_snapshot_hour']` lets it
+    write at most once per UTC-epoch hour. `dry_run`: compute + log, but
+    never write the file or claim the hour. Exceptions are run_once's to catch.
+    `usage_cache_path` (#269) goes to `burn.hourly_snapshot()`; unset means the real one."""
     import burn as burn_mod
     hour_bucket = int(now // 3600)
     if state.get("burn_snapshot_hour") == hour_bucket:
+        return []
+    path = Path(snapshot_path or burn_mod.snapshots_path())
+    if not dry_run and _last_row_hour(path) == hour_bucket - 1:         # counted, maybe beside the sweep
+        state["burn_snapshot_hour"] = hour_bucket
+        return []
+    if start and not dry_run and start(now, path, transcripts_root)[0]:                         # #1611
         return []
     now_dt = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
     row = burn_mod.hourly_snapshot(now_dt, root=transcripts_root, host=host, user=user,
@@ -69,7 +73,6 @@ def burn_snapshot_job(now, state, snapshot_path=None, transcripts_root=None,
     if dry_run:
         return ["[dry-run] burn-snapshot %s $%.2f %d msgs avg_ctx=%d (not written)"
                % (row["host"], row["usd"], row["msgs"], row["avg_ctx"])]
-    path = Path(snapshot_path or burn_mod.snapshots_path())
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a") as f:
         f.write(json.dumps(row) + "\n")
@@ -172,6 +175,7 @@ def vault_purge_job(now, state, purge_fn=None, backstop_fn=None, dry_run=False):
 # --------------------------------------------------------------------------- #
 
 FLEET_BURN_DELAY_MINUTES = 5
+FLEET_BURN_LAST_WAIT = 25          # the minute from which the coordinator's own row is no longer waited for
 
 
 def fleet_burn_job(now, state, hosts, send_fn, fetch=None, local_snapshot_path=None,
@@ -192,15 +196,8 @@ def fleet_burn_job(now, state, hosts, send_fn, fetch=None, local_snapshot_path=N
     budget alert — mirrors `burn_snapshot_job`'s dry-run contract exactly.
 
     #63: job 13 (`burn_snapshot_job`) stamps its row with the hour that JUST
-    completed (`bucket(now) - 1`), never the current still-open one — so this
-    job must collect against that SAME completed-hour bucket
-    (`want_hour_bucket = hour_bucket - 1`), for EVERY host including the
-    coordinator's own local `snapshots.jsonl` tail row (previously trusted
-    unconditionally, with no freshness check at all — the asymmetry behind
-    "the coordinator always has a number, every remote column is permanently
-    --"). `hour_bucket` itself stays the CURRENT hour purely as the
-    once-per-hour state guard (unchanged from #60/#55) — it is never used to
-    select data.
+    completed, so this job collects that hour (`want_hour_bucket`) for EVERY host,
+    the coordinator's own row included. `hour_bucket` is only the once-per-hour guard.
 
     `shared_fleet_path` (#971): the same row also goes to this world-readable
     path (`/var/lib/airuleset/fleet.jsonl`) for other accounts (claudy);
@@ -216,6 +213,8 @@ def fleet_burn_job(now, state, hosts, send_fn, fetch=None, local_snapshot_path=N
     want_hour_bucket = hour_bucket - 1
     host_rows = {}
     local_rows = burn_mod.load_snapshots(local_snapshot_path)
+    if now_utc.minute < FLEET_BURN_LAST_WAIT and _last_row_hour(local_snapshot_path) == want_hour_bucket - 1:
+        return []                       # still counted beside the sweep (#1611)
     if local_rows:
         last = local_rows[-1]
         name = last.get("host") or os.uname().nodename

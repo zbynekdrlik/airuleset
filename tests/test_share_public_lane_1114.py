@@ -271,7 +271,7 @@ class TestCmdSharePublicFirst(unittest.TestCase):
                "http://192.168.1.5:8790/TOKTOKTOKTOKTOKTOK12/rec.wav")
 
     def _run(self, lane_full, status, origin_live=True):
-        def fake_share(path, base_dir=None):
+        def fake_share(path, base_dir=None, public=False):
             return (self.LOCAL_URL, Path("/tmp/x/TOK/rec.wav"))
 
         origin_prefix = None

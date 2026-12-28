@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import (FILEDROP_DIR, MAX_SHARE_BYTES, PORT, PRUNE_AGE_S,
-               PRUNE_MAX_TOTAL_BYTES, TOKEN_BYTES, host_ip)
+               PRUNE_MAX_TOTAL_BYTES, PUBLIC_DIR, TOKEN_BYTES, host_ip)
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -33,8 +33,10 @@ def safe_name(name):
     return base or "file"
 
 
-def share(path, base_dir=None):
+def share(path, base_dir=None, public=False):
     """Copy `path` into <base_dir>/<token>/<name>; return (url, dest_path).
+    With `public` into <base_dir>/public/<token>/<name>, the only folder that is
+    served without a login (#1617).
 
     base_dir defaults to FILEDROP_DIR (the server's served root). A fresh random
     token dir is created per share, so the URL is unguessable. Raises ShareError
@@ -56,13 +58,14 @@ def share(path, base_dir=None):
 
     token = secrets.token_urlsafe(TOKEN_BYTES)
     name = safe_name(src_resolved.name)
-    dest_dir = root / token
+    where = f"{PUBLIC_DIR}/{token}" if public else token
+    dest_dir = root / where
     dest_dir.mkdir(parents=True, exist_ok=False)   # fresh token dir, must not pre-exist
     dest = dest_dir / name
     shutil.copy2(str(src_resolved), str(dest))
     os.chmod(str(dest), 0o644)
 
-    url = f"http://{host_ip()}:{PORT}/{token}/{quote(name)}"
+    url = f"http://{host_ip()}:{PORT}/{where}/{quote(name)}"
     return url, dest
 
 
@@ -74,8 +77,9 @@ def prune(now=None, base_dir=None):
     if not root.exists():
         return
     entries = []
-    for d in root.iterdir():
-        if not d.is_dir():
+    public = root / PUBLIC_DIR
+    for d in [*root.iterdir(), *(public.iterdir() if public.is_dir() else ())]:
+        if not d.is_dir() or d == public:
             continue
         try:
             mtime = d.stat().st_mtime
