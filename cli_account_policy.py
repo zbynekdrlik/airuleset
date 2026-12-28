@@ -368,8 +368,13 @@ def validate_release_reads(spec):
 
 def validate_starts_runs(spec):
     """#1608: the repos in which this repo's CI may start a workflow
-    (``cli_project_start_token``), under the same conditions."""
-    return _other_repos(spec, "starts_runs_in")
+    (``cli_project_start_token``), under the same conditions, each with a secret name of its own."""
+    errs = _other_repos(spec, "starts_runs_in")
+    if not errs:
+        from cli_project_start_token import secret_name
+        names = [secret_name(r) for r in spec.get("starts_runs_in", [])]
+        errs = ["starts_runs_in: two repos share the secret %s" % n for n in sorted({n for n in names if names.count(n) > 1})]
+    return errs
 
 
 def _other_repos(spec, key):

@@ -450,8 +450,9 @@ def _fail(account, repo, error, now, dry_run, directory):
                                    else prev.get("last_ok_expires_at"))}
         if isinstance(prev.get("airuleset"), dict):
             record["airuleset"] = prev["airuleset"]
-        if isinstance(prev.get("peers"), dict):
-            record["peers"] = prev["peers"]
+        for part in ("peers", "starts"):
+            if isinstance(prev.get(part), dict):
+                record[part] = prev[part]
         _write_state(account, record, directory)
     return 1
 

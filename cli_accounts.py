@@ -306,6 +306,9 @@ def cmd_accounts(args):
             print("      %s" % gh_token.status_line(name))
             print("      %s" % gh_token.airuleset_status_line(name))   # #1199
             print("      %s" % gh_token.peer_status_line(name))        # #1270
+            import cli_project_start_token as start_token              # #1608
+            if start_token.status_line(name):
+                print("      %s" % start_token.status_line(name))
             import cli_project_ci_sync as ci_sync   # #1199: the CI secret relay
             print("      %s" % ci_sync.status_line(name))
     print("legacy projects (no declared project account): %d (ceiling %d, "
