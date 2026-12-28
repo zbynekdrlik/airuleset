@@ -60,7 +60,7 @@ import sys
 
 from gates import audit, field_of, read_payload
 from gates.handover import _SUBST_FILE_RX, _all_values, _unwrap, turn_tool_calls
-from gates.opswait import _FENCE_RE, _comment_body, _ticket_keys
+from gates.opswait import _comment_body, _ticket_keys, strip_fences
 from gates.selfservice import (
     _all_flag_values, _apply_cd, _capture_heredocs, _flag_value, _is_gh_issue_cmd, _tokens_of,
 )
@@ -257,7 +257,7 @@ def owner_dependency_lines(text, authored=None):
     code and quoted spans, `>` quotes, `ROZHODNUTÉ` records and ticked `- [x]`
     lines. With `authored` (a `_norm`ed blob), only a phrase the turn itself wrote
     counts."""
-    for raw in _FENCE_RE.sub("", text or "").splitlines():
+    for raw in strip_fences(text).splitlines():
         if _SKIP_LINE_RX.search(raw):
             continue
         line = _CODE_OR_QUOTE_RX.sub("", raw)
@@ -383,7 +383,7 @@ def held_in_u(line, court, labelled=frozenset(), any_label=False):
 def asked_in(text):
     """True when `text` carries a question the notify hook delivers: an
     `❓ ASKED:` line, or a `❓ NEEDS YOU:` last non-blank line (outside code)."""
-    plain = _CODE_OR_QUOTE_RX.sub("", _FENCE_RE.sub("", text or ""))
+    plain = _CODE_OR_QUOTE_RX.sub("", strip_fences(text))
     lines = [ln for ln in plain.splitlines() if ln.strip()]
     return bool(_ASKED_LINE_RX.search(plain) or (lines and _NEEDS_YOU_RX.match(lines[-1])))
 
@@ -584,7 +584,7 @@ class _Turn:
 
 
 def bypass_reason(message):
-    m = _BYPASS_RX.search(_FENCE_RE.sub("", message or ""))
+    m = _BYPASS_RX.search(strip_fences(message))
     return m.group(1).strip() if m else None
 
 

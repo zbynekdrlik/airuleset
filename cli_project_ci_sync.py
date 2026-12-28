@@ -311,10 +311,10 @@ def read_account_file(remote, rel, run):
     return value                  # 0 < size <= MAX_BYTES, proven account-side
 
 
-def set_secret(repo, name, value, run):
-    """``gh secret set <name> -R <repo>`` with the value on STDIN only."""
+def set_secret(repo, name, value, run, env=None):
+    """``gh secret set <name> -R <repo> [--env <env>]`` with the value on STDIN only."""
     try:
-        r = run(["gh", "secret", "set", name, "-R", repo], input=value,
+        r = run(["gh", "secret", "set", name, "-R", repo, *(["--env", env] if env else [])], input=value,
                 capture_output=True, timeout=GH_TIMEOUT_S)
     except (OSError, subprocess.SubprocessError) as e:
         raise SyncError("gh secret set %s -R %s could not run (%s)"

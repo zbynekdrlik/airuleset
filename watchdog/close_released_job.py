@@ -47,15 +47,16 @@ def fresh_roots(now, home=None):
     return roots
 
 
-def _spawn(root):
-    """Start the closer for `root` in its own transient unit. `(ok, why)`."""
+def _spawn(root, skips_only=False):
+    """Start the closer for `root` in its own transient unit. `(ok, why)`.
+    `skips_only` = nothing but the return of skipped tickets."""
     from watchdog import user_unit
     from watchdog.disk_guard_escalation import running_under_pytest
     if running_under_pytest():      # a test must never start a real closer
         return False, "systemd-run not used under test"
     return user_unit.launch(UNIT_NAME, root,
                             [sys.executable, str(REPO / "airuleset.py"),
-                             "close-released", "--apply"], UNIT_MAX_S)
+                             "close-released", *(["--skips"] if skips_only else []), "--apply"], UNIT_MAX_S)
 
 
 def _box_class(home=None):
@@ -70,12 +71,14 @@ def run_job(now, state, home=None, spawn=None, dry_run=False):
     """Schedule the closer for ONE fresh checkout due again (one spawn per
     sweep, so several checkouts never fire in the same minute), on a stream
     box (`shared-stream`) and on the gatekeeper box (`gk`, owner 4.12.: its
-    released C rows sat for weeks; gk is the box that closes tickets). Not on
-    the controller or a workstation. Returns the roots
+    released C rows sat for weeks; gk is the box that closes tickets). On a
+    project box (`workstation`, `controller`) only the skipped tickets are looked at
+    (#1522): its session closes its own. Returns the roots
     spawned (a dry run returns those it would spawn, spawning none)."""
-    if _box_class(home) not in ("shared-stream", "gk"):
+    box = _box_class(home)
+    if box not in ("shared-stream", "gk", "workstation", "controller"):
         return []
-    spawn = spawn or _spawn
+    spawn = spawn or (lambda root: _spawn(root, skips_only=box in ("workstation", "controller")))
     roots = fresh_roots(now, home)
     last = {r: t for r, t in (state.get(STATE_KEY) or {}).items() if r in roots}
     state[STATE_KEY] = last      # a checkout no longer fresh drops out (bounded state)

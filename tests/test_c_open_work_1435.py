@@ -161,9 +161,9 @@ class CloserGate(unittest.TestCase):
         for i, r in enumerate(roots):
             (c / "tickets-status" / ("facts-%d.json" % i)).write_text(json.dumps({"ts": now, "root": r}))
 
-    def test_only_on_a_shared_stream_box(self):
+    def test_only_on_a_box_that_says_what_it_is(self):
         now = time.time()
-        for cls in ("controller", "workstation", None):
+        for cls in (None, "unknown"):
             with TemporaryDirectory() as home:
                 self._home(home, cls, ["/r/a"], now)
                 self.assertEqual(self.j.run_job(now, {}, home=home, spawn=lambda r: (True, 'started')), [], cls)

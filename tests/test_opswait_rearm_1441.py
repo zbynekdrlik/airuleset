@@ -58,7 +58,8 @@ class RearmLeavesI(unittest.TestCase):
                                   {5: "2026-09-20T10:00:00Z"})
             self.assertIn("has passed", first.wait_unbacked.get(5, ""))
             # the session re-arms: a new comment, so the issue's updatedAt moves
-            second = self._refresh(home, _NOW + 60, {5: [OLD, REARM]},
+            asked = dict(REARM, body=REARM["body"] + "\nMust-wait: the answer — the vendor has it, asked today")   # #1522
+            second = self._refresh(home, _NOW + 60, {5: [OLD, asked]},
                                    {5: "2026-09-24T09:50:00Z"})
             self.assertEqual(second.wait_unbacked, {})
             loaded = cli_ticket_facts.load("/repo", home=home, now=_NOW + 90)

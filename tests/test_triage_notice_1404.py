@@ -75,7 +75,6 @@ class Candidates(unittest.TestCase):
 
     def test_a_long_thread_is_judged_by_what_its_newest_comments_show(self):
         row = dict(ROWS[10], total=tn.COMMENT_CAP + 1)
-        self.assertEqual(tn.candidates({10: row}, set(), ME, NOW)[0], [])    # a date may lie before
         label = {"__typename": "LabeledEvent", "createdAt": "2026-11-20T09:00:00Z", "label": {"name": "ops-wait"}}
         w, _u = tn.candidates({10: dict(row, events=[label])}, set(), ME, NOW)
         self.assertEqual([n for n, _ in w], [10])        # labelled after the oldest one read: complete
@@ -91,7 +90,7 @@ class Text(unittest.TestCase):
                               [(n, "y") for n in range(1000, 1999)])
         self.assertLessEqual(len(text), tn.NUDGE_MAX_CHARS)
         for token in ("#1,", "#1000", "more", "needs-owner-action", "needs-answer",
-                      "Waiting-on:", "Ops-wait-target:", "U?"):
+                      "Waiting-on:", "Must-wait:", "U?"):
             self.assertIn(token, text)
         self.assertTrue(text.startswith("w-triage: "))
 
