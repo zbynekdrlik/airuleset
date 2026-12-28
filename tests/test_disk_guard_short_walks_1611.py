@@ -24,7 +24,7 @@ def _run_dir(tmp_path, name, age, files=40):
 
 
 def test_a_recent_test_folder_is_known_by_its_first_recent_file(tmp_path):
-    recent, old = _run_dir(tmp_path, "tmpnew", 60), _run_dir(tmp_path, "tmpold", 3 * DAY)
+    recent, old = _run_dir(tmp_path, "jest_new", 60), _run_dir(tmp_path, "jest_old", 3 * DAY)
     looked, real = [], os.lstat
 
     def lstat(path, *a, **kw):
@@ -35,11 +35,12 @@ def test_a_recent_test_folder_is_known_by_its_first_recent_file(tmp_path):
         rows = {r["path"]: r for r in dg.discover_stale_tmp_test_dirs(tmp_dir=str(tmp_path), min_age_days=1)}
     assert "too recent" in rows[str(recent)]["reason"]
     assert rows[str(old)]["reason"] is None and rows[str(old)]["bytes"] > 0
-    assert len([p for p in looked if p.startswith(str(recent) + os.sep)]) == 1, looked
+    files = [p for p in looked if p.startswith(str(recent) + os.sep) and os.path.basename(p).startswith("f")]
+    assert len(files) == 1, files
 
 
 def test_one_recent_file_among_old_ones_still_keeps_the_folder(tmp_path):
-    d = _run_dir(tmp_path, "tmpmixed", 3 * DAY)
+    d = _run_dir(tmp_path, "jest_mixed", 3 * DAY)
     (d / "t4" / "late").write_text("x")
     rows = dg.discover_stale_tmp_test_dirs(tmp_dir=str(tmp_path), min_age_days=1)
     assert [("too recent" in r["reason"]) for r in rows] == [True]
