@@ -20,7 +20,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 
 import airuleset  # noqa: E402
 import watchdog as wd  # noqa: E402
-from watchdog import goal, goal_arm_soon as soon, pane_typist  # noqa: E402
+from watchdog import goal, goal_arm_soon as soon  # noqa: E402
 from watchdog import goal_turn_liveness as gtl  # noqa: E402
 from _goal_arm_helpers import _isolate_goal_state, _write_marker_transcript  # noqa: E402
 
@@ -51,6 +51,14 @@ class TestTheEndOfATurn(unittest.TestCase):
     def test_a_row_of_a_subagent_is_not_the_turn(self):
         self.assertFalse(self._ended(SAID, dict(END, isSidechain=True)))
 
+    def test_the_file_of_another_session_says_nothing(self):
+        """`deliver_goal` reads the newest transcript of the folder; two sessions can share one."""
+        with TemporaryDirectory() as d:
+            p = Path(d, "other.jsonl")
+            p.write_text(json.dumps(END) + "\n")
+            self.assertFalse(gtl.turn_ended(str(p), SID))
+            self.assertTrue(gtl.turn_ended(str(p), "other"))
+
     def test_what_cannot_be_read_is_no_end(self):
         self.assertFalse(gtl.turn_ended(None))
         self.assertFalse(gtl.turn_ended("/no/such/file"))
@@ -69,162 +77,88 @@ class _Store(unittest.TestCase):
         _isolate_goal_state(self)
         d = TemporaryDirectory()
         self.addCleanup(d.cleanup)
+        self.dir = Path(d.name)
         self.path = os.path.join(d.name, "requests.json")
         self.t = 1_800_000_000.0
         goal.record_goal_request(SID, CWD, "/goal x", "full", now=self.t, path=self.path, origin="self-callback")
+        self.file = self.dir / wd.encode_project_dir(CWD) / (SID + ".jsonl")
+        self.file.parent.mkdir()
+        self.file.write_text(json.dumps(SAID) + "\n")
 
-    def _entry(self):
-        return goal.load_goal_requests(self.path).get(SID)
 
+class TestWake(_Store):
+    """The unit types nothing. It waits for the end of the turn and starts the sweep."""
 
-class TestDeliver(_Store):
-
-    def _run(self, *words):
-        asked, left = [], list(words)
-
-        def deliver(sid, cwd, text, authority, **kw):
-            asked.append((sid, cwd, text, authority, kw["origin"], kw["request_ts"]))
-            return left.pop(0) if left else "skip:busy-transcript"
+    def _run(self, ends_after=0, delivered_by=1, watchdog_on=True):
+        self.calls, began = [], self.t
 
         def sleep(s):
             self.t += s
-        out = soon.deliver(SID, path=self.path, now_fn=lambda: self.t, sleep_fn=sleep, deliver_fn=deliver)
-        self.asked = asked
-        return out
+            if self.t - began >= ends_after:
+                self.file.write_text(json.dumps(SAID) + "\n" + json.dumps(END) + "\n")
 
-    def test_it_looks_every_two_seconds_until_the_turn_is_over(self):
-        start = self.t
-        soon.hold(SID, self.t + 180, path=self.path)
-        self.assertEqual(self._run("skip:busy-transcript", "skip:busy", "sent"), "sent")
-        self.assertEqual(self.t - start, 6)
-        self.assertEqual(self.asked[0], (SID, CWD, "/goal x", "full", "self-callback", int(start)))
-        self.assertIsNone(self._entry())                                # delivered: the sweep finds nothing to type again
+        def systemctl(*argv):
+            self.calls.append(argv)
+            if argv[0] == "is-active":
+                return watchdog_on
+            if self.calls.count(argv) == delivered_by:
+                goal.clear_goal_request(SID, path=self.path)
+            return True
+        word = soon.wake(SID, path=self.path, projects_dir=self.dir, now_fn=lambda: self.t, sleep_fn=sleep, systemctl=systemctl)
+        return word, sum(c[0] == "start" for c in self.calls), self.t - began
 
-    def test_a_turn_that_does_not_end_goes_back_to_the_sweep(self):
-        start = self.t
-        soon.hold(SID, self.t + 180, path=self.path)
-        self.assertEqual(self._run(), "skip:busy-transcript")
-        self.assertLessEqual(self.t - start, soon.WAIT_S + soon.EVERY_S)
-        self.assertNotIn("hold_until", self._entry())
+    def test_it_starts_the_sweep_when_the_turn_is_over(self):
+        self.assertEqual(self._run(ends_after=70), ("delivered", 1, 70))
+        self.assertEqual(self.calls[-1], ("start", "api-watchdog.service"))
 
-    def test_after_a_failed_keystroke_it_counts_it_and_stops(self):
-        soon.hold(SID, self.t + 180, path=self.path)
-        self.assertEqual(self._run("skip:verify-failed", "sent"), "skip:verify-failed")
-        self.assertEqual(len(self.asked), 1)
-        self.assertEqual(self._entry()["dl_fails"], 1)
-        self.assertNotIn("hold_until", self._entry())
+    def test_a_sweep_already_past_its_goal_job_is_followed_by_one_more(self):
+        self.assertEqual(self._run(ends_after=2, delivered_by=2)[:2], ("delivered", 2))
 
-    def test_a_request_that_is_gone_ends_it(self):
+    def test_after_two_it_is_left_to_the_timer(self):
+        self.assertEqual(self._run(ends_after=2, delivered_by=9)[:2], ("left to the timer", 2))
+
+    def test_a_turn_that_does_not_end_starts_nothing(self):
+        word, starts, took = self._run(ends_after=10_000)
+        self.assertEqual((word, starts), ("the turn did not end", 0))
+        self.assertLessEqual(took, soon.WAIT_S + soon.EVERY_S)
+
+    def test_without_a_request_or_a_watchdog_it_ends_at_once(self):
+        self.assertEqual(self._run(watchdog_on=False), ("the watchdog is off on this account", 0, 0))
         goal.clear_goal_request(SID, path=self.path)
-        self.assertEqual(self._run("sent"), "gone")
-        self.assertEqual(self.asked, [])
-
-    def test_the_pane_is_its_own_only_while_it_runs(self):
-        seen = []
-        with mock.patch.object(pane_typist, "begin", side_effect=lambda: seen.append("begin")), \
-                mock.patch.object(pane_typist, "end", side_effect=lambda: seen.append("end")):
-            self._run("sent")
-        self.assertEqual(seen, ["begin", "end"])
-
-    def test_a_fault_lets_the_sweep_take_over(self):
-        soon.hold(SID, self.t + 180, path=self.path)
-
-        def broken(*_a, **_k):
-            raise RuntimeError("tmux")
-        with self.assertRaises(RuntimeError):
-            soon.deliver(SID, path=self.path, now_fn=lambda: self.t, sleep_fn=lambda s: None, deliver_fn=broken)
-        self.assertNotIn("hold_until", self._entry())
-
-
-class TestOneTypist(unittest.TestCase):
-
-    def setUp(self):
-        d = TemporaryDirectory()
-        self.addCleanup(d.cleanup)
-        p = mock.patch.object(pane_typist, "path", return_value=Path(d.name, "typing.json"))
-        p.start()
-        self.addCleanup(p.stop)
-        self.addCleanup(pane_typist.end)
-
-    def _keys(self, pane="%9"):
-        sent, logs = [], []
-        ok = wd.keys(pane, "Enter", kind="janitor", run=lambda argv: sent.append(argv), logs=logs)
-        return ok, len(sent), " ".join(logs)
-
-    def _mark(self, **kw):
-        pane_typist.path().write_text(json.dumps(dict({"pane": "%9", "ts": time.time(), "pid": os.getppid()}, **kw)))
-
-    def test_another_process_stays_out_while_the_unit_types(self):
-        self._mark()
-        ok, sent, logs = self._keys()
-        self.assertEqual((ok, sent), (False, 0))
-        self.assertIn("withheld", logs)
-        self.assertEqual(self._keys("%8")[:2], (True, 1))               # any other pane is free
-
-    def test_an_old_a_dead_or_a_broken_mark_holds_nobody(self):
-        for kw in ({"ts": time.time() - 31}, {"ts": time.time() + 100}, {"pid": 2 ** 22 + 5}, {"pid": "x"}, {"pid": os.getpid()}):
-            self._mark(**kw)
-            with self.subTest(**kw):
-                self.assertEqual(self._keys()[:2], (True, 1))
-        pane_typist.path().write_text("{")
-        self.assertEqual(self._keys()[:2], (True, 1))
-
-    def test_the_unit_marks_the_pane_with_its_first_key(self):
-        self._keys()
-        self.assertFalse(pane_typist.path().exists())                   # the sweep itself leaves no mark
-        pane_typist.begin()
-        self.assertEqual(self._keys()[:2], (True, 1))
-        self.assertEqual(json.loads(pane_typist.path().read_text())["pane"], "%9")
-        pane_typist.end()
-        self.assertFalse(pane_typist.path().exists())
+        self.assertEqual(self._run(), ("no request", 0, 0))
 
 
 class TestStart(_Store):
 
-    def test_the_unit_is_started_and_the_sweep_kept_away_meanwhile(self):
+    def test_the_unit_is_started(self):
         launch = mock.Mock(return_value=(True, "started"))
-        self.assertTrue(soon.start(SID, CWD, launch=launch, now=self.t, path=self.path))
+        self.assertTrue(soon.start(SID, CWD, launch=launch))
         unit, workdir, argv, max_s = launch.call_args.args
-        self.assertEqual((unit, workdir), ("airuleset-goal-arm-4d877a2a", CWD))
-        self.assertEqual(argv[-3:], ["goal-arm", "--deliver", SID])
+        self.assertEqual(unit, "airuleset-goal-arm-4d877a2a")
+        self.assertTrue(Path(workdir).is_dir())                 # not the project's folder, which may be gone
+        self.assertEqual(argv[-3:], ["goal-arm", "--wake", SID])
         self.assertGreater(max_s, soon.WAIT_S)
-        self.assertGreater(self._entry()["hold_until"], self.t + soon.WAIT_S)
 
-    def test_a_unit_that_does_not_start_leaves_it_to_the_sweep(self):
-        self.assertFalse(soon.start(SID, CWD, launch=mock.Mock(return_value=(False, "systemd-run absent")), now=self.t, path=self.path))
-        self.assertNotIn("hold_until", self._entry())
+    def test_a_unit_that_does_not_start_is_said_and_costs_nothing(self):
+        with redirect_stderr(StringIO()) as err:
+            self.assertFalse(soon.start(SID, CWD, launch=mock.Mock(return_value=(False, "systemd-run absent"))))
+        self.assertIn("next sweep delivers", err.getvalue())
 
     def test_never_a_real_unit_under_pytest(self):
         with mock.patch("watchdog.user_unit.launch") as launch:
-            self.assertFalse(soon.start(SID, CWD, now=self.t, path=self.path))
+            self.assertFalse(soon.start(SID, CWD))
         launch.assert_not_called()
+
+    def test_a_unit_that_already_runs_is_no_failure(self):
+        """systemd 255 has two sentences for it, and only one of them says "exists"."""
+        from watchdog import user_unit
+        for text in ("Failed to start transient service unit: Unit x.service was already loaded or has a fragment file.",
+                     "Failed to start transient service unit: Unit x.service already exists."):
+            run = mock.Mock(return_value=mock.Mock(returncode=1, stderr=text))
+            self.assertEqual(user_unit.launch("x", "/", ["true"], 5, run_fn=run), (True, "exists"))
 
 
 class TestTheSweep(_Store):
-
-    def _sweep(self, now):
-        with mock.patch.object(goal, "deliver_goal", return_value="sent") as deliver:
-            logs = goal.goal_sweep(now, run=lambda *a, **k: None, projects_dir="/nonexistent", requests_path=self.path, state={})
-        return deliver.call_count, " ".join(logs)
-
-    def test_it_waits_for_the_unit_and_takes_over_after_it(self):
-        soon.hold(SID, self.t + 100, path=self.path)
-        count, logs = self._sweep(self.t + 50)
-        self.assertEqual(count, 0)
-        self.assertIn("HOLD", logs)
-        self.assertEqual(self._sweep(self.t + 101)[0], 1)
-
-    def test_a_date_out_of_reason_holds_nothing(self):
-        for bad in (self.t + 10_000, "soon", True, None):
-            soon.hold(SID, bad, path=self.path)
-            goal.record_goal_request(SID, CWD, "/goal x", "full", now=self.t, path=self.path, origin="self-callback") if self._entry() is None else None
-            with self.subTest(bad=bad):
-                self.assertEqual(self._sweep(self.t + 1)[0], 1)
-
-    def test_a_new_request_drops_the_old_hold(self):
-        soon.hold(SID, self.t + 100, path=self.path)
-        goal.record_goal_request(SID, CWD, "/goal y", "full", now=self.t + 5, path=self.path, origin="self-callback")
-        self.assertNotIn("hold_until", self._entry())
 
     def test_the_job_runs_on_a_calm_sweep(self):
         src = Path(wd.__file__).read_text()
@@ -253,7 +187,7 @@ class TestTheGate(unittest.TestCase):
 class TestCommand(unittest.TestCase):
 
     def _call(self, word, **kw):
-        args = SimpleNamespace(**dict({"self": True, "template": "full", "deliver": ""}, **kw))
+        args = SimpleNamespace(**dict({"self": True, "template": "full", "wake": ""}, **kw))
         with mock.patch("watchdog.compact.resolve_self_pane", return_value=("%1", CWD, SID)), \
                 mock.patch("watchdog.watch_triggers.watch_window_for", return_value=None), \
                 mock.patch.object(goal, "goal_template_for", return_value="/goal x"), \
@@ -274,11 +208,11 @@ class TestCommand(unittest.TestCase):
             with self.subTest(word=word):
                 self._call(word)[0].assert_not_called()
 
-    def test_deliver_runs_the_loop(self):
-        with mock.patch.object(soon, "deliver", return_value="sent") as deliver, redirect_stdout(StringIO()) as out:
-            airuleset.cmd_goal_arm(SimpleNamespace(self=False, template="", deliver=SID))
-        deliver.assert_called_once_with(SID)
-        self.assertIn("sent", out.getvalue())
+    def test_wake_runs_the_units_body(self):
+        with mock.patch.object(soon, "wake", return_value="delivered") as wake, redirect_stdout(StringIO()) as out:
+            airuleset.cmd_goal_arm(SimpleNamespace(self=False, template="", wake=SID))
+        wake.assert_called_once_with(SID)
+        self.assertIn("delivered", out.getvalue())
 
 
 class TestTheWords(unittest.TestCase):
