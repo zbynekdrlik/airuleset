@@ -3301,15 +3301,15 @@ def send(body, env=None, owner=None, dedup_key=None, dry_run=False,
                          key=dedup_key or "", reason=blocked[owner])
         return ("suppressed", None) if return_message_id else "suppressed"
 
-    # #559: a keyless send used to bypass dedup AND trace entirely (logged
-    # key=-). Auto-derive a bounded-window content-hash key so it becomes
-    # dedupable + traceable, WITHOUT dropping legitimately-distinct pings. Runs
-    # AFTER the #546 suppression gate (a keyless send is never a suppressed
-    # alert class — every suppressed class carries one of those keys) and AFTER
-    # owner resolution (owner is folded into the key so two owners' identical
-    # bodies never collide).
+    # #559: a keyless send gets a bounded-window content-hash key, so it is deduped
+    # and traceable. After owner resolution: the owner is folded into the key.
     if not dedup_key:
         dedup_key = _auto_dedup_key(body, owner)
+    if dedup_key.startswith("page:") and not dry_run and not env.get("DISCORD_BOT_TOKEN"):
+        # #1621: the account of this computer that has the token posts it
+        status, why = __import__("notify.relay", fromlist=["x"]).ask({"key": dedup_key, "body": body})
+        log_delivery(status, kind="relay", key=dedup_key, reason=why)
+        return (status, None) if return_message_id else status
 
     # Build the delivery list ONCE from the policy-allowed recipients: primary owner
     # first, then the parallel mirror recipients (each gets the SAME body in THEIR OWN

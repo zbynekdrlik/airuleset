@@ -2174,6 +2174,7 @@ def cmd_install(args):
         print(f"  peer channel setup error (non-fatal): {e}", file=sys.stderr)
     install_failed |= not __import__("cli_account_moves").install_step()  # 6b-4 (#1493): no switch dialog
     install_failed |= not __import__("cli_mods").install_step(REPO_DIR, CLAUDE_DIR, SETTINGS_JSON)  # 6c (#1509)
+    install_failed |= not __import__("notify.relay", fromlist=["x"]).install_step()  # 6d (#1621): pages of others
 
     # --- 7. Discord notify config: warn LOUDLY if this host has no .env ---
     try:
@@ -3235,13 +3236,9 @@ def cmd_notify(args):
         if owner_name:
             owner = re.sub(r"[^a-z0-9]", "", owner_name.strip().lower())
             if not owner:
-                # #334 adversarial-review MINOR-2: a normalized-empty
-                # value (punctuation-only, etc.) must be REFUSED, never
-                # silently passed through as owner="" — "" is not None,
-                # so it would skip resolve_owner() entirely and send
-                # mention-less to the shared channel, even overriding an
-                # otherwise-correct AIRULESET_NOTIFY_OWNER. Validate and
-                # refuse, never mangle (#198's own established rule).
+                # #334: a value that normalizes to "" is refused: "" is not
+                # None, so it would skip resolve_owner() and send without a
+                # mention to the shared channel, over AIRULESET_NOTIFY_OWNER.
                 print("notify: --owner-name %r has no usable characters "
                      "after normalization — refusing rather than silently "
                      "falling back to no-owner routing" % owner_name,
@@ -3251,6 +3248,8 @@ def cmd_notify(args):
             args.body, owner=owner, dedup_key=args.dedup_key, dry_run=args.dry_run)
         print(status)
         cli_owner_notice.after_send(args, status, root)
+        if __import__("notify.relay", fromlist=["x"]).tell_route(args):   # #1621: a dry run of a page
+            sys.exit(1)
         return
 
     print("notify: nothing to send (use --autopilot-done, --run-card, --body, "

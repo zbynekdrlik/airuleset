@@ -183,9 +183,9 @@ class TestTheCheck(Both):
         return code, err.getvalue()
 
     def test_through_the_other_account(self):
-        token, self.env = self.env, {}
-        with m.patch.object(relay, "_own_env", lambda: {}):
-            self.env = token
+        here = threading.current_thread()
+        with m.patch.object(relay, "_own_env",
+                            lambda: {} if threading.current_thread() is here else dict(self.env)):
             self.listen()
             code, text = self.cli()
         self.assertEqual(code, 0)
