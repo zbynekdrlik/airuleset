@@ -30,8 +30,8 @@ heartbeat. `updatedAt` moves on every comment, label change and reopen, so a gk
 verdict, a bounce, a client reply and a new stream ticket all wake it. The last
 fingerprint seen is PERSISTED per repo (`STATE_DIR`), so a change that landed
 while no waiter ran (the loop was working, or between its slice check and this
-launch) wakes the FIRST poll instead of being absorbed into a fresh baseline;
-the price is one extra wake after the loop's own writes.
+launch) wakes the FIRST poll instead of being absorbed into a fresh baseline.
+A session's own writes do not wake it (`cli_own_writes`), unless they made work.
 
 Failure posture: a gh error, an unresolvable identity or any exception inside
 a poll is NEVER a change -- it is counted and retried next poll; a gh-rate
@@ -74,10 +74,12 @@ def fingerprint(rows):
     return fp
 
 
-def describe_change(old, new):
-    """Human lines naming what moved between two fingerprints (never empty
-    when they differ): new tickets, tickets that left the slice, and tickets
-    whose labels (`+x`/`-y`) or updatedAt (a comment / reopen) changed."""
+def describe_change(old, new, own=()):
+    """Human lines naming what moved between two fingerprints: new tickets,
+    tickets that left the slice, and tickets whose labels (`+x`/`-y`) or
+    updatedAt (a comment / reopen) changed. The `own` tickets are left out; without
+    them it is never empty when the two differ."""
+    old, new = ({n: v for n, v in fp.items() if n not in own} for fp in (old, new))
     lines = []
     for n in sorted(set(new) - set(old)):
         lines.append("#%s new in the slice" % n)
@@ -214,10 +216,11 @@ def _check_bounds(interval, max_s):
 
 def wait_for_change(fetch, interval, max_s, now_fn=time.monotonic,
                     sleep_fn=time.sleep, backoff_fn=_default_backoff,
-                    baseline=None, record_fn=None):
+                    baseline=None, record_fn=None, own_fn=None):
     """Poll `fetch` every `interval` s until its fingerprint differs from
     `baseline` (the persisted one; else the first successful poll), or `max_s`
-    s elapse. `record_fn(fp)` sees every successful poll. Returns
+    s elapse. `record_fn(fp)` sees every successful poll; `own_fn(old, new)` names the
+    tickets this session changed itself, which wakes nobody. Returns
     `(verdict, lines, stats)`: verdict "changed" (lines = what moved) or
     "heartbeat" (lines = []); stats counts polls / errors / rate holds.
     Never sleeps past the deadline; an error or a rate hold is no change."""
@@ -236,12 +239,18 @@ def wait_for_change(fetch, interval, max_s, now_fn=time.monotonic,
                                  % (err or "no rows"))
             else:
                 fp = fingerprint(rows)
+                own, lines = (), []
+                if baseline is not None and fp != baseline:
+                    own = own_fn(baseline, fp) if own_fn is not None else ()
+                    lines = describe_change(baseline, fp, own)
                 if record_fn is not None:
-                    record_fn(fp)
-                if baseline is None:
-                    baseline = fp
-                elif fp != baseline:
-                    return "changed", describe_change(baseline, fp), stats
+                    record_fn(fp)       # after the question: a waiter killed over it asks again
+                if lines:
+                    return "changed", lines, stats
+                if own:
+                    sys.stderr.write("stream-wait: this session's own change of %s, still waiting\n"
+                                     % ", ".join("#%d" % n for n in sorted(own)))
+                baseline = fp
         remaining = deadline - now_fn()
         if remaining <= 0:
             return "heartbeat", [], stats
@@ -495,11 +504,15 @@ def _with_reasons(work, root, core):
                   if core and bucket == "C"]
 
 
+def _cap(totals, core):
+    return IN_CI_MAX_S if (totals or {}).get("P") else DEFAULT_MAX_S if core and (totals or {}).get("M") else None
+
+
 def in_flight(root, core):
     """`(seconds, lines)`: how long to wait at most while a PR is in CI or a merged
     fix is not live, and their names. Neither end changes a ticket."""
     rows, totals = explained(root, core)
-    cap = IN_CI_MAX_S if (totals or {}).get("P") else DEFAULT_MAX_S if core and (totals or {}).get("M") else None
+    cap = _cap(totals, core)
     return cap, ["#%s %s" % (n, title) for n, bucket, _r, title in rows or []
                  if cap and bucket in ("P", "M")]
 
@@ -522,6 +535,24 @@ def idle_gate(root, backoff_fn=_default_backoff, core=False):
         work = workable()
     bounces = [] if core else _gate_part({"bounces": True, "unhandled": True}, "bounce")
     return work + wait_debts(root, core), bounces
+
+
+def own_and_idle(old, new, root, core, max_s):
+    """The tickets this session changed itself, or none when the box is not idle any more:
+    an own `needs-answer` taken off puts a ticket into I, an own close frees what waited
+    for it, an own PR is looked at sooner than `max_s`. Any doubt or failure is none (logged)."""
+    try:
+        import cli_own_writes
+        own = cli_own_writes.own_changes(old, new, root)
+        if own != {n for n in set(old) | set(new) if old.get(n) != new.get(n)}:
+            return own              # somebody else's change ends the wait anyway
+        totals = explained(root, core)[1]
+        idle = (totals is not None and _default_backoff() <= 0 and (_cap(totals, core) or max_s) >= max_s
+                and not any(idle_gate(root, core=core)))
+        return own if idle else set()
+    except Exception as exc:  # noqa: BLE001 -- unsure is a wake, never a dead waiter; logged
+        sys.stderr.write("stream-wait: own change not checked (%s: %s)\n" % (type(exc).__name__, exc))
+        return set()
 
 
 def _refuse(dispatchable, bounces):
@@ -595,7 +626,8 @@ def run(args):
         path = state_path(root or os.getcwd())
         verdict, lines, stats = wait_for_change(
             make_fetch(root), interval, max_s, baseline=load_baseline(path),
-            record_fn=lambda fp: save_baseline(path, fp))
+            record_fn=lambda fp: save_baseline(path, fp),
+            own_fn=lambda old, new: own_and_idle(old, new, root, core, max_s))
     except ValueError as exc:
         print("stream-wait: %s" % exc, file=sys.stderr)
         return 2
