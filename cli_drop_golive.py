@@ -194,7 +194,7 @@ _TOKEN_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 def share_fetch_app_payload(host, spec, token_id):
     """The path-scoped Access app `<host>/s/` (#1299): the host app's OWN human
     Allow policy (same include, so the owner still opens share links in a
-    browser; plus the guests the private file names for this host, #1617) plus ONE `non_identity` policy for the fleet service token. Only the
+    browser) plus ONE `non_identity` policy for the fleet service token. Only the
     `/s/` share route: upload, secret and the rest of the host stay human-only,
     and a share URL still needs its random token. Refuses anything that would
     widen it (a non-bare host, an empty include, a malformed token id)."""
@@ -205,7 +205,6 @@ def share_fetch_app_payload(host, spec, token_id):
     if not isinstance(token_id, str) or not _TOKEN_ID.fullmatch(token_id):
         raise ValueError("share-fetch app: malformed service token id")
     import cli_webterm_access as acc
-    people = list(dict.fromkeys([*spec["allowed_emails"], *acc.private_people(host)]))
     return {
         "name": "drop share fetch — %s" % host,
         "domain": "%s/s/" % host,
@@ -214,7 +213,7 @@ def share_fetch_app_payload(host, spec, token_id):
         "auto_redirect_to_identity": False,
         "allowed_idps": [],
         "app_launcher_visible": False,
-        "policies": [acc.build_policy_payload({**spec, "allowed_emails": people}, precedence=1),
+        "policies": [acc.build_policy_payload(spec, precedence=1),
                      {"name": SHARE_FETCH_POLICY, "decision": "non_identity",
                       "precedence": 2,
                       "include": [{"service_token": {"token_id": token_id}}]}],

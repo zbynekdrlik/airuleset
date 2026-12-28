@@ -14,7 +14,6 @@ It copies the file to the box's file-drop service, checks that the link answers 
 
 - **No URL and exit 1:** the public lane is missing or down. Repair it (`airuleset.py drop-gateway`, `airuleset.py filedrop status`). Don't fall back to a path or to a tailscale or LAN address; `--private` prints those only when the owner asks for one.
 - **A file with credentials** is not shared this way: `secret show` (`skills/receive-files-credentials/DEEP.md`).
-- **The link opens for the owner alone.** Somebody else he names (who posts the clips, say) gets in for the shared files of one account when airuleset has the address; ask it with `gh issue create -R zbynekdrlik/airuleset`.
 - **A file from the owner** comes through `airuleset.py upload` (`receive-files-via-upload-url.md`).
 
 #### A design or proposal for approval
