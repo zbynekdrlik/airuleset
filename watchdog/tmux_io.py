@@ -291,8 +291,10 @@ def _suppress_nudge(kind, text, logs):
 # switch -- and every future owner keystroke switch (a per-role mode #998, a
 # `watchdog-disable-<kind>`) -- is evaluated ONCE here, via
 # `_keystroke_suppressed(kind, user_authored)`, and the `nudges OFF: suppressed`
-# journal line is written here and nowhere else: a helper fires its FIRST gated
-# keystroke through `keys` and bails on False, so a suppressed delivery types NOTHING.
+# journal line is written here and nowhere else. This retires the pre-#1002
+# patchwork of 9 gate sites (each new owner switch needed N edits): a helper now
+# fires its FIRST gated keystroke through `keys`, reads the return, and bails on
+# False -- so a suppressed delivery types NOTHING and journals exactly one line.
 #
 # `kind` classifies the keystroke. GATED_KINDS are the machine-nudge DELIVERY
 # kinds (a control key that is PART of such a delivery carries the delivery's
@@ -345,10 +347,8 @@ def keys(pane_id, *keystrokes, kind, nudge=None, user_authored=False, run=None,
     from the non-flag keystrokes. #1257: a pane under the owner-stop latch gets
     NO keystroke of any kind (recovery and cap-exempt included); only the owner's own reply passes, and
     what opens a session that a crash or a restart ended (`owner_stop.withhold`, ONE journal line/pane/sweep)."""
-    from watchdog import owner_stop, pane_typist
+    from watchdog import owner_stop
     if not user_authored and kind != "open-session" and owner_stop.withhold(pane_id, logs):
-        return False
-    if pane_typist.taken(pane_id, logs):                    # #1610: the goal unit is typing here right now
         return False
     if watchdog._keystroke_suppressed(kind, user_authored, nudge):
         snippet = (journal_text if journal_text is not None

@@ -8148,14 +8148,14 @@ def cmd_goal_arm(args):
     `--self` resolves the session's own pane, cwd and sid from `$TMUX_PANE`. The authority
     profile is `--template` or `resolve_authority(cwd)`, as for the printed line, and its
     text is read fresh. The request is recorded and tried once; the word is printed as it
-    is (`sent` / `expired` / `skip:<reason>`). The pane is busy with this very turn, so one
-    transient unit (`--deliver <sid>`, #1610) delivers within seconds after it; the
-    watchdog's sweep (job 9, `goal.goal_sweep`) is the way back."""
+    is (`sent` / `expired` / `skip:<reason>`). The pane is busy with this very turn, so the
+    watchdog's sweep types it (job 9, `goal.goal_sweep`), and one transient unit
+    (`--wake <sid>`, #1610) starts that sweep as soon as the turn is over."""
     from watchdog import goal as _goal_mod
     from watchdog import compact as _compact_mod
     from watchdog import goal_arm_soon as _soon
-    if getattr(args, "deliver", ""):
-        print("goal-arm --deliver: %s" % _soon.deliver(args.deliver))
+    if getattr(args, "wake", ""):
+        print("goal-arm --wake: %s" % _soon.wake(args.wake))
         return
     if not getattr(args, "self", False):
         print("goal-arm: nothing to do (only --self is supported)",
@@ -9569,8 +9569,8 @@ def main():
                              "synchronous delivery. The ONLY supported "
                              "mode -- goal-arming has exactly one proven "
                              "origin, unlike compact's two.")
-    p_garm.add_argument("--deliver", default="", metavar="SID",
-                        help="#1610: the body of the unit --self starts: wait for the end of the turn, then deliver")
+    p_garm.add_argument("--wake", default="", metavar="SID",
+                        help="#1610: the body of the unit --self starts: wait for the end of the turn, then start the sweep")
     p_garm.add_argument("--template", default="",
                         help="Authority profile to arm (full / "
                              "branch-merge / fork-no-merge). Defaults to "

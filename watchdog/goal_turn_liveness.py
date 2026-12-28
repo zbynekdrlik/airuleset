@@ -49,6 +49,7 @@ wedge), and the confirm split defaults to the existing counted `verify-failed`.
 """
 import json
 import os
+from pathlib import Path
 
 TAIL_BYTES = 256 * 1024      # an answer's closing rows are a few KB
 
@@ -107,11 +108,12 @@ def transcript_age_s(tpath, now):
     return now - mtime
 
 
-def turn_ended(tpath):
+def turn_ended(tpath, sid=None):
     """True when the newest dated row of the session itself is the `turn_duration` that
     Claude Code writes at the end of a turn (#1610). Rows without a time (`mode`,
-    `last-prompt`, ...) follow it and say nothing. Unreadable or half written = False."""
-    if not tpath:
+    `last-prompt`, ...) follow it and say nothing. Unreadable, half written or the file of
+    another session than `sid` = False."""
+    if not tpath or (sid and Path(tpath).stem != sid):
         return False
     try:
         with open(tpath, "rb") as fh:

@@ -180,7 +180,6 @@ from watchdog.goal_arm_confirm import transcript_arm_landed as _transcript_arm_l
 from watchdog import gk_stall_notice as _gk_stall_notice      # #1109 (gk role-pane stall notice)
 from watchdog import send_outcome as _send_outcome            # #1157 (delivery outcome)
 from watchdog import goal_arm_failure as _arm_failure         # #1181 (visible failed arm)
-from watchdog import goal_arm_soon as _arm_soon               # #1610 (delivery right after the turn)
 from watchdog import watch_triggers as _wt                    # #1163 (steer=watch windows)
 from watchdog import owner_stop as _owner_stop                # #1257 (owner-stop latch)
 from watchdog import collapsed_box as _cbox                  # #1381 (collapsed input box)
@@ -1585,7 +1584,7 @@ def deliver_goal(sid, cwd, text, authority, run=None, projects_dir=None,
     # (fall through to the render gate, never a new wedge). `_tage` (the
     # pre-keystroke age) is reused by the confirm split (`_verify_fail_word`).
     _tage = _turn_liveness.transcript_age_s(tpath, now)
-    if _turn_liveness.turn_live(_tage) and not _turn_liveness.turn_ended(tpath):   # #1610
+    if _turn_liveness.turn_live(_tage) and not _turn_liveness.turn_ended(tpath, sid):   # #1610
         # #1110-review -- clamp a small-negative live age (a write a moment ahead
         # of the frozen sweep `now`, within the future-skew floor) to 0 so the
         # human-facing "advanced Ns ago" never renders a negative "advanced -3s".
@@ -1812,9 +1811,6 @@ def goal_sweep(now, run=None, dry_run=False, projects_dir=None,
         if handled is not None and sid in handled:
             logs.append("SKIP (goal-sweep) %s sid=%s -> handled this sweep already"
                         % (watchdog.project_label(cwd), sid))
-            continue
-        if _arm_soon.held(entry, now):   # #1610: its own unit types it in a moment, never both
-            logs.append("HOLD (goal-sweep) %s sid=%s -> hold:fast-delivery" % (watchdog.project_label(cwd), sid))
             continue
         if dry_run:
             logs.append("DRY-RUN goal-sweep %s would evaluate sid=%s"

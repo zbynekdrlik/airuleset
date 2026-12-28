@@ -106,6 +106,6 @@ def launch(unit, workdir, child_argv, runtime_max_s, run_fn=None,
         return False, "systemd-run error: %s" % type(e).__name__
     if r.returncode == 0:
         return True, "started"
-    if "exists" in (r.stderr or "").lower():
+    if any(s in (r.stderr or "").lower() for s in ("exists", "already loaded")):   # systemd says either
         return True, "exists"
     return False, "systemd-run rc=%d" % r.returncode
