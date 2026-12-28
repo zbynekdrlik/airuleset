@@ -116,6 +116,7 @@ thing is DELIBERATELY absent:
      What is delivered is the SAME thing the read-guard hook already
      delivers for values: refused by default, not by reflex — never more.
 """
+import contextlib
 import json
 import os
 import re
@@ -709,14 +710,13 @@ def persist_durable(path, value, overwrite=False):
     except FileExistsError:
         return False                     # durable-first: leave the existing copy
     except OSError as e:
-        raise SecretError(
-            "could not write durable credential %s: %s (a symlink at a durable "
-            "path is never followed)" % (real, e)) from e
+        raise SecretError("could not write durable credential %s: %s (a symlink is never followed)" % (real, e)) from e
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(_durable_bytes(value))
     except OSError as e:                     # a full disk: an empty file would pass for a key
-        real.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            real.unlink()
         raise SecretError("could not write durable credential %s: %s" % (real, e)) from e
     try:
         os.chmod(str(real), 0o600)      # O_TRUNC keeps a pre-existing file's mode
