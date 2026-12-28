@@ -41,7 +41,8 @@ class TestTheListIsAskedAbout(_Core):
     def test_before_it_idles_and_a_relaunch_waits(self):
         rc, text = self._run()
         self.assertEqual((rc, self.waits), (3, []))
-        for part in ("W 1", "#7 vendor reply", "the vendor — a reply", "yourself", "start stream-wait again"):
+        for part in ("W 1", "#7 vendor reply", "the vendor — a reply", "yourself", "Another project of ours", "by peer",
+                     "same last look", "stay separate", "church service", "finish the ticket", "start stream-wait again"):
             self.assertIn(part, text)
         self.assertEqual(self._run()[0], 0)
         self.assertEqual(len(self.waits), 1)
@@ -55,18 +56,15 @@ class TestTheListIsAskedAbout(_Core):
 
     def test_a_wait_written_since_then_is_asked_about_the_same_day(self):
         self._run()
-        self.now += 2 * HOUR
+        self.now += 5 * HOUR
         self.lines[7] = (self.now, "zbynek-nb — the next long Wi-Fi hold — the journal")
-        self.now += 1 * HOUR
-        self.assertEqual(self._run()[0], 0)            # not at every new line
-        self.now += 3 * HOUR
         rc, text = self._run()
         self.assertEqual(rc, 3)
         self.assertIn("the next long Wi-Fi hold", text)
 
     def test_a_line_written_as_the_answer_does_not_ask_again(self):
         self._run()
-        self.lines[7] = (self.now + HOUR / 2, "the vendor — the corrected event — its mail")
+        self.lines[7] = (self.now + 3 * HOUR, "the vendor — the corrected event — its mail")
         self.now += 5 * HOUR
         self.assertEqual(self._run()[0], 0)
 
@@ -74,6 +72,17 @@ class TestTheListIsAskedAbout(_Core):
         with mock.patch.object(sw, "newest_waits", lambda numbers, root: None):
             self.assertEqual(self._run()[0], 0)
         self.assertEqual(self._run()[0], 3)
+
+    def test_a_rate_hold_asks_nothing_and_does_not_use_it_up(self):
+        with mock.patch.object(sw, "_default_backoff", lambda: 60):
+            self.assertEqual(self._run()[0], 0)
+        self.assertEqual(self._run()[0], 3)
+
+    def test_a_stream_is_asked_about_its_own_list(self):
+        asked = []
+        with mock.patch.object(sw, "_gate_part", lambda flags, label, core=False: asked.append((label, core)) or []):
+            self.assertEqual(REVIEW("/r", False), [])
+        self.assertEqual(asked, [("ops-wait", False)])
 
     def test_a_clock_that_ran_ahead_does_not_silence_it(self):
         self.now += 7 * 24 * HOUR
@@ -119,7 +128,14 @@ class TestAProjectOfOursNeedsItsTicket(unittest.TestCase):
                      "the start — dcontroller's session installs it", "the name — next release of camera-box",
                      "the bridge — our dcontroller, asked today", "the bridge — zbynekdrlik/dcontroller, asked today",
                      "zvuk — náš projekt dcontroller, dnes 1.4", "zvuk — projektu dcontroller, dnes 1.4",
-                     "the rest of #543 — dcontroller installs its bridges"):          # its own number is no ticket of theirs
+                     "the rest of #543 — dcontroller installs its bridges",          # its own number is no ticket of theirs
+                     "the bridges (dstack#543) — dcontroller installs its own bridges",
+                     "https://github.com/zbynekdrlik/dstack/issues/543 — dcontroller installs its own bridges",
+                     "the bridge — the dcontroller release", "the bridge — next dcontroller release, today 1.4",
+                     "the bridge — a release of dcontroller", "the bridge — dcontroller's Claude installs it",
+                     "the bridge — `dcontroller` installs its own bridges", "the rest — the other projects' next releases",
+                     "the rest — six projects of ours", "the rest — our own projects (camera-box, songplayer)",
+                     "the rest — each project's next release"):
             with self.subTest(line=line):
                 self.assertIn("its ticket", self.problem(line))
 
@@ -136,7 +152,11 @@ class TestAProjectOfOursNeedsItsTicket(unittest.TestCase):
                      "the look — presenters at the service of 31.12.2026", "the look — the presenter reads it on Sunday",
                      "the account — TUKE, mail sent today", "the fix — OBS upstream merges it", "the bug — Resolume support answers",
                      "the date — their project manager, asked today", "the paper — other project partners confirm",
-                     "the step of the clock at 03:00 — `dsync` makes it only then, for the whole house at once"):
+                     "the step of the clock at 03:00 — the nightly run of `dsync` on every machine",
+                     "the text for the store managers — sn-patrik has it since 25.12., no answer to the reminder of 07:18",
+                     "the lamp — tally light supplier sends it", "the belt packs — intercom supplier, mail sent today",
+                     "the look — our presenter reads it on Sunday", "the fix — obs upstream merges it",
+                     "the songs — songplayer operators in Poprad play it on 30.12.2026"):
             with self.subTest(line=line):
                 self.assertEqual(self.problem(line), "")
 
@@ -146,6 +166,8 @@ class TestAProjectOfOursNeedsItsTicket(unittest.TestCase):
         said, note = opswait.newest_must_wait(both)
         self.assertIsNone(said)
         self.assertIn("its ticket", note)
+        again = [(9.0, rest, problem) for _ts, rest, problem in both[:1]]
+        self.assertEqual(opswait.newest_must_wait(both + again), (9.0, ""))       # it never counted, so it is no repeat
 
     def test_the_ticket_says_it_also_when_the_wait_line_is_old(self):
         ages = {"waiting_on": 0.0, "wait_since": 0.0, "must_wait": None, "must_note": "a project of ours holds it: name its ticket"}
@@ -155,6 +177,8 @@ class TestAProjectOfOursNeedsItsTicket(unittest.TestCase):
         names = opswait.own_projects()
         for name in ("dcontroller", "camera-box", "dstack", "odoo-erp"):
             self.assertIn(name, names)
+        for name in ("sn-patrik", "david1", "gatekeeper"):              # a link to a person or a stream has no repository
+            self.assertNotIn(name, names)
         with mock.patch.object(opswait, "_NAME_FILES", ("/nowhere.json",)):
             self.assertEqual(opswait.own_projects(), frozenset())
 
@@ -169,6 +193,12 @@ class TestWhatIsRead(unittest.TestCase):
         self.assertEqual(got[7][1], "PP's team — LV1 on at the service — the list")
         self.assertAlmostEqual(got[7][0], 1_798_452_000.0)
         self.assertNotIn(8, got)
+
+    def test_a_line_repeated_word_for_word_is_as_old_as_the_first(self):
+        line = "Waiting-on: the vendor — a reply — its mail"
+        comments = [{"createdAt": "2026-12-26T10:00:00Z", "body": line}, {"createdAt": "2026-12-28T10:00:00Z", "body": "pushed\n" + line}]
+        with mock.patch.object(sw, "_wait_comments", lambda numbers, root: {7: (comments, [], False)}):
+            self.assertAlmostEqual(sw.newest_waits({7}, "/r")[7][0], 1_798_452_000.0 - 48 * HOUR)
 
     def test_an_unreadable_list_is_none(self):
         with mock.patch.object(sw, "_wait_comments", side_effect=ValueError("no")), mock.patch("sys.stderr"):
