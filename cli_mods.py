@@ -1,28 +1,33 @@
-"""The model of each subagent on its row in the agent panel (#538, #1509).
+"""The Claude Code mods airuleset ships, in `mods/`.
 
-The badge is a Claude Code mod, `mods/agent-model`. Claude Code loads a plugin
-folder it finds in `~/.claude/skills/` by itself, so install only links it there.
-It replaces the `subagentStatusLine` setting, which Claude Code 2.1.355 calls
-deprecated at every start: the step takes our setting and its script away. A
-setting that does not name our script is the user's own and stays (#1492).
+Claude Code loads a plugin folder it finds in `~/.claude/skills/` by itself, so
+install only links them there.
+
+- `agent-model` (#1509): the model of each subagent on its row in the agent
+  panel. It replaces the deprecated `subagentStatusLine` setting: the step takes
+  our setting and its script away. A setting that does not name our script is
+  the user's own and stays (#1492).
+- `goal-line` (#1522): a `/goal` line of ours in the wording that ended with an
+  open question, sent again out of the prompt history, sets the line of today.
+  It asks `cli_mods.py goal-line` for it, in the folder of the session.
 """
 import json
 import os
 import sys
 from pathlib import Path
 
-NAME = "agent-model"
+MODS = ("agent-model", "goal-line")
 KEY = "subagentStatusLine"
 OLD_SHIM = "airuleset-subagent-statusline.sh"
 
 
-def _link(repo_dir, claude_dir):
-    source, link = Path(repo_dir) / "mods" / NAME, Path(claude_dir) / "skills" / NAME
+def _link(name, repo_dir, claude_dir):
+    source, link = Path(repo_dir) / "mods" / name, Path(claude_dir) / "skills" / name
     if link.is_symlink() and Path(os.readlink(link)) == source:
         return
-    ours = link.is_symlink() and os.readlink(link).endswith("/mods/" + NAME)
+    ours = link.is_symlink() and os.readlink(link).endswith("/mods/" + name)
     if os.path.lexists(link) and not ours:
-        print("  Kept:      %s is not ours; no model badge on subagents" % link)
+        print("  Kept:      %s is not ours; the mod is not installed" % link)
         return
     link.unlink(missing_ok=True)
     link.parent.mkdir(parents=True, exist_ok=True)
@@ -47,10 +52,15 @@ def _drop_setting(claude_dir, settings_path):
 def install_step(repo_dir, claude_dir, settings_path):
     """False when a part failed; the caller then fails the install loudly."""
     ok = True
-    for step, args in ((_link, (repo_dir, claude_dir)), (_drop_setting, (claude_dir, settings_path))):
+    for step, args in (*((_link, (name, repo_dir, claude_dir)) for name in MODS), (_drop_setting, (claude_dir, settings_path))):
         try:
             step(*args)
         except (OSError, ValueError) as e:
-            print("  ⚠ agent model badge: %s" % e, file=sys.stderr)
+            print("  ⚠ mods: %s" % e, file=sys.stderr)
             ok = False
     return ok
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["goal-line"]:
+    from watchdog.goal import _default_rearm_fn
+    print(_default_rearm_fn(os.getcwd())[0] or "")

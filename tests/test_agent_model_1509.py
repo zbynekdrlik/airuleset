@@ -130,7 +130,7 @@ class TestInstallStep(unittest.TestCase):
         self.settings.write_text("{ not json")
         ok, _, err = self.install()
         self.assertFalse(ok)
-        self.assertIn("agent model badge", err)
+        self.assertIn("mods:", err)
         self.assertEqual(self.settings.read_text(), "{ not json")
 
     def test_install_runs_the_step_and_the_old_renderer_is_gone(self):

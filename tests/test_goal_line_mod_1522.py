@@ -66,8 +66,9 @@ def test_without_the_line_of_today_the_typed_one_stays(run):
 
 
 def test_the_command_of_the_mod_prints_the_line_of_the_window_it_runs_in(tmp_path):
-    (tmp_path / "devel").mkdir()
-    (tmp_path / "devel" / "airuleset").symlink_to(ROOT)
+    for link, target in (("devel/airuleset", ROOT), (".claude/skills/autopilot", ROOT / "skills" / "autopilot")):
+        (tmp_path / link).parent.mkdir(parents=True)
+        (tmp_path / link).symlink_to(target)
     argv = goal(PREVIOUS["full/-"].removeprefix("/goal "), said(NOW))["calls"][0]
     r = subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, timeout=60, env={**os.environ, "HOME": str(tmp_path)})
     want = registry.render_goal_line(airuleset.resolve_authority(str(ROOT)), None)
