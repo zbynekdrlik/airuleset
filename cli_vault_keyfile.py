@@ -46,8 +46,10 @@ stated: a short value, a line under 16 bytes, a value embedded mid-line
 re-encoded) are not recognised — the same limits `secret exec` has always had.
 """
 
+import hashlib
 import os
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -444,3 +446,31 @@ def cmd_exec_file(args):
             stream.buffer.write(scrub_fragments(data, grams))
             stream.flush()
     sys.exit(res.returncode)
+
+
+def cmd_generate(args):
+    """`secret generate --persist PATH`: a random key for two programs of ours (#1615).
+
+    Nobody types it and nobody sees it: the output is the path and the SHA-256 of the value, for a
+    program that keeps only the hash. A file that is there is never replaced."""
+    from filedrop import vault as st
+
+    def fail(msg, rc):
+        print("secret generate: " + msg, file=sys.stderr)
+        sys.exit(rc)
+
+    if getattr(args, "name", None) or getattr(args, "cmd", None) or not getattr(args, "persist", None):
+        fail("takes only --persist PATH, the new file under ~/%s/" % KEY_ROOT_NAME, 2)
+    try:
+        real = st.validate_durable_path(args.persist)
+    except st.SecretError as e:
+        fail(str(e), 2)
+    value = secrets.token_hex(32).encode()
+    try:
+        written = st.persist_durable(real, value)
+    except st.SecretError as e:
+        fail(str(e), 1)
+    if not written:
+        fail("%s exists and stays as it is" % real, 1)
+    print("path: %s" % real)
+    print("sha256 of the value: %s" % hashlib.sha256(value).hexdigest())
