@@ -31,12 +31,14 @@ _OWNER = r"(?:owner|majite[lľ]|vlastn[ií]k|zbyn|marek)"
 _RULED = r"(?:ROZHODNUT|DECIDED|ruling|verbatim)"
 _WORD_RX = re.compile(r"(?i)%s[^\n]{0,80}?%s|%s[^\n]{0,80}?%s|\((?:owner|user) decision\)" % (_RULED, _OWNER, _OWNER, _RULED))
 _OFF_RX = re.compile(r"(?i)\bskip|odlo[zž]|odklad|postpon|defer|put off|\bpark|zatia[lľ]|for now|\blater\b|on hold|"
-                     r"nerie[sš]i|teraz nie|\bstop\b|not (?:now|bought)")
+                     r"nerie[sš]i|teraz nie|not (?:now|bought|autopilot-workable)")
 _NEAR = 400                 # the put-off word stands beside the ruling, before or after it
 _BACK_TEXT = ("Back into work: `autopilot-skip` stays only with the owner's word on the ticket, and there is none here. "
               "Read it against today's code: close it, do it, or ask the owner. If the owner did say so, write "
               "`ROZHODNUTÉ (owner, <date>): skip, \"<the owner's words>\"`, with `Deferred-until: YYYY-MM-DD` when it has an "
               "end, and set the label again. (airuleset #1522)")
+_FAR_DAYS = 31              # a date further ahead than this needs the owner's word beside it
+_SAID_TWICE = 2             # after this many of our comments the label goes without another one
 _MANY = 100                 # `gh issue list` gives a thread's first 100 comments, `gh issue view` all
 
 
@@ -54,6 +56,10 @@ def owner_skip(issue):
         if any(_OFF_RX.search(text, max(0, m.start() - _NEAR), m.end() + _NEAR) for m in _WORD_RX.finditer(text)):
             return True
     return False
+
+
+def _far(today):
+    return (datetime.date.fromisoformat(today) + datetime.timedelta(days=_FAR_DAYS)).isoformat()
 
 
 def today_local():
@@ -139,7 +145,8 @@ def run(slug, apply=False, gh_fn=None, today=None):
             % (date, SKIP, BACK)])
         lines.append("#%d returned to U (Deferred-until %s) — %s" % (number, date, title))
     for issue in issues:
-        if deferred_date(issue) or owner_skip(issue):
+        date = deferred_date(issue)
+        if owner_skip(issue) or (date and date <= _far(today)):
             continue
         number, title = issue["number"], issue.get("title") or ""
         if apply:
@@ -147,7 +154,8 @@ def run(slug, apply=False, gh_fn=None, today=None):
             if e.returncode != 0:
                 lines.append("#%d return FAILED: %s" % (number, (e.stderr or "").strip()[:200]))
                 continue
-            gh(["issue", "comment", str(number), "-R", slug, "--body", _BACK_TEXT])
+            if sum(t.startswith(_BACK_TEXT[:60]) for t in _texts(issue)) < _SAID_TWICE:
+                gh(["issue", "comment", str(number), "-R", slug, "--body", _BACK_TEXT])
         lines.append("#%d %s to I (skipped without the owner's word) — %s"
                      % (number, "returned" if apply else "would return", title))
     return lines

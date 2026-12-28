@@ -279,7 +279,7 @@ def cmd_close_released(args):
         print("\n".join(lines) if lines else "close-released: no owed (C) rows")
     back = __import__("cli_deferred_return").run(_slug(root), apply=getattr(args, "apply", False) is True)   # #1427
     print("\n".join(back) or "deferred-return: nothing due")
-    return int(any(ln.startswith("deferred-return:") or "FAILED" in ln or "not read" in ln for ln in back))
+    return int(any(re.match(r"deferred-return:|#\d+ (?:return FAILED|not read)", ln) for ln in back))
 
 
 def register_parser(sub):

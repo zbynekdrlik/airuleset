@@ -1274,7 +1274,7 @@ def _comment_ops_wait_target(body):
     None/empty/non-str → None."""
     if not isinstance(body, str) or not body.strip():
         return None
-    m = _OPS_WAIT_TARGET_RX.search(body)
+    m = _OPS_WAIT_TARGET_RX.search(re.sub(r"[ \t]+", " ", body))
     if not m:
         return None
     date_str = (m.group("date") or m.group("bare"))
@@ -1296,7 +1296,7 @@ def _comment_ops_wait_target_full(body):
     None/empty/non-str → (None, None)."""
     if not isinstance(body, str) or not body.strip():
         return None, None
-    m = _OPS_WAIT_TARGET_RX.search(body)
+    m = _OPS_WAIT_TARGET_RX.search(re.sub(r"[ \t]+", " ", body))
     if not m:
         return None, None
     date_str = (m.group("date") or m.group("bare"))
@@ -1529,7 +1529,7 @@ def _ages_from_comments(comments, self_login, label_nodes=None):
     events = [(_parse_iso_ts(n.get("createdAt")), n.get("__typename") == "LabeledEvent")
               for n in label_nodes or [] if isinstance(n, dict)
               and (n.get("label") or {}).get("name") == opswait.OPS_WAIT_LABEL]
-    label_since = opswait.newest_label([e for e in events if e[0] is not None])
+    label_since = opswait.label_since([e for e in events if e[0] is not None])
     must_wait, must_note = opswait.newest_must_wait(musts)
     return {"own": own_ts, "any": any_ts, "wait_since": label_since or since,
             "must_wait": must_wait, "must_note": must_note, "label_since": label_since, "read_from": read_from,

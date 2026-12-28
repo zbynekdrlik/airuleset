@@ -62,7 +62,8 @@ OPS_WAIT_LABEL = "ops-wait"
 BYPASS_MARKER = "airuleset:opswait-ok"
 FRESH_S = 30 * 60               # a ticket comment counts this long at label time
 STALE_S = 3 * 24 * 3600         # read time: an older line needs a newer cited push (#1404)
-# The label's events in a GraphQL issue node: the wait counts from the newest one.
+# The label's events in a GraphQL issue node, for `label_since`.
+LABEL_GAP_S = 24 * 3600         # the label off for less than this is the same wait
 LABEL_EVENTS_GQL = ("timelineItems(last: 60, itemTypes: [LABELED_EVENT, UNLABELED_EVENT]) { nodes { "
                     "__typename ... on LabeledEvent { createdAt label { name } } "
                     "... on UnlabeledEvent { createdAt label { name } } } }")
@@ -72,12 +73,21 @@ LABEL_EVENTS_GQL = ("timelineItems(last: 60, itemTypes: [LABELED_EVENT, UNLABELE
 _KEY = (r"(?im)^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?%s[- ]%s"
         r"(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*(?P<rest>[^\n]*)$")
 _LINE_RE = re.compile(_KEY % ("Waiting", "on"))
-_MUST_RE = re.compile(r"(?im)^[ \t]*(?:[-*+][ \t]+)?[*_`]{0,3}Must[- ]wait(?:[ \t]*\([^)\n]{0,40}\))?"
-                      r"[*_`]{0,3}[ \t]*:[*_`]{0,3}[ \t]*(?P<rest>[^\n]*)$")
+# its key stands at the start of a line (a list item, a heading) or of a sentence, never in a quotation
+_MUST_RE = re.compile(r"(?im)(?:^[ \t]*(?:[-*+][ \t]+|\d+[.)][ \t]+|#+[ \t]+)?(?:\[[ x]\][ \t]+)?|(?<=[.!?):;][ \t]))[*_`]{0,3}"
+                      r"Must[- ]wait(?:[ \t]*\([^)\n]{0,40}\))?[*_`]{0,3}[ \t]*:[*_`]{0,3}[ \t]*(?P<rest>[^\n]*)$")
 _WHY_RE = re.compile(r" ?[—–] ?| --? |,? (?:because|lebo|preto[zž]e) ", re.IGNORECASE)
-_OWNER_WAIT_RE = re.compile(r"(?i)\b(?:owner|majite[lľ]\w*|vlastn[ií]k\w*|zbyn\w*)\b.{0,60}\b(?:answer|reply|repl|deci|yes\b|"
-                            r"word|approv|agree|odpove|rozhod|schv[aá]l|povie)|\bwait\w* (?:for|on) the owner")
-_OWN_ORDER_RE = re.compile(r"(?i)\b(?:our|my|project'?s) own (?:order|choice|plan|date|decision)|\bown (?:choice|order)\b")
+# waiting for the owner is U: "until the owner decides", "čaká na majiteľa"; not a decision of the
+# owner that is told, not another owner ("the owner of the domain")
+_OWNER = r"(?:(?:the )?owner(?!s?\W+(?:of|v)\b)|majite[lľ]\w*|vlastn[ií]k\w*|zbyn[eě]?k\w*)"
+_OWNER_WAIT_RE = re.compile(
+    r"(?i)\b(?:wait\w*|[cč]ak\w*) (?:for|on|na) %(o)s\b|\b(?:until|before|k[yý]m|a[zž]|dokia[lľ]) (?:\w+ )?%(o)s\b"
+    r"|\b%(o)s (?:still |yet |also )?(?:must|has to|have to|needs? to|should|is to|mus[ií]|m[aá]|has not|hasn't|did not|didn't|"
+    r"e[sš]te|ne(?:odpoved|rozhod|povedal|potvrd|schv[aá]l))|[—–-] (?:len |only )?%(o)s\W*$" % {"o": _OWNER})
+_OWN_ORDER_RE = re.compile(r"(?i)\b(?:our|my|project'?s) own (?:order|choice|plan|date|decision)|\bown (?:choice|order)\b|"
+                           r"\b(?:na[sš]e?|vlastn[eéyý]) (?:vlastn[eéyý] )?(?:poradie|rozhodnutie|term[ií]n|pl[aá]n)")
+# an address or `owner/repo#N` is no word of the reason
+_LINK_RE = re.compile(r"https?://\S+|[\w.-]+/[\w.-]+(?:#\d+)?")
 # #1522: what the owner had to ask 17 sessions by hand in eight days, and the answers
 # that moved the tickets. A date of our own making had kept each of them in W.
 ASK = "whether it has to wait"
@@ -86,10 +96,9 @@ QUESTIONS = (
     "ticket at a time, read it whole, act before the next. (1) Which open line waits for nobody? Do it now. (2) Is the order "
     "or the date our own choice? Drop it. (3) Can the same be proven today in another place or another way? (4) Can the owner "
     "decide it now? Ask, then it is U. (5) Is only one look left that fits another open ticket? Move the line there and close. "
-    "What still has to wait gets a comment line `Must-wait: <what is left> — <who outside us holds it, what you saw today>`; "
-    "it holds for three days.")
-# A fenced code block (an example, never a statement) is dropped first.
-_FENCE_RE = re.compile(r"(?ms)^[ \t]*(`{3,}|~{3,})[^\n]*\n.*?^[ \t]*\1[ \t]*$")
+    "What still has to wait gets a comment line `Must-wait: <what is left> — <who outside us holds it, what you saw today>`, "
+    "which holds for three days, and a new `Waiting-on:` line or date when the row says that the old one is over.")
+_FENCE_OPEN_RE = re.compile(r"[ \t]*(`{3,}|~{3,})(?P<info>[^\n]*)")
 # Separators between party / event / check: an em or en dash, or a spaced
 # `--` / `-`.
 _SEP_RE = re.compile(r"[ \t]*[—–][ \t]*|[ \t]+--?[ \t]+")
@@ -178,7 +187,7 @@ def waiting_on_lines(text):
     blocks skipped)."""
     if not isinstance(text, str):
         return []
-    text = _FENCE_RE.sub("", text)
+    text = strip_fences(text)
     return [(m.group("rest").strip(), line_problem(m.group("rest")))
             for m in _LINE_RE.finditer(text)]
 
@@ -189,17 +198,43 @@ def has_valid_waiting_on(text):
     return any(not problem for _rest, problem in waiting_on_lines(text))
 
 
+def strip_fences(text):
+    """`text` without its fenced code blocks (an example, never a statement). A fence that is
+    never closed hides nothing. One pass: a comment is untrusted and can be 64 kB of fences."""
+    lines = text.split("\n") if isinstance(text, str) else []
+    closers = {}
+    for i in range(len(lines) - 1, -1, -1):
+        mark = lines[i].strip(" \t\r")
+        if len(mark) >= 3 and mark[0] in "`~" and not mark.strip(mark[0]):
+            closers.setdefault(mark, []).append(i)
+    out, i = [], 0
+    while i < len(lines):
+        m = _FENCE_OPEN_RE.match(lines[i])
+        ends = closers.get(m.group(1), []) if m else []
+        while ends and ends[-1] <= i:
+            ends.pop()
+        if ends:
+            i = ends[-1]
+        else:
+            out.append(lines[i])
+        i += 1
+    return "\n".join(out)
+
+
 def must_waits(text):
     """`[(normalised line, problem)]` for every `Must-wait:` line in `text`: what is left and
     who holds it, both filled in. Waiting for the owner is U, and an order of our own is
     what the question is there to drop."""
     out = []
-    for m in _MUST_RE.finditer(_FENCE_RE.sub("", text) if isinstance(text, str) else ""):
+    text = strip_fences(text)
+    for m in _MUST_RE.finditer(text):
+        if text[text.rfind("\n", 0, m.start("rest")) + 1:].lstrip().startswith(">"):
+            continue                               # a quotation
         rest = re.sub(r"\s+", " ", m.group("rest")).strip(" *_`")
         parts = [p.strip(" *_`.") for p in _WHY_RE.split(rest)]
         problem = ("it needs two parts, `<what is left> — <who outside us holds it, what you saw today>`"
                    if len(parts) < 2 or not all(parts[:2]) or any(_PLACEHOLDER_RE.match(p) for p in parts[:2])
-                   else "it waits for the owner: ask, and label it `needs-answer`" if _OWNER_WAIT_RE.search(rest)
+                   else "it waits for the owner: ask, and label it `needs-answer`" if _OWNER_WAIT_RE.search(_LINK_RE.sub("", rest))
                    else "an order of our own is no reason to wait" if _OWN_ORDER_RE.search(rest) else "")
         out.append((rest.lower(), problem))
     return out
@@ -237,9 +272,17 @@ def target_ahead(target, now):
                 and not _target_passed(target, now))
 
 
-def newest_label(events):
-    """When the label went on for the last time, from `[(ts, on)]`, or None."""
-    return max((ts for ts, on in events if on), default=None)
+def label_since(events):
+    """When the current wait began, from the ticket's `ops-wait` label events
+    `[(ts, on)]`, or None. Off for less than LABEL_GAP_S does not end a wait: 9 of 27
+    tickets were labelled anew within a day (28.12.2026), and the question would never come."""
+    start = off = None
+    for ts, on in sorted(events):
+        if not on:
+            off = ts
+        elif start is None or (off is not None and ts - off >= LABEL_GAP_S):
+            start, off = ts, None
+    return start
 
 
 def unbacked_reason(ages, now, max_age=STALE_S):
@@ -554,7 +597,8 @@ def block_message(blocks):
         "I: no parking label. When the day is known add `Ops-wait-target: <event> by "
         "<YYYY-MM-DD>`: no push is owed before it, only a daily look at its check. Date or "
         "not, after three days the ticket is back in I until somebody has asked whether it "
-        "has to wait at all.",
+        "has to wait at all; `Must-wait: <what is left> — <who outside us holds it, what you saw "
+        "today>` then gives it three more.",
         "Bypass (rare, logged): `# %s <reason>`." % BYPASS_MARKER,
     ]
     return "\n".join(lines)

@@ -163,7 +163,7 @@ def mark_rows(buckets, facts):
         if isinstance(row, dict) and (fact.merged or fact.on_main == ts.PENDING):
             row["_merged"], row["_unread"] = True, fact.open_work == cli_ticket_facts.UNREAD
         if isinstance(row, dict) and fact.wait_unbacked:
-            row["_back"] = True
+            row["_back"] = fact.wait_unbacked
     for rank, n in enumerate(ts.rot_order(buckets, facts)):
         row = buckets["I"][n]
         if isinstance(row, dict):
