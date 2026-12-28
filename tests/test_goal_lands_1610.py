@@ -20,7 +20,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).res
 
 import airuleset  # noqa: E402
 import watchdog as wd  # noqa: E402
-from watchdog import goal, goal_arm_soon as soon  # noqa: E402
+from watchdog import goal, goal_arm_soon as soon, pane_typist  # noqa: E402
 from watchdog import goal_turn_liveness as gtl  # noqa: E402
 from _goal_arm_helpers import _isolate_goal_state, _write_marker_transcript  # noqa: E402
 
@@ -119,6 +119,13 @@ class TestDeliver(_Store):
         self.assertEqual(self._run("sent"), "gone")
         self.assertEqual(self.asked, [])
 
+    def test_the_pane_is_its_own_only_while_it_runs(self):
+        seen = []
+        with mock.patch.object(pane_typist, "begin", side_effect=lambda: seen.append("begin")), \
+                mock.patch.object(pane_typist, "end", side_effect=lambda: seen.append("end")):
+            self._run("sent")
+        self.assertEqual(seen, ["begin", "end"])
+
     def test_a_fault_lets_the_sweep_take_over(self):
         soon.hold(SID, self.t + 180, path=self.path)
 
@@ -127,6 +134,49 @@ class TestDeliver(_Store):
         with self.assertRaises(RuntimeError):
             soon.deliver(SID, path=self.path, now_fn=lambda: self.t, sleep_fn=lambda s: None, deliver_fn=broken)
         self.assertNotIn("hold_until", self._entry())
+
+
+class TestOneTypist(unittest.TestCase):
+
+    def setUp(self):
+        d = TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        p = mock.patch.object(pane_typist, "path", return_value=Path(d.name, "typing.json"))
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(pane_typist.end)
+
+    def _keys(self, pane="%9"):
+        sent, logs = [], []
+        ok = wd.keys(pane, "Enter", kind="janitor", run=lambda argv: sent.append(argv), logs=logs)
+        return ok, len(sent), " ".join(logs)
+
+    def _mark(self, **kw):
+        pane_typist.path().write_text(json.dumps(dict({"pane": "%9", "ts": time.time(), "pid": os.getppid()}, **kw)))
+
+    def test_another_process_stays_out_while_the_unit_types(self):
+        self._mark()
+        ok, sent, logs = self._keys()
+        self.assertEqual((ok, sent), (False, 0))
+        self.assertIn("withheld", logs)
+        self.assertEqual(self._keys("%8")[:2], (True, 1))               # any other pane is free
+
+    def test_an_old_a_dead_or_a_broken_mark_holds_nobody(self):
+        for kw in ({"ts": time.time() - 31}, {"ts": time.time() + 100}, {"pid": 2 ** 22 + 5}, {"pid": "x"}, {"pid": os.getpid()}):
+            self._mark(**kw)
+            with self.subTest(**kw):
+                self.assertEqual(self._keys()[:2], (True, 1))
+        pane_typist.path().write_text("{")
+        self.assertEqual(self._keys()[:2], (True, 1))
+
+    def test_the_unit_marks_the_pane_with_its_first_key(self):
+        self._keys()
+        self.assertFalse(pane_typist.path().exists())                   # the sweep itself leaves no mark
+        pane_typist.begin()
+        self.assertEqual(self._keys()[:2], (True, 1))
+        self.assertEqual(json.loads(pane_typist.path().read_text())["pane"], "%9")
+        pane_typist.end()
+        self.assertFalse(pane_typist.path().exists())
 
 
 class TestStart(_Store):
