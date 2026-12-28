@@ -34,7 +34,7 @@ class TestAutofocusAccount(unittest.TestCase):
         self.assertIs(spec["sudo"], False)
         self.assertEqual((spec["host"], spec["repo"]), ("dev1", "zbynekdrlik/autofocus"))
         self.assertIs(spec["github_app"], True)
-        self.assertEqual((spec["repo_secrets"], spec["secrets"], spec["tools"]), ([], [], []))
+        self.assertEqual((spec["repo_secrets"], spec["secrets"], spec["tools"]), ([], ["fohmixer-happening-token"], []))
         self.assertEqual((spec["project_dir"], spec["tmux_session"]), ("devel/autofocus", ACCT))
         for grant in ("devices", "rtprio", "userns", "system_packages", "sudo_commands", "extra_repos"):
             self.assertFalse(spec.get(grant), grant)
