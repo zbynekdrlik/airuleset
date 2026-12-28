@@ -82,15 +82,17 @@ def split_heredocs(text):
         line = lines[i]
         out.append(line)
         i += 1
-        for m in rx.finditer(line):             # `cat <<A <<B`: the bodies follow one another
-            body = []
-            while i < len(lines):
-                cur = lines[i].lstrip("\t") if "<<-" in line else lines[i]
-                i += 1
-                if cur == m.group(2):
-                    break
-                body.append(cur)
-            docs.append((line[:m.start()], "\n".join(body)))
+        m = rx.search(line)                     # the first only: a later one may be quoted text
+        if not m:
+            continue
+        body = []
+        while i < len(lines):
+            cur = lines[i].lstrip("\t") if "<<-" in line else lines[i]
+            i += 1
+            if cur == m.group(2):
+                break
+            body.append(cur)
+        docs.append((line[:m.start()], "\n".join(body)))
     return "\n".join(out), docs
 
 
