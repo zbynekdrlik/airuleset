@@ -101,7 +101,7 @@ class Question(unittest.TestCase):
 
     def test_passing_messages_on_is_no_handover_to_a_client(self):
         self.assertEqual(stop_hook(self.HOOK, question("Dnes som za neho odovzdával správy iným projektom.")), "")
-        for kind in ("odovzdávacej", "uzavieracej"):
+        for kind in ("odovzdávacej", "odovzdávkovej", "odovzdávajúcej", "odovzdávky, čiže", "uzavieracej"):
             self.assertIn("Vlákno", stop_hook(self.HOOK, question("Mám hotové znenie %s správy." % kind)), kind)
 
 
