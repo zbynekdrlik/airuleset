@@ -2173,7 +2173,7 @@ def cmd_install(args):
     except Exception as e:
         print(f"  peer channel setup error (non-fatal): {e}", file=sys.stderr)
     install_failed |= not __import__("cli_account_moves").install_step()  # 6b-4 (#1493): no switch dialog
-    install_failed |= not __import__("cli_agent_model").install_step(REPO_DIR, CLAUDE_DIR, SETTINGS_JSON)  # 6c (#1509)
+    install_failed |= not __import__("cli_mods").install_step(REPO_DIR, CLAUDE_DIR, SETTINGS_JSON)  # 6c (#1509)
 
     # --- 7. Discord notify config: warn LOUDLY if this host has no .env ---
     try:

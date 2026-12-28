@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 import airuleset
-import cli_agent_model as badge
+import cli_mods as badge
 
 ROOT = Path(__file__).resolve().parent.parent
 MOD = ROOT / "mods" / "agent-model"
@@ -38,7 +38,7 @@ def row(**props):
 class TestMod(unittest.TestCase):
     def test_the_manifest_names_the_module_that_is_there(self):
         manifest = json.loads((MOD / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["name"], badge.NAME)
+        self.assertEqual(manifest["name"], "agent-model")
         (module,) = json.loads((MOD / "hooks" / "hooks.json").read_text(encoding="utf-8"))["modules"]
         self.assertTrue((MOD / "hooks" / module).is_file())
 
@@ -135,7 +135,7 @@ class TestInstallStep(unittest.TestCase):
 
     def test_install_runs_the_step_and_the_old_renderer_is_gone(self):
         text = (ROOT / "airuleset.py").read_text(encoding="utf-8")
-        call = 'install_failed |= not __import__("cli_agent_model").install_step(REPO_DIR, CLAUDE_DIR, SETTINGS_JSON)'
+        call = 'install_failed |= not __import__("cli_mods").install_step(REPO_DIR, CLAUDE_DIR, SETTINGS_JSON)'
         self.assertEqual((text.count(call), text.count("subagent_statusline")), (1, 0))
         self.assertFalse((ROOT / "subagent_statusline.py").exists())
 
