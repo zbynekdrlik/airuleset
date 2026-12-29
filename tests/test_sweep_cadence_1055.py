@@ -380,8 +380,7 @@ class TestCalmOkRegistrySet(unittest.TestCase):
     # RECOVERY_NUDGE_KINDS producers among registry jobs (compact_sweep->compact,
     # parked_wake_job->wake-parked) + the two file-driven deliveries + the two
     # local hygiene/notice jobs + goal_sweep (#1610: after /autopilot the window is
-    # silent and waits for exactly this; without a request it reads one file)
-    # + dialog_note (#1629: the owner answered and looks at `U`; it reads one file).
+    # silent and waits for exactly this; one file) + dialog_note (#1629, the owner's `U`; one file).
     EXPECTED = {
         "compact_sweep",
         "parked_wake_job", "start_again",
@@ -389,8 +388,7 @@ class TestCalmOkRegistrySet(unittest.TestCase):
         "deliver_discord_replies",
         "cleanup_stale_exec_markers",
         "_owner_kill_switch_notice",
-        "goal_sweep",
-        "dialog_note",
+        "goal_sweep", "dialog_note",
     }
 
     def test_calm_ok_set_is_exactly_the_recovery_class(self):

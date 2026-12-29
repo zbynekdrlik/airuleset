@@ -42,7 +42,7 @@ def newest(numbers, slug, root):
                             "-f", "name=" + name, cwd=root, timeout=20)
     try:
         data = json.loads(raw)
-        repo = data["data"]["repository"] or {}
+        repo = data["data"]["repository"]
         nodes = {n: repo["i%d" % n]["timelineItems"]["nodes"] for n in numbers if repo.get("i%d" % n)}
     except (ValueError, TypeError, KeyError, AttributeError):
         return {}
