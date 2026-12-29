@@ -282,9 +282,9 @@ try:
     # #1522: drawn every minute too (`refreshInterval`), so that a window which stopped shows
     # what happened to it. Only a window at work may start a GitHub query for its counts.
     try:
-        _works = time.time() - os.path.getmtime(d.get("transcript_path") or "") < 600
-    except (OSError, TypeError):
-        _works = True
+        _works = not d.get("transcript_path") or time.time() - os.path.getmtime(d["transcript_path"]) < 600
+    except (OSError, TypeError):     # named, not there: a new window in which nobody typed yet
+        _works = False
     seg = statusbar.tickets_segment(cwd, spawn=_works)   # I/U/W/gk/skip; #512 folds the old
     if seg:                                # standalone `Q` ❓ badge into `U N`
         segs.append(seg)

@@ -47,9 +47,9 @@ def refresh_known(state):
     for sid, rec in (list(marks.items()) if isinstance(marks, dict) else ()):
         path = rec.get("path") if isinstance(rec, dict) else None
         try:
-            if path and os.path.getsize(path) > (rec.get("off") or 0):
+            if path and os.path.getsize(path) != rec.get("off"):      # grown, or shrunk
                 refresh_goal_mark(marks, sid, Path(path), rec.get("tmtime"), "goal-lost-note")
-        except OSError:          # the session's file is gone: its mark ages out (#519)
+        except (OSError, ValueError, TypeError):    # gone, or a damaged record: it ages out (#519)
             continue
 
 
