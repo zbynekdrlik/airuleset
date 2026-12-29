@@ -81,6 +81,7 @@ import urllib.parse
 from pathlib import Path
 
 from cli_webterm_capture import PhoneReader
+from cli_webterm_voice_key import VoiceKeys
 
 # The cookie the browser round-trips. Its value is a random session token, never
 # the credential (see module docstring).
@@ -585,11 +586,12 @@ class Gateway:
     def __init__(self, dash_index, cred_path, ttyd_host, ttyd_port, base_path,
                  origins, sessions=None, limiter=None, trust_access_header=None,
                  u_status_path=None, u_collect_spawn=None, ttyd_socket=None,
-                 allowed_emails=None, inventory=None, phone_capture=None):
+                 allowed_emails=None, inventory=None, phone_capture=None, voice=None):
         self.dash_index = dash_index
         # #1287: the lane's inventory switches the phone read on.
         self.phone = (PhoneReader(inventory, _TAB_ID_RE, phone_capture)
                       if inventory else None)
+        self.voice = voice                        # #1627: VoiceKeys, or None = no such route
         self.dash_dir = Path(dash_index).parent   # #644: PWA assets live here
         # #677: the aggregate U map served at /u-status + a detached spawner that
         # refreshes it when stale. The feature is OFF unless a `u_status_path` is
@@ -617,13 +619,10 @@ class Gateway:
         self.sessions = sessions if sessions is not None else SessionStore()
         self.limiter = limiter if limiter is not None else RateLimiter()
         # #612 Cloudflare-Access mode: when set, this is the identity header
-        # Cloudflare injects downstream of a PASSED email-OTP Access check
-        # (`Cf-Access-Authenticated-User-Email`). In this mode there is NO
-        # password / login form / credential — the request is authenticated iff
-        # that header is present and non-empty (FAIL-CLOSED: a request that did
-        # NOT traverse Access carries no such header and is refused). Default
-        # None = the unchanged password/session model (owner profile, byte-
-        # identical). Cloudflare strips client-supplied `Cf-*` headers before
+        # Cloudflare injects after a PASSED Access check. There is then NO password
+        # or login form: a request is authenticated iff the header is non-empty
+        # (FAIL-CLOSED). None = the password/session model.
+        # Cloudflare strips client-supplied `Cf-*` headers before
         # setting the authentic one; #663 the gateway binds a mode-0700 UNIX socket
         # in the account runtime dir (reachable only by the account + its own
         # cloudflared, so a peer unix account cannot forge this header).
@@ -782,6 +781,9 @@ class Gateway:
         if path in ("/phone-read", "/phone-history"):
             await self._route_phone_read(writer, target, method, headers)
             return
+        if path == "/voice-key" and self.voice is not None:
+            await self._route_voice_key(writer, method, headers)
+            return
         if self._is_proxy_path(target):
             await self._route_proxy(reader, writer, head, headers)
             return
@@ -805,6 +807,14 @@ class Gateway:
         await self._send(writer, http_response("404 Not Found", "not found"))
 
     # -- routes ----------------------------------------------------------- #
+
+    async def _refused(self, writer, headers):
+        """True when the request is not logged in; the answer is sent then."""
+        if self._authed(headers):
+            return False
+        await self._send(writer, self._access_denied() if self.trust_access_header
+                         else self._redirect("/login"))
+        return True
 
     async def _route_login(self, reader, writer, method, headers, peer_ip):
         if self.trust_access_header:
@@ -849,11 +859,7 @@ class Gateway:
         # exactly like `/` — installation is "po prihlásení". In Access mode the
         # edge already authenticated the request; in password mode a valid
         # session cookie is required. Unauthenticated: fail closed like `/`.
-        if not self._authed(headers):
-            if self.trust_access_header:
-                await self._send(writer, self._access_denied())
-            else:
-                await self._send(writer, self._redirect("/login"))
+        if await self._refused(writer, headers):
             return
         fname, ctype = self._PWA_ASSETS[path]
         try:
@@ -872,15 +878,10 @@ class Gateway:
                                                content_type=ctype))
 
     async def _route_u_status(self, writer, headers):
-        # #677: the aggregate per-box U map for the tab dots. AUTH-GATED exactly
-        # like `/` and the PWA assets (fail-closed for an unauthenticated request);
-        # a stale/absent file kicks a detached refresh but the current map is
-        # always served (never a 500, so the dashboard just renders no new dots).
-        if not self._authed(headers):
-            if self.trust_access_header:
-                await self._send(writer, self._access_denied())
-            else:
-                await self._send(writer, self._redirect("/login"))
+        # #677: the aggregate per-box U map for the tab dots, auth-gated like `/`.
+        # A stale/absent file kicks a detached refresh; the current map is always
+        # served (never a 500, so the dashboard just renders no new dots).
+        if await self._refused(writer, headers):
             return
         body = self._u_status_body()
         await self._send(writer, http_response(
@@ -889,14 +890,9 @@ class Gateway:
 
     async def _route_tab_layout(self, reader, writer, method, headers):
         # #1269: GET serves the stored layout (an absent or corrupt file reads as
-        # empty), POST replaces it. Auth-gated exactly like `/`; a POST is also
-        # same-origin JSON only (origin_allowed, the CSWSH check), so a foreign
-        # page can neither send it as a "simple" form nor from another origin.
-        if not self._authed(headers):
-            if self.trust_access_header:
-                await self._send(writer, self._access_denied())
-            else:
-                await self._send(writer, self._redirect("/login"))
+        # empty), POST replaces it. Auth-gated like `/`; a POST is also same-origin
+        # JSON only, so a foreign page can send it neither as a form nor directly.
+        if await self._refused(writer, headers):
             return
         path = self.dash_dir / TAB_LAYOUT_FILE
         if method == "GET":
@@ -946,11 +942,7 @@ class Gateway:
 
     async def _route_phone_read(self, writer, target, method, headers):
         # #1287: a read of one tab of THIS lane, auth-gated exactly like `/`.
-        if not self._authed(headers):
-            if self.trust_access_header:
-                await self._send(writer, self._access_denied())
-            else:
-                await self._send(writer, self._redirect("/login"))
+        if await self._refused(writer, headers):
             return
         if self.phone is None or method != "GET":
             await self._send(writer, http_response("404 Not Found", "not found"))
@@ -959,6 +951,18 @@ class Gateway:
             "200 OK", await (self.phone.history_body(target)
                              if target.startswith("/phone-history") else self.phone.body(target)),
             extra_headers=["Cache-Control: no-store"],
+            content_type="application/json; charset=utf-8"))
+
+    async def _route_voice_key(self, writer, method, headers):
+        # #1627: a key costs money, so only the page itself may ask (origin check).
+        if await self._refused(writer, headers):
+            return
+        if method != "POST" or not origin_allowed(headers, self.origins):
+            await self._send(writer, http_response("403 Forbidden", "no"))
+            return
+        status, body = await self.voice.answer()
+        await self._send(writer, http_response(
+            status, json.dumps(body), extra_headers=["Cache-Control: no-store"],
             content_type="application/json; charset=utf-8"))
 
     def _u_status_body(self):
@@ -1127,7 +1131,7 @@ async def start_gateway(host, port, dash_index, cred_path, ttyd_host="127.0.0.1"
                         sessions=None, limiter=None, trust_access_header=None,
                         u_status_path=None, u_collect_spawn=None,
                         socket_path=None, ttyd_socket=None,
-                        allowed_emails=None, inventory=None):
+                        allowed_emails=None, inventory=None, voice=None):
     """Bind + start the gateway. Default: a TCP `host:port` listener (the caller
     reads `server.sockets[0].getsockname()` for an ephemeral port). #663: when
     `socket_path` is set, bind a UNIX-domain socket instead (a stale socket file is
@@ -1140,7 +1144,7 @@ async def start_gateway(host, port, dash_index, cred_path, ttyd_host="127.0.0.1"
                  trust_access_header=trust_access_header,
                  u_status_path=u_status_path, u_collect_spawn=u_collect_spawn,
                  ttyd_socket=ttyd_socket, allowed_emails=allowed_emails,
-                 inventory=inventory)
+                 inventory=inventory, voice=voice)
     if socket_path:
         _unlink_quiet(socket_path)      # clear a stale single-instance leftover
         # #663 review: bind UNDER umask 077 so the socket is owner-only from the
@@ -1184,7 +1188,8 @@ async def _main_async(args):
         trust_access_header=args.trust_access_header,
         u_status_path=u_status_path, u_collect_spawn=u_collect_spawn,
         socket_path=args.socket, ttyd_socket=args.ttyd_socket,
-        allowed_emails=ae, inventory=args.inventory)
+        allowed_emails=ae, inventory=args.inventory,
+        voice=VoiceKeys(args.voice_key_file) if args.voice_key_file else None)
     if args.socket:
         upstream = ("unix:%s" % args.ttyd_socket if args.ttyd_socket
                     else "%s:%d" % (args.ttyd_host, args.ttyd_port))
@@ -1290,6 +1295,8 @@ def main(argv):
     p.add_argument("--base-path", default="/t")
     p.add_argument("--inventory", default=None,
                    help="this lane's webterm inventory; switches on /phone-read (#1287)")
+    p.add_argument("--voice-key-file", default=None,
+                   help="the file with SONIOX_API_KEY=…; switches on /voice-key (#1627)")
     args = p.parse_args(argv)
     # Fail-CLOSED: exactly one auth mode. Neither would serve the terminal with
     # NO gate at all; both is contradictory. This refuses to start rather than
@@ -1297,19 +1304,16 @@ def main(argv):
     if bool(args.cred) == bool(args.trust_access_header):
         p.error("exactly one of --cred (password mode) or --trust-access-header "
                 "(Cloudflare Access mode) is required")
-    # #663: exactly one listener transport — a TCP `--bind` (tailnet/loopback) OR a
-    # `--socket` UNIX bind. Refuse both/neither rather than bind nothing (a missing
-    # `--bind` would otherwise reach `start_server(handle, None, ...)`, which binds
-    # ALL interfaces — a fail-OPEN) or two. #663-review lock: TestTransportModeMainGuard.
+    # #663: exactly one listener transport, TCP `--bind` OR `--socket`. Without a
+    # `--bind`, `start_server(handle, None, ...)` would bind ALL interfaces (a
+    # fail-OPEN). #663-review lock: TestTransportModeMainGuard.
     if bool(args.bind) == bool(args.socket):
         p.error("exactly one of --bind (TCP) or --socket (UNIX-domain, #663) "
                 "is required")
     # #681: a TCP --bind is loopback or a validated tailscale IP — NEVER a wildcard /
     # interface-any address. The help text said "never 0.0.0.0" but nothing enforced
-    # it; combined with --trust-access-header (a client-forgeable identity header),
-    # `--bind 0.0.0.0` would serve an effectively-unauthenticated terminal on every
-    # interface from one hand-typed command — exactly the #671 exposure class this
-    # ticket exists to prevent. Fail closed. (--socket UNIX mode is unaffected.)
+    # it; with --trust-access-header (a client-forgeable header) `--bind 0.0.0.0`
+    # would serve an effectively-unauthenticated terminal. Fail closed.
     if args.bind and _bind_is_wildcard(args.bind):
         p.error("--bind must be a specific interface (loopback 127.0.0.1 or a "
                 "validated tailscale IP), never a wildcard / interface-any address "
@@ -1325,14 +1329,10 @@ def main(argv):
     if args.u_lane is not None and not _u_lane_profile_ok(args.u_lane):
         p.error("--u-lane must match [a-z0-9][a-z0-9_-]* (the value names the "
                 "served u-status file; fail-closed, #703)")
-    # #663-review NOTE (latent combos, not rejected because airuleset NEVER renders
-    # them): the two SANCTIONED shapes are password+TCP (owner tailnet fallback:
-    # --cred + --bind/--port + --ttyd-host/--ttyd-port) and Access+UNIX (every live
-    # lane: --trust-access-header + --socket + --ttyd-socket). Mixed shapes
-    # (--socket + --cred, or --socket + TCP --ttyd-host/--ttyd-port) parse but are
-    # UNSUPPORTED: password-over-unix shares the single `peer_ip="?"` rate-limit
-    # bucket (all unix clients look like one IP) and no render emits them. Treat any
-    # mixed invocation as a config bug, not a supported mode.
+    # #663-review NOTE: the two SANCTIONED shapes are password+TCP (--cred + --bind)
+    # and Access+UNIX (every live lane: --trust-access-header + --socket +
+    # --ttyd-socket). Mixed shapes parse but are a config bug: password-over-unix
+    # shares one `peer_ip="?"` rate-limit bucket, and no render emits them.
     try:
         asyncio.run(_main_async(args))
     except KeyboardInterrupt:

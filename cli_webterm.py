@@ -62,6 +62,7 @@ from cli_webterm_dash_template import DASHBOARD_TEMPLATE as _DASHBOARD_TEMPLATE
 from cli_webterm_keybar import KEYBAR_CSS, KEYBAR_HTML
 from cli_webterm_capture import WEBTERM_READ_SH, capture_main
 from cli_webterm_phone import PHONE_CSS, PHONE_HTML
+from cli_webterm_voice import VOICE_CSS, VOICE_HTML
 from cli_webterm_tabmenu import TABMENU_CSS, TABMENU_JS
 
 REPO_DIR = Path(__file__).resolve().parent
@@ -1109,7 +1110,7 @@ CAMPBELL_THEME = {
 
 
 def render_dashboard_html(inventory, ttyd_base=None, term_grid=None, human=None,
-                          lane_u_status=False, phone_read=False):
+                          lane_u_status=False, phone_read=False, voice=False):
     """The single-page tabbed terminal UI. `ttyd_base` is the SAME-ORIGIN ttyd
     base path under the #584 gateway (`/t`); the page's JS builds each tab's
     iframe src as `<ttyd_base>/?arg=<id>` on first activation — same-origin, so
@@ -1157,11 +1158,8 @@ def render_dashboard_html(inventory, ttyd_base=None, term_grid=None, human=None,
         # chip on the first nine tabs) is REMOVED — it added no needed info and
         # ate space. The Ctrl+Alt+1..9 SHORTCUT stays fully functional (onHotkey
         # below); only the visible digit went. The green ▸ .ico separator stays.
-        # #691 rework (owner rejected the v0.1.55 #677 dot): the separate
-        # <span class="udot"> is RETIRED — the U state now recolours the .ico
-        # arrow (see .tab.has-u .ico in the template), a least-prominent
-        # accessory. applyUStatus still toggles .has-u on the tab; the U-state
-        # data channel is unchanged, only its render moved off a dedicated span.
+        # #691: the U state recolours the .ico arrow (.tab.has-u .ico in the
+        # template), a least-prominent accessory; applyUStatus toggles .has-u.
         return ('<button class="tab" data-idx="%d" title="%s">'
                 '<span class="ico">&#9656;</span><span class="al">%s</span>'
                 '</button>'
@@ -1180,14 +1178,15 @@ def render_dashboard_html(inventory, ttyd_base=None, term_grid=None, human=None,
     # --u-collect; defence in depth).
     cfg = {"ttyd_base": ttyd_base, "sessions": tabs,
            "term_cols": term_cols, "term_rows": term_rows,
-           "phone_read": bool(phone_read),      # #1287
+           "phone_read": bool(phone_read), "voice": bool(voice),      # #1287, #1627
            "u_status": human == WEBTERM_LOGIN_USER or bool(lane_u_status)}
     subst = {"@@BUTTONS@@": buttons, "@@CFG_JSON@@": _json_for_script(cfg),
              # #643: the Campbell palette as an xterm.js theme object literal.
              "@@THEME_JSON@@": _json_for_script(CAMPBELL_THEME),
              "@@KEYBAR_CSS@@": KEYBAR_CSS, "@@KEYBAR_HTML@@": KEYBAR_HTML,  # #1159
              "@@TABMENU_CSS@@": TABMENU_CSS, "@@TABMENU_JS@@": TABMENU_JS,  # #1269
-             "@@PHONE_CSS@@": PHONE_CSS, "@@PHONE_HTML@@": PHONE_HTML}      # #1287
+             "@@PHONE_CSS@@": PHONE_CSS + (VOICE_CSS if voice else ""),     # #1287, #1627
+             "@@PHONE_HTML@@": PHONE_HTML + ("\n" + VOICE_HTML if voice else "")}
     # SINGLE PASS over the TEMPLATE — inserted content (an inventory label in a
     # button, the config JSON, the theme object) is never re-scanned, so a label
     # that happens to equal a `@@…@@` sentinel can't splice a later substitution

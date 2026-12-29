@@ -158,6 +158,7 @@ class LaneSpec:
     # setup_service to skip setup_tunnel when this is True. Default False =
     # each lane provisions its own tunnel (unchanged until F4a-live).
     shared_tunnel: bool = False
+    voice_key_file: Optional[str] = None      # #1627: the spoken prompt, off without a key
 
 
 # #1205/#1432: the ONE shape of a lane BORN on the controller for a single
@@ -254,6 +255,8 @@ def render_gateway_unit(spec):
             "--base-path {{TTYD_BASE}}",
             "--base-path {{TTYD_BASE}} --u-lane " + spec.profile
             + " --inventory " + str(spec.inventory_path))
+    if getattr(spec, "voice_key_file", None):
+        execstart = execstart.replace("--inventory ", "--voice-key-file %s --inventory " % spec.voice_key_file)
     # #974 reopened: embed the gateway code hash so a code change triggers restart.
     import cli_webterm_reconcile as _rec
     code_hash = _rec.compute_gateway_code_hash(w.WEBTERM_GATEWAY_MODULE)
@@ -307,29 +310,25 @@ def write_artifacts(spec):
     inv = w.webterm_inventory(profile=spec.profile)
     spec.inventory_path.write_text(
         json.dumps(inv, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    # The lane gateway renders its OWN physically-scoped inventory. #661 rework:
-    # a lane that declares `dashboard_human` (marek) consumes the per-domain
-    # WEBTERM_DASHBOARD_TABS policy for tab ORDER + exclusivity; one without it
-    # (david) renders unfiltered -- the `human` kwarg is then omitted ENTIRELY
-    # (the #684 parity lock). getattr: the parity tests drive this with a
-    # SimpleNamespace spec that predates the field.
+    # The lane gateway renders its OWN physically-scoped inventory. #661: with
+    # `dashboard_human` (marek) the tabs follow WEBTERM_DASHBOARD_TABS, without it
+    # (david) they are unfiltered and the `human` kwarg is omitted (the #684 parity
+    # lock). getattr: the parity tests' SimpleNamespace spec predates the field.
     render_kwargs = {"ttyd_base": w.WEBTERM_TTYD_BASE}
     human = getattr(spec, "dashboard_human", None)
     if human is not None:
         render_kwargs["human"] = human
     # #703: every lane dashboard polls its OWN gateway's /u-status -- that
     # gateway serves the PER-TENANT scoped map (--u-lane in the unit rendered
-    # below), so enabling the poll here leaks nothing cross-tenant; both lanes
-    # get the U-dot POLL automatically at every deploy (#684 parity). A given
-    # box shows its dot only where the scoped reader can actually run: a `local`
-    # entry always (a direct cache read), an ssh entry where its dedicated key
-    # runs the fixed reader snippet -- NOT under a `restrict,command="tmux ..."`
-    # forced-command key (the #661 go-live shape recommended for owner-account
-    # targets), which would block the BatchMode reader -> that box is omitted,
-    # dot off (fail-safe direction, never a stale nonzero). Verify the live dot
-    # on the real marek/david deploy where an ssh target's key shape matters.
+    # below), so enabling the poll here leaks nothing cross-tenant. A box shows its
+    # dot only where the scoped reader can run: a `local` entry always, an ssh entry
+    # where its key runs the fixed reader snippet -- NOT under a forced-command key
+    # (the #661 shape for owner-account targets), which blocks the BatchMode reader:
+    # that box is omitted, dot off (never a stale nonzero).
     render_kwargs["lane_u_status"] = True
     render_kwargs["phone_read"] = True      # #1287
+    if getattr(spec, "voice_key_file", None):
+        render_kwargs["voice"] = True
     spec.dash_index.write_text(
         w.render_dashboard_html(inv, **render_kwargs), encoding="utf-8")
     # The lane's own installable-PWA assets (#644 per-domain identity) next to index.

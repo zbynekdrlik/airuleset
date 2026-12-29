@@ -29,6 +29,7 @@ from cli_webterm_profiles import WINDOW_VIEWS
 
 KEY = "start_again"
 GIVE_UP_S = 15 * 60
+AGAIN_S = 5 * 60
 CRASHES = 3
 CRASHES_S = 3600
 SPREAD_S = 180               # 24 sessions that start at once held up dev1 for minutes
@@ -118,6 +119,7 @@ def observe(state, projects_dir, now, run, save, dry_run=False):
 
 
 def _observe(state, projects_dir, now, run, save, dry_run):
+    from watchdog import overgrown
     mem = state.get(KEY) or {}
     before, todo, crashes = mem.get("live") or {}, dict(mem.get("todo") or {}), dict(mem.get("crashes") or {})
     live, dead = sessions(Path(projects_dir).parent / "sessions")
@@ -135,6 +137,9 @@ def _observe(state, projects_dir, now, run, save, dry_run):
     folders = collections.Counter(r["cwd"] for r in [*gone.values(), *({} if restarted else live).values()])
     for sid, rec in gone.items():
         cwd = rec["cwd"]
+        if sid not in left and todo.get(sid, {}).get("why") == "size" and todo[sid]["process"] == rec.get("process"):
+            overgrown.ended(todo[sid], _transcript(sid, rec, projects_dir), now)      # #1434: told to end, and it did
+            continue
         if sid not in lost:             # the owner closed it, so nothing is owed there
             todo = {s: r for s, r in todo.items() if r["cwd"] != cwd}
             continue
@@ -162,12 +167,16 @@ def _observe(state, projects_dir, now, run, save, dry_run):
 
 def job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
     """One step for every session that has to start again, and one start a sweep. Returns the journal lines."""
+    import watchdog
+    from watchdog.resurrect import pane_is_bare_idle
     mem, lines = state.get(KEY) or {}, []
     if dry_run:
         return ["start-again (dry run) %s" % r["cwd"] for r in (mem.get("todo") or {}).values()]
     live, started, sleep_fn = mem.get("live") or {}, False, sleep_fn or time.sleep      # the timer hands over none
     for sid, rec in list((mem.get("todo") or {}).items()):
         done, here = None, [r for r in live.values() if r["cwd"] == rec["cwd"]]
+        if rec["why"] == "size" and live.get(sid, {}).get("process") == rec["process"]:
+            continue                    # #1434: it has not ended yet
         if now - rec.get("turn", now) > GIVE_UP_S:
             done = "⚠ gave up after %d minutes" % (GIVE_UP_S // 60)
         elif sid in live:
@@ -181,12 +190,33 @@ def job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
             elif not started and not (rec["why"] == "restart" and now - rec["since"] < spread()):
                 rec.setdefault("turn", now)
                 started = _start(rec, run, sleep_fn, save, lines)
-        else:                           # never typed twice: the owner may have closed it within this minute
-            _summary_question(rec["pane"], run)
+        elif not _summary_question(rec["pane"], run) and rec["why"] == "size" and not rec.get("twice") \
+                and now - rec["turn"] > AGAIN_S and not _used_since(sid, rec, projects_dir) \
+                and sid not in _left(Path(projects_dir).parent, rec["since"]):
+            if _typed_only(rec["pane"], run):       # #1434: the sweep was cut off before Enter, or before `claude`
+                rec["twice"] = True
+                watchdog.keys(rec["pane"], "Enter", kind="open-session", run=run)
+            elif pane_is_bare_idle(rec["pane"], run):
+                rec.update(typed=False, twice=True)
+        # else never typed twice: the owner may have closed it within this minute
         if done:
             del mem["todo"][sid]
             lines.append("start-again %s: %s" % (rec["cwd"], done))
     return lines
+
+
+def _typed_only(pane, run):
+    """The word stands at the prompt and nothing runs."""
+    screen = (run(["tmux", "capture-pane", "-p", "-t", pane]) or "").rstrip().splitlines()
+    pid = (run(["tmux", "display-message", "-p", "-t", pane, "#{pane_pid}"]) or "").strip()
+    return bool(screen) and re.search(r"[$#%❯>]\s+claude$", screen[-1]) is not None and _children(pid) == ""
+
+
+def _children(pid):
+    try:
+        return Path("/proc/%d/task/%d/children" % (int(pid), int(pid))).read_text().strip()
+    except (OSError, ValueError):
+        return None                     # not known: no key is pressed
 
 
 def _transcript(sid, rec, projects_dir):
@@ -291,6 +321,7 @@ def _go_on(sid, new, rec, state, projects_dir, now, run, sleep_fn, save, lines):
         return None
     text = "%s and this session was started again. Go on with your work. What ran in the background is gone: check it first." % (
         "The computer was restarted" if rec["why"] == "restart" else
+        "The file of this conversation had grown over 200 MB, so the window was closed at rest" if rec["why"] == "size" else
         "Claude Code ended unexpectedly at %s" % time.strftime("%H:%M", time.localtime(rec["since"])))
     out = {}
     if watchdog.send_verified(new["pane"], text, run=run, tpath=str(tpath), sleep_fn=sleep_fn, logs=lines, out=out,

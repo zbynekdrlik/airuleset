@@ -211,8 +211,8 @@ function activate(idx) {
   });
   current = idx;
   noteTabUse(s.id); syncTabMenu();           // #1512, #1269: menu order, item label/active + rows
-  // #1164 superseded the #886 fontSize kick: xterm stays paused until shown, so the
-  // fit waits for the show signal instead (fitShown / watchShown below).
+  if (window.wtVoiceTab) window.wtVoiceTab();        // #1627
+  // #1164: xterm stays paused until shown, so the fit waits for that (fitShown).
   made[idx].__wtFitDirty = true;             // #1164: every activation re-fits, once SHOWN
   applyFixedGrid(made[idx]);                 // #613 REOPEN-2: fit the now-VISIBLE tab
   focusTerminal(made[idx], idx);             // #661: type immediately after a switch
@@ -225,10 +225,10 @@ function activate(idx) {
 // before xterm consumes the key) — which is what makes the shortcut work even
 // while focus is IN a terminal, the #582 residual this supersedes.
 // stopPropagation keeps xterm from also acting on the (unused) Ctrl+Alt+digit
-// chord. (Still no Ctrl+Alt+arrow binding: Ctrl+Alt+Left/Right is the Linux
-// desktop workspace-switch shortcut, grabbed by the compositor before the page
-// sees it — advertising it would over-promise; a tab click covers arbitrary jumps.)
+// chord. (No Ctrl+Alt+arrow binding: the Linux desktop grabs Ctrl+Alt+Left/Right
+// for its workspaces before the page sees it; a tab click covers arbitrary jumps.)
 function onHotkey(e) {
+  if (window.wtVoiceKey && window.wtVoiceKey(e)) return;     // #1627
   if (!(e.ctrlKey && e.altKey)) return;
   if (e.key >= '1' && e.key <= '9') {
     const vis = visibleTabIdx();             // #1269: the Nth tab IN THE BAR

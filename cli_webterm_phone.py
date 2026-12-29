@@ -277,6 +277,15 @@ function phoneModeSave(on) {
   try { window.localStorage.setItem(PHONE_MODE_KEY, on ? 'text' : 'terminal'); } catch (e) { /* not kept */ }
 }
 function phoneAtEnd(log) { return log.scrollHeight - log.scrollTop - log.clientHeight < 40; }
+// ttyd drops what is typed into a closed socket. The page marks the tab only seconds later,
+// so its notice counts too (#1627: also for a spoken prompt).
+function wtDead(f, i) {
+  const tab = document.querySelector('.tab[data-idx="' + i + '"]');
+  if (tab && tab.classList.contains('wt-offline')) return true;
+  const el = f.contentWindow.term.element;
+  return !!el && Array.from(el.querySelectorAll('div')).some((n) => n.style.fontSize === 'xx-large' &&
+    n.style.opacity !== '0' && /Reconnect(?!ed)|Connection Closed/.test(n.textContent));
+}
 function phoneToEnd(log) { log.scrollTop = log.scrollHeight; }
 function phoneSelecting() {           // a redraw would drop the owner's selection
   const s = window.getSelection && window.getSelection();
@@ -350,9 +359,7 @@ function phoneSelecting() {           // a redraw would drop the owner's selecti
     const f = made[current];
     const term = f && f.contentWindow && f.contentWindow.term;
     if (!box.value.trim()) return;
-    // ttyd drops input on a closed socket, so the text stays until the tab is live.
-    const tab = document.querySelector('.tab[data-idx="' + current + '"]');
-    if (!term || (tab && tab.classList.contains('wt-offline'))) {
+    if (!term || wtDead(f, current)) {             // the text stays until the tab is live
       state.classList.add('on');
       reviveTerminal(f, current);
       return;

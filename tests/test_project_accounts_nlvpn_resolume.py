@@ -56,7 +56,7 @@ class TestTheAccounts(unittest.TestCase):
                 # nlvpn keeps its keys in `state/` of the checkout; resolume reaches its
                 # machines through the gateway alone
                 self.assertEqual((spec["repo_secrets"], spec["secrets"]),
-                                 ([], {"smixer": ["fohmixer-happening-token"], "content-creator": ["presenter-transcripts-key"]}.get(acct, [])))   # #1595, #1615
+                                 ([], {"smixer": ["fohmixer-happening-token", "rig-lease-token"], "streamer": ["rig-lease-token"], "content-creator": ["presenter-transcripts-key"]}.get(acct, [])))   # #1595, #1615
                 # smixer has a web page and wstack makes parts of pages, so they need the browsers of their tests
                 self.assertEqual(spec["tools"], ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if acct in ("smixer", "wstack", "streamer") else [])
                 self.assertNotIn("meta skuid", bootstrap.render_root_bootstrap(acct))   # #1232
@@ -101,14 +101,14 @@ class TestTheAccounts(unittest.TestCase):
     def test_smixer_talks_with_those_the_owner_named(self):
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
         others = {o for p in dev1["links"] if "smixer" in p for o in p} - {"smixer"}
-        self.assertEqual(others, {"airuleset", "dstack", "dasio", "dcontroller", "mediabox", "fohmixer", "astack", "wstack"})
+        self.assertEqual(others, {"airuleset", "dstack", "dasio", "dcontroller", "mediabox", "fohmixer", "astack", "wstack", "streamer"})
         for other in others:
             self.assertIn("|".join(sorted(("smixer", other))), dev1["topics"])
 
     def test_the_two_stacks_talk_with_every_project_that_has_their_parts(self):
         """The owner, 25.12.2026, #1568: all at once; 26.12.: every project of ours with a page. dsync is reached through dstack (#1280)."""
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
-        for stack, others in (("astack", {"smixer", "iemmixer", "fohmixer", "dfb", "wstack"}),
+        for stack, others in (("astack", {"smixer", "iemmixer", "fohmixer", "dfb", "wstack", "streamer"}),
                               ("wstack", {"wall-songs", "smixer", "fohmixer", "iemmixer", "songplayer", "intercom",
                                           "vswitcher", "shading", "restreamer", "dcontroller", "astack",
                                           "presenter", "wall-bridge", "dstack", "streamer"})):
@@ -122,14 +122,15 @@ class TestTheAccounts(unittest.TestCase):
         self.assertEqual(policy.REMOTEOS_GATEWAY_TARGETS["content-creator"], "~/.claude/mcp-configs/content-creator.mcp.json")
 
     def test_streamer_talks_with_those_of_vswitcher_and_reaches_its_machines(self):
-        """The owner, 28.12.2026, #1622: "podobne ako vswitcher"."""
+        """The owner, 28.12.2026, #1622: "podobne ako vswitcher"; 29.12.: restreamer, smixer, astack."""
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
         others = {o for p in dev1["links"] if "streamer" in p for o in p} - {"streamer"}
         self.assertEqual(others, {"airuleset", "vswitcher", "vstack", "nstack", "dstack", "dasio", "obs", "mediabox",
-                                  "dcontroller", "presenter", "companion-updater", "wstack"})
+                                  "dcontroller", "presenter", "companion-updater", "wstack", "restreamer", "smixer", "astack"})
         for other in others:
             self.assertIn("|".join(sorted(("streamer", other))), {"|".join(sorted(k.split("|"))) for k in dev1["topics"]})
         self.assertEqual(policy.REMOTEOS_GATEWAY_TARGETS["streamer"], "~/.claude/mcp-configs/streamer.mcp.json")
+        self.assertEqual(bootstrap.SERVICE_ACCOUNTS["streamer"]["release_reads"], ["zbynekdrlik/nstack"])
 
     def test_each_can_ask_airuleset(self):
         links = _json("peer-links.json")
