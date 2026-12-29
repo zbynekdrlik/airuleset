@@ -266,8 +266,8 @@ class TestCalmVsFullSweep(unittest.TestCase):
         self.assertLess(len(calm_jobs), len(full_jobs),
                         "a calm sweep must run strictly fewer registry jobs than a "
                         "full sweep (calm=%d full=%d)" % (len(calm_jobs), len(full_jobs)))
-        self.assertLessEqual(len(calm_jobs), 9,
-                             "only the <=9 calm_ok jobs may run on a calm sweep")
+        self.assertLessEqual(len(calm_jobs), 10,      # the tenth (#1631) asks for one file, there with agy alone
+                             "only the <=10 calm_ok jobs may run on a calm sweep")
         self.assertLessEqual(len(calm_calls), 5,
                              "a calm idle sweep must issue <=5 runner calls, got %d: %r"
                              % (len(calm_calls), calm_calls))
@@ -383,7 +383,7 @@ class TestCalmOkRegistrySet(unittest.TestCase):
     # silent and waits for exactly this; one file) + dialog_note (#1629, the owner's `U`; one file).
     EXPECTED = {
         "compact_sweep",
-        "parked_wake_job", "start_again",
+        "parked_wake_job", "start_again", "agy_window",
         "deliver_pending_done",
         "deliver_discord_replies",
         "cleanup_stale_exec_markers",

@@ -83,6 +83,8 @@ def skill_names_for_user(user=None):
     # is the part that matters here; do not "fix" the asymmetry with the resolver.
     if user not in airuleset.FULL_AUTHORITY_USERS:
         names = [n for n in names if n not in airuleset.SKILLS_FULL_AUTHORITY_ONLY or n in extra]
+    if user not in __import__("cli_agy").AGY_ACCOUNTS:      # #1631: only these have a second program
+        names = [n for n in names if n != "switch-program"]
     return __import__("cli_office_profile").filter_skills(user, names)  # #1432
 
 

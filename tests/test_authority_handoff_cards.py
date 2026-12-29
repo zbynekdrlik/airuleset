@@ -166,7 +166,7 @@ class TestPerBoxSkillScoping(TestCase):
 
     def test_maintainer_gets_everything(self):
         self.assertEqual(airuleset.skill_names_for_user("newlevel"),
-                         airuleset.SKILL_NAMES)
+                         [n for n in airuleset.SKILL_NAMES if n != "switch-program"])    # #1631: accounts with agy
 
     def test_gatekeeper_loses_maintainer_only_keeps_deploy(self):
         names = airuleset.skill_names_for_user("gatekeeper")

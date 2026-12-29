@@ -1,30 +1,38 @@
 # Switch a project between Claude Code and `agy`
 
-For an account named in `AGY_ACCOUNTS` (`cli_agy.py`); today that is `dfb`.
+For an account named in `AGY_ACCOUNTS` (`cli_agy.py`): `dfb` and `songplayer`.
 
-**The step:** end the program in the project's window with `/exit` and start the other one in the same folder: `agy`, or `claude`. Nothing else is set up. `agy --continue` goes on with its last conversation in that folder; `claude` does so by itself.
+**The step:** the owner says in the project's window "prepni na agy" or "prepni na claude". The program there runs `airuleset.py switch agy|claude` (skill `switch-program`), ends after its answer, and the other one opens in the same window and goes on. The hand-over is `~/.local/state/airuleset/handover-<pane>.md`: the end of the conversation, what is not committed, and whether the loop of `/autopilot` runs. New words of the owner, Escape or `airuleset.py switch stop` before the end of the answer take the switch back. When it cannot go through, tmux says why at the bottom of the window. By hand it works too: `/exit`, then `agy` or `claude`; then nothing is handed over.
 
-Both programs then have the same:
+Both programs have the same:
 
-- rules: the modules of airuleset, refreshed by every push, and the project's `AGENTS.md` (`CLAUDE.md` holds the one line `@AGENTS.md`);
-- skills, from `~/.claude/skills`;
-- guards, and most checks at the end of an answer (`NOT_FOR_AGY` in `cli_agy.py` names the ones left out, each with its reason);
-- messages from other projects.
+- rules: the modules of airuleset, refreshed by every push, the project's `AGENTS.md` (`CLAUDE.md` holds the one line `@AGENTS.md`), and the rules for one area of the project (`.claude/rules/` with `paths:`), which come with the first file they are for;
+- skills, from `~/.claude/skills`, also `/autopilot`: in `agy` the loop lives in our Stop hook (`agy/loop.py`) and goes on until `stream-wait --left` says `I=0 U=0 W=0` and every workflow of the newest commit on the default branch is green. `/autopilot stop` ends it. After five turns without any tool call, or twenty with the same answer, it rests (`loop rests` in the footer) until the owner writes;
+- going on by itself: a failed model call is tried again in the Stop hook, and watchdog job 62 (`watchdog/agy_window.py`) wakes a loop that stands still or waited for its quota, and opens the window again after a restart of the computer or a crash. While its line brings no work it waits longer each time, and after eight of them the loop rests;
+- guards and checks at the end of an answer (`NOT_FOR_AGY` in `cli_agy.py` names the ones left out, each with its reason), and keys in the output of a tool are hidden;
+- messages from other projects;
+- the footer.
 
 What does not come along:
 
-- **The conversation.** Commit, and write on the ticket what the other program has to know.
-- **An armed `/goal`.** After the return to Claude Code the owner types `/autopilot` again.
+- **Work in the background,** subagents too. It ends with the program that started it.
+- **A session in a git worktree.** Both programs start where the window's shell stands, so the switch refuses until the session has left the worktree.
+- **`/goal`.** One of the owner's own (not `/autopilot`) goes into the hand-over as a task. A loop that began in `agy` the owner starts again in Claude Code with `/autopilot`; one that ran in Claude Code before comes back with its conversation, also when the owner ended it in `agy` meanwhile (`/goal clear`).
 
 Never run both on one checkout at the same time.
 
-## What `agy` 1.6.2 does (measured on dfb, 28.12.2026)
+## What `agy` 1.6.5 does (measured on dfb, 29.12.2026)
 
+- The free plan has one weekly limit. One window with a few answers of the largest model (Helium XHigh) took roughly a tenth of it, so a loop needs a paid plan.
+- With `SSH_CONNECTION` or `SSH_CLIENT` set it says "not signed in", and every window of ours has them. The function `agy` in `~/.bashrc` and the switch take them away; a program that starts it does the same or uses `systemd-run --user --pipe --wait`.
+- A Stop hook may let it go on ten times in a row; the eleventh answer it drops without a word (`executionNum` counts them, new words or a finished background command start again at 0).
+- A failed model call it tries again for about two minutes, then Stop comes with `terminationReason: ERROR`, and a hook that answers `continue` lets it go on.
+- `--conversation <id>` with a prompt goes on in that conversation; SessionStart does not come then.
+- It asks once in every new folder whether to trust it.
 - It cuts one rule file or `AGENTS.md` at 24,000 bytes. A longer `AGENTS.md` loses its end; only `<truncated … bytes>` shows it.
-- It looks for its login in another place when it was started over ssh, and then asks for a new one. Test it in the project's window or with `systemd-run --user --pipe --wait`.
 - Its Stop event carries no last message; `agy/hook_adapter.py` reads it from the transcript.
-- `agy usage` shows how much of the weekly quota is left.
+- A finished background command wakes it with the invocation number 0 and the owner's old words, so `new_prompt` compares the time of the words.
 
 ## Another account
 
-Add it to `AGY_ACCOUNTS`, push, and let the owner sign in once: `agy` in the project's window.
+Install `agy` (`curl -fsSL https://antigravity.google/cli/install.sh`, read it first), add the account to `AGY_ACCOUNTS`, push, and let the owner sign in once: `agy` in the project's window.
