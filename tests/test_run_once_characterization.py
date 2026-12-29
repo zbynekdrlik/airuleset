@@ -119,6 +119,7 @@ CANONICAL_SWEEP = [
             "discord_fetch", _stub_fetch, "list", "discord-reply error"),
     JobSpec("prune_answered_questions", "wd", "prune_answered_questions",
             None, None, "list", "question-prune error"),
+    JobSpec("dialog_note", "wd.dialog_note", "prune", None, None, "list", "dialog-note error"),   # #1629
     # (#461's reping_owner_decision_tickets JobSpec was RETIRED by #707, and
     # #368's reping_stale_questions JobSpec was RETIRED by #795 — both
     # digest/re-ask jobs, their gate params and registry entries no longer
@@ -245,6 +246,7 @@ ALWAYS_ON_ORDER = [s.label for s in CANONICAL_SWEEP if s.gate is None]
 
 _OWNERS = {"wd": wd, "wd.compact": wd.compact, "wd.goal": wd.goal,
            "wd.disk_guard": wd.disk_guard,
+           "wd.dialog_note": wd.dialog_note,
            "wd.model_audit_job": wd.model_audit_job,
            "wd.nice_check": wd.nice_check}
 

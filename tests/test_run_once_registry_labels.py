@@ -52,6 +52,7 @@ EXPECTED_STANDALONE = [
     "deliver_pending_done",             # (5)
     "deliver_discord_replies",          # (7)
     "prune_answered_questions",         # (7, terminal-answer prune)
+    "dialog_note",                      # (2) #1629 the note of a dialog that was answered
     "bounce_backstop",                  # (8)
     "gk_request_backstop",              # (11)
     "burn_snapshot_job",                # (13)

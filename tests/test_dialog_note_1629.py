@@ -37,12 +37,13 @@ class ANoteOfADialog(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def sweep(self, after, screen, panes=None, **kw):
-        """One full pass ``after`` seconds; ``panes`` = the windows tmux names, one of this folder by default."""
+    def sweep(self, after, screen, panes=None, calm=0, **kw):
+        """One pass ``after`` seconds, a full one unless ``calm``; ``panes`` = the windows tmux names, one of
+        this folder by default."""
         tmux = _Tmux("%5", CWD, screen)
         tmux_run = tmux if panes is None else (
             lambda cmd, *a, **k: panes if "list-panes" in cmd else tmux(cmd, *a, **k))
-        with mock.patch.object(watchdog, "SWEEP_CALM_S", 0):
+        with mock.patch.object(watchdog, "SWEEP_CALM_S", calm):
             watchdog.run_once(now=NOW + after, run=tmux_run, projects_dir=self.projects, grace=300, wait_grace=120,
                               state_path=str(self.tmp / "state.json"), send_fn=lambda body, **k: "suppressed", **kw)
         return json.loads(self.map.read_text()) if self.map.exists() else {}
@@ -56,6 +57,14 @@ class ANoteOfADialog(unittest.TestCase):
         self.assertIn(KEY, self.sweep(3600, DIALOG))
         self.assertIn(KEY, self.sweep(3660, AT_WORK))         # one look may miss it
         self.assertNotIn(KEY, self.sweep(3780, AT_WORK))
+
+    def test_a_calm_look_is_enough(self):
+        """Seen live on dev1: answered at 21:21, still `U 1` at 21:27. A quiet box takes the full look every 5 minutes."""
+        self.opened()
+        self.sweep(3600, DIALOG)
+        for after in (3660, 3780):
+            left = self.sweep(after, AT_WORK, calm=300)
+        self.assertNotIn(KEY, left)
 
     def test_a_window_nobody_looked_at_proves_nothing(self):
         """Review: a second Claude in the folder, an empty capture, no answer from tmux. The dialog is still open."""

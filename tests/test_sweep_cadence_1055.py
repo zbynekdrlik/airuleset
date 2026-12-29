@@ -266,8 +266,8 @@ class TestCalmVsFullSweep(unittest.TestCase):
         self.assertLess(len(calm_jobs), len(full_jobs),
                         "a calm sweep must run strictly fewer registry jobs than a "
                         "full sweep (calm=%d full=%d)" % (len(calm_jobs), len(full_jobs)))
-        self.assertLessEqual(len(calm_jobs), 8,
-                             "only the <=8 calm_ok recovery jobs may run on a calm sweep")
+        self.assertLessEqual(len(calm_jobs), 9,
+                             "only the <=9 calm_ok jobs may run on a calm sweep")
         self.assertLessEqual(len(calm_calls), 5,
                              "a calm idle sweep must issue <=5 runner calls, got %d: %r"
                              % (len(calm_calls), calm_calls))
@@ -380,7 +380,8 @@ class TestCalmOkRegistrySet(unittest.TestCase):
     # RECOVERY_NUDGE_KINDS producers among registry jobs (compact_sweep->compact,
     # parked_wake_job->wake-parked) + the two file-driven deliveries + the two
     # local hygiene/notice jobs + goal_sweep (#1610: after /autopilot the window is
-    # silent and waits for exactly this; without a request it reads one file).
+    # silent and waits for exactly this; without a request it reads one file)
+    # + dialog_note (#1629: the owner answered and looks at `U`; it reads one file).
     EXPECTED = {
         "compact_sweep",
         "parked_wake_job", "start_again",
@@ -389,6 +390,7 @@ class TestCalmOkRegistrySet(unittest.TestCase):
         "cleanup_stale_exec_markers",
         "_owner_kill_switch_notice",
         "goal_sweep",
+        "dialog_note",
     }
 
     def test_calm_ok_set_is_exactly_the_recovery_class(self):
