@@ -256,10 +256,10 @@ PRIVILEGES: List[Privilege] = [
         name="cloudflare-account-tokens",
         kind=KIND_API_TOKEN,
         local_path="~/.secrets/cloudflare-account-tokens",
-        reach="Cloudflare newlevel.media account READ token (Access apps/idps "
-              "GET; read-only — cannot edit Access)",
-        rotation="MOVED: copied from dev1 to controller (owner cancelled "
-                 "rotation). No rotation needed.",
+        reach="Cloudflare newlevel.media account: the main key, it makes and "
+              "deletes API tokens with any right (itself it cannot edit Access)",
+        rotation="Only here: the copies on other machines are deleted "
+                 "(#1241, #1580). Not rotated (owner, 26.12.2026).",
         must_move=True,
         used_by=("cli_webterm_access.py:50",),
     ),
