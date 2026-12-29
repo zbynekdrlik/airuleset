@@ -167,7 +167,7 @@ const VOICE_WHY = {
 
   function deliver(r) {
     const said = text(r), send = r.how === 'send';
-    if (!said) { trouble(r, 'silence'); return; }
+    if (!said) { trouble(r, r.heard ? 'silence' : 'stream'); return; }
     if (window.wtPhoneOn) {
       const box = document.getElementById('phonebox');
       box.value += (box.value && !/\s$/.test(box.value) ? ' ' : '') + said;
@@ -251,7 +251,7 @@ const VOICE_WHY = {
           context: { general: VOICE_GENERAL, terms: Array.from(new Set(own.concat(VOICE_TERMS))) } }));
         r.queue.forEach((b) => ws.send(b));
         r.queue = [];
-        r.open = true;
+        r.open = r.heard = true;
         if (r.ending) ws.send('');
       };
       r.start();
@@ -265,23 +265,23 @@ const VOICE_WHY = {
   }
   async function listen(r) {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      r.ctx = new AudioContext({ sampleRate: VOICE_RATE });     // inside the tap: an iPhone starts it only there
+      r.stream = await navigator.mediaDevices.getUserMedia({ audio: {
         channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-      r.stream = stream;
       if (over(r)) return;
-      let ctx = new AudioContext({ sampleRate: VOICE_RATE }), src;
-      try { src = ctx.createMediaStreamSource(stream); } catch (e) {   // Firefox: only the device's rate
-        ctx.close();
-        ctx = new AudioContext();
-        src = ctx.createMediaStreamSource(stream);
+      let src;
+      try { src = r.ctx.createMediaStreamSource(r.stream); } catch (e) {   // Firefox: only the device's rate
+        r.ctx.close();
+        r.ctx = new AudioContext();
+        src = r.ctx.createMediaStreamSource(r.stream);
       }
-      r.ctx = ctx;
+      const ctx = r.ctx;
       const url = URL.createObjectURL(new Blob([VOICE_WORKLET], { type: 'text/javascript' }));
       try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
       if (over(r)) return;
-      const node = new AudioWorkletNode(ctx, 'voice-pcm', { numberOfInputs: 1, numberOfOutputs: 0 });
+      const node = new AudioWorkletNode(ctx, 'voice-pcm');
       node.port.onmessage = (m) => frame(r, m.data);
-      src.connect(node);
+      src.connect(node).connect(ctx.destination);       // it gives silence; a loose end may not be run
       if (ctx.state === 'suspended') await ctx.resume();
       r.rate = ctx.sampleRate;
       if (over(r)) return;
