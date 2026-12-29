@@ -170,7 +170,8 @@ class Soniox(unittest.TestCase):
         self.assertEqual(asked, [("/usage-logs", window), ("/usage-logs", dict(window, cursor="1"))])
 
     def test_a_cursor_that_stands_still_ends_it(self):
-        stuck = lambda path, **query: {"usage_logs": [self.call("a", "stt-rt-v6", None)], "next_page_cursor": "same"}
+        def stuck(path, **query):
+            return {"usage_logs": [self.call("a", "stt-rt-v6", None)], "next_page_cursor": "same"}
         self.assertEqual(ai.soniox(stuck, 30, self.NOW), [("a", "stt-rt", 2, 0.0)])
 
     def test_the_overview_names_who_and_how_much_together(self):
@@ -179,7 +180,8 @@ class Soniox(unittest.TestCase):
         self.assertRegex(text, r"together +3 +2\.25$")
 
     def test_a_busy_answer_is_asked_again_and_another_error_is_not(self):
-        busy = lambda code: ai.urllib.error.HTTPError("https://x", code, "no", {}, io.BytesIO(b"slow down"))
+        def busy(code):
+            return ai.urllib.error.HTTPError("https://x", code, "no", {}, io.BytesIO(b"slow down"))
         with tempfile.TemporaryDirectory() as d:
             env = Path(d) / "s.env"
             env.write_text("SONIOX_API_KEY=k1\n")
