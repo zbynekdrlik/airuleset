@@ -264,6 +264,17 @@ const { chromium: cr } = require(pwPath);
     c.got = await got(p);
     await p.close();
   }
+  {                                       // the key is refused while the microphone still starts
+    const [p] = await page(desk, Object.assign({}, plan, { noKey: 502, keyWait: 900 }));
+    await p.evaluate(() => { const on = AudioContext.prototype.resume;
+      Object.defineProperty(AudioContext.prototype, 'state', { get() { return 'suspended'; } });
+      AudioContext.prototype.resume = async function () { await new Promise(ok => setTimeout(ok, 2500)); await on.call(this); }; });
+    await p.click('#mic');
+    await p.waitForFunction(() => document.getElementById('voiceto').textContent.includes('nedostupný'));
+    await p.waitForTimeout(3000);
+    out.cases.lateMic = { line: await line(p), live: await live(p) };
+    await p.close();
+  }
   {
     const [p] = await page(desk, { sure: [], last: '' });
     await p.click('#mic');
@@ -416,6 +427,7 @@ class TestBrowser(unittest.TestCase):
         for name in ("noKey", "limit", "broken"):
             self.assertEqual((self.c[name]["live"], self.c[name]["words"], self.c[name]["got"]["pastes"]),
                              (False, "", []), name)
+        self.assertEqual(self.c["lateMic"], {"line": "alfa · Prepis reči je teraz nedostupný.", "live": False})
         quiet = self.c["silence"]
         self.assertEqual((quiet["got"], quiet["live"], quiet["typed"]), ({"pastes": [], "sent": []}, False, ["Enter"]))
         self.assertLess(quiet["closedAfter"], 9000)         # the notice goes away by itself

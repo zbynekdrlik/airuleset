@@ -96,6 +96,7 @@ const VOICE_WHY = {
   NotAllowedError: 'Prehliadač nemá povolený mikrofón pre túto stránku.',
   NotFoundError: 'Nenašiel som žiadny mikrofón.',
   NotReadableError: 'Mikrofón práve používa iný program.',
+  mic: 'Mikrofón sa nepodarilo zapnúť.',
   limit: 'Priveľa diktovaní za sebou, skús to o pár minút.',
   key: 'Prepis reči je teraz nedostupný.',
   stream: 'Spojenie s prepisom sa prerušilo.',
@@ -287,7 +288,7 @@ const VOICE_WHY = {
       mic.classList.add('on');
       tell('počúvam');
       if (r.start) r.start();
-    } catch (e) { trouble(r, e && VOICE_WHY[e.name] ? e.name : 'NotFoundError'); }
+    } catch (e) { if (!over(r)) trouble(r, VOICE_WHY[e.name] ? e.name : 'mic'); }    // a closed run throws too
   }
   function start() {
     const r = run = { sure: '', maybe: '', queue: [], ws: null, open: false, how: null };
