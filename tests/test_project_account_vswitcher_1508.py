@@ -18,7 +18,7 @@ import cli_webterm_profiles as profiles
 ROOT = Path(__file__).resolve().parent.parent
 ACCT = "vswitcher"
 PORT = 8926
-PEERS = ("autofocus", "camera-box", "dasio", "dcontroller", "dstack", "intercom", "obs",
+PEERS = ("autofocus", "mediabox", "dasio", "dcontroller", "dstack", "intercom", "obs",
          "presenter", "shading", "tally", "vstack")
 INFRA_TOPIC = ("airuleset infra: accounts, permissions, peer links, tooling. Ask or "
                "report here; airuleset decides and a ticket alone wakes no session")

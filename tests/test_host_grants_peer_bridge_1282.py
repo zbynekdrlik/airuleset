@@ -393,7 +393,7 @@ class TestManagedSide(unittest.TestCase):
         links, registry = cpc.load_links(), cpc.load_registry()
         self.assertEqual(cpc.validate_links(links, registry, {"dev1", "dev2", "subdev", "gatekeeper"}), [])
         self.assertIn(frozenset(("airuleset", "dstack")), pc.host_links(links, "dev1"))
-        self.assertIn("newlevel", cpc.accounts_for_host("dev1", links, registry))
+        self.assertIn("dstack", cpc.accounts_for_host("dev1", links, registry))
 
     def test_the_bridge_adds_no_repo_token(self):
         self.assertNotIn("zbynekdrlik/airuleset", cpc.peer_repos("dstack"))

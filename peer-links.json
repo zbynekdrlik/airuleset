@@ -8,7 +8,7 @@
           "wall-bridge"
         ],
         [
-          "camera-box",
+          "mediabox",
           "songplayer"
         ],
         [
@@ -20,8 +20,8 @@
           "iemmixer"
         ],
         [
-          "camera-box",
-          "dstack"
+          "dstack",
+          "mediabox"
         ],
         [
           "dstack",
@@ -49,7 +49,7 @@
         ],
         [
           "airuleset",
-          "camera-box"
+          "mediabox"
         ],
         [
           "airuleset",
@@ -92,8 +92,8 @@
           "dsync"
         ],
         [
-          "camera-box",
-          "intercom"
+          "intercom",
+          "mediabox"
         ],
         [
           "dstack",
@@ -108,7 +108,7 @@
           "mikrotik-nlm"
         ],
         [
-          "camera-box",
+          "mediabox",
           "obs"
         ],
         [
@@ -124,7 +124,7 @@
           "remoteos-mcp"
         ],
         [
-          "camera-box",
+          "mediabox",
           "shading"
         ],
         [
@@ -132,7 +132,7 @@
           "shading"
         ],
         [
-          "camera-box",
+          "mediabox",
           "vstack"
         ],
         [
@@ -152,12 +152,12 @@
           "iemmixer"
         ],
         [
-          "camera-box",
-          "dasio"
+          "dasio",
+          "mediabox"
         ],
         [
-          "camera-box",
-          "iemmixer"
+          "iemmixer",
+          "mediabox"
         ],
         [
           "iemmixer",
@@ -168,7 +168,7 @@
           "dcontroller"
         ],
         [
-          "camera-box",
+          "mediabox",
           "restreamer"
         ],
         [
@@ -208,8 +208,8 @@
           "devbridge"
         ],
         [
-          "camera-box",
-          "fohmixer"
+          "fohmixer",
+          "mediabox"
         ],
         [
           "airuleset",
@@ -228,8 +228,8 @@
           "restreamer"
         ],
         [
-          "camera-box",
-          "dcontroller"
+          "dcontroller",
+          "mediabox"
         ],
         [
           "mikrotik-pz",
@@ -264,7 +264,7 @@
           "wall-songs"
         ],
         [
-          "camera-box",
+          "mediabox",
           "mikrotik-nlm"
         ],
         [
@@ -300,7 +300,7 @@
           "akcie"
         ],
         [
-          "camera-box",
+          "mediabox",
           "presenter"
         ],
         [
@@ -328,7 +328,7 @@
           "dsync"
         ],
         [
-          "camera-box",
+          "mediabox",
           "remoteos-mcp"
         ],
         [
@@ -336,7 +336,7 @@
           "tally"
         ],
         [
-          "camera-box",
+          "mediabox",
           "tally"
         ],
         [
@@ -373,7 +373,7 @@
         ],
         [
           "autofocus",
-          "camera-box"
+          "mediabox"
         ],
         [
           "autofocus",
@@ -420,7 +420,7 @@
           "vswitcher"
         ],
         [
-          "camera-box",
+          "mediabox",
           "vswitcher"
         ],
         [
@@ -484,8 +484,8 @@
           "vswitcher"
         ],
         [
-          "camera-box",
-          "companion-updater"
+          "companion-updater",
+          "mediabox"
         ],
         [
           "airuleset",
@@ -520,7 +520,7 @@
           "smixer"
         ],
         [
-          "camera-box",
+          "mediabox",
           "smixer"
         ],
         [
@@ -556,7 +556,7 @@
           "vswitcher"
         ],
         [
-          "camera-box",
+          "mediabox",
           "nstack"
         ],
         [
@@ -700,7 +700,7 @@
           "streamer"
         ],
         [
-          "camera-box",
+          "mediabox",
           "streamer"
         ],
         [
@@ -722,17 +722,17 @@
       ],
       "topics": {
         "songplayer|wall-bridge": "the SNV LED wall on the Resolume PC: Arena, Spout outputs, starting a scene, what SongPlayer does to Arena",
-        "camera-box|songplayer": "the NDI SP-program sender contract, genlock and the burn-id chain, the rig lease for deploys",
+        "mediabox|songplayer": "the NDI SP-program sender contract, genlock and the burn-id chain, the rig lease for deploys",
         "dcontroller|dstack": "the Dante protocol: a protocol need or bug in dcontroller goes to dstack, dcontroller only moves the stack version",
         "dasio|dstack": "the shared Dante crates: a Dante bug in dasio goes here, dasio only moves the stack version",
         "dstack|iemmixer": "the shared Dante crates and dsync: a Dante bug goes to dstack, iemmixer only moves the stack version",
-        "camera-box|dstack": "dsync, and Dante RX on the editing PC (the intercom and OBS through dstack): a Dante need or bug goes to dstack, camera-box only moves the stack version",
+        "dstack|mediabox": "dsync, and Dante RX on the editing PC (the intercom and OBS through dstack): a Dante need or bug goes to dstack, mediabox only moves the stack version",
         "dstack|fohmixer": "the Dante side of the FOH PC: clock, devices, a Dante bug seen from fohmixer",
         "dasio|fohmixer": "the shared FOH PC: who holds the audio devices, CPU pinning, restarts of Ableton",
         "dstack|songplayer": "dsync and genlock on the SongPlayer PCs, the ASIO output through Dante Virtual Soundcard: a Dante bug goes to dstack",
         "iemmixer|mikrotik-nlm": "the SNV network under the IEM mixer: Dante VLAN 70, QoS, multicast, switch ports and link faults",
         "fohmixer|iemmixer": "band lineups and channel names shared by the two mixers; a change in one mixer that affects the other",
-        "airuleset|camera-box": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "airuleset|mediabox": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "airuleset|dasio": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "airuleset|dcontroller": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "airuleset|dstack": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
@@ -747,37 +747,37 @@
         "airuleset|wall-bridge": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "dstack|dsync": "dsync is a critical part of dstack: every request to dsync comes through dstack, which decides it, and audio stability outranks video",
         "airuleset|dsync": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "camera-box|intercom": "the intercom: camera-box pins a released hub and intercom-vban and installs them on the boxes; intercom owns code, config and tests",
+        "intercom|mediabox": "the intercom: mediabox pins a released hub and intercom-vban and installs them on the boxes; intercom owns code, config and tests",
         "dstack|intercom": "the hub's Dante device: a Dante need or bug goes to dstack, intercom only moves the stack version",
         "airuleset|intercom": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "dasio|mikrotik-nlm": "the network: a switch, router or VLAN need of dasio's test machines goes to mikrotik-nlm, which owns that configuration",
-        "camera-box|obs": "the forked OBS: camera-box owns the picture, the boxes and the deploy and pins released OBS builds; obs owns the fork. Other projects ask for OBS changes through camera-box",
+        "mediabox|obs": "the forked OBS: mediabox owns the picture, the boxes and the deploy and pins released OBS builds; obs owns the fork. Other projects ask for OBS changes through mediabox",
         "dstack|obs": "the Dante OBS source: a Dante need or bug goes to dstack, obs only moves the stack version",
         "airuleset|obs": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "airuleset|remoteos-mcp": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "camera-box|shading": "shading: camera-box pins a released relay and service, deploys them and runs the whole-system gates; shading owns code, config and releases. The relay keys used by E2E are a pinned contract",
+        "mediabox|shading": "shading: mediabox pins a released relay and service, deploys them and runs the whole-system gates; shading owns code, config and releases. The relay keys used by E2E are a pinned contract",
         "airuleset|shading": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "camera-box|vstack": "the shared video libraries: a need or bug goes to vstack, camera-box only moves the pinned tag. The clock stays with dsync",
+        "mediabox|vstack": "the shared video libraries: a need or bug goes to vstack, mediabox only moves the pinned tag. The clock stays with dsync",
         "obs|vstack": "the shared video libraries: a need or bug goes to vstack, obs only moves the pinned tag",
-        "dstack|vstack": "which of the two takes shared audio code out of camera-box, such as the asrc family",
+        "dstack|vstack": "which of the two takes shared audio code out of mediabox, such as the asrc family",
         "airuleset|vstack": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "dasio|iemmixer": "restarts of the FOH PC: dasio restarts it; iemmixer asks dasio before a restart it needs",
-        "camera-box|dasio": "FOH PC availability and dasio windows: dasio says when the FOH PC (Ableton-FOH) is free or held; camera-box asks before a test that needs it, such as a test signal through master Ableton",
-        "camera-box|iemmixer": "tests and windows on the SNV show rig: a camera-box test signal that reaches the IEM mixer, an IEM mixer change that affects the camera-box rig; a Dante question still goes to dstack",
+        "dasio|mediabox": "FOH PC availability and dasio windows: dasio says when the FOH PC (Ableton-FOH) is free or held; mediabox asks before a test that needs it, such as a test signal through master Ableton",
+        "iemmixer|mediabox": "tests and windows on the SNV show rig: a mediabox test signal that reaches the IEM mixer, an IEM mixer change that affects the mediabox rig; a Dante question still goes to dstack",
         "iemmixer|songplayer": "songplayer outages and restarts seen in iemmixer's measurements, and when songplayer deploys; a Dante question still goes to dstack",
         "dasio|dcontroller": "dcontroller: Dante control UI/API; dasio asks for Dante views and actions it needs (subscriptions, multicast flows), dcontroller decides and builds",
-        "camera-box|restreamer": "the E2E YouTube leg: camera-box measures the stream end to end; restreamer owns its av-gate session and the egress to YouTube",
+        "mediabox|restreamer": "the E2E YouTube leg: mediabox measures the stream end to end; restreamer owns its av-gate session and the egress to YouTube",
         "presenter|songplayer": "SongPlayer playback and the Presenter screens at SNV: what plays and what is shown, and the cues between them",
         "airuleset|presenter": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "dasio|presenter": "Dante audio sources for presenter's listen/translation: which dasio device and channels carry the preacher mics at SNV and PP (presenter#1004); dasio owns its devices, presenter owns its capture",
         "dstack|presenter": "the Dante side of presenter's PC (SNV, presenter.lan): its audio in by dlink instead of VBAN (the preacher's audio for translation), and SNV's network (one NIC, Dante as VLAN 70)",
         "dstack|mikrotik-nlm": "one NIC per production PC (dstack #155): Dante VLAN 70 plus a LAN VLAN, CRS310 port tagging, .lan records to LAN addresses; dstack coordinates, mikrotik-nlm owns switch and router config",
-        "camera-box|fohmixer": "the FOH mix and the camera-box rig: the FOH audio that reaches the stream and OBS, and tests or windows on the SNV show rig that touch the FOH mixer; a Dante question still goes to dstack",
+        "fohmixer|mediabox": "the FOH mix and the mediabox rig: the FOH audio that reaches the stream and OBS, and tests or windows on the SNV show rig that touch the FOH mixer; a Dante question still goes to dstack",
         "airuleset|fleet-backup": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "airuleset|companion-updater": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "airuleset|restreamer": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "companion-updater|shading": "the bkshading-simple Companion module: shading's Stream Deck camera-shading controls (aperture steps) and their deploy to the SNV and PP Companions",
-        "camera-box|dcontroller": "the Dante controller (dcontroller) on the companion/presenter PCs at SNV and PP: its install, its web UI, and how camera-box's PP rig work uses it (camera-box#1536, dstack#407)",
+        "dcontroller|mediabox": "the Dante controller (dcontroller) on the companion/presenter PCs at SNV and PP: its install, its web UI, and how mediabox's PP rig work uses it (mediabox#1536, dstack#407)",
         "mikrotik-pz|remoteos-mcp": "network facts for the remoteos MCP targets at Granč and PP: a PC's LAN IP and DHCP lease, its WireGuard peer and handshake; mikrotik-pz owns the routers, remoteos-mcp owns the MCP side",
         "fleet-backup|mikrotik-nlm": "backup access on network devices: the fleetbackup user and key per device, host keys, network-collect results; mikrotik-nlm owns the devices, fleet-backup owns the backups",
         "airuleset|wall-songs": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
@@ -786,17 +786,17 @@
         "dstack|wall-songs": "the Dante audio wall-songs receives on songs-snv through dlink: the list of approved programs, the port slot, a Dante bug (owner 22.12.2026)",
         "fohmixer|wall-songs": "playback in Ableton and AbleSet outside events: wall-songs asks, fohmixer plays and makes sure nothing happens in the hall (owner 22.12.2026, wall-songs#4)",
         "wall-bridge|wall-songs": "sibling LED-wall projects at SNV: wall-bridge owns the bridge PC's Spout-to-wall path, wall-songs the songs PC's song visuals; coordinate wall output, never each other's code",
-        "camera-box|mikrotik-nlm": "the SNV network: camera-box needs read-only switch/router data (port counters, drops/pause on the stream port, netcfg drift); mikrotik-nlm owns the devices and their credentials",
+        "mediabox|mikrotik-nlm": "the SNV network: mediabox needs read-only switch/router data (port counters, drops/pause on the stream port, netcfg drift); mikrotik-nlm owns the devices and their credentials",
         "airuleset|bazos": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "dcontroller|iemmixer": "how dcontroller reads and shows iem-mixer's RX latency per subscription, and the values iemmixer reports (iemmixer#142 playout_override 0.67 ms vs dcontroller's 1 ms)",
         "dcontroller|fohmixer": "rig-wide naming: the same source and channel names in fohmixer Tuner devices, mbc, Dante and video, agreed between the two (owner 28.11.2026, dcontroller#164, fohmixer#287)",
         "mikrotik-nlm|presenter": "church routers: PP NAT-PMP for linux-pp (port 5351) and one split-horizon CNAME per church for presenter's HTTPS name (SNV first, airuleset issue 1412); mikrotik-nlm owns the routers",
         "dcontroller|presenter": "presenter's Dante listening devices at SNV and PP: names, patching and what depends on them (dcontroller#169, presenter#1017); dcontroller owns the names, presenter its site deploy",
         "mikrotik-nlm|remoteos-mcp": "NL Media network facts for the remoteos MCP targets: LAN IPs, DHCP leases, .lan names, MACs; mikrotik-nlm owns the routers, remoteos-mcp owns the MCP side",
-        "camera-box|remoteos-mcp": "fleet enrollment of new camera and rig boxes and camera-box's fleet access asks; remoteos-mcp owns the gateway, tokens and agents, camera-box the rig apps",
+        "mediabox|remoteos-mcp": "fleet enrollment of new camera and rig boxes and mediabox's fleet access asks; remoteos-mcp owns the gateway, tokens and agents, mediabox the rig apps",
         "dasio|remoteos-mcp": "MCP access to dsg: Shell/agent failures, URL/key, grants; dasio owns the audio app on dsg, remoteos-mcp owns the MCP side",
         "airuleset|akcie": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "camera-box|presenter": "presenter on the SNV/PP rig: deploy state, versions, its NDI receives and their rig network load, Dante presenter-listen-snv; camera-box asks presenter to deploy or fix its app, never deploys it",
+        "mediabox|presenter": "presenter on the SNV/PP rig: deploy state, versions, its NDI receives and their rig network load, Dante presenter-listen-snv; mediabox asks presenter to deploy or fix its app, never deploys it",
         "dcontroller|songplayer": "songplayer's Dante devices: names (rename to songplayer-snv, songplayer#356) and receiver subscriptions; dcontroller owns names and patching, songplayer its app",
         "dcontroller|vstack": "vstack services dcontroller drives by API (vdisplay, vstack#51): settings, state, patching from dcontroller's map (owner 7.12.2026); dcontroller owns control, vstack its service",
         "dcontroller|intercom": "the intercom on dcontroller's map (status, settings) and its Dante names per rules/dante-naming.md (intercom#69, dcontroller#198); dcontroller owns names and control",
@@ -804,16 +804,16 @@
         "dcontroller|mikrotik-nlm": "network side of rig devices (static IPs, DHCP, VLANs for SNV Dante devices, dcontroller#224); mikrotik-nlm owns the network, dcontroller the Dante names and devices",
         "dasio|dsync": "PTP on the alex-nb notebook: its USB RTL8153 Dante NIC, driver and phase holding (dsync#229, dstack#498)",
         "airuleset|tally": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "camera-box|tally": "tally releases and their install on the boxes: camera-box pins a tally release and installs firmware and the strih service on the rig (camera-box#1599); tally develops them",
+        "mediabox|tally": "tally releases and their install on the boxes: mediabox pins a tally release and installs firmware and the strih service on the rig (mediabox#1599); tally develops them",
         "dcontroller|tally": "the rig layouts that decide which OBS input is which camera number, and the lamps on dcontroller's map (dcontroller#202); dcontroller owns the layouts, tally the lamps",
-        "dcontroller|obs": "the rig's OBS boxes: dcontroller runs the rig test and lease that drive OBS on strih/stream (dcontroller#259, rig moved from camera-box); obs owns OBS itself",
-        "dcontroller|restreamer": "the rig lease and the rig test restreamer's release gate reads (RIG_LEASE_TOKEN, dcontroller#259, rig moved from camera-box); dcontroller owns the rig, restreamer its stream",
+        "dcontroller|obs": "the rig's OBS boxes: dcontroller runs the rig test and lease that drive OBS on strih/stream (dcontroller#259, rig moved from mediabox); obs owns OBS itself",
+        "dcontroller|restreamer": "the rig lease and the rig test restreamer's release gate reads (RIG_LEASE_TOKEN, dcontroller#259, rig moved from mediabox); dcontroller owns the rig, restreamer its stream",
         "dcontroller|shading": "shading on the rig: its status and settings on dcontroller's map and the rig test legs it is part of (dcontroller#259); dcontroller owns the rig, shading its app",
         "songplayer|vstack": "NDI on the Dante leg: how RESOLUME-SNV/PP sources resolve and get received (vdisplay); songplayer#357, dstack#609, vstack#80 (owner 15.12.2026)",
         "airuleset|eft5000": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "fohmixer|songplayer": "CG fader scene levels (fohmixer scenes.json, one rule per Companion scene) vs SongPlayer playlist gains: the scene-to-playlist mapping comes from fohmixer, not the FOH PC (songplayer#403)",
         "airuleset|autofocus": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "autofocus|camera-box": "camera focus on the rig boxes: autofocus measures and drives focus, camera-box owns the box images and installs (owner 18.12., airuleset#1495)",
+        "autofocus|mediabox": "camera focus on the rig boxes: autofocus measures and drives focus, mediabox owns the box images and installs (owner 18.12., airuleset#1495)",
         "autofocus|shading": "lens and image control on the same cameras: autofocus sets focus, shading the exposure and colour; agree who drives which camera setting when (airuleset#1495)",
         "autofocus|fohmixer": "what goes on in the hall: scene, speech or music, which speaking microphones are open (fohmixer's /api/happening), so that autofocus can follow it (owner 28.12.2026, autofocus#32)",
         "blinderkitten|wall-songs": "the colour scenes of the lights that wall-songs starts with a song's background on songs-snv, and the trials with the real lights (owner 28.12.2026, blinderkitten#49)",
@@ -826,7 +826,7 @@
         "dfb|wall-songs": "when dfb may train on the songs PC (songs-snv): only while nothing plays; Resolume is closed there meanwhile and opened again after it (owner 23.12.2026, airuleset#1528)",
         "airuleset|vswitcher": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "autofocus|vswitcher": "which camera is in program and preview, so that autofocus does not hunt on a picture that is on air (owner 22.12., airuleset#1508)",
-        "camera-box|vswitcher": "the strih boxes: camera-box owns their images and the deploy and pins what runs there; vswitcher is to replace OBS on them (owner 22.12., airuleset#1508)",
+        "mediabox|vswitcher": "the strih boxes: mediabox owns their images and the deploy and pins what runs there; vswitcher is to replace OBS on them (owner 22.12., airuleset#1508)",
         "dasio|vswitcher": "the FOH audio that dasio sends over Dante into the strih, and dasio restarts that interrupt it; dasio owns its devices (owner 22.12., airuleset#1508)",
         "dcontroller|vswitcher": "the strih on the rig: its layouts, status and settings on dcontroller's map, the rig test and the lease; dcontroller owns the rig, vswitcher its app (owner 22.12., airuleset#1508)",
         "dstack|vswitcher": "the switcher's Dante audio: a Dante need or bug goes to dstack, vswitcher only moves the stack version (owner 22.12., airuleset#1508)",
@@ -841,7 +841,7 @@
         "iemmixer|remoteos-mcp": "the remoteos agent on linux-iem-gen3: updates, updater holds, access; iemmixer decides when its PC may be touched, remoteos-mcp owns the agent (owner 22.12., airuleset#1514)",
         "fohmixer|remoteos-mcp": "MCP access to the FOH PCs and driving plug-in windows through it (AudioGridder); fohmixer owns the mix, remoteos-mcp the MCP side (owner 22.12., airuleset#1514)",
         "dstack|remoteos-mcp": "MCP access to the PCs the Dante work runs on: grants and agent failures; dstack owns the Dante stack, remoteos-mcp the MCP side (owner 22.12., airuleset#1514)",
-        "camera-box|companion-updater": "the Companion keys and triggers that drive the rig (vswitcher, the OBS of stream-snv, recording): camera-box finds faults on the rig, companion-updater owns the keys (#1570)",
+        "companion-updater|mediabox": "the Companion keys and triggers that drive the rig (vswitcher, the OBS of stream-snv, recording): mediabox finds faults on the rig, companion-updater owns the keys (#1570)",
         "companion-updater|vswitcher": "the Companion module for vswitcher: its API v1, commands and feedback for the Stream Deck (vswitcher#2), beside the module for strih-obs (owner 22.12.)",
         "airuleset|nlvpn": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "airuleset|resolume": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
@@ -850,7 +850,7 @@
         "airuleset|bakerion-ai": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "bakerion-ai|dfb": "the graphics card of dev2: dfb asks for a pause and hands over a training, bakerion-ai pauses its own service, runs the training closed off, and resumes (owner 23.12.2026, airuleset#1528)",
         "airuleset|smixer": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
-        "camera-box|smixer": "the stream's sound that smixer makes instead of Ableton Live, on mbc and next on stream-snv beside OBS, and tests on the rig that touch it (owner 24. and 28.12.2026, airuleset#1548, airuleset#1620)",
+        "mediabox|smixer": "the stream's sound that smixer makes instead of Ableton Live, on mbc and next on stream-snv beside OBS, and tests on the rig that touch it (owner 24. and 28.12.2026, airuleset#1548, airuleset#1620)",
         "dasio|smixer": "the Dante sound card of the computer mbc: the device smixer opens there, its channels, and restarts by either side (owner 24.12., airuleset#1548)",
         "dcontroller|smixer": "the names of smixer's sources and channels in the rig's vocabulary, and the rig bookings before a test on mbc (owner 24.12., airuleset#1548)",
         "dstack|smixer": "the Dante side of smixer: a Dante need or bug goes to dstack, smixer only moves the stack version (owner 24.12., airuleset#1548)",
@@ -859,7 +859,7 @@
         "nstack|wall-songs": "network video: a need or bug goes to nstack, wall-songs only moves the pinned version; nstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
         "nstack|shading": "network video: a need or bug goes to nstack, shading only moves the pinned version; nstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
         "nstack|vswitcher": "network video: a need or bug goes to nstack, vswitcher only moves the pinned version; nstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
-        "camera-box|nstack": "network video: a need or bug goes to nstack, camera-box only moves the pinned version; nstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
+        "mediabox|nstack": "network video: a need or bug goes to nstack, mediabox only moves the pinned version; nstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
         "nstack|presenter": "network video: a need or bug goes to nstack, presenter only moves the pinned version; nstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
         "intercom|vstack": "the shared video libraries: a need or bug goes to vstack, intercom only moves the pinned tag; vstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
         "shading|vstack": "the shared video libraries: a need or bug goes to vstack, shading only moves the pinned tag; vstack tells what a release changes (owner 25.12.2026, airuleset#1557)",
@@ -895,11 +895,11 @@
         "dstack|streamer": "the stream's Dante audio: a need or bug goes to dstack, streamer only moves the stack version (owner 28.12.2026, airuleset#1622)",
         "dasio|streamer": "the mix that dasio sends over Dante towards the stream, and restarts that interrupt it; dasio owns its devices (owner 28.12.2026, airuleset#1622)",
         "obs|streamer": "streamer is to replace the forked OBS on the stream; obs knows how it works today and keeps it running until the takeover (owner 28.12.2026, airuleset#1622)",
-        "camera-box|streamer": "the stream computers: camera-box owns their images and the deploy and pins what runs there (owner 28.12.2026, airuleset#1622)",
         "dcontroller|streamer": "the stream on the rig: status, settings, the rig test and the lease; dcontroller owns the rig, streamer its app (owner 28.12.2026, airuleset#1622)",
         "presenter|streamer": "what presenter puts into the stream's picture and what it reads from there; presenter owns its app (owner 28.12.2026, airuleset#1622)",
         "companion-updater|streamer": "the Companion module for streamer: commands and feedback for the Stream Deck, beside the one for stream-obs (owner 28.12.2026, airuleset#1622)",
-        "streamer|wstack": "shared parts around a web page: what the project needs from wstack, releases, and no copy of its own (owner 28.12.2026, airuleset#1622)"
+        "streamer|wstack": "shared parts around a web page: what the project needs from wstack, releases, and no copy of its own (owner 28.12.2026, airuleset#1622)",
+        "mediabox|streamer": "the stream computers: mediabox owns their images and the deploy and pins what runs there (owner 28.12.2026, airuleset#1622)"
       }
     },
     "subdev": {

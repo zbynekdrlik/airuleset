@@ -63,7 +63,7 @@ class TestDcontroller(unittest.TestCase):
         self.assertEqual(cpc.validate_links(doc, cpc.load_registry()), [])
         pairs = [p for p in doc["hosts"]["dev1"]["links"] if "dcontroller" in p]
         self.assertEqual(pairs, [["dcontroller", "dstack"], ["airuleset", "dcontroller"],
-                                 ["dasio", "dcontroller"], ["camera-box", "dcontroller"],
+                                 ["dasio", "dcontroller"], ["dcontroller", "mediabox"],
                                  ["dcontroller", "wall-songs"],
                                  ["dcontroller", "iemmixer"], ["dcontroller", "fohmixer"],
                                  ["dcontroller", "presenter"], ["dcontroller", "songplayer"],

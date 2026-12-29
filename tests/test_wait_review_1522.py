@@ -125,7 +125,7 @@ class TestAProjectOfOursNeedsItsTicket(unittest.TestCase):
         for line in ("the rest of the devices — their own projects' next releases (camera-box, songplayer), today still 1.3.0",
                      "v1.5.1 on the bridges — dcontroller installs its own bridges, both read v1.4.0 today",
                      "the bridge — the project dasio, asked today", "Win+K — songplayer's next release, today 1.3.0",
-                     "the start — dcontroller's session installs it", "the name — next release of camera-box",
+                     "the start — dcontroller's session installs it", "the name — next release of mediabox",
                      "the bridge — our dcontroller, asked today", "the bridge — zbynekdrlik/dcontroller, asked today",
                      "zvuk — náš projekt dcontroller, dnes 1.4", "zvuk — projektu dcontroller, dnes 1.4",
                      "the rest of #543 — dcontroller installs its bridges",          # its own number is no ticket of theirs
@@ -174,7 +174,7 @@ class TestAProjectOfOursNeedsItsTicket(unittest.TestCase):
 
     def test_the_names_are_those_of_the_house(self):
         names = opswait.own_projects()
-        for name in ("dcontroller", "camera-box", "dstack", "odoo-erp"):
+        for name in ("dcontroller", "mediabox", "dstack", "odoo-erp"):
             self.assertIn(name, names)
         for name in ("sn-patrik", "david1", "gatekeeper"):              # a link to a person or a stream has no repository
             self.assertNotIn(name, names)

@@ -126,8 +126,7 @@ class TestKeysFollowTheTabs(unittest.TestCase):
     def test_no_marek_key_where_the_owner_has_no_tab(self):
         # Review round 1: the key grant follows the TAB (owner: "same tabs"),
         # never a bare owner session on an account no dashboard shows.
-        for acct in ("mediabox",):
-            self.assertNotIn(acct, OWNER_TABS)
+        for acct in [a for a in bootstrap.SERVICE_ACCOUNTS if a not in OWNER_TABS]:
             self.assertNotIn("marek", bootstrap.account_spec(acct)["webterm_sessions"], acct)
 
     def test_sn_accounts_render_the_marek_forced_line(self):

@@ -602,6 +602,7 @@ def zbynek_inventory():
         dev1_project_entry("dfb", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1496
         dev1_project_entry("vswitcher", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1508
         dev1_project_entry("nlvpn", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1187
+        dev1_project_entry("mediabox", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1187
         dev1_project_entry("resolume", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1187 (owner: from dev2 to dev1)
         dev1_project_entry("nstack", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1542
         dev1_project_entry("smixer", WEBTERM_ZBYNEK_IDENTITY, "owner"),   # #1548

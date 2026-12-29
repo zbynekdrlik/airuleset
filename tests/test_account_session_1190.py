@@ -107,6 +107,8 @@ class _Tree:
             os.lchown(p, nobody.pw_uid, nobody.pw_gid)
 
     def proc_entry(self, pid, comm, cwd, argv=None, exe=None):
+        # `pid` lies above any real one (pid_max is at most 4194304): the script leaves out
+        # its own number, and in a CI container that is a small one like 5003
         d = self.proc / str(pid)
         d.mkdir()
         (d / "comm").write_text(comm + "\n")
@@ -160,17 +162,17 @@ class TestLiveGuard(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_claude_in_the_old_checkout_refuses(self):
-        self.t.proc_entry(4242, "claude", self.t.old_dir)
+        self.t.proc_entry(7004242, "claude", self.t.old_dir)
         plan = self.t.plan()
-        self.assertTrue(any("4242" in r for r in plan["refusals"]), plan["refusals"])
+        self.assertTrue(any("7004242" in r for r in plan["refusals"]), plan["refusals"])
 
     def test_claude_in_an_old_worktree_refuses(self):
         wt = Path(self.t.old_dir) / ".claude" / "worktrees" / "agent-zz"
         wt.mkdir(parents=True)
-        self.t.proc_entry(4243, "node", str(wt),
+        self.t.proc_entry(7004243, "node", str(wt),
                           argv=["node", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js"])
         plan = self.t.plan()
-        self.assertTrue(any("4243" in r for r in plan["refusals"]), plan["refusals"])
+        self.assertTrue(any("7004243" in r for r in plan["refusals"]), plan["refusals"])
 
     def test_a_shell_or_a_foreign_claude_does_not_refuse(self):
         self.t.proc_entry(10, "bash", self.t.old_dir)
@@ -245,10 +247,10 @@ class TestPlanAndDryRun(unittest.TestCase):
         self.assertFalse(self.t.dst.exists())
 
     def test_dry_run_with_a_refusal_exits_1(self):
-        self.t.proc_entry(4242, "claude", self.t.old_dir)
+        self.t.proc_entry(7004242, "claude", self.t.old_dir)
         rc, out, err = self._dry_run()
         self.assertEqual((rc, out), (1, ""))     # a refusal writes stderr only
-        self.assertIn("4242", err)
+        self.assertIn("7004242", err)
         # a refused plan never reads like a go: no DRY RUN banner, no resume line
         self.assertIn("REFUSED", err)
         self.assertNotIn("DRY RUN", err)
@@ -257,10 +259,10 @@ class TestPlanAndDryRun(unittest.TestCase):
     def test_refused_render_prints_nothing_on_stdout(self):
         # `--render | sudo bash` must never feed the listing to root bash
         (self.t.src / "memory" / "$(touch PWNED)").write_text("x")
-        self.t.proc_entry(4242, "claude", self.t.old_dir)
+        self.t.proc_entry(7004242, "claude", self.t.old_dir)
         rc, out, err = self._dry_run(render=True)
         self.assertEqual((rc, out), (1, ""))
-        self.assertIn("4242", err)
+        self.assertIn("7004242", err)
 
     def test_unreadable_source_says_so(self):
         # a PermissionError on the listing, not chmod 0: root (CI) reads a
@@ -426,10 +428,10 @@ class TestRenderedScript(unittest.TestCase):
 
     def test_script_rechecks_a_live_claude_at_run_time(self):
         script = sess.render_script(self.t.plan())      # rendered while clean
-        self.t.proc_entry(4242, "claude", self.t.old_dir)
+        self.t.proc_entry(7004242, "claude", self.t.old_dir)
         r = self._run(script)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("4242", r.stderr)
+        self.assertIn("7004242", r.stderr)
         self.assertFalse(self.t.dst.exists())
 
     def _guard_cases(self):
@@ -460,7 +462,7 @@ class TestRenderedScript(unittest.TestCase):
         for n, (name, kw, refuse) in enumerate(self._guard_cases()):
             with self.subTest(name):
                 script = sess.render_script(self.t.plan())      # rendered clean
-                pid = 5000 + n
+                pid = 7005000 + n
                 self.t.proc_entry(pid, **kw)
                 try:
                     py = any(str(pid) in r for r in self.t.plan()["refusals"])
@@ -483,15 +485,15 @@ class TestRenderedScript(unittest.TestCase):
             target_home=str(self.t.new_home), target_cwd=self.t.new_cwd,
             proc_root=str(self.t.proc))
         script = sess.render_script(plan)
-        self.t.proc_entry(4244, "claude", self.t.old_dir)   # /proc shows the real path
+        self.t.proc_entry(7004244, "claude", self.t.old_dir)   # /proc shows the real path
         replan = sess.build_plan(
             "fohmixer", link, from_home=str(self.t.old_home),
             target_home=str(self.t.new_home), target_cwd=self.t.new_cwd,
             proc_root=str(self.t.proc))
-        self.assertTrue(any("4244" in r for r in replan["refusals"]))
+        self.assertTrue(any("7004244" in r for r in replan["refusals"]))
         r = self._run(script)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("4244", r.stderr)
+        self.assertIn("7004244", r.stderr)
 
     def test_an_item_that_appears_meanwhile_is_never_overwritten(self):
         script = sess.render_script(self.t.plan())
@@ -519,7 +521,7 @@ class TestRenderedScript(unittest.TestCase):
         self.assertFalse((self.t.dst / (U2 + ".jsonl")).exists())
 
     def test_a_refused_plan_does_not_render(self):
-        self.t.proc_entry(4242, "claude", self.t.old_dir)
+        self.t.proc_entry(7004242, "claude", self.t.old_dir)
         with self.assertRaises(ValueError):
             sess.render_script(self.t.plan())
 

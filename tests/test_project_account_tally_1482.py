@@ -1,5 +1,5 @@
 """#1482 (owner ROZHODNUTÉ 14.12.2026): a brand-new project `tally` -- the camera tally
-lights (ESP firmware + the strih service), split out of camera-box (camera-box#1599)
+lights (ESP firmware + the strih service), split out of camera-box (mediabox#1599)
 -- gets its own project account on dev1, declared PENDING before its root bootstrap
 (the #1411/#1458 rig + blinderkitten shape, tests/test_project_accounts_1411_1458.py).
 
@@ -36,10 +36,10 @@ INFRA_TOPIC = ("airuleset infra: accounts, permissions, peer links, tooling. Ask
                "report here; airuleset decides and a ticket alone wakes no session")
 TOPICS = {
     "airuleset|tally": INFRA_TOPIC,
-    "camera-box|tally": (
-        "tally releases and their install on the boxes: camera-box pins a tally "
+    "mediabox|tally": (
+        "tally releases and their install on the boxes: mediabox pins a tally "
         "release and installs firmware and the strih service on the rig "
-        "(camera-box#1599); tally develops them"),
+        "(mediabox#1599); tally develops them"),
     "dcontroller|tally": (
         "the rig layouts that decide which OBS input is which camera number, and the "
         "lamps on dcontroller's map (dcontroller#202); dcontroller owns the layouts, "
@@ -123,8 +123,8 @@ class TestTallyAccountPending(unittest.TestCase):
         links = _json("peer-links.json")
         dev1 = links["hosts"]["dev1"]
         pairs = sorted(sorted(p) for p in dev1["links"] if ACCT in p)
-        self.assertEqual(pairs, [["airuleset", "tally"], ["camera-box", "tally"],
-                                 ["dcontroller", "tally"], ["tally", "vswitcher"]])   # vswitcher: owner 22.12.2026, #1508
+        self.assertEqual(pairs, [["airuleset", "tally"], ["dcontroller", "tally"],
+                                 ["mediabox", "tally"], ["tally", "vswitcher"]])   # vswitcher: owner 22.12.2026, #1508
         for key, topic in TOPICS.items():
             self.assertEqual(dev1["topics"][key], topic, key)
         self.assertEqual(cpc.validate_links(links, _json("projects-registry.json")), [])

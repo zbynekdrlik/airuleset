@@ -593,7 +593,8 @@ class TestAccountsStatusCli(unittest.TestCase):
         out = buf.getvalue()
         self.assertEqual(rc, 0)
         self.assertIn("fohmixer", out)
-        self.assertIn("camera-box", out)
+        self.assertIn("mediabox", out)
+        self.assertIn("presenter", out)   # still a legacy row
         self.assertIn("legacy projects (no declared project account): %d"
                       % accounts.LEGACY_CEILING, out)
         # project accounts are listed with their declaration
