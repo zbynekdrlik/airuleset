@@ -41,7 +41,7 @@ class TestServers(unittest.TestCase):
             minted.append((repo, tuple(extra), permissions))
             return OK
 
-        def deliver(remote, repo, token, expires, *, run=None, primary=True, former=()):
+        def deliver(remote, repo, token, expires, *, run=None, primary=True):
             delivered.append((remote["name"], repo, primary))
         with tempfile.TemporaryDirectory() as d, mock.patch.object(tok, "build_jwt", return_value="j"), \
                 mock.patch.object(tok, "find_installation", return_value=1), \
@@ -146,15 +146,17 @@ class TestFormerName(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in d.iterdir() if ".tmp." in p.name), [])
 
     def test_a_linked_project_gets_the_declared_former_names(self):
-        got = []
+        sent = []
 
-        def deliver(remote, repo, token, expires, *, run=None, primary=True, former=()):
-            got.append((repo, list(former)))
-        with mock.patch.object(tok, "mint_token", return_value=OK), mock.patch.object(tok, "deliver", deliver), \
+        def send(hosts, value, command, noun, run, **kw):
+            sent.append("zbynekdrlik__camera-box" in command)
+            return []
+        with mock.patch.object(tok, "mint_token", return_value=OK), \
+                mock.patch("cli_remote._deliver_secret_to_hosts", send), \
                 mock.patch.object(cpc, "peer_repos", return_value=["zbynekdrlik/mediabox", "zbynekdrlik/obs"]):
-            rc, _out, _err = _quiet(tok.mint_peer_tokens, "a", "zbynekdrlik/a", 1, "jwt", {"name": "a@dev1"}, 0)
-        self.assertEqual((rc, None), ((0, {r: mock.ANY for r, _ in got}), None))
-        self.assertEqual(got, [("zbynekdrlik/mediabox", ["zbynekdrlik/camera-box"]), ("zbynekdrlik/obs", [])])
+            (rc, records), _out, _err = _quiet(tok.mint_peer_tokens, "a", "zbynekdrlik/a", 1, "jwt", {"name": "a@dev1"}, 0)
+        self.assertEqual((rc, list(records)), (0, ["zbynekdrlik/mediabox", "zbynekdrlik/obs"]))
+        self.assertEqual(sent, [True, False])
 
     def test_the_declaration(self):
         self.assertEqual(bootstrap.validate_all(), {})

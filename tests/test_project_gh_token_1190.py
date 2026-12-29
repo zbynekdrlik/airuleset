@@ -417,15 +417,15 @@ class TestMintAccount(_Base):
                                                     key=None))
         self.assertEqual(rc, 0)
         self.assertEqual(sorted(c.args[0] for c in m.call_args_list),
-                         ["akcie", "astack", "autofocus", "bazos", "blinderkitten", "claudy", "companion-updater", "content-creator", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mediabox", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "sn-david", "sn-patrik", "songplayer", "streamer", "tally", "tuke", "varos", "vstack", "vswitcher", "wall-bridge", "wall-songs", "wstack"])
+                         sorted([*pgt.github_app_accounts(), "admin@forestshop-dev", "spinbike-vps"]))   # #1593
 
     def test_mint_all_fails_when_any_account_fails(self):
-        with mock.patch.object(pgt, "mint_account", side_effect=[1] + [0] * 43) as m:
+        with mock.patch.object(pgt, "mint_account", side_effect=[1] + [0] * 45) as m:
             rc = pgt.cmd_project_gh_token(mock.Mock(action="mint", account=None,
                                                     all=True, dry_run=False,
                                                     key=None))
         self.assertEqual(rc, 1)
-        self.assertEqual(m.call_count, 44)   # one failure never skips the rest
+        self.assertEqual(m.call_count, 46)   # one failure never skips the rest
 
     def test_cli_usage(self):
         for ns in (mock.Mock(action="mint", account=None, all=False),

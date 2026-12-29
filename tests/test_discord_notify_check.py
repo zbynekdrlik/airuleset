@@ -87,11 +87,12 @@ class TestDiscordNotifyCheckSshHint(TestCase):
         self.assertIn("david1@100.118.174.27", out)
 
     def test_hint_has_no_identity_flag_for_host_with_none(self):
-        # admin@forestshop-dev authorizes the DEFAULT key — no -i printed.
+        # stepan@forestshop-dev authorizes the DEFAULT key — no -i printed
+        # (admin@ has the controller's push key since #1593).
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.object(airuleset, "_whoami", return_value="admin"):
+            with mock.patch.object(airuleset, "_whoami", return_value="stepan"):
                 out = self._run(tmp)
-        self.assertIn("ssh admin@forestshop-dev.newlevel.media", out)
+        self.assertIn("ssh stepan@forestshop-dev.newlevel.media", out)
         self.assertNotIn(" -i ", out)
 
     def test_hint_falls_back_to_placeholder_for_unrecognized_user(self):

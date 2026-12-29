@@ -65,8 +65,7 @@ def units(repo_dir):
 
 
 def _is_pending(account):
-    import cli_account_bootstrap as bootstrap
-    return bootstrap.is_pending(account)
+    return pgt.is_pending(account)
 
 
 def _expires_epoch(value):
@@ -97,7 +96,7 @@ def due_accounts(accounts, *, now, directory=None):
 def run(*, now=None, directory=None, mint=None):
     now = int(time.time()) if now is None else int(now)
     mint = mint or pgt.mint_account
-    due = due_accounts(pgt.github_app_accounts(), now=now, directory=directory)
+    due = due_accounts(pgt.minted_names(), now=now, directory=directory)
     if not due:
         print("project-gh-token retry: every token is fresh, nothing to mint")
         return 0

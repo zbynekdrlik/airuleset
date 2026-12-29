@@ -202,14 +202,14 @@ class TestMinterSkipsPending(unittest.TestCase):
                 mock.patch.object(ci_sync, "run_after_mint", return_value=0):
             rc, minted, out = self._mint_all()
         self.assertEqual(rc, 0)
-        self.assertEqual(sorted(minted), ["akcie", "astack", "autofocus", "bazos", "blinderkitten", "claudy", "companion-updater", "content-creator", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mediabox", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "sn-david", "sn-patrik", "streamer", "tally", "tuke", "varos", "vstack", "vswitcher", "wall-songs", "wstack"])
+        self.assertEqual(sorted(minted), ["admin@forestshop-dev", "akcie", "astack", "autofocus", "bazos", "blinderkitten", "claudy", "companion-updater", "content-creator", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mediabox", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "sn-david", "sn-patrik", "spinbike-vps", "streamer", "tally", "tuke", "varos", "vstack", "vswitcher", "wall-songs", "wstack"])
         for acct in NEW:
             self.assertIn("project-gh-token: %s: SKIPPED — pending" % acct, out)
 
     def test_a_live_account_is_minted_again(self):
         with mock.patch.object(ci_sync, "run_after_mint", return_value=0):
             rc, minted, out = self._mint_all()
-        self.assertEqual(sorted(minted), ["akcie", "astack", "autofocus", "bazos", "blinderkitten", "claudy", "companion-updater", "content-creator", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mediabox", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "sn-david", "sn-patrik", "songplayer", "streamer", "tally", "tuke", "varos", "vstack", "vswitcher", "wall-bridge", "wall-songs", "wstack"])
+        self.assertEqual(sorted(minted), ["admin@forestshop-dev", "akcie", "astack", "autofocus", "bazos", "blinderkitten", "claudy", "companion-updater", "content-creator", "dasio", "dcontroller", "devbridge", "dfb", "dstack", "dsync", "eft5000", "fleet-backup", "fohmixer", "iemmixer", "intercom", "mediabox", "mikrotik-nlm", "mikrotik-pz", "nlch-finances", "nlvpn", "nstack", "obs", "pz-server", "remoteos-mcp", "resolume", "restreamer", "shading", "smixer", "sn-david", "sn-patrik", "songplayer", "spinbike-vps", "streamer", "tally", "tuke", "varos", "vstack", "vswitcher", "wall-bridge", "wall-songs", "wstack"])
         self.assertNotIn("wall-bridge: SKIPPED", out)
 
     def test_an_explicit_mint_is_never_skipped(self):

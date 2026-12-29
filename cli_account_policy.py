@@ -330,7 +330,7 @@ def validate_github_app(spec, account=None, declared=()):
     if "code_only" in spec and not isinstance(spec["code_only"], bool):
         return ["code_only must be True or False (#1220, gates.codeonly)"]
     return (validate_repo_secrets(spec, account, declared) + validate_extra_repos(spec, account, declared)
-            + validate_release_reads(spec) + validate_starts_runs(spec))
+            + validate_release_reads(spec) + validate_starts_runs(spec) + validate_former_repos(spec, declared))
 
 
 def validate_extra_repos(spec, account=None, declared=()):
@@ -364,6 +364,14 @@ def validate_release_reads(spec):
     own repo or one it already writes (``extra_repos``). Lower case: gh-app-shim looks
     for the token under the lower-case name."""
     return _other_repos(spec, "release_reads")
+
+
+def validate_former_repos(spec, declared=()):
+    """#1187: names the repo had before a rename; its token answers to them too. Never a
+    name another account's repo has now: that repo's token would be hidden."""
+    errs = _other_repos(spec, "former_repos")
+    now = {str(raw.get("repo", "")).lower() for raw in dict(declared).values() if isinstance(raw, dict)}
+    return errs or ["former_repos: %s is in use again" % r for r in spec.get("former_repos", []) if r in now]
 
 
 def validate_starts_runs(spec):
@@ -459,7 +467,7 @@ def validate_builtin_plugins_off(spec):
 # #1394 round 2: an account whose data never goes to GitHub declares it, never
 # by leaving `repo` out (claudy has a real repo and declares neither key). It
 # keeps its airuleset issues token (#1199): `cli_project_gh_token_repoless`.
-_REPO_KEYS = ("repo", "extra_repos", "release_reads", "starts_runs_in", "repo_secrets", "code_only", "statuses_write", "handover")
+_REPO_KEYS = ("repo", "former_repos", "extra_repos", "release_reads", "starts_runs_in", "repo_secrets", "code_only", "statuses_write", "handover")
 
 
 def validate_repo_less(spec):

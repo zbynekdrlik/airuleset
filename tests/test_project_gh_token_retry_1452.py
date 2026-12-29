@@ -84,7 +84,7 @@ class TestRun(_StateDir):
 
         out = io.StringIO()
         with mock.patch.object(retry, "_is_pending", lambda a: False), \
-                mock.patch.object(pgt, "github_app_accounts", lambda: ["dstack", "songplayer"]), \
+                mock.patch.object(pgt, "minted_names", lambda: ["dstack", "songplayer"]), \
                 redirect_stdout(out):
             rc = retry.run(now=NOW, directory=self.dir, mint=mint)
         self.assertEqual(minted, ["songplayer"])
@@ -96,7 +96,7 @@ class TestRun(_StateDir):
         minted = []
         out = io.StringIO()
         with mock.patch.object(retry, "_is_pending", lambda a: False), \
-                mock.patch.object(pgt, "github_app_accounts", lambda: ["dstack"]), \
+                mock.patch.object(pgt, "minted_names", lambda: ["dstack"]), \
                 redirect_stdout(out):
             rc = retry.run(now=NOW, directory=self.dir,
                            mint=lambda a, **k: minted.append(a) or 0)
