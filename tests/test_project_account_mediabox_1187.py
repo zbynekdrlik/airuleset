@@ -1,4 +1,4 @@
-"""#1187: camera-box left the shared `newlevel` account on 27.12.2026 and became mediabox on
+"""#1187: camera-box left the shared `newlevel` account on 29.12.2026 and became mediabox on
 the way (mediabox#1599). The inventory is the project's own, 23.12.2026 on the ticket."""
 import json
 import unittest
