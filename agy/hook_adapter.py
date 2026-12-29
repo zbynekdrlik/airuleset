@@ -34,6 +34,7 @@ sys.path.insert(0, str(REPO / "agy"))
 try:
     import area_rules
     import cli_agy
+    from cli_session_live import proc_fields
     import loop
 except Exception as e:  # noqa: BLE001 -- main() still has to answer
     cli_agy = None
@@ -231,12 +232,12 @@ def run(name, seconds, payload, project):
             (special.get("updatedToolOutput") or {}).get("stdout"))
 
 
-def checks(event, agy):
+def checks(event, agy, only=()):
     """(the refusals of all scripts of Claude's `event`, the tool's output when one changed it); their context
     and troubles become notes."""
     sid = agy.get("conversationId") or ""
     jobs = [(name, seconds, payload) for payload in payloads(event, agy)
-            for name, seconds in cli_agy.checks_for(event, payload.get("tool_name", ""))]
+            for name, seconds in cli_agy.checks_for(event, payload.get("tool_name", "")) if not only or name in only]
     project = (agy.get("workspacePaths") or [agy.get("cwd") or os.getcwd()])[0]
     with ThreadPoolExecutor(8) as pool:   # Claude Code runs them side by side too
         results = list(pool.map(lambda j: run(*j, project), jobs))
@@ -257,7 +258,7 @@ def checks(event, agy):
 def rules(agy, files=None):
     """The rules of the project for these files, without files those for all of it, as notes."""
     sid, project = agy.get("conversationId"), (agy.get("workspacePaths") or [agy.get("cwd") or ""])[0]
-    if not project or is_subagent(agy):
+    if not project:
         return
     try:
         path = state_file("rules", sid)
@@ -274,14 +275,25 @@ def rules(agy, files=None):
 
 def new_prompt(agy, rows):
     """The words the owner typed when they are new: agy starts an invocation 0 for a finished background
-    command too, and names the old words again."""
-    path = state_file("prompt", agy.get("conversationId"))
-    said = [r for r in rows if r["type"] == "user"]
-    now = json.dumps([agy.get("lastUserInput") or "", len(said) and said[-1]["timestamp"]])
-    if path.exists() and path.read_text(encoding="utf-8") == now:
+    command too, and names the old words again. A long turn pushes the row of the words out of `rows`."""
+    path, words = state_file("prompt", agy.get("conversationId")), agy.get("lastUserInput") or ""
+    at = ([""] + [r["timestamp"] or "" for r in rows if r["type"] == "user"])[-1]
+    old = loop.kept(path) if path.exists() else {}
+    if old.get("words") == words and at in ("", old.get("at")):
         return None
-    path.write_text(now, encoding="utf-8")
-    return agy.get("lastUserInput") or ""
+    loop.keep(path, {"words": words, "at": at})
+    return None if words == loop.GO_ON else words
+
+
+def typed(agy):
+    """What new words of the owner bring: the notes of the checks and of the loop."""
+    try:
+        words = new_prompt(agy, claude_rows(agy.get("transcriptPath") or ""))
+        told = None if words is None else loop.typed(state_file("loop", agy.get("conversationId")), words)
+    except Exception as e:  # noqa: BLE001 -- trouble with the loop must not cost the checks
+        log("loop-error", repr(e))
+        words, told = "", "The backlog loop of airuleset is broken (%r). Tell the owner." % e
+    return [] if words is None else checks("UserPromptSubmit", agy)[0] + ([told] if told else [])
 
 
 def peer_messages(agy):
@@ -307,17 +319,33 @@ def forget_old(days=30):
             log("old-state", repr(e))
 
 
-def here(agy, busy):
-    """Which conversation runs and whether it is at work, for `airuleset.py switch`."""
+def agy_process():
+    """(pid, start time) of the agy that started this hook."""
+    pid = os.getppid()
+    while pid > 1:
+        fields = proc_fields(pid)
+        if fields is None:
+            break
+        if Path("/proc/%d/comm" % pid).read_text().strip() == "agy":
+            return pid, fields[19]
+        pid = int(fields[1])
+    return 0, ""
+
+
+def here(agy, busy, event):
+    """Which conversation runs and whether it is at work, for `airuleset.py switch` and `watchdog/agy_window.py`."""
     if is_subagent(agy):
         return
     try:
         path = STATE / "here.json"
+        pid, start = agy_process()
         STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
-        path.with_suffix(".tmp").write_text(json.dumps({
+        loop.keep(path, {
             "cwd": (agy.get("workspacePaths") or [agy.get("cwd") or ""])[0], "transcript": agy.get("transcriptPath") or "",
-            "loop": state_name("loop", agy.get("conversationId")), "busy": busy}), encoding="utf-8")
-        path.with_suffix(".tmp").replace(path)
+            "loop": state_name("loop", agy.get("conversationId")), "event": event, "busy": busy, "idle": agy.get("fullyIdle", True),
+            "end": agy.get("terminationReason") or "", "model": agy.get("modelName") or "", "at": time.time(),
+            "conversation": agy.get("conversationId") or "", "pane": os.environ.get("TMUX_PANE") or "", "pid": pid, "start": start,
+            "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip()})
     except OSError as e:
         log("here-lost", repr(e))
 
@@ -334,8 +362,11 @@ def looped(agy):
 
 
 def at_stop(agy):
+    if agy.get("terminationReason") == "ERROR" and not is_subagent(agy) and not cli_agy.quota_reset(agy.get("modelName") or ""):
+        time.sleep(cli_agy.ERROR_SECONDS)       # agy had tried for two minutes itself
+        return {"decision": "continue", "reason": "The model could not be reached (%s). Go on where you were." % str(agy.get("error"))[:200]}
     if agy.get("terminationReason") != "NO_TOOL_CALL" or is_subagent(agy):
-        return {"decision": "stop"}   # an error, or the owner stopped it
+        return {"decision": "stop"}   # the owner stopped it, or nothing helps
     go_on = checks("Stop", agy)[0] or peer_messages(agy) or looped(agy)
     state_file("turn", agy.get("conversationId")).unlink(missing_ok=True)
     return {"decision": "continue", "reason": "\n\n".join(go_on)} if go_on else {"decision": "stop"}
@@ -349,23 +380,22 @@ def answer(event, agy):
         refusals, output = checks("PostToolUseFailure" if agy.get("error") else event, agy)
         for text in refusals:
             add_note(agy.get("conversationId"), text)     # the tool already ran: the model reads it next
+        if agy.get("error") and agy.get("result"):       # Claude's event for a failed tool has no output to change
+            output = checks("PostToolUse", {**agy, "error": None}, only=("redact-vault-output",))[1]
         rules(agy, [given.get("file_path") for tool, given in calls(agy.get("toolCall") or {}) if tool in ("Read", "Edit", "Write")])
         return {} if output is None else {"overwriteResult": output}
     if event == "Stop":
         stop = at_stop(agy)
-        here(agy, stop["decision"] == "continue")
+        here(agy, stop["decision"] == "continue", event)
         return stop
-    here(agy, True)
+    here(agy, True, event)
     texts = []
     if event == "SessionStart":
         forget_old()
         rules(agy)
         texts = checks(event, agy)[0]
     elif not (agy.get("invocationNum") or is_subagent(agy)):
-        typed = new_prompt(agy, claude_rows(agy.get("transcriptPath") or ""))
-        if typed is not None:
-            told = loop.typed(state_file("loop", agy.get("conversationId")), typed)
-            texts = checks("UserPromptSubmit", agy)[0] + ([told] if told else [])
+        texts = typed(agy)
     texts += take_notes(agy.get("conversationId"))
     steps = [{"systemMessage": {"systemMessage": "\n\n".join(texts)}}] if texts else []
     steps += [{"userMessage": m} for m in peer_messages(agy)]

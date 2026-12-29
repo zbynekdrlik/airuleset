@@ -22,7 +22,7 @@ Never run both on one checkout at the same time.
 
 ## What `agy` 1.6.5 does (measured on dfb, 29.12.2026)
 
-- The free plan has one weekly limit. A short window with the largest model (Helium XHigh, four answers) took about 12 % of it, so a loop needs a paid plan.
+- The free plan has one weekly limit. One window with a few answers of the largest model (Helium XHigh) took roughly a tenth of it, so a loop needs a paid plan.
 - With `SSH_CONNECTION` or `SSH_CLIENT` set it says "not signed in", and every window of ours has them. The function `agy` in `~/.bashrc` and the switch take them away; a program that starts it does the same or uses `systemd-run --user --pipe --wait`.
 - It asks once in every new folder whether to trust it.
 - It cuts one rule file or `AGENTS.md` at 24,000 bytes. A longer `AGENTS.md` loses its end; only `<truncated … bytes>` shows it.

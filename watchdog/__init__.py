@@ -3442,6 +3442,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (58) START-AGAIN (#1536) — starts again the sessions that a restart of the box or a crash ended, never one the owner closed. `start_again.py` SSOT.
       (59) AI CREDIT (#1578) — `ai_credit_enabled`, not on a paused box, only where OpenRouter's management key lies: the shared credit daily, a ticket for the owner when it lasts under a week; weekly a search for keys outside their project. `ai_credit.py` SSOT.
       (60) DISCORD FEED (#1601) — `discord_feed_enabled`, only on the controller: once a day a Discord thread the owner named for a project is written into its account, three days without one are a ticket. `discord_feed.py` SSOT.
+      (62) AGY WINDOW (#1631) — where agy keeps `here.json`: its backlog loop goes on after ten rounds, a long error or the quota's reset; a session comes back after a restart or a crash. `agy_window.py` SSOT.
       (61) OVERGROWN (#1434) — `overgrown_enabled`, not on a paused box: a window at rest whose conversation file is over 200 MB is ended and handed to job 58, and the launcher shrinks the file. `overgrown.py` SSOT.
 
     PAUSED BOX (#851/#1032): when `box_paused` is True — the box's OWN fleet entry
@@ -3582,7 +3583,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     # basenames; a box without them is identity. Still ONE list_claude_panes call
     # (job 41 reuses this reordered list).
     panes = limit_dialog.prioritize_panes(panes)
-    from watchdog import owner_stop, start_again    # #1257: map the latch BEFORE any keystroke job
+    from watchdog import agy_window, owner_stop, start_again    # #1257: map the latch BEFORE any keystroke job
     logs.extend(start_again.observe(
         state, projects_dir, now, run or _default_run, lambda: save_state(state_path, state), dry_run))
     logs.extend(owner_stop.refresh(state, panes, projects_dir, now, dry_run, run))
@@ -5628,6 +5629,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     _add("start_again", lambda: bool(start_again.waiting(state)), lambda: start_again.job(
         state, projects_dir, now, run or _default_run, sleep_fn, lambda: save_state(state_path, state), dry_run), "start-again error",
          min_budget=_BUDGET_MIN_PS_REAPER_S, calm_ok=True)      # #1536: after a restart of the box or a crash
+    _add("agy_window", lambda: (Path(projects_dir).parent.parent / agy_window.HERE).exists(), lambda: agy_window.job(
+        state, Path(projects_dir).parent.parent, now, run or _default_run, sleep_fn, lambda: save_state(state_path, state), dry_run), "agy-window error", min_budget=_BUDGET_MIN_PS_REAPER_S, calm_ok=True)
 
     # Job 51 (#959) — ERP-TEST BOX HEARTBEAT. Gated on `erp_heartbeat_enabled`
     # (cmd_watchdog passes it; run_once unit tests leave it False so no real ssh

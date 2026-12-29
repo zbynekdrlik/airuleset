@@ -173,10 +173,16 @@ def request(target, home=None, ask=run, user=None, pane=None):
             "short sentence to the owner; start nothing else." % (NAMES[source], NAMES[target], out))
 
 
+def at_work(here, now=None):
+    """agy is in a turn. It takes ten answers "go on" of a Stop hook in a row; the next one it drops without a word,
+    so a Stop that no model call follows was the end."""
+    return bool(here.get("busy")) and not (here.get("event") == "Stop" and (now or time.time()) - here.get("at", 0) > 20)
+
+
 def turn_over(source, pid, home):
     if source == "claude":
         return session(home, pid).get("status") not in (None, "busy")
-    return not json.loads((home / HERE).read_text(encoding="utf-8")).get("busy")
+    return not at_work(json.loads((home / HERE).read_text(encoding="utf-8")))
 
 
 def until(ready, seconds, sleep=time.sleep):

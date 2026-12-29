@@ -37,44 +37,52 @@ class Tmp(unittest.TestCase):
 class Loop(Tmp):
     def setUp(self):
         super().setUp()
-        self.path, self.asked, self.calls = self.dir / "loop", [], 0
+        self.path, self.asked, self.calls = self.dir / "loop.jsonl", [], 0
 
-    def says(self, left="I=0 U=0 W=0", main="success", rc=0):
+    def says(self, left="I=0 U=0 W=0", runs=(("CI", "success"),), rc=0, branch="main"):
+        """`runs` of the newest commit, newest first; None stands for a run that has not ended."""
+        rows = [{"headSha": "b", "workflowName": n, "status": "completed" if c else "in_progress", "conclusion": c or ""} for n, c in runs]
+        rows += [{"headSha": "a", "workflowName": "CI", "status": "completed", "conclusion": "failure"}] if runs else []
+
         def ask(argv, cwd):
             self.asked.append((argv, cwd))
-            return (rc, left) if "--left" in argv else (0, main)
+            if "--left" in argv:
+                return rc, left
+            return (0 if branch else 1, branch) if "view" in argv else (0, json.dumps(rows)) if argv[argv.index("-b") + 1] == "main" else (1, "")
         return ask
 
     def stop(self, ask, tool=True, **agy):
         self.calls += tool
-        rows = [row("assistant", "x", tool=True, at="2026-12-29T20:%02d:00Z" % self.calls)]
-        return loop.at_stop(self.path, {"cwd": "/p", "fullyIdle": True, **agy}, rows, ask)
+        rows = [row("assistant", "x", tool=True, at="2026-12-29T20:%04d" % self.calls)]
+        return loop.at_stop(self.path, {"cwd": "/p/sub", "workspacePaths": ["/p"], "fullyIdle": True, **agy}, rows, ask)
 
     def test_only_the_typed_command_starts_it(self):
-        for text in ("oprav to", "pozri /autopilot", "/autopilots", "/autopilot status", "", None):
+        for text in ("oprav to", "pozri /autopilot", "/autopilots", "/autopilot-master", "/autopilot status", "/autopilot status?", "/goal all tests pass", "", None):
             self.assertIsNone(loop.typed(self.path, text), text)
             self.assertFalse(self.path.exists(), text)
         self.assertIsNone(self.stop(self.says("I=3 U=0 W=0")))
-        for text in ("/autopilot", "/autopilot manual", "/autopilot You take over this window"):
+        for text in ("/autopilot", " /autopilot\n", "/autopilot manual", "/autopilot You take over this window"):
             self.path.unlink(missing_ok=True)
             self.assertIn("already runs", loop.typed(self.path, text), text)
             self.assertTrue(self.path.exists(), text)
 
     def test_the_owner_ends_it(self):
         self.assertIsNone(loop.typed(self.path, "/autopilot stop"))
-        loop.typed(self.path, "/autopilot")
-        self.assertIn("ended", loop.typed(self.path, "/autopilot stop"))
-        self.assertIsNone(self.stop(self.says("I=3 U=0 W=0")))
+        for text in ("/autopilot stop", "/autopilot stop.", "/autopilot Stop, prosim", "/autopilot STOP!", "/autopilot vypni", "/goal clear", "/autopilot (end)"):
+            loop.typed(self.path, "/autopilot")
+            self.assertIn("ended", loop.typed(self.path, text), text)
+            self.assertFalse(self.path.exists(), text)
 
     def test_it_goes_on_until_all_is_zero_and_main_is_green(self):
         loop.typed(self.path, "/autopilot")
-        for left, main, word in (("I=3 U=1 W=0", "", "core-quals"), ("I=0 U=0 W=0 P=1", "", "core-quals"),
-                                 ("I=0 U=2 W=1", "", "stream-wait` as a"), ("I=0 U=0 W=0", "failure", "failure"),
-                                 ("I=0 U=0 W=0", "", "runs")):
-            self.assertIn(word, self.stop(self.says(left, main)), left)
-            self.assertTrue(self.path.exists(), left)
+        for ask, word in ((self.says("I=3 U=1 W=0"), "core-quals"), (self.says("I=0 U=0 W=0 P=1"), "stream-wait` as a"),
+                          (self.says("I=0 U=2 W=1"), "stream-wait` as a"), (self.says(runs=[("Pages", "success"), ("CI", "failure")]), "CI failure"),
+                          (self.says(runs=[("Pages", "success"), ("CI", None)]), "CI runs"), (self.says(runs=[("CI", "cancelled")]), "CI cancelled"),
+                          (self.says(branch=""), "unreadable"), (self.says("I=0 U=1 W=0\n  U without a ticket: Ktorý účet?"), "Ktorý účet?")):
+            self.assertIn(word, self.stop(ask))
+            self.assertTrue(self.path.exists(), word)
         self.assertEqual({cwd for _argv, cwd in self.asked}, {"/p"})
-        self.assertIsNone(self.stop(self.says()))
+        self.assertIsNone(self.stop(self.says(runs=[("Deploy", "skipped"), ("CI", "success"), ("CI", "failure")])))
         self.assertFalse(self.path.exists())
 
     def test_no_count_is_not_the_end(self):
@@ -85,7 +93,7 @@ class Loop(Tmp):
 
     def test_a_repository_without_ci_can_end(self):
         loop.typed(self.path, "/autopilot")
-        self.assertIsNone(self.stop(self.says(main="none")))
+        self.assertIsNone(self.stop(self.says(runs=())))
         self.assertFalse(self.path.exists())
 
     def test_a_command_in_the_background_lets_the_turn_end(self):
@@ -98,14 +106,31 @@ class Loop(Tmp):
         loop.typed(self.path, "/autopilot")
         busy = self.says("I=3 U=0 W=0")
         self.assertTrue(self.stop(busy))
-        got = [bool(self.stop(busy, tool=False)) for _ in range(loop.REST_AFTER + 1)]
-        self.assertEqual(got, [True] * (loop.REST_AFTER - 1) + [False] * 2)
-        self.assertTrue(self.path.exists())
+        got = [bool(self.stop(busy, tool=False)) for _ in range(loop.IDLE + 1)]
+        self.assertEqual(got, [True] * (loop.IDLE - 1) + [False] * 2)
+        self.assertTrue(loop.kept(self.path)["rests"])
         loop.typed(self.path, "pokračuj")
+        self.assertFalse(loop.kept(self.path)["rests"])
         self.assertTrue(self.stop(busy, tool=False))
 
-    def test_the_time_of_the_hook_holds_both_questions(self):
-        self.assertGreaterEqual(cli_agy.LOOP_SECONDS, 2 * loop.SECONDS)
+    def test_a_circle_with_the_same_answer_rests_too(self):
+        loop.typed(self.path, "/autopilot")
+        got = [bool(self.stop(self.says("gh: not logged in", rc=1))) for _ in range(loop.SAME + 2)]
+        self.assertEqual(got, [True] * loop.SAME + [False] * 2)
+        loop.typed(self.path, "/autopilot")
+        for n in range(3 * loop.SAME):
+            self.assertTrue(self.stop(self.says("I=%d U=0 W=0" % (1 + n % 2))), n)
+
+    def test_a_cut_off_file_is_a_loop_that_runs(self):
+        self.path.write_text("")
+        self.assertTrue(self.stop(self.says("I=3 U=0 W=0")))
+        self.path.write_text("")
+        self.assertIsNone(loop.typed(self.path, "pokračuj"))
+
+    def test_the_stop_hook_has_the_time_for_all_questions(self):
+        self.assertGreaterEqual(cli_agy.LOOP_SECONDS, 3 * loop.SECONDS)
+        hooks = json.loads(cli_agy.plugin_files("p", [])["hooks.json"])["airuleset"]
+        self.assertEqual(hooks["Stop"][0]["timeout"], cli_agy._seconds("Stop") + cli_agy.LOOP_SECONDS)
 
 
 class AreaRules(Tmp):
@@ -120,14 +145,15 @@ class AreaRules(Tmp):
 
     def test_globs(self):
         for glob, yes, no in (("**/*.rs", ("a.rs", "x/y/a.rs"), ("a.rsx", "a.r")), ("src/**", ("src/a", "src/b/c"), ("xsrc/a", "src2/a")),
-                              ("src/*.py", ("src/a.py",), ("src/b/a.py",)), ("*.{ts,tsx}", ("a.ts", "a.tsx"), ("a.t", "b/a.ts")),
-                              ("a?.py", ("ab.py",), ("a.py", "a/.py")), ("x+y.md", ("x+y.md",), ("xxy.md",))):
+                              ("src/*.py", ("src/a.py",), ("src/b/a.py",)), ("*.{ts,tsx}", ("a.ts", "b/a.tsx"), ("a.t",)), ("/*.md", ("a.md",), ("b/a.md",)),
+                              ("a?.py", ("ab.py",), ("a.py", "a/.py")), ("[!a-c]/*.py", ("d/x.py",), ("a/x.py", "-/b/x.py")), ("x+y.md", ("x+y.md",), ("xxy.md",))):
             for name, want in [(n, True) for n in yes] + [(n, False) for n in no]:
                 self.assertEqual(bool(area_rules.pattern(glob).match(name)), want, (glob, name))
 
     def test_headers(self):
         for head, want in (('paths:\n  - "a/**"\n  - \'b\'\n', ["a/**", "b"]), ('paths: ["a", b]\n', ["a", "b"]), ("paths: a\n", ["a"]),
-                           ("description: x\npaths:\n- a\nother: 1\n", ["a"]), ("description: x\n", None)):
+                           ("description: x\npaths:\n- a\nother: 1\n", ["a"]), ('paths: "**/*.{ts,tsx}"\n', ["**/*.{ts,tsx}"]),
+                           ('paths:\n  - "a/**"  # note\n  - b\n', ["a/**", "b"]), ('paths: [\n  "a",\n  b/[cd].md\n]\nz: 1\n', ["a", "b/[cd].md"]), ("description: x\n", None)):
             self.assertEqual(area_rules.paths("---\n%s---\ntext" % head), want, head)
         self.assertIsNone(area_rules.paths("no header"))
 
@@ -193,6 +219,9 @@ class Adapter(Tmp):
         self.assertNotIn(value, got)
         self.assertTrue(got.startswith("a ") and got.endswith(" b"), got)
         self.assertNotIn("overwriteResult", self.call("PostToolUse", toolCall=call, result="a b"))
+        for more in ({"error": "exit 1"}, {"toolCall": {"name": "manage_task", "args": {}}}):
+            self.assertNotIn(value, self.call("PostToolUse", **{"toolCall": call, "result": "a %s b" % value, **more})["overwriteResult"])
+        self.assertEqual(json.loads(cli_agy.plugin_files("p", [])["hooks.json"])["airuleset"]["PostToolUse"][0]["matcher"], "*")
 
     def test_the_loop_starts_with_the_words_and_not_again_when_a_command_ends(self):
         self.said(self.typed("/autopilot", "2026-12-29T20:00:00Z"))
@@ -204,6 +233,38 @@ class Adapter(Tmp):
         self.assertFalse(kept.exists())
         self.said(self.typed("/autopilot", "2026-12-29T20:00:00Z"), self.typed("/autopilot", "2026-12-29T21:00:00Z"))
         self.assertIn("already runs", json.dumps(self.call("PreInvocation", invocationNum=0, lastUserInput="/autopilot")))
+        kept.unlink()
+        self.said({"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "x"})       # a long turn pushed the words out
+        self.assertNotIn("already runs", json.dumps(self.call("PreInvocation", invocationNum=0, lastUserInput="/autopilot")))
+
+    def test_the_loop_is_asked_at_a_stop(self):
+        self.said(self.typed("/autopilot", "2026-12-29T20:00:00Z"))
+        self.call("PreInvocation", invocationNum=0, lastUserInput="/autopilot")
+        rows = [self.typed("/autopilot", "2026-12-29T20:00:00Z")]
+        for n in range(loop.IDLE + 2):                 # each turn with a tool call of its own time, so it never rests
+            rows += [{"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "", "created_at": "2026-12-29T20:%02d:00Z" % n,
+                      "tool_calls": [{"name": "run_command", "args": {"CommandLine": "ls"}}]},
+                     {"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "Krok je hotový.\n\n✅ DONE: krok"}]
+            self.said(*rows)
+            got = self.call("Stop", terminationReason="NO_TOOL_CALL", fullyIdle=True)
+            self.assertIn("backlog loop goes on", got.get("reason", ""), n)     # the folder has no repository: no count
+        self.assertEqual(self.call("Stop", terminationReason="NO_TOOL_CALL", fullyIdle=True, conversationId="sub"), {"decision": "stop"})
+
+    def test_a_rule_for_all_comes_at_the_start(self):
+        (self.dir / ".claude/rules").mkdir(parents=True)
+        (self.dir / ".claude/rules/all.md").write_text("ALL RULE")
+        self.assertIn("ALL RULE", json.dumps(self.call("SessionStart")))
+
+    def test_trouble_with_loop_or_rules_costs_no_answer(self):
+        (self.dir / "s/loop-c1.jsonl").mkdir(parents=True)
+        (self.dir / "s/rules-c1.jsonl").mkdir()
+        (self.dir / ".claude/rules").mkdir(parents=True)
+        (self.dir / ".claude/rules/all.md").write_text("ALL RULE")
+        self.said(self.typed("/autopilot", "2026-12-29T20:00:00Z"))
+        self.call("SessionStart")
+        self.assertIn("loop of airuleset is broken", json.dumps(self.call("PreInvocation", invocationNum=0, lastUserInput="/autopilot")))
+        self.said({"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "Hotovo.\n\n✅ DONE: krok"})
+        self.assertEqual(self.call("Stop", terminationReason="NO_TOOL_CALL", fullyIdle=True), {"decision": "stop"})
 
     def test_which_conversation_runs(self):
         self.said(self.typed("ahoj", "2026-12-29T20:00:00Z"))
@@ -253,7 +314,7 @@ class Footer(Tmp):
             f = self.dir / hook_adapter.state_name("loop", "a/b")
             f.write_text('{"idle": 0}')
             self.assertIn("loop\033", statusline.loop_state("a/b")[0])
-            f.write_text(json.dumps({"idle": loop.REST_AFTER}))
+            f.write_text('{"rests": true}')
             self.assertIn("loop rests", statusline.loop_state("a/b")[0])
 
     def test_one_broken_part_leaves_the_others(self):

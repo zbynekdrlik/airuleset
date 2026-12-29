@@ -18,6 +18,8 @@ without an install. `cli_switch.py` ends one program in a window and starts the 
 """
 import json
 import re
+import subprocess
+from datetime import datetime
 from pathlib import Path
 
 REPO_DIR = Path(__file__).resolve().parent
@@ -26,6 +28,7 @@ PLUGIN = Path(".gemini/config/plugins/airuleset")
 # agy looks for its sign-in elsewhere when one of these is set, and every window of ours is reached over ssh
 START = 'env -u SSH_CONNECTION -u SSH_CLIENT -u SSH_TTY "$HOME/.local/bin/agy"'
 BASHRC = "agy() { %s \"$@\"; }  # airuleset #1631\n" % START
+ERROR_SECONDS = 60                     # before the next try after a failed model call
 LOOP_SECONDS = 150                     # what `agy/loop.py` may take to ask what is left
 RULE_FILE_MAX = 20_000                 # bytes; agy cuts a file at 24,000
 RULE_HEADER = "---\ntrigger: always_on\n---\n"
@@ -131,7 +134,7 @@ def plugin_files(project, modules):
         "SessionStart": [step("hook_adapter.py SessionStart", _seconds("SessionStart"))],
         "PreToolUse": [{"matcher": tools, "hooks": [
             step("hook_adapter.py PreToolUse", _seconds("PreToolUse", claude_tools))]}],
-        "PostToolUse": [{"matcher": tools, "hooks": [
+        "PostToolUse": [{"matcher": "*", "hooks": [      # a key may stand in the output of any tool
             step("hook_adapter.py PostToolUse", _seconds("PostToolUse", claude_tools))]}],
         "PreInvocation": [step("hook_adapter.py PreInvocation", _seconds("UserPromptSubmit"))],
         "Stop": [step("hook_adapter.py Stop", _seconds("Stop") + LOOP_SECONDS)]}}
@@ -168,6 +171,19 @@ def set_footer(settings):
     tmp.write_text(json.dumps({**doc, "statusLine": ours}, indent=2) + "\n", encoding="utf-8")
     tmp.replace(settings)
     return 1
+
+
+def quota_reset(model, ask=subprocess.run):
+    """When the used-up quota for `model` comes back (epoch), 0 when some is left or nobody knows."""
+    try:
+        p = ask(["bash", "-c", START + " usage --json"], capture_output=True, text=True, timeout=60)
+        groups = json.loads(p.stdout)["command"]["data"]["groups"]
+        buckets = [b for g in groups for b in g["buckets"]]
+        mine = [b for b in buckets if b["id"].split("-")[0] in model] or buckets
+        return max((datetime.fromisoformat(b["reset_time"].replace("Z", "+00:00")).timestamp()
+                    for b in mine if b["remaining_fraction"] <= 0.001), default=0)
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return 0
 
 
 def set_command(bashrc):

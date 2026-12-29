@@ -24,14 +24,15 @@ def usage(quota):
     fullest = {}
     for key, q in quota.items():
         if isinstance(q, dict) and isinstance(q.get("remaining_fraction"), (int, float)) and not q.get("disabled"):
-            label, used = "wk" if "week" in key else "5h", round(100 * (1 - q["remaining_fraction"]))
+            label = "wk" if "week" in key else "5h" if re.search(r"5|five|hour", key) else key.split("-")[-1]
+            used = round(100 * (1 - q["remaining_fraction"]))
             if used >= fullest.get(label, (-1,))[0]:
                 fullest[label] = (used, q.get("reset_time") or "")
     out = []
     for label, (used, reset) in sorted(fullest.items()):
         try:
             s = datetime.fromisoformat(reset.replace("Z", "+00:00")).timestamp() - time.time()
-        except ValueError:             # airuleset:script-ok the limit is shown without its reset
+        except (ValueError, AttributeError):       # airuleset:script-ok the limit is shown without its reset
             s = 0
         when = "(%dd)" % round(s / 86400) if s >= 86400 else "(%dh)" % round(s / 3600) if s >= 3600 else "(%dm)" % (s // 60 + 1) if s > 0 else ""
         out.append(colour("%s %d%%" % (label, used), GREEN if used < 70 else YELLOW if used < 90 else RED) + "\033[2m%s\033[0m" % when)
@@ -59,16 +60,20 @@ def loop_state(sid):
     path = hook_adapter.STATE / hook_adapter.state_name("loop", sid)
     if not path.exists():
         return []
-    rests = json.loads(path.read_text(encoding="utf-8")).get("idle", 0) >= loop.REST_AFTER
+    rests = loop.kept(path).get("rests")
     return [colour("loop rests", RED) if rests else colour("loop", GREEN)]
 
 
-def line(d):
+def bar(name, *args):
     import statusbar
+    return [getattr(statusbar, name)(*args)]
+
+
+def line(d):
     cwd = (d.get("workspace") or {}).get("current_dir") or d.get("cwd") or os.getcwd()
     parts = (lambda: usage(d.get("quota") or {}), lambda: model(d.get("model")),
-             lambda: [statusbar.tickets_segment(cwd)], lambda: loop_state(d.get("conversation_id") or ""),
-             lambda: [statusbar.disk_segment()], lambda: [statusbar.quota_segment()],
+             lambda: bar("tickets_segment", cwd), lambda: loop_state(d.get("conversation_id") or ""),
+             lambda: bar("disk_segment"), lambda: bar("quota_segment"),
              lambda: context(d.get("context_window") or {}))
     segs = []
     for part in parts:

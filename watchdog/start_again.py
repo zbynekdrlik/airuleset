@@ -236,8 +236,8 @@ def _panes(run):
     return [f for f in (line.split("\t") for line in (out or "").splitlines()) if len(f) == 4 and f[1] not in WINDOW_VIEWS]
 
 
-def _start(rec, run, sleep_fn, save, lines):
-    """Type ``claude`` as the owner does: in the session's own pane when a shell stands in that folder, else in a
+def _start(rec, run, sleep_fn, save, lines, line="claude"):
+    """Type ``claude`` (or the ``line`` of another program) as the owner does: in the session's own pane when a shell stands in that folder, else in a
     new window of its tmux session, else in a new tmux session of that name. True when it was typed."""
     import cli_webterm
     import watchdog
@@ -247,7 +247,7 @@ def _start(rec, run, sleep_fn, save, lines):
     panes = _panes(run)
     there = {p: cmd.lstrip("-") for p, name, cmd, cwd in panes
              if (name == rec["session"] or p == rec["pane"]) and cwd == rec["cwd"]}
-    if there.get(rec["pane"]) in ("node", "bun") or "claude" in there.values():
+    if there.get(rec["pane"]) in ("node", "bun") or {"claude", "agy"} & set(there.values()):
         return False                    # just started there, its record comes with the next sweep
     shells = sorted(p for p, cmd in there.items() if cmd in _SHELL_COMMANDS)
     mine = [rec["pane"]] if rec["pane"] in shells else shells       # who types in its own is waited for
@@ -276,10 +276,10 @@ def _start(rec, run, sleep_fn, save, lines):
         rec["typed"] = False
         lines.append("start-again ⚠ %s: the state cannot be saved, so nothing is typed" % rec["cwd"])
         return False
-    watchdog._type_literal(pane, run, "claude", sleep_fn, kind="open-session")
+    watchdog._type_literal(pane, run, line, sleep_fn, kind="open-session")
     sleep_fn(0.5)
     watchdog.keys(pane, "Enter", kind="open-session", run=run)
-    lines.append("start-again %s: typed `claude` in %s" % (rec["cwd"], pane))
+    lines.append("start-again %s: typed `%s` in %s" % (rec["cwd"], line if line == "claude" else "agy", pane))
     return True
 
 

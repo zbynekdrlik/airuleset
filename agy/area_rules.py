@@ -2,6 +2,7 @@
 a file that the rule's `paths:` name, agy knows only its own rule folder. `for_file` gives the rules of a file,
 `always` those without `paths:`; each once in a conversation, which the caller's `seen` list remembers."""
 import json
+import os
 import re
 from pathlib import Path
 
@@ -10,7 +11,9 @@ _HEAD = re.compile(r"\A---[ \t]*\n(.*?)^---[ \t]*\n", re.S | re.M)
 
 
 def pattern(glob):
-    """The glob of a rule as a regex: `**/` any folders, `*` within one name, `{a,b}` either."""
+    """The glob of a rule as a regex: `**/` any folders, `*` within one name, `{a,b}` either, `[ab]` one of them.
+    Without a slash it is for files in any folder, with one at its start for the project's own folder."""
+    glob = glob[1:] if glob.startswith("/") else glob if "/" in glob else "**/" + glob
     out, i, depth = "", 0, 0
     while i < len(glob):
         if glob.startswith("**/", i):
@@ -18,7 +21,10 @@ def pattern(glob):
         elif glob.startswith("**", i):
             out, i = out + ".*", i + 2
         else:
-            c = glob[i]
+            c, one = glob[i], re.match(r"\[([!^]?)([^\]/]+)\]", glob[i:])
+            if one:
+                out, i = out + "[%s%s]" % ("^/" if one[1] else "", re.escape(one[2]).replace("\\-", "-")), i + one.end()
+                continue
             depth += (c == "{") - (c == "}" and depth > 0)
             out += {"*": "[^/]*", "?": "[^/]", "{": "(?:", "}": ")"}.get(c) or ("|" if c == "," and depth else re.escape(c))
             i += 1
@@ -32,14 +38,13 @@ def paths(text):
     at = next((i for i, ln in enumerate(lines) if ln.startswith("paths:")), None)
     if at is None:
         return None
-    inline = lines[at][6:].strip()
-    items = inline.strip("[]").split(",") if inline else []
-    for ln in lines[at + 1:]:
-        m = re.match(r"\s*-\s+(.+)", ln)
-        if not m:
-            break
-        items.append(m[1])
-    return [p for p in (i.strip().strip("\"'") for i in items) if p]
+    end = next((i for i, ln in enumerate(lines[at + 1:], at + 1) if re.match(r"[^\s\-\]#]", ln)), len(lines))
+    out = []
+    for ln in [lines[at][6:], *lines[at + 1:end]]:
+        ln = re.sub(r"^\s*-\s+|(^|\s)#.*", "", ln)
+        for quoted, single, bare in re.findall(r"""\"([^\"]+)\"|'([^']+)'|((?:\{[^}]*\}|\[[^\]\s,]+\](?=[^\s,])|[^\s,\[\]"'])+)""", ln):
+            out.append(quoted or single or bare)
+    return out
 
 
 def _rules(project, home):
@@ -84,4 +89,6 @@ def load(path):
 
 
 def save(path, seen):
-    path.write_text(json.dumps(seen), encoding="utf-8")
+    tmp = path.with_suffix(".%d.tmp" % os.getpid())      # several tools may end at once
+    tmp.write_text(json.dumps(seen), encoding="utf-8")
+    tmp.replace(path)

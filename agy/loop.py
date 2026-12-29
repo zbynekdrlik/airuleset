@@ -2,9 +2,11 @@
 
 The owner types `/autopilot` and the loop runs in that conversation until nothing is left. At each Stop
 of agy, `at_stop` says what is left, or None when the turn may end: nothing is left and the default branch
-is green, a command still runs in the background (agy goes on by itself when it has ended), or REST_AFTER
-turns in a row used no tool, so that a model which only talks does not spend the week's quota. The next
-words of the owner wake a loop at rest; `/autopilot stop` ends it. Nothing but typed words starts it.
+is green, or a command still runs in the background (agy goes on by itself when it has ended). It rests
+after IDLE turns in a row without a tool, or SAME turns with the same answer, so that a model which only
+talks or runs in a circle does not spend the week's quota. The next words of the owner wake a loop at rest;
+`/autopilot stop` or `/goal clear` ends it. Nothing but typed words starts it. agy lets a Stop hook go on
+ten times in a row; `watchdog/agy_window.py` starts the next ten.
 """
 import json
 import re
@@ -12,34 +14,53 @@ import subprocess
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-REST_AFTER = 5
-SECONDS = 70                  # one question to GitHub; cli_agy.LOOP_SECONDS holds both
-_TYPED = re.compile(r"\s*/autopilot(?:\s+(\w+))?(?:\s|$)")
+IDLE, SAME = 5, 20
+SECONDS = 50                  # one of the three questions at a Stop; cli_agy.LOOP_SECONDS holds them all
+_TYPED = re.compile(r"\s*/(autopilot|goal)(?![\w-])[\s\"'(]*([\w-]*)")
+_STOP = {"stop", "stopni", "off", "end", "clear", "cancel", "koniec", "vypni", "zastav", "skonci", "skonči", "prestan", "prestaň", "pauza"}
+_FAILED = {"failure", "timed_out", "startup_failure", "action_required"}
 START = """The owner started the backlog loop. In agy it already runs: airuleset checks after every turn what \
 is left and lets you go on. So of the skill `autopilot` do Step 1, leave out Step 2 (no `/goal` line, no \
 `goal-arm`) and go on with Step 3. Start what takes long (CI, `stream-wait`) as a background command that you \
 do not wait for, and end the turn: you are woken when it has ended."""
+GO_ON = "airuleset: go on with the backlog loop."       # typed by watchdog/agy_window.py
 END = "The owner ended the backlog loop. Finish the step you are in and start no new ticket."
 WORK = "Take the next one from `core-quals --list` (skill `autopilot`, Step 3)."
-WAIT = """Nothing of it is left to work on. Start exactly one `python3 ~/devel/airuleset/airuleset.py stream-wait` as a \
+WAIT = """No ticket is left to work on. Start exactly one `python3 ~/devel/airuleset/airuleset.py stream-wait` as a \
 background command that you do not wait for, and end the turn; you are woken when it has ended. When it refuses, do \
 what it prints first."""
 RED = "The loop ends when it is green. Look at the run: repair what failed, or wait for it in the background."
 AGAIN = "Go on with the work you know and read the count again."
 
 
+def keep(path, doc):
+    """Write whole or not at all: an empty file would end the loop without a word."""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(doc), encoding="utf-8")
+    tmp.replace(path)
+
+
+def kept(path):
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:                 # airuleset:script-ok the loop runs, only its counts are lost
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
 def typed(path, prompt):
     """What the owner's typed `prompt` does to the loop kept in `path`: a text for the model, or None."""
     m = _TYPED.match(prompt or "")
-    if m and m[1] in ("stop", "off", "koniec"):
+    word = m[2].lower() if m else ""
+    if m and word in _STOP:
         had = path.exists()
         path.unlink(missing_ok=True)
         return END if had else None
-    if m and m[1] != "status":
-        path.write_text(json.dumps({"idle": 0}), encoding="utf-8")
+    if m and m[1] == "autopilot" and word != "status":
+        keep(path, {})
         return START
     if path.exists():
-        path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "idle": 0}), encoding="utf-8")
+        keep(path, {**kept(path), "idle": 0, "same": 0, "rests": False})
     return None
 
 
@@ -51,19 +72,38 @@ def _ask(argv, cwd):
     return p.returncode, p.stdout.strip() or p.stderr.strip()
 
 
+def _green(cwd, ask):
+    """(what CI says about the newest commit of the default branch, why the turn goes on or None): the newest run of
+    each workflow counts, a skipped one is no failure."""
+    rc, branch = ask(["gh", "repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"], cwd)
+    if rc or not branch:
+        return "unreadable", AGAIN
+    rc, out = ask(["gh", "run", "list", "-b", branch, "-L", "30", "--json", "headSha,workflowName,status,conclusion"], cwd)
+    try:
+        rows = json.loads(out)
+        last = {r["workflowName"]: r["conclusion"] if r["status"] == "completed" else "runs"
+                for r in reversed(rows) if r["headSha"] == rows[0]["headSha"]}
+    except (ValueError, KeyError, TypeError):
+        return "unreadable", AGAIN
+    if rc:
+        return "unreadable", AGAIN
+    bad = ["%s %s" % (name, said) for name, said in last.items() if said in _FAILED | {"runs"}]
+    if bad or last and "success" not in last.values():
+        return ", ".join(bad or ["%s %s" % r for r in last.items()])[:300], RED
+    return "green", None
+
+
 def left(cwd, ask=_ask):
-    """(what is left, why the turn goes on or None): the same proof as the `/goal` of Claude Code asks for."""
+    """(what is left, why the turn goes on or None)."""
     rc, out = ask(["python3", str(REPO / "airuleset.py"), "stream-wait", "--left"], cwd)
-    line = next((ln for ln in out.splitlines() if ln.startswith("I=")), "")
-    if rc or not line:
+    at = out.find("I=")
+    if rc or at < 0:
         return "no count (%s)" % (out.splitlines() or ["no answer"])[-1][:200], AGAIN
-    if line != "I=0 U=0 W=0":
-        return line, WORK if not line.startswith("I=0 ") or " P=" in line or " M=" in line else WAIT
-    rc, main = ask(["bash", "-c", 'gh run list -b "$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)" -L 1 '
-                                  "--json conclusion --jq 'if length == 0 then \"none\" else .[0].conclusion end'"], cwd)
-    if not rc and main in ("success", "none"):
-        return line, None
-    return "%s, CI of the default branch: %s" % (line, (main or "runs")[:200]), RED
+    out = out[at:][:1200]              # below the counts stands which question belongs to no ticket
+    if out != "I=0 U=0 W=0":
+        return out, WAIT if out.startswith("I=0 ") else WORK
+    ci, why = _green(cwd, ask)
+    return (out if why is None else "%s, CI of the default branch: %s" % (out, ci)), why
 
 
 def last_call(rows):
@@ -76,15 +116,15 @@ def at_stop(path, agy, rows, ask=_ask):
     """Why the turn goes on, or None."""
     if not path.exists() or not agy.get("fullyIdle", True):
         return None
-    state = json.loads(path.read_text(encoding="utf-8"))
-    call = last_call(rows)
-    state["idle"] = 0 if call != state.get("call") else state["idle"] + 1
-    state["call"] = call
-    path.write_text(json.dumps(state), encoding="utf-8")
-    if state["idle"] >= REST_AFTER:
-        return None
-    line, why = left(agy.get("cwd") or (agy.get("workspacePaths") or ["."])[0], ask)
-    if why is None:
-        path.unlink()
-        return None
-    return "The backlog loop goes on, `stream-wait --left` says: %s\n%s" % (line, why)
+    state, call = kept(path), last_call(rows)
+    state.update(idle=0 if call != state.get("call") else state.get("idle", 0) + 1, call=call)
+    if state["idle"] < IDLE:
+        line, why = left((agy.get("workspacePaths") or [agy.get("cwd") or "."])[0], ask)
+        if why is None:
+            path.unlink()
+            return None
+        said = "The backlog loop goes on, `stream-wait --left` says: %s\n%s" % (line, why)
+        state.update(same=state.get("same", 0) + 1 if said == state.get("said") else 0, said=said)
+    state["rests"] = state["idle"] >= IDLE or state["same"] >= SAME
+    keep(path, state)
+    return None if state["rests"] else said
