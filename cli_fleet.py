@@ -353,7 +353,7 @@ REMOTE_HOSTS = [
         # ticket (issuecomment-5268350062): REMOTE_HOSTS already supports a
         # keyed public-IP target (see the gatekeeper entry above), no push
         # code change needed. `identity` is REQUIRED here (unlike
-        # forestshop-dev) because there is no derivable evidence of a
+        # stepan@forestshop-dev) because there is no derivable evidence of a
         # working default-key path, and the ticket explicitly states this
         # key was freshly generated "for this box only, not shared" --
         # falling back to no-identity here would silently attempt the

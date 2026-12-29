@@ -315,6 +315,11 @@ for o in %(former)s; do
   mv -fT "$t" "$d/$o"
   rm -f "$d/$o.expires" "$d/$o.app"
 done
+for l in "$d"/*__*; do      # a name no longer declared
+  if [ -L "$l" ] && [ "$(readlink "$l")" = "$d/$n" ]; then
+    case " %(kept)s " in *" ${l##*/} "*) ;; *) rm -f "$l" ;; esac
+  fi
+done
 %(link)secho "project-gh-token: $d/$n delivered (expires %(expires)s)"
 """
 _PRIMARY_LINK = """\
@@ -337,6 +342,7 @@ def render_delivery_command(repo, expires_at, *, primary=True, former=()):
                                  "name": token_file_name(repo),
                                  "expires": expires_at, "slug": APP_SLUG,
                                  "former": " ".join("'%s'" % token_file_name(r) for r in former),
+                                 "kept": " ".join(token_file_name(r) for r in former),
                                  "link": _PRIMARY_LINK if primary else ""}
 
 

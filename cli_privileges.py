@@ -133,7 +133,7 @@ PRIVILEGES: List[Privilege] = [
         kind=KIND_SSH_KEY,
         local_path="~/.ssh/id_ed25519",
         reach="account default ssh key — the no-identity REMOTE_HOSTS "
-              "(dev2, forestshop-dev admin/stepan) that "
+              "(dev2, stepan@forestshop-dev) that "
               "authorize the box's own default key",
         rotation="MOVED: controller box's own default key. Owner cancelled "
                  "rotation (issuecomment-5549153954) — dev1's key stays "

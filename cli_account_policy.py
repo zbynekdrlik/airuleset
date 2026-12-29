@@ -330,7 +330,7 @@ def validate_github_app(spec, account=None, declared=()):
     if "code_only" in spec and not isinstance(spec["code_only"], bool):
         return ["code_only must be True or False (#1220, gates.codeonly)"]
     return (validate_repo_secrets(spec, account, declared) + validate_extra_repos(spec, account, declared)
-            + validate_release_reads(spec) + validate_starts_runs(spec) + validate_former_repos(spec, declared))
+            + validate_release_reads(spec) + validate_starts_runs(spec) + validate_former_repos(spec, account, declared))
 
 
 def validate_extra_repos(spec, account=None, declared=()):
@@ -366,12 +366,20 @@ def validate_release_reads(spec):
     return _other_repos(spec, "release_reads")
 
 
-def validate_former_repos(spec, declared=()):
+def validate_former_repos(spec, account=None, declared=()):
     """#1187: names the repo had before a rename; its token answers to them too. Never a
-    name another account's repo has now: that repo's token would be hidden."""
+    name that anything we know of uses now: that repo's own token would be hidden."""
     errs = _other_repos(spec, "former_repos")
-    now = {str(raw.get("repo", "")).lower() for raw in dict(declared).values() if isinstance(raw, dict)}
-    return errs or ["former_repos: %s is in use again" % r for r in spec.get("former_repos", []) if r in now]
+    if errs or not spec.get("former_repos"):
+        return errs
+    from cli_onboard import default_registry_path, load_registry
+    from cli_project_gh_token_servers import SERVERS
+    used = {str(row.get("github_repo") or "zbynekdrlik/%s" % row["name"]).lower() for row in load_registry(default_registry_path())}
+    for raw in [r for r in dict(declared).values() if isinstance(r, dict)] + list(SERVERS.values()):
+        used |= {str(r).lower() for r in [raw.get("repo"), *(raw.get("extra_repos") or []), *(raw.get("release_reads") or [])]}
+    for other, raw in dict(declared).items():
+        used |= set(raw.get("former_repos") or []) if other != account and isinstance(raw, dict) else set()
+    return ["former_repos: %s is in use" % r for r in spec["former_repos"] if r in used]
 
 
 def validate_starts_runs(spec):
