@@ -279,7 +279,13 @@ try:
     mdl = statusbar.model_segment(d, managed_model="{{MANAGED_MODEL}}")
     if mdl:
         segs.append(mdl)
-    seg = statusbar.tickets_segment(cwd)   # I/U/W/gk/skip; #512 folds the old
+    # #1522: drawn every minute too (`refreshInterval`), so that a window which stopped shows
+    # what happened to it. Only a window at work may start a GitHub query for its counts.
+    try:
+        _works = not d.get("transcript_path") or time.time() - os.path.getmtime(d["transcript_path"]) < 600
+    except (OSError, TypeError):     # named, not there: a new window in which nobody typed yet
+        _works = False
+    seg = statusbar.tickets_segment(cwd, spawn=_works)   # I/U/W/gk/skip; #512 folds the old
     if seg:                                # standalone `Q` ❓ badge into `U N`
         segs.append(seg)
     # --- 'disk NN%' (#834/#854/#925): only when actionable, from the watchdog
@@ -305,6 +311,12 @@ try:
     stk = statusbar.recovery_stuck_segment()
     if stk:
         segs.append(stk)
+    try:   # #1522 `goal lost`: an error ended this window's /goal; OWN guard as for `shrink`
+        gl = statusbar.goal_lost_segment(
+            os.path.splitext(os.path.basename(d.get("transcript_path") or ""))[0] or d.get("session_id"))
+        segs += [gl] if gl else []
+    except Exception as _gle:  # airuleset:script-ok optional segment, logged
+        _shim_log("goal-lost %s" % _gle)
     rel = statusbar.release_idle_segment(cwd=cwd)
     if rel:
         segs.append(rel)

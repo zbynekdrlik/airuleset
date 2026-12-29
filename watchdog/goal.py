@@ -280,7 +280,7 @@ _GOAL_USER_CALLBACK_ORIGINS = (_GOAL_SELF_CALLBACK_ORIGIN,)
 # sight reverse-scan) on the next dark_watch sweep, so a marker the old parser
 # skipped-past (its incremental offset already advanced beyond it) is re-read by
 # the new recognizer instead of the stale value persisting forever (#618 class).
-_GOAL_MARK_PARSER_VERSION = 4   # 3: #1309 goal_status end; 4: #1435 not-met = armed
+_GOAL_MARK_PARSER_VERSION = 5   # 3: #1309 goal_status end; 4: #1435 not-met = armed; 5: #1522 No goal set
 
 
 def record_goal_request(session, cwd, text, authority, now=None, path=None,
@@ -2106,6 +2106,7 @@ def _prune_goal_mark_orphans(off_state, visited_sids, now,
 
 
 from gates.loopquestion import question_holds  # noqa: E402  #1522
+from watchdog import goal_lost  # noqa: E402  #1522
 from watchdog.goal_mark_refresh import refresh_goal_mark as _refresh_goal_mark, lane_goal_mark as _lane_goal_mark  # noqa: E402  #1435
 
 
@@ -2683,7 +2684,7 @@ def goal_dark_watch(now, run=None, state=None, send_fn=None, dry_run=False,
             _report_dark_goal(send_fn, sid, cwd, pid, run, mark_ts, dry_run)
 
     if not dry_run:   # #519 -- prune goal_mark for gone+aged sessions (dry-run: no state mutation)
-        _prune_goal_mark_orphans(off_state, visited_sids, now)
+        _prune_goal_mark_orphans(off_state, visited_sids | goal_lost.lost(state, now).keys(), now)   # #1522
         # #1092 (e) / #1113 -- reap the stale-drift OBSERVATION latch for GONE
         # sessions (a sid with no live transcript this sweep), the PRIMARY
         # live-gate the sibling per-sid dedup dicts use (#486-G5 leak lesson): the

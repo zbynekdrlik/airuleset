@@ -308,7 +308,7 @@ _LIVE_BG_TASK_RX = re.compile(r"\b\d+\s+(?:shells?|monitors?)\b", re.I)
 # (bound just above) stays in __init__ and is read by decide.py at its call site
 # via `watchdog._LIVE_BG_TASK_RX` (C4), like pane_text.py's `_QUEUED_COMPACT_RX`.
 from watchdog.thrash import is_autocompact_thrash, hold as _thrash_hold, is_stop as _thrash_stop  # noqa: E402,F401 (#1260)
-from watchdog import apierr_box  # noqa: E402 (#1332)
+from watchdog import apierr_box, goal_lost  # noqa: E402 (#1332, #1522)
 from watchdog.decide import (  # noqa: E402
     _pane_live_shell_evidence as _pane_live_shell_evidence,
     _pane_live_task_count as _pane_live_task_count,
@@ -2822,7 +2822,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (20) (only when `goal_jobs_enabled` is truthy) GOAL DARK-WATCH + LANE
           NUDGE (#403, collapsing the old 968-line goal_rearm machinery into
           `watchdog/goal.py`, whose own module docstring is the single source
-          of truth): TWO independent halves. `goal.goal_dark_watch` runs the
+          of truth): TWO independent halves (+ `goal_lost`: the footer's `goal lost`, #1522). `goal.goal_dark_watch` runs the
           shared janitor recovery for every live candidate pane first, then
           cross-checks the SAME two independent sources #76 established — the
           transcript marker (INTENT, `scan_goal_markers`) against CC's own `◎
@@ -5183,6 +5183,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
         return logs
     _add("goal_lane_sweep", lambda: goal_jobs_enabled,   # #1435: the owner flag = no auto goal only
          _job_goal_lane_sweep, "goal-lane-sweep error")
+    _add("goal_lost_note", lambda: goal_jobs_enabled, lambda: goal_lost.note(state, now, state_path, dry_run),
+         "goal-lost-note error")   # #1522: the footer's `goal lost`; a full sweep comes well within its 600 s
 
     # Job 21 — LONG-TURN WATCH (#84): only when `long_turn_enabled` is truthy
     # (cmd_watchdog passes True) — same "wired = on" convention as jobs

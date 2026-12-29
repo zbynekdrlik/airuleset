@@ -49,6 +49,7 @@ Each reads a local file that the watchdog writes and is left out when that file 
 - `disk NN%`: the disk is at 95 % or more, or the disk guard could free nothing twice in a row. Below that the guard works by itself (`~/.claude/disk-guard/status.json`).
 - `quota NN%`: this account is at 90 % of its disk quota or more and has less than 1 GiB left.
 - `auth!`: a session's login is dead; it has to log in again. `stuck! <project>`: the watchdog cannot resume a session that stopped on an API error. `rel Nh`: the last production deploy is 3 hours old or more.
+- `goal lost`: Claude Code ended this window's `/goal` after an error, mostly a login that was renewed under a running request. The window works no backlog until the owner types `/autopilot`. When they do not want it back, `/goal clear` typed between two turns takes the word away within a few minutes; otherwise it goes after a week.
 - `shrink NM`: this transcript has at least 100 MiB. Exit and start `claude` again: the launcher shrinks the file first, about a minute per 700 MB.
 - `reminders off N`: N of the automatic reminders this account should have are off, such as the one that has the `W` tickets looked through. `airuleset.py nudges status` names them, `nudges reset` puts them back; left out while all are on.
 - `no-repo`: this directory is not a repository.

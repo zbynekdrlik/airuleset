@@ -346,10 +346,10 @@ def _parse_goal_marker(content, is_system=False):
         head = "Goal %s:" % kind
         if body.startswith(head):
             payload = body[len(head):].strip()
-            mark = {"state": kind, "payload": payload or None}
-            if kind == "cleared":
-                mark["clear_kind"] = "user"   # #675 -- a deliberate /goal clear
-            return mark
+            return {"state": kind, "payload": payload or None,   # #675: a deliberate clear
+                    **({"clear_kind": "user"} if kind == "cleared" else {})}
+    if body.strip() == "No goal set":        # #1522: `/goal clear` when none runs any more
+        return {"state": "cleared", "payload": None, "clear_kind": "user"}
     return None
 
 
