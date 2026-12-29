@@ -65,7 +65,9 @@ VOICE_HTML = r"""<div id="voice" role="dialog" aria-label="Diktovanie">
 const VOICE_RATE = 16000;
 const VOICE_TAIL_MS = 300;          // a click comes while the last word still sounds
 const VOICE_END_MS = 5000;          // the service answers the end of the sound within this
-const VOICE_TOLD_MS = 6000;         // a trouble without words closes by itself
+const VOICE_OPEN_MS = 15000;        // the key (the gateway waits 10 s for it) and the connection
+const VOICE_MAX_MS = 600000;        // until the key says its own limit
+const VOICE_TOLD_MS = 6000;         // a notice without words closes by itself
 const VOICE_LANGUAGES = ['sk', 'en'];
 const VOICE_GENERAL = [
   { key: 'domain', value: 'Software development' },
@@ -100,6 +102,7 @@ const VOICE_WHY = {
   limit: 'Priveľa diktovaní za sebou, skús to o pár minút.',
   key: 'Prepis reči je teraz nedostupný.',
   stream: 'Spojenie s prepisom sa prerušilo.',
+  long: 'Dlhšie počúvať naraz neviem, text je tu.',
   silence: 'Nezachytil som žiadne slová.',
   offline: 'Okno nie je pripojené, text ostáva tu.',
 };
@@ -117,11 +120,11 @@ const VOICE_WHY = {
   mic.innerHTML = '<svg viewBox="0 0 16 16"><path d="M8 10.5a2.5 2.5 0 0 0 2.5-2.5V3.5a2.5 2.5 0 0 0-5 0V8A2.5 2.5 0 0 0 8 10.5zM12.5 8a.7.7 0 0 0-1.4 0 3.1 3.1 0 0 1-6.2 0 .7.7 0 0 0-1.4 0 4.5 4.5 0 0 0 3.8 4.4v1.4H5.6a.6.6 0 0 0 0 1.2h4.8a.6.6 0 0 0 0-1.2H8.7v-1.4A4.5 4.5 0 0 0 12.5 8z"/></svg>';
   bar.appendChild(mic);
 
-  // One dictation: {sure, maybe, queue, ws, open, stream, ctx, ending, how, timer}.
+  // One dictation: {sure, maybe, queue, ws, open, stream, ctx, ending, how, to, line, timer, limit}.
+  // `how` is set by the press that ends it, `to` is the window open at that press.
   // Everything late (a permission, a key, an answer) checks that it is still `run`.
   let run = null;
 
-  function name() { const s = CFG.sessions[current]; return s ? s.alias : ''; }
   function draw() {
     words.textContent = run.sure;
     if (run.maybe) {
@@ -132,8 +135,13 @@ const VOICE_WHY = {
     }
     words.scrollTop = words.scrollHeight;
   }
-  function tell(text) { to.textContent = (name() ? name() + ' · ' : '') + text; }
+  function label(r) {
+    const s = CFG.sessions[r.how ? r.to : current];
+    to.textContent = (s ? s.alias + ' · ' : '') + r.line;
+  }
+  function tell(r, line) { r.line = line; label(r); }
   function micOff(r) {
+    clearTimeout(r.limit);
     if (r.stream) r.stream.getTracks().forEach((t) => t.stop());
     if (r.ctx && r.ctx.state !== 'closed') r.ctx.close();
     r.stream = r.ctx = null;
@@ -152,54 +160,77 @@ const VOICE_WHY = {
     wsOff(r);
     if (run === r) { run = null; strip.classList.remove('on'); }
   }
-  // Trouble: what was understood stays on the page and can still be put in.
-  function trouble(r, why) {
+  // The words stay on the page and wait for a new press; a notice without words goes away.
+  function hold(r, why) {
     if (run !== r) return;
     clearTimeout(r.timer);
     micOff(r);
     wsOff(r);
     r.ended = true;
     r.how = null;
-    tell(VOICE_WHY[why] || VOICE_WHY.stream);
+    tell(r, VOICE_WHY[why] || VOICE_WHY.stream);
     if (!text(r)) r.timer = setTimeout(() => close(r), VOICE_TOLD_MS);
   }
-  function text(r) { return (r.sure + r.maybe).replace(/\s+/g, ' ').trim(); }
+  // No control character of an answer may reach a terminal.
+  function text(r) { return (r.sure + r.maybe).replace(/[\s\x00-\x1f\x7f-\x9f]+/g, ' ').trim(); }
 
+  // ttyd drops what is typed into a closed socket: its notice, or the page's own mark.
+  function dead(f, i) {
+    const tab = document.querySelector('.tab[data-idx="' + i + '"]');
+    if (tab && tab.classList.contains('wt-offline')) return true;
+    const el = f.contentWindow.term.element;
+    return !!el && Array.from(el.querySelectorAll('div')).some((n) => n.style.fontSize === 'xx-large' &&
+      n.style.opacity !== '0' && /Reconnect(?!ed)|Connection Closed/.test(n.textContent));
+  }
   function deliver(r) {
-    const said = text(r), send = r.how === 'send';
-    if (!said) { trouble(r, r.heard ? 'silence' : 'stream'); return; }
-    if (window.wtPhoneOn) {
+    const said = text(r), send = r.how === 'send', i = r.to;
+    if (!said) { hold(r, r.heard ? 'silence' : 'stream'); return; }
+    if (r.how === 'keep') { hold(r, 'long'); return; }
+    if (window.wtPhoneOn && i === current) {
       const box = document.getElementById('phonebox');
       box.value += (box.value && !/\s$/.test(box.value) ? ' ' : '') + said;
       close(r);
       if (send) document.getElementById('phonesend').click();
       return;
     }
-    const f = made[current], term = f && f.contentWindow && f.contentWindow.term;
-    const tab = document.querySelector('.tab[data-idx="' + current + '"]');
-    if (!term || (tab && tab.classList.contains('wt-offline'))) {   // ttyd drops input on a closed socket
-      trouble(r, 'offline');
-      reviveTerminal(f, current);
+    const f = made[i], term = f && f.contentWindow && f.contentWindow.term;
+    if (!term || dead(f, i)) {
+      hold(r, 'offline');
+      reviveTerminal(f, i);
       return;
     }
     term.paste(said + (send ? '' : ' '));
     if (send) keybarSend(term, '\r');
     close(r);
-    focusTerminal(f, current);
+    if (i === current) focusTerminal(f, i);
   }
-  function finish(how) {                       // 'put' | 'send'
+  function end(r) {                            // an empty text frame ends the stream
+    r.ws.send('');
+    clearTimeout(r.timer);
+    r.timer = setTimeout(() => hold(r, 'stream'), VOICE_END_MS);
+  }
+  function finish(how) {                       // 'put' | 'send' | 'keep' (the longest speech is over)
     const r = run;
-    if (!r || r.how) return;
+    if (!r) return;
+    if (r.how) {                               // a second press while the last words come
+      if (how === 'send' || r.how === 'keep') r.how = how;
+      return;
+    }
+    if (r.ended ? !text(r) : !r.rate) { drop(); return; }       // nothing was heard
     r.how = how;
-    if (r.ended) { deliver(r); return; }       // the service is done or gone: use what is there
-    tell('dopisujem…');
+    r.to = current;
+    if (r.ended) { deliver(r); return; }
+    clearTimeout(r.limit);
+    tell(r, 'dopisujem…');
     r.timer = setTimeout(() => {
-      if (run !== r) return;
       micOff(r);
       r.ending = true;
-      if (r.open) r.ws.send('');               // an empty text frame ends the stream
-      r.timer = setTimeout(() => { if (run === r) deliver(r); }, VOICE_END_MS);
+      if (r.open) end(r); else r.timer = setTimeout(() => hold(r, 'stream'), VOICE_OPEN_MS);
     }, VOICE_TAIL_MS);
+  }
+  function limit(r, ms) {
+    clearTimeout(r.limit);
+    if (!r.how && !r.ended) r.limit = setTimeout(() => finish('keep'), ms);
   }
   function frame(r, pcm) {
     if (run !== r || r.ended) return;
@@ -211,7 +242,7 @@ const VOICE_WHY = {
   function answer(r, msg) {
     if (run !== r) return;
     const d = JSON.parse(msg.data);
-    if (d.error_code) { trouble(r, 'stream'); return; }
+    if (d.error_code) { hold(r, 'stream'); return; }
     r.maybe = '';
     (d.tokens || []).forEach((t) => {
       if (/^<\w+>$/.test(t.text)) return;      // the service's own marks
@@ -219,9 +250,9 @@ const VOICE_WHY = {
     });
     draw();
     if (d.finished) {
-      r.ended = true;
+      clearTimeout(r.timer);
       wsOff(r);
-      if (r.how) deliver(r); else trouble(r, 'stream');       // the longest allowed speech is over
+      if (r.how) { r.ended = true; deliver(r); } else hold(r, 'stream');
     }
   }
   async function connect(r) {
@@ -232,14 +263,13 @@ const VOICE_WHY = {
       if (a.ok) k = await a.json(); else if (a.status === 429) why = 'limit';
     } catch (e) { /* offline: told below */ }
     if (run !== r || r.ended) return;          // the microphone was refused meanwhile
-    if (!k) { trouble(r, why); return; }
+    if (!k) { hold(r, why); return; }
+    limit(r, k.max_s * 1000 - (Date.now() - r.at));
     const ws = r.ws = new WebSocket(k.url, ['soniox-api-key', k.key]);
     ws.binaryType = 'arraybuffer';
     ws.onmessage = (m) => answer(r, m);
     ws.onclose = ws.onerror = () => {
-      if (run !== r) return;
-      wsOff(r);
-      if (r.how) { r.ended = true; deliver(r); } else trouble(r, 'stream');
+      if (run === r) hold(r, 'stream');
     };
     ws.onopen = () => {
       if (run !== r) return;
@@ -252,7 +282,7 @@ const VOICE_WHY = {
         r.queue.forEach((b) => ws.send(b));
         r.queue = [];
         r.open = r.heard = true;
-        if (r.ending) ws.send('');
+        if (r.ending) end(r);
       };
       r.start();
     };
@@ -286,15 +316,16 @@ const VOICE_WHY = {
       r.rate = ctx.sampleRate;
       if (over(r)) return;
       mic.classList.add('on');
-      tell('počúvam');
+      if (!r.how) tell(r, 'počúvam');
       if (r.start) r.start();
-    } catch (e) { if (!over(r)) trouble(r, VOICE_WHY[e.name] ? e.name : 'mic'); }    // a closed run throws too
+    } catch (e) { if (!over(r)) hold(r, VOICE_WHY[e.name] ? e.name : 'mic'); }    // a closed run throws too
   }
   function start() {
-    const r = run = { sure: '', maybe: '', queue: [], ws: null, open: false, how: null };
+    const r = run = { sure: '', maybe: '', queue: [], ws: null, open: false, how: null, at: Date.now() };
     strip.classList.add('on');
     draw();
-    tell('zapínam mikrofón…');
+    tell(r, 'zapínam mikrofón…');
+    limit(r, VOICE_MAX_MS);
     listen(r);
     connect(r);
   }
@@ -303,15 +334,20 @@ const VOICE_WHY = {
     close(run);
     if (!window.wtPhoneOn) focusTerminal(made[current], current);
   }
-  function toggle() { if (!run) start(); else if (run.ended && !text(run)) drop(); else finish('put'); }
+  function toggle() { if (run) finish('put'); else start(); }
+  window.wtVoiceTab = () => { if (run) label(run); };        // another window was opened
 
   // Called first by the page's key handler, in the page and inside every terminal.
   window.wtVoiceKey = (e) => {
+    if (!e.isTrusted) return false;            // the page's own Enter, which reconnects a window
     const plain = !e.altKey && !e.shiftKey && !e.metaKey;
+    // Once the end was pressed, the other windows have their keys back.
+    const mine = run && plain && !e.ctrlKey && (!run.how || run.to === current);
+    const button = e.target.closest && e.target.closest('button');
     let act = null;
     if (e.code === 'Space' && e.ctrlKey && plain) act = toggle;
-    else if (run && plain && !e.ctrlKey && e.key === 'Enter' && (!run.ended || text(run))) act = () => finish('send');
-    else if (run && plain && !e.ctrlKey && e.key === 'Escape') act = drop;
+    else if (mine && e.key === 'Enter' && !button && (!run.ended || text(run))) act = () => finish('send');
+    else if (mine && e.key === 'Escape') act = drop;
     if (!act) return false;
     e.preventDefault();
     e.stopPropagation();

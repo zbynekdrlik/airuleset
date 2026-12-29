@@ -211,8 +211,8 @@ function activate(idx) {
   });
   current = idx;
   noteTabUse(s.id); syncTabMenu();           // #1512, #1269: menu order, item label/active + rows
-  // #1164 superseded the #886 fontSize kick: xterm stays paused until shown, so the
-  // fit waits for the show signal instead (fitShown / watchShown below).
+  if (window.wtVoiceTab) window.wtVoiceTab();        // #1627
+  // #1164: xterm stays paused until shown, so the fit waits for that (fitShown).
   made[idx].__wtFitDirty = true;             // #1164: every activation re-fits, once SHOWN
   applyFixedGrid(made[idx]);                 // #613 REOPEN-2: fit the now-VISIBLE tab
   focusTerminal(made[idx], idx);             // #661: type immediately after a switch

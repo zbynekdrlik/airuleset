@@ -168,13 +168,15 @@ const { chromium: cr } = require(pwPath);
     await p.route('**/voice-key', async r => { seen.method = r.request().method();
       if (plan.keyWait) await new Promise(ok => setTimeout(ok, plan.keyWait));
       if (plan.noKey) return r.fulfill({ status: plan.noKey, json: {} });
-      return r.fulfill({ json: { key: 'temp1', url: 'wss://speech.example/stream', model: 'm1', max_s: 600 } }); });
+      return r.fulfill({ json: { key: 'temp1', url: 'wss://speech.example/stream', model: 'm1', max_s: plan.max || 600 } }); });
     await p.routeWebSocket('wss://speech.example/stream', ws => {
       const say = (o) => ws.send(JSON.stringify(o));
       let first = true;
       ws.onMessage(m => {
         if (typeof m === 'string' && m) { seen.start = JSON.parse(m); return; }
         if (typeof m === 'string') { seen.end++; if (plan.mute) return;
+          if (plan.endCut) { ws.close({ code: 1011 }); return; }
+          if (plan.endWait) { setTimeout(() => { say({ tokens: [{ text: plan.last, is_final: true }] }); say({ tokens: [], finished: true }); }, plan.endWait); return; }
           say({ tokens: [{ text: plan.last || '', is_final: true }] }); say({ tokens: [], finished: true }); return; }
         if (first) { first = false; if (plan.broken) { say({ error_code: 503, error_message: 'x' }); return; }
           say({ tokens: (plan.sure || []).map(t => ({ text: t, is_final: true })).concat([{ text: plan.maybe || '', is_final: false }]) }); }
@@ -262,6 +264,73 @@ const { chromium: cr } = require(pwPath);
     await p.click(name === 'cut' ? '#voiceput' : '#mic');
     await closed(p);
     c.got = await got(p);
+    await p.close();
+  }
+  const start = async (extra) => { const [p, seen] = await page(desk, Object.assign({}, plan, extra)); await p.click('#mic'); return [p, seen]; };
+  const parked = (p, i) => p.evaluate((n) => { const d = made[n].contentDocument, o = d.createElement('div');      // ttyd's own notice
+    o.style.fontSize = 'xx-large'; o.textContent = 'Press ⏎ to Reconnect'; d.body.appendChild(o); }, i);
+  const second = (p) => p.waitForFunction(() => { const x = made[1]; return x && x.contentWindow && x.contentWindow.term; });
+  const has = (p, s) => p.waitForFunction((x) => document.getElementById('voiceto').textContent.includes(x), s);
+  {                                       // the page presses Enter itself to reconnect a window
+    const [p] = await start(); await hear(p, 'pus'); await second(p); await parked(p, 1);
+    await p.evaluate(() => _wtAutoReconnect(made[1], 1)); await p.waitForTimeout(900);
+    const c = out.cases.reconnect = { open: await open(p), first: await got(p, 0), key: await p.evaluate(() => made[1].contentWindow.__keys) };
+    await p.click('.tab[data-idx="1"]'); await p.waitForTimeout(900);
+    Object.assign(c, { line: await line(p), second: await got(p, 1) });
+    await p.click('#voicesend'); await has(p, 'nie je pripojené');
+    Object.assign(c, { kept: await words(p), after: await got(p, 1), keys: await p.evaluate(() => made[1].contentWindow.__keys) });
+    await p.close();
+  }
+  {                                       // another window is opened before the last words came
+    const [p] = await start({ endWait: 900 }); await hear(p, 'pus'); await second(p);
+    await p.keyboard.press('Enter');
+    await p.click('.tab[data-idx="1"]');
+    out.cases.moved = { line: await line(p) };
+    await p.keyboard.press('Enter');
+    await closed(p);
+    Object.assign(out.cases.moved, { first: await got(p, 0), second: await got(p, 1), keys: await p.evaluate(() => made[1].contentWindow.__keys) });
+    await p.close();
+  }
+  {                                       // Ctrl+Space, then Enter at once
+    const [p] = await start({ endWait: 700 }); await hear(p, 'pus');
+    await p.keyboard.press('Control+Space'); await p.keyboard.press('Enter');
+    await closed(p); out.cases.upgrade = await got(p); await p.close();
+  }
+  {                                       // Enter on the button that drops the words
+    const [p] = await start(); await hear(p, 'pus');
+    await p.focus('#voicedrop'); await p.keyboard.press('Enter');
+    await closed(p); await p.waitForTimeout(600); out.cases.dropButton = await got(p); await p.close();
+  }
+  for (const [name, extra] of [['mute', { mute: true }], ['endCut', { endCut: true }]]) {      // the end of the text never came
+    const [p] = await start(extra); await hear(p, 'pus');
+    await p.click('#voicesend'); await has(p, 'prerušilo');
+    const c = out.cases[name] = { got: await got(p), words: await words(p), live: await live(p) };
+    await p.click('#voicesend'); await closed(p); c.after = await got(p);
+    await p.close();
+  }
+  {                                       // the longest speech
+    const [p] = await start({ max: 2 }); await has(p, 'Dlhšie');
+    const c = out.cases.long = { live: await live(p), words: await words(p), got: await got(p) };
+    await p.click('#voiceput'); await closed(p); c.after = await got(p);
+    await p.close();
+  }
+  {                                       // a slow key: the sound waits for it
+    const [p, seen] = await start({ keyWait: 6500 });
+    await p.waitForFunction(() => document.getElementById('mic').classList.contains('on'));
+    await p.waitForTimeout(500); await p.click('#voiceput');
+    await closed(p); out.cases.slowKey = { got: await got(p), bytes: seen.bytes }; await p.close();
+  }
+  {                                       // control characters in an answer never reach the terminal
+    const [p] = await start({ sure: ['Oprav\u001b[201~\u0003\nweb'], maybe: ' x', last: ' koniec' });
+    await hear(p, 'x'); await p.click('#voiceput');
+    await closed(p); out.cases.control = await got(p); await p.close();
+  }
+  {                                       // stopped before the microphone ran
+    const [p] = await page(desk, plan);
+    await p.evaluate(() => { const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async (o) => { await new Promise(ok => setTimeout(ok, 900)); window.__late = await g(o); return window.__late; }; });
+    await p.click('#mic'); await p.click('#mic'); await closed(p); await p.waitForTimeout(1300);
+    out.cases.tooSoon = { got: await got(p), tracks: await p.evaluate(() => window.__late.getTracks().map(t => t.readyState)), live: await live(p) };
     await p.close();
   }
   {                                       // the key is refused while the microphone still starts
@@ -369,7 +438,7 @@ class TestBrowser(unittest.TestCase):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         r = subprocess.run([node, str(d / "driver.js"), pw, chromium,
                             "http://127.0.0.1:%d" % srv.server_address[1]],
-                           capture_output=True, text=True, timeout=180)
+                           capture_output=True, text=True, timeout=240)
         if r.returncode:
             raise AssertionError("driver failed:\n%s\n%s" % (r.stdout, r.stderr))
         out = json.loads(r.stdout.strip().splitlines()[-1])
@@ -407,6 +476,41 @@ class TestBrowser(unittest.TestCase):
     def test_the_window_open_at_the_end_gets_the_words(self):
         c = self.c["otherTab"]
         self.assertEqual((len(c["first"]["pastes"]), c["second"]["pastes"]), (2, [SAID + " "]))
+
+    def test_the_pages_own_enter_is_not_the_persons(self):
+        c = self.c["reconnect"]
+        self.assertEqual((c["open"], c["first"]["pastes"], c["key"]), (True, [], ["Enter"]))      # it reached ttyd
+        self.assertEqual((c["line"], c["second"]["pastes"]), ("beta · počúvam", []))
+        self.assertEqual((c["kept"], c["after"]), (SAID, {"pastes": [], "sent": []}))      # a dead terminal gets nothing
+        self.assertEqual(c["keys"], ["Enter", "Enter"])                                    # and it is woken again
+
+    def test_the_window_of_the_press_gets_the_words(self):
+        c = self.c["moved"]
+        self.assertTrue(c["line"].startswith("alfa"))
+        self.assertEqual((c["first"], c["second"]), ({"pastes": [SAID], "sent": ["\r"]}, {"pastes": [], "sent": []}))
+        self.assertEqual(c["keys"], ["Enter"])           # the other window has its own keys back
+        self.assertEqual(self.c["upgrade"], {"pastes": [SAID], "sent": ["\r"]})
+        self.assertEqual(self.c["dropButton"], {"pastes": [], "sent": []})
+
+    def test_an_unfinished_text_is_never_sent_by_itself(self):
+        for name in ("mute", "endCut"):
+            c = self.c[name]
+            self.assertEqual((c["got"], c["words"], c["live"]),
+                             ({"pastes": [], "sent": []}, "Oprav webterm a <b>pus", False), name)
+            self.assertEqual(c["after"], {"pastes": ["Oprav webterm a <b>pus"], "sent": ["\r"]}, name)
+
+    def test_the_longest_speech_ends_and_waits(self):
+        c = self.c["long"]
+        self.assertEqual((c["live"], c["words"], c["got"]["pastes"]), (False, SAID, []))
+        self.assertEqual(c["after"]["pastes"], [SAID + " "])
+
+    def test_a_slow_key_and_a_quick_stop(self):
+        self.assertEqual(self.c["slowKey"]["got"]["pastes"], [SAID + " "])
+        self.assertGreaterEqual(self.c["slowKey"]["bytes"], 3 * 3200)
+        self.assertEqual(self.c["tooSoon"], {"got": {"pastes": [], "sent": []}, "tracks": ["ended"], "live": False})
+
+    def test_control_characters_do_not_reach_the_terminal(self):
+        self.assertEqual(self.c["control"]["pastes"], ["Oprav [201~ web koniec "])
 
     def test_a_dead_window_keeps_the_words_on_the_page(self):
         c = self.c["offline"]
