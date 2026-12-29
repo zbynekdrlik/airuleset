@@ -37,9 +37,14 @@ class ANoteOfADialog(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def sweep(self, after, screen):
-        watchdog.run_once(now=NOW + after, run=_Tmux("%5", CWD, screen), projects_dir=self.projects, grace=300,
-                          wait_grace=120, state_path=str(self.tmp / "state.json"), send_fn=lambda body, **k: "suppressed")
+    def sweep(self, after, screen, panes=None, **kw):
+        """One full pass ``after`` seconds; ``panes`` = the windows tmux names, one of this folder by default."""
+        tmux = _Tmux("%5", CWD, screen)
+        tmux_run = tmux if panes is None else (
+            lambda cmd, *a, **k: panes if "list-panes" in cmd else tmux(cmd, *a, **k))
+        with mock.patch.object(watchdog, "SWEEP_CALM_S", 0):
+            watchdog.run_once(now=NOW + after, run=tmux_run, projects_dir=self.projects, grace=300, wait_grace=120,
+                              state_path=str(self.tmp / "state.json"), send_fn=lambda body, **k: "suppressed", **kw)
         return json.loads(self.map.read_text()) if self.map.exists() else {}
 
     def opened(self):
@@ -50,17 +55,50 @@ class ANoteOfADialog(unittest.TestCase):
         self.opened()
         self.assertIn(KEY, self.sweep(3600, DIALOG))
         self.assertIn(KEY, self.sweep(3660, AT_WORK))         # one look may miss it
-        self.assertNotIn(KEY, self.sweep(3600 + watchdog.SWEEP_CALM_S + 60, AT_WORK))      # the next full pass
+        self.assertNotIn(KEY, self.sweep(3780, AT_WORK))
+
+    def test_a_window_nobody_looked_at_proves_nothing(self):
+        """Review: a second Claude in the folder, an empty capture, no answer from tmux. The dialog is still open."""
+        for name, screen, panes in (("two windows", DIALOG, "%5\tclaude\t" + CWD + "\n%6\tclaude\t" + CWD + "\n"),
+                                    ("an empty capture", "", None), ("no window at all", DIALOG, "")):
+            with self.subTest(name):
+                self.opened()
+                for after in (300, 3600, 7200):
+                    self.assertIn(KEY, self.sweep(after, screen, panes))
+                (self.tmp / "state.json").unlink()
 
     def test_it_goes_with_a_closed_window_and_a_lost_state(self):
         self.opened()
         (self.tmp / "state.json").unlink()
-        self.assertNotIn(KEY, self.sweep(120, AT_WORK))
+        self.assertNotIn(KEY, self.sweep(120, "", "%7\tclaude\t/devel/other\n"))
+
+    def test_it_goes_when_the_window_has_a_new_conversation(self):
+        """Review: answered, then `/clear`: the window has another session id, the old one never shows again."""
+        self.opened()
+        new = self.projects / watchdog.encode_project_dir(CWD) / "5e55abc0-51d0-4a5e-9f1e-0000000016ff.jsonl"
+        new.write_text("{}\n")
+        os.utime(new, (NOW + 100, NOW + 100))
+        self.assertIn(KEY, self.sweep(120, DIALOG))
+        self.assertNotIn(KEY, self.sweep(3600, AT_WORK))
+
+    def test_a_lost_note_of_an_open_dialog_comes_back(self):
+        self.opened()
+        self.map.unlink()
+        self.assertIn(KEY, self.sweep(120, DIALOG))
 
     def test_a_question_the_session_asked_itself_stays(self):
         self.opened()
         notify.record_question("", "", SID, CWD, now=NOW + 90, question="**❓ presenter** — otázka Zmazať staré piesne?", suppressed=True)
         self.assertIn("Zmazať", self.sweep(3600, AT_WORK)[KEY]["question"])
+
+    def test_a_dry_run_writes_and_deletes_nothing(self):
+        self.opened()
+        self.assertIn(KEY, self.sweep(3600, AT_WORK, dry_run=True))
+        self.map.unlink()
+        self.sweep(3660, DIALOG)
+        self.sweep(3720, DIALOG)
+        self.map.unlink()
+        self.assertEqual(self.sweep(3780, DIALOG, dry_run=True), {})
 
 
 if __name__ == "__main__":

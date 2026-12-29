@@ -218,7 +218,6 @@ WAIT_GRACE_SECONDS = 2 * 60
 # long. Tolerates a transient capture miss / transcript jitter (a multi-question
 # dialog or a re-ask loop) so the SAME open prompt is pinged exactly once.
 WAIT_CLEAR_SECONDS = 90
-DIALOG_NOTE = "❓ **%s** — čaká na teba\n> %s"   # the relay of an open dialog; the prune pass knows it by this (#1629)
 # (4) WORKING-STALL self-check NUDGE. A turn that ended `⏳ WORKING` (Claude said a
 # background task / subagent is running and it'll report when done) but has then been
 # idle a LONG time MIGHT mean the launched work died silently — a crashed / OOM-killed
@@ -309,7 +308,7 @@ _LIVE_BG_TASK_RX = re.compile(r"\b\d+\s+(?:shells?|monitors?)\b", re.I)
 # (bound just above) stays in __init__ and is read by decide.py at its call site
 # via `watchdog._LIVE_BG_TASK_RX` (C4), like pane_text.py's `_QUEUED_COMPACT_RX`.
 from watchdog.thrash import is_autocompact_thrash, hold as _thrash_hold, is_stop as _thrash_stop  # noqa: E402,F401 (#1260)
-from watchdog import apierr_box, goal_lost  # noqa: E402 (#1332, #1522)
+from watchdog import apierr_box, dialog_note, goal_lost  # noqa: E402 (#1332, #1629, #1522)
 from watchdog.decide import (  # noqa: E402
     _pane_live_shell_evidence as _pane_live_shell_evidence,
     _pane_live_task_count as _pane_live_task_count,
@@ -4331,22 +4330,20 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
                 w.setdefault("pinged", False)
                 w.setdefault("confirmed", False)
                 w["last_seen"] = int(now)
-                if (not w["pinged"] and w["confirmed"]
-                        and (now - w["first_seen"]) >= wait_grace):
-                    w["pinged"] = True
-                    logs.append("waiting %s [%s]" % (project, key))
+                if w["confirmed"] and (now - w["first_seen"]) >= wait_grace:
                     # Carry the ACTUAL question (+ options) from the pane — a ping that
                     # says only "a question is waiting" forces the user to the terminal
                     # to even learn what is asked (their explicit complaint, 2026-07-04).
-                    excerpt = pane_question_excerpt(captured)
-                    detail = excerpt or ("Session sa zastavila na otázke "
-                                         "(AskUserQuestion) — pozri sa naň.")
-                    # kind="questions" (#1137): the ❓ relay rides the question
-                    # route — the owner's -q thread and the owner policy; a
-                    # suppressed relay folds into the footer U (#716 entry).
-                    wbody = DIALOG_NOTE % (project, detail)
-                    if send_fn(wbody, owner=owner, dedup_key="waiting:%s:%s" % (key, w["first_seen"]),
-                               dry_run=dry_run, kind="questions") == "suppressed" and not dry_run:
+                    wbody = dialog_note.NOTE % (project, pane_question_excerpt(captured) or
+                                                "Session sa zastavila na otázke (AskUserQuestion) — pozri sa naň.")
+                    if not w["pinged"]:
+                        w["pinged"] = True
+                        logs.append("waiting %s [%s]" % (project, key))
+                        # kind="questions" (#1137): the ❓ relay rides the question route and
+                        # the owner policy; a suppressed relay folds into the footer U (#716).
+                        w["noted"] = send_fn(wbody, owner=owner, dedup_key="waiting:%s:%s" % (key, w["first_seen"]),
+                                             dry_run=dry_run, kind="questions") == "suppressed"
+                    if w.get("noted") and not dry_run:         # on every look: a lost note comes back (#1629)
                         from notify import record_suppressed_question
                         record_suppressed_question(key, cwd, wbody)
                 w["confirmed"] = True          # seen this poll → a LATER poll may ping
@@ -4904,8 +4901,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     # feeds the statusline 'otazky' badge, which must be trustworthy per
     # stream).
     _add("prune_answered_questions", lambda: True,
-         lambda: prune_answered_questions(now, projects_dir=projects_dir,
-                                          dry_run=dry_run, state=state),
+         lambda: dialog_note.prune(state, panes, panes_by_sid, dry_run)
+         + prune_answered_questions(now, projects_dir=projects_dir, dry_run=dry_run),
          "question-prune error")
 
     # #368 (the daily question re-ask) is RETIRED (#795, owner ruling
