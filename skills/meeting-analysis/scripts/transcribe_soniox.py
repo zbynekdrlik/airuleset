@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Soniox stt-async-v5 file transcription with NATIVE speaker diarization — the PRIMARY
+"""Soniox stt-async-v6 file transcription with NATIVE speaker diarization — the PRIMARY
 transcription path for requirement-bearing Slovak meetings.
 
 Why this exists (the "use something better than whisper" mandate, twice from the user):
 local whisper-large-v3-turbo mangles Slovak business terms and needs a caption track for
-"who spoke". Soniox stt-async-v5 (1) transcribes Slovak materially better, (2) does native
+"who spoke". Soniox stt-async-v6 (1) transcribes Slovak materially better, (2) does native
 speaker diarization (no caption track required), and (3) is a cloud API so it runs from dev1
 with NO dev2 GPU contention. This is the same vendor the voiceagent already uses in prod.
 
@@ -27,6 +27,7 @@ adapters write the same files, #1155):
 """
 from __future__ import annotations
 
+import getpass
 import json
 import os
 import sys
@@ -40,7 +41,7 @@ from asr_contract import (ERP_TERMS, context_terms, describe_error, fail, reset_
                           write_contract)
 
 SONIOX_BASE = "https://api.soniox.com/v1"
-ASYNC_MODEL = "stt-async-v5"          # newest async model (verify against GET /v1/models)
+ASYNC_MODEL = "stt-async-v6"          # newest async model (verify against GET /v1/models)
 POLL_INTERVAL_S = 5.0
 POLL_MAX = 600                        # ~50 min ceiling for a long meeting
 
@@ -93,6 +94,7 @@ def _create(file_id: str, api_key: str, *, lang: str,
         "file_id": file_id,
         "language_hints": [lang],
         "enable_speaker_diarization": True,
+        "client_reference_id": "meeting-analysis " + getpass.getuser(),     # the key is shared, this says whose it was
     }
     attempts = []
     if context:

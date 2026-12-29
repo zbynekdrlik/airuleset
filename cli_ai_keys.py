@@ -2,9 +2,10 @@
 
 One key per project and place; OpenRouter does the accounting, this only reads it with the
 management key, which lies on the controller alone and cannot pay for a model request.
-What a call was for is logged by the project itself.
+What a call was for is logged by the project itself. Soniox counts per account and not per key:
+there each request carries whose it is in ``client_reference_id`` ("presenter study").
 
-    python3 cli_ai_keys.py                         # every OpenRouter key, its month, its limit, the credit left
+    python3 cli_ai_keys.py                         # every OpenRouter key, its month, its limit, the credit left; Soniox by tag
     python3 cli_ai_keys.py spend [--days 30] [--by api_key_id,model]
     python3 cli_ai_keys.py where [--ticket]        # does a key of any AI service lie outside its project?
     python3 cli_ai_keys.py mint NAME --workspace W --limit USD (--secret OWNER/REPO:NAME | --to USER@HOST:FILE)
@@ -17,13 +18,19 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+
+import cli_webterm_voice_key
 
 API = "https://openrouter.ai/api/v1"
 KEY_FILE = "~/.secrets/openrouter-management"
 PUSH_KEY = "~/.secrets/airuleset_push_ed25519"
+SONIOX = "https://api.soniox.com/v1"
+SONIOX_FILE = "~/.soniox.env"
 PLACES = "~/.claude/ai-keys.json"      # private: {fingerprint: {"who": project, "where": ["box:/path prefix", …]}}
 FOUND = "~/.claude/ai-keys-found.json"       # the finds of the last weekly search
 FLOOR = 2.0       # USD
@@ -141,6 +148,42 @@ def spend(ask, by, days, now):
     if data["metadata"].get("truncated"):
         raise RuntimeError("OpenRouter's answer is truncated, the sum would be too small: ask for fewer days")
     return [dict(r, total_usage=float(r["total_usage"] or 0), request_count=int(r["request_count"] or 0)) for r in data["data"]]
+
+
+def soniox_get(path, **query):
+    """One question to Soniox with a project's key. It allows a few pages of the log a minute, then answers 429."""
+    request = urllib.request.Request(SONIOX + path + "?" + urllib.parse.urlencode(query),
+                                     headers={"Authorization": "Bearer " + cli_webterm_voice_key.read_key(SONIOX_FILE)})
+    for left in reversed(range(8)):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as answer:
+                return json.load(answer)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or not left:
+                raise RuntimeError("Soniox %s: %s %s" % (path, e.code, e.read(300).decode("utf-8", "replace"))) from e
+            time.sleep(10)
+
+
+def soniox(get, days, now):
+    """(tag, kind, requests, USD) of the last ``days`` (31 at most), the dearest first."""
+    query = {"start_time": now - dt.timedelta(days=days), "end_time": now}
+    query = dict({k: t.strftime("%Y-%m-%dT%H:%M:%SZ") for k, t in query.items()}, limit=1000)
+    sums = {}
+    while True:
+        page = get("/usage-logs", **query)
+        for call in page["usage_logs"]:
+            row = sums.setdefault((call["client_reference_id"] or "no tag", re.sub(r"-v\d+$", "", call["model"])), [0, 0.0])
+            row[0] += 1
+            row[1] += float(call["cost_usd"])
+        if not page.get("next_page_cursor"):
+            return sorted(((tag, kind, n, usd) for (tag, kind), (n, usd) in sums.items()), key=lambda r: -r[3])
+        query["cursor"] = page["next_page_cursor"]
+
+
+def soniox_text(rows, days):
+    rows = rows + [("together", "", sum(r[2] for r in rows), sum(r[3] for r in rows))]
+    return "\n".join(["%-32s %-10s %7s %7s" % ("Soniox, the last %d days" % days, "kind", "calls", "USD")]
+                     + ["%-32s %-10s %7d %7.2f" % r for r in rows])
 
 
 def warning(left, last_week):
@@ -339,7 +382,12 @@ def main(argv=None):
             print("%9.4f %6d  %s" % (r["total_usage"], r["request_count"], "  ".join(str(r.get("date__day" if d == "date" else d)) for d in by)))
         print("%9.4f %6d  together" % (sum(r["total_usage"] for r in rows), sum(r["request_count"] for r in rows)))
     else:
-        print(overview(router))
+        print(overview(router) + "\n")
+        try:
+            print(soniox_text(soniox(soniox_get, 30, dt.datetime.now(dt.timezone.utc)), 30))
+        except (OSError, ValueError, RuntimeError) as e:        # OpenRouter's part is good without it
+            print(e)
+            return 1
     return 0
 
 
