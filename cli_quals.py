@@ -3075,20 +3075,14 @@ def _slice_mine_and_handed(quals, root, slug, extra=None):
     # the label-removal / close EVENTS the `/comments` endpoint cannot see)
     # instead of `/comments`, and treat a gk-RESOLUTION event (queue-label
     # removal / close) AFTER the last hand-off comment as a NEGATIVE signal
-    # via the shared last-signal-wins walk. Zero added gh calls — the
-    # timeline REPLACES the comments call (one `gh api` per candidate).
+    # via the shared last-signal-wins walk. The timeline REPLACES the
+    # comments call (one `gh api` per candidate).
     # `_timeline_handoff_signal` is the pure per-event classifier.
     #
-    # ACCEPTED RESIDUAL (both #589 reviews): the timeline is fetched
-    # oldest-first, ONE page of `per_page=100` events (the API ignores
-    # `direction=desc` — verified live), so a resolution beyond event 100 on a
-    # hyper-active ticket is missed and its stale hand-off keeps counting as
-    # gk. This is never WORSE than the pre-#589 `/comments` behaviour (which
-    # read only the oldest default page too) and fails toward the stream's own
-    # court (a safe over-count of `I`, never a false gk stop); fetching the
-    # LAST page needs the total count = an extra per-ticket call, the query
-    # explosion #589's cost constraint forbids. See `_timeline_handoff_signal`
-    # for the full residual list.
+    # #1630: that call reads the OLDEST 100 events. A ticket with more of them
+    # is judged by its newest events instead (`cli_ticket_events.newest`, one
+    # query for the whole slice). A hand-off whose end is not seen takes the
+    # ticket OUT of `I`, and nobody works it.
     #
     # #391 CRITICAL-1: for a row in `bounce_numbers`, an upgrade to handed
     # additionally requires `saw_gatekeeper_comment` -- a recognised
@@ -3124,23 +3118,13 @@ def _slice_mine_and_handed(quals, root, slug, extra=None):
     return rows, handed, failed
 
 
-def _timeline_verdict(n_num, root, slug):
-    """Fetch issue ``n_num``'s timeline and classify it as ``(verdict,
-    saw_gatekeeper_comment)``, or ``None`` when the response is not a usable
-    event list (parse error / non-list — never a real answer, so no upgrade).
-    A pure per-issue unit so ``_handed_from_timelines`` can run it in parallel
-    (#1067 slice 1c (b)); the verdict logic is byte-preserved from the old
-    inline walk (last-signal-wins over `_timeline_handoff_signal`)."""
+class _OldEnd(tuple):
+    """A `_timeline_verdict` of the first page only: the ticket has more events than that (#1630)."""
+
+
+def _events_verdict(events):
+    """`(verdict, saw_gatekeeper_comment)`: the last signal of `events` wins (`_timeline_handoff_signal`)."""
     import airuleset
-    raw = airuleset._gh_out(
-        "api", "repos/%s/issues/%d/timeline?per_page=100" % (slug, n_num),
-        cwd=root, timeout=20)
-    try:
-        events = json.loads(raw)
-    except (ValueError, TypeError):
-        events = []
-    if not isinstance(events, list):
-        return None   # e.g. a bare int -- never a real answer
     verdict = False
     saw_gatekeeper_comment = False
     for ev in events:
@@ -3150,6 +3134,19 @@ def _timeline_verdict(n_num, root, slug):
         if sig is not None:
             verdict = sig
     return (verdict, saw_gatekeeper_comment)
+
+
+def _timeline_verdict(n_num, root, slug):
+    """`_events_verdict` of issue ``n_num``'s first timeline page, ``None`` when the
+    response is not a usable event list (never a real answer, so no upgrade), an
+    ``_OldEnd`` when the page is full. A pure per-issue unit so
+    ``_handed_from_timelines`` can run it in parallel (#1067 slice 1c (b))."""
+    import cli_ticket_events
+    events = cli_ticket_events.first_page(n_num, slug, root)
+    if events is None:
+        return None
+    verdict = _events_verdict(events)
+    return _OldEnd(verdict) if len(events) >= cli_ticket_events.PAGE else verdict
 
 
 def _handed_from_timelines(walk, bounce_numbers, handed, root, slug):
@@ -3176,6 +3173,7 @@ def _handed_from_timelines(walk, bounce_numbers, handed, root, slug):
     preserved here."""
     import airuleset
     import cli_parallel
+    import cli_ticket_events
     try:
         stream = airuleset._current_user()
     except Exception:
@@ -3190,6 +3188,12 @@ def _handed_from_timelines(walk, bounce_numbers, handed, root, slug):
             to_walk.append(n_num)
     verdicts = cli_parallel.run_parallel(
         to_walk, lambda n: _timeline_verdict(n, root, slug))
+    # #1630: a full first page ends in the past, so the newest events decide; unread = no upgrade.
+    long = [n for n in sorted(verdicts) if isinstance(verdicts[n], _OldEnd)]
+    newest = cli_ticket_events.newest(long, slug, root)
+    for n_num in long:
+        verdict, saw = _events_verdict(newest.get(n_num, []))
+        verdicts[n_num] = (verdict, saw or verdicts[n_num][1])
     for n_num in sorted(to_walk):        # deterministic number-order fold
         res = verdicts.get(n_num)
         if res is None:

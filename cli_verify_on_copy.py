@@ -9,9 +9,9 @@ This module is the persisted-status writer + pure classifiers the Stop hook read
 (`hooks/stop-check-untracked-work.sh` — a status file + fail-open, never a gh
 call on the hook). The footer refresh
 (`cmd_tickets_status --refresh`) already holds the stream's slice rows, so it is
-the writer: for each verify-on-copy row it reads the ticket timeline ONCE (the
-same bounded per-candidate pattern `_slice_mine_and_handed` already uses) to find
-the label-add anchor and any verification comment after it, then persists the
+the writer: for each verify-on-copy row it reads the ticket's events back to the
+label-add (`cli_ticket_events.events_since`) to find that anchor and any
+verification comment after it, then persists the
 overdue set. Fail-open everywhere: a gh error / absent-stale status never blocks.
 """
 import json

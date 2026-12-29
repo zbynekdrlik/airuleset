@@ -3688,18 +3688,14 @@ def _timeline_handoff_signal(ev):
     gatekeeper" on a shared-account box is itself unreliable, so an
     actor-agnostic label-removal signal is both simpler and safe.
 
-    THREE accepted residuals (all fail-SAFE -- toward the stream's court, never
-    a false stop): (1) the caller reads only the FIRST timeline page
-    (`per_page=100`, oldest-first) to stay at zero added gh calls, so a
-    resolution beyond event 100 on a hyper-active ticket is missed and its
-    stale comment keeps counting as gk -- never WORSE than the pre-#589
-    `/comments` window (which read only the oldest ~30 comments), and the last
-    page cannot be fetched without an extra per-ticket call (the query
-    explosion #589's cost constraint forbids). (2) `closed` fires on ANY close,
+    The caller hands over the events that decide: the whole history, or the
+    newest ones of a ticket with more than a page of them (#1630).
+
+    TWO accepted residuals: (1) `closed` fires on ANY close,
     so an accidental stream close+reopen (with no re-hand-off comment after)
     reads the ticket as resolved -- correct enough (a reopened ticket with no
     fresh hand-off IS back in the stream's court, not parked with gk; a fresh
-    hand-off comment after the reopen flips it back). (3) a gk resolution that
+    hand-off comment after the reopen flips it back). (2) a gk resolution that
     leaves NO issue-side timeline event at all (a fork PR merged with the issue
     left OPEN and its queue label never present) stays counted as gk -- rare
     (a fork-no-merge resolution normally CLOSES the issue, which drops it from
@@ -3815,14 +3811,15 @@ _VERIFY_ON_COPY_TIMELINE_CAP = 20
 
 def _write_verify_on_copy_status(rows, slug, root, now=None):
     """#1053: from the reduced-authority footer slice `rows`, find every
-    `verify-on-copy` ticket, read its timeline ONCE to derive the label-add
-    anchor + any Verified-on-copy: comment, and persist the OVERDUE set (older
+    `verify-on-copy` ticket, read its timeline (of a long one back to the
+    label-add, #1630) to derive that anchor + any Verified-on-copy: comment, and persist the OVERDUE set (older
     than 24 h with no verification) for the Stop hook (stop-check-untracked-
     work.sh). ALWAYS writes (an empty overdue when none) so the status stays
     FRESH — a resolved hand-back clears the gate rather than sitting stale-non-
     empty until it ages out. Fully fail-safe: any gh/parse error skips that
     candidate (never blocks the footer refresh)."""
     try:
+        import cli_ticket_events
         import cli_verify_on_copy as _voc
     except Exception as e:  # noqa: BLE001
         sys.stderr.write("verify-on-copy: module unavailable (%s)\n" % e)
@@ -3835,17 +3832,7 @@ def _write_verify_on_copy_status(rows, slug, root, now=None):
             voc_rows.append((n_num, row))
     items = []
     for n_num, row in voc_rows[:_VERIFY_ON_COPY_TIMELINE_CAP]:
-        events = []
-        if slug:
-            raw = _gh_out("api",
-                          "repos/%s/issues/%d/timeline?per_page=100"
-                          % (slug, n_num), cwd=root, timeout=20)
-            try:
-                events = json.loads(raw)
-            except (ValueError, TypeError):
-                events = []
-            if not isinstance(events, list):
-                events = []
+        events = cli_ticket_events.events_since(lambda e: _voc.label_add_anchor([e]), n_num, slug, root) if slug else []
         items.append((n_num, row.get("title") or "", events))
     try:
         import statusbar
