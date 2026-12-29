@@ -9885,7 +9885,7 @@ def main():
     __import__("cli_stream_wait").add_arguments(p_sw)
 
     p_switch = sub.add_parser("switch", help="End this window's program after its answer and go on in the other one (#1631)")
-    p_switch.add_argument("target", choices=["claude", "agy"])
+    p_switch.add_argument("target", choices=["claude", "agy", "stop"])
 
     p_slice = sub.add_parser(
         "slice-quals",

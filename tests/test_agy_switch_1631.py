@@ -2,7 +2,7 @@
 import json
 import os
 import re
-import signal
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -334,20 +334,26 @@ class Footer(Tmp):
 
 
 class HandOver(Tmp):
-    def test_what_was_said_in_claude(self):
+    def transcript(self, *rows):
         f = self.dir / "t.jsonl"
-        rows = [row("user", "oprav to"), row("assistant", "robím", tool=True), row("user", "<task-notification>x"), row("user", "meta", isMeta=True),
-                row("assistant", "vedľa", isSidechain=True), row("user", "zhrnutie", isCompactSummary=True),
-                {"type": "user", "message": {"content": [{"type": "tool_result", "content": "OUTPUT"}]}}, {"type": "system"}, [1]]
         f.write_text("cut row\n" + "".join(json.dumps(r) + "\n" for r in rows))
-        self.assertEqual(cli_switch.said_in_claude(f), [("owner", "oprav to"), ("Claude Code", "robím"), ("summary", "zhrnutie")])
+        return f
+
+    def test_what_was_said_in_claude(self):
+        def queued(text, kind):
+            return {"type": "attachment", "attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": kind}}}
+        f = self.transcript(row("user", "oprav to"), row("assistant", "robím", tool=True), row("user", "<task-notification>x"), row("user", "meta", isMeta=True),
+                            row("assistant", "vedľa", isSidechain=True), row("user", "zhrnutie", isCompactSummary=True), queued("stoj, toto nie", "human"),
+                            queued("<task-notification>y", "task-notification"), row("user", "<command-name>/compact</command-name>"),
+                            row("user", "<pasted_content id=1>log</pasted_content>"),
+                            {"type": "user", "message": {"content": [{"type": "tool_result", "content": "OUTPUT"}]}}, {"type": "system"}, [1])
+        self.assertEqual(cli_switch.said_in_claude(f), [("owner", "oprav to"), ("Claude Code", "robím"), ("summary", "zhrnutie"), ("owner", "stoj, toto nie"),
+                                                        ("owner", "<pasted_content id=1>log</pasted_content>")])
 
     def test_what_was_said_in_agy(self):
-        f = self.dir / "t.jsonl"
-        f.write_text("".join(json.dumps(r) + "\n" for r in (
-            {"source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "oprav to", "created_at": "2026-12-29T20:00:00Z"},
-            {"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "", "tool_calls": [{"name": "run_command", "args": {}}]},
-            {"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "hotovo"})))
+        f = self.transcript({"source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "oprav to", "created_at": "2026-12-29T20:00:00Z"},
+                            {"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "", "tool_calls": [{"name": "run_command", "args": {}}]},
+                            {"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "hotovo"})
         self.assertEqual(cli_switch.said_in_agy(str(f)), [("owner", "oprav to"), ("agy", "hotovo")])
 
     def test_the_end_of_it_fits_and_the_newest_stays(self):
@@ -358,6 +364,7 @@ class HandOver(Tmp):
         self.assertNotIn("000 x", text)
         self.assertLess(text.index("198 x"), text.index("199 x"))
         self.assertIn("it was running", text)
+        self.assertIn("(git status says nothing)", text)
 
     def test_a_goal_of_its_own_becomes_a_task(self):
         def ask(*_a, **_k):
@@ -370,141 +377,275 @@ class HandOver(Tmp):
         self.assertEqual(set(goals), {"STOP CONDITIONS"})
 
 
-class Switch(Tmp):
-    """`finish` against a real process, with a pane that is only noted."""
+FAKE_CLAUDE = r"""#!/bin/bash
+stty -echo; f="$HOME/.claude/sessions/$$.json"
+echo "{\"sessionId\": \"s1\", \"cwd\": \"${FAKE_CWD:-$PWD}\", \"status\": \"$(cat "$HOME/status")\"}" > "$f"
+trap 'rm -f "$f"; stty echo; exit 0' TERM
+echo "claude $*" >> "$HOME/log"
+if [ -e "$HOME/question" ]; then
+  printf 'This session is 2h old.\n\n❯ 1. Resume from summary (recommended)\n  2. Resume full session as-is\n  3. Do not ask me again\n'
+  IFS= read -r -n 1 key; echo "key: $key" >> "$HOME/log"; clear
+fi
+printf '%s\n❯ \n%s\n' ──────────────────────────────── ────────────────────────────────
+while :; do IFS= read -r -t 0.1 line && echo "in: $line" >> "$HOME/log"; done
+"""
+FAKE_AGY = r"""#!/bin/bash
+[ "$1" != login ] || exit "$(cat "$HOME/signed")"
+echo "agy $*" >> "$HOME/log"
+while :; do sleep 0.1; done
+"""
+
+
+class Window(Tmp):
+    """The whole switch in a real terminal: a private tmux, two programs that only note what they get."""
 
     def setUp(self):
         super().setUp()
-        self.typed, self.killed = [], []
-        for name, stub in (("watchdog._type_literal", lambda pane, run, text, *a, **k: self.typed.append(text)),
-                           ("watchdog.keys", lambda pane, *k, **kw: self.typed.append(k[0])),
-                           ("watchdog.resurrect.pane_is_bare_idle", lambda pane, run: True),
-                           ("watchdog.capture_pane", lambda *a, **k: ""), ("watchdog.pane_at_idle_prompt", lambda c: True),
-                           ("watchdog.start_again._summary_question", lambda *a: False)):
-            self.enterContext(mock.patch(name, stub))
-        (self.dir / ".claude/sessions").mkdir(parents=True)
-        self.run_one()
+        self.home, bin_ = self.dir, self.dir / ".local/bin"
+        for d in (bin_, self.dir / "work/wt", self.dir / ".claude/sessions", self.dir / ".claude/projects/p", self.dir / cli_switch.HERE.parent, self.dir / "tmux"):
+            d.mkdir(parents=True)
+        real = shutil.which("tmux")
+        for name, text in (("claude", FAKE_CLAUDE), ("agy", FAKE_AGY),
+                           ("tmux", '#!/bin/bash\nexec %s -S "$HOME/tmux/s" -f /dev/null "$@"\n' % real)):
+            (bin_ / name).write_text(text)
+            (bin_ / name).chmod(0o755)
+        for name, text in (("status", "idle"), ("signed", "0"), ("log", ""), ("rc", "PS1='me@box:~/work$ '\n")):
+            (self.dir / name).write_text(text)
+        self.enterContext(mock.patch.dict(os.environ, {"HOME": str(self.dir), "PATH": "%s:%s" % (bin_, os.environ["PATH"])}))
+        os.environ.pop("TMUX", None)
+        self.addCleanup(self.close, real)
+        self.pane = self.tmux("new-session", "-d", "-P", "-F", "#{pane_id}", "-x", "150", "-y", "40", "-c", str(self.dir / "work"),
+                              "bash --noprofile --rcfile %s -i" % (self.dir / "rc"))
+        self.launched = self.enterContext(mock.patch("watchdog.user_unit.launch", return_value=(True, "started")))
+        self.transcript = self.dir / ".claude/projects/p/s1.jsonl"
+        self.transcript.write_text(json.dumps(row("user", "oprav to")) + "\n")
 
-    def run_one(self):
-        self.proc = proc = subprocess.Popen(["sleep", "60"])
-        self.addCleanup(lambda: (proc.poll() is None and proc.kill(), proc.wait()))
-        self.start = cli_switch.proc_identity(proc.pid)[1]
-        self.status(proc.pid, "idle")
+    def close(self, real):
+        subprocess.run([real, "-S", str(self.dir / "tmux/s"), "kill-server"], capture_output=True)
+        for _ in range(100):           # the programs write into the folder until they have ended
+            if subprocess.run(["pkill", "-KILL", "-f", str(self.dir)], capture_output=True).returncode:
+                break
+            time.sleep(0.05)
 
-    def status(self, pid, status):
-        (self.dir / (".claude/sessions/%d.json" % pid)).write_text(json.dumps({"status": status}))
+    def tmux(self, *args):
+        return subprocess.run(["tmux", *args], capture_output=True, text=True, check=True, timeout=20).stdout.strip()
 
-    def kill(self, pid, sig):
-        self.killed.append((pid, sig))
-        os.kill(pid, sig)
+    def start(self, line):
+        self.until(lambda: "$" in self.tmux("capture-pane", "-p", "-t", self.pane))
+        self.tmux("send-keys", "-t", self.pane, line, "Enter")
+        self.until(lambda: cli_switch.program(self.pane))
+        self.until(lambda: line.startswith("agy") or list((self.dir / ".claude/sessions").iterdir()))
 
-    def finish(self, source="claude", target="agy", start=None):
-        return cli_switch.finish(source, self.proc.pid, start or self.start, "%0", target, "it's yours", home=self.dir, kill=self.kill,
-                                 sleep=lambda s: time.sleep(0.001), tmux=lambda argv: "")
+    def until(self, ready):
+        for _ in range(200):
+            if ready():
+                return
+            time.sleep(0.05)
+        self.fail("not ready: " + self.tmux("capture-pane", "-p", "-t", self.pane))
 
-    def test_to_agy(self):
-        self.assertIn("agy started", self.finish())
-        self.assertEqual(self.killed, [(self.proc.pid, signal.SIGTERM)])
-        self.assertEqual(self.typed, [cli_agy.START + " --dangerously-skip-permissions -i 'it'\"'\"'s yours'", "Enter"])
+    def request(self, target, user="dfb"):
+        return cli_switch.request(target, home=self.dir, user=user, pane=self.pane)
 
-    def test_agy_starts_as_if_not_over_ssh(self):
-        """Measured on dfb, 29.12.2026: with SSH_CONNECTION or SSH_CLIENT it says `not signed in`."""
-        (self.dir / ".local/bin").mkdir(parents=True)
-        fake = self.dir / ".local/bin/agy"
-        fake.write_text("#!/bin/bash\nenv | grep -cE '^SSH_(CONN|CLI|TTY)'; echo \"$@\"\n")
-        fake.chmod(0o755)
-        rc = self.dir / ".bashrc"
-        rc.write_text("alias x=y")
-        self.assertEqual((cli_agy.set_command(rc), cli_agy.set_command(rc)), (1, 0))
-        rc.write_text(rc.read_text().replace("-u SSH_TTY ", ""))        # an older line of ours is replaced
-        self.assertEqual((cli_agy.set_command(rc), rc.read_text().count("agy()")), (1, 1))
-        env = {**os.environ, "HOME": str(self.dir), "SSH_CONNECTION": "x", "SSH_CLIENT": "x", "SSH_TTY": "x"}
-        for line in (cli_agy.START + " a 'b c'", ". ~/.bashrc; agy a 'b c'"):
-            got = subprocess.run(["bash", "-c", line], env=env, capture_output=True, text=True, timeout=20).stdout
-            self.assertEqual(got, "0\na b c\n", line)
-
-    def test_nothing_ends_while_the_turn_runs(self):
-        self.status(self.proc.pid, "busy")
-        self.assertIn("nothing was ended", self.finish())
-        self.assertEqual((self.killed, self.typed), ([], []))
-
-    def test_another_process_with_that_number_is_left_alone(self):
-        self.assertIn("ended before", self.finish(start="1"))
-        self.assertEqual((self.killed, self.typed), ([], []))
-
-    def test_back_to_claude_the_message_waits_for_its_prompt(self):
-        here = self.dir / cli_switch.HERE
-        here.parent.mkdir(parents=True)
-        here.write_text('{"busy": false}')
-        self.status(7, "idle")
-        with mock.patch.object(cli_switch, "program", lambda pane, ask: ("claude", 7, "1")):
-            self.assertIn("has the message", self.finish("agy", "claude"))
-        self.assertEqual(self.typed, ["claude", "Enter", "it's yours", "Enter"])
-        self.typed.clear()
-        self.run_one()
-        with mock.patch.object(cli_switch, "program", lambda pane, ask: None):
-            self.assertIn("takes no message", self.finish("agy", "claude"))
-        self.assertEqual(self.typed, ["claude", "Enter"])
-
-
-class Request(Tmp):
-    def request(self, target, runs="claude", user="dfb"):
-        def ask(argv, **_k):
-            return {"tmux": "/dev/pts/1\n", "ps": "  30 node\n  10 bash\n  20 %s\n" % runs}.get(argv[0], "")
-        with mock.patch.object(cli_switch.subprocess, "run", return_value=mock.Mock(returncode=0)) as started:
-            return cli_switch.request(target, home=self.dir, ask=ask, user=user, pane="%0"), started
-
-    def refused(self, *a, **k):
+    def refused(self, target, words, **k):
+        order = cli_switch.order_file(self.dir, self.pane)
+        before = order.exists()
         with self.assertRaises(SystemExit) as e:
-            self.request(*a, **k)
-        self.assertFalse((self.dir / cli_switch.HANDOVER).exists())
-        return str(e.exception)
+            self.request(target, **k)
+        self.assertIn(words, str(e.exception))
+        self.assertEqual(order.exists(), before)
 
-    def test_it_refuses_before_it_changes_anything(self):
-        self.assertIn("only Claude Code", self.refused("agy", user="tally"))
-        self.assertIn("runs here already", self.refused("claude"))
-        self.assertIn("neither", self.refused("claude", runs="vim"))
+    def row(self, r, after=5):
+        at = datetime.fromtimestamp(time.time() + after, timezone.utc).isoformat().replace("+00:00", "Z")
+        with open(self.transcript, "a") as f:
+            f.write(json.dumps({**r, "timestamp": at}) + "\n")
 
-    def claude(self, *rows):
-        (self.dir / ".claude/sessions").mkdir(parents=True)
-        (self.dir / ".claude/sessions/20.json").write_text(json.dumps({"sessionId": "s1", "cwd": str(self.dir)}))
-        (self.dir / ".claude/projects/p").mkdir(parents=True)
-        (self.dir / ".claude/projects/p/s1.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    def answered(self):
+        r = row("assistant", "hneď som späť")
+        r["message"]["stop_reason"] = "end_turn"
+        self.row(r)
+
+    def finish(self):
+        return cli_switch.finish(self.pane, home=self.dir, sleep=lambda s: time.sleep(s / 10))
+
+    def log(self):
+        time.sleep(0.4)
+        return (self.dir / "log").read_text().splitlines()
+
+    def runs(self):
+        return (cli_switch.program(self.pane) or ("",))[0]
 
     def goal(self, text):
-        return {"type": "user", "timestamp": "2026-12-29T20:00:00Z",
-                "message": {"content": "<local-command-stdout>Goal set: %s</local-command-stdout>" % text}}
+        self.row({"type": "user", "message": {"content": "<local-command-stdout>Goal set: %s</local-command-stdout>" % text}}, after=-60)
 
-    def test_from_claude_with_its_loop(self):
-        self.claude(row("user", "oprav to"), self.goal("STOP CONDITIONS — x"))
-        text, started = self.request("agy")
-        self.assertIn("End the turn now", text)
-        argv = started.call_args[0][0]
-        self.assertEqual(argv[argv.index("finish") + 1:argv.index("finish") + 3], ["claude", "20"])
-        self.assertTrue(argv[-1].startswith("/autopilot You take over"), argv[-1])
-        out = self.dir / cli_switch.HANDOVER
-        self.assertIn("**owner:** oprav to", out.read_text())
-        self.assertEqual(out.stat().st_mode & 0o777, 0o600)
+    def test_to_agy_and_the_loop_goes_along(self):
+        self.goal("STOP CONDITIONS — x")
+        subprocess.run("git init -q . && touch rozrobene.txt", shell=True, check=True, cwd=self.dir / "work")
+        old = self.dir / ".claude/projects/a/s1.jsonl"              # the same session, from before it moved
+        old.parent.mkdir()
+        old.write_text(json.dumps(row("user", "dávno")) + "\n")
+        os.utime(old, (1, 1))
+        self.start("claude")
+        self.assertIn("End the turn now", self.request("agy"))
+        unit, folder, argv, seconds = self.launched.call_args[0]
+        self.assertEqual((argv[1:], folder), ([str(ROOT / "cli_switch.py"), "finish", self.pane], str(self.dir)))
+        self.assertGreater(seconds, cli_switch.TURN_S + cli_switch.CLAUDE_S)
+        handover = self.dir / cli_switch.FOLDER / ("handover-%s.md" % self.pane[1:])
+        self.assertIn("**owner:** oprav to", handover.read_text())
+        self.assertIn("?? rozrobene.txt", handover.read_text())
+        self.assertEqual(handover.stat().st_mode & 0o777, 0o600)
+        self.answered()
+        self.tmux("copy-mode", "-t", self.pane)                    # somebody scrolled up meanwhile
+        self.assertEqual(self.finish(), (True, "agy started in " + self.pane))
+        self.until(lambda: self.runs() == "agy")
+        self.assertEqual(self.log()[-1], "agy --dangerously-skip-permissions -i /autopilot You take over this window from Claude Code, the owner "
+                         "switched the program. Read %s first: the end of the conversation and what is not committed. Then go on with what is open." % handover)
+        self.assertEqual(list((self.dir / ".claude/sessions").iterdir()), [])
+        self.assertFalse(cli_switch.order_file(self.dir, self.pane).exists())
 
-    def test_from_claude_with_another_goal(self):
-        self.claude(self.goal("all tests pass"))
-        _text, started = self.request("agy")
-        self.assertTrue(started.call_args[0][0][-1].startswith("You take over"))
-        self.assertIn("all tests pass", (self.dir / cli_switch.HANDOVER).read_text())
+    def test_another_goal_is_a_task_and_no_loop(self):
+        self.goal("all tests pass")
+        self.start("claude")
+        self.request("agy")
+        self.assertTrue(cli_switch.ordered(self.dir, self.pane)["text"].startswith("You take over"))
+        self.assertIn("all tests pass", (self.dir / cli_switch.FOLDER / ("handover-%s.md" % self.pane[1:])).read_text())
 
-    def test_from_agy(self):
-        here = self.dir / cli_switch.HERE
-        here.parent.mkdir(parents=True)
-        here.write_text(json.dumps({"cwd": str(self.dir), "transcript": "", "loop": "loop-c1.jsonl", "busy": True}))
-        here.with_name("loop-c1.jsonl").write_text("{}")
-        text, started = self.request("claude", runs="agy")
-        self.assertIn("agy ends when", text)
-        self.assertEqual(started.call_args[0][0][-2], "claude")
-        self.assertTrue(started.call_args[0][0][-1].startswith("You take over"))
-        self.assertIn("it was running", (self.dir / cli_switch.HANDOVER).read_text())
+    def here(self, **more):
+        _name, pid, start = cli_switch.program(self.pane)
+        (self.dir / cli_switch.HERE).write_text(json.dumps({"cwd": str(self.dir / "work"), "transcript": "", "loop": "loop-c1.jsonl", "pid": pid, "start": start,
+                                                            "busy": True, "event": "PreInvocation", "at": time.time(), **more}))
+
+    def back(self, status):
+        self.start("agy")
+        (self.dir / cli_switch.HERE).with_name("loop-c1.jsonl").write_text("{}")
+        self.here()
+        self.assertIn("agy ends when", self.request("claude"))
+        self.here(busy=False, event="Stop", end="NO_TOOL_CALL", at=time.time() + 1)
+        (self.dir / "status").write_text(status)
+        self.assertEqual(self.finish()[0], True)
+        self.assertEqual(self.runs(), "claude")
+        got = self.log()
+        self.assertEqual(got[1], "claude ")
+        self.assertTrue(got[2].startswith("in: You take over this window from agy"), got)
+        self.assertIn("ask the owner to type `/autopilot`", got[2])
+
+    def test_back_to_claude(self):
+        self.back("idle")
+
+    def test_the_question_about_a_summary_is_answered_first(self):
+        (self.dir / "question").touch()
+        self.start("agy")
+        self.here()
+        self.request("claude")
+        self.here(busy=False, event="Stop", end="NO_TOOL_CALL", at=time.time() + 1)
+        self.assertTrue(self.finish()[0])
+        self.assertEqual(self.log()[2], "key: 2")
+        self.assertIn("in: You take over", self.log()[3])
+
+    def test_back_to_a_claude_that_works_at_once(self):
+        self.back("busy")
+
+    def test_nothing_is_typed_into_a_claude_that_does_not_come_up(self):
+        (self.dir / ".local/bin/claude").write_text("#!/bin/bash\nsleep 0.1\n")
+        self.start("agy")
+        self.here()
+        self.request("claude")
+        self.here(busy=False, event="Stop", end="NO_TOOL_CALL", at=time.time() + 1)
+        with mock.patch.object(cli_switch, "CLAUDE_S", 5):
+            ok, said = self.finish()
+        self.assertEqual((ok, "takes no message" in said), (False, True))
+        self.assertNotIn("take over", self.tmux("capture-pane", "-p", "-t", self.pane))
+
+    def test_it_waits_for_the_answer_and_not_for_the_status(self):
+        self.start("claude")
+        self.request("agy")
+        with mock.patch.object(cli_switch, "TURN_S", 9):
+            self.assertIn("did not end", self.finish()[1])          # the record says idle, no answer was given
+        self.assertEqual(self.runs(), "claude")
+
+    def test_new_words_or_a_stop_take_it_back(self):
+        self.start("claude")
+        for say in (lambda: self.row({"type": "attachment", "attachment": {"type": "queued_command", "prompt": "počkaj", "origin": {"kind": "human"}}}),
+                    lambda: self.row(row("user", "[Request interrupted by user]")), lambda: self.request("stop")):
+            self.request("agy")
+            say()
+            self.answered()
+            waits = bool(cli_switch.ordered(self.dir, self.pane))
+            self.assertEqual(self.finish(), (False, "taken back" if waits else "no order"))
+            self.assertEqual(self.runs(), "claude")
+            self.transcript.write_text(json.dumps(row("user", "oprav to")) + "\n")
+        self.assertIn("No switch", self.request("stop"))
+
+    def test_an_escape_in_agy_takes_it_back(self):
+        self.start("agy")
+        self.here()
+        self.request("claude")
+        self.here(busy=False, event="Stop", end="USER_CANCELED", at=time.time() + 1)
+        self.assertEqual((self.finish(), self.runs()), ((False, "taken back"), "agy"))
+
+    def test_it_refuses_before_it_changes_anything(self):
+        self.refused("agy", "neither")
+        self.start("claude")
+        self.refused("agy", "only Claude Code", user="tally")
+        self.refused("claude", "runs here already")
+        (self.dir / "signed").write_text("1")
+        self.refused("agy", "not signed in")
+        (self.dir / "signed").write_text("0")
+        record = next((self.dir / ".claude/sessions").iterdir())
+        record.write_text(record.read_text().replace('/work"', '/work/wt"'))
+        self.refused("agy", "Leave the worktree first")
+        record.write_text(record.read_text().replace('/work/wt"', '/work"'))
+        self.launched.return_value = (False, "systemd-run rc=1")
+        self.refused("agy", "could not start")
+        self.launched.return_value = (True, "started")
+        self.request("agy")
+        self.refused("agy", "under way already")
+        (self.dir / ".local/bin/agy").unlink()
+        self.request("stop")
+        self.refused("agy", "not installed")
+
+    def test_another_conversation_of_agy_is_not_taken_for_this_one(self):
+        self.start("agy")
+        self.here(pid=1)
+        self.refused("claude", "another conversation")
+
+    def test_the_stop_hook_lets_go_while_a_switch_waits(self):
+        import hook_adapter
+        self.start("agy")
+        self.here()
+        self.request("claude")
+        (self.dir / "s").mkdir()
+        (self.dir / "s/loop-c.jsonl").write_text("{}")
+        stop = {"conversationId": "c", "rootConversationId": "c", "terminationReason": "NO_TOOL_CALL", "fullyIdle": True, "cwd": str(self.dir)}
+        with mock.patch.object(hook_adapter, "STATE", self.dir / "s"), mock.patch.object(hook_adapter, "checks", return_value=([], None)), \
+                mock.patch.dict(os.environ, {"TMUX_PANE": self.pane}):
+            self.assertEqual(hook_adapter.at_stop(stop)["decision"], "stop")
+            self.request("stop")
+            self.assertEqual(hook_adapter.at_stop(stop)["decision"], "continue")
 
 
-class Accounts(unittest.TestCase):
+class Accounts(Tmp):
+    def test_the_commands(self):
+        env = {**os.environ, "HOME": str(self.dir), "TMUX_PANE": ""}
+        for argv, rc, words in ((["cli_switch.py", "finish", "%9"], 1, "no order"), (["airuleset.py", "switch", "stop"], 0, "No switch was under way"),
+                                (["airuleset.py", "switch", "vim"], 2, "invalid choice")):
+            p = subprocess.run([sys.executable, *argv], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual((p.returncode, words in p.stdout + p.stderr), (rc, True), (argv, p.stdout, p.stderr))
+
+    def test_an_install_sets_footer_and_command_and_leaves_an_odd_file(self):
+        (self.dir / ".bashrc").write_text("alias agy='x'\n")
+        (self.dir / ".bashrc").chmod(0o640)
+        cli_agy.install_step([], "dfb", self.dir)
+        settings = self.dir / ".gemini/antigravity-cli/settings.json"
+        self.assertIn("statusline.py", settings.read_text())
+        self.assertEqual((settings.stat().st_mode & 0o777, (self.dir / ".bashrc").stat().st_mode & 0o777), (0o600, 0o640))
+        p = subprocess.run(["bash", "-ic", "type -t agy"], env={**os.environ, "HOME": str(self.dir)}, capture_output=True, text=True, timeout=20)
+        self.assertNotIn("syntax error", p.stderr)
+        settings.write_text("{} // moje")
+        (self.dir / ".bashrc").write_bytes(b"# \xff\n")
+        got = cli_agy.install_step([], "dfb", self.dir)
+        self.assertEqual((settings.read_text(), (self.dir / ".bashrc").read_bytes()), ("{} // moje", b"# \xff\n"))
+        self.assertEqual(sum("left as it is" in ln for ln in got), 2, got)
+
     def test_who_gets_the_skill(self):
         self.assertIn("switch-program", airuleset.skill_names_for_user("songplayer"))
         for user in ("tally", "newlevel", "david3"):

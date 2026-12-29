@@ -135,7 +135,7 @@ class Adapter(unittest.TestCase):
         repo = self.dir / "repo"
         for d in ("agy", "hooks", "settings"):
             (repo / d).mkdir(parents=True)
-        for f in ("cli_agy.py", "agy/hook_adapter.py", "agy/loop.py", "agy/area_rules.py"):
+        for f in ("cli_agy.py", "agy/hook_adapter.py", "agy/loop.py", "agy/area_rules.py", "cli_switch.py", "cli_session_live.py"):
             (repo / f).write_text((ROOT / f).read_text())
         for name, text in scripts.items():
             (repo / "hooks" / (name.replace("_", "-") + ".sh")).write_text(text)

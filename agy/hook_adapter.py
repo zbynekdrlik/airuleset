@@ -34,6 +34,7 @@ sys.path.insert(0, str(REPO / "agy"))
 try:
     import area_rules
     import cli_agy
+    import cli_switch
     from cli_session_live import proc_fields
     import loop
 except Exception as e:  # noqa: BLE001 -- main() still has to answer
@@ -367,7 +368,9 @@ def at_stop(agy):
         return {"decision": "continue", "reason": "The model could not be reached (%s). Go on where you were." % str(agy.get("error"))[:200]}
     if agy.get("terminationReason") != "NO_TOOL_CALL" or is_subagent(agy):
         return {"decision": "stop"}   # the owner stopped it, or nothing helps
-    go_on = checks("Stop", agy)[0] or peer_messages(agy) or looped(agy)
+    go_on = checks("Stop", agy)[0]
+    if not go_on and not cli_switch.ordered(Path.home(), os.environ.get("TMUX_PANE") or ""):     # agy ends after this answer
+        go_on = peer_messages(agy) or looped(agy)
     state_file("turn", agy.get("conversationId")).unlink(missing_ok=True)
     return {"decision": "continue", "reason": "\n\n".join(go_on)} if go_on else {"decision": "stop"}
 
