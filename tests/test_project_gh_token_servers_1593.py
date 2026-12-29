@@ -75,7 +75,7 @@ class TestServers(unittest.TestCase):
             self.assertIn(name, seen)
             self.assertIn(name, due)
             self.assertIn("  %s " % name, out)
-        self.assertEqual(out.count("gh-token: never minted"), len(tok.minted_names()) - 0)
+        self.assertEqual(out.count("gh-token: never minted"), len(tok.minted_names()))
 
     def test_a_paused_server_is_not_contacted(self):
         row = dict(servers.target("spinbike-vps"), paused=True)
@@ -144,6 +144,10 @@ class TestFormerName(unittest.TestCase):
             self.assertEqual(self._shim_token(home, "issue", "comment", "1", "-R", "zbynekdrlik/camera-box"),
                              "zbynekdrlik__camera-box")
             self.assertEqual(sorted(p.name for p in d.iterdir() if ".tmp." in p.name), [])
+            # the declaration goes: so does the link, which would never expire; `primary` stays
+            (d / "primary").symlink_to(d / "zbynekdrlik__mediabox")
+            self._deliver(home, "zbynekdrlik/mediabox", "2030-01-01T00:00:00Z")
+            self.assertEqual(sorted(p.name for p in d.iterdir() if p.is_symlink()), ["primary"])
 
     def test_a_linked_project_gets_the_declared_former_names(self):
         sent = []
@@ -166,8 +170,12 @@ class TestFormerName(unittest.TestCase):
                     ["zbynekdrlik/old", "zbynekdrlik/old"]):
             self.assertTrue(policy.validate_former_repos(dict(spec, former_repos=bad)), bad)
         # a name in use again would send its tokens to the wrong repository
-        row = dict(bootstrap.SERVICE_ACCOUNTS["mediabox"], former_repos=["zbynekdrlik/obs"])
-        self.assertIn("former_repos", "; ".join(bootstrap.validate_account("mediabox", row)))
+        for used in ("obs", "network", "spinbike", "presenter", "nstack"):    # an account's, an extra, a server's, a project's
+            row = dict(bootstrap.SERVICE_ACCOUNTS["mediabox"], former_repos=["zbynekdrlik/" + used])
+            self.assertIn("former_repos", "; ".join(bootstrap.validate_account("mediabox", row)), used)
+        twice = {a: dict(bootstrap.SERVICE_ACCOUNTS[a], former_repos=["zbynekdrlik/camera-box"]) for a in ("mediabox", "obs")}
+        with mock.patch.dict(bootstrap.SERVICE_ACCOUNTS, twice):
+            self.assertIn("former_repos", "; ".join(bootstrap.validate_account("obs", twice["obs"])))
 
 
 if __name__ == "__main__":
