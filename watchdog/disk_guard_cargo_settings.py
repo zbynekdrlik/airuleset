@@ -35,20 +35,38 @@ def settings_since(home=None, path=None):
         return since
 
 
+def _linkable(unit):
+    """True for a library a build links, False for what ``cargo check`` leaves (``.rmeta`` alone)."""
+    for p in unit.entries:
+        try:
+            names = os.listdir(os.path.join(p, "out"))
+        except OSError:                # airuleset:script-ok a file of the old layout, or gone since the walk
+            names = [p]
+        if any(n.endswith((".rlib", ".so", ".a")) for n in names):
+            return True
+    return False
+
+
 def other_settings(units, since, at):
     """The libraries of a ``debug`` profile that Cargo cannot use since the change: built before
-    ``since`` with a ``profile`` hash nothing built after it has, while the same library was built
-    again and read REREAD_S after this one. A build reads all it uses, so a copy still in use
-    would carry that date. Programs are left to the rule that counts copies: a script may start
+    ``since`` with a ``profile`` hash the same library no longer gets, while it was built again in
+    the same form and read REREAD_S after this one. A build reads all it uses, so a copy still in
+    use would carry that date. Programs are left to the rule that counts copies: a script may start
     one. ``at`` = where the hash stands in ``Unit.program``. Oldest first."""
     if since is None:
         return []
-    again, asked = {}, set()
-    for u in units:
-        if u.program is not None and u.built is not None and u.built >= since:
-            asked.add((u.profile, u.program[at]))
-            again[u.group] = max(u.last, again.get(u.group, 0))
-    return sorted((u for u in units if u.program is not None and u.built is not None and u.built < since
-                   and os.path.basename(u.profile) == "debug" and all(k.startswith("lib-") for k in u.group[4])
-                   and (u.profile, u.program[at]) not in asked and again.get(u.group, 0) >= u.last + REREAD_S),
-                  key=lambda u: u.built)
+    libs = [u for u in units if u.program is not None and u.built is not None
+            and os.path.basename(u.profile) == "debug" and all(k.startswith("lib-") for k in u.group[4])]
+    again = {}
+    for u in libs:
+        if u.built >= since:
+            again.setdefault(u.group, []).append(u)
+    out = []
+    for u in libs:
+        new = again.get(u.group, ()) if u.built < since else ()
+        if (new and u.program[at] not in {n.program[at] for n in new}
+                and max(n.last for n in new) >= u.last + REREAD_S):
+            form = _linkable(u)
+            if any(n.last >= u.last + REREAD_S and _linkable(n) == form for n in new):
+                out.append(u)
+    return sorted(out, key=lambda u: u.built)
