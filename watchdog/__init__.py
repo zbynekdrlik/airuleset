@@ -218,6 +218,7 @@ WAIT_GRACE_SECONDS = 2 * 60
 # long. Tolerates a transient capture miss / transcript jitter (a multi-question
 # dialog or a re-ask loop) so the SAME open prompt is pinged exactly once.
 WAIT_CLEAR_SECONDS = 90
+DIALOG_NOTE = "❓ **%s** — čaká na teba\n> %s"   # the relay of an open dialog; the prune pass knows it by this (#1629)
 # (4) WORKING-STALL self-check NUDGE. A turn that ended `⏳ WORKING` (Claude said a
 # background task / subagent is running and it'll report when done) but has then been
 # idle a LONG time MIGHT mean the launched work died silently — a crashed / OOM-killed
@@ -4343,7 +4344,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
                     # kind="questions" (#1137): the ❓ relay rides the question
                     # route — the owner's -q thread and the owner policy; a
                     # suppressed relay folds into the footer U (#716 entry).
-                    wbody = "❓ **%s** — čaká na teba\n> %s" % (project, detail)
+                    wbody = DIALOG_NOTE % (project, detail)
                     if send_fn(wbody, owner=owner, dedup_key="waiting:%s:%s" % (key, w["first_seen"]),
                                dry_run=dry_run, kind="questions") == "suppressed" and not dry_run:
                         from notify import record_suppressed_question
@@ -4904,7 +4905,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     # stream).
     _add("prune_answered_questions", lambda: True,
          lambda: prune_answered_questions(now, projects_dir=projects_dir,
-                                          dry_run=dry_run),
+                                          dry_run=dry_run, state=state),
          "question-prune error")
 
     # #368 (the daily question re-ask) is RETIRED (#795, owner ruling

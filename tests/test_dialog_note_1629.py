@@ -50,7 +50,7 @@ class ANoteOfADialog(unittest.TestCase):
         self.opened()
         self.assertIn(KEY, self.sweep(3600, DIALOG))
         self.assertIn(KEY, self.sweep(3660, AT_WORK))         # one look may miss it
-        self.assertNotIn(KEY, self.sweep(3780, AT_WORK))
+        self.assertNotIn(KEY, self.sweep(3600 + watchdog.SWEEP_CALM_S + 60, AT_WORK))      # the next full pass
 
     def test_it_goes_with_a_closed_window_and_a_lost_state(self):
         self.opened()

@@ -42,7 +42,7 @@ import re
 from pathlib import Path
 
 import watchdog
-from watchdog import PROJECTS_DIR
+from watchdog import DIALOG_NOTE, PROJECTS_DIR
 
 
 def _orphan_answer_reason(msg, allowed_ids, qmap, cardmap, question_channels,
@@ -406,30 +406,21 @@ def _transcript_for_session(projects_dir, sid, cwd):
         return hits[0]
 
 
-def prune_answered_questions(now, projects_dir=PROJECTS_DIR, dry_run=False):
-    """MOVE question-map entries whose asking session received a HUMAN prompt
-    typed AFTER the ❓ was recorded (#1511) out of the MAIN map — the question was PRESUMED
-    answered at the terminal, so the entry would otherwise linger and
-    inflate the statusline 'otazky' badge (user complaint 2026-07-22: 14
-    stale questions shown in a project with zero). #368: the map no longer
-    has an AGE-based TTL to fall back on either — an entry only ever leaves
-    the map here (answered in-session, or superseded by a newer ask of the
-    same session+channel — #407), on a routed Discord reply (job 7), or the
-    hard cap — so this is the ONLY terminal-answer detection there is.
+_DIALOG_NOTE_RX = re.compile(re.escape(DIALOG_NOTE.split("\n")[0]).replace("%s", ".+?"))
 
-    #449 (david live incident 2026-08-13): the "any later human prompt =
-    answered at the terminal" inference is FALSE for a user who types OTHER
-    things at the terminal while answering the actual question on the
-    phone. A hard delete here destroyed the only key job 7 can fetch/match/
-    route a Discord reply through, so the phone answer was lost with zero
-    trace. Entries therefore now move to the GRACE store
-    (notify.grace_question — discord-questions-grace.json, 24h window)
-    instead of being deleted: the badge still drops IMMEDIATELY (the main
-    map is what statusbar + reping read), but job 7 keeps merging grace
-    entries for reply matching, so a phone answer inside the window still
-    routes normally. Grace EXPIRY is enforced by job 7 at load time — NOT
-    here, so the store's only consumer owns its lifecycle."""
-    from notify import ask_generation, grace_question, load_questions
+
+def prune_answered_questions(now, projects_dir=PROJECTS_DIR, dry_run=False, state=None):
+    """Take the entries out of the question map that no longer wait for the owner; the footer
+    counts what stays. There is no age limit (#368); besides this an entry leaves only on a routed
+    Discord reply (job 7), by a newer ask of the same session, or at the hard cap.
+
+    - The session got a prompt typed by a person after the ❓ (#1511). That is a guess: the person
+      may type other things and answer on the phone (#449), so the entry moves to the GRACE store
+      (24 h, `notify.grace_question`), where job 7 still finds it for a reply. Job 7 owns its expiry.
+    - The note of an open dialog (`DIALOG_NOTE`), when ``state`` holds no `wait:` episode of that
+      session: a dialog is answered with a key, which leaves no typed prompt (#1629). It never was
+      on the phone, so it is dropped."""
+    from notify import ask_generation, drop_question, grace_question, load_questions
     logs = []
     try:
         qmap = load_questions()
@@ -492,6 +483,12 @@ def prune_answered_questions(now, projects_dir=PROJECTS_DIR, dry_run=False):
         cwd = str(rec.get("cwd") or "")
         qts = rec.get("ts") or 0
         if not sid or not cwd:
+            continue
+        if (state is not None and "wait:" + sid not in state and str(qid).startswith("suppressed:")
+                and _DIALOG_NOTE_RX.match(str(rec.get("question") or ""))):
+            if not dry_run:
+                drop_question(qid)
+            logs.append("dialog is over — its note pruned [%s]" % watchdog.project_label(cwd))
             continue
         tpath = watchdog._transcript_for_session(projects_dir, sid, cwd)
         if tpath is None:
