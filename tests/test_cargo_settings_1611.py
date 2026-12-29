@@ -44,8 +44,9 @@ OLD, NEW, CHECK = 11, 33, 44           # Cargo's `profile` hash
 class BuiltBeforeTheChange(_Home):
     """The change is 40 hours old."""
 
-    def lib(self, i, built, mode, read=None, pkg="serde", kind="lib-serde", profile=None):
+    def lib(self, i, built, mode, read=None, pkg="serde", kind="lib-serde", profile=None, ext="rlib"):
         fp = copy(profile or self.p, i, built * HOUR, pkg=pkg, mode=mode, read_s=None if read is None else read * HOUR)
+        (fp.parent / "out" / "bin").rename(fp.parent / "out" / ("libx." + ext))
         for name in ("bin-app.json", "bin-app"):
             (fp / name).rename(fp / name.replace("bin-app", kind))
         return fp.parent
@@ -66,10 +67,24 @@ class BuiltBeforeTheChange(_Home):
         self.assertEqual((old.exists(), new.exists()), (True, True))
 
     def test_settings_that_are_still_asked_for_stay(self):
-        """Review: a project that had the setting before gains a feature; its own libraries never changed."""
-        old = self.lib(1, 60, OLD, read=59)
+        """Review: a project that had the setting before gains a feature, the old library is as good as the new."""
+        old = self.lib(1, 60, NEW, read=59)
+        self.lib(2, 39, NEW, read=2)
+        self.run_it()
+        self.assertTrue(old.exists())
+
+    def test_the_projects_own_units_keep_the_old_settings_and_protect_nothing(self):
+        """Review: the accounts built everything with line tables, the project's own units still are."""
+        old = self.lib(1, 60, OLD, read=41)
         self.lib(2, 39, NEW, read=2)
         self.lib(3, 30, OLD, pkg="app", kind="lib-app")
+        self.run_it()
+        self.assertFalse(old.exists())
+
+    def test_a_check_is_no_new_build_of_a_library(self):
+        """Review: two days of nothing but `cargo check`, and the copies a build links were gone."""
+        old = self.lib(1, 60, OLD, read=41)
+        self.lib(2, 39, CHECK, read=2, ext="rmeta")
         self.run_it()
         self.assertTrue(old.exists())
 

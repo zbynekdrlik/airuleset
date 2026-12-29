@@ -120,7 +120,7 @@ class TestRealCargo(unittest.TestCase):
                                               'foreign = { path = "../foreign" }\nmac = { path = "mac" }\ncommon = { path = "common", features = ["y"] }\n')
         conf = base / ".cargo" / "config.toml"         # nearer than a file of the box itself
         conf.parent.mkdir()
-        conf.write_text(render_cargo_config(2).replace(CARGO_LIBS, CARGO_LIBS.replace("false", "true")))     # as the accounts had it
+        conf.write_text(render_cargo_config(2).replace(CARGO_LIBS, CARGO_LIBS.replace("false", '"line-tables-only"')))     # as the accounts had it
         self.assertEqual(self.cargo_run(), "extra=false")
         self.age_everything(3)
         conf.write_text(render_cargo_config(2))
