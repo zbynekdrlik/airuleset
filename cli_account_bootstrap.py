@@ -444,7 +444,7 @@ SERVICE_ACCOUNTS = {
            "github_app": True, "repo_secrets": [], "secrets": {"smixer": ["fohmixer-happening-token", "rig-lease-token"], "streamer": ["rig-lease-token"], "autofocus": ["fohmixer-happening-token"],
                        "content-creator": ["presenter-transcripts-key"]}.get(a, []),   # #1595, #1614, #1615, #1624
            "tools": ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if a in ("vswitcher", "smixer", "wstack", "streamer") else [],   # #1532
-           "release_reads": ["zbynekdrlik/nstack"] if a == "vswitcher" else [],   # #1555
+           "release_reads": ["zbynekdrlik/nstack"] if a in ("vswitcher", "streamer") else [],   # #1555, #1622
            "project_dir": "devel/" + a, "tmux_session": a,
            "webterm_sessions": {"zbynek": {"preferred": a, "start_dir_chain": ["devel/" + a]}}}
        for a in ("blinderkitten", "tally", "autofocus", "dfb", "vswitcher", "nlvpn", "resolume", "nstack", "smixer", "astack", "wstack", "content-creator", "streamer")},   # #1622 (owner 28.12.), #1600 (owner 27.12.), #1568 (owner 25.12.), #1542, #1548 (owner 24.12.), #1495, #1496 (owner 18.12.), #1508 (owner 22.12.), #1187 (nlvpn: keys in its `state/`)

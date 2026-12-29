@@ -696,6 +696,18 @@
           "streamer"
         ],
         [
+          "restreamer",
+          "streamer"
+        ],
+        [
+          "smixer",
+          "streamer"
+        ],
+        [
+          "astack",
+          "streamer"
+        ],
+        [
           "obs",
           "streamer"
         ],
@@ -894,6 +906,9 @@
         "nstack|streamer": "network video: a need or bug goes to nstack, streamer only moves the pinned version (owner 28.12.2026, airuleset#1622)",
         "dstack|streamer": "the stream's Dante audio: a need or bug goes to dstack, streamer only moves the stack version (owner 28.12.2026, airuleset#1622)",
         "dasio|streamer": "the mix that dasio sends over Dante towards the stream, and restarts that interrupt it; dasio owns its devices (owner 28.12.2026, airuleset#1622)",
+        "restreamer|streamer": "the finished stream: how streamer hands it to restreamer and what restreamer needs of it; restreamer owns the way to YouTube and Facebook (owner 29.12.2026, airuleset#1622)",
+        "smixer|streamer": "the stream's sound: both run on the stream computer, smixer makes the mix, streamer takes it into the stream and the recording (owner 29.12.2026, airuleset#1622)",
+        "astack|streamer": "the shared sound parts, first the loudness meters: a need or bug goes to astack, streamer only moves the pinned version (owner 29.12.2026, airuleset#1622)",
         "obs|streamer": "streamer is to replace the forked OBS on the stream; obs knows how it works today and keeps it running until the takeover (owner 28.12.2026, airuleset#1622)",
         "dcontroller|streamer": "the stream on the rig: status, settings, the rig test and the lease; dcontroller owns the rig, streamer its app (owner 28.12.2026, airuleset#1622)",
         "presenter|streamer": "what presenter puts into the stream's picture and what it reads from there; presenter owns its app (owner 28.12.2026, airuleset#1622)",
