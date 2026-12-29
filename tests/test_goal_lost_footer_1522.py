@@ -133,13 +133,13 @@ class GoalLostFooter(unittest.TestCase):
             self.assertEqual(goal_lost.note({"goal_mark": marks}, LOST_TS, self.state_path, False), [])
 
     def test_the_sweep_runs_it_also_where_the_owner_switched_goals_off(self):
-        """david3's flag stops automatic goals, not this note; a calm sweep keeps it fresh."""
+        """david3's flag stops automatic goals, not this note; full sweeps keep the file fresh."""
         import inspect
         src = inspect.getsource(wd.run_once)
         at = src.index('_add("goal_lost_note"')
         call = src[at:src.index("# Job 21", at)]
         self.assertGreater(at, src.index('_add("goal_lane_sweep"'))
-        self.assertIn("calm_ok=True", call)
+        self.assertLess(wd.SWEEP_CALM_S + 120, statusbar.DISK_SEGMENT_STALE_S)
         self.assertNotIn("_goal_jobs_disabled", call)
 
     def test_the_footer_script_asks_for_this_window(self):

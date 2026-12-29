@@ -682,7 +682,12 @@ def recovery_stuck_segment(home=None, now=None):
 
 
 def goal_lost_segment(session_id, home=None, now=None):
-    return ""
+    """#1522: red `goal lost` in a window whose `/goal` an error ended (`watchdog/goal_lost.py`)."""
+    cache = _load(_claude_dir(home) / "goal-lost" / "status.json")
+    lost, ts = (cache.get("lost"), cache.get("ts")) if isinstance(cache, dict) else (None, None)
+    known = isinstance(lost, dict) and session_id in lost and isinstance(ts, (int, float))
+    fresh = known and 0 <= (time.time() if now is None else now) - ts <= DISK_SEGMENT_STALE_S
+    return "\033[38;5;196mgoal lost\033[0m" if fresh else ""
 
 
 def release_idle_segment(cwd=None, home=None, now=None):

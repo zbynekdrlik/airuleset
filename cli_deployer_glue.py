@@ -305,6 +305,10 @@ try:
     stk = statusbar.recovery_stuck_segment()
     if stk:
         segs.append(stk)
+    gl = statusbar.goal_lost_segment(   # #1522: an error ended this window's /goal
+        os.path.splitext(os.path.basename(d.get("transcript_path") or ""))[0] or d.get("session_id"))
+    if gl:
+        segs.append(gl)
     rel = statusbar.release_idle_segment(cwd=cwd)
     if rel:
         segs.append(rel)

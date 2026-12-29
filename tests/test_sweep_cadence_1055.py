@@ -388,7 +388,7 @@ class TestCalmOkRegistrySet(unittest.TestCase):
         "deliver_discord_replies",
         "cleanup_stale_exec_markers",
         "_owner_kill_switch_notice",
-        "goal_sweep", "goal_lost_note",    # #1522: one local file, else the footer goes stale
+        "goal_sweep",
     }
 
     def test_calm_ok_set_is_exactly_the_recovery_class(self):
