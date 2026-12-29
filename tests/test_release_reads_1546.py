@@ -80,7 +80,7 @@ class TestDeclaration(unittest.TestCase):
     def test_who_installs_the_library(self):
         rows = {a: s["release_reads"] for a, s in bootstrap.SERVICE_ACCOUNTS.items() if s.get("release_reads")}
         users = ("vstack", "mediabox", "shading", "vswitcher", "songplayer", "wall-songs",
-                 "wall-bridge")     # #1546, #1554, #1555, #1565
+                 "wall-bridge", "streamer")     # #1546, #1554, #1555, #1565, #1622
         self.assertEqual(rows, {a: ["zbynekdrlik/nstack"] for a in users})
         self.assertEqual(bootstrap.validate_all(), {})
 
