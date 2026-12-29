@@ -176,6 +176,33 @@ class TestControllerTicket(unittest.TestCase):
         self.assertEqual(gh.kinds(), ["create", "comment"])
         self.assertIn("9999", gh.calls[-1])
 
+    def test_the_same_day_says_it_again_when_the_disk_gets_three_points_fuller(self):
+        """dev1, 29.12.2026: said at 02:06 with 90 %, at 17:00 the owner found it at 93 % himself."""
+        gh, state = _Gh([{"number": 7, "title": "disk-guard: drain exhausted on dev1"}]), {}
+
+        def at(tenth, *worst):
+            t = NOW + tenth * 360
+            dge.escalate_fleet(t, state, {"a%d@dev1" % i: _record(ts=t, worst=w) for i, w in enumerate(worst)}, gh_fn=gh)
+            return len(gh.kinds())
+        self.assertEqual([at(0, 88, 87), at(1, 90, 89), at(2, 89, 91), at(3, 93), at(4, 94), at(5, 86), at(6, 95),
+                          at(7, 97), at(8, 84), at(9, 89), at(10, 90)], [1, 1, 2, 2, 3, 3, 3, 4, 4, 4, 5])
+
+    def test_the_note_of_an_older_version_counts_for_its_day(self):
+        import datetime
+        day = datetime.datetime.fromtimestamp(NOW, datetime.timezone.utc).strftime("%Y-%m-%d")
+        gh, state = _Gh([{"number": 7, "title": "disk-guard: drain exhausted on dev1"}]), {dge.STATE_KEY: {"dev1": day}}
+        dge.escalate_fleet(NOW, state, {"a@dev1": _record(worst=80)}, gh_fn=gh)
+        self.assertEqual(gh.kinds(), [])
+        dge.escalate_fleet(NOW, state, {"a@dev1": _record(worst=91)}, gh_fn=gh)
+        self.assertEqual(gh.kinds(), ["comment"])
+
+    def test_a_broken_note_is_said_anew_and_mended(self):
+        for note in ([], ["x"], ["x", None], 7):
+            gh, state = _Gh([{"number": 7, "title": "disk-guard: drain exhausted on dev1"}]), {dge.STATE_KEY: {"dev1": note}}
+            for _ in range(2):
+                dge.escalate_fleet(NOW, state, {"a@dev1": _record(worst=None)}, gh_fn=gh)
+            self.assertEqual(gh.kinds(), ["comment"])
+
     def test_a_public_ticket_never_shows_a_deeper_path(self):
         """airuleset is a PUBLIC repo (review 2)."""
         gh = _Gh()

@@ -195,7 +195,7 @@ class InstalledOnWorkstations(unittest.TestCase):
         self.assertEqual({n for n, j in jobs.items() if j}, {"dev1", "dev2"})
         files = {p: (c, m) for p, c, m in mg.guard_files(6)}
         content, mode = files["/.cargo/config.toml"]                 # an ancestor of /home and /tmp
-        self.assertEqual((tomllib.loads(content), mode), ({"build": {"jobs": 6}}, "0644"))
+        self.assertEqual((tomllib.loads(content)["build"], mode), ({"jobs": 6}, "0644"))
         self.assertNotIn("/.cargo/config.toml", [p for p, _c, _m in mg.guard_files()])
         self.assertIn("jobs = 3\n", g.build_apply_script(memory_guard=True, cargo_jobs=3))
 

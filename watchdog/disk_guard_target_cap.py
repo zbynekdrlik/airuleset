@@ -24,6 +24,9 @@ transient user unit UNIT_NAME (niced, idle I/O), never inside the poll budget:
   name), at least KEEP_COPIES, and all compiled within SETTLED_S of its newest, so a resting
   project keeps its last work. Nobody starts these files, so no wait for Cargo is needed.
   Copies of programs are NOT counted that early: a script may start one without Cargo;
+- **settings** (#1611): since 29.12.2026 the box builds foreign libraries without debug
+  information, and their older copies are of no use to Cargo
+  (``watchdog/disk_guard_cargo_settings.py``);
 - the cap is ``SERVICE_ACCOUNTS[acct]["target_cap_gb"]`` (validated in
   ``cli_account_policy.validate_build_budget``), default DEFAULT_CAP_GB GiB, sized from
   the measured clean builds on dev1 with headroom, so a normal build never trips it;
@@ -61,6 +64,7 @@ import sys
 import time
 
 from watchdog import disk_guard_cargo_sweep as cs
+from watchdog.disk_guard_cargo_settings import other_settings, settings_since
 from watchdog.disk_guard_stale_build import (WORK_PRODUCTS, _cargo_targets, _hold_build_locks, _is_cargo_target,
                                              _scratch_roots, _scratch_targets, _subdirs, profile_children,
                                              read_small_json)
@@ -449,7 +453,8 @@ def plan(target, cap, now, exclude=(), size=None, deadline=None, rebuilt=(), qui
         return size, [], size
     units, projected, chosen = collect(target, deadline), size, []
     full = disk_full(target)
-    for u in _old_copies(units, now, not (quiet and full)) + (_old_incremental(units) if full else []):
+    for u in dict.fromkeys(_old_copies(units, now, not (quiet and full)) + other_settings(units, settings_since(), _SETTINGS.index("profile") - len(_SETTINGS))
+                           + (_old_incremental(units) if full else [])):
         _check(deadline)
         stays = u.key in exclude or (u.key in rebuilt and u.last >= now - NEWEST_KEEP_S)
         freed = 0 if stays else _freeable(u)

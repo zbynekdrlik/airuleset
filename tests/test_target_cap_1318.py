@@ -85,9 +85,10 @@ class _Home(unittest.TestCase):
         snap = mock.patch("watchdog.disk_guard_cargo_sweep._snapshot", return_value=IDLE)
         snap.start()
         self.addCleanup(snap.stop)
-        room = mock.patch.object(tc, "disk_full", return_value=False)     # not this machine's own disk
-        room.start()
-        self.addCleanup(room.stop)
+        for name, value in (("disk_full", False), ("settings_since", None)):     # not this machine's own
+            p = mock.patch.object(tc, name, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
         self.lines = []
 
     def note(self, *a):
@@ -501,59 +502,18 @@ class TestDeclaration(unittest.TestCase):
         import cli_account_policy as policy
         self.assertEqual(policy.validate_build_budget({}), [])
         self.assertEqual(policy.validate_build_budget(
-            {"target_cap_gb": 60, "cargo_full_debug": True}), [])
+            {"target_cap_gb": 60}), [])
         for bad in ({"target_cap_gb": "60"}, {"target_cap_gb": 2}, {"target_cap_gb": True},
-                    {"target_cap_gb": 5000}, {"cargo_full_debug": "yes"}):
+                    {"target_cap_gb": 5000}):
             self.assertTrue(policy.validate_build_budget(bad), bad)
 
     def test_the_bootstrap_accepts_the_keys_and_rejects_a_bad_value(self):
         import cli_account_bootstrap as b
-        raw = dict(b.SERVICE_ACCOUNTS["fohmixer"], target_cap_gb=60, cargo_full_debug=False)
+        raw = dict(b.SERVICE_ACCOUNTS["fohmixer"], target_cap_gb=60)
         self.assertEqual([e for e in b.validate_account("fohmixer", raw)
-                          if "target_cap" in e or "cargo_full" in e], [])
+                          if "target_cap" in e], [])
         raw["target_cap_gb"] = "lots"
         self.assertTrue(any("target_cap_gb" in e for e in b.validate_account("fohmixer", raw)))
-
-
-class TestToolchainEnv(unittest.TestCase):
-    """Measured 15.11. on dev1 (scratch copies, build + test --no-run, both green):
-    wall-bridge 893.0 -> 657.6 MB (-26.4 %), shading 3580.7 -> 2079.5 MB (-41.9 %)."""
-
-    def _sourced(self, text):
-        import getpass
-        import subprocess
-        with tempfile.NamedTemporaryFile("w", suffix=".sh", delete=False) as f:
-            f.write(text)
-        self.addCleanup(os.unlink, f.name)
-        out = subprocess.run(
-            ["sh", "-c", '. "$1"; printf "%s|%s" "$CARGO_PROFILE_DEV_DEBUG" '
-             '"$CARGO_PROFILE_TEST_DEBUG"', "sh", f.name],
-            capture_output=True, text=True, check=True,
-            env={"PATH": os.environ["PATH"], "HOME": "/nonexistent"})
-        return out.stdout, getpass.getuser()
-
-    def test_project_accounts_get_line_tables_only(self):
-        import cli_project_toolchain as tch
-        got, _me = self._sourced(tch.render_env_file())
-        self.assertEqual(got, "line-tables-only|line-tables-only")
-
-    def test_an_opted_out_account_keeps_cargos_default(self):
-        import getpass
-        import cli_project_toolchain as tch
-        got, _ = self._sourced(tch.render_env_file(full_debug=("other", getpass.getuser())))
-        self.assertEqual(got, "|")
-        got, _ = self._sourced(tch.render_env_file(full_debug=("other",)))
-        self.assertEqual(got, "line-tables-only|line-tables-only")
-
-    def test_the_bootstrap_renders_the_boxs_opt_outs(self):
-        import cli_account_bootstrap as b
-        import cli_project_toolchain as tch
-        decl = {"fohmixer": dict(b.SERVICE_ACCOUNTS["fohmixer"], cargo_full_debug=True),
-                "x": {"host": "dev2", "cargo_full_debug": True}}
-        with mock.patch.dict(b.SERVICE_ACCOUNTS, decl):
-            self.assertEqual(tch.full_debug_accounts("dev1"), ("fohmixer",))
-            step = tch.render_account_env_step(b.account_spec("fohmixer"))
-        self.assertIn(tch.render_env_file(full_debug=("fohmixer",)), step)
 
 
 class TestPollWiring(unittest.TestCase):

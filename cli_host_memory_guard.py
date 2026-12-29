@@ -36,8 +36,9 @@ This leaf closes that category, not one account:
 * ``/.cargo/config.toml`` limits ONE Cargo build to the host's ``cargo_jobs``
   (#1523). Cargo reads the config of every parent folder, so this one covers
   /home and /tmp. Without it each build starts a compiler per core, and eight
-  builds at once gave dev1 a load of 133 on 16 cores. A project overrides it
-  with ``CARGO_BUILD_JOBS`` or its own ``.cargo/config.toml``.
+  builds at once gave dev1 a load of 133 on 16 cores. It also builds foreign
+  libraries without debug information (#1611: a fifth less on the disk, a tenth
+  less time). A project overrides it in its own ``.cargo/config.toml``.
 
 Installed by ``cli_disk_guard_root`` on every host that sets ``memory_guard``.
 """
@@ -117,10 +118,15 @@ def user_manager_files():
             (USER_SERVICES_PATH, head + "[Manager]\nDefaultOOMScoreAdjust=0\n")]
 
 
+CARGO_LIBS = '[profile.dev.package."*"]\ndebug = false\n'
+
+
 def render_cargo_config(jobs):
-    return ("# Managed by airuleset (#1523). This box is shared: one build may not take all cores.\n"
-            "# A project overrides it with CARGO_BUILD_JOBS or its own .cargo/config.toml.\n"
-            "[build]\njobs = %d\n" % jobs)
+    return ("# Managed by airuleset (#1523, #1611). This box is shared: one build may not take all cores,\n"
+            "# and debug information was four fifths of every test program. A backtrace still names each\n"
+            "# function, with the line in the project's own code. A project overrides both in its own\n"
+            "# .cargo/config.toml; for one build: CARGO_BUILD_JOBS, cargo --config.\n"
+            '[build]\njobs = %d\n\n[profile.dev]\ndebug = "line-tables-only"\n\n%s' % (jobs, CARGO_LIBS))
 
 
 def guard_files(cargo_jobs=None, memory_guard=True, memory_swap=None):

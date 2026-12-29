@@ -104,6 +104,7 @@ CONTROLLER_DNS_EXPECTED = {
 CONTROLLER_DNS_PROXIED = ("claudy.newlevel.media",)
 CONTROLLER_DNS_NAMES = tuple(CONTROLLER_DNS_EXPECTED.keys()) + CONTROLLER_DNS_PROXIED
 TMPFILES_PATH = "/etc/tmpfiles.d/50-airuleset-disk-guard.conf"
+COREDUMP_CAP_PATH = "/etc/systemd/coredump.conf.d/50-airuleset-cap.conf"
 REPORTER_SCRIPT_PATH = "/usr/local/lib/airuleset/disk-guard-root-report.sh"
 ROOT_SERVICE_PATH = "/etc/systemd/system/airuleset-disk-guard-root.service"
 ROOT_TIMER_PATH = "/etc/systemd/system/airuleset-disk-guard-root.timer"
@@ -198,16 +199,23 @@ def render_sshd_password_conf(user="airuleset"):
     )
 
 
+def render_coredump_cap():
+    """Tests that abort on purpose dump core hundreds of times a day (#1611: 3.8 GB in a week)."""
+    return "# Managed by airuleset (#1611).\n[Coredump]\nMaxUse=1G\n"
+
+
 def render_tmpfiles():
     """tmpfiles.d drop-in that (re)creates the world-readable ``/run/airuleset``
     report dir on boot — decoupled from the oneshot service (a Type=oneshot's
-    ``RuntimeDirectory=`` is removed when the unit exits)."""
+    ``RuntimeDirectory=`` is removed when the unit exits) — and lets systemd's daily
+    cleaner empty what a killed Chromium left in ``/tmp`` (#1611)."""
     return (
         "# Managed by airuleset (#841) — the world-readable disk-guard root\n"
         "# report dir (tmpfs; cleared on reboot by design — a tmpfs report can\n"
         "# never itself add to disk pressure). Decoupled from the oneshot\n"
         "# service, whose RuntimeDirectory= would be removed on unit exit.\n"
-        "d %s 0755 root root -\n" % RUN_DIR
+        "d %s 0755 root root -\n"
+        "e /tmp/org.chromium.Chromium.scoped_dir.* - - - 2d\n" % RUN_DIR
     )
 
 
@@ -487,6 +495,7 @@ def guard_files(drain=True, journal_max=None, tmp_scratch=None):
         (LOGROTATE_WTMP_PATH, render_logrotate_wtmp(), "0644"),
         (JOURNALD_CAP_PATH, render_journald_cap(journal_max), "0644"),
         (TMPFILES_PATH, render_tmpfiles(), "0644"),
+        (COREDUMP_CAP_PATH, render_coredump_cap(), "0644"),
         (REPORTER_SCRIPT_PATH, render_reporter_script(), "0755"),
         (ROOT_SERVICE_PATH, render_root_service(), "0644"),
         (ROOT_TIMER_PATH, render_root_timer(), "0644"),
