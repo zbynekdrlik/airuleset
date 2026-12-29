@@ -121,7 +121,8 @@ const VOICE_WHY = {
   bar.appendChild(mic);
 
   // One dictation: {sure, maybe, queue, ws, open, stream, ctx, ending, how, to, line, timer, limit}.
-  // `how` is set by the press that ends it, `to` is the window open at that press.
+  // `how` is set by the press that ends it. `to` is the window the words belong to from then
+  // on, or from the moment they had to wait: Enter and Esc of the others stay their own.
   // Everything late (a permission, a key, an answer) checks that it is still `run`.
   let run = null;
 
@@ -135,9 +136,11 @@ const VOICE_WHY = {
     }
     words.scrollTop = words.scrollHeight;
   }
-  function label(r) {
-    const s = CFG.sessions[r.how ? r.to : current];
-    to.textContent = (s ? s.alias + ' · ' : '') + r.line;
+  function name(i) { return CFG.sessions[i] ? CFG.sessions[i].alias : ''; }
+  function label(r) {                          // first the window the next words go to
+    const waits = r.ended && !r.how && text(r) && r.to !== current;
+    to.textContent = waits ? name(current) + ' · text z okna ' + name(r.to)
+      : name(r.to === undefined ? current : r.to) + ' · ' + r.line;
   }
   function tell(r, line) { r.line = line; label(r); }
   function micOff(r) {
@@ -168,6 +171,7 @@ const VOICE_WHY = {
     wsOff(r);
     r.ended = true;
     r.how = null;
+    if (r.to === undefined) r.to = current;
     tell(r, VOICE_WHY[why] || VOICE_WHY.stream);
     if (!text(r)) r.timer = setTimeout(() => close(r), VOICE_TOLD_MS);
   }
@@ -186,17 +190,18 @@ const VOICE_WHY = {
     const said = text(r), send = r.how === 'send', i = r.to;
     if (!said) { hold(r, r.heard ? 'silence' : 'stream'); return; }
     if (r.how === 'keep') { hold(r, 'long'); return; }
-    if (window.wtPhoneOn && i === current) {
+    const f = made[i], term = f && f.contentWindow && f.contentWindow.term;
+    const phone = window.wtPhoneOn && i === current;
+    if ((send || !phone) && (!term || dead(f, i))) {
+      hold(r, 'offline');
+      reviveTerminal(f, i);
+      return;
+    }
+    if (phone) {
       const box = document.getElementById('phonebox');
       box.value += (box.value && !/\s$/.test(box.value) ? ' ' : '') + said;
       close(r);
       if (send) document.getElementById('phonesend').click();
-      return;
-    }
-    const f = made[i], term = f && f.contentWindow && f.contentWindow.term;
-    if (!term || dead(f, i)) {
-      hold(r, 'offline');
-      reviveTerminal(f, i);
       return;
     }
     term.paste(said + (send ? '' : ' '));
@@ -213,6 +218,7 @@ const VOICE_WHY = {
     const r = run;
     if (!r) return;
     if (r.how) {                               // a second press while the last words come
+      if (r.how === 'keep') { r.to = current; label(r); }        // the time was up, this is the first press
       if (how === 'send' || r.how === 'keep') r.how = how;
       return;
     }
@@ -341,8 +347,7 @@ const VOICE_WHY = {
   window.wtVoiceKey = (e) => {
     if (!e.isTrusted) return false;            // the page's own Enter, which reconnects a window
     const plain = !e.altKey && !e.shiftKey && !e.metaKey;
-    // Once the end was pressed, the other windows have their keys back.
-    const mine = run && plain && !e.ctrlKey && (!run.how || run.to === current);
+    const mine = run && plain && !e.ctrlKey && (run.to === undefined || run.to === current);
     const button = e.target.closest && e.target.closest('button');
     let act = null;
     if (e.code === 'Space' && e.ctrlKey && plain) act = toggle;
