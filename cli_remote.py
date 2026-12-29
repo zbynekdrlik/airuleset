@@ -96,16 +96,15 @@ from cli_push_gate import (  # noqa: E402, F401
 # for the exact sum this must stay above).
 REMOTE_DEPLOY_TIMEOUT_S = 1800
 
+# The account's own watchdog may fetch in the same second: git refuses the pull once ("cannot lock ref", #1628).
+PULL = "{ git pull --ff-only || git pull --ff-only; }"
 
 # --- #275: deliver the meeting-analysis Soniox key to every subdev stream
 # account, sourced from dev1's own local voiceagent checkout ------------------
 # #870 F3: on the controller box, source from ~/.secrets/soniox.env first;
 # fall back to the dev1-era voiceagent checkout path for backward compat.
-# Note: this resolves at import time (is_file check). On dev1 the controller
-# path does not exist, so the legacy path is used — zero runtime change
-# pre-cutover. Creating ~/.secrets/soniox.env on dev1 would switch the source
-# before the cutover flag flips; this is accepted (file existence = the
-# de-facto second flag for soniox, documented here per Fable review).
+# Decided at import time by the file's existence, so making that file on
+# another box switches its source too.
 _SONIOX_CONTROLLER_PATH = Path.home() / ".secrets" / "soniox.env"
 _SONIOX_LEGACY_PATH = Path.home() / "devel" / "voiceagent" / ".env"
 SONIOX_KEY_SOURCE = (
@@ -1210,7 +1209,7 @@ def _deploy_to_all_remotes(failed, auth_failed):
             # logged in (live: simap1@subdev, push v0.1.134). setup-git is idempotent.
             remote_cmd = (
                 f"cd {remote['repo_path']} && (gh auth setup-git >/dev/null 2>&1 || true) "
-                f"&& git pull --ff-only && {owner_vps_env}python3 airuleset.py install "
+                f"&& {PULL} && {owner_vps_env}python3 airuleset.py install "
                 # #1115: harvest the target's persisted filedrop port RIGHT AFTER
                 # install and BEFORE the gating groups below — those `{ … }` groups
                 # `exit` the remote shell, so anything chained after them never
