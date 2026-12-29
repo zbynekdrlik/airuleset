@@ -22,7 +22,7 @@ class TestStatuslineSettings1505(TestCase):
                "statusLine": {"type": "command", "command": "old"}}
         out = airuleset.reconcile_statusline_settings(src)
         self.assertEqual(out["statusLine"],
-                         {"type": "command", "command": airuleset.CAVEMAN_STATUSLINE_COMMAND})
+                         {"type": "command", "command": airuleset.CAVEMAN_STATUSLINE_COMMAND, "refreshInterval": 60})
         self.assertEqual((out["effortLevel"], out["enabledPlugins"]), ("xhigh", {"a@b": True}))
         self.assertEqual(src["statusLine"]["command"], "old")
         self.assertEqual(airuleset.reconcile_statusline_settings(out), out)

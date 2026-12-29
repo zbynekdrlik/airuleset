@@ -6,13 +6,18 @@ zbynekdrlik/claudy#350). The watchdog only journalled it, so obs, dasio and medi
 stood without a goal for two to three days and nobody knew.
 """
 import json
+import os
+import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import airuleset
 import statusbar
 import watchdog as wd
-from watchdog import goal, goal_lost, goal_mark_refresh
+from watchdog import goal, goal_lost, goal_mark_refresh, goal_scan
 
 SID = "86c10329-0000-4000-8000-000000000001"
 DAY = 86400
@@ -132,19 +137,131 @@ class GoalLostFooter(unittest.TestCase):
                       "clear_kind": "auth", "ts": None}}}):
             self.assertEqual(goal_lost.note({"goal_mark": marks}, LOST_TS, self.state_path, False), [])
 
-    def test_the_sweep_runs_it_also_where_the_owner_switched_goals_off(self):
-        """david3's flag stops automatic goals, not this note; full sweeps keep the file fresh."""
-        import inspect
-        src = inspect.getsource(wd.run_once)
-        at = src.index('_add("goal_lost_note"')
-        call = src[at:src.index("# Job 21", at)]
-        self.assertGreater(at, src.index('_add("goal_lane_sweep"'))
-        self.assertLess(wd.SWEEP_CALM_S + 120, statusbar.DISK_SEGMENT_STALE_S)
-        self.assertNotIn("_goal_jobs_disabled", call)
+    def test_a_file_that_cannot_be_written_is_no_journal_line(self):
+        """Else a full disk repeats `shown in its footer` on every sweep, and nothing is shown."""
+        (self.home / ".claude" / goal_lost.DIR).write_text("in the way", encoding="utf-8")
+        with self.assertLogs("watchdog.goal_lost", "WARNING"):
+            self.assertEqual(goal_lost.note(self._state(SET, LOST), LOST_TS + 60, self.state_path, False), [])
 
-    def test_the_footer_script_asks_for_this_window(self):
-        src = (Path(goal.__file__).parent.parent / "cli_deployer_glue.py").read_text(encoding="utf-8")
-        self.assertIn("statusbar.goal_lost_segment(", src)
+    def test_an_older_mark_is_read_again_for_the_new_answer(self):
+        """The owner had typed `/goal clear` before this release: the stored offset is past it."""
+        no_goal = _entry(_lcs("No goal set"), "2026-12-27T09:00:00.000Z")
+        state = self._state(SET, LOST, no_goal)
+        size = self.transcript.stat().st_size
+        old = {"off": size, "mark": {"state": "cleared", "clear_kind": "auth", "ts": LOST_TS}, "tmtime": 0, "pv": 4}
+        state["goal_mark"][SID] = old
+        self.assertEqual(self._footer(self._state(state=state), LOST_TS + 7200), "")
+
+    def test_a_loss_too_far_back_to_be_read_again_is_kept(self):
+        with open(self.transcript, "w", encoding="utf-8") as f:
+            f.write(json.dumps(LOST) + "\n" + (json.dumps(_entry("x" * 200, "2026-12-28T00:00:00.000Z")) + "\n") * 400)
+        for mark, kind in (({"state": "cleared", "clear_kind": "auth", "ts": LOST_TS}, "auth"),
+                           ({"state": "set", "ts": LOST_TS}, None)):     # an old arm is not believed
+            state = {"goal_mark": {SID: {"off": 1, "mark": mark, "tmtime": 0, "pv": 4}}}
+            with mock.patch.object(goal_scan, "GOAL_MARK_TAIL_BYTES", 4096), \
+                    mock.patch.object(goal_scan, "GOAL_MARK_SEED_CAP_BYTES", 8192):
+                self._state(state=state)
+            self.assertEqual((state["goal_mark"][SID]["mark"] or {}).get("clear_kind"), kind)
+
+    def test_a_second_window_in_the_same_folder(self):
+        """Only the folder's newest transcript is visited; the other one is read by its own path."""
+        state = self._state(SET)
+        self.assertEqual(self._footer(state, LOST_TS - 60), "")
+        with open(self.transcript, "a", encoding="utf-8") as f:
+            f.write(json.dumps(LOST) + "\n")
+        before = state["goal_mark"][SID]["tmtime"]
+        self.assertIn("goal lost", self._footer(state, LOST_TS + 60))
+        self.assertEqual(state["goal_mark"][SID]["tmtime"], before)     # goal_dark_watch's liveness reading
+        with open(self.transcript, "a", encoding="utf-8") as f:
+            f.write(json.dumps(dict(SET, timestamp="2026-12-28T10:07:15.000Z")) + "\n")
+        self.assertEqual(self._footer(state, LOST_TS + DAY), "")
+
+    def test_a_dry_run_reads_nothing_new(self):
+        state = self._state(SET)
+        with open(self.transcript, "a", encoding="utf-8") as f:
+            f.write(json.dumps(LOST) + "\n")
+        was = json.dumps(state)
+        goal_lost.note(state, LOST_TS + 60, self.state_path, True)
+        self.assertEqual(json.dumps(state), was)
+
+    def test_the_daily_pruning_keeps_a_loss_that_is_still_shown(self):
+        """A window in copy mode is not visited; its mark was dropped after 24 idle hours."""
+        import inspect
+        state = self._state(SET, LOST)
+        now = LOST_TS + 3 * DAY
+        keep = set() | goal_lost.lost(state, now).keys()
+        goal._prune_goal_mark_orphans(state["goal_mark"], keep, now)
+        self.assertIn(SID, state["goal_mark"])
+        self.assertIn("goal_lost.lost(state, now)", inspect.getsource(goal.goal_dark_watch))
+
+
+class GoalLostThroughTheRealParts(unittest.TestCase):
+    """The sweep itself writes the file and the rendered footer script shows it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        (self.home / ".claude").mkdir()
+        self.now = time.time()
+        self.transcript = self.home / (SID + ".jsonl")
+        self.transcript.write_text("{}\n", encoding="utf-8")
+
+    def _sweep(self, **kw):
+        state_path = self.home / ".claude" / "api-watchdog-state.json"
+        state_path.write_text(json.dumps({"goal_mark": {SID: {
+            "off": 0, "tmtime": self.now, "pv": goal._GOAL_MARK_PARSER_VERSION,
+            "mark": {"state": "cleared", "clear_kind": "auth", "ts": self.now - 3600}}}}), encoding="utf-8")
+        return list(wd.run_once(now=self.now, run=lambda *a, **k: "", send_fn=lambda *a, **k: None,
+                                projects_dir=self.home / "projects", state_path=str(state_path),
+                                goal_jobs_enabled=True, **kw))
+
+    def _script(self, payload, **env):
+        shim = self.home / "footer.sh"
+        shim.write_text(airuleset.render_caveman_shim(), encoding="utf-8")
+        env = {**{k: v for k, v in os.environ.items() if k not in ("TMUX_PANE", "PYTHONPATH")},
+               "HOME": str(self.home), **env}
+        return subprocess.run(["bash", str(shim)], input=json.dumps(payload), capture_output=True, text=True,
+                              env=env, cwd=self.home).stdout
+
+    def test_from_the_sweep_to_the_footer(self):
+        logs = self._sweep()
+        self.assertTrue(any("goal-lost-note: " + SID[:8] in ln for ln in logs), logs[-12:])
+        self.assertFalse(any("goal-lost-note error" in ln for ln in logs))
+        for payload in ({"transcript_path": str(self.transcript), "session_id": "other"}, {"session_id": SID}):
+            self.assertIn("goal lost", self._script(payload), payload)
+        self.assertNotIn("goal lost", self._script({"session_id": "another-window"}))
+
+    def test_also_where_the_owner_switched_automatic_goals_off(self):
+        with mock.patch.object(wd, "_owner_disabled", lambda kind: kind == "goal"):
+            self._sweep()
+        self.assertIn("goal lost", self._script({"session_id": SID}))
+
+    def test_a_broken_part_does_not_take_the_footer_down(self):
+        self._sweep()
+        d = self.home / ".claude" / "goal-lost" / "status.json"
+        d.write_text('{"lost": {"%s": 1}, "ts": 1%s}' % (SID, "0" * 400), encoding="utf-8")
+        cache = statusbar.cache_dir(self.home)
+        cache.mkdir(parents=True)
+        (cache / (statusbar.cwd_key("/x/demo") + ".json")).write_text(
+            json.dumps({"open": 14, "name": "demo", "root": "/x/demo", "ts": int(self.now)}), encoding="utf-8")
+        out = self._script({"session_id": SID, "transcript_path": 7, "workspace": {"current_dir": "/x/demo"}})
+        self.assertIn("I 14", out)
+
+    def test_an_idle_window_is_drawn_again_but_asks_github_nothing(self):
+        """Claude Code draws the footer on events only, so a window that stopped after the error
+        never showed it. Every minute it is drawn now; a count older than TICKETS_TTL_S starts a
+        GitHub query only while the window works."""
+        line = airuleset.reconcile_statusline_settings({})["statusLine"]
+        self.assertEqual(line["refreshInterval"], 60)
+        spawned = statusbar.cache_dir(self.home) / (".spawn-" + statusbar.cwd_key(str(self.home)))
+        payload = {"transcript_path": str(self.transcript), "workspace": {"current_dir": str(self.home)}}
+        os.utime(self.transcript, (self.now - 3600, self.now - 3600))
+        self._script(payload)
+        self.assertFalse(spawned.exists())
+        os.utime(self.transcript)
+        self._script(payload)
+        self.assertTrue(spawned.exists())
 
 
 if __name__ == "__main__":
