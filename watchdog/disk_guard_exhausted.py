@@ -17,9 +17,9 @@ Two halves, one record format:
   a failed walk keeps the last list). Both streaks at 0 remove it.
 * CONTROLLER (watchdog Job 16, the hourly fleet fetch): the fetch's ONE ssh command per
   account also prints the record after ``SECTION_MARKER`` (no new ssh, fail2ban-safe);
-  :func:`escalate_fleet` groups fresh records by box and, at most once per box per UTC
-  day, comments on the open ``disk-guard: drain exhausted on <box>`` airuleset ticket or
-  creates it. The controller's gh is the only one that can write airuleset for every
+  :func:`escalate_fleet` groups fresh records by box and, once per box and UTC day (again
+  when a disk at AGAIN_PCT is AGAIN_POINTS fuller than at the last word, #1611), comments on
+  the open ``disk-guard: drain exhausted on <box>`` airuleset ticket or creates it. The controller's gh is the only one that can write airuleset for every
   box (a stream's App token reaches only odoo-erp), and airuleset is where a rung is
   added or fixed. airuleset is a PUBLIC repo: the body names only home-relative
   top-level dirs (``~/tmp``) and rung names, never a deeper path. The open ticket is
@@ -43,7 +43,8 @@ TITLE = "disk-guard: drain exhausted on %s"
 SECTION_MARKER = "===AIRULESET-FLEET-DISK==="
 REMOTE_CMD = ("echo '" + SECTION_MARKER + "'; "
               "cat ~/.claude/disk-guard/" + RECORD_NAME + " 2>/dev/null || true")
-STATE_KEY = "disk_exhausted_day"
+STATE_KEY = "disk_exhausted_day"     # {box: [UTC day, disk %]}
+AGAIN_PCT, AGAIN_POINTS = 90, 3
 
 
 def _path(home):
@@ -274,7 +275,7 @@ def _body(box, recs, now):
     lines += ["Impact: `%s` keeps filling; at 95 %% every session on it stops writing." % box,
               "",
               "Filed by watchdog Job 16 on the controller (#1451); one ticket per box, a "
-              "comment per day while it stays exhausted. Close it once the missing rung "
+              "comment per day while it stays exhausted, more while it still fills. Close it once the missing rung "
               "or gate is fixed."]
     return "\n".join(lines)
 
@@ -317,7 +318,8 @@ def _fresh_streak(rec, now):
 
 def escalate_fleet(now, state, records, gh_fn=None, dry_run=False):
     """File or comment ONE airuleset ticket per box whose accounts report a fresh record
-    with streak >= STREAK_MIN; at most once per box per UTC day. Returns log lines."""
+    with streak >= STREAK_MIN: once per box and UTC day, and again while the disk still
+    fills. Returns log lines."""
     by_box = {}
     for name, rec in (records or {}).items():
         if isinstance(rec, dict) and _fresh_streak(rec, now) >= STREAK_MIN:
@@ -329,7 +331,9 @@ def escalate_fleet(now, state, records, gh_fn=None, dry_run=False):
     gh = gh_fn or default_gh
     logs = []
     for box, recs in sorted(by_box.items()):
-        if done.get(box) == day:
+        said, at = done[box] if isinstance(done.get(box), list) else (done.get(box), 0)
+        full = max(r["worst_pct"] if isinstance(r.get("worst_pct"), (int, float)) else 0 for r in recs.values())
+        if said == day and full < max(AGAIN_PCT, at + AGAIN_POINTS):
             continue
         title = TITLE % box
         if dry_run:
@@ -350,7 +354,7 @@ def escalate_fleet(now, state, records, gh_fn=None, dry_run=False):
         if rc != 0:
             logs.append("disk-exhausted %s: gh %s failed — retry next run" % (box, argv[1]))
             continue
-        done[box] = day
+        done[box] = [day, full]
         state[STATE_KEY] = done
         logs.append("disk-exhausted %s: %s %s" % (
             box, "commented #%s" % num if num else "filed", (out or "").strip()))

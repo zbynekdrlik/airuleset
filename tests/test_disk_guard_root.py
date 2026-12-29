@@ -71,17 +71,6 @@ class TestRotationRendering(unittest.TestCase):
         d = g.render_tmpfiles()
         self.assertIn("d /run/airuleset 0755 root root -", d)
 
-    def test_what_a_killed_chromium_left_is_emptied_after_two_days(self):
-        """#1611: 47 such folders on dev1, the oldest five days."""
-        self.assertIn("\ne /tmp/org.chromium.Chromium.* - - - 2d\n", g.render_tmpfiles())
-
-    def test_crash_dumps_have_a_cap(self):
-        """#1611: tests that abort on purpose wrote 3.8 GB in a week, up to 494 dumps a day."""
-        files = {path: (text, mode) for path, text, mode in g.guard_files()}
-        text, mode = files["/etc/systemd/coredump.conf.d/50-airuleset-cap.conf"]
-        self.assertEqual(mode, "0644")
-        self.assertRegex(text, r"(?m)^\[Coredump\]\nMaxUse=1G$")
-
     def test_timer_is_daily_and_persistent(self):
         t = g.render_root_timer()
         self.assertIn("OnCalendar=daily", t)

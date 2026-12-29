@@ -180,8 +180,8 @@ class TestControllerTicket(unittest.TestCase):
         """dev1, 29.12.2026: said at 02:06 with 90 %, at 17:00 the owner found it at 93 % himself."""
         gh, state = _Gh([{"number": 7, "title": "disk-guard: drain exhausted on dev1"}]), {}
 
-        def at(hours, *worst):
-            t = NOW + hours * 3600
+        def at(tenth, *worst):
+            t = NOW + tenth * 360
             dge.escalate_fleet(t, state, {"a%d@dev1" % i: _record(ts=t, worst=w) for i, w in enumerate(worst)}, gh_fn=gh)
             return len(gh.kinds())
         self.assertEqual([at(0, 88, 87), at(1, 90, 89), at(2, 89, 91), at(3, 93), at(4, 94), at(5, 85), at(6, 97)], [1, 1, 2, 2, 3, 3, 4])
