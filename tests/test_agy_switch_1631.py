@@ -186,12 +186,14 @@ class AreaRules(Tmp):
 class Adapter(Tmp):
     """The parts together, through the program agy starts."""
 
+    pane = ""
+
     def call(self, event, **agy):
         given = {"conversationId": "c1", "rootConversationId": "c1", "cwd": str(self.dir), "workspacePaths": [str(self.dir)],
                  "transcriptPath": str(self.dir / "t.jsonl"), **agy}
         (self.dir / "home").mkdir(exist_ok=True)
         p = subprocess.run([sys.executable, "-I", str(ROOT / "agy/hook_adapter.py"), event], input=json.dumps(given), text=True,
-                           capture_output=True, timeout=120, env={**os.environ, "HOME": str(self.dir / "home"),
+                           capture_output=True, timeout=120, env={**os.environ, "TMUX_PANE": self.pane, "HOME": str(self.dir / "home"),
                                                                   "AIRULESET_AGY_STATE": str(self.dir / "s")})
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout)
@@ -270,13 +272,17 @@ class Adapter(Tmp):
     def test_which_conversation_runs(self):
         self.said(self.typed("ahoj", "2026-12-29T20:00:00Z"))
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
-        here = json.loads((self.dir / "s/here.json").read_text())
-        self.assertEqual((here["cwd"], here["busy"], here["loop"]), (str(self.dir), True, "loop-c1.jsonl"))
+        self.assertEqual(list((self.dir / "s").glob("here-*")), [])            # without a window nobody asks
+        self.pane = "%4"
+        self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
+        here = json.loads((self.dir / "s/here-c1.jsonl").read_text())
+        self.assertEqual((here["cwd"], here["busy"], here["loop"], here["pane"]), (str(self.dir), True, "loop-c1.jsonl", "%4"))
         self.call("PreInvocation", invocationNum=0, conversationId="sub")
+        self.said({"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "", "created_at": "2026-12-29T20:00:05Z",
+                   "tool_calls": [{"name": "run_command", "args": {"CommandLine": "ls"}}]})
         self.call("Stop", terminationReason="USER_CANCELED", fullyIdle=True)
-        here = json.loads((self.dir / "s/here.json").read_text())
-        self.assertEqual((here["loop"], here["busy"]), ("loop-c1.jsonl", False))
-
+        here = json.loads((self.dir / "s/here-c1.jsonl").read_text())
+        self.assertEqual((here["loop"], here["busy"], here["call"]), ("loop-c1.jsonl", False, "2026-12-29T20:00:05Z"))
 
     def test_old_conversations_are_forgotten(self):
         (self.dir / "s").mkdir()
@@ -403,7 +409,7 @@ class Window(Tmp):
     def setUp(self):
         super().setUp()
         self.home, bin_ = self.dir, self.dir / ".local/bin"
-        for d in (bin_, self.dir / "work/wt", self.dir / ".claude/sessions", self.dir / ".claude/projects/p", self.dir / cli_switch.HERE.parent, self.dir / "tmux"):
+        for d in (bin_, self.dir / "work/wt", self.dir / ".claude/sessions", self.dir / ".claude/projects/p", self.dir / cli_switch.STATE, self.dir / "tmux"):
             d.mkdir(parents=True)
         real = shutil.which("tmux")
         for name, text in (("claude", FAKE_CLAUDE), ("agy", FAKE_AGY),
@@ -512,18 +518,19 @@ class Window(Tmp):
 
     def here(self, **more):
         _name, pid, start = cli_switch.program(self.pane)
-        (self.dir / cli_switch.HERE).write_text(json.dumps({"cwd": str(self.dir / "work"), "transcript": "", "loop": "loop-c1.jsonl", "pid": pid, "start": start,
+        (self.dir / cli_switch.STATE / "here-c1.jsonl").write_text(json.dumps({"cwd": str(self.dir / "work"), "transcript": "", "loop": "loop-c1.jsonl", "pid": pid, "start": start,
                                                             "busy": True, "event": "PreInvocation", "at": time.time(), **more}))
 
     def back(self, status):
         self.start("agy")
-        (self.dir / cli_switch.HERE).with_name("loop-c1.jsonl").write_text("{}")
+        (self.dir / cli_switch.STATE / "loop-c1.jsonl").write_text("{}")
         self.here()
         self.assertIn("agy ends when", self.request("claude"))
         self.here(busy=False, event="Stop", end="NO_TOOL_CALL", at=time.time() + 1)
         (self.dir / "status").write_text(status)
         self.assertEqual(self.finish()[0], True)
         self.assertEqual(self.runs(), "claude")
+        self.assertEqual(list((self.dir / cli_switch.STATE).glob("here-*")), [])           # or the watchdog brings agy back
         got = self.log()
         self.assertEqual(got[1], "claude ")
         self.assertTrue(got[2].startswith("in: You take over this window from agy"), got)
@@ -609,12 +616,67 @@ class Window(Tmp):
         self.assertIn("No switch", self.request("stop"))
 
     def test_only_the_end_of_this_answer_in_agy_counts(self):
-        now, order = time.time(), {"source": "agy", "pid": 7, "at": time.time() - 60}
+        now, order = time.time(), {"source": "agy", "pid": 7, "at": time.time() - 60, "transcript": str(self.transcript)}
         ended = {"pid": 7, "at": now, "busy": False, "event": "Stop", "end": "NO_TOOL_CALL"}
         for here, said in ((ended, "over"), ({**ended, "pid": 8}, ""), ({**ended, "at": now - 90}, ""), ({**ended, "busy": True}, ""),
                            ({**ended, "busy": True, "at": now - 30}, "over"), ({**ended, "end": "USER_CANCELED"}, "back")):
-            (self.dir / cli_switch.HERE).write_text(json.dumps(here))
+            (self.dir / cli_switch.STATE / "here-c1.jsonl").write_text(json.dumps(here))
             self.assertEqual(cli_switch.turn(order, self.dir), said, here)
+        (self.dir / cli_switch.STATE / "here-c1.jsonl").write_text(json.dumps(ended))
+        for after, said in ((-90, "over"), (-5, "back")):                       # the order itself, then new words
+            at = datetime.fromtimestamp(now + after, timezone.utc).isoformat().replace("+00:00", "Z")
+            self.transcript.write_text(json.dumps({"source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "ešte nie", "created_at": at}) + "\n")
+            self.assertEqual(cli_switch.turn(order, self.dir), said, after)
+        (self.dir / cli_switch.STATE / "here-c1.jsonl").unlink()
+        self.transcript.write_text("")
+        self.assertEqual(cli_switch.turn(order, self.dir), "")
+
+    def test_words_typed_during_the_last_answer_take_it_back(self):
+        """As Claude Code 2.1.355 writes them: queued at once, a row of the owner only after the answer."""
+        order = {"source": "claude", "transcript": str(self.transcript), "at": time.time()}
+        queued = {"type": "queue-operation", "operation": "enqueue", "content": "počkaj, ešte nie"}
+        self.row({**queued, "content": "<task-notification>x</task-notification>"})
+        self.answered()
+        self.row({"type": "queue-operation", "operation": "remove"})
+        self.assertEqual(cli_switch.turn(order, self.dir), "over")
+        self.row(queued)
+        self.assertEqual(cli_switch.turn(order, self.dir), "back")
+        self.assertNotIn("počkaj", str(cli_switch.said_in_claude(self.transcript)))         # it comes again as said
+
+    def test_an_answer_that_ends_in_another_way_is_an_end(self):
+        for reason, said in (("refusal", "over"), ("stop_sequence", "over"), ("tool_use", ""), ("max_tokens", ""), (None, "")):
+            self.transcript.write_text("")
+            r = row("assistant", "x")
+            r["message"]["stop_reason"] = reason
+            self.row(r)
+            self.assertEqual(cli_switch.turn({"source": "claude", "transcript": str(self.transcript), "at": time.time()}, self.dir), said, reason)
+
+    def test_agy_that_ends_at_once_is_not_called_started(self):
+        self.start("claude")
+        self.request("agy")
+        self.answered()
+        (self.dir / ".local/bin/agy").write_text("#!/bin/bash\necho broken\n")
+        with mock.patch.object(cli_switch, "SHELL_S", 5):
+            self.assertIn("did not start", self.finish()[1])
+
+    def test_the_window_itself_says_why_nothing_runs_in_it(self):
+        self.until(lambda: "$" in self.tmux("capture-pane", "-p", "-t", self.pane))
+        cli_switch.tell(self.pane, "airuleset switch: nothing runs")
+        self.until(lambda: "switch: nothing runs" in self.tmux("capture-pane", "-p", "-t", self.pane))
+        self.start("claude")
+        cli_switch.tell(self.pane, "airuleset switch: taken back")                 # not over the picture of a program
+        self.assertNotIn("taken back", self.tmux("capture-pane", "-p", "-t", self.pane))
+
+    def test_every_client_of_the_window_is_told_and_no_other(self):
+        asked = []
+
+        def ask(argv, **_k):
+            asked.append(argv)
+            return "/dev/pts/1\n/dev/pts/2\n" if "list-clients" in argv else ""
+        with mock.patch.object(cli_switch, "run", ask):
+            cli_switch.tell("%3", "text")
+        self.assertIn("%3", asked[0])
+        self.assertEqual([a[a.index("-c") + 1] for a in asked if "display-message" in a and "-c" in a], ["/dev/pts/1", "/dev/pts/2"])
 
     def test_an_escape_in_agy_takes_it_back(self):
         self.start("agy")
@@ -647,7 +709,7 @@ class Window(Tmp):
     def test_another_conversation_of_agy_is_not_taken_for_this_one(self):
         self.start("agy")
         self.here(pid=1)
-        self.refused("claude", "another conversation")
+        self.refused("claude", "was not found")
 
     def test_the_stop_hook_lets_go_while_a_switch_waits(self):
         import hook_adapter
@@ -686,6 +748,25 @@ class Accounts(Tmp):
         got = cli_agy.install_step([], "dfb", self.dir)
         self.assertEqual((settings.read_text(), (self.dir / ".bashrc").read_bytes()), ("{} // moje", b"# \xff\n"))
         self.assertEqual(sum("left as it is" in ln for ln in got), 2, got)
+
+    def test_no_odd_file_stops_the_install_and_none_is_cut(self):
+        skills, settings, bashrc = self.dir / ".gemini/config/skills.json", self.dir / ".gemini/antigravity-cli/settings.json", self.dir / ".bashrc"
+        for f in (skills, settings):
+            f.parent.mkdir(parents=True)
+        for text in ('{"entries": ["~/x"]}', "[]", '{"entries": null}', "null"):
+            skills.write_text(text)
+            settings.write_text("null" if text == "[]" else "[1]")
+            bashrc.unlink(missing_ok=True)
+            cli_agy.install_step([], "dfb", self.dir)
+            self.assertEqual(skills.read_text(), text)
+            self.assertIn("function agy", bashrc.read_text())
+        real = self.dir / "dotfiles"
+        real.write_bytes(b"a=1\rb=2\n# end")
+        bashrc.unlink()
+        bashrc.symlink_to(real)
+        cli_agy.install_step([], "dfb", self.dir)
+        self.assertTrue(bashrc.is_symlink())
+        self.assertTrue(real.read_bytes().startswith(b"a=1\rb=2\n# end\nfunction agy"))
 
     def test_who_gets_the_skill(self):
         self.assertIn("switch-program", airuleset.skill_names_for_user("songplayer"))

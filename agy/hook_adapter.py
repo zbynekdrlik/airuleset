@@ -334,20 +334,21 @@ def agy_process():
 
 
 def here(agy, busy, event):
-    """Which conversation runs and whether it is at work, for `airuleset.py switch` and `watchdog/agy_window.py`."""
-    if is_subagent(agy):
+    """Which conversation runs in this window and whether it is at work, for `airuleset.py switch` and
+    `watchdog/agy_window.py`. One without a window is not theirs."""
+    pane = os.environ.get("TMUX_PANE") or ""
+    if is_subagent(agy) or not pane:
         return
     try:
-        path = STATE / "here.json"
         pid, start = agy_process()
-        STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
-        loop.keep(path, {
+        loop.keep(state_file("here", agy.get("conversationId")), {
             "cwd": (agy.get("workspacePaths") or [agy.get("cwd") or ""])[0], "transcript": agy.get("transcriptPath") or "",
             "loop": state_name("loop", agy.get("conversationId")), "event": event, "busy": busy, "idle": agy.get("fullyIdle", True),
             "end": agy.get("terminationReason") or "", "model": agy.get("modelName") or "", "at": time.time(),
-            "conversation": agy.get("conversationId") or "", "pane": os.environ.get("TMUX_PANE") or "", "pid": pid, "start": start,
+            "conversation": agy.get("conversationId") or "", "pane": pane, "pid": pid, "start": start,
+            "call": loop.last_call(claude_rows(agy.get("transcriptPath") or "")) if event == "Stop" else "",
             "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip()})
-    except OSError as e:
+    except Exception as e:  # noqa: BLE001 -- the checks have answered already
         log("here-lost", repr(e))
 
 

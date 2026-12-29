@@ -8,7 +8,7 @@ Both programs have the same:
 
 - rules: the modules of airuleset, refreshed by every push, the project's `AGENTS.md` (`CLAUDE.md` holds the one line `@AGENTS.md`), and the rules for one area of the project (`.claude/rules/` with `paths:`), which come with the first file they are for;
 - skills, from `~/.claude/skills`, also `/autopilot`: in `agy` the loop lives in our Stop hook (`agy/loop.py`) and goes on until `stream-wait --left` says `I=0 U=0 W=0` and every workflow of the newest commit on the default branch is green. `/autopilot stop` ends it. After five turns without any tool call, or twenty with the same answer, it rests (`loop rests` in the footer) until the owner writes;
-- going on by itself: a failed model call is tried again in the Stop hook, and watchdog job 62 (`watchdog/agy_window.py`) wakes a loop that stands still or waited for its quota, and opens the window again after a restart of the computer or a crash;
+- going on by itself: a failed model call is tried again in the Stop hook, and watchdog job 62 (`watchdog/agy_window.py`) wakes a loop that stands still or waited for its quota, and opens the window again after a restart of the computer or a crash. While its line brings no work it waits longer each time, and after eight of them the loop rests;
 - guards and checks at the end of an answer (`NOT_FOR_AGY` in `cli_agy.py` names the ones left out, each with its reason), and keys in the output of a tool are hidden;
 - messages from other projects;
 - the footer.

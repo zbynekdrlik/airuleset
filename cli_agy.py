@@ -156,8 +156,7 @@ def name_skills(config):
     if any(str(e.get("path", "")).rstrip("/").endswith("/.claude/skills") for e in entries):
         return 0
     entries.append({"path": "~/.claude/skills"})
-    path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-    return 1
+    return _replace(path, json.dumps(doc, indent=2) + "\n")
 
 
 def _replace(path, text):
@@ -166,7 +165,7 @@ def _replace(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".airuleset.tmp")
     tmp.touch(mode=0o600)
-    tmp.write_text(text, encoding="utf-8")
+    tmp.write_bytes(text.encode())     # line ends stay as they are
     tmp.chmod(path.stat().st_mode & 0o777 if path.exists() else 0o600)
     tmp.replace(path)
     return 1
@@ -188,7 +187,7 @@ def quota_reset(model, ask=subprocess.run):
         p = ask(["bash", "-c", START + " usage --json"], capture_output=True, text=True, timeout=60)
         groups = json.loads(p.stdout)["command"]["data"]["groups"]
         buckets = [b for g in groups for b in g["buckets"]]
-        mine = [b for b in buckets if b["id"].split("-")[0] in model] or buckets
+        mine = [b for b in buckets if b["id"].split("-")[0].lower() in model.lower()] or buckets
         return max((datetime.fromisoformat(b["reset_time"].replace("Z", "+00:00")).timestamp()
                     for b in mine if b["remaining_fraction"] <= 0.001), default=0)
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
@@ -197,10 +196,10 @@ def quota_reset(model, ask=subprocess.run):
 
 def set_command(bashrc):
     """The person's `agy` finds the sign-in too."""
-    text = bashrc.read_text(encoding="utf-8") if bashrc.exists() else ""
+    text = bashrc.read_bytes().decode() if bashrc.exists() else ""
     if BASHRC in text:
         return 0
-    kept = "".join(ln for ln in text.splitlines(True) if not ln.endswith("# airuleset #1631\n"))
+    kept = "".join(ln for ln in re.findall(r"[^\n]*\n|[^\n]+", text) if not ln.endswith("# airuleset #1631\n"))
     return _replace(bashrc, kept + "\n" * (kept != "" and not kept.endswith("\n")) + BASHRC)
 
 
@@ -228,6 +227,6 @@ def install_step(modules, user, home=None):
     for step, path in ((name_skills, root.parent.parent), (set_footer, home / ".gemini/antigravity-cli/settings.json"), (set_command, home / ".bashrc")):
         try:
             changed += step(path)
-        except (OSError, ValueError) as e:      # a file the owner wrote in his own way must not stop the install
+        except Exception as e:  # noqa: BLE001 -- a file the owner wrote in his own way must not stop the install
             trouble.append("  ⚠ agy: %s left as it is: %r" % (path, e))
     return ["  agy plugin: %s (%d files, %d changed)" % (root, len(files), changed), *trouble]

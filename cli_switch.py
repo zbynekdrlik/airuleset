@@ -29,10 +29,11 @@ from cli_session_live import proc_identity, same_process  # noqa: E402
 
 NAMES = {"claude": "Claude Code", "agy": "agy"}
 FOLDER = Path(".local/state/airuleset")                   # of the orders and hand-overs, one each per pane
-HERE = Path(".gemini/state/airuleset/here.json")          # agy's conversation, written by agy/hook_adapter.py
+STATE = Path(".gemini/state/airuleset")                   # of agy: `here-<conversation>.jsonl` and `loop-…`, written by agy/hook_adapter.py
 MESSAGES, MESSAGE_MAX, SUMMARY_MAX, TOTAL_MAX = 40, 2_000, 8_000, 40_000
 TAIL = 4 * 1024 * 1024
 TURN_S, END_S, SHELL_S, CLAUDE_S = 600, 40, 30, 300
+ENDS = ("end_turn", "stop_sequence", "refusal")
 
 
 def run(argv, cwd=None, timeout=20):
@@ -63,10 +64,13 @@ def session(home, pid):
 
 
 def rows_of(path):
-    """The newest rows of a transcript of Claude Code."""
-    with open(path, "rb") as f:
-        f.seek(max(0, os.path.getsize(path) - TAIL))
-        lines = f.read().decode("utf-8", "replace").splitlines()
+    """The newest rows of a transcript."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, os.path.getsize(path) - TAIL))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:                    # airuleset:script-ok agy named none, or it is gone
+        return
     for line in lines:
         try:
             row = json.loads(line)
@@ -84,6 +88,8 @@ def text_of(content):
 def owner_said(row):
     """What the owner typed, also while a turn ran (a `queued_command`), "" for a machine's words."""
     from watchdog.questions import _is_genuine_human_prompt
+    if row.get("type") == "queue-operation":
+        row = {"type": "user", "message": {"content": row.get("content") if row.get("operation") == "enqueue" else ""}}
     if not _is_genuine_human_prompt(row):
         return ""
     text = text_of((row.get("attachment") or {}).get("prompt") if row.get("type") == "attachment" else row["message"].get("content"))
@@ -96,7 +102,8 @@ def said_in_claude(path):
     for row in rows_of(path):
         content = (row.get("message") or {}).get("content")
         who, text = (("summary", text_of(content)) if row.get("isCompactSummary") else
-                     ("Claude Code", text_of(content)) if row.get("type") == "assistant" else ("owner", owner_said(row)))
+                     ("Claude Code", text_of(content)) if row.get("type") == "assistant" else
+                     ("owner", "" if row.get("type") == "queue-operation" else owner_said(row)))      # it comes again as said
         if text:
             out.append((who, text))
     return out
@@ -220,11 +227,11 @@ def request(target, home=None, ask=run, user=None, pane=None):
         said, goal = said_in_claude(transcript), goal_active(transcript)
         loop = goal is not None and (not goal or goal.startswith("STOP CONDITIONS"))      # what `/autopilot` arms
     else:
-        here = json.loads((home / HERE).read_text(encoding="utf-8"))
-        if here.get("pid") != pid:
-            raise SystemExit("switch: another conversation of agy in this account wrote last; end that one, then switch again")
+        here = conversation(home, pid)
+        if not here:
+            raise SystemExit("switch: the conversation of this agy was not found, nothing would be handed over")
         cwd, transcript, goal = here["cwd"], here.get("transcript") or "", None
-        said, loop = said_in_agy(transcript), (home / HERE).with_name(here["loop"]).exists()
+        said, loop = said_in_agy(transcript), (home / STATE / here["loop"]).exists()
     out = order_file(home, pane).with_name("handover-%s.md" % re.sub(r"\W", "", pane))
     write(out, handover(NAMES[source], said, loop, cwd, ask, goal or ""))
     order = {"source": source, "target": target, "pid": pid, "start": start, "pane": pane, "transcript": transcript,
@@ -237,6 +244,19 @@ def request(target, home=None, ask=run, user=None, pane=None):
         raise SystemExit("switch: the unit that does it could not start (%s); nothing changed" % why)
     return ("%s ends when this turn is over, and %s starts in the same window. The hand-over is in %s. End the turn now with one "
             "short sentence to the owner; start nothing else. `switch stop` takes it back." % (NAMES[source], NAMES[target], out))
+
+
+def read(path):
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):      # airuleset:script-ok it is gone, or no JSON
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def conversation(home, pid):
+    """What agy with this pid wrote last about itself, {} for nothing."""
+    return max((d for d in map(read, (home / STATE).glob("here-*.jsonl")) if d.get("pid") == pid), key=lambda d: d["at"], default={})
 
 
 def shell_folder(pane, ask=run):
@@ -255,23 +275,25 @@ def at_work(here, now=None):
 
 def turn(order, home):
     """"over", "back" when the owner stopped it or wrote something new, "" while it runs."""
+    new = [row for row in rows_of(order["transcript"]) if when(row) > order["at"]]
     if order["source"] == "agy":
-        here = json.loads((home / HERE).read_text(encoding="utf-8"))
-        if here.get("pid") != order["pid"] or here.get("at", 0) < order["at"] or at_work(here):
-            return ""
-        return "back" if here.get("end") == "USER_CANCELED" else "over"
-    # Not by the status: an armed `/goal` begins the next turn at once, and a dialog is no end
-    for row in rows_of(order["transcript"]):
-        try:
-            at = datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00")).timestamp()
-        except (KeyError, ValueError, AttributeError):
-            continue
-        if at > order["at"]:
-            if owner_said(row) or row.get("type") == "user" and text_of((row.get("message") or {}).get("content")).startswith("[Request interrupted"):
-                return "back"
-            if row.get("type") == "assistant" and row["message"].get("stop_reason") == "end_turn":
-                return "over"
-    return ""
+        here = conversation(home, order["pid"])
+        if here.get("end") == "USER_CANCELED" and here["at"] > order["at"] or any(row.get("type") == "USER_INPUT" for row in new):
+            return "back"
+        return "over" if here.get("at", 0) > order["at"] and not at_work(here) else ""
+    # Not by the status: an armed `/goal` begins the next turn at once, and a dialog is no end. Words typed while the
+    # last answer is written stand as `enqueue` before its end and become a row of the owner after it.
+    if any(owner_said(row) or row.get("type") == "user" and text_of((row.get("message") or {}).get("content")).startswith("[Request interrupted")
+           for row in new):
+        return "back"
+    return "over" if any(row.get("type") == "assistant" and row["message"].get("stop_reason") in ENDS for row in new) else ""
+
+
+def when(row):
+    try:
+        return datetime.fromisoformat((row.get("timestamp") or row["created_at"]).replace("Z", "+00:00")).timestamp()
+    except (KeyError, ValueError, AttributeError):
+        return 0
 
 
 def until(ready, seconds, sleep=time.sleep):
@@ -288,6 +310,7 @@ def until(ready, seconds, sleep=time.sleep):
 def finish(pane, home=None, kill=os.kill, sleep=time.sleep, tmux=None, ask=run):
     """Carry out the order of this pane; returns (did it work, what happened)."""
     import watchdog
+    from watchdog.pane_text import _input_box_head_text
     from watchdog.resurrect import pane_is_bare_idle
     from watchdog.start_again import _summary_question
     home, tmux = home or Path.home(), tmux or watchdog._default_run
@@ -316,6 +339,9 @@ def finish(pane, home=None, kill=os.kill, sleep=time.sleep, tmux=None, ask=run):
     kill(pid, signal.SIGTERM)
     if not until(lambda: not same_process(pid, start), END_S, sleep):
         return False, "%s does not end" % NAMES[source]
+    for path in (home / STATE).glob("here-*.jsonl"):
+        if read(path).get("pid") == pid:
+            path.unlink(missing_ok=True)           # the watchdog must not bring it back
 
     def shell():
         if watchdog.pane_in_mode(pane, tmux):       # somebody scrolled up: a typed line would go there
@@ -326,6 +352,8 @@ def finish(pane, home=None, kill=os.kill, sleep=time.sleep, tmux=None, ask=run):
         return False, "%s ended, but the window shows no empty shell. Start %s by hand" % (NAMES[source], target)
     if target == "agy":
         enter(cli_agy.START + " --dangerously-skip-permissions -i " + shlex.quote(order["text"]))
+        if not until(lambda: (program(pane, ask) or ("",))[0] == "agy", SHELL_S, sleep):
+            return False, "agy did not start, the window shows why"
         return True, "agy started in %s" % pane
     # Claude Code's launcher shrinks and resumes only without arguments, so the message comes after the start
     enter("claude")
@@ -338,12 +366,22 @@ def finish(pane, home=None, kill=os.kill, sleep=time.sleep, tmux=None, ask=run):
         status = session(home, now[1]).get("status") if now else None
         works.append(status == "busy")
         # a `/goal` that came back may work at once; then the message waits in the queue for the next step
-        return status in ("idle", "shell") and watchdog.pane_at_idle_prompt(watchdog.capture_pane(pane, tmux)) or len(works) > 10 and all(works[-10:])
+        return (status in ("idle", "shell") or len(works) > 10 and all(works[-10:])) and _input_box_head_text(watchdog.capture_pane(pane, tmux)) == ""
 
     if not until(takes, CLAUDE_S, sleep):
         return False, "Claude Code started, but takes no message; the hand-over lies in ~/%s" % FOLDER
     enter(order["text"])
     return True, "Claude Code started in %s and got the message" % pane
+
+
+def tell(pane, text):
+    """Everybody who looks at the window; when nothing runs in it any more, the text stays there too."""
+    for client in run(["tmux", "list-clients", "-t", pane, "-F", "#{client_name}"]).split():
+        run(["tmux", "display-message", "-c", client, "-d", "20000", text])
+    tty = run(["tmux", "display-message", "-p", "-t", pane, "#{pane_tty}"]).strip()
+    if tty and not program(pane):
+        with open(tty, "w") as f:
+            f.write("\r\n%s\r\n" % text)
 
 
 def main(argv=None):
@@ -357,7 +395,7 @@ def main(argv=None):
     ok, said = finish(a.pane)
     print(said)
     if not ok:                         # the owner looks at this window and waits
-        run(["tmux", "display-message", "-d", "20000", "-t", a.pane, "airuleset switch: " + said])
+        tell(a.pane, "airuleset switch: " + said)
     return 0 if ok else 1
 
 

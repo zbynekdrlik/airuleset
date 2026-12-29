@@ -27,15 +27,22 @@ GO_ON = [("%0", loop.GO_ON), ("%0", "Enter")]
 
 class Panes(Tmux):
     def __call__(self, argv, **kw):
-        if argv[-1] == "#{session_name}":
-            return self.panes[argv[-2]][0] + "\n"
+        if argv[-1] in ("#{session_name}", "#{pane_current_command}"):
+            return self.panes.get(argv[-2], ("", ""))[argv[-1] != "#{session_name}"] + "\n"
+        if argv[-1] == "#{pane_tty}":
+            return argv[-2] + "\n"
+        if argv[0] == "ps":
+            return "".join("9 %s\n" % v[1] for p, v in self.panes.items() if p == argv[2])
+        if argv[1] == "copy-mode":
+            self.scrolled = False
+            return ""
         return super().__call__(argv, **kw)
 
 
 class Box(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.folder = (self.home / cli_switch.HERE).parent
+        self.folder = self.home / cli_switch.STATE
         self.folder.mkdir(parents=True)
         self.app = str(self.home / "app")
         os.mkdir(self.app)
@@ -48,10 +55,10 @@ class Box(unittest.TestCase):
         self.here()
         self.loop(False)
 
-    def here(self, **more):
-        (self.folder / "here.json").write_text(json.dumps({
-            "cwd": self.app, "pane": "%0", "pid": 7, "start": "5", "boot": "b1", "conversation": "c1", "loop": "loop-c1.jsonl",
-            "busy": False, "idle": True, "end": "NO_TOOL_CALL", "model": "gemini-4-helium", "at": self.now, **more}))
+    def here(self, name="c1", **more):
+        (self.folder / ("here-%s.jsonl" % name)).write_text(json.dumps({
+            "cwd": self.app, "pane": "%0", "pid": 7, "start": "5", "boot": "b1", "conversation": name, "loop": "loop-c1.jsonl", "event": "Stop",
+            "busy": True, "idle": True, "end": "NO_TOOL_CALL", "model": "gemini-4-helium", "at": self.now, "call": str(self.now), **more}))
 
     def loop(self, rests):
         (self.folder / "loop-c1.jsonl").write_text(json.dumps({"rests": rests}))
@@ -60,9 +67,12 @@ class Box(unittest.TestCase):
         self.asked.append(model)
         return self.reset
 
-    def sweep(self, minutes=1):
+    def sweep(self, minutes=1.0):
         self.now += 60 * minutes
-        return agy_window.job(self.state, self.home, self.now, self.tmux, lambda s: None, lambda: True, quota=self.quota)
+        return agy_window.job(self.state, self.home, self.now, self.tmux, lambda s: None, lambda: self.save(), quota=self.quota)
+
+    def save(self):
+        return True
 
     def typed(self):
         got, self.tmux.typed = self.tmux.typed, []
@@ -77,16 +87,14 @@ class GoesOn(Box):
         self.assertEqual(self.typed(), [])            # it was told a moment ago
         self.assertEqual(self.asked, [])
 
-    def test_the_eleventh_go_on_that_agy_dropped_is_the_end_of_a_turn(self):
-        self.here(busy=True, event="Stop")
-        self.sweep()
-        self.assertEqual(self.typed(), GO_ON)
-        self.here(busy=True, event="PreInvocation")
+    def test_a_long_command_is_waited_for(self):
+        self.here(event="PreInvocation")
         self.sweep(30)                               # the model or a long command works
         self.assertEqual(self.typed(), [])
 
     def test_not_when_something_else_ended_it(self):
-        for more in ({"busy": True}, {"idle": False}, {"end": "USER_CANCELED"}, {"loop": "loop-c2.jsonl"}):
+        for more in ({"event": "PreInvocation"}, {"idle": False}, {"end": "USER_CANCELED"}, {"loop": "loop-c2.jsonl"},
+                     {"busy": False}):               # the last one: the hook let the turn end, for a switch or because it broke
             self.here(**more)
             self.sweep(5)
             self.assertEqual(self.typed(), [], more)
@@ -96,7 +104,7 @@ class GoesOn(Box):
         self.assertEqual(self.typed(), [])
 
     def test_not_into_a_question_or_under_somebodys_hands(self):
-        for screen in ("> napísané, neodoslané\n────\nfooter\n", "Do you trust the contents of this project?\n> Yes, I trust this folder\n  No, exit\n", ""):
+        for screen in ("> napísané, neodoslané\n────\nfooter\n", "────\n>\n  druhý riadok\n────\nfooter\n", "Do you trust the contents of this project?\n> Yes, I trust this folder\n  No, exit\n", ""):
             self.tmux.panes["%0"][3] = screen
             self.sweep(5)
             self.assertEqual(self.typed(), [], screen)
@@ -124,6 +132,55 @@ class GoesOn(Box):
         self.now = self.reset
         self.sweep()
         self.assertEqual(self.typed(), GO_ON)
+
+    def test_quota_that_is_back_early_is_not_waited_for(self):
+        self.here(end="ERROR")
+        self.reset = self.now + 3 * 86400
+        self.sweep(11)
+        self.reset = 0
+        self.here()                                  # the owner paid and wrote; ten rounds later
+        self.sweep()
+        self.assertEqual(self.typed(), GO_ON)
+
+    def test_a_line_that_brings_no_work_is_repeated_ever_more_seldom_and_not_for_ever(self):
+        lines, at = 0, []
+        for _ in range(24 * 60):
+            self.sweep()
+            if self.typed():
+                at.append((self.now - NOW) // 60)
+        self.assertEqual(at, [1, 3, 7, 15, 31, 63, 127, 255])
+        self.assertTrue(json.loads((self.folder / "loop-c1.jsonl").read_text())["rests"])
+        self.loop(False)                             # the owner wrote, it works again
+        for n in range(1, 4):
+            self.here(call="new %d" % n)
+            self.sweep()
+            lines += bool(self.typed())
+        self.assertEqual(lines, 3)
+
+    def test_the_quota_is_not_asked_while_a_draft_stands_there(self):
+        self.here(end="ERROR")
+        self.tmux.panes["%0"][3] = "> rozpísané\n────\nfooter\n"
+        for _ in range(9):
+            self.sweep(5)
+        self.assertEqual((self.asked, self.typed()), ([], []))
+
+    def test_only_into_agy_itself(self):
+        self.tmux.panes["%0"][1] = "bash"            # agy was put aside with Ctrl-Z, its last picture still stands
+        self.sweep(5)
+        self.assertEqual(self.typed(), [])
+
+    def test_a_window_somebody_reads_further_up_is_left_alone_for_half_an_hour(self):
+        self.tmux.scrolled = True
+        with mock.patch("watchdog._tmux_client_recent_input", side_effect=lambda _p, _r, now, veto_s: (now - NOW < veto_s, "")):
+            self.sweep(5)
+            self.assertEqual((self.typed(), self.tmux.scrolled), ([], True))
+            self.sweep(26)
+        self.assertEqual((self.typed(), self.tmux.scrolled), (GO_ON, False))
+
+    def test_a_trial_run_types_nothing(self):
+        self.now += 600
+        self.assertEqual(agy_window.job(self.state, self.home, self.now, self.tmux, None, lambda: True, dry_run=True), [])
+        self.assertEqual((self.typed(), self.state), ([], {}))
 
     def test_a_new_session_does_not_wait_for_the_quota_of_the_one_before(self):
         self.here(end="ERROR")
@@ -157,10 +214,76 @@ class ComesBack(Box):
 
     def test_one_at_rest_is_opened_without_a_word(self):
         (self.folder / "loop-c1.jsonl").unlink()
+        self.here(busy=False)
         self.sweep()
         self.restart()
         self.sweep()
         self.assertEqual(self.line()[-1], "c1")
+
+    def test_one_at_rest_comes_back_after_a_second_restart_too(self):
+        (self.folder / "loop-c1.jsonl").unlink()
+        self.here(busy=False)
+        self.sweep()
+        for boot in ("b2", "b3"):                    # no hook has run in it: the job finds the process itself
+            self.restart()
+            self.boot = boot
+            self.sweep()
+            self.assertEqual(self.line()[-1], "c1", boot)
+            self.sweep()                             # the program is not up yet
+            pane = next(iter(self.tmux.panes))
+            self.tmux.panes[pane][1], self.alive = "agy", True
+            self.sweep()
+            self.assertEqual(self.typed(), [], boot)
+            self.assertEqual(json.loads((self.folder / "here-c1.jsonl").read_text())["pid"], 9)
+
+    def test_one_that_does_not_come_up_is_given_up(self):
+        self.sweep()
+        self.restart()
+        self.sweep()
+        self.typed()
+        self.sweep(16)
+        self.assertEqual((self.typed(), list(self.folder.glob("here-*"))), ([], []))
+
+    def test_a_restart_goes_on_with_what_was_open(self):
+        for more, loop_there in (({"busy": True}, False), ({"busy": False, "idle": False}, False), ({"busy": False, "end": "ERROR"}, True)):
+            self.setUp()
+            if not loop_there:
+                (self.folder / "loop-c1.jsonl").unlink()
+            self.here(**more)
+            self.sweep(0.5)
+            self.restart()
+            self.sweep()
+            self.assertIn("computer was restarted", self.line()[-1], more)
+
+    def test_not_all_windows_start_at_once_after_a_restart(self):
+        self.sweep()
+        self.restart()
+        with mock.patch.object(sr, "spread", lambda: 90):
+            self.sweep()
+            self.sweep()
+            self.assertEqual(self.typed(), [])
+            self.sweep()
+            self.assertTrue(self.typed())
+
+    def test_nothing_is_typed_when_that_cannot_be_kept(self):
+        self.sweep()
+        self.restart()
+        with mock.patch.object(self, "save", lambda: False):
+            self.sweep()
+        self.assertEqual(self.typed(), [])
+        self.sweep()
+        self.assertTrue(self.typed())
+
+    def test_two_windows_and_a_new_conversation_in_one_of_them(self):
+        self.tmux.panes["%1"] = ["other", "agy", self.app, READY]
+        self.here(busy=False)
+        self.here("c0", busy=False, at=self.now - 9)               # the one before in the same agy
+        self.here("c2", busy=False, pid=8, pane="%1")
+        self.sweep()
+        self.assertEqual(sorted(p.name for p in self.folder.glob("here-*")), ["here-c1.jsonl", "here-c2.jsonl"])
+        self.restart()
+        self.sweep()
+        self.assertEqual([(m[1][m[1].index("-s") + 1]) for m in self.tmux.made], ["app", "other"])
 
     def test_what_the_owner_closed_stays_closed(self):
         self.sweep()
@@ -188,7 +311,7 @@ class ComesBack(Box):
             self.sweep()
             got = self.typed()
             self.assertEqual(bool(got), n < 2, n)
-        self.assertEqual(len(self.state["agy_window"]["crashes"]), 3)
+        self.assertEqual(len(self.state["agy_window"]["here-c1.jsonl"]["crashes"]), 3)
 
     def test_while_the_box_shuts_down_nothing_is_decided(self):
         self.sweep()
