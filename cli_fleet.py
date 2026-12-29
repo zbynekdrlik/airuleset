@@ -275,12 +275,8 @@ REMOTE_HOSTS = [
         # accounts), not the raw IP 178.105.89.168; the DNS name is already
         # the address used everywhere (the ticket text, and
         # forestshop_app's own .claude/rules/deploy.md, which shows
-        # `ssh admin@forestshop-dev.newlevel.media` in routine use). No
-        # `identity` pinned: that same deploy.md file shows the ssh command
-        # already working with NO -i flag from dev1 -- i.e. dev1's own
-        # default key (~/.ssh/id_ed25519) is already authorized there, the
-        # same "default newlevel key, no identity" shape montalu1@subdev
-        # already uses. Deliberately NOT the ~/.ssh/forestshop_dev_backup_pull
+        # `ssh admin@forestshop-dev.newlevel.media` in routine use).
+        # Deliberately NOT the ~/.ssh/forestshop_dev_backup_pull
         # key found on dev1's disk -- its own comment
         # (forestshop-dev-backup-pull@dev1) marks it single-purpose for a
         # backup-pull flow, never general shell access. Full authority
@@ -291,9 +287,12 @@ REMOTE_HOSTS = [
         "host": "forestshop-dev.newlevel.media",
         "user": "admin",
         "repo_path": "~/devel/airuleset",
+        # the controller's push key; without one no GitHub token would be
+        # delivered, a secret never rides the shared password (#1593)
+        "identity": "~/.secrets/airuleset_push_ed25519",
         # #679: pinned PUBLIC ssh host keys for this public-DNS target. Same
-        # public-internet threat class as spinbike-vps (#669) and WORSE: this
-        # entry carries no `identity`, so the deploy loop takes the no-identity
+        # public-internet threat class as spinbike-vps (#669) and WORSE for an entry
+        # with no `identity` (stepan's below): the deploy loop takes the no-identity
         # `sshpass -f <password file>` branch -- under StrictHostKeyChecking=no a MITM
         # on the path to forestshop-dev.newlevel.media (or a DNS hijack) would
         # get ANY host key accepted AND receive the fleet-shared password. The
@@ -314,9 +313,7 @@ REMOTE_HOSTS = [
         # stepan@ entry below are the SAME physical box, so they carry the SAME
         # pin. A genuine host-key rotation will hard-fail the deploy LOUDLY
         # until these are re-captured + re-committed -- the intended fail-safe
-        # direction. (An `identity` to leave the shared-password branch is a
-        # separate decision the ticket explicitly defers -- pinning alone fully
-        # closes the exposure this ticket names.)
+        # direction.
         "host_keys": [
             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF0hQYw2+OticG0PVhzzDeJzghERkK7g+WkqpDihlbiI",
             "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBHpFPlgqeS8+KP2L9KrlVSKqezEK19l8IgdDCubJPxISCF8L4X7TO/TkOkBXoYVKPgaLyEV2rva6zlihdef4h9o=",
@@ -356,7 +353,7 @@ REMOTE_HOSTS = [
         # ticket (issuecomment-5268350062): REMOTE_HOSTS already supports a
         # keyed public-IP target (see the gatekeeper entry above), no push
         # code change needed. `identity` is REQUIRED here (unlike
-        # forestshop-dev) because there is no derivable evidence of a
+        # stepan@forestshop-dev) because there is no derivable evidence of a
         # working default-key path, and the ticket explicitly states this
         # key was freshly generated "for this box only, not shared" --
         # falling back to no-identity here would silently attempt the

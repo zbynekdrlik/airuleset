@@ -61,7 +61,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from cli_project_gh_token_peers import mint_issues_token, mint_peer_tokens  # noqa: F401  (re-export)
+from cli_project_gh_token_peers import former_repos, mint_issues_token, mint_peer_tokens  # noqa: F401  (re-export)
+from cli_project_gh_token_servers import SERVERS
 from cli_project_start_token import mint_start_tokens
 from cli_project_gh_shim import _SHIM, PROJECT_SHIM_MARKER  # noqa: F401  (re-export)
 
@@ -113,6 +114,23 @@ def github_app_accounts():
     import cli_account_bootstrap as bootstrap
     return sorted(a for a, raw in bootstrap.SERVICE_ACCOUNTS.items()
                   if raw.get("github_app") is True)
+
+
+def minted_names():
+    """Whoever gets tokens: the accounts above and the projects' servers (#1593)."""
+    return github_app_accounts() + sorted(SERVERS)
+
+
+def _spec(name):
+    import cli_account_bootstrap as bootstrap
+    import cli_project_gh_token_servers as servers
+    return servers.spec(name) if name in SERVERS else bootstrap.account_spec(name)
+
+
+def is_pending(name):
+    import cli_account_bootstrap as bootstrap
+    import cli_project_gh_token_servers as servers
+    return servers.is_pending(name) if name in SERVERS else bootstrap.is_pending(name)
 
 
 def token_file_name(repo):
@@ -292,6 +310,16 @@ printf '%%s\\n' '%(expires)s' > "$t"
 mv -f "$t" "$d/$n.expires"
 printf '%%s\\n' '%(slug)s' > "$t"
 mv -f "$t" "$d/$n.app"
+for o in %(former)s; do
+  ln -sfn "$d/$n" "$t"
+  mv -fT "$t" "$d/$o"
+  rm -f "$d/$o.expires" "$d/$o.app"
+done
+for l in "$d"/*__*; do      # a name no longer declared
+  if [ -L "$l" ] && [ "$(readlink "$l")" = "$d/$n" ]; then
+    case " %(kept)s " in *" ${l##*/} "*) ;; *) rm -f "$l" ;; esac
+  fi
+done
 %(link)secho "project-gh-token: $d/$n delivered (expires %(expires)s)"
 """
 _PRIMARY_LINK = """\
@@ -300,29 +328,33 @@ mv -fT "$d/.primary.tmp.$$" "$d/primary"
 """
 
 
-def render_delivery_command(repo, expires_at, *, primary=True):
+def render_delivery_command(repo, expires_at, *, primary=True, former=()):
     """The remote bash the account runs over ssh: reads the token from STDIN
     (never argv — `printf` is a builtin), writes the token file 0600 in a 0700
     dir, the `.expires`/`.app` sidecars, then (``primary``) points the
     ABSOLUTE `primary` symlink at it — each file via temp + rename, so a
     reader never sees a partial file. ``primary=False`` (#1199, the airuleset
-    token) leaves `primary` alone."""
+    token) leaves `primary` alone. ``former``: names the repo had before (#1187),
+    linked to its token, since old links and commands still carry them."""
     if not isinstance(expires_at, str) or not _EXPIRES_RE.fullmatch(expires_at):
         raise MintError("expires_at %r is not an ISO UTC timestamp" % (expires_at,))
     return _DELIVERY_TEMPLATE % {"dir": TOKEN_DIR_REL,
                                  "name": token_file_name(repo),
                                  "expires": expires_at, "slug": APP_SLUG,
+                                 "former": " ".join("'%s'" % token_file_name(r) for r in former),
+                                 "kept": " ".join(token_file_name(r) for r in former),
                                  "link": _PRIMARY_LINK if primary else ""}
 
 
 def account_target(account):
-    """The ``REMOTE_HOSTS`` entry that is ``account`` on its declared host."""
+    """The ``REMOTE_HOSTS`` entry that is ``account`` on its declared host, or the server's."""
     import cli_account_bootstrap as bootstrap
-    remote = bootstrap.account_remote(account)
+    import cli_project_gh_token_servers as servers
+    remote = servers.target(account) if account in SERVERS else bootstrap.account_remote(account)
     if remote is None:
         raise MintError("no REMOTE_HOSTS entry for %s@%s — add the account's ssh "
-                        "identity entry first" % (account, bootstrap.account_spec(account)["host"]))
-    if bootstrap.is_pending(account):
+                        "identity entry first" % (account, _spec(account).get("host", account)))
+    if is_pending(account):
         raise MintError("%s is pending/paused in REMOTE_HOSTS" % remote["name"])
     return remote
 
@@ -332,7 +364,7 @@ def deliver(remote, repo, token, expires_at, *, run=None, primary=True):
     import cli_remote
     failed = cli_remote._deliver_secret_to_hosts(
         [remote], token, render_delivery_command(repo, expires_at,
-                                                 primary=primary),
+                                                 primary=primary, former=former_repos(repo)),
         "project gh token", run or subprocess.run, require_identity=True)
     if failed:
         raise MintError("delivery to %s failed (%s)"
@@ -465,11 +497,11 @@ def mint_account(account, *, key_path=None, dry_run=False, now=None, run=None,
     directory = _state_dir_or(state_dir)
     key_path = os.path.expanduser(key_path or DEFAULT_KEY_PATH)
     now = int(time.time()) if now is None else int(now)
-    if account not in bootstrap.SERVICE_ACCOUNTS:
+    if account not in bootstrap.SERVICE_ACCOUNTS and account not in SERVERS:
         print("project-gh-token: %r is not a declared project account" % account,
               file=sys.stderr)
         return 1
-    spec = bootstrap.account_spec(account)
+    spec = _spec(account)
     if spec.get("repo_less") is True:   # #1394: the issues-only tokens, never a repo token
         from cli_project_gh_token_repoless import mint as mint_repo_less
         return mint_repo_less(account, key_path=key_path, dry_run=dry_run, now=now, run=run, urlopen=urlopen, directory=directory)
@@ -496,7 +528,7 @@ def mint_account(account, *, key_path=None, dry_run=False, now=None, run=None,
                      token_file_name(AIRULESET_REPO)))
             return 0
         skipped = []
-        permissions = project_permissions(bootstrap.account_spec(account))
+        permissions = project_permissions(spec)
         try:
             minted = mint_token(installation, repo, jwt, urlopen=urlopen, extra=extras,
                                 permissions=permissions)
@@ -752,7 +784,7 @@ def verify_account(account, *, run=None):
     import cli_account_bootstrap as bootstrap
     import cli_remote
     run = run or subprocess.run
-    spec = bootstrap.account_spec(account) if account in bootstrap.SERVICE_ACCOUNTS else {}
+    spec = _spec(account) if account in bootstrap.SERVICE_ACCOUNTS or account in SERVERS else {}
     if spec.get("repo_less") is True:   # #1394: its own probe proves there is no repo token
         return __import__("cli_project_gh_token_repoless").verify(account, run=run)
     repo = spec.get("repo")
@@ -908,14 +940,13 @@ def cmd_project_gh_token(args):
         return 2
     if action == "sync-secrets":
         return ci_sync.cmd_sync(account, every, dry_run)
-    targets = github_app_accounts() if every else [account]
+    targets = minted_names() if every else [account]
     if not targets:
         print("project-gh-token: no project account declares github_app: True")
         return 0
-    import cli_account_bootstrap as bootstrap
 
     def one(acct):
-        if every and bootstrap.is_pending(acct):
+        if every and is_pending(acct):
             print("project-gh-token: %s: SKIPPED — pending/paused, never contacted" % acct)
             return 0
         try:

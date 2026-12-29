@@ -16,6 +16,13 @@ import sys
 RELEASE_READ = {"contents": "read"}
 
 
+def former_repos(repo):
+    """The names ``repo`` had before a rename, as its project declares them (#1187)."""
+    import cli_account_bootstrap as bootstrap
+    return [f for raw in bootstrap.SERVICE_ACCOUNTS.values()
+            if str(raw.get("repo")).lower() == repo.lower() for f in raw.get("former_repos", ())]
+
+
 def mint_issues_token(account, repo, installation, jwt, remote, now, *,
                       target=None, releases=False, urlopen=None, run=None):
     """#1199: mint + deliver an issues-only token for ``target`` (airuleset, or

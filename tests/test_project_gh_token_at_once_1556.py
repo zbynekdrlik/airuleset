@@ -34,7 +34,7 @@ class SeveralAtOnce(unittest.TestCase):
                 mock.patch.object(ci_sync, "run_after_mint", side_effect=lambda *_: done.append("secrets") or 0):
             self.assertEqual(pgt.cmd_project_gh_token(args), 0)
         self.assertEqual(most[0], 2)            # six at once would pass GitHub's points for a minute
-        self.assertEqual((done[-1], sorted(done[:-1])), ("secrets", pgt.github_app_accounts()))
+        self.assertEqual((done[-1], sorted(done[:-1])), ("secrets", sorted(pgt.minted_names())))
 
     def test_one_account_that_breaks_takes_no_other_with_it(self):
         done = []
@@ -49,7 +49,7 @@ class SeveralAtOnce(unittest.TestCase):
                 mock.patch.object(ci_sync, "run_after_mint", side_effect=lambda *_: done.append("secrets") or 0), \
                 contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertEqual(pgt.cmd_project_gh_token(args), 1)
-        self.assertEqual(sorted(done), sorted(["secrets", *pgt.github_app_accounts()[1:]]))
+        self.assertEqual(sorted(done), sorted(["secrets", *pgt.minted_names()[1:]]))
         self.assertIn("akcie: FAILED — unexpected RuntimeError", said.getvalue())
         self.assertNotIn("private words", said.getvalue())
 

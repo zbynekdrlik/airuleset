@@ -11393,7 +11393,7 @@ class TestRemoteHosts(TestCase):
         # declined it) — addressed by its own public DNS name (the ticket's
         # own literal ssh address for BOTH accounts), never a raw IP; the raw
         # IP is only a fallback candidate if the DNS name ever stopped
-        # resolving, and no evidence of that exists. No `identity` pinned:
+        # resolving, and no evidence of that exists. No `identity` for stepan:
         # forestshop_app's own .claude/rules/deploy.md shows
         # `ssh admin@forestshop-dev.newlevel.media` already working with no
         # -i flag from dev1 — i.e. dev1's default key is already authorized,
@@ -11410,11 +11410,10 @@ class TestRemoteHosts(TestCase):
             self.assertEqual(e["host"], "forestshop-dev.newlevel.media")
             self.assertEqual(e["user"], user)
             self.assertEqual(e["repo_path"], "~/devel/airuleset")
-            self.assertNotIn("identity", e,
-                             "%s authorizes dev1's default key (live evidence "
-                             "in forestshop_app's own deploy.md) — no "
-                             "identity pinned, matching montalu1@subdev's "
-                             "shape" % name)
+        # admin's GitHub token needs a pinned key: a secret never goes over
+        # the shared password (#1593)
+        self.assertNotIn("identity", entries["stepan@forestshop-dev"])
+        self.assertTrue(entries["admin@forestshop-dev"]["identity"].endswith("/airuleset_push_ed25519"))
 
     def test_forestshop_dev_accounts_share_one_host(self):
         # Both accounts live on the SAME box — sharing a host is exactly the

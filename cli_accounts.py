@@ -194,10 +194,12 @@ def _status(registry_path=None):
     legacy = legacy_inventory(entries)
     accounts = _project_accounts()
     import cli_project_gh_token as gh_token
+    from cli_project_gh_token_servers import SERVERS
     for name, a in accounts.items():   # #1190: the controller's token record
         a["gh_token"] = gh_token.read_state(name) if a["github_app"] else None
     return {"legacy": legacy, "legacy_count": len(legacy),
-            "legacy_ceiling": LEGACY_CEILING, "project_accounts": accounts}
+            "legacy_ceiling": LEGACY_CEILING, "project_accounts": accounts,
+            "project_servers": {n: {**row, "gh_token": gh_token.read_state(n)} for n, row in SERVERS.items()}}   # #1593
 
 
 def transfer_session(account, from_dir, *, from_home=None, render=False,
@@ -293,6 +295,7 @@ def cmd_accounts(args):
         print(json.dumps(data, indent=2, sort_keys=True))
         return 0
     import cli_account_policy as policy
+    import cli_project_gh_token as gh_token
     print("project accounts (#1184 declaration):")
     for name, a in data["project_accounts"].items():
         print("  %-12s host=%-10s sudo=%-3s secrets=%s webterm=%s"
@@ -302,7 +305,6 @@ def cmd_accounts(args):
         for path in a["sudo_commands"] if a["sudo"] == "commands" else ():
             print("      sudo %s" % path)
         if a["github_app"]:   # #1190: the controller-minted repo-scoped token
-            import cli_project_gh_token as gh_token
             print("      %s" % gh_token.status_line(name))
             print("      %s" % gh_token.airuleset_status_line(name))   # #1199
             print("      %s" % gh_token.peer_status_line(name))        # #1270
@@ -311,6 +313,11 @@ def cmd_accounts(args):
                 print("      %s" % start_token.status_line(name))
             import cli_project_ci_sync as ci_sync   # #1199: the CI secret relay
             print("      %s" % ci_sync.status_line(name))
+    print("project servers (#1593, the same tokens):")
+    for name, row in sorted(data["project_servers"].items()):
+        print("  %s %s" % (name, row["repo"]))
+        print("      %s" % gh_token.status_line(name))
+        print("      %s" % gh_token.airuleset_status_line(name))
     print("legacy projects (no declared project account): %d (ceiling %d, "
           "down-only — migrate on touch, airuleset #1187; recipe "
           "skills/onboard-project/legacy-newlevel.md)" % (data["legacy_count"],
