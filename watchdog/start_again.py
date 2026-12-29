@@ -118,6 +118,7 @@ def observe(state, projects_dir, now, run, save, dry_run=False):
 
 
 def _observe(state, projects_dir, now, run, save, dry_run):
+    from watchdog import overgrown
     mem = state.get(KEY) or {}
     before, todo, crashes = mem.get("live") or {}, dict(mem.get("todo") or {}), dict(mem.get("crashes") or {})
     live, dead = sessions(Path(projects_dir).parent / "sessions")
@@ -135,6 +136,9 @@ def _observe(state, projects_dir, now, run, save, dry_run):
     folders = collections.Counter(r["cwd"] for r in [*gone.values(), *({} if restarted else live).values()])
     for sid, rec in gone.items():
         cwd = rec["cwd"]
+        if todo.get(sid, {}).get("why") == "size" and todo[sid]["process"] == rec.get("process"):
+            overgrown.ended(todo[sid], _transcript(sid, rec, projects_dir), now)      # #1434: told to end, and it did
+            continue
         if sid not in lost:             # the owner closed it, so nothing is owed there
             todo = {s: r for s, r in todo.items() if r["cwd"] != cwd}
             continue
@@ -168,6 +172,8 @@ def job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
     live, started, sleep_fn = mem.get("live") or {}, False, sleep_fn or time.sleep      # the timer hands over none
     for sid, rec in list((mem.get("todo") or {}).items()):
         done, here = None, [r for r in live.values() if r["cwd"] == rec["cwd"]]
+        if rec["why"] == "size" and live.get(sid, {}).get("process") == rec["process"]:
+            continue                    # #1434: it has not ended yet
         if now - rec.get("turn", now) > GIVE_UP_S:
             done = "⚠ gave up after %d minutes" % (GIVE_UP_S // 60)
         elif sid in live:
@@ -291,6 +297,7 @@ def _go_on(sid, new, rec, state, projects_dir, now, run, sleep_fn, save, lines):
         return None
     text = "%s and this session was started again. Go on with your work. What ran in the background is gone: check it first." % (
         "The computer was restarted" if rec["why"] == "restart" else
+        "The file of this conversation had grown over 200 MB, so the window was closed at rest" if rec["why"] == "size" else
         "Claude Code ended unexpectedly at %s" % time.strftime("%H:%M", time.localtime(rec["since"])))
     out = {}
     if watchdog.send_verified(new["pane"], text, run=run, tpath=str(tpath), sleep_fn=sleep_fn, logs=lines, out=out,

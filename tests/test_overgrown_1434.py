@@ -15,11 +15,18 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 import watchdog  # noqa: E402
 from test_start_again_1536 import NOW, SHELL, Tmux, _Box  # noqa: E402
-from watchdog import goal, overgrown, owner_stop, session_status  # noqa: E402
+from watchdog import goal, overgrown, session_status  # noqa: E402
 from watchdog import start_again as sr  # noqa: E402
 
 PROMPT = "● hotovo\n────\n❯ \n────\n"
 WAIT = "python3 ~/devel/airuleset/airuleset.py stream-wait"
+
+
+class Panes(Tmux):
+    def __call__(self, argv, **kw):
+        if argv[-1] == "#{pane_pid}":
+            return "7\n"
+        return super().__call__(argv, **kw)
 
 
 class Heartbeat(unittest.TestCase):
@@ -61,12 +68,14 @@ class _Window(_Box):
         for target, name, value in (
                 (overgrown, "MIN_BYTES", 5000), (overgrown, "same_process", lambda pid, start: int(pid) in self.alive),
                 (overgrown, "_kill", self.kill), (overgrown, "_free", lambda _p: self.free),
-                (overgrown, "_memory", lambda _pid: self.memory),
+                (overgrown, "_memory", lambda _pid: self.memory), (overgrown, "_command", lambda _pid: self.shell),
                 (goal, "_recovery_recent_human", lambda *_a, **_k: self.person),
                 (watchdog, "transcript_last_error", lambda _t: "API Error" if self.errors else "")):
             p = mock.patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
+        self.tmux = Panes()
+        self.shell = "bash"
         self.window()
 
     def window(self, sid="s1", pid=100, size=9000, status="shell", rest=600, running=("wait",), crons=0, model="claude-opus-5-6",
@@ -89,7 +98,6 @@ class _Window(_Box):
         p.start()
         self.addCleanup(p.stop)
         self.tmux.panes["%0"] = ["app", "claude", self.app, PROMPT]
-        self.tmux.shell = "bash"
 
     def kill(self, pid, sig):
         self.killed.append((pid, sig))
@@ -124,9 +132,8 @@ class AtRest(_Window):
         saved = json.loads(self.saved[0])                    # known before the window was ended
         self.assertEqual(saved[sr.KEY]["todo"]["s1"]["why"], "size")
         self.window(pid=101, size=10, status="busy", rest=0)              # the launcher made the file small
-        logs = " ".join(self.sweep())
-        self.assertIn("0.0 MB", logs)
-        self.assertIn("works", logs)
+        self.assertIn("works", " ".join(self.sweep()))
+        self.assertIn("0.0 MB before, 0.0 MB after", " ".join(self.sweep()))
         self.assertEqual((self.sent, self.starts(), len(self.killed)), ([], ["%0"], 1))
         self.assertEqual(self.sweep(), [])
 
@@ -219,7 +226,7 @@ class NotAtRest(_Window):
         self.stays("folder")
 
     def test_no_shell_under_it(self):
-        self.tmux.shell = "claude"
+        self.shell = "claude"
         self.stays("shell")
 
     def test_a_restart_would_not_make_it_smaller(self):
@@ -240,8 +247,6 @@ class NotAtRest(_Window):
         self.state = {overgrown.KEY: {"s1": {"ts": self.now - 3600, "size": 9000, "process": "99:5", "after": 9000}}}
         self.stays("day")
         self.sweep(24 * 60)
-        self.window()
-        self.sweep()
         self.assertEqual(len(self.killed), 1)
 
     def test_switched_off_and_dry(self):
@@ -301,7 +306,8 @@ class ThingsGoWrong(_Window):
     def test_one_that_never_came_back_is_said(self):
         self.sweep()
         self.sweep(), self.sweep(20)
-        self.assertIn("did not come back", " ".join(self.sweep() + [json.dumps(self.state)]))
+        self.assertIn("did not come back", " ".join(self.sweep()))
+        self.assertEqual(self.sweep(), [])
 
     def test_one_at_a_time(self):
         self.window("s2", 101, cwd=str(self.home / "devel" / "two"), tmux="two:@0.%1")

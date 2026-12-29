@@ -10,7 +10,7 @@ wrote it — so the watchdog can read a session's liveness / armed / marker
 state from DATA instead of scraping the rendered tmux footer (the render-parse
 blindness #486 exists to end).
 
-Reader: `one_glance` (G3).
+Readers: `one_glance` (G3), `overgrown` (#1434: `running`, `crons`).
 
 FRESHNESS = the file's mtime (``write_heartbeat`` replaces it atomically on
 every event); ``read_status`` reads mtime, never the stored ``ts`` (a debug
@@ -34,22 +34,15 @@ from pathlib import Path
 SCHEMA_VERSION = 1
 DEFAULT_STALE_AFTER_S = 300   # G1 default; G3 passes its own threshold
 
-# #486 G3 -- retention for the reaper below. A heartbeat file's mtime is bumped
-# on EVERY turn boundary of its session (Stop / SubagentStop / SessionStart), so
-# a file untouched for 7 days is a definitively-dead session: no live session
-# runs a full week without a single turn boundary, and a genuinely idle-but-alive
-# session that later resumes simply re-creates its file on the next turn. 7 days
-# is deliberately generous -- the reaper must never remove a file the one-glance
-# predicate might still read as an active session's idle signal.
+# #486 G3 -- retention for the reaper below. A file untouched for 7 days is a dead
+# session; an idle one that later resumes re-creates its file on the next turn.
 SESSION_STATUS_TTL_S = 7 * 24 * 60 * 60
 
 # #486-review MINOR-5: only point (d) in-file, the module has the rest.
 _NOTE = "airuleset session heartbeat (#486 G1); FRESHNESS = this file's mtime, not `ts`."
 
-# Reuse the single source of truth for /goal markers — never a re-implemented
-# parser that could drift from the rest of the supervision (#486). Guarded so a
-# broken package import degrades goal detection to "unknown" rather than
-# breaking the module load.
+# The one parser of /goal markers (#486). Guarded: a broken package import makes
+# goal detection "unknown" instead of breaking the module load.
 try:
     from watchdog import scan_goal_markers as _scan_goal_markers
 except Exception:  # pragma: no cover - defensive; package import is normally fine
@@ -60,12 +53,9 @@ except Exception:  # pragma: no cover - defensive; package import is normally fi
 # terminal status marker
 # --------------------------------------------------------------------------- #
 
-# A marker only counts at the START of the last line (after optional leading
-# whitespace / markdown emphasis / bullet / heading chars) — NEVER mid-sentence.
-# This mirrors notify-discord-pending.sh's own `^[[:space:]]*[*_>~-]*…❓` anchor
-# and the documented incident it prevents (a `✅ DONE: … Discord ❓ ping …` line
-# is a DONE turn whose ❓ is prose, not an active question). A bare substring
-# test would re-land that bug.
+# A marker only counts at the START of the last line (after optional whitespace /
+# markdown chars), as in notify-discord-pending.sh: in `✅ DONE: … Discord ❓ ping …`
+# the ❓ is prose, not an active question.
 _MARK_PREFIX = r"^[\s*_>~#-]*"
 _MARK_NEEDS_RE = re.compile(_MARK_PREFIX + r"❓")
 _MARK_WORKING_RE = re.compile(_MARK_PREFIX + r"⏳")
@@ -177,6 +167,28 @@ def status_path(sid, agent_id=None, base_dir=None):
 # producer
 # --------------------------------------------------------------------------- #
 
+_WAIT_RX = re.compile(r"^(timeout \S+ )?python3 \S*airuleset\.py stream-wait(?! --left)( |$)")
+_IDLE_RX = re.compile(r"^(cd|sleep|tail|date|echo|true)( |$)")
+
+
+def running_tasks(payload):
+    """#1434: what runs behind the prompt when a turn ends, by type: `wait` for the one waiter
+    of an idle goal (a command that is `stream-wait` and nothing else), else Claude Code's own
+    word. Never the command, which may hold a secret. None = the payload does not say."""
+    tasks = payload.get("background_tasks")
+    if not isinstance(tasks, list):
+        return None
+    out = []
+    for t in tasks:
+        t = t if isinstance(t, dict) else {"status": "running"}
+        if t.get("status") != "running":
+            continue
+        parts = [p.strip() for p in re.split(r"&&|\|\||[;|\n]", str(t.get("command") or "").replace("2>&1", "")) if p.strip()]
+        waits = any(_WAIT_RX.match(p) for p in parts) and all(_WAIT_RX.match(p) or _IDLE_RX.match(p) for p in parts)
+        out.append("wait" if waits and t.get("type") == "shell" else str(t.get("type") or "?"))
+    return out
+
+
 def build_heartbeat(payload, event, goal_armed=None, now=None):
     """Pure builder: the heartbeat dict from a hook payload + event. No I/O."""
     ts = int(now if now is not None else time.time())
@@ -193,6 +205,9 @@ def build_heartbeat(payload, event, goal_armed=None, now=None):
         "goal_armed": goal_armed,
         "_note": _NOTE,
     }
+    if event == "stop":
+        crons = payload.get("session_crons")
+        data.update(running=running_tasks(payload), crons=len(crons) if isinstance(crons, list) else None)
     if kind == "subagent":
         data["agent_id"] = payload.get("agent_id") or "unknown"
         agent_type = payload.get("agent_type")
@@ -202,11 +217,10 @@ def build_heartbeat(payload, event, goal_armed=None, now=None):
 
 
 def write_heartbeat(payload, event, base_dir=None, now=None):
-    """Compute + ATOMICALLY write the heartbeat file; returns its Path.
+    """Compute + ATOMICALLY write the heartbeat file (#486 point (c)); returns its Path.
 
     goal-armed is scanned ONLY for a main ``stop`` (n/a for a subagent, and a
-    fresh ``session_start`` has no goal yet). The write is temp-file +
-    ``os.replace`` so a reader never sees a half-written file — #486 point (c).
+    fresh ``session_start`` has no goal yet).
     """
     goal_armed = None
     if event == "stop":

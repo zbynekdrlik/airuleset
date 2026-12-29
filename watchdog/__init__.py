@@ -2324,6 +2324,7 @@ from watchdog import erp_heartbeat as erp_heartbeat  # noqa: E402,F401
 from watchdog import watch_triggers as watch_triggers  # noqa: E402,F401  (#1163 Job 52)
 from watchdog import checkout_freshness as checkout_freshness  # noqa: E402,F401  (#1176 Job 53)
 from watchdog import triage_notice as triage_notice  # noqa: E402,F401  (#1404 Job 55)
+from watchdog import overgrown as overgrown  # noqa: E402,F401  (#1434 Job 61)
 from watchdog import close_released_job as close_released_job  # noqa: E402,F401  (#1435 Job 56)
 from watchdog import ai_credit as ai_credit, discord_feed as discord_feed  # noqa: E402,F401  (#1578 Job 59, #1601 Job 60)
 
@@ -2592,8 +2593,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              gh_rate_fetch=None,
              bounceflip_fetch=None, cred_mtime_fn=None, proc_start_fn=None,
              erp_heartbeat_enabled=False, watch_triggers_enabled=False, checkout_freshness_enabled=False,
-             triage_notice_enabled=False, close_released_enabled=False, ai_credit_enabled=False, discord_feed_enabled=False):
-    """Scan every `claude` pane once. 60 numbered jobs per poll — 49 LIVE and 11
+             triage_notice_enabled=False, close_released_enabled=False, ai_credit_enabled=False, discord_feed_enabled=False, overgrown_enabled=False):
+    """Scan every `claude` pane once. 61 numbered jobs per poll — 50 LIVE and 11
     RETIRED (57 in #1434; 54 in #1527; 12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
     #1137; 49 in #1306; 14 in #1084 — the slot stays registered as a
     journal-only tombstone), whose numbers are kept addressable so historical log lines
@@ -3441,6 +3442,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (58) START-AGAIN (#1536) — starts again the sessions that a restart of the box or a crash ended, never one the owner closed. `start_again.py` SSOT.
       (59) AI CREDIT (#1578) — `ai_credit_enabled`, not on a paused box, only where OpenRouter's management key lies: the shared credit daily, a ticket for the owner when it lasts under a week; weekly a search for keys outside their project. `ai_credit.py` SSOT.
       (60) DISCORD FEED (#1601) — `discord_feed_enabled`, only on the controller: once a day a Discord thread the owner named for a project is written into its account, three days without one are a ticket. `discord_feed.py` SSOT.
+      (61) OVERGROWN (#1434) — `overgrown_enabled`, not on a paused box: a window at rest whose conversation file is over 200 MB is ended and handed to job 58, and the launcher shrinks the file. `overgrown.py` SSOT.
 
     PAUSED BOX (#851/#1032): when `box_paused` is True — the box's OWN fleet entry
     carries `paused` (a stream the owner froze), resolved once in `cmd_watchdog`
@@ -5623,6 +5625,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     _add("parked_wake_job", lambda: True, _job_parked_wake, "parked-wake error",
          min_budget=_BUDGET_MIN_PS_REAPER_S,
          calm_ok=True)   # #1055 P3: wake-parked recovery, ≤60s reaction
+    _add("overgrown", lambda: overgrown_enabled and not box_paused, lambda: overgrown.run_job(state, projects_dir, now, run or _default_run, sleep_fn, lambda: save_state(state_path, state), dry_run), "overgrown error", min_budget=overgrown.MIN_BUDGET_S)   # Job 61 (#1434), before the job that opens the window again
     _add("start_again", lambda: bool(start_again.waiting(state)), lambda: start_again.job(
         state, projects_dir, now, run or _default_run, sleep_fn, lambda: save_state(state_path, state), dry_run), "start-again error",
          min_budget=_BUDGET_MIN_PS_REAPER_S, calm_ok=True)      # #1536: after a restart of the box or a crash
@@ -5635,8 +5638,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     # the leaf gates INTERNALLY on box-class + authority + liveness + a resolvable
     # wrapper (so the flag may be passed unconditionally — off a non-shared-stream
     # / full box the leaf is a silent no-op). `min_budget` = the wrapper-call
-    # class (bash → ssh, 25s timeout + 5; #959 sized down from the 65s ssh-fleet
-    # class that overran the sweep budget). `erp_heartbeat.py`'s docstring = SSOT.
+    # class (bash → ssh, 25s timeout + 5). `erp_heartbeat.py`'s docstring = SSOT.
     def _job_erp_heartbeat():
         state["erp_heartbeat_last_ts"] = now      # cadence stamp (gate proved due)
         return erp_heartbeat.run_erp_heartbeat(now, state, run=run,
