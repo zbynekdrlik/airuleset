@@ -17,7 +17,7 @@ from unittest import mock
 import airuleset
 import statusbar
 import watchdog as wd
-from watchdog import goal, goal_lost, goal_mark_refresh, goal_scan
+from watchdog import goal, goal_lost, goal_mark_refresh, goal_scan, one_glance
 
 SID = "86c10329-0000-4000-8000-000000000001"
 DAY = 86400
@@ -152,16 +152,33 @@ class GoalLostFooter(unittest.TestCase):
         state["goal_mark"][SID] = old
         self.assertEqual(self._footer(self._state(state=state), LOST_TS + 7200), "")
 
-    def test_a_loss_too_far_back_to_be_read_again_is_kept(self):
-        with open(self.transcript, "w", encoding="utf-8") as f:
-            f.write(json.dumps(LOST) + "\n" + (json.dumps(_entry("x" * 200, "2026-12-28T00:00:00.000Z")) + "\n") * 400)
-        for mark, kind in (({"state": "cleared", "clear_kind": "auth", "ts": LOST_TS}, "auth"),
-                           ({"state": "set", "ts": LOST_TS}, None)):     # an old arm is not believed
-            state = {"goal_mark": {SID: {"off": 1, "mark": mark, "tmtime": 0, "pv": 4}}}
-            with mock.patch.object(goal_scan, "GOAL_MARK_TAIL_BYTES", 4096), \
-                    mock.patch.object(goal_scan, "GOAL_MARK_SEED_CAP_BYTES", 8192):
-                self._state(state=state)
-            self.assertEqual((state["goal_mark"][SID]["mark"] or {}).get("clear_kind"), kind)
+    def test_what_cannot_be_read_again_keeps_its_mark(self):
+        """The version change reads the last 32 MB anew. An arm or a loss further back, or one that
+        a shrunk transcript no longer holds, stays what it was (review of 29.12.2026)."""
+        other = json.dumps(_entry("x" * 200, "2026-12-28T00:00:00.000Z")) + "\n"
+        for head, lines in ((json.dumps(LOST) + "\n", 400), ("", 3)):
+            for mark, armed in (({"state": "cleared", "clear_kind": "auth", "ts": LOST_TS}, False),
+                                ({"state": "set", "payload": "x", "ts": LOST_TS}, True)):
+                self.transcript.write_text(head + other * lines, encoding="utf-8")
+                state = {"goal_mark": {SID: {"off": 1, "mark": mark, "tmtime": 0, "pv": 4}}}
+                with mock.patch.object(goal_scan, "GOAL_MARK_TAIL_BYTES", 4096), \
+                        mock.patch.object(goal_scan, "GOAL_MARK_SEED_CAP_BYTES", 8192):
+                    self._state(state=state)
+                self.assertEqual(state["goal_mark"][SID]["mark"], mark, (lines, armed))
+                self.assertEqual(one_glance.resolve_goal_armed(state["goal_mark"][SID], False)[0], armed)
+
+    def test_a_shrunk_transcript_of_a_second_window_is_read_again(self):
+        self.transcript.write_text("{}\n" * 5000, encoding="utf-8")
+        state = self._state(SET, LOST)
+        again = dict(SET, timestamp="2026-12-28T10:07:15.000Z")
+        self.transcript.write_text(json.dumps(again) + "\n", encoding="utf-8")
+        self.assertEqual(self._footer(state, LOST_TS + DAY), "")
+
+    def test_one_damaged_mark_does_not_hide_the_others(self):
+        state = self._state(SET, LOST)
+        for bad in ({"path": str(self.transcript), "off": "x"}, {"path": "a\0b", "off": 0}, {"path": 7}):
+            state["goal_mark"]["bad"] = bad
+            self.assertIn("goal lost", self._footer(state, LOST_TS + 60), bad)
 
     def test_a_second_window_in_the_same_folder(self):
         """Only the folder's newest transcript is visited; the other one is read by its own path."""
@@ -259,6 +276,8 @@ class GoalLostThroughTheRealParts(unittest.TestCase):
         os.utime(self.transcript, (self.now - 3600, self.now - 3600))
         self._script(payload)
         self.assertFalse(spawned.exists())
+        self._script({**payload, "transcript_path": str(self.home / "nothing-typed-yet.jsonl")})
+        self.assertFalse(spawned.exists())      # a new window has no transcript yet, for hours
         os.utime(self.transcript)
         self._script(payload)
         self.assertTrue(spawned.exists())
