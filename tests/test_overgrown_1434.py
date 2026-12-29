@@ -495,6 +495,12 @@ class ThingsGoWrong(_Window):
 class Machine(unittest.TestCase):
     """What the other classes replace, on this very machine."""
 
+    def started(self, *argv, **kw):
+        """It has spoken, so it runs: before that /proc shows its name, but no arguments yet."""
+        p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, **kw)
+        p.stdout.readline()
+        return p
+
     def test_memory_command_and_folder(self):
         me = os.getpid()
         used = int(next(x for x in Path("/proc/self/status").read_text().splitlines() if x.startswith("VmRSS")).split()[1]) * 1024
@@ -504,14 +510,10 @@ class Machine(unittest.TestCase):
         self.assertLess(abs(extra - used), 200 * 10**6)
         self.assertGreater(overgrown._memory(gone.pid), 10**7)
         with tempfile.TemporaryDirectory() as d:
-            shell = subprocess.Popen(["bash", "-c", "read x; exit 0"], cwd=d, stdin=subprocess.PIPE)
+            shell = self.started("bash", "-c", "echo; read x; exit 0", cwd=d)
             try:
-                for _ in range(100):
-                    if overgrown._command(shell.pid) == "bash":
-                        break
-                    time.sleep(0.05)
                 self.assertEqual((overgrown._command(shell.pid), overgrown._folder(shell.pid)), ("bash", os.path.realpath(d)))
-                self.assertEqual(overgrown._argv(shell.pid), ["-c", "read x; exit 0"])
+                self.assertEqual(overgrown._argv(shell.pid), ["-c", "echo; read x; exit 0"])
             finally:
                 shell.communicate(b"\n")
         self.assertEqual((overgrown._command("x"), overgrown._folder(""), overgrown._argv(gone.pid)), ("", "", None))
@@ -520,13 +522,11 @@ class Machine(unittest.TestCase):
         env = dict(os.environ, ANTHROPIC_BASE_URL="http://x")
         with mock.patch.object(overgrown, "_argv", lambda _p: ["--dangerously-skip-permissions", "--model", "m[1m]"]):
             for e, other in ((env, True), ({k: v for k, v in env.items() if k != "ANTHROPIC_BASE_URL"}, False)):
-                p = subprocess.Popen(["sleep", "30"], env=e)
+                p = self.started("bash", "-c", "echo; read x", env=e)
                 try:
-                    time.sleep(0.2)
                     self.assertIs(overgrown._other_start(p.pid, "m"), other)
                 finally:
-                    p.kill()
-                    p.wait()
+                    p.communicate(b"\n")
 
 
 class Wired(unittest.TestCase):
