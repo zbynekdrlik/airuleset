@@ -225,10 +225,10 @@ function activate(idx) {
 // before xterm consumes the key) — which is what makes the shortcut work even
 // while focus is IN a terminal, the #582 residual this supersedes.
 // stopPropagation keeps xterm from also acting on the (unused) Ctrl+Alt+digit
-// chord. (Still no Ctrl+Alt+arrow binding: Ctrl+Alt+Left/Right is the Linux
-// desktop workspace-switch shortcut, grabbed by the compositor before the page
-// sees it — advertising it would over-promise; a tab click covers arbitrary jumps.)
+// chord. (No Ctrl+Alt+arrow binding: the Linux desktop grabs Ctrl+Alt+Left/Right
+// for its workspaces before the page sees it; a tab click covers arbitrary jumps.)
 function onHotkey(e) {
+  if (window.wtVoiceKey && window.wtVoiceKey(e)) return;     // #1627
   if (!(e.ctrlKey && e.altKey)) return;
   if (e.key >= '1' && e.key <= '9') {
     const vis = visibleTabIdx();             // #1269: the Nth tab IN THE BAR

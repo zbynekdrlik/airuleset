@@ -113,7 +113,7 @@ def _spec():
         retire_credential_path=None,
         dashboard_human="zbynek",
         collector_mode="--u-collect",
-        shared_tunnel=True,
+        shared_tunnel=True, voice_key_file="%h/.soniox.env",
     )
 
 
