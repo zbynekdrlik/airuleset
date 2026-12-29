@@ -167,6 +167,7 @@ def _observe(state, projects_dir, now, run, save, dry_run):
 
 def job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
     """One step for every session that has to start again, and one start a sweep. Returns the journal lines."""
+    import watchdog
     from watchdog.resurrect import pane_is_bare_idle
     mem, lines = state.get(KEY) or {}, []
     if dry_run:
@@ -190,13 +191,32 @@ def job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
                 rec.setdefault("turn", now)
                 started = _start(rec, run, sleep_fn, save, lines)
         elif not _summary_question(rec["pane"], run) and rec["why"] == "size" and not rec.get("twice") \
-                and now - rec["turn"] > AGAIN_S and pane_is_bare_idle(rec["pane"], run) and not _used_since(sid, rec, projects_dir):
-            rec.update(typed=False, twice=True)     # #1434: the sweep was cut off between `claude` and Enter
+                and now - rec["turn"] > AGAIN_S and not _used_since(sid, rec, projects_dir) \
+                and sid not in _left(Path(projects_dir).parent, rec["since"]):
+            if _typed_only(rec["pane"], run):       # #1434: the sweep was cut off before Enter, or before `claude`
+                rec["twice"] = True
+                watchdog.keys(rec["pane"], "Enter", kind="open-session", run=run)
+            elif pane_is_bare_idle(rec["pane"], run):
+                rec.update(typed=False, twice=True)
         # else never typed twice: the owner may have closed it within this minute
         if done:
             del mem["todo"][sid]
             lines.append("start-again %s: %s" % (rec["cwd"], done))
     return lines
+
+
+def _typed_only(pane, run):
+    """The word stands at the prompt and nothing runs."""
+    screen = (run(["tmux", "capture-pane", "-p", "-t", pane]) or "").rstrip().splitlines()
+    pid = (run(["tmux", "display-message", "-p", "-t", pane, "#{pane_pid}"]) or "").strip()
+    return bool(screen) and re.search(r"[$#%❯>]\s+claude$", screen[-1]) is not None and _children(pid) == ""
+
+
+def _children(pid):
+    try:
+        return Path("/proc/%d/task/%d/children" % (int(pid), int(pid))).read_text().strip()
+    except (OSError, ValueError):
+        return None                     # not known: no key is pressed
 
 
 def _transcript(sid, rec, projects_dir):

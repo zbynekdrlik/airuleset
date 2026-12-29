@@ -265,6 +265,12 @@ class NotAtRest(_Window):
         """Its record names the worktree, the shell stands in the project: `claude` would open elsewhere."""
         self.shell_in = str(self.home)
         self.stays("shell")
+        self.setUp()
+        link = str(self.home / "devel" / "link")              # `start_again` compares the names as they are
+        os.symlink(self.app, link)
+        self.window(cwd=link)
+        self.tmux.panes["%0"][2] = self.app
+        self.stays("shell")
 
     def test_a_prompt_that_is_not_free(self):
         for screen in (PROMPT + "  › stashed", PROMPT + "  ◯ general-purpose  Running tests   2m 3s · ↓ 1k tokens"):
@@ -397,6 +403,39 @@ class ThingsGoWrong(_Window):
         self.assertEqual(self.starts(), ["%0", "%0"])
         self.sweep(6), self.sweep()
         self.assertEqual(self.starts(), ["%0", "%0"])
+
+    def typed_only(self, children):
+        self.sweep()
+        self.tmux.panes["%0"][3] = SHELL + "claude"
+        typed = len(self.tmux.typed)
+        with mock.patch.object(sr, "_children", lambda _p: children):
+            self.sweep(3)
+            self.assertEqual(len(self.tmux.typed), typed)
+            self.sweep(4), self.sweep(2)
+        return self.tmux.typed[typed:]
+
+    def test_only_enter_was_missing(self):
+        self.assertEqual(self.typed_only(""), [("%0", "Enter")])
+        self.setUp()
+        self.assertEqual(self.typed_only("4711"), [])         # the launcher works, it has only said nothing yet
+        self.setUp()
+        self.assertEqual(self.typed_only(None), [])
+
+    def test_the_owner_opened_and_left_it_meanwhile(self):
+        self.sweep()
+        (self.home / ".claude" / "history.jsonl").write_text(json.dumps(
+            {"display": "/exit", "timestamp": (self.now + 30) * 1000, "sessionId": "s1"}) + "\n")
+        for _ in range(9):
+            self.sweep()
+        self.assertEqual(self.starts(), ["%0"])
+
+    def test_the_process_and_its_file_are_gone(self):
+        self.stubborn = True
+        self.sweep()
+        self.tpath.unlink()
+        self.alive.clear()                                    # its record stays, the number may be another's soon
+        self.sweep(), self.sweep()
+        self.assertEqual(len(self.killed), 1)
 
     def test_one_that_does_not_end_is_killed_a_minute_later_and_comes_back(self):
         self.stubborn = True

@@ -179,7 +179,7 @@ def _pane(pane, cwd, run):
             or watchdog.STASH_MARKER in screen or _pane_has_bg_agent(screen)):
         return "its prompt is not free"
     top = (run(["tmux", "display-message", "-p", "-t", pane, "#{pane_pid}"]) or "").strip()
-    if _command(top) not in SHELLS or _folder(top) != os.path.realpath(cwd):
+    if _command(top) not in SHELLS or _folder(top) != cwd:
         return "no shell stands under it in that folder"
     return ""
 
@@ -260,7 +260,7 @@ def _leftovers(book, live, todo, now):
             del todo[sid]
             book.pop(sid, None)
             lines.append("overgrown %s: the sweep was cut off before it was told to end, it goes on" % old["cwd"])
-        elif now - item["since"] >= KILL_S:
+        elif now - item["since"] >= KILL_S and same_process(*old["process"].split(":")):
             _kill(int(old["process"].split(":")[0]), signal.SIGKILL)
             lines.append("overgrown %s: did not end by itself, killed" % old["cwd"])
     return lines
@@ -300,7 +300,7 @@ def _hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, again):
 
 def ended(item, tpath, now):
     """Claude Code writes its last rows as it ends: only what is newer was somebody else's."""
-    item["since"] = max(now, tpath.stat().st_mtime)
+    item["since"] = max(now, tpath.stat().st_mtime if tpath.exists() else 0)
 
 
 def run_job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
