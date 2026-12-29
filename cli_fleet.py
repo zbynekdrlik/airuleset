@@ -532,7 +532,7 @@ REMOTE_HOSTS += [
         ("nlvpn", "dev1", "100.104.8.125", False), ("resolume", "dev1", "100.104.8.125", False), ("nstack", "dev1", "100.104.8.125", False), ("smixer", "dev1", "100.104.8.125", False), ("astack", "dev1", "100.104.8.125", False), ("wstack", "dev1", "100.104.8.125", False), ("content-creator", "dev1", "100.104.8.125", False), ("streamer", "dev1", "100.104.8.125", False),  # #1187, #1542 live 23.12., #1548 live 24.12.
         ("vswitcher", "dev1", "100.104.8.125", False),  # #1508, live 22.12.
         ("eft5000", "dev1", "100.104.8.125", False),  # #1488, live 16.12.
-        ("mediabox", "dev1", "100.104.8.125", False),  # #1187, live 27.12. (before: newlevel/camera-box)
+        ("mediabox", "dev1", "100.104.8.125", False),  # #1187, live 29.12. (before: newlevel/camera-box)
         # #1348/#1432 (owner 4.12.: dev1 is private): the Slovnormal accounts live on subdev.
         ("pz-server", "subdev", "100.118.174.27", False),  # #1348, live 4.12.
         ("sn-patrik", "subdev", "100.118.174.27", False), ("sn-david", "subdev", "100.118.174.27", False),
