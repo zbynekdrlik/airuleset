@@ -156,7 +156,7 @@ class Soniox(unittest.TestCase):
         asked = []
 
         def get(path, **query):
-            asked.append((path, query))
+            asked.append((path, dict(query)))
             n = int(query.get("cursor") or 0)
             return {"usage_logs": pages[n], "next_page_cursor": str(n + 1) if n + 1 < len(pages) else None}
         return get, asked
@@ -166,9 +166,12 @@ class Soniox(unittest.TestCase):
             [self.call("presenter study", "tts-rt-v2", "1.5"), self.call("", "stt-async-v5", "0.25")],
             [self.call("presenter study", "tts-rt-v2", "0.5"), self.call("", "stt-async-v6", "0.25")])
         self.assertEqual(ai.soniox(get, 30, self.NOW), [("presenter study", "tts-rt", 2, 2.0), ("no tag", "stt-async", 2, 0.5)])
-        self.assertEqual([p for p, _ in asked], ["/usage-logs"] * 2)
-        self.assertEqual((asked[0][1]["start_time"], asked[0][1]["end_time"]), ("2026-11-29T12:00:00Z", "2026-12-29T12:00:00Z"))
-        self.assertNotIn("cursor", asked[0][1])
+        window = {"start_time": "2026-11-29T12:00:00Z", "end_time": "2026-12-29T12:00:00Z", "limit": 1000}
+        self.assertEqual(asked, [("/usage-logs", window), ("/usage-logs", dict(window, cursor="1"))])
+
+    def test_a_cursor_that_stands_still_ends_it(self):
+        stuck = lambda path, **query: {"usage_logs": [self.call("a", "stt-rt-v6", None)], "next_page_cursor": "same"}
+        self.assertEqual(ai.soniox(stuck, 30, self.NOW), [("a", "stt-rt", 2, 0.0)])
 
     def test_the_overview_names_who_and_how_much_together(self):
         text = ai.soniox_text([("presenter study", "tts-rt", 2, 2.0), ("no tag", "stt-async", 1, 0.25)], 30)
@@ -186,11 +189,16 @@ class Soniox(unittest.TestCase):
                 self.assertEqual(opened.call_args[0][0].full_url, "https://api.soniox.com/v1/usage-logs?limit=1000")
                 self.assertEqual(opened.call_args[0][0].get_header("Authorization"), "Bearer k1")
                 self.assertEqual(slept.call_count, 1)
-                for codes in ([403], [429] * 9):
-                    with mock.patch.object(ai.urllib.request, "urlopen", side_effect=[busy(c) for c in codes]):
-                        with self.assertRaises(RuntimeError) as e:
+                for faults, asked in (([busy(403)], 1), ([busy(429) for _ in range(9)], 8), ([TimeoutError("timed out")], 1)):
+                    with mock.patch.object(ai.urllib.request, "urlopen", side_effect=faults) as opened:
+                        with self.assertRaisesRegex(RuntimeError, "Soniox /usage-logs") as e:
                             ai.soniox_get("/usage-logs")
+                    self.assertEqual(opened.call_count, asked)
                     self.assertNotIn("k1", str(e.exception))
+
+    def test_the_footer_does_not_load_what_only_soniox_needs(self):
+        code = "import sys, cli_ai_keys; print(sorted(set(sys.modules) & {'asyncio', 'cli_webterm_voice_key'}))"
+        self.assertEqual(subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True).stdout.strip(), "[]")
 
     def test_the_command_shows_soniox_under_openrouter_and_openrouter_alone_when_soniox_is_silent(self):
         def run(get):
@@ -198,8 +206,11 @@ class Soniox(unittest.TestCase):
             with mock.patch.object(ai, "router", FakeRouter()), mock.patch.object(ai, "soniox_get", get), contextlib.redirect_stdout(out):
                 rc = ai.main([])
             return rc, out.getvalue()
-        rc, text = run(self.pages([self.call("wall", "stt-rt-v6", "0.5")])[0])
+        get, asked = self.pages([self.call("wall", "stt-rt-v6", "0.5")])
+        rc, text = run(get)
         self.assertEqual(rc, 0)
+        start, end = (dt.datetime.fromisoformat(asked[0][1][k]) for k in ("start_time", "end_time"))
+        self.assertEqual((end - start).days, 30)
         self.assertRegex(text, r"(?s)credit left: .*wall +stt-rt +1 +0\.50")
 
         def silent(path, **query):

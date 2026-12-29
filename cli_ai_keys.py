@@ -12,6 +12,7 @@ there each request carries whose it is in ``client_reference_id`` ("presenter st
 """
 import argparse
 import datetime as dt
+import http.client
 import json
 import os
 import re
@@ -23,8 +24,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-
-import cli_webterm_voice_key
 
 API = "https://openrouter.ai/api/v1"
 KEY_FILE = "~/.secrets/openrouter-management"
@@ -152,6 +151,7 @@ def spend(ask, by, days, now):
 
 def soniox_get(path, **query):
     """One question to Soniox with a project's key. It allows a few pages of the log a minute, then answers 429."""
+    import cli_webterm_voice_key        # here: the footer of every session loads this module and never asks Soniox
     request = urllib.request.Request(SONIOX + path + "?" + urllib.parse.urlencode(query),
                                      headers={"Authorization": "Bearer " + cli_webterm_voice_key.read_key(SONIOX_FILE)})
     for left in reversed(range(8)):
@@ -162,6 +162,8 @@ def soniox_get(path, **query):
             if e.code != 429 or not left:
                 raise RuntimeError("Soniox %s: %s %s" % (path, e.code, e.read(300).decode("utf-8", "replace"))) from e
             time.sleep(10)
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            raise RuntimeError("Soniox %s: %r" % (path, e)) from e
 
 
 def soniox(get, days, now):
@@ -174,8 +176,8 @@ def soniox(get, days, now):
         for call in page["usage_logs"]:
             row = sums.setdefault((call["client_reference_id"] or "no tag", re.sub(r"-v\d+$", "", call["model"])), [0, 0.0])
             row[0] += 1
-            row[1] += float(call["cost_usd"])
-        if not page.get("next_page_cursor"):
+            row[1] += float(call["cost_usd"] or 0)
+        if page.get("next_page_cursor") in (None, "", query.get("cursor")):
             return sorted(((tag, kind, n, usd) for (tag, kind), (n, usd) in sums.items()), key=lambda r: -r[3])
         query["cursor"] = page["next_page_cursor"]
 
