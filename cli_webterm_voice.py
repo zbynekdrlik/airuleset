@@ -178,21 +178,13 @@ const VOICE_WHY = {
   // No control character of an answer may reach a terminal.
   function text(r) { return (r.sure + r.maybe).replace(/[\s\x00-\x1f\x7f-\x9f]+/g, ' ').trim(); }
 
-  // ttyd drops what is typed into a closed socket: its notice, or the page's own mark.
-  function dead(f, i) {
-    const tab = document.querySelector('.tab[data-idx="' + i + '"]');
-    if (tab && tab.classList.contains('wt-offline')) return true;
-    const el = f.contentWindow.term.element;
-    return !!el && Array.from(el.querySelectorAll('div')).some((n) => n.style.fontSize === 'xx-large' &&
-      n.style.opacity !== '0' && /Reconnect(?!ed)|Connection Closed/.test(n.textContent));
-  }
   function deliver(r) {
     const said = text(r), send = r.how === 'send', i = r.to;
     if (!said) { hold(r, r.heard ? 'silence' : 'stream'); return; }
     if (r.how === 'keep') { hold(r, 'long'); return; }
     const f = made[i], term = f && f.contentWindow && f.contentWindow.term;
     const phone = window.wtPhoneOn && i === current;
-    if ((send || !phone) && (!term || dead(f, i))) {
+    if ((send || !phone) && (!term || wtDead(f, i))) {
       hold(r, 'offline');
       reviveTerminal(f, i);
       return;

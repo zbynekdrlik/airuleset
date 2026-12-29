@@ -419,6 +419,7 @@ const { chromium: cr } = require(pwPath);
     await p.tap('#mic'); await hear(p, 'pus'); await parked(p, 0); await p.tap('#voicesend'); await has(p, 'nie je pripojené');
     c.down = { pasted: (await got(p)).pastes.length - n, words: await words(p), box: await p.inputValue('#phonebox') };
     await p.tap('#voiceput'); await closed(p); c.downBox = await p.inputValue('#phonebox');
+    await p.tap('#phonesend'); c.phoneSend = { pasted: (await got(p)).pastes.length - n, box: await p.inputValue('#phonebox') };
   }
   await b.close();
   process.stdout.write(JSON.stringify(out));
@@ -595,6 +596,7 @@ class TestBrowser(unittest.TestCase):
         self.assertEqual((c["sent"]["pastes"][-1], c["sent"]["sent"], c["boxAfter"]),
                          (" ".join([SAID] * 3), ["\r"], ""))
         self.assertEqual((c["down"], c["downBox"]), ({"pasted": 0, "words": SAID, "box": ""}, SAID))
+        self.assertEqual(c["phoneSend"], {"pasted": 0, "box": SAID})       # the box's own button too
 
     def test_the_console_is_clean(self):
         # the browser itself reports the refused keys of two cases and the blocked worker
