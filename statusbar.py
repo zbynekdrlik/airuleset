@@ -681,6 +681,10 @@ def recovery_stuck_segment(home=None, now=None):
     return "\033[38;5;196mstuck!%s\033[0m" % ((" " + proj) if proj else "")
 
 
+def goal_lost_segment(session_id, home=None, now=None):
+    return ""
+
+
 def release_idle_segment(cwd=None, home=None, now=None):
     """The `rel <Nh>` footer segment (#846): shown ONLY when the last PROD deploy
     is >= RELEASE_IDLE_BREACH_H hours old (RED), hidden otherwise. Also hidden

@@ -63,7 +63,7 @@ EXPECTED_STANDALONE = [
     "goal_sweep",                       # (9)
     "goal_dark_watch",                  # (20)
     "goal_question_repoke_watch",       # (33) — #522 stuck-❓ disarm
-    "goal_lane_sweep",                  # (20)
+    "goal_lane_sweep", "goal_lost_note",   # (20); #1522: the footer's `goal lost`
     "long_turn_watch",                  # (21)
     "delivery_stall_watch",             # (24)
     "card_reconcile",                   # (25)
@@ -116,7 +116,7 @@ LIVE_STANDALONE_JOB_LABELS = {
     # but-registered slot deliberately has no entry in this LIVE-jobs map.
     16: ["fleet_burn_job"],
     19: ["burn_alert_job"],
-    20: ["goal_dark_watch", "goal_lane_sweep"],
+    20: ["goal_dark_watch", "goal_lane_sweep", "goal_lost_note"],
     21: ["long_turn_watch"],
     22: ["cleanup_stale_exec_markers"],
     24: ["delivery_stall_watch"],
