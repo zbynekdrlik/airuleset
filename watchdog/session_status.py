@@ -12,9 +12,8 @@ blindness #486 exists to end).
 
 Readers: `one_glance` (G3), `overgrown` (#1434: `running`, `crons`).
 
-FRESHNESS = the file's mtime (``write_heartbeat`` replaces it atomically on
-every event); ``read_status`` reads mtime, never the stored ``ts`` (a debug
-convenience), and calls a file older than ``stale_after_s`` STALE.
+FRESHNESS = the file's mtime, never the stored ``ts`` (a debug convenience); a
+file older than ``stale_after_s`` is STALE.
 
 COST: no network / gh / subprocess; ~0.15-0.48 s per call, mostly Python start
 plus importing ``watchdog`` for the CANONICAL ``scan_goal_markers`` (never a
@@ -33,12 +32,10 @@ from pathlib import Path
 
 SCHEMA_VERSION = 1
 DEFAULT_STALE_AFTER_S = 300   # G1 default; G3 passes its own threshold
-
 # #486 G3 -- retention for the reaper below. A file untouched for 7 days is a dead
 # session; an idle one that later resumes re-creates its file on the next turn.
 SESSION_STATUS_TTL_S = 7 * 24 * 60 * 60
 
-# #486-review MINOR-5: only point (d) in-file, the module has the rest.
 _NOTE = "airuleset session heartbeat (#486 G1); FRESHNESS = this file's mtime, not `ts`."
 
 # The one parser of /goal markers (#486). Guarded: a broken package import makes
@@ -167,8 +164,9 @@ def status_path(sid, agent_id=None, base_dir=None):
 # producer
 # --------------------------------------------------------------------------- #
 
-_WAIT_RX = re.compile(r"^(timeout \S+ )?python3 \S*airuleset\.py stream-wait(?! --left)( |$)")
-_IDLE_RX = re.compile(r"^(cd|sleep|tail|date|echo|true)( |$)")
+_WAIT_RX = re.compile(r"^([A-Z_]+=\S* |nohup |exec |timeout (-k \S+ )?\S+ )*(/usr/bin/)?python3 (-u )?"
+                      r"\"?\S*airuleset\.py\"? stream-wait(?! --left)( |$)")
+_IDLE_RX = re.compile(r"^(cd|sleep|tail|head|date|echo|true|#)( |$)")      # Claude Code cuts a command at 1000
 
 
 def running_tasks(payload):
@@ -181,10 +179,12 @@ def running_tasks(payload):
     out = []
     for t in tasks:
         t = t if isinstance(t, dict) else {"status": "running"}
-        if t.get("status") != "running":
+        if t.get("status") in ("completed", "failed", "killed", "stopped", "cancelled"):
             continue
-        parts = [p.strip() for p in re.split(r"&&|\|\||[;|\n]", str(t.get("command") or "").replace("2>&1", "")) if p.strip()]
-        waits = any(_WAIT_RX.match(p) for p in parts) and all(_WAIT_RX.match(p) or _IDLE_RX.match(p) for p in parts)
+        cmd = str(t.get("command") or "").replace("2>&1", "").replace("&&", ";").replace("||", ";")
+        parts = [p.strip() for p in re.split(r"[;|\n]", cmd) if p.strip()]
+        waits = len(cmd) < 900 and not re.search(r"[&`<]|\$\(|>\(", cmd) and any(_WAIT_RX.match(p) for p in parts) and all(
+            _WAIT_RX.match(p) or _IDLE_RX.match(p) for p in parts)
         out.append("wait" if waits and t.get("type") == "shell" else str(t.get("type") or "?"))
     return out
 

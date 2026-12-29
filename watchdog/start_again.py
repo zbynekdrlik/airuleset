@@ -29,6 +29,7 @@ from cli_webterm_profiles import WINDOW_VIEWS
 
 KEY = "start_again"
 GIVE_UP_S = 15 * 60
+AGAIN_S = 5 * 60
 CRASHES = 3
 CRASHES_S = 3600
 SPREAD_S = 180               # 24 sessions that start at once held up dev1 for minutes
@@ -136,7 +137,7 @@ def _observe(state, projects_dir, now, run, save, dry_run):
     folders = collections.Counter(r["cwd"] for r in [*gone.values(), *({} if restarted else live).values()])
     for sid, rec in gone.items():
         cwd = rec["cwd"]
-        if todo.get(sid, {}).get("why") == "size" and todo[sid]["process"] == rec.get("process"):
+        if sid not in left and todo.get(sid, {}).get("why") == "size" and todo[sid]["process"] == rec.get("process"):
             overgrown.ended(todo[sid], _transcript(sid, rec, projects_dir), now)      # #1434: told to end, and it did
             continue
         if sid not in lost:             # the owner closed it, so nothing is owed there
@@ -166,6 +167,7 @@ def _observe(state, projects_dir, now, run, save, dry_run):
 
 def job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
     """One step for every session that has to start again, and one start a sweep. Returns the journal lines."""
+    from watchdog.resurrect import pane_is_bare_idle
     mem, lines = state.get(KEY) or {}, []
     if dry_run:
         return ["start-again (dry run) %s" % r["cwd"] for r in (mem.get("todo") or {}).values()]
@@ -187,8 +189,10 @@ def job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
             elif not started and not (rec["why"] == "restart" and now - rec["since"] < spread()):
                 rec.setdefault("turn", now)
                 started = _start(rec, run, sleep_fn, save, lines)
-        else:                           # never typed twice: the owner may have closed it within this minute
-            _summary_question(rec["pane"], run)
+        elif not _summary_question(rec["pane"], run) and rec["why"] == "size" and not rec.get("twice") \
+                and now - rec["turn"] > AGAIN_S and pane_is_bare_idle(rec["pane"], run) and not _used_since(sid, rec, projects_dir):
+            rec.update(typed=False, twice=True)     # #1434: the sweep was cut off between `claude` and Enter
+        # else never typed twice: the owner may have closed it within this minute
         if done:
             del mem["todo"][sid]
             lines.append("start-again %s: %s" % (rec["cwd"], done))

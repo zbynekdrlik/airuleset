@@ -17,7 +17,6 @@ its SIGTERM. A process that is still there a minute later is killed. One window 
 once in LATCH_S, and none that the launcher would not make smaller. Off: `~/.claude/` + FLAG.
 What it would do now: `python3 watchdog/overgrown.py`.
 """
-import collections
 import glob
 import json
 import os
@@ -39,7 +38,7 @@ MIN_BYTES = 200 * 10**6
 REST_S = 5 * 60
 LATCH_S = 24 * 3600
 KEEP_S = 7 * 86400
-SAY_S = 3600                 # the same window's reason, at most this often
+SAY_S = 3600                 # the same reason of a window, at most this often
 EXIT_S = 15                  # Claude Code ends within a second or two
 KILL_S = 55                  # the next sweep
 LOST_S = start_again.GIVE_UP_S + 300
@@ -86,7 +85,7 @@ def _json(path):
 
 def _last_turn(tpath):
     """(when the newest row of a turn was written, the model of the newest answer), None = not found.
-    The summary of an idle compaction is written after the turn and is no work."""
+    A compaction at rest writes its command and its summary after the turn: no work."""
     from watchdog.transcripts import _jsonl_entry_epoch
     when = None
     for span in SCAN_BYTES:
@@ -104,11 +103,21 @@ def _last_turn(tpath):
             kind = row.get("type") if isinstance(row, dict) else None
             if kind not in ("user", "assistant") or row.get("isSidechain") or row.get("isCompactSummary"):
                 continue
+            said = (row.get("message") or {}).get("content")
+            if kind == "user" and isinstance(said, str) and said.lstrip().startswith(("<command-", "<local-command-")):
+                continue
             when = when or _jsonl_entry_epoch(raw)
             used = (row.get("message") or {}).get("model") if kind == "assistant" else None
             if isinstance(used, str) and not used.startswith("<"):
                 return when, used
     return when, None
+
+
+def _rests(claude, sid, pid, now):
+    record = _json(claude / "sessions" / ("%d.json" % pid))
+    since = record.get("statusUpdatedAt")
+    return (record.get("sessionId") == sid and record.get("status") in ("idle", "shell")
+            and isinstance(since, (int, float)) and now - since / 1000 >= REST_S)
 
 
 def _background(claude, sid, when, now):
@@ -125,7 +134,7 @@ def _background(claude, sid, when, now):
 def _other_start(pid, used):
     """The launcher would not bring back the same: other options, another model, another service."""
     argv = _argv(pid)
-    if not argv or "--dangerously-skip-permissions" not in argv or "--model" not in argv[:-1]:
+    if not argv or "--dangerously-skip-permissions" not in argv or argv[:-1].count("--model") != 1:
         return True
     model = argv[argv.index("--model") + 1].split("[")[0]
     if any(a.startswith("-") and a.split("=")[0] not in OPTIONS for a in argv) or not (used or "").startswith(model):
@@ -136,13 +145,19 @@ def _other_start(pid, used):
         return False
 
 
+def _in_folder(claude, cwd):
+    """The Claudes that run in it, in a terminal of ours or not."""
+    records = [_json(p) for p in (claude / "sessions").glob("*.json")]
+    return sum(r.get("cwd") == cwd and same_process(r.get("pid"), r.get("procStart")) for r in records)
+
+
 def _opens(tpath):
     """`claude` in this folder opens this conversation: the newest that is a window's
     (`cli_session_shrink._newest_window`, which also puts a cut-off shrink right)."""
     from cli_session_shrink import GOAL_NOTE, shown_entrypoint
     if any(tpath.parent.glob("*" + GOAL_NOTE)):
         return False
-    files = sorted(tpath.parent.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+    files = sorted((p for p in tpath.parent.glob("*.jsonl") if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)
     return next((p for p in files if not (shown_entrypoint(str(p)) or (0, ""))[1].startswith("sdk")), None) == tpath
 
 
@@ -154,8 +169,9 @@ def _not_smaller(claude, sid, tpath, size):
             or isinstance(tried, int) and size < tried + css.REGROWN_BYTES)
 
 
-def _pane(pane, run):
-    """The prompt is free, and a shell stands under Claude. "" or the reason."""
+def _pane(pane, cwd, run):
+    """The prompt is free, and under Claude stands a shell in the folder of the conversation:
+    a session that moved into a worktree would come back elsewhere. "" or the reason."""
     import watchdog
     from watchdog.long_turn import _pane_has_bg_agent
     screen = watchdog.capture_pane(pane, run)
@@ -163,9 +179,16 @@ def _pane(pane, run):
             or watchdog.STASH_MARKER in screen or _pane_has_bg_agent(screen)):
         return "its prompt is not free"
     top = (run(["tmux", "display-message", "-p", "-t", pane, "#{pane_pid}"]) or "").strip()
-    if _command(top) not in SHELLS:
-        return "no shell stands under it"
+    if _command(top) not in SHELLS or _folder(top) != os.path.realpath(cwd):
+        return "no shell stands under it in that folder"
     return ""
+
+
+def _folder(pid):
+    try:
+        return os.path.realpath("/proc/%d/cwd" % int(pid))
+    except (OSError, ValueError):
+        return ""
 
 
 def _command(pid):
@@ -175,22 +198,19 @@ def _command(pid):
         return ""
 
 
-def _why_not(sid, rec, tpath, size, folders, entry, state, projects_dir, now, run):
+def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
     """"" when the window is at rest and a new start helps, else the reason. Cheap checks first."""
     import watchdog
     from watchdog import goal, owner_stop, thrash
     claude, pid = Path(projects_dir).parent, int(rec["process"].split(":")[0])
-    fresh = _json(claude / "sessions" / ("%d.json" % pid))
-    since = fresh.get("statusUpdatedAt")
-    if fresh.get("sessionId") != sid or fresh.get("status") not in ("idle", "shell") or not isinstance(
-            since, (int, float)) or now - since / 1000 < REST_S:
+    if not _rests(claude, sid, pid, now):
         return "it works"
     if now - entry.get("ts", 0) < LATCH_S:
         return "it was opened again less than a day ago"
     when, used = _last_turn(tpath)
     if _background(claude, sid, when, now):
         return "something runs in the background, or that is not known"
-    if folders[rec["cwd"]] > 1 or not _opens(tpath):
+    if _in_folder(claude, rec["cwd"]) != 1 or not _opens(tpath):
         return "`claude` in its folder could open another conversation"
     if _not_smaller(claude, sid, tpath, size):
         return "a new start would not make it smaller"
@@ -204,7 +224,7 @@ def _why_not(sid, rec, tpath, size, folders, entry, state, projects_dir, now, ru
         return "no room to shrink it"
     if goal._recovery_recent_human(sid, rec["cwd"], str(tpath), now, pid=rec["pane"], run=run):
         return "a person uses it"
-    return _pane(rec["pane"], run)
+    return _pane(rec["pane"], rec["cwd"], run)
 
 
 def _mb(size):
@@ -216,7 +236,7 @@ def _results(book, live, todo, projects_dir, now):
     lines = []
     for sid, entry in list(book.items()):
         if "process" not in entry or "after" in entry or sid in todo:
-            if sid not in live and now - max(entry.get("ts", 0), entry.get("said", 0)) > KEEP_S:
+            if sid not in live and now - max([entry.get("ts", 0), *entry.get("said", {}).values()]) > KEEP_S:
                 del book[sid]
             continue
         rec = live.get(sid)
@@ -229,6 +249,23 @@ def _results(book, live, todo, projects_dir, now):
     return lines
 
 
+def _leftovers(book, live, todo, now):
+    """Windows of an earlier sweep that still run: told to end, or that sweep was cut off before."""
+    lines = []
+    for sid, item in list(todo.items()):
+        old = live.get(sid)
+        if item["why"] != "size" or not old or old["process"] != item["process"]:
+            continue
+        if not item.get("signalled"):
+            del todo[sid]
+            book.pop(sid, None)
+            lines.append("overgrown %s: the sweep was cut off before it was told to end, it goes on" % old["cwd"])
+        elif now - item["since"] >= KILL_S:
+            _kill(int(old["process"].split(":")[0]), signal.SIGKILL)
+            lines.append("overgrown %s: did not end by itself, killed" % old["cwd"])
+    return lines
+
+
 def _hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, again):
     """`start_again` has the session, and the disk knows it, before the process is told to end."""
     mem = state[start_again.KEY]
@@ -237,16 +274,18 @@ def _hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, again):
     before = dict(entry)
     entry.update(ts=now, size=size, process=rec["process"], cwd=rec["cwd"])
     entry.pop("after", None)
+    pid, start = rec["process"].split(":")
     why = "" if save() else "the state cannot be saved"
-    why = why or again()
+    why = why or again() or ("" if _rests(tpath.parents[2], sid, int(pid), now) else "it works")
     if why:                              # a turn began meanwhile
         del todo[sid]
         entry.clear()
         entry.update(before)
         save()
         return "overgrown %s %s stays: %s" % (rec["cwd"], _mb(size), why)
-    pid, start = rec["process"].split(":")
     _kill(int(pid), signal.SIGTERM)
+    todo[sid]["signalled"] = True
+    save()
     for _ in range(EXIT_S * 2):
         if not same_process(int(pid), start):
             break
@@ -266,18 +305,12 @@ def ended(item, tpath, now):
 
 def run_job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
     """After `start_again.observe`, before `start_again.job`. Returns the journal lines."""
-    if (Path(projects_dir).parent / FLAG).exists():
-        return []
     mem = state.get(start_again.KEY) or {}          # empty when no window is open
     live, todo, sleep_fn = mem.get("live") or {}, mem.setdefault("todo", {}), sleep_fn or time.sleep
-    book = json.loads(json.dumps(state.get(KEY) or {}))
-    lines = _results(book, live, todo, projects_dir, now)
-    for sid, item in todo.items():
-        old = live.get(sid)
-        if item["why"] == "size" and old and old["process"] == item["process"] and now - item["since"] >= KILL_S:
-            _kill(int(old["process"].split(":")[0]), signal.SIGKILL)
-            lines.append("overgrown %s: did not end by itself, killed" % old["cwd"])
-    folders = collections.Counter(r["cwd"] for r in live.values())
+    book = {s: dict(e) for s, e in (state.get(KEY) or {}).items() if isinstance(e, dict)}
+    lines = _results(book, live, todo, projects_dir, now) + ([] if dry_run else _leftovers(book, live, todo, now))
+    if (Path(projects_dir).parent / FLAG).exists():
+        return lines
     for sid, rec in list(live.items()):
         tpath = start_again._transcript(sid, rec, projects_dir)
         size = tpath.stat().st_size if tpath.exists() else 0
@@ -288,14 +321,17 @@ def run_job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
             state[KEY] = book
 
         def check(entry):
-            return _why_not(sid, rec, tpath, size, folders, entry, state, projects_dir, now, run)
-        why = check(entry)
+            return _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run)
+        try:
+            why = check(entry)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
+            why = "it cannot be read: %r" % (e,)      # counts as work, and the others go on
         if not why and todo:
             why = "another window is being opened"
         if why or dry_run:
             why = why or "at rest"
-            if why != entry.get("why") or now - entry.get("said", 0) >= SAY_S or dry_run:
-                entry.update(why=why, said=now)
+            if now - entry.setdefault("said", {}).get(why, 0) >= SAY_S or dry_run:
+                entry["said"][why] = now
                 lines.append("overgrown %s %s: %s" % (rec["cwd"], _mb(size), why))
             continue
         lines.append(_hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, lambda: check({})))
