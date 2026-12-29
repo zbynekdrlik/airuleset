@@ -44,7 +44,7 @@ SECTION_MARKER = "===AIRULESET-FLEET-DISK==="
 REMOTE_CMD = ("echo '" + SECTION_MARKER + "'; "
               "cat ~/.claude/disk-guard/" + RECORD_NAME + " 2>/dev/null || true")
 STATE_KEY = "disk_exhausted_day"     # {box: [UTC day, disk %]}
-AGAIN_PCT, AGAIN_POINTS = 90, 3
+AGAIN_PCT, AGAIN_POINTS, DRAINED_PCT = 90, 3, 85
 
 
 def _path(home):
@@ -316,6 +316,10 @@ def _fresh_streak(rec, now):
                _vol_streak(rec) if fresh(vol.get("ts")) else 0)
 
 
+def _is_pct(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
 def escalate_fleet(now, state, records, gh_fn=None, dry_run=False):
     """File or comment ONE airuleset ticket per box whose accounts report a fresh record
     with streak >= STREAK_MIN: once per box and UTC day, and again while the disk still
@@ -331,9 +335,13 @@ def escalate_fleet(now, state, records, gh_fn=None, dry_run=False):
     gh = gh_fn or default_gh
     logs = []
     for box, recs in sorted(by_box.items()):
-        said, at = done[box] if isinstance(done.get(box), list) else (done.get(box), 0)
-        full = max(r["worst_pct"] if isinstance(r.get("worst_pct"), (int, float)) else 0 for r in recs.values())
+        last = done.get(box)
+        said, at = last if isinstance(last, list) and len(last) == 2 and _is_pct(last[1]) else (last, 0)
+        full = max((r["worst_pct"] for r in recs.values()
+                    if _is_pct(r.get("worst_pct")) and now - (r.get("ts") or 0) <= FRESH_S), default=0)
         if said == day and full < max(AGAIN_PCT, at + AGAIN_POINTS):
+            if full < DRAINED_PCT and not dry_run:      # it was cleaned: the next rise is news again
+                done[box] = [day, full]
             continue
         title = TITLE % box
         if dry_run:

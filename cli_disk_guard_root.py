@@ -215,7 +215,7 @@ def render_tmpfiles():
         "# never itself add to disk pressure). Decoupled from the oneshot\n"
         "# service, whose RuntimeDirectory= would be removed on unit exit.\n"
         "d %s 0755 root root -\n"
-        "e /tmp/org.chromium.Chromium.* - - - 2d\n" % RUN_DIR
+        "e /tmp/org.chromium.Chromium.scoped_dir.* - - - 2d\n" % RUN_DIR
     )
 
 

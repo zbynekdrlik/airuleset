@@ -9,7 +9,8 @@ from pathlib import Path
 from unittest import mock
 
 import cli_host_memory_guard as hg
-from tests.test_target_cap_1318 import H, NOW, _Home, _inc, _new_unit
+from tests.test_cargo_copies_1506 import copy
+from tests.test_target_cap_1318 import NOW, _Home
 from watchdog import disk_guard_target_cap as tc
 
 HOUR = 3600
@@ -22,59 +23,77 @@ class TheSetting(unittest.TestCase):
         self.assertEqual(conf["profile"]["dev"]["debug"], "line-tables-only")
         self.assertIs(conf["profile"]["dev"]["package"]["*"]["debug"], False)
 
-    def test_the_day_of_the_change_is_the_age_of_the_file(self):
+    def test_the_day_of_the_change_is_noted_once(self):
         with tempfile.TemporaryDirectory() as d:
             conf = Path(d) / "config.toml"
-            self.assertIsNone(tc.settings_since(str(conf)))
+
+            def since():
+                return tc.settings_since(d, str(conf))
+            self.assertIsNone(since())
             conf.write_text("[build]\njobs = 6\n")
-            self.assertIsNone(tc.settings_since(str(conf)))
-            conf.write_text(hg.render_cargo_config(6))
-            os.utime(conf, (NOW, NOW - 50 * HOUR))
-            self.assertAlmostEqual(tc.settings_since(str(conf)), NOW - 50 * HOUR, places=2)
+            self.assertIsNone(since())
+            for jobs, age in ((6, 50), (8, 10)):          # a later edit of the file changes no build
+                conf.write_text(hg.render_cargo_config(jobs))
+                os.utime(conf, (NOW, NOW - age * HOUR))
+                self.assertAlmostEqual(since(), NOW - 50 * HOUR, places=2)
+
+
+OLD, NEW, CHECK = 11, 33, 44           # Cargo's `profile` hash
 
 
 class BuiltBeforeTheChange(_Home):
     """The change is 40 hours old."""
 
-    def left(self, since=NOW - 40 * HOUR):
+    def lib(self, i, built, mode, read=None, pkg="serde", kind="lib-serde", profile=None):
+        fp = copy(profile or self.p, i, built * HOUR, pkg=pkg, mode=mode, read_s=None if read is None else read * HOUR)
+        for name in ("bin-app.json", "bin-app"):
+            (fp / name).rename(fp / name.replace("bin-app", kind))
+        return fp.parent
+
+    def run_it(self, since=NOW - 40 * HOUR):
         with mock.patch.object(tc, "settings_since", return_value=since), mock.patch.object(tc, "COPIES_FROM_GB", 0):
             self.run_target(cap=10 ** 9)
-        return sorted(p.name for p in (self.p / "build").glob("*/*"))
 
-    def test_it_goes_when_the_same_was_built_again_and_nobody_read_it_for_36_hours(self):
-        _new_unit(self.p, "serde", H[0], 60 * HOUR)
-        _new_unit(self.p, "serde", H[1], 2 * HOUR)
-        old, new = _inc(self.p, "app", "old1", 60 * HOUR), _inc(self.p, "app", "new2", 2 * HOUR)
-        self.assertEqual(self.left(), [H[1]])
+    def test_a_library_goes_when_it_was_built_again_and_read_a_day_later(self):
+        old, new = self.lib(1, 60, OLD, read=41), self.lib(2, 39, NEW, read=2)
+        self.run_it()
         self.assertEqual((old.exists(), new.exists()), (False, True))
 
-    def test_a_project_that_has_not_built_since_keeps_everything(self):
-        _new_unit(self.p, "serde", H[0], 60 * HOUR)
-        _new_unit(self.p, "serde", H[1], 50 * HOUR)
-        self.assertEqual(self.left(), H[:2])
+    def test_one_build_and_then_a_rest_prove_nothing(self):
+        """Review: relatime hides a read for a day, the copy may have been in use in that build."""
+        old, new = self.lib(1, 60, OLD, read=41), self.lib(2, 39, NEW, read=30)
+        self.run_it()
+        self.assertEqual((old.exists(), new.exists()), (True, True))
 
-    def test_what_is_still_read_stays(self):
-        """Build scripts and the like did not change, Cargo goes on using them."""
-        _new_unit(self.p, "syn", H[0], 60 * HOUR)
-        fp = self.p / "build" / "syn" / H[0] / "fingerprint" / "lib-syn"
-        os.utime(fp, (NOW - 20 * HOUR, NOW - 60 * HOUR))
-        _new_unit(self.p, "syn", H[1], 2 * HOUR)
-        self.assertEqual(self.left(), H[:2])
+    def test_settings_that_are_still_asked_for_stay(self):
+        """Review: a project that had the setting before gains a feature; its own libraries never changed."""
+        old = self.lib(1, 60, OLD, read=59)
+        self.lib(2, 39, NEW, read=2)
+        self.lib(3, 30, OLD, pkg="app", kind="lib-app")
+        self.run_it()
+        self.assertTrue(old.exists())
 
-    def test_nothing_goes_in_the_first_36_hours_or_without_the_change(self):
-        _new_unit(self.p, "serde", H[0], 60 * HOUR)
-        _new_unit(self.p, "serde", H[1], 2 * HOUR)
-        self.assertEqual(self.left(since=NOW - 30 * HOUR), H[:2])
-        self.assertEqual(self.left(since=None), H[:2])
+    def test_a_program_is_left_to_the_rule_that_counts(self):
+        """Review: a script starts it by its path, and one `cargo check` had made it old."""
+        test, script = self.lib(1, 60, OLD, kind="test-lib-app"), self.lib(2, 60, OLD, pkg="b", kind="build-script-build-script-build")
+        self.lib(3, 39, CHECK, read=2, kind="test-lib-app"), self.lib(4, 39, CHECK, read=2, pkg="b", kind="build-script-build-script-build")
+        self.run_it()
+        self.assertTrue(test.exists() and script.exists())
 
-    def test_a_release_build_is_not_touched(self):
+    def test_nothing_goes_without_a_new_build_without_the_change_or_in_a_release_profile(self):
+        only = self.lib(1, 60, OLD)
+        self.run_it()
+        self.assertTrue(only.exists())
+        self.lib(2, 39, NEW, read=2)
+        self.run_it(since=None)
+        self.assertTrue(only.exists())
         release = self.t / "release"
         release.mkdir()
         (release / ".cargo-lock").write_text("")
-        _new_unit(release, "serde", H[0], 60 * HOUR)
-        _new_unit(release, "serde", H[1], 2 * HOUR)
-        self.left()
-        self.assertEqual(len(list((release / "build").glob("*/*"))), 2)
+        old = self.lib(3, 60, OLD, profile=release)
+        self.lib(4, 39, NEW, read=2, profile=release)
+        self.run_it()
+        self.assertTrue(old.exists())
 
 
 if __name__ == "__main__":

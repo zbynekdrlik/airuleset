@@ -24,10 +24,9 @@ transient user unit UNIT_NAME (niced, idle I/O), never inside the poll budget:
   name), at least KEEP_COPIES, and all compiled within SETTLED_S of its newest, so a resting
   project keeps its last work. Nobody starts these files, so no wait for Cargo is needed.
   Copies of programs are NOT counted that early: a script may start one without Cargo;
-- **settings** (#1611): what a ``debug`` profile holds from before the box's Cargo settings
-  changed (`settings_since`) goes once the same group was built after it and nothing read
-  the old one for COPY_IDLE_S: Cargo cannot use it again. A project that has not built
-  since keeps everything;
+- **settings** (#1611): since 29.12.2026 the box builds foreign libraries without debug
+  information, and their older copies are of no use to Cargo
+  (``watchdog/disk_guard_cargo_settings.py``);
 - the cap is ``SERVICE_ACCOUNTS[acct]["target_cap_gb"]`` (validated in
   ``cli_account_policy.validate_build_budget``), default DEFAULT_CAP_GB GiB, sized from
   the measured clean builds on dev1 with headroom, so a normal build never trips it;
@@ -65,6 +64,7 @@ import sys
 import time
 
 from watchdog import disk_guard_cargo_sweep as cs
+from watchdog.disk_guard_cargo_settings import other_settings, settings_since
 from watchdog.disk_guard_stale_build import (WORK_PRODUCTS, _cargo_targets, _hold_build_locks, _is_cargo_target,
                                              _scratch_roots, _scratch_targets, _subdirs, profile_children,
                                              read_small_json)
@@ -420,27 +420,6 @@ def _old_copies(units, now, reads_count=True):
     return sorted(out, key=lambda u: u.built)
 
 
-def settings_since(path=None):
-    """When the box's Cargo settings last changed what a dev build makes, or None."""
-    from cli_host_memory_guard import CARGO_CONFIG_PATH, CARGO_LIBS
-    path = path or CARGO_CONFIG_PATH
-    try:
-        with open(path, encoding="utf-8") as f:
-            return os.fstat(f.fileno()).st_mtime if CARGO_LIBS in f.read() else None
-    except OSError:                    # airuleset:script-ok most boxes have no such file
-        return None
-
-
-def _other_settings(units, now, since):
-    """The units and incremental dirs of a ``debug`` profile from before ``since`` that were
-    built again after it and not read for COPY_IDLE_S. Oldest first."""
-    if since is None or now < since + COPY_IDLE_S:
-        return []
-    again = {u.group for u in units if u.built is not None and u.built >= since}
-    return sorted((u for u in units if u.group in again and u.built is not None and u.built < since
-                   and u.last < now - COPY_IDLE_S and os.path.basename(u.profile) == "debug"), key=lambda u: u.built)
-
-
 def _old_incremental(units):
     """The incremental dirs beyond the newest KEEP_VERSIONS for each program of that crate name
     (at least KEEP_COPIES), last compiled more than SETTLED_S before its newest. Oldest first."""
@@ -474,7 +453,7 @@ def plan(target, cap, now, exclude=(), size=None, deadline=None, rebuilt=(), qui
         return size, [], size
     units, projected, chosen = collect(target, deadline), size, []
     full = disk_full(target)
-    for u in dict.fromkeys(_old_copies(units, now, not (quiet and full)) + _other_settings(units, now, settings_since())
+    for u in dict.fromkeys(_old_copies(units, now, not (quiet and full)) + other_settings(units, settings_since(), _SETTINGS.index("profile") - len(_SETTINGS))
                            + (_old_incremental(units) if full else [])):
         _check(deadline)
         stays = u.key in exclude or (u.key in rebuilt and u.last >= now - NEWEST_KEEP_S)

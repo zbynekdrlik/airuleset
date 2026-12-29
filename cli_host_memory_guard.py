@@ -124,8 +124,8 @@ CARGO_LIBS = '[profile.dev.package."*"]\ndebug = false\n'
 def render_cargo_config(jobs):
     return ("# Managed by airuleset (#1523, #1611). This box is shared: one build may not take all cores,\n"
             "# and debug information was four fifths of every test program. A backtrace still names each\n"
-            "# function, with the line in the project's own code. A project overrides it in its own\n"
-            "# .cargo/config.toml, for one build with CARGO_BUILD_JOBS or cargo --config.\n"
+            "# function, with the line in the project's own code. A project overrides both in its own\n"
+            "# .cargo/config.toml; for one build: CARGO_BUILD_JOBS, cargo --config.\n"
             '[build]\njobs = %d\n\n[profile.dev]\ndebug = "line-tables-only"\n\n%s' % (jobs, CARGO_LIBS))
 
 

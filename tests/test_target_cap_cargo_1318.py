@@ -105,27 +105,34 @@ class TestRealCargo(unittest.TestCase):
         self.assertEqual(self.cargo_run("--features", "extra"), "extra=true")
 
     def test_what_other_settings_built_goes_and_the_next_build_compiles_nothing(self):
-        """#1611: the box's settings change for the libraries, the project is built again."""
-        from cli_host_memory_guard import render_cargo_config
-        lib = self.root.parent / "foreign"
-        (lib / "src").mkdir(parents=True)
-        (lib / "Cargo.toml").write_text('[package]\nname = "foreign"\nversion = "0.1.0"\nedition = "2021"\n')
-        (lib / "src" / "lib.rs").write_text("pub fn f() -> u8 { 1 }\n")
-        (self.root / "Cargo.toml").write_text(CARGO_TOML + '\n[workspace]\n[dependencies]\nforeign = { path = "../foreign" }\n')
+        """#1611: the box's settings change for the foreign library, the project is built again and
+        again a day later. `common` is used twice, by the app and by its macro, where nothing changed."""
+        from cli_host_memory_guard import CARGO_LIBS, render_cargo_config
+        base = self.root.parent
+        for name, text, head in (("foreign", "pub fn f() -> u8 { 1 }", ""),
+                                 ("capdemo/common", "pub fn c() -> u8 { 2 }", "[features]\nx = []\ny = []\n"),
+                                 ("capdemo/mac", "#[proc_macro] pub fn m(i: proc_macro::TokenStream) -> proc_macro::TokenStream { let _ = common::c(); i }",
+                                  '[lib]\nproc-macro = true\n[dependencies]\ncommon = { path = "../common", features = ["x"] }\n')):
+            (base / name / "src").mkdir(parents=True)
+            (base / name / "Cargo.toml").write_text('[package]\nname = "%s"\nversion = "0.1.0"\nedition = "2021"\n%s' % (name.split("/")[-1], head))
+            (base / name / "src" / "lib.rs").write_text(text + "\n")
+        (self.root / "Cargo.toml").write_text(CARGO_TOML + '\n[workspace]\nresolver = "2"\nmembers = ["common", "mac"]\n[dependencies]\n'
+                                              'foreign = { path = "../foreign" }\nmac = { path = "mac" }\ncommon = { path = "common", features = ["y"] }\n')
+        conf = base / ".cargo" / "config.toml"         # nearer than a file of the box itself
+        conf.parent.mkdir()
+        conf.write_text(render_cargo_config(2).replace(CARGO_LIBS, CARGO_LIBS.replace("false", "true")))     # as the accounts had it
         self.assertEqual(self.cargo_run(), "extra=false")
         self.age_everything(3)
-        conf = self.root.parent / ".cargo" / "config.toml"
-        conf.parent.mkdir()
         conf.write_text(render_cargo_config(2))
         self.assertEqual(self.cargo_run(), "extra=false")
+        since = time.time() - 40 * 3600
 
-        def libs():
-            return [u for u in tc.collect(str(self.target)) if not u.incremental and "foreign" in u.key]
-        self.assertEqual(len(libs()), 2)
-        with mock.patch.object(tc, "settings_since", return_value=time.time() - 40 * 3600), \
-                mock.patch.object(tc, "COPIES_FROM_GB", 0):
+        def libs(name):
+            return [u for u in tc.collect(str(self.target)) if not u.incremental and "/%s" % name in u.key and u.group[4] == ("lib-" + name,)]
+        self.assertEqual((len(libs("foreign")), len(libs("common"))), (2, 2))
+        with mock.patch.object(tc, "settings_since", return_value=since), mock.patch.object(tc, "COPIES_FROM_GB", 0):
             tc.enforce_target(str(self.target), 10 ** 12, time.time(), {}, lambda *a: None)
-        self.assertEqual(len(libs()), 1)
+        self.assertEqual((len(libs("foreign")), len(libs("common"))), (1, 2))
         r = subprocess.run([self.cargo, "build", "--offline", "-v"], cwd=self.root, env=self.env, capture_output=True, text=True, timeout=300)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("Compiling", r.stderr)
