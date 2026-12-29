@@ -380,13 +380,13 @@ class HandOver(Tmp):
 FAKE_CLAUDE = r"""#!/bin/bash
 stty -echo; f="$HOME/.claude/sessions/$$.json"
 echo "{\"sessionId\": \"s1\", \"cwd\": \"${FAKE_CWD:-$PWD}\", \"status\": \"$(cat "$HOME/status")\"}" > "$f"
-trap 'rm -f "$f"; stty echo; exit 0' TERM
+if [ -e "$HOME/stubborn" ]; then trap '' TERM; else trap 'rm -f "$f"; stty echo; exit 0' TERM; fi
 echo "claude $*" >> "$HOME/log"
 if [ -e "$HOME/question" ]; then
   printf 'This session is 2h old.\n\n❯ 1. Resume from summary (recommended)\n  2. Resume full session as-is\n  3. Do not ask me again\n'
   IFS= read -r -n 1 key; echo "key: $key" >> "$HOME/log"; clear
 fi
-printf '%s\n❯ \n%s\n' ──────────────────────────────── ────────────────────────────────
+printf '%s\n❯ %s\n%s\n' ──────────────────────────────── "$(cat "$HOME/draft" 2> /dev/null)" ────────────────────────────────
 while :; do IFS= read -r -t 0.1 line && echo "in: $line" >> "$HOME/log"; done
 """
 FAKE_AGY = r"""#!/bin/bash
@@ -554,6 +554,38 @@ class Window(Tmp):
             ok, said = self.finish()
         self.assertEqual((ok, "takes no message" in said), (False, True))
         self.assertNotIn("take over", self.tmux("capture-pane", "-p", "-t", self.pane))
+
+    def test_nor_into_one_that_asks_or_holds_a_draft(self):
+        for name, text in (("draft", "rozpísané"), ("status", "waiting")):
+            (self.dir / name).write_text(text)
+            self.start("agy")
+            self.here()
+            self.request("claude")
+            self.here(busy=False, event="Stop", end="NO_TOOL_CALL", at=time.time() + 1)
+            with mock.patch.object(cli_switch, "CLAUDE_S", 12):
+                self.assertIn("takes no message", self.finish()[1], name)
+            self.assertFalse([ln for ln in self.log() if ln.startswith("in:")], name)
+            (self.dir / name).write_text("" if name == "draft" else "idle")
+            self.tmux("respawn-pane", "-k", "-t", self.pane)
+
+    def test_nothing_is_typed_without_an_empty_shell(self):
+        for line, what in (("claude; sleep 60", "no empty shell"), ("claude", "does not end")):
+            if what == "does not end":
+                (self.dir / "stubborn").touch()
+            self.start(line)
+            self.request("agy")
+            self.answered()
+            with mock.patch.object(cli_switch, "SHELL_S", 5), mock.patch.object(cli_switch, "END_S", 5):
+                self.assertIn(what, self.finish()[1])
+            self.assertNotIn("agy", self.tmux("capture-pane", "-p", "-t", self.pane) + "".join(self.log()[1:]).replace("claude", ""))
+            self.transcript.write_text(json.dumps(row("user", "oprav to")) + "\n")
+            self.tmux("respawn-pane", "-k", "-t", self.pane)
+
+    def test_a_moment_of_quiet_is_not_enough(self):
+        seen = iter([True, False, True, True, True])
+        self.assertTrue(cli_switch.until(lambda: next(seen), 9, lambda s: None))
+        self.assertEqual(list(seen), [True])
+        self.assertFalse(cli_switch.until(lambda: False, 3, lambda s: None))
 
     def test_it_waits_for_the_answer_and_not_for_the_status(self):
         self.start("claude")
