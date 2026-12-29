@@ -417,7 +417,7 @@ class TestWiring(unittest.TestCase):
         remote_cmd = next(str(a) for a in deploy[0]
                            if "python3 airuleset.py install" in str(a))
         self.assertIn("gh auth setup-git >/dev/null 2>&1 || true", remote_cmd)
-        self.assertIn("git pull --ff-only", remote_cmd)
+        self.assertIn("&& %s && " % cli_remote.PULL, remote_cmd)      # #1628: two tries
         self.assertLess(remote_cmd.index("gh auth setup-git"),
                          remote_cmd.index("git pull --ff-only"),
                          "gh auth setup-git must run BEFORE git pull --ff-only")
