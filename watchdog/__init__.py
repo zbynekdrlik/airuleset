@@ -2822,7 +2822,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (20) (only when `goal_jobs_enabled` is truthy) GOAL DARK-WATCH + LANE
           NUDGE (#403, collapsing the old 968-line goal_rearm machinery into
           `watchdog/goal.py`, whose own module docstring is the single source
-          of truth): TWO independent halves. `goal.goal_dark_watch` runs the
+          of truth): TWO independent halves (+ `goal_lost`: the footer's `goal lost`, #1522). `goal.goal_dark_watch` runs the
           shared janitor recovery for every live candidate pane first, then
           cross-checks the SAME two independent sources #76 established — the
           transcript marker (INTENT, `scan_goal_markers`) against CC's own `◎

@@ -7,12 +7,18 @@ never sets a goal (#1324, the owner's ruling), so the owner has to see it.
 
 Reads the marks the goal jobs keep in ``state["goal_mark"]`` (#1435: also where the owner's
 flag switched automatic goals off) and writes one file next to the watchdog's state on every
-full sweep; `statusbar.goal_lost_segment` stops trusting it when it gets old.
+full sweep; `statusbar.goal_lost_segment` stops trusting it when it gets old. The goal jobs
+visit only the newest transcript of a folder, so a second window there is read here.
+
+`/goal clear` typed while a turn runs leaves no record when no goal is set, so it takes the
+word away only between two turns.
 """
 import json
 import logging
 import os
 from pathlib import Path
+
+from watchdog.goal_mark_refresh import refresh_goal_mark
 
 _log = logging.getLogger(__name__)
 DIR = "goal-lost"
@@ -34,6 +40,19 @@ def lost(state, now):
     return out
 
 
+def refresh_known(state):
+    """Read what was appended to every transcript a goal mark came from. ``tmtime`` stays as
+    it was: `goal_dark_watch` compares it with the next sweep's to see that a window lives."""
+    marks = state.get("goal_mark")
+    for sid, rec in (list(marks.items()) if isinstance(marks, dict) else ()):
+        path = rec.get("path") if isinstance(rec, dict) else None
+        try:
+            if path and os.path.getsize(path) > (rec.get("off") or 0):
+                refresh_goal_mark(marks, sid, Path(path), rec.get("tmtime"), "goal-lost-note")
+        except OSError:          # the session's file is gone: its mark ages out (#519)
+            continue
+
+
 def _known(path):
     try:
         old = json.loads(path.read_text(encoding="utf-8")).get("lost")
@@ -44,6 +63,8 @@ def _known(path):
 
 def note(state, now, state_path, dry_run=False):
     """Write the file; one journal line for each goal that was not in it before."""
+    if not dry_run:
+        refresh_known(state)
     rows = lost(state, now)
     path = Path(state_path).parent / DIR / "status.json"
     known = _known(path)
@@ -55,5 +76,6 @@ def note(state, now, state_path, dry_run=False):
             os.replace(tmp, path)
         except OSError as e:     # airuleset:script-ok a footer file, written again next sweep; logged
             _log.warning("goal-lost: footer file not written (%s)", e)
+            return []
     return ["goal-lost-note: %s lost its goal to an error, shown in its footer (#1522)" % sid[:8]
             for sid, ts in rows.items() if known.get(sid) != ts]

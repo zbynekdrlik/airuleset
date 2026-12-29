@@ -2878,8 +2878,8 @@ def check_discord_notify_config():
 
 def reconcile_statusline_settings(settings: dict,
                                   statusline_command: str = CAVEMAN_STATUSLINE_COMMAND) -> dict:
-    """Pure: the same settings with statusLine pointing at the managed script."""
-    return {**settings, "statusLine": {"type": "command", "command": statusline_command}}
+    """Pure: statusLine points at the managed script, drawn every 60 s in an idle window too (#1522)."""
+    return {**settings, "statusLine": {"type": "command", "command": statusline_command, "refreshInterval": 60}}
 
 
 # ---------------------------------------------------------------------------

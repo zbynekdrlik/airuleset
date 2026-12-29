@@ -1,6 +1,6 @@
 ### Statusline Vocabulary — "issues N" is the footer
 
-When the owner says "I N", "U N", "W N", "gk N" or "v pätičke", they mean the airuleset segment at the bottom. Read its cache, `~/.claude/tickets-status/<cwd-key>.json` (refresh: `python3 ~/devel/airuleset/airuleset.py tickets-status --refresh --cwd <dir>`).
+When the owner says "I N", "U N", "W N", "gk N" or "v pätičke", they mean the bottom line. Read its cache, `~/.claude/tickets-status/<cwd-key>.json` (refresh: `python3 ~/devel/airuleset/airuleset.py tickets-status --refresh --cwd <dir>`); don't count another way.
 
 | Segment | Meaning | Labels that put a ticket there |
 |---|---|---|
@@ -13,5 +13,5 @@ When the owner says "I N", "U N", "W N", "gk N" or "v pätičke", they mean the 
 
 - **Anything waiting for the owner is `U`, not `W`**, including a physical step or an event they run. An owner question wins over a hand-off label.
 - **`W` needs a line `Waiting-on: <3rd party> — <event> — <check>`**, with `Ops-wait-target: <event> by <date>` when the day is known; without it or past the date the ticket counts as `I`. After 3 days it is `I` anyway: must it wait? If so, `Must-wait: <what is left> — <who outside us holds it, seen today>` gives 3 more. Push each `W` daily; before its date, look. An armed `/goal` holds until I, U and W are 0. For a deploy the event is the version live on PROD.
-- `N rot` = live fixes whose open lines nobody touched for 2 days. `disk NN%`, `quota NN%`, `shrink NM` and `reminders off N` describe the box. `goal lost`: an error ended it; the owner sets it again.
-- If your own `gh` count differs, the cache is stale or the scope is per stream.
+- `N rot` = live fixes whose open lines nobody touched for 2 days. `disk NN%`, `quota NN%`, `shrink NM` and `reminders off N` describe the box. `goal lost`: an error ended it, the owner sets it again.
+- If your `gh` count differs, the cache is stale or the scope is per stream.
