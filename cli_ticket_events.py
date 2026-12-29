@@ -7,7 +7,7 @@ for all long tickets of a slice in one query. Stdlib only.
 import json
 
 PAGE = 100              # the largest page of the REST timeline
-NEWEST = 60             # events that say something about the ticket's state, from the end
+NEWEST = 100            # events that say something about the ticket's state, from the end
 _KINDS = {"IssueComment": "commented", "LabeledEvent": "labeled", "UnlabeledEvent": "unlabeled",
           "ClosedEvent": "closed"}
 _QUERY = ("i%d: issue(number: %d) { timelineItems(last: %d, itemTypes: [ISSUE_COMMENT, LABELED_EVENT, "
@@ -44,7 +44,7 @@ def newest(numbers, slug, root):
         data = json.loads(raw)
         repo = data["data"]["repository"] or {}
         nodes = {n: repo["i%d" % n]["timelineItems"]["nodes"] for n in numbers if repo.get("i%d" % n)}
-    except (ValueError, TypeError, KeyError):
+    except (ValueError, TypeError, KeyError, AttributeError):
         return {}
     cli_gh_rate_cost.record_query_cost("newest-events", data)
     return {n: [{"event": _KINDS.get(e.get("__typename")), "created_at": e.get("createdAt"),
@@ -52,7 +52,19 @@ def newest(numbers, slug, root):
             for n, got in nodes.items() if isinstance(got, list)}
 
 
-def last_events(number, slug, root):
-    """The events that decide about one ticket: all of them, or the newest ones of a long history."""
+def events_since(start, number, slug, root):
+    """The ticket's events back to the last one that `start(event)` accepts, or further. The newest ones
+    of a long history are enough when that event is among them; else the whole history is read."""
     events = first_page(number, slug, root) or []
-    return newest([number], slug, root).get(number, []) if len(events) >= PAGE else events
+    if len(events) < PAGE:
+        return events
+    events = newest([number], slug, root).get(number, [])
+    if any(start(e) for e in events):
+        return events
+    import airuleset
+    raw = airuleset._gh_out("api", "--paginate", "repos/%s/issues/%d/timeline?per_page=%d" % (slug, number, PAGE),
+                            "-q", ".[] | {event, created_at, body, label} | tojson", cwd=root, timeout=20)
+    try:
+        return [json.loads(line) for line in raw.splitlines()]
+    except ValueError:
+        return []

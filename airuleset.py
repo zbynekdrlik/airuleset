@@ -3811,9 +3811,8 @@ _VERIFY_ON_COPY_TIMELINE_CAP = 20
 
 def _write_verify_on_copy_status(rows, slug, root, now=None):
     """#1053: from the reduced-authority footer slice `rows`, find every
-    `verify-on-copy` ticket, read its timeline (the newest events of a long
-    one, #1630) to derive the label-add
-    anchor + any Verified-on-copy: comment, and persist the OVERDUE set (older
+    `verify-on-copy` ticket, read its timeline (of a long one back to the
+    label-add, #1630) to derive that anchor + any Verified-on-copy: comment, and persist the OVERDUE set (older
     than 24 h with no verification) for the Stop hook (stop-check-untracked-
     work.sh). ALWAYS writes (an empty overdue when none) so the status stays
     FRESH — a resolved hand-back clears the gate rather than sitting stale-non-
@@ -3833,7 +3832,7 @@ def _write_verify_on_copy_status(rows, slug, root, now=None):
             voc_rows.append((n_num, row))
     items = []
     for n_num, row in voc_rows[:_VERIFY_ON_COPY_TIMELINE_CAP]:
-        events = cli_ticket_events.last_events(n_num, slug, root) if slug else []
+        events = cli_ticket_events.events_since(lambda e: _voc.label_add_anchor([e]), n_num, slug, root) if slug else []
         items.append((n_num, row.get("title") or "", events))
     try:
         import statusbar

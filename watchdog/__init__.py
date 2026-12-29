@@ -4901,9 +4901,10 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     # feeds the statusline 'otazky' badge, which must be trustworthy per
     # stream).
     _add("prune_answered_questions", lambda: True,
-         lambda: dialog_note.prune(state, panes, panes_by_sid, dry_run)
-         + prune_answered_questions(now, projects_dir=projects_dir, dry_run=dry_run),
+         lambda: prune_answered_questions(now, projects_dir=projects_dir, dry_run=dry_run),
          "question-prune error")
+    _add("dialog_note", lambda: True, lambda: dialog_note.prune(state, panes, panes_by_sid, dry_run=dry_run),
+         "dialog-note error", calm_ok=True)   # #1629: the owner sees `U` right after the answer
 
     # #368 (the daily question re-ask) is RETIRED (#795, owner ruling
     # 2026-09-01): its registry entry and the `questions_path` param that
