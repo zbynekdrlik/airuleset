@@ -36,6 +36,7 @@ RUNS = {
     "mcp-access-record", "stop-check-mcp-access", "check-frontend-framework-state", "stop-check-status-marker",
     "stop-check-untracked-work", "stop-check-working-liveness",
     "stop-check-question-quality", "stop-check-owner-language", "clear-question-dedup",
+    "redact-vault-output", "stop-check-prose-violations",
 }
 # agy has no such event
 NO_EVENT = {"notify-discord", "subagent-stop-check-bg-work", "subagent-stop-check-run-card",
@@ -134,7 +135,7 @@ class Adapter(unittest.TestCase):
         repo = self.dir / "repo"
         for d in ("agy", "hooks", "settings"):
             (repo / d).mkdir(parents=True)
-        for f in ("cli_agy.py", "agy/hook_adapter.py"):
+        for f in ("cli_agy.py", "agy/hook_adapter.py", "agy/loop.py", "agy/area_rules.py"):
             (repo / f).write_text((ROOT / f).read_text())
         for name, text in scripts.items():
             (repo / "hooks" / (name.replace("_", "-") + ".sh")).write_text(text)

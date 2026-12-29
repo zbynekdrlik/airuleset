@@ -325,7 +325,7 @@ from cli_webterm_only import (  # noqa: E402, F401
 
 
 # Skills directories in the repo that should be symlinked
-SKILL_NAMES = ["ci-monitor", "deploy-ssh", "windows-remote-gui", "plan-check", "sota-upgrade", "autopilot", "meeting-analysis", "playbook-review", "playbook-cleanup", "mutation-testing", "batch-issue-development", "view-image-urls", "version-on-dashboard",
+SKILL_NAMES = ["switch-program", "ci-monitor", "deploy-ssh", "windows-remote-gui", "plan-check", "sota-upgrade", "autopilot", "meeting-analysis", "playbook-review", "playbook-cleanup", "mutation-testing", "batch-issue-development", "view-image-urls", "version-on-dashboard",
                # Ruleset trim wave 2 (#37, 2026-07-25) — situational always-on
                # modules moved VERBATIM to hidden (user-invocable: false)
                # on-demand skills. See test_ruleset_conversion_wave2.py.
@@ -9884,6 +9884,9 @@ def main():
     p_sw = sub.add_parser("stream-wait", help="The idle waiter of an armed loop: exit on the first ticket change, or at --max")
     __import__("cli_stream_wait").add_arguments(p_sw)
 
+    p_switch = sub.add_parser("switch", help="End this window's program after its answer and go on in the other one (#1631)")
+    p_switch.add_argument("target", choices=["claude", "agy"])
+
     p_slice = sub.add_parser(
         "slice-quals",
         help="THE single definition of a reduced-authority stream's own "
@@ -10718,6 +10721,7 @@ SUBCOMMANDS = {
     "authority": cmd_authority,
     "slice-quals": cmd_slice_quals,
     "stream-wait": cmd_stream_wait,
+    "switch": lambda args: print(__import__("cli_switch").request(args.target)),
     "core-quals": cmd_core_quals,
     "upload": cmd_upload,
     "secret": cmd_secret,

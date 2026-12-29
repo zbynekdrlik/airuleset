@@ -12,16 +12,21 @@ profile, `settings/hooks.json` with the scripts in `hooks/`, and the peer channe
   `checks_for` names;
 - `mcp_config.json`: the peer channel with an inbox, `agy/peer_inbox.py`.
 
-It also names `~/.claude/skills` in agy's `skills.json`. The two programs run from the
-checkout, so a push refreshes them without an install.
+It also names `~/.claude/skills` in agy's `skills.json` and the footer `agy/statusline.py`
+in its `settings.json`. The programs run from the checkout, so a push refreshes them
+without an install. `cli_switch.py` ends one program in a window and starts the other.
 """
 import json
 import re
 from pathlib import Path
 
 REPO_DIR = Path(__file__).resolve().parent
-AGY_ACCOUNTS = {"dfb": "dfb"}          # unix account: its project in the peer channel
+AGY_ACCOUNTS = {"dfb": "dfb", "songplayer": "songplayer"}      # unix account: its project in the peer channel
 PLUGIN = Path(".gemini/config/plugins/airuleset")
+# agy looks for its sign-in elsewhere when one of these is set, and every window of ours is reached over ssh
+START = 'env -u SSH_CONNECTION -u SSH_CLIENT -u SSH_TTY "$HOME/.local/bin/agy"'
+BASHRC = "agy() { %s \"$@\"; }  # airuleset #1631\n" % START
+LOOP_SECONDS = 150                     # what `agy/loop.py` may take to ask what is left
 RULE_FILE_MAX = 20_000                 # bytes; agy cuts a file at 24,000
 RULE_HEADER = "---\ntrigger: always_on\n---\n"
 
@@ -52,7 +57,7 @@ MCP_TOOL = "call_mcp_tool"             # agy's one tool for every MCP server
 _CLAUDE = "reads or steers Claude Code itself"
 _STREAM = "only for stream and gatekeeper boxes"
 _ODOO = "only for the Odoo projects"
-_REPORT = "the report check blocks wrongly most often (#1461); not in the first trial"
+_WORKER = "acts only in a worker subagent of Claude Code"
 _OTHER = "agy's own tool for it has another shape"
 NOT_FOR_AGY = {
     "block-model-fallback": _CLAUDE, "block-own-transcript-read": _CLAUDE,
@@ -60,9 +65,8 @@ NOT_FOR_AGY = {
     "block-local-poll-repeat": _CLAUDE, "block-design-by-spoof": _CLAUDE,
     "block-worker-close-trigger": _CLAUDE,
     "nudge-module-context-cost": _CLAUDE, "nudge-old-builds": _CLAUDE, "post-record-subagent-bg-launch": _CLAUDE,
-    "block-commit-without-design": _CLAUDE, "post-record-design-comment": _CLAUDE,
+    "block-commit-without-design": _WORKER, "post-record-design-comment": _WORKER,
     "block-banned-model": _OTHER, "block-meeting-analysis-delegation": _OTHER,
-    "redact-vault-output": "agy does not hand a tool's result to the hook",
     "session-start-mcp-fleet": "reads the MCP servers from Claude Code's settings",
     "block-stream-direct-pr-merge": _STREAM, "block-gk-request-without-selfservice": _STREAM,
     "block-handoff-without-composer": _STREAM, "block-fork-no-merge-issue-close": _STREAM,
@@ -70,7 +74,7 @@ NOT_FOR_AGY = {
     "block-prod-write-without-notification-budget": _ODOO, "block-discuss-archive": _ODOO,
     "block-discuss-thread-name": _ODOO, "block-odoo-message-post-without-html": _ODOO,
     "block-client-board-doctrine": _ODOO,
-    "stop-check-ci": _CLAUDE, "stop-check-prose-violations": _REPORT,
+    "stop-check-ci": _CLAUDE,
     "notify-discord-pending": "the owner reads agy in its own terminal",
 }
 _HOOK_RE = re.compile(r"/hooks/([\w-]+)\.sh")
@@ -130,7 +134,7 @@ def plugin_files(project, modules):
         "PostToolUse": [{"matcher": tools, "hooks": [
             step("hook_adapter.py PostToolUse", _seconds("PostToolUse", claude_tools))]}],
         "PreInvocation": [step("hook_adapter.py PreInvocation", _seconds("UserPromptSubmit"))],
-        "Stop": [step("hook_adapter.py Stop", _seconds("Stop"))]}}
+        "Stop": [step("hook_adapter.py Stop", _seconds("Stop") + LOOP_SECONDS)]}}
     peer = {"command": "python3",
             "args": ["-I", "%s/agy/peer_inbox.py" % REPO_DIR, "serve", "--project", project]}
     out = {"plugin.json": {"name": "airuleset"}, "hooks.json": hooks,
@@ -149,6 +153,30 @@ def name_skills(config):
         return 0
     entries.append({"path": "~/.claude/skills"})
     path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    return 1
+
+
+def set_footer(settings):
+    """Our footer in agy's `settings.json`, unless the owner has another one there; dfb's first one was a copy of ours."""
+    doc = json.loads(settings.read_text(encoding="utf-8")) if settings.exists() else {}
+    ours = {"type": "command", "command": "python3 -I %s/agy/statusline.py" % REPO_DIR, "enabled": True}
+    has = doc.get("statusLine")
+    if has == ours or has and "airuleset" not in str(has) and "/.gemini/config/statusline/" not in str(has):
+        return 0
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    tmp = settings.with_name(".settings.airuleset.tmp")
+    tmp.write_text(json.dumps({**doc, "statusLine": ours}, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(settings)
+    return 1
+
+
+def set_command(bashrc):
+    """The person's `agy` finds the sign-in too."""
+    text = bashrc.read_text(encoding="utf-8") if bashrc.exists() else ""
+    if BASHRC in text:
+        return 0
+    kept = "".join(ln for ln in text.splitlines(True) if not ln.endswith("# airuleset #1631\n"))
+    bashrc.write_text(kept + "\n" * (kept != "" and not kept.endswith("\n")) + BASHRC, encoding="utf-8")
     return 1
 
 
@@ -173,4 +201,6 @@ def install_step(modules, user, home=None):
             old.unlink()
             changed += 1
     changed += name_skills(root.parent.parent)
+    changed += set_footer(Path(home or Path.home()) / ".gemini/antigravity-cli/settings.json")
+    changed += set_command(Path(home or Path.home()) / ".bashrc")
     return ["  agy plugin: %s (%d files, %d changed)" % (root, len(files), changed)]
