@@ -58,7 +58,7 @@ class Loop(Tmp):
         return loop.at_stop(self.path, {"cwd": "/p/sub", "workspacePaths": ["/p"], "fullyIdle": True, **agy}, rows, ask)
 
     def test_only_the_typed_command_starts_it(self):
-        for text in ("oprav to", "pozri /autopilot", "/autopilots", "/autopilot-master", "/autopilot status", "/autopilot status?", "/goal all tests pass", "", None):
+        for text in ("oprav to", "pozri /autopilot", "/autopilots", "/autopilot-x", "/autopilot status", "/autopilot status?", "/goal all tests pass", "", None):
             self.assertIsNone(loop.typed(self.path, text), text)
             self.assertFalse(self.path.exists(), text)
         self.assertIsNone(self.stop(self.says("I=3 U=0 W=0")))
