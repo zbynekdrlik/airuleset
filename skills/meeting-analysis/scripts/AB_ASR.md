@@ -6,7 +6,7 @@ transcript, because every adapter writes the same files (`asr_contract.py`):
 
 | Adapter | Provider / model | Key (environment variable) |
 |---|---|---|
-| `transcribe_soniox.py` | Soniox `stt-async-v5` (the current PRIMARY) | `SONIOX_API_KEY` |
+| `transcribe_soniox.py` | Soniox `stt-async-v6` (the current PRIMARY) | `SONIOX_API_KEY` |
 | `transcribe_elevenlabs.py` | ElevenLabs Scribe v2 (`scribe_v2`), diarization + keyterms | `ELEVENLABS_API_KEY` |
 | `transcribe_gemini.py` | Google `gemini-3.5-transcribe`, sk-SK | `GEMINI_API_KEY` |
 

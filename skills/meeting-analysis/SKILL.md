@@ -1,6 +1,6 @@
 ---
 name: meeting-analysis
-description: Analyze meeting/call recordings multimodally — Soniox stt-async-v5 transcription + screenshare reading. Load for recorded calls.
+description: Analyze meeting/call recordings multimodally — Soniox stt-async-v6 transcription + screenshare reading. Load for recorded calls.
 user-invocable: true
 ---
 
@@ -15,7 +15,7 @@ A recorded meeting has three channels: what was said, who said it, and what was 
 2. **A shown document is a primary source.** Transcribe a requirements document, quote, invoice or specification word for word into `<name>_verbatim.md`.
 3. **Redact the customer while you write.** Every name of a customer's person or company becomes `[redigované]` in the moment you write the line, also in verbatim text (Odberateľ columns, title blocks). Keep order and document codes (ZAK/OP/PV), dimensions, quantities, statuses and labels, and keep the names of our own side (team, products, vendors): they are context, not the leak.
 4. **Capture everything.** When you are not sure that something is a requirement, write it down. What the client repeats weighs most.
-5. **You choose the transcription.** Soniox `stt-async-v5` is the primary: better Slovak, speaker labels included, no GPU. Whisper on dev2 is the fallback when the Soniox key, network or account fails. The script carries an ERP vocabulary; do not reuse the bakery vocabulary of voiceagent, it bends the transcript toward bread words.
+5. **You choose the transcription.** Soniox `stt-async-v6` is the primary: better Slovak, speaker labels included, no GPU. Whisper on dev2 is the fallback when the Soniox key, network or account fails. The script carries an ERP vocabulary; do not reuse the bakery vocabulary of voiceagent, it bends the transcript toward bread words.
 
 ## Setup
 
@@ -55,7 +55,7 @@ The key comes from the environment, then `~/.soniox.env`, then the voiceagent fi
 
 ```bash
 export SONIOX_API_KEY=${SONIOX_API_KEY:-$(grep -hoE 'SONIOX_API_KEY=[^[:space:]]+' "$HOME/.soniox.env" /home/newlevel/devel/voiceagent/.env 2>/dev/null | head -1 | cut -d= -f2)}
-# a newer async model than v5? then tell the owner and update the script
+# a newer async model than v6? then tell the owner and update the script
 curl -s https://api.soniox.com/v1/models -H "Authorization: Bearer $SONIOX_API_KEY" | grep -o 'stt-async-v[0-9]*' | sort -u | tail -1
 cd "$WORK" && rm -f done error && setsid nohup python3 "$SKILL/scripts/transcribe_soniox.py" audio.wav "$WORK" sk erp >soniox.log 2>&1 < /dev/null &
 ```

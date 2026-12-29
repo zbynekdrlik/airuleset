@@ -1,7 +1,7 @@
 """#1155: every cloud ASR adapter writes EXACTLY the transcribe_soniox.py
 output contract.
 
-One contract, three adapters (Soniox stt-async-v5, ElevenLabs Scribe v2,
+One contract, three adapters (Soniox stt-async-v6, ElevenLabs Scribe v2,
 Gemini gemini-3.5-transcribe). Each runs its real `main()` over a fixture
 response in the provider's documented shape; only `urllib.request.urlopen`
 is faked. The same audio fixture yields the same two turns from every
@@ -120,7 +120,15 @@ class EveryAdapterWritesTheSonioxContract(ContractMixin, unittest.TestCase):
         mod = import_script("transcribe_soniox")
         rc, out, printed, _ = run_adapter(mod, "SONIOX_API_KEY", [], soniox_routes())
         self.assertEqual(rc, 0, printed)
-        self.assert_contract(out, printed, "stt-async-v5")
+        self.assert_contract(out, printed, "stt-async-v6")
+
+    def test_soniox_is_told_whose_recording_it_is(self):
+        mod = import_script("transcribe_soniox")
+        with mock.patch.object(mod.getpass, "getuser", return_value="david3"):
+            rc, _, printed, fake = run_adapter(mod, "SONIOX_API_KEY", [], soniox_routes())
+        self.assertEqual(rc, 0, printed)
+        asked = json.loads(fake.find("POST", "/v1/transcriptions")[0]["data"])
+        self.assertEqual(asked["client_reference_id"], "meeting-analysis david3")
 
     def test_elevenlabs(self):
         mod = import_script("transcribe_elevenlabs")
