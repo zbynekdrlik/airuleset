@@ -125,6 +125,14 @@ class GoesOn(Box):
         self.sweep()
         self.assertEqual(self.typed(), GO_ON)
 
+    def test_a_new_session_does_not_wait_for_the_quota_of_the_one_before(self):
+        self.here(end="ERROR")
+        self.reset = self.now + 3 * 86400
+        self.sweep(11)
+        self.here(pid=8)
+        self.sweep(2)
+        self.assertEqual(self.typed(), GO_ON)
+
 
 class ComesBack(Box):
     def restart(self):

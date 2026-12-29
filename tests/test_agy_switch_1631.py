@@ -42,7 +42,8 @@ class Loop(Tmp):
     def says(self, left="I=0 U=0 W=0", runs=(("CI", "success"),), rc=0, branch="main"):
         """`runs` of the newest commit, newest first; None stands for a run that has not ended."""
         rows = [{"headSha": "b", "workflowName": n, "status": "completed" if c else "in_progress", "conclusion": c or ""} for n, c in runs]
-        rows += [{"headSha": "a", "workflowName": "CI", "status": "completed", "conclusion": "failure"}] if runs else []
+        rows += [{"headSha": "a", "workflowName": "CI", "status": "completed", "conclusion": "failure"},
+                 {"headSha": "a", "workflowName": "Nightly", "status": "completed", "conclusion": "failure"}] if runs else []     # of an older commit
 
         def ask(argv, cwd):
             self.asked.append((argv, cwd))
@@ -606,6 +607,14 @@ class Window(Tmp):
             self.assertEqual(self.runs(), "claude")
             self.transcript.write_text(json.dumps(row("user", "oprav to")) + "\n")
         self.assertIn("No switch", self.request("stop"))
+
+    def test_only_the_end_of_this_answer_in_agy_counts(self):
+        now, order = time.time(), {"source": "agy", "pid": 7, "at": time.time() - 60}
+        ended = {"pid": 7, "at": now, "busy": False, "event": "Stop", "end": "NO_TOOL_CALL"}
+        for here, said in ((ended, "over"), ({**ended, "pid": 8}, ""), ({**ended, "at": now - 90}, ""), ({**ended, "busy": True}, ""),
+                           ({**ended, "busy": True, "at": now - 30}, "over"), ({**ended, "end": "USER_CANCELED"}, "back")):
+            (self.dir / cli_switch.HERE).write_text(json.dumps(here))
+            self.assertEqual(cli_switch.turn(order, self.dir), said, here)
 
     def test_an_escape_in_agy_takes_it_back(self):
         self.start("agy")
