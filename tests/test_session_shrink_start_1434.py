@@ -446,6 +446,23 @@ class AtTheStart(base._Box):
         self.assertIn("nedá zmenšiť", said)
         self.assertIn("no recorded cwd", said)
 
+    def test_a_conversation_that_went_on_in_a_worktree(self):
+        """30.12.2026: codex-bridge had worked in a worktree for its last 8 MB, and 652 MB stayed 652 MB."""
+        away = json.loads(base._rec(1, "u0", os.path.join(self.cwd, ".claude", "worktrees", "issue-1")))
+        away["message"] = {"role": "user", "content": "x" * 100000}
+        rows = [json.dumps(dict(away, uuid="w%d" % i), separators=(",", ":")) for i in range(45)]
+        p = self.write(base._session(self.cwd) + rows)
+        self.assertEqual(ss.recorded_cwd(p), self.cwd)
+        args, said = self.start()
+        self.assertIn(base.SID, args)
+        self.assertNotIn("nedá zmenšiť", said)
+
+    def test_a_row_across_the_border_of_two_blocks_is_read(self):
+        p = self.write([base._rec(0, None, "/other"), base._rec(1, "u0", self.cwd), base._rec(2, "u1", "/other")])
+        for block in range(40, 140):
+            with mock.patch.object(ss, "PACK_BYTES", block):
+                self.assertEqual(list(ss._cwds(p)), ["/other", self.cwd, "/other"], block)
+
     def test_a_folder_without_a_conversation(self):
         self.assertEqual(self.start(), ("", ""))
 

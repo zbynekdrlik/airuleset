@@ -85,12 +85,12 @@ class _Window(_Box):
         self.shell, self.shell_in = "bash", None
         self.window()
 
-    def window(self, sid="s1", pid=100, size=9000, status="shell", rest=600, running=("wait",), crons=0, model="claude-opus-5-6",
+    def window(self, sid="s1", pid=100, size=9000, recorded=None, status="shell", rest=600, running=("wait",), crons=0, model="claude-opus-5-6",
                argv=("--dangerously-skip-permissions", "--model", "claude-opus-5-6[1m]", "-c"), **kw):
         self.session(sid, pid, status=status, statusUpdatedAt=int((self.now - rest) * 1000), **kw)
         self.tpath = self.projects / watchdog.encode_project_dir(kw.get("cwd") or self.app) / (sid + ".jsonl")
         at = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(self.now - rest - 5))
-        rows = [{"type": "user", "timestamp": at, "message": {"content": "x" * size}},
+        rows = [{"type": "user", "timestamp": at, "cwd": recorded or kw.get("cwd") or self.app, "message": {"content": "x" * size}},
                 {"type": "assistant", "timestamp": at, "message": {"model": model, "content": []}}]
         self.tpath.write_text("".join(json.dumps(r) + "\n" for r in rows))
         os.utime(self.tpath, (self.now - rest, self.now - rest))
@@ -298,6 +298,11 @@ class NotAtRest(_Window):
         self.setUp()
         Path(str(self.tpath) + ".shrink-20261229T000000Z.failed.gz").write_text("x")
         self.stays("smaller")
+
+    def test_the_launcher_would_refuse_it(self):
+        """30.12.2026: codex-bridge was ended and opened again, and its file stayed as big as it was."""
+        self.window(recorded="/somewhere/else")
+        self.stays("smaller: no recorded cwd")
 
     def test_no_room(self):
         self.free = 100
