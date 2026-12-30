@@ -384,8 +384,8 @@ def validate_starts_runs(spec):
     (``cli_project_start_token``), under the same conditions, each with a secret name of its own."""
     errs = _other_repos(spec, "starts_runs_in")
     if not errs:
-        from cli_project_start_token import secret_name
-        names = [secret_name(r) for r in spec.get("starts_runs_in", [])]
+        from cli_project_start_token import secret_names
+        names = [n for r in spec.get("starts_runs_in", []) for n in secret_names(r)]
         errs = ["starts_runs_in: two repos share the secret %s" % n for n in sorted({n for n in names if names.count(n) > 1})]
     return errs
 

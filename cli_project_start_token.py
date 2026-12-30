@@ -35,6 +35,13 @@ def secret_name(target):
     return "START_%s_TOKEN" % re.sub(r"[^A-Z0-9]", "_", target.split("/", 1)[1].upper())
 
 
+def secret_names(target):
+    """Its own name, then the ones from before a rename (#1623): a caller's workflow reads the old
+    one until it is changed."""
+    from cli_project_gh_token_peers import former_repos
+    return list(dict.fromkeys(secret_name(r) for r in [target, *former_repos(target)]))
+
+
 def _gh_api(run, args, body=None):
     """``gh api`` with the controller's own login: ``(answer, not found)``; any other failure raises."""
     import cli_project_ci_sync as ci_sync
@@ -89,11 +96,13 @@ def mint_start_tokens(account, repo, installation, jwt, now, *, targets=(), urlo
     import cli_project_gh_token as pgt
     rc, records, run = 0, {}, run or subprocess.run
     for target in targets:
-        name = secret_name(target)
+        names = secret_names(target)
+        name = " and ".join(names)
         try:
             minted = pgt.mint_token(installation, target, jwt, permissions=START_PERMISSIONS, urlopen=urlopen)
             ensure_environment(repo, run)
-            ci_sync.set_secret(repo, name, minted["token"].encode(), run, env=ENVIRONMENT)
+            for one in names:
+                ci_sync.set_secret(repo, one, minted["token"].encode(), run, env=ENVIRONMENT)
         except Exception as e:  # noqa: BLE001 — the project token is already live
             # the text of these two never carries a token, any other may
             why = str(e) if isinstance(e, (pgt.MintError, ci_sync.SyncError)) else "unexpected %s" % type(e).__name__
