@@ -1,0 +1,189 @@
+"""#1611: what no Cargo of an account used for 3 days goes from its library sources, by Cargo's own
+record and under Cargo's own locks (dev1, 30.12.2026: 46 GB in 35 accounts, 30 versions of dstack in
+one of them)."""
+import fcntl
+import os
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from watchdog import disk_guard_cargo_cache as cc
+from watchdog import disk_guard_target_cap as tc
+
+NOW = 1_800_000_000
+DAY = 86400
+TABLES = """
+CREATE TABLE registry_index (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, timestamp INTEGER NOT NULL);
+CREATE TABLE registry_src (registry_id INTEGER NOT NULL, name TEXT NOT NULL, size INTEGER, timestamp INTEGER NOT NULL,
+  PRIMARY KEY (registry_id, name));
+CREATE TABLE git_db (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, timestamp INTEGER NOT NULL);
+CREATE TABLE git_checkout (git_id INTEGER NOT NULL, name TEXT UNIQUE NOT NULL, size INTEGER, timestamp INTEGER NOT NULL,
+  PRIMARY KEY (git_id, name));
+INSERT INTO registry_index VALUES (1, 'index.crates.io-1', 0);
+INSERT INTO git_db VALUES (1, 'dstack-1', 0);
+"""
+
+
+class _Cargo(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.home = d.name
+        self.cargo = Path(d.name) / ".cargo"
+        self.cargo.mkdir()
+        self.notes = []
+        with sqlite3.connect(self.cargo / ".global-cache") as c:
+            c.executescript(TABLES)
+        c.close()
+
+    def entry(self, table, name, days):
+        kind, parent = {"registry_src": ("registry/src", "index.crates.io-1"),
+                        "git_checkout": ("git/checkouts", "dstack-1")}[table]
+        p = self.cargo / kind / parent / name
+        (p / "src").mkdir(parents=True)
+        (p / "src" / "lib.rs").write_text("x" * 1000)
+        with sqlite3.connect(self.cargo / ".global-cache") as c:
+            c.execute("INSERT INTO %s VALUES (1, ?, 1000, ?)" % table, (name, NOW - days * DAY))
+        c.close()
+        return p
+
+    def clean(self, pct=87):
+        with mock.patch.object(cc, "used_pct", return_value=pct):
+            return cc.clean(self.home, NOW, lambda *a: self.notes.append(a))
+
+    def left(self):
+        """What stands in Cargo's folder beside its record and its locks."""
+        return sorted(str(p.relative_to(self.cargo)) for p in self.cargo.rglob("*")
+                      if p.is_file() and p.parent != self.cargo)
+
+
+class WhatGoes(_Cargo):
+    def test_unused_for_three_days_goes_the_rest_stays(self):
+        old = [self.entry("registry_src", "serde-1.0.1", 4), self.entry("git_checkout", "aaaaaaa", 4)]
+        new = [self.entry("registry_src", "serde-1.0.2", 2), self.entry("git_checkout", "bbbbbbb", 2)]
+        self.assertEqual(self.clean(), 2000)
+        self.assertEqual([p.exists() for p in old + new], [False, False, True, True])
+        self.assertEqual(len(self.left()), 2)                     # nothing is left lying aside
+        (action, path, nbytes, why), = self.notes
+        self.assertEqual((action, path, nbytes), ("CARGO-CACHE", str(self.cargo), 2000))
+        self.assertIn("2 not used for 3 days", why)
+
+    def test_what_a_deleted_copy_is_made_of_stays(self):
+        self.entry("registry_src", "serde-1.0.1", 40)
+        self.entry("git_checkout", "aaaaaaa", 40)
+        for rel in ("registry/cache/index.crates.io-1/serde-1.0.1.crate", "git/db/dstack-1/HEAD"):
+            p = self.cargo / rel
+            p.parent.mkdir(parents=True)
+            p.write_text("x")
+        self.clean()
+        self.assertEqual(self.left(), ["git/db/dstack-1/HEAD", "registry/cache/index.crates.io-1/serde-1.0.1.crate"])
+
+    def test_below_the_drain_level_everything_stays(self):
+        p = self.entry("registry_src", "serde-1.0.1", 40)
+        self.assertEqual(self.clean(pct=79), 0)
+        self.assertTrue(p.exists())
+        self.clean(pct=80)
+        self.assertFalse(p.exists())
+
+    def test_an_entry_already_gone_is_no_fault(self):
+        p = self.entry("registry_src", "serde-1.0.1", 40)
+        (p / "src" / "lib.rs").unlink()
+        (p / "src").rmdir()
+        p.rmdir()
+        self.assertEqual((self.clean(), self.notes), (0, []))
+
+    def test_what_a_killed_run_left_aside_goes_with_the_next(self):
+        aside = self.cargo / cc.ASIDE / "7"
+        aside.mkdir(parents=True)
+        (aside / "lib.rs").write_text("x")
+        self.clean()
+        self.assertFalse((self.cargo / cc.ASIDE).exists())
+
+
+class WhatStaysSafe(_Cargo):
+    def lock(self, name, how):
+        f = open(self.cargo / name, "w")
+        self.addCleanup(f.close)
+        fcntl.flock(f, how)
+
+    def test_a_running_build_keeps_everything(self):
+        p = self.entry("registry_src", "serde-1.0.1", 40)
+        self.lock(".package-cache-mutate", fcntl.LOCK_SH)         # what `cargo build` holds
+        self.assertEqual((self.clean(), p.exists(), self.notes), (0, True, []))
+
+    def test_a_running_download_keeps_everything(self):
+        p = self.entry("registry_src", "serde-1.0.1", 40)
+        self.lock(".package-cache", fcntl.LOCK_EX)
+        self.assertEqual((self.clean(), p.exists(), self.notes), (0, True, []))
+
+    def test_no_lock_is_held_while_it_deletes(self):
+        self.entry("registry_src", "serde-1.0.1", 40)
+        seen = []
+        real = cc.shutil.rmtree
+
+        def rmtree(path, *a, **k):
+            with open(self.cargo / ".package-cache-mutate", "w") as f:
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)     # a build may start now
+            seen.append(path)
+            return real(path, *a, **k)
+        with mock.patch.object(cc.shutil, "rmtree", rmtree):
+            self.clean()
+        self.assertEqual(len(seen), 1)
+
+    def test_a_copy_some_process_reads_stays(self):
+        used, idle = self.entry("registry_src", "serde-1.0.1", 40), self.entry("registry_src", "syn-1.0.0", 40)
+        with open(used / "src" / "lib.rs"):
+            self.clean()
+        self.assertEqual((used.exists(), idle.exists()), (True, False))
+
+    def test_a_link_and_a_name_that_leads_out_are_left_alone(self):
+        outside = Path(self.home) / "mine"
+        outside.mkdir()
+        (outside / "f").write_text("x")
+        src = self.cargo / "registry/src/index.crates.io-1"
+        src.mkdir(parents=True)
+        (src / "linked-1.0.0").symlink_to(outside)
+        with sqlite3.connect(self.cargo / ".global-cache") as c:
+            for name in ("linked-1.0.0", "../../../../mine", "", "."):
+                c.execute("INSERT INTO registry_src VALUES (1, ?, 1, 0)", (name,))
+        c.close()
+        self.clean()
+        self.assertTrue((outside / "f").exists())
+        self.assertTrue((src / "linked-1.0.0").is_symlink())
+        self.assertTrue(src.is_dir())
+
+    def test_a_record_of_another_shape_changes_nothing_and_is_said(self):
+        p = self.entry("registry_src", "serde-1.0.1", 40)
+        with sqlite3.connect(self.cargo / ".global-cache") as c:
+            c.execute("ALTER TABLE registry_src RENAME COLUMN timestamp TO last_use")
+        c.close()
+        self.assertEqual((self.clean(), p.exists()), (0, True))
+        (action, _path, _n, why), = self.notes
+        self.assertEqual(action, "CAP-SKIP")
+        self.assertIn("Cargo's record", why)
+
+    def test_an_account_without_cargo_costs_nothing(self):
+        (self.cargo / ".global-cache").unlink()
+        self.assertEqual((self.clean(), self.notes, os.listdir(self.cargo)), (0, [], []))
+
+
+class PartOfTheRun(unittest.TestCase):
+    def test_the_detached_run_calls_it_after_the_targets_and_writes_its_line(self):
+        with tempfile.TemporaryDirectory() as home:
+            order = []
+
+            def clean(h, now, note):
+                order.append("sources")
+                note("CARGO-CACHE", h + "/.cargo", 5, "2 not used for 3 days")
+            with mock.patch.object(tc, "enforce", lambda *a, **k: (order.append("targets") or [], [])), \
+                    mock.patch.object(tc.cargo_cache, "clean", clean), mock.patch.object(tc.os, "geteuid", lambda: 1000):
+                out = tc.run_detached(home, NOW)
+            self.assertEqual(order, ["targets", "sources"])
+            self.assertEqual(len(out), 1)
+            self.assertIn("CARGO-CACHE", (Path(home) / ("." + "claude") / "disk-guard" / "disk-guard.log").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
