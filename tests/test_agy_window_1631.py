@@ -341,6 +341,14 @@ class ComesBack(Box):
         self.sweep()
         self.assertEqual(self.line()[self.line_at("--conversation") + 1], "c1")
 
+    def test_a_crash_right_before_a_restart_is_a_restart(self):
+        self.here(busy=True)
+        self.sweep()
+        self.crash()
+        self.restart()                               # the panes have other owners now
+        self.sweep()
+        self.assertIn("computer was restarted", self.line()[-1])
+
     def test_the_crash_of_another_agy_in_the_window_does_not_open_the_closed_one(self):
         self.here(busy=False)
         self.sweep()
