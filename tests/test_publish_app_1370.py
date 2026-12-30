@@ -46,6 +46,10 @@ class FakeCF:
                        "warp-routing": {"enabled": False}}
         self.records = records or {}
         self.list_status = list_status
+        self.slept = 0
+
+    def sleep(self, seconds):
+        self.slept += seconds
 
     def __call__(self, method, path, body):
         if method != "GET":
@@ -139,24 +143,27 @@ class TestPublishApp(unittest.TestCase):
     def _publish(self, host, fake, **kw):
         a, t, d = _clients(fake)
         out = io.StringIO()
+        kw.setdefault("login", lambda h: fake.order.append("login") or True)
         rc = pa.publish(host, TUN, "https://127.0.0.1:443", access_client=a,
-                        tunnel_client=t, dns_client=d, out=out, **kw)
+                        tunnel_client=t, dns_client=d, out=out, sleep=fake.sleep, **kw)
         return rc, out.getvalue()
 
-    def test_order_is_access_then_ingress_then_dns(self):
+    def test_order_is_access_then_dns_then_the_login_answers_then_ingress(self):
         fake = FakeCF(APPS)
         rc, log = self._publish("newapp.newlevel.media", fake, dry_run=False,
                                 origin_server_name="newapp.newlevel.media")
         self.assertEqual(rc, 0, log)
         kinds = [p.split("/")[3] if "/accounts/" in p else "zones"
                  for _m, p, _b in fake.writes]
-        self.assertEqual(kinds, ["access", "cfd_tunnel", "zones"])
+        self.assertEqual(kinds, ["access", "zones", "cfd_tunnel"])
+        self.assertGreater(fake.order.index("login"), max(i for i, k in enumerate(fake.order) if k == "dns"))
+        self.assertEqual(fake.order[-1], "ingress")
         _m, _p, app = fake.writes[0]
         self.assertEqual(app["session_duration"], "730h")
         self.assertEqual([i["email"]["email"] for i in app["policies"][0]["include"]],
                          list(table.PUBLISH_ALLOWED_EMAILS))
         self.assertFalse(any(p["decision"] == "bypass" for p in app["policies"]))
-        _m, _p, cfg = fake.writes[1]
+        _m, _p, cfg = fake.writes[2]
         ing = cfg["config"]["ingress"]
         self.assertEqual(ing[-1], {"service": "http_status:404"})
         self.assertEqual(ing[-2], {"hostname": "newapp.newlevel.media",
@@ -165,9 +172,63 @@ class TestPublishApp(unittest.TestCase):
                                                      "newapp.newlevel.media"}})
         self.assertEqual(ing[0]["hostname"], "other.newlevel.media")
         self.assertEqual(cfg["config"]["warp-routing"], {"enabled": False})
-        _m, _p, rec = fake.writes[2]
+        _m, _p, rec = fake.writes[1]
         self.assertEqual(rec["content"], TUN + ".cfargotunnel.com")
         self.assertTrue(rec["proxied"])
+
+    def test_the_way_stays_shut_while_the_login_does_not_answer(self):
+        """#1633: some 20 s after the publish the new name answered without a login."""
+        fake = FakeCF(APPS)
+        rc, log = self._publish("newapp.newlevel.media", fake, dry_run=False, login=lambda h: False)
+        self.assertEqual(rc, 1, log)
+        self.assertFalse(any("cfd_tunnel" in p for _m, p, _b in fake.writes))
+        self.assertIn("the way to the app stays shut", log)
+        self.assertGreaterEqual(fake.slept, 120)
+
+    def test_the_login_has_to_answer_several_times_in_a_row(self):
+        fake, said = FakeCF(APPS), [True, True, False, False] + [True] * 40
+        asked = []
+        rc, log = self._publish("newapp.newlevel.media", fake, dry_run=False,
+                                login=lambda h: asked.append(h) or said[len(asked) - 1])
+        self.assertEqual(rc, 0, log)
+        self.assertEqual(asked, ["newapp.newlevel.media"] * (4 + pa.LOGIN_IN_A_ROW))
+        self.assertGreaterEqual(pa.LOGIN_IN_A_ROW, 3)
+
+    def test_the_plan_and_an_app_that_is_there_do_not_ask_for_the_login(self):
+        host = "newapp.newlevel.media"
+        there = FakeCF(APPS + [_app(host)],
+                       ingress=[{"hostname": host, "service": "https://127.0.0.1:443"}, {"service": "http_status:404"}],
+                       records={"CNAME": {"id": "c", "content": TUN + ".cfargotunnel.com"}})
+        for fake, dry in ((FakeCF(APPS), True), (there, False)):
+            rc, log = self._publish(host, fake, dry_run=dry)
+            self.assertEqual(rc, 0, log)
+            self.assertNotIn("login", fake.order)
+
+    def test_a_public_app_has_no_login_to_wait_for(self):
+        host = "newapp.newlevel.media"
+        fake = FakeCF(APPS)
+        rc, log = self._publish(host, fake, dry_run=False, public=True, public_table={host: "x"})
+        self.assertEqual(rc, 0, log)
+        self.assertNotIn("login", fake.order)
+        self.assertTrue(any("cfd_tunnel" in p for _m, p, _b in fake.writes))
+
+    def test_what_counts_as_the_login(self):
+        """At every address of the name; anything else is no login yet."""
+        gate = (302, "https://church.cloudflareaccess.com/cdn-cgi/access/login/newapp.newlevel.media?x=1")
+        for answers, want in (({"a": gate, "b": gate}, True), ({"a": gate, "b": (502, "")}, False),
+                              ({"a": (200, "")}, False), ({"a": (302, "https://elsewhere.example/login")}, False),
+                              ({"a": (302, "https://evil.example/?x=.cloudflareaccess.com/")}, False),
+                              ({"a": OSError("no way")}, False), ({}, False)):
+            def ask(address, host):
+                if isinstance(answers[address], Exception):
+                    raise answers[address]
+                return answers[address]
+            self.assertIs(pa.login_answers("newapp.newlevel.media", addresses=lambda h: sorted(answers), ask=ask), want, answers)
+
+    def test_a_name_that_nobody_resolves_yet_has_no_login(self):
+        def nobody(host):
+            raise OSError("no answer")
+        self.assertIs(pa.login_answers("newapp.newlevel.media", addresses=nobody, ask=None), False)
 
     def test_the_plan_says_which_computer_the_tunnel_is(self):
         """#1561: an app of the MBC computer went into the FOH computer's tunnel;
