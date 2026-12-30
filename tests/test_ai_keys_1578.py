@@ -166,46 +166,49 @@ class Soniox(unittest.TestCase):
             [self.call("presenter study", "tts-rt-v2", "1.5"), self.call("", "stt-async-v5", "0.25")],
             [self.call("presenter study", "tts-rt-v2", "0.5"), self.call("", "stt-async-v6", "0.25")])
         self.assertEqual(ai.soniox(get, 30, self.NOW), [("presenter study", "tts-rt", 2, 2.0), ("no tag", "stt-async", 2, 0.5)])
-        window = {"start_time": "2026-11-29T12:00:00Z", "end_time": "2026-12-29T12:00:00Z", "limit": 1000}
+        window = {"start_time": "2026-11-29T00:00:00Z", "end_time": "2026-12-29T12:00:00Z", "limit": 1000}
         self.assertEqual(asked, [("/usage-logs", window), ("/usage-logs", dict(window, cursor="1"))])
 
-    def test_a_cursor_that_stands_still_ends_it(self):
+    def test_a_cursor_that_stands_still_is_no_sum(self):
         def stuck(path, **query):
             return {"usage_logs": [self.call("a", "stt-rt-v6", None)], "next_page_cursor": "same"}
-        self.assertEqual(ai.soniox(stuck, 30, self.NOW), [("a", "stt-rt", 2, 0.0)])
+        with self.assertRaisesRegex(RuntimeError, "too small"):
+            ai.soniox(stuck, 30, self.NOW)
 
     def test_the_overview_names_who_and_how_much_together(self):
-        text = ai.soniox_text([("presenter study", "tts-rt", 2, 2.0), ("no tag", "stt-async", 1, 0.25)], 30)
-        self.assertRegex(text, r"presenter study +tts-rt +2 +2\.00\n")
+        text = ai.soniox_text([("Vlastne", "presenter study", "tts-rt", 2, 2.0), ("Vlastne", "no tag", "stt-async", 1, 0.25)], 30)
+        self.assertRegex(text, r"Vlastne +presenter study +tts-rt +2 +2\.00\n")
         self.assertRegex(text, r"together +3 +2\.25$")
 
     def test_a_busy_answer_is_asked_again_and_another_error_is_not(self):
         def busy(code):
             return ai.urllib.error.HTTPError("https://x", code, "no", {}, io.BytesIO(b"slow down"))
-        with tempfile.TemporaryDirectory() as d:
-            env = Path(d) / "s.env"
-            env.write_text("SONIOX_API_KEY=k1\n")
-            with mock.patch.object(ai, "SONIOX_FILE", str(env)), mock.patch.object(ai.time, "sleep") as slept:
-                with mock.patch.object(ai.urllib.request, "urlopen", side_effect=[busy(429), io.BytesIO(b'{"a": 1}')]) as opened:
-                    self.assertEqual(ai.soniox_get("/usage-logs", limit=1000), {"a": 1})
-                self.assertEqual(opened.call_args[0][0].full_url, "https://api.soniox.com/v1/usage-logs?limit=1000")
-                self.assertEqual(opened.call_args[0][0].get_header("Authorization"), "Bearer k1")
-                self.assertEqual(slept.call_count, 1)
-                for faults, asked in (([busy(403)], 1), ([busy(429) for _ in range(9)], 8), ([TimeoutError("timed out")], 1)):
-                    with mock.patch.object(ai.urllib.request, "urlopen", side_effect=faults) as opened:
-                        with self.assertRaisesRegex(RuntimeError, "Soniox /usage-logs") as e:
-                            ai.soniox_get("/usage-logs")
-                    self.assertEqual(opened.call_count, asked)
-                    self.assertNotIn("k1", str(e.exception))
+        with mock.patch.object(ai.time, "sleep") as slept:
+            with mock.patch.object(ai.urllib.request, "urlopen", side_effect=[busy(429), io.BytesIO(b'{"a": 1}')]) as opened:
+                self.assertEqual(ai.soniox_get("k1", "/usage-logs", limit=1000), {"a": 1})
+            self.assertEqual(opened.call_args[0][0].full_url, "https://api.soniox.com/v1/usage-logs?limit=1000")
+            self.assertEqual(opened.call_args[0][0].get_header("Authorization"), "Bearer k1")
+            self.assertEqual(slept.call_count, 1)
+            for faults, asked in (([busy(403)], 1), ([busy(429) for _ in range(9)], 8), ([TimeoutError("timed out")], 1)):
+                with mock.patch.object(ai.urllib.request, "urlopen", side_effect=faults) as opened:
+                    with self.assertRaisesRegex(RuntimeError, "Soniox /usage-logs") as e:
+                        ai.soniox_get("k1", "/usage-logs")
+                self.assertEqual(opened.call_count, asked)
+                self.assertNotIn("k1", str(e.exception))
 
     def test_the_footer_does_not_load_what_only_soniox_needs(self):
         code = "import sys, cli_ai_keys; print(sorted(set(sys.modules) & {'asyncio', 'cli_webterm_voice_key'}))"
         self.assertEqual(subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True).stdout.strip(), "[]")
 
     def test_the_command_shows_soniox_under_openrouter_and_openrouter_alone_when_soniox_is_silent(self):
+        def org(path, **_k):
+            return {"projects": [{"id": "p", "name": "Vlastne"}], "api_keys": [], "id": "k", "key": "k1", "available_balance_usd": "4.31", "total": {"total_cost_usd": "0.4"},
+                    "autopay_enabled": False, "has_payment_error": False, "invoice_billing_enabled": False, "balance_exhausted": False}
+
         def run(get):
             out = io.StringIO()
-            with mock.patch.object(ai, "router", FakeRouter()), mock.patch.object(ai, "soniox_get", get), contextlib.redirect_stdout(out):
+            with tempfile.TemporaryDirectory() as d, mock.patch.object(ai, "SONIOX_READ", d + "/read.json"), mock.patch.object(ai, "soniox_org", lambda path, *a: org(path)), \
+                    mock.patch.object(ai, "router", FakeRouter()), mock.patch.object(ai, "soniox_get", lambda key, *a, **k: get(*a, **k)), contextlib.redirect_stdout(out):
                 rc = ai.main([])
             return rc, out.getvalue()
         get, asked = self.pages([self.call("wall", "stt-rt-v6", "0.5")])
@@ -213,7 +216,7 @@ class Soniox(unittest.TestCase):
         self.assertEqual(rc, 0)
         start, end = (dt.datetime.fromisoformat(asked[0][1][k]) for k in ("start_time", "end_time"))
         self.assertEqual((end - start).days, 30)
-        self.assertRegex(text, r"(?s)credit left: .*wall +stt-rt +1 +0\.50")
+        self.assertRegex(text, r"(?s)credit left: .*Vlastne +wall +stt-rt +1 +0\.50.*Soniox credit left: 4\.31 USD")
 
         def silent(path, **query):
             raise RuntimeError("Soniox /usage-logs: 503")
@@ -268,7 +271,7 @@ class Mint(unittest.TestCase):
             places = Path(d) / "places.json"
             places.write_text('{"fa8ad1f3": {"who": "presenter", "where": []}}')
             with mock.patch.object(ai, "PLACES", str(places)), mock.patch.object(ai, "router", FakeRouter()), \
-                    mock.patch.object(ai, "to_file", lambda t: lambda v: got.append(("file", t))), \
+                    mock.patch.object(ai, "to_file", lambda t, **k: lambda v: got.append(("file", t))), \
                     mock.patch.object(ai, "to_secret", lambda t: lambda v: got.append(("secret", t))), \
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(ai.main(["mint", "presenter-pp", "--workspace", "presenter", "--limit", "5", *target]), 0)
@@ -522,7 +525,7 @@ class DailyJob(unittest.TestCase):
         self.gh, self.started, self.saved = FakeGh(open_titles), [], []
         self.router = FakeRouter([{"api_key_id": "presenter", "total_usage": week, "request_count": 3}], left=left)
         self.state = {} if state is None else state
-        kw = {"present": True, "searched": searched, **kw}
+        kw = {"present": True, "soniox": False, "searched": searched, **kw}
         return job.run_job(self.T, self.state, ask=self.router, gh=self.gh, launch=lambda *a: self.started.append(a) or (starts, "why"),
                            persist=lambda: self.saved.append(dict(self.state[job.STATE_KEY])), **kw)
 
@@ -561,7 +564,7 @@ class DailyJob(unittest.TestCase):
             raise RuntimeError("OpenRouter /credits: 500")
         state = {}
         with self.assertRaises(RuntimeError):
-            job.run_job(self.T, state, ask=broken, gh=FakeGh(), present=True)
+            job.run_job(self.T, state, ask=broken, gh=FakeGh(), present=True, soniox=False)
         self.assertEqual(state[job.STATE_KEY], {"credit": self.T + 3600})
         self.run_job(30.0, 3.0, state={job.STATE_KEY: {"credit": self.T + 1}}, starts=False)
         self.assertEqual(self.state[job.STATE_KEY]["places"], self.T + 3600)
@@ -588,6 +591,7 @@ class TheWholeSweep(unittest.TestCase):
             key.write_text("k")
             state = Path(d) / "state.json"
             with mock.patch.object(ai, "KEY_FILE", str(key)), mock.patch.object(ai, "router", router), mock.patch.object(ai, "FOUND", d + "/found.json"), \
+                    mock.patch.object(ai, "SONIOX_ORG_FILE", d + "/none", create=True), \
                     mock.patch.object(disk_guard_exhausted, "default_gh", gh), \
                     mock.patch("watchdog.disk_guard_escalation.running_under_pytest", return_value=False), \
                     mock.patch.object(user_unit, "launch", lambda *a, **k: units.append(a) or (True, "started")):

@@ -97,6 +97,8 @@ class Privilege:
 # code actually relates to are declared here — anything else in ~/.secrets on a
 # shared box is FOREIGN and correctly surfaces as an undeclared finding.
 # --------------------------------------------------------------------------- #
+_HETZNER, _BY_HAND = "Hetzner API token, creates and deletes servers: ", "by hand, for a change of a server"
+_MOVED = "MOVED from the shared account on dev1, the only copy since 24.12.2026 (#1241)."
 PRIVILEGES: List[Privilege] = [
     Privilege(
         name="gatekeeper_access_ed25519",
@@ -520,12 +522,8 @@ PRIVILEGES: List[Privilege] = [
         name="soniox_source",
         kind=KIND_API_TOKEN,
         local_path="~/.secrets/soniox.env",
-        reach="Soniox API key source (the origin file soniox provisioning "
-              "reads and fans out to fleet targets; #870 F3: controller box "
-              "sources from ~/.secrets/soniox.env, dev1 falls back to "
-              "~/devel/voiceagent/.env via SONIOX_KEY_SOURCE fallback chain)",
-        rotation="MOVED: source file copied from dev1 to controller "
-                 "(owner cancelled rotation). Fan-out via push.",
+        reach="Soniox: slovnormal's key, the push carries it to the stream accounts; the file is a copy of voiceagent's `.env`",
+        rotation="`cli_ai_keys.py mint --replace` renews its line, then a push.",
         must_move=True,
         used_by=("cli_remote.py:99 (SONIOX_KEY_SOURCE)",),
         value_key="SONIOX_API_KEY",
@@ -542,15 +540,17 @@ PRIVILEGES: List[Privilege] = [
         value_key="SONIOX_API_KEY",
     ),
     *[Privilege(
-        name=key.replace("-", "_"),
-        kind=KIND_API_TOKEN,
-        local_path="~/.secrets/" + key,
-        reach="Hetzner API token, creates and deletes servers: " + servers,
-        rotation="MOVED from the shared account on dev1, the only copy since 24.12.2026 (#1241).",
-        must_move=True, used_by=("by hand, for a change of a server",),
-    ) for key, servers in (
-        ("hetzner-airuleset", "airuleset-cx23, this box"), ("hetzner-gatekeeper", "gatekeeper-cx23"),
-        ("hetzner-slovnormal", "slovnormal-prod, erp-test-david5"), ("pz-hetzner-token", "haos"))],
+        name=key.split(".")[0].replace("-", "_"), kind=KIND_API_TOKEN, local_path="~/.secrets/" + key, reach=reach, rotation=rotation,
+        must_move=True, used_by=(used_by,), value_key="SONIOX_API_KEY" if key.endswith(".env") else "",
+    ) for key, reach, used_by, rotation in (
+        ("hetzner-airuleset", _HETZNER + "airuleset-cx23, this box", _BY_HAND, _MOVED),
+        ("hetzner-gatekeeper", _HETZNER + "gatekeeper-cx23", _BY_HAND, _MOVED),
+        ("hetzner-slovnormal", _HETZNER + "slovnormal-prod, erp-test-david5", _BY_HAND, _MOVED),
+        ("pz-hetzner-token", _HETZNER + "haos", _BY_HAND, _MOVED),
+        ("openrouter-management", "OpenRouter: makes and deletes keys, reads the spend, pays for no request", "cli_ai_keys.py", "By the owner on openrouter.ai."),
+        ("soniox-organization", "Soniox: the same for its projects", "cli_ai_keys.py", "By the owner on console.soniox.com."),
+        ("soniox-usage.json", "Soniox: a key per project that reads its usage log", "cli_ai_keys.py", "Delete the file, the next run makes new ones."),
+        ("soniox-own.env", "Soniox: the key of the owner's own project, also on dev1 and dev2", "cli_remote.py", "`cli_ai_keys.py mint`, then a push."))],
     Privilege(
         name="tailscale_api_key",
         kind=KIND_API_TOKEN,

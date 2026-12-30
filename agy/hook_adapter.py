@@ -335,21 +335,27 @@ def agy_process():
 
 def here(agy, busy, event):
     """Which conversation runs in this window and whether it is at work, for `airuleset.py switch` and
-    `watchdog/agy_window.py`. One without a window is not theirs."""
+    `watchdog/agy_window.py`. One without a window is not theirs, but `agy` typed in its folder goes on with it."""
     pane = os.environ.get("TMUX_PANE") or ""
-    if is_subagent(agy) or not pane:
+    if is_subagent(agy):
         return
     try:
         pid, start = agy_process()
-        if not pid:                     # agy ended while the checks ran: what was written before stays true
+        fields = proc_fields(pid) if pid else None
+        if not fields:                  # agy ended while the checks ran: what was written before stays true
             return
-        loop.keep(state_file("here", agy.get("conversationId")), {
+        doc = {
             "cwd": (agy.get("workspacePaths") or [agy.get("cwd") or ""])[0], "transcript": agy.get("transcriptPath") or "",
             "loop": state_name("loop", agy.get("conversationId")), "event": event, "busy": busy, "idle": agy.get("fullyIdle", True),
             "end": agy.get("terminationReason") or "", "model": agy.get("modelName") or "", "at": time.time(),
             "conversation": agy.get("conversationId") or "", "pane": pane, "pid": pid, "start": start,
             "call": loop.last_call(claude_rows(agy.get("transcriptPath") or "")) if event == "Stop" else "",
-            "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip()})
+            "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip()}
+        if pane:
+            loop.keep(state_file("here", agy.get("conversationId")), doc)
+        # opened only is no work, nor is one without a terminal, which a program asked; this one stays when the window is closed
+        if event != "SessionStart" and fields[4] != "0":
+            loop.keep(STATE / cli_switch.last_file(Path.home(), doc["cwd"]).name, doc)
     except Exception as e:  # noqa: BLE001 -- the checks have answered already
         log("here-lost", repr(e))
 

@@ -1,12 +1,15 @@
 """#1631: agy as a full stand-in: the loop, the rules of an area, the footer, the switch of a window."""
+import fcntl
 import json
 import os
+import pty
 import re
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -190,6 +193,14 @@ class Adapter(Tmp):
     """The parts together, through the program agy starts."""
 
     pane = ""
+    terminal = os.setsid                        # none, as for a program that starts it
+
+    def in_a_window(self):
+        """agy gets a terminal of its own from here on, as in a window."""
+        ours, theirs = pty.openpty()
+        self.addCleanup(os.close, ours)
+        self.addCleanup(os.close, theirs)
+        self.terminal = lambda: (os.setsid(), fcntl.ioctl(theirs, termios.TIOCSCTTY, 0))
 
     def call(self, event, **agy):
         given = {"conversationId": "c1", "rootConversationId": "c1", "cwd": str(self.dir), "workspacePaths": [str(self.dir)],
@@ -198,7 +209,7 @@ class Adapter(Tmp):
         above = self.dir / "agy"                  # the hook looks for the program above it by this name
         above.write_text('#!/bin/bash\n"$@"\nexit $?\n')
         above.chmod(0o755)
-        p = subprocess.run([str(above), sys.executable, "-I", str(ROOT / "agy/hook_adapter.py"), event], input=json.dumps(given), text=True,
+        p = subprocess.run([str(above), sys.executable, "-I", str(ROOT / "agy/hook_adapter.py"), event], input=json.dumps(given), text=True, preexec_fn=self.terminal,
                            capture_output=True, timeout=120, env={**os.environ, "TMUX_PANE": self.pane, "HOME": str(self.dir / "home"),
                                                                   "AIRULESET_AGY_STATE": str(self.dir / "s")})
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -276,13 +287,22 @@ class Adapter(Tmp):
         self.assertEqual(self.call("Stop", terminationReason="NO_TOOL_CALL", fullyIdle=True), {"decision": "stop"})
 
     def test_which_conversation_runs(self):
+        (self.dir / "s").mkdir()                 # the function `agy` of the shell makes it
         self.said(self.typed("ahoj", "2026-12-29T20:00:00Z"))
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
-        self.assertEqual(list((self.dir / "s").glob("here-*")), [])            # without a window nobody asks
+        last = self.dir / "s" / cli_switch.last_file(self.dir, self.dir).name          # the watchdog takes only `here-…` away
+        self.assertFalse(last.exists())                                        # a script asked, that is nobody's work
+        self.in_a_window()
+        self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
+        self.assertEqual(list((self.dir / "s").glob("here-*")), [])            # without tmux nobody asks
+        self.assertEqual(json.loads(last.read_text())["conversation"], "c1")   # but `agy` typed there goes on with it
         self.pane = "%4"
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
         here = json.loads((self.dir / "s/here-c1.jsonl").read_text())
+        self.call("SessionStart", conversationId="opened-and-closed", rootConversationId="opened-and-closed")
+        self.assertTrue((self.dir / "s/here-opened-and-closed.jsonl").exists())
         self.assertEqual((here["cwd"], here["busy"], here["loop"], here["pane"]), (str(self.dir), True, "loop-c1.jsonl", "%4"))
+        self.assertEqual(json.loads(last.read_text()), here)
         self.assertGreater(here["pid"], 1)
         self.call("PreInvocation", invocationNum=0, conversationId="sub")
         self.said({"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "", "created_at": "2026-12-29T20:00:05Z",
@@ -536,12 +556,14 @@ class Window(Tmp):
         self.start("agy")
         (self.dir / cli_switch.STATE / "loop-c1.jsonl").write_text("{}")
         self.here()
+        cli_switch.last_file(self.dir, self.dir / "work").write_text("{}")
         self.assertIn("agy ends when", self.request("claude"))
         self.here(busy=False, event="Stop", end="NO_TOOL_CALL", at=time.time() + 1)
         (self.dir / "status").write_text(status)
         self.assertEqual(self.finish()[0], True)
         self.assertEqual(self.runs(), "claude")
         self.assertEqual(list((self.dir / cli_switch.STATE).glob("here-*")), [])           # or the watchdog brings agy back
+        self.assertFalse(cli_switch.last_file(self.dir, self.dir / "work").exists())        # or the launcher hands over a second time
         got = self.log()
         self.assertEqual(got[1], "claude ")
         self.assertTrue(got[2].startswith("in: You take over this window from agy"), got)
@@ -564,6 +586,8 @@ class Window(Tmp):
         self.back("busy")
 
     def test_nothing_is_typed_into_a_claude_that_does_not_come_up(self):
+        last = cli_switch.last_file(self.dir, self.dir / "work")
+        last.write_text("{}")
         (self.dir / ".local/bin/claude").write_text("#!/bin/bash\nsleep 0.1\n")
         self.start("agy")
         self.here()
@@ -572,6 +596,7 @@ class Window(Tmp):
         with mock.patch.object(cli_switch, "CLAUDE_S", 5):
             ok, said = self.finish()
         self.assertEqual((ok, "takes no message" in said), (False, True))
+        self.assertEqual(last.read_text(), "{}")                    # the next `claude` gets it
         self.assertNotIn("take over", self.tmux("capture-pane", "-p", "-t", self.pane))
 
     def test_nor_into_one_that_asks_or_holds_a_draft(self):

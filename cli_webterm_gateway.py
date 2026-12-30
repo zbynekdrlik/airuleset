@@ -102,6 +102,7 @@ MAX_LOGIN_BODY = 8 * 1024
 # #1269: the per-dashboard tab layout (order + hidden set, by session id) the
 # owner arranges in the bar. Stored next to index.html, so each lane has its own.
 TAB_LAYOUT_FILE = "tab-layout.json"
+COSTS_FILE = "naklady.html"        # #1578: in the folder of the owner's dashboard, see cli_ai_costs.py
 TAB_LAYOUT_MARK = b"/*wt-tab-layout*/"     # the template's `WT_TAB_LAYOUT = /*wt-tab-layout*/null`
 MAX_TAB_LAYOUT_BODY = 8 * 1024
 TAB_LAYOUT_MAX_IDS = 200
@@ -582,6 +583,8 @@ class Gateway:
         "/icon-512.png": ("icon-512.png", "image/png"),
         "/icon-maskable-512.png": ("icon-maskable-512.png", "image/png"),
     }
+    # #1578: the owner's page of the AI costs, written daily by cli_ai_costs.py; another lane has no such file.
+    _FILES = {**_PWA_ASSETS, "/naklady": (COSTS_FILE, "text/html; charset=utf-8")}
 
     def __init__(self, dash_index, cred_path, ttyd_host, ttyd_port, base_path,
                  origins, sessions=None, limiter=None, trust_access_header=None,
@@ -769,7 +772,7 @@ class Gateway:
         if path == "/logout":
             await self._route_logout(writer, headers)
             return
-        if path in self._PWA_ASSETS:
+        if path in self._FILES:
             await self._route_pwa_asset(writer, path, headers)
             return
         if path == "/u-status":
@@ -855,19 +858,16 @@ class Gateway:
             "/login", set_cookie=build_set_cookie("", 0, clear=True)))
 
     async def _route_pwa_asset(self, writer, path, headers):
-        # #644: PWA assets (manifest / network-only SW / icons) are auth-gated
-        # exactly like `/` — installation is "po prihlásení". In Access mode the
-        # edge already authenticated the request; in password mode a valid
-        # session cookie is required. Unauthenticated: fail closed like `/`.
+        # #644: files of the dash dir are auth-gated exactly like `/`.
         if await self._refused(writer, headers):
             return
-        fname, ctype = self._PWA_ASSETS[path]
+        fname, ctype = self._FILES[path]
         try:
             body = (self.dash_dir / fname).read_bytes()
         except OSError:
             await self._send(writer, http_response("404 Not Found", "not found"))
             return
-        extra = None
+        extra = ["Cache-Control: no-store"] if path == "/naklady" else None
         if path == "/sw.js":
             # Re-check the SW script on each load (no stale worker), and allow it
             # to control the whole origin. The SW is NETWORK-ONLY itself, so this

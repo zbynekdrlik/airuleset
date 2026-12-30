@@ -203,7 +203,7 @@ _has_conversation() { compgen -G "$HOME/.claude/projects/$_ccdir/*.jsonl" >/dev/
 # #1434: Claude Code only appends to a session file. One over 100 MiB is shrunk before it is
 # resumed; it answers with the arguments for the resume. Ctrl-C ends only the shrink, and
 # then, as after a failure, the session starts as it is.
-_resume=()
+_resume=() _work=()
 if [ "$#" -eq 0 ] && [ "$mode" != plain ] && [ "$mode" != new ] \
     && [ -n "$(find "$HOME/.claude/projects/$_ccdir" -maxdepth 1 \( -name '*.jsonl' -size +100M -o -name '*.shrink-goal' \) -print -quit 2>/dev/null)" ]; then
   trap : INT
@@ -217,10 +217,16 @@ case "$mode" in
   *)
     [ "$mode" != fullscreen ] || export CLAUDE_CODE_NO_FLICKER=1
     [ "${#_resume[@]}" -gt 0 ] || ! _has_conversation || _resume=(-c)
+    # #1634: what agy did here since then, as the first message
+    if [ "$#" -eq 0 ] && compgen -G "$HOME/.gemini/state/airuleset/last-*" >/dev/null; then
+      mapfile -t _work < <(python3 "$HOME/devel/airuleset/cli_switch.py" by-hand claude)
+      # Claude Code takes one message: the goal that --start gives back stays beside the file for the next start
+      [ "${#_work[@]}" -eq 0 ] || _resume=("${_resume[@]:0:2}")
+    fi
     ;;
 esac
 exec claude --dangerously-skip-permissions \
-  --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "${_resume[@]}" "$@"
+  --model "$_model" --allowedTools Grep,Glob "${_peer[@]}" "${_resume[@]}" "${_work[@]}" "$@"
 """
 
 

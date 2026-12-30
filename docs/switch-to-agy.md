@@ -2,7 +2,9 @@
 
 For an account named in `AGY_ACCOUNTS` (`cli_agy.py`): `dfb` and `songplayer`.
 
-**The step:** the owner says in the project's window "prepni na agy" or "prepni na claude". The program there runs `airuleset.py switch agy|claude` (skill `switch-program`), ends after its answer, and the other one opens in the same window and goes on. The hand-over is `~/.local/state/airuleset/handover-<pane>.md`: the end of the conversation, what is not committed, and whether the loop of `/autopilot` runs. New words of the owner, Escape or `airuleset.py switch stop` before the end of the answer take the switch back. When it cannot go through, tmux says why at the bottom of the window. By hand it works too: `/exit`, then `agy` or `claude`; then nothing is handed over.
+**The step:** the owner says in the project's window "prepni na agy" or "prepni na claude". The program there runs `airuleset.py switch agy|claude` (skill `switch-program`), ends after its answer, and the other one opens in the same window and goes on. The hand-over is `~/.local/state/airuleset/handover-<pane>.md`: the end of the conversation, what is not committed, and whether the loop of `/autopilot` runs. New words of the owner, Escape or `airuleset.py switch stop` before the end of the answer take the switch back. When it cannot go through, tmux says why at the bottom of the window.
+
+**By hand it works too:** `/exit`, then `agy` or `claude`. Typed without anything, each goes on with whatever was done last in this folder: with its own last conversation, or, when the other program worked there later, with a hand-over from it (`cli_switch.py by-hand`). The loop of `/autopilot` goes along as with the switch, except one that the owner stopped with Escape in `agy`. While the other program still runs in this folder, nothing is handed over and a line at the bottom of the window says so; a second `agy` begins a new conversation. A `claude` that the watchdog opens again gets no hand-over. Neither asks for a permission.
 
 Both programs have the same:
 
@@ -24,11 +26,11 @@ Never run both on one checkout at the same time.
 ## What `agy` 1.6.5 does (measured on dfb, 29.12.2026)
 
 - The free plan has one weekly limit. One window with a few answers of the largest model (Helium XHigh) took roughly a tenth of it, so a loop needs a paid plan.
-- With `SSH_CONNECTION` or `SSH_CLIENT` set it says "not signed in", and every window of ours has them. The function `agy` in `agy/start.sh`, which `~/.bashrc` and the switch load, takes them away; a program that starts it does the same or uses `systemd-run --user --pipe --wait`.
-- Closed by its owner (`/exit`, Ctrl-C or Ctrl-D twice, SIGTERM, SIGHUP) it returns 0. After a crash it returns 2 without a word of the shell, its input box stays on the screen below the prompt, and the terminal stays in raw mode. So the function notes the crash for the watchdog and puts the terminal right. A shell that was open before the function came knows nothing of it, and after Ctrl-Z and `fg` the function has ended: there `agy` does not come back after a crash.
+- With `SSH_CONNECTION` or `SSH_CLIENT` set it says "not signed in", and every window of ours has them. The function `agy` in `agy/start.sh`, which `~/.bashrc` and the switch load, takes them away and adds what a start by hand needs (it reads its file again at every start, so an open shell gets a later version too); a program that starts it does the same or uses `systemd-run --user --pipe --wait`.
+- Closed by its owner (`/exit`, Ctrl-C or Ctrl-D twice, SIGTERM, SIGHUP) it returns 0. After a crash it returns 2 without a word of the shell, its input box stays on the screen below the prompt, and the terminal stays in raw mode. So the function notes the crash for the watchdog and puts the terminal right. A shell that was open before the function came knows nothing of it until the switch or `. ~/.bashrc` has loaded it once, and after Ctrl-Z and `fg` the function has ended: there `agy` does not come back after a crash.
 - A Stop hook may let it go on ten times in a row; the eleventh answer it drops without a word (`executionNum` counts them, new words or a finished background command start again at 0).
 - A failed model call it tries again for about two minutes, then Stop comes with `terminationReason: ERROR`, and a hook that answers `continue` lets it go on.
-- `--conversation <id>` with a prompt goes on in that conversation; SessionStart does not come then.
+- `--conversation <id>` with a prompt goes on in that conversation; SessionStart does not come then. An unknown id, or `--continue` in a folder without a conversation, opens a new one. `--continue` stays in the folder it is started in.
 - It asks once in every new folder whether to trust it.
 - The model gets the output of a tool only as our filter leaves it, also when the conversation is opened again. `agy` itself keeps the output as it was, keys too, in `~/.gemini/antigravity-cli/` (`conversations/`, `brain/`), which other accounts cannot read.
 - It cuts one rule file or `AGENTS.md` at 24,000 bytes. A longer `AGENTS.md` loses its end; only `<truncated … bytes>` shows it.

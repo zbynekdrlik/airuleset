@@ -111,6 +111,9 @@ SONIOX_KEY_SOURCE = (
     _SONIOX_CONTROLLER_PATH if _SONIOX_CONTROLLER_PATH.is_file()
     else _SONIOX_LEGACY_PATH
 )
+# #1578: Soniox counts per project of its own. The file above holds slovnormal's key, this one the key of the owner's own
+# things, for the hosts flagged `soniox`; while it is missing they get the other one.
+SONIOX_OWN_SOURCE = Path.home() / ".secrets" / "soniox-own.env"
 
 # #659/#669: the headless CLAUDE_CODE_OAUTH_TOKEN delivery leg that once lived
 # here was REMOVED per the owner ruling (#659 ROZHODNUTÉ, 2026-08-24): login/
@@ -181,45 +184,23 @@ def _deployable_hosts(hosts=None):
 
 def provision_subdev_soniox_key(hosts=None, run=None, source: Path = None,
                                  skip_names=None, control_opts=None):
-    """Deliver `~/.soniox.env` (the meeting-analysis skill's canonical,
-    UN-guarded Soniox key path -- see skills/meeting-analysis/SKILL.md and
-    hooks/block-vault-store-read.sh) to every subdev stream account (#275)
-    PLUS any host explicitly flagged `"soniox": True` -- a managed NON-subdev
-    box that still runs meeting-analysis, e.g. newlevel@dev2 (#451).
+    """Deliver `~/.soniox.env` (the meeting-analysis skill's canonical, un-guarded key path) to every subdev stream account
+    (#275) and every host flagged `"soniox": True`, a managed box that is no stream but runs meeting-analysis, e.g.
+    newlevel@dev2 (#451). A flagged host gets the key of the owner's own things, a stream slovnormal's (#1578); `source`
+    gives all of them the one in that file.
 
-    `control_opts` (#358): the SAME `_ssh_multiplex_opts()` list
-    `_deploy_to_all_remotes()`'s deploy loop built for this run, so an account
-    contacted here for a SECOND time (already dialed once by the deploy
-    loop above) reuses that account's already-authenticated ssh master
-    connection instead of paying for a fresh TCP+SSH handshake. Defaults
-    to `[]` -- a caller with no multiplexing set up (or a direct test
-    call) gets plain, unmultiplexed ssh, byte-identical to before this
-    parameter existed.
+    `control_opts` (#358): the deploy loop's `_ssh_multiplex_opts()`, so an account it has dialed is reached over the same
+    ssh master connection.
 
-    The value is piped to each remote via `input=` on the ssh subprocess
-    call -- never embedded in argv, never printed by this process -- and
-    the source read is scoped to the ONE matching line (`_soniox_key_line`),
-    never the whole voiceagent `.env`. Targets are filtered FIRST -- a
-    subdev stream account (its `user` in `AUTHORITY_BY_USER`) OR a host
-    explicitly flagged `"soniox": True` (#451) -- before the source is ever
-    read, so a host list with no such target in it (e.g. gatekeeper-only)
-    never touches the filesystem at all.
+    The value goes over the ssh subprocess's `input=`, never in argv and never printed, and only its ONE line is read from
+    the source (`_soniox_key_line`), never the whole voiceagent `.env`. Targets are filtered first, so a host list without
+    one never touches the file.
 
-    A missing source on this box is a LOUD stderr failure -- every subdev
-    target is reported failed, exactly like a real per-host delivery
-    failure -- never a silent skip (the gatekeeper Discord `.env` lesson:
-    a silent provisioning gap is a dead feature). Returns the list of
-    `(remote_name, reason)` failures, mirroring `cmd_push()`'s own
-    `failed` accumulator shape.
+    A missing source is a LOUD failure of every target, like a failed delivery, never a silent skip. Returns the
+    `(remote_name, reason)` failures, the shape of `cmd_push()`'s own `failed`.
 
-    `skip_names` (#341): a set of `remote["name"]` values ALREADY known to
-    have failed ssh auth this run (`_deploy_to_all_remotes()` passes its
-    own `auth_failed` set here) -- each is skipped with a loud stderr line
-    and a `failed` entry, never given a fresh ssh connection. A second
-    connection attempt against an account the deploy loop already proved is
-    unprovisioned/unreachable is exactly what compounded the fail2ban risk
-    this parameter exists to remove; it never touches an account that has
-    not already, independently, failed auth THIS run."""
+    `skip_names` (#341): the names that failed ssh auth in this run's deploy loop. Each is a stderr line and a `failed`
+    entry, never a second connection: that is what compounded the fail2ban risk."""
     import subprocess
     run = run or subprocess.run
     control_opts = list(control_opts or [])
@@ -258,21 +239,28 @@ def provision_subdev_soniox_key(hosts=None, run=None, source: Path = None,
         if not targets:
             return failed
 
-    line = _soniox_key_line(source)
+    own = [h for h in targets if h.get("soniox")] if source is None else []
+    if own and not SONIOX_OWN_SOURCE.is_file():
+        print("  ⚠ %s is missing: %s get the Soniox key of slovnormal" % (SONIOX_OWN_SOURCE, ", ".join(h["name"] for h in own)), file=sys.stderr)
+        own = []
+    for some, src in ((own, SONIOX_OWN_SOURCE), ([h for h in targets if h not in own], source or SONIOX_KEY_SOURCE)):
+        if some:
+            failed.extend(_deliver_soniox_key(some, src, run, control_opts))
+    return failed
+
+
+def _deliver_soniox_key(targets, src, run, control_opts):
+    line = _soniox_key_line(src)
     if line is None:
-        src = source if source is not None else SONIOX_KEY_SOURCE
         print("  ⚠ SONIOX KEY SOURCE MISSING (%s) — skipping ~/.soniox.env "
               "delivery to %d subdev stream account(s). Run `airuleset.py "
               "push` from dev1 (the maintainer box) instead."
               % (src, len(targets)), file=sys.stderr)
-        return failed + [(h["name"], "soniox-key-source-missing")
-                          for h in targets]
-
-    failed.extend(_deliver_secret_to_hosts(
+        return [(h["name"], "soniox-key-source-missing") for h in targets]
+    return _deliver_secret_to_hosts(
         targets, line,
         "umask 077; cat > ~/.soniox.env && chmod 600 ~/.soniox.env",
-        "soniox key", run, control_opts=control_opts))
-    return failed
+        "soniox key", run, control_opts=control_opts)
 
 
 # FORWARD-TRIGGER (#659 review): the Pattern-B secret-delivery surface

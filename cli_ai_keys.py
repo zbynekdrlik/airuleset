@@ -2,16 +2,22 @@
 
 One key per project and place; OpenRouter does the accounting, this only reads it with the
 management key, which lies on the controller alone and cannot pay for a model request.
-What a call was for is logged by the project itself. Soniox counts per account and not per key:
-there each request carries whose it is in ``client_reference_id`` ("presenter study").
+What a call was for is logged by the project itself. Soniox counts per project of its own (the owner made them:
+the two churches, slovnormal, his own things) and not per key: there each request carries whose it is in
+``client_reference_id`` ("presenter snv study-audio"). The key of the organization reads the balance and makes keys.
 
-    python3 cli_ai_keys.py                         # every OpenRouter key, its month, its limit, the credit left; Soniox by tag
+    python3 cli_ai_keys.py                         # every OpenRouter key, its month, its limit, the credit left; Soniox by project and tag
     python3 cli_ai_keys.py spend [--days 30] [--by api_key_id,model]
     python3 cli_ai_keys.py where [--ticket]        # does a key of any AI service lie outside its project?
-    python3 cli_ai_keys.py mint NAME --workspace W --limit USD (--secret OWNER/REPO:NAME | --to USER@HOST:FILE)
+    python3 cli_ai_keys.py mint NAME (--workspace W --limit USD | --soniox PROJECT --can stt_rt:write,files:write)
+                                     (--secret OWNER/REPO:NAME | --to USER@HOST:FILE | --to here:FILE) [--line NAME] [--replace]
+
+``cli_ai_costs.py`` makes the owner's page of it.
 """
 import argparse
 import datetime as dt
+import functools
+import hashlib
 import http.client
 import json
 import os
@@ -29,27 +35,41 @@ API = "https://openrouter.ai/api/v1"
 KEY_FILE = "~/.secrets/openrouter-management"
 PUSH_KEY = "~/.secrets/airuleset_push_ed25519"
 SONIOX = "https://api.soniox.com/v1"
-SONIOX_FILE = "~/.soniox.env"
+SONIOX_ORG_FILE = "~/.secrets/soniox-organization"
+SONIOX_READ = "~/.secrets/soniox-usage.json"      # {id of a Soniox project: a key that reads its usage and can spend nothing}
 PLACES = "~/.claude/ai-keys.json"      # private: {fingerprint: {"who": project, "where": ["box:/path prefix", …]}}
 FOUND = "~/.claude/ai-keys-found.json"       # the finds of the last weekly search
 FLOOR = 2.0       # USD
 PAGE = 100          # keys in one answer of OpenRouter
 
 
-def router(path, body=None, method=None):
-    """One request to OpenRouter's management API; the answer as Python data."""
-    with open(os.path.expanduser(KEY_FILE), "rb") as fh:
-        key = fh.read().strip()
-    if not re.fullmatch(rb"[!-~]+", key):       # http.client would put the whole header into its error
+def _bearer(key):
+    if not re.fullmatch(r"[!-~]+", key):       # http.client would put the whole header into its error
         raise RuntimeError("the management key file is damaged, its content is not one word")
+    return "Bearer " + key
+
+
+def _request(service, url, key_file, path, body, method):
+    """One request with a management key; the answer as Python data."""
+    with open(os.path.expanduser(key_file), encoding="utf-8", errors="replace") as fh:
+        key = fh.read().strip()
     request = urllib.request.Request(
-        API + path, data=None if body is None else json.dumps(body).encode(), method=method,
-        headers={"Authorization": "Bearer " + key.decode(), "Content-Type": "application/json"})
+        url + path, data=None if body is None else json.dumps(body).encode(), method=method,
+        headers={"Authorization": _bearer(key), "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=15) as answer:
-            return json.load(answer)
+            text = answer.read()
+            return json.loads(text) if text else {}
     except urllib.error.HTTPError as e:
-        raise RuntimeError("OpenRouter %s: %s %s" % (path, e.code, e.read(300).decode("utf-8", "replace"))) from e
+        raise RuntimeError("%s %s: %s %s" % (service, path, e.code, e.read(300).decode("utf-8", "replace"))) from e
+
+
+def router(path, body=None, method=None):
+    return _request("OpenRouter", API, KEY_FILE, path, body, method)
+
+
+def soniox_org(path, body=None, method=None):
+    return _request("Soniox", SONIOX + "/organization", SONIOX_ORG_FILE, path, body, method)
 
 
 def workspaces(ask):
@@ -78,14 +98,30 @@ def mint(ask, name, workspace, limit, deliver):
     if any(k["name"] == name for k in keys(ask)):
         raise RuntimeError("a key named %r exists" % name)
     new = ask("/keys", {"name": name, "workspace_id": known[workspace], "limit": limit, "limit_reset": "monthly"})
-    fingerprint = new["data"]["hash"][:8]
+    return _hand_over(ask, new["key"], deliver, "/keys/" + new["data"]["hash"], name, new["data"]["hash"][:8], "openrouter.ai")
+
+
+def mint_soniox(ask, name, project, can, deliver):
+    """The same in a project of Soniox, where the project has the limit and ``can`` says what the key may do."""
+    known = {p["name"]: p["id"] for p in ask("/projects")["projects"]}
+    if project not in known:
+        raise RuntimeError("no project %r, there are: %s" % (project, ", ".join(known)))
+    path = "/projects/%s/api-keys" % known[project]
+    if any(k["name"] == name for k in ask(path)["api_keys"]):
+        raise RuntimeError("a key named %r exists" % name)
+    new = ask(path, {"name": name, "permissions": can})
+    return _hand_over(ask, new["key"], deliver, "%s/%s" % (path, new["id"]), name, hashlib.sha256(new["key"].encode()).hexdigest()[:8], "console.soniox.com")
+
+
+def _hand_over(ask, value, deliver, path, name, fingerprint, site):
     try:
-        deliver(new["key"])
+        deliver(value)
     except BaseException as e:
         try:
-            ask("/keys/" + new["data"]["hash"], method="DELETE")
+            ask(path, method="DELETE")
         except Exception:
-            raise RuntimeError("%s (%s) did not arrive and is still active, delete it on openrouter.ai" % (name, fingerprint)) from e
+            raise RuntimeError("%s (%s) did not arrive and is still active, delete it on %s" % (name, fingerprint, site)) from e
+        print("%s (%s) is deleted again. When the connection broke after it was written, its place holds a dead key." % (name, fingerprint), file=sys.stderr)
         raise
     return fingerprint
 
@@ -96,12 +132,29 @@ def to_secret(target):
     return lambda value: subprocess.run(["gh", "secret", "set", name, "-R", repo], input=value, text=True, check=True)
 
 
-def to_file(target, run=subprocess.run):
-    """Deliver into a new file (mode 600) of another account, ``user@host:path``; an existing file stays as it is."""
+# The value comes on stdin and must be whole: a connection that drops is an end of the input too. The text stands whole beside
+# the file, also on a full disk, before the file is opened. It is written into the one that is there: owner, mode and a link stay.
+WRITE = r'''set -eu; umask 077; f=%s; name=%s; size=%s; replace=%s
+IFS= read -r v && [ "${#v}" = "$size" ] || { echo "the value did not arrive whole" >&2; exit 1; }
+[ ! -e "$f" ] || [ -n "$replace" ] || { echo "$f exists" >&2; exit 1; }
+text=$v
+if [ -n "$name" ]; then
+  text=$(seen=; [ ! -e "$f" ] || while IFS= read -r l || [ -n "$l" ]; do
+    case "$l" in "$name="*|"export $name="*) printf "%%s\n" "${l%%%%=*}=$v"; seen=1 ;; *) printf "%%s\n" "$l" ;; esac
+  done < "$f" || exit 1; [ -n "$seen" ] || printf "%%s\n" "$name=$v")
+elif [ -e "$f" ] && [ "$(grep -c "" < "$f")" -gt 1 ]; then echo "$f holds more than a key" >&2; exit 1; fi
+printf "%%s\n" "$text" > "$f.new" || { rm -f "$f.new"; exit 1; }
+cat "$f.new" > "$f" || { echo "$f is damaged, $f.new holds the whole text" >&2; exit 1; }
+rm -f "$f.new"'''
+
+
+def to_file(target, run=subprocess.run, line="", replace=False):
+    """Deliver into a file (a new one has mode 600) of another account, ``user@host:path``, or of this one, ``here:path``. One that
+    exists stays as it is without ``replace``. With ``line`` the value goes into the line of that name of a file of settings."""
     host, _, path = target.partition(":")
     quoted = "~/" + shlex.quote(path[2:]) if path.startswith("~/") else shlex.quote(path)
-    ssh = ["ssh", "-i", os.path.expanduser(PUSH_KEY), "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", host, "set -Ceu; umask 077; cat > " + quoted]
-    return lambda value: run(ssh, input=value + "\n", text=True, check=True)
+    argv = ["bash", "-c"] if host == "here" else ["ssh", "-i", os.path.expanduser(PUSH_KEY), "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", host]
+    return lambda value: run([*argv, WRITE % (quoted, shlex.quote(line), len(value), "1" if replace else "")], input=value + "\n", text=True, check=True)
 
 
 def registered():
@@ -123,7 +176,7 @@ def register(fingerprint, who, target=None):
     where = []
     if target:
         login, _, path = target.partition(":")
-        user, _, host = login.partition("@")
+        user, _, host = login.partition("@") if login != "here" else (airuleset._current_user(), "", "controller")
         box = next((h["name"] for h in airuleset.DISK_GUARD_ROOT_HOSTS if h["host"] == host), host)
         where = ["%s:%s" % (box, path.replace("~/", os.path.join("/" if user == "root" else "/home", user, ""), 1))]
     _write(PLACES, {**registered(), fingerprint: {"who": who, "where": where}})
@@ -149,11 +202,43 @@ def spend(ask, by, days, now):
     return [dict(r, total_usage=float(r["total_usage"] or 0), request_count=int(r["request_count"] or 0)) for r in data["data"]]
 
 
-def soniox_get(path, **query):
+def _window(days, now):
+    """The last whole ``days`` up to now, from midnight UTC, as OpenRouter's spend."""
+    start = (now - dt.timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return {"start_time": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "end_time": now.strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+def soniox_credit(ask, now):
+    """(left, spent in the last seven days, does it fill itself up) in USD."""
+    spent = ask("/usage/summary?" + urllib.parse.urlencode(_window(6, now)))["total"]["total_cost_usd"]
+    b = ask("/balance")
+    refilled = b["invoice_billing_enabled"] or b["autopay_enabled"] and not (b["has_payment_error"] or b["balance_exhausted"])
+    return float(b["available_balance_usd"]), float(spent), refilled
+
+
+def readers(ask):
+    """[(id, name, a key that reads its log)] of Soniox's projects; one is made here when the owner has added a project."""
+    try:
+        with open(os.path.expanduser(SONIOX_READ)) as fh:
+            kept = json.load(fh)
+    except FileNotFoundError:
+        kept = {}
+    projects = ask("/projects")["projects"]
+    for p in projects:
+        if p["id"] not in kept:
+            path = "/projects/%s/api-keys" % p["id"]
+            for k in ask(path)["api_keys"]:
+                if k["name"] == "airuleset-usage":         # nobody holds its value any more, and a project has room for ten
+                    ask("%s/%s" % (path, k["id"]), method="DELETE")
+            new = ask(path, {"name": "airuleset-usage", "permissions": ["usage:read"]})
+            _hand_over(ask, new["key"], lambda key: _write(SONIOX_READ, {**kept, p["id"]: key}), "%s/%s" % (path, new["id"]), "airuleset-usage", p["name"], "console.soniox.com")
+            kept[p["id"]] = new["key"]
+    return [(p["id"], p["name"], kept[p["id"]]) for p in projects]
+
+
+def soniox_get(key, path, **query):
     """One question to Soniox with a project's key. It allows a few pages of the log a minute, then answers 429."""
-    import cli_webterm_voice_key        # here: the footer of every session loads this module and never asks Soniox
-    request = urllib.request.Request(SONIOX + path + "?" + urllib.parse.urlencode(query),
-                                     headers={"Authorization": "Bearer " + cli_webterm_voice_key.read_key(SONIOX_FILE)})
+    request = urllib.request.Request(SONIOX + path + "?" + urllib.parse.urlencode(query), headers={"Authorization": _bearer(key)})
     for left in reversed(range(8)):
         try:
             with urllib.request.urlopen(request, timeout=30) as answer:
@@ -166,39 +251,55 @@ def soniox_get(path, **query):
             raise RuntimeError("Soniox %s: %r" % (path, e)) from e
 
 
+def _kind(model):
+    return re.sub(r"-v\d+$", "", model)
+
+
 def soniox(get, days, now):
-    """(tag, kind, requests, USD) of the last ``days`` (31 at most), the dearest first."""
-    query = {"start_time": now - dt.timedelta(days=days), "end_time": now}
-    query = dict({k: t.strftime("%Y-%m-%dT%H:%M:%SZ") for k, t in query.items()}, limit=1000)
+    """(tag, kind, requests, USD) of the last ``days`` (30 at most), the dearest first."""
+    query = dict(_window(days, now), limit=1000)
     sums = {}
     while True:
         page = get("/usage-logs", **query)
         for call in page["usage_logs"]:
-            row = sums.setdefault((call["client_reference_id"] or "no tag", re.sub(r"-v\d+$", "", call["model"])), [0, 0.0])
+            row = sums.setdefault(((call["client_reference_id"] or "").strip() or "no tag", _kind(call["model"])), [0, 0.0])
             row[0] += 1
             row[1] += float(call["cost_usd"] or 0)
-        if page.get("next_page_cursor") in (None, "", query.get("cursor")):
+        if page.get("next_page_cursor") and page["next_page_cursor"] == query.get("cursor"):
+            raise RuntimeError("Soniox gives the same page of its log again, the sum would be too small")
+        if not page.get("next_page_cursor"):
             return sorted(((tag, kind, n, usd) for (tag, kind), (n, usd) in sums.items()), key=lambda r: -r[3])
         query["cursor"] = page["next_page_cursor"]
 
 
+def soniox_all(ask, days, now):
+    """(project, tag, kind, requests, USD) of all projects, the dearest first."""
+    projects = readers(ask)
+    rows = [(name, *row) for _id, name, key in projects for row in soniox(functools.partial(soniox_get, key), days, now)]
+    # the log of a deleted project is gone, what it cost is not
+    rows += [(p["name"], "no tag", _kind(m["model"]), m["total_num_requests"], float(m["total_cost_usd"]))
+             for p in ask("/usage/summary?" + urllib.parse.urlencode(_window(days, now)))["projects"]
+             if p["id"] not in [i for i, _n, _k in projects] for m in p["models"] if m["total_num_requests"]]
+    return sorted(rows, key=lambda r: -r[4])
+
+
 def soniox_text(rows, days):
-    rows = rows + [("together", "", sum(r[2] for r in rows), sum(r[3] for r in rows))]
-    return "\n".join(["%-32s %-10s %7s %7s" % ("Soniox, the last %d days" % days, "kind", "calls", "USD")]
-                     + ["%-32s %-10s %7d %7.2f" % r for r in rows])
+    rows = rows + [("together", "", "", sum(r[3] for r in rows), sum(r[4] for r in rows))]
+    return "\n".join(["%-18s %-32s %-10s %7s %7s" % ("Soniox", "the last %d days" % days, "kind", "calls", "USD")]
+                     + ["%-18s %-32s %-10s %7d %7.2f" % r for r in rows])
 
 
-def warning(left, last_week):
+def warning(left, last_week, service="OpenRouter"):
     """What to tell the owner about the credit, or None while it lasts another week like the last one.
     The last ``FLOOR`` dollars are always a warning: an empty account spends nothing and would look fine a week later."""
     if left <= 0:
-        return "the OpenRouter credit is empty, every AI function that uses it has stopped"
+        return "the %s credit is empty, every AI function that uses it has stopped" % service
     if left >= max(last_week, FLOOR):
         return None
     if left >= last_week:
-        return "the OpenRouter credit is down to %.2f USD" % left
+        return "the %s credit is down to %.2f USD" % (service, left)
     days = int(left / (last_week / 7))
-    return "the OpenRouter credit (%.2f USD) lasts %s" % (left, "less than a day" if days < 1 else "about %d day%s" % (days, "s"[:days > 1]))
+    return "the %s credit (%.2f USD) lasts %s" % (service, left, "less than a day" if days < 1 else "about %d day%s" % (days, "s"[:days > 1]))
 
 
 # Runs as root on a box and prints "<first 8 hex digits of the key's SHA-256> <file>" per find, never a key.
@@ -362,21 +463,28 @@ def main(argv=None):
     sp.add_argument("--by", default="api_key_id,model", help="date is a day")
     mt = sub.add_parser("mint")
     mt.add_argument("name")
-    mt.add_argument("--workspace", required=True)
-    mt.add_argument("--limit", type=float, required=True, help="USD a month")
+    mt.add_argument("--workspace")
+    mt.add_argument("--limit", type=float, help="USD a month")
+    mt.add_argument("--soniox", metavar="PROJECT", help="a key of Soniox instead")
+    mt.add_argument("--can", help="what it may do there: stt_rt:write,files:write")
     target = mt.add_mutually_exclusive_group(required=True)
     target.add_argument("--secret", help="GitHub secret, OWNER/REPO:NAME")
-    target.add_argument("--to", help="new file of another account, USER@HOST:FILE")
+    target.add_argument("--to", help="file of another account, USER@HOST:FILE, or here:FILE")
+    mt.add_argument("--line", default="", help="the name of the setting in that file, NAME=value")
+    mt.add_argument("--replace", action="store_true", help="also when the file exists; with --line only that line of it")
     wh = sub.add_parser("where", help="search all boxes for a key outside its project")
     wh.add_argument("--ticket", action="store_true", help="put what is wrong on the airuleset ticket")
     a = ap.parse_args(argv)
     if a.cmd == "where":
         return where(a.ticket)
     if a.cmd == "mint":
+        if [bool(x) for x in (a.workspace, a.limit, a.soniox, a.can)] not in ([True, True, False, False], [False, False, True, True]):
+            ap.error("mint needs --workspace and --limit, or --soniox and --can")
         registered()        # first: a key that cannot be registered is not made
-        fingerprint = mint(router, a.name, a.workspace, a.limit, to_secret(a.secret) if a.secret else to_file(a.to))
-        print("%s: made, %.2f USD a month, fingerprint %s" % (a.name, a.limit, fingerprint))
-        register(fingerprint, a.name, a.to)
+        deliver = to_secret(a.secret) if a.secret else to_file(a.to, line=a.line, replace=a.replace)
+        fingerprint = mint_soniox(soniox_org, a.name, a.soniox, a.can.split(","), deliver) if a.soniox else mint(router, a.name, a.workspace, a.limit, deliver)
+        print("%s: made, %s, fingerprint %s" % (a.name, "in " + a.soniox if a.soniox else "%.2f USD a month" % a.limit, fingerprint))
+        register(fingerprint, "Soniox, " + a.name if a.soniox else a.name, a.to)
     elif a.cmd == "spend":
         by = a.by.split(",")
         rows = spend(router, by, a.days, dt.datetime.now(dt.timezone.utc))
@@ -386,7 +494,9 @@ def main(argv=None):
     else:
         print(overview(router) + "\n")
         try:
-            print(soniox_text(soniox(soniox_get, 30, dt.datetime.now(dt.timezone.utc)), 30))
+            now = dt.datetime.now(dt.timezone.utc)
+            print(soniox_text(soniox_all(soniox_org, 30, now), 30))
+            print("Soniox credit left: %.2f USD, spent in the last week: %.2f" % soniox_credit(soniox_org, now)[:2])
         except (OSError, ValueError, RuntimeError) as e:        # OpenRouter's part is good without it
             print(e)
             return 1
