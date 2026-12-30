@@ -2,6 +2,7 @@
 import json
 import os
 import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -377,6 +378,15 @@ class Quota(unittest.TestCase):
     def ask(self, *buckets):
         doc = {"command": {"data": {"groups": [{"buckets": [{"id": i, "remaining_fraction": f, "reset_time": t}]} for i, f, t in buckets]}}}
         return lambda *a, **k: mock.Mock(stdout=json.dumps(doc))
+
+    def test_a_question_that_hangs_leaves_no_process(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"HOME": d}):
+            agy = Path(d) / ".local/bin/agy"
+            agy.parent.mkdir(parents=True)
+            agy.write_text('#!/bin/bash\necho $$ > "$HOME/pid"\nexec sleep 30\n')
+            agy.chmod(0o755)
+            self.assertEqual(cli_agy.quota_reset("x", lambda argv, **k: subprocess.run(argv, **{**k, "timeout": 1})), 0)
+            self.assertFalse(Path("/proc/" + (Path(d) / "pid").read_text().strip()).exists())
 
     def test_only_a_used_up_limit_of_that_model_counts(self):
         full, empty = ("gemini-weekly", 0.4, "2027-01-04T20:03:32Z"), ("gemini-5h", 0.0, "2026-12-30T01:00:00Z")

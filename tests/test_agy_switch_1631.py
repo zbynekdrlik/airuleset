@@ -403,8 +403,9 @@ FAKE_AGY = r"""#!/bin/bash
 [ "$1" != login ] || exit "$(cat "$HOME/signed")"
 echo "agy $*" >> "$HOME/log"
 trap 'exit 2' SEGV                                         # as a Go program ends: the shell prints no word
-trap 'printf "\033[3B\r\n"; exit 0' TERM
-printf '────\n> \n────\nwk 12%%\033[2A\033[1C'             # its box and footer, the cursor in the box
+trap 'printf "\033[3B\r\n"; stty sane; exit 0' TERM
+[ ! -t 0 ] || stty raw -echo
+printf '────\r\n> \r\n────\r\nwk 12%%\033[2A\033[1C'         # its box and footer, the cursor in the box
 while :; do sleep 0.1; done
 """
 
@@ -674,6 +675,11 @@ class Window(Tmp):
             self.until(lambda: not cli_switch.program(self.pane) and (sent == signal.SIGHUP or pane_is_bare_idle(self.pane, watchdog._default_run)))
             notes = {f.name: f.read_text() for f in (self.dir / cli_switch.STATE).glob("crash-%d.*" % pid)}
             self.assertEqual(notes, {"crash-%d.jsonl" % pid: code} if code else {}, sent)
+            self.tmux("send-keys", "-t", self.pane, "stty -a > ~/tty", "Enter")         # the raw mode of agy is over
+            self.until(lambda: (self.dir / "tty").exists() and {"isig", "echo", "opost"} <= set((self.dir / "tty").read_text().split()))
+            (self.dir / "tty").unlink()
+        self.start("clear; " + cli_agy.LINE)            # opened by hand: the crash before is no matter any more
+        self.assertEqual(list((self.dir / cli_switch.STATE).glob("crash-*")), [])
 
     def test_an_agy_put_aside_has_not_crashed(self):
         self.start("clear; " + cli_agy.LINE)
