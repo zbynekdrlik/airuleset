@@ -273,10 +273,14 @@ class NotAtRest(_Window):
         self.stays("shell")
 
     def test_a_prompt_that_is_not_free(self):
-        for screen in (PROMPT + "  › stashed", PROMPT + "  ◯ general-purpose  Running tests   2m 3s · ↓ 1k tokens"):
-            self.setUp()
-            self.tmux.panes["%0"][3] = screen
-            self.stays("prompt")
+        self.tmux.panes["%0"][3] = PROMPT + "  › stashed"
+        self.stays("prompt")
+
+    def test_what_a_goal_leaves_on_the_screen_is_no_helper(self):
+        """30.12.2026: codex-bridge rested for hours under the line that its goal goes on."""
+        self.tmux.panes["%0"][3] = "◯ Goal not yet met… continuing (ctrl+o to expand)\n● Hotovo.\n" + PROMPT
+        self.assertIn("ended and opened again", "\n".join(self.sweep()))
+        self.assertEqual(self.killed, [(100, signal.SIGTERM)])
 
     def test_a_restart_would_not_make_it_smaller(self):
         (self.home / ".claude" / "airuleset-session-shrink.json").write_text(json.dumps({"s1": 9000}))
