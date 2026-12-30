@@ -169,10 +169,11 @@ class Soniox(unittest.TestCase):
         window = {"start_time": "2026-11-29T00:00:00Z", "end_time": "2026-12-29T12:00:00Z", "limit": 1000}
         self.assertEqual(asked, [("/usage-logs", window), ("/usage-logs", dict(window, cursor="1"))])
 
-    def test_a_cursor_that_stands_still_ends_it(self):
+    def test_a_cursor_that_stands_still_is_no_sum(self):
         def stuck(path, **query):
             return {"usage_logs": [self.call("a", "stt-rt-v6", None)], "next_page_cursor": "same"}
-        self.assertEqual(ai.soniox(stuck, 30, self.NOW), [("a", "stt-rt", 2, 0.0)])
+        with self.assertRaisesRegex(RuntimeError, "too small"):
+            ai.soniox(stuck, 30, self.NOW)
 
     def test_the_overview_names_who_and_how_much_together(self):
         text = ai.soniox_text([("Vlastne", "presenter study", "tts-rt", 2, 2.0), ("Vlastne", "no tag", "stt-async", 1, 0.25)], 30)
@@ -202,7 +203,7 @@ class Soniox(unittest.TestCase):
     def test_the_command_shows_soniox_under_openrouter_and_openrouter_alone_when_soniox_is_silent(self):
         def org(path, **_k):
             return {"projects": [{"id": "p", "name": "Vlastne"}], "id": "k", "key": "k1", "available_balance_usd": "4.31", "total": {"total_cost_usd": "0.4"},
-                    "autopay_enabled": False, "has_payment_error": False, "invoice_billing_enabled": False}
+                    "autopay_enabled": False, "has_payment_error": False, "invoice_billing_enabled": False, "balance_exhausted": False}
 
         def run(get):
             out = io.StringIO()

@@ -81,14 +81,15 @@ class ByHand(Folder):
         self.claude(row("assistant", "dávno hotové"), ago=600)
         self.agy(ago=60, model="Gemini 3.8 Flash (Low)")
         model = ["--model", "Gemini 3.8 Flash (Low)"]              # else it comes back with the dearest
-        self.assertEqual(self.asked("agy"), ([*model, "--continue"], ""))
+        mine = ["--conversation", "c1"]                            # `--continue` would take one opened later without a word
+        self.assertEqual(self.asked("agy"), ([*model, *mine], ""))
         (self.state / "loop-c1.jsonl").write_text("{}")
-        self.assertEqual(self.asked("agy"), ([*model, "--conversation", "c1", "-i", loop.GO_ON], ""))
+        self.assertEqual(self.asked("agy"), ([*model, *mine, "-i", loop.GO_ON], ""))
         self.agy(ago=60, end="USER_CANCELED")                      # the owner pressed Escape
-        self.assertEqual(self.asked("agy"), (["--continue"], ""))
+        self.assertEqual(self.asked("agy"), (mine, ""))
         self.agy(ago=60)
         (self.state / "loop-c1.jsonl").write_text('{"rests": true}')
-        self.assertEqual(self.asked("agy"), (["--continue"], ""))
+        self.assertEqual(self.asked("agy"), (mine, ""))
 
     def test_a_second_agy_is_a_new_conversation(self):
         self.agy(ago=60)
@@ -102,7 +103,7 @@ class ByHand(Folder):
     def test_a_program_that_asked_claude_code_is_no_window(self):
         self.agy(ago=60)
         self.claude({**row("user", "preložiť"), "entrypoint": "sdk-cli"}, {**row("assistant", "hotovo"), "entrypoint": "sdk-cli"}, name="p")
-        self.assertEqual(self.asked("agy"), (["--continue"], ""))
+        self.assertEqual(self.asked("agy"), (["--conversation", "c1"], ""))
         self.assertEqual(self.asked("claude")[0][0], "--")
 
     def test_a_newer_window_without_a_word_does_not_hide_the_work(self):
@@ -127,7 +128,7 @@ class ByHand(Folder):
         synthetic = row("assistant", "No response requested.")
         synthetic["message"]["model"] = "<synthetic>"
         self.claude({"type": "attachment", "attachment": {"type": "hook_success"}}, row("user", "<command-name>/exit</command-name>"), synthetic)
-        self.assertEqual(self.asked("agy"), (["--continue"], ""))
+        self.assertEqual(self.asked("agy"), (["--conversation", "c1"], ""))
 
     def test_claude_code_gets_what_agy_did_later(self):
         self.claude(row("assistant", "dávno"), ago=600)

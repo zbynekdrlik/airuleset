@@ -1,12 +1,15 @@
 """#1631: agy as a full stand-in: the loop, the rules of an area, the footer, the switch of a window."""
+import fcntl
 import json
 import os
+import pty
 import re
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -190,6 +193,14 @@ class Adapter(Tmp):
     """The parts together, through the program agy starts."""
 
     pane = ""
+    terminal = os.setsid                        # none, as for a program that starts it
+
+    def in_a_window(self):
+        """agy gets a terminal of its own from here on, as in a window."""
+        ours, theirs = pty.openpty()
+        self.addCleanup(os.close, ours)
+        self.addCleanup(os.close, theirs)
+        self.terminal = lambda: (os.setsid(), fcntl.ioctl(theirs, termios.TIOCSCTTY, 0))
 
     def call(self, event, **agy):
         given = {"conversationId": "c1", "rootConversationId": "c1", "cwd": str(self.dir), "workspacePaths": [str(self.dir)],
@@ -198,7 +209,7 @@ class Adapter(Tmp):
         above = self.dir / "agy"                  # the hook looks for the program above it by this name
         above.write_text('#!/bin/bash\n"$@"\nexit $?\n')
         above.chmod(0o755)
-        p = subprocess.run([str(above), sys.executable, "-I", str(ROOT / "agy/hook_adapter.py"), event], input=json.dumps(given), text=True,
+        p = subprocess.run([str(above), sys.executable, "-I", str(ROOT / "agy/hook_adapter.py"), event], input=json.dumps(given), text=True, preexec_fn=self.terminal,
                            capture_output=True, timeout=120, env={**os.environ, "TMUX_PANE": self.pane, "HOME": str(self.dir / "home"),
                                                                   "AIRULESET_AGY_STATE": str(self.dir / "s")})
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -280,7 +291,10 @@ class Adapter(Tmp):
         self.said(self.typed("ahoj", "2026-12-29T20:00:00Z"))
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
         last = self.dir / "s" / cli_switch.last_file(self.dir, self.dir).name          # the watchdog takes only `here-…` away
-        self.assertEqual(list((self.dir / "s").glob("here-*")), [])            # without a window nobody asks
+        self.assertEqual(list((self.dir / "s").iterdir()), [])                 # a script asked, that is nobody's work
+        self.in_a_window()
+        self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
+        self.assertEqual(list((self.dir / "s").glob("here-*")), [])            # without tmux nobody asks
         self.assertEqual(json.loads(last.read_text())["conversation"], "c1")   # but `agy` typed there goes on with it
         self.pane = "%4"
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")

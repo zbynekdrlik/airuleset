@@ -43,7 +43,7 @@ class FakeOrg:
             return {}
         if path == "/balance":
             return {"available_balance_usd": self.left, "used_balance_usd": "25.68", "autopay_enabled": False, "has_payment_error": False,
-                    "invoice_billing_enabled": False, **self.balance}
+                    "invoice_billing_enabled": False, "balance_exhausted": False, **self.balance}
         if path.startswith("/usage/summary?"):
             there = [{"id": "p%d" % i, "name": n, "models": [{"model": "tts-rt-v2", "total_cost_usd": "9", "total_num_requests": 9}]} for i, n in enumerate(self.projects)]
             gone = [{"id": "x%d" % i, "name": n, "models": [{"model": "tts-rt-v2", "total_cost_usd": "12.2", "total_num_requests": 8459},
@@ -55,7 +55,7 @@ class FakeOrg:
             self.made.append((path.split("/")[2], body))
             return {"id": "k9", "key": "snx_%s_%d" % (path.split("/")[2], len(self.made)), "name": body["name"]}
         if path.endswith("/api-keys"):
-            return {"api_keys": [{"id": "k1", "name": n} for n in self.names]}
+            return {"api_keys": [{"id": "k%d" % i, "name": n} for i, n in enumerate(self.names, 1)]}
         raise AssertionError(path)
 
 
@@ -70,7 +70,8 @@ class Organization(Tmp):
         org = FakeOrg()
         self.assertEqual(ai.soniox_credit(org, NOW), (4.3186, 0.41, False))
         self.assertIn("start_time=2026-12-24T00%3A00%3A00Z&end_time=2026-12-30T12%3A00%3A00Z", org.asked[0][0])        # it counts whole days: seven
-        for balance, refilled in (({"autopay_enabled": True}, True), ({"autopay_enabled": True, "has_payment_error": True}, False), ({"invoice_billing_enabled": True}, True)):
+        for balance, refilled in (({"autopay_enabled": True}, True), ({"autopay_enabled": True, "has_payment_error": True}, False),
+                                  ({"autopay_enabled": True, "balance_exhausted": True}, False), ({"invoice_billing_enabled": True}, True)):
             self.assertEqual(ai.soniox_credit(FakeOrg(**balance), NOW)[2], refilled, balance)
 
     def test_an_answer_without_a_body_is_no_error(self):
@@ -85,14 +86,19 @@ class Organization(Tmp):
     def test_each_project_gets_one_key_that_can_only_read(self):
         org = FakeOrg()
         first = ai.readers(org)
-        self.assertEqual(list(first), ["Zbor SNV", "Vlastne"])
+        self.assertEqual(first, [("p0", "Zbor SNV", "snx_p0_1"), ("p1", "Vlastne", "snx_p1_2")])
         self.assertEqual([b["permissions"] for _p, b in org.made], [["usage:read"]] * 2)
         self.assertEqual((self.dir / "read.json").stat().st_mode & 0o777, 0o600)
         org.projects.append("Zbor PP")                     # the owner has added one
-        self.assertEqual({**first, "Zbor PP": "snx_p2_3"}, ai.readers(org))
+        self.assertEqual([*first, ("p2", "Zbor PP", "snx_p2_3")], ai.readers(org))
         org.projects = ["Kostol", "Vlastne", "Zbor PP"]        # renamed: the same project, the same key
-        self.assertEqual(ai.readers(org)["Kostol"], first["Zbor SNV"])
+        self.assertEqual(ai.readers(org)[0], ("p0", "Kostol", "snx_p0_1"))
         self.assertEqual(len(org.made), 3)
+
+    def test_a_reading_key_that_nobody_holds_goes_away_first(self):
+        org = FakeOrg(projects=["Vlastne"], keys=["presenter-snv", "airuleset-usage"])
+        ai.readers(org)
+        self.assertEqual([path for path, _body, method in org.asked if method == "DELETE"], ["/projects/p0/api-keys/k2"])
 
     def test_a_reading_key_that_cannot_be_kept_is_deleted(self):
         org = FakeOrg()
@@ -107,7 +113,12 @@ class Organization(Tmp):
 
     def test_what_a_deleted_project_cost_stays_in_the_sum(self):
         with mock.patch.object(ai, "soniox_get", lambda key, path, **q: {"usage_logs": [], "next_page_cursor": None}):
-            self.assertEqual(ai.soniox_all(FakeOrg(deleted=["My First Project"]), 30, NOW), [("My First Project", "no tag", "tts-rt", 8459, 12.2)])
+            for name in ("My First Project", "Zbor SNV"):          # the second was made again under its name
+                self.assertEqual(ai.soniox_all(FakeOrg(deleted=[name]), 30, NOW), [(name, "no tag", "tts-rt", 8459, 12.2)])
+
+    def test_two_projects_of_one_name_are_both_read(self):
+        with mock.patch.object(ai, "soniox_get", lambda key, path, **q: {"usage_logs": [{"client_reference_id": key, "model": "tts-rt-v2", "cost_usd": "1"}], "next_page_cursor": None}):
+            self.assertEqual(len(ai.soniox_all(FakeOrg(projects=["Zbor", "Zbor"]), 30, NOW)), 2)
 
     def test_the_log_of_every_project_is_read_with_its_own_key(self):
         logs = {"snx_p0_1": [("presenter snv study-audio", "tts-rt-v2", "0.5")], "snx_p1_2": [(" ", "stt-async-v6", "0.25"), ("airuleset-webterm", "stt-rt-v6", "1")]}
@@ -172,10 +183,23 @@ class Mint(Tmp):
         old.write_text("old\n")
         ai.to_file("here:%s" % old, replace=True)("new")
         self.assertEqual(old.read_text(), "new\n")
-        old.write_text("A=1\nB=2\n")
-        with self.assertRaises(subprocess.CalledProcessError), contextlib.redirect_stderr(io.StringIO()):
-            ai.to_file("here:%s" % old, replace=True)("new")
-        self.assertEqual(old.read_text(), "A=1\nB=2\n")
+        for more in ("A=1\nB=2\n", "A=1\nB=2"):
+            old.write_text(more)
+            with self.assertRaises(subprocess.CalledProcessError), contextlib.redirect_stderr(io.StringIO()):
+                ai.to_file("here:%s" % old, replace=True)("new")
+            self.assertEqual(old.read_text(), more)
+
+    def test_a_full_disk_and_a_file_that_cannot_be_read_change_nothing(self):
+        old = self.dir / "s.env"
+        text = "A=1\n%s=old\n" % NAME
+        for before, mode in (("ulimit -f 0; trap '' XFSZ; ", 0o600), ("cat() { return 1; }; ", 0o600), ("", 0o200)):
+            old.write_text(text)
+            old.chmod(mode)
+            with self.assertRaises(subprocess.CalledProcessError), contextlib.redirect_stderr(io.StringIO()):
+                ai.to_file("here:%s" % old, run=lambda argv, **k: subprocess.run([*argv[:-1], before + argv[-1]], stderr=subprocess.DEVNULL, **k), line=NAME, replace=True)("new")
+            old.chmod(0o600)
+            self.assertIn(old.read_text(), (text, "") if before.startswith("cat") else (text,))
+            self.assertEqual((self.dir / "s.env.new").exists(), before.startswith("cat"))            # the whole text is there
 
     def test_a_connection_that_drops_changes_nothing(self):
         old = self.dir / "s.env"
