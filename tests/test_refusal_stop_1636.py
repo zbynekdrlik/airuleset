@@ -75,6 +75,20 @@ class Held(thrash_tests.JobOneNeverContinuesAThrash):
         # only the row that stands last says it
         self.assertFalse(self.held(refused(), SAID, overloaded(1)))
 
+    def test_a_person_goes_on_from_it_a_machine_does_not(self):
+        """A limit that stands only on the screen after the person's words is resumed as before."""
+        def said(text):
+            return {"type": "user", "message": {"role": "user", "content": text}}
+        self.assertFalse(self.held(refused(), said("nechaj to tak a rob #12")))
+        for text in ("continue", "<task-notification>x</task-notification>", "[Request interrupted by user]"):
+            self.assertTrue(self.held(refused(), said(text)), text)
+        self.assertTrue(self.held(refused(), said("skús to inak"), refused(2)))
+
+    def test_a_text_that_is_not_there_raises_nothing(self):
+        row = refused()
+        row["message"]["content"][0]["text"] = None
+        self.assertTrue(self.held(row))
+
     def test_the_words_of_the_text_are_not_what_counts(self):
         plain = refused()
         plain["message"]["content"][0]["text"] = "This one cannot be answered."
@@ -146,6 +160,26 @@ class EveryWayIn(unittest.TestCase):
         self.assertEqual((thrash.pane_stop("%5", new), thrash.pane_stop("%6", old)), ("refused", None))
         self.assertFalse(watchdog.send_verified("%5", "nudge", self.run_, new, sleep_fn=lambda s: None, nudge="resume"))
         self.assertEqual(self.sent, [])
+
+    def runs(self, pid, sid):
+        """What Claude Code itself writes down about the pane, as `start_again.observe` reads it."""
+        live = owner_stop._SWEEP.setdefault("state", {}).setdefault("start_again", {}).setdefault("live", {})
+        live[sid] = {"pane": pid, "cwd": self.CWD}
+        owner_stop._SWEEP["projects_dir"] = self.projects
+
+    def test_a_new_conversation_in_the_same_window_counts(self):
+        """`/clear` keeps the process, so the map by the start of the process still names the old conversation."""
+        works = {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Hotovo."}]}}
+        new = self.pane("%5", works, name="new")
+        old = self.pane("%5", refused(), name="old")
+        self.assertEqual(thrash.pane_stop("%5", new), "refused")
+        self.runs("%5", "new")
+        self.assertIsNone(thrash.pane_stop("%5", old))
+        # the other way round, and a conversation in which nothing was said yet
+        self.runs("%6", "old")
+        self.assertEqual(thrash.pane_stop("%6", new), "refused")
+        self.runs("%7", "empty")
+        self.assertIsNone(thrash.pane_stop("%7", old))
 
     def test_a_goal_waits_outside(self):
         """The owner's own `/autopilot`, recorded before the refusal."""
