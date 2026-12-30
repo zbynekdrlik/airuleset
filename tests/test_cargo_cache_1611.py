@@ -4,6 +4,7 @@ import contextlib
 import fcntl
 import io
 import os
+import shutil
 import sqlite3
 import tempfile
 import unittest
@@ -170,14 +171,14 @@ class WhatStaysSafe(_Cargo):
     def test_no_lock_is_held_while_it_deletes(self):
         self.entry("registry_src", "serde-1.0.1", 40)
         seen = []
-        real = cc.shutil.rmtree
+        real = shutil.rmtree
 
         def rmtree(path, *a, **k):
             with open(self.cargo / ".package-cache-mutate", "w") as f:
                 fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)     # a build may start now
             seen.append(path)
             return real(path, *a, **k)
-        with mock.patch.object(cc.shutil, "rmtree", rmtree):
+        with mock.patch.object(shutil, "rmtree", rmtree):
             self.clean()
         self.assertEqual(len(seen), 1)
 
