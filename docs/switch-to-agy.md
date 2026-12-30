@@ -30,6 +30,7 @@ Never run both on one checkout at the same time.
 - A failed model call it tries again for about two minutes, then Stop comes with `terminationReason: ERROR`, and a hook that answers `continue` lets it go on.
 - `--conversation <id>` with a prompt goes on in that conversation; SessionStart does not come then.
 - It asks once in every new folder whether to trust it.
+- The model gets the output of a tool only as our filter leaves it, also when the conversation is opened again. `agy` itself keeps the output as it was, keys too, in `~/.gemini/antigravity-cli/` (`conversations/`, `brain/`), which other accounts cannot read.
 - It cuts one rule file or `AGENTS.md` at 24,000 bytes. A longer `AGENTS.md` loses its end; only `<truncated … bytes>` shows it.
 - Its Stop event carries no last message; `agy/hook_adapter.py` reads it from the transcript.
 - A finished background command wakes it with the invocation number 0 and the owner's old words, so `new_prompt` compares the time of the words.
