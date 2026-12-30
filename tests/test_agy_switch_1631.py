@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,8 @@ import cli_agy  # noqa: E402
 import cli_switch  # noqa: E402
 import loop  # noqa: E402
 import statusline  # noqa: E402
+import watchdog  # noqa: E402
+from watchdog.resurrect import pane_is_bare_idle  # noqa: E402
 
 
 def row(who, text="", tool=False, at="2026-12-29T20:00:00Z", **more):
@@ -192,7 +195,10 @@ class Adapter(Tmp):
         given = {"conversationId": "c1", "rootConversationId": "c1", "cwd": str(self.dir), "workspacePaths": [str(self.dir)],
                  "transcriptPath": str(self.dir / "t.jsonl"), **agy}
         (self.dir / "home").mkdir(exist_ok=True)
-        p = subprocess.run([sys.executable, "-I", str(ROOT / "agy/hook_adapter.py"), event], input=json.dumps(given), text=True,
+        above = self.dir / "agy"                  # the hook looks for the program above it by this name
+        above.write_text('#!/bin/bash\n"$@"\nexit $?\n')
+        above.chmod(0o755)
+        p = subprocess.run([str(above), sys.executable, "-I", str(ROOT / "agy/hook_adapter.py"), event], input=json.dumps(given), text=True,
                            capture_output=True, timeout=120, env={**os.environ, "TMUX_PANE": self.pane, "HOME": str(self.dir / "home"),
                                                                   "AIRULESET_AGY_STATE": str(self.dir / "s")})
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -277,6 +283,7 @@ class Adapter(Tmp):
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
         here = json.loads((self.dir / "s/here-c1.jsonl").read_text())
         self.assertEqual((here["cwd"], here["busy"], here["loop"], here["pane"]), (str(self.dir), True, "loop-c1.jsonl", "%4"))
+        self.assertGreater(here["pid"], 1)
         self.call("PreInvocation", invocationNum=0, conversationId="sub")
         self.said({"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "", "created_at": "2026-12-29T20:00:05Z",
                    "tool_calls": [{"name": "run_command", "args": {"CommandLine": "ls"}}]})
@@ -399,6 +406,10 @@ while :; do IFS= read -r -t 0.1 line && echo "in: $line" >> "$HOME/log"; done
 FAKE_AGY = r"""#!/bin/bash
 [ "$1" != login ] || exit "$(cat "$HOME/signed")"
 echo "agy $*" >> "$HOME/log"
+trap 'exit 2' SEGV                                         # as a Go program ends: the shell prints no word
+trap 'printf "\033[3B\r\n"; stty sane; exit 0' TERM
+[ ! -t 0 ] || stty raw -echo
+printf '────\r\n> \r\n────\r\nwk 12%%\033[2A\033[1C'         # its box and footer, the cursor in the box
 while :; do sleep 0.1; done
 """
 
@@ -441,7 +452,7 @@ class Window(Tmp):
         self.until(lambda: "$" in self.tmux("capture-pane", "-p", "-t", self.pane))
         self.tmux("send-keys", "-t", self.pane, line, "Enter")
         self.until(lambda: cli_switch.program(self.pane))
-        self.until(lambda: line.startswith("agy") or list((self.dir / ".claude/sessions").iterdir()))
+        self.until(lambda: "agy" in line or list((self.dir / ".claude/sessions").iterdir()))
 
     def until(self, ready):
         for _ in range(200):
@@ -659,6 +670,29 @@ class Window(Tmp):
         with mock.patch.object(cli_switch, "SHELL_S", 5):
             self.assertIn("did not start", self.finish()[1])
 
+    def test_a_crash_of_agy_leaves_a_note_and_a_free_shell(self):
+        for sent, code in ((signal.SIGTERM, None), (signal.SIGHUP, None), (signal.SIGSEGV, "2\n"), (signal.SIGKILL, "137\n")):
+            self.start("clear; " + cli_agy.LINE)
+            self.until(lambda: "wk 12%" in self.tmux("capture-pane", "-p", "-t", self.pane))
+            pid = cli_switch.program(self.pane)[1]
+            os.kill(pid, sent)
+            self.until(lambda: not cli_switch.program(self.pane) and (sent == signal.SIGHUP or pane_is_bare_idle(self.pane, watchdog._default_run)))
+            notes = {f.name: f.read_text() for f in (self.dir / cli_switch.STATE).glob("crash-%d.*" % pid)}
+            self.assertEqual(notes, {"crash-%d.jsonl" % pid: code} if code else {}, sent)
+            self.tmux("send-keys", "-t", self.pane, "stty -a > ~/tty", "Enter")         # the raw mode of agy is over
+            self.until(lambda: (self.dir / "tty").exists() and {"isig", "echo", "opost"} <= set((self.dir / "tty").read_text().split()))
+            (self.dir / "tty").unlink()
+        self.start("clear; " + cli_agy.LINE)            # opened by hand: the crash before is no matter any more
+        self.assertEqual(list((self.dir / cli_switch.STATE).glob("crash-*")), [])
+
+    def test_an_agy_put_aside_has_not_crashed(self):
+        self.start("clear; " + cli_agy.LINE)
+        self.until(lambda: "wk 12%" in self.tmux("capture-pane", "-p", "-t", self.pane))
+        os.kill(cli_switch.program(self.pane)[1], signal.SIGSTOP)
+        self.until(lambda: "Stopped" in self.tmux("capture-pane", "-p", "-t", self.pane))
+        self.assertEqual(list((self.dir / cli_switch.STATE).glob("crash-*")), [])
+        self.tmux("send-keys", "-t", self.pane, "fg", "Enter")
+
     def test_the_window_itself_says_why_nothing_runs_in_it(self):
         self.until(lambda: "$" in self.tmux("capture-pane", "-p", "-t", self.pane))
         cli_switch.tell(self.pane, "airuleset switch: nothing runs")
@@ -759,14 +793,14 @@ class Accounts(Tmp):
             bashrc.unlink(missing_ok=True)
             cli_agy.install_step([], "dfb", self.dir)
             self.assertEqual(skills.read_text(), text)
-            self.assertIn("function agy", bashrc.read_text())
+            self.assertIn("agy/start.sh", bashrc.read_text())
         real = self.dir / "dotfiles"
         real.write_bytes(b"a=1\rb=2\n# end")
         bashrc.unlink()
         bashrc.symlink_to(real)
         cli_agy.install_step([], "dfb", self.dir)
         self.assertTrue(bashrc.is_symlink())
-        self.assertTrue(real.read_bytes().startswith(b"a=1\rb=2\n# end\nfunction agy"))
+        self.assertTrue(real.read_bytes().startswith(b"a=1\rb=2\n# end\n. "))
 
     def test_who_gets_the_skill(self):
         self.assertIn("switch-program", airuleset.skill_names_for_user("songplayer"))

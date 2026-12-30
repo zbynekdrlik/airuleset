@@ -68,10 +68,13 @@ jobs:
           apt-get update -qq
           # rsync: its /usr/bin/rrsync is driven for real by the #1387 wrapper tests
           # zstd: the #1534 tests pack and unpack a real download
-          apt-get install -y -qq jq acl rsync zstd
+          # tmux: tests that switch or restart a program do it in a private server of their own;
+          # without it they fail (#1631) or were skipped unseen
+          apt-get install -y -qq jq acl rsync zstd tmux procps
           jq --version
           # #1266 peer-channel root-script tests run setfacl/getfacl.
           setfacl --version
+          tmux -V
 
       - name: Install Python test tooling
         run: pip install --no-input pytest==8.3.2 pytest-xdist==3.8.0 ruff==0.16.2 pyyaml==6.0.2

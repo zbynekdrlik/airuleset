@@ -19,6 +19,7 @@ without an install. `cli_switch.py` ends one program in a window and starts the 
 import json
 import os
 import re
+import shlex
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -26,9 +27,9 @@ from pathlib import Path
 REPO_DIR = Path(__file__).resolve().parent
 AGY_ACCOUNTS = {"dfb": "dfb", "songplayer": "songplayer"}      # unix account: its project in the peer channel
 PLUGIN = Path(".gemini/config/plugins/airuleset")
-# agy looks for its sign-in elsewhere when one of these is set, and every window of ours is reached over ssh
-START = 'env -u SSH_CONNECTION -u SSH_CLIENT -u SSH_TTY "$HOME/.local/bin/agy"'
-BASHRC = "function agy { %s \"$@\"; }  # airuleset #1631\n" % START       # this form also stands an alias `agy`
+_SOURCE = ". " + shlex.quote(str(REPO_DIR / "agy/start.sh"))     # the function `agy`, for a shell
+LINE = _SOURCE + " && \\agy"            # starts it in a window; the backslash passes an alias of that name
+BASHRC = _SOURCE + "  # airuleset #1631\n"
 ERROR_SECONDS = 60                     # before the next try after a failed model call
 LOOP_SECONDS = 150                     # what `agy/loop.py` may take to ask what is left
 RULE_FILE_MAX = 20_000                 # bytes; agy cuts a file at 24,000
@@ -184,7 +185,9 @@ def set_footer(settings):
 def quota_reset(model, ask=subprocess.run):
     """When the used-up quota for `model` comes back (epoch), 0 when some is left or nobody knows."""
     try:
-        p = ask(["bash", "-c", START + " usage --json"], capture_output=True, text=True, timeout=60)
+        # without the function: at the timeout only the process that was started is ended
+        p = ask(["env", "-u", "SSH_CONNECTION", "-u", "SSH_CLIENT", "-u", "SSH_TTY", str(Path.home() / ".local/bin/agy"), "usage", "--json"],
+                capture_output=True, text=True, timeout=60)
         groups = json.loads(p.stdout)["command"]["data"]["groups"]
         buckets = [b for g in groups for b in g["buckets"]]
         mine = [b for b in buckets if b["id"].split("-")[0].lower() in model.lower()] or buckets

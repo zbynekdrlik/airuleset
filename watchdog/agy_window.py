@@ -5,8 +5,8 @@ The facts are in ``here-<conversation>.jsonl``, which `agy/hook_adapter.py` writ
 Three things end a loop that has work left: agy takes ten answers "go on" of a Stop hook in a row and no more (measured
 29.12.2026, 1.6.5), a model call failed for longer than the hook tried, and the quota is used up. The owner's Escape,
 `/autopilot stop` and a loop at rest are no such end. While a line brings no work, the wait before the next one doubles,
-and after TRIES the loop rests. A session that ended in the same boot without the shell naming a cause was closed by
-the owner.
+and after TRIES the loop rests. A session that ended in the same boot without a note of `agy/start.sh` about a crash
+was closed by the owner.
 """
 import shlex
 import time
@@ -72,20 +72,17 @@ def _go_on(here, mem, folder, now, run, sleep_fn, quota):
     return ["agy-window %s: the loop stood still (%s), told to go on" % (here["cwd"], here.get("end") or "no reason")]
 
 
-def _ended(here, mem, now, run):
-    """Why the session that ran at the last sweep has to come back ("" when the owner closed it)."""
-    if mem["boot"] != start_again.boot_id():
-        return "restart"
-    if not start_again._cause(here["pane"], run):
-        return ""
-    mem["crashes"] = [t for t in mem.get("crashes", []) if now - t < start_again.CRASHES_S] + [now]
-    return "crash" if len(mem["crashes"]) < start_again.CRASHES else ""
+def _crashed(here, folder):
+    """`agy/start.sh` left a note for this process (an older one is of a process that had the same number)."""
+    note = folder / ("crash-%d.jsonl" % here["pid"])
+    return note.exists() and note.stat().st_mtime > here["at"] - 1
 
 
 def _open_again(path, here, mems, now, run, sleep_fn, save):
     """Start agy with its conversation; True when it was typed."""
     mem, lines = mems[path.name], []
-    line = cli_agy.START + " --dangerously-skip-permissions --conversation " + shlex.quote(here["conversation"])
+    model = " --model " + shlex.quote(here["model"]) if here.get("model") else ""        # else the default one, the dearest
+    line = cli_agy.LINE + " --dangerously-skip-permissions" + model + " --conversation " + shlex.quote(here["conversation"])
     if here.get("busy") or not here.get("idle") or _loop_stands(here, path.parent, now):
         line += " -i " + shlex.quote("%s and this session was started again. Go on with your work. What ran in the background is "
                                      "gone: check it first." % ("The computer was restarted" if mem["why"] == "restart" else "agy crashed"))
@@ -106,31 +103,42 @@ def _open_again(path, here, mems, now, run, sleep_fn, save):
 
 def _one(path, here, mems, now, run, sleep_fn, save, quota):
     mem, boot = mems[path.name], start_again.boot_id()
+
+    def over(words):
+        path.unlink(missing_ok=True)
+        return ["agy-window %s: %s" % (here["cwd"], words)] if words else []
     if not here["pid"] and here["boot"] == boot:
         found = program(here["pane"], run)
         if not found or found[0] != "agy":
-            if now - here["at"] > start_again.GIVE_UP_S:
-                path.unlink(missing_ok=True)
-            return []
+            return over("⚠ it did not come up") if now - here["at"] > start_again.GIVE_UP_S else []
         here.update(pid=found[1], start=found[2])
         loop.keep(path, here)
     who = [here["pid"], here["start"]]
-    if here["boot"] == boot and same_process(*who):
+    runs = here["boot"] == boot and same_process(*who)
+    crashed = here["boot"] == boot and not runs and _crashed(here, path.parent)
+    if runs or crashed:                 # crashed also when no sweep saw it run
         if mem.get("who") != who:
             mem = mems[path.name] = {"crashes": mem.get("crashes", [])}
         session = (run(["tmux", "display-message", "-p", "-t", here["pane"], "#{session_name}"]) or "").strip()
         mem.update(who=who, boot=boot, session=session or mem.get("session", ""))
+    if runs:
         return _go_on(here, mem, path.parent, now, run, sleep_fn, quota) if _loop_stands(here, path.parent, now) else []
     if mem.get("who") != who:           # no sweep saw it run
-        path.unlink(missing_ok=True)
-        return []
+        return over("")
     if start_again.closing(run):
         return []
     if "why" not in mem:
-        mem.update(why=_ended(here, mem, now, run), since=now)
-    if not mem["why"] or now - mem["since"] > start_again.GIVE_UP_S:
-        path.unlink(missing_ok=True)
-        return ["agy-window %s: ended by the owner" % here["cwd"] if not mem["why"] else "agy-window ⚠ %s: gave up" % here["cwd"]]
+        mem.update(why="restart" if mem["boot"] != boot else "crash" if crashed else "", since=now)
+        if mem["why"] == "crash":
+            mem["crashes"] = [t for t in mem.get("crashes", []) if now - t < start_again.CRASHES_S] + [now]
+            if len(mem["crashes"]) >= start_again.CRASHES:
+                return over("⚠ %d crashes within an hour, left alone" % start_again.CRASHES)
+    if not mem["why"]:
+        return over("ended by the owner")
+    if mem["why"] == "crash" and program(here["pane"], run):
+        return over("somebody went on in that window")
+    if now - mem["since"] > start_again.GIVE_UP_S:
+        return over("⚠ gave up")
     if mem["why"] == "restart" and now - mem["since"] < start_again.spread():
         return []
     return _open_again(path, here, mems, now, run, sleep_fn, save)

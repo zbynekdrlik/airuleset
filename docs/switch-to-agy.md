@@ -24,7 +24,8 @@ Never run both on one checkout at the same time.
 ## What `agy` 1.6.5 does (measured on dfb, 29.12.2026)
 
 - The free plan has one weekly limit. One window with a few answers of the largest model (Helium XHigh) took roughly a tenth of it, so a loop needs a paid plan.
-- With `SSH_CONNECTION` or `SSH_CLIENT` set it says "not signed in", and every window of ours has them. The function `agy` in `~/.bashrc` and the switch take them away; a program that starts it does the same or uses `systemd-run --user --pipe --wait`.
+- With `SSH_CONNECTION` or `SSH_CLIENT` set it says "not signed in", and every window of ours has them. The function `agy` in `agy/start.sh`, which `~/.bashrc` and the switch load, takes them away; a program that starts it does the same or uses `systemd-run --user --pipe --wait`.
+- Closed by its owner (`/exit`, Ctrl-C or Ctrl-D twice, SIGTERM, SIGHUP) it returns 0. After a crash it returns 2 without a word of the shell, its input box stays on the screen below the prompt, and the terminal stays in raw mode. So the function notes the crash for the watchdog and puts the terminal right. A shell that was open before the function came knows nothing of it, and after Ctrl-Z and `fg` the function has ended: there `agy` does not come back after a crash.
 - A Stop hook may let it go on ten times in a row; the eleventh answer it drops without a word (`executionNum` counts them, new words or a finished background command start again at 0).
 - A failed model call it tries again for about two minutes, then Stop comes with `terminationReason: ERROR`, and a hook that answers `continue` lets it go on.
 - `--conversation <id>` with a prompt goes on in that conversation; SessionStart does not come then.
