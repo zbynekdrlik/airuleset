@@ -252,7 +252,7 @@ class TestWiring4RuleOfN(unittest.TestCase):
 
     def test_lane_host_count(self):
         import cli_webterm_profiles as profiles
-        self.assertEqual(len(profiles.LANE_HOST), 6)     # dominika is back, #1553; alex, #1583
+        self.assertEqual(len(profiles.LANE_HOST), 7)     # dominika is back, #1553; alex, #1583; stepan, #1638
 
     def test_all_lane_host_keys_have_spec_factories(self):
         """Every human in LANE_HOST must have a corresponding thin module
