@@ -1,5 +1,4 @@
-"""#1370: publish-app with injected fake Cloudflare clients: a published app = Access FIRST,
-then tunnel ingress, then a proxied CNAME."""
+"""#1370: publish-app with fake Cloudflare clients: Access first, then the name, then the way in the tunnel."""
 import copy
 import io
 import sys
@@ -140,23 +139,24 @@ class TestPublishApp(unittest.TestCase):
         a, t, d = _clients(fake)
         out = io.StringIO()
         rc = pa.publish(host, TUN, "https://127.0.0.1:443", access_client=a,
-                        tunnel_client=t, dns_client=d, out=out, **kw)
+                        tunnel_client=t, dns_client=d, out=out,
+                        **{"login": lambda h: True, "clock": mock.Mock(monotonic=lambda: 0), **kw})
         return rc, out.getvalue()
 
-    def test_order_is_access_then_ingress_then_dns(self):
+    def test_order_is_access_then_dns_then_the_login_answers_then_ingress(self):
         fake = FakeCF(APPS)
         rc, log = self._publish("newapp.newlevel.media", fake, dry_run=False,
                                 origin_server_name="newapp.newlevel.media")
         self.assertEqual(rc, 0, log)
         kinds = [p.split("/")[3] if "/accounts/" in p else "zones"
                  for _m, p, _b in fake.writes]
-        self.assertEqual(kinds, ["access", "cfd_tunnel", "zones"])
+        self.assertEqual(kinds, ["access", "zones", "cfd_tunnel"])
         _m, _p, app = fake.writes[0]
         self.assertEqual(app["session_duration"], "730h")
         self.assertEqual([i["email"]["email"] for i in app["policies"][0]["include"]],
                          list(table.PUBLISH_ALLOWED_EMAILS))
         self.assertFalse(any(p["decision"] == "bypass" for p in app["policies"]))
-        _m, _p, cfg = fake.writes[1]
+        _m, _p, cfg = fake.writes[2]
         ing = cfg["config"]["ingress"]
         self.assertEqual(ing[-1], {"service": "http_status:404"})
         self.assertEqual(ing[-2], {"hostname": "newapp.newlevel.media",
@@ -165,7 +165,7 @@ class TestPublishApp(unittest.TestCase):
                                                      "newapp.newlevel.media"}})
         self.assertEqual(ing[0]["hostname"], "other.newlevel.media")
         self.assertEqual(cfg["config"]["warp-routing"], {"enabled": False})
-        _m, _p, rec = fake.writes[2]
+        _m, _p, rec = fake.writes[1]
         self.assertEqual(rec["content"], TUN + ".cfargotunnel.com")
         self.assertTrue(rec["proxied"])
 
@@ -193,7 +193,7 @@ class TestPublishApp(unittest.TestCase):
         rc, log = self._publish("newapp.newlevel.media", fake, dry_run=True)
         self.assertEqual(rc, 0, log)
         self.assertEqual(fake.writes, [])
-        self.assertEqual(log.count("[would]"), 3)
+        self.assertEqual(log.count("[would]"), 4)
 
     def test_locally_managed_tunnel_is_refused_and_dns_never_runs(self):
         fake = FakeCF(APPS, tunnel_remote=False)
