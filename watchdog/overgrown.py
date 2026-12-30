@@ -120,15 +120,18 @@ def _rests(claude, sid, pid, now):
             and isinstance(since, (int, float)) and now - since / 1000 >= REST_S)
 
 
-def _background(claude, sid, when, now):
-    """Is anything but the waiter at work behind the prompt?"""
+def _background(claude, sid, tpath, when, now):
+    """Is anything but the waiter at work behind the prompt? The record knows what ran when the last
+    turn ended; a helper started without a turn (`/fork`) has written after it."""
     from watchdog import session_status
+    from watchdog.transcripts import subagent_active
     beat = session_status.read_status(sid=sid, base_dir=claude / "session-status", now=now, on_warn=lambda _m: None)
     data = beat.data or {}
     running, crons = data.get("running"), data.get("crons")
     if data.get("kind") != "main" or data.get("last_turn") != "stop" or not isinstance(running, list) or crons != 0:
         return True
-    return any(kind != "wait" for kind in running) or when is None or when > now - beat.age_s + 2
+    return (any(kind != "wait" for kind in running) or when is None or when > now - beat.age_s + 2
+            or subagent_active(tpath, now, beat.age_s - 2))
 
 
 def _other_start(pid, used):
@@ -173,10 +176,9 @@ def _pane(pane, cwd, run):
     """The prompt is free, and under Claude stands a shell in the folder of the conversation:
     a session that moved into a worktree would come back elsewhere. "" or the reason."""
     import watchdog
-    from watchdog.long_turn import _pane_has_bg_agent
     screen = watchdog.capture_pane(pane, run)
     if (watchdog.pane_in_mode(pane, run) or not watchdog.pane_at_idle_prompt(screen)
-            or watchdog.STASH_MARKER in screen or _pane_has_bg_agent(screen)):
+            or watchdog.STASH_MARKER in screen):
         return "its prompt is not free"
     top = (run(["tmux", "display-message", "-p", "-t", pane, "#{pane_pid}"]) or "").strip()
     if _command(top) not in SHELLS or _folder(top) != cwd:
@@ -208,7 +210,7 @@ def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
     if now - entry.get("ts", 0) < LATCH_S:
         return "it was opened again less than a day ago"
     when, used = _last_turn(tpath)
-    if _background(claude, sid, when, now):
+    if _background(claude, sid, tpath, when, now):
         return "something runs in the background, or that is not known"
     if _in_folder(claude, rec["cwd"]) != 1 or not _opens(tpath):
         return "`claude` in its folder could open another conversation"

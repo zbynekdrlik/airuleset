@@ -1449,9 +1449,7 @@ _GOAL_CONT_OK = ("```", "─", "•", "**", "❓", "❯", "⎿", "●", "✻")
 # CC's AMBIENT status while background subagents run ("✻ Waiting for N
 # background agents to finish") stays on screen although the turn has ENDED
 # and the prompt is a free bare `❯` — the exact autopilot shape (main idle,
-# worker in background; `pane_at_idle_prompt` passes by design). `_pane_has_bg_
-# agent` must not read it as live work blocking dark-watch re-DETECTION
-# (restreamer 2026-07-24). But a KEYSTROKE's Enter is SWALLOWED here, so
+# worker in background; `pane_at_idle_prompt` passes by design). A KEYSTROKE's Enter is SWALLOWED here, so
 # `_pane_busy_waiting` (#714/#720) DEFERS a /goal submit into it — never type
 # into the Waiting state (empirical swallow). Every OTHER `Waiting for` blocks.
 _BG_AGENTS_WAIT_RX = re.compile(
@@ -1517,21 +1515,18 @@ from watchdog.session_status import (  # noqa: E402
 
 # #433 item G step 11 -- the job-21 LONG-TURN WATCH family (long_turn_watch +
 # pane_turn_elapsed / _human_duration / _human_age_desc + the LONG_TURN_*
-# thresholds), job 20's pane-liveness readers (_reconcile_candidate_panes /
-# _pane_has_bg_agent) and the /compact-in-flight + queued-/compact guards
+# thresholds), job 20's pane reader (_reconcile_candidate_panes) and the /compact-in-flight + queued-/compact guards
 # (_pane_compacting / COMPACTING_MARKER / _QUEUED_COMPACT_RX) now live in
 # `watchdog/long_turn.py`, re-exported in place with the same positional-facade
 # convention as the other split blocks, so every `watchdog.<name>` seam
 # (run_once job 21, `watchdog/goal.py`'s job-20 dark-watch / lane-sweep,
 # `watchdog/pane_text.py`, hooks, tests) resolves unchanged. long_turn.py is a
 # back-reference module reaching _default_run / _above_box_scan / _pane_location
-# / _BG_AGENTS_WAIT_RX call-time as `watchdog.<name>`; no moved constant is a
-# def-time default, so all six move + re-export with no from-import.
+# call-time as `watchdog.<name>`; no moved constant is a
+# def-time default, so all five move + re-export with no from-import.
 from watchdog.long_turn import (  # noqa: E402
     _human_age_desc as _human_age_desc,
-    _AGENT_STRIP_ROW_RX as _AGENT_STRIP_ROW_RX,
     _reconcile_candidate_panes as _reconcile_candidate_panes,
-    _pane_has_bg_agent as _pane_has_bg_agent,
     COMPACTING_MARKER as COMPACTING_MARKER,
     _QUEUED_COMPACT_RX as _QUEUED_COMPACT_RX,
     _TURN_ELAPSED_RX as _TURN_ELAPSED_RX,
