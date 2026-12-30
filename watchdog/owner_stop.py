@@ -334,9 +334,8 @@ def _memo_key(pane_id, ctx):
 
 
 def _unmapped(pane_id):
-    """The context of a pane `refresh` did not map: its cwd's newest session,
-    from the sweep's pane inventory (fail CLOSED). None when the sweep never
-    saw the pane or its cwd has no session."""
+    """The context of a pane `refresh` did not map: its cwd's newest session, from the sweep's pane inventory
+    (fail CLOSED). None when the sweep never saw the pane or its cwd has no session."""
     cwd = (_SWEEP.get("cwds") or {}).get(pane_id)
     if not cwd or not _SWEEP.get("projects_dir"):
         return None
@@ -350,10 +349,14 @@ def _unmapped(pane_id):
     return None
 
 
+def pane_transcripts(pane_id):
+    """The transcript of the pane's session, or every one it could be ([] = nothing maps the pane)."""
+    ctx = _PANES.get(pane_id) or _unmapped(pane_id) or {}
+    return [str(t) for t in (ctx.get("tpath"), *(t for t, _r in ctx.get("alts") or ())) if t]
+
+
 def pane_latch(pane_id):
-    """The latch for a pane this sweep (mapped by `refresh`, else its cwd's —
-    `_unmapped`), re-read when its transcripts changed since (memoized on their
-    size+mtime; `refresh` seeds the memo); None when nothing maps it."""
+    """The latch for a pane this sweep, memoized on its transcripts' size+mtime; None when nothing maps it."""
     ctx = _PANES.get(pane_id) or _unmapped(pane_id)
     if not ctx:
         return None
@@ -369,18 +372,15 @@ def pane_latch(pane_id):
 
 
 def latch_sid(pane_id):
-    """The session whose latch holds `pane_id` this sweep: the pane's own
-    session, or its cwd's newest when the pane is unresolved or unmapped.
-    None when nothing holds the pane, or when a sibling's `via` latch holds
-    it."""
+    """The session whose latch holds `pane_id` this sweep: its own, or its cwd's newest when the pane is
+    unresolved or unmapped. None when nothing holds it, or a sibling's `via` latch does."""
     latch = pane_latch(pane_id)
     ctx = _PANES.get(pane_id)
     return ctx.get("sid") if ctx and latch and not latch.get("via") else None
 
 
 def withhold(pane_id, logs=None):
-    """True iff `pane_id` is latched: the caller types NOTHING. Journals ONE
-    `owner-stop latch: withheld` line per pane per sweep."""
+    """True iff `pane_id` is latched: the caller types NOTHING. ONE journal line per pane per sweep."""
     latch = pane_latch(pane_id)
     if not latch:
         return False

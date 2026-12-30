@@ -12,9 +12,9 @@ already over the window before the first step: it only replays the thrash. On
 david3 (24./25.10.2026) job 1 typed 31 of them in one night, ~40 % of a weekly
 limit with no work done. Only a human `/clear` or a smaller baseline fixes it.
 
-So a held session gets no machine text: job 1 holds the episode, `send_verified`
-and the stash route refuse every non-owner text, `pane_ready` refuses every
-idle-pane rider, a watchdog goal re-arm skips it, and job 1b never resumes a
+So a held session gets no machine text: `tmux_io.keys` withholds every key that types or submits (`withhold`), and
+what books its sends asks first (`pane_stop`: job 1, `send_verified`, the stash route, `pane_ready`, `pre_send_hold`,
+the goal line), so a held send is never a failed one. Job 1b never resumes a
 thrashing worker. The owner's own Discord reply still goes through. ONE notice
 per episode goes to the machine channel (`thrash:` is suppressed at send, the
 #704 "session stojí never pings" rule); the stopped pane shows CC's own banner.
@@ -53,7 +53,8 @@ def _last_api_error(tpath):
 
 
 def _is_refusal(entry):
-    return (entry.get("message") or {}).get("stop_reason") == "refusal"
+    message = entry.get("message")
+    return isinstance(message, dict) and message.get("stop_reason") == "refusal"
 
 
 def is_stop(err_text, tpath):
@@ -67,19 +68,57 @@ def is_stop(err_text, tpath):
         is_autocompact_thrash(err_text) or last.get("apiError") == API_ERROR_KIND)
 
 
-def held(tpath):
-    """True while the session's last real reply is such a stop. Later tool
-    activity reads as recovered (`transcript_last_error` semantics)."""
-    if not tpath:
-        return False
+def stop_of(tpath):
+    """"refused" or "autocompact-thrash" while the session's last real reply is such a stop, else None.
+    Later tool activity reads as recovered (`transcript_last_error` semantics)."""
     import watchdog
-    return is_stop(watchdog.transcript_last_error(tpath), tpath)
+    if not tpath or not is_stop(watchdog.transcript_last_error(tpath), tpath):
+        return None
+    return "refused" if _is_refusal(_last_api_error(tpath)) else "autocompact-thrash"
+
+
+def held(tpath):
+    return stop_of(tpath) is not None
+
+
+def _stopped_transcript(pane_id, tpath=None):
+    """(transcript, reason) of the stop `pane_id` stands at, else (None, None). The sweep knows which session a pane
+    runs, also when two share a folder (`owner_stop`); `tpath` is the caller's guess for a pane it did not map."""
+    from watchdog import owner_stop
+    for t in owner_stop.pane_transcripts(pane_id) or [tpath]:
+        why = stop_of(t)
+        if why:
+            return t, why
+    return None, None
+
+
+def pane_stop(pane_id, tpath=None):
+    return _stopped_transcript(pane_id, tpath)[1]
+
+
+def first_pane_stop(state, pane_id, kind, now, tpath=None):
+    """(reason, True once per stop and `kind`: the caller journals then), or None."""
+    from watchdog import nudge_gate, transcripts
+    t, why = _stopped_transcript(pane_id, tpath)
+    return why and (why, nudge_gate.first_hold(state, pane_id, kind + "@stopped", transcripts.transcript_last_error_ts(t), now))
+
+
+def withhold(pane_id, kind, logs=None):
+    """True when `tmux_io.keys` must keep a machine's key of `kind` out of this pane. What only tidies up our own
+    leftovers and what opens a session again pass; `wedge` tells the owner's words from ours itself."""
+    why = None if kind in ("janitor", "undo", "open-session", "wedge") else pane_stop(pane_id)
+    if why and isinstance(logs, list):
+        logs.append("%s: %s key withheld from %s" % (why, kind, pane_id))
+    return bool(why)
 
 
 def pane_held(pid, run):
-    """`held` for a pane known only by id (the stash route): its cwd's newest
-    transcript. An unresolvable pane is not held (the route's own gates stand)."""
+    """`pane_stop` for the stash route, which knows no transcript: a pane the sweep did not map is its cwd's newest.
+    An unresolvable pane is not held (the route's own gates stand)."""
     import watchdog
+    from watchdog import owner_stop
+    if owner_stop.pane_transcripts(pid):
+        return pane_stop(pid) is not None
     cwd = (run(["tmux", "display-message", "-p", "-t", pid, "#{pane_current_path}"]) or "").strip()
     if not cwd:
         return False
@@ -93,6 +132,6 @@ def hold(state, key, entry, project, logs, send_fn, owner, dedup_key, dry_run, t
     line, one notice)."""
     entry["nudges"], entry["escalated"], entry["dormant"] = [], True, True
     state[key] = entry
-    refused = _is_refusal(_last_api_error(tpath))
+    refused = stop_of(tpath) == "refused"
     logs.append(("refused %s — no continue (#1636)" if refused else "autocompact-thrash %s — no continue (#1260)") % project)
     send_fn((REFUSED if refused else NOTICE) % project, owner=owner, dedup_key=dedup_key, dry_run=dry_run)

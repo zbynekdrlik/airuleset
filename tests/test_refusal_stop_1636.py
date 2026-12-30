@@ -25,7 +25,7 @@ def refused(n=1, **more):
     """The row as Claude Code 2.1.358 writes it."""
     text = ("API Error: Opus 5.6's safeguards flagged this message. Claude Code can't respond to this message with Opus 5.6.\n"
             "Request ID: req_011CiY1ZRQ%d\nMessage ID: msg_011CiY1ZRU%d" % (n, n))
-    return {"type": "assistant", "isApiErrorMessage": True, "error": "invalid_request",
+    return {"type": "assistant", "isApiErrorMessage": True, "error": "invalid_request", "timestamp": "2026-12-30T14:18:12.000Z",
             "message": {"role": "assistant", "model": "<synthetic>", "stop_reason": "refusal", "content": [{"type": "text", "text": text}]}, **more}
 
 

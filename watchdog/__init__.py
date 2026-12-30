@@ -307,7 +307,7 @@ _LIVE_BG_TASK_RX = re.compile(r"\b\d+\s+(?:shells?|monitors?)\b", re.I)
 # cross_stream / janitor, hooks, tests) resolves unchanged. `_LIVE_BG_TASK_RX`
 # (bound just above) stays in __init__ and is read by decide.py at its call site
 # via `watchdog._LIVE_BG_TASK_RX` (C4), like pane_text.py's `_QUEUED_COMPACT_RX`.
-from watchdog.thrash import is_autocompact_thrash, hold as _thrash_hold, is_stop as _thrash_stop  # noqa: E402,F401 (#1260)
+from watchdog.thrash import is_autocompact_thrash, held as _thrash_held, hold as _thrash_hold, is_stop as _thrash_stop  # noqa: E402,F401 (#1260)
 from watchdog import apierr_box, dialog_note, goal_lost  # noqa: E402 (#1332, #1629, #1522)
 from watchdog.decide import (  # noqa: E402
     _pane_live_shell_evidence as _pane_live_shell_evidence,
@@ -3764,7 +3764,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
                         s = None
                         logs.append("session-limit %s — resolved, tracking cleared"
                                     % project)
-            if pane_session_limited(captured) or s is not None:
+            if (pane_session_limited(captured) or s is not None) and not _thrash_held(tpath):
                 if s is None:
                     # Parse the reset clock ONCE at first detection and keep it stable for
                     # the whole episode — re-parsing after the reset would roll the same

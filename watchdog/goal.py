@@ -182,6 +182,7 @@ from watchdog import send_outcome as _send_outcome            # #1157 (delivery 
 from watchdog import goal_arm_failure as _arm_failure         # #1181 (visible failed arm)
 from watchdog import watch_triggers as _wt                    # #1163 (steer=watch windows)
 from watchdog import owner_stop as _owner_stop                # #1257 (owner-stop latch)
+from watchdog import thrash as _thrash
 from watchdog import collapsed_box as _cbox                  # #1381 (collapsed input box)
 from watchdog.send_outcome import (  # noqa: E402 -- #1157: moved, ONE shared undo
     janitor_undo_if_own_stranded as _janitor_undo_if_own_stranded)
@@ -1585,10 +1586,11 @@ def deliver_goal(sid, cwd, text, authority, run=None, projects_dir=None,
     _own = _arm_confirm._own_transcript(projects_dir, cwd, sid)
     _own_age = _turn_liveness.transcript_age_s(_own, now)
     _own, _own_age = (tpath, _tage) if _own_age is None else (_own, _own_age)
+    if _thrash.held(_own):      # #1636: Claude Code stopped it; the goal waits until it works again
+        _log_goal_sync("SKIP stopped sid=%s cwd=%s" % (sid, cwd))
+        return "skip:stopped"
     if _turn_liveness.turn_live(_own_age) and not _turn_liveness.turn_ended(_own, sid):
-        # #1110-review -- clamp a small-negative live age (a write a moment ahead
-        # of the frozen sweep `now`, within the future-skew floor) to 0 so the
-        # human-facing "advanced Ns ago" never renders a negative "advanced -3s".
+        # #1110-review -- a write a moment ahead of the frozen sweep `now` reads as 0, never "-3s".
         _tage_ago = max(0, int(_own_age))
         _log_goal_sync("SKIP busy-transcript sid=%s cwd=%s tage=%d"
                        % (sid, cwd, _tage_ago))
@@ -2721,7 +2723,7 @@ def goal_dark_watch(now, run=None, state=None, send_fn=None, dry_run=False,
 # --------------------------------------------------------------------------- #
 
 _QDISARM_TRANSIENT_SKIPS = frozenset(
-    ("skip:busy", "skip:no-input-line", "skip:draft"))
+    ("skip:busy", "skip:no-input-line", "skip:draft", "skip:stopped"))
 
 
 def _deliver_goal_clear(pid, text, run, captured, state, now, sleep_fn, logs,
@@ -2752,6 +2754,8 @@ def _deliver_goal_clear(pid, text, run, captured, state, now, sleep_fn, logs,
     NOTHING, so the caller does NOT count that toward the cap -- it keeps
     flagging the suppression instead (defensive: goal-disarm is a RECOVERY kind,
     never staged off)."""
+    if _thrash.pane_stop(pid):
+        return "skip:stopped"
     kind, draft = watchdog._classify_boundary(captured)
     if kind == "no-input-line":
         return "skip:no-input-line"
