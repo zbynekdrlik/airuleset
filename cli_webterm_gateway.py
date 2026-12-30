@@ -102,6 +102,7 @@ MAX_LOGIN_BODY = 8 * 1024
 # #1269: the per-dashboard tab layout (order + hidden set, by session id) the
 # owner arranges in the bar. Stored next to index.html, so each lane has its own.
 TAB_LAYOUT_FILE = "tab-layout.json"
+COSTS_FILE = "naklady.html"        # #1578: in the folder of the owner's dashboard, see cli_ai_costs.py
 TAB_LAYOUT_MARK = b"/*wt-tab-layout*/"     # the template's `WT_TAB_LAYOUT = /*wt-tab-layout*/null`
 MAX_TAB_LAYOUT_BODY = 8 * 1024
 TAB_LAYOUT_MAX_IDS = 200
@@ -781,6 +782,9 @@ class Gateway:
         if path in ("/phone-read", "/phone-history"):
             await self._route_phone_read(writer, target, method, headers)
             return
+        if path == "/naklady":
+            await self._route_costs(writer, headers)
+            return
         if path == "/voice-key" and self.voice is not None:
             await self._route_voice_key(writer, method, headers)
             return
@@ -887,6 +891,17 @@ class Gateway:
         await self._send(writer, http_response(
             "200 OK", body, extra_headers=["Cache-Control: no-store"],
             content_type="application/json; charset=utf-8"))
+
+    async def _route_costs(self, writer, headers):
+        # #1578: the owner's page of the AI costs, written once a day by cli_ai_costs.py. Another lane has no such file.
+        if await self._refused(writer, headers):
+            return
+        try:
+            page = (self.dash_dir / COSTS_FILE).read_bytes()
+        except OSError:
+            await self._send(writer, http_response("404 Not Found", "not found"))
+            return
+        await self._send(writer, http_response("200 OK", page, extra_headers=["Cache-Control: no-store"]))
 
     async def _route_tab_layout(self, reader, writer, method, headers):
         # #1269: GET serves the stored layout (an absent or corrupt file reads as

@@ -203,6 +203,7 @@ class Route(Tmp):
 
     def ask(self, path, authed=True, page="Náklady <b>1</b>"):
         (self.dir / "index.html").write_text("dash")
+        (self.dir / "naklady.html").unlink(missing_ok=True)
         if page is not None:
             (self.dir / "naklady.html").write_text(page, encoding="utf-8")
         sent = []
