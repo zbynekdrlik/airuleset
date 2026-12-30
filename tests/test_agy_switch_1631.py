@@ -276,6 +276,7 @@ class Adapter(Tmp):
         self.assertEqual(self.call("Stop", terminationReason="NO_TOOL_CALL", fullyIdle=True), {"decision": "stop"})
 
     def test_which_conversation_runs(self):
+        (self.dir / "s").mkdir()                 # the function `agy` of the shell makes it
         self.said(self.typed("ahoj", "2026-12-29T20:00:00Z"))
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
         last = self.dir / "s" / cli_switch.last_file(self.dir, self.dir).name          # the watchdog takes only `here-…` away
@@ -284,7 +285,7 @@ class Adapter(Tmp):
         self.pane = "%4"
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
         here = json.loads((self.dir / "s/here-c1.jsonl").read_text())
-        self.call("SessionStart", conversationId="opened-and-closed")
+        self.call("SessionStart", conversationId="opened-and-closed", rootConversationId="opened-and-closed")
         self.assertTrue((self.dir / "s/here-opened-and-closed.jsonl").exists())
         self.assertEqual((here["cwd"], here["busy"], here["loop"], here["pane"]), (str(self.dir), True, "loop-c1.jsonl", "%4"))
         self.assertEqual(json.loads(last.read_text()), here)

@@ -8,9 +8,9 @@
 # airuleset:script-ok sourced into the person's own shell, a `set -e` would close their window
 function agy {
     [ ! -r "${BASH_SOURCE[0]}" ] || . "${BASH_SOURCE[0]}"
-    _airuleset_agy "$@"
+    airuleset_agy "$@"
 }
-function _airuleset_agy {
+function airuleset_agy {          # with a `_` in front Claude Code's copy of the shell would leave it out
     local state="$HOME/.gemini/state/airuleset" code pid work=()
     local mine="$state/shell-$$.jsonl"
     mkdir -p "$state"

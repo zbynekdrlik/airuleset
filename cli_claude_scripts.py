@@ -220,6 +220,8 @@ case "$mode" in
     # #1634: what agy did here since then, as the first message
     if [ "$#" -eq 0 ] && compgen -G "$HOME/.gemini/state/airuleset/last-*" >/dev/null; then
       mapfile -t _work < <(python3 "$HOME/devel/airuleset/cli_switch.py" by-hand claude)
+      # Claude Code takes one message: the goal that --start gives back stays beside the file for the next start
+      [ "${#_work[@]}" -eq 0 ] || _resume=("${_resume[@]:0:2}")
     fi
     ;;
 esac

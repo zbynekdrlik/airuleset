@@ -38,7 +38,7 @@ class Folder(Tmp):
         """Rows of Claude Code's conversation here, the last one `ago` seconds old."""
         at = datetime.fromtimestamp(self.now - ago, timezone.utc).isoformat().replace("+00:00", "Z")
         with open(self.projects / (name + ".jsonl"), "a") as f:
-            f.writelines(json.dumps({**r, "timestamp": at}) + "\n" for r in said)
+            f.writelines(json.dumps({**r, "timestamp": at}, separators=(",", ":")) + "\n" for r in said)       # as Claude Code writes them
 
     def agy(self, ago=0, **more):
         transcript = self.dir / "agy.jsonl"
