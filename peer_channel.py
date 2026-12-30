@@ -171,6 +171,15 @@ def host_links(links_doc, host):
     return pairs
 
 
+def today(links_doc, host, name):
+    """The name a renamed project has now (``hosts.<host>.former``: old to new, #1623)."""
+    hosts = links_doc.get("hosts") if isinstance(links_doc, dict) else None
+    entry = hosts.get(host) if isinstance(hosts, dict) else None
+    former = entry.get("former") if isinstance(entry, dict) else None
+    now = former.get(name) if isinstance(former, dict) and isinstance(name, str) else None
+    return now if isinstance(now, str) else name
+
+
 def topic_key(pair):
     return "|".join(sorted(pair))
 
@@ -310,6 +319,7 @@ class Peer:
         self.closed, self.said, self.unreadable = False, None, {}
         self.listener = self.sock_path = self.project = self.problem = None
         projects = self._projects()
+        project_arg = today(self._links(), host, project_arg)
         if project_arg:
             p = projects.get(project_arg)
             if p is None or p.get("account") != user:
@@ -628,6 +638,11 @@ class Peer:
     def send(self, to, text, own=False):
         """``own`` (#1498, programs only) lets ``to`` be this very project."""
         self.start_listener()  # lazy retry: a transient root-leg re-apply at start
+        asked, to = to, today(self._links(), self.host, to)
+        ok, said = self._send(to, text, own)
+        return ok, said if to == asked else "%s is called %s now: %s" % (asked, to, said)
+
+    def _send(self, to, text, own):
         err = self._check_target(to, own)
         if err is None and (not isinstance(text, str) or not text.strip()):
             err = "empty text"

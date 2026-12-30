@@ -227,7 +227,16 @@ def validate_links(links_doc, registry, root_hosts=None, stream_users=stream_use
                     errors.append("%s: %r is not a registry project on %s" % (host, name, host))
         linked = {peer_channel.topic_key(p) for p in raw if isinstance(p, list) and len(p) == 2}
         errors += ["%s: topic %r has no link" % (host, k) for k in sorted(set(topics) - linked)]
+        errors += _former_errors(host, entry.get("former", {}), projects)
     return errors
+
+
+def _former_errors(host, former, projects):
+    """#1623: a former name is no project any more and leads to one."""
+    if not isinstance(former, dict) or not all(peer_channel.PROJECT_RE.match(str(k)) and isinstance(v, str) for k, v in former.items()):
+        return ["%s: 'former' must map an old project name to its new one" % host]
+    return (["%s: former name %r is in use" % (host, k) for k in sorted(former) if k in projects]
+            + ["%s: former name %r leads to %r, no project here" % (host, k, v) for k, v in sorted(former.items()) if v not in projects])
 
 
 def far_key_ok(key):
