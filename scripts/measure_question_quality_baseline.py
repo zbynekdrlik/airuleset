@@ -144,6 +144,8 @@ def classify(text):
     try:
         r = subprocess.run(
             ["bash", HOOK], input=payload, capture_output=True, text=True, timeout=10,
+            # The text is old: the /goal and the open tickets of the pane this runs in have no say in it.
+            env={k: v for k, v in os.environ.items() if k != "TMUX_PANE"},
         )
     except (OSError, subprocess.SubprocessError):
         return None, "unmeasurable (hook invocation failed)"
