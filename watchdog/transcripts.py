@@ -347,7 +347,7 @@ def _entry_text(entry):
     if isinstance(c, str):
         return c
     if isinstance(c, list):
-        return " ".join(x.get("text", "") for x in c if isinstance(x, dict))
+        return " ".join(x.get("text") or "" for x in c if isinstance(x, dict))
     return ""
 
 

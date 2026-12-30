@@ -307,7 +307,7 @@ def _is_genuine_human_prompt(entry, extra_human_prefixes=_DISCORD_ANSWER_PREFIXE
     elif isinstance(c, list):
         if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c):
             return False
-        text = " ".join(b.get("text", "") for b in c
+        text = " ".join(b.get("text") or "" for b in c
                         if isinstance(b, dict) and b.get("type") == "text")
     else:
         return False

@@ -42,13 +42,16 @@ def is_autocompact_thrash(text):
 
 
 def _last_api_error(tpath):
-    """The transcript's newest `isApiErrorMessage` assistant entry, {} without one. Its fields are
-    CC's structured markers; they survive a reworded banner."""
-    from watchdog.transcripts import _iter_jsonl_tail
+    """The transcript's newest `isApiErrorMessage` assistant entry, {} without one or when a person has written
+    since: they went on from it. Its fields are CC's structured markers; they survive a reworded banner."""
+    from watchdog.questions import _is_genuine_human_prompt
+    from watchdog.transcripts import _entry_text, _iter_jsonl_tail
     for entry in reversed(_iter_jsonl_tail(tpath, max_lines=200) if tpath else ()):
         if (isinstance(entry, dict) and entry.get("type") == "assistant"
                 and entry.get("isApiErrorMessage") is True):
             return entry
+        if _is_genuine_human_prompt(entry) and not _entry_text(entry).startswith("[Request interrupted"):
+            break
     return {}
 
 
@@ -82,8 +85,8 @@ def held(tpath):
 
 
 def _stopped_transcript(pane_id, tpath=None):
-    """(transcript, reason) of the stop `pane_id` stands at, else (None, None). The sweep knows which session a pane
-    runs, also when two share a folder (`owner_stop`); `tpath` is the caller's guess for a pane it did not map."""
+    """(transcript, reason) of the stop `pane_id` stands at, else (None, None). The sweep knows which conversation a
+    pane shows (`owner_stop.pane_transcripts`); `tpath` is the caller's guess for a pane it did not map."""
     from watchdog import owner_stop
     for t in owner_stop.pane_transcripts(pane_id) or [tpath]:
         why = stop_of(t)
