@@ -283,6 +283,8 @@ class Adapter(Tmp):
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
         here = json.loads((self.dir / "s/here-c1.jsonl").read_text())
         self.assertEqual((here["cwd"], here["busy"], here["loop"], here["pane"]), (str(self.dir), True, "loop-c1.jsonl", "%4"))
+        last = self.dir / "s" / cli_switch.last_file(self.dir, self.dir).name          # the watchdog takes only `here-…` away
+        self.assertEqual(json.loads(last.read_text()), here)
         self.assertGreater(here["pid"], 1)
         self.call("PreInvocation", invocationNum=0, conversationId="sub")
         self.said({"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "", "created_at": "2026-12-29T20:00:05Z",
@@ -536,12 +538,14 @@ class Window(Tmp):
         self.start("agy")
         (self.dir / cli_switch.STATE / "loop-c1.jsonl").write_text("{}")
         self.here()
+        cli_switch.last_file(self.dir, self.dir / "work").write_text("{}")
         self.assertIn("agy ends when", self.request("claude"))
         self.here(busy=False, event="Stop", end="NO_TOOL_CALL", at=time.time() + 1)
         (self.dir / "status").write_text(status)
         self.assertEqual(self.finish()[0], True)
         self.assertEqual(self.runs(), "claude")
         self.assertEqual(list((self.dir / cli_switch.STATE).glob("here-*")), [])           # or the watchdog brings agy back
+        self.assertFalse(cli_switch.last_file(self.dir, self.dir / "work").exists())        # or the launcher hands over a second time
         got = self.log()
         self.assertEqual(got[1], "claude ")
         self.assertTrue(got[2].startswith("in: You take over this window from agy"), got)
