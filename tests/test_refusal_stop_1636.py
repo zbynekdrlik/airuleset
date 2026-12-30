@@ -55,6 +55,10 @@ class Sweeps(thrash_tests.JobOneNeverContinuesAThrash):
         self.assertEqual(len([ln for ln in self.logs if "refused" in ln]), 1, self.logs)
         self.assertEqual(self.sweeps([SAID, refused(2)], [SAID, refused(3)]), 0)
 
+    def test_a_persons_words_do_not_make_an_outage_of_it(self):
+        """They wrote, and no answer was written down: `continue` would be typed for the old refusal, again and again."""
+        self.assertEqual(self.sweeps([refused(1), {"type": "user", "message": {"role": "user", "content": "rob #12"}}], [], [], []), 0)
+
     def test_the_same_error_under_new_numbers_is_one_episode(self):
         # 300 s apart three times, then 600, 1200, ...: ten sweeps of 310 s, not ten tries
         self.assertEqual(self.sweeps(*[[SAID, overloaded(i)] for i in range(10)]), 5)
@@ -83,6 +87,10 @@ class Held(thrash_tests.JobOneNeverContinuesAThrash):
         for text in ("continue", "<task-notification>x</task-notification>", "[Request interrupted by user]"):
             self.assertTrue(self.held(refused(), said(text)), text)
         self.assertTrue(self.held(refused(), said("skús to inak"), refused(2)))
+        # a full context is not cured by words, also when its banner reads differently one day
+        other = {**thrash_tests.THRASH_ENTRY, "message": {"role": "assistant", "content": [{"type": "text", "text": "The context is full."}]}}
+        self.assertTrue(self.held(other, said("rob #12")))
+        self.assertTrue(self.held(refused(), {"type": "user", "message": "text"}))
 
     def test_a_text_that_is_not_there_raises_nothing(self):
         row = refused()
@@ -180,6 +188,23 @@ class EveryWayIn(unittest.TestCase):
         self.assertEqual(thrash.pane_stop("%6", new), "refused")
         self.runs("%7", "empty")
         self.assertIsNone(thrash.pane_stop("%7", old))
+
+    def test_the_record_names_another_folder_than_the_transcript(self):
+        """Claude Code went on in a worktree of the project."""
+        self.pane("%5", refused(), name="here")
+        self.runs("%5", "here")
+        owner_stop._SWEEP["state"]["start_again"]["live"]["here"]["cwd"] = self.CWD + "/.claude/worktrees/x"
+        self.assertEqual(thrash.pane_stop("%5"), "refused")
+
+    def test_two_records_of_one_pane(self):
+        """One was suspended; the pane shows the one that was written to last."""
+        works = {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Hotovo."}]}}
+        self.pane("%5", refused(), name="a", age=900)
+        self.pane("%5", works, name="b", age=10)
+        self.pane("%5", refused(), name="c", age=600)
+        for sid in "abc":
+            self.runs("%5", sid)
+        self.assertIsNone(thrash.pane_stop("%5"))
 
     def test_a_goal_waits_outside(self):
         """The owner's own `/autopilot`, recorded before the refusal."""
