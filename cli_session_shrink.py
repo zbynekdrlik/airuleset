@@ -158,27 +158,37 @@ def sanitize(path):
 
 def _cwds(path):
     """The folders its rows name, the newest first, from the end of the whole file: after a
-    long piece of work in a worktree the conversation's own folder stands far before it."""
-    end = os.path.getsize(path)
+    long piece of work in a worktree the conversation's own folder stands far before it.
+    One name in a row is given once, a torn one not at all."""
+    end, last = os.path.getsize(path), None
     with open(path, "rb") as fh:
         while end > 0:
             start = max(0, end - PACK_BYTES)
             fh.seek(start)
             chunk = fh.read(end - start + HEAD_BYTES)       # a name may lie across the border
             for m in reversed([m for m in _CWD.finditer(chunk) if start + m.start() < end]):
-                yield json.loads(b'"' + m[1] + b'"')
+                if m[1] == last:
+                    continue
+                last = m[1]
+                try:
+                    cwd = json.loads(b'"' + last + b'"')
+                except ValueError:
+                    continue
+                yield cwd
             end = start
 
 
 def recorded_cwd(path):
-    """The newest recorded ``cwd`` whose sanitized form names this file's projects dir, or None."""
-    want = os.path.basename(os.path.dirname(os.path.abspath(path)))
-    return next((c for c in _cwds(path) if sanitize(c) == want), None)
-
-
-def _long_cwd(path):
-    """A recorded cwd whose sanitized name is over 200 characters, or None."""
-    return next((c for c in _cwds(path) if len(sanitize(c)) > _LONG_DIR), None)
+    """The newest recorded ``cwd`` whose sanitized form names this file's projects dir, or None,
+    and then one whose sanitized name is over 200 characters, or None."""
+    want, long = os.path.basename(os.path.dirname(os.path.abspath(path))), None
+    for cwd in _cwds(path):
+        name = sanitize(cwd)
+        if name == want:
+            return cwd, None
+        if len(name) > _LONG_DIR:
+            long = long or cwd
+    return None, long
 
 
 def _is_claude(cmdline):
@@ -284,11 +294,11 @@ def fit(path, euid=None):
     if failed:
         raise Refused("%s: an earlier failed backup %s exists; look at it (it is the clean "
                       "copy) and move it away before another run" % (path, failed[0]))
-    cwd = recorded_cwd(path)
-    if not cwd and _long_cwd(path):
+    cwd, long = recorded_cwd(path)
+    if long:
         raise Refused("%s: its cwd %r is over %d characters once sanitized; Claude Code "
                       "shortens such projects dir names and session-shrink cannot prove "
-                      "which cwd resumes it" % (path, _long_cwd(path), _LONG_DIR))
+                      "which cwd resumes it" % (path, long, _LONG_DIR))
     if not cwd:
         raise Refused("%s: no recorded cwd matches its projects dir %s; claude --resume "
                       "would open another project" % (path, os.path.basename(
@@ -846,6 +856,7 @@ def _start(folder, cwd, home, claude_bin, env):
     with waiting():
         goal = goal_active(path)
     if goal == "":                      # active, but its text cannot be read: it could not be given back
+        _note(notes, tried, path)
         return ""
     before, beside, args, why = _stamp(path), set(_siblings(path, ".shrink-")), "", ""
     try:
@@ -866,12 +877,17 @@ def _start(folder, cwd, home, claude_bin, env):
         args = _resume_args(path, home, cwd)
         if why:
             _say("airuleset: zmenšenie sa nedokončilo, rozhovor sa otvára (%s)" % why)
+    _note(notes, tried, path)
+    return args
+
+
+def _note(notes, tried, path):
+    """How big it was after this try: it is tried again when it has grown."""
     tried[session_id(path)] = os.path.getsize(path)
     with contextlib.suppress(OSError):
         with open(notes + ".tmp", "w") as fh:
             json.dump(tried, fh)
         os.replace(notes + ".tmp", notes)
-    return args
 
 
 def main(argv=None):

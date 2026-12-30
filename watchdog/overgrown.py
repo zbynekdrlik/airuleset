@@ -219,9 +219,6 @@ def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
         return "something runs in the background, or that is not known"
     if _in_folder(claude, rec["cwd"]) != 1 or not _opens(tpath):
         return "`claude` in its folder could open another conversation"
-    stuck = _not_smaller(claude, sid, tpath, size)
-    if stuck:
-        return "a new start would not make it smaller: " + stuck
     if _other_start(pid, used):
         return "the launcher would start it differently"
     if owner_stop.sid_latch(projects_dir, rec["cwd"], sid, state):
@@ -232,6 +229,9 @@ def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
         return "no room to shrink it"
     if goal._recovery_recent_human(sid, rec["cwd"], str(tpath), now, pid=rec["pane"], run=run):
         return "a person uses it"
+    stuck = _not_smaller(claude, sid, tpath, size)
+    if stuck:
+        return "a new start would not make it smaller: " + stuck
     return _pane(rec["pane"], rec["cwd"], run)
 
 

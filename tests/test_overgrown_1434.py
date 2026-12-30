@@ -172,6 +172,20 @@ class AtRest(_Window):
         self.assertEqual(len(self.killed), 1)
 
 
+class WentOnInAWorktree(_Window):
+    def test_it_is_ended_too(self):
+        """30.12.2026: the last rows of codex-bridge name a worktree, 8 MB back the project."""
+        self.window(size=100)
+        away = {"type": "assistant", "timestamp": "2026-12-29T00:00:00.000Z", "cwd": self.app + "/.claude/worktrees/issue-1",
+                "message": {"model": "claude-opus-5-6", "content": [{"type": "text", "text": "x" * (5 << 20)}]}}
+        rows = self.tpath.read_text() + json.dumps(away, separators=(",", ":")) + "\n"
+        st = self.tpath.stat()
+        self.tpath.write_text(rows)
+        os.utime(self.tpath, (st.st_mtime, st.st_mtime))
+        self.assertIn("ended and opened again", "\n".join(self.sweep()))
+        self.assertEqual(self.killed, [(100, signal.SIGTERM)])
+
+
 class NotAtRest(_Window):
     def stays(self, why, minutes=1):
         logs = " ".join(self.sweep(minutes))

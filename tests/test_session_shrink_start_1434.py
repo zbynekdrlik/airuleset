@@ -452,13 +452,35 @@ class AtTheStart(base._Box):
         away["message"] = {"role": "user", "content": "x" * 100000}
         rows = [json.dumps(dict(away, uuid="w%d" % i), separators=(",", ":")) for i in range(45)]
         p = self.write(base._session(self.cwd) + rows)
-        self.assertEqual(ss.recorded_cwd(p), self.cwd)
+        self.assertEqual(ss.recorded_cwd(p), (self.cwd, None))
         args, said = self.start()
         self.assertIn(base.SID, args)
         self.assertNotIn("nedá zmenšiť", said)
 
+    def test_a_torn_name_is_passed_over(self):
+        for torn in (rb'{"type":"user","cwd":"/x/\u12"}', b'{"type":"user","cwd":"/x/\xc3"}'):
+            p = self.write(base._session(self.cwd))
+            with open(p, "ab") as fh:
+                fh.write(torn + b"\n")
+            self.assertEqual(ss.recorded_cwd(p), (self.cwd, None))
+
+    def test_a_goal_that_cannot_be_read_is_noted_so_the_watchdog_lets_the_window_be(self):
+        p = self.write(base._session(self.cwd))
+        with mock.patch.object(ss, "goal_active", lambda _p: ""):
+            self.assertEqual(self.start()[0], "")
+        notes = json.loads(Path(self.home, ".claude", "airuleset-session-shrink.json").read_text())
+        self.assertEqual(notes, {base.SID: os.path.getsize(p)})
+
+    def test_a_file_that_never_names_its_folder_is_read_once(self):
+        p = self.write(base._session("/somewhere/else"))
+        real, reads = ss._cwds, []
+        with mock.patch.object(ss, "_cwds", lambda path: reads.append(path) or real(path)):
+            with self.assertRaisesRegex(ss.Refused, "no recorded cwd"):
+                ss.fit(p)
+        self.assertEqual(len(reads), 1)
+
     def test_a_row_across_the_border_of_two_blocks_is_read(self):
-        p = self.write([base._rec(0, None, "/other"), base._rec(1, "u0", self.cwd), base._rec(2, "u1", "/other")])
+        p = self.write([base._rec(0, None, "/other"), base._rec(1, "u0", self.cwd), base._rec(2, "u1", "/other"), base._rec(3, "u2", "/other")])
         for block in range(40, 140):
             with mock.patch.object(ss, "PACK_BYTES", block):
                 self.assertEqual(list(ss._cwds(p)), ["/other", self.cwd, "/other"], block)
