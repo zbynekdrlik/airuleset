@@ -432,7 +432,8 @@ class AfterAnError(unittest.TestCase):
 
     def test_the_words_of_the_watchdog_are_not_the_owners(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(hook_adapter, "STATE", Path(d)):
-            self.assertIsNone(hook_adapter.new_prompt({"conversationId": "c", "lastUserInput": loop.GO_ON}, []))
+            for ours in (loop.GO_ON, loop.REOPENED):
+                self.assertIsNone(hook_adapter.new_prompt({"conversationId": "c", "lastUserInput": ours}, []))
             self.assertEqual(hook_adapter.new_prompt({"conversationId": "c", "lastUserInput": "pokračuj"}, []), "pokračuj")
 
 

@@ -84,7 +84,8 @@ class ByHand(Folder):
         mine = ["--conversation", "c1"]                            # `--continue` would take one opened later without a word
         self.assertEqual(self.asked("agy"), ([*model, *mine], ""))
         (self.state / "loop-c1.jsonl").write_text("{}")
-        self.assertEqual(self.asked("agy"), ([*model, *mine, "-i", loop.GO_ON], ""))
+        self.assertEqual(self.asked("agy"), ([*model, *mine, "-i", loop.REOPENED], ""))
+        self.assertIn("background is gone", loop.REOPENED)
         self.agy(ago=60, end="USER_CANCELED")                      # the owner pressed Escape
         self.assertEqual(self.asked("agy"), (mine, ""))
         self.agy(ago=60)
