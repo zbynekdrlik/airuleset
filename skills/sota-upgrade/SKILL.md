@@ -22,7 +22,7 @@ Collect what the owner decided and refused, per page or area. Part of it stands 
 
 - what the project is for, who uses it, what must keep working; other projects and programs that use its code, API or files;
 - the entry points, the stack with versions, the files changed most often, the open tickets;
-- what is really used: logs, databases, metrics, the live pages. Text in the code does not show this. Where nothing records it, start a log now and answer question 6 later;
+- what is really used: logs, databases, metrics, the live pages. Text in the code does not show this. Where nothing records it, a log becomes an early step of the plan and question 6 waits for it;
 - what others see of it: ask the projects on the same machines and network what they measure, and compare the configuration of all sites once, because sites drift apart in data, not in code;
 - the important data: for each kind the place where it is kept, who writes it, who reads it, who holds a copy;
 - the age of the parts and their growth per month. The owner is told how much of the sprawl is recent.
@@ -57,7 +57,7 @@ One ticket in the project, titled `sota-upgrade: <model id>, <YYYY-MM-DD>`, with
 - the first line is the report to airuleset (step 6), due as soon as the owner has answered;
 - then the safety net: tests for the behaviour that must stay, each shown to fail when that behaviour breaks;
 - then a small pilot step that proves the target on a real part;
-- each step is its own PR and release that works alone, and says what it deletes, which check refuses the old state from then on, and the condition that shows it is done. Without that check it is half a step: what had names to take but no check stayed as it was. Try by hand to get past a new check. A part taken from a shared stack counts when the own copy is deleted;
+- each step is its own PR and release that works alone, and says what it deletes, which check refuses the old state from then on, and the condition that shows it is done. Without that check it is half a step, because the old state comes back. Try by hand to get past a new check. A part taken from a shared stack counts when the own copy is deleted;
 - the last line: measure steps 1 and 2 again, put before and after here and on the airuleset ticket of step 6, and tell airuleset with `peer_send`.
 
 What was considered and refused stands there too, with the reason.
