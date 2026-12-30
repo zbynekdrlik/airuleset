@@ -230,6 +230,17 @@ PRIVILEGES: List[Privilege] = [
         used_by=("cli_webterm_profiles.py (WEBTERM_ALEX_IDENTITY)",),
     ),
     Privilege(
+        name="webterm_stepan_ed25519",
+        kind=KIND_SSH_KEY,
+        local_path="~/.secrets/webterm_stepan_ed25519",
+        reach="dedicated webterm LANE key for the stepan lane's single tab — a "
+              "forced-command line on shading@dev1 ONLY (#1638; the person holds no key)",
+        rotation="mint on the controller, pubkey into WEBTERM_CONTROLLER_LANE_PUBKEYS, "
+                 "re-apply the shading bootstrap.",
+        must_move=True,
+        used_by=("cli_webterm_profiles.py (WEBTERM_STEPAN_IDENTITY)",),
+    ),
+    Privilege(
         name="controller_tunnel_creds",
         kind=KIND_STORE,
         local_path="~/.cloudflared/controller-webterm.json",

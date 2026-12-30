@@ -51,6 +51,7 @@ MAREK = "marek"
 PATRIK = "patrik"   # #1432
 DOMINIKA = "dominika"   # #1553
 ALEX = "alex"   # #1583
+STEPAN = "stepan"   # #1638
 
 # --------------------------------------------------------------------------- #
 # Box -> profile mapping (provisioning selects the profile by hostname + the
@@ -71,6 +72,7 @@ LANE_HOST = {
     "patrik": "controller",     # #1432: born on the controller (never subdev)
     "dominika": "controller",   # #1553: a new lane, not the one #1426 retired
     "alex": "controller",       # #1583
+    "stepan": "controller",     # #1638
 }
 
 
@@ -125,7 +127,7 @@ def profile_for_host_set(box_class, account=None):
     lane on the old host."""
     _HUMAN_TO_PROFILE = {
         "zbynek": OWNER, "david": DAVID, "marek": MAREK, "patrik": PATRIK,
-        "dominika": DOMINIKA, "alex": ALEX,
+        "dominika": DOMINIKA, "alex": ALEX, "stepan": STEPAN,
     }
     if box_class == "controller":
         return frozenset(_HUMAN_TO_PROFILE.values())
@@ -494,6 +496,16 @@ def alex_inventory():
     return [dev1_project_entry("wall-songs", WEBTERM_ALEX_IDENTITY)]
 
 
+# #1638 (owner 30.12.2026): Štepán sees ONE project, shading, which has its own account.
+STEPAN_GATEWAY_USER = "stepan"
+WEBTERM_STEPAN_IDENTITY = "~/.secrets/webterm_stepan_ed25519"
+
+
+def stepan_inventory():
+    """Štepán's SCOPED session set: ONE tab, the session of the shading account."""
+    return [dev1_project_entry("shading", WEBTERM_STEPAN_IDENTITY)]
+
+
 # #1426 the timo lane was REMOVED on the owner's order (3.12.2026: never used).
 # Never re-add it without a new owner request.
 
@@ -745,6 +757,8 @@ def profile_inventory(profile, fleet_inventory):
         return dominika_inventory()
     if profile == ALEX:
         return alex_inventory()
+    if profile == STEPAN:
+        return stepan_inventory()
     if profile == OWNER:
         return zbynek_inventory()
     return list(fleet_inventory)
