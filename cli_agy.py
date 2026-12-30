@@ -185,7 +185,9 @@ def set_footer(settings):
 def quota_reset(model, ask=subprocess.run):
     """When the used-up quota for `model` comes back (epoch), 0 when some is left or nobody knows."""
     try:
-        p = ask(["bash", "-c", _SOURCE + " && agy usage --json"], capture_output=True, text=True, timeout=60)
+        # without the function: at the timeout only the process that was started is ended
+        p = ask(["env", "-u", "SSH_CONNECTION", "-u", "SSH_CLIENT", "-u", "SSH_TTY", str(Path.home() / ".local/bin/agy"), "usage", "--json"],
+                capture_output=True, text=True, timeout=60)
         groups = json.loads(p.stdout)["command"]["data"]["groups"]
         buckets = [b for g in groups for b in g["buckets"]]
         mine = [b for b in buckets if b["id"].split("-")[0].lower() in model.lower()] or buckets
