@@ -85,8 +85,11 @@ def stop_of(tpath):
     Later tool activity reads as recovered (`transcript_last_error` semantics), and a refusal ends with a person's
     next words. Job 1 asks `is_stop` instead: whatever they wrote, the refusal itself is no outage."""
     import watchdog
-    if not tpath or not is_stop(watchdog.transcript_last_error(tpath), tpath):
-        return None
+    try:
+        if not tpath or not is_stop(watchdog.transcript_last_error(tpath), tpath):
+            return None
+    except TypeError:
+        return None             # a row of another shape is no proof of a stop (`_entry_text` raises on it by contract)
     if not _is_refusal(_last_api_error(tpath)):
         return "autocompact-thrash"
     return None if _went_on(tpath) else "refused"

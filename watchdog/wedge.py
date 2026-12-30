@@ -55,7 +55,6 @@ position>``) never arises.
 """
 
 import watchdog
-from watchdog import thrash
 
 
 def _session_is_waiting(tpath, max_lines=50):
@@ -201,7 +200,7 @@ def prompt_wedge_check(now, state, pid, captured, tmtime, owner, project,
     if wedged_nudge is not None:
         return _wedge_clear_machine_draft(
             state, pid, key, wedged_nudge, now, project, run, dry_run)
-    if machine and not dreply and thrash.pane_stop(pid):    # #1636: our own text would only be refused again
+    if machine and not dreply and watchdog.thrash.pane_stop(pid):    # #1636: our own text would only be refused again
         return []
     if machine:
         unstick_note = ""

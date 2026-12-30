@@ -95,7 +95,7 @@ class Held(thrash_tests.JobOneNeverContinuesAThrash):
     def test_a_text_that_is_not_there_raises_nothing(self):
         row = refused()
         row["message"]["content"][0]["text"] = None
-        self.assertTrue(self.held(row))
+        self.assertFalse(self.held(row))
 
     def test_the_words_of_the_text_are_not_what_counts(self):
         plain = refused()
