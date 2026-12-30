@@ -307,7 +307,7 @@ SERVICE_ACCOUNTS = {
         "handover": "docs/HANDOVER.md",
         "webterm_sessions": {
             human: {"preferred": "shading", "start_dir_chain": ["devel/shading"]}
-            for human in ("zbynek", "marek")
+            for human in ("zbynek", "marek", "stepan")   # stepan: #1638
         },
     },
     # #1280 (owner 2.11.): shared Rust video libraries, the model of dstack.

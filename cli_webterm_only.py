@@ -104,6 +104,12 @@ WEBTERM_CONTROLLER_LANE_PUBKEYS = {
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC6Xy4nxyBQ80Y4VBNja5IaTGjOk"
         "Ly4OLN+d4A1RVLAa webterm-alex-controller"
     ),
+    # #1638: minted on the controller 30.12.2026 (~/.secrets/webterm_stepan_ed25519);
+    # the only target is shading@dev1.
+    "stepan": (
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKTFX9bSDOJnftqdrPvPQ2GHDDr+NY62"
+        "PWuzuayllVnF webterm-stepan-controller"
+    ),
 }
 
 # #870 incident 2 fix: which webterm-only user accounts each human's

@@ -69,6 +69,16 @@ MANAGED_RECORDS = [
         "requires_access_hostname": "alex.newlevel.media",
     },
     {
+        # #1638: the stepan webterm lane, the same shape.
+        "zone": "newlevel.media",
+        "name": "stepan.newlevel.media",
+        "type": "CNAME",
+        "content": "f85ea304-920b-4ba4-96bc-a68001ce6fb4.cfargotunnel.com",
+        "proxied": True,
+        "comment": "airuleset-managed (#1638) — stepan webterm lane",
+        "requires_access_hostname": "stepan.newlevel.media",
+    },
+    {
         "zone": "newlevel.media",
         "name": "ar.newlevel.media",
         "type": "A",

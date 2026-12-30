@@ -151,6 +151,13 @@ WEBTERM_ACCESS_APPS = {
         "allowed_emails": private_people("alex"),
         "session_duration": "720h",
     },
+    # stepan.newlevel.media — one tab, shading (#1638, owner 30.12.2026); the address as above.
+    "stepan": {
+        "hostname": "stepan.newlevel.media",
+        "name": "webterm — stepan",
+        "allowed_emails": private_people("stepan"),
+        "session_duration": "720h",
+    },
     # timo.newlevel.media was RETIRED (#1426, owner 3.12.2026: never used); its
     # Access app was deleted live, not by a reconcile.
     # claudy.newlevel.media — the claudy dashboard public hostname (#983,

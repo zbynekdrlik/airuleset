@@ -50,6 +50,7 @@ APP_NAMES = {
     profiles.PATRIK: ("Webterm patrik", "patrik"),   # #1432
     profiles.DOMINIKA: ("Webterm dominika", "dominika"),   # #1553
     profiles.ALEX: ("Webterm alex", "alex"),   # #1583
+    profiles.STEPAN: ("Webterm stepan", "stepan"),   # #1638
 }
 
 # The canonical PWA asset FILENAMES this module writes into a dash dir. The
