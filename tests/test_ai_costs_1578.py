@@ -192,12 +192,13 @@ class Mint(Tmp):
     def test_a_full_disk_and_a_file_that_cannot_be_read_change_nothing(self):
         old = self.dir / "s.env"
         text = "A=1\n%s=old\n" % NAME
-        for before, mode in (("ulimit -f 0; trap '' XFSZ; ", 0o600), ("cat() { return 1; }; ", 0o600), ("", 0o200)):
+        def sh(argv, **k):
+            script = argv[-1].replace('done < "$f"', 'done < /none') if before == "unread" else before + argv[-1]
+            return subprocess.run([*argv[:-1], script], stderr=subprocess.DEVNULL, **k)
+        for before in ("ulimit -f 0; trap '' XFSZ; ", "cat() { return 1; }; ", "unread"):        # no mode bits: root reads all, and CI is root
             old.write_text(text)
-            old.chmod(mode)
             with self.assertRaises(subprocess.CalledProcessError), contextlib.redirect_stderr(io.StringIO()):
-                ai.to_file("here:%s" % old, run=lambda argv, **k: subprocess.run([*argv[:-1], before + argv[-1]], stderr=subprocess.DEVNULL, **k), line=NAME, replace=True)("new")
-            old.chmod(0o600)
+                ai.to_file("here:%s" % old, run=sh, line=NAME, replace=True)("new")
             self.assertIn(old.read_text(), (text, "") if before.startswith("cat") else (text,))
             new = self.dir / "s.env.new"
             self.assertEqual(new.read_text() if new.exists() else "", "A=1\n%s=new\n" % NAME if before.startswith("cat") else "")

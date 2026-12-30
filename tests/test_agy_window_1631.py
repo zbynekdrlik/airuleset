@@ -415,13 +415,13 @@ class AfterAnError(unittest.TestCase):
         return got["decision"], slept.called
 
     def test_what_it_writes_about_the_window(self):
-        doc = {"conversationId": "c", "invocationNum": 1}
+        doc, me = {"conversationId": "c", "invocationNum": 1}, os.getpid()
         with tempfile.TemporaryDirectory() as d, mock.patch.object(hook_adapter, "STATE", Path(d)), mock.patch.dict(os.environ, {"TMUX_PANE": "%0"}):
-            for event, pid, busy in (("PreInvocation", 7, True), ("Stop", 0, True), ("SessionStart", 7, False)):
+            for event, pid, busy in (("PreInvocation", me, True), ("Stop", 0, True), ("SessionStart", me, False)):
                 with mock.patch.object(hook_adapter, "agy_process", return_value=(pid, "5")), mock.patch.object(hook_adapter, "at_stop", return_value={"decision": "stop"}):
                     hook_adapter.answer(event, doc)      # process 0: agy ended while the hook ran, nothing is overwritten
                 got = json.loads((Path(d) / "here-c.jsonl").read_text())
-                self.assertEqual((got["pid"], got["busy"]), (7, busy), event)
+                self.assertEqual((got["pid"], got["busy"]), (me, busy), event)
 
     def test_it_tries_again_but_not_without_quota(self):
         self.assertEqual(self.stop(), ("continue", True))
