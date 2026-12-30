@@ -213,7 +213,7 @@ def request(target, home=None, ask=run, user=None, pane=None):
     if source == "claude":
         if not (home / ".local/bin/agy").exists():
             raise SystemExit("switch: agy is not installed in this account; that is airuleset's part (docs/switch-to-agy.md)")
-        if ask(["bash", "-c", cli_agy.START + " login --status > /dev/null 2>&1 && echo yes"], timeout=60).strip() != "yes":
+        if ask(["bash", "-c", cli_agy.LINE + " login --status > /dev/null 2>&1 && echo yes"], timeout=60).strip() != "yes":
             raise SystemExit("switch: agy is not signed in in this account. The owner does it once: `agy` in this window, then its sign-in.")
         rec = session(home, pid)
         paths = sorted((home / ".claude/projects").glob("*/%s.jsonl" % rec.get("sessionId")), key=os.path.getmtime)
@@ -351,7 +351,7 @@ def finish(pane, home=None, kill=os.kill, sleep=time.sleep, tmux=None, ask=run):
     if not until(shell, SHELL_S, sleep):
         return False, "%s ended, but the window shows no empty shell. Start %s by hand" % (NAMES[source], target)
     if target == "agy":
-        enter(cli_agy.START + " --dangerously-skip-permissions -i " + shlex.quote(order["text"]))
+        enter(cli_agy.LINE + " --dangerously-skip-permissions -i " + shlex.quote(order["text"]))
         if not until(lambda: (program(pane, ask) or ("",))[0] == "agy", SHELL_S, sleep):
             return False, "agy did not start, the window shows why"
         return True, "agy started in %s" % pane

@@ -5,8 +5,8 @@ The facts are in ``here-<conversation>.jsonl``, which `agy/hook_adapter.py` writ
 Three things end a loop that has work left: agy takes ten answers "go on" of a Stop hook in a row and no more (measured
 29.12.2026, 1.6.5), a model call failed for longer than the hook tried, and the quota is used up. The owner's Escape,
 `/autopilot stop` and a loop at rest are no such end. While a line brings no work, the wait before the next one doubles,
-and after TRIES the loop rests. A session that ended in the same boot without the shell naming a cause was closed by
-the owner.
+and after TRIES the loop rests. A session that ended in the same boot without a note of `agy/start.sh` about a crash
+was closed by the owner.
 """
 import shlex
 import time
@@ -72,11 +72,12 @@ def _go_on(here, mem, folder, now, run, sleep_fn, quota):
     return ["agy-window %s: the loop stood still (%s), told to go on" % (here["cwd"], here.get("end") or "no reason")]
 
 
-def _ended(here, mem, now, run):
+def _ended(here, mem, now, folder):
     """Why the session that ran at the last sweep has to come back ("" when the owner closed it)."""
     if mem["boot"] != start_again.boot_id():
         return "restart"
-    if not start_again._cause(here["pane"], run):
+    note = folder / ("crash-" + here["pane"])
+    if not note.exists() or note.stat().st_mtime < here["at"] - 1:      # none, or of the session before
         return ""
     mem["crashes"] = [t for t in mem.get("crashes", []) if now - t < start_again.CRASHES_S] + [now]
     return "crash" if len(mem["crashes"]) < start_again.CRASHES else ""
@@ -85,7 +86,7 @@ def _ended(here, mem, now, run):
 def _open_again(path, here, mems, now, run, sleep_fn, save):
     """Start agy with its conversation; True when it was typed."""
     mem, lines = mems[path.name], []
-    line = cli_agy.START + " --dangerously-skip-permissions --conversation " + shlex.quote(here["conversation"])
+    line = cli_agy.LINE + " --dangerously-skip-permissions --conversation " + shlex.quote(here["conversation"])
     if here.get("busy") or not here.get("idle") or _loop_stands(here, path.parent, now):
         line += " -i " + shlex.quote("%s and this session was started again. Go on with your work. What ran in the background is "
                                      "gone: check it first." % ("The computer was restarted" if mem["why"] == "restart" else "agy crashed"))
@@ -127,7 +128,7 @@ def _one(path, here, mems, now, run, sleep_fn, save, quota):
     if start_again.closing(run):
         return []
     if "why" not in mem:
-        mem.update(why=_ended(here, mem, now, run), since=now)
+        mem.update(why=_ended(here, mem, now, path.parent), since=now)
     if not mem["why"] or now - mem["since"] > start_again.GIVE_UP_S:
         path.unlink(missing_ok=True)
         return ["agy-window %s: ended by the owner" % here["cwd"] if not mem["why"] else "agy-window ⚠ %s: gave up" % here["cwd"]]

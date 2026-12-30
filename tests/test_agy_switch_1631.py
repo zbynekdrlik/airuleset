@@ -402,9 +402,9 @@ while :; do IFS= read -r -t 0.1 line && echo "in: $line" >> "$HOME/log"; done
 FAKE_AGY = r"""#!/bin/bash
 [ "$1" != login ] || exit "$(cat "$HOME/signed")"
 echo "agy $*" >> "$HOME/log"
-printf '────\n> \n────\nwk 12%%\033[2A\033[1C'             # its box and footer, the cursor in the box
 trap 'exit 2' SEGV                                         # as a Go program ends: the shell prints no word
 trap 'printf "\033[3B\r\n"; exit 0' TERM
+printf '────\n> \n────\nwk 12%%\033[2A\033[1C'             # its box and footer, the cursor in the box
 while :; do sleep 0.1; done
 """
 
@@ -447,7 +447,7 @@ class Window(Tmp):
         self.until(lambda: "$" in self.tmux("capture-pane", "-p", "-t", self.pane))
         self.tmux("send-keys", "-t", self.pane, line, "Enter")
         self.until(lambda: cli_switch.program(self.pane))
-        self.until(lambda: line.startswith("agy") or list((self.dir / ".claude/sessions").iterdir()))
+        self.until(lambda: "agy" in line or list((self.dir / ".claude/sessions").iterdir()))
 
     def until(self, ready):
         for _ in range(200):
@@ -668,7 +668,8 @@ class Window(Tmp):
     def test_a_crash_of_agy_leaves_a_note_and_a_free_shell(self):
         note = self.dir / cli_switch.STATE / ("crash-" + self.pane)
         for sent, noted in ((signal.SIGTERM, False), (signal.SIGSEGV, True)):
-            self.start(cli_agy.LINE)
+            self.start("clear; " + cli_agy.LINE)
+            self.until(lambda: "wk 12%" in self.tmux("capture-pane", "-p", "-t", self.pane))
             os.kill(cli_switch.program(self.pane)[1], sent)
             self.until(lambda: not cli_switch.program(self.pane) and pane_is_bare_idle(self.pane, watchdog._default_run))
             self.assertEqual(note.exists(), noted, sent)
