@@ -173,10 +173,9 @@ def _pane(pane, cwd, run):
     """The prompt is free, and under Claude stands a shell in the folder of the conversation:
     a session that moved into a worktree would come back elsewhere. "" or the reason."""
     import watchdog
-    from watchdog.long_turn import _pane_has_bg_agent
     screen = watchdog.capture_pane(pane, run)
     if (watchdog.pane_in_mode(pane, run) or not watchdog.pane_at_idle_prompt(screen)
-            or watchdog.STASH_MARKER in screen or _pane_has_bg_agent(screen)):
+            or watchdog.STASH_MARKER in screen):
         return "its prompt is not free"
     top = (run(["tmux", "display-message", "-p", "-t", pane, "#{pane_pid}"]) or "").strip()
     if _command(top) not in SHELLS or _folder(top) != cwd:

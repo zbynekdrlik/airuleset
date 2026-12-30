@@ -304,9 +304,7 @@ def _pane_busy_waiting(captured):
     orphaned in the input box (`pane_at_idle_prompt` does not catch it — the box
     still shows a free bare `❯`, the Waiting spinner is a row ABOVE it).
 
-    Reuses `watchdog._BG_AGENTS_WAIT_RX` — the SAME signal job-20 goal re-arm
-    already gates on via `_pane_has_bg_agent` — but NARROWED to the Waiting line
-    only, NOT the agent-strip `◯` worker rows: an armed autopilot loop ALWAYS
+    Reads the Waiting line only, NOT the agent-strip `◯` worker rows: an armed autopilot loop ALWAYS
     carries those, so gating on them would DEFER the nudge on every sweep and
     starve it forever (the #611 dead-letter class). The Waiting state is
     transient, so the nudge simply defers to a later sweep, when the pane is

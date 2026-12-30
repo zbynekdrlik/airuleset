@@ -7,10 +7,8 @@ pane-content readers it and the goal-rearm job (job 20) share:
 * ``long_turn_watch`` (job 21, #84) + ``pane_turn_elapsed`` (reads CC's own
   spinner elapsed label), ``_human_duration`` / ``_human_age_desc`` (phone-
   readable durations) and the ``LONG_TURN_*`` thresholds.
-* ``_reconcile_candidate_panes`` (job 20's own claude/node/bun pane enumeration)
-  and ``_pane_has_bg_agent`` (the agent-strip / "Waiting for N background
-  agents" reader, #36/#42) -- both consumed by ``watchdog/goal.py``'s
-  dark-watch / lane-sweep at call time.
+* ``_reconcile_candidate_panes`` (job 20's own claude/node/bun pane enumeration),
+  consumed by ``watchdog/goal.py``'s dark-watch / lane-sweep at call time.
 * ``_pane_compacting`` + ``COMPACTING_MARKER`` (the "/compact already in flight"
   guard, read by ``watchdog/goal.py``) and ``_QUEUED_COMPACT_RX`` (the queued-
   ``/compact`` regex whose only consumer is ``watchdog/pane_text.py``'s
@@ -19,8 +17,7 @@ pane-content readers it and the goal-rearm job (job 20) share:
 
 This is a back-reference module (``import watchdog``): every name it did NOT
 co-move is reached through the package namespace at call time as
-``watchdog.<name>`` -- ``_default_run`` (``watchdog/tmux_io.py``),
-``_BG_AGENTS_WAIT_RX`` (still ``__init__``), ``_above_box_scan``
+``watchdog.<name>`` -- ``_default_run`` (``watchdog/tmux_io.py``), ``_above_box_scan``
 (``watchdog/pane_text.py``) and ``_pane_location`` (``watchdog/janitor.py``) --
 so every ``patch.object(watchdog, "<name>", ...)`` seam still resolves. The
 intra-module co-moved references stay BARE: the step-11 four-idiom C5 audit
@@ -29,7 +26,7 @@ proved none of the co-moved names is patched at the ``watchdog.`` path (only
 an intra-module caller here -- their callers live in ``watchdog/goal.py`` and
 run_once, both outside this module).
 
-Every name here (7 functions + 6 module-level constants) is re-exported into the
+Every name here (6 functions + 5 module-level constants) is re-exported into the
 ``watchdog`` namespace by the positional facade import in ``__init__.py``, so
 ``watchdog.<name>`` stays resolvable for run_once (job 21), ``watchdog/goal.py``,
 ``watchdog/pane_text.py`` and the tests. No constant here is a def-time default
@@ -51,12 +48,6 @@ def _human_age_desc(age):
     confusing negative number."""
     return "%ds old" % int(age) if age >= 0 else "%ds in the future" % int(-age)
 
-
-# An agent-strip row for an OTHER (non-main) agent — `◯ <agent>` or its
-# SELECTED form `❯ ◯ <agent>` (issue #36). Deliberately excludes the bare
-# `● main` row: that renders even with zero subagents running, so it alone
-# does not mean a worker is in flight.
-_AGENT_STRIP_ROW_RX = re.compile(r"^(?:❯\s*)?◯\s+\S")
 
 
 def _reconcile_candidate_panes(run):
@@ -100,24 +91,6 @@ def _reconcile_candidate_panes(run):
         seen.add(pid)
         res.append((pid, cwd, cmd))
     return res
-
-
-def _pane_has_bg_agent(captured):
-    """True if the captured pane shows a live BACKGROUND AGENT — a
-    `◯ <agent>` agent-strip row (or its SELECTED form `❯ ◯ <agent>`, issue
-    #36), or the ambient "Waiting for N background agents to finish" line
-    CC prints while one runs. A restart (`/exit`) would KILL any in-flight
-    worker. Added for job 12 (#42), which #132 removed; job 20 (goal re-arm)
-    is the remaining consumer — it must not paste a `/goal` into a pane whose
-    background worker is mid-flight."""
-    if not captured:
-        return False
-    if watchdog._BG_AGENTS_WAIT_RX.search(captured):
-        return True
-    for ln in captured.splitlines():
-        if _AGENT_STRIP_ROW_RX.match(ln.strip()):
-            return True
-    return False
 
 
 # --------------------------------------------------------------------------- #
