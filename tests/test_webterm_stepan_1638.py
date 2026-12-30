@@ -30,6 +30,7 @@ class TheLane(unittest.TestCase):
     def test_the_lane_runs_on_its_own_list_never_the_owners(self):
         profile = stepan._spec().profile
         self.assertEqual(profile, p.STEPAN)
+        self.assertEqual(stepan._spec().tunnel_hostname, "stepan.newlevel.media")
         for entries in (w.webterm_inventory(profile=profile), p.profile_inventory(profile, p.zbynek_inventory())):
             self.assertEqual([e["id"] for e in entries], [ACCT])
         self.assertEqual(pwa.APP_NAMES[profile], ("Webterm stepan", "stepan"))

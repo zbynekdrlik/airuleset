@@ -6,9 +6,11 @@ opens (``profiles.stepan_inventory``).
 
 SECURITY NOTE. The connect allowlist and the forced-command key open that one account, without
 sudo. In its window the person can do what the project can: its Claude, its write access to the
-shading repository, its computers behind the fleet gateway, the certificate of its page,
-its peer links. The person has no account and no key; the Access allow-list,
-read from the controller's private ``webterm-people.json``, is the whole authorization.
+shading repository, its computers behind the fleet gateway, the certificate of its page, its
+peer links (a message it sends reaches other projects as shading's). The person has no account
+and no key; the Access allow-list, read from the controller's private ``webterm-people.json``,
+is the whole authorization. To take the access away delete the Access app: an emptied list is
+refused by the apply and changes nothing at Cloudflare.
 """
 import cli_webterm_lane as lane
 import cli_webterm_profiles as profiles
@@ -54,7 +56,7 @@ def _write_stepan_artifacts():
 
 
 def prerequisites_ready():
-    """(ok, reason): True only on the controller as `airuleset` with ttyd installed."""
+    """(ok, reason): the lane's own check; only the controller's install calls it."""
     return lane.prerequisites_ready(_spec())
 
 
@@ -64,7 +66,7 @@ def setup_webterm_stepan_tunnel(run=None):
 
 
 def setup_webterm_stepan_service(run=None):
-    """Controller-only; on any other box a safe no-op. True on success."""
+    """Called by the controller's install alone. True on success."""
     return lane.setup_service(
         _spec(), run=run,
         prereq_fn=prerequisites_ready,
