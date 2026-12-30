@@ -1,4 +1,6 @@
 """#1634: `agy` and `claude` typed by the owner go on with what was done last in the folder, by whichever of the two."""
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -44,6 +46,11 @@ class Folder(Tmp):
         cli_switch.last_file(self.dir, self.work).write_text(json.dumps(
             {"conversation": "c1", "transcript": str(transcript), "loop": "loop-c1.jsonl", "cwd": str(self.work), "at": self.now - ago, **more}))
 
+    def running(self, *names):
+        """What `ps` says when these programs stand in this folder in a window."""
+        self.enterContext(mock.patch.object(cli_switch.os, "readlink", return_value=str(self.work)))
+        return "".join("%d pts/3 %s\n" % (os.getpid(), n) for n in names)
+
     def asked(self, target, runs=""):
         def ask(argv, **k):
             return runs if argv[0] == "ps" else cli_switch.run(argv, **k)
@@ -72,12 +79,47 @@ class ByHand(Folder):
 
     def test_agy_goes_on_with_its_own_later_conversation(self):
         self.claude(row("assistant", "dávno hotové"), ago=600)
-        self.agy(ago=60)
-        self.assertEqual(self.asked("agy"), (["--continue"], ""))
+        self.agy(ago=60, model="Gemini 3.8 Flash (Low)")
+        model = ["--model", "Gemini 3.8 Flash (Low)"]              # else it comes back with the dearest
+        self.assertEqual(self.asked("agy"), ([*model, "--continue"], ""))
         (self.state / "loop-c1.jsonl").write_text("{}")
-        self.assertEqual(self.asked("agy"), (["--conversation", "c1", "-i", loop.GO_ON], ""))
+        self.assertEqual(self.asked("agy"), ([*model, "--conversation", "c1", "-i", loop.GO_ON], ""))
+        self.agy(ago=60, end="USER_CANCELED")                      # the owner pressed Escape
+        self.assertEqual(self.asked("agy"), (["--continue"], ""))
+        self.agy(ago=60)
         (self.state / "loop-c1.jsonl").write_text('{"rests": true}')
         self.assertEqual(self.asked("agy"), (["--continue"], ""))
+
+    def test_a_second_agy_is_a_new_conversation(self):
+        self.agy(ago=60)
+        (self.state / "loop-c1.jsonl").write_text("{}")
+        args, note = self.asked("agy", runs=self.running("agy"))
+        self.assertEqual(args, [])
+        self.assertIn("nový rozhovor", note)
+        self.claude(row("user", "oprav to"))
+        self.assertEqual(self.asked("agy", runs=self.running("agy"))[0], [])
+
+    def test_a_program_that_asked_claude_code_is_no_window(self):
+        self.agy(ago=60)
+        self.claude({**row("user", "preložiť"), "entrypoint": "sdk-cli"}, {**row("assistant", "hotovo"), "entrypoint": "sdk-cli"}, name="p")
+        self.assertEqual(self.asked("agy"), (["--continue"], ""))
+        self.assertEqual(self.asked("claude")[0][0], "--")
+
+    def test_a_newer_window_without_a_word_does_not_hide_the_work(self):
+        self.agy(ago=600)
+        self.claude(row("user", "oprav pesničky"), ago=60, name="work")
+        self.claude(row("user", "<command-name>/exit</command-name>"), name="empty")
+        os.utime(self.projects / "work.jsonl", (self.now - 50, self.now - 50))
+        self.assertEqual(self.asked("agy")[0][0], "-i")
+        self.assertIn("oprav pesničky", self.handed())
+
+    def test_the_watchdog_opens_claude_code_again_without_new_work(self):
+        self.agy(ago=60)
+        state = self.dir / ".claude/api-watchdog-state.json"
+        for todo, handed in (({"s1": {"cwd": str(self.work), "typed": True}}, False), ({"s1": {"cwd": str(self.work)}}, True),
+                             ({"s1": {"cwd": "/other", "typed": True}}, True)):
+            state.write_text(json.dumps({"start_again": {"todo": todo}}))
+            self.assertEqual(bool(self.asked("claude")[0]), handed, todo)
 
     def test_claude_code_opened_and_closed_without_a_word_did_nothing(self):
         self.agy(ago=60)
@@ -129,6 +171,15 @@ class ByHand(Folder):
         self.assertEqual((p.returncode, p.stderr), (0, ""))
         flag, text = p.stdout.splitlines()
         self.assertEqual((flag, "Read %s/" % self.dir in text), ("-i", True))
+
+    def test_the_note_stands_over_the_program_that_opens(self):
+        with mock.patch.object(cli_switch, "by_hand", return_value=([], "beží")), mock.patch.object(cli_switch, "tell") as tell:
+            cli_switch.main(["by-hand", "claude"])
+            tell.assert_called_once_with("%7", "beží")
+            del os.environ["TMUX_PANE"]
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                cli_switch.main(["by-hand", "claude"])
+        self.assertEqual((tell.call_count, err.getvalue()), (1, "beží\n"))
 
 
 class Typed(Folder):
@@ -188,6 +239,22 @@ class Typed(Folder):
         self.assertIn("You take over this window from agy", called[called.index("--") + 1])
         for args in (("default", "-p", "x"), ("new",), ("plain",)):
             self.assertNotIn("--", self.launcher(*args), args)
+
+    def test_a_shrunk_conversation_with_a_goal_gets_one_message(self):
+        self.claude(row("assistant", "dávno"), ago=600)
+        (self.projects / "s1.jsonl.shrink-goal").write_text("STOP CONDITIONS x")
+        called = self.launcher("default")
+        self.assertEqual(called[called.index("--") + 1:], ["/goal STOP CONDITIONS x", "ssh=x"])
+        self.agy(ago=60)
+        called = self.launcher("default")
+        self.assertEqual((called[called.index("--resume") + 1], called.count("--")), ("s1", 1))
+        self.assertIn("You take over this window from agy", called[called.index("--") + 1])
+        self.assertTrue((self.projects / "s1.jsonl.shrink-goal").exists())            # the goal comes with the next start
+
+    def test_a_shell_that_got_only_the_function_finds_the_rest(self):
+        """Claude Code's snapshot of the shell leaves out every function that begins with one underscore."""
+        names = subprocess.run(["bash", "-c", ". %s && declare -F" % (ROOT / "agy/start.sh")], capture_output=True, text=True).stdout.split()
+        self.assertEqual([n for n in names if n.startswith("_")], [])
 
     def test_a_first_claude_code_after_agy_gets_it_too(self):
         self.agy()

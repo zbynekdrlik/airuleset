@@ -278,12 +278,15 @@ class Adapter(Tmp):
     def test_which_conversation_runs(self):
         self.said(self.typed("ahoj", "2026-12-29T20:00:00Z"))
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
+        last = self.dir / "s" / cli_switch.last_file(self.dir, self.dir).name          # the watchdog takes only `here-…` away
         self.assertEqual(list((self.dir / "s").glob("here-*")), [])            # without a window nobody asks
+        self.assertEqual(json.loads(last.read_text())["conversation"], "c1")   # but `agy` typed there goes on with it
         self.pane = "%4"
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
         here = json.loads((self.dir / "s/here-c1.jsonl").read_text())
+        self.call("SessionStart", conversationId="opened-and-closed")
+        self.assertTrue((self.dir / "s/here-opened-and-closed.jsonl").exists())
         self.assertEqual((here["cwd"], here["busy"], here["loop"], here["pane"]), (str(self.dir), True, "loop-c1.jsonl", "%4"))
-        last = self.dir / "s" / cli_switch.last_file(self.dir, self.dir).name          # the watchdog takes only `here-…` away
         self.assertEqual(json.loads(last.read_text()), here)
         self.assertGreater(here["pid"], 1)
         self.call("PreInvocation", invocationNum=0, conversationId="sub")
@@ -568,6 +571,8 @@ class Window(Tmp):
         self.back("busy")
 
     def test_nothing_is_typed_into_a_claude_that_does_not_come_up(self):
+        last = cli_switch.last_file(self.dir, self.dir / "work")
+        last.write_text("{}")
         (self.dir / ".local/bin/claude").write_text("#!/bin/bash\nsleep 0.1\n")
         self.start("agy")
         self.here()
@@ -576,6 +581,7 @@ class Window(Tmp):
         with mock.patch.object(cli_switch, "CLAUDE_S", 5):
             ok, said = self.finish()
         self.assertEqual((ok, "takes no message" in said), (False, True))
+        self.assertEqual(last.read_text(), "{}")                    # the next `claude` gets it
         self.assertNotIn("take over", self.tmux("capture-pane", "-p", "-t", self.pane))
 
     def test_nor_into_one_that_asks_or_holds_a_draft(self):
