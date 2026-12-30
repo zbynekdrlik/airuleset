@@ -111,6 +111,9 @@ SONIOX_KEY_SOURCE = (
     _SONIOX_CONTROLLER_PATH if _SONIOX_CONTROLLER_PATH.is_file()
     else _SONIOX_LEGACY_PATH
 )
+# #1578: Soniox counts per project of its own. The file above holds slovnormal's key, this one the key of the owner's own
+# things, for the hosts flagged `soniox`; while it is missing they get the other one.
+SONIOX_OWN_SOURCE = Path.home() / ".secrets" / "soniox-own.env"
 
 # #659/#669: the headless CLAUDE_CODE_OAUTH_TOKEN delivery leg that once lived
 # here was REMOVED per the owner ruling (#659 ROZHODNUTÉ, 2026-08-24): login/
@@ -258,21 +261,25 @@ def provision_subdev_soniox_key(hosts=None, run=None, source: Path = None,
         if not targets:
             return failed
 
-    line = _soniox_key_line(source)
+    own = [h for h in targets if h.get("soniox")] if source is None and SONIOX_OWN_SOURCE.is_file() else []
+    for some, src in ((own, SONIOX_OWN_SOURCE), ([h for h in targets if h not in own], source or SONIOX_KEY_SOURCE)):
+        if some:
+            failed.extend(_deliver_soniox_key(some, src, run, control_opts))
+    return failed
+
+
+def _deliver_soniox_key(targets, src, run, control_opts):
+    line = _soniox_key_line(src)
     if line is None:
-        src = source if source is not None else SONIOX_KEY_SOURCE
         print("  ⚠ SONIOX KEY SOURCE MISSING (%s) — skipping ~/.soniox.env "
               "delivery to %d subdev stream account(s). Run `airuleset.py "
               "push` from dev1 (the maintainer box) instead."
               % (src, len(targets)), file=sys.stderr)
-        return failed + [(h["name"], "soniox-key-source-missing")
-                          for h in targets]
-
-    failed.extend(_deliver_secret_to_hosts(
+        return [(h["name"], "soniox-key-source-missing") for h in targets]
+    return _deliver_secret_to_hosts(
         targets, line,
         "umask 077; cat > ~/.soniox.env && chmod 600 ~/.soniox.env",
-        "soniox key", run, control_opts=control_opts))
-    return failed
+        "soniox key", run, control_opts=control_opts)
 
 
 # FORWARD-TRIGGER (#659 review): the Pattern-B secret-delivery surface

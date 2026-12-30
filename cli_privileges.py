@@ -542,6 +542,18 @@ PRIVILEGES: List[Privilege] = [
         value_key="SONIOX_API_KEY",
     ),
     *[Privilege(
+        name=key.split(".")[0].replace("-", "_"),
+        kind=KIND_API_TOKEN,
+        local_path="~/.secrets/" + key,
+        reach=reach,
+        rotation="The owner makes a new one on " + site + "; only this box has it (#1578).",
+        must_move=True, used_by=("cli_ai_keys.py",),
+    ) for key, reach, site in (
+        ("openrouter-management", "OpenRouter: makes and deletes keys, reads the spend, pays for no request", "openrouter.ai"),
+        ("soniox-organization", "Soniox: the same for its projects", "console.soniox.com"),
+        ("soniox-usage.json", "Soniox: one key per project that reads its usage log", "console.soniox.com"),
+        ("soniox-own.env", "Soniox: the key of the owner's own project for the boxes flagged `soniox`", "console.soniox.com"))],
+    *[Privilege(
         name=key.replace("-", "_"),
         kind=KIND_API_TOKEN,
         local_path="~/.secrets/" + key,
