@@ -156,32 +156,29 @@ def sanitize(path):
     return re.sub(r"[^A-Za-z0-9]", "-", path)
 
 
-def recorded_cwd(path, tail=4 * MIB):
-    """The newest recorded ``cwd`` whose sanitized form names this file's
-    projects dir (read from the tail), or None."""
+def _cwds(path):
+    """The folders its rows name, the newest first, from the end of the whole file: after a
+    long piece of work in a worktree the conversation's own folder stands far before it."""
+    end = os.path.getsize(path)
+    with open(path, "rb") as fh:
+        while end > 0:
+            start = max(0, end - PACK_BYTES)
+            fh.seek(start)
+            chunk = fh.read(end - start + HEAD_BYTES)       # a name may lie across the border
+            for m in reversed([m for m in _CWD.finditer(chunk) if start + m.start() < end]):
+                yield json.loads(b'"' + m[1] + b'"')
+            end = start
+
+
+def recorded_cwd(path):
+    """The newest recorded ``cwd`` whose sanitized form names this file's projects dir, or None."""
     want = os.path.basename(os.path.dirname(os.path.abspath(path)))
-    size = os.path.getsize(path)
-    with open(path, "rb") as fh:
-        fh.seek(max(0, size - tail))
-        chunk = fh.read()
-    for raw in reversed(_CWD.findall(chunk)):
-        cwd = json.loads(b'"' + raw + b'"')
-        if sanitize(cwd) == want:
-            return cwd
-    return None
+    return next((c for c in _cwds(path) if sanitize(c) == want), None)
 
 
-def _long_cwd(path, tail=4 * MIB):
+def _long_cwd(path):
     """A recorded cwd whose sanitized name is over 200 characters, or None."""
-    size = os.path.getsize(path)
-    with open(path, "rb") as fh:
-        fh.seek(max(0, size - tail))
-        chunk = fh.read()
-    for raw in reversed(_CWD.findall(chunk)):
-        cwd = json.loads(b'"' + raw + b'"')
-        if len(sanitize(cwd)) > _LONG_DIR:
-            return cwd
-    return None
+    return next((c for c in _cwds(path) if len(sanitize(c)) > _LONG_DIR), None)
 
 
 def _is_claude(cmdline):
@@ -271,9 +268,9 @@ def is_limit(text):
     return is_usage_cap(text)
 
 
-def check(path, home=None, euid=None, min_idle_min=DEFAULT_MIN_IDLE_MIN, proc_dir="/proc",
-          drop_goal=False):
-    """Refuse an unsafe target; returns ``(stat, cwd)``."""
+def fit(path, euid=None):
+    """Refuse a file that cannot be shrunk whoever has it open; returns ``(stat, cwd)``. The
+    watchdog asks it before it ends a window (`watchdog/overgrown`)."""
     if os.path.islink(path):
         raise Refused("%s: a symlink, never followed" % path)
     st = os.stat(path)
@@ -287,13 +284,6 @@ def check(path, home=None, euid=None, min_idle_min=DEFAULT_MIN_IDLE_MIN, proc_di
     if failed:
         raise Refused("%s: an earlier failed backup %s exists; look at it (it is the clean "
                       "copy) and move it away before another run" % (path, failed[0]))
-    if not drop_goal and goal_active(path) is not None:
-        raise Refused("%s: its newest /goal record is ACTIVE; Claude Code's compactor keeps no "
-                      "goal record, so the shrunk session would resume with no goal — end or "
-                      "clear the goal first, or pass --drop-goal" % path)
-    why = live_reason(path, home=home, proc_dir=proc_dir, min_idle_min=min_idle_min)
-    if why:
-        raise Refused("%s: in live use: %s" % (path, why))
     cwd = recorded_cwd(path)
     if not cwd and _long_cwd(path):
         raise Refused("%s: its cwd %r is over %d characters once sanitized; Claude Code "
@@ -305,6 +295,20 @@ def check(path, home=None, euid=None, min_idle_min=DEFAULT_MIN_IDLE_MIN, proc_di
                           os.path.dirname(os.path.abspath(path)))))
     if not os.path.isdir(cwd):
         raise Refused("%s: its recorded cwd %r is gone; claude --resume needs it" % (path, cwd))
+    return st, cwd
+
+
+def check(path, home=None, euid=None, min_idle_min=DEFAULT_MIN_IDLE_MIN, proc_dir="/proc",
+          drop_goal=False):
+    """Refuse an unsafe target; returns ``(stat, cwd)``."""
+    st, cwd = fit(path, euid)
+    if not drop_goal and goal_active(path) is not None:
+        raise Refused("%s: its newest /goal record is ACTIVE; Claude Code's compactor keeps no "
+                      "goal record, so the shrunk session would resume with no goal — end or "
+                      "clear the goal first, or pass --drop-goal" % path)
+    why = live_reason(path, home=home, proc_dir=proc_dir, min_idle_min=min_idle_min)
+    if why:
+        raise Refused("%s: in live use: %s" % (path, why))
     return st, cwd
 
 

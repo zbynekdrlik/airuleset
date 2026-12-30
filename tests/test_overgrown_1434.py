@@ -92,7 +92,7 @@ class _Window(_Box):
         at = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(self.now - rest - 5))
         rows = [{"type": "user", "timestamp": at, "cwd": recorded or kw.get("cwd") or self.app, "message": {"content": "x" * size}},
                 {"type": "assistant", "timestamp": at, "message": {"model": model, "content": []}}]
-        self.tpath.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        self.tpath.write_text("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows))        # as Claude Code writes them
         os.utime(self.tpath, (self.now - rest, self.now - rest))
         d = self.home / ".claude" / "session-status"
         d.mkdir(exist_ok=True)

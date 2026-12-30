@@ -17,7 +17,6 @@ its SIGTERM. A process that is still there a minute later is killed. One window 
 once in LATCH_S, and none that the launcher would not make smaller. Off: `~/.claude/` + FLAG.
 What it would do now: `python3 watchdog/overgrown.py`.
 """
-import glob
 import json
 import os
 import shutil
@@ -165,11 +164,17 @@ def _opens(tpath):
 
 
 def _not_smaller(claude, sid, tpath, size):
-    """The launcher left the file as it is the last time (`cli_session_shrink._start`)."""
+    """The launcher left the file as it is the last time, or would refuse it now
+    (`cli_session_shrink._start`). "" or the reason."""
     import cli_session_shrink as css
     tried = _json(claude / "airuleset-session-shrink.json").get(sid)
-    return (bool(glob.glob(glob.escape(str(tpath)) + ".shrink-*.failed.gz"))
-            or isinstance(tried, int) and size < tried + css.REGROWN_BYTES)
+    if isinstance(tried, int) and size < tried + css.REGROWN_BYTES:
+        return "it did not the last time"
+    try:
+        css.fit(str(tpath))
+    except css.Refused as e:
+        return str(e).split(": ", 1)[-1][:120]
+    return ""
 
 
 def _pane(pane, cwd, run):
@@ -214,8 +219,9 @@ def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
         return "something runs in the background, or that is not known"
     if _in_folder(claude, rec["cwd"]) != 1 or not _opens(tpath):
         return "`claude` in its folder could open another conversation"
-    if _not_smaller(claude, sid, tpath, size):
-        return "a new start would not make it smaller"
+    stuck = _not_smaller(claude, sid, tpath, size)
+    if stuck:
+        return "a new start would not make it smaller: " + stuck
     if _other_start(pid, used):
         return "the launcher would start it differently"
     if owner_stop.sid_latch(projects_dir, rec["cwd"], sid, state):
