@@ -27,7 +27,8 @@ _OWNER_ALIAS_USERS = frozenset({"newlevel", "airuleset"})
 # SNV project (#1310, #1401), "companio" (#1363), "wall-son" (#1390), "pz-serve" (#1348), "sn-patri" (#1432).
 _NAMED_ALIASES = {"content-creator": "content", "mikrotik-pz": "mt-pz", "mikrotik-nlm": "mt-nlm",
                   "companion-updater": "comp", "wall-songs": "wsongs",
-                  "pz-server": "pz-srv", "sn-patrik": "sn-pat"}
+                  "pz-server": "pz-srv", "sn-patrik": "sn-pat",
+                  "dcontroller": "mcontrol"}      # #1623: its new name, the account follows on 3.1.2027
 
 
 def short_target_alias(user, box_name):
