@@ -389,10 +389,7 @@ def transcript_last_error(path):
         — is SKIPPED, exactly as the pre-#484 code did. Returning '' on those would
         MISS a genuine api-error stall that merely has a bookkeeping line appended
         after it (round-1 review MAJOR) — a silent, non-self-healing false negative
-        in the higher-stakes auto-RESUME path (job 1), so the old robustness is kept.
-        (The sibling reader `transcript_text_toolcall_stall` still carries the older
-        broad `non-assistant → not-stalled` rule; it is left untouched under the repo
-        FREEZE — its miss is a benign skipped nudge, not an un-resumed session.);
+        in the higher-stakes auto-RESUME path (job 1), so the old robustness is kept;
       - the remaining synthetic assistant entries ("No response requested." / truly
         empty) are still skipped, so a GENUINE stall (the error is the last real
         turn, at most followed by system / bookkeeping / synthetic entries) still
@@ -1770,6 +1767,11 @@ def session_live_bg_bash_ids(path, tail_bytes=1_000_000, max_entries=200):
 
 def _hash(text):
     return hashlib.sha1((text or "").strip().encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def error_hash(text):
+    """Tells one API error from another. The number of the request is new each time and says nothing (#1636)."""
+    return _hash(re.sub(r"\b(req|msg)_\w+", "", text or ""))
 
 
 # Generic checkout-dir basenames that carry no project identity on their own — when

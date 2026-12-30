@@ -1,4 +1,8 @@
-"""#1260 — Claude Code's "Autocompact is thrashing" stop is never resumed.
+"""The stops of Claude Code that no machine text may resume: "Autocompact is thrashing" (#1260) and a refusal (#1636).
+
+A refusal of the safeguards is written down like a failed call (`isApiErrorMessage`), but it is an answer
+(`stop_reason: "refusal"`): the same conversation sent again is refused again, and each try costs all of it.
+On songplayer (30.12.2026) job 1 typed `continue` every few minutes. A person decides how it goes on.
 
 CC stops a turn whose context refills to the compact window within 3 turns of the
 previous compact, 3 times in a row. It writes a synthetic assistant entry with
@@ -28,6 +32,8 @@ _RECOVERABLE_RX = re.compile(r"your next message tries|fell back from", re.I)
 NOTICE = ("🛑 **%s** — Claude Code zastavil session: *Autocompact is thrashing* "
           "(kontext je plný hneď po zhrnutí). Watchdog do nej už nič nepíše; "
           "pomôže len `/clear` alebo nová session.")
+REFUSED = ("🛑 **%s** — Claude odmietol pokračovať (jeho bezpečnostná poistka). Watchdog do okna už nič nepíše; "
+           "ako ďalej, rozhodne človek.")
 
 
 def is_autocompact_thrash(text):
@@ -35,29 +41,34 @@ def is_autocompact_thrash(text):
     return bool(text) and bool(_AUTOCOMPACT_THRASH_RX.search(text))
 
 
-def _last_api_error_kind(tpath):
-    """The `apiError` field of the transcript's newest `isApiErrorMessage`
-    assistant entry (CC's structured marker; survives a reworded banner)."""
+def _last_api_error(tpath):
+    """The transcript's newest `isApiErrorMessage` assistant entry, {} without one. Its fields are
+    CC's structured markers; they survive a reworded banner."""
     from watchdog.transcripts import _iter_jsonl_tail
-    for entry in reversed(_iter_jsonl_tail(tpath, max_lines=200)):
+    for entry in reversed(_iter_jsonl_tail(tpath, max_lines=200) if tpath else ()):
         if (isinstance(entry, dict) and entry.get("type") == "assistant"
                 and entry.get("isApiErrorMessage") is True):
-            return entry.get("apiError")
-    return None
+            return entry
+    return {}
+
+
+def _is_refusal(entry):
+    return (entry.get("message") or {}).get("stop_reason") == "refusal"
 
 
 def is_stop(err_text, tpath):
-    """`err_text` = `transcript_last_error(tpath)`: a non-empty error that is the
-    thrash banner OR carries the structured `autocompact_thrashing` kind, and is
+    """`err_text` = `transcript_last_error(tpath)`: a non-empty error that is a refusal,
+    the thrash banner, OR carries the structured `autocompact_thrashing` kind, and is
     not the recoverable fallback variant."""
-    if not err_text or _RECOVERABLE_RX.search(err_text):
+    if not err_text:
         return False
-    return is_autocompact_thrash(err_text) or (
-        bool(tpath) and _last_api_error_kind(tpath) == API_ERROR_KIND)
+    last = _last_api_error(tpath)
+    return _is_refusal(last) or not _RECOVERABLE_RX.search(err_text) and (
+        is_autocompact_thrash(err_text) or last.get("apiError") == API_ERROR_KIND)
 
 
 def held(tpath):
-    """True while the session's last real reply is a thrash stop. Later tool
+    """True while the session's last real reply is such a stop. Later tool
     activity reads as recovered (`transcript_last_error` semantics)."""
     if not tpath:
         return False
@@ -76,11 +87,12 @@ def pane_held(pid, run):
     return held(tinfo[0] if isinstance(tinfo, (tuple, list)) else tinfo)
 
 
-def hold(state, key, entry, project, logs, send_fn, owner, dedup_key, dry_run):
+def hold(state, key, entry, project, logs, send_fn, owner, dedup_key, dry_run, tpath=None):
     """Park the episode like a usage cap: `decide()` returns 'wait' for a dormant
     entry until the error changes, so this runs once per episode (one journal
     line, one notice)."""
     entry["nudges"], entry["escalated"], entry["dormant"] = [], True, True
     state[key] = entry
-    logs.append("autocompact-thrash %s — no continue (#1260)" % project)
-    send_fn(NOTICE % project, owner=owner, dedup_key=dedup_key, dry_run=dry_run)
+    refused = _is_refusal(_last_api_error(tpath))
+    logs.append(("refused %s — no continue (#1636)" if refused else "autocompact-thrash %s — no continue (#1260)") % project)
+    send_fn((REFUSED if refused else NOTICE) % project, owner=owner, dedup_key=dedup_key, dry_run=dry_run)

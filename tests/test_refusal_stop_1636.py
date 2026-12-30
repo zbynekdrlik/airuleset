@@ -4,15 +4,15 @@ songplayer, 30.12.2026: job 1 took the refusal for an outage and typed `continue
 again, sent the whole conversation again, and counted as the first try, because the text ends with a new request number.
 """
 import sys
+import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
+import test_autocompact_thrash_1260 as thrash_tests  # noqa: E402
 import watchdog  # noqa: E402
-from test_autocompact_thrash_1260 import THRASH_ENTRY, _FakeTmux  # noqa: E402
-from test_autocompact_thrash_1260 import JobOneNeverContinuesAThrash as _Sweeps  # noqa: E402
 from watchdog import thrash  # noqa: E402
 
 
@@ -32,13 +32,13 @@ def overloaded(n):
 SAID = {"type": "user", "message": {"role": "user", "content": "continue"}}
 
 
-class Sweeps(_Sweeps):
+class Sweeps(thrash_tests.JobOneNeverContinuesAThrash):
     test_thrash_stop_gets_no_continue_on_any_sweep = test_a_529_still_gets_its_continue = None
 
     def sweeps(self, *rows_of_each):
         """Run a sweep every five minutes; the transcript has one more row each time."""
         now, cwd, rows = 1_000_000, "/devel/app", []
-        self.fake, self.logs = _FakeTmux("%5\tclaude\t" + cwd + "\n"), []
+        self.fake, self.logs = thrash_tests._FakeTmux("%5\tclaude\t" + cwd + "\n"), []
         for i, more in enumerate(rows_of_each):
             rows += more
             self._transcript(cwd, rows, 301, now + i * 310)
@@ -55,7 +55,7 @@ class Sweeps(_Sweeps):
         self.assertEqual(self.sweeps(*[[SAID, overloaded(i)] for i in range(10)]), 5)
 
 
-class Held(_Sweeps):
+class Held(thrash_tests.JobOneNeverContinuesAThrash):
     test_thrash_stop_gets_no_continue_on_any_sweep = test_a_529_still_gets_its_continue = None
 
     def held(self, *rows):
@@ -64,7 +64,7 @@ class Held(_Sweeps):
     def test_nothing_else_is_typed_there_until_it_works_again(self):
         self.assertTrue(self.held(refused()))
         self.assertTrue(self.held(refused(), SAID))
-        self.assertTrue(self.held(THRASH_ENTRY))
+        self.assertTrue(self.held(thrash_tests.THRASH_ENTRY))
         self.assertFalse(self.held(refused(), SAID, {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Hotovo."}]}}))
         self.assertFalse(self.held(overloaded(1)))
         # only the row that stands last says it
@@ -78,15 +78,13 @@ class Held(_Sweeps):
         self.assertFalse(self.held(plain))
 
     def test_the_notice_names_the_reason(self):
-        for row, word in ((refused(), "odmietol"), (THRASH_ENTRY, "thrashing")):
+        for row, word in ((refused(), "odmietol"), (thrash_tests.THRASH_ENTRY, "thrashing")):
             sent, tpath = [], self._transcript("/devel/app", [row], 1, 1_000_000)
             thrash.hold({}, "k", {}, "app", [], lambda text, **k: sent.append(text), None, "d", False, tpath)
             self.assertIn(word, sent[0])
 
 
-class Texts(_Sweeps):
-    test_thrash_stop_gets_no_continue_on_any_sweep = test_a_529_still_gets_its_continue = None
-
+class Texts(unittest.TestCase):
     def test_two_errors_are_compared_without_their_numbers(self):
         same = [watchdog.error_hash(e["message"]["content"][0]["text"]) for e in (overloaded(1), overloaded(2))]
         self.assertEqual(same[0], same[1])
