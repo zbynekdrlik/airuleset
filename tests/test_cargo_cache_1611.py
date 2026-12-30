@@ -53,7 +53,7 @@ class _Cargo(unittest.TestCase):
 
     def clean(self, pct=87, busy=lambda: False):
         self.err = io.StringIO()
-        with mock.patch.object(cc, "used_pct", return_value=pct), contextlib.redirect_stderr(self.err):
+        with mock.patch.object(cc, "_level_pct", return_value=pct), contextlib.redirect_stderr(self.err):
             return cc.clean(self.home, NOW, lambda *a: self.notes.append(a), busy)
 
     def left(self):
@@ -105,7 +105,29 @@ class WhatGoes(_Cargo):
         (p / "src" / "lib.rs").unlink()
         (p / "src").rmdir()
         p.rmdir()
-        self.assertEqual((self.clean(), self.notes), (0, []))
+        self.assertEqual((self.clean(), self.notes, self.err.getvalue()), (0, [], ""))
+
+    def test_the_last_checkout_on_the_disk_counts_not_the_last_in_the_record(self):
+        only, newer = self.entry("git_checkout", "aaaaaaa", 60), self.entry("git_checkout", "bbbbbbb", 40)
+        shutil.rmtree(newer)
+        self.clean()
+        self.assertTrue(only.exists())
+
+    def test_the_level_is_the_guards_own_with_its_inodes(self):
+        with mock.patch("watchdog.disk_guard.os.statvfs", return_value=mock.Mock(
+                f_blocks=100, f_bfree=90, f_bavail=90, f_files=100, f_ffree=15)):
+            self.assertEqual(cc._level_pct(self.home), 85)
+
+    def test_a_long_deletion_stops_in_time_and_the_next_run_goes_on(self):
+        """The unit is killed at UNIT_MAX_S, and a killed run would not say what it deleted."""
+        for n in range(3):
+            self.entry("registry_src", "serde-1.0.%d" % n, 40)
+        clock = iter([0, 1, cc.DELETE_S + 1])
+        with mock.patch.object(cc.time, "monotonic", lambda: next(clock)):
+            self.assertEqual(self.clean(), 1000)
+        self.assertEqual((self.clean(), self.left()), (2000, []))
+        self.assertEqual([n[2] for n in self.notes], [1000, 2000])
+        self.assertLessEqual(tc.CHILD_MAX_S + cc.DELETE_S + 30, tc.UNIT_MAX_S)
 
     def test_what_a_killed_run_left_aside_goes_with_the_next_at_any_level(self):
         for kind in ("registry", "git"):               # where Cargo and the backup do not look
@@ -168,14 +190,32 @@ class WhatStaysSafe(_Cargo):
             return True
         self.assertEqual((self.clean(busy=busy), p.exists(), self.notes), (0, True, []))
 
+    def test_what_a_cargo_used_since_the_first_look_stays(self):
+        p, idle = self.entry("registry_src", "serde-1.0.1", 40), self.entry("registry_src", "syn-1.0.0", 40)
+
+        def busy():
+            with sqlite3.connect(self.cargo / ".global-cache") as c:
+                c.execute("UPDATE registry_src SET timestamp = ? WHERE name = 'serde-1.0.1'", (NOW,))
+            c.close()
+            return False
+        self.clean(busy=busy)
+        self.assertEqual((p.exists(), idle.exists()), (True, False))
+
+    def test_nothing_goes_when_nobody_can_say_what_is_in_use(self):
+        p = self.entry("registry_src", "serde-1.0.1", 40)
+        with mock.patch.object(cc.cs, "_snapshot", return_value=None):
+            self.assertEqual((self.clean(), p.exists()), (0, True))
+        self.assertIn("/proc", self.err.getvalue())
+
     def test_no_lock_is_held_while_it_deletes(self):
         self.entry("registry_src", "serde-1.0.1", 40)
         seen = []
         real = shutil.rmtree
 
         def rmtree(path, *a, **k):
-            with open(self.cargo / ".package-cache-mutate", "w") as f:
-                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)     # a build may start now
+            for name in (".package-cache-mutate", ".package-cache"):
+                with open(self.cargo / name, "w") as f:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)     # a build may start now
             seen.append(path)
             return real(path, *a, **k)
         with mock.patch.object(shutil, "rmtree", rmtree):
@@ -202,27 +242,36 @@ class WhatStaysSafe(_Cargo):
         self.clean()
         self.assertTrue((outside / "f").exists())
         self.assertTrue((src / "linked-1.0.0").is_symlink())
+        self.assertEqual(self.err.getvalue(), "")                 # not even tried
         self.assertTrue(src.is_dir())
 
     def test_a_folder_behind_a_link_stays_another_account_may_build_from_it(self):
+        for depth in ("registry", "registry/src", "registry/src/index.crates.io-1"):
+            with self.subTest(depth):
+                self.setUp()
+                p = self.entry("registry_src", "serde-1.0.1", 40)
+                gone = self.entry("git_checkout", "aaaaaaa", 40)
+                self.entry("git_checkout", "bbbbbbb", 30)
+                shared = Path(self.home) / "shared"
+                (self.cargo / depth).rename(shared)
+                (self.cargo / depth).symlink_to(shared)
+                self.clean()
+                self.assertEqual((p.exists(), gone.exists()), (True, False))
+
+    def test_a_cargo_folder_that_is_a_link_itself_is_the_accounts_own(self):
         p = self.entry("registry_src", "serde-1.0.1", 40)
-        self.entry("git_checkout", "aaaaaaa", 40)
-        q = self.entry("git_checkout", "bbbbbbb", 30)
-        shared = Path(self.home) / "shared"
-        (self.cargo / "registry").rename(shared)
-        (self.cargo / "registry").symlink_to(shared)
+        self.cargo.rename(Path(self.home) / "volume")
+        self.cargo.symlink_to(Path(self.home) / "volume")
         self.clean()
-        self.assertEqual((p.exists(), q.exists(), (q.parent / "aaaaaaa").exists()), (True, True, False))
+        self.assertFalse(p.exists())
 
     def test_a_record_of_another_shape_changes_nothing_and_is_said(self):
         p = self.entry("registry_src", "serde-1.0.1", 40)
         with sqlite3.connect(self.cargo / ".global-cache") as c:
             c.execute("ALTER TABLE registry_src RENAME COLUMN timestamp TO last_use")
         c.close()
-        self.assertEqual((self.clean(), p.exists()), (0, True))
-        (action, _path, _n, why), = self.notes
-        self.assertEqual(action, "CAP-SKIP")
-        self.assertIn("record of the last use cannot be read", why)
+        self.assertEqual((self.clean(), p.exists(), self.notes), (0, True, []))
+        self.assertIn("record of the last use", self.err.getvalue())
 
     def test_an_account_without_cargo_costs_nothing(self):
         (self.cargo / ".global-cache").unlink()
