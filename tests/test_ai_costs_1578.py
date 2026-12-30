@@ -30,8 +30,9 @@ NOW = dt.datetime(2026, 12, 30, 12, 0, tzinfo=dt.timezone.utc)
 class FakeOrg:
     """The organization API of Soniox, in the shapes of its documentation and of the live answers of 30.12.2026."""
 
-    def __init__(self, left="4.3186", week="0.41", projects=("Zbor SNV", "Vlastne"), keys=(), no_delete=False):
+    def __init__(self, left="4.3186", week="0.41", projects=("Zbor SNV", "Vlastne"), keys=(), no_delete=False, deleted=(), **balance):
         self.left, self.week, self.projects, self.names, self.no_delete = left, week, list(projects), list(keys), no_delete
+        self.deleted, self.balance = deleted, balance
         self.asked, self.made = [], []
 
     def __call__(self, path, body=None, method=None):
@@ -41,9 +42,13 @@ class FakeOrg:
                 raise RuntimeError("Soniox: 500")
             return {}
         if path == "/balance":
-            return {"available_balance_usd": self.left, "used_balance_usd": "25.68", "autopay_enabled": False}
+            return {"available_balance_usd": self.left, "used_balance_usd": "25.68", "autopay_enabled": False, "has_payment_error": False,
+                    "invoice_billing_enabled": False, **self.balance}
         if path.startswith("/usage/summary?"):
-            return {"total": {"total_cost_usd": self.week}, "projects": []}
+            there = [{"id": "p%d" % i, "name": n, "models": [{"model": "tts-rt-v2", "total_cost_usd": "9", "total_num_requests": 9}]} for i, n in enumerate(self.projects)]
+            gone = [{"id": "x%d" % i, "name": n, "models": [{"model": "tts-rt-v2", "total_cost_usd": "12.2", "total_num_requests": 8459},
+                                                            {"model": "stt-rt-v6", "total_cost_usd": "0", "total_num_requests": 0}]} for i, n in enumerate(self.deleted)]
+            return {"total": {"total_cost_usd": self.week}, "projects": there + gone}
         if path == "/projects":
             return {"projects": [{"id": "p%d" % i, "name": n} for i, n in enumerate(self.projects)]}
         if path.endswith("/api-keys") and body:
@@ -63,8 +68,10 @@ class Tmp(unittest.TestCase):
 class Organization(Tmp):
     def test_the_credit_and_the_last_week(self):
         org = FakeOrg()
-        self.assertEqual(ai.soniox_credit(org, NOW), (4.3186, 0.41))
-        self.assertIn("start_time=2026-12-23T12%3A00%3A00Z&end_time=2026-12-30T12%3A00%3A00Z", org.asked[-1][0] + org.asked[0][0])
+        self.assertEqual(ai.soniox_credit(org, NOW), (4.3186, 0.41, False))
+        self.assertIn("start_time=2026-12-24T00%3A00%3A00Z&end_time=2026-12-30T12%3A00%3A00Z", org.asked[0][0])        # it counts whole days: seven
+        for balance, refilled in (({"autopay_enabled": True}, True), ({"autopay_enabled": True, "has_payment_error": True}, False), ({"invoice_billing_enabled": True}, True)):
+            self.assertEqual(ai.soniox_credit(FakeOrg(**balance), NOW)[2], refilled, balance)
 
     def test_an_answer_without_a_body_is_no_error(self):
         key = self.dir / "key"
@@ -87,10 +94,26 @@ class Organization(Tmp):
         self.assertEqual(ai.readers(org)["Kostol"], first["Zbor SNV"])
         self.assertEqual(len(org.made), 3)
 
+    def test_a_reading_key_that_cannot_be_kept_is_deleted(self):
+        org = FakeOrg()
+        with mock.patch.object(ai, "_write", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            ai.readers(org)
+        self.assertEqual(org.asked[-1], ("/projects/p0/api-keys/k9", None, "DELETE"))
+
+    def test_a_damaged_key_is_not_in_the_error(self):
+        with self.assertRaisesRegex(RuntimeError, "damaged") as e:
+            ai.soniox_get("snx_SECRET\n1", "/usage-logs")
+        self.assertNotIn("SECRET", str(e.exception))
+
+    def test_what_a_deleted_project_cost_stays_in_the_sum(self):
+        with mock.patch.object(ai, "soniox_get", lambda key, path, **q: {"usage_logs": [], "next_page_cursor": None}):
+            self.assertEqual(ai.soniox_all(FakeOrg(deleted=["My First Project"]), 30, NOW), [("My First Project", "no tag", "tts-rt", 8459, 12.2)])
+
     def test_the_log_of_every_project_is_read_with_its_own_key(self):
-        logs = {"snx_p0_1": [("presenter snv study-audio", "tts-rt-v2", "0.5")], "snx_p1_2": [("", "stt-async-v6", "0.25"), ("airuleset-webterm", "stt-rt-v6", "1")]}
+        logs = {"snx_p0_1": [("presenter snv study-audio", "tts-rt-v2", "0.5")], "snx_p1_2": [(" ", "stt-async-v6", "0.25"), ("airuleset-webterm", "stt-rt-v6", "1")]}
 
         def get(key, path, **query):
+            self.assertEqual(query["start_time"], "2026-11-30T00:00:00Z")            # as OpenRouter counts them on the same page
             return {"usage_logs": [{"client_reference_id": t, "model": m, "cost_usd": u} for t, m, u in logs[key]], "next_page_cursor": None}
         with mock.patch.object(ai, "soniox_get", get):
             rows = ai.soniox_all(FakeOrg(), 30, NOW)
@@ -125,19 +148,50 @@ class Mint(Tmp):
                 self.mint(org, print)
             self.assertEqual(org.made, [])
 
-    def test_a_line_of_a_settings_file_is_replaced_here_and_elsewhere(self):
+    def test_a_file_that_exists_stays_without_replace(self):
         old = self.dir / "s.env"
         old.write_text(NAME + "=old\n")
         with self.assertRaises(subprocess.CalledProcessError), contextlib.redirect_stderr(io.StringIO()):
             ai.to_file("here:%s" % old, line=NAME)("new")
         self.assertEqual(old.read_text(), NAME + "=old\n")
-        ai.to_file("here:%s" % old, line=NAME, replace=True)("new")
-        self.assertEqual((old.read_text(), old.stat().st_mode & 0o777), (NAME + "=new\n", 0o600))
-        self.assertEqual([p.name for p in self.dir.iterdir()], ["s.env"])
+
+    def test_only_its_line_is_replaced(self):
+        old, link = self.dir / "a b.env", self.dir / "link"
+        link.symlink_to(old)
+        for before, after in (("A=1 2\n%s=old\n\n# $B `c`\nB='x\\y'\n", "A=1 2\n%s=new\n\n# $B `c`\nB='x\\y'\n"), ("export %s=old", "export %s=new\n"),
+                              ("A=1\nOTHER_%s=x\n", "A=1\nOTHER_%s=x\n" + NAME + "=new\n"), ("", NAME + "=new\n")):
+            old.write_text(before % NAME if "%s" in before else before)
+            old.chmod(0o640)
+            ai.to_file("here:%s" % link, line=NAME, replace=True)("new")
+            self.assertEqual((old.read_text(), old.stat().st_mode & 0o777), (after % NAME if "%s" in after else after, 0o640))
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), ["a b.env", "link"])
+
+    def test_a_bare_key_replaces_only_a_bare_key(self):
+        old = self.dir / "key"
+        old.write_text("old\n")
+        ai.to_file("here:%s" % old, replace=True)("new")
+        self.assertEqual(old.read_text(), "new\n")
+        old.write_text("A=1\nB=2\n")
+        with self.assertRaises(subprocess.CalledProcessError), contextlib.redirect_stderr(io.StringIO()):
+            ai.to_file("here:%s" % old, replace=True)("new")
+        self.assertEqual(old.read_text(), "A=1\nB=2\n")
+
+    def test_a_connection_that_drops_changes_nothing(self):
+        old = self.dir / "s.env"
+        old.write_text(NAME + "=old\n")
+        for arrives in ("", "ne", "ne\n"):
+            with self.assertRaises(subprocess.CalledProcessError), contextlib.redirect_stderr(io.StringIO()):
+                ai.to_file("here:%s" % old, run=lambda argv, input, **k: subprocess.run(argv, input=arrives, **k), line=NAME, replace=True)("new")
+            self.assertEqual(old.read_text(), NAME + "=old\n")
+
+    def test_on_another_account_the_value_goes_over_stdin(self):
         calls = []
-        ai.to_file("a@h:~/x y", run=lambda argv, **k: calls.append((argv, k["input"])), line="K", replace=True)("v")
-        self.assertEqual((calls[0][0][0], calls[0][1]), ("ssh", "K=v\n"))
-        self.assertIn("mv", calls[0][0][-1])
+        ai.to_file("a@h:~/x y", run=lambda argv, **k: calls.append((argv, k["input"])), line="K", replace=True)("secret-value")
+        (argv, given), = calls
+        self.assertEqual((argv[0], argv[-2], given), ("ssh", "a@h", "secret-value\n"))
+        self.assertIn("~/'x y'", argv[-1])
+        self.assertNotIn("secret-value", " ".join(argv))
 
     def test_the_command(self):
         places = self.dir / "places.json"
@@ -152,7 +206,8 @@ class Mint(Tmp):
         self.assertNotIn("snx_", out.getvalue())
         (entry,) = json.loads(places.read_text()).values()
         self.assertEqual(entry, {"who": "Soniox, airuleset", "where": ["controller:%s" % old]})
-        for wrong in (argv[:4], ["mint", "x", "--workspace", "w", "--to", "a@h:f"], argv[:4] + ["--to", "a@h:f"]):
+        for wrong in (argv[:4], ["mint", "x", "--workspace", "w", "--to", "a@h:f"], argv[:4] + ["--to", "a@h:f"],
+                      ["mint", "x", "--soniox", "p", "--workspace", "w", "--limit", "5", "--to", "a@h:f"], argv + ["--limit", "5"]):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 ai.main(wrong)
 
@@ -162,6 +217,13 @@ class Page(Tmp):
               {"api_key_id": "songplayer", "model": "google/gemini-4-hydrogen", "total_usage": 0.004, "request_count": 2}]
     SONIOX = [("Zbor SNV", "presenter snv study-audio", "tts-rt", 8000, 11.58), ("Vlastne", "meeting-analysis david3", "stt-async", 2, 0.5),
               ("Vlastne", "airuleset-webterm", "stt-rt", 6, 0.01), ("My First Project", "no tag", "stt-rt", 200, 1.5), ("Vlastne", "<b>x</b>", "stt-rt", 1, 0.02)]
+
+    def test_rows_without_a_name_and_the_same_row_twice(self):
+        router = [{"api_key_id": None, "model": None, "total_usage": 1.0, "request_count": 1}, *({**self.ROUTER[0], "model": "google/gemini-3.8-flash-2026%s" % d} for d in ("0902", "1101"))]
+        rows = costs.by_program(router, [("My First Project", "presenter snv x", "tts-rt", 1, 0.5), ("Zbor SNV", "presenter snv x", "tts-rt", 2, 0.25)])
+        self.assertEqual([(p, [(what, n) for what, n, _usd in parts]) for p, _n, _usd, parts in rows],
+                         [("presenter-snv", [("OpenRouter · gemini-3.8-flash", 322), ("Soniox · čítanie nahlas · x", 3)]), ("bez mena", [("OpenRouter · ?", 1)])])
+        self.assertIn("bez mena", costs.render(router, [], {}, NOW))
 
     def html(self):
         return costs.render(self.ROUTER, self.SONIOX, {"OpenRouter": 5.9, "Soniox": 4.3186}, NOW)
@@ -239,10 +301,10 @@ class Job(Tmp):
     T = 1798628400.0
     DAY = 86400
 
-    def run_job(self, state, org=None, open_titles=(), **kw):
+    def run_job(self, state, org=None, open_titles=(), written=0, **kw):
         self.gh, self.started, self.org = FakeGh(open_titles), [], org or FakeOrg()
-        return job.run_job(self.T, state, ask=FakeRouter(left=30.0), gh=self.gh, org=self.org, present=True, soniox=True, searched=self.T,
-                           launch=lambda *a: self.started.append(a) or (True, "why"), **kw)
+        kw = {"present": True, "soniox": True, "searched": self.T, "written": written, **kw}
+        return job.run_job(self.T, state, ask=FakeRouter(left=30.0), gh=self.gh, org=self.org, launch=lambda *a: self.started.append(a) or (True, "why"), **kw)
 
     def test_the_soniox_credit_has_its_own_ticket(self):
         state = {job.STATE_KEY: {"credit": self.T + 1}}
@@ -262,14 +324,58 @@ class Job(Tmp):
         state = {job.STATE_KEY: {"credit": self.T + 1, "soniox": self.T + 1}}
         self.run_job(state)
         self.assertEqual([[os.path.basename(x) for x in a] for a in self.started], [["airuleset-ai-costs", "cli_ai_costs.py"]])
-        self.assertEqual(state[job.STATE_KEY]["page"], self.T + self.DAY)
+        self.assertEqual(state[job.STATE_KEY]["page"], self.T + 3600)              # a day after it was written, not after it was started
         self.assertEqual(self.run_job(state), [])
+        for hours, starts in ((23, 0), (25, 1)):
+            self.run_job({job.STATE_KEY: {"credit": self.T + 1, "soniox": self.T + 1}}, written=self.T - hours * 3600)
+            self.assertEqual(len(self.started), starts, hours)
+
+    def test_a_credit_that_fills_itself_up_is_no_warning(self):
+        self.run_job({job.STATE_KEY: {"credit": self.T + 1}}, FakeOrg(left="10", week="11.58", autopay_enabled=True), open_titles=[job.SONIOX_TITLE])
+        self.assertEqual((len(self.gh.did("close")), self.gh.did("edit")), (1, []))
+        self.run_job({job.STATE_KEY: {"credit": self.T + 1}}, FakeOrg(left="1", autopay_enabled=True, has_payment_error=True))
+        self.assertEqual(len(self.gh.did("create")), 1)
+
+    def test_soniox_is_watched_without_the_key_of_openrouter(self):
+        state = {}
+        self.assertEqual(len(self.run_job(state, present=False)), 1)
+        self.assertEqual(list(state[job.STATE_KEY]), ["soniox"])
+        self.assertEqual(self.run_job(state, present=False), [])            # and no page: it shows both
 
     def test_a_dry_run_starts_nothing(self):
         for due in ({"credit": self.T + 1}, {"credit": self.T + 1, "soniox": self.T + 1}):
             state = {job.STATE_KEY: dict(due)}
             self.assertEqual(len(self.run_job(state, FakeOrg(left="0"), dry_run=True)), 1)
             self.assertEqual((state, self.gh.calls, self.started), ({job.STATE_KEY: due}, [], []))
+
+
+class Delivery(Tmp):
+    """Soniox counts per project of its own, so whose work it is decides which key an account gets with a release."""
+
+    def deliver(self, own):
+        import airuleset
+        import cli_remote
+        stream, flagged = {"name": "david3", "host": "5.6.7.8", "user": "david3"}, {"name": "dev2", "host": "1.2.3.4", "user": "newlevel", "soniox": True}
+        theirs, got = self.dir / "theirs", {}
+        theirs.write_text(NAME + "=theirs\n")
+
+        def run(argv, **k):
+            got[argv[-2].split("@")[1]] = k["input"].strip().split("=")[1]
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        with mock.patch.object(cli_remote, "SONIOX_KEY_SOURCE", theirs), mock.patch.object(cli_remote, "SONIOX_OWN_SOURCE", own), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(airuleset.provision_subdev_soniox_key(hosts=[flagged, stream], run=run), [])
+        return got, err.getvalue()
+
+    def test_a_flagged_box_gets_the_owners_own_key_and_a_stream_the_one_of_slovnormal(self):
+        own = self.dir / "own"
+        own.write_text(NAME + "=own\n")
+        self.assertEqual(self.deliver(own), ({"1.2.3.4": "own", "5.6.7.8": "theirs"}, ""))
+
+    def test_without_the_own_key_they_get_the_other_one_and_it_is_said(self):
+        got, err = self.deliver(self.dir / "none")
+        self.assertEqual(got, {"1.2.3.4": "theirs", "5.6.7.8": "theirs"})
+        self.assertIn("none is missing", err)
 
 
 if __name__ == "__main__":
