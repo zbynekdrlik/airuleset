@@ -341,6 +341,8 @@ def here(agy, busy, event):
         return
     try:
         pid, start = agy_process()
+        if not pid:                     # agy ended while the checks ran: what was written before stays true
+            return
         loop.keep(state_file("here", agy.get("conversationId")), {
             "cwd": (agy.get("workspacePaths") or [agy.get("cwd") or ""])[0], "transcript": agy.get("transcriptPath") or "",
             "loop": state_name("loop", agy.get("conversationId")), "event": event, "busy": busy, "idle": agy.get("fullyIdle", True),
@@ -392,7 +394,7 @@ def answer(event, agy):
         stop = at_stop(agy)
         here(agy, stop["decision"] == "continue", event)
         return stop
-    here(agy, True, event)
+    here(agy, event != "SessionStart", event)        # opened, but nobody has written yet
     texts = []
     if event == "SessionStart":
         forget_old()
