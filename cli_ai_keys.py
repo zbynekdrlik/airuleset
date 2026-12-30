@@ -121,6 +121,7 @@ def _hand_over(ask, value, deliver, path, name, fingerprint, site):
             ask(path, method="DELETE")
         except Exception:
             raise RuntimeError("%s (%s) did not arrive and is still active, delete it on %s" % (name, fingerprint, site)) from e
+        print("%s (%s) is deleted again. When the connection broke after it was written, its place holds a dead key." % (name, fingerprint), file=sys.stderr)
         raise
     return fingerprint
 
@@ -131,8 +132,8 @@ def to_secret(target):
     return lambda value: subprocess.run(["gh", "secret", "set", name, "-R", repo], input=value, text=True, check=True)
 
 
-# The value comes on stdin and must be whole: a connection that drops is an end of the input too. The text is made before the
-# file is opened, and it is written into the file that is there, so owner, mode and a link stay.
+# The value comes on stdin and must be whole: a connection that drops is an end of the input too. The text stands whole beside
+# the file, also on a full disk, before the file is opened. It is written into the one that is there: owner, mode and a link stay.
 WRITE = r'''set -eu; umask 077; f=%s; name=%s; size=%s; replace=%s
 IFS= read -r v && [ "${#v}" = "$size" ] || { echo "the value did not arrive whole" >&2; exit 1; }
 [ ! -e "$f" ] || [ -n "$replace" ] || { echo "$f exists" >&2; exit 1; }
@@ -140,9 +141,11 @@ text=$v
 if [ -n "$name" ]; then
   text=$(seen=; [ ! -e "$f" ] || while IFS= read -r l || [ -n "$l" ]; do
     case "$l" in "$name="*|"export $name="*) printf "%%s\n" "${l%%%%=*}=$v"; seen=1 ;; *) printf "%%s\n" "$l" ;; esac
-  done < "$f"; [ -n "$seen" ] || printf "%%s\n" "$name=$v")
-elif [ -e "$f" ] && [ "$(wc -l < "$f")" -gt 1 ]; then echo "$f holds more than a key" >&2; exit 1; fi
-printf "%%s\n" "$text" > "$f"'''
+  done < "$f" || exit 1; [ -n "$seen" ] || printf "%%s\n" "$name=$v")
+elif [ -e "$f" ] && [ "$(grep -c "" < "$f")" -gt 1 ]; then echo "$f holds more than a key" >&2; exit 1; fi
+printf "%%s\n" "$text" > "$f.new" || { rm -f "$f.new"; exit 1; }
+cat "$f.new" > "$f" || { echo "$f is damaged, $f.new holds the whole text" >&2; exit 1; }
+rm -f "$f.new"'''
 
 
 def to_file(target, run=subprocess.run, line="", replace=False):
@@ -209,11 +212,12 @@ def soniox_credit(ask, now):
     """(left, spent in the last seven days, does it fill itself up) in USD."""
     spent = ask("/usage/summary?" + urllib.parse.urlencode(_window(6, now)))["total"]["total_cost_usd"]
     b = ask("/balance")
-    return float(b["available_balance_usd"]), float(spent), b["invoice_billing_enabled"] or b["autopay_enabled"] and not b["has_payment_error"]
+    refilled = b["invoice_billing_enabled"] or b["autopay_enabled"] and not (b["has_payment_error"] or b["balance_exhausted"])
+    return float(b["available_balance_usd"]), float(spent), refilled
 
 
 def readers(ask):
-    """{Soniox project: a key that reads its log}; one is made here when the owner has added a project."""
+    """[(id, name, a key that reads its log)] of Soniox's projects; one is made here when the owner has added a project."""
     try:
         with open(os.path.expanduser(SONIOX_READ)) as fh:
             kept = json.load(fh)
@@ -223,10 +227,13 @@ def readers(ask):
     for p in projects:
         if p["id"] not in kept:
             path = "/projects/%s/api-keys" % p["id"]
+            for k in ask(path)["api_keys"]:
+                if k["name"] == "airuleset-usage":         # nobody holds its value any more, and a project has room for ten
+                    ask("%s/%s" % (path, k["id"]), method="DELETE")
             new = ask(path, {"name": "airuleset-usage", "permissions": ["usage:read"]})
             _hand_over(ask, new["key"], lambda key: _write(SONIOX_READ, {**kept, p["id"]: key}), "%s/%s" % (path, new["id"]), "airuleset-usage", p["name"], "console.soniox.com")
             kept[p["id"]] = new["key"]
-    return {p["name"]: kept[p["id"]] for p in projects}
+    return [(p["id"], p["name"], kept[p["id"]]) for p in projects]
 
 
 def soniox_get(key, path, **query):
@@ -258,18 +265,21 @@ def soniox(get, days, now):
             row = sums.setdefault(((call["client_reference_id"] or "").strip() or "no tag", _kind(call["model"])), [0, 0.0])
             row[0] += 1
             row[1] += float(call["cost_usd"] or 0)
-        if page.get("next_page_cursor") in (None, "", query.get("cursor")):
+        if page.get("next_page_cursor") and page["next_page_cursor"] == query.get("cursor"):
+            raise RuntimeError("Soniox gives the same page of its log again, the sum would be too small")
+        if not page.get("next_page_cursor"):
             return sorted(((tag, kind, n, usd) for (tag, kind), (n, usd) in sums.items()), key=lambda r: -r[3])
         query["cursor"] = page["next_page_cursor"]
 
 
 def soniox_all(ask, days, now):
     """(project, tag, kind, requests, USD) of all projects, the dearest first."""
-    keys = readers(ask)
-    rows = [(project, *row) for project, key in keys.items() for row in soniox(functools.partial(soniox_get, key), days, now)]
+    projects = readers(ask)
+    rows = [(name, *row) for _id, name, key in projects for row in soniox(functools.partial(soniox_get, key), days, now)]
     # the log of a deleted project is gone, what it cost is not
     rows += [(p["name"], "no tag", _kind(m["model"]), m["total_num_requests"], float(m["total_cost_usd"]))
-             for p in ask("/usage/summary?" + urllib.parse.urlencode(_window(days, now)))["projects"] if p["name"] not in keys for m in p["models"] if m["total_num_requests"]]
+             for p in ask("/usage/summary?" + urllib.parse.urlencode(_window(days, now)))["projects"]
+             if p["id"] not in [i for i, _n, _k in projects] for m in p["models"] if m["total_num_requests"]]
     return sorted(rows, key=lambda r: -r[4])
 
 

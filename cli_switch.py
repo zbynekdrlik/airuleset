@@ -235,13 +235,14 @@ def by_hand(target, home, cwd, ask=run):
     path = worked_in_claude(home, cwd, here.get("at", 0))
     source = "claude" if path else "agy" if here else target
     model = ["--model", here["model"]] if target == "agy" and here.get("model") else []         # else the dearest
-    mine = [*model, "--continue"] if target == "agy" else []         # agy opens a new conversation when there is none
+    # `--continue` takes the newest conversation, also one without a word, and opens a new one when there is none
+    mine = [] if target == "claude" else [*model, "--conversation", here["conversation"]] if here else ["--continue"]
     if target == "agy" and open_here(target, cwd, ask):
         return model, "airuleset: agy v tomto priečinku už beží v inom okne, preto začína nový rozhovor. Dva naraz si navzájom prepisujú súbory."
     if source == target:
         kept = home / STATE / here["loop"] if here and target == "agy" else None
         if kept and kept.exists() and not read(kept).get("rests") and here.get("end") != "USER_CANCELED":        # Escape
-            mine = [*model, "--conversation", here["conversation"], "-i", loop.GO_ON]
+            mine += ["-i", loop.GO_ON]
         return mine, ""
     if target == "claude" and opened_by_watchdog(home, cwd):
         return mine, ""

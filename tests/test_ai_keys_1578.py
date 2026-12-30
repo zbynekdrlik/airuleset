@@ -202,7 +202,7 @@ class Soniox(unittest.TestCase):
 
     def test_the_command_shows_soniox_under_openrouter_and_openrouter_alone_when_soniox_is_silent(self):
         def org(path, **_k):
-            return {"projects": [{"id": "p", "name": "Vlastne"}], "id": "k", "key": "k1", "available_balance_usd": "4.31", "total": {"total_cost_usd": "0.4"},
+            return {"projects": [{"id": "p", "name": "Vlastne"}], "api_keys": [], "id": "k", "key": "k1", "available_balance_usd": "4.31", "total": {"total_cost_usd": "0.4"},
                     "autopay_enabled": False, "has_payment_error": False, "invoice_billing_enabled": False, "balance_exhausted": False}
 
         def run(get):

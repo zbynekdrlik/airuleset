@@ -199,7 +199,9 @@ class Mint(Tmp):
                 ai.to_file("here:%s" % old, run=lambda argv, **k: subprocess.run([*argv[:-1], before + argv[-1]], stderr=subprocess.DEVNULL, **k), line=NAME, replace=True)("new")
             old.chmod(0o600)
             self.assertIn(old.read_text(), (text, "") if before.startswith("cat") else (text,))
-            self.assertEqual((self.dir / "s.env.new").exists(), before.startswith("cat"))            # the whole text is there
+            new = self.dir / "s.env.new"
+            self.assertEqual(new.read_text() if new.exists() else "", "A=1\n%s=new\n" % NAME if before.startswith("cat") else "")
+            new.unlink(missing_ok=True)
 
     def test_a_connection_that_drops_changes_nothing(self):
         old = self.dir / "s.env"

@@ -291,7 +291,7 @@ class Adapter(Tmp):
         self.said(self.typed("ahoj", "2026-12-29T20:00:00Z"))
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
         last = self.dir / "s" / cli_switch.last_file(self.dir, self.dir).name          # the watchdog takes only `here-…` away
-        self.assertEqual(list((self.dir / "s").iterdir()), [])                 # a script asked, that is nobody's work
+        self.assertFalse(last.exists())                                        # a script asked, that is nobody's work
         self.in_a_window()
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
         self.assertEqual(list((self.dir / "s").glob("here-*")), [])            # without tmux nobody asks

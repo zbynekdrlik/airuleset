@@ -341,7 +341,8 @@ def here(agy, busy, event):
         return
     try:
         pid, start = agy_process()
-        if not pid:                     # agy ended while the checks ran: what was written before stays true
+        fields = proc_fields(pid) if pid else None
+        if not fields:                  # agy ended while the checks ran: what was written before stays true
             return
         doc = {
             "cwd": (agy.get("workspacePaths") or [agy.get("cwd") or ""])[0], "transcript": agy.get("transcriptPath") or "",
@@ -352,7 +353,8 @@ def here(agy, busy, event):
             "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip()}
         if pane:
             loop.keep(state_file("here", agy.get("conversationId")), doc)
-        if event != "SessionStart":     # opened only is no work; this one stays when the window is closed
+        # opened only is no work, nor is one without a terminal, which a program asked; this one stays when the window is closed
+        if event != "SessionStart" and fields[4] != "0":
             loop.keep(STATE / cli_switch.last_file(Path.home(), doc["cwd"]).name, doc)
     except Exception as e:  # noqa: BLE001 -- the checks have answered already
         log("here-lost", repr(e))
