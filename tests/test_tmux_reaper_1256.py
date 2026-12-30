@@ -96,30 +96,23 @@ class ReapsARealLeakedServer(unittest.TestCase):
         sock = os.path.join(short, "sock")
         env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
         env.update(TMPDIR=run_dir, HOME=scratch)
-        r = subprocess.run(["tmux", "-S", sock, "-f", "/dev/null", "new-session",
-                            "-d", "-s", "x"], capture_output=True, text=True,
-                           timeout=10, env=env)
+        r = subprocess.run(["tmux", "-S", sock, "-f", "/dev/null", "new-session", "-d", "-P", "-F", "#{pid}", "-s", "x"],
+                           capture_output=True, text=True, timeout=10, env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
-        pid = int(subprocess.run(["tmux", "-S", sock, "list-sessions", "-F", "#{pid}"],
-                                 capture_output=True, text=True, timeout=10,
-                                 env=env).stdout.split()[0])
+        pid = int(r.stdout)
         self.addCleanup(self._kill_quiet, pid)
         os.rmdir(run_dir)                       # the run finished, its dir is gone
         self.assertIn(pid, reaper.stale_servers())
         reaper.reap(reaper.stale_servers())
         deadline = time.time() + 5
-        while time.time() < deadline and self._runs(pid):
+        while time.time() < deadline and self._state(pid) not in "Z":
             time.sleep(0.05)
-        self.assertFalse(self._runs(pid))
+        self.assertIn(self._state(pid), "Z")
 
     @staticmethod
-    def _runs(pid):
-        """Not a zombie: in the container of CI process 1 collects nobody's ended children."""
-        try:
-            with open("/proc/%d/stat" % pid) as f:
-                return f.read().rsplit(")", 1)[1].split()[0] != "Z"
-        except OSError:
-            return False
+    def _state(pid):
+        """Empty for a process that is gone, Z for one that nobody collected: process 1 of CI's container does not."""
+        return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout[:1]
 
     @staticmethod
     def _kill_quiet(pid):
