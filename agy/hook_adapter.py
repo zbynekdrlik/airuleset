@@ -283,7 +283,7 @@ def new_prompt(agy, rows):
     if old.get("words") == words and at in ("", old.get("at")):
         return None
     loop.keep(path, {"words": words, "at": at})
-    return None if words == loop.GO_ON else words
+    return None if words in (loop.GO_ON, loop.REOPENED) else words
 
 
 def typed(agy):

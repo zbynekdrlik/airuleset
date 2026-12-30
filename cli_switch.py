@@ -242,7 +242,7 @@ def by_hand(target, home, cwd, ask=run):
     if source == target:
         kept = home / STATE / here["loop"] if here and target == "agy" else None
         if kept and kept.exists() and not read(kept).get("rests") and here.get("end") != "USER_CANCELED":        # Escape
-            mine += ["-i", loop.GO_ON]
+            mine += ["-i", loop.REOPENED]
         return mine, ""
     if target == "claude" and opened_by_watchdog(home, cwd):
         return mine, ""
