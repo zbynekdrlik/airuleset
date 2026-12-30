@@ -640,6 +640,7 @@ class TestControllerWebtermPrivileges870(unittest.TestCase):
 
     def test_webterm_alex_registered(self):
         self.assertIn("webterm_alex_ed25519", self.names)     # #1583
+        self.assertIn("webterm_stepan_ed25519", self.names)   # #1638
 
     def test_webterm_marek_registered(self):
         self.assertIn("webterm_marek_ed25519", self.names)
