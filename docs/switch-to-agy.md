@@ -37,4 +37,4 @@ Never run both on one checkout at the same time.
 
 ## Another account
 
-Install `agy` (`curl -fsSL https://antigravity.google/cli/install.sh`, read it first), add the account to `AGY_ACCOUNTS`, push, and let the owner sign in once: `agy` in the project's window.
+Install `agy` (`curl -fsSL https://antigravity.google/cli/install.sh`, read it first), add the account to `AGY_ACCOUNTS`, push, and let the owner sign in once: `agy` in the project's window. When the owner wants the Google account of another project, its file `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` is copied instead (mode 0600); the weekly limit is then common. The first start shows three screens that the owner answers: the colours, Google's terms and the trust in the folder. The handed-over work waits behind them.
