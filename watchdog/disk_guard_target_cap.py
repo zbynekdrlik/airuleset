@@ -63,6 +63,7 @@ import pwd
 import sys
 import time
 
+from watchdog import disk_guard_cargo_cache as cargo_cache
 from watchdog import disk_guard_cargo_sweep as cs
 from watchdog.disk_guard_cargo_settings import other_settings, settings_since
 from watchdog.disk_guard_stale_build import (WORK_PRODUCTS, _cargo_targets, _hold_build_locks, _is_cargo_target,
@@ -396,9 +397,7 @@ def cargo_running(proc="/proc", uid=None):
 
 def disk_full(path):
     """True when the disk of ``path`` is over FULL_PCT (``df``'s own percentage)."""
-    v = os.statvfs(path)
-    used = v.f_blocks - v.f_bfree
-    return used * 100 > FULL_PCT * (used + v.f_bavail)
+    return cs.used_pct(path) > FULL_PCT
 
 
 def _old_copies(units, now, reads_count=True):
@@ -940,6 +939,7 @@ def run_detached(home=None, now=None):
             written.extend(out)
         _rows, rest = enforce(home, now, deadline=time.monotonic() + CHILD_MAX_S, flush=flush)
         flush(rest)
+        cargo_cache.clean(home, now, lambda *line: flush([line]), cargo_running)       # #1611
         return written
     finally:
         os.close(fd)

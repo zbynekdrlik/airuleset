@@ -49,9 +49,9 @@ class _Cargo(unittest.TestCase):
         c.close()
         return p
 
-    def clean(self, pct=87):
+    def clean(self, pct=87, busy=lambda: False):
         with mock.patch.object(cc, "used_pct", return_value=pct):
-            return cc.clean(self.home, NOW, lambda *a: self.notes.append(a))
+            return cc.clean(self.home, NOW, lambda *a: self.notes.append(a), busy)
 
     def left(self):
         """What stands in Cargo's folder beside its record and its locks."""
@@ -118,6 +118,17 @@ class WhatStaysSafe(_Cargo):
         self.lock(".package-cache", fcntl.LOCK_EX)
         self.assertEqual((self.clean(), p.exists(), self.notes), (0, True, []))
 
+    def test_a_cargo_between_its_two_locks_keeps_everything(self):
+        """It has resolved, holds no lock for a moment and has not written down yet what it uses. Asked
+        with the locks held: a Cargo that starts later waits for them."""
+        p = self.entry("registry_src", "serde-1.0.1", 40)
+
+        def busy():
+            with open(self.cargo / ".package-cache", "w") as f, self.assertRaises(BlockingIOError):
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return True
+        self.assertEqual((self.clean(busy=busy), p.exists(), self.notes), (0, True, []))
+
     def test_no_lock_is_held_while_it_deletes(self):
         self.entry("registry_src", "serde-1.0.1", 40)
         seen = []
@@ -174,7 +185,8 @@ class PartOfTheRun(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             order = []
 
-            def clean(h, now, note):
+            def clean(h, now, note, busy):
+                self.assertIs(busy, tc.cargo_running)
                 order.append("sources")
                 note("CARGO-CACHE", h + "/.cargo", 5, "2 not used for 3 days")
             with mock.patch.object(tc, "enforce", lambda *a, **k: (order.append("targets") or [], [])), \
