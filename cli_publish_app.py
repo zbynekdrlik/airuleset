@@ -9,17 +9,18 @@ cez cloudflare auth"). Never a router change.
 
 The order is fixed, and a failed step stops the chain:
   1. Access app FIRST (self_hosted, 730h, allow = the people list below, owner +
-     marek for a host that is not in it). A proxied
-     CNAME before the Access app exists would serve the origin to the whole
-     internet (the #983/#1115 exposure class). An existing app is left as is.
-  2. Tunnel ingress, remotely managed (`cli_tunnel_remote_config`): the line
-     `tunnel:` names what stands behind the UUID, the rule is inserted before
-     the catch-all, every other rule and config key kept. A locally managed
+     marek for a host that is not in it). An existing app is left as is.
+  2. A look at the tunnel, remotely managed (`cli_tunnel_remote_config`): the
+     line `tunnel:` names what stands behind the UUID. A locally managed
      tunnel is refused (a PUT would convert it and its local ingress would stop
      counting); a host routed elsewhere is refused.
   3. Proxied CNAME `<uuid>.cfargotunnel.com`, create-only
      (`cli_drop_golive.ensure_cname_create_only`); an existing A/AAAA record or
      a CNAME pointing elsewhere is a conflict, never overwritten.
+  4. The way in the tunnel LAST, and only when the login answers at the name:
+     Cloudflare takes up to a minute to put a new Access app in front (#1633),
+     and until this write the tunnel gives the name a 404. The rule goes before
+     the catch-all, every other rule and config key is kept.
 
 `--public` (issue 1403) replaces step 1: only a host in the owner-confirmed
 `cli_published_apps.PUBLIC_APPS` table, and the host must have NO Access app
@@ -53,7 +54,11 @@ import http.client
 import json
 import os
 import re
+import socket
 import sys
+import time
+import urllib.parse
+import urllib.request
 
 import cli_published_apps as table
 import cli_webterm_access as wa
@@ -254,33 +259,47 @@ def tunnel_line(tunnel, connectors, ingress):
         ", ".join(names) or "nothing yet", ", ".join(boxes) or "NONE")
 
 
-def step_ingress(client, tunnel_id, rule, *, dry_run, out):
+def look_at_tunnel(client, tunnel_id, rule, *, out, say=True):
+    """`(config, changes)`: the tunnel's config with `rule` in it, and whether that is new;
+    `(None, False)` when the rule cannot go there. Reads only."""
     st, t = client.get_tunnel(tunnel_id)
     if not wa._ok(st, t):
         print("  [ERROR] ingress: cannot read tunnel %s (HTTP %s): %s"
               % (tunnel_id, st, wa._first_err(t)), file=out)
-        return False
+        return None, False
     if not (t.get("result") or {}).get("remote_config"):
         print("  [ERROR] ingress: tunnel %s is LOCALLY managed — refusing (a PUT "
               "would convert it and drop its local ingress)" % tunnel_id, file=out)
-        return False
+        return None, False
     st, c = client.get_config(tunnel_id)
     if not wa._ok(st, c):
         print("  [ERROR] ingress: cannot read config (HTTP %s): %s"
               % (st, wa._first_err(c)), file=out)
-        return False
+        return None, False
     config = dict(((c.get("result") or {}).get("config")) or {})
     st, n = client.get_connectors(tunnel_id)
     if not wa._ok(st, n):
         print("  [ERROR] ingress: cannot read the connectors of %s (HTTP %s): %s"
               % (tunnel_id, st, wa._first_err(n)), file=out)
-        return False
-    print("  [look] tunnel: %s" % tunnel_line(t["result"], n.get("result"), config.get("ingress")), file=out)
+        return None, False
+    if say:
+        print("  [look] tunnel: %s" % tunnel_line(t["result"], n.get("result"), config.get("ingress")), file=out)
     new, action, err = plan_ingress(config.get("ingress"), rule)
     if err:
         print("  [ERROR] ingress: " + err, file=out)
-        return False
+        return None, False
     if action == "unchanged":
+        return config, False
+    return {**config, "ingress": new}, True       # every other key (warp-routing, ...) kept
+
+
+def step_ingress(client, tunnel_id, rule, *, dry_run, out):
+    """Write the way. The config is read again: the write replaces all of it, and the wait for
+    the login is long enough for another change."""
+    config, changes = look_at_tunnel(client, tunnel_id, rule, out=out, say=False)
+    if config is None:
+        return False
+    if not changes:
         print("  [ok] ingress: %s -> %s on %s — unchanged"
               % (rule["hostname"], rule["service"], tunnel_id), file=out)
         return True
@@ -289,7 +308,6 @@ def step_ingress(client, tunnel_id, rule, *, dry_run, out):
     if dry_run:
         print("  [would] ingress: " + line, file=out)
         return True
-    config["ingress"] = new         # every other key (warp-routing, ...) kept
     st, p = client._call("PUT", client._tunnel(tunnel_id, "/configurations"),
                          {"config": config})
     if not wa._ok(st, p):
@@ -298,6 +316,68 @@ def step_ingress(client, tunnel_id, rule, *, dry_run, out):
         return False
     print("  [changed] ingress: " + line, file=out)
     return True
+
+
+LOGIN_IN_A_ROW, LOGIN_PAUSE_S, LOGIN_WAIT_S = 5, 3, 180
+
+
+class _At(http.client.HTTPSConnection):
+    """HTTPS to `host` at one given address."""
+
+    def __init__(self, address, host):
+        super().__init__(host, timeout=8)
+        self._address = address
+
+    def connect(self):
+        self.sock = self._context.wrap_socket(
+            socket.create_connection((self._address, 443), self.timeout), server_hostname=self.host)
+
+
+def _ask(address, host):
+    """`(status, Location)` of the first page of `host` at `address`."""
+    conn = _At(address, host)
+    try:
+        conn.request("GET", "/", headers={"User-Agent": "airuleset"})
+        r = conn.getresponse()
+        return r.status, r.getheader("Location") or ""
+    finally:
+        conn.close()
+
+
+def _addresses(host):
+    """Where the internet finds `host`: over HTTPS, because the resolver of this computer may still
+    remember that the name did not exist."""
+    req = urllib.request.Request("https://cloudflare-dns.com/dns-query?type=A&name=" + urllib.parse.quote(host),
+                                 headers={"Accept": "application/dns-json", "User-Agent": "airuleset"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return [a["data"] for a in json.load(r).get("Answer") or [] if a.get("type") == 1]
+
+
+def login_answers(host, addresses=_addresses, ask=_ask):
+    """Does the login of Cloudflare answer at every address of `host`?"""
+    try:
+        where = addresses(host)
+        for address in where:
+            status, to = ask(address, host)
+            if status != 302 or not (urllib.parse.urlsplit(to).hostname or "").endswith(".cloudflareaccess.com"):
+                return False
+        return bool(where)
+    except (OSError, ValueError, http.client.HTTPException):      # airuleset:script-ok it is asked again, and no answer keeps the way shut
+        return False
+
+
+def step_login(host, *, login, sleep, out):
+    """Wait until the login is in front of `host`; the way to the app opens only then."""
+    in_a_row = 0
+    for _ in range(LOGIN_WAIT_S // LOGIN_PAUSE_S):
+        in_a_row = in_a_row + 1 if login(host) else 0
+        if in_a_row == LOGIN_IN_A_ROW:
+            print("  [ok] login: answers at %s" % host, file=out)
+            return True
+        sleep(LOGIN_PAUSE_S)
+    print("  [ERROR] login: does not answer at %s after %d s — the way to the app stays shut; run it again"
+          % (host, LOGIN_WAIT_S), file=out)
+    return False
 
 
 def step_dns(client, host, tunnel_id, *, dry_run, out, zone=ZONE):
@@ -333,8 +413,8 @@ def step_dns(client, host, tunnel_id, *, dry_run, out, zone=ZONE):
 
 def publish(host, tunnel_id, origin, *, origin_server_name=None,
             dry_run=True, access_client, tunnel_client, dns_client, out=None,
-            public=False, public_table=None, extras=None):
-    """Run the four steps in order; returns the exit code. `extras`: the host's
+            public=False, public_table=None, extras=None, login=login_answers, sleep=time.sleep):
+    """Run the steps in order; returns the exit code. `extras`: the host's
     entry of the people config, so a new app never opens to anybody else."""
     out = out if out is not None else sys.stdout
     public_table = table.PUBLIC_APPS if public_table is None else public_table
@@ -353,12 +433,16 @@ def publish(host, tunnel_id, origin, *, origin_server_name=None,
         ok = step_no_access(access_client, host, out=out)
     else:
         ok = step_access(access_client, host, dry_run=dry_run, out=out, extras=extras)
+    rule = ingress_rule(host, origin, origin_server_name)
     if ok:
-        ok = step_ingress(tunnel_client, tunnel_id,
-                          ingress_rule(host, origin, origin_server_name),
-                          dry_run=dry_run, out=out)
+        config, changes = look_at_tunnel(tunnel_client, tunnel_id, rule, out=out)
+        ok = config is not None
     if ok:
         ok = step_dns(dns_client, host, tunnel_id, dry_run=dry_run, out=out)
+    if ok and changes and not dry_run and not public:
+        ok = step_login(host, login=login, sleep=sleep, out=out)
+    if ok:
+        ok = step_ingress(tunnel_client, tunnel_id, rule, dry_run=dry_run, out=out)
     if not ok:
         print("  stopped: a later step never runs after a failed one", file=out)
         return 1

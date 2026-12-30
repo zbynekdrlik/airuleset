@@ -5,7 +5,7 @@ Reference: fohmixer#17 and #26, also iemmixer. The aim is that nobody has to kee
 **Every web UI we build**
 
 1. One name `<app>.newlevel.media`, on the LAN and on the internet.
-2. Internet: a Cloudflare tunnel on the app's box (token in a file) behind a Cloudflare Access app. Order: Access app first, then ingress, then DNS, so the app is never open.
+2. Internet: a Cloudflare tunnel on the app's box (token in a file) behind a Cloudflare Access app. Order: Access app first, then DNS, and the ingress only when the login answers at the name (it takes up to a minute), so the app is never open.
 3. Church LAN: one router entry, a CNAME to a local-only name (`<app>-lan.lan.`), never a plain A record and never public DNS to a private IP. mikrotik / mikrotik-nlm adds it after the owner confirms that app.
 4. The app serves TLS on :443 with a Let's Encrypt certificate over DNS-01, renewed in-process (check every 12 h, renew under 30 days, the old one keeps serving). Port fohmixer's modules. Run `check_lan_dns.py` after every deploy.
 5. Plain `http://<IP>:<port>` stays as the emergency path. The certificate state is in the app's own status endpoint; no external probe, alert or ticket, because nobody watches one.

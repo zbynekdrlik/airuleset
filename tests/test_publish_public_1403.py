@@ -37,7 +37,7 @@ class TestPublishPublic(unittest.TestCase):
         a, t, d = _clients(fake)
         out = io.StringIO()
         rc = pa.publish(host, TUN, "http://localhost:8099", access_client=a,
-                        tunnel_client=t, dns_client=d, out=out, **kw)
+                        tunnel_client=t, dns_client=d, out=out, login=lambda h: True, sleep=lambda s: None, **kw)
         return rc, out.getvalue()
 
     def test_public_host_gets_ingress_and_dns_but_no_access_app(self):
@@ -46,8 +46,8 @@ class TestPublishPublic(unittest.TestCase):
         self.assertEqual(rc, 0, log)
         kinds = [p.split("/")[3] if "/accounts/" in p else "zones"
                  for _m, p, _b in fake.writes]
-        self.assertEqual(kinds, ["cfd_tunnel", "zones"])
-        _m, _p, cfg = fake.writes[0]
+        self.assertEqual(kinds, ["zones", "cfd_tunnel"])
+        _m, _p, cfg = fake.writes[1]
         self.assertEqual(cfg["config"]["ingress"][-2],
                          {"hostname": HOST, "service": "http://localhost:8099"})
         self.assertIn("PUBLIC", log)
