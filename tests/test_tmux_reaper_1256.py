@@ -105,14 +105,11 @@ class ReapsARealLeakedServer(unittest.TestCase):
         self.assertIn(pid, reaper.stale_servers())
         reaper.reap(reaper.stale_servers())
         deadline = time.time() + 5
-        while time.time() < deadline and self._state(pid) not in "Z":
+        state = "S"
+        while time.time() < deadline and state not in "Z":      # gone, or not collected: process 1 of CI's container does not
             time.sleep(0.05)
-        self.assertIn(self._state(pid), "Z")
-
-    @staticmethod
-    def _state(pid):
-        """Empty for a process that is gone, Z for one that nobody collected: process 1 of CI's container does not."""
-        return subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout[:1]
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout[:1]
+        self.assertIn(state, "Z")
 
     @staticmethod
     def _kill_quiet(pid):
