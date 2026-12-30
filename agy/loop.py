@@ -24,6 +24,7 @@ is left and lets you go on. So of the skill `autopilot` do Step 1, leave out Ste
 `goal-arm`) and go on with Step 3. Start what takes long (CI, `stream-wait`) as a background command that you \
 do not wait for, and end the turn: you are woken when it has ended."""
 GO_ON = "airuleset: go on with the backlog loop."       # typed by watchdog/agy_window.py
+REOPENED = GO_ON + " The session was closed and opened again, so what ran in the background is gone: check it first."        # cli_switch.py by-hand
 END = "The owner ended the backlog loop. Finish the step you are in and start no new ticket."
 WORK = "Take the next one from `core-quals --list` (skill `autopilot`, Step 3)."
 WAIT = """No ticket is left to work on. Start exactly one `python3 ~/devel/airuleset/airuleset.py stream-wait` as a \
