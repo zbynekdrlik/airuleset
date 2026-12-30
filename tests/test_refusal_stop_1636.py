@@ -3,17 +3,22 @@
 songplayer, 30.12.2026: job 1 took the refusal for an outage and typed `continue` every few minutes. Each one was refused
 again, sent the whole conversation again, and counted as the first try, because the text ends with a new request number.
 """
+import os
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import test_autocompact_thrash_1260 as thrash_tests  # noqa: E402
+import test_thrash_review2_1260 as goal_tests  # noqa: E402
 import watchdog  # noqa: E402
-from watchdog import thrash  # noqa: E402
+from watchdog import goal, nudge_gate, owner_stop, thrash, wedge  # noqa: E402
 
 
 def refused(n=1, **more):
@@ -89,3 +94,117 @@ class Texts(unittest.TestCase):
         same = [watchdog.error_hash(e["message"]["content"][0]["text"]) for e in (overloaded(1), overloaded(2))]
         self.assertEqual(same[0], same[1])
         self.assertNotEqual(watchdog.error_hash("API Error: 529 Overloaded"), watchdog.error_hash("API Error: 500"))
+
+    def test_a_row_of_another_shape_is_no_refusal(self):
+        for message in ("text", [], 7, None):
+            self.assertFalse(thrash._is_refusal({"message": message}))
+
+
+class EveryWayIn(unittest.TestCase):
+    """One gate stands in front of every key: a sweep knows which session each pane runs, also when two share a folder."""
+
+    CWD = "/home/newlevel/devel/app"
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.projects, self.sent, self.logs = Path(d.name), [], []
+        self.addCleanup(owner_stop.reset)
+        owner_stop.reset()
+
+    def pane(self, pid, *rows, name="s1", age=120):
+        """`pid` runs a session with these rows, as `owner_stop.refresh` maps it."""
+        tpath = goal_tests._write(self.projects / watchdog.encode_project_dir(self.CWD) / (name + ".jsonl"), list(rows), age, time.time())
+        owner_stop._PANES[pid] = {"cwd": self.CWD, "tpath": Path(tpath), "sid": name, "prev": None, "state": {}, "rec": None, "prev_rec": None}
+        return str(tpath)
+
+    def run_(self, argv, timeout=8):
+        if argv[:2] == ["tmux", "send-keys"]:
+            self.sent.append(argv)
+        return ""
+
+    def key(self, pid, kind, **more):
+        return watchdog.keys(pid, "Enter", kind=kind, nudge="resume", run=self.run_, logs=self.logs, **more)
+
+    def test_no_kind_of_machine_key_goes_in(self):
+        self.pane("%5", refused())
+        for kind in ("continue", "send", "goal", "draft", "stash", "type", "user-draft"):
+            self.assertFalse(self.key("%5", kind), kind)
+        self.assertEqual(self.sent, [])
+        self.assertIn("refused", self.logs[0])
+
+    def test_the_owner_and_what_only_tidies_up_go_in(self):
+        self.pane("%5", refused())
+        self.assertTrue(self.key("%5", "continue", user_authored=True))
+        for kind in ("janitor", "undo", "open-session"):
+            self.assertTrue(self.key("%5", kind), kind)
+
+    def test_two_windows_in_one_folder_are_told_apart(self):
+        old = self.pane("%5", refused(), age=600)
+        new = self.pane("%6", {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Hotovo."}]}}, name="s2")
+        # the caller's guess is the newest file of the folder, for both
+        self.assertEqual((thrash.pane_stop("%5", new), thrash.pane_stop("%6", old)), ("refused", None))
+        self.assertFalse(watchdog.send_verified("%5", "nudge", self.run_, new, sleep_fn=lambda s: None, nudge="resume"))
+        self.assertEqual(self.sent, [])
+
+    def test_a_goal_waits_outside(self):
+        """The owner's own `/autopilot`, recorded before the refusal."""
+        goal_tests._isolate_goal_state(self)
+        goal_tests._write(self.projects / goal_tests._encode(self.CWD) / (goal_tests.SID + ".jsonl"), [refused()], 120, time.time())
+        tmux = goal_tests.DeliverGoalFakeTmux([("%9", "claude", self.CWD, "111")], goal_tests.GOAL_IDLE_CAP)
+        with mock.patch.object(watchdog, "_goal_autoarm_recent_human_activity", return_value=(False, "")):
+            word = goal.deliver_goal(goal_tests.SID, self.CWD, "/goal keep working", "full", run=tmux,
+                                     projects_dir=self.projects, sleep_fn=lambda s: None, origin="self-callback")
+        self.assertEqual((word, tmux.sent), ("skip:stopped", []))
+        self.assertNotIn(word, goal._GOAL_KEYSTROKE_SKIPS)
+        self.assertNotIn(word, goal._GOAL_TERMINAL_WORDS)
+
+    def test_clearing_a_goal_waits_too_and_is_no_try(self):
+        self.pane("%5", refused())
+        word = goal._deliver_goal_clear("%5", "/goal clear", self.run_, goal_tests.GOAL_IDLE_CAP, {}, time.time(), lambda s: None, self.logs)
+        self.assertIn(word, goal._QDISARM_TRANSIENT_SKIPS)
+        self.assertEqual(self.sent, [])
+
+    def test_a_nudge_left_in_the_box_is_not_sent_the_owners_reply_is(self):
+        for box, goes in (("nudge: [resume] read the file", False), ("pokračuj inak", True)):
+            self.pane("%5", refused())
+            self.sent.clear()
+            state, cap = {}, "● Hotovo.\n" + "─" * 40 + "\n❯ " + box + "\n" + "─" * 40 + "\n  ⏵⏵ bypass permissions on\n"
+            with mock.patch.object(watchdog, "_is_dreply_machine_text", return_value=goes), mock.patch.object(watchdog, "pane_in_mode", return_value=False):
+                for i in range(4):
+                    wedge.prompt_wedge_check(time.time() + 60 * i, state, "%5", cap, time.time() - 900, None, "app", lambda *a, **k: None, run=self.run_, cwd=self.CWD)
+            self.assertEqual(bool(self.sent), goes, box)
+
+    def test_a_held_nudge_is_no_failed_one(self):
+        """A wave of new tickets stays due: held, not swallowed."""
+        self.pane("%5", refused())
+        state, out = {}, {}
+        for _ in range(3):
+            watchdog.send_verified("%5", "nudge", self.run_, "x.jsonl", sleep_fn=lambda s: None, nudge="queue-arrival", state=state, out=out, logs=self.logs)
+        self.assertTrue(out["pane_budget_held"])
+        self.assertEqual(len(self.logs), 1, "one line for one refusal")
+        why, first = nudge_gate.pre_send_hold(state, "%5", "card", time.time())
+        self.assertIn("refused", why)
+        self.assertTrue(first)
+        self.assertIsNone(nudge_gate.pre_send_hold(state, "%5", "card", time.time(), owner=True))
+
+
+class AfterALimit(thrash_tests.JobOneNeverContinuesAThrash):
+    test_thrash_stop_gets_no_continue_on_any_sweep = test_a_529_still_gets_its_continue = None
+
+    def test_the_limit_job_lets_go_of_a_refused_window(self):
+        """The banner of the limit is still on the screen when the first `continue` after the reset is refused."""
+        now, cwd = 1_000_000, "/devel/app"
+        self._transcript(cwd, [refused()], 301, now)
+        fake = thrash_tests._FakeTmux("%5\tclaude\t" + cwd + "\n")
+        import json
+        key = "sesslimit:" + self._SID
+        with open(self.state, "w") as f:
+            json.dump({key: {"resets_at": now - 600, "pinged": True, "continued": False, "first_seen": now - 9000, "last_seen": now, "attempts": 0, "gave_up": False}}, f)
+        with mock.patch.object(self.w, "pane_session_limited", return_value=True):
+            for i in range(6):
+                os.utime(self._transcript(cwd, [refused()], 301, now + i * 600))
+                logs = self.w.run_once(now=now + i * 600, **self._kw(fake))
+                self.assertFalse([ln for ln in logs if ln.startswith("session-limit")], logs)
+        self.assertEqual(fake.continues_sent(), 0)
+        self.assertFalse([p for p in self.pings if "nepodarilo" in p[0]], self.pings)
