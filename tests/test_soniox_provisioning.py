@@ -431,6 +431,25 @@ class TestSonioxFlaggedNonSubdevHost(TestCase):
         self.assertIn(FAKE_KEY, kw.get("input", ""))
         self.assertIn("1.2.3.4", " ".join(str(a) for a in argv))
 
+    def test_a_flagged_host_gets_the_owners_own_key_and_a_stream_the_one_of_slovnormal(self):
+        # #1578: Soniox counts per project of its own, so whose work it is decides the key.
+        stream = {"name": "david3", "host": "5.6.7.8", "user": next(iter(FAKE_AUTHORITY))}
+        flagged = {"name": "dev2", "host": "1.2.3.4", "user": "newlevel", "soniox": True}
+        theirs, own, got = self._source_with_key("theirs"), self._source_with_key("own"), {}
+
+        def run(argv, **kw):
+            got[argv[-2]] = kw["input"].strip().split("=")[1]
+            return _fake_cp()
+
+        def deliver(own_source):
+            got.clear()
+            with m.patch.object(airuleset, "AUTHORITY_BY_USER", FAKE_AUTHORITY), m.patch.object(cli_remote, "SONIOX_KEY_SOURCE", theirs), \
+                    m.patch.object(cli_remote, "SONIOX_OWN_SOURCE", own_source):
+                self.assertEqual(airuleset.provision_subdev_soniox_key(hosts=[flagged, stream], run=run), [])
+            return {login.split("@")[1]: value for login, value in got.items()}
+        self.assertEqual(deliver(own), {"1.2.3.4": "own", "5.6.7.8": "theirs"})
+        self.assertEqual(deliver(own.parent / "none"), {"1.2.3.4": "theirs", "5.6.7.8": "theirs"})        # until the own key is there
+
     def test_an_unflagged_non_authority_host_is_still_excluded(self):
         # control: WITHOUT the flag, a non-authority user is filtered out
         # (the pre-#451 behaviour, unchanged) -- proves the flag, not any
