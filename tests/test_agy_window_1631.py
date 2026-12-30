@@ -198,7 +198,11 @@ class ComesBack(Box):
     def line(self):
         got = self.typed()
         self.assertEqual(got[-1][1], "Enter")
-        return shlex.split("".join(text for _pane, text in got[:-1]))      # a long line is typed in pieces
+        self.words = shlex.split("".join(text for _pane, text in got[:-1]))      # a long line is typed in pieces
+        return self.words
+
+    def line_at(self, word):
+        return self.words.index(word)
 
     def test_after_a_restart_with_its_conversation(self):
         self.here(busy=True)
@@ -242,7 +246,7 @@ class ComesBack(Box):
         self.restart()
         self.sweep()
         self.typed()
-        self.sweep(16)
+        self.assertIn("did not come up", self.sweep(16)[0])
         self.assertEqual((self.typed(), list(self.folder.glob("here-*"))), ([], []))
 
     def test_a_restart_goes_on_with_what_was_open(self):
@@ -308,15 +312,16 @@ class ComesBack(Box):
             self.sweep()
             self.typed()
             self.crash()
-            self.sweep()
+            self.lines = self.sweep()
             got = self.typed()
             self.assertEqual(bool(got), n < 2, n)
+        self.assertIn("3 crashes within an hour", self.lines[0])
         self.assertEqual(len(self.state["agy_window"]["here-c1.jsonl"]["crashes"]), 3)
 
-    def crash(self, at=0):
+    def crash(self, at=0, pid=7):
         """What `agy/start.sh` leaves when agy did not end by itself; the words on the screen say nothing."""
         self.alive = False
-        note = self.folder / "crash-%0"
+        note = self.folder / ("crash-%d.jsonl" % pid)
         note.write_text("2\n")
         os.utime(note, (self.now + at, self.now + at))
         self.tmux.panes["%0"][1:] = ["bash", self.app, "> \n" + SHELL]
@@ -328,6 +333,35 @@ class ComesBack(Box):
         self.crash(at=-600)
         self.assertIn("ended by the owner", self.sweep()[0])
         self.assertEqual(self.typed(), [])
+
+    def test_a_crash_no_sweep_had_seen_running_counts_too(self):
+        self.here(busy=True)
+        self.crash()
+        self.sweep()
+        self.assertEqual(self.line()[self.line_at("--conversation") + 1], "c1")
+
+    def test_the_crash_of_another_agy_in_the_window_does_not_open_the_closed_one(self):
+        self.here(busy=False)
+        self.sweep()
+        self.here("c2", busy=False, pid=8, at=self.now + 9)            # c1 closed, c2 opened, crashed, all in one minute
+        self.crash(at=20, pid=8)
+        self.sweep()
+        self.assertEqual(self.line()[self.line_at("--conversation") + 1], "c2")
+        self.assertFalse((self.folder / "here-c1.jsonl").exists())
+
+    def test_where_somebody_went_on_after_the_crash_nothing_is_opened_any_more(self):
+        self.here(busy=False)
+        for program in ("agy", "claude"):
+            self.here(busy=False)
+            self.alive = True
+            self.sweep()
+            self.typed()
+            self.crash()
+            self.tmux.panes["%0"][1:] = [program, self.app, READY]
+            self.assertIn("somebody went on", self.sweep()[0])
+            self.tmux.panes["%0"][1:] = ["bash", self.app, SHELL]     # and closed it later
+            self.sweep()
+            self.assertEqual(self.typed(), [], program)
 
     def test_while_the_box_shuts_down_nothing_is_decided(self):
         self.sweep()
@@ -361,6 +395,15 @@ class AfterAnError(unittest.TestCase):
                 tempfile.TemporaryDirectory() as d, mock.patch.object(hook_adapter, "STATE", Path(d)):
             got = hook_adapter.at_stop({"conversationId": "c", "rootConversationId": "c", "terminationReason": "ERROR", "error": "EOF", **agy})
         return got["decision"], slept.called
+
+    def test_what_it_writes_about_the_window(self):
+        doc = {"conversationId": "c", "invocationNum": 1}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(hook_adapter, "STATE", Path(d)), mock.patch.dict(os.environ, {"TMUX_PANE": "%0"}):
+            for event, pid, busy in (("PreInvocation", 7, True), ("Stop", 0, True), ("SessionStart", 7, False)):
+                with mock.patch.object(hook_adapter, "agy_process", return_value=(pid, "5")), mock.patch.object(hook_adapter, "at_stop", return_value={"decision": "stop"}):
+                    hook_adapter.answer(event, doc)      # process 0: agy ended while the hook ran, nothing is overwritten
+                got = json.loads((Path(d) / "here-c.jsonl").read_text())
+                self.assertEqual((got["pid"], got["busy"]), (7, busy), event)
 
     def test_it_tries_again_but_not_without_quota(self):
         self.assertEqual(self.stop(), ("continue", True))

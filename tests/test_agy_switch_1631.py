@@ -666,14 +666,22 @@ class Window(Tmp):
             self.assertIn("did not start", self.finish()[1])
 
     def test_a_crash_of_agy_leaves_a_note_and_a_free_shell(self):
-        note = self.dir / cli_switch.STATE / ("crash-" + self.pane)
-        for sent, noted in ((signal.SIGTERM, False), (signal.SIGSEGV, True)):
+        for sent, code in ((signal.SIGTERM, None), (signal.SIGHUP, None), (signal.SIGSEGV, "2\n"), (signal.SIGKILL, "137\n")):
             self.start("clear; " + cli_agy.LINE)
             self.until(lambda: "wk 12%" in self.tmux("capture-pane", "-p", "-t", self.pane))
-            os.kill(cli_switch.program(self.pane)[1], sent)
-            self.until(lambda: not cli_switch.program(self.pane) and pane_is_bare_idle(self.pane, watchdog._default_run))
-            self.assertEqual(note.exists(), noted, sent)
-        self.assertEqual(note.read_text(), "2\n")
+            pid = cli_switch.program(self.pane)[1]
+            os.kill(pid, sent)
+            self.until(lambda: not cli_switch.program(self.pane) and (sent == signal.SIGHUP or pane_is_bare_idle(self.pane, watchdog._default_run)))
+            notes = {f.name: f.read_text() for f in (self.dir / cli_switch.STATE).glob("crash-%d.*" % pid)}
+            self.assertEqual(notes, {"crash-%d.jsonl" % pid: code} if code else {}, sent)
+
+    def test_an_agy_put_aside_has_not_crashed(self):
+        self.start("clear; " + cli_agy.LINE)
+        self.until(lambda: "wk 12%" in self.tmux("capture-pane", "-p", "-t", self.pane))
+        os.kill(cli_switch.program(self.pane)[1], signal.SIGSTOP)
+        self.until(lambda: "Stopped" in self.tmux("capture-pane", "-p", "-t", self.pane))
+        self.assertEqual(list((self.dir / cli_switch.STATE).glob("crash-*")), [])
+        self.tmux("send-keys", "-t", self.pane, "fg", "Enter")
 
     def test_the_window_itself_says_why_nothing_runs_in_it(self):
         self.until(lambda: "$" in self.tmux("capture-pane", "-p", "-t", self.pane))
