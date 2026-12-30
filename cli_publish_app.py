@@ -13,10 +13,12 @@ The order is fixed, and a failed step stops the chain:
   2. A look at the tunnel, remotely managed (`cli_tunnel_remote_config`): the
      line `tunnel:` names what stands behind the UUID. A locally managed
      tunnel is refused (a PUT would convert it and its local ingress would stop
-     counting); a host routed elsewhere is refused.
+     counting); so is a host routed elsewhere, and a tunnel that leads every
+     name to an app (a wildcard, a last rule that is no `http_status:`).
   3. Proxied CNAME `<uuid>.cfargotunnel.com`, create-only
      (`cli_drop_golive.ensure_cname_create_only`); an existing A/AAAA record or
-     a CNAME pointing elsewhere is a conflict, never overwritten.
+     a CNAME pointing elsewhere is a conflict, never overwritten. A new name for
+     a way that is open already is refused, it would open it before its login.
   4. The way in the tunnel LAST, and only when the login answers at the name:
      Cloudflare takes up to a minute to put a new Access app in front (#1633),
      and until this write the tunnel gives the name a 404. The rule goes before
@@ -58,7 +60,6 @@ import socket
 import sys
 import time
 import urllib.parse
-import urllib.request
 
 import cli_published_apps as table
 import cli_webterm_access as wa
@@ -166,6 +167,8 @@ def plan_ingress(ingress, rule):
     ingress = list(ingress or [{"service": "http_status:404"}])     # a new tunnel has none yet
     if ingress[-1].get("hostname"):
         return None, "", "tunnel ingress has no catch-all last rule — refusing"
+    if not str(ingress[-1].get("service")).startswith("http_status:") or any("*" in str(r.get("hostname")) for r in ingress):
+        return None, "", "the tunnel leads every name to an app, a new one would be open before its login — refusing"
     for r in ingress:
         if (r.get("hostname") or "").lower() == rule["hostname"]:
             same = (r.get("service") == rule["service"] and not r.get("path")
@@ -318,14 +321,15 @@ def step_ingress(client, tunnel_id, rule, *, dry_run, out):
     return True
 
 
-LOGIN_IN_A_ROW, LOGIN_PAUSE_S, LOGIN_WAIT_S = 5, 3, 180
+LOGIN_IN_A_ROW, LOGIN_PAUSE_S, LOGIN_WAIT_S = 5, 3, 90     # with its last question under the 120 s of a command of Claude Code
+BESIDE = "zbynek." + ZONE       # a name of the same zone that is always there
 
 
 class _At(http.client.HTTPSConnection):
     """HTTPS to `host` at one given address."""
 
     def __init__(self, address, host):
-        super().__init__(host, timeout=8)
+        super().__init__(host, timeout=4)
         self._address = address
 
     def connect(self):
@@ -344,43 +348,46 @@ def _ask(address, host):
         conn.close()
 
 
-def _addresses(host):
-    """Where the internet finds `host`: over HTTPS, because the resolver of this computer may still
-    remember that the name did not exist."""
-    req = urllib.request.Request("https://cloudflare-dns.com/dns-query?type=A&name=" + urllib.parse.quote(host),
-                                 headers={"Accept": "application/dns-json", "User-Agent": "airuleset"})
-    with urllib.request.urlopen(req, timeout=8) as r:
-        return [a["data"] for a in json.load(r).get("Answer") or [] if a.get("type") == 1]
+def _edges():
+    """Where Cloudflare answers for the zone. Not looked up by a new name: a resolver that is asked
+    too early remembers for long that there is none."""
+    return sorted({a[4][0] for a in socket.getaddrinfo(BESIDE, 443, socket.AF_INET, socket.SOCK_STREAM)})
 
 
-def login_answers(host, addresses=_addresses, ask=_ask):
-    """Does the login of Cloudflare answer at every address of `host`?"""
+def login_answers(host):
+    """Does the login of Cloudflare answer for `host`, at every address of the zone?"""
     try:
-        where = addresses(host)
+        where = _edges()
         for address in where:
-            status, to = ask(address, host)
+            status, to = _ask(address, host)
             if status != 302 or not (urllib.parse.urlsplit(to).hostname or "").endswith(".cloudflareaccess.com"):
                 return False
         return bool(where)
-    except (OSError, ValueError, http.client.HTTPException):      # airuleset:script-ok it is asked again, and no answer keeps the way shut
+    except _TRANSPORT_ERRORS:      # airuleset:script-ok it is asked again, and no answer keeps the way shut
         return False
 
 
-def step_login(host, *, login, sleep, out):
+def step_login(host, *, way_open, dry_run, login, clock, out):
     """Wait until the login is in front of `host`; the way to the app opens only then."""
-    in_a_row = 0
-    for _ in range(LOGIN_WAIT_S // LOGIN_PAUSE_S):
+    if dry_run:
+        print("  [would] login: wait until it answers at %s" % host, file=out)
+        return True
+    print("  [wait] login: until it answers at %s, up to %d s" % (host, LOGIN_WAIT_S), file=out)
+    out.flush()                    # a command that is cut off here has said what it did
+    end, in_a_row = clock.monotonic() + LOGIN_WAIT_S, 0
+    while in_a_row < LOGIN_IN_A_ROW:
+        clock.sleep(LOGIN_PAUSE_S)
         in_a_row = in_a_row + 1 if login(host) else 0
-        if in_a_row == LOGIN_IN_A_ROW:
-            print("  [ok] login: answers at %s" % host, file=out)
-            return True
-        sleep(LOGIN_PAUSE_S)
-    print("  [ERROR] login: does not answer at %s after %d s — the way to the app stays shut; run it again"
-          % (host, LOGIN_WAIT_S), file=out)
-    return False
+        if clock.monotonic() >= end:
+            print("  [ERROR] login: does not answer at %s — %s" % (
+                host, "the way to the app was open before this run, so the app is OPEN: look at it now" if way_open
+                else "the way to the app stays shut; run it again"), file=out)
+            return False
+    print("  [ok] login: answers at %s" % host, file=out)
+    return True
 
 
-def step_dns(client, host, tunnel_id, *, dry_run, out, zone=ZONE):
+def step_dns(client, host, tunnel_id, *, dry_run, out, zone=ZONE, way_open=False):
     import cli_cloudflare_dns as dns
     import cli_drop_golive as golive
     zone_id, (st, body) = client.get_zone_id(zone)
@@ -399,9 +406,16 @@ def step_dns(client, host, tunnel_id, *, dry_run, out, zone=ZONE):
                   file=out)
             return False
     content = golive._cname_content(tunnel_id)
-    r = golive.ensure_cname_create_only(
-        client, zone, host, content, "published app, issue 1370 publish-app",
-        dry_run=dry_run)
+    for plan in (True, False) if not dry_run else (True,):
+        r = golive.ensure_cname_create_only(
+            client, zone, host, content, "published app, issue 1370 publish-app",
+            dry_run=plan)
+        if way_open and r["action"] == "would_create":
+            print("  [ERROR] dns: the tunnel leads %s to the app already, so its name would open it before the "
+                  "login — take the rule out of the tunnel, then run it again" % host, file=out)
+            return False
+        if not r["ok"]:
+            break
     if not r["ok"]:
         print("  [ERROR] dns: %s" % r["error"], file=out)
         return False
@@ -413,7 +427,7 @@ def step_dns(client, host, tunnel_id, *, dry_run, out, zone=ZONE):
 
 def publish(host, tunnel_id, origin, *, origin_server_name=None,
             dry_run=True, access_client, tunnel_client, dns_client, out=None,
-            public=False, public_table=None, extras=None, login=login_answers, sleep=time.sleep):
+            public=False, public_table=None, extras=None, login=login_answers, clock=None):
     """Run the steps in order; returns the exit code. `extras`: the host's
     entry of the people config, so a new app never opens to anybody else."""
     out = out if out is not None else sys.stdout
@@ -429,20 +443,23 @@ def publish(host, tunnel_id, origin, *, origin_server_name=None,
         return 2
     print("publish-app %s [%s]" % (host, "DRY-RUN (no writes)" if dry_run else "APPLY"),
           file=out)
-    if public:
-        ok = step_no_access(access_client, host, out=out)
-    else:
-        ok = step_access(access_client, host, dry_run=dry_run, out=out, extras=extras)
     rule = ingress_rule(host, origin, origin_server_name)
-    if ok:
-        config, changes = look_at_tunnel(tunnel_client, tunnel_id, rule, out=out)
-        ok = config is not None
-    if ok:
-        ok = step_dns(dns_client, host, tunnel_id, dry_run=dry_run, out=out)
-    if ok and changes and not dry_run and not public:
-        ok = step_login(host, login=login, sleep=sleep, out=out)
-    if ok:
-        ok = step_ingress(tunnel_client, tunnel_id, rule, dry_run=dry_run, out=out)
+    try:
+        if public:
+            ok = step_no_access(access_client, host, out=out)
+        else:
+            ok = step_access(access_client, host, dry_run=dry_run, out=out, extras=extras)
+        if ok:
+            config, changes = look_at_tunnel(tunnel_client, tunnel_id, rule, out=out)
+            ok, way_open = config is not None, not changes and not public
+        ok = ok and step_dns(dns_client, host, tunnel_id, dry_run=dry_run, out=out, way_open=way_open)
+        if not public:
+            ok = ok and step_login(host, way_open=way_open, dry_run=dry_run, login=login, clock=clock or time, out=out)
+        ok = ok and step_ingress(tunnel_client, tunnel_id, rule, dry_run=dry_run, out=out)
+    except _TRANSPORT_ERRORS as e:
+        print("  [ERROR] Cloudflare did not answer (%s), the last write may have landed — run it again, "
+              "it goes on from there" % type(e).__name__, file=out)
+        ok = False
     if not ok:
         print("  stopped: a later step never runs after a failed one", file=out)
         return 1
@@ -898,9 +915,9 @@ def cmd_publish_app(args):
 def register_parser(sub):
     p = sub.add_parser(
         "publish-app",
-        help="#1370: publish an app = Access app (owner+marek, 730h) FIRST, then "
-             "tunnel ingress, then a proxied CNAME; or --sync-people (issue 1442); "
-             "dry-run by default")
+        help="#1370: publish an app = Access app (owner+marek, 730h) FIRST, then a "
+             "proxied CNAME, then the tunnel ingress once the login answers; or "
+             "--sync-people (issue 1442); dry-run by default")
     p.add_argument("host", nargs="?", default=None,
                    help="flat <name>.newlevel.media hostname (required to publish)")
     p.add_argument("--tunnel", default=None,
