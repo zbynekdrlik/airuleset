@@ -306,12 +306,27 @@ class ComesBack(Box):
             self.here(busy=True)
             self.sweep()
             self.typed()
-            self.alive = False
-            self.tmux.panes["%0"][1:] = ["bash", self.app, "Segmentation fault (core dumped)\n" + SHELL]
+            self.crash()
             self.sweep()
             got = self.typed()
             self.assertEqual(bool(got), n < 2, n)
         self.assertEqual(len(self.state["agy_window"]["here-c1.jsonl"]["crashes"]), 3)
+
+    def crash(self, at=0):
+        """What `agy/start.sh` leaves when agy did not end by itself; the words on the screen say nothing."""
+        self.alive = False
+        note = self.folder / "crash-%0"
+        note.write_text("2\n")
+        os.utime(note, (self.now + at, self.now + at))
+        self.tmux.panes["%0"][1:] = ["bash", self.app, "> \n" + SHELL]
+
+    def test_the_note_of_an_older_crash_does_not_count(self):
+        self.here(busy=True)
+        self.sweep()
+        self.typed()
+        self.crash(at=-600)
+        self.assertIn("ended by the owner", self.sweep()[0])
+        self.assertEqual(self.typed(), [])
 
     def test_while_the_box_shuts_down_nothing_is_decided(self):
         self.sweep()

@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,8 @@ import cli_agy  # noqa: E402
 import cli_switch  # noqa: E402
 import loop  # noqa: E402
 import statusline  # noqa: E402
+import watchdog  # noqa: E402
+from watchdog.resurrect import pane_is_bare_idle  # noqa: E402
 
 
 def row(who, text="", tool=False, at="2026-12-29T20:00:00Z", **more):
@@ -399,6 +402,9 @@ while :; do IFS= read -r -t 0.1 line && echo "in: $line" >> "$HOME/log"; done
 FAKE_AGY = r"""#!/bin/bash
 [ "$1" != login ] || exit "$(cat "$HOME/signed")"
 echo "agy $*" >> "$HOME/log"
+printf '────\n> \n────\nwk 12%%\033[2A\033[1C'             # its box and footer, the cursor in the box
+trap 'exit 2' SEGV                                         # as a Go program ends: the shell prints no word
+trap 'printf "\033[3B\r\n"; exit 0' TERM
 while :; do sleep 0.1; done
 """
 
@@ -659,6 +665,15 @@ class Window(Tmp):
         with mock.patch.object(cli_switch, "SHELL_S", 5):
             self.assertIn("did not start", self.finish()[1])
 
+    def test_a_crash_of_agy_leaves_a_note_and_a_free_shell(self):
+        note = self.dir / cli_switch.STATE / ("crash-" + self.pane)
+        for sent, noted in ((signal.SIGTERM, False), (signal.SIGSEGV, True)):
+            self.start(cli_agy.LINE)
+            os.kill(cli_switch.program(self.pane)[1], sent)
+            self.until(lambda: not cli_switch.program(self.pane) and pane_is_bare_idle(self.pane, watchdog._default_run))
+            self.assertEqual(note.exists(), noted, sent)
+        self.assertEqual(note.read_text(), "2\n")
+
     def test_the_window_itself_says_why_nothing_runs_in_it(self):
         self.until(lambda: "$" in self.tmux("capture-pane", "-p", "-t", self.pane))
         cli_switch.tell(self.pane, "airuleset switch: nothing runs")
@@ -759,14 +774,14 @@ class Accounts(Tmp):
             bashrc.unlink(missing_ok=True)
             cli_agy.install_step([], "dfb", self.dir)
             self.assertEqual(skills.read_text(), text)
-            self.assertIn("function agy", bashrc.read_text())
+            self.assertIn("agy/start.sh", bashrc.read_text())
         real = self.dir / "dotfiles"
         real.write_bytes(b"a=1\rb=2\n# end")
         bashrc.unlink()
         bashrc.symlink_to(real)
         cli_agy.install_step([], "dfb", self.dir)
         self.assertTrue(bashrc.is_symlink())
-        self.assertTrue(real.read_bytes().startswith(b"a=1\rb=2\n# end\nfunction agy"))
+        self.assertTrue(real.read_bytes().startswith(b"a=1\rb=2\n# end\n. "))
 
     def test_who_gets_the_skill(self):
         self.assertIn("switch-program", airuleset.skill_names_for_user("songplayer"))
