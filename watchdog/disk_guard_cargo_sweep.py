@@ -36,13 +36,6 @@ def _warn(what, path, err):
     sys.stderr.write("disk-guard target-cap: %s %s: %r\n" % (what, path, err))
 
 
-def used_pct(path):
-    """How full the disk of ``path`` is, as ``df`` counts it."""
-    v = os.statvfs(path)
-    used = v.f_blocks - v.f_bfree
-    return used * 100 / (used + v.f_bavail)
-
-
 def _snapshot():
     """Every path a running process maps, holds open, runs or sits in: ONE /proc
     pass. None when /proc is unusable, which keeps everything."""

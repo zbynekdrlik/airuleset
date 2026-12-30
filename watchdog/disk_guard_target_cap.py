@@ -397,7 +397,9 @@ def cargo_running(proc="/proc", uid=None):
 
 def disk_full(path):
     """True when the disk of ``path`` is over FULL_PCT (``df``'s own percentage)."""
-    return cs.used_pct(path) > FULL_PCT
+    v = os.statvfs(path)
+    used = v.f_blocks - v.f_bfree
+    return used * 100 > FULL_PCT * (used + v.f_bavail)
 
 
 def _old_copies(units, now, reads_count=True):
