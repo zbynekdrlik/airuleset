@@ -8,6 +8,8 @@ gives it a first message that names the hand-over. New words of the owner in bet
 
 The backlog loop goes along to agy, which starts with `/autopilot`. Claude Code brings a `/goal` of its own back with
 the conversation; one that began in agy the owner starts again, because only he may arm a `/goal`.
+
+Typed by hand, `agy` (`agy/start.sh`) and `claude` (its launcher) ask `by-hand` what to go on with (#1634).
 """
 import argparse
 import json
@@ -25,6 +27,7 @@ REPO = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO))
 
 import cli_agy  # noqa: E402
+from cli_claude_scripts import encode_project_dir  # noqa: E402
 from cli_session_live import proc_identity, same_process  # noqa: E402
 
 NAMES = {"claude": "Claude Code", "agy": "agy"}
@@ -167,6 +170,60 @@ def first_message(source, target, loop, path):
     return text + (" The backlog loop ran there; when no `/goal` is active here, ask the owner to type `/autopilot`." if loop else "")
 
 
+def claude_work(transcript):
+    """(what was said, its goal, does the backlog loop run)"""
+    from cli_session_shrink import goal_active
+    goal = goal_active(transcript)
+    return said_in_claude(transcript), goal, goal is not None and (not goal or goal.startswith("STOP CONDITIONS"))      # what `/autopilot` arms
+
+
+def handover_file(home, pane):
+    return home / FOLDER / ("handover-%s.md" % (re.sub(r"\W", "", pane) or "shell"))
+
+
+def last_file(home, cwd):
+    """What agy did last in this folder, also after it was closed; written by agy/hook_adapter.py."""
+    return home / STATE / ("last-%s.jsonl" % encode_project_dir(os.path.realpath(cwd)))
+
+
+def last_said(transcript):
+    """When the owner or Claude Code said something; a session that was only opened and closed said nothing."""
+    return max((when(row) for row in rows_of(transcript)
+                if row.get("type") == "assistant" and row["message"].get("model") != "<synthetic>" or owner_said(row)), default=0)
+
+
+def open_here(name, cwd, ask=run):
+    """The program runs in some terminal in this folder."""
+    for line in ask(["ps", "-u", str(os.getuid()), "-o", "pid=,tty=,comm="]).splitlines():
+        pid, tty, comm = line.split(None, 2)
+        try:
+            if comm.strip() == name and tty != "?" and os.readlink("/proc/%s/cwd" % pid) == os.path.realpath(cwd):
+                return True
+        except OSError:                # airuleset:script-ok it has just ended
+            continue
+    return False
+
+
+def by_hand(target, home, cwd, ask=run):
+    """(arguments for a program the owner typed, a line for him): whoever worked in this folder last, his work goes on."""
+    from agy import loop
+    here = read(last_file(home, cwd))
+    paths = sorted((home / ".claude/projects" / encode_project_dir(cwd)).glob("*.jsonl"), key=os.path.getmtime)
+    source = "claude" if paths and last_said(paths[-1]) > here.get("at", 0) else "agy" if here else target
+    mine = ["--continue"] if target == "agy" else []         # agy opens a new conversation when there is none
+    if source == target:
+        kept = home / STATE / here["loop"] if here and target == "agy" else None
+        if kept and kept.exists() and not read(kept).get("rests"):
+            mine = ["--conversation", here["conversation"], "-i", loop.GO_ON]
+        return mine, ""
+    if open_here(source, cwd, ask):
+        return mine, "airuleset: %s v tomto priečinku ešte beží, preto jeho prácu nepreberám. Dva naraz si navzájom prepisujú súbory." % NAMES[source]
+    said, goal, runs = claude_work(paths[-1]) if source == "claude" else (said_in_agy(here["transcript"]), None, (home / STATE / here["loop"]).exists())
+    out = handover_file(home, os.environ.get("TMUX_PANE") or "")
+    write(out, handover(NAMES[source], said, runs, cwd, ask, goal or ""))
+    return ["-i" if target == "agy" else "--", first_message(source, target, runs, out)], ""
+
+
 def order_file(home, pane):
     return home / FOLDER / ("switch-%s.json" % re.sub(r"\W", "", pane))
 
@@ -192,7 +249,6 @@ def write(path, text):
 def request(target, home=None, ask=run, user=None, pane=None):
     """Prepare the switch and start `finish`; returns the text for the program that asked."""
     import airuleset
-    from cli_session_shrink import goal_active
     from watchdog import user_unit
     home, user = home or Path.home(), user or airuleset._current_user()
     pane = pane or os.environ.get("TMUX_PANE") or ""
@@ -224,15 +280,14 @@ def request(target, home=None, ask=run, user=None, pane=None):
         if os.path.realpath(cwd) != os.path.realpath(shell):
             raise SystemExit("switch: this session works in %s, the window stands in %s, and there both programs start. Leave the "
                              "worktree first (commit, then ExitWorktree with action keep), then switch again." % (cwd, shell))
-        said, goal = said_in_claude(transcript), goal_active(transcript)
-        loop = goal is not None and (not goal or goal.startswith("STOP CONDITIONS"))      # what `/autopilot` arms
+        said, goal, loop = claude_work(transcript)
     else:
         here = conversation(home, pid)
         if not here:
             raise SystemExit("switch: the conversation of this agy was not found, nothing would be handed over")
         cwd, transcript, goal = here["cwd"], here.get("transcript") or "", None
         said, loop = said_in_agy(transcript), (home / STATE / here["loop"]).exists()
-    out = order_file(home, pane).with_name("handover-%s.md" % re.sub(r"\W", "", pane))
+    out = handover_file(home, pane)
     write(out, handover(NAMES[source], said, loop, cwd, ask, goal or ""))
     order = {"source": source, "target": target, "pid": pid, "start": start, "pane": pane, "transcript": transcript,
              "at": time.time(), "text": first_message(source, target, loop, out)}
@@ -355,7 +410,9 @@ def finish(pane, home=None, kill=os.kill, sleep=time.sleep, tmux=None, ask=run):
         if not until(lambda: (program(pane, ask) or ("",))[0] == "agy", SHELL_S, sleep):
             return False, "agy did not start, the window shows why"
         return True, "agy started in %s" % pane
-    # Claude Code's launcher shrinks and resumes only without arguments, so the message comes after the start
+    # Claude Code's launcher shrinks and resumes only without arguments, so the message comes after the start.
+    # It would hand over what agy did itself, as for one that the owner typed.
+    last_file(home, shell_folder(pane, ask)).unlink(missing_ok=True)
     enter("claude")
     works = []
 
@@ -386,9 +443,15 @@ def tell(pane, text):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="switch", description=__doc__.split("\n")[0])
-    p.add_argument("target", choices=[*NAMES, "stop", "finish"])
+    p.add_argument("target", choices=[*NAMES, "stop", "finish", "by-hand"])
     p.add_argument("pane", nargs="?", help=argparse.SUPPRESS)
     a = p.parse_args(argv)
+    if a.target == "by-hand":
+        args, note = by_hand(a.pane, Path.home(), os.getcwd())
+        print("".join(x + "\n" for x in args), end="")
+        if note:
+            print(note, file=sys.stderr)
+        return 0
     if a.target != "finish":
         print(request(a.target))
         return 0

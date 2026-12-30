@@ -141,6 +141,7 @@ class Typed(Folder):
         for name in ("agy", "claude"):
             (bin_ / name).write_text('#!/bin/bash\nprintf "%s\\n" "${0##*/}" "$@" "ssh=${SSH_CLIENT-}" > "$HOME/called"\n')
             (bin_ / name).chmod(0o755)
+        (self.dir / "devel/airuleset").symlink_to(ROOT)
         os.environ["SSH_CLIENT"] = "x"
         os.environ["PATH"] = "%s:%s" % (bin_, os.environ["PATH"])
 
