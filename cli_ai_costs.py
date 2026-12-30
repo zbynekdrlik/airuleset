@@ -45,13 +45,18 @@ def whose(tag):
 def by_program(router, soniox):
     """[(program, calls, USD, [(what, calls, USD)])], the dearest first."""
     parts = {}
-    for r in router:
-        model = re.sub(r"-\d{8}$", "", r["model"].split("/")[-1])
-        parts.setdefault(r["api_key_id"], []).append(("OpenRouter · " + model, r["request_count"], r["total_usage"]))
+
+    def add(program, what, calls, cost):
+        n, total = parts.setdefault(program, {}).get(what, (0, 0.0))
+        parts[program][what] = (n + calls, total + cost)
+    for r in router:                       # without a name: a key that was deleted
+        model = re.sub(r"-\d{8}$", "", (r["model"] or "?").split("/")[-1])
+        add(r["api_key_id"] or "bez mena", "OpenRouter · " + model, r["request_count"], r["total_usage"])
     for _project, tag, kind, calls, cost in soniox:
         program, purpose = whose(tag)
-        parts.setdefault(program, []).append((" · ".join(x for x in ("Soniox", KINDS.get(kind, kind), purpose) if x), calls, cost))
-    rows = [(program, sum(p[1] for p in some), sum(p[2] for p in some), sorted(some, key=lambda p: -p[2])) for program, some in parts.items()]
+        add(program, " · ".join(x for x in ("Soniox", KINDS.get(kind, kind), purpose) if x), calls, cost)
+    rows = [(program, sum(n for n, _c in some.values()), sum(c for _n, c in some.values()), sorted(((w, n, c) for w, (n, c) in some.items()), key=lambda p: -p[2]))
+            for program, some in parts.items()]
     return sorted(rows, key=lambda r: -r[2])
 
 

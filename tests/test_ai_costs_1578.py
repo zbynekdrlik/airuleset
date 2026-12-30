@@ -274,7 +274,6 @@ class Route(Tmp):
             gw = gateway.Gateway.__new__(gateway.Gateway)
             gw.dash_dir, gw.dash_index, gw.trust_access_header, gw.voice, gw.base_path = self.dir, str(self.dir / "index.html"), None, None, "/t"
             gw._authed = lambda headers: authed
-            gw._PWA_ASSETS = {}
 
             async def read_head(reader):
                 return ("GET %s HTTP/1.1\r\nHost: x\r\n\r\n" % path).encode()

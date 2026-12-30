@@ -13,6 +13,7 @@ import os
 import sys
 from pathlib import Path
 
+import cli_ai_costs
 import cli_ai_keys
 
 STATE_KEY = "ai_credit"
@@ -41,12 +42,12 @@ def _credit(now, ask, gh, dry_run):
 
 
 def _soniox(now, org, gh, dry_run):
-    left, week = cli_ai_keys.soniox_credit(org, dt.datetime.fromtimestamp(now, dt.timezone.utc))
-    return _tell("Soniox", SONIOX_TITLE, "https://console.soniox.com, Organization, Billing (there it can also be topped up by itself)", left, week, gh, dry_run)
+    left, week, refilled = cli_ai_keys.soniox_credit(org, dt.datetime.fromtimestamp(now, dt.timezone.utc))
+    return _tell("Soniox", SONIOX_TITLE, "https://console.soniox.com, Organization, Billing (there it can also be topped up by itself)", left, week, gh, dry_run, refilled)
 
 
-def _tell(service, title, place, left, week, gh, dry_run):
-    text = cli_ai_keys.warning(left, week, service)
+def _tell(service, title, place, left, week, gh, dry_run, refilled=False):
+    text = None if refilled else cli_ai_keys.warning(left, week, service)
     line = "ai-credit: %s %.2f USD left, %.2f USD in the last week, " % (service, left, week)
     if dry_run:
         return line + "would say: %s" % text
@@ -55,9 +56,9 @@ def _tell(service, title, place, left, week, gh, dry_run):
     return line + cli_ai_keys.ticket(gh, title, body, "needs-owner-action")
 
 
-def _searched():
+def _age_of(name):
     try:
-        return os.path.getmtime(os.path.expanduser(cli_ai_keys.FOUND))
+        return os.path.getmtime(os.path.expanduser(name))
     except OSError:
         return 0
 
@@ -66,17 +67,18 @@ def _there(name):
     return os.path.exists(os.path.expanduser(name))
 
 
-def run_job(now, state, persist=lambda: None, ask=None, gh=None, launch=None, present=None, searched=None, dry_run=False, org=None, soniox=None):
+def run_job(now, state, persist=lambda: None, ask=None, gh=None, launch=None, present=None, searched=None, dry_run=False, org=None, soniox=None, written=None):
     """Log lines of the step that was due. A failed one is raised (the registry logs it) and tried again in an hour."""
     if present is None:
         present = _there(cli_ai_keys.KEY_FILE)
     if soniox is None:
         soniox = _there(cli_ai_keys.SONIOX_ORG_FILE)
     due = dict(state.get(STATE_KEY) or {})
-    at = {"credit": due.get("credit", 0), **({"soniox": due.get("soniox", 0), "page": due.get("page", 0)} if soniox else {}),
-          "places": max(due.get("places", 0), (_searched() if searched is None else searched) + SEARCH_S)}
-    step = next((s for s, t in at.items() if now >= t), None)
-    if not present or not step:
+    # what a unit of its own does counts from its result: that it was started says nothing
+    made = {"page": (_age_of(cli_ai_costs.PAGE) if written is None else written) + DAY_S, "places": (_age_of(cli_ai_keys.FOUND) if searched is None else searched) + SEARCH_S}
+    here = {"credit": present, "soniox": soniox, "page": present and soniox, "places": present}
+    step = next((s for s, there in here.items() if there and now >= max(due.get(s, 0), made.get(s, 0))), None)
+    if not step:
         return []
     if not dry_run:             # saved before the step: a sweep that is killed in it does not repeat it every minute
         state[STATE_KEY] = due
@@ -93,6 +95,6 @@ def run_job(now, state, persist=lambda: None, ask=None, gh=None, launch=None, pr
             return ["ai-credit: would start: " + what]
         done, why = (launch or _launch)(*argv)
         said = "ai-credit: %s: %s" % (what, why)
-    if done:
+    if done and step != "page":
         due[step] = now + DAY_S
     return [said]
