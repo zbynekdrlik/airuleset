@@ -140,7 +140,7 @@ class TestPublishApp(unittest.TestCase):
         out = io.StringIO()
         rc = pa.publish(host, TUN, "https://127.0.0.1:443", access_client=a,
                         tunnel_client=t, dns_client=d, out=out,
-                        **{"login": lambda h: fake.order.append("login") or True, "sleep": lambda n: None, **kw})
+                        **{"login": lambda h: True, "clock": mock.Mock(monotonic=lambda: 0), **kw})
         return rc, out.getvalue()
 
     def test_order_is_access_then_dns_then_the_login_answers_then_ingress(self):
@@ -193,7 +193,7 @@ class TestPublishApp(unittest.TestCase):
         rc, log = self._publish("newapp.newlevel.media", fake, dry_run=True)
         self.assertEqual(rc, 0, log)
         self.assertEqual(fake.writes, [])
-        self.assertEqual(log.count("[would]"), 3)
+        self.assertEqual(log.count("[would]"), 4)
 
     def test_locally_managed_tunnel_is_refused_and_dns_never_runs(self):
         fake = FakeCF(APPS, tunnel_remote=False)

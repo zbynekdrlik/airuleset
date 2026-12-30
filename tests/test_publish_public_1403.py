@@ -8,6 +8,7 @@ app — guests are strangers with no account. Only a host in the owner-confirmed
 import io
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,7 +38,7 @@ class TestPublishPublic(unittest.TestCase):
         a, t, d = _clients(fake)
         out = io.StringIO()
         rc = pa.publish(host, TUN, "http://localhost:8099", access_client=a,
-                        tunnel_client=t, dns_client=d, out=out, login=lambda h: True, sleep=lambda s: None, **kw)
+                        tunnel_client=t, dns_client=d, out=out, login=lambda h: True, clock=mock.Mock(monotonic=lambda: 0), **kw)
         return rc, out.getvalue()
 
     def test_public_host_gets_ingress_and_dns_but_no_access_app(self):
