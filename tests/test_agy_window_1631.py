@@ -207,6 +207,7 @@ class ComesBack(Box):
         self.assertIn("typed `agy`", self.sweep()[0])
         words = self.line()
         self.assertEqual(words[words.index("--conversation") + 1], "c1")
+        self.assertEqual(words[words.index("--model") + 1], json.loads((self.folder / "here-c1.jsonl").read_text())["model"])
         self.assertIn("computer was restarted", words[-1])
         self.assertEqual(self.tmux.made[0][1][self.tmux.made[0][1].index("-s") + 1], "app")
         self.sweep()
