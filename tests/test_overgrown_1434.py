@@ -191,6 +191,16 @@ class NotAtRest(_Window):
             self.window(**kw)
             self.stays("background")
 
+    def test_a_helper_that_was_started_without_a_turn(self):
+        """No Stop follows it, so the last record does not know it. What it wrote before that is over."""
+        d = self.tpath.parent / "s1" / "subagents" / "workflows"
+        d.mkdir(parents=True)
+        (d / "agent-a1.jsonl").write_text("{}")
+        os.utime(d / "agent-a1.jsonl", (self.now - 400, self.now - 400))
+        self.stays("background")
+        os.utime(d / "agent-a1.jsonl", (self.now - 900, self.now - 900))
+        self.assertIn("ended and opened again", "\n".join(self.sweep()))
+
     def test_a_record_that_is_not_of_a_finished_turn(self):
         for more in ({"last_turn": "session_start"}, {"kind": "subagent"}):
             self.setUp()
