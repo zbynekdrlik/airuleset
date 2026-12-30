@@ -42,17 +42,26 @@ def is_autocompact_thrash(text):
 
 
 def _last_api_error(tpath):
-    """The transcript's newest `isApiErrorMessage` assistant entry, {} without one or when a person has written
-    since: they went on from it. Its fields are CC's structured markers; they survive a reworded banner."""
-    from watchdog.questions import _is_genuine_human_prompt
-    from watchdog.transcripts import _entry_text, _iter_jsonl_tail
+    """The transcript's newest `isApiErrorMessage` assistant entry, {} without one. Its fields are
+    CC's structured markers; they survive a reworded banner."""
+    from watchdog.transcripts import _iter_jsonl_tail
     for entry in reversed(_iter_jsonl_tail(tpath, max_lines=200) if tpath else ()):
         if (isinstance(entry, dict) and entry.get("type") == "assistant"
                 and entry.get("isApiErrorMessage") is True):
             return entry
-        if _is_genuine_human_prompt(entry) and not _entry_text(entry).startswith("[Request interrupted"):
-            break
     return {}
+
+
+def _went_on(tpath):
+    """A person has written since the newest API error (an Esc is no word)."""
+    from watchdog.questions import _is_genuine_human_prompt
+    from watchdog.transcripts import _entry_text, _iter_jsonl_tail
+    for entry in reversed(_iter_jsonl_tail(tpath, max_lines=200)):
+        if _is_genuine_human_prompt(entry) and not _entry_text(entry).startswith("[Request interrupted"):
+            return True
+        if isinstance(entry, dict) and entry.get("isApiErrorMessage") is True:
+            return False
+    return False
 
 
 def _is_refusal(entry):
@@ -73,11 +82,14 @@ def is_stop(err_text, tpath):
 
 def stop_of(tpath):
     """"refused" or "autocompact-thrash" while the session's last real reply is such a stop, else None.
-    Later tool activity reads as recovered (`transcript_last_error` semantics)."""
+    Later tool activity reads as recovered (`transcript_last_error` semantics), and a refusal ends with a person's
+    next words. Job 1 asks `is_stop` instead: whatever they wrote, the refusal itself is no outage."""
     import watchdog
     if not tpath or not is_stop(watchdog.transcript_last_error(tpath), tpath):
         return None
-    return "refused" if _is_refusal(_last_api_error(tpath)) else "autocompact-thrash"
+    if not _is_refusal(_last_api_error(tpath)):
+        return "autocompact-thrash"
+    return None if _went_on(tpath) else "refused"
 
 
 def held(tpath):
@@ -135,6 +147,6 @@ def hold(state, key, entry, project, logs, send_fn, owner, dedup_key, dry_run, t
     line, one notice)."""
     entry["nudges"], entry["escalated"], entry["dormant"] = [], True, True
     state[key] = entry
-    refused = stop_of(tpath) == "refused"
+    refused = _is_refusal(_last_api_error(tpath))
     logs.append(("refused %s — no continue (#1636)" if refused else "autocompact-thrash %s — no continue (#1260)") % project)
     send_fn((REFUSED if refused else NOTICE) % project, owner=owner, dedup_key=dedup_key, dry_run=dry_run)
