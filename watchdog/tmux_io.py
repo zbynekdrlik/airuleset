@@ -346,9 +346,11 @@ def keys(pane_id, *keystrokes, kind, nudge=None, user_authored=False, run=None,
     the journal reads the payload, not `-l -- ...`); default derives a snippet
     from the non-flag keystrokes. #1257: a pane under the owner-stop latch gets
     NO keystroke of any kind (recovery and cap-exempt included); only the owner's own reply passes, and
-    what opens a session that a crash or a restart ended (`owner_stop.withhold`, ONE journal line/pane/sweep)."""
-    from watchdog import owner_stop
-    if not user_authored and kind != "open-session" and owner_stop.withhold(pane_id, logs):
+    what opens a session that a crash or a restart ended (`owner_stop.withhold`, ONE journal line/pane/sweep).
+    #1636: a session Claude Code itself stopped gets no text from a machine (`thrash.withhold`)."""
+    from watchdog import owner_stop, thrash
+    if not user_authored and (kind != "open-session" and owner_stop.withhold(pane_id, logs)
+                              or thrash.withhold(pane_id, kind, logs)):
         return False
     if watchdog._keystroke_suppressed(kind, user_authored, nudge):
         snippet = (journal_text if journal_text is not None
@@ -1184,7 +1186,7 @@ def send_verified(pane_id, text, run=None, tpath=None, sleep_fn=None, logs=None,
     rescued and the send aborted. `user_authored` (#994): True ONLY for the
     owner's own Discord reply; it bypasses the nudge kill switch, which is
     enforced at the `keys` primitive (#1002)."""
-    from watchdog import send_outcome as _so, thrash as _thrash, owner_stop as _ostop
+    from watchdog import send_outcome as _so
     run = run or watchdog._default_run
     sleep_fn = sleep_fn or time.sleep
 
@@ -1192,15 +1194,7 @@ def send_verified(pane_id, text, run=None, tpath=None, sleep_fn=None, logs=None,
         if isinstance(logs, list):
             logs.append(reason)
 
-    if not tpath or (not user_authored and _thrash.held(tpath)):   # #1260
-        _log("send-verified abort: " + ("thrash-held session (#1260)" if tpath else "no transcript path"))
-        return _so.OUT_NOT_TYPED
-    _latch = None if user_authored else _ostop.pane_latch(pane_id)
-    if _latch:   # #1257 owner-stop latch: journalled once per latch episode
-        from watchdog import nudge_gate as _ngl
-        if _ngl.first_hold(state, pane_id, "owner-stop", _latch.get("ts"),
-                           now if now is not None else time.time()):
-            _log("send-verified abort: owner-stop latch (#1257), not typed")
+    if _so.withheld(state, pane_id, tpath, user_authored, now, _log, out):
         return _so.OUT_NOT_TYPED
     # A FRESH capture right before typing (the sibling helpers' own race guard).
     cap = watchdog.capture_pane(pane_id, run, lines=40)

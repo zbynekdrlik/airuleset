@@ -224,6 +224,17 @@ def _transcript(sid, rec, projects_dir):
     return Path(projects_dir) / watchdog.encode_project_dir(rec["cwd"]) / (sid + ".jsonl")
 
 
+def transcript_in(pane, state, projects_dir):
+    """The transcript of the conversation `pane` shows, by Claude Code's own record: it follows a `/clear`, and it is
+    right when two windows share a folder. The file need not be there yet. None = the pane has no record."""
+    found = []
+    for sid, rec in (((state or {}).get(KEY) or {}).get("live") or {}).items():
+        if rec["pane"] == pane:
+            path = _transcript(sid, rec, projects_dir)      # the session may have moved to a worktree, its file not
+            found.append(path if path.exists() else next(Path(projects_dir).glob("*/%s.jsonl" % sid), path))
+    return max(found, key=lambda p: p.stat().st_mtime if p.exists() else 0, default=None)
+
+
 def _used_since(sid, rec, projects_dir):
     """The owner opened the session after it had ended and left it again, between two sweeps."""
     path = _transcript(sid, rec, projects_dir)

@@ -167,11 +167,8 @@ def prompt_wedge_check(now, state, pid, captured, tmtime, owner, project,
     # existing submit/ping paths. `nudge_kind` also counts as `machine` so a
     # stale machine draft bypasses the at-rest guard exactly like a prefix nudge.
     wedged_nudge = watchdog._wedged_machine_nudge(state, pid, head_txt, txt, now)
-    # #1022 -- the owner's OWN Discord reply (`_is_dreply_machine_text`) is
-    # user-authored: when it wedges it is SUBMITTED (recovery), and its journal
-    # reads `wedge: user draft → submit` (the ticket's decision phrase). A
-    # prefix-recognized cross-stream/own nudge (no local record) also submits
-    # as-today, keeping its historical `machine-nudge submit` phrase.
+    # #1022 -- the owner's OWN Discord reply is user-authored: when it wedges it is SUBMITTED, journal
+    # `wedge: user draft → submit`. A prefix-recognized nudge (no local record) submits as `machine-nudge submit`.
     dreply = watchdog._is_dreply_machine_text(state, pid, head_txt, txt)
     machine = (wedged_nudge is not None
                or head_txt.startswith(watchdog.MACHINE_NUDGE_PREFIX)
@@ -203,6 +200,8 @@ def prompt_wedge_check(now, state, pid, captured, tmtime, owner, project,
     if wedged_nudge is not None:
         return _wedge_clear_machine_draft(
             state, pid, key, wedged_nudge, now, project, run, dry_run)
+    if machine and not dreply and watchdog.thrash.pane_stop(pid):    # #1636: our own text would only be refused again
+        return []
     if machine:
         unstick_note = ""
         if not dry_run and run and not watchdog.pane_in_mode(pid, run):

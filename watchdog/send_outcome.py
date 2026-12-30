@@ -314,6 +314,30 @@ def machine_pointer(pid, run, text, nudge, user_authored, log_fn):
     return line, one_row
 
 
+def withheld(state, pane_id, tpath, user_authored, now, log, out):
+    """True when `send_verified` types nothing at all: no transcript to prove it by, a session Claude Code itself
+    stopped (#1260, #1636) or one the owner stopped (#1257). The owner's own words pass both stops. A stop is
+    journalled once per episode, and `out` says that the send was held: it is no swallow."""
+    from watchdog import nudge_gate, owner_stop, thrash
+    now = now if now is not None else time.time()
+    if not user_authored:
+        stop = thrash.first_pane_stop(state, pane_id, "send", now, tpath)
+        if stop:
+            if stop[1]:
+                log("send-verified abort: session stopped by Claude Code (%s), not typed" % stop[0])
+            if isinstance(out, dict):
+                out.update(pane_budget_held=True, hold_quiet=True)
+            return True
+        latch = owner_stop.pane_latch(pane_id) if tpath else None
+        if latch:
+            if nudge_gate.first_hold(state, pane_id, "owner-stop", latch.get("ts"), now):
+                log("send-verified abort: owner-stop latch (#1257), not typed")
+            return True
+    if not tpath:
+        log("send-verified abort: no transcript path")
+    return not tpath
+
+
 def stash_pointer(pid, run, text, nudge, logs):
     """#1157 slice 3 — the text `cross_stream._try_stash_nudge` hands to
     `deliver_with_stash` (bounce / gk-request / card into a pane holding the
@@ -326,7 +350,7 @@ def stash_pointer(pid, run, text, nudge, logs):
         if isinstance(logs, list):
             logs.append(line)
     if thrash.pane_held(pid, run):
-        _log("stash abort: thrash-held session (#1260)")
+        _log("stash abort: thrash-held or refused session (#1260, #1636)")
         return None
     ptr = machine_pointer(pid, run, text, nudge, False, _log)
     return None if ptr is None else ptr[0]

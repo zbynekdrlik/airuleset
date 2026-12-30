@@ -334,9 +334,8 @@ def _memo_key(pane_id, ctx):
 
 
 def _unmapped(pane_id):
-    """The context of a pane `refresh` did not map: its cwd's newest session,
-    from the sweep's pane inventory (fail CLOSED). None when the sweep never
-    saw the pane or its cwd has no session."""
+    """The context of a pane `refresh` did not map: its cwd's newest session, from the sweep's pane inventory
+    (fail CLOSED). None when the sweep never saw the pane or its cwd has no session."""
     cwd = (_SWEEP.get("cwds") or {}).get(pane_id)
     if not cwd or not _SWEEP.get("projects_dir"):
         return None
@@ -350,10 +349,17 @@ def _unmapped(pane_id):
     return None
 
 
+def pane_transcripts(pane_id):
+    """The transcript of the pane's session, or every one it could be ([] = nothing maps the pane)."""
+    from watchdog import start_again
+    if own := start_again.transcript_in(pane_id, _SWEEP.get("state"), _SWEEP.get("projects_dir")):
+        return [str(own)]
+    ctx = _PANES.get(pane_id) or _unmapped(pane_id) or {}
+    return [str(t) for t in (ctx.get("tpath"), *(t for t, _r in ctx.get("alts") or ())) if t]
+
+
 def pane_latch(pane_id):
-    """The latch for a pane this sweep (mapped by `refresh`, else its cwd's —
-    `_unmapped`), re-read when its transcripts changed since (memoized on their
-    size+mtime; `refresh` seeds the memo); None when nothing maps it."""
+    """The latch for a pane this sweep, memoized on its transcripts' size+mtime; None when nothing maps it."""
     ctx = _PANES.get(pane_id) or _unmapped(pane_id)
     if not ctx:
         return None
@@ -369,18 +375,15 @@ def pane_latch(pane_id):
 
 
 def latch_sid(pane_id):
-    """The session whose latch holds `pane_id` this sweep: the pane's own
-    session, or its cwd's newest when the pane is unresolved or unmapped.
-    None when nothing holds the pane, or when a sibling's `via` latch holds
-    it."""
+    """The session whose latch holds `pane_id` this sweep: its own, or its cwd's newest when the pane is
+    unresolved or unmapped. None when nothing holds it, or a sibling's `via` latch does."""
     latch = pane_latch(pane_id)
     ctx = _PANES.get(pane_id)
     return ctx.get("sid") if ctx and latch and not latch.get("via") else None
 
 
 def withhold(pane_id, logs=None):
-    """True iff `pane_id` is latched: the caller types NOTHING. Journals ONE
-    `owner-stop latch: withheld` line per pane per sweep."""
+    """True iff `pane_id` is latched: the caller types NOTHING. ONE journal line per pane per sweep."""
     latch = pane_latch(pane_id)
     if not latch:
         return False
@@ -397,9 +400,8 @@ def _clock(ts):
 
 
 def _exits(panes, projects_dir, run):
-    """[(cwd, tpath)] — every tmux pane at a bare shell (no claude) whose cwd no
-    live claude pane serves: the cwd's newest transcript is a session that ended
-    there. Read from the sweep's memoized pane inventory."""
+    """[(cwd, tpath)]: every tmux pane at a bare shell whose cwd no live claude pane serves; the
+    cwd's newest transcript is a session that ended there."""
     from watchdog.resurrect import _SHELL_COMMANDS
     from watchdog.tmux_io import _pane_inventory_raw
     live = {str(pid) for pid, _c in panes or ()}
@@ -420,10 +422,8 @@ def _exits(panes, projects_dir, run):
 
 
 def _hosts_claude(pane_pid):
-    """True when the pane's process tree runs the Claude CLI in either launch
-    shape (`tmux_io._pane_claude_pid`, issue 959 aware). A pane_pid that is
-    not a pid, or an unreadable /proc, reads True: fail CLOSED, a real Claude
-    is never taken for a dev server."""
+    """True when the pane's process tree runs the Claude CLI in either launch shape (issue 959). A pane_pid
+    that is not a pid, or an unreadable /proc, reads True: a real Claude is never taken for a dev server."""
     import watchdog
     root = str(pane_pid or "").strip()
     try:

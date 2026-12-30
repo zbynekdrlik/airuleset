@@ -307,7 +307,7 @@ _LIVE_BG_TASK_RX = re.compile(r"\b\d+\s+(?:shells?|monitors?)\b", re.I)
 # cross_stream / janitor, hooks, tests) resolves unchanged. `_LIVE_BG_TASK_RX`
 # (bound just above) stays in __init__ and is read by decide.py at its call site
 # via `watchdog._LIVE_BG_TASK_RX` (C4), like pane_text.py's `_QUEUED_COMPACT_RX`.
-from watchdog.thrash import is_autocompact_thrash, hold as _thrash_hold, is_stop as _thrash_stop  # noqa: E402,F401 (#1260)
+from watchdog.thrash import is_autocompact_thrash, held as _thrash_held, hold as _thrash_hold, is_stop as _thrash_stop  # noqa: E402,F401 (#1260)
 from watchdog import apierr_box, dialog_note, goal_lost  # noqa: E402 (#1332, #1629, #1522)
 from watchdog.decide import (  # noqa: E402
     _pane_live_shell_evidence as _pane_live_shell_evidence,
@@ -679,6 +679,7 @@ from watchdog.transcripts import (  # noqa: E402
     transcript_text_toolcall_stall as transcript_text_toolcall_stall,
     transcript_worker_finished as transcript_worker_finished,   # #587 finish-immediate
     _hash as _hash,
+    error_hash as error_hash,
     _stream_user as _stream_user,
     project_label as project_label,
     _MARKER_RX as _MARKER_RX,
@@ -3763,7 +3764,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
                         s = None
                         logs.append("session-limit %s — resolved, tracking cleared"
                                     % project)
-            if pane_session_limited(captured) or s is not None:
+            if (pane_session_limited(captured) or s is not None) and not _thrash_held(tpath):
                 if s is None:
                     # Parse the reset clock ONCE at first detection and keep it stable for
                     # the whole episode — re-parsing after the reset would roll the same
@@ -4017,7 +4018,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
                     draft_pending = True
                 # (`stalled.add(key)` now happens above, right after `if err_text:`
                 # — see the #175 F1 comment there. Left uncalled here on purpose.)
-                err_hash = _hash(err_text)
+                err_hash = error_hash(err_text)
                 # captured BEFORE decide() mutates state — the one-shot give-up ping
                 # (#175) fires on the False->True transition of entry["escalated"],
                 # never on its raw value (which stays True on every later call).
@@ -4083,7 +4084,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
                         last_401_ts)
                     continue
                 if action == "nudge" and _thrash_stop(err_text, tpath):   # #1260: never `continue`
-                    _thrash_hold(state, key, entry, project, logs, send_fn, owner, "thrash:%s:%s:%s" % (key, err_hash, fs), dry_run)
+                    _thrash_hold(state, key, entry, project, logs, send_fn, owner, "thrash:%s:%s:%s" % (key, err_hash, fs), dry_run, tpath)
                 elif action == "nudge" and is_usage_cap(err_text):
                     # quota USAGE cap — time-based, `continue` can't fix it: ping ONCE, mark
                     # dormant (decide() → 'wait' for this hash; only the reset clock fixes it). This

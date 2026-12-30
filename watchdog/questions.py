@@ -301,13 +301,13 @@ def _is_genuine_human_prompt(entry, extra_human_prefixes=_DISCORD_ANSWER_PREFIXE
     elif entry.get("type") != "user" or entry.get("isCompactSummary"):
         return False
     else:
-        c = (entry.get("message") or {}).get("content")
+        c = entry["message"].get("content") if isinstance(entry.get("message"), dict) else None
     if isinstance(c, str):
         text = c
     elif isinstance(c, list):
         if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c):
             return False
-        text = " ".join(b.get("text", "") for b in c
+        text = " ".join(b.get("text") or "" for b in c
                         if isinstance(b, dict) and b.get("type") == "text")
     else:
         return False

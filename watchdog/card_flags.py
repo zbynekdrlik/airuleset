@@ -109,7 +109,7 @@ def _nudge_repo_pane(pid, cwd, run, text, dry_run, projects_dir, logs=None,
     import time
     from watchdog import nudge_gate
     hold = nudge_gate.pre_send_hold(state, pid, "repo-pane", now if now is not None
-                                    else time.time(), budget=False)
+                                    else time.time(), budget=False, owner=user_authored)
     if hold:
         if hold[1] and isinstance(logs, list):
             logs.append("repo-pane %s -> hold:%s: not typed" % (pid, hold[0]))
