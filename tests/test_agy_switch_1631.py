@@ -195,7 +195,10 @@ class Adapter(Tmp):
         given = {"conversationId": "c1", "rootConversationId": "c1", "cwd": str(self.dir), "workspacePaths": [str(self.dir)],
                  "transcriptPath": str(self.dir / "t.jsonl"), **agy}
         (self.dir / "home").mkdir(exist_ok=True)
-        p = subprocess.run([sys.executable, "-I", str(ROOT / "agy/hook_adapter.py"), event], input=json.dumps(given), text=True,
+        above = self.dir / "agy"                  # the hook looks for the program above it by this name
+        above.write_text('#!/bin/bash\n"$@"\nexit $?\n')
+        above.chmod(0o755)
+        p = subprocess.run([str(above), sys.executable, "-I", str(ROOT / "agy/hook_adapter.py"), event], input=json.dumps(given), text=True,
                            capture_output=True, timeout=120, env={**os.environ, "TMUX_PANE": self.pane, "HOME": str(self.dir / "home"),
                                                                   "AIRULESET_AGY_STATE": str(self.dir / "s")})
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -280,6 +283,7 @@ class Adapter(Tmp):
         self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")
         here = json.loads((self.dir / "s/here-c1.jsonl").read_text())
         self.assertEqual((here["cwd"], here["busy"], here["loop"], here["pane"]), (str(self.dir), True, "loop-c1.jsonl", "%4"))
+        self.assertGreater(here["pid"], 1)
         self.call("PreInvocation", invocationNum=0, conversationId="sub")
         self.said({"source": "MODEL", "type": "PLANNER_RESPONSE", "content": "", "created_at": "2026-12-29T20:00:05Z",
                    "tool_calls": [{"name": "run_command", "args": {"CommandLine": "ls"}}]})
