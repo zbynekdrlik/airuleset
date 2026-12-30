@@ -39,7 +39,7 @@ def secret_names(target):
     """Its own name, then the ones from before a rename (#1623): a caller's workflow reads the old
     one until it is changed."""
     from cli_project_gh_token_peers import former_repos
-    return [secret_name(r) for r in [target, *former_repos(target)]]
+    return list(dict.fromkeys(secret_name(r) for r in [target, *former_repos(target)]))
 
 
 def _gh_api(run, args, body=None):

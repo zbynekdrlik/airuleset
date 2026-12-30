@@ -811,9 +811,10 @@ def relay_for(to, links_doc=None, registry=None, usable=_account_reachable):
     registry = load_registry() if registry is None else registry
     for host in links_doc.get("hosts", {}):
         projects = peer_channel.host_projects(registry, host, links_doc)
-        if to not in projects:
+        now = peer_channel.today(links_doc, host, to)       # `Peer.send` tells the new name
+        if now not in projects:
             continue
-        for other in peer_channel.linked_to(peer_channel.host_links(links_doc, host), to):
+        for other in peer_channel.linked_to(peer_channel.host_links(links_doc, host), now):
             row = projects.get(other)
             if row and usable(row["account"]):
                 return other, row["account"], row["path"]

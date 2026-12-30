@@ -229,8 +229,11 @@ def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
         return "no room to shrink it"
     if goal._recovery_recent_human(sid, rec["cwd"], str(tpath), now, pid=rec["pane"], run=run):
         return "a person uses it"
-    stuck = _not_smaller(claude, sid, tpath, size)
+    seen, stuck = entry.get("unfit") or [0, ""]
+    if seen != size:                     # a file that never names its folder is read to its start
+        stuck = _not_smaller(claude, sid, tpath, size)
     if stuck:
+        entry["unfit"] = [size, stuck]
         return "a new start would not make it smaller: " + stuck
     return _pane(rec["pane"], rec["cwd"], run)
 

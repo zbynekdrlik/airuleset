@@ -18,6 +18,7 @@ import cli_peer_channel as cpc  # noqa: E402
 import cli_project_gh_token as tok  # noqa: E402
 import cli_project_start_token as start  # noqa: E402
 import peer_channel as pc  # noqa: E402
+import peer_home as ph  # noqa: E402
 from test_peer_channel_1266 import HOST  # noqa: E402
 from test_peer_program_send_1498 import _Cli  # noqa: E402
 
@@ -68,6 +69,33 @@ class TheOldPeerName(_Cli):
         self.assertEqual(pc.today({}, HOST, None), None)
 
 
+class TheOldNameElsewhere(_Cli):
+    """Review of 30.12.2026: the bridge home and the controller's `tell` choose the way by the name."""
+
+    def test_the_bridge_asks_the_box_of_the_new_name(self):
+        spec = {"hosts": {"a": {}, "b": {}}}
+        home = ph.BridgeHome("home", spec, self.home, True, log=lambda *a, **k: None)
+        links = {"hosts": {"a": {"links": [["home", "beta"]], "former": {"oldbeta": "beta"}}, "b": {"links": [["home", "x"]]}}}
+        with mock.patch.object(ph.pc, "load_json", lambda _p: links):
+            self.assertEqual((home._hosts_of("oldbeta"), home._hosts_of("beta")), (["a"], ["a"]))
+
+    def test_a_local_partner_is_reached_by_its_old_name(self):
+        path = Path(self.cfg) / pc.LINKS_FILE
+        doc = json.loads(path.read_text())
+        doc["hosts"][HOST]["former"] = {"oldbeta": "beta"}
+        path.write_text(json.dumps(doc))
+        b = self.peer("beta")
+        b.start_listener()
+        home = ph.BridgeHome("alpha", {"hosts": {}}, self.home, True, log=lambda *a, **k: None, local=self.peer("alpha"))
+        ok, said = home.send("oldbeta", "the ask")
+        self.assertTrue(ok, said)
+        self.assertEqual(len(b.delivered), 1)
+
+    def test_tell_finds_the_relay(self):
+        links = {"hosts": {"h": {"links": [["a", "b"]], "former": {"old": "a"}}}}
+        self.assertEqual(cpc.relay_for("old", links, TheTable.REG, usable=lambda _a: True), ("b", "b", "/b"))
+
+
 class TheTable(unittest.TestCase):
     REG = [{"name": n, "host": "h", "account": n, "path": "/" + n} for n in ("a", "b")]
 
@@ -116,6 +144,9 @@ class TheOldSecret(unittest.TestCase):
         _sent, rc, records, out = self.mint(["zbynekdrlik/old-rig"], fail=("START_OLD_RIG_TOKEN",))
         self.assertEqual((rc, records[self.TARGET]["ok"]), (1, False))
         self.assertIn("FAILED", out)
+
+    def test_a_rename_of_the_hyphen_alone_sets_it_once(self):
+        self.assertEqual(self.mint(["zbynekdrlik/new.rig", "zbynekdrlik/new_rig"])[0], ["START_NEWRIG_TOKEN", "START_NEW_RIG_TOKEN"])
 
     def test_two_targets_never_share_a_secret_through_a_former_name(self):
         accounts = {"newrig": {"repo": self.TARGET, "former_repos": ["zbynekdrlik/old-rig"]}}

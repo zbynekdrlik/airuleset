@@ -190,11 +190,12 @@ class BridgeHome:
         except (OSError, ValueError):
             links = {}
         return [h for h in sorted(self.hosts)
-                if to in pc.linked_to(pc.host_links(links, h), self.project)] or sorted(self.hosts)
+                if pc.today(links, h, to) in pc.linked_to(pc.host_links(links, h), self.project)] or sorted(self.hosts)
 
     def send(self, to, text):
-        if self.local is not None and to in pc.linked_to(self.local._pairs(), self.project):
-            return self.local.send(to, text)
+        mine = self.local
+        if mine is not None and pc.today(mine._links(), mine.host, to) in pc.linked_to(mine._pairs(), self.project):
+            return mine.send(to, text)
         if not self.armed:
             return False, pc.NOT_ARMED
         results = [self._call(h, {"op": "send", "to": to, "text": text}) for h in self._hosts_of(to)]

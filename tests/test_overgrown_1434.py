@@ -317,6 +317,11 @@ class NotAtRest(_Window):
         """30.12.2026: codex-bridge was ended and opened again, and its file stayed as big as it was."""
         self.window(recorded="/somewhere/else")
         self.stays("smaller: no recorded cwd")
+        with mock.patch("cli_session_shrink.fit", side_effect=AssertionError("read again")):      # until it has changed
+            self.sweep(61)
+        self.assertEqual(self.killed, [])
+        self.window(size=9001)
+        self.assertIn("ended and opened again", "\n".join(self.sweep()))
 
     def test_no_room(self):
         self.free = 100
