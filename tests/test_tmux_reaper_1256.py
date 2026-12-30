@@ -108,9 +108,18 @@ class ReapsARealLeakedServer(unittest.TestCase):
         self.assertIn(pid, reaper.stale_servers())
         reaper.reap(reaper.stale_servers())
         deadline = time.time() + 5
-        while time.time() < deadline and os.path.exists("/proc/%d" % pid):
+        while time.time() < deadline and self._runs(pid):
             time.sleep(0.05)
-        self.assertFalse(os.path.exists("/proc/%d" % pid))
+        self.assertFalse(self._runs(pid))
+
+    @staticmethod
+    def _runs(pid):
+        """Not a zombie: in the container of CI process 1 collects nobody's ended children."""
+        try:
+            with open("/proc/%d/stat" % pid) as f:
+                return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+        except OSError:
+            return False
 
     @staticmethod
     def _kill_quiet(pid):
