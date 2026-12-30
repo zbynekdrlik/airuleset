@@ -27,7 +27,6 @@ REPO = Path(__file__).resolve().parent
 sys.path.insert(0, str(REPO))
 
 import cli_agy  # noqa: E402
-from cli_claude_scripts import encode_project_dir  # noqa: E402
 from cli_session_live import proc_identity, same_process  # noqa: E402
 
 NAMES = {"claude": "Claude Code", "agy": "agy"}
@@ -183,7 +182,7 @@ def handover_file(home, pane):
 
 def last_file(home, cwd):
     """What agy did last in this folder, also after it was closed; written by agy/hook_adapter.py."""
-    return home / STATE / ("last-%s.jsonl" % encode_project_dir(os.path.realpath(cwd)))
+    return home / STATE / ("last-%s.jsonl" % re.sub(r"\W", "-", os.path.realpath(cwd)))
 
 
 def last_said(transcript):
@@ -207,6 +206,7 @@ def open_here(name, cwd, ask=run):
 def by_hand(target, home, cwd, ask=run):
     """(arguments for a program the owner typed, a line for him): whoever worked in this folder last, his work goes on."""
     from agy import loop
+    from cli_claude_scripts import encode_project_dir
     here = read(last_file(home, cwd))
     paths = sorted((home / ".claude/projects" / encode_project_dir(cwd)).glob("*.jsonl"), key=os.path.getmtime)
     source = "claude" if paths and last_said(paths[-1]) > here.get("at", 0) else "agy" if here else target
@@ -406,7 +406,7 @@ def finish(pane, home=None, kill=os.kill, sleep=time.sleep, tmux=None, ask=run):
     if not until(shell, SHELL_S, sleep):
         return False, "%s ended, but the window shows no empty shell. Start %s by hand" % (NAMES[source], target)
     if target == "agy":
-        enter(cli_agy.LINE + " --dangerously-skip-permissions -i " + shlex.quote(order["text"]))
+        enter(cli_agy.LINE + " -i " + shlex.quote(order["text"]))
         if not until(lambda: (program(pane, ask) or ("",))[0] == "agy", SHELL_S, sleep):
             return False, "agy did not start, the window shows why"
         return True, "agy started in %s" % pane
