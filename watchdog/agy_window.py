@@ -86,7 +86,8 @@ def _ended(here, mem, now, folder):
 def _open_again(path, here, mems, now, run, sleep_fn, save):
     """Start agy with its conversation; True when it was typed."""
     mem, lines = mems[path.name], []
-    line = cli_agy.LINE + " --dangerously-skip-permissions --conversation " + shlex.quote(here["conversation"])
+    model = " --model " + shlex.quote(here["model"]) if here.get("model") else ""        # else the default one, the dearest
+    line = cli_agy.LINE + " --dangerously-skip-permissions" + model + " --conversation " + shlex.quote(here["conversation"])
     if here.get("busy") or not here.get("idle") or _loop_stands(here, path.parent, now):
         line += " -i " + shlex.quote("%s and this session was started again. Go on with your work. What ran in the background is "
                                      "gone: check it first." % ("The computer was restarted" if mem["why"] == "restart" else "agy crashed"))
