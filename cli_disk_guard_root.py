@@ -540,7 +540,7 @@ def render_install_fn():
 
 
 def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecover=None,
-                       memory_guard=False, syslog_quiet=False, cargo_jobs=None, memory_swap=None):
+                       memory_guard=False, syslog_quiet=False, cargo_jobs=None, memory_swap=None, many_logins=False):
     """The ``bash -c`` apply script (root, or ``sudo -n`` on a #1223 host):
     installs every drop-in atomically (identical content is left alone; btmp/
     wtmp only where no other logrotate file rotates them, #1244), fail2ban
@@ -568,7 +568,7 @@ def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecov
     # fail2ban hardening ONLY where fail2ban is installed (a box without it is
     # left clean, and the read-back below never fails for its absence).
     parts.append(build_fail2ban_step(_HEREDOC_MARK))
-    parts.append(build_sshd_maxstartups_step(_HEREDOC_MARK))  # #1349
+    parts.append(build_sshd_maxstartups_step(_HEREDOC_MARK, many=many_logins))  # #1349
     if autorecover:  # #1391: the host's boot/recovery settings (never reboots)
         parts.append(host_autorecover.build_step(autorecover, _HEREDOC_MARK))
     parts.append("")
@@ -637,7 +637,7 @@ def build_apply_script(drain=True, journal_max=None, tmp_scratch=None, autorecov
     parts.append(build_logrotate_readback(managed_logs))
     # 2b. (#1306) fail2ban step outcome + the effective sshd ignoreip.
     parts.append(build_fail2ban_readback())
-    parts.append(build_sshd_maxstartups_readback())  # 2c. #1349 effective MaxStartups
+    parts.append(build_sshd_maxstartups_readback(many_logins))  # 2c. #1349 effective MaxStartups
     if autorecover:  # 2d. #1391
         parts.append(host_autorecover.build_readback(autorecover))
     # 3. the daily report timer is enabled.
@@ -730,7 +730,8 @@ def provision_disk_guard_root(hosts=None, run=None, control_opts=None):
         remote_cmd = (("sudo -n " if h.get("sudo") else "") + "bash -c " + shlex.quote(
             build_apply_script(h.get("drain", not h.get("sudo")), h.get("journal_max"), rung,
                                host_autorecover.profile_for(name), h.get("memory_guard"),
-                               bool(h.get("syslog_quiet")), h.get("cargo_jobs"), h.get("memory_swap"))))
+                               bool(h.get("syslog_quiet")), h.get("cargo_jobs"), h.get("memory_swap"),
+                               bool(h.get("many_logins")))))
         argv = ssh_prefix + list(control_opts or []) + [
             "%s@%s" % (h.get("admin_user", "root"), host), remote_cmd]
         try:

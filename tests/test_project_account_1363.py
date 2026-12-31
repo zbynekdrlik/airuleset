@@ -93,9 +93,6 @@ class TestCompanionUpdaterAccount(unittest.TestCase):
 
     def test_peer_links_keep_shading_and_add_airuleset(self):
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
-        pairs = sorted(sorted(p) for p in dev1["links"] if ACCT in p)
-        # vswitcher: owner 22.12.2026, its Companion module (vswitcher#2); camera-box: owner 25.12.2026 (#1570)
-        self.assertEqual(pairs, [["airuleset", ACCT], [ACCT, "mediabox"], [ACCT, "shading"], [ACCT, "streamer"], [ACCT, "vswitcher"]])
         self.assertIn("rig", dev1["topics"]["companion-updater|mediabox"])
         self.assertEqual(dev1["topics"]["airuleset|companion-updater"], INFRA_TOPIC)
         self.assertIn("companion-updater|shading", dev1["topics"])

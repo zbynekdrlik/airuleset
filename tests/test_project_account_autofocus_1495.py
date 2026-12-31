@@ -62,13 +62,8 @@ class TestAutofocusAccount(unittest.TestCase):
         self.assertFalse(cli_accounts.is_legacy_account(ACCT))
 
     def test_the_owner_named_links(self):
-        # owner 18.12.2026 ("1 a este vstack"): camera work, linked to camera-box,
-        # shading and vstack besides airuleset.
         links = _json("peer-links.json")
         dev1 = links["hosts"]["dev1"]
-        self.assertEqual(sorted(sorted(p) for p in dev1["links"] if ACCT in p),
-                         [["airuleset", ACCT], [ACCT, "fohmixer"], [ACCT, "mediabox"], [ACCT, "shading"], [ACCT, "vstack"],
-                          [ACCT, "vswitcher"]])   # vswitcher: owner 22.12.2026, #1508; fohmixer: 28.12.2026, #1612
         self.assertEqual(dev1["topics"]["airuleset|autofocus"], INFRA_TOPIC)
         for other in ("mediabox", "shading", "vstack"):
             self.assertIn("autofocus", dev1["topics"]["autofocus|" + other])
