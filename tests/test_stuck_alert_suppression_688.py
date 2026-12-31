@@ -121,7 +121,7 @@ class TestOtherAlarmsUntouched(_HomeIsolated):
     def test_acctblock_still_delivers(self):
         self.assertIsNone(notify._suppressed_alert_class("acctblock:s:9"))
         self._write_env()
-        r = notify.send("body", dedup_key="acctblock:s:9")
+        r = notify.send("body", owner="david", dedup_key="acctblock:s:9")
         self.assertEqual(r, "sent")
 
     def test_apierr_still_suppressed(self):

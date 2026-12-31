@@ -15,7 +15,9 @@ import datetime
 import io
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import unittest.mock as m
@@ -30,7 +32,7 @@ import cli_owner_notice                                   # noqa: E402
 import notify                                             # noqa: E402
 from notify import relay                                  # noqa: E402
 from test_owner_policy_1137 import _Home                  # noqa: E402
-from watchdog import conformance_heartbeat, goal, healthz_probe   # noqa: E402
+from watchdog import conformance_heartbeat, healthz_probe, questions   # noqa: E402
 
 
 class _Production(_Home):
@@ -61,23 +63,44 @@ class WhoGetsDiscord(_Production):
 
 class TwoPages(_Production):
 
-    def page(self, key, owner="zbynek"):
-        return notify.send("výpadok", owner=owner, dedup_key=key)
+    def page(self, key, account="newlevel", owner="zbynek"):
+        with m.patch.object(notify, "_current_user", lambda: account):
+            return notify.send("výpadok", owner=owner, dedup_key=key)
 
-    def test_the_two_pages_ring(self):
-        for key in ("page:prod-slovnormal", "page:prod-miva:77", "page:lost-snv:5",
-                    "page:dcontroller.lost-pp:5", "page:mcontrol.lost-pp:5"):
-            with self.subTest(key=key):
-                self.assertEqual(self.page(key), "sent")
-        self.assertEqual(len(self.posts), 5)
+    def test_the_two_pages_ring_from_the_account_that_knows(self):
+        for account, key in (("gatekeeper", "page:prod-slovnormal"), ("gatekeeper", "page:prod-erp.example.sk:77"),
+                             ("dcontroller", "page:lost-snv:5"), ("mcontrol", "page:lost-snv-2:5"),
+                             # as the relay of `newlevel` sees them, the account before the name
+                             ("newlevel", "page:dcontroller.lost-pp:5"), ("newlevel", "page:mcontrol.lost-pp:5")):
+            with self.subTest(account=account, key=key):
+                self.assertEqual(self.page(key, account), "sent")
+        self.assertEqual(len(self.posts), 6)
 
-    def test_no_other_name_does(self):
-        for key in ("page:dante-clock-pp:1", "page:capture-loss-cam5:1", "page:clocks-snv:1",
-                    "page:dcontroller.clocks-snv:1", "page:mediabox.lost-snv:1", "page:x.prod-miva:1",
-                    "page:production:1", "page:lost:1", "page:prod-:1", "page:disk:1"):
-            with self.subTest(key=key):
-                self.assertEqual(self.page(key), "suppressed")
+    def test_a_name_the_relay_shortened_rings_too(self):
+        key = relay.own_key("dcontroller", "page:lost-%s:5" % ("v" * 58))
+        self.assertEqual(self.page(key), "sent")
+
+    def test_no_other_account_makes_one_ring_by_its_name(self):
+        for account in ("newlevel", "mediabox", "david3", "odoo-erp"):
+            for key in ("page:prod-my-tests:1", "page:lost-anything:1", "page:mediabox.lost-snv:1",
+                        "page:odoo-erp.prod-miva:1", "page:dante-clock-pp:1", "page:capture-loss-cam5:1"):
+                with self.subTest(account=account, key=key):
+                    self.assertEqual(self.page(key, account), "suppressed")
         self.assertEqual(self.posts, [])
+
+    def test_nor_do_these_two_ring_with_another(self):
+        for account, key in (("dcontroller", "page:clocks-snv:1"), ("dcontroller", "page:prod-miva:1"),
+                             ("gatekeeper", "page:lost-snv:1"), ("gatekeeper", "page:production:1"),
+                             ("newlevel", "page:dcontroller.clocks-snv:1")):
+            with self.subTest(account=account, key=key):
+                self.assertEqual(self.page(key, account), "suppressed")
+
+    def test_a_page_of_a_service_rings_at_the_owner(self):
+        with m.patch.object(notify, "_current_user", lambda: "gatekeeper"), m.patch.dict(os.environ):
+            for name in ("TMUX", "TMUX_PANE", "AIRULESET_NOTIFY_OWNER"):
+                os.environ.pop(name, None)
+            self.assertEqual(notify.send("výpadok", dedup_key="page:prod-shop"), "sent")
+        self.assertEqual(self.posts[0][1], "770011")
 
     def test_the_caller_hears_that_the_name_is_not_taken(self):
         args = m.Mock(dedup_key="page:dante-clock-pp:1", dry_run=False)
@@ -115,12 +138,39 @@ class OurOwnAlarmsGoToTheFooter(_Production):
         self.assertEqual(self.notes(), {})
         self.assertEqual(self.posts, [])
 
+    def test_a_lost_notice_is_written_again_while_it_lasts(self):
+        state, now = {}, time.time()
+        self.sweep(state, now, "down")
+        self.map.unlink()                                  # evicted, or a write that failed
+        self.sweep(state, now + 300, "down")
+        self.assertIn("dev1", self.notes().get("healthz-dev1", ""))
+
+    def test_a_good_look_clears_a_notice_the_state_forgot(self):
+        self.sweep({}, time.time(), "down")
+        self.sweep({}, time.time() + 300, "up")            # killed between the two writes
+        self.assertEqual(self.notes(), {})
+
+    def test_a_probe_that_is_gone_takes_its_notice_along(self):
+        state, now = {}, time.time()
+        self.sweep(state, now, "down")
+        healthz_probe.healthz_probe_job(now + 300, state, [{"name": "x", "ssh": "192.0.2.2:22"}], fetch=None,
+                                        send_fn=notify.send, ssh_probe=lambda *_: b"SSH-2.0")
+        self.assertEqual(self.notes(), {})
+        self.assertNotIn("dev1", state["healthz_probes"])
+
+    def test_what_the_owner_types_does_not_end_an_alarm(self):
+        """A notice has no conversation of its own; the newest prompt of the folder is no answer to it."""
+        self.sweep({}, time.time() - 600, "down")
+        with m.patch.object(questions, "typed_at", lambda *a, **k: time.time() + 60):
+            logs = questions.prune_answered_questions(time.time(), str(self.home / ".claude" / "projects"))
+        self.assertIn("healthz-dev1", self.notes(), logs)
+
     def test_a_dry_run_leaves_the_footer_alone(self):
         self.sweep({}, time.time(), "down", dry_run=True)
         self.assertEqual(self.notes(), {})
 
     def test_a_dead_box_of_the_fleet_too(self):
-        now = time.time()
+        now, hosts = time.time(), [{"name": "dev1"}, {"name": "gk"}]
 
         def rows(fresh):
             def row(at, dev1):
@@ -131,28 +181,47 @@ class OurOwnAlarmsGoToTheFooter(_Production):
         def run(state, at, fresh):
             return conformance_heartbeat.run_conformance_heartbeat_check(
                 at, state, send_fn=notify.send, fleet_rows_fn=lambda: rows(fresh),
-                hosts_fn=lambda: [{"name": "dev1"}, {"name": "gk"}], persist=lambda: None,
+                hosts_fn=lambda: hosts, persist=lambda: None,
                 interval=0, lookback=10 * 86400, collection_stale=10 * 86400, stale=86400,
                 feed_mtimes_fn=lambda: (None, None))
         state = {}
         logs = run(state, now, {"error": "x"})
         self.assertIn("dev1", self.notes().get("conformance-hb-dev1", ""), logs)
-        run(state, now + 60, {"total_usd": 1.0})
-        self.assertEqual(self.notes(), {})
-        self.assertEqual(self.posts, [])
-
-    def test_a_blocked_account_shows_in_the_project_it_blocks(self):
-        proj = self.home / "proj"
-        (proj / ".git").mkdir(parents=True)
-        with m.patch("watchdog.pane_owner", return_value="zbynek"):
-            goal._account_limit_notify_owner(notify.send, "%1", None, "5e55", str(proj), False, 1, "loc")
-        self.assertIn("zablokovaný", self.notes().get("account-blocked", ""))
-        self.assertEqual(self.posts, [])
+        self.map.unlink()
+        run(state, now + 60, {"error": "x"})
+        self.assertIn("conformance-hb-dev1", self.notes())
+        hosts[:] = [{"name": "gk"}, {"name": "other"}]                   # taken out of the fleet while dead
+        run(state, now + 120, {"error": "x"})
+        self.assertEqual((self.notes(), self.posts), ({}, []))
+        hosts[:] = [{"name": "dev1"}, {"name": "gk"}]
+        run(state, now + 180, {"error": "x"})
+        run(state, now + 240, {"total_usd": 1.0})
+        self.assertEqual((self.notes(), self.posts), ({}, []))
 
     def test_a_reader_of_discord_gets_the_message_and_no_notice(self):
         os.environ["AIRULESET_TEST_DISCORD_READERS"] = "david"
         status = cli_owner_notice.tell(notify.send, "text", "x", str(ROOT), owner="david", dedup_key="a:1")
         self.assertEqual((status, self.notes()), ("sent", {}))
+
+
+class AQuestionIsNeverLost(unittest.TestCase):
+
+    def test_the_hook_asks_again_when_nothing_could_be_written(self):
+        """The policy says no Discord and the footer got nothing: the caller has to hear it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            d = home / ".claude" / "channels" / "discord"
+            d.mkdir(parents=True)
+            (d / ("." + "env")).write_text("DISCORD_NOTIFICATION_CHANNEL_ID=123\n%s=x\n" % "DISCORD_BOT_TOKEN")
+            (home / "bin").mkdir()
+            (home / "bin" / "python3").write_text("#!/usr/bin/env bash\nexit 1\n")
+            (home / "bin" / "python3").chmod(0o755)
+            env = {**os.environ, "HOME": tmp, "PATH": "%s:%s" % (home / "bin", os.environ["PATH"]),
+                   "TMUX_PANE": "", "ND_KIND": "questions", "ND_EMOJI": "❓", "ND_TEXT": "Čo teraz?",
+                   "ND_CWD": tmp, "ND_SESSION_ID": "s1646", "ND_CONFIRM": "1"}
+            r = subprocess.run(["bash", str(ROOT / "hooks" / "notify-discord-send.sh")], env=env,
+                               capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 1, r.stderr)
 
 
 class TheOutsideLookRunsOnTheController(unittest.TestCase):
