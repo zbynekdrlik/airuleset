@@ -1,0 +1,226 @@
+"""#1639: agy on a stream box (david5): the guards of streams, of Odoo and of the project itself, the project's
+instructions and skills, a loop that its owner ends, questions that reach the person."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "agy"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import airuleset  # noqa: E402
+import area_rules  # noqa: E402
+import cli_agy  # noqa: E402
+import loop  # noqa: E402
+from _hook_state_cleanup import sweep_session_files  # noqa: E402
+
+STREAM = "<!-- airuleset:authority=fork-no-merge -->\n"
+
+
+class Project(unittest.TestCase):
+    """A project of a stream, and the program agy starts at its events."""
+
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.dir = self.home / "devel/p"
+        (self.dir / ".claude").mkdir(parents=True)
+        (self.home / ".claude").mkdir()
+        (self.dir / "CLAUDE.md").write_text(STREAM + "PROJECT TEXT\n")
+        self.sid = "agy1639-%s" % uuid.uuid4().hex[:10]
+        self.addCleanup(sweep_session_files, self.sid)
+
+    def call(self, event, **agy):
+        given = {"conversationId": self.sid, "rootConversationId": self.sid, "cwd": str(self.dir), "workspacePaths": [str(self.dir)], **agy}
+        p = subprocess.run([sys.executable, "-I", str(ROOT / "agy/hook_adapter.py"), event], input=json.dumps(given), text=True,
+                           capture_output=True, timeout=120,
+                           env={**os.environ, "HOME": str(self.home), "AIRULESET_AGY_STATE": str(self.home / "s"), "TMUX_PANE": "",
+                                "DISCORD_NOTIFY_DRYRUN": "1", "ND_DRYRUN_FILE": str(self.home / "sent"), "AIRULESET_NOTIFY_OWNER": "david"})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout)
+
+    def command(self, text):
+        return self.call("PreToolUse", toolCall={"name": "run_command", "args": {"CommandLine": text}})
+
+    def notes(self):
+        return json.dumps(self.call("PreInvocation", invocationNum=1), ensure_ascii=False)
+
+    def hook(self, name, body, where="settings.local.json", event="PreToolUse", matcher="Bash", **more):
+        """One of the project's own."""
+        (self.dir / ".claude/hooks").mkdir(exist_ok=True)
+        (self.dir / ".claude/hooks" / name).write_text("#!/bin/bash\n" + body)
+        (self.dir / ".claude/hooks" / name).chmod(0o755)
+        f = self.dir / ".claude" / where
+        doc = json.loads(f.read_text()) if f.exists() else {"hooks": {}}
+        doc["hooks"].setdefault(event, []).append({"matcher": matcher, "hooks": [
+            {"type": "command", "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/" + name, **more}]})
+        f.write_text(json.dumps(doc))
+
+
+class Guards(Project):
+    def test_a_stream_does_not_merge_past_the_gatekeeper(self):
+        got = self.command("gh pr merge 42 --merge")
+        self.assertEqual((got["decision"], "stream_merge_guard" in got.get("reason", "")), ("deny", True), got)
+        (self.dir / "CLAUDE.md").write_text("PROJECT TEXT\n")
+        self.assertNotIn("block-stream-direct-pr-merge", self.command("gh pr merge 42 --merge").get("reason", ""))      # full authority
+
+    def test_nothing_is_left_out_because_of_whom_it_is_for(self):
+        """A guard finds out itself whether it is meant, as in Claude Code."""
+        for name in ("block-stream-direct-pr-merge", "block-gk-request-without-selfservice", "block-handoff-without-composer",
+                     "block-fork-no-merge-issue-close", "block-subdev-ssh-misuse", "stop-check-bounce-unhandled",
+                     "block-prod-write-without-notification-budget", "block-discuss-archive", "block-discuss-thread-name",
+                     "block-odoo-message-post-without-html", "block-client-board-doctrine", "notify-discord-pending"):
+            self.assertNotIn(name, cli_agy.NOT_FOR_AGY)
+
+    def test_the_guards_of_the_project_refuse(self):
+        self.hook("no-main.sh", 'grep -q "merge main" && { echo "NOT INTO MAIN in $CLAUDE_PROJECT_DIR" >&2; exit 2; }\nexit 0\n')
+        got = self.command("git merge main")
+        self.assertEqual(got["decision"], "deny")
+        self.assertIn("NOT INTO MAIN in %s" % self.dir, got["reason"])
+        self.assertEqual(self.command("ls"), {"decision": "allow"})
+
+    def test_both_settings_files_and_only_the_named_tool(self):
+        self.hook("a.sh", "cat > /dev/null; echo A >&2; exit 2\n", matcher="Write|Edit", where="settings.json")
+        self.hook("b.sh", 'cat > /dev/null; echo \'{"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": "B"}}\'\n')
+        got = self.call("PreToolUse", toolCall={"name": "write_file", "args": {"Path": str(self.dir / "x"), "Content": "x"}})
+        self.assertEqual((got["decision"], got["reason"].strip()), ("deny", "A"))
+        self.assertEqual(self.command("ls"), {"decision": "deny", "reason": "B"})
+
+    def test_a_broken_guard_of_the_project_lets_go_and_is_told(self):
+        self.hook("c.sh", "echo broken >&2; exit 1\n")
+        self.assertEqual(self.command("ls"), {"decision": "allow"})
+        self.assertIn("c.sh", self.notes())
+
+    def test_a_settings_file_that_cannot_be_read_is_told_and_locks_nobody_out(self):
+        (self.dir / ".claude/settings.local.json").write_text('{"hooks": ')
+        self.assertEqual(self.command("ls"), {"decision": "allow"})
+        self.assertIn("settings.local.json", self.notes())
+        for odd in ('[]', '{"hooks": []}', '{"hooks": {"PreToolUse": [1, {"hooks": "x"}, {"matcher": "(", "hooks": []}]}}', '{"hooks": null}'):
+            (self.dir / ".claude/settings.local.json").write_text(odd)
+            self.assertEqual(self.command("ls"), {"decision": "allow"}, odd)
+
+    def test_a_slow_guard_of_the_project_is_cut_off(self):
+        self.hook("slow.sh", "sleep 20\n", timeout=1)
+        self.assertEqual(self.command("ls"), {"decision": "allow"})
+        self.assertIn("slow.sh", self.notes())
+        self.hook("never.sh", "exit 0\n", timeout=600)
+        self.assertEqual(max(s for _c, s in cli_agy.project_checks(self.dir, "PreToolUse", "Bash")[0]), cli_agy.PROJECT_HOOK_MAX)
+
+
+class Text(Project):
+    def always(self, seen=None):
+        return "\n".join(area_rules.always(self.dir, self.home, [] if seen is None else seen))
+
+    def test_claude_md_stands_in_for_a_missing_agents_md(self):
+        self.assertIn("PROJECT TEXT", json.dumps(self.call("SessionStart")))
+        seen = []
+        self.assertIn("PROJECT TEXT", self.always(seen))
+        self.assertEqual(self.always(seen), "")
+        for name in ("AGENTS.md", "GEMINI.md"):              # agy reads these itself
+            (self.dir / name).write_text("x")
+            self.assertNotIn("PROJECT TEXT", self.always())
+            (self.dir / name).unlink()
+        (self.dir / "CLAUDE.md").unlink()
+        self.assertEqual(self.always(), "")
+
+    def test_what_the_account_leaves_out_stays_out(self):
+        rules = self.dir / ".claude/rules"
+        rules.mkdir()
+        for name in ("lenses.md", "lenses-2.md", "all.md"):
+            (rules / name).write_text("RULE " + name)
+        (rules / "lenses-ui.md").write_text("---\npaths: ui/**\n---\nRULE")
+        settings = self.home / ".claude/settings.json"
+        for glob in ("**/.claude/rules/lenses*.md", "%s/.claude/rules/lenses*.md" % self.dir):
+            settings.write_text(json.dumps({"claudeMdExcludes": [glob, 5]}))
+            self.assertEqual([n for n in ("lenses.md", "lenses-2.md", "all.md") if "RULE " + n in self.always()], ["all.md"], glob)
+            self.assertEqual(area_rules.for_file(self.dir, self.home, "ui/a.ts", []), [])
+        for odd in ("{", "[]", '{"claudeMdExcludes": "x"}'):
+            settings.write_text(odd)
+            self.assertIn("RULE lenses.md", self.always(), odd)
+
+
+class Loop(unittest.TestCase):
+    def left(self, count, who="fork-no-merge", rc=0):
+        self.asked = []
+
+        def ask(argv, cwd):
+            self.asked.append(argv[0])
+            return (0, count) if "--left" in argv else (rc, who) if "authority" in argv else (0, "main") if "view" in argv else (0, "[]")
+        return loop.left("/p", ask)
+
+    def test_a_stream_takes_its_own_tickets(self):
+        for who in ("fork-no-merge", "branch-merge"):
+            line, why = self.left("I=2 U=1 W=0 M=1", who)
+            self.assertIn("slice-quals --list", why)
+            self.assertNotIn("core-quals", why)
+            self.assertEqual(line, "I=2 U=1 W=0 M=1")
+        self.assertIn("core-quals --list", self.left("I=2 U=1 W=0", "full")[1])
+
+    def test_a_stream_loop_has_no_end_of_its_own(self):
+        for count in ("I=0 U=0 W=0", "I=0 U=1 W=0", "I=0 U=0 W=0 M=1"):
+            self.assertIn("stream-wait", self.left(count)[1], count)
+            self.assertNotIn("gh", self.asked)
+        self.assertIsNone(self.left("I=0 U=0 W=0", "full")[1])
+
+    def test_an_unknown_authority_is_not_the_end(self):
+        for who, rc in (("", 0), ("full", 1), ("Traceback", 0)):
+            self.assertIsNotNone(self.left("I=0 U=0 W=0", who, rc)[1], who)
+
+
+class Install(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.config = self.home / ".gemini/config"
+
+    def servers(self):
+        return json.loads((self.home / cli_agy.PLUGIN / "mcp_config.json").read_text())["mcpServers"]
+
+    def skills(self):
+        return [e["path"] for e in json.loads((self.config / "skills.json").read_text())["entries"]]
+
+    def test_david5(self):
+        (self.home / "devel/odoo/odoo-erp/.claude/skills").mkdir(parents=True)
+        entry = {"command": "npx", "args": ["-y", "x"], "env": {"A": "1"}}
+        (self.home / ".claude.json").write_text(json.dumps({"mcpServers": {"playwright": entry, "other": {"command": "y"}}}))
+        self.assertIn("changed", cli_agy.install_step([], "david5", self.home)[0])
+        self.assertEqual(self.servers(), {"playwright": entry})                    # no peer links, no peer server
+        self.assertEqual(self.skills(), ["~/.claude/skills", "~/devel/odoo/odoo-erp/.claude/skills"])
+        self.assertEqual(cli_agy.install_step([], "david5", self.home), [cli_agy.install_step([], "david5", self.home)[0]])
+        self.assertIn(" 0 changed", cli_agy.install_step([], "david5", self.home)[0])
+        self.assertIn("switch-program", airuleset.skill_names_for_user("david5"))
+
+    def test_a_project_without_skills_and_an_odd_claude_json(self):
+        (self.home / ".claude.json").write_text("{")
+        got = cli_agy.install_step([], "songplayer", self.home)
+        self.assertEqual((list(self.servers()), self.skills()), (["peer"], ["~/.claude/skills"]))
+        self.assertEqual(sum(".claude.json" in ln for ln in got), 1, got)
+        for odd in ("[]", '{"mcpServers": []}', '{"mcpServers": {"playwright": 1}}', "{}"):
+            (self.home / ".claude.json").write_text(odd)
+            cli_agy.install_step([], "songplayer", self.home)
+            self.assertEqual(list(self.servers()), ["peer"], odd)
+
+    def test_the_program_can_read_what_it_starts_only_itself(self):
+        cli_agy.install_step([], "david5", self.home)
+        self.assertEqual((self.home / cli_agy.PLUGIN / "mcp_config.json").stat().st_mode & 0o077, 0)
+
+
+class Question(Project):
+    def test_a_question_reaches_the_person(self):
+        t = self.home / "t.jsonl"
+        ask = ("**Otázka — projekt Granč ERP (sklad a výroba):** Import skončil a v sklade chýbajú dve šarže. "
+               "Treba rozhodnúť, či sa doplnia ručne.\n\n• **doplniť (odporúčam)** — hneď\n• **počkať** — do pondelka\n\n"
+               "❓ NEEDS YOU: Doplniť dve chýbajúce šarže ručne?")
+        t.write_text("".join(json.dumps(r) + "\n" for r in (
+            {"source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "skontroluj import", "created_at": "2026-12-31T10:00:00Z"},
+            {"source": "MODEL", "type": "PLANNER_RESPONSE", "content": ask})))
+        self.assertEqual(self.call("Stop", transcriptPath=str(t), terminationReason="NO_TOOL_CALL", fullyIdle=True), {"decision": "stop"})
+        self.assertIn("Doplniť dve chýbajúce šarže", (self.home / "sent").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

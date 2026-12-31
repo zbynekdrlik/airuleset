@@ -36,7 +36,11 @@ RUNS = {
     "mcp-access-record", "stop-check-mcp-access", "check-frontend-framework-state", "stop-check-status-marker",
     "stop-check-untracked-work", "stop-check-working-liveness",
     "stop-check-question-quality", "stop-check-owner-language", "clear-question-dedup",
-    "redact-vault-output", "stop-check-prose-violations",
+    "redact-vault-output", "stop-check-prose-violations", "block-stream-direct-pr-merge",
+    "block-gk-request-without-selfservice", "block-handoff-without-composer", "block-fork-no-merge-issue-close",
+    "block-subdev-ssh-misuse", "stop-check-bounce-unhandled", "block-prod-write-without-notification-budget",
+    "block-discuss-archive", "block-discuss-thread-name", "block-odoo-message-post-without-html",
+    "block-client-board-doctrine", "notify-discord-pending",
 }
 # agy has no such event
 NO_EVENT = {"notify-discord", "subagent-stop-check-bg-work", "subagent-stop-check-run-card",
@@ -119,7 +123,7 @@ class Adapter(unittest.TestCase):
     def raw(self, event, stdin, program=ROOT / "agy/hook_adapter.py", state=None):
         p = subprocess.run([sys.executable, "-I", str(program), event], input=stdin, text=True, capture_output=True,
                            timeout=120, env={**os.environ, "HOME": str(self.dir / "home"),
-                                             "AIRULESET_AGY_STATE": str(state or self.dir / "s")})
+                                             "AIRULESET_AGY_STATE": str(state or self.dir / "s"), "DISCORD_NOTIFY_DRYRUN": "1"})
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout)
 
