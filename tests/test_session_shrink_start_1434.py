@@ -329,6 +329,14 @@ class AtTheStart(base._Box):
             ss.shrink(p, home=self.home)
         self.assertTrue(note.exists())
 
+    def test_a_shrink_by_hand_keeps_the_window_of_a_launcher_that_died(self):
+        """Its first row is the compactor's, and only the note told the next start that it is a window (review)."""
+        p = self.write([StillFoundByContinue.ROW.strip() % (0, "sdk-cli")] + base._session(self.cwd))
+        Path(p + ".shrink-goal").write_text("")
+        with mock.patch.object(ss, "_shrink", lambda *a, **kw: {"action": "shrunk"}):
+            ss.shrink(p, home=self.home)
+        self.assertEqual((ss.shown_entrypoint(p)[1], os.path.exists(p + ".shrink-goal")), ("cli", False))
+
     def test_a_note_that_cannot_be_written_loses_nothing(self):
         self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
         os.makedirs(os.path.join(self.home, ".claude", "airuleset-session-shrink.json.tmp"))

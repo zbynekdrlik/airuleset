@@ -580,6 +580,33 @@ class AskedForARest(_Window):
         self.sweep()
         self.assertIn("Go on with your work", self.sent[-1][1])
 
+    def test_an_ask_of_long_ago_starts_no_work(self):
+        """Asked, opened again small by its owner, finished and idle for days (review)."""
+        self.works(14 * 60)
+        self.assertEqual(len(self.sent), 1)
+        self.window(size=10, status="idle", running=())
+        self.sweep()
+        self.window(size=9900, status="idle", running=())
+        self.assertIn("ended and opened again", " ".join(self.sweep()))
+        self.window(pid=101, size=10, status="idle", rest=0, running=())
+        self.assertIn("nothing to go on with", " ".join(self.sweep()))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_nor_does_one_of_the_day_before(self):
+        self.works(14 * 60)
+        self.window(size=9900, status="idle", running=(), rest=600)
+        self.person = True
+        self.sweep(25 * 60)
+        self.person = False
+        self.window(size=9900, status="idle", running=())
+        self.assertIn("ended and opened again", " ".join(self.sweep()))
+        self.window(pid=101, size=10, status="idle", rest=0, running=())
+        self.assertIn("nothing to go on with", " ".join(self.sweep()))
+
+    def test_it_counts_as_a_message_of_the_day(self):
+        self.works(14 * 60)
+        self.assertIn(overgrown.KIND, self.state["nudge_cadence"]["s1"])
+
     def test_the_time_starts_anew_once_the_file_is_small(self):
         self.works(11 * 60)
         self.window(size=10)
@@ -598,6 +625,7 @@ class AskedForARest(_Window):
         with mock.patch.object(watchdog, "send_verified", lambda *a, **kw: seen.append(json.loads(self.saved[-1]))):
             self.works(60)
         self.assertGreater(seen[0][overgrown.KEY]["s1"]["ask_at"], self.now + 20 * 3600)
+        self.assertIn("asked", seen[0][overgrown.KEY]["s1"])
 
     def test_an_ask_that_breaks_does_not_stop_the_sweep(self):
         self.works(11 * 60)
