@@ -14,20 +14,23 @@ of three words, nothing it says reaches a command.
 
 The copy is a qcow2 overlay on the disk of devbridge-win, so it costs only what a run
 writes. qemu lets nobody write to a disk that another machine reads, so devbridge's machine
-and a copy never run at the same time; two copies can. devbridge's own runner would start in
-the copy as well; nothing from the copy therefore leaves this computer until that runner is
-taken out, and without a runner of its own the copy stays shut in until its end.
-devbridge's start of its own machine ends the copies, also in the middle of a job (HOOK).
+and a copy never run at the same time. Two copies do not either: on one network they could
+pose as each other. devbridge's own runner would start in the copy as well; nothing from the
+copy therefore leaves this computer until that runner is taken out, and without a runner of
+its own the copy stays shut in until its end, also against who is administrator in it.
+devbridge's start of its own machine ends the copy, also in the middle of a job (HOOK).
 The copy stands on the same network as the machine below: on another one Windows takes
 the network for a public place and its firewall keeps ssh out (24.12.2026).
 What stands on devbridge's disk can be read by whoever uses the copy.
 """
+import contextlib
 import fcntl
 import os
 import pathlib
 import pwd
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -65,11 +68,29 @@ TIMER = TOOL + "-stop"
 MEMORY_KB = 8 * 1024 * 1024
 SPARE_KB = 4 * 1024 * 1024            # what has to stay free beside the copy
 FILES = (".runner", ".credentials", ".credentials_rsaparams")
-NIC = "<interface type='network'><mac address='%s'/><source network='default'/><model type='virtio'/></interface>" % MAC
-WALL_RULES = """table inet %s {
-  chain out { type filter hook forward priority -150; policy accept; ether saddr %s drop; }
-}
-""" % (WALL, MAC)
+PORT = "winci%d" % NUMBER              # the copy's end of the cable on this computer
+NIC = ("<interface type='network'><mac address='%s'/><source network='default'/><target dev='%s'/>"
+       "<model type='virtio'/></interface>") % (MAC, PORT)
+# The port takes no other address than the copy's, so the rules below hold whatever is set inside.
+WALL_RULES = """table bridge {wall} {{
+  chain port {{
+    type filter hook prerouting priority -300; policy accept;
+    iifname "{port}" ether saddr != {mac} drop
+  }}
+}}
+table inet {wall} {{
+  chain out {{
+    type filter hook forward priority -150; policy accept;
+    ether saddr {mac} drop
+  }}
+  chain in {{
+    type filter hook input priority -150; policy accept;
+    ether saddr {mac} ct state established,related accept
+    ether saddr {mac} udp dport 67 accept
+    ether saddr {mac} drop
+  }}
+}}
+""".format(wall=WALL, port=PORT, mac=MAC)
 
 # In the copy: C:\actions-runner is devbridge's runner, its service starts with Windows.
 QUIET = r"""$ErrorActionPreference = 'Stop'
@@ -242,8 +263,9 @@ def close_way_out():
 
 
 def open_way_out():
-    if run("nft", "list", "table", "inet", WALL, check=False).returncode == 0:
-        run("nft", "delete", "table", "inet", WALL)
+    for family in ("inet", "bridge"):
+        if run("nft", "list", "table", family, WALL, check=False).returncode == 0:
+            run("nft", "delete", "table", family, WALL)
 
 
 def stop():
@@ -254,12 +276,23 @@ def stop():
     run("systemctl", "stop", TIMER + ".timer", check=False)
 
 
+@contextlib.contextmanager
+def alone(name):
+    """Waits for the lock `name`; it goes with the process."""
+    with open(os.path.join(RUN, name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def may_start():
     if not os.access(HOOK, os.X_OK):
         raise Refused("the hook %s is missing: without it the copy would keep devbridge from its machine" % HOOK)
     below = state(BASE)
     if below != "shut off":
         raise Refused("devbridge's Windows machine is %s; the copy can start when it is shut off" % below)
+    for tool, (machine, *_) in USERS.items():
+        if tool != TOOL and state(machine) != "gone":
+            raise Refused("a copy of %s runs now, and only one can: try again when it has ended" % tool[:-len("-winci")])
     free = int(re.search(r"MemAvailable:\s+(\d+) kB", pathlib.Path(MEMINFO).read_text()).group(1))
     if free < MEMORY_KB + SPARE_KB:
         raise Refused("not enough free memory on this computer: %d MB, needed %d MB" % (free // 1024, (MEMORY_KB + SPARE_KB) // 1024))
@@ -278,8 +311,9 @@ def quieted():
     return ip
 
 
-def boot():
-    """The copy runs, shut in, with devbridge's runner taken out; its address."""
+def begin():
+    """Nothing is lost when it is refused; from the timer on the copy ends in any case."""
+    may_start()
     drop_files()
     pathlib.Path(TMPFILES).write_text("".join("r! %s\n" % f for f in own_files()))
     run("systemctl", "stop", TIMER + ".timer", TIMER + ".service", check=False)
@@ -292,9 +326,17 @@ def boot():
     close_way_out()
     being_made().touch()
     try:
+        if state(BASE) != "shut off":     # it began before its hook could see the mark of the line above
+            raise Failed("devbridge has just started its machine")
         run("virsh", "create", str(work))
     finally:
         being_made().unlink(missing_ok=True)
+
+
+def boot():
+    """The copy runs, shut in, with devbridge's runner taken out; its address."""
+    with alone("winci"):      # so that only one of the tools can find that no copy runs
+        begin()
     return wait_for("the copy's Windows", quieted)
 
 
@@ -317,7 +359,6 @@ def start():
     missing = [f for f in FILES if RUNNER and not (pathlib.Path(OWN) / f).is_file()]
     if missing:
         raise Refused("no runner is registered yet (%s missing): root runs `register` once" % ", ".join(missing))
-    may_start()
     ip = boot()
     if RUNNER:
         run("scp", "-q", *ssh_options(), *["%s/%s" % (OWN, f) for f in FILES], "ci@%s:C:/actions-runner/" % ip)
@@ -338,7 +379,6 @@ def register():
         raise Refused("no registration token on stdin")
     if state(COPY) != "gone":
         raise Refused("a copy runs already, and a job may run in it: `stop` it first")
-    may_start()
     ip = boot()
     open_way_out()
     must(ip, "the runner was not registered", REGISTER, text=token + "\n")
@@ -357,7 +397,10 @@ def status():
     since = run("systemctl", "show", "-p", "ActiveEnterTimestamp", "--value", TIMER + ".timer", check=False).stdout.strip()
     way_in = ""
     if (login() / "key").exists():
-        way_in = "; ssh -i %s/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ci@%s" % (login(), address())
+        try:
+            way_in = "; ssh -i %s/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ci@%s" % (login(), address())
+        except NotYet as e:
+            way_in = "; no way in: %s" % e
     return "%s since %s, ends by itself %s after that%s" % (
         now, since or "an unknown time (no timer runs, please stop it)", LIMIT, way_in)
 
@@ -374,9 +417,10 @@ def main(args):
         return 2
     os.umask(0o077)
     word = args[0]
-    with open(os.path.join(RUN, "winci.lock"), "w") as lock:   # one for all: they share the memory they ask for
-        if word != "status":
-            fcntl.flock(lock, fcntl.LOCK_EX)
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)     # ignored by the caller, every command would seem to succeed
+    for stopping in (signal.SIGTSTP, signal.SIGTTIN, signal.SIGTTOU):     # asleep it would keep its lock
+        signal.signal(stopping, signal.SIG_IGN)
+    with contextlib.nullcontext() if word == "status" else alone(TOOL):
         try:
             words[word]()
         except Refused as e:

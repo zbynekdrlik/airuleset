@@ -168,7 +168,7 @@ class Box:
                             ("ROOT_UID", os.getuid()), ("PAUSE", 0), ("PATIENCE", 2)):
             text, n = re.subn(r"(?m)^%s = .*$" % name, lambda _m: "%s = %r" % (name, value), text)
             test.assertEqual(n, 1, name)
-        text, n = re.subn(r"(?m)^    os\.chown\((.*)\)$", r"    os.chown(\1); open(%r, 'a').write(json.dumps(['chown', str(\1)]) + chr(10))" % str(self.log), text)
+        text, n = re.subn(r"(?m)^    os\.chown\((.*)\)$", r"    os.chown(\1); open(%r, 'a').write(json.dumps(['chown', str((\1))]) + chr(10))" % str(self.log), text)
         test.assertEqual(n, 1)
         self.text = text.replace("import fcntl\n", "import fcntl\nimport json\n", 1)
         self.script = self.installed(called)
@@ -462,7 +462,7 @@ class NstackWinCi(unittest.TestCase):
         """Who is administrator there can give it another address: the port takes only its own."""
         self.box.run("start")
         rules = " ".join(self.box.get()["wall"].split())
-        port = re.search(r"<target dev=\"(.*?)\"", self.box.get()["created"]).group(1)
+        port = re.search('<interface.*?<target dev="(.*?)"', self.box.get()["created"], re.S).group(1)
         self.assertFalse(port.startswith("vnet"))      # libvirt throws such names away
         self.assertLess(len(port), 16)
         mac = "ether saddr 52:54:00:fb:00:02 "

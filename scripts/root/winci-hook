@@ -1,5 +1,5 @@
 #!/bin/bash
-# devbridge's start of its own machine wins over the copies of it (#1550, #1644): both need
+# devbridge's start of its own machine wins over a copy of it (#1550, #1644): both need
 # the same disk, and qemu lets only one have it. libvirt runs this before a machine starts and
 # waits for it. Installed root:root 0755 as /etc/libvirt/hooks/qemu.d/winci.
 # A hook must not call virsh (libvirt would wait for itself), so it ends the process; what a
@@ -8,7 +8,8 @@ set -euo pipefail
 [ "${1:-}/${2:-}" = "devbridge-win/prepare" ] || exit 0
 
 end() {
-  local name=$1 file=/run/libvirt/qemu/$name.pid pid i
+  local name=$1 pid i
+  local file=/run/libvirt/qemu/$name.pid
   for ((i = 0; i < 50; i++)); do   # the copy is being made this second: its process has no name yet
     [ -e "/run/$name.creating" ] || break
     sleep 0.2
@@ -29,7 +30,7 @@ end() {
   done
 }
 
-for name in fleet-backup-win nstack-win; do
-  end "$name" &
+for machine in fleet-backup-win nstack-win; do
+  end "$machine" &
 done
 wait
