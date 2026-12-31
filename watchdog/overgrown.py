@@ -255,15 +255,16 @@ def _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run):
     return _pane(rec["pane"], rec["cwd"], run)
 
 
-def _ask(sid, rec, tpath, size, entry, state, projects_dir, now, run, sleep_fn):
-    """A window that never rests by itself is asked for a rest, between two turns. The journal lines."""
+def _ask(sid, rec, tpath, size, entry, state, projects_dir, now, run, sleep_fn, save):
+    """A window that never rests by itself is asked for a rest, between two turns. The journal lines.
+    The disk knows it before: a sweep that is cut off does not ask again a minute later."""
     import watchdog
     record = _json(Path(projects_dir).parent / "sessions" / (rec["process"].split(":")[0] + ".json"))
     if (now < entry["ask_at"] or record.get("status") not in ("idle", "shell")
             or _pane(rec["pane"], rec["cwd"], run)):
         return []
     entry["ask_at"] = now + ASK_AGAIN_S
-    if _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run):
+    if _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run) or not save():
         return []
     lines, out = [], {}
     if (watchdog.send_verified(rec["pane"], ASK % (size // 10**6), run=run, tpath=str(tpath), sleep_fn=sleep_fn, logs=lines,
@@ -370,9 +371,12 @@ def run_job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
 
         def check(entry):
             return _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run)
+        asked = []
         try:
             entry.setdefault("ask_at", max(now + ASK_S, entry.get("ts", 0) + LATCH_S))
             why = check(entry)
+            if why in (WORKS, BEHIND) and not dry_run:
+                asked = _ask(sid, rec, tpath, size, entry, state, projects_dir, now, run, sleep_fn, save)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
             why = "it cannot be read: %r" % (e,)      # counts as work, and the others go on
         if not why and todo:
@@ -382,8 +386,7 @@ def run_job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
             if now - entry.setdefault("said", {}).get(why, 0) >= SAY_S or dry_run:
                 entry["said"][why] = now
                 lines.append("overgrown %s %s: %s" % (rec["cwd"], _mb(size), why))
-            if why in (WORKS, BEHIND) and not dry_run:
-                lines += _ask(sid, rec, tpath, size, entry, state, projects_dir, now, run, sleep_fn)
+            lines += asked
             continue
         looked = {"fits": entry.get("fits")}
         lines.append(_hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, lambda: check(looked)))

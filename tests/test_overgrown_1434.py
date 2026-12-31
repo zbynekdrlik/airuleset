@@ -500,6 +500,21 @@ class AskedForARest(_Window):
         self.works(60)
         self.assertEqual(len(self.sent), 1)
 
+    def test_the_disk_knows_it_before_the_message_is_typed(self):
+        self.works(11 * 60)
+        self.full = True
+        self.works(120)
+        self.assertEqual(self.sent, [])                                   # what cannot be saved is not asked
+        self.full, seen = False, []
+        with mock.patch.object(watchdog, "send_verified", lambda *a, **kw: seen.append(json.loads(self.saved[-1]))):
+            self.works(60)
+        self.assertGreater(seen[0][overgrown.KEY]["s1"]["ask_at"], self.now - 3600)
+
+    def test_an_ask_that_breaks_does_not_stop_the_sweep(self):
+        self.works(11 * 60)
+        with mock.patch.object(watchdog, "send_verified", side_effect=OSError("no tmux")):
+            self.assertIn("cannot be read", self.works(120))
+
     def test_a_dry_look_and_the_switch_ask_nothing(self):
         self.works(11 * 60)
         self.window(running=("shell",), rest=40)
