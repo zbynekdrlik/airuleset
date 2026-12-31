@@ -291,8 +291,7 @@ class RunOnceTextcallWiring(unittest.TestCase):
 
         logs = wd.run_once(now=now, dry_run=False, run=fake_run,
                            send_fn=lambda *a, **k: None,
-                           projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"))
+                           projects_dir=proj, state_path=state_path)
         return logs, sent
 
     def test_stalled_pane_gets_textcall_nudge(self):
@@ -801,8 +800,7 @@ class WaitingPersistenceGate(unittest.TestCase):
         return wd.run_once(now=now, dry_run=False, run=fake_run,
                            send_fn=(lambda *a, **k: sent.append(a[0]))
                                    if sent is not None else (lambda *a, **k: None),
-                           projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"))
+                           projects_dir=proj, state_path=state_path)
 
     def test_first_poll_silent_second_poll_pings(self):
         tmp = TemporaryDirectory()
@@ -1156,8 +1154,7 @@ class SessionLimitWiring(unittest.TestCase):
             sent.append(body)
 
         logs = wd.run_once(now=now, dry_run=False, run=fake_run, send_fn=fake_send,
-                           projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"))
+                           projects_dir=proj, state_path=state_path)
         return logs, sent, keys, state_path
 
     def test_pings_once_and_no_continue_before_reset(self):
@@ -1541,7 +1538,6 @@ class SessionLimitTranscriptSeeded(unittest.TestCase):
 
         logs = wd.run_once(now=now, dry_run=False, run=fake_run, send_fn=fake_send,
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"),
                            grace=300, interval=300, max_nudges=3)
         return logs, sent, keys, state_path, tpath
 
@@ -1823,8 +1819,7 @@ class RunOnceLoopIsolation(unittest.TestCase):
 
         logs = wd.run_once(now=now, dry_run=False, run=fake_run,
                            send_fn=lambda *a, **k: None,
-                           projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"))
+                           projects_dir=proj, state_path=state_path)
 
         # the healthy pane's work still happened despite the bad pane raising
         self.assertTrue(any(ln.startswith("textcall-nudge#1") for ln in logs),
@@ -1896,8 +1891,7 @@ class RunOncePreservesStateOnError(unittest.TestCase):
 
         logs = wd.run_once(now=now, dry_run=False, run=fake_run,
                            send_fn=lambda *a, **k: None,
-                           projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"))
+                           projects_dir=proj, state_path=state_path)
 
         self.assertTrue(any("skip error" in ln and self.SID in ln for ln in logs),
                         "expected a 'skip error' log line naming the session, "
@@ -1935,8 +1929,7 @@ class RunOncePreservesStateOnError(unittest.TestCase):
 
         logs = wd.run_once(now=now, dry_run=False, run=fake_run,
                            send_fn=lambda *a, **k: None,
-                           projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"))
+                           projects_dir=proj, state_path=state_path)
         self.assertTrue(any("boom-detail-12345" in ln for ln in logs),
                         "expected the exception detail in the skip-error log, "
                         "got: %r" % logs)
@@ -2028,7 +2021,6 @@ class RunOnceSweepWallClockBudget(unittest.TestCase):
         logs = wd.run_once(now=now, dry_run=False, run=fake_run,
                            send_fn=lambda *a, **k: None,
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"),
                            time_fn=time_fn, sweep_budget_s=10)
 
         self.assertTrue(
@@ -2083,7 +2075,6 @@ class RunOnceSweepWallClockBudget(unittest.TestCase):
         logs = wd.run_once(now=now, dry_run=False, run=fake_run,
                            send_fn=lambda *a, **k: None,
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"),
                            time_fn=time_fn, sweep_budget_s=10)
 
         self.assertTrue(any(ln.startswith("sweep-budget-exceeded") for ln in logs),
@@ -2129,7 +2120,6 @@ class RunOnceSweepWallClockBudget(unittest.TestCase):
                 logs = wd.run_once(now=now, dry_run=False, run=fake_run,
                                    send_fn=lambda *a, **k: None,
                                    projects_dir=proj, state_path=state_path,
-                                   pending_prefix=str(Path(tmp.name) / "pending-"),
                                    sweep_budget_s=bad)
                 self.assertFalse(
                     any(ln.startswith("sweep-budget-exceeded") for ln in logs),
@@ -2195,7 +2185,6 @@ class RunOnceTailBudgetForJobs8And20(unittest.TestCase):
                        run=lambda *a, **k: "",
                        send_fn=lambda *a, **k: None, projects_dir=proj,
                        state_path=state_path,
-                       pending_prefix=str(Path(tmp.name) / "pending-"),
                        time_fn=lambda: 0.0, sweep_budget_s=budget,
                        bounce_fetch=lambda root: [],
                        goal_jobs_enabled=True)
@@ -2240,7 +2229,6 @@ class RunOnceTailBudgetForJobs8And20(unittest.TestCase):
                        run=lambda *a, **k: "",
                        send_fn=lambda *a, **k: None, projects_dir=proj,
                        state_path=state_path,
-                       pending_prefix=str(Path(tmp.name) / "pending-"),
                        goal_jobs_enabled=True,
                        goal_requests_path="/tmp/goal-requests.json")
         self.assertEqual(captured.get("requests_path"),
@@ -2323,8 +2311,7 @@ class RunOnceSubagentVisibility(unittest.TestCase):
             pings.append((body, k))
 
         logs = wd.run_once(now=now, dry_run=False, run=fake_run, send_fn=fake_send,
-                           projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(proj).parent / "pending-"))
+                           projects_dir=proj, state_path=state_path)
         return logs, sent, pings
 
     # (#795: `test_question_reping_reads_only_the_injected_questions_path`
@@ -3211,7 +3198,6 @@ class RunOnceNewJobsWiring(unittest.TestCase):
         logs = wd.run_once(now=time.time(), dry_run=True, run=tmux,
                            send_fn=lambda *a, **k: None,
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp) / "pending-"),
                            burn_snapshot_path=Path(tmp) / "snap.jsonl")
         for needle in ("model-reconcile", "hooks-reconcile",
                        "model-gen-reconcile", "restart"):
@@ -3235,7 +3221,6 @@ class RunOnceNewJobsWiring(unittest.TestCase):
         logs = wd.run_once(now=time.time(), dry_run=False, run=fake_run,
                            send_fn=lambda *a, **k: None,
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp) / "pending-"),
                            burn_snapshot_path=snap_path)
         self.assertTrue(snap_path.exists())
         self.assertTrue(any("burn-snapshot" in ln for ln in logs), logs)
@@ -3488,8 +3473,7 @@ class RunOnceFleetWiring(unittest.TestCase):
             return ""
         logs = wd.run_once(now=time.time(), dry_run=True, run=fake_run,
                            send_fn=lambda *a, **k: None,
-                           projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp) / "pending-"))
+                           projects_dir=proj, state_path=state_path)
         self.assertFalse(any("fleet-burn" in ln for ln in logs), logs)
 
     def test_fleet_fetch_wires_the_job_and_writes_fleet_path(self):
@@ -3504,7 +3488,6 @@ class RunOnceFleetWiring(unittest.TestCase):
         logs = wd.run_once(now=_fleet_now(), dry_run=False, run=fake_run,
                            send_fn=lambda *a, **k: None,
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp) / "pending-"),
                            fleet_fetch=lambda hs, hb: {}, fleet_hosts=[],
                            fleet_path=fleet_path)
         self.assertTrue(fleet_path.exists())
@@ -3525,7 +3508,6 @@ class RunOnceFleetWiring(unittest.TestCase):
         logs = wd.run_once(now=_fleet_now(), dry_run=False, run=fake_run,
                            send_fn=lambda *a, **k: None,
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp) / "pending-"),
                            fleet_fetch=raising_fetch, fleet_hosts=[{"name": "dev2"}],
                            fleet_path=fleet_path)
         self.assertTrue(fleet_path.exists())
@@ -3650,7 +3632,6 @@ class RunOnceBurnAlertWiring(unittest.TestCase):
         logs = wd.run_once(now=time.time(), dry_run=True, run=fake_run,
                            send_fn=lambda *a, **k: None,
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp) / "pending-"),
                            fleet_path=fleet_path)
         self.assertFalse(any("burn-alert" in ln for ln in logs), logs)
 
@@ -3669,7 +3650,6 @@ class RunOnceBurnAlertWiring(unittest.TestCase):
         logs = wd.run_once(now=time.time(), dry_run=False, run=fake_run,
                            send_fn=lambda *a, **k: "sent",
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp) / "pending-"),
                            fleet_path=fleet_path, burn_alert_enabled=True)
         self.assertTrue(any("burn-alert" in ln and "TRIGGERED" in ln
                            for ln in logs), logs)
@@ -3692,7 +3672,6 @@ class RunOnceBurnAlertWiring(unittest.TestCase):
             logs = wd.run_once(now=time.time(), dry_run=False, run=fake_run,
                                send_fn=lambda *a, **k: None,
                                projects_dir=proj, state_path=state_path,
-                               pending_prefix=str(Path(tmp) / "pending-"),
                                fleet_path=fleet_path, burn_alert_enabled=True)
         self.assertTrue(any("burn-alert error" in ln for ln in logs), logs)
 

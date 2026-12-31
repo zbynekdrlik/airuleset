@@ -664,7 +664,7 @@ class TheWholeSweep(_Box):
             self.tmux.panes["%0"][1:] = pane
         logs = watchdog.run_once(
             now=self.now, run=tmux, send_fn=lambda *_a, **_k: None, projects_dir=self.projects,
-            state_path=self.home / "state.json", pending_prefix=str(self.home / "pending-"),
+            state_path=self.home / "state.json", 
             burn_snapshot_path=self.home / "snap.jsonl")
         self.state = json.loads((self.home / "state.json").read_text())
         return [x for x in logs if "start-again" in x or "withheld" in x]

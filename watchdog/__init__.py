@@ -79,17 +79,7 @@
       reset-time-AGNOSTIC job-4 stuck-check nudge (its text now carries the
       probe-first instruction) + the `verify-launched-work-liveness` skill
       (the session-limit vs monthly-spend-cap classes) — NOT a new behaviour here.
-  (7) DISCORD REPLY → THE ASKING SESSION: when a ❓ ping is delivered, the send path
-      records the ping's Discord message id → the asking session
-      (notify.record_question). The user ANSWERS by REPLYING to that ping in Discord;
-      this job reads recent messages in the notification thread(s), matches a reply's
-      referenced message id to the local question map, and types the answer into that
-      exact session's IDLE pane (send-keys, gated on pane_at_idle_prompt — the #233
-      invariant). SECURITY: a reply is actioned ONLY when its author is a KNOWN OWNER
-      of this machine (notify.known_owner_ids), it explicitly REPLIES to a ❓ THIS
-      machine sent, and the target pane is idle at a free `❯`. Delivered once (dedup +
-      the question is dropped on delivery), ✅-reacted on success. So the user can
-      answer an autopilot question from their phone and it lands in the right Claude.
+  (7) A QUESTION A PERSON ANSWERED in its session leaves the map the footer's `U` counts.
 
 WHY A POLLER, NOT A HOOK
 ------------------------
@@ -392,9 +382,7 @@ STATE_PATH = Path.home() / ".claude" / "api-watchdog-state.json"
 
 # Api-error episode keys in the state file are BARE SESSION IDS (transcript
 # stems — UUIDs). The cleanup pass may delete ONLY these; every other bare key
-# is a NAMED, job-owned store (dreply_*, inputdead, goalarm, …) with its own
-# pruning — deleting those each cycle reset job 7's ticket-fallback clock
-# forever (the starved montalu #1638 answer, 2026-07-21).
+# is a NAMED, job-owned store (goalarm, …) with its own pruning.
 _SESSION_KEY_RX = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"
     r"-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
@@ -829,54 +817,6 @@ _COMPACT_CONTINUATION_PREFIX = (
 
 
 _REAL_TURN_TYPES = ("user", "assistant")
-
-
-# #368 -- the daily question re-ask -- is RETIRED (#795, owner ruling
-# 2026-09-01, verbatim: "aha mame aj reask ale ani ten uz nie je potrebny
-# dokial plati U v peticke tak ja nepotrebujem aby sa nieco dokolecka
-# pytalo, sam si vyvolam spracovanie U"). #368 used to repost every
-# unanswered ❓ FRESH AND WHOLE at least once a day instead of the map's old
-# age-based TTL silently deleting it — that premise no longer holds: a
-# question is asked ONCE, the footer `U N` badge holds it visible for as
-# long as it stays open, and the owner invokes its processing himself via
-# the "U N?" step-by-step flow (#606). `reping_stale_questions` is a
-# permanent no-op tombstone in questions.py, its run_once registry entry +
-# `QUESTION_REPING_S` cadence constant are gone, and the question map itself
-# (`prune_answered_questions`, the terminal-answer prune + #407 ghost-pair
-# collapse) is untouched — see the #461/#707 retirement note immediately
-# below for the SAME pattern applied to the sibling owner-decision digest.
-
-
-# #461 -- the DURABLE owner-decision queue's daily re-ask -- is RETIRED
-# (#707, owner ruling 2026-08-26). The digest summarised every open
-# `needs-answer`/`needs-decision` ticket across the box's repos into ONE
-# daily Discord ping addressed to `account_owner` -- the first-owner-seen
-# pane-scan coin flip -- with none of the `owners_seen` ambiguity guard its
-# siblings carry, so on multi-owner dev2 it delivered montalu client-ticket
-# content into David's thread (a cross-subject leak; #489 had gated only
-# reduced-authority boxes). The owner abolished the WHOLE message class:
-# `reping_owner_decision_tickets` is a permanent no-op tombstone in
-# questions.py, its fetch/digest-block helpers and the run_once wiring are
-# deleted, and notify.SUPPRESSED_ALERT_PREFIXES denylists the
-# `owner-decision-digest` dedup_key class so even stale code cannot ping.
-# The tickets still surface via the footer `U N` badge + the per-ticket ❓
-# pings (the critical paths, #693/#704).
-#
-# OWNER_DECISION_LABELS OUTLIVES the digest -- its live consumers are job
-# 32's mechanical U-label clear (watchdog/u_labels.py) and the invariant
-# below. It is the DECISION SUBSET of cli_quals.USER_WAITING_LABELS
-# (the footer/stop-proof `U N` family, #468). #512 DIVERGED the two on purpose:
-# USER_WAITING_LABELS gained `needs-acceptance` (a DONE ticket awaiting the
-# owner's/client's sign-off) and #601 added `needs-owner-action` (a physical
-# owner step) — both are deliberately OUTSIDE the decision subset job 32
-# clears on an owner answer. Kept as
-# a flat literal here (never a module-level `from cli_quals import`) because the
-# import direction is airuleset -> watchdog and watchdog is a 60s systemd timer;
-# a reverse import would add import-time cost to every sweep. The SUBSET
-# invariant (every owner-decision label ∈ USER_WAITING_LABELS; the excluded
-# set is exactly {needs-acceptance, needs-owner-action}) is pinned by
-# TestOwnerDecisionLabelsInSync.
-OWNER_DECISION_LABELS = ("needs-answer", "needs-decision")
 
 
 def _box_authority():
@@ -2322,8 +2262,7 @@ from watchdog.resource_guard import (  # noqa: E402
 # (owner sends removed #850), `gk_request_backstop`/`gk_selfservice_bounce`/
 # `gk_orphan_marker_sweep`/`resource_guard_verify` (supervisor-root-gated or
 # gh-issue-filing — they no-op / file no ping on a reduced-stream requester box),
-# the reapers / disk-guard / hygiene sweeps (log-only, #546), and the
-# session-delivery jobs (`deliver_pending_done` etc.).
+# and the reapers / disk-guard / hygiene sweeps (log-only, #546).
 PAUSED_SUPPRESSED_JOBS = frozenset({
     "check_usage",                  # weekly token-usage owner alert
     "fleet_burn_job",               # fleet burn-budget owner alert
@@ -3323,7 +3262,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     owners_seen = set()                 # every owner with a pane here — >1 = multi-owner box
     project_by_sid = {}                 # session id -> project label, for job 21's ping
     cwd_by_sid = {}                     # session id -> pane cwd, for job 24's repo read
-    panes_by_sid = {}                   # session id -> (pane_id, captured), for job 7 reply routing
+    panes_by_sid = {}                   # session id -> (pane_id, captured)
     account_owner = ""                  # owner to @mention on the account-wide usage alert
 
     # Resolve every `claude` pane to its transcript, grouped BY transcript. A nudge
@@ -3421,7 +3360,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
             # Capture the pane ONCE per session (reused by job 6 + the job-2 waiting
             # check + job 7 reply routing).
             captured = capture_pane(pid, run)
-            panes_by_sid[key] = (pid, captured)   # job 7: route a Discord reply here
+            panes_by_sid[key] = (pid, captured)
 
             # --- (6b #1086) INTERACTIVE USAGE-LIMIT DIALOG → dismiss + resume on
             # capacity (a claudy switch). A BLOCKING modal `pane_session_limited`
@@ -4418,15 +4357,15 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
         except Exception as e:
             logs.append("skip hosted pane %s: %r" % (pid, e))
 
-    # One-shot cleanup of the REMOVED restart jobs' state (#132). These eight
-    # named stores are on every managed box's state file with no writer and no
-    # reader left; the generic cleanup below deliberately refuses to touch a
-    # NAMED job store (deleting one starved the ticket-fallback, 2026-07-21),
-    # so they would otherwise persist forever and read as live tracking to the
-    # next person opening the file. Harmless but confusing — drop them once.
+    # The stores of removed jobs, which nothing writes or reads any more: the restart jobs
+    # (#132) and the answers from Discord (#1648). The cleanup below never touches a store
+    # with a name, so they go here.
     for k in ("modelswitch", "modelswitch_pending", "modelswitch_attempts",
               "hooks_session_hash", "hooks_restarted", "hooks_restart_attempts",
-              "modelgen_restarted", "modelgen_restart_attempts"):
+              "modelgen_restarted", "modelgen_restart_attempts",
+              "dcard_done", "dorphan_done", "dq_posted", "dreact_done", "dreply_acked",
+              "dreply_blocked", "dreply_channels", "dreply_done", "dreply_pointer",
+              "dreply_typed", "inputdead", "u_label_reconcile"):
         if k in state and not dry_run:
             del state[k]
 
@@ -4561,8 +4500,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
         elif _SESSION_KEY_RX.fullmatch(k) and k not in stalled:
             # bare UUID = an api-error episode key; drop it the moment the
             # session recovered. Anything else bare is a NAMED job store
-            # (dreply_*, inputdead, goalarm, …) — NEVER cleanup's to delete
-            # (doing so starved the ticket-fallback, 2026-07-21).
+            # (goalarm, …) — NEVER cleanup's to delete.
             del state[k]
 
     # #160-review-style finding 🔵F6 (this ticket's own review) --
@@ -4641,23 +4579,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
          "question-prune error")
     _add("dialog_note", lambda: True, lambda: dialog_note.prune(state, panes, panes_by_sid, dry_run=dry_run),
          "dialog-note error", calm_ok=True)   # #1629: the owner sees `U` right after the answer
-
-    # #368 (the daily question re-ask) is RETIRED (#795, owner ruling
-    # 2026-09-01): its registry entry and the `questions_path` param that
-    # only ever fed IT are GONE — a question is asked ONCE, the footer `U N`
-    # badge holds it, and the owner invokes its processing himself (#606).
-    # `reping_stale_questions` survives only as a no-op tombstone
-    # (questions.py); `prune_answered_questions` above is UNCHANGED — it
-    # collapses the map for its own #368/#449/#407 reasons, unrelated to
-    # re-asking.
-
-    # #461 (the daily owner-decision digest) is RETIRED (#707): its registry
-    # entry, `owner_decision_fetch` param and fetch/digest helpers are GONE —
-    # the box-wide digest leaked cross-subject via the `account_owner` coin
-    # flip on multi-owner dev2, and the owner abolished the message class.
-    # `reping_owner_decision_tickets` survives only as a no-op tombstone
-    # (questions.py); notify's `owner-decision-digest` dedup_key denylist
-    # backstops stale code.
 
     # #255 (adversarial review, MAJOR finding): jobs 8/9 must NOT reuse the
     # bare `sweep_deadline` above -- that deadline is scoped to the

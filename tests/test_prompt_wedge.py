@@ -450,8 +450,7 @@ class TestPwedgeStateCleanupOnDeadPane(unittest.TestCase):
 
         wd.run_once(now=now, dry_run=False, run=fake_run,
                     send_fn=lambda *a, **k: None,
-                    projects_dir=proj, state_path=state_path,
-                    pending_prefix=str(Path(tmp.name) / "pending-"))
+                    projects_dir=proj, state_path=state_path)
 
         saved = json.loads(state_path.read_text())
         self.assertNotIn("pwedge:%s" % self.DEAD_PANE, saved,
@@ -490,8 +489,7 @@ class TestPwedgeStateCleanupOnDeadPane(unittest.TestCase):
 
         wd.run_once(now=now, dry_run=False, run=fake_run,
                     send_fn=lambda *a, **k: None,
-                    projects_dir=proj, state_path=state_path,
-                    pending_prefix=str(Path(tmp.name) / "pending-"))
+                    projects_dir=proj, state_path=state_path)
 
         saved = json.loads(state_path.read_text())
         self.assertIn("pwedge:%s" % self.DEAD_PANE, saved,

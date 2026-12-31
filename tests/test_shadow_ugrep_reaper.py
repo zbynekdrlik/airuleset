@@ -330,7 +330,7 @@ class TestJob37Wiring(unittest.TestCase):
             now=1_000_000.0, run=lambda argv, timeout=8: "",
             send_fn=lambda *a, **k: None, projects_dir=proj,
             state_path=str(Path(tmp.name) / "state.json"),
-            pending_prefix=str(Path(tmp.name) / "pending-"), **kw)
+            **kw)
 
     def test_unwired_caller_runs_no_reaper(self):
         logs = self._run()

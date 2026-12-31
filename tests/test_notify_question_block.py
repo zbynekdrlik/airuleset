@@ -98,45 +98,9 @@ class TestOctalAwkRunsUnderCLocale(TestCase):
             else:
                 self.fail(f"{path.name}:{i + 1} could not locate awk invocation")
 
-    def test_pending_hook(self):
-        self._check(PENDING)
 
     def test_quality_gate(self):
         self._check(GATE)
-
-
-class TestBlockCarriesWholeQuestion(TestCase):
-    def test_briefing_options_and_decision_all_present(self):
-        out, err = run_extract_block(DAVID_MSG)
-        self.assertEqual(err.strip(), "")
-        self.assertIn("Otázka — projekt slovnormal Odoo", out)   # úvod
-        self.assertIn("Všetko 3 natívne (odporúčam)", out)       # options
-        self.assertIn("❓ NEEDS YOU: ktorý rozsah", out)          # decision
-
-    def test_pull_stops_at_briefing_never_grabs_transcript_prose(self):
-        out, _ = run_extract_block(DAVID_MSG)
-        self.assertNotIn("OCA/shift-planning", out)   # paragraph above briefing
-        self.assertNotIn("Analýza hotová", out)
-
-    def test_bare_marker_with_one_context_paragraph_still_works(self):
-        # the original codex-bridge shape: short marker + one paragraph above
-        msg = ("Projekt X: PR #5 je zelené, čakám na schválenie merge.\n\n"
-               "❓ NEEDS YOU: schváliš merge PR #5?\n")
-        out, err = run_extract_block(msg)
-        self.assertEqual(err.strip(), "")
-        self.assertIn("PR #5 je zelené", out)
-        self.assertIn("schváliš merge", out)
-
-    def test_contiguous_template_block_passes_through_whole(self):
-        msg = ("**Otázka — projekt iem (mixovanie zvuku):** PR #5 je celé "
-               "zelené a projekt má manuálny merge marker.\n"
-               "• schváliť (odporúčam) — nasadí sa hneď\n"
-               "• počkať — nič sa nedeje\n"
-               "❓ NEEDS YOU: schváliš merge PR #5?\n")
-        out, err = run_extract_block(msg)
-        self.assertEqual(err.strip(), "")
-        self.assertIn("Otázka — projekt iem", out)
-        self.assertIn("schváliš merge", out)
 
 
 # The odoo-erp #1173 shape (2026-07-18): a STRUCTURED question — briefing /
@@ -169,16 +133,7 @@ prehľad, ktorý držal všetky oblasti pokope na jednom mieste.
 
 
 class TestStructuredLongQuestion(TestCase):
-    def test_long_structured_question_keeps_briefing(self):
-        out, err = run_extract_block(LONG_STRUCTURED_MSG)
-        self.assertEqual(err.strip(), "")
-        self.assertIn("Otázka — projekt odoo-erp", out)      # úvod NIKDY nepadá
-        self.assertIn("Nechať otvorený na ďalšiu dávku", out)
-        self.assertIn("❓ NEEDS YOU: čo spraviť s #1173", out)
 
-    def test_head_anchor_excludes_prose_above_the_head(self):
-        out, _ = run_extract_block(LONG_STRUCTURED_MSG)
-        self.assertNotIn("PR #1726 MERGED", out)
 
     def test_quality_gate_accepts_long_structured_question(self):
         # The gate validates the SAME block — its extraction must also see the

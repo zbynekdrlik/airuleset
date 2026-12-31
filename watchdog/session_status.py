@@ -51,7 +51,7 @@ except Exception:  # pragma: no cover - defensive; package import is normally fi
 # --------------------------------------------------------------------------- #
 
 # A marker only counts at the START of the last line (after optional whitespace /
-# markdown chars), as in notify-discord-pending.sh: in `✅ DONE: … Discord ❓ ping …`
+# markdown chars), as in question_footer.py: in `✅ DONE: … Discord ❓ ping …`
 # the ❓ is prose, not an active question.
 _MARK_PREFIX = r"^[\s*_>~#-]*"
 _MARK_NEEDS_RE = re.compile(_MARK_PREFIX + r"❓")
@@ -68,10 +68,9 @@ def classify_marker(msg):
     Mirrors the two existing gates so the heartbeat AGREES with what they
     already consider the turn's state: the marker is read from the START of the
     LAST non-blank line (``stop-check-status-marker.sh``'s terminal-marker rule
-    + ``notify-discord-pending.sh``'s line-start anchor — a ❓/⏳/✅ MID-SENTENCE
+    + ``question_footer.py``'s line-start anchor — a ❓/⏳/✅ MID-SENTENCE
     is prose, never a marker); an active ❓ on that line WINS over a
-    ``## ✅ Work Complete`` heading elsewhere (``notify-discord-pending.sh``'s
-    precedence); the completion-report heading anywhere counts as done. The
+    ``## ✅ Work Complete`` heading elsewhere; the completion-report heading anywhere counts as done. The
     ask-and-continue dual-marker shape (a ``❓ ASKED:`` line in the BODY,
     ``⏳ WORKING:`` as the terminal line) resolves to ``working`` — the terminal
     line decides.

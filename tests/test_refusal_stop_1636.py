@@ -224,15 +224,15 @@ class EveryWayIn(unittest.TestCase):
         self.assertIn(word, goal._QDISARM_TRANSIENT_SKIPS)
         self.assertEqual(self.sent, [])
 
-    def test_a_nudge_left_in_the_box_is_not_sent_the_owners_reply_is(self):
-        for box, goes in (("nudge: [resume] read the file", False), ("pokračuj inak", True)):
+    def test_a_nudge_left_in_the_box_is_not_sent(self):
+        for box in ("nudge: [resume] read the file",):
             self.pane("%5", refused())
             self.sent.clear()
             state, cap = {}, "● Hotovo.\n" + "─" * 40 + "\n❯ " + box + "\n" + "─" * 40 + "\n  ⏵⏵ bypass permissions on\n"
-            with mock.patch.object(watchdog, "_is_dreply_machine_text", return_value=goes), mock.patch.object(watchdog, "pane_in_mode", return_value=False):
+            with mock.patch.object(watchdog, "pane_in_mode", return_value=False):
                 for i in range(4):
                     wedge.prompt_wedge_check(time.time() + 60 * i, state, "%5", cap, time.time() - 900, None, "app", lambda *a, **k: None, run=self.run_, cwd=self.CWD)
-            self.assertEqual(bool(self.sent), goes, box)
+            self.assertEqual(self.sent, [], box)
 
     def test_a_held_nudge_is_no_failed_one(self):
         """A wave of new tickets stays due: held, not swallowed."""

@@ -285,62 +285,6 @@ class ReviewRound1(unittest.TestCase):
             self.assertNotEqual(qa.attribute({"block": text + " a #13"},
                                              frozenset())[0], qa.TRACKED, text)
 
-    def test_the_watchdog_primary_ticket_follows_the_marker(self):
-        # job 32 clears the owner-question label of the primary ticket and
-        # must never clear it off the context ticket named first (#515 kept:
-        # an unmarked question still means its FIRST #N).
-        from watchdog import u_labels
-        self.assertEqual(u_labels._first_ticket_num(TRACKED), 9065)
-        self.assertEqual(u_labels._first_ticket_num("Design #4199 vs #4200?"),
-                         4199)
-
-
-class DiscordReplyFallbackFollowsTheMarker(unittest.TestCase):
-    """Job 7's ticket fallback posts the owner's blocked Discord answer on the
-    question's ticket: the TRACKED one, never the context ticket named first."""
-
-    def test_fallback_comment_lands_on_the_tracked_ticket(self):
-        self.assertEqual(self._fallback_ticket(TRACKED), ["9065"])
-
-    def _fallback_ticket(self, question):
-        """The tickets job 7's blocked-reply fallback posts on for `question`."""
-        import time
-        import notify
-        import watchdog as wd
-        owner = "773451844110385193"
-        gh_calls = []
-        with TemporaryDirectory() as tmp:
-            qpath = str(Path(tmp) / "q.json")
-            env = {"DISCORD_BOT_TOKEN": "tok", "DISCORD_MENTION_ZBYNEK": owner}
-            with mock.patch.object(notify, "_questions_path", lambda: qpath), \
-                    mock.patch.object(notify, "_cards_path",
-                                      lambda: str(Path(tmp) / "c.json")), \
-                    mock.patch.object(notify, "_read_env", lambda: dict(env)):
-                notify.record_question("888001", "777001", "sid-abc", "/repo/x",
-                                       now=time.time(), path=qpath,
-                                       question=question)
-                now = time.time()
-                state = {"dreply_blocked": {
-                    "repX": now - wd.DREPLY_TICKET_FALLBACK_S - 5}}
-                busy = ("✻ Waiting for 2 background agents to finish\n"
-                        "──────────── ultracode ─\n❯\xa0nech to tak\n"
-                        "────────────\n  ctx ██░░  caveman\n")
-
-                def run(argv, timeout=8):
-                    j = " ".join(argv)
-                    return "0" if "pane_in_mode" in j else (
-                        busy if "capture-pane" in j else "")
-
-                reply = {"id": "repX", "author": {"id": owner},
-                         "message_reference": {"message_id": "888001"},
-                         "content": "1"}
-                wd.deliver_discord_replies(
-                    now, run, state, {"sid-abc": ("%1", busy)}, dry_run=False,
-                    discord_fetch=lambda ch, token: [reply],
-                    gh_comment=lambda cwd, num, text, **kw: gh_calls.append(
-                        num) or True)
-        return gh_calls
-
 
 class ReviewRound2(unittest.TestCase):
     """The delta review of the first review round."""
@@ -364,28 +308,16 @@ class ReviewRound2(unittest.TestCase):
         import time
         import notify
         import question_attribution as qa
-        from watchdog import discord_api, u_labels
-        owner = "773451844110385193"
         long_q = ("**Otázka — projekt odoo-erp:** uid 15/452 po nasadení #8952 "
                   + "kontext " * 260
                   + "\n❓ ASKED: ako s tým naložiť? (sledované na #9065)")
         self.assertGreater(len(long_q), 1900)
         with TemporaryDirectory() as tmp:
             path = str(Path(tmp) / "q.json")
-            notify.record_question("888001", "777001", "sid-l", "/repo/x",
-                                   now=time.time(), path=path, question=long_q)
-            entry = notify.load_questions(path)["888001"]
+            notify.record_question("sid-l", "/repo/x", long_q, now=time.time(), path=path)
+            (entry,) = notify.load_questions(path).values()
         self.assertEqual(qa.attribute(entry, frozenset()),
                          (qa.TRACKED, frozenset({9065})))
-        reply = discord_api.parse_discord_reply(
-            {"id": "repL", "author": {"id": owner}, "content": "1",
-             "message_reference": {"message_id": "888001"}},
-            {owner}, {"888001": entry})
-        state = {}
-        u_labels.capture_answered_ticket(state, reply, 1000)
-        self.assertEqual(
-            [v["num"] for v in state[u_labels.U_RECONCILE_STATE_KEY].values()],
-            [9065])
 
 
 LONG_Q = ("**Otázka — projekt odoo-erp:** uid 15/452 po nasadení #8952 "
@@ -410,18 +342,6 @@ class ReviewRound3Locks(unittest.TestCase):
         entry = statusbar.carry_forward_stale({"ts": 1, "open": None}, prev, "x")
         self.assertEqual((entry["question_cover_numbers"],
                           entry["question_cover_rows"]), ([5], [5, 6]))
-
-    def test_a_long_question_reask_pair_keys_the_tracked_ticket(self):
-        from watchdog import u_labels
-        entry = {"session": "sid-l", "question": LONG_Q[:1200],
-                 "block": LONG_Q[:1800], "tracked": 9065}
-        with mock.patch("notify.load_questions", return_value={"1": entry}):
-            self.assertEqual(u_labels._main_map_reask_pairs(), {("sid-l", 9065)})
-
-    def test_a_long_question_fallback_lands_on_the_tracked_ticket(self):
-        case = DiscordReplyFallbackFollowsTheMarker(
-            "test_fallback_comment_lands_on_the_tracked_ticket")
-        self.assertEqual(case._fallback_ticket(LONG_Q), ["9065"])
 
 
 class CoreFooterAttribution(unittest.TestCase):

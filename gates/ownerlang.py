@@ -36,7 +36,7 @@ THE CHECK (``hooks/stop-check-owner-language.sh``, Stop payload on stdin):
 4. A Slovak prompt + a mainly-English message → exit 2. The marker
    ``/tmp/airuleset-owner-language-block-<sid>`` (written as soon as the message
    reads English, removed on every allowed stop) tells
-   ``notify-discord-pending.sh`` not to ping the rejected draft and never the
+   ``question_footer.py`` not to record the rejected draft and never drop the
    accepted rewrite.
 
 The heuristic is two-language only: Slovak diacritics and Slovak stopwords
@@ -68,7 +68,7 @@ from machine_prompts import (DISCORD_ANSWER_PREFIXES, INTERRUPT_PREFIX,
                              MACHINE_PROMPT_EXACT, MACHINE_PROMPT_PREFIXES)
 
 GATE_LOG = "owner-language-gate.log"
-MARKER_DIR = "/tmp"                 # the literal dir notify-discord-pending.sh reads
+MARKER_DIR = "/tmp"                 # the literal dir question_footer.py reads
 MIN_PROSE_WORDS = 12
 PROMPT_LEAD_WORDS = 40
 QUOTE_MAX = 200
@@ -515,8 +515,8 @@ def _clear_block(session_id):
 
 
 def _mark_block(session_id):
-    """The marker ``notify-discord-pending.sh`` reads to drop the ping of a
-    rejected draft; a symlink planted in /tmp is never followed."""
+    """The marker ``question_footer.py`` reads to leave a rejected draft
+    out of the footer; a symlink planted in /tmp is never followed."""
     path = _marker_path(session_id)
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)

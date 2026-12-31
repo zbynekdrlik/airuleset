@@ -9,15 +9,6 @@ ONE machine-local cache:
       place that calls `gh`), spawned DETACHED by tickets_segment() when the
       cache is stale.
 
-#367 (third simplification round, after #307/#313 — "JEDNO číslo, koľko
-ticketov box ešte má"): the segment used to ALSO read
-~/.claude/autopilot-progress/<repo>.json (written by `notify --run-card`) to
-show a `run D/T` progress ratio during an active autopilot run — dropped
-entirely, since it duplicated the SAME live backlog the idle form already
-showed ("dve čísla o tom istom"). That cache is UNCHANGED and still written —
-watchdog job 20 still reads it as goal-armed evidence — only this render
-stopped consuming it.
-
 stdlib only; every function is fail-safe (an error renders as no segment, never
 a broken statusline).
 """
@@ -35,7 +26,6 @@ import question_attribution
 
 TICKETS_TTL_S = 120                # refresh the open-issues count at most this often
 SPAWN_GUARD_S = 30                  # min seconds between background refresh spawns
-AUTOPILOT_RUN_WINDOW_S = 6 * 3600   # a run-card younger than this = active run
 STALE_CACHE_MAX_AGE_S = 7 * 86400   # #689: sweep a cache entry unrefreshed this long
 CTX_GREEN_MAX = 150_000             # context-cost segment colour thresholds
 CTX_YELLOW_MAX = 400_000            # (raw token count, not %)
@@ -57,10 +47,6 @@ def _claude_dir(home=None):
 
 def cache_dir(home=None):
     return _claude_dir(home) / "tickets-status"
-
-
-def progress_dir(home=None):
-    return _claude_dir(home) / "autopilot-progress"
 
 
 def ticket_home(cwd):
@@ -463,9 +449,7 @@ def tickets_segment(cwd, now=None, home=None, spawn=True):
     "naco stale vidim komplikovane run 5/12 I 12 core"):
       - the 'run D/T' autopilot-progress ratio (a SEPARATE number for the
         SAME live backlog the idle form already showed — "dve cisla o tom
-        istom"). ~/.claude/autopilot-progress/<repo>.json is UNCHANGED and
-        still WRITTEN by `notify --run-card` — watchdog job 20 still reads
-        it as goal-armed evidence; only THIS render stopped consuming it.
+        istom").
       - the 'core' suffix on a full-authority box's number ("mi nic
         nepomaha").
       - '· gkq N' (open needs-gatekeeper tickets, whole repo) — these

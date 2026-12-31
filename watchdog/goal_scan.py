@@ -127,10 +127,7 @@ def _goal_autoarm_recent_human_activity(sid, tpath, now, window_s=None,
     2. `_last_human_prompt_ts(tpath)` -- the mandatory, always-available
        signal (no `/tmp` dependency, already used elsewhere in this file
        for question-dedup pruning). It excludes goal re-pokes, Stop-hook
-       feedback, AND job-7 Discord-reply deliveries via its own
-       `_MACHINE_PROMPT_PREFIXES` list ("Odpoveď z Discordu:" and
-       "Stop hook feedback:" both there) -- the ticket's own named
-       job-7 edge case needed no special-casing here at all.
+       feedback via its own `_MACHINE_PROMPT_PREFIXES` list.
 
     Both timestamps are clamped to the SYMMETRIC `-window_s <= now - ts <
     window_s` ("recent" bounded on both sides) before counting as recent -- the

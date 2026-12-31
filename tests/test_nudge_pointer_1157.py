@@ -554,20 +554,6 @@ class CallersTypeOnlyThePointer(_Base):
         self.assertTrue(any("batch-nudge loc -> 1 section(s)" in ln for ln in logs),
                         logs)
 
-    def test_the_card_caller_types_one_pointer_row(self):
-        from watchdog import card_flags
-        text = ("report-owed: #41 (money gate) — napíš ## ✅ Work Complete a "
-                "pošli kartu; " + _long_text("card"))
-        fake = self._fake(width=176)
-        logs = []
-        ok = card_flags._send_flag_verified({}, PID, text, fake, self.tpath, NOW,
-                                            lambda _s: None, logs)
-        self.assertTrue(ok, logs)
-        self.assertEqual(len(fake.literals()), 1, fake.literals())
-        self.assertTrue(_nf().is_pointer_line(fake.literals()[0],
-                                              require_file=True))
-        self.assertEqual(_nf().expand(fake.literals()[0]), text)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -597,7 +597,7 @@ class TheWholeSweep(unittest.TestCase):
                     mock.patch.object(user_unit, "launch", lambda *a, **k: units.append(a) or (True, "started")):
                 for at in (DailyJob.T, DailyJob.T + self.LATER):
                     logs = watchdog.run_once(now=at, run=lambda *_a, **_k: "", send_fn=lambda *_a, **_k: None, projects_dir=Path(d) / "p", state_path=state,
-                                             pending_prefix=d + "/pending-", burn_snapshot_path=Path(d) / "snap.jsonl", ai_credit_enabled=enabled, dry_run=dry_run)
+                                             burn_snapshot_path=Path(d) / "snap.jsonl", ai_credit_enabled=enabled, dry_run=dry_run)
             saved = json.loads(state.read_text()).get(job.STATE_KEY) if state.exists() else None
         return gh, units, saved, [x for x in logs if "ai-credit" in x]
 

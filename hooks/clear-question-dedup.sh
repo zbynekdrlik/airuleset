@@ -4,21 +4,17 @@ set -euo pipefail
 # Hook: UserPromptSubmit — clear the per-session ❓ dedup state, but ONLY for a
 # GENUINE HUMAN prompt (#712).
 #
-# notify-discord-pending.sh (Stop) dedups the device ping for a question that is
-# REPEATED with identical content and NO user input in between (a /goal-loop
-# re-poke of a session still blocked on the same unanswered question — the 9×
-# "rovnaká otázka ako predtým" restreamer spam, 2026-07-04). The moment the user
-# actually TYPES a prompt, that conversation moved on: whatever is asked next is
-# a FRESH ask and must ping even if its text happens to be byte-identical to the
-# old one. So every real HUMAN prompt clears the LASTQ state.
+# `/tmp/claude-discord-lastq-<sid>` holds the last question of the session. While it is there, an
+# identical question is a REPEAT (stop-check-question-quality.sh refuses its full block,
+# question_footer.py does not record it again). The moment the user actually TYPES a prompt, that
+# conversation moved on and the next question is a FRESH ask, even with the same text.
 #
 # #712 — NOT every UserPromptSubmit is a human prompt. Empirically PROVEN on
 # david1 (issue #712 VALIDATED comment): CC background *task-notification*
 # re-invocations fire UserPromptSubmit too (this file used to claim the
 # opposite), and watchdog-typed machine nudges (lane-check:/stuck-check:/…)
 # arrive through the same channel — an hourly background re-check waiter wiped
-# LASTQ every hour and the identical ❓ re-posted 9× overnight into David's
-# thread. An AUTOMATED submission must NOT clear the dedup and must NOT stamp
+# LASTQ every hour and the identical ❓ was asked again 9× overnight. An AUTOMATED submission must NOT clear the dedup and must NOT stamp
 # the presence marker (which stop-check-question-quality.sh, goal_scan's
 # recent-human gate and block-main-implementation.sh all read as "the user is
 # AT the terminal right now"). Classification:
@@ -32,12 +28,10 @@ set -euo pipefail
 #     bash list deliberately DUPLICATES the python catalog (a bash hook cannot
 #     import python constants) — tests/test_question_dedup_automated_prompt_712.py
 #     locks the two together against drift.
-#   HUMAN — everything else, INCLUDING arbitrary Discord-reply text typed into
-#     the pane on the user's behalf (watchdog job 7): an answer means the
-#     conversation moved on, so it must re-open the dedup exactly as before.
+#   HUMAN — everything else.
 # An AUTO skip is a LOGGED decision (notify-delivery.log, kind=promptclear) —
 # never a silent drop. Machine texts with a natural-language head (the #505
-# class, e.g. the card-flags prompt) have no stable fingerprint and stay
+# class) have no stable fingerprint and stay
 # classified human — an accepted, documented residual.
 #
 # Silent + non-blocking: no stdout, always exit 0 — never interferes with
@@ -48,7 +42,7 @@ INPUT=$(cat)
 
 SID=$(printf '%s' "$INPUT" | jq -r '.session_id // "unknown"' 2>/dev/null || echo "unknown")
 # Defang the session id so it can never escape the /tmp prefix (same
-# belt-and-suspenders as notify-discord-pending.sh).
+# belt-and-suspenders as question_footer.py).
 SID=$(printf '%s' "$SID" | tr -cd 'A-Za-z0-9._-')
 [ -z "$SID" ] && SID="unknown"
 
@@ -84,7 +78,7 @@ fi
 
 if [ -n "$AUTO" ]; then
     # A suppression is an explicit, logged decision — never silent (#134/#466
-    # doctrine). Same log path + rotation shape as notify-discord-pending.sh.
+    # doctrine). Same log path + rotation shape as notify.log_delivery.
     log="$HOME/.claude/notify-delivery.log"
     { mkdir -p "$(dirname "$log")"; } 2>/dev/null || true
     size=$(stat -c %s "$log" 2>/dev/null || echo 0)
@@ -98,10 +92,6 @@ fi
 
 rm -f "/tmp/claude-discord-lastq-${SID}" 2>/dev/null || true
 rm -f "/tmp/claude-lastq-refs-${SID}" 2>/dev/null || true
-# #668: the ✅ idle-ping dedup (LASTOK) follows the SAME rule as the ❓ dedup —
-# a real user prompt means the conversation moved on, so a later identical ✅ is
-# a fresh completion and must re-ping even if byte-identical.
-rm -f "/tmp/claude-discord-lastok-${SID}" 2>/dev/null || true
 
 # Presence marker: a REAL user prompt means the user is AT the terminal right
 # now. stop-check-question-quality.sh reads its mtime and skips the phone-shape

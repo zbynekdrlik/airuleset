@@ -561,27 +561,7 @@ def card_reconcile(now, run, state, cwd_by_sid, send_fn=None, dry_run=False,
         if not name:
             continue
 
-        # Two ways a ticket can already have been reported: its OWN card, or
-        # a catch-up DIGEST that accounted for it (#141). The digest writes
-        # its own namespace, and only on a delivered POST — so a digest that
-        # never reached Discord suppresses nothing here.
-        #
-        # Resolved SEPARATELY from `repo_name_for`, whose ImportError path
-        # skips the repo entirely: the timer runs the working tree every
-        # 60s, so a mid-push checkout can genuinely see a watchdog newer
-        # than notify. Sharing that import would turn a transient
-        # missing-symbol window into a silent, unlogged death of the whole
-        # backstop — the exact shape this job exists to catch.
-        try:
-            from notify import backfill_marker_key
-        except ImportError:
-            backfill_marker_key = None
-            logs.append("card-reconcile backfill-namespace-unavailable %s"
-                        % name)
-        missing = [n for n in sorted(closed)
-                   if not marker_ok("%s#%d" % (name, n))
-                   and not (backfill_marker_key is not None
-                            and marker_ok(backfill_marker_key(name, n)))]
+        missing = [n for n in sorted(closed) if not marker_ok("%s#%d" % (name, n))]
         if not missing:
             seen.pop(root, None)
             continue
@@ -705,12 +685,6 @@ def card_reconcile(now, run, state, cwd_by_sid, send_fn=None, dry_run=False,
         shown = ", ".join("#%d" % n for n in pingable[:CARD_MAX_LISTED])
         more = ("" if len(pingable) <= CARD_MAX_LISTED
                 else " a ďalších %d" % (len(pingable) - CARD_MAX_LISTED))
-        # #369 review M1 (TRIGGERED): a per-repo "finished tickets never
-        # reported" nag is exactly the ticket-work-scoped traffic #369's own
-        # design comment (item 7) says belongs on the PROJECT thread, not
-        # the shared owner pile — the same one-liner every other wired call
-        # site already uses.
-        from notify import stream_qualified
         status = send_fn(
             "\U0001f4ee **%s** — %d hotových ticketov bez hlásenia\n"
             "> Tieto tickety sa dokončili a zavreli, ale na telefón o nich "
@@ -720,7 +694,7 @@ def card_reconcile(now, run, state, cwd_by_sid, send_fn=None, dry_run=False,
             owner=owner_by_sid.get(sid) or None,
             dedup_key="card-unreported:%s:%s"
                       % (name, "-".join(str(n) for n in pingable)),
-            dry_run=dry_run, project=stream_qualified(name))
+            dry_run=dry_run)
         logs.append("card-unreported PING %s -> %s" % (name, status))
         for n in pingable:
             pinged[str(n)] = now
@@ -866,11 +840,6 @@ def _report_escalate_ping(send_fn, root, owed, shown, owner, dry_run):
         name = repo_name_for(root) or ""
     except Exception:
         name = ""
-    try:
-        from notify import stream_qualified
-        project = stream_qualified(name) if name else None
-    except Exception:
-        project = None
     return send_fn(
         "\U0001f4ee **%s** — supervisor nenapísal report a in-band "
         "pripomienku sa nedá doručiť\n"
@@ -880,7 +849,7 @@ def _report_escalate_ping(send_fn, root, owed, shown, owner, dry_run):
         owner=owner or None,
         dedup_key="report-owed:%s:%s" % (name or root,
                                          "-".join(str(n) for n in owed)),
-        dry_run=dry_run, project=project)
+        dry_run=dry_run)
 
 
 def report_reconcile(now, run, state, cwd_by_sid, panes_by_sid,

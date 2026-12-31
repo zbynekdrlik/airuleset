@@ -37,8 +37,7 @@ KEPT = {
     "hook:block-discuss-thread-name": ("2026-12-26", "guards against a rare, serious mistake and costs nothing while its word does not occur"),
     "hook:block-stream-direct-pr-merge": ("2026-12-26", "guards against a rare, serious mistake and costs nothing while its word does not occur"),
     "hook:clear-question-dedup": ("2026-12-26", "forgets the questions already asked when a person types, and prints nothing"),
-    "hook:notify-discord": ("2026-12-26", "sends the message about finished work and prints nothing"),
-    "hook:notify-discord-send": ("2026-12-26", "the two notify-discord hooks start it, never a session"),
+    "hook:question-to-footer": ("2026-12-31", "writes the question of a turn into the footer's map, and prints nothing"),
     "hook:post-record-design-comment": ("2026-12-26", "writes the marker block-commit-without-design reads, and prints nothing"),
     "hook:post-record-subagent-bg-launch": ("2026-12-26", "writes the list subagent-stop-check-bg-work reads, and prints nothing"),
 }

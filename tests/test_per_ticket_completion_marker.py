@@ -11,11 +11,7 @@ NEW convention (user directive, adopted verbatim): a completed ticket/batch
 inside a loop ends with the completion report and `✅ DONE` — a genuine,
 full completion of THAT unit's work. The signal that the run continues is
 the ARMED GOAL Claude Code shows in its footer (`◎ /goal`), never a `⏳`
-marker bolted onto an already-finished ticket. The device idle-ping is
-separately guarded while the goal stays armed (the per-ticket run-card
-already gives phone visibility) — see notify-discord-pending.sh's
-`goal_armed()` and its behavioral tests in test_airuleset.py
-(TestGoalArmedSuppressesIdlePing).
+marker bolted onto an already-finished ticket.
 
 These tests lock the DOCUMENTATION side of the change: the rule modules and
 skill files that encoded the OLD convention must now encode the NEW one.
@@ -33,7 +29,7 @@ def read(rel):
 
 class TestMilestoneNotificationsRule(TestCase):
     MOD = "modules/core/milestone-notifications.md"
-    DEEP = "skills/milestone-notifications-deep/DEEP.md"
+    DEEP = "skills/notification-mechanics/SKILL.md"
 
     def _combined(self):
         return read(self.MOD) + "\n" + read(self.DEEP)
@@ -68,24 +64,6 @@ class TestAutopilotSkillLoopBody(TestCase):
         self.assertNotIn("Immediately assemble the next batch", t)
         self.assertNotIn("Do NOT stop to report between batches", t)
         self.assertNotIn("this loop turn ends `⏳ WORKING`", t)
-
-
-class TestGoalArmedHookStructure(TestCase):
-    """Structural companion to the behavioral tests in test_airuleset.py
-    (TestGoalArmedSuppressesIdlePing) — the hook must define the shared
-    detector function, reusing the watchdog's OWN `◎ /goal` signal rather
-    than inventing a second one."""
-
-    HOOK = ROOT / "hooks" / "notify-discord-pending.sh"
-
-    def test_goal_armed_function_defined(self):
-        t = self.HOOK.read_text(encoding="utf-8")
-        self.assertIn("goal_armed()", t)
-        self.assertIn('"◎ /goal"', t)
-
-    def test_test_injection_hook_present(self):
-        t = self.HOOK.read_text(encoding="utf-8")
-        self.assertIn("ND_FAKE_PANE_CAPTURE", t)
 
 
 if __name__ == "__main__":

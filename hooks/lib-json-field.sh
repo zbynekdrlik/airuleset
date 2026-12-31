@@ -8,9 +8,7 @@
 # Why this exists: a hook that reads its payload with `printf | jq ... ||
 # echo <default>` silently takes the default when one jq SPAWN fails. Under
 # `pytest -n auto` fork pressure that is real (#835 proved it for a PreToolUse
-# hook). In notify-discord-pending.sh it dropped the ✅ ping (an empty message
-# means "no marker", which deletes the pending) or misrouted it to the
-# "unknown" session. The fallback uses only bash builtins, so it cannot fail
+# hook); a Stop hook then reads "no marker" where a question stood. The fallback uses only bash builtins, so it cannot fail
 # the same way, and the caller is told which path answered so it can report
 # the degradation loudly. A python3 fallback would fork too.
 #

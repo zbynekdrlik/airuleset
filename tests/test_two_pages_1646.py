@@ -1,21 +1,17 @@
-"""#1646 -- Discord gets only what stands on a list.
+"""#1646 -- two kinds of page ring on the owner's phone, everything else is for the footer.
 
 Owner, 31.12.2026: Claude sends far too much into Discord, it should stop as far as
 possible. In the seven days before, 1090 machine messages reached the server; 420 of them
-were pages (`page:<any name>`) of one project, and what a sender of unknown owner sent went
-to the shared thread, because the policy listed who is restricted instead of who may.
+were pages (`page:<any name>`) of one project.
 
-Now nobody gets messages (`notify.DISCORD_READERS` is empty; the last one, David, could not
-see the channel since September), and two kinds of page ring: a customer's production is
+A page rings by a name on a list, from the account that knows: a customer's production is
 down, and picture or sound is lost at an event (dcontroller, which holds the plan of the
-events). An alarm about our own machines goes to the footer `U` instead, and leaves it when
-it is over.
+events). An alarm about our own machines goes to the footer `U` and leaves it when it is over.
 """
 import datetime
 import io
 import json
 import os
-import subprocess
 import sys
 import tempfile
 import time
@@ -25,63 +21,45 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "tests"))
 
 import cli_fleet                                          # noqa: E402
-import cli_owner_notice                                   # noqa: E402
 import notify                                             # noqa: E402
-import statusbar                                          # noqa: E402
 from notify import relay                                  # noqa: E402
-from test_owner_policy_1137 import _Home                  # noqa: E402
 from watchdog import conformance_heartbeat, healthz_probe, questions   # noqa: E402
 
 
-PAGE_OF = dict(notify.PAGE_OF)
-
-
-class _Production(_Home):
-    """As it runs on the machines: without the readers and pages the suite has for its delivery tests."""
+class _Home(unittest.TestCase):
+    """A home with the bot's settings; what would be posted is in `posts`."""
 
     def setUp(self):
-        super().setUp()
-        p = m.patch.object(notify, "PAGE_OF", PAGE_OF)
-        p.start()
-        self.addCleanup(p.stop)
-        os.environ.pop("AIRULESET_TEST_DISCORD_READERS", None)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home, self.posts = Path(tmp.name), []
+        d = self.home / ".claude" / "channels" / "discord"
+        d.mkdir(parents=True)
+        (d / ("." + "env")).write_text("DISCORD_NOTIFICATION_CHANNEL_ID=123\n%s=x\n" % "DISCORD_BOT_TOKEN")
+        for p in (m.patch.dict(os.environ, {"HOME": str(self.home)}),
+                  m.patch.object(notify, "_claude_dir", lambda: str(self.home / ".claude")),
+                  m.patch.object(notify, "_post_discord", lambda *a: self.posts.append(a) or True)):
+            p.start()
+            self.addCleanup(p.stop)
 
 
-class WhoGetsDiscord(_Production):
+class TwoPages(_Home):
 
-    def test_no_sender_reaches_anybody(self):
-        for owner in ("david", "david3", "zbynek", "", "proj", "artrial", "marek", "dstack", "newlevel"):
-            for key in (None, "done:1", "%s#5" % owner, "healthz:x:down:1"):
-                with self.subTest(owner=owner, key=key):
-                    self.assertEqual(notify.send("hotovo", owner=owner, dedup_key=key), "suppressed")
-        self.assertEqual(self.posts, [])
-
-    def test_the_shell_path_asks_the_same_question(self):
-        for owner in ("david", "david5", "zbynek", "marek", "proj", "miva1", ""):
-            self.assertTrue(notify.question_ping_off(owner), owner)
-
-    def test_a_question_nobody_gets_is_one_of_the_footer(self):
-        self.assertEqual(notify.send("❓", owner="david3", kind="questions", dedup_key="waiting:%5:1"), "suppressed")
-        self.assertEqual(self.posts, [])
-
-
-class TwoPages(_Production):
-
-    def page(self, key, account="newlevel", owner="zbynek"):
+    def page(self, key, account="newlevel"):
         with m.patch.object(notify, "_current_user", lambda: account):
-            return notify.send("výpadok", owner=owner, dedup_key=key)
+            return notify.send("výpadok", dedup_key=key)
 
     def test_the_two_pages_ring_from_the_account_that_knows(self):
         for account, key in (("gatekeeper", "page:prod-slovnormal"), ("gatekeeper", "page:prod-erp.example.sk:77"),
                              ("dcontroller", "page:lost-snv:5"), ("mcontrol", "page:lost-snv-2:5"),
+                             ("newlevel", "page:prod-forestshop:5"),
                              # as the relay of `newlevel` sees them, the account before the name
                              ("newlevel", "page:dcontroller.lost-pp:5"), ("newlevel", "page:mcontrol.lost-pp:5")):
             with self.subTest(account=account, key=key):
                 self.assertEqual(self.page(key, account), "sent")
-        self.assertEqual(len(self.posts), 6)
+        self.assertEqual(len(self.posts), 7)
 
     def test_a_name_the_relay_shortened_rings_too(self):
         key = relay.own_key("dcontroller", "page:lost-%s:5" % ("v" * 58))
@@ -89,7 +67,7 @@ class TwoPages(_Production):
 
     def test_no_other_account_makes_one_ring_by_its_name(self):
         for account in ("newlevel", "mediabox", "david3", "odoo-erp"):
-            for key in ("page:prod-my-tests:1", "page:lost-anything:1", "page:mediabox.lost-snv:1",
+            for key in ("page:prod-my-tests:1" if account != "newlevel" else "page:prod-:1", "page:lost-anything:1", "page:mediabox.lost-snv:1",
                         "page:odoo-erp.prod-miva:1", "page:dante-clock-pp:1", "page:capture-loss-cam5:1"):
                 with self.subTest(account=account, key=key):
                     self.assertEqual(self.page(key, account), "suppressed")
@@ -102,14 +80,6 @@ class TwoPages(_Production):
             with self.subTest(account=account, key=key):
                 self.assertEqual(self.page(key, account), "suppressed")
 
-    def test_a_page_of_a_service_rings_at_the_owner(self):
-        with m.patch.object(notify, "_current_user", lambda: "gatekeeper"), m.patch.dict(os.environ):
-            for name in ("TMUX", "TMUX_PANE", "AIRULESET_NOTIFY_OWNER"):
-                os.environ.pop(name, None)
-            self.assertEqual(notify.send("výpadok", dedup_key="page:prod-shop"), "sent")
-            self.assertEqual(notify.send("výpadok", owner="gk", dedup_key="page:prod-shop2"), "sent")
-        self.assertEqual([p[1] for p in self.posts], ["770011", "770011"])
-
     def test_the_caller_hears_that_the_name_is_not_taken(self):
         args = m.Mock(dedup_key="page:dante-clock-pp:1", dry_run=False)
         with m.patch.object(sys, "stderr", io.StringIO()) as err:
@@ -118,7 +88,7 @@ class TwoPages(_Production):
         self.assertIn("--owner-notice", err.getvalue())
 
 
-class OurOwnAlarmsGoToTheFooter(_Production):
+class OurOwnAlarmsGoToTheFooter(_Home):
 
     def setUp(self):
         super().setUp()
@@ -206,48 +176,6 @@ class OurOwnAlarmsGoToTheFooter(_Production):
         run(state, now + 240, {"total_usd": 1.0})
         self.assertEqual((self.notes(), self.posts), ({}, []))
 
-    def test_a_reader_of_discord_gets_the_message_and_no_notice(self):
-        os.environ["AIRULESET_TEST_DISCORD_READERS"] = "david"
-        status = cli_owner_notice.tell(notify.send, "text", "x", str(ROOT), owner="david", dedup_key="a:1")
-        self.assertEqual((status, self.notes()), ("sent", {}))
-
-
-class AQuestionIsNeverLost(unittest.TestCase):
-
-    def ask(self, tmp, **more):
-        home = Path(tmp)
-        d = home / ".claude" / "channels" / "discord"
-        d.mkdir(parents=True)
-        (d / ("." + "env")).write_text("DISCORD_NOTIFICATION_CHANNEL_ID=123\n%s=x\n" % "DISCORD_BOT_TOKEN")
-        (home / "proj" / ".git").mkdir(parents=True)
-        env = {**os.environ, "HOME": tmp, "TMUX_PANE": "", "ND_EMOJI": "❓", "ND_TEXT": "Čo teraz?",
-               "ND_CWD": str(home / "proj"), "ND_SESSION_ID": "s1646", "ND_CONFIRM": "1",
-               "AIRULESET_NOTIFY_OWNER": "david", **more}
-        for name in ("AIRULESET_TEST_DISCORD_READERS", "DISCORD_NOTIFY_DRYRUN"):
-            env.pop(name, None)
-        return subprocess.run(["bash", str(ROOT / "hooks" / "notify-discord-send.sh")], env=env,
-                              capture_output=True, text=True, timeout=60)
-
-    def test_david_finds_it_in_his_footer(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            r = self.ask(tmp)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            asked = statusbar.ticketless_question_pings(tmp + "/proj", home=tmp)
-            self.assertEqual([("Čo teraz?" in e["question"], e["channel"]) for e in asked], [(True, "")])
-
-    def test_a_map_that_cannot_be_written_is_told(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / ".claude" / "discord-questions.json").mkdir(parents=True)
-            self.assertEqual(self.ask(tmp).returncode, 1)
-
-    def test_the_hook_says_so_when_nothing_could_run(self):
-        """The policy says no Discord and the footer got nothing: the caller has to hear it."""
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "bin").mkdir()
-            (Path(tmp) / "bin" / "python3").write_text("#!/usr/bin/env bash\nexit 1\n")
-            (Path(tmp) / "bin" / "python3").chmod(0o755)
-            self.assertEqual(self.ask(tmp, PATH="%s/bin:%s" % (tmp, os.environ["PATH"])).returncode, 1)
-
 
 class TheOutsideLookRunsOnTheController(unittest.TestCase):
 
@@ -271,7 +199,6 @@ class TheTextsSayIt(unittest.TestCase):
     def test_projects_read_where_a_result_belongs(self):
         text = (ROOT / "modules/core/milestone-notifications.md").read_text()
         self.assertIn("--owner-notice", text)
-        self.assertNotIn("david gets", text)
 
 
 if __name__ == "__main__":

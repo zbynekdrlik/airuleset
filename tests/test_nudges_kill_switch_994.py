@@ -403,7 +403,7 @@ class TestUserAuthoredCallSiteLock(unittest.TestCase):
                 return True
         return False
 
-    def test_only_discord_replies_grants_bypass(self):
+    def test_nobody_grants_the_bypass(self):
         grant_files = set()
         for path in REPO.rglob("*.py"):
             rel = path.relative_to(REPO)
@@ -419,9 +419,8 @@ class TestUserAuthoredCallSiteLock(unittest.TestCase):
                 grant_files.add(rel.as_posix())
         self.assertEqual(
             grant_files,
-            {"watchdog/discord_replies.py"},
-            "user_authored bypass (a truthy/non-False user_authored kwarg) may be "
-            "granted from watchdog/discord_replies.py ONLY; found: %r" % sorted(grant_files),
+            set(),
+            "nothing types for the owner any more (#1648), so nothing may pass the switch: %r" % sorted(grant_files),
         )
 
 

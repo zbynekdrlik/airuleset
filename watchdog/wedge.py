@@ -42,8 +42,7 @@ by the facade for checklist parity:
     ``watchdog._own_nudge_submit_prefix`` (stash.py, #806 -- the registered
     own-nudge prefix recognizer, so a stranded ``lane-check:`` nudge is
     submitted here rather than pinged as a foreign draft)
-  * still ``__init__``-resident: ``watchdog._is_dreply_machine_text`` and the
-    six job-10 constants ``watchdog.MACHINE_NUDGE_PREFIX`` /
+  * still ``__init__``-resident: the six job-10 constants ``watchdog.MACHINE_NUDGE_PREFIX`` /
     ``watchdog.PWEDGE_MIN_IDLE_S`` / ``watchdog.PWEDGE_SWEEPS`` /
     ``watchdog.PWEDGE_SUBMIT_UNSTICK_AFTER`` /
     ``watchdog.PWEDGE_SUBMIT_GIVEUP_AFTER`` / ``watchdog.PWEDGE_PING_COOLDOWN_S``
@@ -83,12 +82,10 @@ def prompt_wedge_check(now, state, pid, captured, tmtime, owner, project,
 
     Three refinements from issue #35 on top of the original ping-first
     design:
-      - MACHINE recognition covers THREE things: the static cross-stream
-        prefixes (`MACHINE_NUDGE_PREFIX`), the #806 registered own-nudge prefixes
+      - MACHINE recognition covers TWO things: the static cross-stream
+        prefixes (`MACHINE_NUDGE_PREFIX`) and the #806 registered own-nudge prefixes
         (`_own_nudge_submit_prefix` = lane-check/bounce/gk-request, so a stranded
-        `lane-check:` nudge is submitted, not pinged as foreign), AND job 7's own
-        compose-reply text (`state['dreply_typed']`, set by `_record_dreply_typed`)
-        — a swallowed delivery of OUR OWN text is auto-submitted (Escape+Enter —
+        `lane-check:` nudge is submitted, not pinged as foreign) — a swallowed delivery of OUR OWN text is auto-submitted (Escape+Enter —
         #36), never pinged as if it were a foreign draft.
       - `waiting` (default True — callers that can't cheaply determine it,
         e.g. a sudo-hosted foreign transcript, keep the old always-eligible
@@ -162,18 +159,13 @@ def prompt_wedge_check(now, state, pid, captured, tmtime, owner, project,
     # record is a nudge WE typed: it must be janitor-CLEARED, never submitted
     # (submitting it is a nudge through the back door under the #994/#1023 kill
     # switch -- `kind="wedge"` is RECOVERY, so it fires even at OFF). This takes
-    # PRECEDENCE over the prefix/dreply submit path below; the owner's own reply
-    # (`_is_dreply_machine_text`) and any draft with no record stay on the
-    # existing submit/ping paths. `nudge_kind` also counts as `machine` so a
+    # PRECEDENCE over the prefix submit path below; a draft with no record stays
+    # on the existing submit/ping paths. `nudge_kind` also counts as `machine` so a
     # stale machine draft bypasses the at-rest guard exactly like a prefix nudge.
     wedged_nudge = watchdog._wedged_machine_nudge(state, pid, head_txt, txt, now)
-    # #1022 -- the owner's OWN Discord reply is user-authored: when it wedges it is SUBMITTED, journal
-    # `wedge: user draft → submit`. A prefix-recognized nudge (no local record) submits as `machine-nudge submit`.
-    dreply = watchdog._is_dreply_machine_text(state, pid, head_txt, txt)
     machine = (wedged_nudge is not None
                or head_txt.startswith(watchdog.MACHINE_NUDGE_PREFIX)
-               or watchdog._own_nudge_submit_prefix(head_txt) is not None
-               or dreply)
+               or watchdog._own_nudge_submit_prefix(head_txt) is not None)
     if not machine and ("esc to interrupt" in (captured or "")
                         or "Waiting for" in (captured or "")
                         or now - tmtime < watchdog.PWEDGE_MIN_IDLE_S):
@@ -200,7 +192,7 @@ def prompt_wedge_check(now, state, pid, captured, tmtime, owner, project,
     if wedged_nudge is not None:
         return _wedge_clear_machine_draft(
             state, pid, key, wedged_nudge, now, project, run, dry_run)
-    if machine and not dreply and watchdog.thrash.pane_stop(pid):    # #1636: our own text would only be refused again
+    if machine and watchdog.thrash.pane_stop(pid):    # #1636: our own text would only be refused again
         return []
     if machine:
         unstick_note = ""
@@ -282,7 +274,7 @@ def prompt_wedge_check(now, state, pid, captured, tmtime, owner, project,
                 watchdog.keys(pid, "Escape", kind="wedge", run=run)
             watchdog.keys(pid, "Enter", kind="wedge", run=run)
         state.pop(key, None)     # still stuck → re-tracks and retries in 2 sweeps
-        label = "wedge: user draft → submit" if dreply else "machine-nudge submit"
+        label = "machine-nudge submit"
         return ["%s %s (%s)%s" % (label, pid, project, unstick_note)]
     # #238-review-style finding 🔴F3 (this ticket's own review): resolved
     # ONCE, before EITHER branch below — the `not waiting` backlog-ping used

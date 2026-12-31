@@ -118,7 +118,6 @@ class TestJob1NewWording(unittest.TestCase):
         logs = wd.run_once(now=now, dry_run=False, run=fake_run,
                            send_fn=lambda *a, **k: self.pings.append(k),
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"),
                            grace=300, interval=300, max_nudges=3,
                            cred_mtime_fn=lambda: cred_mtime)
         typed = [a[-1] for a in keys if "send-keys" in a and "-l" in a]

@@ -96,7 +96,6 @@ def assert_unwired_caller_did_not_sweep(case, module, tmpdir, **kw):
     logs = module.run_once(now=1_000_000.0, run=lambda argv, timeout=8: "",
                            send_fn=lambda *a, **k: None, projects_dir=proj,
                            state_path=state_path,
-                           pending_prefix=str(Path(tmpdir) / "pending-"),
                            dry_run=False, **kw)
     case.assertEqual([ln for ln in logs if "vault-purge" in ln], [], logs)
     state = (json.loads(state_path.read_text())
@@ -119,7 +118,7 @@ class RunOnceVaultWiring(unittest.TestCase):
         return wd.run_once(now=1_000_000.0, run=lambda argv, timeout=8: "",
                            send_fn=lambda *a, **k: None, projects_dir=proj,
                            state_path=self.state_path,
-                           pending_prefix=str(Path(tmp) / "pending-"), **kw)
+                           **kw)
 
     def test_an_unwired_caller_sees_no_sweep(self):
         assert_unwired_caller_did_not_sweep(self, wd, self._tmp())
@@ -177,69 +176,13 @@ class TheUnwiredGuardHasTeeth(unittest.TestCase):
         # added on a NEW trailing line after `reopen_fetch=None,` — the
         # closing `):` moved off this line entirely. Anchor spans both
         # lines now; the mutation itself still targets only `vault_purge`.)
-        # (#160 re-pin: `backlog_fetch=None` was added on the SAME trailing
-        # line as `sweep_budget_s=None`, right before the closing `):` —
-        # the anchor moved again, the guard and the mutation target did not.)
-        # (#312 re-pin: `progress_dir=None` was added on a NEW trailing
-        # line after `backlog_fetch=None,` — the closing `):` moved off
-        # this line again. The anchor and mutation target did not.)
-        # (#440 re-pin: `questions_path=None` was added on the SAME trailing
-        # line as `progress_dir=None`, right before the closing `):` — the
-        # anchor moved again; the guard and the mutation target did not.)
-        # (#461 re-pin: `owner_decision_fetch=None` was added on a NEW trailing
-        # line after `questions_path=None,` — the closing `):` moved off this
-        # line again. The anchor and mutation target did not.)
-        # (#516 re-pin: `gk_selfservice_fetch=None` was added on the SAME
-        # trailing line as `owner_decision_fetch=None`, right before the
-        # closing `):` — the anchor moved again; the guard and the mutation
-        # target did not.)
-        # (#515 re-pin: `u_reconcile_clear=None` was added on a NEW trailing
-        # line after `gk_selfservice_fetch=None,` — the closing `):` moved off
-        # that line again. The anchor and mutation target did not.)
-        # (#529 re-pin: `vault_backstop=None` was inserted right AFTER the
-        # `vault_purge=None` mutation target on this same first line — the
-        # anchor's first line grew; the mutation target `vault_purge=None`
-        # itself is untouched.)
-        # (#535 re-pin: `conformance_root=None` was added on the SAME trailing
-        # line as `u_reconcile_clear=None`; the review-fix then added
-        # `conformance_is_target=None` on a NEW trailing line, so the closing `):`
-        # moved off that line again — the anchor's LAST line grew; the mutation
-        # target `vault_purge=None` did not.)
-        # (#543 re-pin: `conformance_hb_enabled=False` (job 35's dev1-only gate)
-        # was appended AFTER `conformance_is_target=None` on that same LAST line,
-        # so the closing `):` moved once more; the anchor's LAST line grew again,
-        # the mutation target `vault_purge=None` is still untouched.)
-        # (#547 re-pin: `ops_wait_fetch=None` was inserted on its own NEW line
-        # right after the `backlog_fetch=None,` line — the anchor grew a middle
-        # line; the mutation target `vault_purge=None` is untouched.)
-        # (#714 re-pin: `i_members_fetch=None` was REMOVED (the job-20 nudge is
-        # now a compact COUNT trigger that points the session at `slice-quals
-        # --audit` instead of the watchdog fetching + naming the I members), so
-        # `ops_wait_fetch=None,` now sits alone on that line; the anchor's middle
-        # line shrank, the mutation target `vault_purge=None` is untouched.)
-        # (#551 re-pin: `gkorphan_fetch=None` (job 36's fetch) was appended on
-        # its own NEW trailing line, so the closing `):` moved off the
-        # `conformance_hb_enabled=False` line — the anchor grew a last line;
-        # the mutation target `vault_purge=None` is untouched.)
-        # #707 re-pin: `owner_decision_fetch=None` was REMOVED (the #461
-        # owner-decision digest class is retired — its run_once param and
-        # registry entry are gone), so `gk_selfservice_fetch=None` now sits
-        # alone on that line; the anchor shrank a middle line, the mutation
-        # target `vault_purge=None` is untouched.
-        # #795 re-pin: `questions_path=None` was REMOVED (the #368 daily
-        # question re-ask class is retired — `reping_stale_questions` is
-        # now a permanent no-op tombstone, and it was the ONLY consumer of
-        # this param), so `progress_dir=None,` now sits alone on that line;
-        # the anchor shrank a middle line, the mutation target
-        # `vault_purge=None` is untouched.
         old = ("             vault_purge=None, vault_backstop=None, "
                "log_fn=None, reopen_fetch=None,\n"
                "             time_fn=None, sweep_budget_s=None, "
                "backlog_fetch=None,\n"
                "             ops_wait_fetch=None,\n"
-               "             progress_dir=None,\n"
                "             gk_selfservice_fetch=None,\n"
-               "             u_reconcile_clear=None, conformance_root=None,\n"
+               "             conformance_root=None,\n"
                "             conformance_is_target=None, "
                "conformance_hb_enabled=False,\n"
                # #570 re-pin: run_once gained gkorphan_handoff_fetch (the

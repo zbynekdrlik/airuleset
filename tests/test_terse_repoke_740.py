@@ -48,7 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _hook_state_cleanup import hermetic_hook_env, new_hook_sid  # noqa: E402  (#1046 hermetic HOME)
 
 ROOT = Path(__file__).resolve().parent.parent
-PENDING = ROOT / "hooks" / "notify-discord-pending.sh"
+PENDING = ROOT / "hooks" / "question-to-footer.sh"
 GATE = ROOT / "hooks" / "stop-check-question-quality.sh"
 
 FULL_MSG = (
@@ -63,7 +63,7 @@ FULL_MSG = (
 
 # The bare marker line the message above ends with, WITHOUT the "❓" glyph or
 # the "NEEDS YOU:" label — exactly what strip_md()/KEYLINE derive as the
-# dedup key on BOTH hooks (notify-discord-pending.sh's send_q, and
+# dedup key on BOTH hooks (question_footer.py and
 # stop-check-question-quality.sh's verbatim-repeat bypass).
 BARE_QUESTION_TEXT = "mám pri re-poke vypisovať len holý riadok otázky?"
 
@@ -72,43 +72,21 @@ BARE_QUESTION_TEXT = "mám pri re-poke vypisovať len holý riadok otázky?"
 TERSE_MSG = "❓ NEEDS YOU: " + BARE_QUESTION_TEXT
 
 
-def _path_with_fake_curl(http_code="200", msg_id="740000111"):
-    d = Path(tempfile.mkdtemp(prefix="airuleset-fakecurl-740-"))
-    fake = d / "curl"
-    fake.write_text(
-        "#!/usr/bin/env bash\n"
-        "printf '%%s\\n%%s' '{\"id\":\"%s\"}' '%s'\n" % (msg_id, http_code))
-    fake.chmod(0o755)
-    return str(d), str(d) + os.pathsep + os.environ.get("PATH", "")
-
-
 class TerseRepokeIsSafe(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix="airuleset-740-home-"))
         self.addCleanup(shutil.rmtree, self.home, True)
         self.cwd = Path(tempfile.mkdtemp(prefix="airuleset-740-cwd-"))
         self.addCleanup(shutil.rmtree, self.cwd, True)
-        d = self.home / ".claude" / "channels" / "discord"
-        d.mkdir(parents=True, exist_ok=True)
-        (d / ".env").write_text(
-            "DISCORD_BOT_TOKEN=xxtok\nDISCORD_NOTIFICATION_CHANNEL_ID=123\n")
 
     def _sid(self):
         return new_hook_sid(self, "test-740-repoke",
                             ["*test-740-repoke-*"])
 
-    def _fire_pending(self, sid, msg, msg_id="740000111"):
-        curl_dir, path = _path_with_fake_curl(msg_id=msg_id)
-        self.addCleanup(shutil.rmtree, curl_dir, True)
-        payload = json.dumps({"session_id": sid, "last_assistant_message": msg,
-                              "cwd": str(self.cwd)})
-        env = {**os.environ, "HOME": str(self.home), "PATH": path,
-              "ND_BLOCK_SETTLE": "0", "TMUX_PANE": "",
-              "AIRULESET_NOTIFY_OWNER": "", "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"}
-        env.pop("DISCORD_NOTIFY_DRYRUN", None)
-        env.pop("ND_DRYRUN_FILE", None)
-        return subprocess.run(["bash", str(PENDING)], input=payload,
-                              text=True, capture_output=True, env=env)
+    def _record(self, sid, msg):
+        return subprocess.run(["bash", str(PENDING)], text=True, capture_output=True,
+                              input=json.dumps({"session_id": sid, "last_assistant_message": msg, "cwd": str(self.cwd)}),
+                              env={**os.environ, "HOME": str(self.home), "TMUX_PANE": "", "AIRULESET_QUESTION_SETTLE_S": "0"})
 
     def _run_gate(self, msg, sid):
         payload = json.dumps({"last_assistant_message": msg, "session_id": sid})
@@ -124,9 +102,9 @@ class TerseRepokeIsSafe(unittest.TestCase):
         # this is the real first-ask shape and seeds LASTQ exactly as the
         # live pending hook would.
         sid = self._sid()
-        r1 = self._fire_pending(sid, FULL_MSG, msg_id="740000111")
+        r1 = self._record(sid, FULL_MSG)
         self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
-        self.assertIn("740000111", self._questions_map(), self._questions_map())
+        self.assertIn("suppressed:" + sid, self._questions_map())
 
         # Turn 2: a genuine re-poke (no user input in between) writes ONLY
         # the bare marker line — #740's new doctrine. The quality gate must
@@ -136,23 +114,6 @@ class TerseRepokeIsSafe(unittest.TestCase):
         self.assertEqual(r2.returncode, 0, r2.stderr)
         self.assertNotIn('"block"', r2.stdout, r2.stdout)
 
-    def test_terse_repoke_is_deduped_at_delivery_not_re_posted(self):
-        # Same two-turn shape, but through the ACTUAL delivery hook: turn 1
-        # (full block) delivers once; turn 2 (terse repeat) must NOT create
-        # a second discord-questions.json entry or re-POST to Discord.
-        sid = self._sid()
-        r1 = self._fire_pending(sid, FULL_MSG, msg_id="740000222")
-        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
-        qmap_after_first = self._questions_map()
-        self.assertIn("740000222", qmap_after_first, qmap_after_first)
-
-        r2 = self._fire_pending(sid, TERSE_MSG, msg_id="740000333")
-        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
-        qmap_after_second = self._questions_map()
-        # No NEW message id was recorded — the terse repeat never reached a
-        # confirmed POST at all (dedup short-circuited it).
-        self.assertNotIn("740000333", qmap_after_second, qmap_after_second)
-        self.assertEqual(qmap_after_first, qmap_after_second)
 
     def test_a_bare_terse_first_ask_with_no_prior_lastq_still_gets_full_shape_checked(self):
         # Guard rail: the terse form is legal ONLY as a genuine repeat of an

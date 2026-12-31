@@ -17,13 +17,10 @@ import re
 import json
 import time
 import hashlib
-import subprocess
 import urllib.request
 
 # Discord hard cap is 2000 chars per message; stay safely under it.
 _MAX_CONTENT = 1900
-# Per-field cap so one long goal/achieved can't dominate the card.
-_FIELD_CAP = 320
 
 _ENV_REL = "channels/discord/.env"
 _DEDUP_DIRNAME = "autopilot-notify-sent"
@@ -34,119 +31,21 @@ _DEDUP_TTL_S = 14 * 24 * 3600
 _DEDUP_NAME_MAX = 180
 
 
-# Stream personas whose tmux session name has NO Discord identity of its own
-# (airuleset#259, 2026-08-06): montalu/montalu2/montalu3/simap/miva1 (#300)
-# route to zbynek's own thread; montalu4 also routes to zbynek (#882,
-# 2026-09-05: marek stream decommissioned — montalu4 was marek's dev stream,
-# now rerouted to zbynek; rejected alternative: deletion → #572 shared-channel
-# regression). david routes to its own thread. Checked in resolve_owner()
-# ITSELF — never via a bashrc AIRULESET_NOTIFY_OWNER export — so it takes
-# effect on the very NEXT hook invocation everywhere. A bashrc export only
-# reaches shells started AFTER the write; an adversarial review of the first
-# version of this fix live-verified that simap's OWN already-running session
-# kept misrouting after the bashrc line was applied, because that session's
-# process environment predated the write and nothing short of restarting the
-# live session (never done to another user's session) would have picked it up.
-# montalu/david ALSO still carry a redundant, hand-added
-# `export AIRULESET_NOTIFY_OWNER=...` bashrc line from before this fix
-# existed — harmless, since the env override is checked FIRST in
-# resolve_owner() and carries the identical value either way.
+# Whose window or account this is, for a name that is not a person's: the unix account of a stream
+# or service, or a tmux session. `watchdog` names the owner in its log lines by it, and
+# `discuss_thread_guard` takes the signature of a stream's message from it. "admin" and "stepan"
+# are the accounts of the forestshop-dev box; a new box with such a name needs its own line.
 STREAM_NOTIFY_OWNER = {
-    # airuleset (#870 F3): the controller/control-plane account — its pings
-    # route to the owner exactly like dev1 maintainer work (never left to the
-    # tmux-session-name fallback, the #882 reroute rule).
-    "airuleset": "zbynek",
-    # claudy (#960): the claudy project's service account on the controller —
-    # pings route to the owner, same as the airuleset account.
-    "claudy": "zbynek",
-    # dominika (#1553): no account, but the tmux session that shows the presenter window;
-    # that window stays the owner's, whoever looked at it last.
-    "dominika": "zbynek",
-    # david1/montalu1/simap1 (#537): the NUMBERED names for the base-stream
-    # rename — all three now LIVE (montalu1 2026-08-19, simap1 2026-08-18,
-    # david1 2026-08-21). Each mirrors its base's routing decision EXACTLY —
-    # same human owner, same thread — so the live rename flipped the linux user
-    # without touching Discord routing. The bare `david` self-map is GONE (the
-    # OS account no longer exists); `david1 -> david` carries the routing. Note
-    # `david` STAYS a valid map VALUE (the owner of david1/david2/3/4, a real
-    # Discord thread); dropping the self-map is behaviour-neutral
-    # (resolve_owner falls back to the tmux session group for a self-mapped
-    # stream).
-    "david1": "david",
-    # montalu1..8 left with the montalu client (#1306, accounts deleted).
-    "simap1": "zbynek",   # #537 rename of simap (live 2026-08-18) — see the david1 comment above
-    # miva1 (airuleset#300, 2026-08-07): phase-1 isolated stream, same shape
-    # as simap/montalu -- its own tmux session name carries no Discord
-    # identity of its own, so it redirects outright to zbynek's own thread.
-    # DISCORD_MIRROR_MIVA1 was considered and rejected here (see #300's own
-    # design comment): that mechanism lives entirely in a LOCAL, non-git
-    # per-box .env this repo's code cannot provision or deploy, whereas this
-    # redirect is the code-side ROUTING DECISION and needs no such file to
-    # BE correct. It is NOT sufficient on its own for a real ping to land,
-    # though -- like every other stream persona, miva1's own box still needs
-    # its LOCAL ~/.claude/channels/discord/.env hand-wired (bot token +
-    # DISCORD_NOTIFICATION_CHANNEL_ZBYNEK) before any notify call there does
-    # anything but fail-safe silently; check_discord_notify_config() already
-    # surfaces that gap loudly at install time, same as for every stream.
-    "miva1": "zbynek",
-    # david2/david3/david4 (airuleset#326, 2026-08-08): three MORE parallel
-    # david streams -- additional capacity for the SAME external developer
-    # david1 is, so they redirect to owner `david`'s own thread (the map VALUE
-    # `david`, still a real Discord thread after the #537 self-map drop; the
-    # base stream is david1 now, but the OWNER/thread stays `david`) -- never a
-    # NEW DISCORD_MIRROR_DAVID2/3/4 local .env key, which
-    # this repo's code cannot provision or deploy at all -- the ticket's own
-    # suggested shape, rejected in favour of this code-side redirect, the
-    # same #300 precedent already established for miva1). This also
-    # inherits david's own real DISCORD_MIRROR_DAVID=zbynek local mirror
-    # config for free, once resolved -- no extra config needed for that.
-    #
-    # RESIDUAL (adversarial-review MAJOR finding, #326): this routing
-    # decision is CODE, not PROOF -- #326's own item 4 explicitly demands a
-    # real test ping + a DELIVERED line per stream in
-    # ~/.claude/notify-delivery.log before the ticket counts as done (the
-    # #134/#135 "configured-but-unproven routing does not count as done"
-    # policy). That live check is structurally impossible from this
-    # worktree (no ssh, and the code isn't even deployed to david2/3/4 until
-    # a post-merge `push` runs) -- it is the SUPERVISOR's job, after push,
-    # before treating #326 as genuinely closed. See #326's own review
-    # comment for the "Closes #326" auto-close caveat this residual implies.
-    "david2": "david",
-    "david3": "david",
-    "david4": "david",
-    "david5": "david", "david6": "david", "david7": "david", "david8": "david",  # #1341
-    # admin/stepan (airuleset#572, 2026-08-19): the forestshop-dev box's two
-    # linux accounts (cli_fleet.py -- admin@forestshop-dev /
-    # stepan@forestshop-dev). Originally routed to claude-marek; rerouted to
-    # claude-zbynek (#882, 2026-09-05: marek decommissioned — rejected
-    # alternative: deletion → #572 shared-channel "chodí do claude" regression).
-    # Neither account has a Discord identity of its own and neither is in
-    # AUTHORITY_BY_USER (both are full-authority), so without this redirect
-    # resolve_owner() falls back to the shared DISCORD_NOTIFICATION_CHANNEL_ID
-    # thread.
-    #
-    # GENERIC-USERNAME CAVEAT: "admin"/"stepan" are generic names that TODAY
-    # exist in the managed fleet ONLY on the forestshop-dev box.
-    # resolve_owner() maps the box's OWN _current_user() (there is no
-    # box-qualified key), so if any FUTURE box ever adds a linux user
-    # "admin"/"stepan" belonging to a DIFFERENT owner, this map MUST be
-    # narrowed at that point. The risk is low (managed boxes use named
-    # accounts -- newlevel/gatekeeper/david/montalu*/simap*/miva*), but
-    # it is real and must be re-checked whenever a new box is onboarded.
-    #
-    # RESIDUAL (routing decision != delivered ping, the #300 gap): this
-    # redirect deploys with the next push, but a real ping still needs the
-    # forestshop-dev box's own local ~/.claude/channels/discord/.env to carry
-    # DISCORD_NOTIFICATION_CHANNEL_ZBYNEK (+ DISCORD_MENTION_ZBYNEK).
-    # check_discord_notify_config() surfaces that gap loudly at install; the
-    # supervisor provisions it and live-verifies with a real notify-delivery.log
-    # ping at integration.
-    "admin": "zbynek",   # #882: rerouted from marek (decommissioned) to zbynek
-    "stepan": "zbynek",  # #882: rerouted from marek (decommissioned) to zbynek
+    "airuleset": "zbynek", "claudy": "zbynek", "admin": "zbynek", "stepan": "zbynek",
+    "dominika": "zbynek",       # a tmux session, not an account: the presenter's window (#1553)
+    "simap1": "zbynek", "miva1": "zbynek",
+    "david1": "david", "david2": "david", "david3": "david", "david4": "david",
+    "david5": "david", "david6": "david", "david7": "david", "david8": "david",
 }
 
 
 PROJECT_ACCOUNT_MARKER_DIR = "/etc/airuleset/project-accounts"  # = cli_account_hardening.MARKER_DIR (#1446)
+
 
 def _current_user():
     try:
@@ -155,14 +54,8 @@ def _current_user():
     except Exception:
         return os.environ.get("USER", "")
 
-# --- delivery log (#135) ---------------------------------------------------
-# A delivery that never happened used to leave NO trace anywhere: the shell
-# `emit_one()` set DELIVERY_FAILED=1 and returned silently, and this module
-# returned 'no-config'/'error' as a string nobody was obliged to consume. So
-# "sent and rejected", "never sent" and "nothing to send" were one
-# observation — which is how #134's five-day silence stayed invisible.
-# ONE durable log, written by BOTH send paths (the shell hook appends to the
-# same file), size-capped and never fatal.
+
+# --- delivery log (#135): one line for every call, sent or not, with its reason; capped ---
 _DELIVERY_LOG_REL = "notify-delivery.log"
 _DELIVERY_LOG_CAP = 512000
 
@@ -245,71 +138,10 @@ def _clean(s):
     return s
 
 
-def resolve_owner():
-    """Return the lowercase owner of the current tmux session (e.g. 'zbynek' /
-    'david'), or "" when it can't be determined.
-
-    AIRULESET_NOTIFY_OWNER overrides everything — for the non-tmux / test / future
-    board-daemon path. Next, STREAM_NOTIFY_OWNER maps the current LINUX USER (an
-    automated persona like simap/montalu/david, whose tmux session name carries
-    no Discord identity of its own) straight to its real owner — checked here,
-    not via a bashrc export, so it is correct on every invocation with no
-    restart needed (#259). Otherwise the tmux SESSION GROUP is authoritative
-    (sessions are 'zbynek-18' in group 'zbynek'); the session name with a
-    trailing '-<n>' stripped is the fallback."""
-    forced = os.environ.get("AIRULESET_NOTIFY_OWNER")
-    if forced is not None:
-        return re.sub(r"[^a-z0-9]", "", forced.strip().lower())
-    user = _current_user()
-    mapped = STREAM_NOTIFY_OWNER.get(user)
-    if mapped:
-        return mapped
-    # #1446: a live project account's tmux session (`dstack`) is no owner; zbynek is.
-    if user and os.path.isfile(os.path.join(PROJECT_ACCOUNT_MARKER_DIR, user)):
-        return "zbynek"
-    if not os.environ.get("TMUX"):
-        return ""
-    for fmt in ("#{session_group}", "#S"):
-        try:
-            r = subprocess.run(["tmux", "display-message", "-p", fmt],
-                               capture_output=True, text=True, timeout=3)
-        except Exception:
-            return ""
-        name = (r.stdout or "").strip()
-        if name:
-            name = re.sub(r"-\d+$", "", name)          # 'zbynek-18' -> 'zbynek'
-            return stream_redirect(re.sub(r"[^a-z0-9]", "", name.lower()))
-    return ""
-
-
 def stream_redirect(raw_owner):
-    """Redirect a RAW owner string (a tmux session name, a unix account) to
-    its Discord identity via `STREAM_NOTIFY_OWNER` — the SAME map
-    `resolve_owner()` applies to `_current_user()` internally, exposed here
-    as a standalone form for a caller resolving SOMEONE/SOMETHING ELSE's raw
-    owner string. Returns `raw_owner` UNCHANGED for anyone not in the map (a
-    real person's own box, or a name that IS its own owner — e.g. 'david',
-    which is a map VALUE/owner-thread but not a key after the #537 self-map
-    drop, so it passes through to itself). Empty/falsy input passes through
-    unchanged. Never raises.
-
-    airuleset#212: `watchdog.pane_owner()` resolves a SPECIFIC PANE's owner
-    straight from its tmux session name/group — a completely separate
-    implementation from `resolve_owner()`, with NO knowledge of this
-    redirect at all. On a stream-persona box (montalu/simap/montalu2-4)
-    that raw value is the box's own unix account name (e.g. 'montalu'),
-    which the deliberately-unconfigured per-owner `.env` keys (relying on
-    THIS redirect) cannot address — so an account-wide alert built from that
-    raw value (job 3's usage-limit ping, or any other watchdog job that
-    @mentions "the owner of this pane") fell back to whatever the box's
-    generic default channel/mention happened to be instead of the person
-    the redirect is meant to reach. `watchdog.run_once()` calls this
-    immediately after `pane_owner()` so every downstream consumer (job 3's
-    account-wide alert, job 5/6/10/21's per-session pings) gets the
-    corrected value."""
-    if not raw_owner:
-        return raw_owner
-    return STREAM_NOTIFY_OWNER.get(raw_owner, raw_owner)
+    """The person behind a tmux session or account name (`STREAM_NOTIFY_OWNER`); a name that is
+    not in the table, a person's own among them, comes back as it is."""
+    return STREAM_NOTIFY_OWNER.get(raw_owner, raw_owner) if raw_owner else raw_owner
 
 
 # The two kinds of page that ring, each from the one account that knows: a customer's
@@ -407,12 +239,6 @@ def mention_prefix(env=None):
     return ("<@%s> " if re.fullmatch(r"\d{5,25}", val) else "%s ") % val
 
 
-def _plural_done(n):
-    if n == 1:
-        return "ticket dokončený"
-    return "%d tickety dokončené" % n
-
-
 def stream_qualified(name):
     """Append the box's unix user to a ping label for STREAM users
     (gatekeeper/montalu/david/miva1) so the phone can tell which stream
@@ -431,106 +257,6 @@ def stream_qualified(name):
         # david-david" api-error alert, 2026-07-22)
         return name
     return "%s-%s" % (name, u)
-
-
-def compose_autopilot_card(repo, tickets, pr=None, version=None, merge_sha=None,
-                           review_ok=True, done=None, remaining=None, urls=None,
-                           handoff=False, scope_label=None):
-    """Build the canonical per-ticket completion card (Slovak, Discord markdown).
-
-    `tickets` is a list of dicts {n, title, goal, achieved}. `urls` is a list of
-    "where to SEE the change live" links — each a bare URL or "Label=URL" (e.g.
-    "Money Gate stav=https://…/money-gate"). `pr` is accepted for call-compatibility
-    but NOT rendered (the user wants the live view, not the code/diff). Structure is
-    fixed here so every card is consistent regardless of who calls it. No @mention
-    here — send() prepends it.
-
-    `scope_label` (#164): a short word appended to the 📊 progress line stating
-    WHICH POPULATION `remaining` counts (e.g. "core" on a full-authority box,
-    once `remaining` is scoped to the core slice) — a bare "ostáva 72" reads as
-    "remaining for this run" when it is really the whole repo; the footer has
-    the same self-description problem and the same fix. None (default) keeps
-    the line unlabeled — unchanged for every existing caller.
-
-    `handoff=True` renders the FORK-NO-MERGE variant: the stream cannot merge or
-    deploy, so instead of the 📦 "nasadené <version>" line it shows a 🔎 "odovzdané
-    na review" status (locally verified, waiting for the gatekeeper to merge/close).
-    Without this, a fork-no-merge worker had NO card shape that fit — the merge-only
-    card never fired, so the user got no per-ticket evaluation at all (incident
-    2026-07-10, david@gk / odoo-erp)."""
-    tickets = tickets or []
-    # Show only the repo NAME (last path segment), not "owner/name": the @mention
-    # send() prepends already names the person, so an "owner/" prefix repeats it
-    # (e.g. "@Zbynek Drlik … zbynekdrlik/bakerion-ai" said "zbynek" twice).
-    repo_name = stream_qualified((_clean(repo) or "?").rstrip("/").split("/")[-1] or "?")
-    n_tk = len(tickets) or 1
-    header = ("%d ticket odovzdaný na review" % n_tk if handoff
-              else _plural_done(n_tk))
-    lines = ["🚀 **%s** — %s" % (repo_name, header)]
-    for t in tickets:
-        n = t.get("n")
-        # Header is JUST the number — the issue title is technical/long and was
-        # repeated verbatim in 🎯 Cieľ. 🎯 Cieľ / ✅ Dosiahnuté carry the worker's
-        # PLAIN-language one-liners instead (simple, understandable).
-        goal = _clean(t.get("goal"))[:_FIELD_CAP] or "—"
-        achieved = _clean(t.get("achieved"))[:_FIELD_CAP] or "—"
-        lines += ["", "🎫 **#%s**" % n, "> 🎯 **Cieľ:** %s" % goal,
-                  "> ✅ **Dosiahnuté:** %s" % achieved]
-
-    # (The "🔍 Double-review" line was removed at the user's request: a card only
-    # ever fires on a CLEAN merge, so the line was always ✅ — pure repetition the
-    # user does not need to re-read. `review_ok` is kept in the signature so the
-    # worker's `--review` arg stays valid, but it no longer prints.)
-
-    if handoff:
-        # Fork-no-merge: nothing merged/deployed. The stream verified locally and
-        # handed the branch to the gatekeeper — say exactly that (no 📦 version line).
-        lines.append("🔎 **Odovzdané na review** — lokálne overené (testy/lint), "
-                     "čaká na gatekeeper merge")
-    else:
-        # Deploy line leads with the DEPLOYED VERSION (the fact the user actually
-        # wants — "which version went live?"). The PR number was removed at the
-        # user's request (noise). `pr` is still accepted so callers don't break.
-        deploy = []
-        v = _clean(version)
-        if v and v not in ("—", "-"):
-            deploy.append("nasadené **%s**" % v)
-        if merge_sha:
-            deploy.append("`%s`" % _clean(str(merge_sha))[:12])
-        lines.append("📦 " + (" · ".join(deploy) if deploy else "zmergnuté"))
-
-    # 🔗 links — WHERE to SEE the change LIVE: the app's web page, or the specific
-    # dashboard sub-page / route the change is visible on. NOT the PR/diff (the user
-    # is not interested in the code link). Each `urls` entry is a bare URL (label
-    # "pozri naživo") or "Label=URL" (e.g. "Money Gate stav=https://…/money-gate").
-    links = []
-    for raw in (urls or []):
-        entry = _clean(raw)
-        label, sep, url = entry.partition("=")
-        if not sep:
-            label, url = "pozri naživo", entry
-        url = url.strip()
-        if url.startswith("http"):
-            links.append("[%s](%s)" % (label.strip() or "pozri naživo", url))
-    if links:
-        lines.append("🔗 " + " · ".join(links))
-
-    if remaining is not None:
-        try:
-            rem = int(remaining)
-        except (TypeError, ValueError):
-            rem = remaining
-        if done is not None:
-            prog = "hotové %s · ostáva %s" % (done, rem)
-        else:
-            prog = "ostáva %s" % rem
-        label = _clean(scope_label)
-        if label:
-            prog += " " + label
-        tail = " (backlog prázdny 🎉)" if rem == 0 else ""
-        lines.append("📊 **Autopilot:** %s%s" % (prog, tail))
-
-    return "\n".join(lines)
 
 
 def compose_api_error_alert(project, text):
@@ -721,112 +447,6 @@ def marker_delivered(key):
     # #1137: an owner-policy `suppressed` send is a DELIVERED decision (nothing
     # will ever POST it), so no gate keeps re-asking for it.
     return parts[1] in ("sent", "suppressed")
-
-
-def backfill_marker_key(name, number):
-    """The marker key a DIGEST writes for one ticket it accounted for.
-
-    Deliberately a SEPARATE namespace from the per-ticket card key
-    (`<repo>#<n>`): that one means "this ticket got its OWN delivered card"
-    and is read by `subagent-stop-check-run-card.sh` and
-    `newest_delivered_card`, so writing it here would let a worker's
-    genuinely missing card pass the gate. Two facts, two namespaces.
-
-    `#` survives `_dedup_path`'s sanitisation while `:` is rewritten to `_`
-    (so a `backfill:<name>` key could collide with a repo literally named
-    `backfill_<name>`), and no GitHub repo name may contain `#` — hence a
-    card key for any real repo has exactly one `#` and this one has two.
-    `name` is sanitised to the card alphabet because it does NOT arrive
-    validated: `repo_name_for` parses whatever a remote URL ends with, and
-    `--repo` is split by hand. That keeps the digest side from ever being
-    the one that forges a collision."""
-    safe = re.sub(r"[^A-Za-z0-9._-]", "_", str(name))
-    return "backfill#%s#%s" % (safe, number)
-
-
-def mark_backfill_reported(name, numbers, status):
-    """Record that a DELIVERED catch-up digest accounted for `numbers`.
-    Returns how many markers were written.
-
-    Writes ONLY when `status` is the literal 'sent' — `send()`'s return
-    value AFTER its POST, i.e. proof the message reached Discord. This is
-    the #134 constraint in code: a suppression must key on the ARTIFACT the
-    action leaves behind, never on the intent to act, or it becomes a
-    silence generator. 'dry-run', 'dedup', 'no-config' and 'error' all write
-    nothing, so a digest that never arrived leaves job 25 flagging every one
-    of its tickets on the next sweep. The rule lives HERE rather than at the
-    call site precisely so no caller can lose it by forgetting a branch.
-
-    Best-effort in the fail-OPEN direction: a marker that cannot be written
-    simply is not written, and the ticket stays reported as missing. The
-    count is therefore writes that HAPPENED, never writes attempted — this
-    is the one function whose whole premise is honesty about artifacts, so
-    reporting N while a read-only filesystem took none would be the same
-    class of lie it exists to prevent."""
-    if status != "sent":
-        return 0
-    try:
-        os.makedirs(_dedup_dir(), exist_ok=True)
-    except OSError:
-        return 0
-    return sum(1 for n in numbers
-               if _dedup_mark_status(backfill_marker_key(name, n), status))
-
-
-def run_card_refused_key(name, issue, fp):
-    """The marker key for a TERMINAL content-refusal of a run-card (#474).
-
-    A content refusal (an empty/generic --goal or --achieved that is
-    deterministic on the CLI args ALONE) will be refused again on every
-    byte-identical retry — so the FIRST such refusal writes this marker and
-    a later identical retry short-circuits: no re-verify, no wasted `gh
-    issue view` fetch, no new durable log line (the 3502x/33h `x#457` spam
-    this fixes).
-
-    A DISTINCT namespace from BOTH the per-ticket card key (`<repo>#<n>`,
-    exactly one `#`, read by the run-card gate/backstop) and the backfill
-    key (`backfill#<name>#<n>`): this one starts with `refused` and carries
-    a CONTENT fingerprint, so a genuinely FIXED card (a different
-    fingerprint) is never suppressed by the old refusal's marker. `#`
-    survives `_dedup_path`'s sanitisation, so the parts stay distinct.
-    `name` is sanitised to the card alphabet because it does NOT arrive
-    validated (`repo_name_for`/`--repo` split by hand), matching the SAME
-    discipline `backfill_marker_key` uses."""
-    safe = re.sub(r"[^A-Za-z0-9._-]", "_", str(name))
-    return "refused#%s#%s#%s" % (safe, issue, fp)
-
-
-def mark_run_card_content_refused(name, issue, fp, reason=""):
-    """Record that a run-card for (name, issue) was TERMINALLY refused for a
-    content reason with fingerprint `fp` (#474).
-
-    Best-effort in the fail-OPEN direction: a marker that cannot be written
-    simply is not written, so the next identical retry re-refuses and
-    re-logs once — never a false-suppress of a genuine card. Returns whether
-    the marker reached disk. `reason` is a short CLASSIFICATION only (never
-    the raw worker-authored --goal/--achieved text — the marker store is a
-    second place that content could come to rest, #157's lesson)."""
-    if not name or issue is None or not fp:
-        return False
-    try:
-        os.makedirs(_dedup_dir(), exist_ok=True)
-    except OSError:
-        return False
-    return _dedup_mark_status(run_card_refused_key(name, issue, fp),
-                              "refused:%s" % (reason or "content"))
-
-
-def run_card_content_refused(name, issue, fp):
-    """True when (name, issue) already carries a TERMINAL content-refusal
-    marker for fingerprint `fp` (#474) — so the caller short-circuits before
-    any gh fetch or new log line.
-
-    A missing/unreadable marker reads as NOT-refused (fail-open: re-evaluate
-    the card rather than suppress it), the SAME safe direction as
-    `_dedup_claim`'s own error handling."""
-    if not name or issue is None or not fp:
-        return False
-    return os.path.exists(_dedup_path(run_card_refused_key(name, issue, fp)))
 
 
 # --- the autopilot worker's evidence block (#134) --------------------------
@@ -1069,33 +689,6 @@ def resolve_repo_key(cwd, msg=None, run=None):
         if r:
             return r
     return repo_name_for(cwd, run=run)
-
-
-def newest_delivered_card(repo_name):
-    """mtime of the newest DELIVERED per-ticket card marker for `repo_name`,
-    or None. The marker key is `<repo-name>#<issue>` (`_notify_run_card`), so
-    the prefix scan is exact rather than a guess."""
-    if not repo_name:
-        return None
-    prefix = re.sub(r"[^A-Za-z0-9._#-]", "_", str(repo_name)) + "#"
-    d = _dedup_dir()
-    newest = None
-    try:
-        names = os.listdir(d)
-    except OSError:
-        return None
-    for name in names:
-        if not name.startswith(prefix) or not name[len(prefix):].isdigit():
-            continue
-        if not marker_delivered(name):
-            continue
-        try:
-            ts = os.path.getmtime(os.path.join(d, name))
-        except OSError:
-            continue
-        if newest is None or ts > newest:
-            newest = ts
-    return newest
 
 
 def card_marker_numbers(name):

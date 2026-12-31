@@ -5182,46 +5182,6 @@ def cmd_model_tiers(args):
     return 0
 
 
-# How many tickets the digest NAMES. Also the suppression bound: the caller
-# may only mark what this body listed by number.
-BACKFILL_MAX_SHOWN = 10
-
-
-def compose_backfill_digest(repo_name, tickets, since_label):
-    """ONE catch-up message per repo for a window that went unreported (#134).
-
-    Deliberately a DIGEST and not N cards: the silent window held ~103 closed
-    issues across two repos, and firing a retroactive card per ticket would
-    put a hundred pings on the user's phone to apologise for having sent
-    none. Plain Slovak, phone-readable, bounded — the numbers plus a few
-    titles, never a wall.
-
-    `BACKFILL_MAX_SHOWN` is shared with the caller on purpose: the tickets
-    this body NAMES are exactly the tickets the caller may then suppress."""
-    shown = tickets[:BACKFILL_MAX_SHOWN]
-    n = len(tickets)
-    # Slovak plural: 1 ticket / 2-4 tickety / 5+ ticketov.
-    word = "ticket" if n == 1 else ("tickety" if 2 <= n <= 4 else "ticketov")
-    lines = ["\U0001f4ec **%s** — dobiehacie hlásenie" % repo_name,
-             # NOT "a nasadená": these closures were never verified as
-             # deployed by anything here, and a catch-up message that
-             # overclaims is a worse repair than the silence it apologises
-             # for.
-             "> Od %s sa uzavrelo **%d** %s, ale správa o nich neprišla na "
-             "telefón. Práca je hotová — chýbalo len hlásenie o nej."
-             % (since_label, n, word)]
-    for t in shown:
-        title = (t.get("title") or "").strip()
-        if len(title) > 90:
-            title = title[:87] + "…"
-        lines.append("> • #%s %s" % (t.get("number"), title))
-    if len(tickets) > len(shown):
-        lines.append("> • …a ďalších %d" % (len(tickets) - len(shown)))
-    lines.append("> Odteraz sa hlásenie posiela automaticky a jeho vynechanie "
-                 "sa kontroluje.")
-    return "\n".join(lines)
-
-
 # A repo's own checkout can sit deeper than the watchdog's repo sweep looks,
 # and a worktree or submodule keeps `.git` as a FILE rather than a directory
 # — `discover_managed_repos` sees neither (it stops at depth 4 and tests only

@@ -388,13 +388,6 @@ class TestCavemanShimTickets(TestCase):
             (d / (statusbar.cwd_key(cwd) + ".json")).write_text(_json.dumps(
                 {"open": 14, "name": "demo", "root": cwd,
                  "ts": int(_time.time())}))
-            # #367: a progress-cache file (once the source of the 'run D/T'
-            # badge) must be COMPLETELY INERT to the render now -- seeded
-            # here specifically to prove that, through the REAL shim.
-            pd = statusbar.progress_dir(home)
-            pd.mkdir(parents=True)
-            (pd / "demo.json").write_text(_json.dumps(
-                {"done": 3, "remaining": 14, "ts": int(_time.time())}))
             shim = _os.path.join(home, "shim.sh")
             with open(shim, "w") as fh:
                 fh.write(airuleset.render_caveman_shim())

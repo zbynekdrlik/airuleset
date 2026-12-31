@@ -8,8 +8,7 @@ boundary as free/busy/draft, and decide whether a pane is at an idle prompt or
 waiting on the user. They call ONLY each other and the 9 cluster-private
 regex/char constants below -- zero tmux, zero transcript reads, zero subprocess,
 zero shared ``run_once`` loop state -- which is exactly what makes them a genuine
-LEAF, provably decoupled from cluster G's fused per-pane loop (jobs 1-7,
-``deliver_discord_replies``), none of which is touched here.
+LEAF, provably decoupled from cluster G's fused per-pane loop (jobs 1-6), none of which is touched here.
 
 Self-contained by construction: the only import is ``re`` (for the constants'
 ``re.compile(...)`` RHS). The module imports NOTHING from ``watchdog`` -- there is

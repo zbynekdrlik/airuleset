@@ -63,9 +63,9 @@ MINIMAL_MODULES = (
     "modules/quality/mvp-philosophy.md",
 )
 
-# Hooks disabled in BOTH conditions: they reach the real user's phone or the
+# Hooks disabled in BOTH conditions: they write into the real footer or the
 # real compaction bookkeeping.  Nothing about them is under measurement.
-NEUTRALISED_HOOKS = ("notify-discord",)
+NEUTRALISED_HOOKS = ("question-to-footer",)
 
 # Hook disabled in the MINIMAL condition ONLY: its sole function is to inject
 # rule bodies, so leaving it on would make "minimal" not minimal.  It blocks

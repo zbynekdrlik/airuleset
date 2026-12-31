@@ -33,7 +33,6 @@ import airuleset  # noqa: E402
 import cli_quals  # noqa: E402
 import cli_quals_cmd  # noqa: E402
 import statusbar  # noqa: E402
-import watchdog as wd  # noqa: E402
 from watchdog import ops_wait_recheck  # noqa: E402
 
 SKILL = airuleset.REPO_DIR / "skills" / "autopilot" / "SKILL.md"
@@ -223,20 +222,6 @@ class OwnerActionNoQuestionFlag(unittest.TestCase):
         self.assertEqual(flagged, set(),
                          "#601: a delivered ❓ ping (map ref) proves the owner "
                          "was told — not flagged")
-
-
-# --------------------------------------------------------------------------- #
-# (c) action excluded from OWNER_DECISION_LABELS (digest #707-retired; job 32)
-# --------------------------------------------------------------------------- #
-class OwnerActionExcludedFromDailyDigest(unittest.TestCase):
-    def test_needs_owner_action_not_in_owner_decision_labels(self):
-        self.assertNotIn("needs-owner-action", wd.OWNER_DECISION_LABELS,
-                         "#601: a physical owner step is NOT a decision "
-                         "(label set lives on for job 32 post-#707)")
-
-    def test_owner_decision_labels_are_the_two_answer_decision_only(self):
-        self.assertEqual(set(wd.OWNER_DECISION_LABELS),
-                         {"needs-answer", "needs-decision"})
 
 
 def _line_with(text, finder):

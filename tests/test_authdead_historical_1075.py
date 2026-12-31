@@ -178,7 +178,6 @@ class Job1HistoricalGuard(unittest.TestCase):
 
         logs = wd.run_once(now=now, dry_run=dry_run, run=fake_run, send_fn=fake_send,
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"),
                            grace=300, interval=300, max_nudges=3,
                            cred_mtime_fn=lambda: cred_mtime,
                            proc_start_fn=lambda pid, run=None: proc_start)

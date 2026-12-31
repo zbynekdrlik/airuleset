@@ -793,8 +793,7 @@ def pane_owner(pane_id, run=None):
     """Lowercase tmux owner (zbynek / marek) of a SPECIFIC pane, so a ping about
     that pane @mentions the right person — the watchdog runs headless (systemd
     --user) with NO tmux context of its own, so it must resolve the owner from the
-    waiting/stalled pane, not from itself. Matches notify.resolve_owner's
-    normalization ('marek-12' → 'marek').
+    waiting/stalled pane, not from itself. Normalizes the name ('marek-12' → 'marek').
 
     #1055 P2: memoized per pane within a sweep -- the owner of a pane cannot
     change mid-sweep, so the main loop and the goal riders share ONE

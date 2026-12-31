@@ -5,18 +5,16 @@ _QQ_T0="${EPOCHREALTIME:-}"
 
 # Hook: Stop — HARD gate on the SHAPE of every ❓ question turn.
 #
-# The ❓ device ping delivers the final contiguous question block to the
-# user's phone (notify-discord-pending.sh), and a Discord REPLY to it is typed
-# back into this session (watchdog job 7). Four live failures this gate kills
+# The owner reads the final question block in the terminal, often on a phone,
+# after hours in other projects. Four live failures this gate kills
 # (user, 2026-07-05 + 2026-07-25 + 2026-08-24, after the block-delivery fix):
 #   1. NO ÚVOD — a question block with no briefing ("Po zmazaní hneď overím…"
 #      — deleting WHAT? which project? why?). The reader is on a phone with
 #      ZERO terminal context; user-questions-slovak.md mandates the briefing,
 #      sessions kept skipping it → enforce the template line.
 #   2. MULTI-QUESTION PILE — one ping carrying several decisions ("Odpovedz
-#      na ktorékoľvek z 3 … (1) … (2) … (3) …"). Unanswerable over the
-#      Discord-reply routing: the reply lands in the session as ONE prompt and
-#      nobody knows which sub-question it answers. ONE ping = ONE decision;
+#      na ktorékoľvek z 3 … (1) … (2) … (3) …"). Unanswerable: the
+#      answer lands in the session as ONE prompt and nobody knows which sub-question it answers. ONE ping = ONE decision;
 #      ask the NEXT question after the first answer arrives.
 #   3. HISTORY ALLUSION (#45) — a still-unanswered question, after an
 #      intervening conversation, referenced by allusion ("pýtal som sa skôr",
@@ -79,21 +77,19 @@ SID=$(printf '%s' "$SID" | tr -cd 'A-Za-z0-9._-')
 [ -z "$SID" ] && SID="unknown"
 [ -z "$MSG" ] && exit 0
 
-# #1250: notify-discord-pending.sh (a PARALLEL Stop hook) waits while this
+# #1250: question-to-footer.sh (a PARALLEL Stop hook) waits while this
 # marker exists before it reads RETRY_FILE, so a block decided after its 3 s
 # settle (the synchronous Spec-trace read below, a slow #1027 read) still keeps
-# the rejected draft's ping off the phone. Held from here until the hook exits;
-# a hook killed at its timeout leaves one the notifier ignores by age.
+# the rejected draft out of the footer. Held from here until the hook exits;
+# a hook killed at its timeout leaves one the other hook ignores by age.
 _PENDING_QQ="/tmp/airuleset-question-quality-pending-${SID}"
 if [ "$SID" != "unknown" ] && [[ "$MSG" == *❓* ]] && [ ! -L "$_PENDING_QQ" ] \
         && { : > "$_PENDING_QQ"; } 2>/dev/null; then
     trap 'rm -f "$_PENDING_QQ" 2>/dev/null' EXIT
 fi
 
-# _qhash for the delivery-log fingerprint, shared with notify-discord-pending.sh
-# via hooks/lib-qhash.sh (#740) — a repeat-asked-question BLOCK below logs the
-# SAME qhash the pending hook logs for that question's suppressed ping, so the
-# two lines up. Diagnostic-only: every use is guarded with `type _qhash`, so a
+# _qhash for the delivery-log fingerprint of a refused repeat (#740,
+# hooks/lib-qhash.sh). Diagnostic-only: every use is guarded with `type _qhash`, so a
 # missing lib degrades the log's qhash to empty, never the Stop decision.
 _LIB_QHASH="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/lib-qhash.sh"
 # shellcheck source=hooks/lib-qhash.sh
@@ -134,13 +130,13 @@ MAX_RETRIES=3
 
 LAST_LINE=$(printf '%s\n' "$MSG" | grep -vE '^[[:space:]]*$' | tail -1 || true)
 ASKED_RX='❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:'
-# #1461: a report that names `❓ ASKED:` in a code span asks nothing. The notifier
-# (notify-discord-pending.sh) reads the marker from the same text, line for line.
+# #1461: a report that names `❓ ASKED:` in a code span asks nothing.
+# question_footer.py reads the marker from the same text, line for line.
 MARK_MSG=$(sed -E 's/`[^`]*`//g' <<<"$MSG")
 
 # #1531: the owner answers in the chat, also when he is at the terminal and in any
 # message, not only a question (gates.answerplace; the words below only save a start).
-# It counts its own refusals; the touched file only tells the notifier about the block.
+# It counts its own refusals; the touched file only tells question_footer.py about the block.
 if grep -qiE 'ti(c?)ket|issue|github|#[0-9]' <<<"$MSG"; then
     _AP_RC=0
     env PYTHONPATH="$(dirname "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")${PYTHONPATH:+:$PYTHONPATH}" \
@@ -151,10 +147,9 @@ if grep -qiE 'ti(c?)ket|issue|github|#[0-9]' <<<"$MSG"; then
     fi
 fi
 
-# Which line is the ❓ marker? Mirrors notify-discord-pending.sh precedence:
+# Which line is the ❓ marker? As in question_footer.py:
 # an ❓ ASKED body line first, else a ❓ starting the last non-blank line.
-# MARKER_RAW = the marker line's content (same extraction as the pending
-# hook's dedup key source) — used for the verbatim-repeat bypass below.
+# MARKER_RAW = the marker line's content (as question_footer.py takes it) — used for the verbatim-repeat bypass below.
 N=""
 MARKER_RAW=""
 if grep -qiE "$ASKED_RX" <<<"$MARK_MSG"; then
@@ -568,8 +563,8 @@ fi
 # the terminal, like #1006). Its read budget is measured from the hook's start
 # (`--hook-start`) and ends by +4 s, the last second of the 5 s timeout left for
 # python's exit and the block line. A block can land after
-# notify-discord-pending.sh's 3 s settle (measured 3.2-3.3 s with all Stop hooks
-# running on a loaded box): the notifier waits on the PENDING marker this hook
+# question_footer.py's 3 s settle (measured 3.2-3.3 s with all Stop hooks
+# running on a loaded box): it waits on the PENDING marker this hook
 # holds from its start (see the top). It reads the WHOLE message (a client
 # draft may sit above the question head), the ❓ block in AIRULESET_QQ_BLOCK. The
 # pre-screen (a quoted line naming our signature word) is a superset of the

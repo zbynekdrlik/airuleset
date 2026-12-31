@@ -136,11 +136,9 @@ def _stale_handoff_alarm(name, root, handoffs, g, now, send_fn, dry_run,
     persist()                          # dedup memory BEFORE the ping
     # Dedup key fresh per DECISION INSTANT, never per content — this
     # function's own schedule/material-change logic is the sole authority
-    # on whether a send is due (the sibling's notify-TTL lesson), and the
-    # repo's own project thread gets the ping (stream-qualified label).
-    from notify import stream_qualified
+    # on whether a send is due (the sibling's notify-TTL lesson).
     result = send_fn(body, dedup_key="gkstale:%s:%d" % (name, int(now)),
-                     dry_run=dry_run, project=stream_qualified(name))
+                     dry_run=dry_run)
     logs.append("gkstale-ping %s %s (send=%r)" % (name, tick_str, result))
     return logs
 

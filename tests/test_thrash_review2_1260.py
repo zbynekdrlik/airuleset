@@ -14,7 +14,6 @@ from unittest import mock as m
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import notify  # noqa: E402
 import watchdog as wd  # noqa: E402
 from watchdog import goal  # noqa: E402
 from _goal_arm_helpers import (  # noqa: E402
@@ -69,11 +68,6 @@ class FallbackThrashIsResumable(TestCase):
                     projects_dir=self.projects, state_path=str(Path(self.tmp) / "s.json"),
                     grace=300, interval=300, max_nudges=3)
         self.assertEqual(fake.continues_sent(), 1, "the next message retries the bigger model")
-
-
-class ThrashNoticeIsMachineChannel(TestCase):
-    def test_the_thrash_class_is_suppressed_at_send(self):
-        self.assertTrue(notify._suppressed_alert_class("thrash:5e55:abc:1000000"))
 
 
 class GoalRearmSkipsAHeldSession(TestCase):

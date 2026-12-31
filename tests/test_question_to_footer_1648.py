@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import notify                                             # noqa: E402
 import question_footer as qf                              # noqa: E402
 import statusbar                                          # noqa: E402
 
@@ -200,6 +201,53 @@ class ALostQuestionIsLoud(_Hook):
         self.stop("", raw=json.dumps({"last_assistant_message": FULL, "session_id": "../../x/" + self.sid, "cwd": str(self.cwd)}))
         self.addCleanup(Path("/tmp/claude-discord-lastq-....x" + self.sid).unlink, missing_ok=True)
         self.assertEqual([e["session"] for e in self.entries()], ["....x" + self.sid])
+
+
+class TheMap(unittest.TestCase):
+    """What `notify.record_question` keeps, for how long, and what it survives."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = os.path.join(tmp.name, "a", "q.json")
+
+    def test_both_forms_are_kept_within_their_caps(self):
+        text = "Úvod s ž.\n\n1. Prvá\n" + "č" * 3000 + "\n❓ ktorá? (sledované na #12, téma)"
+        self.assertTrue(notify.record_question("s1", "/p", text, now=100, path=self.path))
+        (key, e), = notify.load_questions(self.path).items()
+        self.assertEqual((key, e["session"], e["cwd"], e["ts"], e["tracked"]), ("suppressed:s1", "s1", "/p", 100, 12))
+        self.assertTrue(e["block"].startswith("Úvod s ž.\n\n1. Prvá\nč"))
+        self.assertTrue(e["question"].startswith("Úvod s ž. 1. Prvá č"))
+        self.assertEqual((len(e["block"]), len(e["question"])), (1800, 1200))
+
+    def test_age_alone_takes_nothing_away(self):
+        notify.record_question("old", "/p", "x", now=1, path=self.path)
+        notify.record_question("new", "/p", "y", now=10 ** 9, path=self.path)
+        self.assertEqual(set(notify.load_questions(self.path)), {"suppressed:old", "suppressed:new"})
+
+    def test_the_cap_drops_the_oldest(self):
+        for n in range(notify._QUESTIONS_MAX + 3):
+            notify.record_question("s%d" % n, "/p", "x", now=1000 + n, path=self.path)
+        left = notify.load_questions(self.path)
+        self.assertEqual(len(left), notify._QUESTIONS_MAX)
+        self.assertFalse({"suppressed:s0", "suppressed:s1", "suppressed:s2"} & set(left))
+
+    def test_an_entry_of_the_discord_time_goes_with_the_next_question(self):
+        os.makedirs(os.path.dirname(self.path))
+        Path(self.path).write_text(json.dumps({"111": {"session": "s", "cwd": "/p", "channel": "9", "ts": 1}, "222": "garbage",
+                                               "333": {"session": "other", "cwd": "/p", "channel": "9", "ts": 1}}))
+        notify.record_question("s", "/p", "x", path=self.path)
+        self.assertEqual(set(notify.load_questions(self.path)), {"suppressed:s", "333"})
+
+    def test_no_session_no_entry_and_a_broken_file_is_empty(self):
+        self.assertFalse(notify.record_question("", "/p", "x", path=self.path))
+        os.makedirs(os.path.dirname(self.path))
+        Path(self.path).write_text("{")
+        self.assertEqual(notify.load_questions(self.path), {})
+
+    def test_drop(self):
+        notify.record_question("s", "/p", "x", path=self.path)
+        self.assertEqual([notify.drop_question("suppressed:s", self.path) for _ in range(2)], [True, False])
 
 
 class OnlyThisHookIsLeft(unittest.TestCase):

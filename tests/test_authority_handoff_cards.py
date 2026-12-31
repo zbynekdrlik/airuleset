@@ -11,62 +11,6 @@ from authority_testlib import (  # noqa: E402
 )
 
 
-class TestForkNoMergeHandoffCard(TestCase):
-    """The fork-no-merge card variant (incident 2026-07-10): the merge-shaped card
-    never fired for david's stream, so the user got no per-ticket evaluation. The
-    --handoff card shows a 🔎 review status instead of the 📦 deploy line."""
-
-    def test_handoff_card_shows_review_status_not_deploy(self):
-        from notify import compose_autopilot_card
-        body = compose_autopilot_card(
-            repo="kvaskodev/odoo-erp",
-            tickets=[{"n": 1408, "title": "t", "goal": "Cieľ X",
-                      "achieved": "Hotové, lokálne overené"}],
-            version=None, remaining=3, handoff=True)
-        self.assertIn("🔎", body)
-        self.assertIn("Odovzdané na review", body)
-        self.assertIn("odovzdaný na review", body)   # header, not "vyriešené"
-        self.assertNotIn("📦", body)                 # no deploy/version line
-        self.assertNotIn("zmergnuté", body)
-        self.assertIn("🎯 **Cieľ:** Cieľ X", body)
-
-    def test_non_handoff_card_still_shows_deploy_line(self):
-        from notify import compose_autopilot_card
-        body = compose_autopilot_card(
-            repo="o/n", tickets=[{"n": 5, "goal": "g", "achieved": "a"}],
-            version="v1.2.3", handoff=False)
-        self.assertIn("📦", body)
-        self.assertIn("nasadené **v1.2.3**", body)
-        self.assertNotIn("Odovzdané na review", body)
-
-    def test_cmd_notify_passes_handoff_through(self):
-        import unittest.mock as mk
-        args = mk.Mock(run_card=True, autopilot_done=False, mention_prefix=False, content_dedup_claim=False,
-                       repo_name=False, newest_card=False,
-                       backfill_digest=False, provision_question_thread=False, provision_project_thread=False, project_label=False,
-                       record_question=False, edit_question=False, channel_id=False,
-                       owner=False, mirror_owners=False, question_ping_off=False, body=None, run=None,
-                       repo="kvaskodev/odoo-erp", issue=1408, pr=None,
-                       achieved="Fix nasadený a overený", result=None, goal="cieľ", version=None,
-                       merge_sha=None, url=None, review="ok", handoff=True,
-                       dedup_key=None, dry_run=False)
-        captured = {}
-
-        with mk.patch.object(airuleset, "_gh_out",
-                             side_effect=lambda *a, **k: "T" if "view" in a else "3"):
-            with mk.patch("notify.send",
-                          # `setdefault` RETURNS the (truthy) body, so a
-                          # trailing `or "sent"` never fires — the fake used
-                          # to hand back the card text as its status. Harmless
-                          # until #135 made a non-'sent' status a real failure;
-                          # return the status explicitly.
-                          side_effect=lambda body, **k: (
-                              captured.setdefault("b", body), "sent")[1]):
-                airuleset.cmd_notify(args)
-        self.assertIn("Odovzdané na review", captured["b"])
-        self.assertNotIn("📦", captured["b"])
-
-
 class TestAutopilotSkillCarriesProfiles(TestCase):
     SKILL = "skills/autopilot/SKILL.md"
 

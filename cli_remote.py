@@ -1523,7 +1523,6 @@ def _run_pass_a(repo_dir):
             tempfile.TemporaryDirectory() as _suite_a, \
             tempfile.TemporaryDirectory(prefix="airuleset-runner-home-") as _home_a:
         base = dict(os.environ)
-        base["AIRULESET_TEST_DISCORD_READERS"] = "david,marek,shared"      # as tests/conftest.py (#1646)
         base["AIRULESET_DRAFT_RESCUE_DIR"] = str(
             Path(_rescue_a) / "draft-rescue")
         base["AIRULESET_TEST_IGNORE_DISABLE"] = "1"
@@ -1531,8 +1530,6 @@ def _run_pass_a(repo_dir):
             Path(_lock_a) / "autopilot-lock")
         base["AIRULESET_SESSION_STATUS_DIR"] = str(
             Path(_lock_a) / "session-status")
-        base["AIRULESET_CONTENT_DEDUP_DIR"] = str(
-            Path(_lock_a) / "content-dedup")
         base["AIRULESET_GOAL_ROSTER_PATH"] = str(
             Path(_lock_a) / "goal-roster.json")
         base["TMPDIR"] = str(_suite_a)
@@ -1703,7 +1700,6 @@ def cmd_push(args):
             tempfile.TemporaryDirectory() as _lock_tmp, \
             tempfile.TemporaryDirectory() as _suite_tmp:
         test_env = dict(os.environ)
-        test_env["AIRULESET_TEST_DISCORD_READERS"] = "david,marek,shared"  # as tests/conftest.py (#1646)
         test_env["AIRULESET_DRAFT_RESCUE_DIR"] = str(
             Path(_rescue_tmp) / "draft-rescue")
         # #400 owner kill-switch: the pre-push suite must stay green on a
@@ -1721,7 +1717,7 @@ def cmd_push(args):
         test_env["AIRULESET_AUTOPILOT_LOCK_DIR"] = str(
             Path(_lock_tmp) / "autopilot-lock")
         # #486 G1: the session-heartbeat producer (watchdog/session_status.py),
-        # now invoked by the notify-discord-pending / notify-compact-subagent-
+        # now invoked by the question-to-footer / notify-compact-subagent-
         # boundary / session-start-fetch hooks, writes
         # ~/.claude/session-status/<sid>.json via AIRULESET_SESSION_STATUS_DIR.
         # Existing TestCase tests that spawn those hooks would otherwise litter
@@ -1730,14 +1726,6 @@ def cmd_push(args):
         # rule as the two env-overrides above.
         test_env["AIRULESET_SESSION_STATUS_DIR"] = str(
             Path(_lock_tmp) / "session-status")
-        # #687 (dual-coverage): notify.content_dedup_claim's shared ✅ dedup
-        # store defaults to the system tempdir; point the discover-gate run at a
-        # per-run dir so it never touches the real /tmp store. NOTE this is a
-        # per-RUN floor only — the store's key is deliberately shared for an
-        # identical payload, so colliding TestCase files ALSO isolate it
-        # per-test in their own setUp (conftest.py covers the pytest path).
-        test_env["AIRULESET_CONTENT_DEDUP_DIR"] = str(
-            Path(_lock_tmp) / "content-dedup")
         # #804 (dual-coverage): watchdog.roster writes ~/.claude/goal-roster.json
         # by default; a goal_lane_sweep integration test that upserts an armed
         # pane / logs a DEAD-SESSION would litter the REAL home under `unittest

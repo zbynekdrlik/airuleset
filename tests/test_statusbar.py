@@ -6,12 +6,6 @@ number — how many tickets this box still has left before everything is
 done — never a ratio/total pair and never a badge the user cannot explain.
 Hard rule: the statusline render NEVER blocks on gh — it reads local caches
 and refreshes them via a detached background command.
-
-`_seed_progress`/`~/.claude/autopilot-progress/<repo>.json` still exists
-below purely for `AutopilotProgressFeed` (which tests the WRITER,
-`airuleset._write_autopilot_progress` — still used by `notify --run-card`
-and by watchdog job 20's own goal-armed evidence check) and for the
-inertness test in `TicketsSegment` proving the render no longer reads it.
 """
 
 import getpass
@@ -51,14 +45,6 @@ def _seed_cache(home, cwd, open_n=None, name="", ts=None, gk=None, scope=None,
     if closed_today is not None:
         entry["closed_today"] = closed_today
     (d / (statusbar.cwd_key(cwd) + ".json")).write_text(json.dumps(entry))
-
-
-def _seed_progress(home, name, done, remaining, ts=None):
-    d = statusbar.progress_dir(home)
-    d.mkdir(parents=True, exist_ok=True)
-    (d / (name + ".json")).write_text(json.dumps(
-        {"done": done, "remaining": remaining,
-         "ts": int(time.time() if ts is None else ts)}))
 
 
 class TicketsSegment(unittest.TestCase):
@@ -102,22 +88,6 @@ class TicketsSegment(unittest.TestCase):
         self.assertIn("I 14", seg)
         self.assertNotIn("▲", seg)
 
-    def test_progress_cache_presence_never_affects_render(self):
-        # #367 dropped the whole 'run D/T' branch that used to read
-        # ~/.claude/autopilot-progress/<repo>.json — a fresh, stale, or
-        # absent progress file must all render byte-identically. Locks the
-        # removal with real teeth: a mutant reintroducing the read would
-        # make the fresh-progress case diverge from the other two.
-        _seed_cache(self.home, self.cwd, open_n=14, name="demo")
-        no_progress = self._seg()
-        self.assertIn("I 14", no_progress)
-        self.assertNotIn("run", no_progress)
-        _seed_progress(self.home, "demo", done=3, remaining=14)
-        self.assertEqual(self._seg(), no_progress)
-        _seed_progress(self.home, "demo", done=3, remaining=14,
-                       ts=time.time() - statusbar.AUTOPILOT_RUN_WINDOW_S - 60)
-        self.assertEqual(self._seg(), no_progress)
-        self.assertNotIn("run", no_progress)
 
     def test_render_never_resurrects_dropped_forms_from_a_legacy_cache(self):
         # #367 adversarial review: a REAL box carries a cache written by the
@@ -1844,7 +1814,6 @@ class SkippedBucket(unittest.TestCase):
         with TemporaryDirectory() as home:
             cwd = "/home/x/devel/demo"
             _seed_cache(home, cwd, open_n=9, name="demo", skipped=2)
-            _seed_progress(home, "demo", done=1, remaining=3)
             seg = self._seg(home, cwd)
             self.assertNotIn("run", seg)
             self.assertIn("I 9", seg)
@@ -2041,62 +2010,6 @@ class UserWaitingSegment(unittest.TestCase):
             self.assertEqual(cache.get("scope"), "mine")
             self.assertEqual(cache["open"], 1, "user-waiting must leave I N")
             self.assertEqual(cache["user_waiting"], 2)
-
-
-class AutopilotProgressFeed(unittest.TestCase):
-    """notify --run-card feeds ~/.claude/autopilot-progress/<repo>.json — done
-    increments within one run window, resets after a ≥6h gap."""
-
-    def setUp(self):
-        import unittest.mock as m
-        tmp = TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.home = tmp.name
-        p = m.patch.object(statusbar, "progress_dir",
-                           lambda home=None: Path(self.home) / "autopilot-progress")
-        p.start()
-        self.addCleanup(p.stop)
-
-    def _read(self, name):
-        return json.loads((Path(self.home) / "autopilot-progress" /
-                           (name + ".json")).read_text())
-
-    def test_first_card_starts_at_one(self):
-        airuleset._write_autopilot_progress("demo", 16)
-        d = self._read("demo")
-        self.assertEqual(d["done"], 1)
-        self.assertEqual(d["remaining"], 16)
-
-    def test_cards_increment_within_run_window(self):
-        airuleset._write_autopilot_progress("demo", 16)
-        airuleset._write_autopilot_progress("demo", 15)
-        d = self._read("demo")
-        self.assertEqual(d["done"], 2)
-        self.assertEqual(d["remaining"], 15)
-
-    def test_gap_starts_a_new_run(self):
-        airuleset._write_autopilot_progress("demo", 5)
-        p = Path(self.home) / "autopilot-progress" / "demo.json"
-        old = json.loads(p.read_text())
-        old["ts"] = int(time.time()) - statusbar.AUTOPILOT_RUN_WINDOW_S - 60
-        p.write_text(json.dumps(old))
-        airuleset._write_autopilot_progress("demo", 20)
-        self.assertEqual(self._read("demo")["done"], 1)     # new run, not 2
-
-    def test_non_int_remaining_keeps_previous(self):
-        airuleset._write_autopilot_progress("demo", 9)
-        airuleset._write_autopilot_progress("demo", None)   # gh count failed
-        d = self._read("demo")
-        self.assertEqual(d["done"], 2)
-        self.assertEqual(d["remaining"], 9)
-
-    def test_hostile_name_is_defanged(self):
-        # separators stripped + leading dots removed → '../evil' lands as
-        # 'evil.json', never a traversal or a hidden file
-        airuleset._write_autopilot_progress("../evil", 1)
-        files = [f.name for f in
-                 (Path(self.home) / "autopilot-progress").glob("*")]
-        self.assertEqual(files, ["evil.json"])
 
 
 if __name__ == "__main__":

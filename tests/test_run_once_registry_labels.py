@@ -42,15 +42,13 @@ def _registry_labels():
 
 # The 24 standalone entries in CANONICAL_SWEEP order (the step-15 contract, i.e.
 # everything the sweep runs AFTER the pane loop's `list_claude_panes` entry).
-# Jobs 3/5/7 + their #368 extension come first, then jobs 8->30 in
+# Jobs 3 and the question map come first, then jobs 8->30 in
 # literal call order. (The #461 owner-decision digest entry was RETIRED by
 # #707, and the #368 daily question re-ask entry was RETIRED by #795 — both
 # whole message classes are abolished, their producers are no-op tombstones
 # and the wiring is gone.)
 EXPECTED_STANDALONE = [
     "check_usage",                      # (3)
-    "deliver_pending_done",             # (5)
-    "deliver_discord_replies",          # (7)
     "prune_answered_questions", "dialog_note",   # (7, terminal-answer prune); (2) #1629 an answered dialog
     "bounce_backstop",                  # (8)
     "gk_request_backstop",              # (11)
@@ -73,7 +71,6 @@ EXPECTED_STANDALONE = [
     "vault_purge_job",                  # (29)
     "wip_ref_sweep",                    # (30) — #504 orphaned wip-ref reclaimer
     "gk_selfservice_bounce",            # (31) — #516 gk self-service auto-bounce
-    "reconcile_u_labels",               # (32) — #515 mechanical U-label lifecycle
     "conformance_check",                # (34) — #535 per-box conformance check
     "conformance_heartbeat_check",      # (35) — #543 central dead-box detector
     "gk_orphan_marker_sweep",           # (36) — #551 orphaned gk hand-off marker

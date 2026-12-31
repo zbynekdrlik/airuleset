@@ -130,49 +130,29 @@ class TestProductDocsDropped(TestCase):
             self.assertNotIn(gone, t, f"product doc still on the prefix: {gone}")
 
 
-class TestNotificationInternalsMoved(TestCase):
-    """milestone-notifications.md described what three shell scripts do
-    INTERNALLY. The hooks run identically whether or not the model read that —
-    so it belongs in the notification-mechanics skill, which the #91 trigger
-    table loads on `airuleset.py notify` / `notify-discord`.
-    """
+class TestOneTextAboutNotifications(TestCase):
+    """What a session writes and how it travels is one text, which `airuleset.py notify` brings."""
 
     MECHANICS = "skills/notification-mechanics/SKILL.md"
 
-    def test_hook_internals_left_the_always_on_module(self):
-        t = read("modules/core/milestone-notifications.md")
-        for gone in [
-            "`notify-discord-pending.sh` (Stop) scans the message",
-            "`notify-discord.sh` (Notification : idle_prompt) sends the pending",
-            "`notify-discord-send.sh` is the single send path both call",
-        ]:
-            self.assertNotIn(gone, t, f"hook internals still on the prefix: {gone}")
-
-    def test_hook_internals_are_in_the_mechanics_skill(self):
+    def test_it_says_what_the_module_only_names(self):
         t = read(self.MECHANICS)
-        for anchor in [
-            "**`notify-discord-pending.sh`** (Stop)",
-            "**`notify-discord-send.sh`** is the single send path of both",
-            "clear-question-dedup.sh",
-        ]:
-            self.assertIn(anchor, t, f"hook description missing: {anchor}")
-
-    def test_the_behavioural_core_stays_inline(self):
-        # #859 batch 4b: stub + companion carry the full governance text
-        t = read("modules/core/milestone-notifications.md")
-        deep = read("skills/milestone-notifications-deep/DEEP.md")
-        combined = t + "\n" + deep
         for keep in [
-            "do not call the discord `reply` tool",
-            "❓ ASKED",
-            "armed `/goal`",
-            "Slovak",
+            "do not call the discord `reply` tool or `PushNotification`",
+            "`question-to-footer.sh`",
+            "A `❓ ASKED` line is never repeated",
+            "**Inside an armed `/goal`** (the footer shows `◎ /goal`)",
+            "--owner-notice <slug>",
+            "`page:prod-<instance>`",
+            "notify --run-card",
+            "judge by the exit code",
         ]:
-            self.assertIn(keep, combined, f"behaviour must stay in stub+companion: {keep}")
+            self.assertIn(keep, t)
 
-    def test_the_module_points_at_the_mechanics_skill(self):
+    def test_the_module_points_at_it(self):
         t = read("modules/core/milestone-notifications.md")
         self.assertIn("notification-mechanics", t)
+        self.assertLess(len(t.split()), 120)
 
 
 if __name__ == "__main__":

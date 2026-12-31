@@ -212,19 +212,6 @@ class TestMachineDraftJanitorCleared(unittest.TestCase):
         self.assertIn(PID, state.get("nudge_typed", {}),
                       "the record must be refreshed on each match, never expire while wedged")
 
-    def test_user_authored_draft_still_submitted(self):
-        state = {}
-        now = time.time()
-        wd._record_dreply_typed(state, PID, USER_TEXT, now)
-        run = _mkrun()
-        logs = _sweep2(state, USER_PANE, run, now)
-        self.assertEqual(len(_enters(run)), 1,
-                         "the owner's own reply must still be submitted: %r" % run.calls)
-        self.assertFalse(any("janitor-clear" in ln for ln in logs),
-                         "an owner-authored draft must NOT be cleared: %r" % logs)
-        self.assertTrue(any("wedge: user draft → submit" in ln for ln in logs),
-                        "the user-draft submit decision must journal its phrase: %r" % logs)
-
 
 class TestRecordLifecycle(unittest.TestCase):
     def test_type_literal_writes_the_record_for_a_machine_nudge(self):

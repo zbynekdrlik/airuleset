@@ -40,10 +40,10 @@ RUNS = {
     "block-gk-request-without-selfservice", "block-handoff-without-composer", "block-fork-no-merge-issue-close",
     "block-subdev-ssh-misuse", "stop-check-bounce-unhandled", "block-prod-write-without-notification-budget",
     "block-discuss-archive", "block-discuss-thread-name", "block-odoo-message-post-without-html",
-    "block-client-board-doctrine", "notify-discord-pending",
+    "block-client-board-doctrine", "question-to-footer",
 }
 # agy has no such event
-NO_EVENT = {"notify-discord", "subagent-stop-check-bg-work", "subagent-stop-check-run-card",
+NO_EVENT = {"subagent-stop-check-bg-work", "subagent-stop-check-run-card",
             "subagent-stop-check-design", "subagent-stop-check-lane-return"}
 MCP = ["mcp__fleet__Call", "mcp__plugin_peer_peer__peer_send"]
 
