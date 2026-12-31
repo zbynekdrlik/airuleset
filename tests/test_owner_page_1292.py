@@ -4,7 +4,8 @@ Owner decision 8.11.2026 (camera-box#1495, answer "1"): only production-
 stopping outages reach the owner's phone, at most one message per 10 minutes
 per check while the outage lasts; diagnostic alarms stay in the log.
 
-A `page:<check>[:<anything>]` dedup key passes the zbynek owner policy, and
+Since #1646 only two names ring (tests/test_discord_readers_1646.py). A
+`page:<check>[:<anything>]` dedup key of theirs passes the owner policy, and
 `notify.send()` rewrites it to `page:<check>:<epoch // 600>`, so the cap holds
 whatever bucket the caller sends. A malformed `page:` key stays suppressed.
 """
@@ -29,33 +30,40 @@ T0 = float(int(time.time()) // 600 * 600)
 
 class PagePolicy(_Home):
 
+    def setUp(self):
+        super().setUp()
+        # any name rings here; which one does from which account is in test_discord_readers_1646.py
+        p = m.patch.object(notify, "_page_rings", lambda key: bool(notify._PAGE_KEY.match(str(key or ""))))
+        p.start()
+        self.addCleanup(p.stop)
+
     def send_at(self, t, key, owner="zbynek"):
         with m.patch.object(notify.time, "time", return_value=t):
             return notify.send("program audio missing", owner=owner,
                                dedup_key=key)
 
     def test_page_key_reaches_zbynek(self):
-        self.assertEqual(self.send_at(T0, "page:stream-audio"), "sent")
+        self.assertEqual(self.send_at(T0, "page:prod-shop"), "sent")
         self.assertEqual(len(self.posts), 1)
 
     def test_one_per_ten_minutes_per_check_whatever_the_caller_bucket(self):
-        self.assertEqual(self.send_at(T0, "page:stream-audio:1"), "sent")
+        self.assertEqual(self.send_at(T0, "page:prod-shop:1"), "sent")
         # a new caller bucket inside the same 10 minutes does not re-send
-        self.assertNotEqual(self.send_at(T0 + 60, "page:stream-audio:2"), "sent")
-        self.assertNotEqual(self.send_at(T0 + 599, "page:stream-audio"), "sent")
+        self.assertNotEqual(self.send_at(T0 + 60, "page:prod-shop:2"), "sent")
+        self.assertNotEqual(self.send_at(T0 + 599, "page:prod-shop"), "sent")
         self.assertEqual(len(self.posts), 1)
         # the next 10 minute window sends again while the outage lasts
-        self.assertEqual(self.send_at(T0 + 600, "page:stream-audio:3"), "sent")
+        self.assertEqual(self.send_at(T0 + 600, "page:prod-shop:3"), "sent")
         self.assertEqual(len(self.posts), 2)
 
     def test_checks_are_capped_separately(self):
-        self.assertEqual(self.send_at(T0, "page:stream-audio"), "sent")
-        self.assertEqual(self.send_at(T0 + 5, "page:dante-clock"), "sent")
+        self.assertEqual(self.send_at(T0, "page:prod-shop"), "sent")
+        self.assertEqual(self.send_at(T0 + 5, "page:lost-snv"), "sent")
         self.assertEqual(len(self.posts), 2)
 
     def test_canonical_key_is_logged(self):
-        self.send_at(T0, "page:stream-audio:whatever")
-        self.assertIn("page:stream-audio:%d" % int(T0 // 600), self.log())
+        self.send_at(T0, "page:prod-shop:whatever")
+        self.assertIn("page:prod-shop:%d" % int(T0 // 600), self.log())
 
     def test_malformed_page_keys_stay_suppressed(self):
         for key in ("page:", "page::5", "page:Bad Name:1", "page:-x:1",
@@ -71,7 +79,7 @@ class PagePolicy(_Home):
         self.assertEqual(self.posts, [])
 
     def test_existing_alarm_keys_are_not_rewritten(self):
-        self.assertEqual(self.send_at(T0, "healthz:dev1:down:5"), "sent")
+        self.assertEqual(self.send_at(T0, "healthz:dev1:down:5"), "suppressed")
         self.assertIn("healthz:dev1:down:5", self.log())
 
     def test_david_page_also_capped(self):
@@ -81,18 +89,18 @@ class PagePolicy(_Home):
 
     def test_failed_page_is_retried_inside_the_window(self):
         with m.patch.object(notify, "_post_discord", lambda *a, **k: None):
-            self.assertNotEqual(self.send_at(T0, "page:stream-audio"), "sent")
-        self.assertEqual(self.send_at(T0 + 60, "page:stream-audio"), "sent")
-        self.assertEqual(self.send_at(T0 + 120, "page:stream-audio"), "dedup")
+            self.assertNotEqual(self.send_at(T0, "page:prod-shop"), "sent")
+        self.assertEqual(self.send_at(T0 + 60, "page:prod-shop"), "sent")
+        self.assertEqual(self.send_at(T0 + 120, "page:prod-shop"), "dedup")
         self.assertEqual(len(self.posts), 1)
 
     def test_check_name_is_case_insensitive(self):
-        self.assertEqual(self.send_at(T0, "page:StreamAudio"), "sent")
-        self.assertEqual(self.send_at(T0 + 5, "page:streamaudio"), "dedup")
-        self.assertIn("page:streamaudio:%d" % int(T0 // 600), self.log())
+        self.assertEqual(self.send_at(T0, "page:Prod-Shop"), "sent")
+        self.assertEqual(self.send_at(T0 + 5, "page:prod-shop"), "dedup")
+        self.assertIn("page:prod-shop:%d" % int(T0 // 600), self.log())
 
     def _seed(self, status):
-        key = notify.page_dedup_key("page:stream-audio", now=T0)
+        key = notify.page_dedup_key("page:prod-shop", now=T0)
         notify._dedup_claim(key)
         notify._dedup_mark_status(key, status)
         return key
@@ -100,7 +108,7 @@ class PagePolicy(_Home):
     def test_dry_run_keeps_a_failed_marker(self):
         key = self._seed("error")
         with m.patch.object(notify.time, "time", return_value=T0 + 5):
-            notify.send("x", owner="zbynek", dedup_key="page:stream-audio",
+            notify.send("x", owner="zbynek", dedup_key="page:prod-shop",
                         dry_run=True)
         self.assertTrue(Path(notify._dedup_path(key)).exists())
 
@@ -108,7 +116,7 @@ class PagePolicy(_Home):
         for status in ("suppressed", "sent"):
             with self.subTest(status=status):
                 key = self._seed(status)
-                self.assertEqual(self.send_at(T0 + 5, "page:stream-audio"), "dedup")
+                self.assertEqual(self.send_at(T0 + 5, "page:prod-shop"), "dedup")
                 notify._dedup_release(key)
         self.assertEqual(self.posts, [])
 

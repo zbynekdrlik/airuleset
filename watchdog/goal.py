@@ -3091,11 +3091,11 @@ def _account_limit_decision(rec, now, err, loc, waiters):
 def _account_limit_notify_owner(send_fn, pid, run, sid, cwd, dry_run,
                                 first_seen, loc):
     """#502 review 🟡 -- one-shot owner ping for a MONTHLY-SPEND / ORG-DISABLE
-    account block: the shapes job 6's `is_usage_cap` does NOT cover, so nothing
-    else pings them, and both need HUMAN action (no auto-reset). Backing off
-    silently for them would be the #134 anti-silence class, so the lane guard is
-    their only surviving notifier. Deduped per episode on `first_seen`. Returns a
-    decision log line for the caller to journal."""
+    account block: the shapes job 6's `is_usage_cap` does NOT cover, and both
+    need HUMAN action (no auto-reset). Since #1646 only a reader of Discord gets
+    it; otherwise the window itself shows the error, as every window of that
+    account does. Deduped per episode on `first_seen`. Returns a decision log
+    line for the caller to journal."""
     from notify import stream_redirect
     send_fn("⛔ **%s** — účet je zablokovaný (mesačný spend limit alebo vypnutý "
             "prístup k predplatnému), session nemôže pracovať, kým sa blok nezruší. "
@@ -3103,7 +3103,7 @@ def _account_limit_notify_owner(send_fn, pid, run, sid, cwd, dry_run,
             owner=stream_redirect(watchdog.pane_owner(pid, run)) or None,
             dedup_key="acctblock:%s:%d" % (sid, int(first_seen)),
             dry_run=dry_run)
-    return ("account-limit %s -> account-block owner PINGED "
+    return ("account-limit %s -> account-block told "
             "(no-reset cap, job-6-unhandled)" % loc)
 
 

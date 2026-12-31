@@ -1523,6 +1523,7 @@ def _run_pass_a(repo_dir):
             tempfile.TemporaryDirectory() as _suite_a, \
             tempfile.TemporaryDirectory(prefix="airuleset-runner-home-") as _home_a:
         base = dict(os.environ)
+        base["AIRULESET_TEST_DISCORD_READERS"] = "david,marek,shared"      # as tests/conftest.py (#1646)
         base["AIRULESET_DRAFT_RESCUE_DIR"] = str(
             Path(_rescue_a) / "draft-rescue")
         base["AIRULESET_TEST_IGNORE_DISABLE"] = "1"
@@ -1702,6 +1703,7 @@ def cmd_push(args):
             tempfile.TemporaryDirectory() as _lock_tmp, \
             tempfile.TemporaryDirectory() as _suite_tmp:
         test_env = dict(os.environ)
+        test_env["AIRULESET_TEST_DISCORD_READERS"] = "david,marek,shared"  # as tests/conftest.py (#1646)
         test_env["AIRULESET_DRAFT_RESCUE_DIR"] = str(
             Path(_rescue_tmp) / "draft-rescue")
         # #400 owner kill-switch: the pre-push suite must stay green on a

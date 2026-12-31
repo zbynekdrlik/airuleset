@@ -42,7 +42,7 @@ FACTS = {
     "core/autonomous-verification.md": ["UNVERIFIED:", "REFRESH-DEV-BOX-FROM-PROD", "the owner is not the tester"],
     "core/project-playbook-maintenance.md": [".claude/rules/<area>.md", "paths:", "40,000", "rules-split", "Under 200 lines", "never go into these files"],
     "core/user-questions-slovak.md": ["Slovak", "**Otázka — projekt", "(odporúčam)", "one decision", "stop-check-question-quality.sh"],
-    "core/milestone-notifications.md": ["notify --run-card", "zbynek", "david", "subagent-stop-check-run-card.sh"],
+    "core/milestone-notifications.md": ["notify --run-card", "--owner-notice", "subagent-stop-check-run-card.sh"],
     "core/subagent-continuation.md": ["SendMessage", "429", "try again at once", "fork"],
     "core/view-image-urls.md": ["Playwright", "ir.attachment"],
     "core/deliver-files-as-urls.md": ["airuleset.py share", "--private", "raw.githack.com", "secret show", "once the owner confirms"],

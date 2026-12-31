@@ -1303,7 +1303,7 @@ class SendReturnMessageId(unittest.TestCase):
         o = m.patch.object(notify, "resolve_owner", lambda: "")
         o.start()
         self.addCleanup(o.stop)
-        sh = m.patch.dict(os.environ, {"AIRULESET_SHARED_CHANNEL_OWNER": ""})
+        sh = m.patch.dict(os.environ, {"AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"})
         sh.start()
         self.addCleanup(sh.stop)
         # #559: keyless send()s now auto-derive a content-hash dedup key, so

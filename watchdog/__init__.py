@@ -507,7 +507,7 @@ def _handle_authdead_episode(state, key, cred_mtime_fn, now, idle, project, pid,
 
     def _surface(msg, wait=True):
         # STALE + FRESH-persistent (#1075 A#1/B#1): `auth!` badge (at once if not `wait`)
-        # + ONE latched, un-suppressed `credential-dead:` ping past AUTH_STALE_OWNER_S.
+        # + ONE latched `credential-dead:` line past AUTH_STALE_OWNER_S (#1646: the badge shows it).
         if wait and (now - first_401) < AUTH_STALE_OWNER_S:
             return              # #1261: a routine rotation heals in minutes, no auth!
         if not dry_run:
@@ -2638,8 +2638,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           (mtime ONLY, injectable `cred_mtime_fn`) vs the episode's first-401
           time (own `apierr-authdead:` state): STALE (file older) → NEVER nudge,
           journal `auth: 401-revoked since HH:MM … stale`, write the `auth!`
-          footer badge, and ONE owner ping (`credential-dead:`, a NEW un-suppressed
-          alert key) after `AUTH_STALE_OWNER_S`; FRESH (file newer) → exactly ONE
+          footer badge, and ONE `credential-dead:` line (#1646: logged, the badge
+          shows it) after `AUTH_STALE_OWNER_S`; FRESH (file newer) → exactly ONE
           enriched continue (#602), then on a persisting 401 a VERIFIED RELAUNCH
           (`relaunch_pane`, `tmux respawn-pane -k …` the managed launcher) guarded by
           the recent-human veto + the bare-shell (stopped-session) check + a
@@ -3325,31 +3325,13 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           once the #947 /exit + `claude --continue` action path was deleted
           (owner, 2026-09-10). Number retained (not reused) for historical
           addressability.
-      (47) PRESENTER /healthz.ai EXTERNAL HEALTH-CHECK (#1005) — gated on a
-          FLEET DECLARATION: only a box that declares `health_probes` on its
-          `cli_fleet.REMOTE_HOSTS` entry (read via `box_health_probes`, handed
-          in as `health_probes`) AND has the injected `health_probe_fetch`
-          wired runs it. presenter's AI login was dead 14 days on the SNV prod
-          with no owner signal; presenter#760 added `/healthz.ai =
-          {connected, error, model}` so an EXTERNAL watchdog could see it — this
-          is that watchdog, with NO new daemon and NO new notify channel. Per
-          probe it GETs the declared URL via the injected fetcher, reads
-          `.ai.connected`/`.ai.error`, and dedups BY STATE
-          (`state["healthz_probes"][name]`): a `connected:false` read for >= 2
-          consecutive samples alerts the owner ONCE via the SAME owner-routed
-          `send_fn` path the api-error job uses (so #710 owner-scoped delivery
-          applies unchanged; the alert's `owner` comes from the declaration —
-          zbynek for presenter), then stays silent until the state changes
-          (recovery → one "AI back" line; a NEW `.error` text → a re-alert). An
-          UNMEASURABLE read (HTTP error / timeout / non-JSON / bad schema)
-          journals only and NEVER alerts, leaving the down streak untouched
-          (fail-safe: unmeasurable != down). Cadence-gated to ~5 min via the
-          shared `_sweep_due` (`state["healthz_probe_last_ts"]`), so the network
-          GET never fires on the 60s poll cadence — well under presenter's own
-          30s /healthz SWR cache. Best-effort; every decision journaled. dev2 is
-          the only managed box reaching both presenter prods (STEP-0 2026-09-14),
-          so today it carries the declaration; another monitor is one more entry,
-          no code change. `watchdog/healthz_probe.py`'s docstring is the SSOT.
+      (47) OUTSIDE HEALTH CHECKS (#1005, #1391, #1507), on the controller only
+          (`cli_fleet.CONTROLLER_HEALTH_PROBES` through `box_health_probes`):
+          presenter's AI login on both venues, dev1, the two companion boxes and
+          dev1's rig-alarm-watch, every ~5 min (`state["healthz_probe_last_ts"]`).
+          An outage goes through `send_fn` and, because its owner reads no Discord,
+          into airuleset's footer U until it is over (#1646). One more check is one
+          more entry. `watchdog/healthz_probe.py`'s docstring is the SSOT.
       (48) PARKED-WAKE after a claudy ACCOUNT SWITCH (#1034) — ALWAYS wired
           (local `~/.claude.json` + pane reads, no external fetch), runs EVERY
           sweep. With `autoContinueAtUsageLimit: true` a limit-hit pane PARKS on
@@ -5559,9 +5541,9 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
 
     # Job 46 is gone (#1137): see the run_once docstring paragraph (46).
 
-    # Job 47 (#1005) — presenter /healthz.ai EXTERNAL health-check. Gated on a
-    # FLEET DECLARATION: `health_probes` non-empty (the box declared probes via
-    # `cli_fleet.box_health_probes`, so a box that declares none never runs it —
+    # Job 47 (#1005) — the controller's outside health checks. Gated on a
+    # DECLARATION: `health_probes` non-empty (`cli_fleet.box_health_probes`
+    # gives them to the controller alone, so another box never runs it —
     # no per-sweep noise) AND the injected `health_probe_fetch` wired (a real
     # unit test injects a recorder, never a real network GET). Cadence-gated to
     # ~5 min via the shared `_sweep_due` (own `healthz_probe_last_ts` key), so

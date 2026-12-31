@@ -146,16 +146,16 @@ class OneOutageOneMessage(Base):
 
 class Declaration(unittest.TestCase):
     def test_what_runs_on_a_watched_box_names_it(self):
-        probes = next(h for h in cli_fleet.REMOTE_HOSTS if h["name"] == "dev2")["health_probes"]
+        probes = cli_fleet.CONTROLLER_HEALTH_PROBES
         self.assertEqual({p["name"]: p["box"] for p in probes if "box" in p},
                          {"presenter-snv": "companion-snv", "presenter-pp": "companion-pp",
                           "rig-alarm-watch-dev1": "dev1"})
         self.assertTrue(cli_fleet.validate_health_probes([dict(HTTP, box="nowhere")]))
         self.assertTrue(all(p.get("down_samples", 2) > 1 for p in probes))
 
-    def test_dev2_watches_the_venue_boxes_and_the_alarm_watch(self):
-        probes = {p["name"]: p for p in cli_fleet.box_health_probes("newlevel", hostname="dev2")}
-        self.assertIn("10.77.9.25:22", probes["companion-snv"]["ssh"])
+    def test_the_controller_watches_the_venue_boxes_and_the_alarm_watch(self):
+        probes = {p["name"]: p for p in cli_fleet.box_health_probes("airuleset", hostname="airuleset")}
+        self.assertIn("100.122.204.47:22", probes["companion-snv"]["ssh"])
         self.assertIn("100.101.72.101:22", probes["companion-pp"]["ssh"])
         self.assertTrue(probes["rig-alarm-watch-dev1"]["file"].endswith("rig-alarm-watch/state.json"))
         self.assertEqual(probes["rig-alarm-watch-dev1"]["max_age_s"], 600)

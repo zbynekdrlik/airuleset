@@ -1040,7 +1040,7 @@ class TestCardReconcileReopenClear(unittest.TestCase):
         env = {"DISCORD_BOT_TOKEN": "t", "DISCORD_NOTIFICATION_CHANNEL_ID": "c"}
         # #1137: an empty owner resolves the account, then the shared channel's
         # reader (zbynek); this setup needs a genuine ownerless delivery.
-        with m.patch.dict(os.environ, {"AIRULESET_NOTIFY_OWNER": "", "AIRULESET_SHARED_CHANNEL_OWNER": ""}):
+        with m.patch.dict(os.environ, {"AIRULESET_NOTIFY_OWNER": "", "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"}):
             status = notify.send("card body", env=env, owner="", dedup_key=key)
         self.assertEqual(status, "sent", "test setup must genuinely deliver")
 
@@ -1219,7 +1219,7 @@ class TestSuppressionIsConditionalOnDelivery(unittest.TestCase):
 
     def stop(self, msg, pane="◎ /goal   ctx 50K\n", cwd=None):
         env = {**os.environ, "HOME": str(self.home),
-               "DISCORD_NOTIFY_DRYRUN": "1", "AIRULESET_NOTIFY_OWNER": "", "AIRULESET_SHARED_CHANNEL_OWNER": "",
+               "DISCORD_NOTIFY_DRYRUN": "1", "AIRULESET_NOTIFY_OWNER": "", "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared",
                "TMUX_PANE": "", "ND_FAKE_PANE_CAPTURE": pane}
         payload = json.dumps({"session_id": self.sid,
                               "last_assistant_message": msg,

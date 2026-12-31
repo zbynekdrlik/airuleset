@@ -138,7 +138,7 @@ class TestSendEndToEndWithALongDedupKey(_HomeIsolated):
         # #1137: an empty owner resolves the account, then the shared channel's
         # reader (zbynek) — this ownerless-delivery test pins both empty.
         pin = unittest.mock.patch.dict(os.environ, {"AIRULESET_NOTIFY_OWNER": "",
-                                                    "AIRULESET_SHARED_CHANNEL_OWNER": ""})
+                                                    "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"})
         pin.start()
         self.addCleanup(pin.stop)
 

@@ -109,7 +109,7 @@ for n in $FRESH; do SEEN="${SEEN}${SEEN:+ }${REPO}#${n}"; done
 printf '%s' "$SEEN" > "$STATE" 2>/dev/null || true
 
 LIST=$(printf '%s' "$FRESH" | sed 's/\([0-9][0-9]*\)/#\1/g')
-REASON="Ticket(s) ${LIST} were merged and closed, but no completion card ever reached Discord — the user's phone has no report for them. This is the #134 failure: five days of merged work produced zero reports because the card is prose nobody checks.
+REASON="Ticket(s) ${LIST} were merged and closed, but no completion card was recorded for them. The card is the record that a ticket was checked on its live target; five days of merged work once left none.
 
 Fire one card PER issue now, from this repo:
 

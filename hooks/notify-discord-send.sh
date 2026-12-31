@@ -314,21 +314,16 @@ if [ "${PROJECT_UNRESOLVED:-0}" = "1" ]; then
     _delivery_log "unresolved-project" "no-cwd-or-origin"
 fi
 
-# #710 -> #1137: the owner-level Discord policy (notify.OWNER_PING_ALLOW), applied
-# PER TARGET. This shell transport carries only ❓ and ✅, neither of which is ever
-# an allowed class for a restricted owner (zbynek: only the needs-a-human alarms
-# reach Discord), so every target whose owner is on the policy — the primary, each
-# DISCORD_MIRROR_<OWNER> mirror, and an owner still EMPTY after resolve_owner (the
-# shared channel, read by zbynek unless AIRULESET_SHARED_CHANNEL_OWNER names another)
-# — is skipped and logged `suppressed` (never a silent drop); the rest are
-# delivered. `--question-ping-off --owner-name "$T"` answers "is this target's
-# owner on the policy" (an empty name resolves the account first; a failed
-# call reads "0" = deliver). david (david1-4 -> david) keeps FULL delivery.
+# #1646: who gets messages in Discord (notify.DISCORD_READERS), applied PER TARGET. This
+# shell transport carries only ❓ and ✅, so every target that is no reader (the primary, each
+# DISCORD_MIRROR_<OWNER> mirror, an owner nobody can tell) is skipped and logged
+# `suppressed`; the rest are delivered. `--question-ping-off --owner-name "$T"` answers it (an
+# empty name resolves the account first; a failed call reads "1": nothing is sent).
 # `_delivery_log` self-gates on dry-run. When EVERY target is suppressed: exit 0,
 # so the confirm paths record LASTQ/LASTOK instead of retrying every turn. The
 # reason is a SINGLE field token (the log line ends with `qhash=`).
 _policy_off() {
-    [ "$(python3 "$AIRULESET_PY" notify --question-ping-off --owner-name "$1" 2>/dev/null || echo 0)" = "1" ]
+    [ "$(python3 "$AIRULESET_PY" notify --question-ping-off --owner-name "$1" 2>/dev/null || echo 1)" = "1" ]
 }
 TARGETS=()
 if _policy_off "$PRIMARY_OWNER"; then
@@ -367,7 +362,7 @@ if [ "${#TARGETS[@]}" -eq 0 ]; then
         printf '%s' "$CONTENT_BASE" | \
         python3 "$AIRULESET_PY" notify --record-question --suppressed \
             --question-stdin --session "$ND_SESSION_ID" --cwd "$CWD" \
-            >/dev/null 2>&1 || true
+            >/dev/null 2>&1 || exit 1    # nobody got it: the caller tries again
     fi
     exit 0
 fi

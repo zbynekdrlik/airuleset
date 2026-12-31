@@ -6,7 +6,6 @@ import socket
 import unittest
 
 import cli_fleet
-import notify
 import watchdog.healthz_probe as hp
 
 NOW = 1796900000.0
@@ -88,9 +87,6 @@ class TestSshVerdicts(unittest.TestCase):
         self.assertEqual(len(send.calls), 1)
         self.assertIn("opäť dostupný", send.calls[0]["body"])
         self.assertTrue(send.calls[0]["dedup_key"].startswith("healthz:dev1:recovery:"))
-
-    def test_alarm_key_reaches_the_owner(self):
-        self.assertTrue(notify.OWNER_PING_ALLOW["zbynek"].search("healthz:dev1:down:1"))
 
 
 class TestReviewRound1(unittest.TestCase):
@@ -197,11 +193,11 @@ class TestSshDeclaration(unittest.TestCase):
                     {"name": "x", "url": "http://a/", "path": ".ai", "down_samples": True}):
             self.assertTrue(cli_fleet.validate_health_probes([bad]), bad)
 
-    def test_dev2_declares_the_dev1_probe(self):
-        probes = cli_fleet.box_health_probes("newlevel", hostname="dev2")
+    def test_the_controller_declares_the_dev1_probe(self):
+        probes = cli_fleet.box_health_probes("airuleset", hostname="airuleset")
         dev1 = [p for p in probes if p.get("name") == "dev1"]
         self.assertEqual(len(dev1), 1)
-        self.assertEqual(dev1[0]["ssh"], "100.104.8.125:22,10.77.9.11:22")
+        self.assertEqual(dev1[0]["ssh"], "100.104.8.125:22")
         self.assertGreaterEqual(dev1[0]["down_samples"], 4)
         self.assertEqual(cli_fleet.validate_health_probes(probes), [])
 

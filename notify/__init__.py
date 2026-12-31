@@ -343,26 +343,25 @@ def stream_redirect(raw_owner):
     return STREAM_NOTIFY_OWNER.get(raw_owner, raw_owner)
 
 
-# #710 -> #1137 (issue 1233, "v discorde skoro nič nečítam … mám v pätičke U"):
-# the ONE owner-level Discord policy. A listed owner gets ONLY the dedup-key
-# classes the pattern matches — for zbynek the needs-a-human alarms: account
-# blocked, dead credential, a healthz DOWN and its RECOVERY, and the job-35
-# dead-fleet heartbeat (never visible in the footer). Every other send (❓, ✅,
-# run-card, gk*/bounce/handoff/orphan, `waiting:`, keyless `--body` …) POSTs
-# nothing and logs `suppressed` (send(); the shell ❓/✅ path in
-# hooks/notify-discord-send.sh). It is applied PER TARGET: each
-# DISCORD_MIRROR_<OWNER> recipient by its own owner's policy. An EMPTY owner first
-# resolves the account (`resolve_owner`: david1-4 -> david without tmux); only a
-# still-empty one (the shared DISCORD_NOTIFICATION_CHANNEL_ID, e.g. a TMUX-less
-# watchdog on an unmapped account) is the shared channel's reader — zbynek, unless
-# AIRULESET_SHARED_CHANNEL_OWNER names another (empty = no policy owner). A suppressed keyed
-# send writes its marker as `suppressed`, which `marker_delivered` counts as
-# delivered, so no gate loops. david (david1-4) is not listed: unchanged.
-OWNER_PING_ALLOW = {
-    "zbynek": re.compile(r"^(acctblock|credential-dead|conformance-hb):"
-                         r"|^healthz:.*:(down|recovery):"
-                         r"|^page:[a-z0-9][a-z0-9.-]{0,63}:[0-9]+$"),
-}
+# #1646 (owner, 31.12.2026: Claude sends far too much into Discord): who gets our messages
+# there. Nobody: the one person who still did, David, has not been able to see the channel
+# since September at the latest, so all of it reached the owner alone. Every target, also one
+# whose owner nobody can tell, gets only the two kinds of page below; any other send posts
+# nothing, logs `suppressed` and writes its marker so, which `marker_delivered` counts as
+# delivered, so no gate loops.
+DISCORD_READERS = frozenset()
+
+
+def _discord_readers():
+    """DISCORD_READERS, and in the test suite the names its tests of the delivery write to."""
+    return DISCORD_READERS | set(filter(None, os.environ.get("AIRULESET_TEST_DISCORD_READERS", "").split(",")))
+
+
+# The two kinds of page that ring, each from the one account that knows: a customer's
+# production is down; picture or sound is lost at an event, from dcontroller (`mcontrol`
+# from 3.1.2027), which holds the plan of the events.
+PAGE_OF = {"gatekeeper": "prod-", "dcontroller": "lost-", "mcontrol": "lost-"}
+RELAY_ACCOUNT = "newlevel"      # posts the pages of the accounts without the bot's token (relay.py)
 
 # #1292 (owner 8.11.2026, camera-box#1495): a production-stopping outage pages
 # the owner at most once per 10 minutes per check while it lasts. A
@@ -384,6 +383,15 @@ def page_dedup_key(dedup_key, now=None):
         return dedup_key
     now = time.time() if now is None else now
     return "page:%s:%d" % (mt.group(1).lower(), int(now // PAGE_WINDOW_S))
+
+
+def _page_rings(dedup_key):
+    """Whether this is a page of PAGE_OF, sent by its own account or, on RELAY_ACCOUNT, with
+    that account before the name (`relay.own_key`)."""
+    mt, user = _PAGE_KEY.match(str(dedup_key or "")), _current_user()
+    name = mt.group(1).lower() if mt else ""
+    told = [(user, name)] + ([name.partition(".")[::2]] if user == RELAY_ACCOUNT else [])
+    return any(n.startswith(PAGE_OF[who]) and n != PAGE_OF[who] for who, n in told if who in PAGE_OF)
 
 
 def _release_failed_page(dedup_key):
@@ -425,28 +433,24 @@ def _release_failed_page(dedup_key):
                      reason="%s" % type(exc).__name__)
 
 
-def _policy_owner(owner):
-    """`owner` via `stream_redirect` (personas routing into claude-zbynek count
-    as zbynek; an empty owner is this account's `resolve_owner()`, and only a
-    still-empty one the shared channel's reader) when on the policy, else ""."""
-    o = stream_redirect(str(owner or "").strip().lower()) or resolve_owner()
-    o = o or os.environ.get("AIRULESET_SHARED_CHANNEL_OWNER", "zbynek").strip().lower()
-    return o if o in OWNER_PING_ALLOW else ""
+def _restricted_owner(owner):
+    """'' for a reader of Discord, else the name the log gives to who gets only pages. An
+    empty `owner` is this account's `resolve_owner()`, then the shared channel."""
+    o = stream_redirect(str(owner or "").strip().lower()) or resolve_owner() or "shared"
+    return "" if o in _discord_readers() else o
 
 
 def question_ping_off(owner):
-    """True when a ❓ ping to `owner` is suppressed (#710): a question is never
-    an allowed class. Never raises."""
-    return bool(_policy_owner(owner))
+    """True when a ❓ or ✅ to `owner` is not sent. Never raises."""
+    return bool(_restricted_owner(owner))
 
 
 def owner_ping_suppressed(owner, dedup_key):
-    """The single-token suppression reason when `owner`'s policy does not allow
-    `dedup_key` (#1137), else None."""
-    o = _policy_owner(owner)
-    if not o or OWNER_PING_ALLOW[o].search(str(dedup_key or "")):
+    """The single-token reason when `owner` does not get `dedup_key` in Discord, else None."""
+    o = _restricted_owner(owner)
+    if not o or _page_rings(dedup_key):
         return None
-    return "#710/#1137-owner-policy-%s" % o
+    return "#710/#1137/#1646-owner-policy-%s" % o
 
 
 def notification_channel(env=None, owner=None, kind="default", project=None):
@@ -3116,7 +3120,8 @@ SUPPRESSED_ALERT_PREFIXES = (
     # journal + the `suppressed` delivery-log line); the job stays the silent auto-resume (#675).
     ("oauthblock", "oauth-revoke (#676)"),  # watchdog job 1 escalation (#662 alarm — owner-ruled spam)
     ("thrash", "autocompact-thrash (#1260)"),  # job 1 hold: a session-stopped state (#704); the pane shows CC's banner
-    # #1075 — `credential-dead:` is DELIBERATELY NOT in this table (a
+    # #1075 — `credential-dead:` is NOT in this table; since #1646 the owner policy
+    # keeps it from Discord and the footer's `auth!` shows it. Why it was let through (a
     # boundary-matched sibling of `oauthblock:` above, but the OPPOSITE ruling).
     # #676 suppressed `oauthblock:` because a transient revoke-and-resume is
     # NORMAL subscription-switching. `credential-dead:` is the DIFFERENT case job
@@ -3279,10 +3284,12 @@ def send(body, env=None, owner=None, dedup_key=None, dry_run=False,
     env = _read_env() if env is None else env
     # Resolve the owner ONCE so the @mention and the per-owner thread target agree
     # (a tmux re-query between them could otherwise disagree).
-    if owner is None:
+    if _page_rings(dedup_key):
+        owner = "zbynek"                    # whoever sent it: without the mention nothing rings
+    elif owner is None:
         owner = resolve_owner()
 
-    # #710/#1137: the owner-level policy (OWNER_PING_ALLOW), PER TARGET, gated
+    # #710/#1137: the owner-level policy (DISCORD_READERS, PAGE_OF), PER TARGET, gated
     # AFTER owner resolution and BEFORE the keyless-key derivation / channel /
     # network. When no target is allowed, a keyed send records its marker as
     # `suppressed` (marker_delivered counts it), so a run-card or an orphan
