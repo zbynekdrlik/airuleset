@@ -3010,7 +3010,7 @@ def cmd_notify(args):
                              args.cwd, question=q_text,
                              suppressed=getattr(args, "suppressed", False))
         sys.stdout.write("recorded" if ok else "skip")
-        return
+        return sys.exit(1) if not ok and getattr(args, "suppressed", False) is True else None   # nobody has it (#1646)
 
     if getattr(args, "edit_question", False):
         # EDIT the session's recent ❓ ping in place with the reworded question

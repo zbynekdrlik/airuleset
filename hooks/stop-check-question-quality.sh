@@ -949,7 +949,7 @@ if [ -n "$VIOLATION" ] && [ "$RETRIES" -lt "$MAX_RETRIES" ]; then
         briefing)
             REASON="Your ❓ block has no briefing — the away phone reader cannot tell which project or what happened. Open it with the '**Otázka — projekt …:**' line + 2–4 vety kontextu.${TEMPLATE}" ;;
         pile)
-            REASON="Your ❓ ping crams MULTIPLE decisions into one question. ONE ping = ONE decision — the Discord reply routes back as ONE prompt, a multi-question ping is unanswerable. Ask only the FIRST question now; the next one after its answer arrives.${TEMPLATE}" ;;
+            REASON="Your ❓ ping crams MULTIPLE decisions into one question. ONE ping = ONE decision — the owner answers with one number, which fits one question. Ask only the FIRST question now; the next one after its answer arrives.${TEMPLATE}" ;;
         briefwall)
             REASON="Your ❓ briefing is a wall of text (${BRIEF_LEN:-?} > 600 chars before the options). Úvod = 2–4 KRÁTKE vety; technical detail belongs in the ticket, not the phone ping.${TEMPLATE}" ;;
         options)

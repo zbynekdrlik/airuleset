@@ -1,8 +1,8 @@
-### Device notifications: what you write and what you send
+### Notifications: what you write and what you send
 
-The hooks send everything from the status marker: `❓` at once, `✅` when the owner is idle or away, `⏳` never. So do not call the discord `reply` tool or `PushNotification` to announce a merge, a deploy, a green CI or a finished ticket. (In a live Discord conversation, answer with a new message, not `edit_message`; an edit does not ping.)
+The hooks take a `❓` from the status marker into the footer `U`. So do not call the discord `reply` tool or `PushNotification` to announce a merge, a deploy, a green CI or a finished ticket. (In a live Discord conversation, answer with a new message, not `edit_message`; an edit does not ping.)
 
-**Who gets what** (`notify.DISCORD_READERS`, `notify.PAGES`)
+**Who gets what** (`notify.DISCORD_READERS`, `notify.PAGE_OF`)
 
 - Nobody gets questions, finished work or cards in Discord (owner, 31.12.2026): they are logged as `suppressed`. The owner and the developers read the footer `U N` and the web terminal; a script puts its notice there with `--owner-notice <slug>` and takes it back with `--clear-owner-notice <slug>`.
 - Two pages ring on the owner's phone: `page:prod-<instance>` when a customer's production is down, and dcontroller's `page:lost-<venue>` when picture or sound is lost at an event.
@@ -15,7 +15,7 @@ The hooks send everything from the status marker: `❓` at once, `✅` when the 
 - The keywords `NEEDS YOU`, `ASKED` and `DONE` stay English, because the hooks look for them.
 - Woken again on the same open question: repeat only the bare `❓ NEEDS YOU:` line, byte-identical. A reworded line counts as a new question. A `❓ ASKED` line is never repeated.
 
-**Inside an armed `/goal`** (the footer shows `◎ /goal`) a finished, verified ticket ends with `✅ DONE`; the armed goal shows that the loop goes on. `⏳ WORKING` is only for something still running. When the ticket's card was delivered, `notify-discord-pending.sh` does not send a second ping for its `✅`; without a delivered card the ping goes out.
+**Inside an armed `/goal`** (the footer shows `◎ /goal`) a finished, verified ticket ends with `✅ DONE`; the armed goal shows that the loop goes on. `⏳ WORKING` is only for something still running.
 
 #### The one message you send: the per-ticket card
 

@@ -10,8 +10,8 @@ git root. `question_attribution` reads a `notice:` entry as TICKETLESS (a `#N`
 in it is context) and `question-block` never returns one.
 That entry is counted by the footer `U N` fold (`statusbar.ticketless_question_pings`)
 and listed by `core-quals --waiting`; every other map consumer already ignores
-it (job 7 drops channel "", the answered-question prune finds no transcript for
-a `notice:` session, `update_question` skips a suppressed entry).
+it (job 7 drops channel "", the prune of answered questions passes a notice over,
+`update_question` skips a suppressed entry).
 
 The same slug again overwrites the item (one U line per condition, newest
 text); `notify --clear-owner-notice <slug> [--cwd]` drops it once the condition
@@ -115,6 +115,14 @@ def tell(send_fn, body, slug, cwd, **kw):
     if root:
         _log("owner-notice-recorded" if record(slug, root, body) else "owner-notice-failed", slug, root)
     return status
+
+
+def hold(body, slug, cwd):
+    """The notice is there: written again when the map lost it (its cap, a failed write)."""
+    from notify import load_questions
+    root = project_root(cwd)
+    if root and key(slug, root) not in load_questions():
+        _log("owner-notice-recorded" if record(slug, root, body) else "owner-notice-failed", slug, root)
 
 
 def _refuse(msg):

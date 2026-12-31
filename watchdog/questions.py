@@ -42,6 +42,7 @@ import re
 from pathlib import Path
 
 import watchdog
+from question_attribution import is_notice
 from watchdog import PROJECTS_DIR
 
 
@@ -487,8 +488,8 @@ def prune_answered_questions(now, projects_dir=PROJECTS_DIR, dry_run=False):
             logs.append("question superseded by a newer ask — pruned %s [%s]"
                         " (grace)" % (str(qid)[-6:], watchdog.project_label(gcwd)))
     for qid, rec in list(qmap.items()):
-        if not isinstance(rec, dict):
-            continue
+        if not isinstance(rec, dict) or is_notice(rec):
+            continue                          # a notice has no conversation; who wrote it takes it back
         sid = str(rec.get("session") or "")
         cwd = str(rec.get("cwd") or "")
         qts = rec.get("ts") or 0

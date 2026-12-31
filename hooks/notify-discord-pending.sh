@@ -379,10 +379,6 @@ clean_q() {
                     }
                     print l
                 }
-                if (opt > 0) {
-                    print ""
-                    print "-# Odpovedz reply-om — stačí číslo možnosti (1/" opt ")."
-                }
             }' \
         | jq -Rrs 'rtrimstr("\n")
                    | if length <= 1800 then .

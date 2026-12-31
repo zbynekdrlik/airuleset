@@ -17,7 +17,7 @@ user-invocable: false
    - for a bug fix, the failing test commit before the fix commit (`regression-test-first`).
 3. Merge it yourself with a merge commit (no squash, no rebase).
 4. Follow the main run and the deploy to the end and check the live result (`post-deploy-verification`).
-5. Send the completion report. The device ping follows from its marker.
+5. Send the completion report.
 
 A red gate has a cause to fix, also when the check calls itself informational. `gh pr merge --admin` is never used. If the owner said to hold a PR, that wins for that PR.
 

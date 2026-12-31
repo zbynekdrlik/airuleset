@@ -395,16 +395,19 @@ def _ping(send_fn, seen, key, sig, detail, now, reping, dry_run, persist,
     prev = seen.get(key) or {}
     same = (prev.get("sig") == sig)
     pinged = prev.get("pinged_ts")
+    text = "%s -- %s" % (header, detail)
     if send_fn is None or dry_run or (
             same and pinged is not None and (now - float(pinged)) < reping):
         if dry_run:
             logs.append("conformance-hb [%s] WOULD-PING -- %s" % (label, detail))
+        elif prev.get("noted"):
+            cli_owner_notice.hold(text, _slug(key), cli_owner_notice.AIRULESET)
         return False
     seen[key] = {"sig": sig, "pinged_ts": now}
     if not dry_run:
         persist()                          # dedup memory BEFORE the ping (#172-F3)
     status = cli_owner_notice.tell(
-        send_fn, "%s -- %s" % (header, detail), _slug(key), cli_owner_notice.AIRULESET,
+        send_fn, text, _slug(key), cli_owner_notice.AIRULESET,
         # FRESH per real decision INSTANT, never a coarser bucket (#535 review
         # MAJOR-2): the per-key `seen` dedup above is the authoritative gate; a
         # bucketed sig-independent dedup_key would swallow exactly the changed-sig
@@ -412,6 +415,8 @@ def _ping(send_fn, seen, key, sig, detail, now, reping, dry_run, persist,
         # decision (cadence-gated + per-key seen = never two in one second).
         dedup_key="conformance-hb:%s:%d" % (key, int(now)),
         dry_run=dry_run)
+    if status == "suppressed" and not dry_run:
+        seen[key]["noted"] = True
     logs.append("conformance-hb [%s] PING -> %s" % (label, status))
     return True
 
@@ -551,6 +556,10 @@ def run_conformance_heartbeat_check(now, state, send_fn=None, dry_run=False,
                 _over(seen, name)              # alive — re-death re-pings
             continue
         dead.append((name, detail, _sig_for_box(lf)))
+    names = {h.get("name") for h in hosts if isinstance(h, dict)}
+    for gone in set(seen) - names - {_COLLECTION_KEY, _ALLFLEET_KEY, _FEEDLAG_KEY}:
+        if names and not dry_run:
+            _over(seen, gone)                     # taken out of the fleet, or paused
     # Pass 2 — #543 review F1 (the collection-freshness fail-safe's blind spot):
     # a SIMULTANEOUS total-fleet death is overwhelmingly a dev1-SIDE failure (job
     # 16 keeps writing FRESH-ts rows, so classify_collection passes, but dev1 has

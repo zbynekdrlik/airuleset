@@ -507,7 +507,7 @@ def _handle_authdead_episode(state, key, cred_mtime_fn, now, idle, project, pid,
 
     def _surface(msg, wait=True):
         # STALE + FRESH-persistent (#1075 A#1/B#1): `auth!` badge (at once if not `wait`)
-        # + ONE latched, un-suppressed `credential-dead:` ping past AUTH_STALE_OWNER_S.
+        # + ONE latched `credential-dead:` line past AUTH_STALE_OWNER_S (#1646: the badge shows it).
         if wait and (now - first_401) < AUTH_STALE_OWNER_S:
             return              # #1261: a routine rotation heals in minutes, no auth!
         if not dry_run:
@@ -2638,8 +2638,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           (mtime ONLY, injectable `cred_mtime_fn`) vs the episode's first-401
           time (own `apierr-authdead:` state): STALE (file older) → NEVER nudge,
           journal `auth: 401-revoked since HH:MM … stale`, write the `auth!`
-          footer badge, and ONE owner ping (`credential-dead:`, a NEW un-suppressed
-          alert key) after `AUTH_STALE_OWNER_S`; FRESH (file newer) → exactly ONE
+          footer badge, and ONE `credential-dead:` line (#1646: logged, the badge
+          shows it) after `AUTH_STALE_OWNER_S`; FRESH (file newer) → exactly ONE
           enriched continue (#602), then on a persisting 401 a VERIFIED RELAUNCH
           (`relaunch_pane`, `tmux respawn-pane -k …` the managed launcher) guarded by
           the recent-human veto + the bare-shell (stopped-session) check + a

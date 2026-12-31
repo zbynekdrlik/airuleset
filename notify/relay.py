@@ -32,7 +32,7 @@ if __name__ == "__main__":
 
 import notify  # noqa: E402
 
-ACCOUNT = "newlevel"
+ACCOUNT = notify.RELAY_ACCOUNT
 UNIT = "airuleset-page"
 NAME = "\0" + UNIT
 MAX = 16_384                               # bytes of one request
@@ -184,7 +184,7 @@ def page_exit(args, status, owner=None):
     if not str(args.dedup_key or "").lower().startswith("page:"):
         return 0
     if status == "suppressed":
-        ok, how = False, ("NOWHERE: only page:prod-<instance> and dcontroller's page:lost-<venue> ring (#1646); "
+        ok, how = False, ("NOWHERE: only the gatekeeper's page:prod-<instance> and dcontroller's page:lost-<venue> ring (#1646); "
                          "for the footer: notify --body ... --owner-notice <slug> --cwd <project>")
     elif args.dry_run:
         ok, how = route(notify.resolve_owner() if owner is None else owner)

@@ -362,7 +362,7 @@ if [ "${#TARGETS[@]}" -eq 0 ]; then
         printf '%s' "$CONTENT_BASE" | \
         python3 "$AIRULESET_PY" notify --record-question --suppressed \
             --question-stdin --session "$ND_SESSION_ID" --cwd "$CWD" \
-            >/dev/null 2>&1 || true
+            >/dev/null 2>&1 || exit 1    # nobody got it: the caller tries again
     fi
     exit 0
 fi
