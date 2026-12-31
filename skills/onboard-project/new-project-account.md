@@ -12,12 +12,12 @@ Mirror the tuke commit in every place:
 - `cli_account_bootstrap.py` `SERVICE_ACCOUNTS`: host, sudo NO, `github_app: True`, `repo_secrets: []` (an empty allow-list, or `accounts verify` fails secret-sync), repo, `project_dir`, `tmux_session`, webterm humans.
 - `cli_fleet.py`: `REMOTE_HOSTS` row and `FULL_AUTHORITY_USERS`.
 - `cli_drop_lanes.py`: the next free drop port.
-- `peer-links.json`: only `airuleset|<acct>` with the standard airuleset-infra topic. Add other links only on request.
+- `peer-links.json`: only `airuleset|<acct>` with the standard airuleset-infra topic. Add the links the project's work needs, the ticket in the topic (the rule stands in `_doc` there).
 - `projects-registry.json`: path `/home/<acct>/devel/<acct>`, 2-branch main/dev, onboarded date, account.
 - Webterm: `cli_webterm_profiles.py` inventories (`zbynek_inventory`, plus `marek_inventory` etc. when asked) and `cli_webterm.py` `WEBTERM_DASHBOARD_TABS`.
 - Tab alias: `cli_aliases.short_target_alias` cuts names to 8 characters. If the cut collides with or reads like another project (`mikrotik-pz` became `mikrotik`), add an explicit alias (`mt-pz`).
 - `tests/size_ratchet.json`: raise each ceiling only by the declaration rows. Add tests that pin the account and its tabs (`tests/test_project_account_<issue>.py`), then update the per-human tab and alias lists.
-- Run `grep -rl --include=*.py -E "tuke|<acct>|<each linked peer>|github_app_accounts|WEBTERM_DASHBOARD_TABS|peer-links" tests | xargs python3 -m pytest -q`, `tests/test_size_ratchet.py` and `ruff check`. The linked peers matter: other files pin each peer's link list (`test_project_account_1280.py` pins shading/vstack), and missing them failed push Pass A on #1495.
+- Run `grep -rl --include=*.py -E "tuke|<acct>|<each linked peer>|github_app_accounts|WEBTERM_DASHBOARD_TABS|peer-links" tests | xargs python3 -m pytest -q`, `tests/test_size_ratchet.py` and `ruff check`.
 - Fleet access (owner asks for machines): add the account to `cli_account_policy.REMOTEOS_GATEWAY_TARGETS` (the forced-command writer remoteos-mcp's sync-configs needs), then ask remoteos-mcp over peer; after it writes the config, symlink `~/devel/<acct>/.mcp.json` to `~/.claude/mcp-configs/<acct>.mcp.json`, add `.mcp.json` to `.git/info/exclude`, and prove ListMachines with the account's own token (#1495, #1496). A project let onto a rig computer gets the booking key with it, without a new question (owner, #1624): `secret relay` of `rig-lease-token` from `dcontroller@dev1`, and its name in the account's `secrets`.
 
 #### 2. GitHub repo (controller, airuleset session only; a hook blocks it elsewhere)

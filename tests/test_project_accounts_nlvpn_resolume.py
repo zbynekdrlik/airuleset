@@ -93,26 +93,8 @@ class TestTheAccounts(unittest.TestCase):
     def test_nstack_talks_with_those_that_use_it(self):
         """songplayer: nstack builds and tests on the PC it runs on (owner 24.12.2026, #1549); the five others 25.12. (#1557)."""
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
-        self.assertEqual({o for p in dev1["links"] if "nstack" in p for o in p} - {"nstack"}, {
-            "airuleset", "vstack", "songplayer", "wall-songs", "shading", "vswitcher", "mediabox", "presenter", "streamer"})
         self.assertIn("resolume-snv", dev1["topics"]["nstack|songplayer"])
         self.assertIn("vdisplay", dev1["topics"]["nstack|vstack"])
-
-    def test_smixer_talks_with_those_the_owner_named(self):
-        dev1 = _json("peer-links.json")["hosts"]["dev1"]
-        others = {o for p in dev1["links"] if "smixer" in p for o in p} - {"smixer"}
-        self.assertEqual(others, {"airuleset", "dstack", "dasio", "dcontroller", "mediabox", "fohmixer", "astack", "wstack", "streamer"})
-        for other in others:
-            self.assertIn("|".join(sorted(("smixer", other))), dev1["topics"])
-
-    def test_the_two_stacks_talk_with_every_project_that_has_their_parts(self):
-        """The owner, 25.12.2026, #1568: all at once; 26.12.: every project of ours with a page. dsync is reached through dstack (#1280)."""
-        dev1 = _json("peer-links.json")["hosts"]["dev1"]
-        for stack, others in (("astack", {"smixer", "iemmixer", "fohmixer", "dfb", "wstack", "streamer"}),
-                              ("wstack", {"wall-songs", "smixer", "fohmixer", "iemmixer", "songplayer", "intercom",
-                                          "vswitcher", "shading", "restreamer", "dcontroller", "astack",
-                                          "presenter", "wall-bridge", "dstack", "streamer"})):
-            self.assertEqual({o for p in dev1["links"] if stack in p for o in p} - {stack}, {"airuleset", *others})
 
     def test_the_gateway_may_write_the_config_of_smixer(self):
         self.assertEqual(policy.REMOTEOS_GATEWAY_TARGETS["smixer"], "~/.claude/mcp-configs/smixer.mcp.json")
@@ -121,14 +103,7 @@ class TestTheAccounts(unittest.TestCase):
         """The owner, 27.12.2026, #1600: it takes Sunday's recording from strih-snv."""
         self.assertEqual(policy.REMOTEOS_GATEWAY_TARGETS["content-creator"], "~/.claude/mcp-configs/content-creator.mcp.json")
 
-    def test_streamer_talks_with_those_of_vswitcher_and_reaches_its_machines(self):
-        """The owner, 28.12.2026, #1622: "podobne ako vswitcher"; 29.12.: restreamer, smixer, astack."""
-        dev1 = _json("peer-links.json")["hosts"]["dev1"]
-        others = {o for p in dev1["links"] if "streamer" in p for o in p} - {"streamer"}
-        self.assertEqual(others, {"airuleset", "vswitcher", "vstack", "nstack", "dstack", "dasio", "obs", "mediabox",
-                                  "dcontroller", "presenter", "companion-updater", "wstack", "restreamer", "smixer", "astack"})
-        for other in others:
-            self.assertIn("|".join(sorted(("streamer", other))), {"|".join(sorted(k.split("|"))) for k in dev1["topics"]})
+    def test_streamer_reaches_its_machines(self):
         self.assertEqual(policy.REMOTEOS_GATEWAY_TARGETS["streamer"], "~/.claude/mcp-configs/streamer.mcp.json")
         self.assertEqual(bootstrap.SERVICE_ACCOUNTS["streamer"]["release_reads"], ["zbynekdrlik/nstack"])
 

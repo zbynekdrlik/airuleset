@@ -47,7 +47,6 @@ class TestDcontroller(unittest.TestCase):
         self.assertEqual(ports.count(port), 1)
 
     def test_the_links_are_valid_and_reach_the_dante_side(self):
-        """Which projects are linked is airuleset's own decision (owner 31.12.2026, #1640), so the list stands only in peer-links.json."""
         doc = cpc.load_links()
         self.assertEqual(cpc.validate_links(doc, cpc.load_registry()), [])
         for other in ("dstack", "dasio", "mediabox"):

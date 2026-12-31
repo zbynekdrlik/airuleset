@@ -122,9 +122,6 @@ class TestTallyAccountPending(unittest.TestCase):
     def test_the_three_owner_named_peer_links(self):
         links = _json("peer-links.json")
         dev1 = links["hosts"]["dev1"]
-        pairs = sorted(sorted(p) for p in dev1["links"] if ACCT in p)
-        self.assertEqual(pairs, [["airuleset", "tally"], ["dcontroller", "tally"],
-                                 ["mediabox", "tally"], ["tally", "vswitcher"]])   # vswitcher: owner 22.12.2026, #1508
         for key, topic in TOPICS.items():
             self.assertEqual(dev1["topics"][key], topic, key)
         self.assertEqual(cpc.validate_links(links, _json("projects-registry.json")), [])

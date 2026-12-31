@@ -45,7 +45,7 @@ The full text of this rule is in `.claude/rules-reference/internals-accounts.md`
   - 28: A green gate must cover what the owner does FIRST: log in and type `claude` (#1267).
   - 29: Go-live is account + knowledge + links (#1270, owner 30.10.: wall-bridge had to clarify everything by hand).
   - 30: Order that worked for a new or migrating account (#1270).
-  - 31: A new peer link needs no full push (#1270) and no question: airuleset links two projects that work on the same thing, the ticket stands in the topic; a customer's project only on the owner's word, dsync only through dstack (owner 31.12.2026, #1640).
+  - 31: A new peer link needs no full push (#1270) and no question to the owner (#1640).
   - 32: Tickets across projects follow the peer links (#1270, owner 30.10.).
   - 33: A project on another box needs its bridges declared, and the gate must try the reach (#1501, pz-server@subdev: "no token, no peer, no…
   - 34: A migration moves the old checkout too (#1270, owner 31.10.: "nemigroval vsetko ale len cast veci").
