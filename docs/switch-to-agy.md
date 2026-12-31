@@ -1,6 +1,6 @@
 # Switch a project between Claude Code and `agy`
 
-For an account named in `AGY_ACCOUNTS` (`cli_agy.py`): `dfb` and `songplayer`.
+For an account named in `AGY_ACCOUNTS` (`cli_agy.py`): `dfb`, `songplayer` and `david5` (a stream box).
 
 **The step:** the owner says in the project's window "prepni na agy" or "prepni na claude". The program there runs `airuleset.py switch agy|claude` (skill `switch-program`), ends after its answer, and the other one opens in the same window and goes on. The hand-over is `~/.local/state/airuleset/handover-<pane>.md`: the end of the conversation, what is not committed, and whether the loop of `/autopilot` runs. New words of the owner, Escape or `airuleset.py switch stop` before the end of the answer take the switch back. When it cannot go through, tmux says why at the bottom of the window.
 
@@ -8,15 +8,18 @@ For an account named in `AGY_ACCOUNTS` (`cli_agy.py`): `dfb` and `songplayer`.
 
 Both programs have the same:
 
-- rules: the modules of airuleset, refreshed by every push, the project's `AGENTS.md` (`CLAUDE.md` holds the one line `@AGENTS.md`), and the rules for one area of the project (`.claude/rules/` with `paths:`), which come with the first file they are for;
-- skills, from `~/.claude/skills`, also `/autopilot`: in `agy` the loop lives in our Stop hook (`agy/loop.py`) and goes on until `stream-wait --left` says `I=0 U=0 W=0` and every workflow of the newest commit on the default branch is green. `/autopilot stop` ends it. After five turns without any tool call, or twenty with the same answer, it rests (`loop rests` in the footer) until the owner writes;
+- rules: the modules of airuleset, refreshed by every push, the project's `AGENTS.md` (`CLAUDE.md` holds the one line `@AGENTS.md`; a project without `AGENTS.md` gets its `CLAUDE.md` handed over at the start, without following its imports), and the rules for one area of the project (`.claude/rules/` with `paths:`), which come with the first file they are for;
+- skills, from `~/.claude/skills` and the project's `.claude/skills`, also `/autopilot`: in `agy` the loop lives in our Stop hook (`agy/loop.py`) and goes on until `stream-wait --left` says `I=0 U=0 W=0` and every workflow of the newest commit on the default branch is green. On a stream box it takes tickets from `slice-quals` and has no end of its own. `/autopilot stop` ends it. After five turns without any tool call, or twenty with the same answer, it rests (`loop rests` in the footer) until the owner writes;
 - going on by itself: a failed model call is tried again in the Stop hook, and watchdog job 62 (`watchdog/agy_window.py`) wakes a loop that stands still or waited for its quota, and opens the window again after a restart of the computer or a crash. While its line brings no work it waits longer each time, and after eight of them the loop rests;
-- guards and checks at the end of an answer (`NOT_FOR_AGY` in `cli_agy.py` names the ones left out, each with its reason), and keys in the output of a tool are hidden;
-- messages from other projects;
+- guards and checks at the end of an answer (`NOT_FOR_AGY` in `cli_agy.py` names the ones left out, each with its reason), the hooks that the project's own `.claude/settings*.json` name, and keys in the output of a tool are hidden;
+- messages from other projects, where the account has links, and the browser (`playwright`) of `~/.claude.json`;
+- questions to the person, on Discord where Claude Code sends them there;
 - the footer.
 
 What does not come along:
 
+- **Discord beyond the question.** An answer written there lands on the ticket after a quarter of an hour, not in the window, and finished work is not announced: `agy` has no event for a window at rest.
+- **The project's MCP servers** (`.mcp.json`), so no `fleet` either.
 - **Work in the background,** subagents too. It ends with the program that started it.
 - **A session in a git worktree.** Both programs start where the window's shell stands, so the switch refuses until the session has left the worktree.
 - **`/goal`.** One of the owner's own (not `/autopilot`) goes into the hand-over as a task. A loop that began in `agy` the owner starts again in Claude Code with `/autopilot`; one that ran in Claude Code before comes back with its conversation, also when the owner ended it in `agy` meanwhile (`/goal clear`).
@@ -39,4 +42,4 @@ Never run both on one checkout at the same time.
 
 ## Another account
 
-Install `agy` (`curl -fsSL https://antigravity.google/cli/install.sh`, read it first), add the account to `AGY_ACCOUNTS`, push, and let the owner sign in once: `agy` in the project's window. When the owner wants the Google account of another project, its file `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` is copied instead (mode 0600); the weekly limit is then common. The first start shows three screens that the owner answers: the colours, Google's terms and the trust in the folder. The handed-over work waits behind them.
+Install `agy` (`curl -fsSL https://antigravity.google/cli/install.sh`, read it first), add the account with its project's folder to `AGY_ACCOUNTS`, push, and let the owner sign in once: `agy` in the project's window. When the owner wants the Google account of another project, its file `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` is copied instead (mode 0600); the weekly limit is then common. The first start shows three screens that the owner answers: the colours, Google's terms and the trust in the folder. The handed-over work waits behind them.
