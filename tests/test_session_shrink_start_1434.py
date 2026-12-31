@@ -304,6 +304,27 @@ class AtTheStart(base._Box):
             fh.write(goals._arm() + "\n")
         self.assertEqual((ss.owed_goal(p), os.path.exists(p + ".shrink-goal")), ("", True))
 
+    def test_a_goal_that_is_still_owed_is_never_written_over(self):
+        """The process that ended is still seen by the first look and no longer by the second (review)."""
+        p = self.write(base._session(self.cwd))
+        Path(p + ".shrink-goal").write_text("x")
+        before = Path(p).read_bytes()
+        with mock.patch.object(ss, "claude_reason", side_effect=["it runs", "", "", "", ""]):
+            self.assertEqual(self.start()[0], "")
+        self.assertEqual((Path(p + ".shrink-goal").read_text(), Path(p).read_bytes()), ("x", before))
+
+    def test_a_shrink_by_hand_uses_up_the_note_whose_goal_was_cleared_since(self):
+        """Its rewrite drops the row that says so, and the next start would set the goal again (review)."""
+        cleared = goals._arm().replace("Goal set: finish it", "Goal cleared: finish it")
+        p = self.write(base._session(self.cwd) + [goals._arm(), cleared])
+        note = Path(p + ".shrink-goal")
+        for owed, kept in (("x", False), ("y", True)):
+            note.write_text(owed)
+            with mock.patch.object(ss, "_shrink", lambda *a, **kw: {"action": "skip"}):
+                ss.shrink(p, home=self.home)
+            self.assertEqual(note.exists(), kept)
+            Path(p).write_text("".join(row + "\n" for row in base._session(self.cwd)))           # no goal row: still owed
+
     def test_a_note_that_cannot_be_written_loses_nothing(self):
         self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
         os.makedirs(os.path.join(self.home, ".claude", "airuleset-session-shrink.json.tmp"))

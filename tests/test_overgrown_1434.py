@@ -227,6 +227,35 @@ class ShrunkBefore(_Window):
         self.assertNotIn("unfit", self.state[overgrown.KEY]["s1"])                # its next file is looked at anew
 
 
+    def test_the_note_of_an_older_conversation_is_no_obstacle(self):
+        """Shrunk with a goal, then `/clear`: the launcher uses up only the note of the newest file (review)."""
+        for kept in (True, False):
+            self.setUp()
+            older = self.tpath.with_name("s0.jsonl")
+            older.with_name("s0.jsonl.shrink-goal").write_text("x")
+            if kept:
+                older.write_text('{"type":"user","entrypoint":"cli","cwd":"%s"}\n' % self.app)
+                os.utime(older, (self.now - 86400, self.now - 86400))
+            self.assertIn("ended and opened again", "\n".join(self.sweep()), kept)
+
+    def test_a_file_whose_launcher_died_right_after_the_rewrite_is_still_its_window(self):
+        """It begins with a row of the compactor then, and the next start puts that right (review)."""
+        rows = self.tpath.read_text()
+        self.tpath.write_text('{"type":"user","entrypoint":"sdk-cli","cwd":"%s"}\n' % self.app + rows)
+        self.note("x", goals._arm())
+        self.assertIn("ended and opened again", "\n".join(self.sweep()))
+
+    def test_what_the_launcher_noted_meanwhile_counts_although_the_file_was_read(self):
+        """Opened by hand while the job waited for the prompt, and the shrink failed at the same size (review)."""
+        free, self.tmux.panes["%0"][3] = self.tmux.panes["%0"][3], PROMPT + "  › stashed"
+        self.sweep()
+        size = self.tpath.stat().st_size
+        (self.home / ".claude" / "airuleset-session-shrink.json").write_text(json.dumps({"s1": size}))
+        self.tmux.panes["%0"][3] = free
+        self.sweep(61)
+        self.assertEqual(self.killed, [])
+
+
 class NotAtRest(_Window):
     def stays(self, why, minutes=1):
         logs = " ".join(self.sweep(minutes))
@@ -307,7 +336,10 @@ class NotAtRest(_Window):
         (self.sessions / "101.json").write_text(json.dumps(dict(rec, tmux=None)))
         self.stays("folder")
         self.setUp()
-        self.tpath.with_name("s9.jsonl.shrink-goal").write_text("x")      # the shrink of another one was cut off here
+        cut = self.tpath.with_name("s9.jsonl")                # its shrink was cut off here: the launcher makes it a window again
+        cut.write_text('{"type":"user","entrypoint":"sdk-cli","cwd":"%s"}\n' % self.app)
+        os.utime(cut, (self.now, self.now))
+        cut.with_name("s9.jsonl.shrink-goal").write_text("x")
         self.stays("folder")
         self.setUp()
         newer = self.tpath.with_name("s9.jsonl")              # `claude` would open that one
