@@ -1,61 +1,102 @@
 #!/usr/bin/python3 -I
-"""fleet-backup-winci: a clean Windows for fleet-backup's CI jobs, thrown away after use (#1550).
+"""<account>-winci: a clean Windows for one account's tests, thrown away after use (#1550, #1644).
 
-Installed root:root 0755 at /usr/local/sbin/fleet-backup-winci; the account runs it
-through one sudoers line and passes one of three words, nothing it says reaches a command.
+Installed root:root 0755 once per row of USERS, as /usr/local/sbin/<account>-winci; the name
+it is called by picks the row. The account runs it through one sudoers line and passes one
+of three words, nothing it says reaches a command. The work itself is done by a unit of the
+system: what runs among the account's own processes it could freeze, with the lock in its hand.
 
-  start     a copy of devbridge's Windows machine with fleet-backup's runner in it
-  stop      the copy is ended and deleted (happens by itself 2 hours after start)
+  start     a copy of devbridge's Windows machine: with the account's GitHub runner in it,
+            or with an ssh login for the account (start and status print it)
+  stop      the copy is ended and deleted (happens by itself some time after start)
   status    off, or running and since when
-  register  root by hand, a GitHub registration token on stdin: makes the runner's files
-            (again when GitHub has dropped a runner that was not online for 14 days)
+  register  root by hand, only with a runner, a GitHub registration token on stdin: makes the
+            runner's files (again when GitHub has dropped one that was not online for 14 days)
 
 The copy is a qcow2 overlay on the disk of devbridge-win, so it costs only what a run
-writes. qemu lets nobody write to a disk that another machine reads, so the two never run
-at the same time. devbridge's own runner would start in the copy as well; nothing from the
-copy therefore leaves this computer until that runner is replaced and root's key deleted.
+writes. qemu lets nobody write to a disk that another machine reads, so devbridge's machine
+and a copy never run at the same time. Two copies do not either: on one network they could
+pose as each other. devbridge's own runner would start in the copy as well; nothing from the
+copy therefore leaves this computer until that runner is taken out, and without a runner of
+its own the copy stays shut in until its end, also against who is administrator in it.
 devbridge's start of its own machine ends the copy, also in the middle of a job (HOOK).
 The copy stands on the same network as the machine below: on another one Windows takes
 the network for a public place and its firewall keeps ssh out (24.12.2026).
-What stands on devbridge's disk can be read by the jobs that run in the copy.
+What stands on devbridge's disk can be read by whoever uses the copy.
 """
+import contextlib
 import fcntl
 import os
 import pathlib
+import pwd
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
 
+# The tool's name: its machine, the last number of its address, how long it lives, a runner or a login.
+USERS = {
+    "fleet-backup-winci": ("fleet-backup-win", 1, "2h", True),
+    "nstack-winci": ("nstack-win", 2, "30min", False),
+}
+TOOL = os.path.basename(sys.argv[0])
+if TOOL not in USERS:
+    sys.exit("%s: this tool works only under the name %s" % (TOOL, " or ".join(sorted(USERS))))
+COPY, NUMBER, LIMIT, RUNNER = USERS[TOOL]
+ACCOUNT = TOOL[:-len("-winci")]
+
 PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 IMAGES = "/var/lib/libvirt/images"
 NVRAM = "/var/lib/libvirt/qemu/nvram"
-OWN = "/root/fleet-backup-winci"      # the runner's three files, root only
+OWN = "/root/" + TOOL                 # the runner's three files, root only
 KEY = "/root/.ssh/devbridge-win"      # opens the machine below, and so a fresh copy
 RUN = "/run"
 MEMINFO = "/proc/meminfo"
-TMPFILES = "/etc/tmpfiles.d/fleet-backup-winci.conf"   # a reboot of this computer deletes the overlay
-HOOK = "/etc/libvirt/hooks/qemu.d/fleet-backup-win"   # ends the copy when devbridge starts its machine
+TMPFILES = "/etc/tmpfiles.d/%s.conf" % TOOL   # a reboot of this computer deletes the overlay
+HOOK = "/etc/libvirt/hooks/qemu.d/winci"      # ends the copies when devbridge starts its machine
 DISK_FLOOR = 60 * 10 ** 9             # bytes free before a start; a run writes a few GB
 ROOT_UID = 0
 PAUSE = 5                             # seconds between two looks
 PATIENCE = 60                         # looks before a start is given up
 
-BASE, COPY = "devbridge-win", "fleet-backup-win"
-MAC, WALL = "52:54:00:fb:00:01", "fleet_backup_winci"
-UUID = "fb001550-0000-4000-8000-000000000001"   # always the same, so Windows sees the same computer
-TIMER = "fleet-backup-winci-stop"
-LIMIT = "2h"
+BASE = "devbridge-win"
+MAC, WALL = "52:54:00:fb:00:%02d" % NUMBER, TOOL.replace("-", "_")
+UUID = "fb001550-0000-4000-8000-%012d" % NUMBER   # always the same, so Windows sees the same computer
+TIMER = TOOL + "-stop"
 MEMORY_KB = 8 * 1024 * 1024
 SPARE_KB = 4 * 1024 * 1024            # what has to stay free beside the copy
 FILES = (".runner", ".credentials", ".credentials_rsaparams")
-NIC = "<interface type='network'><mac address='%s'/><source network='default'/><model type='virtio'/></interface>" % MAC
-WALL_RULES = """table inet %s {
-  chain out { type filter hook forward priority -150; policy accept; ether saddr %s drop; }
-}
-""" % (WALL, MAC)
+PORT = "winci%d" % NUMBER              # the copy's end of the cable on this computer
+NIC = ("<interface type='network'><mac address='%s'/><source network='default'/><target dev='%s'/>"
+       "<model type='virtio'/></interface>") % (MAC, PORT)
+# The port takes no other address than the copy's, so the rules below hold whatever is set inside.
+# What the bridge hands over past its rules (link-local groups) comes in under the port's own name.
+WALL_RULES = """table bridge {wall} {{
+  chain port {{
+    type filter hook prerouting priority -300; policy accept;
+    iifname "{port}" ether saddr != {mac} drop
+  }}
+}}
+table inet {wall} {{
+  chain out {{
+    type filter hook forward priority -150; policy accept;
+    ether saddr {mac} drop
+  }}
+  chain in {{
+    type filter hook input priority -150; policy accept;
+    iifname "{port}" drop
+    ether saddr {mac} ct state established,related accept
+    ether saddr {mac} udp dport 67 jump lease
+    ether saddr {mac} drop
+  }}
+  chain lease {{
+    accept
+  }}
+}}
+""".format(wall=WALL, port=PORT, mac=MAC)
 
 # In the copy: C:\actions-runner is devbridge's runner, its service starts with Windows.
 QUIET = r"""$ErrorActionPreference = 'Stop'
@@ -89,6 +130,13 @@ Set-Location C:\actions-runner
 .\config.cmd --unattended --replace --url https://github.com/zbynekdrlik/fleet-backup --token $token `
   --name dev1-fleet-backup-win --labels windows,fleet-backup --work _fb
 if ($LASTEXITCODE -ne 0) { throw "config.cmd ended with $LASTEXITCODE" }
+'READY'"""
+
+# The new key takes the place of root's; the file is overwritten and so keeps its rights.
+LOGIN = r"""$ErrorActionPreference = 'Stop'
+$key = [Console]::In.ReadLine()
+if ($key -notmatch '^ssh-ed25519 AAAA') { throw 'no key came' }
+[IO.File]::WriteAllText('C:\ProgramData\ssh\administrators_authorized_keys', "$key`n")
 'READY'"""
 
 
@@ -130,14 +178,14 @@ def address():
     return found.group(1)
 
 
-def ssh_options():
-    return ["-i", KEY, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=no",
+def ssh_options(key=KEY):
+    return ["-i", key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"]
 
 
-def trouble(ip, script, text=None):
+def trouble(ip, script, text=None, key=KEY):
     """Runs the script in the copy; what went wrong there, or nothing."""
-    r = run("ssh", *ssh_options(), "ci@" + ip, script, text=text, check=False, timeout=300)
+    r = run("ssh", *ssh_options(key), "ci@" + ip, script, text=text, check=False, timeout=300)
     if r.returncode == 0 and "READY" in r.stdout:
         return ""
     said = r.stdout + r.stderr
@@ -146,8 +194,8 @@ def trouble(ip, script, text=None):
     return said.strip()[-600:] or "no answer, exit %d" % r.returncode
 
 
-def must(ip, what, script, text=None):
-    wrong = trouble(ip, script, text)
+def must(ip, what, script, text=None, key=KEY):
+    wrong = trouble(ip, script, text, key)
     if wrong:
         raise Failed("%s: %s" % (what, wrong))
 
@@ -203,9 +251,16 @@ def being_made():
     return pathlib.Path(RUN) / (COPY + ".creating")
 
 
+def login():
+    """root's folder with the account's key to this one copy; not there with a runner."""
+    return pathlib.Path(RUN) / COPY
+
+
 def drop_files():
-    for path in own_files() + [complete(), being_made()]:
+    for path in own_files() + [complete(), being_made(), login() / "key", login() / "key.pub"]:
         pathlib.Path(path).unlink(missing_ok=True)
+    if login().exists():
+        login().rmdir()
 
 
 def close_way_out():
@@ -214,8 +269,9 @@ def close_way_out():
 
 
 def open_way_out():
-    if run("nft", "list", "table", "inet", WALL, check=False).returncode == 0:
-        run("nft", "delete", "table", "inet", WALL)
+    for family in ("inet", "bridge"):
+        if run("nft", "list", "table", family, WALL, check=False).returncode == 0:
+            run("nft", "delete", "table", family, WALL)
 
 
 def stop():
@@ -226,12 +282,23 @@ def stop():
     run("systemctl", "stop", TIMER + ".timer", check=False)
 
 
+@contextlib.contextmanager
+def alone(name):
+    """Waits for the lock `name`; it goes with the process."""
+    with open(os.path.join(RUN, name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def may_start():
     if not os.access(HOOK, os.X_OK):
         raise Refused("the hook %s is missing: without it the copy would keep devbridge from its machine" % HOOK)
     below = state(BASE)
     if below != "shut off":
         raise Refused("devbridge's Windows machine is %s; the copy can start when it is shut off" % below)
+    for tool, (machine, *_) in USERS.items():
+        if tool != TOOL and state(machine) != "gone":
+            raise Refused("a copy of %s runs now, and only one can: try again when it has ended" % tool[:-len("-winci")])
     free = int(re.search(r"MemAvailable:\s+(\d+) kB", pathlib.Path(MEMINFO).read_text()).group(1))
     if free < MEMORY_KB + SPARE_KB:
         raise Refused("not enough free memory on this computer: %d MB, needed %d MB" % (free // 1024, (MEMORY_KB + SPARE_KB) // 1024))
@@ -250,13 +317,14 @@ def quieted():
     return ip
 
 
-def boot():
-    """The copy runs, shut in, with devbridge's runner taken out; its address."""
+def begin():
+    """Nothing is lost when it is refused; from the timer on the copy ends in any case."""
+    may_start()
     drop_files()
     pathlib.Path(TMPFILES).write_text("".join("r! %s\n" % f for f in own_files()))
     run("systemctl", "stop", TIMER + ".timer", TIMER + ".service", check=False)
     run("systemd-run", "--quiet", "--collect", "--unit=" + TIMER, "--on-active=" + LIMIT, "-p", "Restart=on-failure", "-p", "RestartSec=60",
-        "/usr/local/sbin/fleet-backup-winci", "stop")
+        "/usr/local/sbin/" + TOOL, "stop")
     run("qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", "%s/%s.qcow2" % (IMAGES, BASE), "%s/%s.qcow2" % (IMAGES, COPY))
     shutil.copyfile("%s/%s_VARS.fd" % (NVRAM, BASE), "%s/%s_VARS.fd" % (NVRAM, COPY))
     work = pathlib.Path(RUN) / (COPY + ".xml")
@@ -264,10 +332,32 @@ def boot():
     close_way_out()
     being_made().touch()
     try:
+        if state(BASE) != "shut off":     # it began before its hook could see the mark of the line above
+            raise Failed("devbridge has just started its machine")
         run("virsh", "create", str(work))
     finally:
         being_made().unlink(missing_ok=True)
+
+
+def boot():
+    """The copy runs, shut in, with devbridge's runner taken out; its address."""
+    with alone("winci"):      # so that only one of the tools can find that no copy runs
+        begin()
     return wait_for("the copy's Windows", quieted)
+
+
+def let_in(ip):
+    """The account gets a key that opens this copy and nothing else."""
+    login().mkdir()
+    key = login() / "key"
+    run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", TOOL, "-f", str(key))
+    must(ip, "the login was not put into the copy", LOGIN, text=(login() / "key.pub").read_text())
+    must(ip, "the new login does not open the copy", "'READY'", key=str(key))
+    # It has its address, for longer than it lives; from now on it could ask for those of others.
+    run("nft", "flush", "chain", "inet", WALL, "lease")
+    os.chown(key, -1, pwd.getpwnam(ACCOUNT).pw_gid)
+    key.chmod(0o640)            # to read, not to write: /run is shared, and a full one stops devbridge
+    login().chmod(0o755)
 
 
 def start():
@@ -275,19 +365,21 @@ def start():
         if complete().exists():
             raise Refused("a copy that was used runs already, %s: `stop` it first" % status())
         stop()
-    missing = [f for f in FILES if not (pathlib.Path(OWN) / f).is_file()]
+    missing = [f for f in FILES if RUNNER and not (pathlib.Path(OWN) / f).is_file()]
     if missing:
         raise Refused("no runner is registered yet (%s missing): root runs `register` once" % ", ".join(missing))
-    may_start()
     ip = boot()
-    run("scp", "-q", *ssh_options(), *["%s/%s" % (OWN, f) for f in FILES], "ci@%s:C:/actions-runner/" % ip)
-    open_way_out()
-    must(ip, "the runner did not start in the copy", GO)
+    if RUNNER:
+        run("scp", "-q", *ssh_options(), *["%s/%s" % (OWN, f) for f in FILES], "ci@%s:C:/actions-runner/" % ip)
+        open_way_out()
+        must(ip, "the runner did not start in the copy", GO)
+    else:
+        let_in(ip)
     now = status()
     if now == "off":
         raise Failed("the copy has ended, probably because devbridge started its machine")
     complete().touch()     # the last step: from here on a failure of this call would not take the copy back
-    print("the runner is online; " + now)
+    return ("the runner is online; " if RUNNER else "") + now
 
 
 def register():
@@ -296,7 +388,6 @@ def register():
         raise Refused("no registration token on stdin")
     if state(COPY) != "gone":
         raise Refused("a copy runs already, and a job may run in it: `stop` it first")
-    may_start()
     ip = boot()
     open_way_out()
     must(ip, "the runner was not registered", REGISTER, text=token + "\n")
@@ -305,7 +396,7 @@ def register():
         run("scp", "-q", *ssh_options(), "ci@%s:C:/actions-runner/%s" % (ip, name), "%s/%s" % (OWN, name))
         os.chmod("%s/%s" % (OWN, name), 0o600)
     stop()
-    print("registered; `start` works now")
+    return "registered; `start` works now"
 
 
 def status():
@@ -313,36 +404,58 @@ def status():
     if now == "gone":
         return "off"
     since = run("systemctl", "show", "-p", "ActiveEnterTimestamp", "--value", TIMER + ".timer", check=False).stdout.strip()
-    return "%s since %s, ends by itself %s after that" % (now, since or "an unknown time (no timer runs, please stop it)", LIMIT)
-
-
-def main(args):
-    words = {"start": start, "stop": stop, "status": lambda: print(status()), "register": register}
-    if len(args) != 1 or args[0] not in words or (args[0] == "register" and os.environ.get("SUDO_USER") == "fleet-backup"):
-        print("usage: fleet-backup-winci start | stop | status", file=sys.stderr)
-        return 2
-    if os.geteuid() != ROOT_UID:
-        print("fleet-backup-winci: needs root", file=sys.stderr)
-        return 2
-    os.umask(0o077)
-    word = args[0]
-    with open(os.path.join(RUN, "fleet-backup-winci.lock"), "w") as lock:
-        if word != "status":
-            fcntl.flock(lock, fcntl.LOCK_EX)
+    way_in = ""
+    if (login() / "key").exists():
         try:
-            words[word]()
+            way_in = "; ssh -i %s/key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null ci@%s" % (login(), address())
+        except NotYet as e:
+            way_in = "; no way in: %s" % e
+    return "%s since %s, ends by itself %s after that%s" % (
+        now, since or "an unknown time (no timer runs, please stop it)", LIMIT, way_in)
+
+
+def work(word, do):
+    """The exit code, what to say and what went wrong; nothing is printed while the lock is held."""
+    with contextlib.nullcontext() if word == "status" else alone(TOOL):
+        try:
+            return 0, do(), ""
         except Refused as e:
-            print("fleet-backup-winci: %s" % e, file=sys.stderr)
-            return 3
+            return 3, "", str(e)
         except Exception as e:   # also a surprise takes back what was begun
-            print("fleet-backup-winci: %s%s" % ("" if isinstance(e, Failed) else type(e).__name__ + ": ", e), file=sys.stderr)
+            wrong = ("" if isinstance(e, Failed) else type(e).__name__ + ": ") + str(e)
             if word in ("start", "register") and not complete().exists():   # a whole copy is not this call's
                 try:
                     stop()
                 except Exception as again:
-                    print("fleet-backup-winci: %s" % again, file=sys.stderr)
-            return 1
-    return 0
+                    wrong += "; and then: %s" % again
+            return 1, "", wrong
+
+
+def main(args):
+    words = {"start": start, "stop": stop, "status": status}
+    if RUNNER and os.environ.get("SUDO_USER") != ACCOUNT:
+        words["register"] = register
+    if len(args) != 1 or args[0] not in words:
+        print("usage: %s start | stop | status" % TOOL, file=sys.stderr)
+        return 2
+    if os.geteuid() != ROOT_UID:
+        print(TOOL + ": needs root", file=sys.stderr)
+        return 2
+    os.umask(0o077)
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)     # ignored by the caller, every command would seem to succeed
+    word = args[0]
+    if word != "status" and "SUDO_USER" in os.environ:       # sudo always sets it, a unit never has it
+        unit = run("systemd-run", "--quiet", "--collect", "--wait", "--pipe", "/usr/local/sbin/" + TOOL, word,
+                   text=sys.stdin.readline() if word == "register" else None, check=False, timeout=None)
+        sys.stdout.write(unit.stdout)
+        sys.stderr.write(unit.stderr)
+        return unit.returncode
+    code, said, wrong = work(word, words[word])
+    if said:
+        print(said)
+    if wrong:
+        print("%s: %s" % (TOOL, wrong), file=sys.stderr)
+    return code
 
 
 if __name__ == "__main__":

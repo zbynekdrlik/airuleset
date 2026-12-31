@@ -368,7 +368,7 @@ PRIVILEGES: List[Privilege] = [
         rotation="Re-mint from the account-tokens token with the same two permissions, "
                  "then replace the file on songplayer@dev1 (mode 600) and the setting.",
         must_move=False, used_by=("songplayer@dev1 (same path, its own account)",))
-      for site, box in (("spsnv", "resolume-snv"), ("sppp", "resolume-pp"))),
+      for site, box in (("spsnv", "songs-snv"), ("sppp", "resolume-pp"))),
     Privilege(
         name="cloudflare-dcontroller-acme",
         kind=KIND_API_TOKEN,

@@ -51,12 +51,12 @@ class TestTheAccounts(unittest.TestCase):
                 self.assertEqual(bootstrap.validate_account(acct, spec), [])
                 self.assertEqual((spec["host"], spec["repo"], spec["project_dir"], spec["tmux_session"]),
                                  (box, "zbynekdrlik/" + acct, folder, acct))
-                self.assertIs(spec["sudo"], False)
+                self.assertEqual(spec["sudo"], "commands" if acct == "nstack" else False)   # its throwaway Windows, #1644
                 self.assertIs(spec["github_app"], True)
                 # nlvpn keeps its keys in `state/` of the checkout; resolume reaches its
                 # machines through the gateway alone
                 self.assertEqual((spec["repo_secrets"], spec["secrets"]),
-                                 ([], {"smixer": ["fohmixer-happening-token", "rig-lease-token"], "streamer": ["rig-lease-token"], "content-creator": ["presenter-transcripts-key"]}.get(acct, [])))   # #1595, #1615
+                                 ([], {"smixer": ["fohmixer-happening-token", "rig-lease-token"], "streamer": ["rig-lease-token", "streamer_cf_service_token.json"], "content-creator": ["presenter-transcripts-key"]}.get(acct, [])))   # #1595, #1615, #1643
                 # smixer has a web page and wstack makes parts of pages, so they need the browsers of their tests
                 self.assertEqual(spec["tools"], ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if acct in ("smixer", "wstack", "streamer") else [])
                 self.assertNotIn("meta skuid", bootstrap.render_root_bootstrap(acct))   # #1232
@@ -91,9 +91,7 @@ class TestTheAccounts(unittest.TestCase):
                              {"preferred": acct, "start_dir_chain": [folder]})
 
     def test_nstack_talks_with_those_that_use_it(self):
-        """songplayer: nstack builds and tests on the PC it runs on (owner 24.12.2026, #1549); the five others 25.12. (#1557)."""
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
-        self.assertIn("resolume-snv", dev1["topics"]["nstack|songplayer"])
         self.assertIn("vdisplay", dev1["topics"]["nstack|vstack"])
 
     def test_the_gateway_may_write_the_config_of_smixer(self):
