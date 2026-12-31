@@ -509,16 +509,6 @@ class TestCardReconcile(unittest.TestCase):
         self.assertIn("#3", self.sent[0]["msg"])
         self.assertIn("#4", self.sent[0]["msg"])
 
-    def test_unreported_ping_carries_the_stream_qualified_project_label(self):
-        # #369 review M1 (TRIGGERED): "N finished tickets never reported" is
-        # ticket-work-scoped traffic per the ticket's own design criterion —
-        # must route to the project thread, mirroring _notify_run_card's own
-        # project=stream_qualified(name).
-        r = self.repo(name="proj", closes=(3, 4))
-        with m.patch("getpass.getuser", return_value="david2"):
-            self.reconcile([r])
-        self.assertTrue(self.sent)
-        self.assertEqual(self.sent[0]["project"], "proj-david2")
 
     def test_a_reported_ticket_is_silent(self):
         r = self.repo(closes=(3,))
@@ -996,14 +986,9 @@ class TestCardReconcileReopenClear(unittest.TestCase):
         return r
 
     def _fire_card(self, key):
-        """Deliver a REAL marker via the real notify.send() — the same
-        primitive `_notify_run_card` actually uses."""
-        env = {"DISCORD_BOT_TOKEN": "t", "DISCORD_NOTIFICATION_CHANNEL_ID": "c"}
-        # #1137: an empty owner resolves the account, then the shared channel's
-        # reader (zbynek); this setup needs a genuine ownerless delivery.
-        with m.patch.dict(os.environ, {"AIRULESET_NOTIFY_OWNER": "", "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"}):
-            status = notify.send("card body", env=env, owner="", dedup_key=key)
-        self.assertEqual(status, "sent", "test setup must genuinely deliver")
+        """Record a card the way `notify --run-card` does."""
+        self.assertEqual(notify.send("card body", dedup_key=key), "suppressed")
+        self.assertTrue(notify.marker_delivered(key))
 
     def reconcile(self, r, **kw):
         kw.setdefault("card_probe", lambda root, base: None)

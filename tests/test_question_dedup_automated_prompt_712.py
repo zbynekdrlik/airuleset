@@ -5,13 +5,13 @@ odoo-erp-david1 posted HOURLY 23:29→7:40 including the whole sleep window.
 Verified root cause (david1 box forensics, issue #712 VALIDATED comment): CC
 background *task-notification* re-invocations fire UserPromptSubmit, and
 `hooks/clear-question-dedup.sh` treated EVERY UserPromptSubmit as a genuine
-human prompt — wiping the LASTQ verbatim-repeat dedup (and LASTOK, #668) and
+human prompt — wiping the LASTQ verbatim-repeat dedup and
 touching the presence marker each hour, so every re-printed verbatim ❓ posted
 as a fresh question. Secondary channel of the same class: watchdog-typed
 machine nudges (`lane-check:` / `stuck-check:` / …) arrive through the same
 UserPromptSubmit channel.
 
-The contract locked here: ONLY a genuine human prompt clears LASTQ/LASTOK and
+The contract locked here: ONLY a genuine human prompt clears LASTQ and
 stamps `/tmp/claude-user-active-<sid>`. Automated shapes — an empty/absent
 `.prompt`, a `<task-notification>` re-invocation, and the machine-nudge
 prefixes the codebase already catalogs as "unambiguous OWN payload no human
@@ -70,15 +70,11 @@ class _Base(unittest.TestCase):
     def _lastq(self, sid):
         return Path("/tmp/claude-discord-lastq-%s" % sid)
 
-    def _lastok(self, sid):
-        return Path("/tmp/claude-discord-lastok-%s" % sid)
-
     def _active(self, sid):
         return Path("/tmp/claude-user-active-%s" % sid)
 
     def _seed(self, sid):
         self._lastq(sid).write_text("❓ NEEDS YOU: akceptuješ prehľady?")
-        self._lastok(sid).write_text("hotovo v1")
 
     def _run(self, sid, prompt=None, include_prompt=True):
         payload = {"session_id": sid}
@@ -100,15 +96,13 @@ class AutomatedPromptsDoNotClear(_Base):
 
     def test_task_notification_reinvocation_does_not_clear_dedup(self):
         # The PROVEN hourly channel (david1): a background task-notification
-        # re-invocation fires UserPromptSubmit — it must NOT wipe LASTQ/LASTOK,
+        # re-invocation fires UserPromptSubmit — it must NOT wipe LASTQ,
         # or every verbatim ❓ re-print posts as a fresh question (9x hourly).
         sid = self._sid()
         self._seed(sid)
         self._run(sid, prompt=_TASK_NOTIFICATION_PROMPT)
         self.assertTrue(self._lastq(sid).exists(),
                         "task-notification wiped LASTQ — hourly ❓ re-ping (#712)")
-        self.assertTrue(self._lastok(sid).exists(),
-                        "task-notification wiped LASTOK (#668 sibling)")
 
     def test_task_notification_does_not_mark_user_present(self):
         # The presence marker feeds stop-check-question-quality, goal_scan's
@@ -183,8 +177,6 @@ class HumanPromptsKeepTodaysBehavior(_Base):
         self._run(sid, prompt="pokracuj podla planu a dokonci ticket")
         self.assertFalse(self._lastq(sid).exists(),
                          "a real human prompt must clear LASTQ")
-        self.assertFalse(self._lastok(sid).exists(),
-                         "a real human prompt must clear LASTOK (#668)")
         self.assertTrue(self._active(sid).exists(),
                         "a real human prompt must stamp the presence marker")
 

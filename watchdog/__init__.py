@@ -2365,8 +2365,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              bounceflip_fetch=None, cred_mtime_fn=None, proc_start_fn=None,
              erp_heartbeat_enabled=False, watch_triggers_enabled=False, checkout_freshness_enabled=False,
              triage_notice_enabled=False, close_released_enabled=False, ai_credit_enabled=False, discord_feed_enabled=False, overgrown_enabled=False):
-    """Scan every `claude` pane once. 62 numbered jobs per poll — 51 LIVE and 11
-    RETIRED (57 in #1434; 54 in #1527; 12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
+    """Scan every `claude` pane once. 62 numbered jobs per poll — 49 LIVE and 13
+    RETIRED (5 and 32 in #1648; 57 in #1434; 54 in #1527; 12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
     #1137; 49 in #1306; 14 in #1084 — the slot stays registered as a
     journal-only tombstone), whose numbers are kept addressable so historical log lines
     and code comments still resolve.
@@ -2448,6 +2448,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (4a) a session whose last turn emitted a tool call as TEXT (`<invoke name=...>`
           that never ran → turn ended → idle) → NUDGE immediately after a short grace
           (`stall_textcall`), no 30-min wait, regardless of marker;
+      (5) REMOVED (#1648): finished work was delivered to Discord;
       (6) a session showing the 5-HOUR SESSION-LIMIT banner in its pane → PING ONCE
           with the reset time, then RETRY an auto-resume AFTER the reset clock
           passes — bounded, submitting a stable user draft instead of typing over
@@ -2844,6 +2845,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           prose classifier); a code-review hand-off (`stream:`/ready-for-review)
           is never touched; every candidate's verdict is logged (#486). See
           `gk_selfservice_bounce` in `watchdog/cross_stream.py`.
+      (32) REMOVED (#1648): it cleared a question's label after an answer from Discord;
       (33) (only when goal jobs are enabled) QUESTION-REPOKE DISARM (#522) —
           a `/goal` loop STUCK re-poking an unanswered `❓ NEEDS YOU` (the native
           evaluator ignoring stop-condition (A)) is DISARMED. Reads the

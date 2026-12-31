@@ -459,36 +459,6 @@ class LatchedSendJournalsOnce(base._Latched):
         self.assertEqual(sum("owner-stop latch" in ln for ln in logs), 1, logs)
 
 
-class OwnerGrantOnAMachinePickedPane(base._Latched):
-    """Review 2, finding 4: the owner grant (`user_authored`) also bypassed the
-    latch on panes the MACHINE picked — the ❓-flag repo fallback and the
-    card-reopen nudge type into "any live pane of the repo", which may be a
-    session the owner paused. There the grant passes only the daily cap and
-    the kind switch; the exact asking session keeps the full grant."""
-
-    def _deliver(self, fn):
-        tmux, logs = self._tmux(), []
-        ok = fn(tmux, logs)
-        return ok, tmux, logs
-
-    def test_a_card_reopen_never_types_into_a_paused_pane(self):
-        ok, tmux, logs = self._deliver(lambda run, logs: base.wd._nudge_repo_pane(
-            self.PID, self.CWD, run, base.wd.compose_card_reopen_nudge(7), False,
-            self.proj, logs=logs, tpath=self.tpath, state={}, now=time.time(),
-            sleep_fn=lambda s: None, user_authored=True))
-        self.assertFalse(ok)
-        self.assertEqual(tmux.sent, [])
-        self.assertTrue(any("owner-stop" in ln for ln in logs), logs)
-
-    def test_the_exact_asking_session_still_gets_the_flag(self):
-        ok, tmux, logs = self._deliver(
-            lambda run, logs: base.wd._deliver_flag_prompt_to_exact_session(
-                self.PID, run, base.wd.compose_flag_prompt("x"), False,
-                logs=logs, tpath=self.tpath, state={}, now=time.time(),
-                sleep_fn=lambda s: None, user_authored=True))
-        self.assertTrue(ok, logs)
-
-
 class ANeutralPromptIsAnOwnerAct(base._Pane):
     """Review 2, finding 7: a NEUTRAL owner prompt (one that merely contains a
     stop word) neither sets nor clears a latch, but it IS an owner act: a new
@@ -680,23 +650,6 @@ class LatchedLaneKeepsItsBookkeeping(unittest.TestCase):
             self.assertNotIn(self.CWD, roster.load_roster())
 
 
-class RepoPaneHoldIsOnePaneEpisode(base._Latched):
-    """Review 3, finding 6: a latched machine-picked pane journalled `repo-pane
-    … hold:owner-stop` on EVERY sweep (the ❓ flag re-fires each fetch) and
-    the caller filed it as "flag-react pending (busy)". The hold is one line
-    per latch episode and a distinct outcome (None, not a busy False)."""
-
-    def test_a_latched_repo_pane_holds_once_and_says_so(self):
-        state, logs = {}, []
-        for _ in range(3):
-            got = base.wd._nudge_repo_pane(
-                self.PID, self.CWD, self._tmux(), "x", False, self.proj,
-                logs=logs, tpath=self.tpath, state=state, now=time.time(),
-                sleep_fn=lambda s: None, user_authored=True)
-            self.assertIsNone(got)
-        self.assertEqual(sum("hold:owner-stop" in ln for ln in logs), 1, logs)
-
-
 class AnUnclaimedSessionKeepsItsOwnFacts(_CwdSessions):
     """Review 4, finding 1: after the round-3 fix an UNRESOLVED pane persisted
     nothing, so a fact read from its newest session's OWN transcript (not a
@@ -884,4 +837,3 @@ class TheRemainingHoldsAreLocked(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

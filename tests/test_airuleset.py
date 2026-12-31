@@ -6485,6 +6485,11 @@ class TestApiWatchdog(TestCase):
         # ~/.claude/airuleset-usage-cache.json during the suite (it did once).
         self._orig_usage_cache = self.w.usage._USAGE_CACHE_PATH
         self.w.usage._USAGE_CACHE_PATH = str(Path(self.tmp) / "usage-cache.json")
+        import notify                          # an open dialog is a note in the question map (#1629)
+        q = m.patch.object(notify, "_questions_path", lambda: str(Path(self.tmp) / "questions.json"))
+        q.start()
+        self.addCleanup(q.stop)
+        self.notes = lambda: list(notify.load_questions().values())
         # #497 batch 3 — jobs 1/4/4a route their bare nudge through the
         # transcript-proof `send_verified`. These tests assert JOB LOGIC (which
         # pane is nudged, keystroke/ping discipline, the state machine), not the
@@ -8109,11 +8114,11 @@ class TestApiWatchdog(TestCase):
         self.assertFalse(self.w.pane_waiting_on_user("● Running tests...\n  42 passed"))
         self.assertFalse(self.w.pane_waiting_on_user(""))
 
-    def test_run_once_pings_waiting_session_never_acts(self):
-        # #33: the waiting footer must survive ≥2 polls before it pings (the
+    def test_run_once_notes_a_waiting_session_never_acts(self):
+        # #33: the waiting footer must survive ≥2 polls before it is noted (the
         # persistence gate) — a lone poll that matched the loose footer regex on a
-        # lingering / auto-continued dialog false-pinged "čaká na teba". First poll
-        # records (silent); the confirmed second poll pings once, never injects keys.
+        # lingering / auto-continued dialog false-alarmed "čaká na teba". The first poll
+        # only remembers it; the confirmed second one notes it, never injects keys.
         now = 1_000_000
         cwd = "/devel/asking"
         self._transcript(cwd, [self._OK], 200, now)   # not flagged; 200s stale
@@ -8121,34 +8126,33 @@ class TestApiWatchdog(TestCase):
         kw = dict(run=fake, send_fn=self._send, projects_dir=self.projects,
                   state_path=self.state, grace=300, wait_grace=120)
         self.w.run_once(now=now, **kw)                       # first sight → silent
-        self.assertEqual(self.pings, [], "first poll must NOT ping (unconfirmed)")
-        logs = self.w.run_once(now=now + 60, **kw)           # confirmed → pings
+        self.assertEqual(self.notes(), [], "the first poll is unconfirmed")
+        logs = self.w.run_once(now=now + 60, **kw)           # confirmed → noted
         self.assertEqual(fake.continues_sent(), 0, "waiting must NEVER inject keys")
-        self.assertEqual(len(self.pings), 1, "waiting pings once, on confirmation")
-        self.assertIn("asking", self.pings[0][0])
-        self.assertTrue(self.pings[0][1].startswith("waiting:"))
+        (note,) = self.notes()
+        self.assertIn("asking", note["block"])
+        self.assertEqual((note["session"], note["cwd"], self.pings), (self._SID, cwd, []))
         self.assertTrue(any("waiting" in ln for ln in logs))
 
-    def test_run_once_waiting_pings_once_not_every_poll(self):
+    def test_run_once_waiting_is_noted_once_not_every_poll(self):
         now = 1_000_000
         cwd = "/devel/asking2"
         self._transcript(cwd, [self._OK], 200, now)
         fake = _FakeTmux(panes="%5\tclaude\t" + cwd + "\n", captures={"%5": self._WAIT_CAP})
         kw = dict(run=fake, send_fn=self._send, projects_dir=self.projects,
                   state_path=self.state, grace=300, wait_grace=120)
-        self.w.run_once(now=now, **kw)
-        self.w.run_once(now=now + 60, **kw)
-        self.w.run_once(now=now + 120, **kw)
-        self.assertEqual(len(self.pings), 1, "one ping per waiting episode, not per poll")
+        logs = [self.w.run_once(now=now + n, **kw) for n in (0, 60, 120)]
+        self.assertEqual(len(self.notes()), 1)
+        self.assertEqual(sum(ln.startswith("waiting ") for part in logs for ln in part), 1, "one episode, one line")
 
-    def test_run_once_waiting_too_fresh_no_ping(self):
+    def test_run_once_waiting_too_fresh_no_note(self):
         now = 1_000_000
         cwd = "/devel/fresh-ask"
         self._transcript(cwd, [self._OK], 30, now)    # 30s < wait_grace
         fake = _FakeTmux(panes="%5\tclaude\t" + cwd + "\n", captures={"%5": self._WAIT_CAP})
         self.w.run_once(now=now, run=fake, send_fn=self._send, projects_dir=self.projects,
                         state_path=self.state, grace=300, wait_grace=120)
-        self.assertEqual(self.pings, [])
+        self.assertEqual(self.notes(), [])
 
     def test_run_once_waiting_key_dropped_when_answered(self):
         now = 1_000_000
@@ -8170,34 +8174,18 @@ class TestApiWatchdog(TestCase):
     def test_run_once_waiting_no_reping_on_transcript_jitter(self):
         # THE REPORTED BUG: a multi-question dialog / re-ask loop touches the
         # transcript (idle dips below wait_grace) while the SAME prompt stays open.
-        # The episode (footer) dedup must NOT re-ping.
+        # The episode stays one.
         now = 1_000_000
         cwd = "/devel/jitter"
         self._transcript(cwd, [self._OK], 200, now)
         fake = _FakeTmux(panes="%5\tclaude\t" + cwd + "\n", captures={"%5": self._WAIT_CAP})
         kw = dict(run=fake, send_fn=self._send, projects_dir=self.projects,
                   state_path=self.state, grace=300, wait_grace=120, wait_clear=90)
-        self.w.run_once(now=now, **kw)                       # ping #1
+        logs = self.w.run_once(now=now, **kw)
         self._transcript(cwd, [self._OK], 5, now + 60)       # transcript jitters (idle→5)
-        self.w.run_once(now=now + 60, **kw)                  # footer still open → no re-ping
-        self.w.run_once(now=now + 120, **kw)
-        self.assertEqual(len(self.pings), 1, "jitter must not re-ping the same open prompt")
-
-    def test_run_once_ping_mentions_pane_owner(self):
-        # the ping must @mention the OWNER of the waiting pane (resolved from that
-        # pane's tmux session group) — the watchdog runs headless with no tmux of
-        # its own, so it can't use the current-context owner. Two polls: the #33
-        # persistence gate pings on the confirmed second poll.
-        now = 1_000_000
-        cwd = "/devel/ownertest"
-        self._transcript(cwd, [self._OK], 200, now)
-        fake = _FakeTmux(panes="%5\tclaude\t" + cwd + "\n",
-                         captures={"%5": self._WAIT_CAP}, owners={"%5": "marek-12"})
-        kw = dict(run=fake, send_fn=self._send, projects_dir=self.projects,
-                  state_path=self.state, grace=300, wait_grace=120)
-        self.w.run_once(now=now, **kw)              # first sight → silent
-        self.w.run_once(now=now + 60, **kw)         # confirmed → pings
-        self.assertEqual(self.pings[0][2], "marek", "ping must carry the pane's owner")
+        logs += self.w.run_once(now=now + 60, **kw)          # footer still open
+        logs += self.w.run_once(now=now + 120, **kw)
+        self.assertEqual((len(self.notes()), sum(ln.startswith("waiting ") for ln in logs)), (1, 1))
 
     # --- weekly token-usage alert -------------------------------------------
     @staticmethod

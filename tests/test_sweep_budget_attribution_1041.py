@@ -62,7 +62,7 @@ class TestJobStartAttribution(unittest.TestCase):
         starts = [ln for ln in logs if ln.startswith("job start:")]
         # the always-on jobs alone already produce several job-start lines
         self.assertTrue(
-            any("job start: deliver_pending_done" in ln for ln in starts),
+            any("job start: prune_answered_questions" in ln for ln in starts),
             "run_once must journal a `job start:` line before each registered "
             "job so a mid-job systemd kill names the culprit\n" + "\n".join(logs))
         self.assertTrue(

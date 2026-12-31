@@ -211,8 +211,8 @@ class TestQuestionBlock(unittest.TestCase):
             self.assertIn("A new", r.stdout)
 
     def test_the_ask_time_orders_and_the_question_is_the_fallback(self):
-        e = {"1": {"cwd": "/w/a", "ts": 100, "asked": 50, "question": "older ask"},
-             "2": {"cwd": "/w/a", "ts": 90, "asked": 90, "question": "newer ask"}}
+        e = {"1": {"cwd": "/w/a", "ts": 90, "question": "newer ask"},
+             "2": {"cwd": "/w/a", "ts": 50, "question": "older ask"}}
         rc, out = self._run(e, "--cwd", "/w/a")
         self.assertEqual(out.strip(), "newer ask")
 

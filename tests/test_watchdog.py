@@ -822,19 +822,19 @@ class WaitingPersistenceGate(unittest.TestCase):
         self.assertFalse(any("waiting" in ln for ln in logs2),
                          "a transient flash must never ping: %r" % logs2)
 
-    def test_ping_body_carries_the_question(self):
-        # The user's complaint (2026-07-04): "čaká na teba" pings that do NOT say
-        # WHAT is asked force a trip to the terminal just to read the question.
-        # The ping body must carry the pane's question + options.
+    def test_the_note_carries_the_question(self):
+        # The user's complaint (2026-07-04): "čaká na teba" that does NOT say WHAT is
+        # asked forces a trip to the terminal just to read the question.
+        import notify
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         now = time.time()
-        sent = []
-        self._poll(tmp, self.WAITING, now, sent=sent)          # persistence gate
-        self._poll(tmp, self.WAITING, now + 90, sent=sent)     # → pings here
-        self.assertEqual(len(sent), 1, "expected exactly one waiting ping: %r" % sent)
-        self.assertIn("Zavrieť #137 alebo overiť?", sent[0])
-        self.assertIn("1. Zavrieť", sent[0])
+        with unittest.mock.patch.object(notify, "_questions_path", lambda: tmp.name + "/questions.json"):
+            self._poll(tmp, self.WAITING, now)               # persistence gate
+            self._poll(tmp, self.WAITING, now + 90)
+            (note,) = notify.load_questions().values()
+        self.assertIn("Zavrieť #137 alebo overiť?", note["block"])
+        self.assertIn("1. Zavrieť", note["block"])
 
 
 # --- job 6: 5-hour SESSION LIMIT — ping once, `continue` only AFTER the reset ------

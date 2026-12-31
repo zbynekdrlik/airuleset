@@ -124,6 +124,18 @@ def _isolate_sweep_mark(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolate_question_map(monkeypatch):
+    """#1648: a sweep test with an open dialog records it. In a direct run that map would be the
+    real one, the owner's `U`. A test with a home or a path of its own keeps it."""
+    import notify
+    real, path = notify._questions_path, notify._questions_path()
+    with TemporaryDirectory() as d:
+        monkeypatch.setattr(notify, "_questions_path",
+                            lambda: os.path.join(d, "questions.json") if real() == path else real())
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _isolate_draft_rescue():
     with TemporaryDirectory() as d:
         rescue_dir = Path(d) / "draft-rescue"
