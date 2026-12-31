@@ -318,12 +318,16 @@ class AtTheStart(base._Box):
         cleared = goals._arm().replace("Goal set: finish it", "Goal cleared: finish it")
         p = self.write(base._session(self.cwd) + [goals._arm(), cleared])
         note = Path(p + ".shrink-goal")
-        for owed, kept in (("x", False), ("y", True)):
-            note.write_text(owed)
-            with mock.patch.object(ss, "_shrink", lambda *a, **kw: {"action": "skip"}):
-                ss.shrink(p, home=self.home)
+        for action, kept in (("skip", True), ("shrunk", False)):          # untouched: the start still needs the note
+            note.write_text("x")
+            with mock.patch.object(ss, "_shrink", lambda *a, **kw: {"action": action}):
+                self.assertEqual(ss.shrink(p, home=self.home)["action"], action)
             self.assertEqual(note.exists(), kept)
-            Path(p).write_text("".join(row + "\n" for row in base._session(self.cwd)))           # no goal row: still owed
+        Path(p).write_text("".join(row + "\n" for row in base._session(self.cwd)))               # no goal row: still owed
+        note.write_text("x")
+        with mock.patch.object(ss, "_shrink", lambda *a, **kw: {"action": "shrunk"}):
+            ss.shrink(p, home=self.home)
+        self.assertTrue(note.exists())
 
     def test_a_note_that_cannot_be_written_loses_nothing(self):
         self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
