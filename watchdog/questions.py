@@ -429,6 +429,7 @@ def prune_answered_questions(now, projects_dir=PROJECTS_DIR, dry_run=False):
     entries for reply matching, so a phone answer inside the window still
     routes normally. Grace EXPIRY is enforced by job 7 at load time — NOT
     here, so the store's only consumer owns its lifecycle."""
+    from cli_switch import typed_at
     from notify import ask_generation, grace_question, load_questions
     logs = []
     try:
@@ -494,10 +495,9 @@ def prune_answered_questions(now, projects_dir=PROJECTS_DIR, dry_run=False):
         if not sid or not cwd:
             continue
         tpath = watchdog._transcript_for_session(projects_dir, sid, cwd)
-        if tpath is None:
-            continue
-        hts = watchdog._last_human_prompt_ts(tpath, typed=True)
-        if hts and hts > qts:
+        hts = watchdog._last_human_prompt_ts(tpath, typed=True) if tpath else 0
+        hts = max(hts or 0, typed_at(Path(projects_dir).parent.parent, sid, cwd, claude=tpath is None))
+        if hts > qts:
             if not dry_run:
                 grace_question(qid)     # #449: routable for 24h, never lost
             logs.append("question answered in-session — pruned %s [%s]"

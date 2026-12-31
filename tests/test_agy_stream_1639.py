@@ -21,6 +21,7 @@ import airuleset  # noqa: E402
 import area_rules  # noqa: E402
 import cli_agy  # noqa: E402
 import cli_switch  # noqa: E402
+import hook_adapter  # noqa: E402
 import loop  # noqa: E402
 import notify  # noqa: E402
 import watchdog  # noqa: E402
@@ -168,10 +169,10 @@ class Guards(Project):
         # Claude Code would wait up to ten minutes: one that is cut off sooner than that has not decided, so the call waits too
         self.assertEqual(limits, {"slow.sh": (1, False, False), "never.sh": (cli_agy.PROJECT_HOOK_MAX, True, False),
                                   "none.sh": (cli_agy.PROJECT_HOOK_MAX, True, False), "own.sh": (7, False, False)})
-        with mock.patch.dict(os.environ, {"AIRULESET_PROJECT_HOOK_MAX": "2"}):
-            self.hook("hangs.sh", "sleep 20\n")
-            got = self.command("ls")
-        self.assertEqual((got["decision"], "hangs.sh" in got["reason"]), ("deny", True), got)
+        given = {"hook_event_name": "PreToolUse", "cwd": str(self.dir)}
+        for late, want in ((True, 0), (False, 2)):
+            got = hook_adapter.run("hangs.sh", 1, given, str(self.dir), "sleep 20", late)
+            self.assertIn("hangs.sh did not finish in 1 s", got[want])
         hooks = json.loads(cli_agy.plugin_files("p", [])["hooks.json"])["airuleset"]
         for event, groups in hooks.items():
             for step in groups[0].get("hooks", groups):
@@ -179,20 +180,31 @@ class Guards(Project):
 
 
 class Text(Project):
-    def always(self, seen=None):
-        return "\n".join(area_rules.always(self.dir, self.home, [] if seen is None else seen))
+    def always(self):
+        return "\n".join(area_rules.always(self.dir, self.home, []))
 
     def test_claude_md_stands_in_for_a_missing_agents_md(self):
-        self.assertIn("PROJECT TEXT", json.dumps(self.call("SessionStart")))
-        seen = []
-        self.assertIn("PROJECT TEXT", self.always(seen))
-        self.assertEqual(self.always(seen), "")
+        """As a rule of the plugin, which stays when agy compacts the conversation."""
+        rule = self.home / cli_agy.PLUGIN / "rules/airuleset-project.md"
+        self.enterContext(mock.patch.dict(cli_agy.AGY_ACCOUNTS, {"p": (None, "devel/p")}))
+        cli_agy.install_step([], "p", self.home)
+        self.assertTrue(rule.read_text().startswith(cli_agy.RULE_HEADER))
+        self.assertIn("PROJECT TEXT", rule.read_text())
+        (self.dir / "CLAUDE.md").write_text("ž" * cli_agy.RULE_FILE_MAX)
+        cli_agy.install_step([], "p", self.home)
+        self.assertLess(len(rule.read_bytes()), 24_000)
+        self.assertIn("read it", rule.read_text())
         for name in ("AGENTS.md", "GEMINI.md"):              # agy reads these itself
             (self.dir / name).write_text("x")
-            self.assertNotIn("PROJECT TEXT", self.always())
+            cli_agy.install_step([], "p", self.home)
+            self.assertFalse(rule.exists(), name)
             (self.dir / name).unlink()
         (self.dir / "CLAUDE.md").unlink()
-        self.assertEqual(self.always(), "")
+        cli_agy.install_step([], "p", self.home)
+        self.assertFalse(rule.exists())
+        self.enterContext(mock.patch.object(cli_agy, "project_text", side_effect=PermissionError("x")))
+        got = cli_agy.install_step([], "p", self.home)
+        self.assertEqual(sum("instructions are missing" in ln for ln in got), 1, got)
 
     def test_what_the_account_leaves_out_stays_out(self):
         rules = self.dir / ".claude/rules"
@@ -205,7 +217,7 @@ class Text(Project):
             settings.write_text(json.dumps({"claudeMdExcludes": [glob, 5]}))
             self.assertEqual([n for n in ("lenses.md", "lenses-2.md", "all.md") if "RULE " + n in self.always()], ["all.md"], glob)
             self.assertEqual(area_rules.for_file(self.dir, self.home, "ui/a.ts", []), [])
-        for odd in ("{", "[]", '{"claudeMdExcludes": "x"}'):
+        for odd in ("{", "[]", '{"claudeMdExcludes": "x"}', '{"claudeMdExcludes": ["*.md"]}'):         # the last one means no absolute path
             settings.write_text(odd)
             self.assertIn("RULE lenses.md", self.always(), odd)
 
@@ -233,6 +245,42 @@ class Loop(unittest.TestCase):
             self.assertNotIn("gh", self.asked)
         self.assertIsNone(self.left("I=0 U=0 W=0", "full")[1])
 
+    def stops(self, *turns, count="I=1 U=0 W=0"):
+        """Each turn: (seconds since the last one, does a command still run, its commands)."""
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "loop.jsonl"
+        loop.typed(path, "/autopilot")
+        now, out, self.path = 1_000_000.0, [], path
+
+        def ask(argv, cwd):
+            return 0, count if "--left" in argv else "fork-no-merge"
+        for gap, runs, *commands in turns:
+            now += gap
+            rows = [{"type": "assistant", "timestamp": "%d" % now, "message": {"content": [
+                {"type": "tool_use", "name": "Bash", "input": {"command": c}} for c in commands]}}]
+            out.append(loop.at_stop(path, {"fullyIdle": not runs, "cwd": "/p"}, rows, ask, now))
+        return out
+
+    def rests(self):
+        return bool(loop.kept(self.path).get("rests"))
+
+    def test_waits_that_end_at_once_let_the_loop_rest(self):
+        """`stream-wait` refuses in seconds while a ticket can move; each end wakes agy again, which costs quota."""
+        self.stops(*[(20, True, "python3 airuleset.py stream-wait")] * loop.QUICK)
+        self.assertFalse(self.rests())
+        self.assertEqual(set(self.stops(*[(20, True, "python3 airuleset.py stream-wait")] * (loop.QUICK + 1), (20, False, "ls"))), {None})
+        self.assertTrue(self.rests())
+        loop.typed(self.path, "pokračuj")
+        self.assertFalse(self.rests() or loop.kept(self.path)["quick"])
+        for other in ((20, True, "python3 airuleset.py stream-wait", "make test"), (loop.QUICK_S, True, "python3 airuleset.py stream-wait")):
+            self.stops(*[other] * 30)
+            self.assertFalse(self.rests(), other)
+
+    def test_a_quiet_stream_waits_for_days(self):
+        """An hour of waiting between two equal answers is no circle."""
+        got = self.stops(*[(3600, False), (5, True, "python3 airuleset.py stream-wait")] * (loop.SAME + 5), count="I=0 U=1 W=0")
+        self.assertEqual({bool(w) for w in got[::2]}, {True})
+        self.assertFalse(self.rests())
+
     def test_an_unknown_authority_is_not_the_end(self):
         for who, rc in (("", 0), ("full", 1), ("Traceback", 0)):
             self.assertIsNotNone(self.left("I=0 U=0 W=0", who, rc)[1], who)
@@ -258,6 +306,10 @@ class Install(unittest.TestCase):
         self.assertEqual(self.skills(), ["~/.claude/skills", "~/devel/odoo/odoo-erp/.claude/skills"])
         self.assertEqual(cli_agy.install_step([], "david5", self.home), [cli_agy.install_step([], "david5", self.home)[0]])
         self.assertIn(" 0 changed", cli_agy.install_step([], "david5", self.home)[0])
+        self.config.joinpath("skills.json").write_text(json.dumps({"entries": [
+            {"path": str(self.home / ".claude/skills")}, {"path": "~/devel/odoo/odoo-erp/.claude/skills/"}]}))
+        cli_agy.install_step([], "david5", self.home)
+        self.assertEqual(len(self.skills()), 2)                                    # however they are written
         self.assertIn("switch-program", airuleset.skill_names_for_user("david5"))
 
     def test_a_project_without_skills_and_an_odd_claude_json(self):
@@ -275,6 +327,7 @@ class Install(unittest.TestCase):
         config = self.home / cli_agy.PLUGIN / "mcp_config.json"
         config.parent.mkdir(parents=True)
         config.write_text("{}")                        # one of an earlier release, readable for others
+        config.with_name(".mcp_config.json.tmp").write_text("")
         cli_agy.install_step([], "david5", self.home)
         self.assertEqual(config.stat().st_mode & 0o077, 0)
 
@@ -372,6 +425,13 @@ class Watch(unittest.TestCase):
 
 
 class Question(Project):
+    def test_a_loop_at_rest_is_told_to_the_one_that_a_command_woke(self):
+        self.call("PreInvocation", invocationNum=0, lastUserInput="/autopilot")
+        self.assertNotIn("rests until", json.dumps(self.call("PreInvocation", invocationNum=0, lastUserInput="/autopilot")))
+        loop.keep(self.home / ("s/loop-%s.jsonl" % self.sid), {"rests": True})
+        self.assertIn("rests until", json.dumps(self.call("PreInvocation", invocationNum=0, lastUserInput="/autopilot")))
+        self.assertNotIn("rests until", json.dumps(self.call("PreInvocation", invocationNum=0, lastUserInput="pokračuj")))
+
     def test_a_question_reaches_the_person(self):
         t = self.home / "t.jsonl"
         ask = ("**Otázka — projekt Granč ERP (sklad a výroba):** Import skončil a v sklade chýbajú dve šarže. "

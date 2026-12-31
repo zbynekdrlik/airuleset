@@ -4,18 +4,21 @@ The owner types `/autopilot` and the loop runs in that conversation until nothin
 of agy, `at_stop` says what is left, or None when the turn may end: nothing is left and the default branch
 is green, or a command still runs in the background (agy goes on by itself when it has ended). The loop of a
 stream (an authority below `full`) ends only by its owner's word, because hand-offs keep coming back. It rests
-after IDLE turns in a row without a tool, or SAME turns with the same answer, so that a model which only
-talks or runs in a circle does not spend the week's quota. The next words of the owner wake a loop at rest;
+after IDLE turns in a row without a tool, SAME turns with the same answer, or QUICK waits that end at once, so
+that a model which only talks or runs in a circle does not spend the week's quota. The next words of the owner
+wake a loop at rest;
 `/autopilot stop` or `/goal clear` ends it. Nothing but typed words starts it. agy lets a Stop hook go on
 ten times in a row; `watchdog/agy_window.py` starts the next ten.
 """
 import json
 import re
 import subprocess
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-IDLE, SAME = 5, 20
+IDLE, SAME, QUICK = 5, 20, 5
+QUICK_S = 120                 # `stream-wait` refuses within seconds; one that really waits takes minutes
 SECONDS = 50                  # one of the four questions at a Stop; cli_agy.LOOP_SECONDS holds them all
 _TYPED = re.compile(r"\s*/(autopilot|goal)(?![\w-])[\s\"'(]*([\w-]*)")
 _STOP = {"stop", "stopni", "off", "end", "clear", "cancel", "koniec", "vypni", "zastav", "skonci", "skonči", "prestan", "prestaň", "pauza"}
@@ -29,7 +32,9 @@ REOPENED = GO_ON + " The session was closed and opened again, so what ran in the
 END = "The owner ended the backlog loop. Finish the step you are in and start no new ticket."
 WORK = "Take the next one from `core-quals --list` (skill `autopilot`, Step 3)."
 STREAM_WORK = """Take the next one from `slice-quals --list` (skill `autopilot`, Step 3). When none of them can be \
-started now, start one `python3 ~/devel/airuleset/airuleset.py stream-wait` in the background and end the turn."""
+started now, start one `python3 ~/devel/airuleset/airuleset.py stream-wait` in the background and end the turn. When \
+it refuses, it names the ticket that can move: work that one, or write on it whom it waits for, before you start it again."""
+RESTS = "The backlog loop rests until the owner writes. Finish the step you are in, start no ticket and no `stream-wait`."
 WAIT = """No ticket is left to work on. Start exactly one `python3 ~/devel/airuleset/airuleset.py stream-wait` as a \
 background command that you do not wait for, and end the turn; you are woken when it has ended. When it refuses, do \
 what it prints first."""
@@ -64,7 +69,7 @@ def typed(path, prompt):
         keep(path, {})
         return START
     if path.exists():
-        keep(path, {**kept(path), "idle": 0, "same": 0, "rests": False})
+        keep(path, {**kept(path), "idle": 0, "same": 0, "quick": 0, "rests": False})
     return None
 
 
@@ -119,11 +124,25 @@ def last_call(rows):
                 and any(b["type"] == "tool_use" for b in r["message"]["content"])), default="")
 
 
-def at_stop(path, agy, rows, ask=_ask):
+def only_waited(rows, since):
+    """The commands after the tool call `since` were nothing but `stream-wait`."""
+    ran = [b["input"].get("command") or "" for r in rows if r["type"] == "assistant" and str(r.get("timestamp") or "") > since
+           for b in r["message"]["content"] if b["type"] == "tool_use" and b["name"] in ("Bash", "Edit", "Write")]
+    return bool(ran) and all("stream-wait" in c for c in ran)
+
+
+def at_stop(path, agy, rows, ask=_ask, now=None):
     """Why the turn goes on, or None."""
-    if not path.exists() or not agy.get("fullyIdle", True):
+    if not path.exists() or kept(path).get("rests"):
         return None
-    state, call = kept(path), last_call(rows)
+    state, call, now = kept(path), last_call(rows), now or time.time()
+    waited = now - state.pop("waited", now)
+    if waited >= QUICK_S:              # it has waited or worked, that is no circle
+        state.update(idle=0, same=0, quick=0)
+    if not agy.get("fullyIdle", True):         # agy goes on by itself when the command has ended
+        quick = state.get("quick", 0) + 1 if waited < QUICK_S and only_waited(rows, state.get("call") or "") else 0
+        keep(path, {**state, "call": call, "waited": now, "quick": quick, "rests": quick > QUICK})
+        return None
     state.update(idle=0 if call != state.get("call") else state.get("idle", 0) + 1, call=call)
     if state["idle"] < IDLE:
         line, why = left((agy.get("workspacePaths") or [agy.get("cwd") or "."])[0], ask)

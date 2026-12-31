@@ -8,6 +8,7 @@ profile, `settings/hooks.json` with the scripts in `hooks/`, and the peer channe
 
 - `rules/airuleset-<n>.md`: the modules without CLAUDE_ONLY_MODULES. agy cuts a rule
   file at 24,000 bytes and drops one without the `trigger` header (measured on dfb);
+- `rules/airuleset-project.md`: the `CLAUDE.md` of a project that has no file agy reads itself (#1639);
 - `hooks.json`: every event goes to `agy/hook_adapter.py`, which runs the scripts that
   `checks_for` names;
 - `mcp_config.json`: the peer channel with an inbox, `agy/peer_inbox.py`, where the project
@@ -36,7 +37,7 @@ LINE = _SOURCE + " && \\agy"            # starts it in a window; the backslash p
 BASHRC = _SOURCE + "  # airuleset #1631\n"
 ERROR_SECONDS = 60                     # before the next try after a failed model call
 LOOP_SECONDS = 200                     # what `agy/loop.py` may take to ask what is left
-PROJECT_HOOK_MAX = 30                  # seconds; agy's own limit for an event is counted from our scripts alone
+PROJECT_HOOK_MAX = 120                 # seconds for a hook of the project; Claude Code's default is 600
 RULE_FILE_MAX = 20_000                 # bytes; agy cuts a file at 24,000
 RULE_HEADER = "---\ntrigger: always_on\n---\n"
 
@@ -99,22 +100,42 @@ def checks_for(event, tool="", source="startup"):
     return out
 
 
+def meant(matcher, target):
+    """Claude Code's rule for a matcher: names in a list, or a regular expression found anywhere in the name."""
+    if matcher in ("", "*"):
+        return True
+    if re.fullmatch(r"[\w ,|-]*", matcher):
+        return target in re.split(r"\s*[,|]\s*", matcher.strip())
+    return re.search(matcher, target) is not None
+
+
 def project_checks(project, event, target):
-    """([(command, seconds)], [what could not be read]): the hooks that the project's own settings name for
-    Claude's `event`; `target` is the tool, at SessionStart the source."""
+    """([(command, seconds, a late one refuses, a broken one refuses)], [what could not be read]): the hooks that
+    the project's own settings name for Claude's `event`; `target` is the tool, at SessionStart the source, "" for
+    an event that knows no matcher. Not known here: `if`, `async` and the decision `ask`."""
     out, trouble = [], []
     for name in ("settings.json", "settings.local.json"):
-        path = Path(project) / ".claude" / name
+        path, odd = Path(project) / ".claude" / name, []
         if not path.is_file():
             continue
         try:
-            for group in (json.loads(path.read_text(encoding="utf-8")).get("hooks") or {}).get(event) or []:
-                matcher = group.get("matcher") or "*"
-                if matcher == "*" or re.fullmatch(matcher, target):
-                    out += [(h["command"], min(int(h.get("timeout") or PROJECT_HOOK_MAX), PROJECT_HOOK_MAX))
-                            for h in group["hooks"] if h.get("type") == "command"]
-        except (OSError, ValueError, AttributeError, KeyError, TypeError, re.error) as e:
-            trouble.append("The guards named in %s do not run, it cannot be read (%s). Repair it." % (path, type(e).__name__))
+            groups = (json.loads(path.read_text(encoding="utf-8")).get("hooks") or {}).get(event) or []
+        except (OSError, ValueError, AttributeError) as e:
+            groups, odd = [], [type(e).__name__]
+        for group in groups:
+            try:
+                for h in group["hooks"] if not target or meant(group.get("matcher") or "", target) else []:
+                    if h.get("type") != "command":
+                        continue
+                    wants, strict = int(h.get("timeout") or 600), h.get("onFailure") == "block" and event != "Stop"
+                    if not h["command"].strip():
+                        raise ValueError("no command")
+                    out.append((h["command"], min(wants, PROJECT_HOOK_MAX),
+                                strict or event == "PreToolUse" and wants > PROJECT_HOOK_MAX, strict))
+            except (ValueError, AttributeError, KeyError, TypeError, OverflowError, re.error) as e:
+                odd.append("%s: %s" % (type(e).__name__, e))
+        if odd:
+            trouble.append("Not every guard named in %s runs, it cannot be read (%s). Repair it." % (path, "; ".join(odd)[:200]))
     return out, trouble
 
 
@@ -134,9 +155,21 @@ def rule_files(modules, read=lambda m: (REPO_DIR / m).read_text(encoding="utf-8"
     return {"airuleset-%d.md" % i: RULE_HEADER + "\n" + "\n".join(p) for i, p in enumerate(parts, 1) if p}
 
 
+def project_text(project):
+    """The project's `CLAUDE.md` as a rule file, "" when agy finds the project's instructions itself or there are none.
+    A rule stays when agy compacts the conversation; a copy handed over at the start would be lost with it."""
+    main = project / "CLAUDE.md"
+    if not main.is_file() or any((project / name).exists() for name in ("AGENTS.md", "GEMINI.md")):
+        return ""
+    text = main.read_bytes()
+    more = "" if len(text) <= RULE_FILE_MAX else "\n[… the rest is in the file itself, read it]\n"
+    return "%s\nThe instructions of this project, a copy of %s from the last install of airuleset:\n\n%s%s" % (
+        RULE_HEADER, main, text[:RULE_FILE_MAX].decode("utf-8", "ignore"), more)
+
+
 def _seconds(event, tools=("",)):
     """The longest an event can take: the scripts run side by side, eight at a time."""
-    return 10 + max(sum(s for _, s in checks_for(event, t)) for t in tools)
+    return 10 + max(PROJECT_HOOK_MAX, *(sum(s for _, s in checks_for(event, t)) for t in tools))
 
 
 def plugin_files(project, modules, browser=None):
@@ -175,12 +208,16 @@ def browser_of(home):
     return entry if isinstance(entry, dict) else None
 
 
-def name_skills(config, folders):
-    """Add the folders to agy's `skills.json`, each once; every other entry stays."""
+def name_skills(config, folders, home):
+    """Add the folders to agy's `skills.json`, each once however it is written; every other entry stays."""
     path = config / "skills.json"
     doc = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     entries = doc.setdefault("entries", [])
-    new = [{"path": f} for f in folders if f not in [str(e.get("path", "")).rstrip("/") for e in entries]]
+
+    def real(name):
+        return os.path.realpath(re.sub(r"\A~(?=/)", lambda _m: str(home), str(name)))
+    there = [real(e.get("path", "")) for e in entries]
+    new = [{"path": f} for f in folders if real(f) not in there]
     if not new:
         return 0
     entries += new
@@ -244,6 +281,11 @@ def install_step(modules, user, home=None):
     except (OSError, ValueError) as e:
         trouble.append("  ⚠ agy: no browser, %s cannot be read: %r" % (home / ".claude.json", e))
     files = plugin_files(project, modules, browser)
+    try:
+        text = project_text(home / folder)
+        files.update({"rules/airuleset-project.md": text} if text else {})
+    except OSError as e:
+        trouble.append("  ⚠ agy: the project's instructions are missing: %r" % e)
     skills = ["~/.claude/skills"] + ["~/%s/.claude/skills" % folder] * (home / folder / ".claude/skills").is_dir()
     changed = 0
     for rel, text in files.items():
@@ -252,6 +294,7 @@ def install_step(modules, user, home=None):
             continue
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name("." + p.name + ".tmp")
+        tmp.unlink(missing_ok=True)         # one left over could have other rights
         tmp.touch(mode=0o600)
         tmp.write_text(text, encoding="utf-8")
         tmp.replace(p)
@@ -260,7 +303,7 @@ def install_step(modules, user, home=None):
         if "rules/" + old.name not in files:
             old.unlink()
             changed += 1
-    for step, path in ((lambda config: name_skills(config, skills), root.parent.parent), (set_footer, home / ".gemini/antigravity-cli/settings.json"), (set_command, home / ".bashrc")):
+    for step, path in ((lambda config: name_skills(config, skills, home), root.parent.parent), (set_footer, home / ".gemini/antigravity-cli/settings.json"), (set_command, home / ".bashrc")):
         try:
             changed += step(path)
         except Exception as e:  # noqa: BLE001 -- a file the owner wrote in his own way must not stop the install

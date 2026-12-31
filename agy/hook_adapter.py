@@ -200,9 +200,11 @@ def is_subagent(agy):
     return agy.get("rootConversationId") not in (None, "", agy.get("conversationId"))
 
 
-def run(name, seconds, payload, project, command=None):
+def run(name, seconds, payload, project, command=None, late_refuses=False, broken_refuses=False):
     """(refusal, added context, trouble, changed output of the tool) of one script, each a text or None.
-    `command` is a hook of the project."""
+    `command` is a hook of the project (`cli_agy.project_checks`)."""
+    if name == "pre-bash":             # all guards of a command stand behind it
+        late_refuses = broken_refuses = True
     script = REPO / "hooks" / (name + ".sh")
     if not command and not script.is_file():
         gone = "The airuleset check %s is missing in %s. Tell the owner; do not work around it." % (name, script.parent)
@@ -215,13 +217,13 @@ def run(name, seconds, payload, project, command=None):
                                 "AIRULESET_SKIP_GUARDS": " ".join(cli_agy.NOT_FOR_AGY)})   # hooks/pre-bash.sh leaves them out
     except subprocess.TimeoutExpired:
         late = "The check %s did not finish in %d s, so it did not decide." % (name, seconds)
-        return (late, None, None, None) if name == "pre-bash" else (None, None, late, None)      # all guards of a command stand behind it
+        return (late, None, None, None) if late_refuses else (None, None, late, None)
     out, err = p.stdout.strip(), p.stderr.strip()
     if p.returncode == 2:
         return err or out or "Refused by " + name, None, None, None
     if p.returncode:
         broken = "The check %s failed (exit %d), so it did not decide: %s" % (name, p.returncode, err[-300:])
-        return (broken, None, None, None) if name == "pre-bash" else (None, None, broken, None)
+        return (broken, None, None, None) if broken_refuses else (None, None, broken, None)
     try:
         doc = json.loads(out)
     except ValueError:                    # airuleset:script-ok plain text is context for some events
@@ -246,7 +248,7 @@ def checks(event, agy, only=()):
         jobs += [(name, seconds, payload, project) for name, seconds in cli_agy.checks_for(event, tool) if not only or name in only]
         if not only:
             theirs, unread = cli_agy.project_checks(project, event, tool or payload.get("source", ""))
-            jobs += [(command.split("/")[-1][:80], seconds, payload, project, command) for command, seconds in theirs]
+            jobs += [(command.split("/")[-1][:80], seconds, payload, project, command, *strict) for command, seconds, *strict in theirs]
     with ThreadPoolExecutor(8) as pool:   # Claude Code runs them side by side too
         results = list(pool.map(lambda j: run(*j), jobs))
     for text in unread:
@@ -303,7 +305,10 @@ def typed(agy):
     except Exception as e:  # noqa: BLE001 -- trouble with the loop must not cost the checks
         log("loop-error", repr(e))
         words, told = "", "The backlog loop of airuleset is broken (%r). Tell the owner." % e
-    return [] if words is None else checks("UserPromptSubmit", agy)[0] + ([told] if told else [])
+    if words is None:                  # a finished background command woke it
+        path = state_file("loop", agy.get("conversationId"))
+        return [loop.RESTS] if path.exists() and loop.kept(path).get("rests") else []
+    return checks("UserPromptSubmit", agy)[0] + ([told] if told else [])
 
 
 def peer_messages(agy):

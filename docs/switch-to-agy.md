@@ -8,17 +8,17 @@ For an account named in `AGY_ACCOUNTS` (`cli_agy.py`): `dfb`, `songplayer` and `
 
 Both programs have the same:
 
-- rules: the modules of airuleset, refreshed by every push, the project's `AGENTS.md` (`CLAUDE.md` holds the one line `@AGENTS.md`; a project without `AGENTS.md` gets its `CLAUDE.md` handed over at the start, without following its imports), and the rules for one area of the project (`.claude/rules/` with `paths:`), which come with the first file they are for;
-- skills, from `~/.claude/skills` and the project's `.claude/skills`, also `/autopilot`: in `agy` the loop lives in our Stop hook (`agy/loop.py`) and goes on until `stream-wait --left` says `I=0 U=0 W=0` and every workflow of the newest commit on the default branch is green. On a stream box it takes tickets from `slice-quals` and has no end of its own. `/autopilot stop` ends it. After five turns without any tool call, or twenty with the same answer, it rests (`loop rests` in the footer) until the owner writes;
+- rules: the modules of airuleset, refreshed by every push, the project's `AGENTS.md` (`CLAUDE.md` holds the one line `@AGENTS.md`; a project without `AGENTS.md` has its `CLAUDE.md` among airuleset's rules, as a copy from the last push and without following its imports), and the rules for one area of the project (`.claude/rules/` with `paths:`), which come with the first file they are for;
+- skills, from `~/.claude/skills` and the project's `.claude/skills`, also `/autopilot`: in `agy` the loop lives in our Stop hook (`agy/loop.py`) and goes on until `stream-wait --left` says `I=0 U=0 W=0` and every workflow of the newest commit on the default branch is green. On a stream box it takes tickets from `slice-quals` and has no end of its own. `/autopilot stop` ends it. After five turns without any tool call, twenty with the same answer, or five waits that end at once, it rests (`loop rests` in the footer) until the owner writes;
 - going on by itself: a failed model call is tried again in the Stop hook, and watchdog job 62 (`watchdog/agy_window.py`) wakes a loop that stands still or waited for its quota, and opens the window again after a restart of the computer or a crash. While its line brings no work it waits longer each time, and after eight of them the loop rests;
-- guards and checks at the end of an answer (`NOT_FOR_AGY` in `cli_agy.py` names the ones left out, each with its reason), the hooks that the project's own `.claude/settings*.json` name, and keys in the output of a tool are hidden;
+- guards and checks at the end of an answer (`NOT_FOR_AGY` in `cli_agy.py` names the ones left out, each with its reason), the hooks that the project's own `.claude/settings*.json` name (without `if`, `async` and the decision `ask`; two minutes at most), and keys in the output of a tool are hidden;
 - messages from other projects, where the account has links, and the browser (`playwright`) of `~/.claude.json`;
-- questions to the person, on Discord where Claude Code sends them there;
+- questions and finished work on Discord, where Claude Code sends them there; an answered question leaves the footer's `U`, whichever of the two programs asked it;
 - the footer.
 
 What does not come along:
 
-- **Discord beyond the question.** An answer written there lands on the ticket after a quarter of an hour, not in the window, and finished work is not announced: `agy` has no event for a window at rest.
+- **An answer written on Discord.** It lands on the ticket after a quarter of an hour, not in the window.
 - **The project's MCP servers** (`.mcp.json`), so no `fleet` either.
 - **Work in the background,** subagents too. It ends with the program that started it.
 - **A session in a git worktree.** Both programs start where the window's shell stands, so the switch refuses until the session has left the worktree.
