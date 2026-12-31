@@ -1,5 +1,5 @@
 {
-  "_doc": "Peer channel allowlist (#1266). Per host: undirected pairs of projects-registry.json project names whose Claude sessions may message each other over the peer@airuleset channel, each with a required topic (#1270): the one subject that pair talks about, told to both sessions at every start. A pair not listed here is refused by both ends. Accounts named by a link get the shared-dir ACL, the plugin and the launcher --channels flag on that host. The owner names the links. #1365: hosts.<host>.locals names more checkouts of one full fleet account without a registry row (gk and gk-infra in gatekeeper); a box whose hostname differs from its fleet name maps through peer_channel.FLEET_HOST. #1623: hosts.<host>.former maps the old name of a renamed project to its new one: a message to the old name arrives, and the sender is told the new one.",
+  "_doc": "Peer channel allowlist (#1266). Per host: undirected pairs of projects-registry.json project names whose Claude sessions may message each other over the peer@airuleset channel, each with a required topic (#1270): the one subject that pair talks about, told to both sessions at every start. A pair not listed here is refused by both ends. Accounts named by a link get the shared-dir ACL, the plugin and the launcher --channels flag on that host. airuleset names the links itself: two projects that work on the same thing, the ticket stands in the topic (owner 31.12.2026, #1640). A customer's project is linked only on the owner's word, dsync only through dstack. #1365: hosts.<host>.locals names more checkouts of one full fleet account without a registry row (gk and gk-infra in gatekeeper); a box whose hostname differs from its fleet name maps through peer_channel.FLEET_HOST. #1623: hosts.<host>.former maps the old name of a renamed project to its new one: a message to the old name arrives, and the sender is told the new one.",
   "hosts": {
     "dev1": {
       "links": [
@@ -730,6 +730,42 @@
         [
           "streamer",
           "wstack"
+        ],
+        [
+          "dcontroller",
+          "resolume"
+        ],
+        [
+          "resolume",
+          "wall-songs"
+        ],
+        [
+          "resolume",
+          "vstack"
+        ],
+        [
+          "dcontroller",
+          "remoteos-mcp"
+        ],
+        [
+          "remoteos-mcp",
+          "wall-songs"
+        ],
+        [
+          "remoteos-mcp",
+          "streamer"
+        ],
+        [
+          "remoteos-mcp",
+          "smixer"
+        ],
+        [
+          "autofocus",
+          "dcontroller"
+        ],
+        [
+          "blinderkitten",
+          "dcontroller"
         ]
       ],
       "topics": {
@@ -914,7 +950,16 @@
         "presenter|streamer": "what presenter puts into the stream's picture and what it reads from there; presenter owns its app (owner 28.12.2026, airuleset#1622)",
         "companion-updater|streamer": "the Companion module for streamer: commands and feedback for the Stream Deck, beside the one for stream-obs (owner 28.12.2026, airuleset#1622)",
         "streamer|wstack": "shared parts around a web page: what the project needs from wstack, releases, and no copy of its own (owner 28.12.2026, airuleset#1622)",
-        "mediabox|streamer": "the stream computers: mediabox owns their images and the deploy and pins what runs there (owner 28.12.2026, airuleset#1622)"
+        "mediabox|streamer": "the stream computers: mediabox owns their images and the deploy and pins what runs there (owner 28.12.2026, airuleset#1622)",
+        "dcontroller|resolume": "the wall's Arena on the rig: on which computer it runs, its outputs, a measurement or the hours before an event when nobody changes anything (dcontroller#464, airuleset#1640)",
+        "resolume|wall-songs": "two Arenas on songs-snv, the wall's and that of the songs: settings, who runs when, what one takes from the other (dcontroller#464, airuleset#1640)",
+        "resolume|vstack": "the wall's picture from Arena to vdisplay on cam3: the source's name, its size and rate, the thirds of the three screens (dcontroller#464, airuleset#1640)",
+        "dcontroller|remoteos-mcp": "the rig's computers in the gateway: names, a machine that does not answer, the new name mcontrol (remoteos-mcp#228, airuleset#1640)",
+        "remoteos-mcp|wall-songs": "MCP access of wall-songs to songs-snv and to a computer for a trial: grants, a tool or a copy that fails (remoteos-mcp#218, airuleset#1640)",
+        "remoteos-mcp|streamer": "MCP access of streamer to linux-stream-snv and linux-stream-pp: grants, administrator rights, a tool or a copy that fails (airuleset#1622, #1640)",
+        "remoteos-mcp|smixer": "MCP access of smixer to the computers it runs on: grants, a tool or a copy that fails (airuleset#1620, #1640)",
+        "autofocus|dcontroller": "autofocus on the rig: its hours, its part of the rig test, SNV and Poprad alike (dcontroller#451, airuleset#1640)",
+        "blinderkitten|dcontroller": "the lights on the rig: their hours, their part of the rig test, SNV and Poprad alike (dcontroller#451, airuleset#1640)"
       }
     },
     "subdev": {

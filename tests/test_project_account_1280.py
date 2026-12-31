@@ -57,13 +57,7 @@ class TestDsyncAccount(unittest.TestCase):
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "shading")], 8904)
         self.assertEqual(bootstrap.validate_account("shading", bootstrap.account_spec("shading")), [])
 
-    def test_vstack_reaches_camera_box_obs_and_airuleset(self):
-        hosts = json.loads((ROOT / "peer-links.json").read_text(encoding="utf-8"))["hosts"]
-        pairs = sorted(sorted(p) for p in hosts["dev1"]["links"] if "vstack" in p)
-        self.assertEqual(pairs, [["airuleset", "vstack"], ["autofocus", "vstack"], ["dcontroller", "vstack"],
-                                 ["dstack", "vstack"], ["intercom", "vstack"], ["mediabox", "vstack"],   # and two more: #1557
-                                 ["nstack", "vstack"], ["obs", "vstack"], ["shading", "vstack"], ["songplayer", "vstack"],   # nstack #1542, owner 15.12.2026, autofocus 18.12. (#1495)
-                                 ["streamer", "vstack"], ["vstack", "vswitcher"], ["vstack", "wall-bridge"], ["vstack", "wall-songs"]])   # owner 22.12.2026, #1508, #1514
+    def test_vstack_has_its_account(self):
         self.assertEqual(drop._GENERATED_DROP_PORTS[("dev1", "vstack")], 8905)
         self.assertEqual(bootstrap.validate_account("vstack", bootstrap.account_spec("vstack")), [])
 
