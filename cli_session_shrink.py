@@ -494,6 +494,8 @@ def _say(text):
 def shrink(path, home=None, **kw):
     """Run the native compactor on one idle session. Returns a result dict."""
     with steps(), alone(home, os.path.dirname(os.path.abspath(path))):
+        if os.path.exists(path + GOAL_NOTE) and not owed_goal(path):
+            os.unlink(path + GOAL_NOTE)      # used up, and the rewrite drops the row that says so
         return _shrink(path, home=home, **kw)
 
 
@@ -795,9 +797,7 @@ def owed_goal(path):
     """The goal kept beside a shrunk conversation until its file has a goal row again, or "": the next
     start gives it back and shrinks nothing. Without a goal row the whole file is read."""
     from watchdog.goal_scan import seed_goal_marker
-    if not os.path.exists(path + GOAL_NOTE):
-        return ""
-    goal = Path(path + GOAL_NOTE).read_text()
+    goal = Path(path + GOAL_NOTE).read_text() if os.path.exists(path + GOAL_NOTE) else ""
     return "" if goal and seed_goal_marker(path, cap_bytes=sys.maxsize)[1] is not None else goal
 
 
@@ -805,9 +805,7 @@ def _resume_args(path, home, cwd):
     """The arguments that resume a rewritten conversation, one per line: ``--resume <id>``
     and ``-- /goal …`` with the goal kept beside it. The note goes only when no goal is owed
     or the owner stopped the session since: whoever was to get these arguments may be gone."""
-    goal = owed_goal(path)
-    if goal and _stopped(home, cwd, path):
-        goal = ""
+    goal = "" if _stopped(home, cwd, path) else owed_goal(path)
     if not goal:
         os.unlink(path + GOAL_NOTE)
     elif claude_reason(path, home=home):        # opened elsewhere: the next start gives it back
@@ -849,7 +847,7 @@ def _start(folder, cwd, home, claude_bin, env):
     size = os.path.getsize(path)
     if os.path.exists(path + GOAL_NOTE):
         args = _resume_args(path, home, cwd)
-        if "/goal " in args or size < START_MIN_BYTES:
+        if "/goal " in args or size < START_MIN_BYTES or os.path.exists(path + GOAL_NOTE):     # still owed
             return args
     tried = {}
     with contextlib.suppress(FileNotFoundError, ValueError), open(notes) as fh:
