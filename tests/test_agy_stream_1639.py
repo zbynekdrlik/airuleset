@@ -5,9 +5,12 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -17,7 +20,10 @@ sys.path.insert(0, str(ROOT / "tests"))
 import airuleset  # noqa: E402
 import area_rules  # noqa: E402
 import cli_agy  # noqa: E402
+import cli_switch  # noqa: E402
 import loop  # noqa: E402
+import notify  # noqa: E402
+import watchdog  # noqa: E402
 from _hook_state_cleanup import sweep_session_files  # noqa: E402
 
 STREAM = "<!-- airuleset:authority=fork-no-merge -->\n"
@@ -100,16 +106,76 @@ class Guards(Project):
         (self.dir / ".claude/settings.local.json").write_text('{"hooks": ')
         self.assertEqual(self.command("ls"), {"decision": "allow"})
         self.assertIn("settings.local.json", self.notes())
-        for odd in ('[]', '{"hooks": []}', '{"hooks": {"PreToolUse": [1, {"hooks": "x"}, {"matcher": "(", "hooks": []}]}}', '{"hooks": null}'):
+        for odd in ('[]', '{"hooks": []}', '{"hooks": {"PreToolUse": [1, {"hooks": "x"}, {"matcher": "(", "hooks": []}]}}', '{"hooks": null}',
+                    *('{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", %s}]}]}}' % h for h in (
+                        '"command": null', '"command": ""', '"command": 5', '"command": "exit 0", "timeout": 1e999', '"command": "exit 0", "timeout": "x"'))):
             (self.dir / ".claude/settings.local.json").write_text(odd)
             self.assertEqual(self.command("ls"), {"decision": "allow"}, odd)
+
+    def test_an_odd_entry_costs_only_itself(self):
+        self.hook("no.sh", "echo NO >&2; exit 2\n")
+        f = self.dir / ".claude/settings.local.json"
+        doc = json.loads(f.read_text())
+        doc["hooks"]["PreToolUse"][:0] = [1, {"matcher": "(", "hooks": []}, {"hooks": [{"type": "command"}, {"type": "prompt", "command": "exit 2"}]}]
+        f.write_text(json.dumps(doc))
+        self.assertEqual(self.command("ls")["reason"].strip(), "NO")
+
+    def test_whom_a_matcher_means(self):
+        """The rules of Claude Code's own documentation."""
+        for matcher, target, want in (("Bash, Write", "Write", True), ("Bash | Write", "Bash", True), ("Write|Edit", "Write", True), ("Bas", "Bash", False),
+                                      ("^Ba", "Bash", True), ("(Edit|Bas)", "Bash", True), ("mcp__.*__Call", "mcp__fleet__Call", True), ("", "Bash", True),
+                                      ("*", "Bash", True), ("startup", "startup", True), ("compact", "startup", False), ("mcp__a-b", "mcp__a-b", True)):
+            self.assertEqual(cli_agy.meant(matcher, target), want, (matcher, target))
+
+    def test_every_event_and_every_part_of_an_edit(self):
+        self.hook("start.sh", "cat > /dev/null; echo STARTED\n", event="SessionStart", matcher="startup")
+        self.hook("later.sh", "cat > /dev/null; echo COMPACTED\n", event="SessionStart", matcher="compact")
+        told = json.dumps(self.call("SessionStart")) + self.notes()
+        self.assertEqual(("STARTED" in told, "COMPACTED" in told), (True, False))
+        self.hook("words.sh", 'grep -q "ahoj" && echo "WORDS READ"\n', event="UserPromptSubmit", matcher="nobody")       # it has no matcher
+        self.assertIn("WORDS READ", json.dumps(self.call("PreInvocation", invocationNum=0, lastUserInput="ahoj")))
+        self.hook("after.sh", "cat > /dev/null; echo n >> %s/after; exit 2\n" % self.home, event="PostToolUse", matcher="Bash")
+        run = {"name": "run_command", "args": {"CommandLine": "ls"}}
+        self.call("PostToolUse", toolCall=run, result="x", error="exit 1")           # a failed call has another event in Claude Code
+        self.assertFalse((self.home / "after").exists())
+        self.call("PostToolUse", toolCall=run, result="x")
+        self.assertEqual((self.home / "after").read_text(), "n\n")
+        self.hook("part.sh", 'grep -q SECOND && { echo "SECOND PART" >&2; exit 2; }; exit 0\n', matcher="Edit")
+        got = self.call("PreToolUse", toolCall={"name": "multi_replace_file_content", "args": {"TargetFile": str(self.dir / "x"), "ReplacementChunks": [
+            {"TargetContent": "a", "ReplacementContent": "b"}, {"TargetContent": "c", "ReplacementContent": "SECOND"}]}})
+        self.assertEqual((got["decision"], got["reason"].strip()), ("deny", "SECOND PART"))
+
+    def test_the_folder_of_the_project_is_named_from_a_folder_below(self):
+        self.hook("where.sh", 'echo "$CLAUDE_PROJECT_DIR" >&2; exit 2\n')
+        (self.dir / "sub").mkdir()
+        got = self.call("PreToolUse", cwd=str(self.dir / "sub"), toolCall={"name": "run_command", "args": {"CommandLine": "ls"}})
+        self.assertEqual(got["reason"].strip(), str(self.dir))
+
+    def test_one_that_must_not_fail_refuses(self):
+        self.hook("must.sh", "echo broken >&2; exit 1\n", onFailure="block")
+        got = self.command("ls")
+        self.assertEqual((got["decision"], "must.sh" in got["reason"]), ("deny", True), got)
 
     def test_a_slow_guard_of_the_project_is_cut_off(self):
         self.hook("slow.sh", "sleep 20\n", timeout=1)
         self.assertEqual(self.command("ls"), {"decision": "allow"})
         self.assertIn("slow.sh", self.notes())
-        self.hook("never.sh", "exit 0\n", timeout=600)
-        self.assertEqual(max(s for _c, s in cli_agy.project_checks(self.dir, "PreToolUse", "Bash")[0]), cli_agy.PROJECT_HOOK_MAX)
+        limits = {}
+        for name, more in (("never.sh", {"timeout": 600}), ("none.sh", {}), ("own.sh", {"timeout": 7})):
+            self.hook(name, "exit 0\n", **more)
+        for command, seconds, late, broken in cli_agy.project_checks(self.dir, "PreToolUse", "Bash")[0]:
+            limits[command.split("/")[-1]] = (seconds, late, broken)
+        # Claude Code would wait up to ten minutes: one that is cut off sooner than that has not decided, so the call waits too
+        self.assertEqual(limits, {"slow.sh": (1, False, False), "never.sh": (cli_agy.PROJECT_HOOK_MAX, True, False),
+                                  "none.sh": (cli_agy.PROJECT_HOOK_MAX, True, False), "own.sh": (7, False, False)})
+        with mock.patch.dict(os.environ, {"AIRULESET_PROJECT_HOOK_MAX": "2"}):
+            self.hook("hangs.sh", "sleep 20\n")
+            got = self.command("ls")
+        self.assertEqual((got["decision"], "hangs.sh" in got["reason"]), ("deny", True), got)
+        hooks = json.loads(cli_agy.plugin_files("p", [])["hooks.json"])["airuleset"]
+        for event, groups in hooks.items():
+            for step in groups[0].get("hooks", groups):
+                self.assertGreater(step["timeout"], cli_agy.PROJECT_HOOK_MAX, event)
 
 
 class Text(Project):
@@ -205,8 +271,104 @@ class Install(unittest.TestCase):
             self.assertEqual(list(self.servers()), ["peer"], odd)
 
     def test_the_program_can_read_what_it_starts_only_itself(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+        config = self.home / cli_agy.PLUGIN / "mcp_config.json"
+        config.parent.mkdir(parents=True)
+        config.write_text("{}")                        # one of an earlier release, readable for others
         cli_agy.install_step([], "david5", self.home)
-        self.assertEqual((self.home / cli_agy.PLUGIN / "mcp_config.json").stat().st_mode & 0o077, 0)
+        self.assertEqual(config.stat().st_mode & 0o077, 0)
+
+
+class Watch(unittest.TestCase):
+    """What the watchdog makes of a question and of finished work of agy, which keeps no transcript of Claude Code."""
+
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.projects, self.state = self.home / ".claude/projects", self.home / cli_switch.STATE
+        self.work = self.home / "devel/p"
+        for d in (self.projects, self.state, self.work):
+            d.mkdir(parents=True)
+        self.now = time.time()
+        self.map = str(self.home / "q.json")
+        self.enterContext(mock.patch.object(notify, "_questions_path", lambda: self.map))
+
+    def iso(self, ago):
+        return datetime.fromtimestamp(self.now - ago, timezone.utc).isoformat().replace("+00:00", "Z")
+
+    def asked(self, sid="agy-1", ago=3600):
+        notify.record_question("1", "7", sid, str(self.work), now=self.now - ago, path=self.map, question="Doplniť šarže?")
+
+    def open(self):
+        watchdog.prune_answered_questions(self.now, projects_dir=str(self.projects))
+        return "1" in notify.load_questions(self.map)
+
+    def typed(self, words, ago=60, sid="agy-1", at=None):
+        loop.keep(self.state / ("prompt-%s.jsonl" % sid), {"words": words, "at": self.iso(ago) if at is None else at})
+
+    def claude(self, words, ago=60, sid="c-1"):
+        folder = self.projects / watchdog.encode_project_dir(str(self.work))
+        folder.mkdir(exist_ok=True)
+        with open(folder / (sid + ".jsonl"), "a") as f:
+            f.write(json.dumps({"type": "user", "timestamp": self.iso(ago), "promptSource": "typed", "message": {"content": words}}) + "\n")
+
+    def test_words_in_agy_answer_the_question(self):
+        self.asked()
+        self.assertTrue(self.open())
+        self.typed("skôr", ago=7200)
+        self.assertTrue(self.open())
+        for machine in (loop.GO_ON, loop.REOPENED, cli_switch.first_message("claude", "agy", True, "x"), cli_switch.first_message("claude", "agy", False, "x"),
+                        "agy crashed and this session was started again. Go on with your work.",
+                        "The computer was restarted and this session was started again. Go on with your work."):
+            self.typed(machine)
+            self.assertTrue(self.open(), machine)
+        self.typed("doplň ich")
+        self.assertFalse(self.open())
+
+    def test_the_time_of_words_that_a_long_turn_pushed_out(self):
+        self.asked()
+        self.typed("doplň ich", at="")
+        self.assertFalse(self.open())
+
+    def test_an_answer_after_the_program_was_switched(self):
+        self.asked()
+        self.claude("staré", ago=7200)
+        self.claude(cli_switch.first_message("agy", "claude", False, "x"))
+        self.assertTrue(self.open())
+        self.claude("doplň ich", ago=30)
+        self.assertFalse(self.open())
+        self.claude("robím", ago=9000, sid="c-2")
+        self.asked(sid="c-2")
+        self.assertTrue(self.open())
+        loop.keep(cli_switch.last_file(self.home, self.work), {"conversation": "agy-9"})
+        self.typed("áno", sid="agy-9")
+        self.assertFalse(self.open())
+
+    def test_words_in_another_window_of_claude_answer_nothing(self):
+        self.claude("robím", ago=9000, sid="c-2")
+        self.asked(sid="c-2")
+        self.claude("iná práca", ago=30, sid="c-3")
+        self.assertTrue(self.open())
+
+    def test_finished_work_is_told_only_when_agy_stands(self):
+        for here, sent in (({"busy": True, "idle": True}, 0), ({"busy": False, "idle": False}, 0), ({"busy": False, "idle": True}, 1), (None, 1)):
+            prefix, said = str(self.home / "pend-"), []
+            Path(prefix + "agy-1").write_text("✅ hotovo, nasadené")
+            os.utime(prefix + "agy-1", (self.now - 500, self.now - 500))
+            f = self.state / "here-agy-1.jsonl"
+            f.unlink(missing_ok=True)
+            if here:
+                loop.keep(f, {**here, "event": "PreInvocation", "at": self.now - 400, "conversation": "agy-1"})
+            watchdog.deliver_pending_done(self.now, lambda text, **kw: said.append(text) or "sent", str(self.projects), account_owner="david",
+                                          pending_prefix=prefix, bg_check=lambda cwd: False)
+            self.assertEqual((len(said), os.path.exists(prefix + "agy-1")), (sent, False), here)
+
+    def test_a_turn_that_has_just_ended_keeps_its_word(self):
+        """The mark is written during the checks, before agy is noted as idle."""
+        prefix = str(self.home / "pend-")
+        Path(prefix + "agy-1").write_text("✅ hotovo")
+        loop.keep(self.state / "here-agy-1.jsonl", {"busy": True, "idle": True, "event": "PreInvocation", "at": self.now, "conversation": "agy-1"})
+        watchdog.deliver_pending_done(self.now, lambda *a, **kw: self.fail("too early"), str(self.projects), pending_prefix=prefix, bg_check=lambda cwd: False)
+        self.assertTrue(os.path.exists(prefix + "agy-1"))
 
 
 class Question(Project):
