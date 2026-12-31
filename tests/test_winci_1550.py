@@ -490,7 +490,7 @@ class NstackWinCi(unittest.TestCase):
         self.box.run("start")
         key, folder = self.login / "key", self.login.stat()
         self.assertEqual((oct(key.stat().st_mode & 0o777), oct(folder.st_mode & 0o777), folder.st_uid), ("0o640", "0o755", os.getuid()))
-        public = subprocess.run(["ssh-keygen", "-y", "-f", str(key)], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.split()[1]
+        public = (self.login / "key.pub").read_text().split()[1]
         ssh = self.box.calls("ssh")
         put = next(i for i, c in enumerate(ssh) if public in c[-1])
         self.assertIn("administrators_authorized_keys", ssh[put][-2])

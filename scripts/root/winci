@@ -3,7 +3,8 @@
 
 Installed root:root 0755 once per row of USERS, as /usr/local/sbin/<account>-winci; the name
 it is called by picks the row. The account runs it through one sudoers line and passes one
-of three words, nothing it says reaches a command.
+of three words, nothing it says reaches a command. The work itself is done by a unit of the
+system: what runs among the account's own processes it could freeze, with the lock in its hand.
 
   start     a copy of devbridge's Windows machine: with the account's GitHub runner in it,
             or with an ssh login for the account (start and status print it)
@@ -72,6 +73,7 @@ PORT = "winci%d" % NUMBER              # the copy's end of the cable on this com
 NIC = ("<interface type='network'><mac address='%s'/><source network='default'/><target dev='%s'/>"
        "<model type='virtio'/></interface>") % (MAC, PORT)
 # The port takes no other address than the copy's, so the rules below hold whatever is set inside.
+# What the bridge hands over past its rules (link-local groups) comes in under the port's own name.
 WALL_RULES = """table bridge {wall} {{
   chain port {{
     type filter hook prerouting priority -300; policy accept;
@@ -85,9 +87,13 @@ table inet {wall} {{
   }}
   chain in {{
     type filter hook input priority -150; policy accept;
+    iifname "{port}" drop
     ether saddr {mac} ct state established,related accept
-    ether saddr {mac} udp dport 67 accept
+    ether saddr {mac} udp dport 67 jump lease
     ether saddr {mac} drop
+  }}
+  chain lease {{
+    accept
   }}
 }}
 """.format(wall=WALL, port=PORT, mac=MAC)
@@ -347,7 +353,10 @@ def let_in(ip):
     run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", TOOL, "-f", str(key))
     must(ip, "the login was not put into the copy", LOGIN, text=(login() / "key.pub").read_text())
     must(ip, "the new login does not open the copy", "'READY'", key=str(key))
-    os.chown(key, pwd.getpwnam(ACCOUNT).pw_uid, -1)
+    # It has its address, for longer than it lives; from now on it could ask for those of others.
+    run("nft", "flush", "chain", "inet", WALL, "lease")
+    os.chown(key, -1, pwd.getpwnam(ACCOUNT).pw_gid)
+    key.chmod(0o640)            # to read, not to write: /run is shared, and a full one stops devbridge
     login().chmod(0o755)
 
 
@@ -370,7 +379,7 @@ def start():
     if now == "off":
         raise Failed("the copy has ended, probably because devbridge started its machine")
     complete().touch()     # the last step: from here on a failure of this call would not take the copy back
-    print(("the runner is online; " if RUNNER else "") + now)
+    return ("the runner is online; " if RUNNER else "") + now
 
 
 def register():
@@ -387,7 +396,7 @@ def register():
         run("scp", "-q", *ssh_options(), "ci@%s:C:/actions-runner/%s" % (ip, name), "%s/%s" % (OWN, name))
         os.chmod("%s/%s" % (OWN, name), 0o600)
     stop()
-    print("registered; `start` works now")
+    return "registered; `start` works now"
 
 
 def status():
@@ -405,8 +414,25 @@ def status():
         now, since or "an unknown time (no timer runs, please stop it)", LIMIT, way_in)
 
 
+def work(word, do):
+    """The exit code, what to say and what went wrong; nothing is printed while the lock is held."""
+    with contextlib.nullcontext() if word == "status" else alone(TOOL):
+        try:
+            return 0, do(), ""
+        except Refused as e:
+            return 3, "", str(e)
+        except Exception as e:   # also a surprise takes back what was begun
+            wrong = ("" if isinstance(e, Failed) else type(e).__name__ + ": ") + str(e)
+            if word in ("start", "register") and not complete().exists():   # a whole copy is not this call's
+                try:
+                    stop()
+                except Exception as again:
+                    wrong += "; and then: %s" % again
+            return 1, "", wrong
+
+
 def main(args):
-    words = {"start": start, "stop": stop, "status": lambda: print(status())}
+    words = {"start": start, "stop": stop, "status": status}
     if RUNNER and os.environ.get("SUDO_USER") != ACCOUNT:
         words["register"] = register
     if len(args) != 1 or args[0] not in words:
@@ -416,25 +442,20 @@ def main(args):
         print(TOOL + ": needs root", file=sys.stderr)
         return 2
     os.umask(0o077)
-    word = args[0]
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)     # ignored by the caller, every command would seem to succeed
-    for stopping in (signal.SIGTSTP, signal.SIGTTIN, signal.SIGTTOU):     # asleep it would keep its lock
-        signal.signal(stopping, signal.SIG_IGN)
-    with contextlib.nullcontext() if word == "status" else alone(TOOL):
-        try:
-            words[word]()
-        except Refused as e:
-            print("%s: %s" % (TOOL, e), file=sys.stderr)
-            return 3
-        except Exception as e:   # also a surprise takes back what was begun
-            print("%s: %s%s" % (TOOL, "" if isinstance(e, Failed) else type(e).__name__ + ": ", e), file=sys.stderr)
-            if word in ("start", "register") and not complete().exists():   # a whole copy is not this call's
-                try:
-                    stop()
-                except Exception as again:
-                    print("%s: %s" % (TOOL, again), file=sys.stderr)
-            return 1
-    return 0
+    word = args[0]
+    if word != "status" and "SUDO_USER" in os.environ:       # sudo always sets it, a unit never has it
+        unit = run("systemd-run", "--quiet", "--collect", "--wait", "--pipe", "/usr/local/sbin/" + TOOL, word,
+                   text=sys.stdin.readline() if word == "register" else None, check=False, timeout=None)
+        sys.stdout.write(unit.stdout)
+        sys.stderr.write(unit.stderr)
+        return unit.returncode
+    code, said, wrong = work(word, words[word])
+    if said:
+        print(said)
+    if wrong:
+        print("%s: %s" % (TOOL, wrong), file=sys.stderr)
+    return code
 
 
 if __name__ == "__main__":
