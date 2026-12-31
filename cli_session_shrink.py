@@ -494,9 +494,11 @@ def _say(text):
 def shrink(path, home=None, **kw):
     """Run the native compactor on one idle session. Returns a result dict."""
     with steps(), alone(home, os.path.dirname(os.path.abspath(path))):
-        if os.path.exists(path + GOAL_NOTE) and not owed_goal(path):
-            os.unlink(path + GOAL_NOTE)      # used up, and the rewrite drops the row that says so
-        return _shrink(path, home=home, **kw)
+        used_up = os.path.exists(path + GOAL_NOTE) and not owed_goal(path)
+        res = _shrink(path, home=home, **kw)
+        if used_up and res["action"] != "skip":      # the rewrite dropped the row that says so
+            os.unlink(path + GOAL_NOTE)
+        return res
 
 
 def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,

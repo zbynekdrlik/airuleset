@@ -319,7 +319,7 @@ def _go_on(sid, new, rec, state, projects_dir, now, run, sleep_fn, save, lines):
     tpath = _transcript(sid, rec, projects_dir)
     if owner_stop.sid_latch(projects_dir, rec["cwd"], sid, state):
         return "started; the owner had stopped it, so it gets no prompt"
-    if not (rec["status"] in ("busy", "shell") or _goal_armed(tpath)
+    if not (rec["status"] in ("busy", "shell") or rec.get("asked") or _goal_armed(tpath)
             or rec["why"] == "restart" and _paused_for_it(_last_said(tpath))):
         return "started; it had nothing to go on with"
     if not watchdog.pane_at_idle_prompt(watchdog.capture_pane(new["pane"], run)):
