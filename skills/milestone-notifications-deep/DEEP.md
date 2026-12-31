@@ -2,10 +2,11 @@
 
 The hooks send everything from the status marker: `❓` at once, `✅` when the owner is idle or away, `⏳` never. So do not call the discord `reply` tool or `PushNotification` to announce a merge, a deploy, a green CI or a finished ticket. (In a live Discord conversation, answer with a new message, not `edit_message`; an edit does not ping.)
 
-**Who gets what** (`notify.OWNER_PING_ALLOW`)
+**Who gets what** (`notify.DISCORD_READERS`, `notify.PAGES`)
 
-- **zbynek**: only alarms that need a person: `acctblock:`, `credential-dead:`, `conformance-hb:`, `healthz:…:down|recovery:` and `page:<check>`. Questions, finished work and run-cards are logged as `suppressed`; he reads the footer `U N` and webterm.
-- **david**: questions, `✅`, run-cards and hand-off pings. For him a genuine question always pings, also with an armed goal.
+- Nobody gets questions, finished work or cards in Discord (owner, 31.12.2026): they are logged as `suppressed`. The owner and the developers read the footer `U N` and the web terminal; a script puts its notice there with `--owner-notice <slug>` and takes it back with `--clear-owner-notice <slug>`.
+- Two pages ring on the owner's phone: `page:prod-<instance>` when a customer's production is down, and dcontroller's `page:lost-<venue>` when picture or sound is lost at an event.
+- A project does not post there with its own code either: no results of tests or deploys, no states, no "is fine again". Its page, its log or CI shows them. A thread in which a project talks with people on the owner's order is something else.
 
 **What the text is**
 

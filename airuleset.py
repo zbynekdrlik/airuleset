@@ -3027,13 +3027,13 @@ def cmd_notify(args):
         return
 
     if getattr(args, "question_ping_off", False):
-        # #710/#1137: read-only predicate — is this owner on the owner policy
-        # (notify.OWNER_PING_ALLOW, zbynek), so a ❓/✅ ping to it is suppressed?
+        # #710/#1646: read-only predicate — is this owner no reader of Discord
+        # (notify.DISCORD_READERS), so a ❓/✅ ping to it is suppressed?
         # Prints "1" / "0", always exit 0. hooks/notify-discord-send.sh asks it
         # PER TARGET (primary + each mirror, via --owner-name "$T") before the
         # emit loop; david stays "0". An explicit --owner-name is used verbatim;
-        # an EMPTY one resolves the account, then the shared channel (zbynek), in
-        # notify._policy_owner; an absent flag falls back to resolve_owner().
+        # an EMPTY one resolves the account, then the shared channel, in
+        # notify._restricted_owner; an absent flag falls back to resolve_owner().
         _on = getattr(args, "owner_name", None)
         owner = _on.strip() if isinstance(_on, str) else resolve_owner()
         sys.stdout.write("1" if question_ping_off(owner) else "0")
@@ -8087,18 +8087,9 @@ def cmd_watchdog(args):
                     # on the registry declaration existing. Left None in
                     # run_once unit tests.
                     deploy_state_fetch=_watchdog_deploy_state_fetch(),
-                    # Job 47 (#1005) — presenter /healthz.ai external
-                    # health-check. `health_probes` is THIS box's own fleet
-                    # declaration, scoped by unix user AND hostname: `newlevel`
-                    # is shared by dev2 (declares the probes), dev1 and
-                    # spinbike-vps, so box_health_probes returns the probes ONLY
-                    # to dev2 (name == socket.gethostname()) and [] on the other
-                    # newlevel boxes — the job self-gates off everywhere but dev2,
-                    # so no duplicate owner alerts and no needless prod GETs.
-                    # `health_probe_fetch` is the real HTTP GET seam (a run_once
-                    # unit test injects a recorder, never the network).
-                    # Cadence-gated ~5 min inside the registry gate. Reuses the
-                    # existing owner-routed send() path (#710 unchanged).
+                    # Job 47 (#1005): the outside looks of the controller, no other box
+                    # has any (`box_health_probes`). `health_probe_fetch` is the real
+                    # HTTP GET; a run_once unit test injects a recorder.
                     health_probes=box_health_probes(_current_user()),
                     health_probe_fetch=_watchdog_health_probe_fetch,
                     watch_triggers_enabled=True, checkout_freshness_enabled=True,  # #1163 Job 52 (steer=watch window) + #1176 Job 53 (managed checkouts)

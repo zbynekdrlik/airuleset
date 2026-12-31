@@ -184,7 +184,8 @@ def page_exit(args, status, owner=None):
     if not str(args.dedup_key or "").lower().startswith("page:"):
         return 0
     if status == "suppressed":
-        ok, how = False, "NOWHERE: the owner's policy takes page:<check> with a-z 0-9 . - in the name, 64 at most"
+        ok, how = False, ("NOWHERE: only page:prod-<instance> and dcontroller's page:lost-<venue> ring (#1646); "
+                         "for the footer: notify --body ... --owner-notice <slug> --cwd <project>")
     elif args.dry_run:
         ok, how = route(notify.resolve_owner() if owner is None else owner)
     else:

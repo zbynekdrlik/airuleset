@@ -52,6 +52,7 @@ with a THREE-valued ``ok``:
 import datetime
 import os
 
+import cli_owner_notice
 import watchdog
 
 CONFORMANCE_HB_CHECK_S = 6 * 3600          # env AIRULESET_CONFORMANCE_HB_CHECK_S —
@@ -322,7 +323,7 @@ def _check_feed_lag(now, state, seen, send_fn, dry_run, persist, logs,
         return                                    # unmeasurable — never an alarm
     if ok is True:
         if _FEEDLAG_KEY in seen and not dry_run:
-            seen.pop(_FEEDLAG_KEY, None)          # caught up — episode cleared
+            _over(seen, _FEEDLAG_KEY)          # caught up — episode cleared
         return
     _ping(send_fn, seen, _FEEDLAG_KEY, _sig_for_feed(consumer_mtime), detail,
           now, reping, dry_run, persist, logs, "feed",
@@ -373,6 +374,16 @@ def _scan(rows, now, lookback_s):
     return latest, last_fresh, present
 
 
+def _slug(key):
+    return "conformance-hb-%s" % key
+
+
+def _over(seen, key):
+    """The episode ended: a new one is told again, and the notice leaves the footer."""
+    seen.pop(key, None)
+    cli_owner_notice.clear(_slug(key), cli_owner_notice.AIRULESET)
+
+
 def _ping(send_fn, seen, key, sig, detail, now, reping, dry_run, persist,
           logs, label, header):
     """Deduped LOUD ping for one dead-box / stalled-collector episode. A ping
@@ -392,8 +403,8 @@ def _ping(send_fn, seen, key, sig, detail, now, reping, dry_run, persist,
     seen[key] = {"sig": sig, "pinged_ts": now}
     if not dry_run:
         persist()                          # dedup memory BEFORE the ping (#172-F3)
-    status = send_fn(
-        "%s -- %s" % (header, detail),
+    status = cli_owner_notice.tell(
+        send_fn, "%s -- %s" % (header, detail), _slug(key), cli_owner_notice.AIRULESET,
         # FRESH per real decision INSTANT, never a coarser bucket (#535 review
         # MAJOR-2): the per-key `seen` dedup above is the authoritative gate; a
         # bucketed sig-independent dedup_key would swallow exactly the changed-sig
@@ -499,7 +510,7 @@ def run_conformance_heartbeat_check(now, state, send_fn=None, dry_run=False,
                 % (cname, {True: "OK", False: "STALLED", None: "unknown"}[cok],
                    cdetail))
     if cok is True and _COLLECTION_KEY in seen and not dry_run:
-        seen.pop(_COLLECTION_KEY, None)           # collector recovered
+        _over(seen, _COLLECTION_KEY)           # collector recovered
     if cok is None:
         return logs                                # no data — nothing to judge
     if cok is False:
@@ -537,7 +548,7 @@ def run_conformance_heartbeat_check(now, state, send_fn=None, dry_run=False,
         checked += 1
         if ok is True:
             if name in seen and not dry_run:
-                seen.pop(name, None)              # alive — re-death re-pings
+                _over(seen, name)              # alive — re-death re-pings
             continue
         dead.append((name, detail, _sig_for_box(lf)))
     # Pass 2 — #543 review F1 (the collection-freshness fail-safe's blind spot):
@@ -559,7 +570,7 @@ def run_conformance_heartbeat_check(now, state, send_fn=None, dry_run=False,
     # aggregate latch (a future total death re-pings immediately) and fire the
     # genuine per-box dead pings.
     if _ALLFLEET_KEY in seen and not dry_run:
-        seen.pop(_ALLFLEET_KEY, None)
+        _over(seen, _ALLFLEET_KEY)
     for name, detail, sig in dead:
         _ping(send_fn, seen, name, sig, detail, now, reping,
               dry_run, persist, logs, name, "🔴 **dead-box**")

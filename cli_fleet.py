@@ -34,6 +34,24 @@ CONTROLLER_CUTOVER_DONE = True
 MODEL_MIN_CLAUDE_VERSION = {"claude-opus-5-5": "2.1.280", "claude-opus-5-6": "2.1.280"}
 FLEET_CLAUDE_MIN_VERSION = "2.1.280"
 
+# #1005, #1391, #1507: what the watchdog of the controller looks at from outside every 5
+# minutes (job 47, watchdog/healthz_probe.py has the kinds). It reaches all of them over the
+# tailnet, and its alarms go to the footer of airuleset, which works there (#1646). dev1
+# gets 4 looks, 15-20 minutes: longer than a panic of the kernel and the restart after it.
+# The venue boxes judge the production's failures and dev1's rig-alarm-watch tells them;
+# here their own death is seen.
+CONTROLLER_HEALTH_PROBES = [
+    {"name": "presenter-snv", "url": "http://100.122.204.47/healthz", "path": ".ai",
+     "owner": "zbynek", "box": "companion-snv"},
+    {"name": "presenter-pp", "url": "http://100.101.72.101/healthz", "path": ".ai",
+     "owner": "zbynek", "box": "companion-pp"},
+    {"name": "dev1", "ssh": "100.104.8.125:22", "down_samples": 4, "owner": "zbynek"},
+    {"name": "companion-snv", "ssh": "100.122.204.47:22", "down_samples": 4, "owner": "zbynek"},
+    {"name": "companion-pp", "ssh": "100.101.72.101:22", "down_samples": 4, "owner": "zbynek"},
+    {"name": "rig-alarm-watch-dev1", "max_age_s": 600, "owner": "zbynek", "box": "dev1",
+     "file": "newlevel@100.104.8.125:/home/dcontroller/.local/state/rig-alarm-watch/state.json"},
+]
+
 # Remote machines that should receive airuleset updates.
 # host = the TAILSCALE IP (stable across LAN switches; see #1). Was 10.77.8.134.
 REMOTE_HOSTS = [
@@ -53,27 +71,6 @@ REMOTE_HOSTS = [
         # meeting-analysis box gets the key the same way -- one line, no
         # parallel mechanism.
         "soniox": True,
-        # #1005 — dev2 reaches both venues (SNV is LAN-only, PP over tailscale), so
-        # its watchdog job 47 (watchdog/healthz_probe.py, the probe kinds) runs these.
-        # `owner` gets the alarm. A declaration runs only on the box whose hostname
-        # equals this entry's `name` (box_health_probes).
-        "health_probes": [
-            {"name": "presenter-snv", "url": "http://presenter.lan/healthz",
-             "path": ".ai", "owner": "zbynek", "box": "companion-snv"},
-            {"name": "presenter-pp", "url": "http://100.101.72.101/healthz",
-             "path": ".ai", "owner": "zbynek", "box": "companion-pp"},
-            # #1391: dev1 unreachable on tailnet AND LAN for 4 samples (~15-20 min,
-            # longer than a hung-task panic + reboot) -> owner
-            {"name": "dev1", "ssh": "100.104.8.125:22,10.77.9.11:22", "down_samples": 4,
-             "owner": "zbynek"},
-            # #1507: the venue boxes judge the production's failures and dev1's
-            # rig-alarm-watch (every 30 s) tells them; here their own death is seen
-            {"name": "companion-snv", "ssh": "10.77.9.25:22,100.122.204.47:22",
-             "down_samples": 4, "owner": "zbynek"},
-            {"name": "companion-pp", "ssh": "100.101.72.101:22", "down_samples": 4, "owner": "zbynek"},
-            {"name": "rig-alarm-watch-dev1", "max_age_s": 600, "owner": "zbynek", "box": "dev1",
-             "file": "newlevel@100.104.8.125:/home/dcontroller/.local/state/rig-alarm-watch/state.json"},
-        ],
     },
     {
         # odoo-gatekeeper VPS (prod merge/deploy + hotfix box). Key-based SSH,
@@ -781,17 +778,6 @@ def box_windows(user):
     return []
 
 
-def managed_health_probes(remote):
-    """The DECLARED external /healthz probes for a REMOTE_HOSTS entry (#1005),
-    or ``[]`` when the entry declares none — the sibling of ``managed_windows``.
-    Each probe is ``{"name", "url", "path", ("owner")}``: ``path`` is a dotted
-    JSON path into the /healthz body (``.ai``) whose ``connected``/``error``
-    fields the watchdog job reads; ``owner`` (optional) routes the outage alert
-    to a specific owner surface (#710), else the box owner. Pure accessor, no
-    logic, kept next to the table it reads."""
-    return list(remote.get("health_probes") or [])
-
-
 def validate_health_probes(probes):
     """Human-readable errors of a ``health_probes`` declaration (``[]`` == valid), the
     sibling of ``validate_windows``. A SHAPE check only. Used by the fleet-symmetry
@@ -846,45 +832,12 @@ def validate_health_probes(probes):
 
 
 def box_health_probes(user, hostname=None):
-    """The declared external /healthz probes for the box THIS is running on
-    (#1005) — the REMOTE_HOSTS entry that BOTH belongs to unix account ``user``
-    AND names THIS box (``name`` == the first label of ``hostname``) and declares
-    ``health_probes``, else ``[]``. Sibling of ``box_windows`` with ONE added
-    guard: the unix account is NOT a unique box id. ``newlevel`` is shared by
-    dev2 (which declares the presenter probes), dev1 (appended at controller
-    cutover) and spinbike-vps, and EVERY managed box runs the api-watchdog — so a
-    by-``user``-only match would hand dev2's probes to dev1/spinbike, double-
-    alerting the owner on a PP outage (PP is tailscale-reachable from dev1) and
-    issuing needless 5-min prod GETs from boxes that were never meant to probe.
-    Scoping by HOSTNAME closes that: dev2's entry ``name`` is ``dev2`` and its OS
-    hostname is ``dev2``, so only dev2 matches; dev1/spinbike get ``[]``. This
-    does NOT reintroduce the hostname-identity the fleet rejects for the SUBDEV
-    box (whose N stream users share ONE hostname): those are DIFFERENT unix users
-    and never reach a ``newlevel`` entry — the hostname here only disambiguates
-    the distinct-hostname workstations that genuinely share the ``newlevel``
-    account. ``hostname`` is injectable for tests; when None it is resolved
-    lazily via ``socket.gethostname()`` (a lazy stdlib call inside the accessor,
-    NOT a module-top import — the leaf keeps its zero-top-import purity, the same
-    pattern ``airuleset._current_user`` uses for ``os``/``pwd``). Fail direction:
-    an unresolvable/empty hostname scopes to ``[]`` (no probe rather than a
-    wrong-box probe) — the supervisor's post-deploy LIVE probe on dev2 is the net
-    that catches a false-negative before it is a silent outage."""
-    if not user:
-        return []
-    if hostname is None:
-        import socket
-        try:
-            hostname = socket.gethostname()
-        except Exception:
-            hostname = ""
-    host_label = (hostname or "").split(".")[0]
-    for remote in REMOTE_HOSTS:
-        if (remote.get("user") == user
-                and remote.get("name") == host_label):
-            p = managed_health_probes(remote)
-            if p:
-                return p
-    return []
+    """What this account looks at from outside: CONTROLLER_HEALTH_PROBES on the controller,
+    nothing anywhere else, because every box runs the same watchdog and one look is enough.
+    A hostname nobody can tell counts as another box."""
+    import socket
+    host = socket.gethostname() if hostname is None else hostname
+    return list(CONTROLLER_HEALTH_PROBES) if (user, host.split(".")[0]) == ("airuleset", "airuleset") else []
 
 
 # Autopilot authority profiles (issue #16, 2026-07-09). A stream's authority is a

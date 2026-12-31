@@ -1,8 +1,8 @@
 """#1300 — an unattended tool's owner notice reaches the footer `U`.
 
 `airuleset.py notify --body <text> --owner-notice <slug> [--cwd <project>]`
-sends as before; when the owner policy (`notify.OWNER_PING_ALLOW`, #1137)
-SUPPRESSES the send (zbynek gets only alarms on Discord and reads the footer
+sends as before; when the owner policy (`notify.DISCORD_READERS`, #1646)
+SUPPRESSES the send (zbynek gets two kinds of page on Discord and reads the footer
 `U`), the notice is recorded through the map's single writer
 `notify.record_question(..., suppressed=True)` — the #716 Discord-less entry,
 session `notice:<project id>:<slug>`, `channel=""`, scoped to the project's
@@ -29,6 +29,7 @@ import sys
 
 from question_attribution import NOTICE_SESSION_PREFIX as SESSION_PREFIX
 
+AIRULESET = os.path.dirname(os.path.realpath(__file__))    # its footer shows what is wrong with our machines
 _SLUG_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 
 
@@ -104,6 +105,16 @@ def clear(slug, root, path=None):
     """Drop the notice `slug` of the project `root`; True when it existed."""
     from notify import drop_question
     return bool(drop_question(key(slug, root), path))
+
+
+def tell(send_fn, body, slug, cwd, **kw):
+    """Send `body`; when Discord is not for its owner, the footer U of the project at `cwd`
+    shows it as `slug` until `clear` (#1646). Returns the status of the send."""
+    status = send_fn(body, **kw)
+    root = project_root(cwd) if status == "suppressed" and not kw.get("dry_run") else None
+    if root:
+        _log("owner-notice-recorded" if record(slug, root, body) else "owner-notice-failed", slug, root)
+    return status
 
 
 def _refuse(msg):

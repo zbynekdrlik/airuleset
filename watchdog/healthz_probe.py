@@ -2,8 +2,8 @@
 
 A failure that only its own box knows about reaches nobody: presenter's AI login
 was dead for 14 days, and a dead box cannot report itself. A box declares
-``health_probes`` on its ``cli_fleet.REMOTE_HOSTS`` entry (today dev2, the one
-box that reaches both venues) and this job looks every 5 minutes. Three kinds:
+``health_probes`` (``cli_fleet.CONTROLLER_HEALTH_PROBES``: the controller reaches every
+target over the tailnet) and this job looks every 5 minutes. Three kinds:
 
 - ``url`` + ``path``: a JSON status whose ``<path>.connected`` / ``.error`` it reads;
 - ``ssh``: ``ip:port[,ip:port]``, up when any path sends an SSH banner;
@@ -15,8 +15,8 @@ is down, what runs there is not counted as unreadable, so one outage is one mess
 The looks run side by side, so a round takes as long as its slowest one.
 
 One alarm per outage: after ``down_samples`` looks in a row (default 2) the owner
-gets one message, one more when the error text changes, one when it is over. A
-look that cannot be judged (HTTP error, timeout, not JSON, a failed ssh login)
+gets one message, one more when the error text changes, one when it is over. Without a
+reader in Discord it stands in airuleset's footer U until then (#1646). A look that cannot be judged (HTTP error, timeout, not JSON, a failed ssh login)
 is not "down" and leaves the streak alone; after UNREAD_SAMPLES of them in a row
 the probe itself is reported, because a check nobody can read watches nothing.
 
@@ -29,6 +29,7 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import cli_owner_notice
 import notify
 
 # ~5-min cadence. The run_once `_add` gate applies `_sweep_due` with this
@@ -225,6 +226,11 @@ def _look(probe, fetch, ssh_probe, file_run):
     return (*_read_ai(fetch, probe.get("url"), probe.get("path")), None)
 
 
+def _tell(send_fn, name, text, now, **kw):
+    return cli_owner_notice.tell(send_fn, text, "healthz-" + name, cli_owner_notice.AIRULESET,
+                                 dedup_key="healthz:%s:down:%d" % (name, int(now)), **kw)
+
+
 def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
                       persist=None, ssh_probe=None, file_run=None):
     """Poll each declared /healthz probe and alert the owner on an outage.
@@ -279,6 +285,7 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
                           down_since=None)
                 if persist:
                     persist()
+                cli_owner_notice.clear("healthz-" + name, cli_owner_notice.AIRULESET)
                 send_fn(recovery(name), owner=owner,
                         dedup_key="healthz:%s:recovery:%d" % (name, int(now)),
                         dry_run=dry_run)
@@ -298,10 +305,7 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
             # Send FIRST, latch only on delivery (see _ALERT_NEEDS_RETRY): a
             # failed send must NOT latch, or the state dedup below would suppress
             # every re-fire and the ONE outage alert is lost.
-            status = send_fn(
-                alert(name, error, since),
-                owner=owner, dedup_key="healthz:%s:down:%d" % (name, int(now)),
-                dry_run=dry_run)
+            status = _tell(send_fn, name, alert(name, error, since), now, owner=owner, dry_run=dry_run)
             if _delivered(status):
                 st["alerted"] = True
                 st["last_error"] = error
@@ -313,10 +317,7 @@ def healthz_probe_job(now, state, probes, *, fetch, send_fn, dry_run=False,
                 logs.append("healthz-probe %s -> down %d/%d (send %s — will retry)"
                             % (name, st["consec_down"], need, status))
         elif st["alerted"] and error != st["last_error"]:
-            status = send_fn(
-                alert(name, error, since),
-                owner=owner, dedup_key="healthz:%s:down:%d" % (name, int(now)),
-                dry_run=dry_run)
+            status = _tell(send_fn, name, alert(name, error, since), now, owner=owner, dry_run=dry_run)
             if _delivered(status):
                 st["last_error"] = error
                 if persist:

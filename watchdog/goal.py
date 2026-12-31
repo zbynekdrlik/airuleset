@@ -162,6 +162,7 @@ import os
 import time
 from pathlib import Path
 
+import cli_owner_notice
 import watchdog
 from watchdog import compact as _compact
 from watchdog import one_glance as _one_glance          # #486 G3
@@ -3090,19 +3091,18 @@ def _account_limit_decision(rec, now, err, loc, waiters):
 
 def _account_limit_notify_owner(send_fn, pid, run, sid, cwd, dry_run,
                                 first_seen, loc):
-    """#502 review 🟡 -- one-shot owner ping for a MONTHLY-SPEND / ORG-DISABLE
-    account block: the shapes job 6's `is_usage_cap` does NOT cover, so nothing
-    else pings them, and both need HUMAN action (no auto-reset). Backing off
-    silently for them would be the #134 anti-silence class, so the lane guard is
-    their only surviving notifier. Deduped per episode on `first_seen`. Returns a
+    """#502 review 🟡 -- tells the owner once about a MONTHLY-SPEND / ORG-DISABLE account
+    block: job 6's `is_usage_cap` does not cover it and a HUMAN has to act (no auto-reset),
+    so the lane guard is its only notifier. Deduped per episode on `first_seen`. Returns a
     decision log line for the caller to journal."""
     from notify import stream_redirect
-    send_fn("⛔ **%s** — účet je zablokovaný (mesačný spend limit alebo vypnutý "
-            "prístup k predplatnému), session nemôže pracovať, kým sa blok nezruší. "
-            "Nemá automatický reset, treba tvoj zásah." % watchdog.project_label(cwd),
-            owner=stream_redirect(watchdog.pane_owner(pid, run)) or None,
-            dedup_key="acctblock:%s:%d" % (sid, int(first_seen)),
-            dry_run=dry_run)
+    cli_owner_notice.tell(
+        send_fn, "⛔ **%s** — účet je zablokovaný (mesačný spend limit alebo vypnutý "
+        "prístup k predplatnému), session nemôže pracovať, kým sa blok nezruší. "
+        "Nemá automatický reset, treba tvoj zásah." % watchdog.project_label(cwd),
+        "account-blocked", cwd,
+        owner=stream_redirect(watchdog.pane_owner(pid, run)) or None,
+        dedup_key="acctblock:%s:%d" % (sid, int(first_seen)), dry_run=dry_run)
     return ("account-limit %s -> account-block owner PINGED "
             "(no-reset cap, job-6-unhandled)" % loc)
 
@@ -3115,6 +3115,7 @@ def goal_account_limit_check(now, run, rec, sid, cwd, pid, tpath, loc,
     detection of a no-reset block (monthly spend / org disable, which job 6 does
     not ping) pings the owner once per episode. Never types into the pane. A dry
     run decides on a copy (run_once saves state on a dry run too)."""
+    was_blocked = "alim" in rec
     _back_off, alim_log, alim_notify = _account_limit_decision(
         copy.deepcopy(rec) if dry_run else rec, now,
         watchdog.transcript_last_error(tpath), loc,
@@ -3124,6 +3125,9 @@ def goal_account_limit_check(now, run, rec, sid, cwd, pid, tpath, loc,
         logs.append(_account_limit_notify_owner(
             send_fn, pid, run, sid, cwd, dry_run,
             rec.get("alim", {}).get("first_seen", now), loc))
+    root = cli_owner_notice.project_root(cwd) if was_blocked and "alim" not in rec and not dry_run else None
+    if root:                                     # over: the notice leaves the footer
+        cli_owner_notice.clear("account-blocked", root)
     return logs
 
 
