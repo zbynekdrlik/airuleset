@@ -208,29 +208,14 @@ def merge_hooks_into_settings(hooks_config: dict, existing_settings: dict) -> di
     if "hooks" not in hooks_config:
         return result
 
-    if "hooks" not in result:
-        result["hooks"] = {}
-
+    result["hooks"] = merged = {}
+    for event_type, entries in (existing_settings.get("hooks") or {}).items():
+        kept = [e for e in entries if not any("airuleset/hooks/" in h.get("command", "") for h in e.get("hooks", []))]
+        if kept or not entries or event_type in hooks_config["hooks"]:      # what only we used goes with our last hook there
+            merged[event_type] = kept
     for event_type, event_hooks in hooks_config["hooks"].items():
-        if event_type not in result["hooks"]:
-            result["hooks"][event_type] = []
-
-        # Remove existing airuleset-managed hooks
-        cleaned = []
-        for entry in result["hooks"][event_type]:
-            is_ours = False
-            for hook in entry.get("hooks", []):
-                if "airuleset/hooks/" in hook.get("command", ""):
-                    is_ours = True
-                    break
-            if not is_ours:
-                cleaned.append(entry)
-        result["hooks"][event_type] = cleaned
-
-        # Add all airuleset hooks from config (skip exact duplicates already present)
-        for entry in event_hooks:
-            if entry not in result["hooks"][event_type]:
-                result["hooks"][event_type].append(entry)
+        here = merged.setdefault(event_type, [])
+        here.extend(e for e in event_hooks if e not in here)
 
     return result
 

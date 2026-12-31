@@ -43,7 +43,7 @@ def prune(state, panes, seen, dry_run=False):
         cwd = str(rec.get("cwd") or "")
         if not is_over(str(rec.get("session") or ""), cwd, state, panes, seen):
             continue
-        if not dry_run and load_questions().get(qid) == rec:      # the session may have asked meanwhile
-            drop_question(qid)
+        if not dry_run:
+            drop_question(qid, only=rec)      # not what the session asked meanwhile
         logs.append("dialog is over — its note pruned [%s]" % cwd.rstrip("/").rsplit("/", 1)[-1])
     return logs

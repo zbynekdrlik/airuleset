@@ -25,13 +25,14 @@ REFUSED_S = 12               # older markers belong to an earlier turn
 GATES = ("question-quality", "owner-language")
 
 _ASKED = re.compile(r"❓\s*\**\s*ASKED\s*\**\s*:", re.I)
-_LAST = re.compile(r"\s*[*_>~-]*\s*❓")
+_LAST = re.compile(r"\s*[*_>~#-]*\s*❓")
 _LABEL = re.compile(r"^\s*(?:NEEDS\s+YOU|ASKED|Question)\s*:?\s*", re.I)
 _BOLD_LABEL = re.compile(r"^(\s*[*_>~-]*\s*)❓\s*\**\s*(?:NEEDS\s+YOU|ASKED|Question)\**\s*:?\**\s*", re.I)
 _HEAD = re.compile(r"Ot[áa]zka\s*[—–-]")
 _ARM = re.compile(r"❓.*(?:vlož|vloz|pastni|paste).*/goal", re.I)
 _ANY = re.compile(r"❓\s*\**\s*(?:NEEDS\s+YOU|ASKED)")
 _CHROME = re.compile(r"\s*(?:#|---)")
+_HEADING = re.compile(r"^\s*#{1,6}\s+")
 _OPTION = re.compile(r"\s*•\s*|- ")
 
 
@@ -55,19 +56,22 @@ def _paragraph_above(lines, end):
 
 
 def _cut(lines, m):
-    """The lines of the question that ends at line `m`."""
+    """The lines of the question that ends at line `m`; headings and rules go, line `m` stays."""
+    def part(first, end):
+        return [_HEADING.sub("", line) if i == m else line
+                for i, line in enumerate(lines[first:end + 1], first) if i == m or not _CHROME.match(line)]
     head = next((i for i in range(m, max(-1, m - 40), -1) if _HEAD.search(lines[i])), None)
     if head is not None:
-        return [line for line in lines[head:m + 1] if not _CHROME.match(line)]
+        return part(head, m)
     start, _ = _paragraph_above(lines, m)
-    block = lines[start:m + 1]
+    block = lines[start:m] + part(m, m)
     for _ in range(3):
         if len("\n".join(block)) >= 600:
             break
         first, end = _paragraph_above(lines, start - 1)
         if end < 0:
             break
-        block, start = [line for line in lines[first:end + 1] if not _CHROME.match(line)] + block, first
+        block, start = part(first, end) + block, first
     return block
 
 
@@ -97,9 +101,9 @@ def question_of(message):
     line = lines[m]
     asked = list(_ASKED.finditer(line))
     key = line[asked[-1].end():] if asked else line[line.rindex("❓") + 1:]
-    key = _LABEL.sub("", key.replace("**", ""), count=1)
+    key = _LABEL.sub("", key.replace("**", ""), count=1).strip()
     block = _render(_cut(lines, m))
-    return (key.strip()[:KEY_MAX] or block[:KEY_MAX]), block
+    return (key[:KEY_MAX] or block[:KEY_MAX]), block
 
 
 def _age(path):
@@ -123,30 +127,44 @@ def refused(sid, settle=SETTLE_S):
     return None
 
 
+def _sid(payload):
+    return re.sub(r"[^A-Za-z0-9._-]", "", str(payload.get("session_id") or ""))
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def record(payload, settle=SETTLE_S):
     """Returns (status, reason) for the log, or None when the turn asks nothing."""
     import notify
-    message = payload.get("last_assistant_message") or ""
-    sid = re.sub(r"[^A-Za-z0-9._-]", "", str(payload.get("session_id") or "")) or "unknown"
+    asked_at = time.time()       # not after the wait: an answer typed meanwhile is newer than the question
+    message = (payload.get("last_assistant_message") or "").encode("utf-8", "replace").decode("utf-8")
+    sid = _sid(payload)
     found = question_of(message)
     if found is None:
         return ("suppressed", "marker-not-on-last-line", sid) if _ANY.search(message) else None
+    if not sid:                  # nothing could ever take such an entry out again
+        return "not-recorded", "no-session", "-"
     key, block = found
     last = "/tmp/claude-discord-lastq-" + sid
-    try:
-        with open(last, encoding="utf-8") as fh:
-            if fh.read() == key:
-                return "suppressed", "repeat", sid
-    except (OSError, UnicodeDecodeError):
-        pass  # airuleset:script-ok nothing recorded yet, or not readable: record it
+    if _read(last) == key and "suppressed:" + sid in notify.load_questions():
+        return "suppressed", "repeat", sid
     gate = refused(sid, settle)
     if gate:
         return "suppressed", gate + "-rewrite", sid
-    if not notify.record_question(sid, payload.get("cwd") or "", block):
+    if not notify.record_question(sid, payload.get("cwd") or "", block, now=asked_at):
         print("question-to-footer: the question could not be recorded, the footer does not show it", file=sys.stderr)
         return "not-recorded", "map", sid
-    with open(last, "w", encoding="utf-8") as fh:
-        fh.write(key)
+    try:
+        with open(last, "w", encoding="utf-8") as fh:
+            fh.write(key)
+    except OSError as e:         # the footer has it; the gate will take a repeat for a new question
+        return "recorded", type(e).__name__, sid
     return "recorded", "", sid
 
 
@@ -158,7 +176,11 @@ def main():
     except ValueError as e:
         print("question-to-footer: the Stop payload is unreadable (%s), nothing recorded" % e, file=sys.stderr)
         return
-    done = record(payload, float(os.environ.get("AIRULESET_QUESTION_SETTLE_S") or SETTLE_S))
+    try:
+        done = record(payload, float(os.environ.get("AIRULESET_QUESTION_SETTLE_S") or SETTLE_S))
+    except Exception as e:  # noqa: BLE001 -- a lost question must leave a line
+        print("question-to-footer: %r, nothing recorded" % e, file=sys.stderr)
+        done = "not-recorded", type(e).__name__, _sid(payload)
     if done:
         import notify
         notify.log_delivery(done[0], kind="question", key=done[2], reason=done[1])

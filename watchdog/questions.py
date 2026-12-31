@@ -95,7 +95,7 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=(), 
             c = e["message"]["content"]
             if isinstance(c, list):
                 c = " ".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
-            if c.startswith(INTERRUPT_PREFIX):          # Esc answers nothing
+            if c.startswith((INTERRUPT_PREFIX, "<bash-")):      # Esc and `! command` answer nothing
                 continue
             queued = None if e.get("promptSource") == "typed" else enqueued.pop(c.strip(), None)
             if queued is None and e.get("promptSource") == "queued":
@@ -273,6 +273,6 @@ def prune_answered_questions(now, projects_dir=PROJECTS_DIR, dry_run=False):
         typed = max(typed or 0, typed_at(Path(projects_dir).parent.parent, sid, cwd, claude=tpath is None))
         if typed and typed > (rec.get("ts") or 0):
             if not dry_run:
-                drop_question(key)
+                drop_question(key, only=rec)      # not what the session asked since
             logs.append("question answered in-session — pruned %s [%s]" % (key[-6:], watchdog.project_label(cwd)))
     return logs

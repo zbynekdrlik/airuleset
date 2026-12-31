@@ -12,6 +12,7 @@ Three things that every session, hook and unattended job of ours shares:
 Standard library only. Public functions never raise: a missing token, no tmux or a network
 error means nothing is sent, and the delivery log says why.
 """
+import fcntl
 import os
 import re
 import json
@@ -777,15 +778,27 @@ def load_questions(path=None):
         return {}
 
 
-def _save_questions(d, path=None):
+def change_questions(change, path=None):
+    """Hand the map to `change`, which alters it, and write it back. No other process gets in
+    between: every session's Stop hook, the watchdog and the tools write it. When `change`
+    returns False nothing is written. True when it was. A map that cannot be read as one is put
+    aside as `….broken`, it may hold questions nobody answered."""
     path = path or _questions_path()
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as h:
-            json.dump(d, h)
-        os.replace(tmp, path)
-        return True
+        with open(path + ".lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            d = load_questions(path)
+            if not d and os.path.exists(path) and os.path.getsize(path) > 2:
+                os.replace(path, path + ".broken")
+                log_delivery("broken-map", kind="question", reason="put aside: %s.broken" % path)
+            if change(d) is False:
+                return False
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as h:
+                json.dump(d, h)
+            os.replace(tmp, path)
+            return True
     except OSError:
         return False
 
@@ -799,23 +812,34 @@ def record_question(session, cwd, question, now=None, path=None):
     session, text = str(session or "").strip(), str(question or "").strip()
     if not session:
         return False
-    d = {k: v for k, v in load_questions(path).items()
-         if isinstance(v, dict) and str(v.get("session") or "") != session}
-    entry = d["suppressed:" + session] = {
+    entry = {
         "session": session, "cwd": str(cwd or ""), "ts": int(time.time() if now is None else now),
         "question": " ".join(text.split())[:_QUESTION_TEXT_MAX], "block": text[:_QUESTION_BLOCK_MAX]}
     tracked = __import__("question_attribution").tracked_ticket(text)
     if tracked is not None:
         entry["tracked"] = tracked
-    for key in sorted(d, key=lambda k: d[k].get("ts") or 0)[:-_QUESTIONS_MAX]:
+
+    def change(d):
+        for key in [k for k, v in d.items() if not isinstance(v, dict) or str(v.get("session") or "") == session]:
+            del d[key]
+        d["suppressed:" + session] = entry
+        for key in sorted(d, key=lambda k: _number(d[k].get("ts")))[:-_QUESTIONS_MAX]:
+            del d[key]
+    return change_questions(change, path)
+
+
+def _number(value):
+    return value if isinstance(value, (int, float)) else 0
+
+
+def drop_question(key, path=None, only=None):
+    """Remove one answered or obsolete entry; False when there was none. With `only` it goes only
+    while it still is that entry: the session may have asked something new meanwhile."""
+    def change(d):
+        if key not in d or only is not None and d[key] != only:
+            return False
         del d[key]
-    return _save_questions(d, path)
-
-
-def drop_question(key, path=None):
-    """Remove one answered or obsolete entry; False when there was none."""
-    d = load_questions(path)
-    return d.pop(key, None) is not None and _save_questions(d, path)
+    return change_questions(change, path)
 
 
 # --------------------------------------------------------------------------- #
@@ -1023,7 +1047,8 @@ def send(body, env=None, owner=None, dedup_key=None, dry_run=False):
     token, channel = bot_token(env), notification_channel(env)
     if not token:                     # #1621: the account of this computer that has it posts it
         status, why = __import__("notify.relay", fromlist=["x"]).ask(
-            {"key": dedup_key, "body": (body or "")[:_MAX_CONTENT]})
+            # `owner` for an account that still runs 1.26.0 or older, its relay asks for one
+            {"key": dedup_key, "body": (body or "")[:_MAX_CONTENT], "owner": PAGE_OWNER})
         log_delivery(status, kind="relay", key=dedup_key, reason=why)
         return status
     if not channel:

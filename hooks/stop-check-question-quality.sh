@@ -156,7 +156,7 @@ if grep -qiE "$ASKED_RX" <<<"$MARK_MSG"; then
     N=$(printf '%s\n' "$MARK_MSG" | grep -inE "$ASKED_RX" | tail -1 | cut -d: -f1)
     MARKER_RAW=$(sed -n "${N}p" <<<"$MSG" \
         | sed -E 's/.*❓[[:space:]]*\**[[:space:]]*ASKED[[:space:]]*\**[[:space:]]*:[[:space:]]*//I')
-elif grep -qE '^[[:space:]]*[*_>~-]*[[:space:]]*❓' <<<"$LAST_LINE"; then
+elif grep -qE '^[[:space:]]*[*_>~#-]*[[:space:]]*❓' <<<"$LAST_LINE"; then
     N=$(printf '%s\n' "$MSG" | grep -nvE '^[[:space:]]*$' | tail -1 | cut -d: -f1)
     MARKER_RAW=$(printf '%s' "$LAST_LINE" | sed -E 's/.*❓[[:space:]]*//')
 fi
@@ -256,7 +256,7 @@ if [ -n "$MARKER_RAW" ]; then
         KEYLINE=$(printf '%s' "$MARKER_RAW" \
             | sed -E 's/\*\*//g' \
             | sed -E 's/^[[:space:]]*(NEEDS[[:space:]]+YOU|Question|DONE)[[:space:]]*:?[[:space:]]*//I' \
-            | sed -E 's/^[[:space:]]+//' \
+            | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' \
             | jq -Rrs 'rtrimstr("\n") | .[0:1500]')
         if [ -n "$KEYLINE" ] && [ "$(cat "$LASTQF" 2>/dev/null)" = "$KEYLINE" ]; then
             # KEYLINE matches the already-delivered, still-unanswered question.
