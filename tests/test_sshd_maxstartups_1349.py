@@ -1,9 +1,8 @@
 """#1349, #1641 — the disk-guard root leg manages an sshd ``MaxStartups`` drop-in.
 
-The step is executed in bash with PATH stubs for ``sshd`` and ``systemctl``
-(the root-script pattern): the ``sshd`` stub is STATEFUL — ``-T`` reports the
-drop-in's value when the file is there, else the default — so a removed or
-shadowed file really fails the read-back.
+The step runs in bash with PATH stubs for ``sshd`` and ``systemctl``. The ``sshd`` stub is
+stateful (``-T`` reports the drop-in's value when the file is there, else the default), so a
+removed or shadowed file really fails the read-back.
 """
 import collections
 import os
