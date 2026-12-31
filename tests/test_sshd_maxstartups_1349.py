@@ -25,8 +25,7 @@ class TestRender(unittest.TestCase):
                                  "PerSourceMaxStartups " + ms.SSHD_PER_SOURCE_MAXSTARTUPS])
 
     def test_two_web_terminals_and_a_push_fit_into_one_source(self):
-        """#1641: a page of the web terminal opens all its tabs at once, one login each. Two pages
-        open at the same time took dev1's 30 places, and claudy, on the same controller, was refused."""
+        """#1641: a page of the web terminal opens all its tabs at once, one login each."""
         from cli_account_bootstrap import SERVICE_ACCOUNTS
         tabs = max(collections.Counter(s["host"] for s in SERVICE_ACCOUNTS.values()).values()) + 1
         per_source = int(ms.SSHD_PER_SOURCE_MAXSTARTUPS)
