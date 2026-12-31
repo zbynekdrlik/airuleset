@@ -56,7 +56,7 @@ class TestTheAccounts(unittest.TestCase):
                 # nlvpn keeps its keys in `state/` of the checkout; resolume reaches its
                 # machines through the gateway alone
                 self.assertEqual((spec["repo_secrets"], spec["secrets"]),
-                                 ([], {"smixer": ["fohmixer-happening-token", "rig-lease-token"], "streamer": ["rig-lease-token"], "content-creator": ["presenter-transcripts-key"]}.get(acct, [])))   # #1595, #1615
+                                 ([], {"smixer": ["fohmixer-happening-token", "rig-lease-token"], "streamer": ["rig-lease-token", "streamer_cf_service_token.json"], "content-creator": ["presenter-transcripts-key"]}.get(acct, [])))   # #1595, #1615, #1643
                 # smixer has a web page and wstack makes parts of pages, so they need the browsers of their tests
                 self.assertEqual(spec["tools"], ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if acct in ("smixer", "wstack", "streamer") else [])
                 self.assertNotIn("meta skuid", bootstrap.render_root_bootstrap(acct))   # #1232

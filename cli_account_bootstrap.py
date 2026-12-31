@@ -441,8 +441,8 @@ SERVICE_ACCOUNTS = {
     # New private repos, baseline tools, owner tab only: #1458 blinderkitten, #1482 tally (camera tally
     # lights; arduino-cli only in GitHub CI). #1411 rig was retired 21.12.2026 (the rig went to dcontroller).
     **{a: {"host": "dev1", "sudo": False, **policy.WINCI_SUDO.get(a, {}), "repo": "zbynekdrlik/" + a,
-           "github_app": True, "repo_secrets": [], "secrets": {"smixer": ["fohmixer-happening-token", "rig-lease-token"], "streamer": ["rig-lease-token"], "autofocus": ["fohmixer-happening-token"],
-                       "content-creator": ["presenter-transcripts-key"]}.get(a, []),   # #1595, #1614, #1615, #1624
+           "github_app": True, "repo_secrets": [], "secrets": {"smixer": ["fohmixer-happening-token", "rig-lease-token"], "streamer": ["rig-lease-token", "streamer_cf_service_token.json"], "autofocus": ["fohmixer-happening-token"],
+                       "content-creator": ["presenter-transcripts-key"]}.get(a, []),   # #1595, #1614, #1615, #1624, #1643 (its tests behind the login, until 31.12.2027)
            "tools": ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if a in ("vswitcher", "smixer", "wstack", "streamer") else [],   # #1532
            "release_reads": ["zbynekdrlik/nstack"] if a in ("vswitcher", "streamer") else [],   # #1555, #1622
            "project_dir": "devel/" + a, "tmux_session": a,
