@@ -55,6 +55,8 @@ class Loop(Tmp):
             self.asked.append((argv, cwd))
             if "--left" in argv:
                 return rc, left
+            if "authority" in argv:
+                return 0, "full"
             return (0 if branch else 1, branch) if "view" in argv else (0, json.dumps(rows)) if argv[argv.index("-b") + 1] == "main" else (1, "")
         return ask
 
@@ -135,7 +137,7 @@ class Loop(Tmp):
         self.assertIsNone(loop.typed(self.path, "pokračuj"))
 
     def test_the_stop_hook_has_the_time_for_all_questions(self):
-        self.assertGreaterEqual(cli_agy.LOOP_SECONDS, 3 * loop.SECONDS)
+        self.assertGreaterEqual(cli_agy.LOOP_SECONDS, 4 * loop.SECONDS)
         hooks = json.loads(cli_agy.plugin_files("p", [])["hooks.json"])["airuleset"]
         self.assertEqual(hooks["Stop"][0]["timeout"], cli_agy._seconds("Stop") + cli_agy.LOOP_SECONDS)
 
@@ -211,7 +213,7 @@ class Adapter(Tmp):
         above.chmod(0o755)
         p = subprocess.run([str(above), sys.executable, "-I", str(ROOT / "agy/hook_adapter.py"), event], input=json.dumps(given), text=True, preexec_fn=self.terminal,
                            capture_output=True, timeout=120, env={**os.environ, "TMUX_PANE": self.pane, "HOME": str(self.dir / "home"),
-                                                                  "AIRULESET_AGY_STATE": str(self.dir / "s")})
+                                                                  "AIRULESET_AGY_STATE": str(self.dir / "s"), "DISCORD_NOTIFY_DRYRUN": "1"})
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout)
 
@@ -828,7 +830,8 @@ class Accounts(Tmp):
         self.assertTrue(real.read_bytes().startswith(b"a=1\rb=2\n# end\n. "))
 
     def test_who_gets_the_skill(self):
-        self.assertIn("switch-program", airuleset.skill_names_for_user("songplayer"))
+        for user in cli_agy.AGY_ACCOUNTS:
+            self.assertIn("switch-program", airuleset.skill_names_for_user(user), user)
         for user in ("tally", "newlevel", "david3"):
             self.assertNotIn("switch-program", airuleset.skill_names_for_user(user), user)
 

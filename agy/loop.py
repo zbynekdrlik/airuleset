@@ -2,22 +2,27 @@
 
 The owner types `/autopilot` and the loop runs in that conversation until nothing is left. At each Stop
 of agy, `at_stop` says what is left, or None when the turn may end: nothing is left and the default branch
-is green, or a command still runs in the background (agy goes on by itself when it has ended). It rests
-after IDLE turns in a row without a tool, or SAME turns with the same answer, so that a model which only
-talks or runs in a circle does not spend the week's quota. The next words of the owner wake a loop at rest;
+is green, or a command still runs in the background (agy goes on by itself when it has ended). The loop of a
+stream (an authority below `full`) ends only by its owner's word, because hand-offs keep coming back. It rests
+after IDLE turns in a row without a tool, SAME turns with the same answer, or QUICK waits that end at once, so
+that a model which only talks or runs in a circle does not spend the week's quota. The next words of the owner
+wake a loop at rest;
 `/autopilot stop` or `/goal clear` ends it. Nothing but typed words starts it. agy lets a Stop hook go on
 ten times in a row; `watchdog/agy_window.py` starts the next ten.
 """
 import json
 import re
 import subprocess
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-IDLE, SAME = 5, 20
-SECONDS = 50                  # one of the three questions at a Stop; cli_agy.LOOP_SECONDS holds them all
+IDLE, SAME, QUICK = 5, 20, 5
+QUICK_S = 120                 # `stream-wait` refuses within seconds; one that really waits takes minutes
+SECONDS = 50                  # one of the four questions at a Stop; cli_agy.LOOP_SECONDS holds them all
 _TYPED = re.compile(r"\s*/(autopilot|goal)(?![\w-])[\s\"'(]*([\w-]*)")
 _STOP = {"stop", "stopni", "off", "end", "clear", "cancel", "koniec", "vypni", "zastav", "skonci", "skonči", "prestan", "prestaň", "pauza"}
+_CHANGES = re.compile(r"\bgit\b.*\b(commit|push|merge)\b|\bgh\s+(issue|pr)\s+(create|comment|edit|close|merge|review)\b|\bgk-request\b")
 _FAILED = {"failure", "timed_out", "startup_failure", "action_required"}
 START = """The owner started the backlog loop. In agy it already runs: airuleset checks after every turn what \
 is left and lets you go on. So of the skill `autopilot` do Step 1, leave out Step 2 (no `/goal` line, no \
@@ -27,6 +32,10 @@ GO_ON = "airuleset: go on with the backlog loop."       # typed by watchdog/agy_
 REOPENED = GO_ON + " The session was closed and opened again, so what ran in the background is gone: check it first."        # cli_switch.py by-hand
 END = "The owner ended the backlog loop. Finish the step you are in and start no new ticket."
 WORK = "Take the next one from `core-quals --list` (skill `autopilot`, Step 3)."
+STREAM_WORK = """Take the next one from `slice-quals --list` (skill `autopilot`, Step 3). When none of them can be \
+started now, start one `python3 ~/devel/airuleset/airuleset.py stream-wait` in the background and end the turn. When \
+it refuses, it names the ticket that can move: work that one, or write on it whom it waits for, before you start it again."""
+RESTS = "The backlog loop rests until the owner writes. Finish the step you are in, start no ticket and no `stream-wait`."
 WAIT = """No ticket is left to work on. Start exactly one `python3 ~/devel/airuleset/airuleset.py stream-wait` as a \
 background command that you do not wait for, and end the turn; you are woken when it has ended. When it refuses, do \
 what it prints first."""
@@ -61,7 +70,7 @@ def typed(path, prompt):
         keep(path, {})
         return START
     if path.exists():
-        keep(path, {**kept(path), "idle": 0, "same": 0, "rests": False})
+        keep(path, {**kept(path), "idle": 0, "same": 0, "quick": 0, "rests": False})
     return None
 
 
@@ -101,8 +110,11 @@ def left(cwd, ask=_ask):
     if rc or at < 0:
         return "no count (%s)" % (out.splitlines() or ["no answer"])[-1][:200], AGAIN
     out = out[at:][:1200]              # below the counts stands which question belongs to no ticket
-    if out != "I=0 U=0 W=0":
-        return out, WAIT if out.startswith("I=0 ") else WORK
+    rc, who = ask(["python3", str(REPO / "airuleset.py"), "authority"], cwd)
+    if rc or who not in ("full", "branch-merge", "fork-no-merge"):
+        return "%s, the authority is unreadable" % out, AGAIN
+    if out != "I=0 U=0 W=0" or who != "full":
+        return out, WAIT if out.startswith("I=0 ") else WORK if who == "full" else STREAM_WORK
     ci, why = _green(cwd, ask)
     return (out if why is None else "%s, CI of the default branch: %s" % (out, ci)), why
 
@@ -113,11 +125,29 @@ def last_call(rows):
                 and any(b["type"] == "tool_use" for b in r["message"]["content"])), default="")
 
 
-def at_stop(path, agy, rows, ask=_ask):
+def since(rows, call):
+    """(was something changed after the tool call `call`, was a `stream-wait` started)."""
+    used = [b for r in rows if r["type"] == "assistant" and str(r.get("timestamp") or "") > call
+            for b in r["message"]["content"] if b["type"] == "tool_use"]
+    ran = [str(b["input"].get("command") or "") for b in used if b["name"] == "Bash"]
+    return (any(b["name"] in ("Edit", "Write") or b["name"].startswith("mcp__") for b in used) or any(_CHANGES.search(c) for c in ran),
+            any("stream-wait" in c for c in ran))
+
+
+def at_stop(path, agy, rows, ask=_ask, now=None):
     """Why the turn goes on, or None."""
-    if not path.exists() or not agy.get("fullyIdle", True):
+    if not path.exists() or kept(path).get("rests"):
         return None
-    state, call = kept(path), last_call(rows)
+    state, call, now = kept(path), last_call(rows), now or time.time()
+    waited, (changed, waits) = now - state.pop("waited", now), since(rows, state.get("call") or "")
+    if waited >= QUICK_S:              # hours of waiting between two equal answers are no circle
+        state.update(idle=0, same=0)
+    if waited >= QUICK_S or changed:
+        state["quick"] = 0
+    if not agy.get("fullyIdle", True):         # agy goes on by itself when the command has ended
+        quick = state.get("quick", 0) + 1 if waits else 0
+        keep(path, {**state, "call": call, "waited": now, "quick": quick, "rests": quick > QUICK})
+        return None
     state.update(idle=0 if call != state.get("call") else state.get("idle", 0) + 1, call=call)
     if state["idle"] < IDLE:
         line, why = left((agy.get("workspacePaths") or [agy.get("cwd") or "."])[0], ask)

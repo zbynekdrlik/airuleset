@@ -172,7 +172,7 @@ def deliver_pending_done(now, send_fn, projects_dir, owner_by_sid=None,
             cwd = _cwd_from_transcript(tpath)
         else:
             idle = now - _safe_mtime(pf)
-            marker, cwd = "✅", ""              # no transcript → trust the recorded ✅
+            marker, cwd = "agy works" if idle >= done_grace and __import__("cli_switch").agy_works(projects_dir, sid) else "✅", ""   # no transcript → trust the ✅
         # #668: recover the reliable cwd notify-discord-pending.sh recorded in the
         # sibling file when the transcript yields none — so this backstop (the real
         # deliverer on a subdev box where idle_prompt is unreliable) resolves the

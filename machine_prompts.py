@@ -33,6 +33,9 @@ MACHINE_PROMPT_PREFIXES = (
     "stuck-check:", "Priorita: prio:bounce", "bounce-backstop:",
     "gk-request backstop:", "/goal ", "nudge:",  # #1157 s3: every machine nudge
     *DISCORD_ANSWER_PREFIXES,
+    # #1639 -- what airuleset types when a window changes its program or agy goes on by itself (cli_switch, agy_window)
+    "You take over this window from ", "/autopilot You take over this window from ", "airuleset: go on with the backlog loop.",
+    "The computer was restarted and this session", "agy crashed and this session",
     "<task-notification>", "<local-command", "<command-", "<system-reminder",
     # #1397 -- a peer project's message (peer plugin) is not the owner
     # (camera-box re-asked one question 12x overnight on peer wakes).
