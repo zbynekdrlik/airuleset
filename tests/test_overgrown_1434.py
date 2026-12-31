@@ -266,7 +266,7 @@ class NotAtRest(_Window):
         (self.sessions / "101.json").write_text(json.dumps(dict(rec, tmux=None)))
         self.stays("folder")
         self.setUp()
-        Path(str(self.tpath) + ".shrink-goal").write_text("x")    # a shrink was cut off here
+        self.tpath.with_name("s9.jsonl.shrink-goal").write_text("x")      # the shrink of another one was cut off here
         self.stays("folder")
         self.setUp()
         newer = self.tpath.with_name("s9.jsonl")              # `claude` would open that one
