@@ -51,7 +51,7 @@ class TestTheAccounts(unittest.TestCase):
                 self.assertEqual(bootstrap.validate_account(acct, spec), [])
                 self.assertEqual((spec["host"], spec["repo"], spec["project_dir"], spec["tmux_session"]),
                                  (box, "zbynekdrlik/" + acct, folder, acct))
-                self.assertIs(spec["sudo"], False)
+                self.assertEqual(spec["sudo"], "commands" if acct == "nstack" else False)   # its throwaway Windows, #1644
                 self.assertIs(spec["github_app"], True)
                 # nlvpn keeps its keys in `state/` of the checkout; resolume reaches its
                 # machines through the gateway alone
