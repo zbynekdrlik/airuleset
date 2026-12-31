@@ -73,12 +73,6 @@ class TestProvisionOwnerQuestionThreadForInstall(unittest.TestCase):
             self.assertEqual(calls, [], "suppressed owner must make ZERO Discord calls")
             self.assertNotIn("_Q=", Path(p).read_text())
 
-    def test_marek_no_longer_suppressed_882(self):
-        # marek decommissioned #882 — not in OWNER_PING_ALLOW (#1137 rename),
-        # so provision_owner_question_thread_for_install would NOT skip him.
-        # Since marek is decommissioned, this just verifies the OFF predicate.
-        self.assertFalse(notify.question_ping_off("marek"))
-
     def test_no_owner_is_skipped(self):
         r = notify.provision_owner_question_thread_for_install(
             env=self._env(), owner="")

@@ -118,6 +118,13 @@ def _redirect_tempdir_per_run():
 
 
 @pytest.fixture(autouse=True)
+def _readers_of_discord(monkeypatch):
+    """#1646: nobody gets our messages in Discord; the tests of the delivery write to these two.
+    What production does is in tests/test_discord_readers_1646.py, which takes this away."""
+    monkeypatch.setenv("AIRULESET_TEST_DISCORD_READERS", "david,shared")
+
+
+@pytest.fixture(autouse=True)
 def _isolate_sweep_mark(monkeypatch):
     """#1523: a test that runs `cmd_watchdog` must not take the mark of this account's real sweep."""
     monkeypatch.setattr("watchdog.sweep_journal.MARK_NAME", "airuleset-watchdog-job-test-%d" % os.getpid())

@@ -1,7 +1,7 @@
 """#1300 — an unattended tool's owner notice reaches the footer `U`.
 
 `notify --body <text> --owner-notice <slug> [--cwd <project>]`: when the
-owner policy (`notify.OWNER_PING_ALLOW`, #1137) suppresses the send, the
+owner policy (`notify.DISCORD_READERS`, #1646) suppresses the send, the
 notice is recorded as a #716 Discord-less entry (`suppressed:notice:<slug>`)
 in the account's ❓ map, scoped to the project's git root, so the footer
 `U N` counts it and `core-quals --waiting` lists it.
@@ -43,6 +43,7 @@ class OwnerNoticeCli(unittest.TestCase):
                if not k.startswith(("DISCORD_", "AIRULESET_", "TMUX"))}
         env["HOME"] = str(self.home)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["AIRULESET_TEST_DISCORD_READERS"] = "david"
         return env
 
     def run_notify(self, *args, cwd=None):

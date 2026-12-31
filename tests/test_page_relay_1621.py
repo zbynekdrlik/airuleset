@@ -8,6 +8,7 @@ systemctl are replaced.
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import sys
@@ -50,6 +51,8 @@ class Both(unittest.TestCase):
                   m.patch.object(notify, "_read_env", lambda: dict(self.env)),
                   m.patch.object(notify, "_post_discord",
                                  lambda token, channel, text: self.posted.append((token, channel, text)) or "991"),
+                  # this account in the place of dcontroller, whose page it is (#1646)
+                  m.patch.object(notify, "PAGES", re.compile(r"^page:(%s\.)?lost-[a-z0-9-]+:[0-9]+$" % ME)),
                   m.patch.object(relay, "NAME", self.name),
                   m.patch.object(relay, "ACCOUNT", ME)):
             p.start()
@@ -70,7 +73,7 @@ class Both(unittest.TestCase):
         t.start()
         return t
 
-    def page(self, key="page:clocks-pp:1", body="Hodiny v Poprade vypadli", **kw):
+    def page(self, key="page:lost-pp:1", body="Hodiny v Poprade vypadli", **kw):
         return notify.send(body, env={}, owner="zbynek", dedup_key=key, **kw)
 
     def log(self):
@@ -87,13 +90,13 @@ class TestAPageReachesTheOwner(Both):
     def test_it_goes_to_the_owner_the_caller_named(self):
         self.env.update(DISCORD_NOTIFICATION_CHANNEL_DAVID="88")
         self.listen()
-        self.assertEqual(notify.send("x", env={}, owner="david", dedup_key="page:a:1"), "sent")
+        self.assertEqual(notify.send("x", env={}, owner="david", dedup_key="page:lost-a:1"), "sent")
         self.assertEqual(self.posted[0][1], "88")
 
     def test_a_long_page_is_cut_and_not_refused(self):
         self.listen(3)
         for n, body in enumerate(("x" * 400_000, "č" * 60_000, "🔴" * 5_000)):
-            self.assertEqual(self.page(key="page:long-%d:1" % n, body=body), "sent")
+            self.assertEqual(self.page(key="page:lost-long-%d:1" % n, body=body), "sent")
             self.assertLessEqual(len(self.posted[n][2]), 1900)
 
     def test_the_caller_keeps_its_two_part_answer(self):
@@ -102,8 +105,8 @@ class TestAPageReachesTheOwner(Both):
 
     def test_the_same_check_pages_once_in_ten_minutes(self):
         self.listen(3)
-        self.assertEqual([self.page(key="page:clocks-pp:1"), self.page(key="page:clocks-pp:2")], ["sent", "dedup"])
-        self.assertEqual(self.page(key="page:clocks-snv:1"), "sent")
+        self.assertEqual([self.page(key="page:lost-pp:1"), self.page(key="page:lost-pp:2")], ["sent", "dedup"])
+        self.assertEqual(self.page(key="page:lost-snv:1"), "sent")
 
     def test_two_accounts_with_the_same_name_of_a_check_do_not_silence_each_other(self):
         long = "c" * 64
@@ -113,7 +116,7 @@ class TestAPageReachesTheOwner(Both):
             self.assertEqual(notify.page_dedup_key(k, now=4200), k)     # still a page for the owner's policy
 
     def test_an_account_with_a_token_posts_itself(self):
-        self.assertEqual(notify.send("x", env=dict(TOKEN), owner="zbynek", dedup_key="page:a:1"), "sent")
+        self.assertEqual(notify.send("x", env=dict(TOKEN), owner="zbynek", dedup_key="page:lost-a:1"), "sent")
 
     def test_a_dry_run_hands_nothing_over(self):
         with redirect_stdout(io.StringIO()), m.patch.object(relay, "ask", side_effect=AssertionError):
@@ -159,7 +162,7 @@ class TestWhatTheOtherSideTakes(Both):
         return relay.ask(request)
 
     def test_only_a_page(self):
-        for key in ("acctblock:x", "", None, "page:", "page:bad name:1", 7, "xpage:a:1"):
+        for key in ("acctblock:x", "", None, "page:", "page:bad name:1", 7, "xpage:lost-a:1"):
             with self.subTest(key=key):
                 self.name = "\0airuleset-1621-%d-%s-%r" % (os.getpid(), self.dir.name, key)
                 with m.patch.object(relay, "NAME", self.name):
@@ -187,23 +190,23 @@ class TestWhatTheOtherSideTakes(Both):
 
     def test_only_an_owner(self):
         self.listen()
-        self.assertEqual(relay.ask({"key": "page:a:1", "body": "x", "owner": "no body"})[0], "refused")
+        self.assertEqual(relay.ask({"key": "page:lost-a:1", "body": "x", "owner": "no body"})[0], "refused")
 
     def test_only_a_text(self):
         for body in ("", "  ", None, 5, ["x"]):
             with self.subTest(body=body):
                 self.name = "\0airuleset-1621-%d-%s-%r" % (os.getpid(), self.dir.name, body)
                 with m.patch.object(relay, "NAME", self.name):
-                    self.assertEqual(self.ask({"key": "page:a:1", "body": body})[0], "refused")
+                    self.assertEqual(self.ask({"key": "page:lost-a:1", "body": body})[0], "refused")
         self.assertEqual(self.posted, [])
 
     def test_only_from_a_project_account(self):
         (self.markers / ME).unlink()
-        self.assertEqual(self.ask({"key": "page:a:1", "body": "x"})[0], "refused")
+        self.assertEqual(self.ask({"key": "page:lost-a:1", "body": "x"})[0], "refused")
         self.assertEqual(self.posted, [])
 
     def test_no_object_and_too_much_text(self):
-        for raw in (b"[1]", b"nonsense", b"", b'{"key": "page:a:1", "body": "' + b"x" * (relay.MAX + 10) + b'"}'):
+        for raw in (b"[1]", b"nonsense", b"", b'{"key": "page:lost-a:1", "body": "' + b"x" * (relay.MAX + 10) + b'"}'):
             with self.subTest(raw=raw[:20]):
                 ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
                 with ours:
@@ -218,7 +221,7 @@ class TestWhatTheOtherSideTakes(Both):
 class TestTheCheck(Both):
     """`notify --dry-run` with a page says how it would go, without sending it."""
 
-    def cli(self, key="page:clocks-pp:1", status="dry-run", dry_run=True):
+    def cli(self, key="page:lost-pp:1", status="dry-run", dry_run=True):
         args = SimpleNamespace(body="x", dedup_key=key, dry_run=dry_run)
         err = io.StringIO()
         with redirect_stderr(err):
@@ -257,7 +260,7 @@ class TestTheCheck(Both):
             with self.subTest(status=status):
                 self.assertEqual(self.cli(status=status, dry_run=False)[0], code)
 
-    def command(self, *more, key="page:clocks-pp:1"):
+    def command(self, *more, key="page:lost-pp:1"):
         out, err = io.StringIO(), io.StringIO()
         argv = ["airuleset.py", "notify", "--body", "x", "--dedup-key", key, *more]
         with m.patch.object(sys, "argv", argv), redirect_stdout(out), redirect_stderr(err):

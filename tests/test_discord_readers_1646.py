@@ -5,11 +5,13 @@ possible. In the seven days before, 1090 machine messages reached the server; 42
 were pages (`page:<any name>`) of one project, and what a sender of unknown owner sent went
 to the shared thread, because the policy listed who is restricted instead of who may.
 
-Now only the readers of `notify.DISCORD_READERS` get messages. Everybody else, also an
-owner nobody can tell, gets two kinds of page: a customer's production is down, and picture
-or sound is lost at an event (dcontroller, which holds the plan of the events). An alarm
-about our own machines goes to the footer `U` instead, and leaves it when it is over.
+Now nobody gets messages (`notify.DISCORD_READERS` is empty; the last one, David, could not
+see the channel since September), and two kinds of page ring: a customer's production is
+down, and picture or sound is lost at an event (dcontroller, which holds the plan of the
+events). An alarm about our own machines goes to the footer `U` instead, and leaves it when
+it is over.
 """
+import datetime
 import io
 import json
 import os
@@ -31,27 +33,33 @@ from test_owner_policy_1137 import _Home                  # noqa: E402
 from watchdog import conformance_heartbeat, goal, healthz_probe   # noqa: E402
 
 
-class WhoGetsDiscord(_Home):
+class _Production(_Home):
+    """As it runs on the machines: without the readers the suite has for its delivery tests."""
 
-    def test_an_unknown_sender_reaches_nobody(self):
-        for owner in ("proj", "artrial", "marek", "dstack", "newlevel"):
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("AIRULESET_TEST_DISCORD_READERS", None)
+
+
+class WhoGetsDiscord(_Production):
+
+    def test_no_sender_reaches_anybody(self):
+        for owner in ("david", "david3", "zbynek", "", "proj", "artrial", "marek", "dstack", "newlevel"):
             for key in (None, "done:1", "%s#5" % owner, "healthz:x:down:1"):
                 with self.subTest(owner=owner, key=key):
                     self.assertEqual(notify.send("hotovo", owner=owner, dedup_key=key), "suppressed")
         self.assertEqual(self.posts, [])
 
     def test_the_shell_path_asks_the_same_question(self):
-        self.assertFalse(notify.question_ping_off("david"))
-        self.assertFalse(notify.question_ping_off("david5"))
-        for owner in ("zbynek", "marek", "proj", "miva1"):
+        for owner in ("david", "david5", "zbynek", "marek", "proj", "miva1", ""):
             self.assertTrue(notify.question_ping_off(owner), owner)
 
-    def test_david_keeps_his_messages(self):
-        self.assertEqual(notify.send("❓", owner="david3", kind="questions", dedup_key="waiting:%5:1"), "sent")
-        self.assertEqual(len(self.posts), 1)
+    def test_a_question_nobody_gets_is_one_of_the_footer(self):
+        self.assertEqual(notify.send("❓", owner="david3", kind="questions", dedup_key="waiting:%5:1"), "suppressed")
+        self.assertEqual(self.posts, [])
 
 
-class TwoPages(_Home):
+class TwoPages(_Production):
 
     def page(self, key, owner="zbynek"):
         return notify.send("výpadok", owner=owner, dedup_key=key)
@@ -79,7 +87,7 @@ class TwoPages(_Home):
         self.assertIn("--owner-notice", err.getvalue())
 
 
-class OurOwnAlarmsGoToTheFooter(_Home):
+class OurOwnAlarmsGoToTheFooter(_Production):
 
     def setUp(self):
         super().setUp()
@@ -115,8 +123,10 @@ class OurOwnAlarmsGoToTheFooter(_Home):
         now = time.time()
 
         def rows(fresh):
-            return [{"ts": now, "per_host": {"dev1": fresh, "gk": {"ts": now, "ok": 1}}},
-                    {"ts": now - 5 * 86400, "per_host": {"dev1": {"ts": now, "ok": 1}}}]
+            def row(at, dev1):
+                stamp = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).isoformat()
+                return {"ts": stamp, "per_host": {"dev1": dev1, "gk": {"total_usd": 1.0}}}
+            return [row(now - 5 * 86400, {"total_usd": 1.0}), row(now, fresh)]
 
         def run(state, at, fresh):
             return conformance_heartbeat.run_conformance_heartbeat_check(
@@ -127,7 +137,7 @@ class OurOwnAlarmsGoToTheFooter(_Home):
         state = {}
         logs = run(state, now, {"error": "x"})
         self.assertIn("dev1", self.notes().get("conformance-hb-dev1", ""), logs)
-        run(state, now + 60, {"ts": now, "ok": 1})
+        run(state, now + 60, {"total_usd": 1.0})
         self.assertEqual(self.notes(), {})
         self.assertEqual(self.posts, [])
 
@@ -140,6 +150,7 @@ class OurOwnAlarmsGoToTheFooter(_Home):
         self.assertEqual(self.posts, [])
 
     def test_a_reader_of_discord_gets_the_message_and_no_notice(self):
+        os.environ["AIRULESET_TEST_DISCORD_READERS"] = "david"
         status = cli_owner_notice.tell(notify.send, "text", "x", str(ROOT), owner="david", dedup_key="a:1")
         self.assertEqual((status, self.notes()), ("sent", {}))
 
@@ -166,7 +177,7 @@ class TheTextsSayIt(unittest.TestCase):
     def test_projects_read_where_a_result_belongs(self):
         text = (ROOT / "modules/core/milestone-notifications.md").read_text()
         self.assertIn("--owner-notice", text)
-        self.assertNotIn("zbynek gets only alarms", text)
+        self.assertNotIn("david gets", text)
 
 
 if __name__ == "__main__":

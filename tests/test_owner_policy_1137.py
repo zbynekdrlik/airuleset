@@ -1,16 +1,13 @@
 """#1137 (issue 1233 folded in) — ONE owner-level Discord policy.
 
-Owner (2026-10-26): "v discorde skoro nič nečítam … mám v pätičke U". For
-owner zbynek ONLY the genuine needs-a-human alarms reach Discord —
-`acctblock:`, `credential-dead:`, a healthz DOWN and its RECOVERY, and the
-job-35 dead-fleet `conformance-hb:` alarm — and everything else (✅ forwards
-incl. the shell hook path, run-cards, gk*/bounce/handoff/orphan, `waiting:`,
-keyless `--body` …) is logged `suppressed`. The policy applies per TARGET:
-every DISCORD_MIRROR_* recipient by its own owner's policy, and an EMPTY owner
-(the shared channel) as zbynek. Owner david (david1-4) is unchanged. A
-`suppressed` send counts as delivered for the run-card gate, `notify
+Owner (2026-10-26): "v discorde skoro nič nečítam … mám v pätičke U"; and
+31.12.2026 (#1646): nobody gets our messages in Discord but for two named
+pages. Everything else is logged `suppressed`. The policy applies per TARGET:
+every DISCORD_MIRROR_* recipient by its own name, an EMPTY owner as the shared
+channel. A `suppressed` send counts as delivered for the run-card gate, `notify
 --run-card` and the job-25 card reconcile. Job 25's report reconcile
-(`report-owed:` nudge) stays; its 📮 escalation rides the same policy.
+(`report-owed:` nudge) stays; its escalation rides the same policy. The tests
+that need a delivery name `david` as a reader.
 """
 
 import contextlib
@@ -44,7 +41,7 @@ class _Home(unittest.TestCase):
         p = m.patch.dict(os.environ, {"HOME": str(self.home)})
         p.start()
         self.addCleanup(p.stop)
-        os.environ.pop("AIRULESET_SHARED_CHANNEL_OWNER", None)   # the default
+        os.environ["AIRULESET_TEST_DISCORD_READERS"] = "david"    # a reader for the tests of the delivery (#1646)
         self.posts = []
         for target, value in (
                 ("_post_discord", lambda *a, **k: self.posts.append(a) or "1137001"),
@@ -82,16 +79,15 @@ class ZbynekPolicy(_Home):
         self.assertGreaterEqual(len(lines), 10, self.log())
         self.assertTrue(all("#1137" in ln for ln in lines), self.log())
 
-    def test_alarm_classes_still_send(self):
-        # review R3: conformance-hb (job 35 dead fleet, never in the footer)
-        # and the healthz RECOVERY (pairs with the down alarm) are alarms too.
+    def test_alarms_about_our_own_machines_are_for_the_footer(self):
+        # until #1646 (owner, 31.12.2026) these four rang on the phone
         for key in ("acctblock:5e55:1", "credential-dead:%5:2",
                     "healthz:dev1:down:3", "healthz:dev1:recovery:4",
                     "conformance-hb:dev2:5"):
             with self.subTest(key=key):
                 self.assertEqual(notify.send("alarm", owner="zbynek",
-                                             dedup_key=key), "sent")
-        self.assertEqual(len(self.posts), 5)
+                                             dedup_key=key), "suppressed")
+        self.assertEqual(self.posts, [])
 
     def test_waiting_question_suppressed(self):
         self.assertEqual(notify.send("❓ čaká", owner="zbynek", kind="questions",
@@ -292,17 +288,17 @@ class PerTargetPolicy(_Home):
         self.assertEqual([a[1] for a in self.posts], ["990011"])
         self.assertIn("mirror", self.log())
         self.assertEqual(notify.send("x", owner="david",
-                                     dedup_key="acctblock:o:7"), "sent")
+                                     dedup_key="page:prod-shop:7"), "sent")
         self.assertEqual([a[1] for a in self.posts[1:]], ["990011", "770011"])
 
-    def test_empty_owner_is_zbynek(self):
+    def test_empty_owner_is_the_shared_channel(self):
         self.assertEqual(notify.send("x", owner="", dedup_key="gkstale:o:8"),
                          "suppressed")
         self.assertEqual(notify.send("x", owner="", dedup_key=None),
                          "suppressed")
         self.assertEqual(self.posts, [])
         self.assertEqual(notify.send("x", owner="",
-                                     dedup_key="conformance-hb:dev1:8"), "sent")
+                                     dedup_key="page:prod-shop:8"), "sent")
         self.assertEqual([a[1] for a in self.posts], ["123456789"])
 
     def test_question_ping_off_for_empty_owner(self):
@@ -365,7 +361,7 @@ class ShellPerTarget(unittest.TestCase):
                "ND_CONFIRM": "1",
                "AIRULESET_CONTENT_DEDUP_DIR": str(Path(tmp) / "cdedup")}
         env.pop("DISCORD_NOTIFY_DRYRUN", None)
-        env.pop("AIRULESET_SHARED_CHANNEL_OWNER", None)          # the default
+        env["AIRULESET_TEST_DISCORD_READERS"] = "david"          # the shared channel has no reader
         r = subprocess.run(["bash", str(SEND_SH)], env=env, text=True,
                            capture_output=True, timeout=120)
         p = home / ".claude" / "notify-delivery.log"

@@ -11,7 +11,7 @@ Discord transports — the interactive Stop-hook shell path
 watchdog Python `notify.send(kind="questions")` re-ask path — each leaving an
 explicit `suppressed` delivery-log line (never a silent drop, the #546/#704
 machine-channel pattern). Owner **david** (and david1-4 -> david) keeps FULL
-question delivery changes here: the session ❓ marker discipline, `needs-answer`
+question delivery changes here (since #1646 he is a reader in this suite only): the session ❓ marker discipline, `needs-answer`
 tracking, and the footer `U N` partition are all UNTOUCHED.
 
 Job 7 (Discord reply -> asking session) is not modified: for david the question
@@ -51,12 +51,11 @@ PENDING = ROOT / "hooks" / "notify-discord-pending.sh"
 class TestQuestionPingOffPredicate(unittest.TestCase):
     def test_off_owners(self):
         self.assertTrue(notify.question_ping_off("zbynek"))
-        # marek REMOVED from OFF set (#882, 2026-09-05: decommissioned)
-        self.assertFalse(notify.question_ping_off("marek"))
+        self.assertTrue(notify.question_ping_off("marek"))       # #1646: only a named reader is on
         # case / whitespace normalized
         self.assertTrue(notify.question_ping_off("  ZBYNEK "))
 
-    def test_david_stays_on(self):
+    def test_a_reader_is_on(self):
         self.assertFalse(notify.question_ping_off("david"))
         # david1-4 redirect to owner `david` -> still ON
         self.assertFalse(notify.question_ping_off("david1"))
@@ -69,22 +68,11 @@ class TestQuestionPingOffPredicate(unittest.TestCase):
         self.assertTrue(notify.question_ping_off("miva1"))
         self.assertTrue(notify.question_ping_off("simap1"))
 
-    def test_unknown_never_off_empty_is_the_shared_channel(self):
-        self.assertFalse(notify.question_ping_off("someoneelse"))
-        # #1137 review R3 (lock flipped): an EMPTY owner that resolves to no
-        # account (pinned) is the shared channel, read by zbynek, so it is on the
-        # policy — unless the shared channel's reader is pinned empty.
-        with mock.patch.dict(os.environ, {"AIRULESET_NOTIFY_OWNER": ""}):
-            os.environ.pop("AIRULESET_SHARED_CHANNEL_OWNER", None)
-            self.assertTrue(notify.question_ping_off(""))
-            self.assertTrue(notify.question_ping_off(None))
-        with mock.patch.dict(os.environ, {"AIRULESET_NOTIFY_OWNER": "", "AIRULESET_SHARED_CHANNEL_OWNER": ""}):
-            self.assertFalse(notify.question_ping_off(""))
-
-    def test_owners_off_set_is_exactly_zbynek(self):
-        # marek removed #882 (decommissioned); #1137 renamed the set into the
-        # one owner-level policy OWNER_PING_ALLOW
-        self.assertEqual(set(notify.OWNER_PING_ALLOW), {"zbynek"})
+    def test_unknown_and_empty_are_off(self):
+        # #1646 turned this round: who is unknown, or nobody, used to get everything
+        with mock.patch.dict(os.environ, {"AIRULESET_NOTIFY_OWNER": "", "AIRULESET_TEST_DISCORD_READERS": "david"}):
+            for owner in ("someoneelse", "", None):
+                self.assertTrue(notify.question_ping_off(owner), owner)
 
 
 # --------------------------------------------------------------------------- #
@@ -140,13 +128,6 @@ class TestSendSuppressesQuestionsForOffOwners(_HomeIsolated):
         r = notify.send("otázka?", owner="zbynek", kind="questions")
         self.assertEqual(r, "suppressed")
         self.assertEqual(self.posts, [], "a zbynek question must POST nothing")
-
-    def test_marek_question_send_no_longer_suppressed(self):
-        # marek removed from OFF set (#882, decommissioned)
-        self._write_env()
-        r = notify.send("otázka?", owner="marek", kind="questions")
-        self.assertEqual(r, "sent")
-        self.assertEqual(len(self.posts), 1)
 
     def test_david_question_send_still_sends(self):
         self._write_env()
@@ -308,16 +289,6 @@ class InteractiveQuestionSuppression(unittest.TestCase):
         self.assertFalse(any(ln.split()[1:2] == ["sent"]
                              for ln in dlog.splitlines() if len(ln.split()) > 1),
                          "a suppressed question must not log a 'sent' line: " + repr(dlog))
-
-    def test_marek_interactive_question_no_longer_suppressed(self):
-        # marek removed from OFF set (#882, decommissioned) — delivery proceeds
-        sid = self._sid("marek")
-        r = self._fire(sid, "marek", _NEEDS_YOU, mid="710002")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("710002", self._qmap(), self._qmap())
-        self.assertTrue(any(len(ln.split()) > 1 and ln.split()[1] == "sent"
-                            for ln in self._dlog().splitlines()),
-                        repr(self._dlog()))
 
     def test_david_interactive_question_still_delivers_and_records(self):
         # david keeps full delivery: POSTed (fake curl 200) AND recorded in the

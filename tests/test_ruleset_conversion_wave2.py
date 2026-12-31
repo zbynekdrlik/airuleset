@@ -97,7 +97,7 @@ class TestMilestoneNotificationsPartialSplit(TestCase):
         s = read(self.SKILL)
         for anchor in [
             "`SUPPRESSED_ALERT_PREFIXES`",
-            "`notify.OWNER_PING_ALLOW`",
+            "`notify.DISCORD_READERS`",
             "`DISCORD_NOTIFICATION_CHANNEL_<OWNER>_Q`",
             "`DISCORD_MIRROR_<OWNER>=<other>`",
             "header `🎫 #N` (no technical title)",
