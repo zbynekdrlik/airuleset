@@ -14,7 +14,8 @@ the owner did not stop it. Whatever cannot be read counts as work.
 
 The order matters: `start_again` knows the session, and the state is saved, before the process gets
 its SIGTERM. A process that is still there a minute later is killed. One window a sweep, a window
-once in LATCH_S, and none that the launcher would not make smaller. Off: `~/.claude/` + FLAG.
+once in LATCH_S, and none that the launcher would not make smaller. A window that works without a
+break for ASK_S is asked for one, at most once a day. Off: `~/.claude/` + FLAG.
 What it would do now: `python3 watchdog/overgrown.py`.
 """
 import json
@@ -36,6 +37,8 @@ FLAG = "watchdog-disable-overgrown"
 MIN_BYTES = 200 * 10**6
 REST_S = 5 * 60
 LATCH_S = 24 * 3600
+ASK_S = 12 * 3600            # so long over the limit without a rest
+ASK_AGAIN_S = 3600           # it could not be asked
 KEEP_S = 7 * 86400
 SAY_S = 3600                 # the same reason of a window, at most this often
 EXIT_S = 15                  # Claude Code ends within a second or two
@@ -47,6 +50,12 @@ SCAN_BYTES = (2**20, 2**25)   # from the end of the file
 OPTIONS = {"--dangerously-skip-permissions", "-c", "--continue", "-r", "--resume", "--model",
            "--allowedTools", "--channels", "--"}      # what the launcher starts a window with
 SHELLS = ("bash", "zsh", "sh")
+WORKS, BEHIND = "it works", "something runs in the background, or that is not known"
+ASK = ("The file of this conversation has %d MB, and a window that big gets slow. airuleset closes the window and opens it "
+       "again with a smaller file once it rests for five minutes; the conversation and its goal stay. It has not rested for "
+       "hours. Please start nothing new, let what runs in the background end, and write down on the ticket what comes next, "
+       "also the scheduled tasks of this session, which you then delete because they do not survive it. After that run "
+       "`python3 ~/devel/airuleset/airuleset.py stream-wait --rest` in the background and end your turn.")
 
 
 def _kill(pid, sig):
@@ -213,16 +222,21 @@ def _command(pid):
 
 def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
     """"" when the window is at rest and a new start helps, else the reason. Cheap checks first."""
-    import watchdog
-    from watchdog import goal, owner_stop, thrash
     claude, pid = Path(projects_dir).parent, int(rec["process"].split(":")[0])
     if not _rests(claude, sid, pid, now):
-        return "it works"
+        return WORKS
     if now - entry.get("ts", 0) < LATCH_S:
         return "it was opened again less than a day ago"
-    when, used = _last_turn(tpath)
-    if _background(claude, sid, tpath, when, now):
-        return "something runs in the background, or that is not known"
+    if _background(claude, sid, tpath, _last_turn(tpath)[0], now):
+        return BEHIND
+    return _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run)
+
+
+def _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run):
+    """"" when the window could be ended and opened again, but for its work. Else the reason."""
+    import watchdog
+    from watchdog import goal, owner_stop, thrash
+    claude, pid, used = Path(projects_dir).parent, int(rec["process"].split(":")[0]), _last_turn(tpath)[1]
     if _in_folder(claude, rec["cwd"]) != 1 or not _opens(tpath):
         return "`claude` in its folder could open another conversation"
     if _other_start(pid, used):
@@ -239,6 +253,24 @@ def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
     if stuck:
         return "a new start would not make it smaller: " + stuck
     return _pane(rec["pane"], rec["cwd"], run)
+
+
+def _ask(sid, rec, tpath, size, entry, state, projects_dir, now, run, sleep_fn):
+    """A window that never rests by itself is asked for a rest, between two turns. The journal lines."""
+    import watchdog
+    record = _json(Path(projects_dir).parent / "sessions" / (rec["process"].split(":")[0] + ".json"))
+    if (now < entry.setdefault("ask_at", max(now + ASK_S, entry.get("ts", 0) + LATCH_S))
+            or record.get("status") not in ("idle", "shell") or _pane(rec["pane"], rec["cwd"], run)):
+        return []
+    entry["ask_at"] = now + ASK_AGAIN_S
+    if _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run):
+        return []
+    lines, out = [], {}
+    if (watchdog.send_verified(rec["pane"], ASK % (size // 10**6), run=run, tpath=str(tpath), sleep_fn=sleep_fn, logs=lines,
+                               out=out, nudge="resume", state=state, now=now) or out.get("delivered_unconfirmed")):
+        entry["ask_at"] = now + LATCH_S
+        lines.append("overgrown %s %s: asked for a rest" % (rec["cwd"], _mb(size)))
+    return lines
 
 
 def _mb(size):
@@ -287,7 +319,8 @@ def _hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, again):
     todo[sid] = dict(rec, why="size", since=now)
     before = dict(entry)
     entry.update(ts=now, size=size, process=rec["process"], cwd=rec["cwd"])
-    entry.pop("after", None)
+    for old in ("after", "ask_at"):
+        entry.pop(old, None)
     pid, start = rec["process"].split(":")
     why = "" if save() else "the state cannot be saved"
     why = why or again() or ("" if _rests(tpath.parents[2], sid, int(pid), now) else "it works")
@@ -329,6 +362,7 @@ def run_job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
         tpath = start_again._transcript(sid, rec, projects_dir)
         size = tpath.stat().st_size if tpath.exists() else 0
         if size < MIN_BYTES or sid in todo:
+            book.get(sid, {}).pop("ask_at", None)
             continue
         entry = book.setdefault(sid, {})
         if not dry_run:
@@ -347,6 +381,8 @@ def run_job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
             if now - entry.setdefault("said", {}).get(why, 0) >= SAY_S or dry_run:
                 entry["said"][why] = now
                 lines.append("overgrown %s %s: %s" % (rec["cwd"], _mb(size), why))
+            if why in (WORKS, BEHIND) and not dry_run:
+                lines += _ask(sid, rec, tpath, size, entry, state, projects_dir, now, run, sleep_fn)
             continue
         looked = {"fits": entry.get("fits")}
         lines.append(_hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, lambda: check(looked)))
