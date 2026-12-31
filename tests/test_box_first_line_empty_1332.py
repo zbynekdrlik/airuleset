@@ -211,7 +211,7 @@ class CredentialDeadSendThreadsState(TestCase):
         seen = {}
 
         def _sv(pid, text, run=None, tpath=None, sleep_fn=None, logs=None,
-                user_authored=False, nudge=None, state=None, now=None, **kw):
+                nudge=None, state=None, now=None, **kw):
             seen.update(state=state, now=now, nudge=nudge)
             return False
         st = {}

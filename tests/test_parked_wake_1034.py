@@ -351,7 +351,7 @@ class TestParkedWakeRunOnceIntegration(TestCase):
             return ""
 
         def _typing_send_verified(p, text, run=None, tpath=None, sleep_fn=None,
-                                  logs=None, user_authored=False, nudge=None,
+                                  logs=None, nudge=None,
                                   state=None, **kw):
             # transcript-confirm is faked green; fire the same keystrokes it would
             run(["tmux", "send-keys", "-t", p, "-l", "--", text])

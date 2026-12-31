@@ -60,9 +60,7 @@ def _parse_gh_ts(s):
 
 def _normalize_gkreq(fetched):
     """`(tickets, handoffs)` from a job-11 fetch result, accepting BOTH the
-    #399 dict shape and the legacy bare-list contract (the same
-    normalize-the-widened-callback shape `_normalize_closed` already
-    established for job 24/25's `closed_fetch`):
+    #399 dict shape and the legacy bare-list contract:
 
       dict  → (its "tickets" list, its "handoffs" dict) — either half
               absent/mis-shaped degrades to the safe value for THAT half

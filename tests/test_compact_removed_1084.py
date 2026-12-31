@@ -18,10 +18,6 @@ These are the L1 "never delivers / never records" locks:
   - the doctrine texts no longer instruct a `compact-request` self/record/status
     call anywhere (0 hits outside the history/rules-reference archive).
 
-The compaction OBSERVATION helpers (`_pane_compacting`, `COMPACTING_MARKER`,
-transcript compaction records that lane-reconcile / the goal jobs read) are
-untouched — this lane removes the DELIVERY machinery only.
-
 #1084 L2 (this file also carries the DELETION locks now that L2 has landed):
   - `deliver_compact` and the whole request/delivered/queued store, the
     submit-verify + sync-attempt helpers, and the cooldown/boundary/live-bg
@@ -34,8 +30,7 @@ untouched — this lane removes the DELIVERY machinery only.
   - the surviving symbols the other jobs reference are KEPT and intact:
     `pending_compact_hold` (now unconditionally `False` — no machine compact is
     ever pending), `_find_pane_for_session`, `resolve_self_pane`,
-    `resolve_declared_window_pane`, `_COMPACT_COMPLETION_HEADING_RX`,
-    `_compact_recent_human_activity`, `compact_sync_log_path`.
+    `resolve_declared_window_pane`.
 """
 
 import inspect
@@ -454,8 +449,6 @@ class TestCompactMachineryDeleted(unittest.TestCase):
 KEPT_COMPACT_SYMBOLS = (
     "compact_sweep", "pending_compact_hold", "_find_pane_for_session",
     "resolve_self_pane", "resolve_declared_window_pane",
-    "_COMPACT_COMPLETION_HEADING_RX", "_compact_recent_human_activity",
-    "compact_sync_log_path",
     # KEPT: cli_lane_live_gate (the #1193 live-lane gate) imports this constant
     # as its single source for watchdog.count_live_workers().
     "COMPACT_LIVE_WORKER_FRESHNESS_S",
@@ -485,12 +478,6 @@ class TestObservationAndPaneHelpersKept(unittest.TestCase):
                                              path=str(reqp)),
                 "pending_compact_hold must be False in L2 — no machine compact "
                 "is ever pending (#1084)")
-
-    def test_observation_helpers_live_in_long_turn_untouched(self):
-        # the OBSERVATION helpers the design keeps are re-exported via watchdog.
-        self.assertTrue(hasattr(wd, "_pane_compacting"))
-        self.assertTrue(hasattr(wd, "COMPACTING_MARKER"))
-        self.assertTrue(hasattr(wd, "_QUEUED_COMPACT_RX"))
 
 
 if __name__ == "__main__":

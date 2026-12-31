@@ -11,7 +11,7 @@ the key NEVER ACTUALLY DEDUPES for that call: every send with an
 over-length key claims fresh, silently defeating dedup.
 
 The fix bounds the sanitised key's length in `_dedup_path` — the ONE choke
-point `_dedup_claim`/`_dedup_mark_status`/`marker_delivered`/`_dedup_release`
+point `_dedup_claim`/`_dedup_mark_status`/`marker_delivered`
 all resolve through — by hashing the RAW key whenever the sanitised form
 would exceed a safe threshold, well under the real NAME_MAX.
 """

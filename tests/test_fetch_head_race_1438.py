@@ -54,11 +54,6 @@ class FetchHeadUntouched(unittest.TestCase):
         airuleset._watchdog_git_fetch(self.clone)
         self._assert_untouched_and_fetched()
 
-    def test_job24_25_shared_fetch(self):
-        res = airuleset._watchdog_shared_git_fetch(
-            self.clone, "origin/main", run=lambda argv, label=None, **kw: subprocess.run(argv, **kw))
-        self.assertIsNone(res)
-        self._assert_untouched_and_fetched()
 
     def test_conformance_fetch(self):
         conformance.run_conformance_check(

@@ -2775,38 +2775,6 @@ def _print_hook_blocks_count():
 #  setup_filedrop_service / ... -> cli_filedrop_watchdog.py, #433 L-B)
 
 
-def _current_remote_host_entry():
-    """Best-effort match of "the box currently running install" to its own
-    REMOTE_HOSTS deploy-target entry (#151) -- keyed on the LOCAL system
-    username via the existing `_whoami()` helper. This needs no new
-    per-entry data and can't confuse the four subdev-VPS users (montalu/
-    marek/david/simap), which all share the SAME physical hostname and
-    would be indistinguishable by a hostname-only match.
-
-    Returns None when no entry's `user` matches -- expected on dev1 itself
-    (the deploy SOURCE, never listed in REMOTE_HOSTS, and always the primary
-    already-configured host in practice, so it essentially never reaches the
-    caller's warning branch). Known edge case, NOT actually unique any more
-    (airuleset#408, 2026-08-12): `user: "newlevel"` is now shared by THREE
-    entries -- the implicit dev1 identity, `dev2` (no identity pinned), and
-    `spinbike-vps` (identity pinned, list order AFTER dev2). A mismatch on
-    dev2 is harmless (neither dev1 nor dev2 pins an identity, so the printed
-    hint is right either way); a mismatch on spinbike-vps is NOT -- running
-    `install` there as `newlevel` would resolve to dev2's entry first and
-    print a hint missing spinbike's required `-i ~/.ssh/spinbike_vps` flag.
-    Cosmetic (this only affects a print-only Discord-config hint on a box
-    that has not yet wired its own local `.env`), left as a documented
-    residual per the FREEZE rather than redesigned (see airuleset#408's own
-    review discussion)."""
-    me = _whoami()
-    if not me:
-        return None
-    for entry in REMOTE_HOSTS:
-        if entry.get("user") == me:
-            return entry
-    return None
-
-
 # (maybe_setup_filedrop -> cli_filedrop_watchdog.py, #433 L-B)
 
 
@@ -5186,9 +5154,8 @@ def cmd_model_tiers(args):
 # and a worktree or submodule keeps `.git` as a FILE rather than a directory
 # — `discover_managed_repos` sees neither (it stops at depth 4 and tests only
 # `dirnames`). Measured on dev1: 40 discovered against 55 real checkouts,
-# among them a real depth-4 repo and a submodule. That sweep is shared with
-# watchdog jobs 27/28 and is right for what THEY do, so this walks its own
-# way rather than widening a function two other jobs depend on.
+# among them a real depth-4 repo and a submodule. That sweep is right for the
+# watchdog's per-repo job, so this walks its own way.
 _CHECKOUT_MAX_DEPTH = 6
 _CHECKOUT_SKIP = {"node_modules", ".cache", ".local", "venv", ".venv",
                   "__pycache__", ".npm", "target", "dist", "build"}
@@ -5328,7 +5295,7 @@ from cli_account_root_apply import (  # noqa: E402, F401
 
 # --- #433 cluster L-E: REMOTE_HOSTS (the fleet deploy-target registry) promoted
 # to the constants-only leaf cli_fleet.py — re-exported here so every resident
-# reader (_current_remote_host_entry, cmd_watchdog), every shipped leaf that
+# reader (cmd_watchdog), every shipped leaf that
 # reads airuleset.REMOTE_HOSTS (cli_burn), and every test that patches
 # airuleset.REMOTE_HOSTS keep working unchanged. `is_paused`/`paused_reason`
 # (#851) ride the same facade for completeness (every OTHER cli_fleet symbol
@@ -5430,251 +5397,6 @@ def _watchdog_reaper_kill_fn(pid):
     a real process."""
     from watchdog import default_kill_fn
     return default_kill_fn(pid)
-
-
-def _watchdog_card_probe(root, base):
-    """Job 25's confirming fetch (#134).
-
-    Wired HERE, like jobs 8/11/16/24, so run_once's unit tests stay
-    network-free. Job 25 measures which issues a merge on the base branch
-    closed, so a base ref that has merely gone stale in the local checkout
-    would under-report — the opposite of job 24's failure mode, and the
-    reason the same fetch is required before the measurement rather than
-    after it. Writes ONLY the remote-tracking ref; every repo this touches
-    belongs to somebody else. No `gh` half at all: the `Closes #N` in the
-    merge commit is the whole fact this job needs, for free.
-
-    #172 (reopened) smaller item: timeout cut 90s -> 15s, matching jobs
-    27/28's own cuts (`_watchdog_git_fetch`). Job 25 runs BEFORE jobs 27/28
-    in every sweep — one hung fetch here used to still eat 90s of the 120s
-    `TimeoutStartSec` unit budget on its own, leaving jobs 27/28 no chance
-    to run at all even after their OWN timeouts were bounded.
-
-    #1055 P2 (b): the git fetch itself is delegated to
-    `_watchdog_shared_git_fetch`, memoized per (root, base) so job 24's
-    delivery_probe and job 25's card_probe share ONE fetch per repo per sweep.
-    """
-    # Degrade to the local-only read rather than going quiet: an unreported
-    # ticket the user never hears about is the failure this job exists to
-    # prevent, and the worst case of a stale base ref is that the ping arrives
-    # a sweep later (a fetch error is returned so the caller degrades).
-    return _watchdog_shared_git_fetch(root, base)
-
-
-def _watchdog_shared_git_fetch(root, base, run=None):
-    """#1055 P2 (b) — the `git fetch --quiet --no-tags <remote> <branch>` that
-    BOTH job 24 (`_watchdog_delivery_probe`) and job 25 (`_watchdog_card_probe`)
-    perform for the SAME (root, base). Memoized per sweep so it runs ONCE per
-    repo instead of twice. Returns None on success, `{"fetch_error": <repr>}`
-    on a timeout / missing-git exception (a non-zero rc is NOT an error here —
-    the exact pre-#1055 behaviour, where only an EXCEPTION degraded the probe).
-    `run` is injectable for tests (default = a counted subprocess.run, label
-    `git`)."""
-    from watchdog.subprocess_budget import memoized, run_counted
-    remote, _, branch = (base or "origin/main").partition("/")
-
-    def _compute():
-        try:
-            (run or run_counted)(
-                ["git", "-C", root, "fetch", "--quiet", "--no-tags",
-                 "--no-write-fetch-head", remote or "origin", branch or "main"],
-                label="git", capture_output=True, timeout=15)
-        except Exception as e:
-            return {"fetch_error": repr(e)}
-        return None
-
-    return memoized(("gitfetch", root, base), _compute)
-
-
-# #230: the fallback used to run `gh issue list --state closed`, which
-# cannot tell WHO closed a ticket — a hand close, a close-by-a-bare-commit,
-# and a close-by-a-genuinely-merged-PR all looked identical, so every
-# closed issue in the window read as "merged but unreported". This
-# GraphQL query reads each closed issue's CLOSED_EVENT `closer` in the SAME
-# single call (never one call per issue — that would be N+1 against the
-# "roughly one call per trailer-less repo per sweep" budget below); only a
-# `closer` that is a PullRequest with `merged: true` is kept.
-_CLOSED_FETCH_GRAPHQL = """
-query($owner: String!, $name: String!) {
-  repository(owner: $owner, name: $name) {
-    issues(states: CLOSED, first: 100,
-           orderBy: {field: UPDATED_AT, direction: DESC}) {
-      nodes {
-        number
-        closedAt
-        timelineItems(itemTypes: CLOSED_EVENT, last: 1) {
-          nodes {
-            ... on ClosedEvent {
-              closer {
-                __typename
-                ... on PullRequest { merged }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-  rateLimit { cost remaining }
-}
-"""
-
-
-def _watchdog_closed_fetch(root, since_ts):
-    """Job 25's fallback for a repo that never writes `Closes #N` trailers.
-
-    Wired HERE, like every other network call, so run_once's unit tests stay
-    network-free. Job 25 asks for this ONLY when the local read found no
-    trailers at all yet the base branch did take fresh merges — the exact
-    signature of a repo whose issues close from the PR body instead. tvdole
-    is that repo (20 commits in 48h, zero trailers in its last 200 commits),
-    and it is one of the two in #134's evidence, so without this the backstop
-    would have been blind to half the incident it was written for.
-
-    Cost stays where the design intended: a repo that answers locally never
-    reaches this, so it is roughly one call per trailer-less repo per sweep
-    rather than one per repo — and returning None on any failure degrades to
-    the local-only answer rather than to silence.
-
-    #172 (reopened) smaller item: timeout cut 45s -> 10s, matching jobs
-    27/28's own `gh` cuts (`_watchdog_issue_counts_fetch`) for the same
-    reason `_watchdog_card_probe` above was cut — this call dispatches
-    before jobs 27/28 in every sweep.
-
-    #224: returns `{number: closed_epoch}` rather than a bare list, so the
-    same per-ticket grace period `merged_closes` applies to the local-git
-    path also applies here — `gh` already hands back `closedAt`, so this
-    costs nothing extra. A ticket whose `closedAt` fails to parse still gets
-    reported (`ts=None`), never dropped for lack of a clean timestamp.
-
-    #230: only counts an issue whose CLOSED_EVENT `closer` is a merged pull
-    request — a hand close or a close-by-commit is not a report anyone was
-    ever owed. `owner`/`name` are resolved via `-F owner='{owner}' -F
-    name='{repo}'`: gh's `-F`/`--field` (typed) values expand the
-    `{owner}`/`{repo}` placeholders from `cwd`'s git remote, `-f`/
-    `--raw-field` (string) values do NOT (verified empirically before
-    writing this) — so this stays one `gh` call, exactly like before, with
-    no separate `gh repo view` needed to learn the owner/name first.
-    """
-    import burn
-    import subprocess
-    import time
-    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(since_ts))
-    try:
-        r = subprocess.run(
-            ["gh", "api", "graphql",
-             "-f", "query=" + _CLOSED_FETCH_GRAPHQL,
-             "-F", "owner={owner}", "-F", "name={repo}"],
-            cwd=root, capture_output=True, text=True, timeout=10)
-        if r.returncode != 0:
-            return None
-        data = json.loads(r.stdout or "{}")
-        import cli_gh_rate_cost
-        cli_gh_rate_cost.record_query_cost("closed-fetch", data)   # #1188
-        if data.get("errors"):
-            return None
-        repo_data = (data.get("data") or {}).get("repository") or {}
-        nodes = (repo_data.get("issues") or {}).get("nodes") or []
-        out = {}
-        for i in nodes:
-            closed_at = i.get("closedAt") or ""
-            if closed_at < since:
-                continue
-            items = (i.get("timelineItems") or {}).get("nodes") or []
-            closer = items[0].get("closer") if items else None
-            if not closer or closer.get("__typename") != "PullRequest":
-                continue
-            if not closer.get("merged"):
-                continue
-            dt = burn._parse_ts(closed_at)
-            out[i["number"]] = dt.timestamp() if dt is not None else None
-        return out
-    except Exception:
-        return None
-
-
-def _watchdog_reopened_fetch(root, numbers):
-    """Job 25's `reopen_fetch` (#182): given candidate issue NUMBERS that
-    already have a run-card marker for this repo, return the SUBSET that are
-    OPEN again right now — i.e. reopened since their marker's card fired.
-    One `gh issue list --state open` call per repo per sweep, bounded by
-    `numbers` (never per-issue), same cost shape as `_watchdog_closed_fetch`.
-    `root` is a local checkout path — `gh` resolves owner/repo from its
-    `origin` remote via `cwd=root`, no `-R` needed. Any failure degrades to
-    an EMPTY set: never guess a ticket reopened.
-
-    #1055 P2 (a): counted in the per-sweep subprocess budget (label `gh`);
-    #1055 P2 (c): its call site in `card_reconcile` is 900s-TTL-gated so this
-    runs at most once per repo per 15 min, not every sweep."""
-    from watchdog.subprocess_budget import run_counted
-    if not numbers:
-        return set()
-    try:
-        r = run_counted(
-            ["gh", "issue", "list", "--state", "open",
-             "--json", "number", "-L", "1000"],
-            label="gh", cwd=root, capture_output=True, text=True, timeout=10)
-        if r.returncode != 0:
-            return set()
-        rows = json.loads(r.stdout or "[]")
-    except Exception:
-        return set()
-    if not isinstance(rows, list):
-        return set()
-    open_now = {row.get("number") for row in rows if isinstance(row, dict)}
-    return {n for n in numbers if n in open_now}
-
-
-def _watchdog_delivery_probe(root, base):
-    """Job 24's confirming fetch + best-effort blocker lookup (#138).
-
-    Wired HERE, like jobs 8/11/16, so run_once's unit tests stay network-free.
-    Two halves with very different standing:
-
-      * The FETCH is load-bearing. Job 24 RE-MEASURES its verdict after this
-        call returns, so an `origin/<base>` ref that had merely gone stale in
-        the local checkout is corrected here and the "stall" disappears
-        instead of paging anyone. It writes ONLY the remote-tracking ref —
-        never the worktree, index or a local branch — which matters because
-        every repo this touches belongs to somebody else.
-      * The gh lookup is pure ENRICHMENT: it names the open PR that is
-        BLOCKED and the check that is red, so the ping says *why* nothing is
-        landing. Any failure (no gh, no network, a repo with no PRs) costs
-        that one sentence and nothing else.
-
-    #172 (reopened) smaller item: timeouts cut 90s -> 15s / 45s -> 10s,
-    matching jobs 27/28's own cuts. Job 24 runs before jobs 27/28 in every
-    sweep — one hung fetch or gh call here used to still eat most of the
-    120s `TimeoutStartSec` unit budget on its own.
-    """
-    from watchdog.subprocess_budget import run_counted
-    # #1055 P2 (b): No fetch means no confirmation: job 24 then re-reads the
-    # SAME local refs, so its verdict simply stands and the job degrades to the
-    # local-only heuristic rather than going quiet. Deliberate — a MISSED
-    # delivery stall is the failure this job exists to prevent, and the price of
-    # the alternative is at most one extra ping a day. The fetch is shared with
-    # job 25's card_probe via `_watchdog_shared_git_fetch` (one per repo/sweep).
-    err = _watchdog_shared_git_fetch(root, base)
-    if err is not None:
-        return err
-    try:
-        r = run_counted(
-            ["gh", "pr", "list", "--state", "open", "--limit", "5", "--json",
-             "number,mergeStateStatus,statusCheckRollup"],
-            label="gh", cwd=root, capture_output=True, text=True, timeout=10)
-        if r.returncode != 0:
-            return None
-        for pr in json.loads(r.stdout or "[]"):
-            if pr.get("mergeStateStatus") != "BLOCKED":
-                continue
-            red = [c.get("name") or c.get("context")
-                   for c in (pr.get("statusCheckRollup") or [])
-                   if (c.get("conclusion") or c.get("state")) in
-                   ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED")]
-            return {"pr": pr.get("number"), "check": red[0] if red else None}
-    except Exception as e:
-        return {"probe_error": repr(e)}
-    return None
 
 
 # #618 -- how fresh the tickets-status cache must be for the watchdog backlog
@@ -6468,7 +6190,7 @@ def _watchdog_vault_backstop():
 
 
 def _watchdog_repo_roots():
-    """Jobs 27/28's repo enumeration (#137) — every `.git` this box hosts,
+    """The per-repo jobs' enumeration (#137) — every `.git` this box hosts,
     per #138's own corrected lesson that the corpus is `$HOME`, never a
     guessed project directory. `discover_managed_repos` does the actual
     `os.walk`; this is just the injection point so run_once's unit tests
@@ -6484,7 +6206,7 @@ def _watchdog_is_deploy_target():
     so a dirty airuleset tree there is unambiguously a hand-edit (DRIFT). The DEPLOY
     SOURCE (dev1) is NOT in REMOTE_HOSTS and develops airuleset directly, so its main
     checkout is legitimately dirty even at HEAD==origin; the conformance dirty
-    dimension must skip it. Username matching (`_current_remote_host_entry`) is
+    dimension must skip it. Username matching is
     INSUFFICIENT — dev1 + dev2 + spinbike all share `newlevel`, so it would
     misclassify dev1 as dev2's entry — the tailscale IP is the reliable box identity.
     Fail-safe: any error (no tailscale, non-zero rc, parse failure) → False → the
@@ -6522,9 +6244,7 @@ def _watchdog_is_deploy_target():
 
 
 def _watchdog_git_fetch(root):
-    """Job 28's best-effort ref refresh — same shape as job 24's own probe
-    fetch, minus the enrichment half (job 28 needs no blocker lookup, only
-    fresh refs). Errors are swallowed by the caller (logged, never raised).
+    """Job 30's best-effort ref refresh. Errors are swallowed by the caller (logged, never raised).
 
     #172: timeout cut 90s -> 15s. One hung `git fetch` must never eat most
     of the 120s `TimeoutStartSec` unit budget — the repo-batch cap
@@ -6536,40 +6256,6 @@ def _watchdog_git_fetch(root):
     run_counted(["git", "-C", root, "fetch", "--quiet", "--no-tags",
                  "--no-write-fetch-head", "origin"], label="git", capture_output=True, timeout=15,
                 check=True)
-
-
-def _watchdog_issue_counts_fetch(repo_label, window_s):
-    """Job 27's trailing-window opened/closed count via `gh` (#137).
-
-    Wired HERE, like every other network call, so run_once's unit tests stay
-    network-free. `repo_label` is `owner/name` (from `_repo_label`, i.e. the
-    remote, never a directory basename). Returns `(opened, closed)` or None
-    on any failure — never treated as a stall, per the "never block on
-    don't-know" contract every other fetch in this file already follows.
-
-    #172: timeout cut 45s -> 10s per `gh` call (two calls per repo, so 20s
-    worst case per repo instead of 90s) — same reasoning as
-    `_watchdog_git_fetch`, paired with the repo-batch cap."""
-    import subprocess
-    import time
-    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - window_s))
-    try:
-        opened = subprocess.run(
-            ["gh", "issue", "list", "-R", repo_label, "--state", "all",
-             "--search", "created:>=%s" % since[:10], "--limit", "1000",
-             "--json", "number"],
-            capture_output=True, text=True, timeout=10)
-        closed = subprocess.run(
-            ["gh", "issue", "list", "-R", repo_label, "--state", "closed",
-             "--search", "closed:>=%s" % since[:10], "--limit", "1000",
-             "--json", "number"],
-            capture_output=True, text=True, timeout=10)
-        if opened.returncode != 0 or closed.returncode != 0:
-            return None
-        return (len(json.loads(opened.stdout or "[]")),
-                len(json.loads(closed.stdout or "[]")))
-    except Exception:
-        return None
 
 
 def _watchdog_deploy_state_fetch():
@@ -6664,12 +6350,7 @@ def cmd_watchdog(args):
     from watchdog.reaper import default_box_class
     _is_coordinator = default_box_class() == "controller"
     fleet_fetch = _watchdog_fleet_fetch if _is_coordinator else None
-    # Job 19 (#81) is coordinator-only for the identical reason job 16 is:
-    # every OTHER managed box never writes fleet.jsonl at all (only the
-    # controller collects the merged fleet view), so evaluating it anywhere
-    # else would just see an empty file. Same box-class gate.
-    burn_alert_enabled = _is_coordinator
-    # Job 35 (#543) is coordinator-only for the SAME reason job 16/19 are:
+    # Job 35 (#543) is coordinator-only for the SAME reason job 16 is:
     # only the controller collects the merged fleet.jsonl this dead-box
     # detector reads. Same box-class gate.
     conformance_hb_enabled = _is_coordinator
@@ -6687,33 +6368,10 @@ def cmd_watchdog(args):
                     # #516 — job 31 gk self-service auto-bounce, gated on this
                     # fetch being wired (network-free tests for every other job).
                     gk_selfservice_fetch=_watchdog_gk_selfservice_fetch,
-                    # (#461's owner-decision digest fetch was wired here until
-                    # #707 retired the whole message class.)
-                    # #515 — job 32 mechanical U-label lifecycle, gated on this
-                    # clear-fn being wired (network-free tests for every other
-                    # job). Clears a needs-answer/needs-decision label whose
-                    # question the owner already answered on Discord.
-                    # Job 24 (#138) runs on EVERY managed box — a loop whose
-                    # merges have stopped is a per-repo failure, not a
-                    # coordinator-only one, and the box that hosts the loop
-                    # is the one holding the checkout it has to read.
-                    delivery_probe=_watchdog_delivery_probe,
-                    # Job 25 (#134) runs on EVERY managed box for the same
-                    # reason: a ticket that merged without a report is a
-                    # per-repo failure, and the box hosting the loop holds
-                    # the checkout that proves it.
-                    card_probe=_watchdog_card_probe,
-                    closed_fetch=_watchdog_closed_fetch,
-                    # #182: same job (25), an ADDITIVE step — a reopened
-                    # ticket's stale run-card marker is cleared so its next
-                    # close's card claims fresh. Changes zero consumers of
-                    # the existing <repo>#<issue> key format.
-                    reopen_fetch=_watchdog_reopened_fetch,
                     burn_snapshot_path=burn.snapshots_path(),
                     fleet_fetch=fleet_fetch, fleet_hosts=REMOTE_HOSTS,
                     fleet_path=burn.fleet_path(),
                     shared_fleet_path=shared_fleet_path,
-                    burn_alert_enabled=burn_alert_enabled,
                     # Jobs 9/20 (#403, collapsing #76) run on EVERY managed
                     # box — a silently dead /goal, or a still-pending arm
                     # request nothing has re-evaluated yet, is a per-session
@@ -6724,25 +6382,14 @@ def cmd_watchdog(args):
                     # module docstring.
                     goal_jobs_enabled=True,
                     goal_requests_path=_goal_mod.goal_requests_path(),
-                    # Job 21 (#84) likewise runs on EVERY managed box — a
-                    # multi-hour turn starves compaction, question delivery
-                    # and the keystroke queue of THAT session, wherever it
-                    # runs. Detection only, so it never types into a pane.
-                    long_turn_enabled=True,
                     erp_heartbeat_enabled=True,  # Job 51 (#959): the leaf self-gates
                     # Job 26 (#140) — REMOVED (#402, 2026-08-12). Used to
                     # watch the shared /compact claim file for a stuck
                     # entry; that whole claim system was retired by the
                     # compact collapse. See run_once's own docstring.
-                    # Jobs 27/28 (#137) run on EVERY managed box — both are
-                    # per-repo local/gh reads, and each box holds the
-                    # checkouts it can actually measure. Self-gated hourly
-                    # internally, so wiring them costs nothing on the 59
-                    # sweeps out of 60 that skip.
                     vault_purge=_watchdog_vault_purge,
                     vault_backstop=_watchdog_vault_backstop,
                     repo_roots=_watchdog_repo_roots,
-                    issue_counts_fetch=_watchdog_issue_counts_fetch,
                     git_fetch=_watchdog_git_fetch,
                     # #160 defects 1/4 run on EVERY managed box — both read
                     # the per-repo quals SNAPSHOT (#1067 1d, non-blocking; a
@@ -9084,13 +8731,6 @@ def _remove_legacy_nudges_off_marker(home=None):
         return False
 
 
-# #1104-review F4 -- MACHINE_NUDGE_KINDS members whose DELIVERY never types into a
-# pane: `card` is a Discord report card (a notification).
-# Enabling one of these must NOT print a busy-pane "first delivery will wait"
-# warning -- it is misleading (nothing ever types).
-_NON_KEYSTROKE_NUDGE_KINDS = frozenset({"card"})
-
-
 def _nudges_keystroke_pane_warnings(run=None):
     """#1104 -- classify this box's managed Claude panes (busy / draft / idle) so
     `nudges on --kind <keystroke kind>` can WARN the owner BEFORE enabling a kind
@@ -9193,7 +8833,7 @@ def cmd_nudges(args, run=None):
         # session waited on background agents). Skip the warning entirely for a
         # pure non-keystroke enable (card, #1104-review
         # F4 -- those never type). Best-effort: no pane read must fail the enable.
-        if set(kinds) - _NON_KEYSTROKE_NUDGE_KINDS:
+        if kinds:
             for _w in _nudges_keystroke_pane_warnings(run):
                 print(_w)
     elif action == "off":

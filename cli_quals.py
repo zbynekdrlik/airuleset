@@ -2761,8 +2761,7 @@ def _last_origin_owner(numbers, cwd=None):
     ticket and truncate away the very origin/hand-off label this function
     exists to find). `owner`/`name` resolve via gh's own `-F owner=
     '{owner}' -F name='{repo}'` placeholder expansion from `cwd`'s git
-    remote (the SAME shape `_watchdog_closed_fetch` already uses) -- no
-    separate `gh repo view` call needed.
+    remote -- no separate `gh repo view` call needed.
 
     Returns `{number: user}` for every candidate with at least one
     origin-shaped event found; a candidate with none is simply absent

@@ -201,12 +201,6 @@ class ExemptTextsAreTypedUnchanged(_Base):
     def test_a_slash_command_under_a_machine_kind_is_unchanged(self):
         self._assert_unchanged("/goal ship the release train", nudge="goal-sweep")
 
-    def test_the_owners_own_reply_is_unchanged(self):
-        reply = ("Odpoveď z Discordu: " + "áno, sprav to takto a nie inak. " * 10
-                 ).strip()
-        self._assert_unchanged(reply, user_authored=True)
-        self.assertEqual(self._submitted(), [reply])
-
 
 class PointerLineUnit(_Base):
 

@@ -161,7 +161,6 @@ class DailyCapAcrossKinds(unittest.TestCase):
             self.assertTrue(ng.pane_budgeted(kind), kind)
         for kind in ng.RECOVERY_NUDGE_KINDS | {"watch-trigger", None}:
             self.assertFalse(ng.pane_budgeted(kind), kind)
-        self.assertFalse(ng.pane_budgeted("release-gap", user_authored=True))
 
 
 class _Pane(unittest.TestCase):
@@ -180,12 +179,11 @@ class _Pane(unittest.TestCase):
         return DeliverGoalFakeTmux([(self.PID, "claude", self.CWD, "111")], cap,
                                    model_type=True, transcript_path=self.tpath)
 
-    def _send(self, nudge, state, user_authored=False):
+    def _send(self, nudge, state):
         tmux, out, logs = self._tmux(), {}, []
         ok = wd.send_verified(self.PID, "nudge text for the pane", tmux,
                               self.tpath, sleep_fn=lambda s: None, logs=logs,
-                              out=out, nudge=nudge, state=state,
-                              user_authored=user_authored)
+                              out=out, nudge=nudge, state=state)
         return ok, tmux, out, logs
 
     def _append(self, *entries):
@@ -223,20 +221,6 @@ class PaneBudgetDaily(_Pane):
         self.assertEqual(tmux.sent, [])
         self.assertTrue(any("pane-budget" in ln for ln in logs), logs)
 
-    def test_report_owed_hold_is_not_a_swallow(self):
-        import test_report_owed_kind_off_1092 as ro
-        now = int(time.time())
-        state = {"nudge_pane_attempts": {"%42": [now - 60]}}
-        pings, logs = [], []
-        for _ in range(4):
-            lg, vs = ro.run(now, state, {7: now - 9999},
-                            nudges_enabled=lambda k: True, vs_result=False,
-                            send_fn=lambda *a, **k: pings.append(a))
-            logs += lg
-            self.assertEqual(vs.calls, [], lg)
-        self.assertEqual(pings, [], "a budget hold never escalates to the owner")
-        # journalled ONCE for the day's episode, not on every sweep
-        self.assertEqual(sum("pane-budget" in ln for ln in logs), 1, logs)
 
     def test_dying_subagent_hold_does_not_count_a_nudge(self):
         sub = self.proj / "agent-x.jsonl"
@@ -351,14 +335,12 @@ class LatchBlocksEveryKind(_Latched):
                                      run=run), (kind, nudge))
         self.assertEqual(calls, [])
 
-    def test_owner_reply_and_other_panes_pass(self):
+
+    def test_other_panes_pass(self):
         calls = []
         run = lambda argv, timeout=8: calls.append(argv) or ""  # noqa: E731
-        self.assertTrue(wd.keys(self.PID, "Enter", kind="send", run=run,
-                                user_authored=True))
-        self.assertTrue(wd.keys("%8", "Enter", kind="send", nudge="resume",
-                                run=run))
-        self.assertEqual(len(calls), 2)
+        self.assertTrue(wd.keys("%8", "Enter", kind="send", nudge="resume", run=run))
+        self.assertEqual(len(calls), 1)
 
     def test_send_verified_recovery_aborts_before_typing(self):
         ok, tmux, _, logs = self._send("resume", {})

@@ -53,7 +53,7 @@ class _SendVerifiedRecorder:
         self.calls = []
 
     def __call__(self, pid, text, run=None, tpath=None, sleep_fn=None, logs=None,
-                 out=None, user_authored=False, nudge=None, state=None):
+                 out=None, nudge=None, state=None):
         self.calls.append({"pid": pid, "text": text, "tpath": tpath,
                            "nudge": nudge})
         if self.unconfirmed and isinstance(out, dict):
@@ -64,32 +64,6 @@ class _SendVerifiedRecorder:
     def tpaths(self):
         return [str(c["tpath"]) if c["tpath"] is not None else None
                 for c in self.calls]
-
-
-class _SubmitOwnDraftRecorder:
-    """Stand-in for `watchdog.submit_own_draft_verified`. Records every call
-    (pid/draft/tpath/caller_proven_own) and returns a fixed result, so the
-    job-7 own_stuck site test asserts it SUBMITS IN PLACE (never retypes) with
-    caller-proven ownership, and how it handles True vs False."""
-
-    def __init__(self, result=True, unconfirmed=False):
-        self.result = result
-        # #594/#806: the own_stuck lane carries the SAME delivered_unconfirmed
-        # channel as the fresh lane — a box that cleared but whose transcript
-        # confirm RACED sets out["delivered_unconfirmed"] and returns False; the
-        # site MUST read it as delivered so the reply is never re-typed next sweep
-        # (the double-delivery this recorder's `unconfirmed` mode locks against).
-        self.unconfirmed = unconfirmed
-        self.calls = []
-
-    def __call__(self, pid, draft, run=None, tpath=None, sleep_fn=None,
-                 logs=None, caller_proven_own=False, out=None,
-                 user_authored=False, nudge=None, state=None):
-        self.calls.append({"pid": pid, "draft": draft, "tpath": tpath,
-                           "caller_proven_own": caller_proven_own})
-        if self.unconfirmed and isinstance(out, dict):
-            out["delivered_unconfirmed"] = True
-        return self.result
 
 
 IDLE = "● Predošlá práca hotová.\n❯ \n  ctx ███░  caveman:lite\n"

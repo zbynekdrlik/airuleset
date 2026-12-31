@@ -2,7 +2,7 @@
 
 Extracted VERBATIM from airuleset.py (#404 point 3 module split; #433
 continuation — same verbatim-move + facade-re-export pattern as
-watchdog/usage.py / burn_jobs.py / cards.py / repo_health.py and
+watchdog/usage.py / burn_jobs.py and
 cli_vault.py). airuleset.py keeps `from cli_autopilot_lock import (...)`
 re-exports at the old definition site, so `SUBCOMMANDS["autopilot-lock"]`,
 cmd_install's litter-sweep step and tests' `airuleset._autopilot_lock_path`-style

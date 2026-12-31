@@ -8,7 +8,7 @@ via ``keys(kind="wedge")`` - a RECOVERY keystroke that runs even under the #994/
 #1023 kill switch. Submitting it is a nudge through the back door: exactly what
 the switch forbids. The #1002/#1023 keystroke primitive already knows what it
 typed; the fix RECORDS every machine nudge the primitive types (``_type_literal``
-with a machine ``nudge=`` identity, not ``user_authored``) into
+with a machine ``nudge=`` identity) into
 ``state["nudge_typed"]`` and has the wedge CONSULT that record: a wedged draft
 matching a recorded machine nudge is janitor-CLEARED (``_janitor_clear_box``),
 never Entered - regardless of the switch state. A draft with NO machine record
@@ -226,13 +226,6 @@ class TestRecordLifecycle(unittest.TestCase):
         self.assertTrue(NUDGE_TEXT.endswith(rec.get("tail")))
         self.assertTrue(NUDGE_TEXT.startswith(rec.get("head")))
 
-    def test_type_literal_does_not_record_owner_authored_text(self):
-        state = {}
-        run = _mkrun()
-        wd._type_literal(PID, run, USER_TEXT, kind="send", nudge="queue-arrival",
-                         user_authored=True, state=state)
-        self.assertNotIn(PID, state.get("nudge_typed", {}),
-                         "owner-authored text is never a machine-nudge record")
 
     def test_type_literal_does_not_record_without_a_nudge_identity(self):
         state = {}
@@ -290,18 +283,6 @@ class TestRecordLifecycle(unittest.TestCase):
         self.assertEqual(rec.get("kind"), "queue-arrival")
         self.assertTrue(long_text.endswith(rec.get("tail")))
         self.assertTrue(long_text.startswith(rec.get("head")))
-
-    def test_two_phase_does_not_record_owner_authored(self):
-        long_text = "nudge: " + ("lane refill priorita backlog polozka cislo " * 40)
-        state = {}
-        run = _mkrun()
-        with m.patch.object(_stash, "_settle_type_verify",
-                            lambda *a, **k: _stash._TV_LANDED):
-            wd._type_two_phase_head_checkpoint(
-                PID, run, long_text, None, kind="send", nudge="queue-arrival",
-                user_authored=True, state=state)
-        self.assertNotIn(PID, state.get("nudge_typed", {}),
-                         "owner-authored two-phase text is never recorded")
 
 
 if __name__ == "__main__":

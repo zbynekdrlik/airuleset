@@ -146,7 +146,7 @@ class DeliverGoalFakeTmux:
         self.enters_swallowed = enters_swallowed
         self.transcript_path = transcript_path
         # #501 — pre-seed the input box with an at-rest draft so a test can
-        # drive the SUBMIT-IN-PLACE path (`submit_own_draft_verified`) end to
+        # drive the SUBMIT-IN-PLACE path (`submit_own_goal_verified`) end to
         # end: the box already holds a swallowed OWN nudge before any watchdog
         # keystroke, and `capture-pane` renders it via the SAME `❯ ` bare-line
         # model. Default "" keeps every pre-#501 test byte-identical.

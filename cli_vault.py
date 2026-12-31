@@ -2,7 +2,7 @@
 
 Extracted VERBATIM from airuleset.py (#404 point 3 module split; #433
 continuation — same verbatim-move + facade-re-export pattern as
-watchdog/usage.py / burn_jobs.py / cards.py / repo_health.py).
+watchdog/usage.py / burn_jobs.py).
 airuleset.py keeps `from cli_vault import (...)` re-exports at the old
 definition site, so `airuleset.cmd_secret`, `airuleset._secret_*`,
 `SUBCOMMANDS["secret"]` and `main()`'s `SECRET_ACTIONS` argparse wiring

@@ -155,9 +155,8 @@ class EveryWayIn(unittest.TestCase):
         self.assertEqual(self.sent, [])
         self.assertIn("refused", self.logs[0])
 
-    def test_the_owner_and_what_only_tidies_up_go_in(self):
+    def test_what_only_tidies_up_goes_in(self):
         self.pane("%5", refused())
-        self.assertTrue(self.key("%5", "continue", user_authored=True))
         for kind in ("janitor", "undo", "open-session"):
             self.assertTrue(self.key("%5", kind), kind)
 

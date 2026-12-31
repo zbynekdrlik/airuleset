@@ -57,16 +57,10 @@ EXPECTED_STANDALONE = [
                                         #        stays REGISTERED so it journals the
                                         #        removed line each sweep (addressable)
     "fleet_burn_job",                   # (16)
-    "burn_alert_job",                   # (19)
     "goal_sweep",                       # (9)
     "goal_dark_watch",                  # (20)
     "goal_question_repoke_watch",       # (33) — #522 stuck-❓ disarm
     "goal_lane_sweep", "goal_lost_note",   # (20); #1522: the footer's `goal lost`
-    "long_turn_watch",                  # (21)
-    "delivery_stall_watch",             # (24)
-    "card_reconcile",                   # (25)
-    "net_drift_alarm",                  # (27)
-    "stuck_main_sweep",                 # (28)
     "cleanup_stale_exec_markers",       # (22)
     "vault_purge_job",                  # (29)
     "wip_ref_sweep",                    # (30) — #504 orphaned wip-ref reclaimer
@@ -112,14 +106,8 @@ LIVE_STANDALONE_JOB_LABELS = {
     # journal the removed line each sweep (job 14 stays addressable); a REMOVED-
     # but-registered slot deliberately has no entry in this LIVE-jobs map.
     16: ["fleet_burn_job"],
-    19: ["burn_alert_job"],
     20: ["goal_dark_watch", "goal_lane_sweep", "goal_lost_note"],
-    21: ["long_turn_watch"],
     22: ["cleanup_stale_exec_markers"],
-    24: ["delivery_stall_watch"],
-    25: ["card_reconcile"],
-    27: ["net_drift_alarm"],
-    28: ["stuck_main_sweep"],
     29: ["vault_purge_job"],
 }
 PANE_LOOP_JOBS_8_TO_29 = {10}   # documented non-standalone job in that range

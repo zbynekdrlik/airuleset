@@ -310,9 +310,8 @@ def prompt_wedge_check(now, state, pid, captured, tmtime, owner, project,
             # routine manual diagnostic on this repo) used to permanently
             # consume the one-shot cooldown with nothing ever actually
             # sent, since the state write happened unconditionally. Matches
-            # this file's own established convention elsewhere (e.g. the
-            # long-turn ping: `if dry_run ...: <skip, no state write>`
-            # BEFORE ever calling send_fn) -- state is written only on a
+            # this file's own established convention elsewhere (`if dry_run ...: <skip, no
+            # state write>` BEFORE ever calling send_fn) -- state is written only on a
             # genuine delivery.
             return ["prompt-wedge dry-run (backlog) %s (%s)" % (pid, project)]
         st["pinged"] = True

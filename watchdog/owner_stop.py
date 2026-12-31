@@ -34,10 +34,9 @@ candidate session of the cwd is). `deliver_goal` checks the session it arms
 by `sid` (`sid_latch`).
 
 ENFORCED at the ONE send-keys builder `tmux_io.keys` (`withhold`: every kind,
-recovery and cap-exempt included; only an owner-authored delivery passes — the
-owner's Discord reply, ❓-flag prompt or card reopen), and on the paths that
+recovery and cap-exempt included), and on the paths that
 bypass it: `relaunch_pane`, `deliver_goal`. Riders that would read a withheld send as a swallow pre-check `pane_latch` and journal a
-hold instead (report-owed, dying-subagent, job 4 working-stall).
+hold instead (dying-subagent, job 4 working-stall).
 `refresh` (top of every sweep, before any keystroke job) maps every
 claude/node/bun pane to its transcripts (a node/bun pane hosting no claude is
 mapped but never shares a cwd; an unmapped pane answers from its cwd: fail
@@ -441,7 +440,7 @@ def _all_panes(panes, run):
     panes (a dev server) are still mapped — a rider may type there — but never
     count as a second Claude of their cwd nor keep the cwd live for the exit
     scan."""
-    from watchdog.long_turn import _reconcile_candidate_panes
+    from watchdog.tmux_io import _reconcile_candidate_panes
     from watchdog.tmux_io import _pane_inventory_raw
     cwds, ppids = {}, {}
     for line in (_pane_inventory_raw(run) or "").splitlines():

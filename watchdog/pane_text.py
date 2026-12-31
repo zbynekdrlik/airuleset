@@ -1,30 +1,27 @@
 """Pure captured-text scanners for the api-watchdog input box + footer.
 
 Extracted verbatim from ``watchdog/__init__.py`` as item G step 3 of the
-definitive module split (issue #433). These six functions all take a ``tmux
+definitive module split (issue #433). These functions all take a ``tmux
 capture-pane`` STRING as input and answer questions about the pane's INPUT BOX
 and the trailing CHROME/footer region: the draft text sitting in the box
 (``_input_line_text``), the box-boundary classification for the keystroke jobs
 (``_classify_boundary``), the conversation region above the box
-(``_above_input_box``), the queued-rows/spinner walk above it (``_above_box_scan``),
-whether a ``/compact`` is already queued (``_pane_has_queued_compact``), and the
+(``_above_input_box``), the queued-rows/spinner walk above it (``_above_box_scan``), and the
 trailing run of footer chrome (``_trailing_bottom_chrome``).
 
 Unlike ``pane_classify.py`` (a genuine leaf), this is a BACK-REFERENCE module:
 the bodies call primitives that stay resident in ``__init__.py`` (re-exported
 there from ``pane_classify.py``) -- ``_find_input_box``, ``_input_box_rows_raw``,
 ``_find_input_box_from``, ``_is_bottom_chrome``, ``_is_separator_line``,
-``_is_border_rule`` -- and the constants ``_QUEUED_COMPACT_RX`` (``long_turn.py``,
-used only here) and ``_GOAL_HEADER_INDICATOR_RX`` (``__init__.py``, also read by
+``_is_border_rule`` -- and the constant ``_GOAL_HEADER_INDICATOR_RX`` (``__init__.py``, also read by
 ``goal_scan.pane_goal_armed``). It
-also has two intra-module co-moved cross-calls (``_above_box_scan`` ->
-``_above_input_box``, ``_pane_has_queued_compact`` -> ``_above_box_scan``). Every
+also has one intra-module cross-call (``_above_box_scan`` -> ``_above_input_box``). Every
 one of those references is written as call-time ``watchdog.<name>`` attribute
 access (module top: bare ``import watchdog``) -- the ``__init__.py`` convention
 (C3) that keeps every existing ``monkeypatch.setattr(watchdog, "<name>", ...)``
 / ``patch.object(wd, "<name>")`` seam resolving identically to before the move.
 
-All six names are re-exported into the ``watchdog`` namespace by the positional
+All names are re-exported into the ``watchdog`` namespace by the positional
 facade import in ``__init__.py`` (replacing the earliest removed block), so all
 existing ``watchdog.<name>`` seams (stash / goal / job 1 / compact, hooks, tests)
 keep resolving unchanged.
@@ -38,15 +35,13 @@ import watchdog
 # #1104 -- a RUNNING-turn spinner's FRAME-AGNOSTIC signature: the gerund ellipsis
 # followed by CC's parenthesised live-activity readout (`… (33s · ↓ 1.4k tokens)`,
 # `… (4m 2s · esc to interrupt)`, `… (2h 40m …)`). Frame-agnostic ON PURPOSE: CC
-# cycles the LEADING spinner GLYPH per animation frame (`✻`/`✳`/`✽`/`✢`/`·`/…,
-# documented live in watchdog/long_turn.py), so keying on the glyph MISSES
+# cycles the LEADING spinner GLYPH per animation frame (`✻`/`✳`/`✽`/`✢`/`·`/…), so keying on the glyph MISSES
 # whichever frame the race-moment capture happens to land on -- the exact
 # #1104-review finding (the incident's own render race). Keying on the
 # `…(<duration|↓|esc>)` readout matches EVERY frame AND excludes both a FINISHED-
 # turn summary (`✻ Brewed for 24s` -- no `…(`) and the ellipsis-free "Waiting for
 # N background agents" AMBIENT line (so the #458 MONTALU3 lock holds and that
-# state stays `_pane_busy_waiting`'s job). Sibling of `long_turn._TURN_ELAPSED_RX`,
-# kept TIGHTER here (a duration/`↓`/`esc` token is REQUIRED, not the all-optional
+# state stays `_pane_busy_waiting`'s job). Kept TIGHT (a duration/`↓`/`esc` token is REQUIRED, not the all-optional
 # `…(`) because this feeds a keystroke-DEFER decision, not a diagnostic: a bare
 # `…(prose)` in a draft must never read busy.
 _ACTIVITY_SPINNER_RX = re.compile(r"…\s*\(\s*(?:\d+\s*[hms]\b|↓|esc to interrupt)")
@@ -105,7 +100,7 @@ def _input_box_head_text(captured):
     against exactly the wrapped drafts the #501 incident is about. The head
     row is also the draft's own leading substring, so it doubles as a
     wrap-safe, far-more-specific transcript verification token than the bare
-    prefix (`submit_own_draft_verified`). #1332: a box whose FIRST line is
+    prefix. #1332: a box whose FIRST line is
     empty returns its first TEXT row (where our prefix then sits), or a line
     break when it holds nothing else -- never `''`, which every caller reads as
     a bare box (the janitor would pop the stash slot into the owner's words)."""
@@ -214,21 +209,6 @@ def _above_box_scan(captured, max_rows=25):
             continue
         return queued, ln                  # the spinner (or whatever is there)
     return queued, None
-
-
-def _pane_has_queued_compact(captured):
-    """True if the pane ALREADY holds a `/compact` waiting to execute (#84).
-    Every `/compact` sender consults this immediately before its own send —
-    it composes with, never replaces, whatever ELSE a sender uses to track
-    its own prior sends: originally the shared claim (#78) + the proc
-    fingerprint (#82/#83), both DELETED by the #402 compact collapse (the
-    two proven origins make a multi-sender race structurally impossible);
-    job 14's real code (`watchdog/compact.py`) now composes this with its
-    own `compact-requests.json`/`compact-delivered.json` pair instead.
-    Either way this reads what the PANE actually shows, whoever put it
-    there, which no in-process bookkeeping alone can prove."""
-    queued, _spinner = watchdog._above_box_scan(captured)
-    return any(watchdog._QUEUED_COMPACT_RX.match(ln) for ln in queued)
 
 
 def _trailing_bottom_chrome(footer):

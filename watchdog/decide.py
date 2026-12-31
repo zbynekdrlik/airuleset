@@ -31,8 +31,7 @@ what keeps ``monkeypatch``/``patch.object(watchdog, ...)`` seams effective:
   ``parse_reset_epoch_from_error_text`` both call it) -- all call-time, the C3
   convention even between two functions moved into the SAME module.
 - ``watchdog._LIVE_BG_TASK_RX`` -- a regex that STAYS resident in ``__init__.py``
-  (used only by the two pane readers here), read call-time exactly like
-  ``pane_text.py`` reads the resident ``_QUEUED_COMPACT_RX``.
+  (used only by the two pane readers here), read call-time.
 
 Def-time defaults (:func:`decide`, :func:`decide_working`) bind the six retry /
 grace constants that stay resident in ``__init__.py`` -- ``from watchdog import``

@@ -9,7 +9,7 @@ target concept:
 * ``watchdog.keys(pane_id, *keystrokes, kind, ...)`` is the SINGLE place that
   builds a ``tmux send-keys`` argv (control keys, ``-l --`` literal, ``-H`` hex).
 * The gate (``nudges_enabled`` + future owner switches) is evaluated ONCE inside
-  ``keys`` via ``_keystroke_suppressed(kind, user_authored)``; the journal line
+  ``keys`` via ``_keystroke_suppressed(kind)``; the journal line
   ``nudges OFF: suppressed <kind> ...`` is written there and nowhere else.
 * Repo lock (AST): no ``send-keys`` argv is built anywhere in ``watchdog/``
   except inside ``keys``; no ``paste-buffer``/``load-buffer`` typing path exists.
@@ -105,23 +105,13 @@ class TestKeysPrimitive(unittest.TestCase):
             self.assertEqual(len(rec.sent_keys()), 1,
                              "recovery kind %r must send at OFF" % kind)
 
-    def test_user_authored_bypasses_gate_at_off(self):
-        rec = _Recorder()
-        logs = []
-        with self._off():
-            ok = wd.keys(PID, "Enter", kind="goal", run=rec, logs=logs,
-                         user_authored=True)
-        self.assertTrue(ok)
-        self.assertEqual(len(rec.sent_keys()), 1)
-        self.assertFalse(any("nudges OFF: suppressed" in ln for ln in logs))
 
     def test_keystroke_suppressed_predicate(self):
         with self._off():
-            self.assertTrue(wd._keystroke_suppressed("goal", False))
-            self.assertFalse(wd._keystroke_suppressed("goal", True))   # owner reply
-            self.assertFalse(wd._keystroke_suppressed("janitor", False))  # recovery
+            self.assertTrue(wd._keystroke_suppressed("goal"))
+            self.assertFalse(wd._keystroke_suppressed("janitor"))  # recovery
         with m.patch.object(wd, "nudges_enabled", lambda *a, **k: True):
-            self.assertFalse(wd._keystroke_suppressed("goal", False))
+            self.assertFalse(wd._keystroke_suppressed("goal"))
 
 
 # --------------------------------------------------------------------------- #
@@ -183,7 +173,7 @@ class TestSendKeysArgvRepoLock(unittest.TestCase):
 class TestKindContract(unittest.TestCase):
     PRIMITIVES = {"keys", "type_literal", "_type_literal", "_type_literal_verified",
                   "_type_two_phase_head_checkpoint", "deliver_with_stash",
-                  "send_continue", "send_verified", "submit_own_draft_verified",
+                  "send_continue", "send_verified",
                   "submit_own_goal_verified", "_send_goal_verified"}
 
     def test_gated_and_recovery_disjoint(self):
@@ -263,11 +253,10 @@ class TestNudgeIdentityContract1023(unittest.TestCase):
     # not only the keys() primitive — an un-threaded helper call defaults
     # nudge=None → the fail-safe SUPPRESSES it (never leaks any-kind-on), so a
     # forgotten identity is a silent DEAD nudge. These helpers default nudge=None,
-    # so every call MUST pass `nudge=` (a machine nudge) or `user_authored=` (the
-    # owner's own reply). Helpers with a non-None default (submit_own_goal_verified,
+    # so every call passes `nudge=`. Helpers with a non-None default (submit_own_goal_verified,
     # _send_goal_verified, _send_stuckcheck_verified) self-thread and are exempt.
     NONE_DEFAULT_HELPERS = {"send_verified", "send_continue",
-                            "submit_own_draft_verified", "deliver_with_stash",
+                            "deliver_with_stash",
                             "_try_stash_nudge", "_send_bare_nudge_verified"}
 
     def test_every_delivery_helper_call_threads_identity(self):
@@ -281,12 +270,12 @@ class TestNudgeIdentityContract1023(unittest.TestCase):
                 if name not in self.NONE_DEFAULT_HELPERS:
                     continue
                 kws = {kw.arg for kw in node.keywords}
-                if "nudge" not in kws and "user_authored" not in kws:
+                if "nudge" not in kws:
                     violations.append("%s:%d %s()" % (path.name, node.lineno, name))
         self.assertEqual(
             violations, [],
             "every None-default delivery-helper call must thread `nudge=` (a "
-            "machine-nudge identity) or `user_authored=` (owner reply) so the "
+            "machine-nudge identity) so the "
             "per-kind switch gates it and it is never a silent dead nudge; "
             "missing: %r" % violations)
 

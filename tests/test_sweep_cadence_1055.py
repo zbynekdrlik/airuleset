@@ -187,7 +187,7 @@ class TestCalmVsFullSweep(unittest.TestCase):
 
 
     def test_calm_skips_heavy_jobs_runs_recovery(self):
-        # card_reconcile (heavy, not calm_ok) must be HELD skip:calm; a recovery
+        # gk_orphan_marker_sweep (heavy, not calm_ok) must be HELD skip:calm; a recovery
         # job (dialog_note, calm_ok) must still run.
         _run(1000.0, self.state_path)                 # bootstrap -> full
         heavy = []
@@ -201,11 +201,11 @@ class TestCalmVsFullSweep(unittest.TestCase):
             recovery.append(1)
             return []
 
-        with mock.patch.object(wd, "card_reconcile", _cr), \
+        with mock.patch.object(wd, "gk_orphan_marker_sweep", _cr), \
              mock.patch.object(wd.dialog_note, "prune", _dpd):
-            logs = _run(1060.0, self.state_path, card_probe=lambda *a, **k: None)
+            logs = _run(1060.0, self.state_path, gkorphan_fetch=lambda *a, **k: None)
         self.assertTrue(any(ln.startswith("sweep: calm") for ln in logs), logs)
-        self.assertEqual(heavy, [], "card_reconcile must be skipped on a calm sweep")
+        self.assertEqual(heavy, [], "gk_orphan_marker_sweep must be skipped on a calm sweep")
         self.assertEqual(recovery, [1], "dialog_note must run on a calm sweep")
 
 
@@ -249,7 +249,7 @@ def _assistant_api_error(text):
 
 
 def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None,
-                          logs=None, user_authored=False, nudge=None, state=None):
+                          logs=None, nudge=None, state=None):
     run(["tmux", "send-keys", "-t", pid, "-l", "--", text])
     run(["tmux", "send-keys", "-t", pid, "Enter"])
     return True
@@ -362,8 +362,8 @@ class TestCalmOkRegistrySet(unittest.TestCase):
 
     def test_heavy_jobs_are_not_calm_ok(self):
         got = set(_calm_ok_labels())
-        for lbl in ("card_reconcile", "goal_lane_sweep", "goal_dark_watch", "goal_question_repoke_watch",
-                    "delivery_stall_watch", "resource_guard_verify"):
+        for lbl in ("gk_orphan_marker_sweep", "goal_lane_sweep", "goal_dark_watch", "goal_question_repoke_watch",
+                    "resource_guard_verify"):
             self.assertNotIn(lbl, got, "%s must NOT be calm_ok" % lbl)
 
 

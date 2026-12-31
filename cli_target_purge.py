@@ -7,7 +7,7 @@ stay, shared by the lane-target reclaim, the scratch sweeps and the disk guard.
 
 Extracted VERBATIM from airuleset.py (#404 point 3 module split; #433
 continuation — same verbatim-move + facade-re-export pattern as
-watchdog/usage.py / burn_jobs.py / cards.py / repo_health.py and
+watchdog/usage.py / burn_jobs.py and
 cli_vault.py (H) / cli_autopilot_lock.py (K) / cli_burn.py (J) /
 cli_quals.py+cli_quals_cmd.py (I) / cli_worktree_sweep.py (L1)).
 airuleset.py keeps `from cli_target_purge import (...)` re-exports at the

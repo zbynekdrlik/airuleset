@@ -26,7 +26,6 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
 import watchdog as wd            # noqa: E402
-import watchdog.long_turn as lt  # noqa: E402
 import watchdog.reaper as reaper  # noqa: E402
 
 
@@ -158,7 +157,7 @@ class TestPaneInventoryMemo(unittest.TestCase):
 
         wd.begin_sweep_memo()
         panes = wd.list_claude_panes(run=run)
-        cand = lt._reconcile_candidate_panes(run)
+        cand = wd._reconcile_candidate_panes(run)
         wd.end_sweep_memo()
 
         listp = [a for a in rec if a[:3] == ["tmux", "list-panes", "-a"]]
@@ -179,7 +178,7 @@ class TestPaneInventoryMemo(unittest.TestCase):
             return self.RAW
 
         wd.list_claude_panes(run=run)
-        lt._reconcile_candidate_panes(run)
+        wd._reconcile_candidate_panes(run)
         listp = [a for a in rec if a[:3] == ["tmux", "list-panes", "-a"]]
         self.assertEqual(len(listp), 2, "direct calls (no sweep) each run their own query")
 

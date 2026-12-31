@@ -12,8 +12,7 @@ silently break it:
   * the moved functions resolve their helper BACK-REFS via the LEAF's own globals
     (mutation teeth: patching the leaf lands, patching the facade is a no-op) --
     so a future edit that re-routes a back-ref through `airuleset.X` flips these;
-  * the resident callers that STAY in airuleset.py (_current_remote_host_entry,
-    _validate_filedrop) keep resolving the moved names through the facade.
+  * the resident caller that STAYS in airuleset.py (_validate_filedrop) keeps resolving the moved names through the facade.
 """
 import ast
 import subprocess
@@ -180,15 +179,6 @@ class TestBackRefSeamTeeth(unittest.TestCase):
             fw.setup_watchdog_service()
         self.assertTrue(any("daemon-reload" in c for c in calls),
                         "setup_watchdog_service did not drive the LEAF's _run_systemctl")
-
-    def test_resident_caller_resolves_whoami_via_facade(self):
-        # _current_remote_host_entry STAYS in airuleset.py; it must resolve the
-        # MOVED _whoami through the facade re-export (patching airuleset._whoami lands).
-        fake = m.Mock(return_value="nobody-xyz-not-a-host")
-        with m.patch.object(airuleset, "_whoami", fake):
-            airuleset._current_remote_host_entry()
-        self.assertTrue(fake.called,
-                        "_current_remote_host_entry (resident) did not resolve the moved _whoami via the facade")
 
 
 if __name__ == "__main__":

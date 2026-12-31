@@ -87,7 +87,7 @@ class TestClassifierSpinnerAboveBox(unittest.TestCase):
 
     def test_all_cc_spinner_frames_are_busy_not_just_one_glyph(self):
         # #1104-review F1: CC cycles the leading spinner GLYPH per animation frame
-        # (`✻`/`✳`/`✽`/`✢`/`·`, watchdog/long_turn.py). The detection MUST be
+        # (`✻`/`✳`/`✽`/`✢`/`·`). The detection MUST be
         # frame-agnostic — a race-moment capture landing on `✳`/`·` was the
         # incident's own trigger. RED against a glyph-hardcoded regex.
         def cap(spin):
@@ -347,22 +347,6 @@ class TestNudgesEnableWarnsOnBusyPane(unittest.TestCase):
         out = buf.getvalue()
         self.assertEqual(rc, 0)
         self.assertIn("BUSY", out)
-
-    def test_nudges_on_non_keystroke_kind_prints_no_busy_warning(self):
-        # #1104-review F4: `card` (a Discord notification) never types into a
-        # pane, so enabling it must NOT print the busy-pane warning even when a
-        # managed pane is busy.
-        import airuleset
-        with TemporaryDirectory() as home:
-            with m.patch.dict(os.environ, {"HOME": home}):
-                args = types.SimpleNamespace(
-                    nudges_action="on", kind="card", all=False, fleet=False)
-                buf = io.StringIO()
-                with redirect_stdout(buf):
-                    rc = airuleset.cmd_nudges(args, run=self._fake(WAITING_ABOVE_BARE))
-        out = buf.getvalue()
-        self.assertEqual(rc, 0)
-        self.assertNotIn("BUSY", out)
 
 
 if __name__ == "__main__":

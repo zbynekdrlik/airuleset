@@ -6502,7 +6502,7 @@ class TestApiWatchdog(TestCase):
         # nudge look swallowed. The chunk-typed job-4/4a texts also avoid the real
         # inter-chunk `time.sleep` this way.
         def _typing_send_verified(pid, text, run=None, tpath=None,
-                                  sleep_fn=None, logs=None, user_authored=False, nudge=None, state=None):
+                                  sleep_fn=None, logs=None, nudge=None, state=None):
             run(["tmux", "send-keys", "-t", pid, "-l", "--", text])
             run(["tmux", "send-keys", "-t", pid, "Enter"])
             return True
@@ -8419,20 +8419,6 @@ class TestWatchdogRepoSweepTimeouts_172(TestCase):
             airuleset._watchdog_git_fetch("/some/repo")
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0].get("timeout"), 15)
-
-    def test_issue_counts_fetch_timeout_is_10s_per_call_not_45s(self):
-        calls = []
-
-        def fake_run(argv, **kw):
-            calls.append(kw)
-            import subprocess as sp
-            return sp.CompletedProcess(argv, 0, stdout="[]")
-
-        with m.patch("subprocess.run", side_effect=fake_run):
-            result = airuleset._watchdog_issue_counts_fetch("o/r", 7 * 86400)
-        self.assertEqual(result, (0, 0))
-        self.assertEqual(len(calls), 2)
-        self.assertTrue(all(kw.get("timeout") == 10 for kw in calls))
 
 
 class TestWatchdogBacklogFetch(TestCase):

@@ -200,7 +200,7 @@ def _mark_template_clear(state, pid, now):
 # --------------------------------------------------------------------------- #
 # #1022 — the wedge machine-draft record. The keystroke primitive (`_type_literal`)
 # already knows what it typed, so it RECORDS every machine nudge (a `nudge=`
-# identity in `MACHINE_NUDGE_KINDS`, not `user_authored`) per-pane in
+# identity in `MACHINE_NUDGE_KINDS`) per-pane in
 # `state["nudge_typed"]`. Job 10 (the wedge) CONSULTS that record: a wedged draft
 # matching a recorded machine nudge is janitor-CLEARED, never submitted (a submit
 # would be a nudge through the back door under the #994/#1023 kill switch, even
@@ -217,8 +217,7 @@ def _record_machine_nudge(state, pid, text, nudge, now):
     GATED PRIORITY nudge identity (`MACHINE_NUDGE_KINDS`) is recorded — the set
     the #994/#1023 kill switch actually governs, so a stranded one wedged and
     submitted by the wedge would be the back-door nudge the switch forbids. A
-    keystroke with no identity, the owner's own reply (the caller passes
-    `user_authored`), and the always-on RECOVERY revivals (`resume`/`compact`)
+    keystroke with no identity and the always-on RECOVERY revivals (`resume`/`compact`)
     are all NOT recorded: recovery nudges are never suppressed and carry their
     OWN retry/veto cadence (jobs 1/6, compact's cooldown), so the wedge must not
     interfere with them. Stores head+tail (the #193-proven robust match shape,

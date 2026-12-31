@@ -45,7 +45,10 @@ class NamedStateKeysSurviveRunOnce(unittest.TestCase):
         """What the answers from Discord kept (#1648): nothing reads it, so it must not stay."""
         gone = ("dreply_blocked", "dreply_acked", "dreply_done", "dreply_pointer", "dreply_channels",
                 "dreply_typed", "dcard_done", "dreact_done", "dq_posted", "dorphan_done",
-                "inputdead", "u_label_reconcile")
+                "inputdead", "u_label_reconcile",
+                "burn_alert_hour", "long_turn", "delivery_stall", "delivery_stall_reduced_authority_ts", "card_unreported",
+                "card_reopen", "report_owed", "net_drift", "net_drift_last_sweep", "net_drift_cursor", "stuck_main",
+                "stuck_main_last_sweep", "stuck_main_cursor")
         saved = self._cycle(dict({k: {"x": 1} for k in gone}, goalarm={"%1": 1}), dry_run=False)
         self.assertEqual([k for k in gone if k in saved], [])
         self.assertEqual(saved.get("goalarm"), {"%1": 1})

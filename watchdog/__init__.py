@@ -287,7 +287,7 @@ _LIVE_BG_TASK_RX = re.compile(r"\b\d+\s+(?:shells?|monitors?)\b", re.I)
 # /parse_reset_epoch*/is_usage_cap/pane_session_limited -- goal / compact /
 # cross_stream / janitor, hooks, tests) resolves unchanged. `_LIVE_BG_TASK_RX`
 # (bound just above) stays in __init__ and is read by decide.py at its call site
-# via `watchdog._LIVE_BG_TASK_RX` (C4), like pane_text.py's `_QUEUED_COMPACT_RX`.
+# via `watchdog._LIVE_BG_TASK_RX` (C4).
 from watchdog.thrash import is_autocompact_thrash, held as _thrash_held, hold as _thrash_hold, is_stop as _thrash_stop  # noqa: E402,F401 (#1260)
 from watchdog import apierr_box, dialog_note, goal_lost  # noqa: E402 (#1332, #1629, #1522)
 from watchdog.decide import (  # noqa: E402
@@ -725,6 +725,7 @@ from watchdog.tmux_io import (  # noqa: E402
     pane_in_mode as pane_in_mode,
     capture_pane as capture_pane,
     pane_owner as pane_owner,
+    _reconcile_candidate_panes as _reconcile_candidate_panes,
     _strip_selected as _strip_selected,
     nudges_marker_path as nudges_marker_path,
     read_nudges_marker as read_nudges_marker,
@@ -744,7 +745,6 @@ from watchdog.tmux_io import (  # noqa: E402
     relaunch_pane as relaunch_pane, managed_launcher as managed_launcher,  # #1075, #1434
     send_continue as send_continue,
     send_verified as send_verified,
-    submit_own_draft_verified as submit_own_draft_verified,
     submit_own_goal_verified as submit_own_goal_verified,
     _await_submit_confirmed as _await_submit_confirmed,
     _await_typed_landed as _await_typed_landed,
@@ -773,7 +773,6 @@ from watchdog.pane_text import (  # noqa: E402
     _pane_activity_spinner_above_box as _pane_activity_spinner_above_box,
     _above_input_box as _above_input_box,
     _above_box_scan as _above_box_scan,
-    _pane_has_queued_compact as _pane_has_queued_compact,
     _trailing_bottom_chrome as _trailing_bottom_chrome,
 )
 
@@ -826,8 +825,7 @@ def _box_authority():
 
     #489: born to gate the owner-decision digest (RETIRED in #707 — its
     coin-flip addressing leaked cross-subject anyway); the doctrine outlives
-    it: any BOX-WIDE decision keyed to the box owner (live consumer: job 24's
-    delivery-stall watch, #667) gates on "is THIS BOX's owner the genuine
+    it: any BOX-WIDE decision keyed to the box owner gates on "is THIS BOX's owner the genuine
     recipient" — fixed by the
     box identity, never by whatever cwd the watchdog happens to run from.
     Deliberately NOT `resolve_authority()`: that honours a per-repo
@@ -915,7 +913,6 @@ from watchdog.stash import (  # noqa: E402
 )
 
 
-_DREPLY_TYPED_TTL_S = 48 * 3600
 # #1022 — how long a recorded machine nudge (`state["nudge_typed"]`) stays
 # matchable by the wedge. 6h mirrors `JANITOR_WATCH_MAX_AGE_S` (the sibling
 # provenance bound): a nudge typed while nudges were ON can sit stranded a
@@ -1317,30 +1314,6 @@ from watchdog.session_status import (  # noqa: E402
 )
 
 
-# #433 item G step 11 -- the job-21 LONG-TURN WATCH family (long_turn_watch +
-# pane_turn_elapsed / _human_duration / _human_age_desc + the LONG_TURN_*
-# thresholds), job 20's pane reader (_reconcile_candidate_panes) and the /compact-in-flight + queued-/compact guards
-# (_pane_compacting / COMPACTING_MARKER / _QUEUED_COMPACT_RX) now live in
-# `watchdog/long_turn.py`, re-exported in place with the same positional-facade
-# convention as the other split blocks, so every `watchdog.<name>` seam
-# (run_once job 21, `watchdog/goal.py`'s job-20 dark-watch / lane-sweep,
-# `watchdog/pane_text.py`, hooks, tests) resolves unchanged. long_turn.py is a
-# back-reference module reaching _default_run / _above_box_scan / _pane_location
-# call-time as `watchdog.<name>`; no moved constant is a
-# def-time default, so all five move + re-export with no from-import.
-from watchdog.long_turn import (  # noqa: E402
-    _human_age_desc as _human_age_desc,
-    _reconcile_candidate_panes as _reconcile_candidate_panes,
-    COMPACTING_MARKER as COMPACTING_MARKER,
-    _QUEUED_COMPACT_RX as _QUEUED_COMPACT_RX,
-    _TURN_ELAPSED_RX as _TURN_ELAPSED_RX,
-    pane_turn_elapsed as pane_turn_elapsed,
-    _pane_compacting as _pane_compacting,
-    LONG_TURN_THRESHOLD_S as LONG_TURN_THRESHOLD_S,
-    LONG_TURN_SAME_TURN_TOLERANCE_S as LONG_TURN_SAME_TURN_TOLERANCE_S,
-    _human_duration as _human_duration,
-    long_turn_watch as long_turn_watch,
-)
 
 
 # --------------------------------------------------------------------------- #
@@ -1736,8 +1709,7 @@ def _send_stuckcheck_verified(state, pid, text, run, tpath, now, sleep_fn, logs,
 # (2026-08-05): the sweep is still occasionally SIGTERM-killed by systemd's
 # TimeoutStartSec=120 (~4 times/24h, self-recovering next tick, never the
 # original 7h+ livelock) with NOT ONE log line printed before the kill —
-# meaning the hang sits well before jobs 27/28's OWN already-bounded per-repo
-# work (their cadence markers were progressing normally the whole time). A
+# meaning the hang sits before the per-repo jobs, which are bounded themselves. A
 # leftover from a slow tmux round-trip or a large pane count can still push
 # this loop past budget under load. Rather than let systemd SIGTERM the
 # process mid-loop (losing whatever this tick hadn't reached AND printing
@@ -1800,18 +1772,6 @@ _BUDGET_MIN_GH_FETCH_S = 20       # a single gh timeline read (timeout ~15) + ma
 # lost mark. 25 = one repo (~15s) + margin; the batch's own per-repo write-through,
 # not this floor, bounds the multi-repo tail (#1041 review-1 F4).
 _BUDGET_MIN_GH_BATCH_S = 25
-# #1055 P2 (e) — a per-sweep SUBPROCESS budget (a COUNT, not seconds), the
-# sibling of the min_budget wall-clock guard above. A registry job carrying
-# `max_subprocess=N` is HELD (`hold:budget (subprocess…)`, UNTOUCHED state,
-# re-runs next sweep) once the sweep has already spent >= N subprocesses BEFORE
-# it starts — a late, heavy, NON-URGENT gh job then can't pile onto an already
-# runaway sweep and run it into the 120s unit kill. Set GENEROUSLY: after the
-# P2 memos + collapses a typical sweep is well under 30 subprocesses (the
-# ticket's target), so this ceiling never holds a job in a HEALTHY sweep — it
-# only bites a pathological one. Default None on every other job = unbounded
-# (no behaviour change). Applied to card_reconcile (the heaviest non-urgent
-# gh-batch READ poller; a held card just arrives one sweep later).
-_MAX_SUBPROCESS_GH_BATCH = 90
 # #1050 — Job 36 gk_orphan_marker_sweep. UNLIKE the repo-batched jobs above, its
 # cost is a per-candidate gh READ loop (up to 60 `gh issue view` + 2×20 handoff
 # views) with no cursor batching — so a bare GH_BATCH floor (25) let it START at
@@ -1901,114 +1861,20 @@ from watchdog.usage import (  # noqa: E402
 # `burn` package only, imported locally inside each job, unchanged from
 # before the move) so every existing consumer that resolves these names via
 # `watchdog.<name>` dotted access, `from watchdog import <name>`, or a bare
-# call inside `run_once()` below keeps working with ZERO changes. `_env_num`
-# and `FLEET_BURN_DELAY_MINUTES` are re-exported too even though nothing
-# outside this cluster currently reaches them via `watchdog.<name>` --
-# before this move both were already `watchdog`-namespace-visible (plain
-# module globals of `watchdog/__init__.py`), and the verbatim-move contract
-# is that every name's visibility is unchanged, not just the ones with a
-# known external reader today.
+# call inside `run_once()` below keeps working with ZERO changes.
 from watchdog.burn_jobs import (  # noqa: E402
     burn_snapshot_job as burn_snapshot_job,
     vault_purge_job as vault_purge_job,
     FLEET_BURN_DELAY_MINUTES as FLEET_BURN_DELAY_MINUTES,
     fleet_burn_job as fleet_burn_job,
-    _env_num as _env_num,
-    burn_alert_job as burn_alert_job,
 )
 
 
-# --------------------------------------------------------------------------- #
-# #433 (module split cluster F) -- per-service submodule re-exports, same
-# facade convention as the `watchdog.usage`/`watchdog.burn_jobs` blocks
-# immediately above (see `watchdog.usage`'s own comment for the full
-# rationale -- this repeats only what differs). `watchdog/cards.py` needs
-# NOTHING from `watchdog/__init__.py` (stdlib `re` + locally-imported
-# `subprocess` + locally-imported `notify` package functions, unchanged
-# from before the move) so this is a plain forward import, not the
-# circular-import hazard a coupled cluster would have.
-#
-# The three git-primitive names re-exported here (`_default_git_run`,
-# `_git_first_line`, `_git_base_ref`) were, at the time this facade was
-# written, ALSO used by code still resident in this file (`_git_commit_ts`,
-# `delivery_state`, `_repo_label` -- cluster E). That is no longer true:
-# cluster E was extracted in a later commit (its own `watchdog/repo_health.py`
-# imports the trio directly from `watchdog.cards`, a plain leaf-to-leaf
-# forward import) -- `_git_commit_ts`/`delivery_state`/`_repo_label` no
-# longer live in this file at all, and this repeated re-export block is now
-# pure namespace preservation (kept for `watchdog.<name>` attribute-access
-# compatibility) rather than the load-bearing bare-name resolution mechanism
-# described above when it was cluster E's own facade dependency.
-from watchdog.cards import (  # noqa: E402
-    _default_git_run as _default_git_run,
-    _git_first_line as _git_first_line,
-    _git_base_ref as _git_base_ref,
-    CARD_WINDOW_S as CARD_WINDOW_S,
-    CARD_GRACE_S as CARD_GRACE_S,
-    CARD_MAX_LISTED as CARD_MAX_LISTED,
-    _CLOSES_RE as _CLOSES_RE,
-    merged_closes as merged_closes,
-    _normalize_closed as _normalize_closed,
-    _commits_in_window as _commits_in_window,
-    card_reconcile as card_reconcile,
-    REPORT_GRACE_S as REPORT_GRACE_S,
-    REPORT_MAX_SWALLOWS as REPORT_MAX_SWALLOWS,
-    REPORT_REPROBE_S as REPORT_REPROBE_S,
-    REPORT_MAX_LISTED as REPORT_MAX_LISTED,
-    REPORT_TAIL_LINES as REPORT_TAIL_LINES,
-    _iso_epoch as _iso_epoch,
-    report_boundary_after as report_boundary_after,
-    _self_callback_records as _self_callback_records,
-    _autopilot_mutex_held as _autopilot_mutex_held,
-    report_reconcile as report_reconcile,
-    _owned_identity as _owned_identity,
-    make_owned_closed_filter as make_owned_closed_filter,
-)
 
-# #1097 — the GitHub-STATE + ROLE verifier composed onto the #534 owner-scoping
-# seam (leaf module, lazy gh/cli imports). Same facade convention as the cards
-# block above: `run_once` calls `make_verified_closed_filter` by bare name.
-from watchdog.owed_verify import (  # noqa: E402
-    verify_owed as verify_owed,
-    make_verified_closed_filter as make_verified_closed_filter,
-)
-
-
-# --------------------------------------------------------------------------- #
-# #433 (module split cluster E) -- per-service submodule re-exports, same
-# facade convention as the `watchdog.usage`/`watchdog.burn_jobs`/`watchdog.cards`
-# blocks immediately above (see `watchdog.usage`'s own comment for the full
-# rationale -- this repeats only what differs). `watchdog/repo_health.py`
-# needs nothing from `watchdog/__init__.py` itself -- stdlib `os`/`re` plus
-# `_git_first_line`/`_git_base_ref`, forward-imported from `watchdog.cards`
-# (a leaf module depending on neither `repo_health.py` nor `__init__.py`) --
-# so this is a plain forward import, not the circular-import hazard a
-# coupled cluster would have.
-from watchdog.repo_health import (  # noqa: E402
-    _git_commit_ts as _git_commit_ts,
-    DELIVERY_STALL_S as DELIVERY_STALL_S,
-    DELIVERY_WORK_FRESH_S as DELIVERY_WORK_FRESH_S,
-    DELIVERY_MIN_UNDELIVERED as DELIVERY_MIN_UNDELIVERED,
-    DELIVERY_REPING_S as DELIVERY_REPING_S,
-    DELIVERY_STALL_MAX_S as DELIVERY_STALL_MAX_S,
-    delivery_state as delivery_state,
-    _delivery_stalled as _delivery_stalled,
-    delivery_stall_watch as delivery_stall_watch,
-    MANAGED_SWEEP_INTERVAL_S as MANAGED_SWEEP_INTERVAL_S,
-    discover_managed_repos as discover_managed_repos,
-    _repo_label as _repo_label,
-    _repo_is_fork as _repo_is_fork,
-    _sweep_due as _sweep_due,
+from watchdog.repos import (  # noqa: E402
     _repo_sweep_batch as _repo_sweep_batch,
-    REPO_SWEEP_BATCH_MAX as REPO_SWEEP_BATCH_MAX,
-    net_drift_alarm as net_drift_alarm,
-    NET_DRIFT_THRESHOLD as NET_DRIFT_THRESHOLD,
-    _repo_owner_from_panes as _repo_owner_from_panes,   # #717
-    _alert_recipient as _alert_recipient,               # #717
-    stuck_main_sweep as stuck_main_sweep,
-    _stuck_main_skip_set as _stuck_main_skip_set,
-    STUCK_MAIN_AGE_S as STUCK_MAIN_AGE_S,
-    STUCK_MAIN_AHEAD_MIN as STUCK_MAIN_AHEAD_MIN,
+    _sweep_due as _sweep_due,
+    discover_managed_repos as discover_managed_repos,
 )
 
 # #433 cluster C -- the #372 stuck-draft janitor (clear-box / pop-stash /
@@ -2040,7 +1906,7 @@ from watchdog.janitor import (  # noqa: E402
 # counterpart of cli_worktree_sweep.py's LOCAL worktree sweep). A watchdog
 # run_once job wired below via `_add`; re-exported here so `run_once`'s
 # dispatch resolves `sweep_orphaned_wip_refs` by bare name. The leaf reaches
-# `_sweep_due`/`_repo_sweep_batch` (re-exported above from repo_health) back
+# `_sweep_due`/`_repo_sweep_batch` (re-exported above from repos) back
 # through its own top-level `import watchdog` (call-time, no cycle).
 from watchdog.wip_ref_sweep import (  # noqa: E402
     sweep_orphaned_wip_refs as sweep_orphaned_wip_refs,
@@ -2258,19 +2124,13 @@ from watchdog.resource_guard import (  # noqa: E402
 # cap / acctblock) require an armed `/goal` pane a frozen box never has;
 # `goal_question_repoke_watch` sends NOTHING (a `/goal clear` keystroke only).
 # (b) NOT a human-channel nudge on a reduced-stream box: release-gap / u-freshness
-# (transcript-verified KEYSTROKE nudges via `send_verified`), `net_drift_alarm`
-# (owner sends removed #850), `gk_request_backstop`/`gk_selfservice_bounce`/
+# (transcript-verified KEYSTROKE nudges via `send_verified`), `gk_request_backstop`/`gk_selfservice_bounce`/
 # `gk_orphan_marker_sweep`/`resource_guard_verify` (supervisor-root-gated or
 # gh-issue-filing — they no-op / file no ping on a reduced-stream requester box),
 # and the reapers / disk-guard / hygiene sweeps (log-only, #546).
 PAUSED_SUPPRESSED_JOBS = frozenset({
     "check_usage",                  # weekly token-usage owner alert
     "fleet_burn_job",               # fleet burn-budget owner alert
-    "burn_alert_job",               # per-box burn owner alert
-    "long_turn_watch",              # long-turn owner alert
-    "delivery_stall_watch",         # delivery-stall owner alert
-    "card_reconcile",               # report-owed / unreported-card owner nudge
-    "stuck_main_sweep",             # stuck-main owner alert
     "conformance_check",            # job 34 drift (also never pings post-#1032)
     "conformance_heartbeat_check",  # job 35 central dead-box owner alarm
     "healthz_probe",                # job 47 external-outage owner alert
@@ -2339,12 +2199,10 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              sleep_fn=None, burn_snapshot_path=None,
              fleet_fetch=None, fleet_hosts=None,
              fleet_path=None, shared_fleet_path=None,
-             burn_alert_enabled=False,
-             goal_jobs_enabled=False, long_turn_enabled=False,
-             goal_requests_path=None, delivery_probe=None, card_probe=None,
-             closed_fetch=None,
-             repo_roots=None, issue_counts_fetch=None, git_fetch=None,
-             vault_purge=None, vault_backstop=None, log_fn=None, reopen_fetch=None,
+             goal_jobs_enabled=False,
+             goal_requests_path=None,
+             repo_roots=None, git_fetch=None,
+             vault_purge=None, vault_backstop=None, log_fn=None,
              time_fn=None, sweep_budget_s=None, backlog_fetch=None,
              ops_wait_fetch=None,
              gk_selfservice_fetch=None,
@@ -2365,8 +2223,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              bounceflip_fetch=None, cred_mtime_fn=None, proc_start_fn=None,
              erp_heartbeat_enabled=False, watch_triggers_enabled=False, checkout_freshness_enabled=False,
              triage_notice_enabled=False, close_released_enabled=False, ai_credit_enabled=False, discord_feed_enabled=False, overgrown_enabled=False):
-    """Scan every `claude` pane once. 62 numbered jobs per poll — 49 LIVE and 13
-    RETIRED (5 and 32 in #1648; 57 in #1434; 54 in #1527; 12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
+    """Scan every `claude` pane once. 62 numbered jobs per poll — 43 LIVE and 19
+    RETIRED (5, 19, 21, 24, 25, 27, 28 and 32 in #1648; 57 in #1434; 54 in #1527; 12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
     #1137; 49 in #1306; 14 in #1084 — the slot stays registered as a
     journal-only tombstone), whose numbers are kept addressable so historical log lines
     and code comments still resolve.
@@ -2529,8 +2387,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           CLI command — `watchdog/compact.py` now holds only the pane resolvers +
           the observation helpers the other jobs read.
       (15) COMPACT OVERGROWN IDLE SESSIONS — REMOVED (#102, 2026-07-27). Fired
-          `/compact` off CONTEXT SIZE + IDLE DURATION alone (audit: the removed
-          section comment above `_pane_compacting`). Number retained.
+          `/compact` off CONTEXT SIZE + IDLE DURATION alone. Number retained.
       (16) (only when `fleet_fetch` is given) HOURLY FLEET BURN (#55) —
           coordinator-only (cmd_watchdog wires this ONLY on the controller,
           box-class `controller` — #971, was hostname `dev1`): merges every
@@ -2554,15 +2411,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           (a new line inside an already-registered hook script) proving the
           event fired on every turn. Hooks are re-read per event; nothing ever
           needed restarting. Number retained, never reused.
-      (19) (only when `burn_alert_enabled` is truthy) HOURLY BURN ALERT
-          (#81) — runs right after job 16; reads the LATEST merged
-          `fleet.jsonl` row and, at most once per hour bucket, checks it
-          against three thresholds (absolute $, a multiple of the median
-          of the last N hours, crossing a whole step of the weekly usage
-          window) via `burn.hourly_burn_alert` — any one firing sends ONE
-          combined Discord ping (burn_alert_job). Coordinator-only, same
-          "wired = on" convention as job 16 (cmd_watchdog computes the
-          controller-only gate; this module stays host-agnostic).
+      (19) REMOVED (#1648): the hourly alarm about what a session's tokens cost (#81); it told nobody.
       (20) (only when `goal_jobs_enabled` is truthy) GOAL DARK-WATCH + LANE
           NUDGE (#403, collapsing the old 968-line goal_rearm machinery into
           `watchdog/goal.py`, whose own module docstring is the single source
@@ -2635,19 +2484,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           stops over-counting handed-off / hotfix / dead-worker lanes as live;
           self-gated per repo hourly via `state["worktree_prune"]`, dirty /
           live-held / young worktrees kept + journaled.
-      (21) (only when `long_turn_enabled` is truthy) LONG-TURN WATCH (#84) —
-          a turn that simply RUNS for hours is a fault state of its own:
-          nothing compacts, no question is delivered, and every keystroke
-          piles up unexecuted in CC's type-ahead queue. Read from the PANE's
-          own spinner elapsed label (`pane_turn_elapsed`), never from
-          transcript turn boundaries — the live incident was logged by CC as
-          three ordinary turns, each continued by the goal loop's REJECTED
-          Stop, and the queue drained at none of them. Above
-          `LONG_TURN_THRESHOLD_S` (env `AIRULESET_LONG_TURN_S`, default 30
-          min) it logs unconditionally every sweep and sends ONE Discord
-          ping per (session, turn) via the #81 notify path
-          (long_turn_watch). DETECTION ONLY — it never types anything;
-          breaking a running turn is the user's call.
+      (21) REMOVED (#1648): the alarm about a turn that runs for hours (#84); it told nobody.
       (22) STALE EXEC-MARKER CLEANUP (#97) — always on. block-main-
           implementation.sh's one-shot bypass markers
           (<state-dir>/airuleset-main-exec-ok-<sid>, legacy -fable- form too;
@@ -2677,69 +2514,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           unbounded restart engine. It restarted a pz-server session the user
           was working in, 3 minutes after job 18 had already restarted it.
           Number retained, never reused.
-      (24) (only when `delivery_probe` is given) DELIVERY-STALL WATCH (#138)
-          — a loop that cannot MERGE produces nothing while spending at full
-          rate, and every other signal here is merge-TRIGGERED (the run-card
-          fires AFTER a merge, autopilot-progress is fed by that card, the
-          Issues segment only ever grows), so that state is silent BY
-          CONSTRUCTION. camera-box ran 17 days that way: PR #704 BLOCKED on
-          one permanently-red rig gate (105 failures, 0 successes since
-          2026-07-13), origin/main frozen at 2026-07-11, 422 commits
-          stranded on dev, and issue closure — merge-driven there — at
-          exactly zero, while the loop kept dispatching and committing. Per
-          repo hosting a live pane this compares two purely LOCAL git facts:
-          the newest commit on the checked-out branch (SPEND) against the
-          newest commit on the base branch plus the count of commits not
-          reachable from it (DELIVERY). Fresh work over a frozen base with a
-          real backlog is the stall. A candidate is CONFIRMED before it is
-          announced — the probe fetches the base ref and the verdict is
-          RE-MEASURED, so a locally stale remote-tracking ref can never on
-          its own raise an alarm; the probe's other half names the blocking
-          PR and its red check and is pure best-effort enrichment. The stall
-          window is bounded on BOTH ends — past `DELIVERY_STALL_MAX_S` the
-          base is not a delivery target that stopped receiving but one
-          nobody delivers to at all (a legacy `origin/master` abandoned in
-          2019 while real work merges elsewhere), which no lower bound can
-          tell apart. Silent where it should be: HEAD == base (this repo,
-          which pushes straight
-          to main) yields 0 undelivered — structurally, not by threshold —
-          and a parked repo with no fresh commits says nothing, because
-          nothing is being spent. DETECTION ONLY (job 21's discipline): one
-          deduped ping per repo per day while it lasts, never a keystroke —
-          what to do about a blocked merge is the user's call, and this
-          module owns none of the repos it watches (delivery_stall_watch).
-      (25) (only when `card_probe` is given) CARD RECONCILIATION (#134) — the
-          MIRROR of job 24: that one fires when the base branch FROZE, this
-          one when the base branch MOVED and the reports did not. marek's
-          Discord thread got ZERO per-ticket completion cards for five days
-          while parovanie-produktov closed 97 issues / merged 80 PRs and
-          tvdole closed 6 / merged 5; the last marker for that repo is #192
-          at 2026-07-23 19:05 and tvdole has never produced one at all. The
-          mechanism was healthy throughout — the card is simply an action
-          with no artifact anyone checks, so workers drifted out of the
-          habit. The SubagentStop gate is the in-band half and restores a
-          REAL card, but it is structurally blind to a worker that DIED
-          mid-run (it never reaches SubagentStop) and to a delivery that
-          failed after the worker returned; both collapse to the observable
-          this job measures. Per repo hosting a live pane, purely LOCAL git:
-          the `Closes/Fixes/Resolves #N` carried by commits that landed on
-          the base branch inside `CARD_WINDOW_S`, against the DELIVERED card
-          markers (`notify.marker_delivered` — a marker is written BEFORE
-          the POST, so presence alone is a claim, never a delivery, #135).
-          The repo NAME comes from `origin`, never the directory basename:
-          the checkout is `parovanie_produktov` while every marker is keyed
-          `parovanie-produktov`. Confirmed before announced (job 24's
-          contract): the probe fetches the base ref, the measurement follows
-          it. #224: a ticket younger than `CARD_GRACE_S` (20 min, read from
-          its OWN closing commit) is not yet a gap — the original code had
-          no minimum age at all and beat the worker's own delivered cards
-          by 3 seconds on a live clean run. And the ping is deduped per
-          TICKET, forever, never per repo per calendar day — a ticket that
-          can never get a card (the worker died, or the issue closed with
-          no PR) used to re-announce daily for the whole 48h window and
-          restart the clock for every OTHER ticket in the same repo (834
-          consecutive sweeps of the same six camera-box tickets). DETECTION
-          ONLY, never a keystroke (card_reconcile).
+      (24) REMOVED (#1648): the alarm about a loop whose merges stopped (#138); it told nobody.
+      (25) REMOVED (#1648): the alarm about finished tickets without a card, and the reminder of a missing report (#134, #525); it told nobody.
       (26) COMPACT-STALL WATCH — REMOVED (#402, 2026-08-12). Used to detect
           a `/compact` claim stuck on file with no matching transcript
           boundary — the companion alarm to the claim/lock system #402's
@@ -2749,70 +2525,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           machine `/compact` entirely — job 14 delivers nothing and there is no
           request store at all — so there is not even a request to age out.
           Number retained (not reused) for historical addressability.
-      (27) (only when `issue_counts_fetch` is given) NET-ISSUE-DRIFT ALARM
-          (#137) — per repo discovered by `repo_roots` (a list or a callable
-          returning one — cmd_watchdog wires the real `find $HOME -maxdepth
-          N -name .git` sweep), the trailing-7-day opened-minus-closed
-          issue count via the injected `gh` fetch. camera-box's own
-          measured +101 over 21 days ran at roughly +34/week at its worst
-          window — this would have pinged around the point the drift
-          started, instead of the user noticing by feel two weeks later.
-          Runs at most once an hour (`MANAGED_SWEEP_INTERVAL_S`, its own
-          cadence gate — a `gh` round trip per repo is too costly for a
-          60s poll), one deduped ping per repo per day while the net stays
-          above `NET_DRIFT_THRESHOLD` (net_drift_alarm). #172 (regression
-          from #137's own launch, a dev1-only livelock — per the #176
-          correction on job (1) above, it never starved job 1, which runs
-          long before jobs 27/28 in the same per-pane loop): the cadence
-          marker used to live only in run_once's in-memory `state`
-          (`save_state` ran once, at the very end), so a systemd
-          `TimeoutStartSec=120` kill mid-sweep lost it entirely and the
-          NEXT 60s tick re-attempted the identical 40-repo sweep, killed
-          again, forever — 236 kills in one day, zero before. Fixed by
-          persisting the cadence marker to DISK (`persist=`) BEFORE the
-          per-repo loop, plus a BOUNDED + round-robin-cursored repo list
-          per sweep (`_repo_sweep_batch`/`AIRULESET_REPO_SWEEP_BATCH`) —
-          see `REPO_SWEEP_BATCH_MAX`'s own comment for the real (not "one
-          hour") stale-data bound this buys and the honest worst-case cost
-          that remains. #172 REOPENED (post-merge adversarial review of
-          the shipped fix) found 4 more real defects here: finding 1 —
-          `log_fn=print` never actually flushed under systemd's piped,
-          non-tty stdout, so a killed sweep STILL printed nothing (fixed:
-          `cmd_watchdog` wires an explicit `flush=True` wrapper instead of
-          bare `print`); finding 2 — `AIRULESET_REPO_SWEEP_BATCH=0` (or a
-          negative value) used to silently sweep ALL repos, re-arming the
-          exact cost the cap exists to prevent, via the knob most likely to
-          be reached for (fixed: clamped to the documented default);
-          finding 3 — the per-repo dedup memory (duplicate-ping
-          suppression) was written to disk only at the very END of the
-          loop, so a kill between two pings lost the FIRST repo's dedup
-          entry and re-pinged it on its next rotation (fixed: mirrors jobs
-          8/11's own "dedup memory BEFORE the ping" shape, which the
-          original #172 fix had copied only half of); finding 4 — the
-          cadence marker was persisted only AFTER `repo_roots()` (an
-          `os.walk($HOME)`) ran, so a kill inside the walk itself still
-          lost it (fixed: persisted before `repo_roots()` is even called).
-      (28) (only when `repo_roots` is given) STUCK-MAIN SWEEP (#137) — the
-          NON-pane-gated sibling of job 24: same measurement
-          (`delivery_state`/the base-branch-frozen-while-work-piles-up
-          verdict, bounded on both ends per #138's own fix), but swept
-          across EVERY repo `repo_roots` discovers rather than only a repo
-          with a currently open pane — the gap that let camera-box's own
-          15-day merge deadlock (#138's origin story) run undetected for as
-          long as it did whenever no session happened to be open there.
-          `git_fetch(root)` (best-effort, errors logged) runs before
-          reading refs, since no live session may have fetched recently —
-          #172 REOPENED finding 5: a fetch FAILURE now SKIPS the repo this
-          sweep instead of measuring on refs that may be stale (a repo
-          merely behind a slow network link used to read as stuck-main —
-          a false-positive generator job 27's own `None`-on-failure
-          contract never had). Same hourly cadence gate as job 27, one
-          deduped ping per repo per day (stuck_main_sweep). Same #172 (and
-          #172 REOPENED findings 2/3/4) fixes as job 27: `persist=` before
-          `repo_roots()` and again before the per-repo loop, dedup memory
-          persisted before each ping, batch-cap clamping — same repo-batch
-          cap, its own cursor, so the two jobs rotate through the repo
-          list independently.
+      (27) REMOVED (#1648): the alarm about repositories with ever more tickets (#137); it told nobody.
+      (28) REMOVED (#1648): the alarm about a main branch that stands still (#137); it told nobody.
       (29) (only when `vault_purge` is given) HOURLY CREDENTIAL-STORE SWEEP
           (#144) — delete every `airuleset.py secret` value past its TTL.
           The store's expiry used to be enforced ONLY by the next `secret`
@@ -3262,8 +2976,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     owner_by_sid = {}                   # session id -> tmux owner, for job 5's ✅ @mention
     owner_by_cwd = {}                   # pane cwd -> tmux owner, job 5's recovery path
     owners_seen = set()                 # every owner with a pane here — >1 = multi-owner box
-    project_by_sid = {}                 # session id -> project label, for job 21's ping
-    cwd_by_sid = {}                     # session id -> pane cwd, for job 24's repo read
     panes_by_sid = {}                   # session id -> (pane_id, captured)
     account_owner = ""                  # owner to @mention on the account-wide usage alert
 
@@ -3346,8 +3058,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
             idle = now - tmtime
             project = project_label(cwd)
             key = tpath.stem                   # session id (stable across grouped panes)
-            project_by_sid[key] = project      # job 21: a human label for the ping
-            cwd_by_sid[key] = cwd              # job 24: which REPO this loop spends in
             # #212: STREAM_NOTIFY_OWNER-aware — raw tmux session name redirected
             # to its Discord identity (a stream persona's own account name
             # otherwise bypasses the SAME map every other notification uses).
@@ -4360,14 +4070,17 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
             logs.append("skip hosted pane %s: %r" % (pid, e))
 
     # The stores of removed jobs, which nothing writes or reads any more: the restart jobs
-    # (#132) and the answers from Discord (#1648). The cleanup below never touches a store
+    # (#132), the answers from Discord and the alarms that told nobody (#1648). The cleanup below never touches a store
     # with a name, so they go here.
     for k in ("modelswitch", "modelswitch_pending", "modelswitch_attempts",
               "hooks_session_hash", "hooks_restarted", "hooks_restart_attempts",
               "modelgen_restarted", "modelgen_restart_attempts",
               "dcard_done", "dorphan_done", "dq_posted", "dreact_done", "dreply_acked",
               "dreply_blocked", "dreply_channels", "dreply_done", "dreply_pointer",
-              "dreply_typed", "inputdead", "u_label_reconcile"):
+              "dreply_typed", "inputdead", "u_label_reconcile",
+              "burn_alert_hour", "long_turn", "delivery_stall", "delivery_stall_reduced_authority_ts",
+              "card_unreported", "card_reopen", "report_owed", "net_drift", "net_drift_last_sweep",
+              "net_drift_cursor", "stuck_main", "stuck_main_last_sweep", "stuck_main_cursor"):
         if k in state and not dry_run:
             del state[k]
 
@@ -4535,7 +4248,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     _standalone_registry = []
 
     def _add(label, gate, invoke, err, min_budget=None, gh_poll_hold=False,
-             max_subprocess=None, calm_ok=False):
+             calm_ok=False):
         # #1055 P3 (c) — `calm_ok` (DEFAULT FALSE = skipped on a CALM sweep): the
         # ≤60s RECOVERY CLASS is marked True so it runs on EVERY sweep (calm or
         # full); every other registry job runs on a FULL sweep only. The set is
@@ -4543,11 +4256,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
         # (compact_sweep / parked_wake_job = the RECOVERY_NUDGE_KINDS producers
         # among registry jobs; the two file-driven deliveries; the two local
         # hygiene/notice jobs — see run_once's own P3 calm-gate below).
-        # #1055 P2 (e) — `max_subprocess` (a COUNT, default None = unbounded): the
-        # loop HOLDS this job (`hold:budget (subprocess…)`, UNTOUCHED state) when
-        # the sweep has already spent >= this many subprocesses before it starts,
-        # so a late heavy non-urgent gh job can't run a runaway sweep into the
-        # 120s kill. Sibling of `min_budget` (the wall-clock guard).
         # #1041 — `min_budget` (seconds): a network/subprocess job carries its own
         # timeout-derived minimum; the registry loop below skips it with `hold:budget`
         # + UNTOUCHED state when `remaining_budget_s()` is under it. None = no guard
@@ -4560,7 +4268,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
         # call by the shim). Fail-safe by default: an unmarked/misjudged job simply
         # runs (per-call shim throttle), never a delayed write (#1040 review-1 MAJOR).
         _standalone_registry.append((label, gate, invoke, err, min_budget,
-                                     gh_poll_hold, max_subprocess, calm_ok))
+                                     gh_poll_hold, calm_ok))
 
     # --- (3) WEEKLY TOKEN-USAGE alert (only when a fetcher is wired) — rate-limited
     # to USAGE_INTERVAL inside check_usage so the 60s tmux cadence doesn't hammer
@@ -4699,8 +4407,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
          calm_ok=True)
 
     # Job 15 — REMOVED (#102, 2026-07-27). Used to fire /compact off context
-    # size + idle duration alone; see run_once's own docstring paragraph
-    # (15) and the removed section comment above `_pane_compacting`.
+    # size + idle duration alone; see run_once's own docstring paragraph (15).
 
     # Job 16 — HOURLY FLEET BURN (#55): only when `fleet_fetch` is given
     # (cmd_watchdog wires this ONLY on the controller, box-class `controller`
@@ -4715,22 +4422,9 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
                                 owner=account_owner or None, dry_run=dry_run),
          "fleet-burn error", min_budget=_BUDGET_MIN_SSH_FLEET_S)
 
-    # Job 19 — HOURLY BURN ALERT (#81): only when `burn_alert_enabled` is
-    # truthy (cmd_watchdog computes it the SAME controller-only way it
-    # computes `fleet_fetch` for job 16 — every other managed box never
-    # writes fleet.jsonl at all, so this job would just see an empty file).
-    # Runs right after job 16 so it evaluates the row job 16 may have just
-    # written THIS sweep. Best-effort; internally cadence-gated to at most
-    # once per hour bucket.
-    _add("burn_alert_job", lambda: burn_alert_enabled,
-         lambda: burn_alert_job(now, state, send_fn, fleet_path=fleet_path,
-                                owner=account_owner or None, dry_run=dry_run),
-         "burn-alert error")
-
     # Job 17 — REMOVED (#102, 2026-07-27). Used to fire /compact off a fixed
     # context ceiling alone, regardless of idle duration; see run_once's own
-    # docstring paragraph (17) and the removed section comment above
-    # `_pane_compacting`.
+    # docstring paragraph (17).
 
     # Job 9 — /goal AUTO-ARM CALLBACK (#403, collapsing the old guessed-
     # boundary `goal_autoarm`): re-evaluates every still-pending arm
@@ -4846,131 +4540,12 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     _add("goal_lost_note", lambda: goal_jobs_enabled, lambda: goal_lost.note(state, now, state_path, dry_run),
          "goal-lost-note error")   # #1522: the footer's `goal lost`; a full sweep comes well within its 600 s
 
-    # Job 21 — LONG-TURN WATCH (#84): only when `long_turn_enabled` is truthy
-    # (cmd_watchdog passes True) — same "wired = on" convention as jobs
-    # 13/14/16/18/19/20. Detection only, so it is safe to run LAST: it takes
-    # no tmux round-trip beyond `_pane_location` for a pane already past the
-    # threshold, and it never types anything, so it cannot interact with any
-    # sender above it. Best-effort.
-    _add("long_turn_watch", lambda: long_turn_enabled,
-         lambda: long_turn_watch(now, run, state, panes_by_sid,
-                                 send_fn=send_fn, dry_run=dry_run,
-                                 project_by_sid=project_by_sid,
-                                 owner_by_sid=owner_by_sid),
-         "long-turn error")
-
-    # Job 24 — DELIVERY-STALL WATCH (#138): only when `delivery_probe` is
-    # given (cmd_watchdog wires the real fetch + gh lookup) — same
-    # "wired = on" convention as jobs 8/11/16, and here it is also the
-    # correctness gate: the probe carries the confirming fetch, and a verdict
-    # that was never confirmed must not reach the user's phone. Detection
-    # only, so it is safe alongside job 21 at the end; it takes no tmux
-    # round-trip at all (the cwd map was built during the pane sweep above)
-    # and never types anything. Best-effort.
-    _add("delivery_stall_watch", lambda: delivery_probe is not None,
-         lambda: delivery_stall_watch(now, run, state, cwd_by_sid,
-                                      send_fn=send_fn, dry_run=dry_run,
-                                      delivery_probe=delivery_probe,
-                                      owner_by_sid=owner_by_sid,
-                                      owner_by_cwd=owner_by_cwd,          # #717
-                                      owners_seen=owners_seen,            # #717
-                                      account_owner=account_owner,        # #717
-                                      project_by_sid=project_by_sid, authority=_box_authority()),  # #667
-         "delivery-stall error", min_budget=_BUDGET_MIN_GH_FETCH_S,
-         gh_poll_hold=True)  # #1040 pure-read poller
-
-    # Job 25 — CARD RECONCILIATION (#134): the mirror of job 24, same
-    # "wired = on" convention and the same confirm-then-announce contract.
-    # Detection only, no tmux round-trip (the cwd map came from the pane
-    # sweep above). Best-effort — a failure here must never cost a sweep.
-    # Job 25 also runs REPORT reconciliation (#525) — the SAME registry entry
-    # (no new job), a second check over the same closed set for a saturated
-    # supervisor that merged tickets but never wrote their per-ticket report.
-    # It early-returns on empty `cwd_by_sid` (a no-op in the characterization
-    # sweep) and types in-band, so it takes panes_by_sid/projects_dir/sleep_fn.
-    # #534: ONE owner-scoping filter, shared by both jobs so its per-repo
-    # GraphQL ownership lookup fires at most once per repo per sweep (both jobs
-    # derive the identical `merged_closes` candidate set for a given root). Built
-    # HERE, per sweep, so its memo is fresh each sweep (a gh-failure sweep
-    # re-queries next sweep rather than latching a wrong owner map).
-    # #1097: compose the #534 owner filter with a GitHub-STATE + ROLE verifier so
-    # a prose "fixes #<old>" of a long-closed ticket (odoo-erp 1e9e1f4d0 re-owed
-    # #4) is not re-derived as owed, and a ticket is owed only to the window whose
-    # ROLE owns its work class (gk's FLOW vs INFRA roots of one repo). Built HERE,
-    # per sweep, so its per-(root,set) verify memo + journal are fresh each sweep
-    # and the SAME composed callable is shared by BOTH jobs (its ETag-cached read
-    # thus fires at most once per candidate per sweep). `since_fn` is the same
-    # `now - CARD_WINDOW_S` window `merged_closes` used. Journal lines
-    # (`owed-verify drop/keep-unreadable …`) accumulate on `_owned_scope.logs`,
-    # appended to the job's log output below.
-    _owned_scope = make_verified_closed_filter(
-        make_owned_closed_filter(), since_fn=lambda: now - CARD_WINDOW_S)
-    _add("card_reconcile", lambda: card_probe is not None,
-         lambda: card_reconcile(now, run, state, cwd_by_sid,
-                                send_fn=send_fn, dry_run=dry_run,
-                                card_probe=card_probe,
-                                closed_fetch=closed_fetch,
-                                reopen_fetch=reopen_fetch,
-                                owner_by_sid=owner_by_sid,
-                                owned_closed=_owned_scope)
-                 + report_reconcile(now, run, state, cwd_by_sid, panes_by_sid,
-                                    send_fn=send_fn, dry_run=dry_run,
-                                    owner_by_sid=owner_by_sid,
-                                    projects_dir=projects_dir, sleep_fn=sleep_fn,
-                                    owned_closed=_owned_scope)
-                 + list(_owned_scope.logs),
-         "card-reconcile error", min_budget=_BUDGET_MIN_GH_BATCH_S,
-         gh_poll_hold=True,          # #1040 pure-read poller
-         max_subprocess=_MAX_SUBPROCESS_GH_BATCH)  # #1055 P2 (e) late/non-urgent
-
     # Job 26 — COMPACT-STALL WATCH — REMOVED (#402, 2026-08-12). Used to
     # watch the shared /compact claim file for a stuck entry; that whole
     # claim system was retired by the compact collapse (see run_once's own
     # docstring paragraph (26)). #1084 then removed machine /compact entirely —
     # no request store exists, so there is nothing to stall or age out.
 
-    # Job 27 — NET-ISSUE-DRIFT ALARM (#137): only when `issue_counts_fetch`
-    # is given (cmd_watchdog wires the real gh round trip) — the "wired = on"
-    # convention. Self-gated on an hourly cadence internally; best-effort.
-    # `persist=` (#172, extended #172 REOPENED F3/F4): the cadence marker
-    # reaches DISK before `repo_roots()` even runs, the repo-batch cursor
-    # before the per-repo loop, and the per-repo dedup memory before EACH
-    # ping — so a systemd TimeoutStartSec kill anywhere in this job costs at
-    # most `REPO_SWEEP_BATCH_MAX` repos' worth of stale data (see that
-    # constant's own comment for the real, per-repo bound — NOT "one hour"),
-    # never an unbounded livelock and never a lost dedup entry.
-    _add("net_drift_alarm", lambda: issue_counts_fetch is not None,
-         lambda: net_drift_alarm(now, state, send_fn=send_fn,
-                                 dry_run=dry_run, repo_roots=repo_roots,
-                                 issue_counts_fetch=issue_counts_fetch,
-                                 owner_by_cwd=owner_by_cwd,          # #717
-                                 owners_seen=owners_seen,            # #717
-                                 account_owner=account_owner,        # #717
-                                 persist=lambda: save_state(state_path, state)),
-         "net-drift error", min_budget=_BUDGET_MIN_GH_BATCH_S,
-         gh_poll_hold=True)  # #1040 pure-read poller
-
-    # Job 28 — STUCK-MAIN SWEEP (#137): only when `repo_roots` is given —
-    # the "wired = on" convention. Self-gated on an hourly cadence
-    # internally; best-effort. Independent of job 27's own gate (a repo
-    # sweep with no gh access can still measure this locally). `persist=`
-    # (#172, extended #172 REOPENED F3/F4): same reasoning as job 27 — one
-    # `git fetch` timeout at a time, dedup memory persisted before the ping,
-    # cadence marker persisted before `repo_roots()` runs. #172 REOPENED F5:
-    # a fetch failure now SKIPS the repo this sweep rather than measuring on
-    # refs that may be stale.
-    _add("stuck_main_sweep", lambda: repo_roots is not None,
-         lambda: stuck_main_sweep(now, state, send_fn=send_fn,
-                                  dry_run=dry_run, repo_roots=repo_roots,
-                                  git_fetch=git_fetch,
-                                  owner_by_cwd=owner_by_cwd,          # #717
-                                  owners_seen=owners_seen,            # #717
-                                  account_owner=account_owner,        # #717
-                                  persist=lambda: save_state(state_path, state)),
-         "stuck-main error", min_budget=_BUDGET_MIN_GH_BATCH_S)
-    # (#1040 review-2 MAJOR-1: stuck_main_sweep is purely local git — no gh call
-    # at all — so it consumes NO GitHub budget and is NOT gh_poll_hold-marked;
-    # holding it on a rate shortage would only stall detection for no benefit.)
 
     # Job 22 — STALE EXEC-MARKER CLEANUP (#97): ALWAYS wired (no gating
     # param — same "always on" shape as jobs 9/15/17, since it depends on
@@ -5390,7 +4965,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
             _gh_hold = False
 
     for (_label, _gate, _invoke, _err, _min_budget, _gh_poll_hold,
-         _max_subprocess, _calm_ok) in _standalone_registry:
+         _calm_ok) in _standalone_registry:
         # #1055 P3 (c) — CALM-sweep gate: skip every non-recovery job, SILENTLY
         # (no per-job journal line — the ONE `sweep: calm (N jobs skipped …)`
         # summary below covers them, keeping a calm sweep's journal tiny). This is
@@ -5439,17 +5014,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
                 logs.append("%s -> hold:budget (gh-rate backoff %ds, resource < 20%%)"
                             % (_label, _gh_backoff))
                 continue
-            # #1055 P2 (e) — SUBPROCESS-budget guard: a job carrying
-            # `max_subprocess` skips (UNTOUCHED state, re-runs next sweep) once the
-            # sweep's subprocess count has already met its cap, so a late heavy
-            # non-urgent gh job can't push a runaway sweep into the 120s kill.
-            # None = unbounded (every other job). Read once for the log + the test.
-            if _max_subprocess is not None:
-                _sp_n = subprocess_stats()["n"]
-                if _sp_n >= _max_subprocess:
-                    logs.append("%s -> hold:budget (subprocess: %d used >= %d)"
-                                % (_label, _sp_n, _max_subprocess))
-                    continue
             try:
                 logs += _invoke()
             except Exception as e:

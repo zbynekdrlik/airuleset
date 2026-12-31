@@ -1,6 +1,5 @@
 """watchdog/burn_jobs.py -- hourly burn/usage bookkeeping jobs: local
-snapshot (job 13), fleet merge (job 16), fleet budget alert (job 19), and
-the credential-store TTL sweep (job 29) (#433, module split cluster B).
+snapshot (job 13), fleet merge (job 16), and the credential-store TTL sweep (job 29) (#433, module split cluster B).
 
 WHY THIS FILE EXISTS. Extracted VERBATIM (a MOVE, not a rewrite -- same
 discipline as #404's `watchdog/usage.py`) from `watchdog/__init__.py` as
@@ -8,10 +7,10 @@ part of #433's continuation of #404's per-service module split: the
 "hourly burn/vault housekeeping" concern -- writing this host's own hourly
 $/msgs/avg-context row (`burn_snapshot_job`), merging every managed box's
 row into one fleet-wide row plus a budget-pace alert
-(`fleet_burn_job`/`burn_alert_job`), and sweeping expired stored
+(`fleet_burn_job`), and sweeping expired stored
 credentials (`vault_purge_job`) -- is a self-contained cluster with the
 next-lowest fan-in after cluster A (`watchdog/usage.py`): every one of
-these four jobs is called from exactly ONE place, `run_once()`'s own job
+these jobs is called from exactly ONE place, `run_once()`'s own job
 dispatch, and none of them is called BY any other watchdog job.
 
 Re-exported from `watchdog/__init__.py` (`from watchdog.burn_jobs import
@@ -19,10 +18,10 @@ Re-exported from `watchdog/__init__.py` (`from watchdog.burn_jobs import
 none of them depend on anything else in `watchdog/__init__.py` at all,
 only stdlib + the top-level `burn` package imported locally inside each
 job function, exactly as it was before the move) so every existing caller
-(`run_once()`'s jobs 13/16/19/29, calling these as bare module-global
+(`run_once()`'s jobs 13/16/29, calling these as bare module-global
 names, and the test suite's `watchdog.<name>` / `wd.<name>` attribute
 access) needs zero changes beyond import-path updates where a test
-patched one of these names or `_env_num` directly rather than via a
+patched one of these names directly rather than via a
 `watchdog.<name>` dotted access. Same facade pattern as
 `watchdog/usage.py` (#404 cluster A): thin re-export block, `X as X`
 syntax for ruff, own module docstring, zero behavior change.
@@ -275,89 +274,3 @@ def fleet_burn_job(now, state, hosts, send_fn, fetch=None, local_snapshot_path=N
                          dedup_key="fleet-burn-budget:%d" % hour_bucket, dry_run=dry_run)
         logs.append("fleet-budget-alert -> %s" % status)
     return logs
-
-
-# --------------------------------------------------------------------------- #
-# Job 19 -- HOURLY BURN ALERT (#81, 2026-07-26 follow-up to job 16). Job 16
-# above only ever WRITES the merged hourly fleet row; nothing ever LOOKS at
-# it against a reference and pings on its own -- "the only thing that does
-# that today is remembering to check, and exactly during an incident, when
-# spend spikes most, there's no time to remember" (the ticket's own words).
-# Runs right after job 16 in run_once, on the SAME controller-only coordinator
-# gate (cmd_watchdog computes it, this module stays host-agnostic, mirroring
-# job 16's own convention) -- every other managed box never writes
-# fleet.jsonl at all, so the job would simply see an empty file there.
-#
-# Plain JSONL read + comparison (`burn.hourly_burn_alert`) + one Discord
-# POST -- no agent, no model, so it survives the operator being busy
-# fighting whatever incident is actually driving the spend up.
-#
-# #546 (owner directive 2026-08-18): token-BURN / spend-budget is subscription
-# monitoring another project now owns -- airuleset does not Discord-alert on it.
-# So the `send_fn` POST below (job 19 `burn-alert:` AND job 16
-# `fleet-burn-budget:`) is SUPPRESSED at `notify.send()` (SUPPRESSED_ALERT_
-# PREFIXES): it returns "suppressed", posts nothing, and logs a machine-channel
-# decision. The evaluation logic is unchanged (still runs, still journals) --
-# only the phone ping is dropped.
-# --------------------------------------------------------------------------- #
-
-def _env_num(name, default, cast=float):
-    """Resolve one env-overridable numeric threshold, falling back to
-    `default` on a missing or unparsable value. Shared by every
-    `AIRULESET_BURN_ALERT_*` threshold below -- avoids four near-identical
-    try/except blocks."""
-    try:
-        return cast(os.environ.get(name, default))
-    except (TypeError, ValueError):
-        return default
-
-
-def burn_alert_job(now, state, send_fn, fleet_path=None, owner=None,
-                   dry_run=False, abs_usd=None, rel_mult=None,
-                   rel_window=None, weekly_step_pct=None):
-    """Job 19 -- see the section comment. Reads the CURRENT latest row of
-    `fleet.jsonl` (job 16's merge, run immediately before this in
-    `run_once`) -- if that row's hour bucket was already evaluated
-    (`state['burn_alert_hour']`), this is a no-op, the SAME at-most-once-
-    per-hour convention jobs 13/16 already use ("druhe spustenie v tej
-    istej hodine neposle nic"). Otherwise claims the bucket and checks it
-    via `burn.hourly_burn_alert`; a triggered hour sends ONE combined
-    Discord ping, deduped a SECOND time via `send_fn`'s own `dedup_key`
-    (mirrors job 16's `fleet-burn-budget` dedup) so a lost/reset `state`
-    can never double-post either. A quiet hour still claims the bucket
-    (never re-evaluated) and sends nothing -- "ticha hodina neposiela
-    nic". `dry_run`: compute + log, but never claim the hour or send
-    (mirrors `fleet_burn_job`'s own dry-run contract exactly). Best-
-    effort: exceptions are the caller's (run_once's) responsibility to
-    catch, same as every other job."""
-    import burn as burn_mod
-    fleet_path = fleet_path or burn_mod.fleet_path()
-    if rel_window is None:
-        rel_window = _env_num("AIRULESET_BURN_ALERT_REL_WINDOW",
-                              burn_mod.BURN_ALERT_REL_WINDOW, cast=int)
-    rows = burn_mod.load_fleet(fleet_path, since=burn_mod.burn_alert_since(fleet_path, rel_window))
-    if not rows:
-        return []
-    hb = burn_mod.hour_bucket_of_ts(rows[-1].get("ts"))
-    if hb is None or state.get("burn_alert_hour") == hb:
-        return []
-    if abs_usd is None:
-        abs_usd = _env_num("AIRULESET_BURN_ALERT_ABS_USD", burn_mod.BURN_ALERT_ABS_USD)
-    if rel_mult is None:
-        rel_mult = _env_num("AIRULESET_BURN_ALERT_REL_MULT", burn_mod.BURN_ALERT_REL_MULT)
-    if weekly_step_pct is None:
-        weekly_step_pct = _env_num("AIRULESET_BURN_ALERT_WEEKLY_STEP_PCT",
-                                   burn_mod.BURN_ALERT_WEEKLY_STEP_PCT)
-    alert = burn_mod.hourly_burn_alert(rows, abs_usd=abs_usd, rel_mult=rel_mult,
-                                       rel_window=rel_window,
-                                       weekly_step_pct=weekly_step_pct)
-    if dry_run:
-        return ["[dry-run] burn-alert hour=%s %s (not claimed, not sent)"
-               % (hb, "TRIGGERED" if alert else "quiet")]
-    state["burn_alert_hour"] = hb
-    if not alert:
-        return ["burn-alert hour=%s quiet" % hb]
-    status = send_fn(alert["message"], owner=owner,
-                     dedup_key="burn-alert:%d" % hb, dry_run=dry_run)
-    return ["burn-alert hour=%s TRIGGERED (%s) -> %s"
-           % (hb, "; ".join(alert["reasons"]), status)]

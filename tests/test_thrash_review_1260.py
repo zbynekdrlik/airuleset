@@ -99,18 +99,6 @@ class NoMachineNudgeWakesAHeldSession(_Watchdog):
         self.assertEqual(fake.sent, [], "nothing typed into a thrash-held pane")
         self.assertTrue(any("thrash" in ln for ln in logs), logs)
 
-    def test_the_owner_s_own_reply_still_goes_through_the_normal_path(self):
-        tpath = _write(self._tpath("/devel/held"), [THRASH_ENTRY], 600, 1_000_000)
-        calls = []
-
-        def run(argv, timeout=8):
-            calls.append(argv)
-            return ""
-        logs = []
-        self.w.send_verified("%5", "áno, pokračuj", run, str(tpath), sleep_fn=lambda s: None,
-                             logs=logs, user_authored=True)
-        self.assertFalse(any("thrash" in ln for ln in logs), logs)
-        self.assertTrue(any(a[:2] == ["tmux", "capture-pane"] for a in calls))
 
     def test_idle_pane_gate_refuses(self):
         from watchdog import idle_pane

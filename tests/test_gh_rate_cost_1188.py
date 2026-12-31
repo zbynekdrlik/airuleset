@@ -90,12 +90,6 @@ class RecordQueryCost(_Tmp):
 class OwnedQueriesCarryAndRecordCost(_Tmp):
     """Every airuleset-owned GraphQL query asks for its cost and records it."""
 
-    def test_static_queries_ask_for_cost(self):
-        for name, query in (
-                ("_PR_QUERY", cli_ticket_facts._PR_QUERY),
-                ("_OPS_WAIT_PREFETCH_GQL", cli_quals._OPS_WAIT_PREFETCH_GQL),
-                ("_CLOSED_FETCH_GRAPHQL", airuleset._CLOSED_FETCH_GRAPHQL)):
-            self.assertRegex(query, _RATE_RE, name)
 
     def test_read_prs_records_ticket_facts_prs(self):
         calls = []
@@ -151,13 +145,6 @@ class OwnedQueriesCarryAndRecordCost(_Tmp):
         self.assertTrue(any(_RATE_RE.search(a) for a in seen))
         self.assertEqual(self.costs()["q:origin-owner"], 1)
 
-    def test_closed_fetch_records_its_label(self):
-        body = {"data": {"repository": {"issues": {"nodes": []}},
-                         "rateLimit": {"cost": 1, "remaining": 4000}}}
-        out = mock.Mock(returncode=0, stdout=json.dumps(body))
-        with mock.patch("subprocess.run", return_value=out):
-            self.assertEqual(airuleset._watchdog_closed_fetch("/r", 0), {})
-        self.assertEqual(self.costs()["q:closed-fetch"], 1)
 
     def test_every_owned_graphql_call_site_records_cost(self):
         """A new owned `gh api graphql` query must record its cost too."""

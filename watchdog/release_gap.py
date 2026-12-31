@@ -10,15 +10,6 @@ structural, traced in `watchdog/__init__.py` run_once():
   * Job 20 (`goal.goal_lane_sweep` + its riders) is the ONLY family that
     keystrokes into an armed `/goal` pane — but none of its other signals reads
     develop-vs-main.
-  * Jobs 24/28 (`delivery_stall_watch` / `stuck_main_sweep`) DO measure "fresh
-    work over a frozen base", but structurally cannot serve this: they are
-    DETECTION-ONLY (a deduped Discord ping, never a keystroke — "what to do about
-    a blocked merge is the user's call"), they measure the CHECKED-OUT branch vs
-    its base (the gk odoo-erp checkout is a detached HEAD, not develop), they
-    dedup to ONE ping per repo per day (so a days-old stall surfaces at most once
-    and is easily lost in the feed), and they never check "a release is in
-    flight". So the owner gets, at best, a phone ping — never an in-session nudge
-    to run the release.
 
 WHAT THIS DOES: on a per-session cadence (~1h, env-tunable — #812, owner "release
 train bez prestojov"; was 6h until a live gk stall proved 6h outlasts how often

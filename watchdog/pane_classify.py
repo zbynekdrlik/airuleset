@@ -235,8 +235,7 @@ def _pane_shows_queued_messages_hint(captured):
 
     Read from the boundary row RAW (via `_find_boundary_line_raw`, BEFORE
     `_normalize_queued_hint` collapses it to a bare `❯` that reads as an idle
-    box), so unlike the queued-`❯ /compact`-row walk (`_pane_has_queued_compact`
-    → `_above_box_scan`) this needs NO walk UP past transient chrome (the
+    box), so unlike the queued-`❯ /compact`-row walk (`_above_box_scan`) this needs NO walk UP past transient chrome (the
     `✔ Update installed · Restart to update` banner combined with the goal
     indicator, which stops that walk) and does NOT race the queued row's
     separate, slightly-later render — the box hint appears the instant a

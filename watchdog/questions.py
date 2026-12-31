@@ -64,8 +64,7 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=(), 
     don't count (`_is_genuine_human_prompt`).
 
     `extra_human_prefixes`: entries of `_MACHINE_PROMPT_PREFIXES` that this call
-    counts as human. A relayed Discord answer matters to a caller that asks "is
-    the user engaged right now" (`_compact_recent_human_activity`), not to one
+    counts as human, for a caller that asks "is the user engaged right now", not one
     that asks "was this typed here" (the default).
 
     `typed` (#1511): the moment the prompt was TYPED: the `enqueue` row of one
@@ -112,9 +111,7 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=(), 
 
 # #522 -- a Discord-relayed answer IS a genuine user answer (the human answered,
 # just via the phone), so for the "did the user actually answer" question it
-# counts as human -- mirrors `compact._COMPACT_DISCORD_ANSWER_PREFIXES` /
-# `_compact_recent_human_activity`'s own `extra_human_prefixes` choice. This is
-# the OPPOSITE of `_goal_autoarm_recent_human_activity`'s stricter "typed
+# counts as human -- the OPPOSITE of `_goal_autoarm_recent_human_activity`'s stricter "typed
 # DIRECTLY at the terminal" question (which deliberately excludes them).
 from machine_prompts import DISCORD_ANSWER_PREFIXES as _DISCORD_ANSWER_PREFIXES, INTERRUPT_PREFIX  # noqa: E402,E501 (#1379)
 
@@ -133,8 +130,7 @@ def _is_genuine_human_prompt(entry, extra_human_prefixes=_DISCORD_ANSWER_PREFIXE
 
     `extra_human_prefixes` names entries in `_MACHINE_PROMPT_PREFIXES` to treat
     as HUMAN for THIS call -- default the two Discord-answer prefixes (a phone
-    answer breaks a repoke streak just as a typed one does), exactly the choice
-    `_compact_recent_human_activity` makes."""
+    answer breaks a repoke streak just as a typed one does)."""
     if not isinstance(entry, dict) or entry.get("isMeta"):
         return False
     att = entry.get("attachment") if entry.get("type") == "attachment" else None

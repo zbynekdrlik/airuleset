@@ -446,9 +446,8 @@ class LongWrappedNudgeVerifies(unittest.TestCase):
     """(c): a long payload in a pane whose input box shows only 3 of its
     wrapped rows (the scrolled render measured live). Since #1157 slice 3 a
     MACHINE nudge is a one-row pointer (tests/test_nudge_pointer_1157.py); the
-    per-chunk row verify still carries every long text that is typed in full,
-    i.e. the owner's own Discord reply (`user_authored`), so it is proven here
-    with the same incident-sized payload."""
+    per-chunk row verify still carries every long text that is typed in full
+    (`POINTER_EXEMPT_KINDS`), so it is proven here with the same incident-sized payload."""
 
     def test_scrolled_long_nudge_is_submitted(self):
         text = partition_batch_text()
@@ -458,7 +457,7 @@ class LongWrappedNudgeVerifies(unittest.TestCase):
         logs = []
         res = wd.send_verified(PID, text, fake, fake.transcript_path,
                                sleep_fn=_noop, logs=logs,
-                               user_authored=True)
+                               nudge="goal-arm")
         self.assertTrue(res, logs)
         turns = [json.loads(ln) for ln in
                  fake.transcript_path.read_text().splitlines()]
@@ -477,7 +476,7 @@ class LongWrappedNudgeVerifies(unittest.TestCase):
                                      wrap_width=176, visible_rows=3,
                                      swallow_budget=1)
         res = wd.send_verified(PID, text, fake, fake.transcript_path,
-                               sleep_fn=_noop, logs=[], user_authored=True)
+                               sleep_fn=_noop, logs=[], nudge="goal-arm")
         self.assertTrue(res)
         self.assertEqual(fake.swallow_budget, 0, "the swallow really happened")
         turns = [json.loads(ln) for ln in
@@ -495,7 +494,7 @@ class LongWrappedNudgeVerifies(unittest.TestCase):
                                       transcript_path=_tpath(self),
                                       wrap_width=176, visible_rows=3)
         res = wd.send_verified(PID, text, fake, fake.transcript_path,
-                               sleep_fn=_noop, logs=[], user_authored=True)
+                               sleep_fn=_noop, logs=[], nudge="goal-arm")
         self.assertTrue(res)
         self.assertEqual(fake.dropped, 1)
         turns = [json.loads(ln) for ln in

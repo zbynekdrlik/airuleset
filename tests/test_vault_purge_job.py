@@ -170,14 +170,12 @@ class TheUnwiredGuardHasTeeth(unittest.TestCase):
         import sys as _sys
         src_path = Path(wd.__file__)
         src = src_path.read_text()
-        # (#182 re-pin: `reopen_fetch=None` was added after `log_fn=None` in
-        # run_once's own signature — the anchor moved, not the guard.)
         # (batch-3 #172 re-pin: `time_fn=None, sweep_budget_s=None` were
-        # added on a NEW trailing line after `reopen_fetch=None,` — the
+        # added on a NEW trailing line — the
         # closing `):` moved off this line entirely. Anchor spans both
         # lines now; the mutation itself still targets only `vault_purge`.)
         old = ("             vault_purge=None, vault_backstop=None, "
-               "log_fn=None, reopen_fetch=None,\n"
+               "log_fn=None,\n"
                "             time_fn=None, sweep_budget_s=None, "
                "backlog_fetch=None,\n"
                "             ops_wait_fetch=None,\n"

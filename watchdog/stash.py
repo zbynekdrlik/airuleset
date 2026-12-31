@@ -152,7 +152,7 @@ def _pane_shows_collapsed_paste(itext):
 
 
 def _type_literal(pid, run, text, sleep_fn=None, kind="type",
-                  user_authored=False, logs=None, nudge=None, state=None):
+                  logs=None, nudge=None, state=None):
     """Send `text` into the pane's input box literally — in ONE burst below
     `GOAL_TYPE_CHUNK_THRESHOLD` chars (unchanged from before this ticket),
     or in small CHUNKS at/above it (#322) so CC never treats the whole
@@ -187,17 +187,14 @@ def _type_literal(pid, run, text, sleep_fn=None, kind="type",
     NOTHING, journals ONE line (`journal_text=text` so the journal reads the
     payload, not `-l -- ...`), returns False, and this helper bails -- so a
     caller with no post-type verify (`send_continue`) reads the False and leaves
-    its request pending. `user_authored` (the owner's OWN Discord reply,
-    forwarded from `deliver_with_stash`/`send_verified`) is the SOLE bypass,
-    forwarded to `keys`. Returns True on an attempted type, False when suppressed
+    its request pending. Returns True on an attempted type, False when suppressed
     -- a suppressed type fired NO keystroke, so the caller must NOT run its
     verify/undo machinery on it (the #1002 no-stray-backspace invariant)."""
     sleep_fn = sleep_fn or time.sleep
     # #1022 -- record the FULL machine-nudge `text` we type into `pid` (never a
     # partial chunk: this runs once per call, with the whole payload) so the
     # wedge (job 10) can recognize a stranded copy and janitor-CLEAR it rather
-    # than submit it as a back-door nudge. Gated to a genuine machine nudge: the
-    # owner's own reply (`user_authored`) is never recorded here, and the write
+    # than submit it as a back-door nudge. The write
     # itself skips any `nudge` not in `MACHINE_NUDGE_KINDS` and a `None` `state`
     # -- so a caller that does not thread `state` (every pre-#1022 caller/test)
     # is a complete no-op, unchanged. Only after a SUCCESSFUL type (`keys`
@@ -208,20 +205,19 @@ def _type_literal(pid, run, text, sleep_fn=None, kind="type",
     # `_type_literal` calls).
     if len(text) < GOAL_TYPE_CHUNK_THRESHOLD:
         ok = watchdog.keys(pid, "-l", "--", text, kind=kind, nudge=nudge,
-                           user_authored=user_authored, run=run, logs=logs,
+                           run=run, logs=logs,
                            journal_text=text)
-        if ok and not user_authored:
+        if ok:
             watchdog._record_machine_nudge(state, pid, text, nudge, time.time())
         return ok
     for i in range(0, len(text), GOAL_TYPE_CHUNK_SIZE):
         if not watchdog.keys(pid, "-l", "--", text[i:i + GOAL_TYPE_CHUNK_SIZE],
-                             kind=kind, nudge=nudge, user_authored=user_authored,
+                             kind=kind, nudge=nudge,
                              run=run, logs=logs, journal_text=text):
             return False
         if i + GOAL_TYPE_CHUNK_SIZE < len(text):
             sleep_fn(GOAL_TYPE_CHUNK_DELAY_S)
-    if not user_authored:
-        watchdog._record_machine_nudge(state, pid, text, nudge, time.time())
+    watchdog._record_machine_nudge(state, pid, text, nudge, time.time())
     return True
 
 
@@ -363,7 +359,7 @@ def _settle_type_verify(pid, run, text, sleep_fn, allow_scrolled=False,
 
 
 def _type_two_phase_head_checkpoint(pid, run, text, sleep_fn,
-                                    kind="type", user_authored=False, nudge=None,
+                                    kind="type", nudge=None,
                                     state=None, out=None, logs=None,
                                     verify_rest=False):
     """#746/#747 -- the SHARED first-phase of a scroll-length two-phase type: type
@@ -391,14 +387,13 @@ def _type_two_phase_head_checkpoint(pid, run, text, sleep_fn,
     threshold). `verify_rest` (#1157, the send path) verifies every later chunk
     as it lands; a byte lost there returns `_TV_CORRUPT` (undo the whole text)."""
     head_chunk = text[:GOAL_TYPE_CHECKPOINT_CHARS]
-    # #1002 -- forward `kind`+`user_authored` to `_type_literal` (which routes
+    # #1002 -- forward `kind` to `_type_literal` (which routes
     # through the gated `keys`). When the FIRST chunk is SUPPRESSED at OFF
     # (`_type_literal` returns False, keys journalled it), no keystroke was fired
     # -- report `_TV_HOLD` so both callers abort keystroke-free (never a stray
     # undo backspace into the owner's box), exactly as they do for a genuine HOLD.
-    # An owner reply (`user_authored`) bypasses and types.
     if not _type_literal(pid, run, head_chunk, sleep_fn, kind=kind,
-                         user_authored=user_authored, nudge=nudge, logs=logs):
+                         nudge=nudge, logs=logs):
         return _TV_HOLD
     if isinstance(out, dict):
         out["typed"] = True                      # #1157: a keystroke reached the box
@@ -418,30 +413,29 @@ def _type_two_phase_head_checkpoint(pid, run, text, sleep_fn,
     if verify_rest:
         from watchdog import send_outcome as _so
         rest = _so.type_rest_verified(pid, run, text, sleep_fn, kind=kind,
-                                      user_authored=user_authored, nudge=nudge,
+                                      nudge=nudge,
                                       logs=logs)
         if rest != _TV_LANDED:
             return rest
     else:
         _type_literal(pid, run, text[GOAL_TYPE_CHECKPOINT_CHARS:], sleep_fn,
-                      kind=kind, user_authored=user_authored, nudge=nudge, logs=logs)
+                      kind=kind, nudge=nudge, logs=logs)
     # #1022 -- the inner types are PARTIAL chunks, so state is NEVER threaded to
     # them. Record the FULL `text` ONCE here, after the whole payload is typed, or
     # a batched `nudge:` machine nudge on this path would go UNrecorded and the
-    # wedge would submit it through the back door under the kill switch. Gated
-    # to a machine nudge; owner replies (`user_authored`) are never recorded.
-    if state is not None and not user_authored:
+    # wedge would submit it through the back door under the kill switch.
+    if state is not None:
         watchdog._record_machine_nudge(state, pid, text, nudge, time.time())
     return _TV_LANDED
 
 
 def _type_literal_verified(pid, run, text, sleep_fn=None, kind="type",
-                           user_authored=False, logs=None, nudge=None, state=None,
+                           logs=None, nudge=None, state=None,
                            out=None, verify_chunks=False):
     """#670 -- type `text` into a BARE box and VERIFY the box holds it head+tail,
     retrying (undo + re-type) ONLY on a genuine first-byte swallow. This is
     `send_verified`'s verified typed path (all nudge kinds -- lane-check, job-1
-    stuck-check/continue, ops-wait, release-gap, Discord reply, cards,
+    stuck-check/continue, ops-wait, release-gap,
     cross_stream) AND the bare-box goal-arm send (`_send_goal_verified`, #720);
     `deliver_with_stash`'s bare branch calls the lighter `_type_verify_landed`
     (detection, abort-to-next-sweep) instead.
@@ -480,8 +474,7 @@ def _type_literal_verified(pid, run, text, sleep_fn=None, kind="type",
     SUPPRESSED type (`_type_literal` returns False, keys journalled it) fired NO
     keystroke, so this helper must return False WITHOUT running the settle/undo
     loop -- an undo backspace into an un-typed box would be exactly the stray
-    keystroke #994 forbids. `user_authored` (the owner's own Discord reply)
-    bypasses, forwarded down through `_type_literal`."""
+    keystroke #994 forbids."""
     sleep_fn = sleep_fn or time.sleep
     two_phase = len(text) >= (SEND_TYPE_CHECKPOINT_THRESHOLD if verify_chunks
                               else GOAL_TYPE_SCROLL_CHECKPOINT_THRESHOLD)
@@ -494,7 +487,7 @@ def _type_literal_verified(pid, run, text, sleep_fn=None, kind="type",
             # suppressed first chunk returns _TV_HOLD (no keystroke -> no undo).
             hc = _type_two_phase_head_checkpoint(
                 pid, run, text, sleep_fn, kind=kind, nudge=nudge,
-                user_authored=user_authored, state=state, out=out, logs=logs,
+                state=state, out=out, logs=logs,
                 verify_rest=verify_chunks)
             if hc == _TV_HOLD:
                 return False                     # unreadable / collapsed / suppressed -> NO keystrokes
@@ -509,7 +502,7 @@ def _type_literal_verified(pid, run, text, sleep_fn=None, kind="type",
             # so forward `state` for the machine-nudge record; the two_phase
             # path above types partial chunks and deliberately does NOT.
             if not _type_literal(pid, run, text, sleep_fn, kind=kind,
-                                 user_authored=user_authored, logs=logs,
+                                 logs=logs,
                                  nudge=nudge, state=state):
                 return False
             if isinstance(out, dict):
@@ -1073,13 +1066,11 @@ def _undo_and_release_slot(pid, run, text, parked, log_fn, prefix, sleep_fn=None
                 % prefix)
 
 
-def _stash_refusal(cap, pid, run, sleep_fn, state, user_authored):
+def _stash_refusal(cap):
     """Why `deliver_with_stash` must not start on this capture, or None: the
     single slot is occupied, no free prompt, a live turn, or (#1332) a box that
     holds only line breaks — CC 2.1.317 ignores Ctrl+S on it (measured). It is
-    not ours to clear for a machine kind (outside a recovery resume); the
-    OWNER'S own reply (`user_authored`, state threaded) clears it once per
-    episode and is delivered on the next sweep."""
+    not ours to clear (outside a recovery resume)."""
     if cap and STASH_MARKER in cap:
         return "slot occupied"
     if not watchdog._has_free_prompt(cap, bare_only=False):
@@ -1087,17 +1078,12 @@ def _stash_refusal(cap, pid, run, sleep_fn, state, user_authored):
     if "esc to interrupt" in (cap or ""):
         return "live turn"
     if not (watchdog._input_line_text(cap) or "x").strip():
-        if user_authored and state is not None:
-            st = watchdog.apierr_box.clear_line_breaks_once(
-                pid, run, sleep_fn, state, time.time(), user_authored=user_authored)
-            return "box held only line breaks (no words) -> %s; %s" % (
-                st, "the next sweep delivers" if st == "bare" else "held")
         return "box holds only line breaks (no words)"
     return None
 
 
 def deliver_with_stash(pid, text, run, captured=None, logs=None, sleep_fn=None,
-                       state=None, user_authored=False, nudge_kind="stash",
+                       state=None, nudge_kind="stash",
                        nudge=None):
     """Deliver `text` into an IDLE pane, parking whatever the input box holds.
 
@@ -1165,13 +1151,13 @@ def deliver_with_stash(pid, text, run, captured=None, logs=None, sleep_fn=None,
     run = run or watchdog._default_run
     sleep_fn = sleep_fn or time.sleep
     cap = captured if captured is not None else watchdog.capture_pane(pid, run, lines=30)
-    refusal = _stash_refusal(cap, pid, run, sleep_fn, state, user_authored)
+    refusal = _stash_refusal(cap)
     if refusal:
         _log("stash-abort: " + refusal)
         return False
     from watchdog import nudge_gate as _ng
     _bnow = time.time()
-    _budgeted = state is not None and _ng.pane_budgeted(nudge, user_authored)
+    _budgeted = state is not None and _ng.pane_budgeted(nudge)
     if _budgeted and not _ng.pane_budget_ok(state, pid, _bnow):
         if _ng.first_pane_hold(state, pid, nudge, _bnow):   # once per episode
             _log("stash-abort: " + _ng.pane_budget_hold_reason(state, pid, _bnow))
@@ -1182,7 +1168,7 @@ def deliver_with_stash(pid, text, run, captured=None, logs=None, sleep_fn=None,
     # recoverable trace. A no-op (returns None, writes nothing) whenever the
     # box is bare, which is the common case. Honesty note (adversarial
     # review, #271): `cap` is the CALLER's own capture, which for some
-    # callers (job 7's Discord reply, job 20's silent-death re-arm) can be a
+    # callers (job 20's silent-death re-arm) can be a
     # few tmux round-trips stale by the time the actual `C-s` fires a couple
     # of lines below — the rescued text is therefore a best-effort SNAPSHOT
     # near the moment of action, not a byte-exact guarantee of what the box
@@ -1193,13 +1179,13 @@ def deliver_with_stash(pid, text, run, captured=None, logs=None, sleep_fn=None,
     # keystroke (the strip-deselect Escape, else the `C-s` stash toggle) with
     # `kind=nudge_kind`, so at OFF `keys` suppresses it (ZERO keystrokes, not a
     # park+undo dance) + journals once, and this helper bails -- the deleted
-    # helper-top gate. `user_authored` (the owner's OWN reply) bypasses.
+    # helper-top gate.
     if watchdog._strip_selected(cap):
         if not watchdog.keys(pid, "Escape", kind=nudge_kind, nudge=nudge,
-                             user_authored=user_authored, run=run, logs=logs):
+                             run=run, logs=logs):
             return False
     if not watchdog.keys(pid, "C-s", kind=nudge_kind, nudge=nudge,
-                         user_authored=user_authored, run=run, logs=logs):
+                         run=run, logs=logs):
         return False
     if _budgeted:
         _ng.mark_pane_attempt(state, pid, _bnow)    # B9: a keystroke reached the pane
@@ -1251,7 +1237,7 @@ def deliver_with_stash(pid, text, run, captured=None, logs=None, sleep_fn=None,
     two_phase = len(text) >= GOAL_TYPE_SCROLL_CHECKPOINT_THRESHOLD
     if two_phase:
         hc = watchdog._type_two_phase_head_checkpoint(
-            pid, run, text, sleep_fn, kind=nudge_kind, user_authored=user_authored,
+            pid, run, text, sleep_fn, kind=nudge_kind,
             nudge=nudge, state=state)
         if hc != _TV_LANDED:
             _log("stash-abort: head-checkpoint-%s" % hc)
@@ -1279,7 +1265,7 @@ def deliver_with_stash(pid, text, run, captured=None, logs=None, sleep_fn=None,
         # recovery. An explicit keystroke-free bail here would STRAND the parked
         # draft in the stash slot until the janitor reclaims it.
         watchdog._type_literal(pid, run, text, sleep_fn,
-                               kind=nudge_kind, user_authored=user_authored,
+                               kind=nudge_kind,
                                nudge=nudge, state=state)
     cap = watchdog.capture_pane(pid, run, lines=30)
     itext = watchdog._input_line_text(cap)
@@ -1356,14 +1342,14 @@ def deliver_with_stash(pid, text, run, captured=None, logs=None, sleep_fn=None,
         return False
     # #1002 -- reached only when ON (a suppressed stash bailed at the C-s toggle);
     # the submit Enter + corrective go through the ONE `keys` primitive.
-    watchdog.keys(pid, "Enter", kind=nudge_kind, nudge=nudge, user_authored=user_authored,
+    watchdog.keys(pid, "Enter", kind=nudge_kind, nudge=nudge,
                   run=run, logs=logs)
     cap = watchdog.capture_pane(pid, run, lines=30)
     from watchdog import collapsed_box as _cb      # #1381: a collapsed box too
     if _cb.holds(cap, text):   # swallowed submit (#36): ONE Escape+Enter, never two
-        watchdog.keys(pid, "Escape", kind=nudge_kind, nudge=nudge, user_authored=user_authored,
+        watchdog.keys(pid, "Escape", kind=nudge_kind, nudge=nudge,
                       run=run, logs=logs)
-        watchdog.keys(pid, "Enter", kind=nudge_kind, nudge=nudge, user_authored=user_authored,
+        watchdog.keys(pid, "Enter", kind=nudge_kind, nudge=nudge,
                       run=run, logs=logs)
         cap = watchdog.capture_pane(pid, run, lines=30)
         if _cb.holds(cap, text):
@@ -1514,7 +1500,7 @@ def _own_prefix_stray_offset(itext):
 # #501 — the STRICT SUBSET of `_JANITOR_OWN_PREFIXES` a human PROVABLY never
 # types, so a box whose content starts with one is UNAMBIGUOUSLY our own
 # swallowed nudge and may be SUBMITTED IN PLACE on content alone (no janitor
-# provenance needed) by the lane guard's `submit_own_draft_verified` path.
+# provenance needed) by the lane guard.
 # Deliberately EXCLUDES the two human-typeable members of
 # `_JANITOR_OWN_PREFIXES` — `/goal ` (the documented manual autopilot-arming
 # flow) and `/compact` — because content is NOT proof of ownership for those:
@@ -1532,7 +1518,7 @@ _OWN_NUDGE_SUBMIT_PREFIXES = ("lane-check: ", "bounce-backstop: ",
 
 def _own_nudge_submit_prefix(text):
     """#501 — the `_OWN_NUDGE_SUBMIT_PREFIXES` prefix `text` starts with, or
-    None. Used by the lane guard + `submit_own_draft_verified` to (a) recognize
+    None. Used by the lane guard to (a) recognize
     a swallowed OWN nudge safe to submit in place on content alone, and (b) as
     the wrap-free TRANSCRIPT VERIFICATION TOKEN (the matched prefix sits at the
     very start of the submitted draft, unaffected by any wrap artifact). A

@@ -24,11 +24,7 @@ set -euo pipefail
 #
 # BOUNDED BY CONSTRUCTION. At most ONE block per (session, repo#issue). A
 # worker that genuinely cannot deliver — no Discord config, a dead network —
-# is nudged once and then finishes; it is never wedged. That is deliberate:
-# this gate is the IN-BAND half, and it is allowed to miss, because watchdog
-# job 25 reconciles merged-but-unreported tickets independently and catches
-# what this cannot see at all (a worker that DIED mid-run never reaches
-# SubagentStop).
+# is nudged once and then finishes; it is never wedged.
 #
 # NEVER GUESS. A cwd that is not a git repo, an unresolvable `origin`, a
 # missing `jq`/`python3`, an unparsable payload — every one of them exits 0
@@ -60,8 +56,7 @@ MSG=$(_field '.last_assistant_message // empty')
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 
 # The classifier lives in `notify` (single source of truth for both the
-# evidence-block grammar and the marker semantics — watchdog job 25 imports
-# the same functions). Data via ARGV, never a pipe into a `python3 -` heredoc:
+# evidence-block grammar and the marker semantics). Data via ARGV, never a pipe into a `python3 -` heredoc:
 # the heredoc already claims stdin for the SCRIPT SOURCE, so piped data never
 # arrives (the repo's own recurring trap).
 MISSING=$(python3 -P - "$HOOK_DIR" "$CWD" "$MSG" <<'PYEOF' 2>/dev/null || true

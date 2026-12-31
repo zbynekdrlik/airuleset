@@ -156,16 +156,13 @@ class TestPausedSuppressedSet(unittest.TestCase):
     def test_set_contains_the_alerting_and_bounce_jobs(self):
         s = watchdog.PAUSED_SUPPRESSED_JOBS
         for label in ("conformance_check", "conformance_heartbeat_check",
-                      "stuck_main_sweep", "check_usage", "burn_alert_job",
-                      "fleet_burn_job", "long_turn_watch", "delivery_stall_watch",
-                      "card_reconcile", "healthz_probe", "bounce_backstop"):
+                      "check_usage", "fleet_burn_job", "healthz_probe", "bounce_backstop"):
             self.assertIn(label, s, "%s must be silenced on a paused box" % label)
 
     def test_set_excludes_recovery_and_non_human_channel_jobs(self):
         s = watchdog.PAUSED_SUPPRESSED_JOBS
         for label in ("goal_sweep", "goal_dark_watch", "goal_lane_sweep",
                       "goal_question_repoke_watch",  # sends nothing (keystroke only)
-                      "net_drift_alarm",             # owner sends removed #850
                       "gk_request_backstop", "gk_selfservice_bounce",
                       "gk_orphan_marker_sweep", "resource_guard_verify",
                       "disk_guard", "deliver_pending_done"):

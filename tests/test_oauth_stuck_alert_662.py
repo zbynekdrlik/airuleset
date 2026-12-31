@@ -64,7 +64,7 @@ _SV_PATCHER = None
 
 
 def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None,
-                          logs=None, out=None, user_authored=False, nudge=None, state=None,
+                          logs=None, out=None, nudge=None, state=None,
                           skip_confirm=False):
     # `skip_confirm=` mirrors the #1023 timeout-race kwarg the queue-arrival
     # rider threads through; the stub always submits, so it is accepted and ignored.

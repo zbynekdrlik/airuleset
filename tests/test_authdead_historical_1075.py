@@ -47,7 +47,7 @@ _SV_PATCHER = None
 
 
 def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None,
-                          logs=None, user_authored=False, nudge=None, state=None):
+                          logs=None, nudge=None, state=None):
     # A phantom continue would land here — record it so the RED assertion catches
     # a continue typed into a freshly-started process.
     run(["tmux", "send-keys", "-t", pid, "-l", "--", text])
