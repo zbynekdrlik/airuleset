@@ -145,13 +145,13 @@ BAZOS_USB_SUDO = {
     "system_packages": ["smartmontools"],
 }
 
-# #1550: fleet-backup's Windows CI jobs run in a throwaway copy of devbridge's
-# machine; one root-owned tool (source scripts/root/fleet-backup-winci), three words.
-FLEET_BACKUP_WINCI_SUDO = {
+# #1550, #1644: a throwaway copy of devbridge's Windows machine for an account's tests; one
+# root-owned tool (source scripts/root/winci, installed once per account), three words.
+WINCI_SUDO = {account: {
     "sudo": "commands",
-    "sudo_reason": "a clean Windows for its CI jobs: start, stop, status (#1550)",
-    "sudo_commands": ["/usr/local/sbin/fleet-backup-winci ARGS"],
-}
+    "sudo_reason": "a clean Windows for its tests: start, stop, status (#1550, #1644)",
+    "sudo_commands": ["/usr/local/sbin/%s-winci ARGS" % account],
+} for account in ("fleet-backup", "nstack")}
 
 # #1401 (design 27.11.2026): mikrotik-nlm's dev1 root needs (tcpdump, its
 # NetworkManager profiles, an address on enp39s0, netinstall) go through one

@@ -135,7 +135,7 @@ elif tool == "systemctl" and a[:1] == ["show"]:
 class Box:
     """The script with its paths inside a temporary folder, under the name of one of its tools."""
 
-    def __init__(self, test, tool="fleet-backup-winci"):
+    def __init__(self, test, called="fleet-backup-winci"):
         tmp = tempfile.TemporaryDirectory(prefix="winci-")
         test.addCleanup(tmp.cleanup)
         self.dir = d = Path(tmp.name)
@@ -165,7 +165,7 @@ class Box:
             text, n = re.subn(r"(?m)^%s = .*$" % name, lambda _m: "%s = %r" % (name, value), text)
             test.assertEqual(n, 1, name)
         self.text = text
-        self.script = self.installed(tool)
+        self.script = self.installed(called)
 
     def installed(self, tool):
         script = self.dir / tool
