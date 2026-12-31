@@ -119,9 +119,9 @@ def _redirect_tempdir_per_run():
 
 @pytest.fixture(autouse=True)
 def _readers_of_discord(monkeypatch):
-    """#1646: nobody gets our messages in Discord; the tests of the delivery write to these two.
+    """#1646: nobody gets our messages in Discord; the tests of the delivery write to these three.
     What production does is in tests/test_discord_readers_1646.py, which takes this away."""
-    monkeypatch.setenv("AIRULESET_TEST_DISCORD_READERS", "david,shared")
+    monkeypatch.setenv("AIRULESET_TEST_DISCORD_READERS", "david,marek,shared")
 
 
 @pytest.fixture(autouse=True)

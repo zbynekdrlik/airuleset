@@ -82,7 +82,7 @@ class _Harness(unittest.TestCase):
                "ND_CWD": str(cwd or ROOT),
                "AIRULESET_CONTENT_DEDUP_DIR": str(self.store),
                # #1137: empty owner (a bare box resolves zbynek = suppressed)
-               "AIRULESET_NOTIFY_OWNER": "", "AIRULESET_TEST_DISCORD_READERS": "david,shared",
+               "AIRULESET_NOTIFY_OWNER": "", "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared",
                "PATH": str(self.curldir) + os.pathsep + os.environ.get("PATH", "")}
         env.pop("DISCORD_NOTIFY_DRYRUN", None)
         env.pop("ND_DRYRUN_FILE", None)

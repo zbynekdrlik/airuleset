@@ -8,7 +8,6 @@ systemctl are replaced.
 import io
 import json
 import os
-import re
 import shutil
 import socket
 import sys
@@ -52,7 +51,8 @@ class Both(unittest.TestCase):
                   m.patch.object(notify, "_post_discord",
                                  lambda token, channel, text: self.posted.append((token, channel, text)) or "991"),
                   # this account in the place of dcontroller, whose page it is (#1646)
-                  m.patch.object(notify, "PAGES", re.compile(r"^page:(%s\.)?lost-[a-z0-9-]+:[0-9]+$" % ME)),
+                  m.patch.object(notify, "PAGE_OF", {ME: "lost-"}),
+                  m.patch.object(notify, "RELAY_ACCOUNT", ME),
                   m.patch.object(relay, "NAME", self.name),
                   m.patch.object(relay, "ACCOUNT", ME)):
             p.start()
@@ -87,11 +87,12 @@ class TestAPageReachesTheOwner(Both):
         self.assertEqual(self.page(), "sent")
         self.assertEqual(self.posted, [("t", "77", "<@1234567> Hodiny v Poprade vypadli")])
 
-    def test_it_goes_to_the_owner_the_caller_named(self):
+    def test_it_goes_to_the_owner_whoever_the_caller_named(self):
+        """#1646: a page rings on one phone; the name a caller finds is that of its tmux session."""
         self.env.update(DISCORD_NOTIFICATION_CHANNEL_DAVID="88")
         self.listen()
         self.assertEqual(notify.send("x", env={}, owner="david", dedup_key="page:lost-a:1"), "sent")
-        self.assertEqual(self.posted[0][1], "88")
+        self.assertEqual(self.posted[0][1], "77")
 
     def test_a_long_page_is_cut_and_not_refused(self):
         self.listen(3)

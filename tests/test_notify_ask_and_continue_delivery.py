@@ -106,7 +106,7 @@ class AskAndContinueDelivery(unittest.TestCase):
         self.addCleanup(shutil.rmtree, cbin, True)
         env = {**os.environ, "HOME": str(self.home),
                "PATH": str(cbin) + os.pathsep + os.environ["PATH"],
-               "ND_BLOCK_SETTLE": "0", "TMUX_PANE": "", "AIRULESET_NOTIFY_OWNER": "", "AIRULESET_TEST_DISCORD_READERS": "david,shared"}
+               "ND_BLOCK_SETTLE": "0", "TMUX_PANE": "", "AIRULESET_NOTIFY_OWNER": "", "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"}
         env.pop("DISCORD_NOTIFY_DRYRUN", None)
         env.pop("ND_DRYRUN_FILE", None)
         payload = json.dumps({"session_id": sid, "last_assistant_message": msg,

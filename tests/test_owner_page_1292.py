@@ -30,6 +30,13 @@ T0 = float(int(time.time()) // 600 * 600)
 
 class PagePolicy(_Home):
 
+    def setUp(self):
+        super().setUp()
+        # any name rings here; which one does from which account is in test_discord_readers_1646.py
+        p = m.patch.object(notify, "_page_rings", lambda key: bool(notify._PAGE_KEY.match(str(key or ""))))
+        p.start()
+        self.addCleanup(p.stop)
+
     def send_at(self, t, key, owner="zbynek"):
         with m.patch.object(notify.time, "time", return_value=t):
             return notify.send("program audio missing", owner=owner,

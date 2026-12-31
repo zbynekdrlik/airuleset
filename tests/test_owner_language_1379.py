@@ -720,7 +720,7 @@ class TestRound1Notify(_NotifyBase):
         env = {**os.environ, "HOME": str(self.home),
                "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
                "ND_BLOCK_SETTLE": "0", "TMUX_PANE": "", "AIRULESET_NOTIFY_OWNER": "",
-               "AIRULESET_TEST_DISCORD_READERS": "david,shared"}
+               "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"}
         env.pop("DISCORD_NOTIFY_DRYRUN", None)
         t = _Transcript(self).prompt(OWNER_PROMPTS[0]).assistant(self.QUESTION)
         payload = _payload(self.QUESTION, t.write(), cwd=str(self.home))
@@ -947,7 +947,7 @@ class TestRound2Notify(_NotifyBase):
         env = {**os.environ, "HOME": str(self.home),
                "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
                "ND_BLOCK_SETTLE": "0", "TMUX_PANE": "", "AIRULESET_NOTIFY_OWNER": "",
-               "AIRULESET_TEST_DISCORD_READERS": "david,shared"}
+               "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"}
         env.pop("DISCORD_NOTIFY_DRYRUN", None)
         t = _Transcript(self).prompt(OWNER_PROMPTS[0]).assistant(self.QUESTION)
         draft = _payload(self.QUESTION, t.write(), cwd=str(self.home))

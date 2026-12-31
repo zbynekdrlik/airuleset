@@ -30,16 +30,23 @@ sys.path.insert(0, str(ROOT / "tests"))
 import cli_fleet                                          # noqa: E402
 import cli_owner_notice                                   # noqa: E402
 import notify                                             # noqa: E402
+import statusbar                                          # noqa: E402
 from notify import relay                                  # noqa: E402
 from test_owner_policy_1137 import _Home                  # noqa: E402
 from watchdog import conformance_heartbeat, healthz_probe, questions   # noqa: E402
 
 
+PAGE_OF = dict(notify.PAGE_OF)
+
+
 class _Production(_Home):
-    """As it runs on the machines: without the readers the suite has for its delivery tests."""
+    """As it runs on the machines: without the readers and pages the suite has for its delivery tests."""
 
     def setUp(self):
         super().setUp()
+        p = m.patch.object(notify, "PAGE_OF", PAGE_OF)
+        p.start()
+        self.addCleanup(p.stop)
         os.environ.pop("AIRULESET_TEST_DISCORD_READERS", None)
 
 
@@ -100,7 +107,8 @@ class TwoPages(_Production):
             for name in ("TMUX", "TMUX_PANE", "AIRULESET_NOTIFY_OWNER"):
                 os.environ.pop(name, None)
             self.assertEqual(notify.send("výpadok", dedup_key="page:prod-shop"), "sent")
-        self.assertEqual(self.posts[0][1], "770011")
+            self.assertEqual(notify.send("výpadok", owner="gk", dedup_key="page:prod-shop2"), "sent")
+        self.assertEqual([p[1] for p in self.posts], ["770011", "770011"])
 
     def test_the_caller_hears_that_the_name_is_not_taken(self):
         args = m.Mock(dedup_key="page:dante-clock-pp:1", dry_run=False)
@@ -161,7 +169,7 @@ class OurOwnAlarmsGoToTheFooter(_Production):
     def test_what_the_owner_types_does_not_end_an_alarm(self):
         """A notice has no conversation of its own; the newest prompt of the folder is no answer to it."""
         self.sweep({}, time.time() - 600, "down")
-        with m.patch.object(questions, "typed_at", lambda *a, **k: time.time() + 60):
+        with m.patch("cli_switch.typed_at", lambda *a, **k: time.time() + 60):
             logs = questions.prune_answered_questions(time.time(), str(self.home / ".claude" / "projects"))
         self.assertIn("healthz-dev1", self.notes(), logs)
 
@@ -206,22 +214,39 @@ class OurOwnAlarmsGoToTheFooter(_Production):
 
 class AQuestionIsNeverLost(unittest.TestCase):
 
-    def test_the_hook_asks_again_when_nothing_could_be_written(self):
+    def ask(self, tmp, **more):
+        home = Path(tmp)
+        d = home / ".claude" / "channels" / "discord"
+        d.mkdir(parents=True)
+        (d / ("." + "env")).write_text("DISCORD_NOTIFICATION_CHANNEL_ID=123\n%s=x\n" % "DISCORD_BOT_TOKEN")
+        (home / "proj" / ".git").mkdir(parents=True)
+        env = {**os.environ, "HOME": tmp, "TMUX_PANE": "", "ND_EMOJI": "❓", "ND_TEXT": "Čo teraz?",
+               "ND_CWD": str(home / "proj"), "ND_SESSION_ID": "s1646", "ND_CONFIRM": "1",
+               "AIRULESET_NOTIFY_OWNER": "david", **more}
+        for name in ("AIRULESET_TEST_DISCORD_READERS", "DISCORD_NOTIFY_DRYRUN"):
+            env.pop(name, None)
+        return subprocess.run(["bash", str(ROOT / "hooks" / "notify-discord-send.sh")], env=env,
+                              capture_output=True, text=True, timeout=60)
+
+    def test_david_finds_it_in_his_footer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            r = self.ask(tmp)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            asked = statusbar.ticketless_question_pings(tmp + "/proj", home=tmp)
+            self.assertEqual([("Čo teraz?" in e["question"], e["channel"]) for e in asked], [(True, "")])
+
+    def test_a_map_that_cannot_be_written_is_told(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".claude" / "discord-questions.json").mkdir(parents=True)
+            self.assertEqual(self.ask(tmp).returncode, 1)
+
+    def test_the_hook_says_so_when_nothing_could_run(self):
         """The policy says no Discord and the footer got nothing: the caller has to hear it."""
         with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp)
-            d = home / ".claude" / "channels" / "discord"
-            d.mkdir(parents=True)
-            (d / ("." + "env")).write_text("DISCORD_NOTIFICATION_CHANNEL_ID=123\n%s=x\n" % "DISCORD_BOT_TOKEN")
-            (home / "bin").mkdir()
-            (home / "bin" / "python3").write_text("#!/usr/bin/env bash\nexit 1\n")
-            (home / "bin" / "python3").chmod(0o755)
-            env = {**os.environ, "HOME": tmp, "PATH": "%s:%s" % (home / "bin", os.environ["PATH"]),
-                   "TMUX_PANE": "", "ND_KIND": "questions", "ND_EMOJI": "❓", "ND_TEXT": "Čo teraz?",
-                   "ND_CWD": tmp, "ND_SESSION_ID": "s1646", "ND_CONFIRM": "1"}
-            r = subprocess.run(["bash", str(ROOT / "hooks" / "notify-discord-send.sh")], env=env,
-                               capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 1, r.stderr)
+            (Path(tmp) / "bin").mkdir()
+            (Path(tmp) / "bin" / "python3").write_text("#!/usr/bin/env bash\nexit 1\n")
+            (Path(tmp) / "bin" / "python3").chmod(0o755)
+            self.assertEqual(self.ask(tmp, PATH="%s/bin:%s" % (tmp, os.environ["PATH"])).returncode, 1)
 
 
 class TheOutsideLookRunsOnTheController(unittest.TestCase):

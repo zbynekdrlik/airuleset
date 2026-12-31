@@ -44,6 +44,7 @@ class _Home(unittest.TestCase):
         os.environ["AIRULESET_TEST_DISCORD_READERS"] = "david"    # a reader for the tests of the delivery (#1646)
         self.posts = []
         for target, value in (
+                ("PAGE_OF", {notify._current_user(): "prod-"}),
                 ("_post_discord", lambda *a, **k: self.posts.append(a) or "1137001"),
                 ("_claude_dir", lambda: str(self.home / ".claude"))):
             pp = m.patch.object(notify, target, value)
@@ -289,7 +290,7 @@ class PerTargetPolicy(_Home):
         self.assertIn("mirror", self.log())
         self.assertEqual(notify.send("x", owner="david",
                                      dedup_key="page:prod-shop:7"), "sent")
-        self.assertEqual([a[1] for a in self.posts[1:]], ["990011", "770011"])
+        self.assertEqual([a[1] for a in self.posts[1:]], ["770011"])    # a page: the owner
 
     def test_empty_owner_is_the_shared_channel(self):
         self.assertEqual(notify.send("x", owner="", dedup_key="gkstale:o:8"),
@@ -299,7 +300,7 @@ class PerTargetPolicy(_Home):
         self.assertEqual(self.posts, [])
         self.assertEqual(notify.send("x", owner="",
                                      dedup_key="page:prod-shop:8"), "sent")
-        self.assertEqual([a[1] for a in self.posts], ["123456789"])
+        self.assertEqual([a[1] for a in self.posts], ["770011"])     # #1646: a page goes to the owner
 
     def test_question_ping_off_for_empty_owner(self):
         self.assertTrue(notify.question_ping_off(""))

@@ -257,7 +257,7 @@ class TestDiscordNotifyHooks(TestCase):
         # coverage of that check.
         env = {**os.environ, "DISCORD_NOTIFY_DRYRUN": "1", "ND_DRYRUN_FILE": sf,
                "AIRULESET_NOTIFY_OWNER": owner, "ND_BLOCK_SETTLE": "0",
-               "TMUX_PANE": "", "AIRULESET_TEST_DISCORD_READERS": "david,shared"}
+               "TMUX_PANE": "", "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"}
         if home:
             env["HOME"] = home
         payload = json.dumps({"session_id": sid, "last_assistant_message": msg,
@@ -282,7 +282,7 @@ class TestDiscordNotifyHooks(TestCase):
         return subprocess.run(["bash", str(self.IDLE)], input=payload, text=True,
                               capture_output=True,
                               env={**os.environ, "DISCORD_NOTIFY_DRYRUN": "1",
-                                   "AIRULESET_NOTIFY_OWNER": owner, "AIRULESET_TEST_DISCORD_READERS": "david,shared"})
+                                   "AIRULESET_NOTIFY_OWNER": owner, "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"})
 
     def test_question_fires_immediately_no_pending(self):
         sid, p = self._sid()
@@ -365,7 +365,7 @@ class TestDiscordNotifyHooks(TestCase):
                        capture_output=True,
                        env={**os.environ, "HOME": home,
                             "DISCORD_NOTIFY_DRYRUN": "0",
-                            "AIRULESET_NOTIFY_OWNER": "", "AIRULESET_TEST_DISCORD_READERS": "david,shared", "ND_BLOCK_SETTLE": "0"})
+                            "AIRULESET_NOTIFY_OWNER": "", "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared", "ND_BLOCK_SETTLE": "0"})
         self.assertFalse(os.path.exists(f"/tmp/claude-discord-lastq-{sid}"),
                          "a FAILED delivery must NOT be recorded as pinged")
         # the identical re-emit retries — and once delivery works, it pings
@@ -906,7 +906,7 @@ class TestGoalArmedSuppressesIdlePing(TestCase):
 
     def _stop(self, sid, msg, pane_capture=None, cwd=""):
         env = {**os.environ, "DISCORD_NOTIFY_DRYRUN": "1",
-               "AIRULESET_NOTIFY_OWNER": "", "AIRULESET_TEST_DISCORD_READERS": "david,shared", "TMUX_PANE": ""}
+               "AIRULESET_NOTIFY_OWNER": "", "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared", "TMUX_PANE": ""}
         if pane_capture is not None:
             env["ND_FAKE_PANE_CAPTURE"] = pane_capture
         payload = json.dumps({"session_id": sid, "last_assistant_message": msg,
@@ -8250,7 +8250,7 @@ class TestDiscordAutopilotNotify(TestCase):
         import unittest.mock as m
         with tempfile.TemporaryDirectory() as home:
             with m.patch.dict(os.environ, {"HOME": home, "AIRULESET_NOTIFY_OWNER": "",
-                                      "AIRULESET_TEST_DISCORD_READERS": "david,shared"}):
+                                      "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"}):
                 env = {"DISCORD_BOT_TOKEN": "x",
                        "DISCORD_NOTIFICATION_CHANNEL_ID": "1"}
                 with m.patch("notify.urllib.request.urlopen",
@@ -8311,7 +8311,7 @@ class TestDiscordAutopilotNotify(TestCase):
         env = {"DISCORD_BOT_TOKEN": "x", "DISCORD_NOTIFICATION_CHANNEL_ID": "1"}
         with tempfile.TemporaryDirectory() as home:
             with m.patch.dict(os.environ, {"HOME": home, "AIRULESET_NOTIFY_OWNER": "",
-                                      "AIRULESET_TEST_DISCORD_READERS": "david,shared"}):
+                                      "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"}):
                 with m.patch("notify.urllib.request.urlopen",
                              side_effect=fake_urlopen):
                     r = self.notify.send("hi", env=env, owner="", dedup_key=None)
@@ -8486,7 +8486,7 @@ class TestDiscordAutopilotNotify(TestCase):
                "DISCORD_NOTIFICATION_CHANNEL_ZBYNEK": "zthread"}
         with tempfile.TemporaryDirectory() as home:
             with m.patch.dict(os.environ, {"HOME": home, "AIRULESET_NOTIFY_OWNER": "",
-                                      "AIRULESET_TEST_DISCORD_READERS": "david,shared"}):
+                                      "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"}):
                 with m.patch("notify.urllib.request.urlopen",
                              side_effect=fake_urlopen):
                     self.assertEqual(
