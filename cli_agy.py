@@ -10,9 +10,11 @@ profile, `settings/hooks.json` with the scripts in `hooks/`, and the peer channe
   file at 24,000 bytes and drops one without the `trigger` header (measured on dfb);
 - `hooks.json`: every event goes to `agy/hook_adapter.py`, which runs the scripts that
   `checks_for` names;
-- `mcp_config.json`: the peer channel with an inbox, `agy/peer_inbox.py`.
+- `mcp_config.json`: the peer channel with an inbox, `agy/peer_inbox.py`, where the project
+  has links, and the browser (`playwright`) of `~/.claude.json`.
 
-It also names `~/.claude/skills` in agy's `skills.json` and the footer `agy/statusline.py`
+The project's own hooks run too (`project_checks`), read when they are needed. Install also names
+`~/.claude/skills` and the project's skills in agy's `skills.json` and the footer `agy/statusline.py`
 in its `settings.json`. The programs run from the checkout, so a push refreshes them
 without an install. `cli_switch.py` ends one program in a window and starts the other.
 """
@@ -25,13 +27,16 @@ from datetime import datetime
 from pathlib import Path
 
 REPO_DIR = Path(__file__).resolve().parent
-AGY_ACCOUNTS = {"dfb": "dfb", "songplayer": "songplayer"}      # unix account: its project in the peer channel
+# unix account: (its project in the peer channel, None without links; the project's folder in the home)
+AGY_ACCOUNTS = {"dfb": ("dfb", "devel/dfb"), "songplayer": ("songplayer", "devel/songplayer"),
+                "david5": (None, "devel/odoo/odoo-erp")}
 PLUGIN = Path(".gemini/config/plugins/airuleset")
 _SOURCE = ". " + shlex.quote(str(REPO_DIR / "agy/start.sh"))     # the function `agy`, for a shell
 LINE = _SOURCE + " && \\agy"            # starts it in a window; the backslash passes an alias of that name
 BASHRC = _SOURCE + "  # airuleset #1631\n"
 ERROR_SECONDS = 60                     # before the next try after a failed model call
-LOOP_SECONDS = 150                     # what `agy/loop.py` may take to ask what is left
+LOOP_SECONDS = 200                     # what `agy/loop.py` may take to ask what is left
+PROJECT_HOOK_MAX = 30                  # seconds; agy's own limit for an event is counted from our scripts alone
 RULE_FILE_MAX = 20_000                 # bytes; agy cuts a file at 24,000
 RULE_HEADER = "---\ntrigger: always_on\n---\n"
 
@@ -59,9 +64,8 @@ MCP_TOOL = "call_mcp_tool"             # agy's one tool for every MCP server
 
 # The checks of `settings/hooks.json` that agy does not run, by reason. A new hook is
 # added here or to the list in tests/test_agy_1521.py; the test asks for the decision.
+# For whom a check is meant (a stream, an Odoo project) is no reason: it finds that out itself.
 _CLAUDE = "reads or steers Claude Code itself"
-_STREAM = "only for stream and gatekeeper boxes"
-_ODOO = "only for the Odoo projects"
 _WORKER = "acts only in a worker subagent of Claude Code"
 _OTHER = "agy's own tool for it has another shape"
 NOT_FOR_AGY = {
@@ -73,14 +77,7 @@ NOT_FOR_AGY = {
     "block-commit-without-design": _WORKER, "post-record-design-comment": _WORKER,
     "block-banned-model": _OTHER, "block-meeting-analysis-delegation": _OTHER,
     "session-start-mcp-fleet": "reads the MCP servers from Claude Code's settings",
-    "block-stream-direct-pr-merge": _STREAM, "block-gk-request-without-selfservice": _STREAM,
-    "block-handoff-without-composer": _STREAM, "block-fork-no-merge-issue-close": _STREAM,
-    "block-subdev-ssh-misuse": _STREAM, "stop-check-bounce-unhandled": _STREAM,
-    "block-prod-write-without-notification-budget": _ODOO, "block-discuss-archive": _ODOO,
-    "block-discuss-thread-name": _ODOO, "block-odoo-message-post-without-html": _ODOO,
-    "block-client-board-doctrine": _ODOO,
     "stop-check-ci": _CLAUDE,
-    "notify-discord-pending": "the owner reads agy in its own terminal",
 }
 _HOOK_RE = re.compile(r"/hooks/([\w-]+)\.sh")
 
@@ -100,6 +97,25 @@ def checks_for(event, tool="", source="startup"):
             if name not in NOT_FOR_AGY and name not in [n for n, _ in out]:
                 out.append((name, int(hook.get("timeout") or 10)))
     return out
+
+
+def project_checks(project, event, target):
+    """([(command, seconds)], [what could not be read]): the hooks that the project's own settings name for
+    Claude's `event`; `target` is the tool, at SessionStart the source."""
+    out, trouble = [], []
+    for name in ("settings.json", "settings.local.json"):
+        path = Path(project) / ".claude" / name
+        if not path.is_file():
+            continue
+        try:
+            for group in (json.loads(path.read_text(encoding="utf-8")).get("hooks") or {}).get(event) or []:
+                matcher = group.get("matcher") or "*"
+                if matcher == "*" or re.fullmatch(matcher, target):
+                    out += [(h["command"], min(int(h.get("timeout") or PROJECT_HOOK_MAX), PROJECT_HOOK_MAX))
+                            for h in group["hooks"] if h.get("type") == "command"]
+        except (OSError, ValueError, AttributeError, KeyError, TypeError, re.error) as e:
+            trouble.append("The guards named in %s do not run, it cannot be read (%s). Repair it." % (path, type(e).__name__))
+    return out, trouble
 
 
 def rule_files(modules, read=lambda m: (REPO_DIR / m).read_text(encoding="utf-8")):
@@ -123,8 +139,8 @@ def _seconds(event, tools=("",)):
     return 10 + max(sum(s for _, s in checks_for(event, t)) for t in tools)
 
 
-def plugin_files(project, modules):
-    """{path in the plugin: text} of the whole plugin."""
+def plugin_files(project, modules, browser=None):
+    """{path in the plugin: text} of the whole plugin; `browser` is Claude Code's entry for playwright."""
     run = "python3 -I %s/agy/%s" % (REPO_DIR, "%s")
 
     def step(program, seconds):
@@ -140,23 +156,34 @@ def plugin_files(project, modules):
             step("hook_adapter.py PostToolUse", _seconds("PostToolUse", claude_tools))]}],
         "PreInvocation": [step("hook_adapter.py PreInvocation", _seconds("UserPromptSubmit"))],
         "Stop": [step("hook_adapter.py Stop", _seconds("Stop") + LOOP_SECONDS)]}}
-    peer = {"command": "python3",
-            "args": ["-I", "%s/agy/peer_inbox.py" % REPO_DIR, "serve", "--project", project]}
-    out = {"plugin.json": {"name": "airuleset"}, "hooks.json": hooks,
-           "mcp_config.json": {"mcpServers": {"peer": peer}}}
+    servers = {"playwright": browser} if browser else {}
+    if project:
+        servers["peer"] = {"command": "python3",
+                           "args": ["-I", "%s/agy/peer_inbox.py" % REPO_DIR, "serve", "--project", project]}
+    out = {"plugin.json": {"name": "airuleset"}, "hooks.json": hooks, "mcp_config.json": {"mcpServers": servers}}
     out = {k: json.dumps(v, indent=2) + "\n" for k, v in out.items()}
     out.update({"rules/" + k: v for k, v in rule_files(modules).items()})
     return out
 
 
-def name_skills(config):
-    """Add `~/.claude/skills` to agy's `skills.json`, once; every other entry stays."""
+def browser_of(home):
+    """Claude Code's entry for playwright, None when the account has none."""
+    path = home / ".claude.json"
+    doc = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    servers = doc.get("mcpServers") if isinstance(doc, dict) else None
+    entry = servers.get("playwright") if isinstance(servers, dict) else None
+    return entry if isinstance(entry, dict) else None
+
+
+def name_skills(config, folders):
+    """Add the folders to agy's `skills.json`, each once; every other entry stays."""
     path = config / "skills.json"
     doc = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     entries = doc.setdefault("entries", [])
-    if any(str(e.get("path", "")).rstrip("/").endswith("/.claude/skills") for e in entries):
+    new = [{"path": f} for f in folders if f not in [str(e.get("path", "")).rstrip("/") for e in entries]]
+    if not new:
         return 0
-    entries.append({"path": "~/.claude/skills"})
+    entries += new
     return _replace(path, json.dumps(doc, indent=2) + "\n")
 
 
@@ -210,8 +237,14 @@ def install_step(modules, user, home=None):
     """Write the plugin for an account that uses agy; returns the lines to print."""
     if user not in AGY_ACCOUNTS:
         return []
-    root = Path(home or Path.home()) / PLUGIN
-    files = plugin_files(AGY_ACCOUNTS[user], modules)
+    home, trouble, browser = Path(home or Path.home()), [], None
+    root, (project, folder) = home / PLUGIN, AGY_ACCOUNTS[user]
+    try:
+        browser = browser_of(home)
+    except (OSError, ValueError) as e:
+        trouble.append("  ⚠ agy: no browser, %s cannot be read: %r" % (home / ".claude.json", e))
+    files = plugin_files(project, modules, browser)
+    skills = ["~/.claude/skills"] + ["~/%s/.claude/skills" % folder] * (home / folder / ".claude/skills").is_dir()
     changed = 0
     for rel, text in files.items():
         p = root / rel
@@ -219,6 +252,7 @@ def install_step(modules, user, home=None):
             continue
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name("." + p.name + ".tmp")
+        tmp.touch(mode=0o600)
         tmp.write_text(text, encoding="utf-8")
         tmp.replace(p)
         changed += 1
@@ -226,8 +260,7 @@ def install_step(modules, user, home=None):
         if "rules/" + old.name not in files:
             old.unlink()
             changed += 1
-    home, trouble = Path(home or Path.home()), []
-    for step, path in ((name_skills, root.parent.parent), (set_footer, home / ".gemini/antigravity-cli/settings.json"), (set_command, home / ".bashrc")):
+    for step, path in ((lambda config: name_skills(config, skills), root.parent.parent), (set_footer, home / ".gemini/antigravity-cli/settings.json"), (set_command, home / ".bashrc")):
         try:
             changed += step(path)
         except Exception as e:  # noqa: BLE001 -- a file the owner wrote in his own way must not stop the install

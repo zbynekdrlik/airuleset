@@ -1,6 +1,7 @@
 """Rules for one area of a project, in agy (#1631): Claude Code loads a file of `.claude/rules/` when it reads
 a file that the rule's `paths:` name, agy knows only its own rule folder. `for_file` gives the rules of a file,
-`always` those without `paths:`; each once in a conversation, which the caller's `seen` list remembers."""
+`always` those without `paths:`, and the project's `CLAUDE.md` when it has no file that agy reads itself (#1639);
+each once in a conversation, which the caller's `seen` list remembers. What `claudeMdExcludes` names stays out."""
 import json
 import os
 import re
@@ -47,9 +48,24 @@ def paths(text):
     return out
 
 
+def _left_out(project, home):
+    """The `claudeMdExcludes` of the account and the project, for a path without its first slash."""
+    out = []
+    for f in (Path(home) / ".claude/settings.json", Path(project) / ".claude/settings.json", Path(project) / ".claude/settings.local.json"):
+        try:
+            globs = json.loads(f.read_text(encoding="utf-8")).get("claudeMdExcludes")
+        except (OSError, ValueError, AttributeError):      # airuleset:script-ok it leaves nothing out
+            continue
+        out += [pattern(g) for g in globs if isinstance(g, str)] if isinstance(globs, list) else []
+    return out
+
+
 def _rules(project, home):
+    left_out = _left_out(project, home)
     for folder in (Path(project) / ".claude/rules", Path(home) / ".claude/rules"):
         for f in sorted(folder.rglob("*.md")) if folder.is_dir() else []:
+            if any(p.match(str(f)[1:]) for p in left_out):
+                continue
             try:
                 yield f, f.read_text(encoding="utf-8", errors="replace")
             except OSError:            # airuleset:script-ok a rule that cannot be read is not handed over
@@ -66,7 +82,10 @@ def _give(f, text, seen, why):
 
 
 def always(project, home, seen):
-    return [t for t in (_give(f, text, seen, "for the whole project") for f, text in _rules(project, home)
+    main = Path(project) / "CLAUDE.md"
+    first = [(main, main.read_text(encoding="utf-8", errors="replace"))] if main.is_file() and not any(
+        (Path(project) / name).exists() for name in ("AGENTS.md", "GEMINI.md")) else []
+    return [t for t in (_give(f, text, seen, "for the whole project") for f, text in [*first, *_rules(project, home)]
                         if paths(text) is None) if t]
 
 

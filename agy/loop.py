@@ -2,7 +2,8 @@
 
 The owner types `/autopilot` and the loop runs in that conversation until nothing is left. At each Stop
 of agy, `at_stop` says what is left, or None when the turn may end: nothing is left and the default branch
-is green, or a command still runs in the background (agy goes on by itself when it has ended). It rests
+is green, or a command still runs in the background (agy goes on by itself when it has ended). The loop of a
+stream (an authority below `full`) ends only by its owner's word, because hand-offs keep coming back. It rests
 after IDLE turns in a row without a tool, or SAME turns with the same answer, so that a model which only
 talks or runs in a circle does not spend the week's quota. The next words of the owner wake a loop at rest;
 `/autopilot stop` or `/goal clear` ends it. Nothing but typed words starts it. agy lets a Stop hook go on
@@ -15,7 +16,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 IDLE, SAME = 5, 20
-SECONDS = 50                  # one of the three questions at a Stop; cli_agy.LOOP_SECONDS holds them all
+SECONDS = 50                  # one of the four questions at a Stop; cli_agy.LOOP_SECONDS holds them all
 _TYPED = re.compile(r"\s*/(autopilot|goal)(?![\w-])[\s\"'(]*([\w-]*)")
 _STOP = {"stop", "stopni", "off", "end", "clear", "cancel", "koniec", "vypni", "zastav", "skonci", "skonči", "prestan", "prestaň", "pauza"}
 _FAILED = {"failure", "timed_out", "startup_failure", "action_required"}
@@ -27,6 +28,8 @@ GO_ON = "airuleset: go on with the backlog loop."       # typed by watchdog/agy_
 REOPENED = GO_ON + " The session was closed and opened again, so what ran in the background is gone: check it first."        # cli_switch.py by-hand
 END = "The owner ended the backlog loop. Finish the step you are in and start no new ticket."
 WORK = "Take the next one from `core-quals --list` (skill `autopilot`, Step 3)."
+STREAM_WORK = """Take the next one from `slice-quals --list` (skill `autopilot`, Step 3). When none of them can be \
+started now, start one `python3 ~/devel/airuleset/airuleset.py stream-wait` in the background and end the turn."""
 WAIT = """No ticket is left to work on. Start exactly one `python3 ~/devel/airuleset/airuleset.py stream-wait` as a \
 background command that you do not wait for, and end the turn; you are woken when it has ended. When it refuses, do \
 what it prints first."""
@@ -101,8 +104,11 @@ def left(cwd, ask=_ask):
     if rc or at < 0:
         return "no count (%s)" % (out.splitlines() or ["no answer"])[-1][:200], AGAIN
     out = out[at:][:1200]              # below the counts stands which question belongs to no ticket
-    if out != "I=0 U=0 W=0":
-        return out, WAIT if out.startswith("I=0 ") else WORK
+    rc, who = ask(["python3", str(REPO / "airuleset.py"), "authority"], cwd)
+    if rc or who not in ("full", "branch-merge", "fork-no-merge"):
+        return "%s, the authority is unreadable" % out, AGAIN
+    if out != "I=0 U=0 W=0" or who != "full":
+        return out, WAIT if out.startswith("I=0 ") else WORK if who == "full" else STREAM_WORK
     ci, why = _green(cwd, ask)
     return (out if why is None else "%s, CI of the default branch: %s" % (out, ci)), why
 

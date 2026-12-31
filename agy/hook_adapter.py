@@ -13,6 +13,7 @@ answers each event, so two answers never compete; it also hands over the peer in
   the model reads about it before its next step.
 - agy takes a script's added context only before a model call, so it waits in a file
   until PreInvocation. That event also stands for Claude's UserPromptSubmit.
+- The hooks named in the project's own `.claude/settings*.json` run beside ours (#1639).
 - Scripts that read the transcript get the end of agy's, written in Claude's shape.
 - Stop: the scripts count their own refusals and let go after a few, as in Claude Code.
 - The loop of `/autopilot` (loop.py) goes on at Stop; the rules for one area of the project
@@ -199,26 +200,27 @@ def is_subagent(agy):
     return agy.get("rootConversationId") not in (None, "", agy.get("conversationId"))
 
 
-def run(name, seconds, payload, project):
-    """(refusal, added context, trouble, changed output of the tool) of one script, each a text or None."""
+def run(name, seconds, payload, project, command=None):
+    """(refusal, added context, trouble, changed output of the tool) of one script, each a text or None.
+    `command` is a hook of the project."""
     script = REPO / "hooks" / (name + ".sh")
-    if not script.is_file():
+    if not command and not script.is_file():
         gone = "The airuleset check %s is missing in %s. Tell the owner; do not work around it." % (name, script.parent)
         return (None, None, gone, None) if payload["hook_event_name"] == "Stop" else (gone, None, None, None)
     cwd = payload["cwd"] if os.path.isdir(payload["cwd"]) else str(Path.home())
     try:
-        p = subprocess.run(["bash", str(script)], input=json.dumps(payload), capture_output=True, cwd=cwd,
+        p = subprocess.run(["bash", *(["-c", command] if command else [str(script)])], input=json.dumps(payload), capture_output=True, cwd=cwd,
                            text=True, encoding="utf-8", errors="replace", timeout=seconds,
                            env={**os.environ, "CLAUDE_PROJECT_DIR": project,
                                 "AIRULESET_SKIP_GUARDS": " ".join(cli_agy.NOT_FOR_AGY)})   # hooks/pre-bash.sh leaves them out
     except subprocess.TimeoutExpired:
-        late = "The airuleset check %s did not finish in %d s, so it did not decide." % (name, seconds)
+        late = "The check %s did not finish in %d s, so it did not decide." % (name, seconds)
         return (late, None, None, None) if name == "pre-bash" else (None, None, late, None)      # all guards of a command stand behind it
     out, err = p.stdout.strip(), p.stderr.strip()
     if p.returncode == 2:
         return err or out or "Refused by " + name, None, None, None
     if p.returncode:
-        broken = "The airuleset check %s failed (exit %d), so it did not decide: %s" % (name, p.returncode, err[-300:])
+        broken = "The check %s failed (exit %d), so it did not decide: %s" % (name, p.returncode, err[-300:])
         return (broken, None, None, None) if name == "pre-bash" else (None, None, broken, None)
     try:
         doc = json.loads(out)
@@ -237,13 +239,20 @@ def checks(event, agy, only=()):
     """(the refusals of all scripts of Claude's `event`, the tool's output when one changed it); their context
     and troubles become notes."""
     sid = agy.get("conversationId") or ""
-    jobs = [(name, seconds, payload) for payload in payloads(event, agy)
-            for name, seconds in cli_agy.checks_for(event, payload.get("tool_name", "")) if not only or name in only]
     project = (agy.get("workspacePaths") or [agy.get("cwd") or os.getcwd()])[0]
+    jobs, unread = [], []
+    for payload in payloads(event, agy):
+        tool = payload.get("tool_name", "")
+        jobs += [(name, seconds, payload, project) for name, seconds in cli_agy.checks_for(event, tool) if not only or name in only]
+        if not only:
+            theirs, unread = cli_agy.project_checks(project, event, tool or payload.get("source", ""))
+            jobs += [(command.split("/")[-1][:80], seconds, payload, project, command) for command, seconds in theirs]
     with ThreadPoolExecutor(8) as pool:   # Claude Code runs them side by side too
-        results = list(pool.map(lambda j: run(*j, project), jobs))
+        results = list(pool.map(lambda j: run(*j), jobs))
+    for text in unread:
+        add_note(sid, text)
     refusals = []
-    for (name, _, _), (refusal, _context, trouble, _output) in zip(jobs, results):
+    for (name, *_), (refusal, _context, trouble, _output) in zip(jobs, results):
         if refusal:
             refusals.append(refusal)
         for kind, text in (("refused", refusal), ("trouble", trouble)):
