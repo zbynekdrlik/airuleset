@@ -348,7 +348,7 @@ clean_q() {
     #   - the marker label (NEEDS YOU / ASKED / Question, bold or not) is
     #     reduced to a bare ❓ on its line
     #   - `• `/`- ` option lines become NUMBERED `1.`/`2.` list items (Discord
-    #     ordered list) + a small reply hint below the decision — the user
+    #     ordered list) + the user
     #     answers with just the number; a reply "áno" to a two-option question
     #     was ambiguous (user, 2026-07-05). Already-numbered options are kept.
     #   - the `Otázka — projekt …:` briefing head is auto-bolded when the

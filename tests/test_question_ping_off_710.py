@@ -51,7 +51,7 @@ PENDING = ROOT / "hooks" / "notify-discord-pending.sh"
 class TestQuestionPingOffPredicate(unittest.TestCase):
     def test_off_owners(self):
         self.assertTrue(notify.question_ping_off("zbynek"))
-        self.assertTrue(notify.question_ping_off("marek"))       # #1646: only a named reader is on
+        self.assertTrue(notify.question_ping_off("dominika"))    # #1646: only a named reader is on
         # case / whitespace normalized
         self.assertTrue(notify.question_ping_off("  ZBYNEK "))
 

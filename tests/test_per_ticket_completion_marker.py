@@ -43,11 +43,6 @@ class TestMilestoneNotificationsRule(TestCase):
         self.assertIn("**Inside an armed `/goal`**", t)
         self.assertIn("◎ /goal", t)
 
-    def test_idle_ping_guarded_while_goal_armed(self):
-        t = self._combined()
-        self.assertIn("does not send a second ping for its `✅`", t)
-        self.assertIn("notify-discord-pending.sh", t)
-
     def test_old_reserve_for_terminal_turn_language_is_gone(self):
         t = self._combined()
         self.assertNotIn(
@@ -63,10 +58,6 @@ class TestMilestoneNotificationsRule(TestCase):
             self.assertIn(phrase, t, phrase)
         self.assertNotIn("sleep window", t)
         self.assertNotIn("even at night", t)
-
-    def test_question_ping_unaffected_by_goal_armed_guard(self):
-        t = self._combined()
-        self.assertIn("a genuine question always pings, also with an armed goal", t)
 
 
 class TestAutopilotSkillLoopBody(TestCase):

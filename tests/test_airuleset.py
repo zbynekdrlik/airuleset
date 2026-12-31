@@ -573,17 +573,9 @@ class TestDiscordNotifyHooks(TestCase):
         self.assertNotIn("\n- ", sent)
         self.assertIn("\n\n1. Možnosť A", sent)      # blank line before options
         self.assertIn("\n\n❓ **A alebo B?**", sent)  # blank line + bold decision
-        self.assertIn("číslo možnosti (1/2)", sent)   # reply hint below decision
+        self.assertNotIn("číslo možnosti", sent)      # #1646: nobody answers in Discord
 
-    def test_bare_question_without_options_gets_no_reply_hint(self):
-        # a plain one-line question (present-user dialog) must not grow a
-        # "číslo možnosti" hint — there are no numbered options to point at
-        sid, _ = self._sid()
-        cwd = tempfile.mkdtemp()
-        self._stop(sid, "❓ NEEDS YOU: schváliš merge PR #5?", cwd=cwd)
-        self.assertNotIn("číslo možnosti", self._sent())
-
-    def test_already_numbered_options_kept_and_hinted(self):
+    def test_already_numbered_options_kept(self):
         # a session that numbered its options itself keeps its numbering
         sid, _ = self._sid()
         cwd = tempfile.mkdtemp()
@@ -596,7 +588,6 @@ class TestDiscordNotifyHooks(TestCase):
         sent = self._sent()
         self.assertIn("\n1. Prvá možnosť (odporúčam)", sent)
         self.assertIn("\n2. Druhá možnosť", sent)
-        self.assertIn("číslo možnosti (1/2)", sent)
 
     def test_oversize_question_keeps_decision_line(self):
         # >1800 chars: truncation must never cut the final DECISION away (the
