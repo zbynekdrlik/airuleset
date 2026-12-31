@@ -531,8 +531,7 @@ def _clear_proven_own(pid, run, proven_ns, sleep_fn):
 def presend_reclaim(pid, run, cap, sleep_fn, state, now, log_fn):
     """#1157 slice 2 — `send_verified`'s pre-send gate found the box not bare.
     Clear it ONLY when state is threaded (the not-own mark and the records live
-    there; a stateless caller, the owner's own Discord reply among them, never
-    clears), the pane is idle (no running / waiting turn), the box is readable,
+    there; a stateless caller never clears), the pane is idle (no running / waiting turn), the box is readable,
     the stash slot is free, the agent strip is not selected, and the box
     provably holds only our own stale text (`_presend_own`). A fresh capture
     right before the first key must show the same box. A RECORD-proven box

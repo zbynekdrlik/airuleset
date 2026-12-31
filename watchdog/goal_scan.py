@@ -106,7 +106,7 @@ def _tmux_client_recent_input(pane_target, run, now, veto_s=None, skew_s=None):
         # future value is still "recent" -> more veto, the fail-safe direction).
         if age < 0:
             return True, "client input now (future-skew %ds)" % int(-age)
-        return True, "client input %s" % _human_age_desc(age)
+        return True, "client input %s" % watchdog._human_age_desc(age)
     return False, ""
 
 
@@ -205,7 +205,7 @@ def _goal_autoarm_recent_human_activity(sid, tpath, now, window_s=None,
     if mtime is not None:
         age = now - mtime
         if -skew_s <= age < window_s:
-            return True, "presence marker %s" % _human_age_desc(age)
+            return True, "presence marker %s" % watchdog._human_age_desc(age)
     try:
         hts = watchdog._last_human_prompt_ts(tpath, extra_human_prefixes=extra_human_prefixes)
     except Exception:
@@ -213,7 +213,7 @@ def _goal_autoarm_recent_human_activity(sid, tpath, now, window_s=None,
     if hts is not None:
         age = now - hts
         if -skew_s <= age < window_s:
-            return True, "transcript human prompt %s" % _human_age_desc(age)
+            return True, "transcript human prompt %s" % watchdog._human_age_desc(age)
     # #731 -- signal 3: an ATTACHED tmux client's own input activity, the
     # structured signal the transcript-based signals 1/2 are blind to (a human
     # DELETING a stranded paste submits nothing, so no prompt is ever written).

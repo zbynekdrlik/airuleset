@@ -267,7 +267,7 @@ def _wedged_machine_nudge(state, pid, head_txt, txt, now):
     # never let the wedge CLEAR a RECOVERY draft (resume/compact). #1137: the
     # two lane kinds retired since still read as ours, so a draft stranded at
     # upgrade is cleared, never taken for the owner's.
-    if kind not in watchdog.MACHINE_NUDGE_KINDS | {"lane-reconcile", "lane-occupancy"}:
+    if kind not in watchdog.MACHINE_NUDGE_KINDS | {"lane-reconcile", "lane-occupancy", "card"}:
         return None
     return kind
 

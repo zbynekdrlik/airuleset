@@ -445,10 +445,10 @@ def end_hold_log(state, now, before, dry_run):
         state.pop(HOLD_LOG_KEY, None)
 
 
-def pre_send_hold(state, pid, kind, now, budget=True, owner=False):
+def pre_send_hold(state, pid, kind, now, budget=True):
     """`(why, journal)` when a machine delivery of `kind` into `pid` must not
-    type now — the #1257 owner-stop latch, a stop of Claude Code itself (#1636, not for the
-    `owner`'s own words), else (`budget`) the pane's spent day — or None; `journal` is True once
+    type now — the #1257 owner-stop latch, a stop of Claude Code itself (#1636),
+    else (`budget`) the pane's spent day — or None; `journal` is True once
     per (pane, kind) episode. A caller that would book a withheld send as a swallow or a nudge
     asks THIS first, so a hold is never counted, escalated or pinged."""
     from watchdog import owner_stop, thrash    # lazy: this module stays an import leaf
@@ -456,7 +456,7 @@ def pre_send_hold(state, pid, kind, now, budget=True, owner=False):
     if latch:
         return ("owner-stop latch: %s" % latch.get("fact"),
                 first_hold(state, pid, "%s@latch" % kind, latch.get("ts"), now))
-    if pid and not owner and (stop := thrash.first_pane_stop(state, pid, kind, now)):
+    if pid and (stop := thrash.first_pane_stop(state, pid, kind, now)):
         return stop
     if budget and pid and not pane_budget_ok(state, pid, now):
         return (pane_budget_hold_reason(state, pid, now),

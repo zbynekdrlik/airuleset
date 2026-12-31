@@ -445,6 +445,21 @@ def marker_delivered(key):
     return parts[1] in ("sent", "suppressed")
 
 
+CARD_FRESH_S = 86400
+
+
+def card_recorded(key):
+    """True when the card of `key` (`<repo>#<N>`) was recorded within the last day.
+
+    A ticket that is opened again and closed again needs a card of its own, and the marker of
+    the first one stays for 14 days; `--run-card` writes it anew each time."""
+    try:
+        age = time.time() - os.stat(_dedup_path(key)).st_mtime
+    except OSError:
+        return False
+    return age <= CARD_FRESH_S and marker_delivered(key)
+
+
 # --- the autopilot worker's evidence block (#134) --------------------------
 # Two facts below come from reading 339 REAL evidence blocks (extracted from
 # 5,180 subagent transcripts), not from the template in

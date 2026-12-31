@@ -1290,6 +1290,7 @@ from watchdog.goal_scan import (  # noqa: E402
     _parse_goal_marker as _parse_goal_marker,
     _newest_marker as _newest_marker,
     scan_goal_markers as scan_goal_markers,
+    _human_age_desc as _human_age_desc,
     seed_goal_marker as seed_goal_marker,
     persisted_goal_mark as persisted_goal_mark,   # #1089
     pane_goal_armed as pane_goal_armed,

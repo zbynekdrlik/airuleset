@@ -5,7 +5,7 @@
     notify --run-card --repo OWNER/NAME --issue N --goal … --achieved … --version … --url "Label=URL"
 
 The card is the record that a ticket was checked on its live target. Its marker is what
-`hooks/subagent-stop-check-run-card.sh` and the watchdog's card job look for.
+`hooks/subagent-stop-check-run-card.sh` looks for; it counts for a day.
 """
 import argparse
 import re
