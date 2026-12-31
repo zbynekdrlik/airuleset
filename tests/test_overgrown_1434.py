@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 import watchdog  # noqa: E402
+import test_session_shrink_goal_1434 as goals  # noqa: E402
 from test_start_again_1536 import NOW, SHELL, Tmux, _Box  # noqa: E402
 from watchdog import goal, overgrown, session_status  # noqa: E402
 from watchdog import start_again as sr  # noqa: E402
@@ -184,6 +185,39 @@ class WentOnInAWorktree(_Window):
         os.utime(self.tpath, (st.st_mtime, st.st_mtime))
         self.assertIn("ended and opened again", "\n".join(self.sweep()))
         self.assertEqual(self.killed, [(100, signal.SIGTERM)])
+
+
+class ShrunkBefore(_Window):
+    """31.12.2026: vswitcher rested all night with 254 MB. The launcher leaves the goal of a shrink beside
+    the file until the next start, and the job took that note for a shrink that was cut off."""
+
+    def note(self, goal, *rows):
+        Path(str(self.tpath) + ".shrink-goal").write_text(goal)
+        st = self.tpath.stat()
+        with open(self.tpath, "a") as f:
+            f.writelines(row + "\n" for row in rows)
+        os.utime(self.tpath, (st.st_mtime, st.st_mtime))
+
+    def test_it_is_ended_again_once_its_goal_is_back(self):
+        cleared = json.dumps({"type": "user", "message": {"content": "<local-command-stdout>Goal cleared: x</local-command-stdout>"}})
+        for owed, rows in (("x", (goals._arm(), goals._goal(False))), ("x", (goals._arm(), cleared)), ("", ())):
+            self.setUp()
+            self.note(owed, *rows)
+            self.assertIn("ended and opened again", "\n".join(self.sweep()), rows)
+            self.assertEqual(self.killed, [(100, signal.SIGTERM)])
+
+    def test_it_stays_while_the_next_start_would_only_give_the_goal_back(self):
+        self.note("x")
+        logs = " ".join(self.sweep())
+        self.assertIn("would not make it smaller: its goal", logs)
+        self.assertEqual((self.killed, self.tmux.typed), ([], []))
+
+    def test_the_whole_file_is_read_for_the_goal_only_when_nothing_else_keeps_the_window(self):
+        self.note("x", goals._arm())
+        self.tmux.panes["%0"][3] = PROMPT + "  › stashed"
+        with mock.patch("cli_session_shrink.owed_goal", side_effect=AssertionError("read too early")):
+            self.assertIn("prompt", " ".join(self.sweep()))
+        self.assertEqual(self.killed, [])
 
 
 class NotAtRest(_Window):

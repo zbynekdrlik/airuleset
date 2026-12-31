@@ -295,6 +295,15 @@ class AtTheStart(base._Box):
             self.start()
         self.assertEqual((seen, os.path.exists(p + ".shrink-goal")), (["x"], True))     # who gets it may be gone
 
+    def test_the_goal_is_owed_until_the_file_has_a_goal_row_again(self):
+        p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
+        self.assertEqual(ss.owed_goal(p), "")                                     # never shrunk
+        self.assertIn("/goal x", self.start()[0])
+        self.assertEqual(ss.owed_goal(p), "x")
+        with open(p, "a") as fh:
+            fh.write(goals._arm() + "\n")
+        self.assertEqual((ss.owed_goal(p), os.path.exists(p + ".shrink-goal")), ("", True))
+
     def test_a_note_that_cannot_be_written_loses_nothing(self):
         self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
         os.makedirs(os.path.join(self.home, ".claude", "airuleset-session-shrink.json.tmp"))
