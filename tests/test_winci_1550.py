@@ -9,7 +9,6 @@ import getpass
 import json
 import os
 import re
-import signal
 import stat
 import subprocess
 import sys
@@ -39,13 +38,14 @@ BASE_XML = """<domain type='kvm'>
 </domain>
 """
 STUB = r'''#!/usr/bin/python3 -I
-import json, os, re, sys
+import fcntl, json, os, re, subprocess, sys
 STATE, LOG = %(state)r, %(log)r
 tool, a = os.path.basename(sys.argv[0]), sys.argv[1:]
 st = json.load(open(STATE))
 stdin = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
 with open(LOG, "a") as f:
     f.write(json.dumps([tool] + a + (["<<" + stdin] if stdin else [])) + "\n")
+RUN = os.path.join(os.path.dirname(STATE), "run")
 def save():
     json.dump(st, open(STATE, "w"))
 def copies():
@@ -73,6 +73,8 @@ if tool == "virsh":
     if a[0] == "list":
         print("\n".join(st["domains"]) + "\n")
     elif a[0] == "domstate":
+        if a[1] == "devbridge-win":
+            st["looked_with_mark"] = any(f.endswith(".creating") for f in os.listdir(RUN)); save()
         s = st["domains"].get(a[1])
         if s is None:
             sys.stderr.write("error: failed to get domain '%%s'\n" %% a[1]); sys.exit(1)
@@ -104,6 +106,8 @@ elif tool == "nft":
     walls = st.setdefault("walls", {})     # "family name": each copy has its own
     if a[0] == "list":
         sys.exit(0 if walls.get(" ".join(a[-2:])) or st.get("wall") == "up" else 1)
+    if a[0] == "flush":
+        sys.exit(0)
     if a == ["-f", "-"]:
         st["wall"] = stdin
         walls.update({k: stdin for k in re.findall(r"^table (\S+ \S+)", stdin, re.M)})
@@ -117,7 +121,16 @@ elif tool == "qemu-img":
 elif tool == "scp":
     if a[-1].startswith(st["own"]):
         open(a[-1], "w").write("made in the copy")
+elif tool == "systemd-run" and "--wait" in a:     # a unit of the system: nothing of the caller's surroundings
+    st["locks_of_the_caller"] = sorted(f for f in os.listdir(RUN) if f.endswith(".lock")); save()
+    sys.exit(subprocess.run(["/usr/bin/python3", "-I", os.path.join(os.path.dirname(STATE), os.path.basename(a[-2])), a[-1]],
+                            input=stdin, text=True, env={"PATH": "/usr/bin:/bin"}).returncode)
 elif tool == "ssh":
+    with open(os.path.join(RUN, "winci.lock"), "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            st["others_wait_for_windows"] = True; save()
     if st.get("devbridge_starts"):
         end_copies(); sys.exit(255)
     if st.get("quiet_says") and "Stop-Service" in a[-1]:
@@ -468,12 +481,15 @@ class NstackWinCi(unittest.TestCase):
         mac = "ether saddr 52:54:00:fb:00:02 "
         self.assertIn('hook prerouting priority -300; policy accept; iifname "%s" ether saddr != 52:54:00:fb:00:02 drop }' % port, rules)
         self.assertRegex(rules, r"hook forward priority -\d+; policy accept; %sdrop }" % mac)
-        self.assertRegex(rules, r"hook input priority -\d+; policy accept; %sct state established,related accept %sudp dport 67 accept %sdrop }" % (mac, mac, mac))
+        self.assertRegex(rules, r'hook input priority -\d+; policy accept; iifname "%s" drop %sct state established,related accept %sudp dport 67 jump lease %sdrop }' % (port, mac, mac, mac))
+        self.assertIn("chain lease { accept }", rules)
+        rows = self.box.calls()       # it has its address; who is let in now cannot ask for others
+        self.assertLess(rows.index(["nft", "flush", "chain", "inet", "nstack_winci", "lease"]), [r[0] for r in rows].index("chown"))
 
     def test_the_key_is_made_for_this_copy_and_for_the_account_alone(self):
         self.box.run("start")
         key, folder = self.login / "key", self.login.stat()
-        self.assertEqual((oct(key.stat().st_mode & 0o777), oct(folder.st_mode & 0o777), folder.st_uid), ("0o600", "0o755", os.getuid()))
+        self.assertEqual((oct(key.stat().st_mode & 0o777), oct(folder.st_mode & 0o777), folder.st_uid), ("0o640", "0o755", os.getuid()))
         public = subprocess.run(["ssh-keygen", "-y", "-f", str(key)], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.split()[1]
         ssh = self.box.calls("ssh")
         put = next(i for i, c in enumerate(ssh) if public in c[-1])
@@ -482,7 +498,7 @@ class NstackWinCi(unittest.TestCase):
         self.assertIn("Stop-Service", ssh[put - 1][-1])   # devbridge's runner is out before
         self.assertEqual(ssh[put][ssh[put].index("-i") + 1], str(self.box.dir / "key"))
         self.assertEqual([c[c.index("-i") + 1] for c in ssh[put + 1:]], [str(key)])   # the new one was tried
-        self.assertEqual(self.box.calls("chown"), [["chown", str((key, os.getuid(), -1))]])
+        self.assertEqual(self.box.calls("chown"), [["chown", str((key, -1, os.getgid()))]])      # to read, not to write: /run is shared
         self.assertNotIn("PRIVATE", json.dumps(self.box.calls()))
         self.box.run("stop")
         self.assertFalse(self.login.exists())
@@ -533,30 +549,63 @@ class NstackWinCi(unittest.TestCase):
         fcntl.flock(lock, fcntl.LOCK_UN)
         self.assertEqual(p.wait(30), 0)
 
-    def test_what_the_caller_set_for_signals_does_not_count(self):
-        """A start put to sleep (Ctrl-Z) would keep its lock; an ignored SIGCHLD makes every failure look like a success."""
-        code = ("import os, signal, sys\nfor s in (signal.SIGCHLD,): signal.signal(s, signal.SIG_IGN)\n"
+    def test_the_account_holds_no_lock(self):
+        """It can freeze or never read what it started; so the work is done by a unit of the system."""
+        r = self.box.run("start", SUDO_USER="nstack")
+        self.assertEqual((r.returncode, "/key " in r.stdout), (0, True), r.stderr)
+        self.assertEqual(self.box.calls()[0], ["systemd-run", "--quiet", "--collect", "--wait", "--pipe", "/usr/local/sbin/nstack-winci", "start"])
+        self.assertEqual(self.box.get()["locks_of_the_caller"], [])
+        r = self.box.run("start", SUDO_USER="nstack")
+        self.assertEqual((r.returncode, "stop" in r.stderr), (3, True))
+        self.assertEqual(self.box.run("stop", SUDO_USER="nstack").returncode, 0)
+        self.assertEqual(self.box.get()["domains"], {"devbridge-win": "shut off"})
+
+    def test_an_answer_nobody_reads_holds_no_lock(self):
+        self.box.run("start")
+        out, into = os.pipe()
+        self.addCleanup(os.close, out)
+        self.addCleanup(os.close, into)
+        os.set_blocking(into, False)
+        with self.assertRaises(BlockingIOError):
+            while True:
+                os.write(into, b"x" * 4096)
+        os.set_blocking(into, True)
+        p = subprocess.Popen(["/usr/bin/python3", "-I", str(self.box.script), "start"], stderr=into, stdout=into, stdin=subprocess.DEVNULL)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        time.sleep(1.5)
+        self.assertIsNone(p.poll())
+        self.assertEqual(self.box.run("stop").returncode, 0)
+
+    def test_an_ignored_signal_of_the_caller_makes_no_failure_a_success(self):
+        code = ("import os, signal, sys\nsignal.signal(signal.SIGCHLD, signal.SIG_IGN)\n"
                 "os.execv('/usr/bin/python3', ['python3', '-I', sys.argv[1], 'stop'])")
         self.box.run("start")
         self.box.set(destroy_fails=True)
-        r = subprocess.run(["/usr/bin/python3", "-I", "-c", code, str(self.box.script)], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
-        self.assertEqual((r.returncode, len(self.box.get()["walls"])), (1, 2), r.stderr)
-        lock = open(self.box.dir / "run" / "nstack-winci.lock", "w")
+        for env in ({}, {"SUDO_USER": "nstack"}):
+            r = subprocess.run(["/usr/bin/python3", "-I", "-c", code, str(self.box.script)], capture_output=True, text=True, timeout=60,
+                               stdin=subprocess.DEVNULL, env=dict({"PATH": "/usr/bin:/bin"}, **env))
+            self.assertEqual((r.returncode, len(self.box.get()["walls"])), (1, 2), r.stderr)
+
+    def test_whether_another_copy_runs_is_asked_under_the_common_lock(self):
+        lock = open(self.box.dir / "run" / "winci.lock", "w")
         self.addCleanup(lock.close)
         fcntl.flock(lock, fcntl.LOCK_EX)
-        p = subprocess.Popen(["/usr/bin/python3", "-I", str(self.box.script), "stop"], stderr=subprocess.DEVNULL)
-        time.sleep(1)
-        for s in (signal.SIGTSTP, signal.SIGTTIN, signal.SIGTTOU):
-            p.send_signal(s)
-        time.sleep(0.3)
-        self.assertNotIn(Path("/proc/%d/stat" % p.pid).read_text().rsplit(")", 1)[1].split()[0], "Tt")
+        p = subprocess.Popen(["/usr/bin/python3", "-I", str(self.box.script), "start"], stderr=subprocess.DEVNULL)
+        time.sleep(1.5)
+        self.box.set(domains={"devbridge-win": "shut off", "fleet-backup-win": "running"})
         fcntl.flock(lock, fcntl.LOCK_UN)
-        p.wait(30)
+        self.assertEqual((p.wait(30), self.box.calls("qemu-img")), (3, []))
+
+    def test_the_common_lock_is_free_while_windows_starts(self):
+        self.box.run("start")
+        self.assertNotIn("others_wait_for_windows", self.box.get())
 
     def test_devbridge_that_starts_in_the_same_second_wins(self):
         self.box.set(devbridge_was_faster=True)
         r = self.box.run("start")
         self.assertEqual((r.returncode, "devbridge" in r.stderr, [c for c in self.box.calls("virsh") if c[1] == "create"]), (1, True, []), r.stderr)
+        self.assertTrue(self.box.get()["looked_with_mark"])     # the other order leaves a gap in which neither sees the other
         self.assertEqual((self.box.get()["domains"], self.box.get()["walls"], list((self.box.dir / "run").glob("*.creating"))), ({"devbridge-win": "paused"}, {}, []))
 
     def test_a_copy_without_an_address_is_still_said_to_run(self):
