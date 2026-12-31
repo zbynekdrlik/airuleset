@@ -295,6 +295,48 @@ class AtTheStart(base._Box):
             self.start()
         self.assertEqual((seen, os.path.exists(p + ".shrink-goal")), (["x"], True))     # who gets it may be gone
 
+    def test_the_goal_is_owed_until_the_file_has_a_goal_row_again(self):
+        p = self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
+        self.assertEqual(ss.owed_goal(p), "")                                     # never shrunk
+        self.assertIn("/goal x", self.start()[0])
+        self.assertEqual(ss.owed_goal(p), "x")
+        with open(p, "a") as fh:
+            fh.write(goals._arm() + "\n")
+        self.assertEqual((ss.owed_goal(p), os.path.exists(p + ".shrink-goal")), ("", True))
+
+    def test_a_goal_that_is_still_owed_is_never_written_over(self):
+        """The process that ended is still seen by the first look and no longer by the second (review)."""
+        p = self.write(base._session(self.cwd))
+        Path(p + ".shrink-goal").write_text("x")
+        before = Path(p).read_bytes()
+        with mock.patch.object(ss, "claude_reason", side_effect=["it runs", "", "", "", ""]):
+            self.assertEqual(self.start()[0], "")
+        self.assertEqual((Path(p + ".shrink-goal").read_text(), Path(p).read_bytes()), ("x", before))
+
+    def test_a_shrink_by_hand_uses_up_the_note_whose_goal_was_cleared_since(self):
+        """Its rewrite drops the row that says so, and the next start would set the goal again (review)."""
+        cleared = goals._arm().replace("Goal set: finish it", "Goal cleared: finish it")
+        p = self.write(base._session(self.cwd) + [goals._arm(), cleared])
+        note = Path(p + ".shrink-goal")
+        for action, kept in (("skip", True), ("shrunk", False)):          # untouched: the start still needs the note
+            note.write_text("x")
+            with mock.patch.object(ss, "_shrink", lambda *a, **kw: {"action": action}):
+                self.assertEqual(ss.shrink(p, home=self.home)["action"], action)
+            self.assertEqual(note.exists(), kept)
+        Path(p).write_text("".join(row + "\n" for row in base._session(self.cwd)))               # no goal row: still owed
+        note.write_text("x")
+        with mock.patch.object(ss, "_shrink", lambda *a, **kw: {"action": "shrunk"}):
+            ss.shrink(p, home=self.home)
+        self.assertTrue(note.exists())
+
+    def test_a_shrink_by_hand_keeps_the_window_of_a_launcher_that_died(self):
+        """Its first row is the compactor's, and only the note told the next start that it is a window (review)."""
+        p = self.write([StillFoundByContinue.ROW.strip() % (0, "sdk-cli")] + base._session(self.cwd))
+        Path(p + ".shrink-goal").write_text("")
+        with mock.patch.object(ss, "_shrink", lambda *a, **kw: {"action": "shrunk"}):
+            ss.shrink(p, home=self.home)
+        self.assertEqual((ss.shown_entrypoint(p)[1], os.path.exists(p + ".shrink-goal")), ("cli", False))
+
     def test_a_note_that_cannot_be_written_loses_nothing(self):
         self.write(base._session(self.cwd) + [goals._arm(), goals._goal(False)])
         os.makedirs(os.path.join(self.home, ".claude", "airuleset-session-shrink.json.tmp"))

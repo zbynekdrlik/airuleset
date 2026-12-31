@@ -14,9 +14,11 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
+import cli_fleet  # noqa: E402
 import watchdog  # noqa: E402
+import test_session_shrink_goal_1434 as goals  # noqa: E402
 from test_start_again_1536 import NOW, SHELL, Tmux, _Box  # noqa: E402
-from watchdog import goal, overgrown, session_status  # noqa: E402
+from watchdog import goal, overgrown, send_outcome, session_status  # noqa: E402
 from watchdog import start_again as sr  # noqa: E402
 
 PROMPT = "● hotovo\n────\n❯ \n────\n"
@@ -39,7 +41,7 @@ class Heartbeat(unittest.TestCase):
 
     def test_only_the_waiter_of_an_idle_goal_is_a_wait(self):
         for command in (WAIT, 'nohup python3 "$HOME/devel/airuleset/airuleset.py" stream-wait', "timeout -k 5 600 " + WAIT,
-                        "A=1 /usr/bin/python3 -u /x/airuleset.py stream-wait --max 60", "# waits\n" + WAIT + " | head -5", "cd /x && " + WAIT, WAIT + " 2>&1 | tail -30", "sleep 6; " + WAIT):
+                        "A=1 /usr/bin/python3 -u /x/airuleset.py stream-wait --max 60", "# waits\n" + WAIT + " | head -5", "cd /x && " + WAIT, WAIT + " 2>&1 | tail -30", "sleep 6; " + WAIT, WAIT + " --rest"):
             self.assertEqual(self.note(command)["running"], ["wait"], command)
         for command in ("cargo build", "cargo build && " + WAIT, WAIT + " & cargo build", "cd /x & cargo build; " + WAIT, "echo $(./deploy.sh); " + WAIT,
                         "echo `./deploy.sh`; " + WAIT, WAIT + " > >(./x)", WAIT + " <<EOF\nx\nEOF", WAIT + "; echo " + "x" * 1000, WAIT + " && ./deploy.sh", WAIT + " --left",
@@ -103,6 +105,9 @@ class _Window(_Box):
         self.argv[pid] = list(argv)
         self.pane_of[pid] = "%" + kw.get("tmux", "app:@0.%0").rsplit("%", 1)[1]
         self.tmux.panes[self.pane_of[pid]] = [kw.get("tmux", "app:").split(":")[0], "claude", kw.get("cwd") or self.app, PROMPT]
+
+    def send(self, pane, text, run=None, tpath=None, **kw):
+        return super().send(pane, text, **kw)
 
     def kill(self, pid, sig):
         self.killed.append((pid, sig))
@@ -186,6 +191,85 @@ class WentOnInAWorktree(_Window):
         self.assertEqual(self.killed, [(100, signal.SIGTERM)])
 
 
+class ShrunkBefore(_Window):
+    """31.12.2026: vswitcher rested all night with 254 MB. The launcher leaves the goal of a shrink beside
+    the file until the next start, and the job took that note for a shrink that was cut off."""
+
+    def note(self, goal, *rows):
+        Path(str(self.tpath) + ".shrink-goal").write_text(goal)
+        st = self.tpath.stat()
+        with open(self.tpath, "a") as f:
+            f.writelines(row + "\n" for row in rows)
+        os.utime(self.tpath, (st.st_mtime, st.st_mtime))
+
+    def test_it_is_ended_again_once_its_goal_is_back(self):
+        cleared = json.dumps({"type": "user", "message": {"content": "<local-command-stdout>Goal cleared: x</local-command-stdout>"}})
+        for owed, rows in (("x", (goals._arm(), goals._goal(False))), ("x", (goals._arm(), cleared)), ("", ())):
+            self.setUp()
+            self.note(owed, *rows)
+            self.assertIn("ended and opened again", "\n".join(self.sweep()), rows)
+            self.assertEqual(self.killed, [(100, signal.SIGTERM)])
+
+    def test_it_stays_while_the_next_start_would_only_give_the_goal_back(self):
+        self.note("x")
+        logs = " ".join(self.sweep())
+        self.assertIn("would not make it smaller: its goal", logs)
+        self.assertEqual((self.killed, self.tmux.typed), ([], []))
+
+    def test_the_whole_file_is_read_once_while_the_window_rests(self):
+        """The look at the prompt stays the last one before the end: nobody loses what they began to type."""
+        import cli_session_shrink as css
+        self.note("x", goals._arm())
+        free, self.tmux.panes["%0"][3] = self.tmux.panes["%0"][3], PROMPT + "  › stashed"
+        with mock.patch.object(css, "owed_goal", wraps=css.owed_goal) as read:
+            for _ in range(3):
+                self.sweep()
+            self.assertEqual((self.killed, read.call_count), ([], 1))
+            self.tmux.panes["%0"][3] = free
+            self.assertIn("ended and opened again", "\n".join(self.sweep()))
+            self.assertEqual(read.call_count, 1)
+
+
+    def test_another_process_of_the_conversation_is_looked_at_anew(self):
+        import cli_session_shrink as css
+        self.tmux.panes["%0"][3] = PROMPT + "  › stashed"
+        self.sweep()
+        self.ends(100)
+        self.window(pid=101)
+        self.tmux.panes["%0"][3] = PROMPT + "  › stashed"
+        with mock.patch.object(css, "owed_goal", wraps=css.owed_goal) as read:
+            self.sweep()
+        self.assertEqual(read.call_count, 1)
+
+    def test_the_note_of_an_older_conversation_is_no_obstacle(self):
+        """Shrunk with a goal, then `/clear`: the launcher uses up only the note of the newest file (review)."""
+        for kept in (True, False):
+            self.setUp()
+            older = self.tpath.with_name("s0.jsonl")
+            older.with_name("s0.jsonl.shrink-goal").write_text("x")
+            if kept:
+                older.write_text('{"type":"user","entrypoint":"cli","cwd":"%s"}\n' % self.app)
+                os.utime(older, (self.now - 86400, self.now - 86400))
+            self.assertIn("ended and opened again", "\n".join(self.sweep()), kept)
+
+    def test_a_file_whose_launcher_died_right_after_the_rewrite_is_still_its_window(self):
+        """It begins with a row of the compactor then, and the next start puts that right (review)."""
+        rows = self.tpath.read_text()
+        self.tpath.write_text('{"type":"user","entrypoint":"sdk-cli","cwd":"%s"}\n' % self.app + rows)
+        self.note("x", goals._arm())
+        self.assertIn("ended and opened again", "\n".join(self.sweep()))
+
+    def test_what_the_launcher_noted_meanwhile_counts_although_the_file_was_read(self):
+        """Opened by hand while the job waited for the prompt, and the shrink failed at the same size (review)."""
+        free, self.tmux.panes["%0"][3] = self.tmux.panes["%0"][3], PROMPT + "  › stashed"
+        self.sweep()
+        size = self.tpath.stat().st_size
+        (self.home / ".claude" / "airuleset-session-shrink.json").write_text(json.dumps({"s1": size}))
+        self.tmux.panes["%0"][3] = free
+        self.sweep(61)
+        self.assertEqual(self.killed, [])
+
+
 class NotAtRest(_Window):
     def stays(self, why, minutes=1):
         logs = " ".join(self.sweep(minutes))
@@ -266,7 +350,10 @@ class NotAtRest(_Window):
         (self.sessions / "101.json").write_text(json.dumps(dict(rec, tmux=None)))
         self.stays("folder")
         self.setUp()
-        Path(str(self.tpath) + ".shrink-goal").write_text("x")    # a shrink was cut off here
+        cut = self.tpath.with_name("s9.jsonl")                # its shrink was cut off here: the launcher makes it a window again
+        cut.write_text('{"type":"user","entrypoint":"sdk-cli","cwd":"%s"}\n' % self.app)
+        os.utime(cut, (self.now, self.now))
+        cut.with_name("s9.jsonl.shrink-goal").write_text("x")
         self.stays("folder")
         self.setUp()
         newer = self.tpath.with_name("s9.jsonl")              # `claude` would open that one
@@ -351,6 +438,208 @@ class NotAtRest(_Window):
         self.assertEqual(len(said), 2, said)
         self.window(status="busy")
         self.assertEqual(len(self.sweep(61)), 1)
+
+
+class AskedForARest(_Window):
+    """31.12.2026: david3's window had 859 MB and had not rested for nine days: a test run or a wait
+    for CI always went on behind its prompt."""
+
+    def works(self, minutes, **kw):
+        """Sweeps while it works, its file growing with every turn. Returns the journal lines."""
+        lines = []
+        for i in range(minutes // 60 + 1):
+            self.window(size=9000 + len(self.saved) * 10 + i, **{"running": ("shell", "wait"), "rest": 100, **kw})
+            lines += self.sweep(60)
+        return " ".join(lines)
+
+    def test_a_window_that_works_for_half_a_day_is_asked_once_a_day(self):
+        self.works(10 * 60)
+        self.assertEqual(self.sent, [])
+        self.assertIn("asked for a rest", self.works(3 * 60))
+        self.assertEqual(len(self.sent), 1)
+        pane, text = self.sent[0]
+        self.assertEqual(pane, "%0")
+        for part in ("stream-wait --rest", "start nothing new", "MB"):
+            self.assertIn(part, text)
+        self.assertNotIn("\n", text)
+        self.works(20 * 60)
+        self.assertEqual((len(self.sent), self.killed), (1, []))
+        self.works(6 * 60)
+        self.assertEqual(len(self.sent), 2)
+
+    def test_then_it_rests_and_is_opened_again(self):
+        self.works(14 * 60)
+        self.window(size=9900, running=("wait",))
+        self.assertIn("ended and opened again", " ".join(self.sweep()))
+        self.window(pid=101, size=9950, running=("shell",), rest=100)      # it did not get smaller
+        self.sweep()
+        self.assertIn("Go on with your work", self.sent[-1][1])
+        self.works(22 * 60, pid=101)
+        self.assertEqual(len(self.sent), 2)                               # a day passes before the next one
+        self.works(3 * 60, pid=101)
+        self.assertEqual(len(self.sent), 3)
+
+    def test_never_a_window_that_could_not_be_opened_again(self):
+        for name, value in (("person", True), ("errors", True), ("free", 100), ("memory", 100), ("shell", "claude")):
+            self.setUp()
+            setattr(self, name, value)
+            self.works(20 * 60)
+            self.assertEqual(self.sent, [], name)
+        self.setUp()
+        self.latch = True
+        self.works(20 * 60)
+        self.assertEqual(self.sent, [], "the owner stopped it")
+        self.setUp()
+        self.works(20 * 60, argv=("--dangerously-skip-permissions", "--model", "claude-opus-5-6", "--add-dir", "/x"))
+        self.assertEqual(self.sent, [], "another kind of start")
+        self.setUp()
+        Path(str(self.tpath) + ".shrink-goal").write_text("x")
+        self.works(20 * 60)
+        self.assertEqual(self.sent, [], "its goal is still owed")
+
+    def test_the_prompt_has_to_be_free(self):
+        self.works(11 * 60)
+        self.window(running=("shell",), rest=100, size=9500)
+        self.tmux.panes["%0"][3] = PROMPT + "  › stashed"
+        self.sweep(120)
+        self.assertEqual(self.sent, [])
+        self.window(running=("shell",), rest=0, status="busy", size=9500)
+        self.sweep(0)
+        self.assertEqual(self.sent, [], "a turn runs")
+
+    def test_a_message_that_was_not_typed_is_tried_again(self):
+        self.works(11 * 60)
+        with mock.patch.object(watchdog, "send_verified", lambda *a, **kw: send_outcome.SendOutcome("not-typed")):
+            self.works(120)
+        self.assertEqual(self.sent, [])
+        self.works(60)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_whatever_was_typed_counts_as_asked(self):
+        """An answer that came late, or an Enter that was swallowed: 13 times a day the same text (review)."""
+        for kind in ("delivered-unconfirmed", "unconfirmed", "swallowed", "typed-stranded"):
+            self.setUp()
+            seen = []
+            with mock.patch.object(watchdog, "send_verified",
+                                   lambda *a, **kw: seen.append(1) or send_outcome.SendOutcome(kind)):
+                self.works(30 * 60)
+            self.assertEqual(len(seen), 1, kind)
+
+    def test_a_window_with_scheduled_tasks_or_an_unknown_background_is_not_asked(self):
+        for kw in ({"crons": 2}, {"crons": None}, {"running": None}):
+            self.setUp()
+            self.works(20 * 60, **kw)
+            self.assertEqual(self.sent, [], kw)
+
+    def test_a_window_that_waits_for_its_helpers_is_not_asked(self):
+        """Enter is swallowed there (#714, review)."""
+        self.works(11 * 60)
+        self.window(running=("subagent",), rest=100, size=9500)
+        self.tmux.panes["%0"][3] = "✻ Waiting for 2 background agents to finish\n" + PROMPT
+        self.sweep(120)
+        self.assertEqual(self.sent, [])
+
+    def test_a_turn_that_begins_during_the_look_into_the_file(self):
+        self.works(11 * 60)
+        look = overgrown._no_start
+
+        def slow(*a):
+            why = look(*a)
+            rec = json.loads((self.sessions / "100.json").read_text())
+            (self.sessions / "100.json").write_text(json.dumps(dict(rec, status="busy")))
+            return why
+        with mock.patch.object(overgrown, "_no_start", slow):
+            self.works(120)
+        self.assertEqual(self.sent, [])
+
+    def test_the_switch_of_this_message(self):
+        """A new kind of message to the owner's windows starts switched off, and they decide."""
+        self.assertIn(overgrown.KIND, watchdog.MACHINE_NUDGE_KINDS)
+        self.assertFalse(any(overgrown.KIND in kinds for kinds in cli_fleet.NUDGE_PROFILES.values()))
+        with mock.patch.object(watchdog, "nudges_enabled", lambda kind=None, home=None: kind != overgrown.KIND):
+            self.works(20 * 60)
+        self.assertEqual(self.sent, [])
+
+    def test_two_windows_are_asked_one_after_the_other(self):
+        other = str(self.home / "devel" / "other")
+        os.makedirs(other)
+        for i in range(14):
+            self.window(running=("shell",), rest=100, size=9000 + i)
+            self.window("s2", 102, running=("shell",), rest=100, size=9000 + i, cwd=other, tmux="other:@1.%1")
+            before = len(self.sent)
+            self.sweep(60)
+            self.assertLessEqual(len(self.sent) - before, 1)
+        self.assertEqual(sorted(p for p, _t in self.sent), ["%0", "%1"])
+
+    def test_one_without_a_goal_that_obeys_and_only_stops_is_told_to_go_on(self):
+        """It had been told to start nothing new, and stood still for good afterwards (review)."""
+        self.works(14 * 60)
+        self.window(size=9900, status="idle", running=())
+        self.assertIn("ended and opened again", " ".join(self.sweep()))
+        self.window(pid=101, size=10, status="idle", rest=0, running=())
+        self.sweep()
+        self.assertIn("Go on with your work", self.sent[-1][1])
+
+    def test_an_ask_of_long_ago_starts_no_work(self):
+        """Asked, opened again small by its owner, finished and idle for days (review)."""
+        self.works(14 * 60)
+        self.assertEqual(len(self.sent), 1)
+        self.window(size=10, status="idle", running=())
+        self.sweep()
+        self.window(size=9900, status="idle", running=())
+        self.assertIn("ended and opened again", " ".join(self.sweep()))
+        self.window(pid=101, size=10, status="idle", rest=0, running=())
+        self.assertIn("nothing to go on with", " ".join(self.sweep()))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_nor_does_one_of_the_day_before(self):
+        self.works(14 * 60)
+        self.window(size=9900, status="idle", running=(), rest=600)
+        self.person = True
+        self.sweep(25 * 60)
+        self.person = False
+        self.window(size=9900, status="idle", running=())
+        self.assertIn("ended and opened again", " ".join(self.sweep()))
+        self.window(pid=101, size=10, status="idle", rest=0, running=())
+        self.assertIn("nothing to go on with", " ".join(self.sweep()))
+
+    def test_it_counts_as_a_message_of_the_day(self):
+        self.works(14 * 60)
+        self.assertIn(overgrown.KIND, self.state["nudge_cadence"]["s1"])
+
+    def test_the_time_starts_anew_once_the_file_is_small(self):
+        self.works(11 * 60)
+        self.window(size=10)
+        self.sweep()
+        self.works(11 * 60)
+        self.assertEqual(self.sent, [])
+        self.works(2 * 60)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_the_disk_knows_it_before_the_message_is_typed(self):
+        self.works(11 * 60)
+        self.full = True
+        self.works(120)
+        self.assertEqual(self.sent, [])                                   # what cannot be saved is not asked
+        self.full, seen = False, []
+        with mock.patch.object(watchdog, "send_verified", lambda *a, **kw: seen.append(json.loads(self.saved[-1]))):
+            self.works(60)
+        self.assertGreater(seen[0][overgrown.KEY]["s1"]["ask_at"], self.now + 20 * 3600)
+        self.assertIn("asked", seen[0][overgrown.KEY]["s1"])
+
+    def test_an_ask_that_breaks_does_not_stop_the_sweep(self):
+        self.works(11 * 60)
+        with mock.patch.object(watchdog, "send_verified", side_effect=OSError("no tmux")):
+            self.assertIn("cannot be read", self.works(120))
+
+    def test_a_dry_look_and_the_switch_ask_nothing(self):
+        self.works(11 * 60)
+        self.window(running=("shell",), rest=100)
+        self.now += 7200
+        self.sweep(1, dry_run=True)
+        (self.home / ".claude" / overgrown.FLAG).write_text("")
+        self.works(180)
+        self.assertEqual(self.sent, [])
 
 
 class ThingsGoWrong(_Window):

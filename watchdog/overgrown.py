@@ -14,7 +14,9 @@ the owner did not stop it. Whatever cannot be read counts as work.
 
 The order matters: `start_again` knows the session, and the state is saved, before the process gets
 its SIGTERM. A process that is still there a minute later is killed. One window a sweep, a window
-once in LATCH_S, and none that the launcher would not make smaller. Off: `~/.claude/` + FLAG.
+once in LATCH_S, and none that the launcher would not make smaller. A window that works without a
+break for ASK_S is asked for one, at most once a day, where the message KIND is switched on. Off:
+`~/.claude/` + FLAG.
 What it would do now: `python3 watchdog/overgrown.py`.
 """
 import json
@@ -36,6 +38,9 @@ FLAG = "watchdog-disable-overgrown"
 MIN_BYTES = 200 * 10**6
 REST_S = 5 * 60
 LATCH_S = 24 * 3600
+ASK_S = 12 * 3600            # so long over the limit without a rest
+ASK_AGAIN_S = 3600           # it could not be asked
+KIND = "rest"                # of the message; off until `airuleset.py nudges on --kind rest`
 KEEP_S = 7 * 86400
 SAY_S = 3600                 # the same reason of a window, at most this often
 EXIT_S = 15                  # Claude Code ends within a second or two
@@ -47,6 +52,12 @@ SCAN_BYTES = (2**20, 2**25)   # from the end of the file
 OPTIONS = {"--dangerously-skip-permissions", "-c", "--continue", "-r", "--resume", "--model",
            "--allowedTools", "--channels", "--"}      # what the launcher starts a window with
 SHELLS = ("bash", "zsh", "sh")
+WORKS, BEHIND = "it works", "something runs in the background, or that is not known"
+ASK = ("The file of this conversation has %d MB, and a window that big gets slow. airuleset closes the window and opens it "
+       "again with a smaller file once it rests for five minutes; the conversation and its goal stay. Please start nothing "
+       "new and let the work that runs in the background end. Stop only what never ends by itself, such as a server or a "
+       "watch, and start it again afterwards. Write down what comes next, on the ticket if there is one. Then run "
+       "`python3 ~/devel/airuleset/airuleset.py stream-wait --rest` in the background and end your turn.")
 
 
 def _kill(pid, sig):
@@ -119,12 +130,17 @@ def _rests(claude, sid, pid, now):
             and isinstance(since, (int, float)) and now - since / 1000 >= REST_S)
 
 
+def _beat(claude, sid, now):
+    """What the Stop hook noted when the last turn ended."""
+    from watchdog import session_status
+    return session_status.read_status(sid=sid, base_dir=claude / "session-status", now=now, on_warn=lambda _m: None)
+
+
 def _background(claude, sid, tpath, when, now):
     """Is anything but the waiter at work behind the prompt? The record knows what ran when the last
     turn ended; a helper started without a turn (`/fork`) has written after it."""
-    from watchdog import session_status
     from watchdog.transcripts import subagent_active
-    beat = session_status.read_status(sid=sid, base_dir=claude / "session-status", now=now, on_warn=lambda _m: None)
+    beat = _beat(claude, sid, now)
     data = beat.data or {}
     running, crons = data.get("running"), data.get("crons")
     if data.get("kind") != "main" or data.get("last_turn") != "stop" or not isinstance(running, list) or crons != 0:
@@ -154,27 +170,33 @@ def _in_folder(claude, cwd):
 
 
 def _opens(tpath):
-    """`claude` in this folder opens this conversation: the newest that is a window's
-    (`cli_session_shrink._newest_window`, which also puts a cut-off shrink right)."""
+    """`claude` in this folder opens this conversation: the newest that is a window's. One with
+    the note of a shrink is: `cli_session_shrink._newest_window` puts its first row right."""
     from cli_session_shrink import GOAL_NOTE, shown_entrypoint
-    if any(tpath.parent.glob("*" + GOAL_NOTE)):
-        return False
+    noted = {note.name[:-len(GOAL_NOTE)] for note in tpath.parent.glob("*" + GOAL_NOTE)}
     files = sorted((p for p in tpath.parent.glob("*.jsonl") if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)
-    return next((p for p in files if not (shown_entrypoint(str(p)) or (0, ""))[1].startswith("sdk")), None) == tpath
+    return next((p for p in files if p.name in noted or not (shown_entrypoint(str(p)) or (0, ""))[1].startswith("sdk")), None) == tpath
 
 
-def _not_smaller(claude, sid, tpath, size):
+def _not_smaller(claude, sid, rec, tpath, size, entry):
     """The launcher left the file as it is the last time, or would refuse it now
-    (`cli_session_shrink._start`). "" or the reason."""
+    (`cli_session_shrink._start`). "" or the reason. The look into the file may read all of it, so a
+    good answer counts as long as this Claude runs, and a bad one until the file changes."""
     import cli_session_shrink as css
     tried = _json(claude / "airuleset-session-shrink.json").get(sid)
     if isinstance(tried, int) and size < tried + css.REGROWN_BYTES:
         return "it did not the last time"
-    try:
-        css.fit(str(tpath))
-    except css.Refused as e:
-        return str(e).split(": ", 1)[-1][:120]
-    return ""
+    seen, stuck = entry.get("unfit") or [0, ""]
+    if entry.get("fits") == rec["process"]:
+        return ""
+    if seen != size or not stuck:
+        try:
+            css.fit(str(tpath))
+            stuck = "its goal from the last shrink is not back yet" if css.owed_goal(str(tpath)) else ""
+        except css.Refused as e:
+            stuck = str(e).split(": ", 1)[-1][:120]
+        entry.update({"unfit": [size, stuck]} if stuck else {"fits": rec["process"]})
+    return stuck
 
 
 def _pane(pane, cwd, run):
@@ -207,16 +229,21 @@ def _command(pid):
 
 def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
     """"" when the window is at rest and a new start helps, else the reason. Cheap checks first."""
-    import watchdog
-    from watchdog import goal, owner_stop, thrash
     claude, pid = Path(projects_dir).parent, int(rec["process"].split(":")[0])
     if not _rests(claude, sid, pid, now):
-        return "it works"
+        return WORKS
     if now - entry.get("ts", 0) < LATCH_S:
         return "it was opened again less than a day ago"
-    when, used = _last_turn(tpath)
-    if _background(claude, sid, tpath, when, now):
-        return "something runs in the background, or that is not known"
+    if _background(claude, sid, tpath, _last_turn(tpath)[0], now):
+        return BEHIND
+    return _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run)
+
+
+def _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run):
+    """"" when the window could be ended and opened again, but for its work. Else the reason."""
+    import watchdog
+    from watchdog import goal, owner_stop, thrash
+    claude, pid, used = Path(projects_dir).parent, int(rec["process"].split(":")[0]), _last_turn(tpath)[1]
     if _in_folder(claude, rec["cwd"]) != 1 or not _opens(tpath):
         return "`claude` in its folder could open another conversation"
     if _other_start(pid, used):
@@ -229,13 +256,43 @@ def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
         return "no room to shrink it"
     if goal._recovery_recent_human(sid, rec["cwd"], str(tpath), now, pid=rec["pane"], run=run):
         return "a person uses it"
-    seen, stuck = entry.get("unfit") or [0, ""]
-    if seen != size:                     # a file that never names its folder is read to its start
-        stuck = _not_smaller(claude, sid, tpath, size)
+    stuck = _not_smaller(claude, sid, rec, tpath, size, entry)
     if stuck:
-        entry["unfit"] = [size, stuck]
         return "a new start would not make it smaller: " + stuck
     return _pane(rec["pane"], rec["cwd"], run)
+
+
+def _ask(sid, rec, tpath, size, entry, state, projects_dir, now, run, sleep_fn, save):
+    """A window that never rests by itself is asked for a rest, between two turns and through the gates
+    of every message to an idle window. One with scheduled tasks is not: whether they survive the
+    restart is not known. The disk knows of the ask before it is typed. The journal lines."""
+    import watchdog
+    from watchdog import idle_pane
+    claude, lines = Path(projects_dir).parent, []
+    data = _beat(claude, sid, now).data or {}
+    if (now < entry["ask_at"] or not watchdog.nudges_enabled(KIND) or not isinstance(data.get("running"), list)
+            or data.get("crons") != 0):
+        return lines
+    gates, deliver, mark = idle_pane.production_deps(now, state, KIND, run=run, sleep_fn=sleep_fn, budget_left=None, journal=lines)
+    gates["find_transcript"] = lambda *_: str(tpath)
+
+    def free():
+        record = _json(claude / "sessions" / (rec["process"].split(":")[0] + ".json"))
+        return record.get("status") in ("idle", "shell") and idle_pane.pane_ready(
+            rec["pane"], rec["cwd"], KIND, projects_dir=projects_dir, handled=None, state=state, now=now, **gates)[0]
+    if not free():
+        return lines
+    entry["ask_at"] = now + ASK_AGAIN_S
+    if _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run):
+        return lines
+    entry.update(ask_at=now + LATCH_S, asked=now)
+    if (not save() or not free()
+            or idle_pane.outcome_kind(deliver(rec["pane"], str(tpath), ASK % (size // 10**6))) == "not-typed"):
+        entry["ask_at"] = now + ASK_AGAIN_S
+        del entry["asked"]
+        return lines
+    mark(state, sid, KIND, now)
+    return lines + ["overgrown %s %s: asked for a rest" % (rec["cwd"], _mb(size))]
 
 
 def _mb(size):
@@ -281,10 +338,11 @@ def _hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, again):
     """`start_again` has the session, and the disk knows it, before the process is told to end."""
     mem = state[start_again.KEY]
     todo = mem["todo"]
-    todo[sid] = dict(rec, why="size", since=now)
+    todo[sid] = dict(rec, why="size", since=now, asked=now - entry.get("asked", 0) < LATCH_S)
     before = dict(entry)
     entry.update(ts=now, size=size, process=rec["process"], cwd=rec["cwd"])
-    entry.pop("after", None)
+    for old in ("after", "ask_at", "asked"):
+        entry.pop(old, None)
     pid, start = rec["process"].split(":")
     why = "" if save() else "the state cannot be saved"
     why = why or again() or ("" if _rests(tpath.parents[2], sid, int(pid), now) else "it works")
@@ -326,6 +384,8 @@ def run_job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
         tpath = start_again._transcript(sid, rec, projects_dir)
         size = tpath.stat().st_size if tpath.exists() else 0
         if size < MIN_BYTES or sid in todo:
+            for old in ("ask_at", "asked"):
+                book.get(sid, {}).pop(old, None)
             continue
         entry = book.setdefault(sid, {})
         if not dry_run:
@@ -333,8 +393,12 @@ def run_job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
 
         def check(entry):
             return _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run)
+        asked = []
         try:
+            entry.setdefault("ask_at", max(now + ASK_S, entry.get("ts", 0) + LATCH_S))
             why = check(entry)
+            if why in (WORKS, BEHIND) and not dry_run:
+                asked = _ask(sid, rec, tpath, size, entry, state, projects_dir, now, run, sleep_fn, save)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
             why = "it cannot be read: %r" % (e,)      # counts as work, and the others go on
         if not why and todo:
@@ -344,8 +408,12 @@ def run_job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
             if now - entry.setdefault("said", {}).get(why, 0) >= SAY_S or dry_run:
                 entry["said"][why] = now
                 lines.append("overgrown %s %s: %s" % (rec["cwd"], _mb(size), why))
+            lines += asked
+            if asked:
+                break                    # one a sweep, here too
             continue
-        lines.append(_hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, lambda: check({})))
+        looked = {"fits": entry.get("fits")}
+        lines.append(_hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, lambda: check(looked)))
         break                            # one a sweep
     if not dry_run and (book or KEY in state):
         state[KEY] = book

@@ -52,6 +52,7 @@ import time
 
 DEFAULT_INTERVAL_S = 300
 DEFAULT_MAX_S = 3600
+REST_MAX_S = 20 * 60            # the watchdog closes a window after five minutes of rest (`watchdog/overgrown.py`)
 IN_CI_MAX_S = 900               # a PR is in CI: its end changes no ticket
 LOOK_EVERY_S = 24 * 3600        # a W ticket with a date ahead (#1522)
 REVIEW_EVERY_S = 20 * 3600      # the owner's question about the whole W list (#1522)
@@ -651,8 +652,17 @@ def add_arguments(p):
     p.add_argument("--interval", type=int, default=DEFAULT_INTERVAL_S, help="Seconds between polls (default 300)")
     p.add_argument("--max", type=int, help="Heartbeat exit after this many seconds (default 3600, full authority 21600)")
     p.add_argument("--left", action="store_true", help="Only print I=<n> U=<n> W=<n>: what the loop still has open (#1522)")
+    p.add_argument("--rest", action="store_true", help="Only wait for the restart the watchdog announced: 20 minutes, asks nothing (#1434)")
     p.add_argument("--track", nargs=2, metavar=("N", "TEXT"),
                    help="The asked question that contains TEXT is kept on ticket N: count the two once (#1522)")
+
+
+def rest():
+    """The window was asked for a rest so that it can be opened again with a smaller file (#1434)."""
+    print("stream-wait: resting for the restart of this window, %d minutes at most" % (REST_MAX_S // 60), flush=True)
+    time.sleep(REST_MAX_S)
+    print("stream-wait: no restart came, go on with your work")
+    return 0
 
 
 def run(args):
@@ -660,6 +670,8 @@ def run(args):
     2 refused: invalid bounds, 3 refused: work is dispatchable, a bounce is
     unhandled (#1329), a W ticket is not simply waiting, or the question about the
     whole W list is due (#1522))."""
+    if getattr(args, "rest", False) is True:
+        return rest()
     interval = getattr(args, "interval", DEFAULT_INTERVAL_S)
     try:
         root = _repo_root()
