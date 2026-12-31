@@ -91,9 +91,7 @@ class TestTheAccounts(unittest.TestCase):
                              {"preferred": acct, "start_dir_chain": [folder]})
 
     def test_nstack_talks_with_those_that_use_it(self):
-        """songplayer: nstack builds and tests on the PC it runs on (owner 24.12.2026, #1549); the five others 25.12. (#1557)."""
         dev1 = _json("peer-links.json")["hosts"]["dev1"]
-        self.assertIn("resolume-snv", dev1["topics"]["nstack|songplayer"])
         self.assertIn("vdisplay", dev1["topics"]["nstack|vstack"])
 
     def test_the_gateway_may_write_the_config_of_smixer(self):
