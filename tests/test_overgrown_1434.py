@@ -212,12 +212,19 @@ class ShrunkBefore(_Window):
         self.assertIn("would not make it smaller: its goal", logs)
         self.assertEqual((self.killed, self.tmux.typed), ([], []))
 
-    def test_the_whole_file_is_read_for_the_goal_only_when_nothing_else_keeps_the_window(self):
+    def test_the_whole_file_is_read_once_while_the_window_rests(self):
+        """The look at the prompt stays the last one before the end: nobody loses what they began to type."""
+        import cli_session_shrink as css
         self.note("x", goals._arm())
-        self.tmux.panes["%0"][3] = PROMPT + "  › stashed"
-        with mock.patch("cli_session_shrink.owed_goal", side_effect=AssertionError("read too early")):
-            self.assertIn("prompt", " ".join(self.sweep()))
-        self.assertEqual(self.killed, [])
+        free, self.tmux.panes["%0"][3] = self.tmux.panes["%0"][3], PROMPT + "  › stashed"
+        with mock.patch.object(css, "owed_goal", wraps=css.owed_goal) as read:
+            for _ in range(3):
+                self.sweep()
+            self.assertEqual((self.killed, read.call_count), ([], 1))
+            self.tmux.panes["%0"][3] = free
+            self.assertIn("ended and opened again", "\n".join(self.sweep()))
+            self.assertEqual(read.call_count, 1)
+        self.assertNotIn("unfit", self.state[overgrown.KEY]["s1"])                # its next file is looked at anew
 
 
 class NotAtRest(_Window):
