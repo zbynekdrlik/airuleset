@@ -284,8 +284,8 @@ class Loop(unittest.TestCase):
         for turns in ([(loop.QUICK_S, True, wait)], [(20, True, "make test")], [(3600, False, "git commit -m x"), (15, True, wait), (15, True, "ls")],
                       [(90, True, "git commit -qm x", wait)], [(20, True, "git push && " + wait)], [(20, True, "gh issue comment 5 --body-file x", wait)],
                       [(20, True, ("Edit", {}), wait)], [(20, True, ("Write", {}), wait)], [(20, True, ("mcp__fleet__Call", {}), wait)],
-                      [(900, False, ("Edit", {})), (15, True, wait)]):
-            self.stops(*turns * 30)
+                      [(60, False, ("Edit", {})), (15, True, wait)]):
+            self.stops(*turns * (loop.QUICK + 3))              # fewer than SAME, which is another rule
             self.assertFalse(self.rests(), turns)
 
     def test_a_quiet_stream_waits_for_days(self):

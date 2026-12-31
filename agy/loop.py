@@ -145,7 +145,7 @@ def at_stop(path, agy, rows, ask=_ask, now=None):
     if waited >= QUICK_S or changed:
         state["quick"] = 0
     if not agy.get("fullyIdle", True):         # agy goes on by itself when the command has ended
-        quick = state.get("quick", 0) + 1 if waits and not changed and waited < QUICK_S else 0
+        quick = state.get("quick", 0) + 1 if waits else 0
         keep(path, {**state, "call": call, "waited": now, "quick": quick, "rests": quick > QUICK})
         return None
     state.update(idle=0 if call != state.get("call") else state.get("idle", 0) + 1, call=call)
