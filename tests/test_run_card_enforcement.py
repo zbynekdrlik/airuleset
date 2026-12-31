@@ -48,6 +48,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -271,6 +272,20 @@ class TestGateBlocksAMissingCard(_GateBase):
         self.mark("parovanie-produktov#41", "sent")
         r = self.run_gate(MERGED)
         self.assertFalse(self.blocked(r), (r.stdout, r.stderr))
+
+    def test_the_card_of_an_earlier_close_does_not_count(self):
+        """A ticket opened again is closed again, and that close has its own card (#1648)."""
+        self.mark("parovanie-produktov#41", "suppressed")
+        marker = self.home / ".claude" / "autopilot-notify-sent" / "parovanie-produktov#41"
+        old = time.time() - 2 * 86400
+        os.utime(marker, (old, old))
+        self.assertTrue(self.blocked(self.run_gate(MERGED)))
+        r = subprocess.run([sys.executable, str(ROOT / "airuleset.py"), "notify", "--run-card", "--repo",
+                            "zbynekdrlik/parovanie-produktov", "--issue", "41", "--goal", "x",
+                            "--achieved", "Zoznam sa dá zoradiť podľa ceny."],
+                           capture_output=True, text=True, env={**os.environ, "HOME": str(self.home)})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(self.blocked(self.run_gate(MERGED, sid=self.sid + "b")))
 
     def test_a_claimed_but_undelivered_marker_is_still_a_missing_card(self):
         # the exact #135 hole: the marker is written BEFORE the POST, so its

@@ -268,24 +268,11 @@ class NoRelaunchIntoAShell(unittest.TestCase):
 
 
 class LatchHoldIsNoSwallow(base._Latched):
-    """Review finding 8: the report-owed (job 25) and dying-subagent riders
+    """Review finding 8: the dying-subagent rider
     pre-checked only the daily budget; under the latch their send typed nothing
     and was booked as a swallow / a nudge, which escalates to an owner ping. A
     latch hold is journalled as held, never counted, never escalated."""
 
-    def test_report_owed_holds_a_latched_pane(self):
-        import test_report_owed_kind_off_1092 as ro
-        _os().refresh(self.state, [("%42", self.CWD)], self.proj, NOW)
-        now, state, pings, logs = int(time.time()), {}, [], []
-        for _ in range(4):
-            lg, vs = ro.run(now, state, {7: now - 9999},
-                            nudges_enabled=lambda k: True, vs_result=False,
-                            send_fn=lambda *a, **k: pings.append(a))
-            logs += lg
-            self.assertEqual(vs.calls, [], lg)
-        self.assertEqual(pings, [], "a latch hold never escalates to the owner")
-        self.assertTrue(any("report-owed held (owner-stop" in ln for ln in logs),
-                        logs)
 
     def test_dying_subagent_holds_a_latched_pane(self):
         sub = self.proj / "agent-x.jsonl"

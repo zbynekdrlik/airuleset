@@ -10,6 +10,7 @@ Since #1646 only two names ring (tests/test_two_pages_1646.py). A
 whatever bucket the caller sends. A malformed `page:` key stays suppressed.
 """
 
+import os
 import sys
 import time
 import unittest
@@ -114,6 +115,24 @@ class PagePolicy(_Home):
             notify.send("x", owner="zbynek", dedup_key="page:prod-shop",
                         dry_run=True)
         self.assertTrue(Path(notify._dedup_path(key)).exists())
+
+    def test_release_spares_a_claim_taken_after_the_check(self):
+        key = self._seed("error")
+        real = notify.marker_delivered
+
+        def racing(k):
+            seen = real(k)                 # reads "error" ...
+            os.remove(notify._dedup_path(k))   # ... then another sender claims it anew
+            notify._dedup_claim(k)
+            return seen
+        with m.patch.object(notify, "marker_delivered", racing):
+            notify._release_failed_page(key)
+        self.assertTrue(Path(notify._dedup_path(key)).exists())
+
+    def test_a_suppressed_marker_is_never_released(self):
+        self._seed("suppressed")
+        self.assertEqual(self.send_at(T0 + 5, "page:prod-shop"), "dedup")
+        self.assertEqual(self.posts, [])
 
 
 if __name__ == "__main__":

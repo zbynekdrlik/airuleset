@@ -241,10 +241,9 @@ class EveryWayIn(unittest.TestCase):
             watchdog.send_verified("%5", "nudge", self.run_, "x.jsonl", sleep_fn=lambda s: None, nudge="queue-arrival", state=state, out=out, logs=self.logs)
         self.assertTrue(out["pane_budget_held"])
         self.assertEqual(len(self.logs), 1, "one line for one refusal")
-        why, first = nudge_gate.pre_send_hold(state, "%5", "card", time.time())
+        why, first = nudge_gate.pre_send_hold(state, "%5", "goal-guard", time.time())
         self.assertIn("refused", why)
         self.assertTrue(first)
-        self.assertIsNone(nudge_gate.pre_send_hold(state, "%5", "card", time.time(), owner=True))
 
 
 class AfterALimit(thrash_tests.JobOneNeverContinuesAThrash):

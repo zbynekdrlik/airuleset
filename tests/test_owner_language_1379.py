@@ -946,12 +946,5 @@ class TestRound2Notify(_NotifyBase):
         self.assertIn("akú veľkosť okna", json.dumps(json.loads(qmap.read_text()), ensure_ascii=False))
 
 
-class TestRound2Leaf(unittest.TestCase):
-    def test_compact_reads_the_discord_prefixes_from_the_leaf(self):
-        import machine_prompts as mp
-        from watchdog import compact
-        self.assertIs(compact._COMPACT_DISCORD_ANSWER_PREFIXES, mp.DISCORD_ANSWER_PREFIXES)
-
-
 if __name__ == "__main__":
     unittest.main()

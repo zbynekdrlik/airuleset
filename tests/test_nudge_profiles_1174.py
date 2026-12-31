@@ -167,11 +167,11 @@ class TestApply(unittest.TestCase):
         # A box whose live set differs from its profile is KEPT and REPORTED,
         # never silently reset to the profile (the no-behaviour-change rollout).
         with TemporaryDirectory() as home:
-            live = (LIVE_STREAM - {"bounce"}) | {"card"}
+            live = (LIVE_STREAM - {"bounce"}) | {"subagent-stuck"}
             _write_state(home, {"on": sorted(live)})
             r = np.apply_profile(home=home, user="david1")
             self.assertEqual(set(_state(home)["on"]), live)
-            self.assertEqual(r["plus"], ["card"])
+            self.assertEqual(r["plus"], ["subagent-stuck"])
             self.assertEqual(r["minus"], ["bounce"])
 
     def test_a_new_account_starts_with_its_profile(self):
@@ -217,36 +217,36 @@ class TestApply(unittest.TestCase):
     def test_profile_change_applies_only_its_delta_and_keeps_overrides(self):
         with TemporaryDirectory() as home:
             old_profile = sorted(LIVE_STREAM - {"release-gap"})
-            # runtime overrides vs the OLD profile: +card, -bounce
-            live = (set(old_profile) - {"bounce"}) | {"card"}
+            # runtime overrides vs the OLD profile: +subagent-stuck, -bounce
+            live = (set(old_profile) - {"bounce"}) | {"subagent-stuck"}
             _write_state(home, {"on": sorted(live), "profile": "stream",
                                 "profile_kinds": old_profile})
             r = np.apply_profile(home=home, user="david1")
             on = set(_state(home)["on"])
             self.assertIn("release-gap", on)      # added by the profile change
-            self.assertIn("card", on)             # runtime +override kept
+            self.assertIn("subagent-stuck", on)             # runtime +override kept
             self.assertNotIn("bounce", on)        # runtime -override kept
             self.assertEqual(r["added"], ["release-gap"])
-            self.assertEqual((r["plus"], r["minus"]), (["card"], ["bounce"]))
+            self.assertEqual((r["plus"], r["minus"]), (["subagent-stuck"], ["bounce"]))
             self.assertEqual(set(_state(home)["profile_kinds"]), LIVE_STREAM)
 
     def test_profile_change_turns_off_a_dropped_kind(self):
         with TemporaryDirectory() as home:
-            old_profile = sorted(LIVE_STREAM | {"card"})
+            old_profile = sorted(LIVE_STREAM | {"subagent-stuck"})
             _write_state(home, {"on": old_profile, "profile": "stream",
                                 "profile_kinds": old_profile})
             r = np.apply_profile(home=home, user="david1")
-            self.assertNotIn("card", set(_state(home)["on"]))
-            self.assertEqual(r["removed"], ["card"])
+            self.assertNotIn("subagent-stuck", set(_state(home)["on"]))
+            self.assertEqual(r["removed"], ["subagent-stuck"])
 
     def test_malformed_profile_kinds_is_a_first_adoption(self):
         # Review F8: a recorded profile with a non-list profile_kinds must never
         # read as "previous profile = empty" and mass-enable every kind.
         with TemporaryDirectory() as home:
-            _write_state(home, {"on": ["card"], "profile": "stream",
+            _write_state(home, {"on": ["subagent-stuck"], "profile": "stream",
                                 "profile_kinds": "garbage"})
             np.apply_profile(home=home, user="david1")
-            self.assertEqual(set(_state(home)["on"]), {"card"})
+            self.assertEqual(set(_state(home)["on"]), {"subagent-stuck"})
 
     def test_write_is_atomic_no_tmp_left(self):
         with TemporaryDirectory() as home:
@@ -267,21 +267,21 @@ class TestApply(unittest.TestCase):
         with TemporaryDirectory() as home:
             _write_state(home, {"on": sorted(LIVE_STREAM)})
             np.apply_profile(home=home, user="david1")
-            wd.set_nudge_kind("card", True, home=home, by="owner")
+            wd.set_nudge_kind("subagent-stuck", True, home=home, by="owner")
             st = _state(home)
             self.assertEqual(st["profile"], "stream")
             self.assertEqual(set(st["profile_kinds"]), LIVE_STREAM)
-            self.assertIn("card", st["on"])
+            self.assertIn("subagent-stuck", st["on"])
 
     def test_reset_realigns_to_the_profile(self):
         with TemporaryDirectory() as home:
-            _write_state(home, {"on": ["card"]})
+            _write_state(home, {"on": ["subagent-stuck"]})
             np.apply_profile(home=home, user="david1")
             r = np.reset_to_profile(home=home, user="david1", by="owner")
             self.assertEqual(wd.nudges_on_kinds(home), LIVE_STREAM)
             self.assertEqual((r["plus"], r["minus"]), ([], []))
             # Review F4: the discarded runtime deviations are REPORTED.
-            self.assertEqual(r["dropped_plus"], ["card"])
+            self.assertEqual(r["dropped_plus"], ["subagent-stuck"])
             self.assertEqual(r["dropped_minus"], sorted(LIVE_STREAM))
 
     def test_install_step_prints_and_never_raises(self):
@@ -319,13 +319,13 @@ class TestFooter(unittest.TestCase):
 
     def test_one_more_than_declared_is_no_fault(self):
         with TemporaryDirectory() as home:
-            _write_state(home, {"on": sorted(LIVE_STREAM | {"card"}), "since": "S"})
+            _write_state(home, {"on": sorted(LIVE_STREAM | {"subagent-stuck"}), "since": "S"})
             np.apply_profile(home=home, user="david1")
             self.assertEqual(self._seg(home), "")
 
     def test_declared_ones_that_are_off_are_said_in_words(self):
         with TemporaryDirectory() as home:
-            _write_state(home, {"on": sorted((LIVE_GK - {"goal-guard", "watch-trigger"}) | {"card"}), "since": "S"})
+            _write_state(home, {"on": sorted((LIVE_GK - {"goal-guard", "watch-trigger"}) | {"subagent-stuck"}), "since": "S"})
             np.apply_profile(home=home, user="gatekeeper")
             self.assertEqual(self._seg(home), "reminders off 2")
 
@@ -365,10 +365,10 @@ class TestStatus(unittest.TestCase):
     def test_status_lists_deviations(self):
         with TemporaryDirectory() as home:
             _write_state(home, {"on": sorted((LIVE_STREAM - {"bounce"})
-                                             | {"card"})})
+                                             | {"subagent-stuck"})})
             np.apply_profile(home=home, user="david1")
             out = self._status(home, "david1")
-            self.assertIn("+card", out)
+            self.assertIn("+subagent-stuck", out)
             self.assertIn("-bounce", out)
 
     def test_status_names_a_pending_profile_change(self):
@@ -391,9 +391,9 @@ class TestStatus(unittest.TestCase):
 
     def test_reset_rejects_kind_and_reports_dropped(self):
         with TemporaryDirectory() as home:
-            _write_state(home, {"on": sorted(LIVE_STREAM | {"card"})})
+            _write_state(home, {"on": sorted(LIVE_STREAM | {"subagent-stuck"})})
             np.apply_profile(home=home, user="david1")
-            args = m.Mock(nudges_action="reset", kind="card", all=False,
+            args = m.Mock(nudges_action="reset", kind="subagent-stuck", all=False,
                           fleet=False)
             buf = io.StringIO()
             with m.patch("os.path.expanduser",
@@ -401,10 +401,10 @@ class TestStatus(unittest.TestCase):
                     m.patch.object(np, "_current_user", return_value="david1"), \
                     redirect_stdout(buf):
                 self.assertEqual(airuleset.cmd_nudges(args), 2)
-                self.assertIn("card", wd.nudges_on_kinds(home))   # untouched
+                self.assertIn("subagent-stuck", wd.nudges_on_kinds(home))   # untouched
                 args.kind = None
                 self.assertEqual(airuleset.cmd_nudges(args), 0)
-            self.assertIn("dropped: +card", buf.getvalue())
+            self.assertIn("dropped: +subagent-stuck", buf.getvalue())
             self.assertEqual(wd.nudges_on_kinds(home), LIVE_STREAM)
 
     def test_status_before_first_apply_names_the_declared_profile(self):

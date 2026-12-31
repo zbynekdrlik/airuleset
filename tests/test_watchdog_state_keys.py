@@ -12,6 +12,7 @@ import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -52,6 +53,21 @@ class NamedStateKeysSurviveRunOnce(unittest.TestCase):
         saved = self._cycle(dict({k: {"x": 1} for k in gone}, goalarm={"%1": 1}), dry_run=False)
         self.assertEqual([k for k in gone if k in saved], [])
         self.assertEqual(saved.get("goalarm"), {"%1": 1})
+
+    def test_a_killed_sweep_has_already_told_what_it_did(self):
+        """The journal gets each line when it happens: a sweep killed half way returns nothing (#172)."""
+        seen, td = [], TemporaryDirectory()
+        self.addCleanup(td.cleanup)
+        self.addCleanup(wd.end_sweep_memo)      # a killed run_once leaves it active
+
+        def killed(*a, **k):
+            raise SystemExit("killed in this job")
+        with mock.patch.object(wd, "bounce_backstop", lambda *a, **k: ["bounce::ran"]), \
+                mock.patch.object(wd, "burn_snapshot_job", killed), self.assertRaises(SystemExit):
+            wd.run_once(now=time.time(), run=_no_tmux_run, send_fn=lambda *a, **k: None, log_fn=seen.append,
+                        projects_dir=str(Path(td.name) / "projects"), state_path=str(Path(td.name) / "state.json"),
+                        bounce_fetch=lambda *a, **k: [], burn_snapshot_path=str(Path(td.name) / "snap.jsonl"))
+        self.assertIn("bounce::ran", seen)
 
     def test_stale_uuid_session_key_is_still_cleaned(self):
         # a dead api-error episode (bare UUID session key, session gone) is
