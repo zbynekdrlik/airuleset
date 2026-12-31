@@ -457,9 +457,12 @@ class AskedForARest(_Window):
         self.window(size=9900, running=("wait",))
         self.assertIn("ended and opened again", " ".join(self.sweep()))
         self.window(pid=101, size=9950, running=("shell",), rest=40)      # it did not get smaller
-        self.sweep(60)
-        self.works(8 * 60, pid=101)
-        self.assertEqual(len(self.sent), 1 + 1)                           # the go-on message; the day starts anew
+        self.sweep()
+        self.assertIn("Go on with your work", self.sent[-1][1])
+        self.works(22 * 60, pid=101)
+        self.assertEqual(len(self.sent), 2)                               # a day passes before the next one
+        self.works(3 * 60, pid=101)
+        self.assertEqual(len(self.sent), 3)
 
     def test_never_a_window_that_could_not_be_opened_again(self):
         for name, value in (("person", True), ("errors", True), ("free", 100), ("memory", 100), ("shell", "claude")):
