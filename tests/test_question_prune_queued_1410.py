@@ -47,8 +47,7 @@ class QueuedAnswerPrunes(unittest.TestCase):
         self.projects = Path(self.tmp.name) / "projects"
         self.now = time.time()
         self.qts = self.now - 3600
-        notify.record_question("888410", "777410", SID, CWD, now=self.qts,
-                               path=self.qpath, question="Preniesť súbory?")
+        notify.record_question(SID, CWD, "Preniesť súbory?", now=self.qts, path=self.qpath)
 
     def _run(self, entries):
         d = self.projects / wd.encode_project_dir(CWD)
@@ -61,7 +60,7 @@ class QueuedAnswerPrunes(unittest.TestCase):
     def test_queued_human_answer_after_the_ping_prunes(self):
         logs = self._run([_queued(self.qts + 600, "1", "human")])
         self.assertTrue(any("pruned" in ln for ln in logs), logs)
-        self.assertNotIn("888410", notify.load_questions(self.qpath))
+        self.assertNotIn("suppressed:" + SID, notify.load_questions(self.qpath))
 
     def test_queued_machine_messages_never_count(self):
         logs = self._run([
@@ -74,11 +73,11 @@ class QueuedAnswerPrunes(unittest.TestCase):
                     "human"),
         ])
         self.assertEqual(logs, [])
-        self.assertIn("888410", notify.load_questions(self.qpath))
+        self.assertIn("suppressed:" + SID, notify.load_questions(self.qpath))
 
     def test_queued_human_answer_before_the_ping_keeps_it(self):
         self.assertEqual(self._run([_queued(self.qts - 600, "1", "human")]), [])
-        self.assertIn("888410", notify.load_questions(self.qpath))
+        self.assertIn("suppressed:" + SID, notify.load_questions(self.qpath))
 
     # #1511: the owner answered 28 s after the ping and the footer still counted it.
     def _sent(self, at, text="1", source="typed"):
@@ -92,8 +91,7 @@ class QueuedAnswerPrunes(unittest.TestCase):
     def test_a_quick_answer_prunes(self):
         for entry in (self._sent(self.qts + 4), _queued(self.qts + 4, "1", "human")):
             with self.subTest(type=entry["type"]):
-                notify.record_question("888410", "777410", SID, CWD, now=self.qts,
-                                       path=self.qpath, question="Preniesť súbory?")
+                notify.record_question(SID, CWD, "Preniesť súbory?", now=self.qts, path=self.qpath)
                 self.assertTrue(any("pruned" in ln for ln in self._run([entry])))
 
     def test_a_prompt_typed_before_the_ping_and_delivered_after_it_keeps_it(self):
@@ -111,6 +109,21 @@ class QueuedAnswerPrunes(unittest.TestCase):
 
     def test_an_interrupt_is_no_answer(self):
         self.assertEqual(self._run([self._sent(self.qts + 7, text="[Request interrupted by user]")]), [])
+
+    def test_a_shell_command_is_no_answer(self):
+        for text in ("<bash-input>ls</bash-input>", "<bash-stdout>a</bash-stdout><bash-stderr></bash-stderr>"):
+            self.assertEqual(self._run([self._sent(self.qts + 7, text=text)]), [])
+
+    def test_what_the_session_asked_meanwhile_is_not_taken(self):
+        """The prune has read the map; the session answers itself to the next question before it drops the old one."""
+        real = notify.drop_question
+
+        def drop(key, **kw):
+            notify.record_question(SID, CWD, "Nová otázka?", now=self.now, path=self.qpath)
+            return real(key, **kw)
+        with m.patch.object(notify, "drop_question", drop):
+            self._run([self._sent(self.qts + 7)])
+        self.assertEqual([e["question"] for e in notify.load_questions(self.qpath).values()], ["Nová otázka?"])
 
     def test_a_queued_prompt_of_unknown_typing_time_never_counts(self):
         self.assertEqual(self._run([self._sent(self.qts + 45, source="queued")]), [])

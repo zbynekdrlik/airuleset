@@ -43,7 +43,6 @@ class OwnerNoticeCli(unittest.TestCase):
                if not k.startswith(("DISCORD_", "AIRULESET_", "TMUX"))}
         env["HOME"] = str(self.home)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
-        env["AIRULESET_TEST_DISCORD_READERS"] = "david"
         return env
 
     def run_notify(self, *args, cwd=None):
@@ -85,7 +84,6 @@ class OwnerNoticeCli(unittest.TestCase):
         entry = self.notice("restart-needed")
         self.assertIn("Reštartuj Claude na dev2", entry["block"])
         self.assertEqual(entry["cwd"], str(self.proj))
-        self.assertEqual(entry["channel"], "")
 
     def test_notice_is_scoped_to_its_project(self):
         self.send("Box dev2 je za stabilnou verziou.")
@@ -119,12 +117,6 @@ class OwnerNoticeCli(unittest.TestCase):
                             "--cwd", str(self.other))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.count(self.proj), 1)
-
-    def test_delivered_owner_records_nothing(self):
-        r = self.send("Notice pre davida.", "restart-needed", "david")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertNotIn("suppressed", r.stdout)
-        self.assertEqual(self.qmap(), {})
 
     def test_dry_run_records_nothing(self):
         r = self.send("Náhľad.", "restart-needed", "zbynek", "--dry-run")
@@ -214,7 +206,7 @@ class OwnerNoticeCli(unittest.TestCase):
         self.assertEqual(self.count(self.proj), 1)
 
     def test_failed_record_exits_nonzero(self):
-        (self.home / ".claude" / "discord-questions.json").mkdir(parents=True)
+        (self.home / ".claude" / "discord-questions.json.lock").mkdir(parents=True)
         r = self.send("Reštartuj Claude.")
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("NOT recorded", r.stderr)

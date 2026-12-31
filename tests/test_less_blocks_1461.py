@@ -52,10 +52,13 @@ class Question(unittest.TestCase):
                      "Pole `x` chýba. ❓ ASKED: mám to spraviť?"):
             self.assertIn("no briefing", stop_hook(self.HOOK, line + "\n\n⏳ WORKING: testy"), line)
 
-    def test_the_notifier_reads_the_marker_from_the_same_text(self):
-        """A gate that passes a quoted marker while the notifier sends it puts a false question on the phone."""
-        for h in (self.HOOK, "notify-discord-pending.sh"):
-            self.assertIn("sed -E 's/`[^`]*`//g' <<<\"$MSG\"", (ROOT / "hooks" / h).read_text(), h)
+    def test_the_footer_reads_the_marker_as_the_gate_does(self):
+        """A marker the gate passes as quoted must not become a question in the footer."""
+        import question_footer
+        for text, asks in (("Pole `❓ ASKED: x` je príklad.\n\n⏳ WORKING: testy", False),
+                           ("Pole `x` chýba. ❓ ASKED: mám to spraviť?\n\n⏳ WORKING: testy", True)):
+            self.assertEqual("no briefing" in stop_hook(self.HOOK, text), asks, text)
+            self.assertEqual(bool(question_footer.question_of(text)), asks, text)
 
     def repeat(self, *rows, stored):
         """The same question again; `rows` = (type, second, text), the first one asked it, stored at `stored`."""

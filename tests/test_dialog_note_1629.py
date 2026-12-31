@@ -9,7 +9,7 @@ from unittest import mock
 
 import notify
 import watchdog
-from tests.test_owner_policy_1137 import _Tmux
+from tests.test_dialog_in_footer_1137 import _Tmux
 
 SID = "5e55abc0-51d0-4a5e-9f1e-000000001629"
 KEY, CWD, NOW = "suppressed:" + SID, "/devel/presenter", 1_000_000
@@ -97,7 +97,7 @@ class ANoteOfADialog(unittest.TestCase):
 
     def test_a_question_the_session_asked_itself_stays(self):
         self.opened()
-        notify.record_question("", "", SID, CWD, now=NOW + 90, question="**❓ presenter** — otázka Zmazať staré piesne?", suppressed=True)
+        notify.record_question(SID, CWD, "**❓ presenter** — otázka Zmazať staré piesne?", now=NOW + 90)
         self.assertIn("Zmazať", self.sweep(3600, AT_WORK)[KEY]["question"])
 
     def test_a_dry_run_writes_and_deletes_nothing(self):

@@ -5,6 +5,7 @@ while a W ticket is owed a push or waits on a ticket that is already closed.
 import io
 import json
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -231,12 +232,14 @@ class Track(_Core):
              "q4": {"cwd": "/r", "session": "notice:x", "question": "oznam o intercom"}}
 
     def _track(self, number, words, labels=("needs-decision",)):
-        saved = {}
-        with mock.patch.object(notify, "load_questions", lambda: json.loads(json.dumps(self.ASKED))), \
-                mock.patch.object(notify, "_save_questions", lambda d: saved.update(d) or True), \
+        path = self.enterContext(tempfile.TemporaryDirectory()) + "/q.json"
+        with open(path, "w") as f:
+            json.dump(self.ASKED, f)
+        with mock.patch.object(notify, "_questions_path", lambda: path), \
                 mock.patch.object(sw, "open_labels", lambda n, root: labels and [{"name": x} for x in labels]):
             rc, text = self._run(track=[number, words])
-        return rc, text, saved
+        saved = notify.load_questions(path)
+        return rc, text, {} if saved == self.ASKED else saved
 
     def test_the_question_counts_with_its_ticket_from_then_on(self):
         rc, _text, saved = self._track("1372", "projekt intercom")

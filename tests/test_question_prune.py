@@ -51,8 +51,7 @@ class PruneAnsweredQuestions(unittest.TestCase):
         self.qts = self.now - 3600                     # the ❓ pinged 1h ago
 
     def _record(self):
-        notify.record_question("888001", "777001", SID, CWD, now=self.qts,
-                               path=self.qpath, question="Ticket #9 — ako?")
+        notify.record_question(SID, CWD, "Ticket #9 — ako?", now=self.qts, path=self.qpath)
 
     def _transcript(self, entries):
         d = self.projects / wd.encode_project_dir(CWD)
@@ -69,13 +68,13 @@ class PruneAnsweredQuestions(unittest.TestCase):
         self._transcript([_user(self.qts + 600, "nejake otazky na mna?")])
         logs = self._prune()
         self.assertTrue(any("pruned" in ln for ln in logs), logs)
-        self.assertNotIn("888001", notify.load_questions(self.qpath))
+        self.assertNotIn("suppressed:" + SID, notify.load_questions(self.qpath))
 
     def test_human_prompt_before_question_keeps_it(self):
         self._record()
         self._transcript([_user(self.qts - 600, "sprav to takto")])
         self.assertEqual(self._prune(), [])
-        self.assertIn("888001", notify.load_questions(self.qpath))
+        self.assertIn("suppressed:" + SID, notify.load_questions(self.qpath))
 
     def test_machine_prompts_never_count_as_answers(self):
         self._record()
@@ -104,7 +103,7 @@ class PruneAnsweredQuestions(unittest.TestCase):
                  "otazku. Zaparkuj TENTO tiket a pokracuj na iny."),
         ])
         self.assertEqual(self._prune(), [])
-        self.assertIn("888001", notify.load_questions(self.qpath))
+        self.assertIn("suppressed:" + SID, notify.load_questions(self.qpath))
 
     def test_compact_continuation_summary_never_counts_as_an_answer(self):
         # #366 -- ask-and-continue (❓ ASKED + ⏳ WORKING) keeps a session
@@ -128,7 +127,7 @@ class PruneAnsweredQuestions(unittest.TestCase):
                  "Summary:\n1. Primary Request and Intent:\n..."}},
         ])
         self.assertEqual(self._prune(), [])
-        self.assertIn("888001", notify.load_questions(self.qpath))
+        self.assertIn("suppressed:" + SID, notify.load_questions(self.qpath))
 
     def test_compact_continuation_summary_flagged_but_reworded_still_never_counts(self):
         # #350 round-2's own hardening: a future CC build could reword the
@@ -143,7 +142,7 @@ class PruneAnsweredQuestions(unittest.TestCase):
                  "that shares no words with the old prefix at all."}},
         ])
         self.assertEqual(self._prune(), [])
-        self.assertIn("888001", notify.load_questions(self.qpath))
+        self.assertIn("suppressed:" + SID, notify.load_questions(self.qpath))
 
     def test_the_prompt_that_started_the_asking_turn_keeps_it(self):
         # #1511: a quick answer counts, so only the typing time decides
@@ -154,7 +153,7 @@ class PruneAnsweredQuestions(unittest.TestCase):
     def test_missing_transcript_keeps_the_entry(self):
         self._record()
         self.assertEqual(self._prune(), [])
-        self.assertIn("888001", notify.load_questions(self.qpath))
+        self.assertIn("suppressed:" + SID, notify.load_questions(self.qpath))
 
 
 class TranscriptFoundBySessionId(unittest.TestCase):
@@ -179,8 +178,7 @@ class TranscriptFoundBySessionId(unittest.TestCase):
     def test_prunes_when_transcript_lives_under_the_launch_dir(self):
         sub = "/home/m/devel/odoo/odoo-slovnormal"      # recorded by the hook
         launch = "/home/m/devel/odoo"                    # CC transcript key
-        notify.record_question("888001", "777001", SID, sub, now=self.qts,
-                               path=self.qpath, question="Ticket #7 — ?")
+        notify.record_question(SID, sub, "Ticket #7 — ?", now=self.qts, path=self.qpath)
         d = self.projects / wd.encode_project_dir(launch)
         d.mkdir(parents=True, exist_ok=True)
         (d / (SID + ".jsonl")).write_text(
@@ -188,15 +186,8 @@ class TranscriptFoundBySessionId(unittest.TestCase):
         logs = wd.prune_answered_questions(self.now,
                                            projects_dir=str(self.projects))
         self.assertTrue(any("pruned" in ln for ln in logs), logs)
-        self.assertNotIn("888001", notify.load_questions(self.qpath))
+        self.assertNotIn("suppressed:" + SID, notify.load_questions(self.qpath))
 
-
-# (#795: `GhostPairRepingsOnceAfterCollapse` was REMOVED with the daily
-# re-ask it integration-tested — "run_once orders prune BEFORE reping, so a
-# ghost pair produces exactly ONE daily re-ask" has no meaning once
-# `reping_stale_questions` is a permanent no-op and run_once never calls it
-# at all. `PruneCollapsesSupersededDuplicates` above still locks the
-# collapse itself, which prune performs for its own #407 reasons.)
 
 
 if __name__ == "__main__":

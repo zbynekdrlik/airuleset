@@ -76,6 +76,14 @@ class TheBlock(unittest.TestCase):
         self.assertTrue(got.endswith("(sledované na #7, téma)"))
 
 
+    def test_a_marker_in_a_heading_is_kept(self):
+        self.assertEqual(self.block("## ❓ ASKED: **Otázka — projekt demo (x):** nasadiť?"), "❓ **Otázka — projekt demo (x):** nasadiť?")
+        self.assertEqual(self.block(HEAD + "\n\n### ❓ ASKED: ktorá? (sledované na #42, téma)\n\n⏳ WORKING: x"),
+                         HEAD + "\n\n❓ ktorá? (sledované na #42, téma)")
+        self.assertEqual(self.block("#42 (karaoke) ❓ ASKED: Otázka — projekt demo: áno?"), "#42 (karaoke) ❓ ASKED: Otázka — projekt demo: áno?")
+        self.assertEqual(qf.question_of("Text.\n\n### ❓ NEEDS YOU: nasadiť?")[0], "nasadiť?")
+
+
 class _Hook(unittest.TestCase):
     """The real hook, with a home of its own."""
 
@@ -132,6 +140,27 @@ class IntoTheFooter(_Hook):
         self.assertTrue(e["block"].startswith(HEAD))
         self.assertIn("reason=repeat", self.log())
 
+    def test_a_lost_entry_is_recorded_again(self):
+        self.stop(FULL)
+        (self.home / ".claude" / "discord-questions.json").unlink()
+        self.stop(FULL)
+        self.assertEqual(len(self.entries()), 1)
+
+    def test_it_was_asked_when_the_turn_ended(self):
+        """The hook waits for the gates; an answer typed meanwhile is newer than the question."""
+        t = time.time()
+        self.stop(FULL, settle="2")
+        self.assertLess(self.entries()[0]["ts"], t + 1.5)
+
+    def test_the_gate_knows_the_repeat_in_spite_of_spaces_at_the_end(self):
+        self.stop("Text.\n\n❓ NEEDS YOU: nasadiť verziu 5 na produkciu?  ")
+        for tail in ("  ", ""):
+            r = subprocess.run(["bash", str(ROOT / "hooks" / "stop-check-question-quality.sh")], text=True, capture_output=True, timeout=60,
+                               input=json.dumps({"last_assistant_message": "❓ NEEDS YOU: nasadiť verziu 5 na produkciu?" + tail,
+                                                 "session_id": self.sid, "cwd": str(self.cwd)}),
+                               env={**os.environ, "HOME": str(self.home), "TMUX_PANE": ""})
+            self.assertEqual((r.returncode, '"block"' in r.stdout), (0, False), (tail, r.stdout, r.stderr))
+
     def test_a_turn_without_a_question_writes_nothing(self):
         for text in ("✅ DONE: hotové", "⏳ WORKING: beh", ""):
             self.stop(text)
@@ -187,11 +216,30 @@ class TheGatesDecideFirst(_Hook):
 
 class ALostQuestionIsLoud(_Hook):
     def test_a_map_that_cannot_be_written(self):
-        (self.home / ".claude" / "discord-questions.json").mkdir()
+        (self.home / ".claude" / "discord-questions.json.lock").mkdir()
         r = self.stop(FULL)
         self.assertIn("could not be recorded", r.stderr)
         self.assertIn("not-recorded", self.log())
         self.assertFalse(self.last.exists(), "the next turn has to try again")
+
+    def test_whatever_goes_wrong_leaves_a_line(self):
+        self.last.mkdir()
+        self.addCleanup(self.last.rmdir)
+        self.stop(FULL)
+        self.assertEqual(len(self.entries()), 1)
+        self.assertIn("recorded kind=question", self.log())
+        self.stop("", raw=json.dumps({"last_assistant_message": ["❓ NEEDS YOU: x?"], "session_id": self.sid, "cwd": "/p"}))
+        self.assertIn("not-recorded", self.log())
+        self.assertRegex(self.log(), "reason=[A-Za-z]*Error")
+
+    def test_a_character_no_file_can_hold(self):
+        r = self.stop("", raw='{"last_assistant_message": "❓ NEEDS YOU: x \\ud83d y?", "session_id": "%s", "cwd": "/p"}' % self.sid)
+        self.assertEqual((len(self.entries()), self.last.read_text(), r.stderr), (1, "x ? y?", ""))
+
+    def test_without_a_session_nothing_could_take_it_out_again(self):
+        self.stop("", raw=json.dumps({"last_assistant_message": FULL, "cwd": str(self.cwd)}))
+        self.assertEqual(self.entries(), [])
+        self.assertIn("reason=no-session", self.log())
 
     def test_a_payload_nobody_can_read(self):
         r = self.stop("", raw='{"last_assistant_message": "❓ NEEDS YOU: x?"')
@@ -239,11 +287,38 @@ class TheMap(unittest.TestCase):
         notify.record_question("s", "/p", "x", path=self.path)
         self.assertEqual(set(notify.load_questions(self.path)), {"suppressed:s", "333"})
 
-    def test_no_session_no_entry_and_a_broken_file_is_empty(self):
+    def test_no_session_no_entry(self):
         self.assertFalse(notify.record_question("", "/p", "x", path=self.path))
+
+    def test_a_broken_map_is_put_aside_not_written_over(self):
         os.makedirs(os.path.dirname(self.path))
-        Path(self.path).write_text("{")
+        Path(self.path).write_text('{"suppressed:s1": {"session"')
         self.assertEqual(notify.load_questions(self.path), {})
+        self.assertTrue(notify.record_question("s2", "/p", "x", path=self.path))
+        self.assertEqual(list(notify.load_questions(self.path)), ["suppressed:s2"])
+        self.assertEqual(Path(self.path + ".broken").read_text(), '{"suppressed:s1": {"session"')
+
+    def test_a_time_that_is_no_number_does_not_stop_the_next_question(self):
+        os.makedirs(os.path.dirname(self.path))
+        Path(self.path).write_text(json.dumps({"a": {"session": "a", "cwd": "/p", "ts": "včera"}}))
+        self.assertTrue(notify.record_question("s", "/p", "x", path=self.path))
+        self.assertEqual(len(notify.load_questions(self.path)), 2)
+
+    def test_two_that_write_at_once_lose_nothing(self):
+        code = ("import sys, notify\n"
+                "ok = [notify.record_question('%s-%d' % (sys.argv[2], n), '/p', 'x', path=sys.argv[1]) for n in range(40)]\n"
+                "sys.exit(not all(ok))")
+        runs = [subprocess.Popen([sys.executable, "-c", code, self.path, who], cwd=ROOT) for who in "abc"]
+        self.assertEqual([p.wait(60) for p in runs], [0, 0, 0])
+        self.assertEqual(len(notify.load_questions(self.path)), 120)
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.path))), ["q.json", "q.json.lock"])
+
+    def test_only_the_entry_that_was_judged_is_dropped(self):
+        notify.record_question("s", "/p", "stará", now=1, path=self.path)
+        (old,) = notify.load_questions(self.path).values()
+        notify.record_question("s", "/p", "nová", now=2, path=self.path)
+        self.assertFalse(notify.drop_question("suppressed:s", self.path, only=old))
+        self.assertEqual(len(notify.load_questions(self.path)), 1)
 
     def test_drop(self):
         notify.record_question("s", "/p", "x", path=self.path)

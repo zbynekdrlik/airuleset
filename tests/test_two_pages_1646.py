@@ -45,6 +45,29 @@ class _Home(unittest.TestCase):
             self.addCleanup(p.stop)
 
 
+class ThePost(unittest.TestCase):
+    """What Discord gets. Both headers were learned from pages that did not arrive."""
+
+    def test_the_request(self):
+        sent = []
+        with m.patch.object(notify.urllib.request, "urlopen", lambda req, timeout: (sent.append(req), io.BytesIO(b""))[1]):
+            self.assertTrue(notify._post_discord("tok", "123", "text s https://example.com"))
+        (req,) = sent
+        self.assertEqual(req.full_url, "https://discord.com/api/v10/channels/123/messages")
+        self.assertIn("DiscordBot", req.get_header("User-agent"))       # Cloudflare refuses Python's own name
+        self.assertEqual(json.loads(req.data), {"content": "text s https://example.com", "flags": 4})     # 4: no preview
+
+    def test_a_refusal_is_no_delivery(self):
+        def refused(req, timeout):
+            raise OSError("403")
+        with m.patch.object(notify.urllib.request, "urlopen", refused):
+            self.assertFalse(notify._post_discord("tok", "123", "x"))
+
+    def test_the_relay_looks_for_project_accounts_where_they_are_marked(self):
+        import cli_account_hardening
+        self.assertEqual(notify.PROJECT_ACCOUNT_MARKER_DIR, cli_account_hardening.MARKER_DIR)
+
+
 class TwoPages(_Home):
 
     def page(self, key, account="newlevel"):

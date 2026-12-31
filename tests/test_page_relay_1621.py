@@ -100,9 +100,12 @@ class TestAPageReachesTheOwner(Both):
             self.assertEqual(self.page(key="page:lost-long-%d:1" % n, body=body), "sent")
             self.assertLessEqual(len(self.posted[n][2]), 1900)
 
-    def test_the_caller_keeps_its_two_part_answer(self):
-        self.listen()
-        self.assertEqual(self.page(return_message_id=True), ("sent", None))
+    def test_an_account_that_was_not_updated_yet_takes_the_page_too(self):
+        """Until 1.26.0 the relay refused a request without `owner`; the accounts are updated one after another (#1648)."""
+        seen = []
+        with m.patch.object(relay, "ask", lambda request: (seen.append(request), ("sent", ""))[1]):
+            self.assertEqual(self.page(), "sent")
+        self.assertEqual(seen[0]["owner"], notify.PAGE_OWNER)
 
     def test_the_same_check_pages_once_in_ten_minutes(self):
         self.listen(3)
@@ -189,10 +192,6 @@ class TestWhatTheOtherSideTakes(Both):
             stop.set()
             t.join(5)
 
-    def test_only_an_owner(self):
-        self.listen()
-        self.assertEqual(relay.ask({"key": "page:lost-a:1", "body": "x", "owner": "no body"})[0], "refused")
-
     def test_only_a_text(self):
         for body in ("", "  ", None, 5, ["x"]):
             with self.subTest(body=body):
@@ -226,7 +225,7 @@ class TestTheCheck(Both):
         args = SimpleNamespace(body="x", dedup_key=key, dry_run=dry_run)
         err = io.StringIO()
         with redirect_stderr(err):
-            code = relay.page_exit(args, status, "zbynek")
+            code = relay.page_exit(args, status)
         return code, err.getvalue()
 
     def test_through_the_other_account(self):

@@ -362,11 +362,11 @@ class Watch(unittest.TestCase):
         return datetime.fromtimestamp(self.now - ago, timezone.utc).isoformat().replace("+00:00", "Z")
 
     def asked(self, sid="agy-1", ago=3600):
-        notify.record_question("1", "7", sid, str(self.work), now=self.now - ago, path=self.map, question="Doplniť šarže?")
+        notify.record_question(sid, str(self.work), "Doplniť šarže?", now=self.now - ago, path=self.map)
 
     def open(self):
         watchdog.prune_answered_questions(self.now, projects_dir=str(self.projects))
-        return "1" in notify.load_questions(self.map)
+        return any(v["session"] != "gone" for v in notify.load_questions(self.map).values())
 
     def typed(self, words, ago=60, sid="agy-1", at=None):
         loop.keep(self.state / ("prompt-%s.jsonl" % sid), {"words": words, "at": self.iso(ago) if at is None else at})
@@ -402,7 +402,7 @@ class Watch(unittest.TestCase):
     def test_an_odd_time_of_a_question_stops_nothing(self):
         self.asked()
         doc = json.loads(Path(self.map).read_text())
-        doc = {"0": {**doc["1"], "ts": "včera", "session": "gone"}, **doc}
+        doc = {"0": {**doc["suppressed:agy-1"], "ts": "včera", "session": "gone"}, **doc}
         Path(self.map).write_text(json.dumps(doc))
         self.typed("doplň ich")
         self.assertFalse(self.open())
@@ -450,7 +450,8 @@ class Question(Project):
             {"source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "skontroluj import", "created_at": "2026-12-31T10:00:00Z"},
             {"source": "MODEL", "type": "PLANNER_RESPONSE", "content": ask})))
         self.assertEqual(self.call("Stop", transcriptPath=str(t), terminationReason="NO_TOOL_CALL", fullyIdle=True), {"decision": "stop"})
-        self.assertIn("Doplniť dve chýbajúce šarže", (self.home / ".claude" / "discord-questions.json").read_text())
+        (entry,) = json.loads((self.home / ".claude" / "discord-questions.json").read_text()).values()
+        self.assertIn("Doplniť dve chýbajúce šarže", entry["block"])
 
 
 if __name__ == "__main__":

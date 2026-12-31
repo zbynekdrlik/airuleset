@@ -615,29 +615,15 @@ class HookBudget(unittest.TestCase):
                  if "stop-check-question-quality.sh" in h.get("command", "")]
         self.assertEqual([spec_question._HOOK_TIMEOUT_S], found)
 
-    def test_notifier_waits_as_long_as_the_gate_may_decide(self):
-        """Stop hooks run in parallel: notify-discord-pending.sh reads the
-        question gate's block marker after its settle, and waits while the gate
-        holds its pending marker -- for longer than the gate hook can run, so a
-        live read is always waited for and only a killed hook's stale marker
-        is not. The read keeps most of the hook budget, the rest stays for the
-        shape checks after it."""
-        src = (ROOT / "hooks" / "notify-discord-pending.sh").read_text(encoding="utf-8")
-        age = re.search(r'\$\{ND_PENDING_MAX_AGE:-([0-9]+)\}', src)
-        self.assertTrue(age, "the notifier no longer waits on the gate's pending marker")
-        self.assertGreater(int(age.group(1)), spec_question._HOOK_TIMEOUT_S)
-        # ... and short enough that settle + the longest wait + one send still
-        # fit the notifier's own timeout (else a stale wait loses real pings)
-        settle = re.search(r'sleep "\$\{ND_BLOCK_SETTLE:-([0-9]+)\}"', src)
-        send = (ROOT / "hooks" / "notify-discord-send.sh").read_text(encoding="utf-8")
-        curl_max = max(int(x) for x in re.findall(r"curl -s --max-time ([0-9]+)", send))
+    def test_the_footer_waits_as_long_as_the_gate_may_decide(self):
+        """Stop hooks run in parallel: question_footer.py waits while the gate holds its pending
+        marker, for longer than the gate may run, and short enough for its own timeout."""
+        import question_footer
+        self.assertGreater(question_footer.PENDING_MAX_S, spec_question._HOOK_TIMEOUT_S)
         cfg = json.loads((ROOT / "settings" / "hooks.json").read_text(encoding="utf-8"))
-        nd_timeout = [h.get("timeout") for grp in cfg["hooks"]["Stop"] for h in grp["hooks"]
-                      if "notify-discord-pending.sh" in h.get("command", "")]
-        self.assertEqual(1, len(nd_timeout))
-        own = 4     # the notifier's own bash, jq and gh start-ups on a loaded box
-        self.assertLessEqual(int(settle.group(1)) + int(age.group(1)) + curl_max + own,
-                             nd_timeout[0])
+        (timeout,) = [h.get("timeout") for grp in cfg["hooks"]["Stop"] for h in grp["hooks"]
+                      if "question-to-footer.sh" in h.get("command", "")]
+        self.assertLessEqual(question_footer.SETTLE_S + question_footer.PENDING_MAX_S + 6, timeout)    # 6: start-ups on a loaded box
         self.assertGreaterEqual(spec_question._HOOK_TAIL_S, 0.75)
         self.assertGreaterEqual(spec_question._HOOK_TIMEOUT_S - spec_question._HOOK_TAIL_S,
                                 3.5, "too little left for a paginated read under load")
