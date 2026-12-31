@@ -3,13 +3,14 @@
 A zero-import leaf: `cli_disk_guard_root.build_apply_script` embeds the step
 and the read-back on every ``DISK_GUARD_ROOT_HOSTS`` box.
 
-``airuleset.py push`` fans out ~20 parallel ssh sessions (one per account) to a
-box within ~2 s. OpenSSH's default ``MaxStartups 10:30:100`` drops 30 % of new
+The controller logs in to many accounts of one box at once: the web terminal
+opens all its tabs with the page, and ``airuleset.py push`` visits every account
+(#1641). OpenSSH's default ``MaxStartups 10:30:100`` drops 30 % of new
 unauthenticated connections above 10, so a project's own deploy that lands in
 that window fails with ``kex_exchange_identification: Connection reset``.
 
   * ``sshd_config.d/90-airuleset-maxstartups.conf`` raises the pool to
-    ``60:30:200`` and caps one source at 30. OpenSSH 9.6 keeps the LAST
+    ``SSHD_MAXSTARTUPS`` and caps one source. OpenSSH 9.6 keeps the LAST
     ``MaxStartups`` it reads but the FIRST ``PerSourceMaxStartups`` (measured
     with ``sshd -T``), so the file sorts after the hand-made
     ``60-airuleset-maxstartups.conf`` on gk (#358, 30:30:150). The first
@@ -33,20 +34,19 @@ SSHD_MAXSTARTUPS_PATH = "/etc/ssh/sshd_config.d/90-airuleset-maxstartups.conf"
 SSHD_MAXSTARTUPS_LEGACY_PATH = (
     "/etc/ssh/sshd_config.d/50-airuleset-maxstartups.conf")
 LEGACY_MARKER = "# Managed by airuleset (#1349)"
-SSHD_MAXSTARTUPS = "60:30:200"
-# One source may hold at most 30 pre-auth slots: the controller's push burst
-# (~20-25) fits, and one source on a public box (gk, subdev) cannot take all 200.
-SSHD_PER_SOURCE_MAXSTARTUPS = "30"
+SSHD_MAXSTARTUPS = "150:30:250"
+# Two pages of the web terminal (a login per tab, 41 on dev1) and a push at once (#1641); one source
+# on a public box (gk, subdev) still cannot take all places, nor make sshd drop everybody's logins.
+SSHD_PER_SOURCE_MAXSTARTUPS = "120"
 # sha256 of the drop-in the running sshd last reloaded (wiped at boot).
 SSHD_MAXSTARTUPS_STAMP = "/run/airuleset/sshd-maxstartups.reloaded"
 
 
 def render_sshd_maxstartups_conf():
-    """The ``50-airuleset-maxstartups.conf`` body: the managed marker on line
-    1, then ``MaxStartups`` and the ``PerSourceMaxStartups`` cap."""
+    """The drop-in's body: the managed marker on line 1, then both limits."""
     return (
-        "# Managed by airuleset (#1349) — the push fans out ~20 parallel ssh\n"
-        "# sessions per box; the default MaxStartups 10:30:100 dropped them.\n"
+        "# Managed by airuleset (#1349) — the web terminal and the push open many\n"
+        "# logins at once; the default MaxStartups 10:30:100 dropped them.\n"
         "MaxStartups %s\n"
         "PerSourceMaxStartups %s\n"
         % (SSHD_MAXSTARTUPS, SSHD_PER_SOURCE_MAXSTARTUPS)

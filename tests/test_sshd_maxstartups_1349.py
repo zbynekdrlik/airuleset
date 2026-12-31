@@ -1,14 +1,4 @@
-"""#1349 — the disk-guard root leg manages an sshd ``MaxStartups`` drop-in.
-
-``airuleset.py push`` fans out ~20 parallel ssh sessions to dev1 within ~2 s.
-OpenSSH's default ``MaxStartups 10:30:100`` starts dropping 30 % of new
-unauthenticated connections above 10, so a project's own deploy landing in
-that window failed with ``kex_exchange_identification: Connection reset``.
-
-The root leg now writes ``/etc/ssh/sshd_config.d/50-airuleset-maxstartups.conf``
-(both limits), gates it with ``sshd -t`` (a refused config is
-removed and the leg fails loudly), reloads sshd ONLY when the file changed,
-and reads the effective value back from ``sshd -T``.
+"""#1349, #1641 — the disk-guard root leg manages an sshd ``MaxStartups`` drop-in.
 
 The step is executed in bash with PATH stubs for ``sshd`` and ``systemctl``
 (the root-script pattern): the ``sshd`` stub is STATEFUL — ``-T`` reports the
