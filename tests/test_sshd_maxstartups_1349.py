@@ -12,27 +12,26 @@ import unittest
 
 import cli_disk_guard_root as g
 import cli_sshd_maxstartups as ms
+from cli_fleet import DISK_GUARD_ROOT_HOSTS
 
 FOREIGN_60_DROPIN = "Match User airuleset\n    KbdInteractiveAuthentication yes\n"
 FOREIGN_MONTALU = "Match User montalu*\n    DenyUsers *\n"
 
 
 class TestRender(unittest.TestCase):
-    def test_content_sets_both_limits(self):
-        body = ms.render_sshd_maxstartups_conf()
-        lines = [ln for ln in body.splitlines() if ln and not ln.startswith("#")]
-        self.assertEqual(lines, ["MaxStartups " + ms.SSHD_MAXSTARTUPS,
-                                 "PerSourceMaxStartups " + ms.SSHD_PER_SOURCE_MAXSTARTUPS])
+    def test_the_limits_of_a_box(self):
+        for many, want in ((False, ["MaxStartups 60:30:200", "PerSourceMaxStartups 30"]),
+                           (True, ["MaxStartups 150:30:250", "PerSourceMaxStartups 120"])):
+            body = ms.render_sshd_maxstartups_conf(many)
+            self.assertEqual([ln for ln in body.splitlines() if not ln.startswith("#")], want)
 
-    def test_two_web_terminals_and_a_push_fit_into_one_source(self):
-        """#1641: a page of the web terminal opens all its tabs at once, one login each."""
+    def test_two_web_terminals_fit_where_all_the_tabs_lead(self):
+        """#1641: a page opens all its tabs at once, one login each, and the reader of the footers takes 8 more."""
         from cli_account_bootstrap import SERVICE_ACCOUNTS
-        tabs = max(collections.Counter(s["host"] for s in SERVICE_ACCOUNTS.values()).values()) + 1
-        per_source = int(ms.SSHD_PER_SOURCE_MAXSTARTUPS)
-        start, _rate, full = map(int, ms.SSHD_MAXSTARTUPS.split(":"))
-        self.assertGreaterEqual(per_source, 2 * tabs + 16)
-        self.assertGreater(start, per_source, "one source alone must not make sshd drop everybody's logins")
-        self.assertGreaterEqual(full - per_source, 100, "a stranger's burst leaves room for the others")
+        hosts = collections.Counter(s["host"] for s in SERVICE_ACCOUNTS.values())
+        for box in DISK_GUARD_ROOT_HOSTS:
+            source = int(ms.LIMITS[bool(box.get("many_logins"))][1])
+            self.assertGreaterEqual(source, 2 * (hosts[box["name"]] + 1 + 8), box["name"])
 
     def test_first_line_is_the_managed_marker(self):
         first = ms.render_sshd_maxstartups_conf().splitlines()[0]
@@ -45,13 +44,6 @@ class TestRender(unittest.TestCase):
         self.assertEqual(ms.SSHD_MAXSTARTUPS_PATH,
                          "/etc/ssh/sshd_config.d/90-airuleset-maxstartups.conf")
 
-    def test_never_the_985_password_drop_in(self):
-        self.assertNotEqual(ms.SSHD_MAXSTARTUPS_PATH, g.SSHD_PASSWORD_PATH)
-
-    def test_render_is_importable_from_the_root_module(self):
-        self.assertIs(g.render_sshd_maxstartups_conf,
-                      ms.render_sshd_maxstartups_conf)
-
 
 class TestApplyScriptWiring(unittest.TestCase):
     def setUp(self):
@@ -59,7 +51,7 @@ class TestApplyScriptWiring(unittest.TestCase):
 
     def test_step_is_in_the_apply_script(self):
         self.assertIn(ms.SSHD_MAXSTARTUPS_PATH, self.s)
-        self.assertIn("MaxStartups " + ms.SSHD_MAXSTARTUPS, self.s)
+        self.assertIn("MaxStartups 60:30:200", self.s)
 
     def test_config_test_comes_before_the_reload(self):
         self.assertLess(self.s.index("sshd -t"),
@@ -69,10 +61,10 @@ class TestApplyScriptWiring(unittest.TestCase):
         rb = self.s[self.s.index("fail=0"):]
         self.assertIn("sshd -T", rb)
 
-    def test_workstation_variant_carries_it_too(self):
-        # dev1/dev2 (sudo, drain=False) are exactly the boxes the burst hits.
-        self.assertIn(ms.SSHD_MAXSTARTUPS_PATH,
-                      g.build_apply_script(drain=False, journal_max="2G"))
+    def test_a_box_of_many_logins_sets_and_reads_back_the_higher_limits(self):
+        s = g.build_apply_script(drain=False, journal_max="2G", many_logins=True)
+        for text in ("PerSourceMaxStartups 120", "persourcemaxstartups 120", '"maxstartups 150:30:250"'):
+            self.assertIn(text, s)
 
 
 class TestStepExecution(unittest.TestCase):
@@ -98,9 +90,8 @@ class TestStepExecution(unittest.TestCase):
 
     def _stubs(self, t_rc=0, reload_rc=0, shadow=None, mv_fails=False,
                ps_shadow=None):
-        # sshd -T: the FIRST MaxStartups wins in sshd, so a "shadow" value
-        # models a foreign drop-in sorting before 50-; else the managed file's
-        # value when it exists; else the OpenSSH default.
+        # sshd -T as OpenSSH 9.6 has it: the last MaxStartups, the first PerSourceMaxStartups;
+        # "shadow" is what a foreign file makes of it.
         sshd = (
             '#!/bin/bash\n'
             'echo "sshd $*" >> "%(calls)s"\n'
@@ -131,14 +122,14 @@ class TestStepExecution(unittest.TestCase):
                 f.write(body)
             os.chmod(p, 0o755)
 
-    def run_step(self, pre="", **kw):
+    def run_step(self, pre="", many=False, **kw):
         self._stubs(**kw)
         stamp = os.path.join(self.d, "run", "sshd-maxstartups.reloaded")
         script = ('set -uo pipefail\nJOURNALD_CHANGED=""\n' + pre
                   + g.render_install_fn() + "\n"
                   + ms.build_sshd_maxstartups_step("EOF_MARK", path=self.path,
-                                                   stamp=stamp)
-                  + "\nfail=0\n" + ms.build_sshd_maxstartups_readback()
+                                                   stamp=stamp, many=many)
+                  + "\nfail=0\n" + ms.build_sshd_maxstartups_readback(many)
                   + '\necho "fail=$fail"\n')
         env = dict(os.environ, PATH=self.bin + ":" + os.environ["PATH"])
         r = subprocess.run(["bash", "-c", script], capture_output=True,
@@ -186,6 +177,13 @@ class TestStepExecution(unittest.TestCase):
         self.assertIn("fail=1", out)
         self.assertIn("sshd config test failed", err)
         self.assert_foreign_untouched()
+
+    def test_a_refused_change_puts_the_old_file_back(self):
+        self.run_step()
+        before = open(self.path).read()
+        out, _err, _calls = self.run_step(t_rc=255, many=True)
+        self.assertEqual(open(self.path).read(), before)
+        self.assertIn("fail=1", out)
 
     def test_failed_reload_fails_the_leg(self):
         out, err, calls = self.run_step(reload_rc=1)

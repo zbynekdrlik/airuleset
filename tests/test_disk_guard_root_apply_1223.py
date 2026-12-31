@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import cli_disk_guard_root as g   # noqa: E402
-from cli_sshd_maxstartups import SSHD_MAXSTARTUPS, SSHD_PER_SOURCE_MAXSTARTUPS   # noqa: E402
 
 PREFIXES = ("/etc/", "/usr/local/lib/airuleset", "/run/airuleset")
 
@@ -32,8 +31,7 @@ STUBS = {
     # #1349: the apply gates its MaxStartups drop-in with `sshd -t` and reads
     # the effective value back from `sshd -T` (no output = verify FAIL).
     "sshd": ('echo "sshd $*" >> "$LOG"; case "$1" in -T) '
-             'echo "maxstartups %s"; echo "persourcemaxstartups %s" ;; esac; exit 0\n'
-             % (SSHD_MAXSTARTUPS, SSHD_PER_SOURCE_MAXSTARTUPS)),
+             'echo "maxstartups 60:30:200"; echo "persourcemaxstartups 30" ;; esac; exit 0\n'),
     "du": 'for a; do case "$a" in -*) ;; *) printf "0\\t%s\\n" "$a" ;; esac; done\n',
     "ionice": 'echo "ionice $*" >> "$LOG"; shift; shift; exec "$@"\n',
     # #1244: a real `logrotate --debug` names every log some read stanza rotates
