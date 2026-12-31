@@ -9,6 +9,7 @@ import getpass
 import json
 import os
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -100,16 +101,19 @@ if tool == "virsh":
     else:
         sys.exit("virsh stub: unknown %%r" %% a)
 elif tool == "nft":
-    walls = st.setdefault("walls", {})     # by table: each copy has its own
+    walls = st.setdefault("walls", {})     # "family name": each copy has its own
     if a[0] == "list":
-        sys.exit(0 if walls.get(a[-1]) or st.get("wall") else 1)
+        sys.exit(0 if walls.get(" ".join(a[-2:])) or st.get("wall") == "up" else 1)
     if a == ["-f", "-"]:
-        walls[stdin.split()[2]] = st["wall"] = stdin
+        st["wall"] = stdin
+        walls.update({k: stdin for k in re.findall(r"^table (\S+ \S+)", stdin, re.M)})
     else:
-        walls.pop(a[-1], None); st["wall"] = ""
+        walls.pop(" ".join(a[-2:]), None); st["wall"] = "\n".join(walls.values())
     save()
 elif tool == "qemu-img":
     open(a[-1], "w").write("overlay")
+    if st.get("devbridge_was_faster"):
+        st["domains"]["devbridge-win"] = "paused"; save()
 elif tool == "scp":
     if a[-1].startswith(st["own"]):
         open(a[-1], "w").write("made in the copy")
@@ -164,7 +168,9 @@ class Box:
                             ("ROOT_UID", os.getuid()), ("PAUSE", 0), ("PATIENCE", 2)):
             text, n = re.subn(r"(?m)^%s = .*$" % name, lambda _m: "%s = %r" % (name, value), text)
             test.assertEqual(n, 1, name)
-        self.text = text
+        text, n = re.subn(r"(?m)^    os\.chown\((.*)\)$", r"    os.chown(\1); open(%r, 'a').write(json.dumps(['chown', str(\1)]) + chr(10))" % str(self.log), text)
+        test.assertEqual(n, 1)
+        self.text = text.replace("import fcntl\n", "import fcntl\nimport json\n", 1)
         self.script = self.installed(called)
 
     def installed(self, tool):
@@ -224,7 +230,7 @@ class FleetBackupWinCi(unittest.TestCase):
         for must in ("Set-Service", "Disabled", "Runner.Listener", "throw", r"^\.(runner|credentials)", "Flush($true)", "Remove-Item"):
             self.assertIn(must, rows[quiet][-1])
         self.assertLess(rows[quiet][-1].index("Disabled"), rows[quiet][-1].index("Stop-Service"))
-        self.assertRegex(rows[shut][-1], r"hook forward priority -\d+; policy accept; ether saddr 52:54:00:fb:00:01 drop")
+        self.assertRegex(rows[shut][-1], r"hook forward priority -\d+; policy accept;\s+ether saddr 52:54:00:fb:00:01 drop")
         self.assertIn("administrators_authorized_keys", rows[went][-1])
         self.assertIn("Set-ExecutionPolicy -Scope LocalMachine Unrestricted", rows[went][-1])   # as on GitHub's own Windows
         self.assertIn("throw", rows[went][-1])
@@ -370,7 +376,7 @@ class FleetBackupWinCi(unittest.TestCase):
         self.assertIn("--collect", rows[made])
 
     def test_one_at_a_time_and_nothing_readable_for_others(self):
-        lock = open(self.box.dir / "run" / "winci.lock", "w")
+        lock = open(self.box.dir / "run" / "fleet-backup-winci.lock", "w")
         self.addCleanup(lock.close)
         fcntl.flock(lock, fcntl.LOCK_EX)
         p = subprocess.Popen(["/usr/bin/python3", "-I", str(self.box.script), "start"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -379,7 +385,7 @@ class FleetBackupWinCi(unittest.TestCase):
         fcntl.flock(lock, fcntl.LOCK_UN)
         self.assertEqual(p.wait(30), 0)
         for f in list((self.box.dir / "run").iterdir()) + [self.box.dir / "nvram" / "fleet-backup-win_VARS.fd"]:
-            if f.name != "winci.lock":
+            if not f.name.endswith(".lock"):
                 self.assertEqual(f.stat().st_mode & 0o077, 0, f.name)
 
     def test_a_stopped_copy_is_no_complete_one(self):
@@ -443,7 +449,7 @@ class NstackWinCi(unittest.TestCase):
         r = self.box.run("start")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.box.get()["domains"], {"devbridge-win": "shut off", "nstack-win": "running"})
-        self.assertRegex(self.box.get()["walls"]["nstack_winci"], r"hook forward priority -\d+; policy accept; ether saddr 52:54:00:fb:00:02 drop")
+        self.assertEqual(sorted(self.box.get()["walls"]), ["bridge nstack_winci", "inet nstack_winci"])
         self.assertEqual([c for c in self.box.calls("nft") if c[1] == "delete"], [])
         self.assertIn("ssh -i %s/key " % self.login, r.stdout)
         self.assertIn(" ci@192.168.122.52", r.stdout)
@@ -451,6 +457,18 @@ class NstackWinCi(unittest.TestCase):
         made = self.box.get()["created"]
         self.assertNotIn("fleet-backup", made)
         self.assertIn("nstack-win_VARS.fd", made)
+
+    def test_the_wall_holds_against_an_administrator_in_the_copy(self):
+        """Who is administrator there can give it another address: the port takes only its own."""
+        self.box.run("start")
+        rules = " ".join(self.box.get()["wall"].split())
+        port = re.search(r"<target dev=\"(.*?)\"", self.box.get()["created"]).group(1)
+        self.assertFalse(port.startswith("vnet"))      # libvirt throws such names away
+        self.assertLess(len(port), 16)
+        mac = "ether saddr 52:54:00:fb:00:02 "
+        self.assertIn('hook prerouting priority -300; policy accept; iifname "%s" ether saddr != 52:54:00:fb:00:02 drop }' % port, rules)
+        self.assertRegex(rules, r"hook forward priority -\d+; policy accept; %sdrop }" % mac)
+        self.assertRegex(rules, r"hook input priority -\d+; policy accept; %sct state established,related accept %sudp dport 67 accept %sdrop }" % (mac, mac, mac))
 
     def test_the_key_is_made_for_this_copy_and_for_the_account_alone(self):
         self.box.run("start")
@@ -464,6 +482,7 @@ class NstackWinCi(unittest.TestCase):
         self.assertIn("Stop-Service", ssh[put - 1][-1])   # devbridge's runner is out before
         self.assertEqual(ssh[put][ssh[put].index("-i") + 1], str(self.box.dir / "key"))
         self.assertEqual([c[c.index("-i") + 1] for c in ssh[put + 1:]], [str(key)])   # the new one was tried
+        self.assertEqual(self.box.calls("chown"), [["chown", str((key, os.getuid(), -1))]])
         self.assertNotIn("PRIVATE", json.dumps(self.box.calls()))
         self.box.run("stop")
         self.assertFalse(self.login.exists())
@@ -491,17 +510,67 @@ class NstackWinCi(unittest.TestCase):
         r = self.box.run("register", text="ABCDEFGHIJ1234567890ABCD\n")
         self.assertEqual((r.returncode, "register" in r.stderr, self.box.calls()), (2, False, []))
 
-    def test_both_accounts_have_their_own_copy(self):
+    def test_one_copy_at_a_time(self):
+        """Two on one network could pose as each other, and one could take the other's runner."""
         other = self.box.installed("fleet-backup-winci")
         self.assertEqual(self.box.run("start", script=other).returncode, 0)
         r = self.box.run("start")
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(sorted(self.box.get()["domains"]), ["devbridge-win", "fleet-backup-win", "nstack-win"])
-        self.assertEqual(list(self.box.get()["walls"]), ["nstack_winci"])
+        self.assertEqual((r.returncode, "fleet-backup" in r.stderr, len(self.box.calls("qemu-img"))), (3, True, 1), r.stderr)
+        self.assertEqual(self.box.run("stop").returncode, 0)
+        self.assertEqual(sorted(self.box.get()["domains"]), ["devbridge-win", "fleet-backup-win"])
         self.assertEqual(self.box.run("stop", script=other).returncode, 0)
-        self.assertEqual((sorted(self.box.get()["domains"]), list(self.box.get()["walls"]), (self.login / "key").exists()),
-                         (["devbridge-win", "nstack-win"], ["nstack_winci"], True))
-        self.assertEqual(sorted(p.name for p in (self.box.dir / "images").iterdir()), ["devbridge-win.qcow2", "nstack-win.qcow2"])
+        self.assertEqual(self.box.run("start").returncode, 0)
+        self.assertEqual(self.box.run("start", script=other).returncode, 3)
+
+    def test_another_start_does_not_hold_up_a_stop(self):
+        lock = open(self.box.dir / "run" / "winci.lock", "w")
+        self.addCleanup(lock.close)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        self.assertEqual(self.box.run("stop").returncode, 0)
+        p = subprocess.Popen(["/usr/bin/python3", "-I", str(self.box.script), "start"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.assertRaises(subprocess.TimeoutExpired, p.wait, 1.5)
+        self.assertEqual(self.box.calls("qemu-img"), [])
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        self.assertEqual(p.wait(30), 0)
+
+    def test_what_the_caller_set_for_signals_does_not_count(self):
+        """A start put to sleep (Ctrl-Z) would keep its lock; an ignored SIGCHLD makes every failure look like a success."""
+        code = ("import os, signal, sys\nfor s in (signal.SIGCHLD,): signal.signal(s, signal.SIG_IGN)\n"
+                "os.execv('/usr/bin/python3', ['python3', '-I', sys.argv[1], 'stop'])")
+        self.box.run("start")
+        self.box.set(destroy_fails=True)
+        r = subprocess.run(["/usr/bin/python3", "-I", "-c", code, str(self.box.script)], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        self.assertEqual((r.returncode, len(self.box.get()["walls"])), (1, 2), r.stderr)
+        lock = open(self.box.dir / "run" / "nstack-winci.lock", "w")
+        self.addCleanup(lock.close)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        p = subprocess.Popen(["/usr/bin/python3", "-I", str(self.box.script), "stop"], stderr=subprocess.DEVNULL)
+        time.sleep(1)
+        for s in (signal.SIGTSTP, signal.SIGTTIN, signal.SIGTTOU):
+            p.send_signal(s)
+        time.sleep(0.3)
+        self.assertNotIn(Path("/proc/%d/stat" % p.pid).read_text().rsplit(")", 1)[1].split()[0], "Tt")
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        p.wait(30)
+
+    def test_devbridge_that_starts_in_the_same_second_wins(self):
+        self.box.set(devbridge_was_faster=True)
+        r = self.box.run("start")
+        self.assertEqual((r.returncode, "devbridge" in r.stderr, [c for c in self.box.calls("virsh") if c[1] == "create"]), (1, True, []), r.stderr)
+        self.assertEqual((self.box.get()["domains"], self.box.get()["walls"], list((self.box.dir / "run").glob("*.creating"))), ({"devbridge-win": "paused"}, {}, []))
+
+    def test_a_copy_without_an_address_is_still_said_to_run(self):
+        self.box.run("start")
+        self.box.set(macs={"nstack-win": "52:54:00:00:00:99"})
+        r = self.box.run("status")
+        self.assertEqual((r.returncode, "running" in r.stdout, "no address" in r.stdout), (0, True, True), r.stderr)
+
+    def test_the_names_follow_from_the_name_of_the_tool(self):
+        head = SCRIPT.read_text(encoding="utf-8").split("class Refused")[0]
+        for account, machine in (("nstack", "nstack-win"), ("fleet-backup", "fleet-backup-win")):
+            code = "import sys; sys.argv = ['/usr/local/sbin/%s-winci']\n%s\nprint(ACCOUNT, COPY, OWN, TMPFILES, TIMER)" % (account, head)
+            r = subprocess.run(["/usr/bin/python3", "-I", "-"], input=code, capture_output=True, text=True, timeout=30)
+            self.assertEqual(r.stdout.split(), [account, machine, "/root/%s-winci" % account, "/etc/tmpfiles.d/%s-winci.conf" % account, account + "-winci-stop"], r.stderr)
 
     def test_under_another_name_it_does_nothing(self):
         r = self.box.run("stop", script=self.box.installed("winci"))
@@ -536,7 +605,11 @@ class DevbridgeWins(unittest.TestCase):
         return p
 
     def ran(self, *args):
-        return subprocess.run(["bash", str(self.hook), *args], capture_output=True, text=True, timeout=30, input="<domain/>").returncode
+        with open(self.dir / "said", "a+") as said:     # not a pipe: that would wait for what the hook left running
+            rc = subprocess.run(["bash", str(self.hook), *args], stdout=said, stderr=said, text=True, timeout=30, input="<domain/>").returncode
+            said.seek(0)
+            self.assertEqual(said.read(), "")
+        return rc
 
     def test_the_copy_ends_before_devbridge_starts(self):
         for running in (self.COPIES[:1], self.COPIES[1:], self.COPIES):
