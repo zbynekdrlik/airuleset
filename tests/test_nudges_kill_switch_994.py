@@ -4,12 +4,11 @@ One owner-controlled off switch for the watchdog's machine-typed nudges, read by
 ONE predicate (`watchdog.nudges_enabled`) consulted at the top of each of the FIVE
 keystroke helpers in `watchdog/tmux_io.py`. When OFF: nothing is typed, ONE journal
 line is written, and each helper returns its EXISTING "not delivered" shape so no
-caller books state as delivered. The ONLY exception is the owner's own Discord reply
-(`user_authored=True`, passed solely by `watchdog/discord_replies.py`). The nudge
+caller books state as delivered. The nudge
 texts must not prescribe priority or lane count.
 
 These tests drive the predicate, the five helpers' suppression (no send-keys +
-journal + return shape), the owner-reply bypass, the compact-pending outcome, the
+journal + return shape), the compact-pending outcome, the
 CLI marker read/write + status + `--fleet` fan-out, the statusline badge, and the
 phrase-lock on the nudge-text composers.
 """
@@ -152,57 +151,6 @@ class TestHelpersSuppressWhenOff(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(rec.sent_keys(), [])
         self._assert_journaled(logs)
-
-    def test_submit_own_draft_verified_suppressed(self):
-        # #1002 -- as above: the submit Enter (kind="draft") is the gated
-        # keystroke, so the box must hold the recognized own draft AND the tpath
-        # must be readable for the helper to reach it and suppress+journal.
-        rec = _Recorder()
-        logs = []
-        draft = "lane-check: backlog=5"
-        with TemporaryDirectory() as d:
-            tp = os.path.join(d, "sess.jsonl")
-            open(tp, "w", encoding="utf-8").close()
-            with m.patch.object(wd, "_input_box_head_text", lambda *a, **k: draft), \
-                    self._off():
-                ok = wd.submit_own_draft_verified(PID, draft, rec, tpath=tp,
-                                                  logs=logs)
-        self.assertFalse(ok)
-        self.assertEqual(rec.sent_keys(), [])
-        self._assert_journaled(logs)
-
-
-# --------------------------------------------------------------------------- #
-# The owner's own Discord reply bypasses the switch (user_authored=True).
-# --------------------------------------------------------------------------- #
-class TestOwnerReplyBypass(unittest.TestCase):
-    def _off(self):
-        return m.patch.object(wd, "nudges_enabled", lambda *a, **k: False)
-
-    def test_send_verified_user_authored_not_suppressed(self):
-        rec = _Recorder()
-        logs = []
-        with self._off():
-            # tpath="" -> the body's own no-transcript abort fires (proving the
-            # nudges gate was BYPASSED, not the suppression short-circuit).
-            ok = wd.send_verified(PID, "owner reply text", rec, tpath="",
-                                  logs=logs, user_authored=True)
-        self.assertFalse(ok)
-        self.assertFalse(any("nudges OFF: suppressed" in ln for ln in logs),
-                         "user_authored must NOT be suppressed: %r" % logs)
-        self.assertTrue(any("no transcript path" in ln for ln in logs),
-                        "expected the body to run past the gate: %r" % logs)
-
-    def test_submit_own_draft_user_authored_not_suppressed(self):
-        rec = _Recorder()
-        logs = []
-        with self._off():
-            ok = wd.submit_own_draft_verified(
-                PID, "lane-check: backlog=5", rec, tpath="", logs=logs,
-                user_authored=True)
-        self.assertFalse(ok)
-        self.assertFalse(any("nudges OFF: suppressed" in ln for ln in logs),
-                         "user_authored must NOT be suppressed: %r" % logs)
 
 
 # --------------------------------------------------------------------------- #
@@ -359,73 +307,6 @@ class TestNudgeTextPhraseLock(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
-# Source lock: the owner-reply bypass may be granted from ONE place only.
-# --------------------------------------------------------------------------- #
-class TestUserAuthoredCallSiteLock(unittest.TestCase):
-    """A HARD-CODED truthy `user_authored=True` bypasses the kill switch, so the
-    set of production call sites that GRANT it is a security boundary: it must
-    stay exactly {watchdog/discord_replies.py}. #994 REOPEN — the primitive gate
-    now lives in `stash.py`, so `deliver_with_stash`/`_type_literal_verified`
-    FORWARD the caller's own `user_authored` down as a plumbing kwarg
-    (`user_authored=user_authored`, a variable). A forward plumbs the caller's
-    EXISTING authorization; it is NOT a new grant. Only a hard-coded truthy
-    literal is a grant. A new literal opt-in anywhere but discord_replies.py (a
-    machine nudge quietly opting itself back in at OFF) fails this test."""
-
-    @staticmethod
-    def _grants_bypass(src):
-        """True if any call in `src` HARD-CODES a truthy `user_authored` literal
-        (`user_authored=True`). AST-based (not a substring match). A variable /
-        attribute forward (`user_authored=user_authored`) is plumbing, not a
-        grant, and a `user_authored=False` deny is not a grant."""
-        import ast
-        try:
-            tree = ast.parse(src)
-        except SyntaxError:
-            return False
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            for kw in node.keywords:
-                if kw.arg != "user_authored":
-                    continue
-                v = kw.value
-                if isinstance(v, ast.Constant):
-                    if v.value:            # a truthy literal (True) = a grant
-                        return True
-                    continue               # False / None / 0 = deny, not a grant
-                # Not a constant: ONLY the same-name plumbing forward
-                # (`user_authored=user_authored`) is allowed. Any OTHER value —
-                # a different Name, a call, an attribute, an expression — is a
-                # grant (a machine caller opting a keystroke past OFF).
-                if isinstance(v, ast.Name) and v.id == "user_authored":
-                    continue
-                return True
-        return False
-
-    def test_only_discord_replies_grants_bypass(self):
-        grant_files = set()
-        for path in REPO.rglob("*.py"):
-            rel = path.relative_to(REPO)
-            parts = rel.parts
-            # Production source only: skip the test suite (behavioural tests here
-            # legitimately call helpers with user_authored=True) and vendored/vcs
-            # trees.
-            if "tests" in parts or rel.name.startswith("test_"):
-                continue
-            if any(p in (".git", "worktrees", "__pycache__") for p in parts):
-                continue
-            if self._grants_bypass(path.read_text(encoding="utf-8", errors="ignore")):
-                grant_files.add(rel.as_posix())
-        self.assertEqual(
-            grant_files,
-            {"watchdog/discord_replies.py"},
-            "user_authored bypass (a truthy/non-False user_authored kwarg) may be "
-            "granted from watchdog/discord_replies.py ONLY; found: %r" % sorted(grant_files),
-        )
-
-
-# --------------------------------------------------------------------------- #
 # #994 REOPEN — the gate lives at the literal-typing PRIMITIVE, not five helpers.
 # The hole: `deliver_goal` -> `deliver_with_stash` -> `stash._type_literal`
 # (`tmux send-keys -l`) typed at OFF because the #994 checks were on the FIVE
@@ -446,21 +327,6 @@ class TestTypeLiteralPrimitiveGate(unittest.TestCase):
             rec.sent_keys(), [],
             "the literal-typing primitive TYPED while nudges were OFF: %r"
             % rec.sent_keys())
-
-    def test_type_literal_user_authored_types_at_off(self):
-        # The owner's OWN reply (user_authored=True, forwarded from
-        # deliver_with_stash/send_verified) BYPASSES the switch: it TYPES at OFF
-        # and is never journalled as suppressed.
-        rec = _Recorder()
-        logs = []
-        with self._off():
-            r = wd._type_literal(PID, rec, "owner reply text",
-                                 user_authored=True, logs=logs)
-        self.assertTrue(r)
-        self.assertTrue(
-            any("-l" in a for a in rec.sent_keys()),
-            "user_authored must TYPE at OFF: %r" % rec.sent_keys())
-        self.assertFalse(any("nudges OFF: suppressed" in ln for ln in logs))
 
 
 class TestGoalSweepHoleClosed(unittest.TestCase):
@@ -537,25 +403,6 @@ class TestNoStrayKeystrokeAtOff(unittest.TestCase):
                          "a stray keystroke reached the pane at OFF: %r"
                          % rec.sent_keys())
 
-    def test_send_verified_user_authored_still_escapes_at_off(self):
-        # The owner's own reply must STILL deselect + deliver at OFF.
-        rec = _Recorder()
-        logs = []
-        with TemporaryDirectory() as d:
-            tp = os.path.join(d, "sess.jsonl")
-            open(tp, "w", encoding="utf-8").close()
-            with m.patch.object(wd, "_input_line_text", lambda *a, **k: ""), \
-                    m.patch.object(wd, "_strip_selected", lambda *a, **k: True), \
-                    self._off():
-                wd.send_verified(PID, "owner reply", rec, tpath=tp, logs=logs,
-                                 user_authored=True,
-                                 # #874: no-op sleep — bounded polls unchanged,
-                                 # only the real wall-clock wait removed (21s -> <1s).
-                                 sleep_fn=lambda *_a: None)
-        # user_authored bypass -> the strip-Escape DOES fire (delivery proceeds).
-        self.assertTrue(any(a[-1] == "Escape" for a in rec.sent_keys()),
-                        "owner reply must still deselect the strip at OFF: %r"
-                        % rec.sent_keys())
 
     def test_send_goal_verified_no_escape_at_off_when_strip_selected(self):
         rec = _Recorder()
@@ -591,24 +438,6 @@ class TestDeliverWithStashPrimitiveGate(unittest.TestCase):
         self.assertTrue(
             any("nudges OFF: suppressed goal" in ln for ln in logs),
             "expected `nudges OFF: suppressed goal`: %r" % logs)
-
-    def test_deliver_with_stash_user_authored_bypasses_at_off(self):
-        # (c) — the owner's OWN reply (user_authored=True, the discord_replies
-        # grant) is NOT suppressed at OFF: it runs past the gate into the body
-        # (which then aborts on the empty fake's missing free prompt — proof the
-        # gate was bypassed, not the suppression short-circuit).
-        rec = _Recorder()
-        logs = []
-        with self._off():
-            ok = wd.deliver_with_stash(PID, "owner reply text", rec,
-                                       user_authored=True, logs=logs)
-        self.assertFalse(ok)
-        self.assertFalse(
-            any("nudges OFF: suppressed" in ln for ln in logs),
-            "user_authored must NOT be suppressed: %r" % logs)
-        self.assertTrue(
-            any("stash-abort: no free prompt" in ln for ln in logs),
-            "expected the body to run past the gate: %r" % logs)
 
 
 class TestLiteralTypingPrimitiveLock(unittest.TestCase):

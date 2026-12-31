@@ -287,14 +287,6 @@ class TheBakedLine(unittest.TestCase):
 
 
 class TheWindowStaysTheOwners(unittest.TestCase):
-    def test_a_notice_from_that_window_goes_to_the_owner(self):
-        def tmux(argv, **_kw):
-            return subprocess.CompletedProcess(argv, 0, "" if argv[-1] == "#{session_group}" else "dominika\n", "")
-        env = {k: v for k, v in os.environ.items() if k != "AIRULESET_NOTIFY_OWNER"}
-        with mock.patch.dict(os.environ, dict(env, TMUX="x"), clear=True), \
-                mock.patch.object(notify, "_current_user", return_value="newlevel"), \
-                mock.patch.object(notify.subprocess, "run", tmux):
-            self.assertEqual(notify.resolve_owner(), "zbynek")
 
     def test_the_watchdog_says_the_same(self):
         from watchdog.tmux_io import pane_owner

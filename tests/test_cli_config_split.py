@@ -198,5 +198,15 @@ class TestValidateHelpersResolve(unittest.TestCase):
         self.assertEqual(airuleset._validate_tmux_cutover(), [])
 
 
+class HooksOfAnEventThatIsGone(unittest.TestCase):
+    def test_our_entries_leave_an_event_the_config_no_longer_has(self):
+        """1.27.0 dropped `Notification`; the account kept a hook whose file was deleted (#1648)."""
+        ours = {"hooks": [{"type": "command", "command": "bash ~/devel/airuleset/hooks/old.sh"}]}
+        theirs = {"hooks": [{"type": "command", "command": "echo mine"}]}
+        got = c.merge_hooks_into_settings({"hooks": {"Stop": [ours]}}, {"hooks": {
+            "Notification": [ours], "PreCompact": [ours, theirs], "Stop": [theirs], "SessionEnd": []}})["hooks"]
+        self.assertEqual(got, {"PreCompact": [theirs], "Stop": [theirs, ours], "SessionEnd": []})
+
+
 if __name__ == "__main__":
     unittest.main()

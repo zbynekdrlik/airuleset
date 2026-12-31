@@ -13,22 +13,13 @@ set -euo pipefail
 # Measured: 2 of 339 real worker evidence blocks mention `cards_fired`.
 #
 # WHAT THIS GATE DOES. When an `autopilot-worker` stops having claimed a REAL
-# merge and at least one CLOSED issue, every such issue must have a DELIVERED
-# card marker. Missing → block the stop once, naming the exact command.
-#
-# WHY "DELIVERED" AND NOT "A MARKER EXISTS". `_dedup_claim` writes the marker
-# BEFORE the POST — it has to, or a racing duplicate could double-post — so
-# marker presence proves a CLAIM, never a delivery. `notify.marker_delivered`
-# is the distinction (#135); this gate keys on it so a card that failed to
-# send is caught exactly like one that was never fired.
+# merge and at least one CLOSED issue, every such issue must have a card that
+# was recorded within the last day (`notify.card_recorded`). Missing → block the
+# stop once, naming the exact command. Within a day, because a ticket opened
+# again and closed again needs a card of its own.
 #
 # BOUNDED BY CONSTRUCTION. At most ONE block per (session, repo#issue). A
-# worker that genuinely cannot deliver — no Discord config, a dead network —
-# is nudged once and then finishes; it is never wedged. That is deliberate:
-# this gate is the IN-BAND half, and it is allowed to miss, because watchdog
-# job 25 reconciles merged-but-unreported tickets independently and catches
-# what this cannot see at all (a worker that DIED mid-run never reaches
-# SubagentStop).
+# worker that genuinely cannot record one is nudged once and then finishes; it is never wedged.
 #
 # NEVER GUESS. A cwd that is not a git repo, an unresolvable `origin`, a
 # missing `jq`/`python3`, an unparsable payload — every one of them exits 0
@@ -60,8 +51,7 @@ MSG=$(_field '.last_assistant_message // empty')
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
 
 # The classifier lives in `notify` (single source of truth for both the
-# evidence-block grammar and the marker semantics — watchdog job 25 imports
-# the same functions). Data via ARGV, never a pipe into a `python3 -` heredoc:
+# evidence-block grammar and the marker semantics). Data via ARGV, never a pipe into a `python3 -` heredoc:
 # the heredoc already claims stdin for the SCRIPT SOURCE, so piped data never
 # arrives (the repo's own recurring trap).
 MISSING=$(python3 -P - "$HOOK_DIR" "$CWD" "$MSG" <<'PYEOF' 2>/dev/null || true
@@ -84,7 +74,7 @@ repo = notify.resolve_repo_key(cwd, msg=msg)
 if not repo:
     sys.exit(0)                       # no resolvable origin -> never guess
 missing = [n for n in ev["closed"]
-           if not notify.marker_delivered("%s#%d" % (repo, n))]
+           if not notify.card_recorded("%s#%d" % (repo, n))]
 if missing:
     print(repo)
     print(" ".join(str(n) for n in missing))
@@ -117,7 +107,7 @@ Fire one card PER issue now, from this repo:
 
 --goal/--achieved must be PLAIN non-technical Slovak (the card is read on a phone), --url is the deep link to SEE the change live, never a PR/diff link. The command now exits non-zero if delivery fails (#135) — if it does, say so on the evidence block's cards_fired: line rather than moving on.
 
-Then add the cards_fired: line to your evidence block. You are blocked once per issue; if the card genuinely cannot be delivered, report that and stop — the watchdog reconciles it independently."
+Then add the cards_fired: line to your evidence block. You are blocked once per issue; if the card genuinely cannot be recorded, report that and stop."
 
 jq -n --arg r "$REASON" '{"decision":"block","reason":$r}'
 exit 0

@@ -19,7 +19,7 @@ set -euo pipefail
 # to post the missing comment(s) now — a worker that genuinely cannot
 # deliver still finishes, it is never wedged.
 #
-# Deliberately NO watchdog job alongside this (unlike run-card's job 25) --
+# Deliberately NO watchdog job alongside this --
 # the ticket that created this gate says so explicitly: this is hook-shaped
 # (tied to a specific commit/stop event), not timer-shaped, and #102 is the
 # standing precedent against answering every gap with more machinery.

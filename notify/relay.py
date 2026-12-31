@@ -11,7 +11,6 @@ with the ordinary `send()` and gives its status back.
   lets the kernel name the owner of the listening socket and gives the page to nobody else.
 - `serve()` takes only the class `page:` and only from an account with the marker of a
   project account; the kernel names that one too.
-- The page goes to the owner the caller found, because a service of ACCOUNT knows none.
 - What is a repetition is decided per account and check (`own_key`): two projects that
   both call a check `disk` must not silence each other.
 """
@@ -88,11 +87,11 @@ def _own_env():
     return notify._read_env()
 
 
-def _able(env, owner):
-    """'' when this account can post to `owner`, else what it lacks."""
+def _able(env):
+    """'' when this account can post a page, else what it lacks."""
     if not env.get("DISCORD_BOT_TOKEN"):
         return "no bot token"
-    return "" if notify.notification_channel(env, owner) else "no channel for %s" % (owner or "nobody")
+    return "" if notify.notification_channel(env) else "no channel"
 
 
 def own_key(account, key):
@@ -105,7 +104,7 @@ def own_key(account, key):
 
 
 def ask(request):
-    """(status, why) of ACCOUNT for `request`: {owner, key, body} is a page, {owner, check: true} a question.
+    """(status, why) of ACCOUNT for `request`: {key, body} is a page, {check: true} a question.
 
     `no-config` when nobody is there to take it, `error` when it was handed over and no
     answer came: then the page may have gone out."""
@@ -137,10 +136,7 @@ def _answer(conn):
         request = None
     if not isinstance(request, dict):
         return account, "", "refused", "no readable request"
-    owner = request.get("owner")
-    if not (isinstance(owner, str) and re.fullmatch(r"[a-z0-9]{0,32}", owner)):
-        return account, "", "refused", "no readable owner"
-    lacks = _able(_own_env(), owner)
+    lacks = _able(_own_env())
     if request.get("check"):
         return account, "check", "no-config" if lacks else "ready", lacks
     key, body = notify.page_dedup_key(request.get("key")), request.get("body")
@@ -151,7 +147,7 @@ def _answer(conn):
     if lacks:                              # send() would ask this program again
         return account, key, "no-config", "%s has %s" % (ACCOUNT, lacks)
     key = own_key(account, key)
-    return account, key, notify.send(body, owner=owner, dedup_key=key), ""
+    return account, key, notify.send(body, dedup_key=key), ""
 
 
 def serve(conn):
@@ -168,17 +164,17 @@ def serve(conn):
             print("page relay: the caller is gone: %r" % exc, flush=True)
 
 
-def route(owner):
-    """(can a page to `owner` go out, how) for this account; sends nothing."""
+def route():
+    """(can a page go out, how) for this account; sends nothing."""
     env = _own_env()
     if env.get("DISCORD_BOT_TOKEN"):
-        lacks = _able(env, owner)
+        lacks = _able(env)
         return not lacks, "NOWHERE: %s" % lacks if lacks else "directly"
-    status, why = ask({"check": True, "owner": owner})
+    status, why = ask({"check": True})
     return status == "ready", "through %s" % ACCOUNT if status == "ready" else "NOWHERE: %s" % (why or status)
 
 
-def page_exit(args, status, owner=None):
+def page_exit(args, status):
     """The exit code of `notify` for a page, and a line on stderr: 1 when nobody was told, or
     after a dry run when nobody would be. 0 for everything that is no page."""
     if not str(args.dedup_key or "").lower().startswith("page:"):
@@ -187,12 +183,19 @@ def page_exit(args, status, owner=None):
         ok, how = False, ("NOWHERE: only the gatekeeper's page:prod-<instance> and dcontroller's page:lost-<venue> ring (#1646); "
                          "for the footer: notify --body ... --owner-notice <slug> --cwd <project>")
     elif args.dry_run:
-        ok, how = route(notify.resolve_owner() if owner is None else owner)
+        ok, how = route()
     else:
         ok, how = status in ("sent", "dedup"), "NOWHERE: %s, see %s" % (status, notify.delivery_log_path())
     if args.dry_run or not ok:
         print("delivery: %s" % how, file=sys.stderr)
     return 0 if ok else 1
+
+
+def check_step():
+    """At install: an account whose pages ring says where they go, or that they go nowhere."""
+    if notify._current_user() in notify.PAGE_OF:
+        ok, how = route()
+        print("  %s pages of this account go %s" % ("✅" if ok else "⚠", how if ok else "nowhere: " + how.partition(": ")[2]))
 
 
 def _systemctl(args):

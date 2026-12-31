@@ -198,19 +198,6 @@ class TestSendVerifiedPaneBudget(unittest.TestCase):
         self.assertFalse(out.get("pane_budget_held"))
         self.assertTrue(ok)   # the revival delivered despite an exhausted budget
 
-    def test_owner_reply_is_not_blocked_by_the_pane_budget(self):
-        import watchdog as wd
-        import time as _t
-        p = self._tpath()
-        tmux = self._fake(transcript_path=p)
-        now = _t.time()
-        state, out = {"nudge_pane_attempts": {self.PID: [now - 10, now - 5]}}, {}
-        ok = wd.send_verified(self.PID, self.TEXT, tmux, p,
-                              sleep_fn=lambda s: None, logs=[], out=out,
-                              nudge="queue-arrival", state=state, user_authored=True)
-        self.assertFalse(out.get("pane_budget_held"))
-        self.assertTrue(ok)
-
 
 class TestBatchSwallowedFloorAndUndo(unittest.TestCase):
     """#1092 (a)+(b) — the #923 batch delivery block (`goal._deliver_batch`

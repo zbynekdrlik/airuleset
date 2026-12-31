@@ -1525,7 +1525,7 @@ def deliver_goal(sid, cwd, text, authority, run=None, projects_dir=None,
                     dry_run=dry_run)
             return "expired"
 
-    if watchdog._keystroke_suppressed("goal", False, _nudge):   # #1181: no pane read
+    if watchdog._keystroke_suppressed("goal", _nudge):   # #1181: no pane read
         return _arm_failure.nudge_off(sid, cwd, text, _nudge, logs, out, _log_goal_sync)
     pid = _compact._find_pane_for_session(sid, cwd, run=run, projects_dir=projects_dir)
     if not pid:

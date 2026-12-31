@@ -1,5 +1,5 @@
 """#1629: the note about an open dialog of Claude Code (a permission prompt, AskUserQuestion, a plan) in
-the owner's question map, for owners who get no question on the phone. The footer counts it in ``U``.
+the owner's question map. The footer counts it in ``U``.
 A dialog is answered with a key, which leaves no typed prompt in the transcript, so
 `questions.prune_answered_questions` never sees the answer: `prune` looks at the window. Stdlib only.
 """
@@ -7,6 +7,12 @@ import re
 
 NOTE = "❓ **%s** — čaká na teba\n> %s"
 _RX = re.compile(re.escape(NOTE.split("\n")[0]).replace("%s", ".+?"))
+
+
+def record(sid, cwd, text):
+    """The note of session `sid`; a question it asked itself stays, it says more."""
+    from notify import load_questions, record_question
+    return "suppressed:" + sid not in load_questions() and record_question(sid, cwd, text)
 
 
 def is_over(sid, cwd, state, panes, seen):
@@ -26,7 +32,7 @@ def is_over(sid, cwd, state, panes, seen):
 
 
 def prune(state, panes, seen, dry_run=False):
-    """Drop the notes whose dialog is over. It never was on the phone, so no reply can come for it.
+    """Drop the notes whose dialog is over.
     ``panes`` = every (pane, folder) with a Claude, ``seen`` = session -> (pane, screen) of this sweep."""
     from notify import drop_question, load_questions
     logs = []
@@ -37,7 +43,7 @@ def prune(state, panes, seen, dry_run=False):
         cwd = str(rec.get("cwd") or "")
         if not is_over(str(rec.get("session") or ""), cwd, state, panes, seen):
             continue
-        if not dry_run and load_questions().get(qid) == rec:      # the session may have asked meanwhile
-            drop_question(qid)
+        if not dry_run:
+            drop_question(qid, only=rec)      # not what the session asked meanwhile
         logs.append("dialog is over — its note pruned [%s]" % cwd.rstrip("/").rsplit("/", 1)[-1])
     return logs

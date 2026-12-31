@@ -680,10 +680,9 @@ class TestRound1Run(unittest.TestCase):
 
 
 class _NotifyBase(unittest.TestCase):
-    """A hermetic HOME with a fake Discord bot + a fake curl for
-    notify-discord-pending.sh (the #467 harness shape)."""
+    """A home of its own and the hook that puts a question into the footer."""
 
-    PENDING = REPO / "hooks" / "notify-discord-pending.sh"
+    PENDING = REPO / "hooks" / "question-to-footer.sh"
     QUESTION = ("**Otázka — projekt airuleset (správa pravidiel):** The gate needs a "
                 "decision on the window size before I continue with the tests.\n\n"
                 "- Keep 32 MiB (recommended) — covers a long turn\n"
@@ -693,35 +692,19 @@ class _NotifyBase(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix="i1379-notify-"))
         self.addCleanup(shutil.rmtree, self.home, True)
-        d = self.home / ".claude" / "channels" / "discord"
-        d.mkdir(parents=True)
-        # a fake bot credential for the fake curl (built, never a literal value)
-        (d / ".env").write_text("%s=%s\nDISCORD_NOTIFICATION_CHANNEL_ID=123\n" % (
-            "DISCORD_BOT_TOKEN", "fake"))
-        self.bin = Path(tempfile.mkdtemp(prefix="i1379-curl-"))
-        self.addCleanup(shutil.rmtree, self.bin, True)
-        (self.bin / "curl").write_text(
-            "#!/usr/bin/env bash\nprintf '%s\\n%s' '{\"id\":\"137901\"}' '200'\n")
-        (self.bin / "curl").chmod(0o755)
         self.sid = "i1379-notify-%d" % os.getpid()
         for p in ("/tmp/airuleset-owner-language-block-" + self.sid,
-                  "/tmp/claude-discord-lastq-" + self.sid,
-                  "/tmp/claude-discord-pending-" + self.sid,
-                  "/tmp/claude-discord-cardchk-" + self.sid):
+                  "/tmp/claude-discord-lastq-" + self.sid):
             self.addCleanup(lambda p=p: os.path.exists(p) and os.remove(p))
 
 
 class TestRound1Notify(_NotifyBase):
-    """The English ❓ draft a block rejects must not reach the phone (review B
-    🔴): notify-discord-pending suppresses it exactly like a question-quality
+    """The English ❓ draft a block rejects must not reach the footer (review B
+    🔴): question_footer.py leaves it out exactly like a question-quality
     rewrite, so the Slovak rewrite is a fresh ask, never a blocked repeat."""
 
-    def test_a_rejected_english_question_is_not_pinged(self):
-        env = {**os.environ, "HOME": str(self.home),
-               "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
-               "ND_BLOCK_SETTLE": "0", "TMUX_PANE": "", "AIRULESET_NOTIFY_OWNER": "",
-               "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"}
-        env.pop("DISCORD_NOTIFY_DRYRUN", None)
+    def test_a_rejected_english_question_is_not_recorded(self):
+        env = {**os.environ, "HOME": str(self.home), "TMUX_PANE": "", "AIRULESET_QUESTION_SETTLE_S": "0"}
         t = _Transcript(self).prompt(OWNER_PROMPTS[0]).assistant(self.QUESTION)
         payload = _payload(self.QUESTION, t.write(), cwd=str(self.home))
         payload["session_id"] = self.sid
@@ -733,7 +716,7 @@ class TestRound1Notify(_NotifyBase):
                            capture_output=True, env=env, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         qmap = self.home / ".claude" / "discord-questions.json"
-        self.assertFalse(qmap.exists() and "137901" in qmap.read_text())
+        self.assertFalse(qmap.exists())
         dlog = (self.home / ".claude" / "notify-delivery.log").read_text()
         self.assertIn("owner-language-rewrite", dlog)
 
@@ -943,12 +926,8 @@ class TestRound2Notify(_NotifyBase):
                "- Použiť 8 MiB — lacnejšie\n\n"
                "❓ NEEDS YOU: akú veľkosť okna má brána použiť?")
 
-    def test_the_slovak_rewrite_after_a_block_is_pinged(self):
-        env = {**os.environ, "HOME": str(self.home),
-               "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
-               "ND_BLOCK_SETTLE": "0", "TMUX_PANE": "", "AIRULESET_NOTIFY_OWNER": "",
-               "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"}
-        env.pop("DISCORD_NOTIFY_DRYRUN", None)
+    def test_the_slovak_rewrite_after_a_block_is_recorded(self):
+        env = {**os.environ, "HOME": str(self.home), "TMUX_PANE": "", "AIRULESET_QUESTION_SETTLE_S": "0"}
         t = _Transcript(self).prompt(OWNER_PROMPTS[0]).assistant(self.QUESTION)
         draft = _payload(self.QUESTION, t.write(), cwd=str(self.home))
         draft["session_id"] = self.sid
@@ -964,15 +943,7 @@ class TestRound2Notify(_NotifyBase):
                            capture_output=True, env=env, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         qmap = self.home / ".claude" / "discord-questions.json"
-        self.assertTrue(qmap.exists() and "137901" in qmap.read_text(),
-                        (self.home / ".claude" / "notify-delivery.log").read_text())
-
-
-class TestRound2Leaf(unittest.TestCase):
-    def test_compact_reads_the_discord_prefixes_from_the_leaf(self):
-        import machine_prompts as mp
-        from watchdog import compact
-        self.assertIs(compact._COMPACT_DISCORD_ANSWER_PREFIXES, mp.DISCORD_ANSWER_PREFIXES)
+        self.assertIn("akú veľkosť okna", json.dumps(json.loads(qmap.read_text()), ensure_ascii=False))
 
 
 if __name__ == "__main__":

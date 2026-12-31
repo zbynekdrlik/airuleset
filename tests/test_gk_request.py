@@ -55,7 +55,7 @@ def seed_repo_cache(home, root, name, **extra):
 # (see test_bounce_backstop for the same pattern; mechanics in
 # test_send_verified.py, swallowed-submit handling in
 # test_send_verified_adoption.py).
-def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None, logs=None, user_authored=False, nudge=None, state=None):
+def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None, logs=None, nudge=None, state=None):
     run(["tmux", "send-keys", "-t", pid, "-l", "--", text])
     run(["tmux", "send-keys", "-t", pid, "Enter"])
     return True
@@ -144,15 +144,6 @@ class TestGkRequestBackstop(unittest.TestCase):
                                gh_fetch=lambda root: [7], user="gatekeeper")
         self.assertEqual(len(self.pings), 1)
 
-    def test_no_pane_ping_carries_the_stream_qualified_project_label(self):
-        # #369: mirrors the identical bounce_backstop fix -- the no-pane
-        # Discord fallback routes to the project's own thread, never the
-        # owner's plain pile.
-        import unittest.mock as m
-        state = {}
-        with m.patch("getpass.getuser", return_value="david2"):
-            self._go(state, [7], panes=[])
-        self.assertEqual(self.pings[0][1].get("project"), "demo-david2")
 
     def test_stale_cache_root_never_pings(self):
         # LIVE false positive (2026-07-24): the no-pane Discord fallback fired
@@ -728,16 +719,13 @@ class TestStaleHandoffAlarm(unittest.TestCase):
         self.assertTrue(any(ln.startswith("gkstale-ping") for ln in logs),
                         logs)
 
-    def test_dedup_key_is_fresh_and_project_is_stream_qualified(self):
-        # dedup key fresh per DECISION INSTANT (never per content — the
-        # sibling's own notify-TTL lesson) + the repo's own project thread.
+    def test_dedup_key_is_fresh(self):
+        # per DECISION INSTANT, never per content — the sibling's own notify-TTL lesson
         now = time.time()
         upd = int(now - wd.GKREQ_STALE_HANDOFF_S - 3600)
-        with m.patch("getpass.getuser", return_value="david2"):
-            self._sweep(now, {}, self._fetched({7: upd}))
+        self._sweep(now, {}, self._fetched({7: upd}))
         kw = self.pings[0][1]
         self.assertTrue(kw["dedup_key"].startswith("gkstale:demo:"), kw)
-        self.assertEqual(kw.get("project"), "demo-david2")
 
     def test_unmeasurable_updated_at_never_alarms(self):
         # defensive: a handoff map value that is not a real number must be

@@ -22,7 +22,7 @@ lesson; see ``.claude/rules/internals-watchdog.md``). Names reached that way:
 the four functions patched by tests (``pane_goal_armed``,
 ``_goal_autoarm_recent_human_activity``, ``goal_templates_path``, and
 ``scan_goal_markers`` via re-export) plus the cross-module back-refs
-``_human_age_desc``/``_last_human_prompt_ts`` (still in ``__init__``),
+``_last_human_prompt_ts`` (still in ``__init__``),
 ``_is_bottom_chrome``/``_is_border_rule`` (``watchdog/pane_classify.py``),
 ``_trailing_bottom_chrome`` (``watchdog/pane_text.py``), ``GOAL_INDICATOR``,
 and the goal-format constants kept in ``__init__`` as live seams
@@ -56,6 +56,14 @@ import watchdog
 # the montalu4 blind spot (deleting a stranded paste is client input the
 # transcript-based signals 1/2 never see, because nothing is ever submitted).
 GOAL_CLIENT_INPUT_VETO_S = 300
+
+
+def _human_age_desc(age):
+    """#339-review MAJOR -- a human-activity timestamp can legitimately land
+    slightly AFTER `now` (mid-sweep drift, see the caller's own docstring),
+    so the log line must read sensibly either way rather than printing a
+    confusing negative number."""
+    return "%ds old" % int(age) if age >= 0 else "%ds in the future" % int(-age)
 
 
 def _tmux_client_recent_input(pane_target, run, now, veto_s=None, skew_s=None):
@@ -127,10 +135,7 @@ def _goal_autoarm_recent_human_activity(sid, tpath, now, window_s=None,
     2. `_last_human_prompt_ts(tpath)` -- the mandatory, always-available
        signal (no `/tmp` dependency, already used elsewhere in this file
        for question-dedup pruning). It excludes goal re-pokes, Stop-hook
-       feedback, AND job-7 Discord-reply deliveries via its own
-       `_MACHINE_PROMPT_PREFIXES` list ("Odpoveď z Discordu:" and
-       "Stop hook feedback:" both there) -- the ticket's own named
-       job-7 edge case needed no special-casing here at all.
+       feedback via its own `_MACHINE_PROMPT_PREFIXES` list.
 
     Both timestamps are clamped to the SYMMETRIC `-window_s <= now - ts <
     window_s` ("recent" bounded on both sides) before counting as recent -- the
@@ -182,8 +187,7 @@ def _goal_autoarm_recent_human_activity(sid, tpath, now, window_s=None,
     straight through to `_last_human_prompt_ts` -- see ITS docstring. The
     default `()` is a no-op, so job 9's own call (which never passes this)
     keeps its exact reviewed behavior unchanged; a caller that DOES need a
-    Discord-relayed answer to count (`_compact_recent_human_activity`)
-    passes its own prefix set.
+    relayed answer to count passes its own prefix set.
 
     `pane_target`/`run` (#731, optional): when BOTH are threaded, a third
     signal -- an attached tmux client's own recent input activity

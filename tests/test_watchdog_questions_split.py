@@ -54,22 +54,13 @@ import watchdog.questions as questions  # noqa: E402
 # MovedNamesChecklistIsSelfValidating cross-check it against the module's own
 # defs and the facade import block.
 MOVED_NAMES = [
-    "_orphan_answer_reason",
-    "_orphan_ping_text",
     "_foreign_user",
     "_foreign_session_info",
-    "_foreign_questions",
-    "_foreign_drop_question",
     "_last_human_prompt_ts",
     "_is_genuine_human_prompt",   # #522
     "_last_real_turn_ts",
     "_transcript_for_session",
     "prune_answered_questions",
-    "reping_stale_questions",
-    # (#707: reping_owner_decision_tickets stays as a permanent no-op
-    # tombstone; its _fetch_owner_decision_tickets /
-    # _owner_decision_digest_block helpers were DELETED with the digest.)
-    "reping_owner_decision_tickets",
 ]
 
 
@@ -85,19 +76,19 @@ class FreshSubprocessImportIsClean(unittest.TestCase):
 
     def test_import_questions_submodule_directly(self):
         # Importing the submodule first must still initialize the package
-        # cleanly, and a real call through the `watchdog.clean_reply_text`
+        # cleanly, and a real call through the `watchdog.encode_project_dir`
         # back-ref must resolve (the parent package is imported first, so the
         # bare `import watchdog` inside questions binds the fully-initialized
         # module and every `watchdog.<name>` access is call-time).
         r = subprocess.run(
             [sys.executable, "-c",
              "import watchdog.questions as q; "
-             "print(q._orphan_ping_text({'content': 'HELLOFRAG'}, 'untracked-ref'))"],
+             "print(q._transcript_for_session('/nowhere', '/x/HELLOFRAG', 's1'))"],
             capture_output=True, text=True, cwd=str(REPO),
         )
         self.assertEqual(r.returncode, 0, msg=f"stderr:\n{r.stderr}")
         self.assertEqual(r.stderr.strip(), "")
-        self.assertIn("HELLOFRAG", r.stdout)
+        self.assertEqual(r.stdout.strip(), "None")
 
 
 class ReExportIdentity(unittest.TestCase):
@@ -170,57 +161,6 @@ class CoMovedCrossCallsGoThroughPackageSeam(unittest.TestCase):
             any("answered in-session" in ln and "SENTLBL" in ln for ln in logs),
             logs)
 
-    def test_reping_stale_tombstone_touches_no_seams(self):
-        # #795: reping_stale_questions is a PERMANENT NO-OP tombstone — the
-        # daily question re-ask (#368) is retired (a question is asked
-        # ONCE, the footer `U N` holds it, the owner invokes processing
-        # himself, #606). The seam tests that used to live here (a real
-        # `notify.load_questions` read + a patched `project_label` observed
-        # on a genuine send) locked behavior of the RETIRED re-ask and were
-        # removed with it. The tombstone must reach NO seam at all: not
-        # `notify.load_questions`, not `project_label`, not send_fn — even
-        # fully wired with a due-looking question map.
-        qmap = {"qdue01": {"session": "s", "cwd": "/c", "ts": 0, "block": "BLK"}}
-        loads, labels, sends = [], [], []
-
-        def fake_load(*a, **k):
-            loads.append(1)
-            return dict(qmap)
-
-        def fake_label(*a, **k):
-            labels.append(1)
-            return "L"
-
-        def send_fn(*a, **k):
-            sends.append((a, k))
-            return ("sent", "mid")
-
-        with mock.patch("notify.load_questions", side_effect=fake_load), \
-             mock.patch.object(wd, "project_label", side_effect=fake_label):
-            out = wd.reping_stale_questions(10 ** 9, send_fn, path=None)
-        self.assertEqual(out, [])
-        self.assertEqual(loads, [])
-        self.assertEqual(labels, [])
-        self.assertEqual(sends, [])
-
-    def test_reping_owner_tombstone_touches_no_seams(self):
-        # #707: reping_owner_decision_tickets is a PERMANENT NO-OP tombstone —
-        # the seam tests that used to live here (patched _in_sleep_window /
-        # _owner_decision_digest_block observation) locked behavior of the
-        # ABOLISHED digest and were removed with it (#791 deleted the sleep
-        # window entirely). The tombstone must reach NO seam at all: not
-        # _box_authority, even fully wired.
-        touched = []
-        state = {}
-        with mock.patch.object(wd, "_box_authority",
-                               side_effect=lambda: touched.append("auth")):
-            out = wd.reping_owner_decision_tickets(
-                10 ** 9, lambda *a, **k: "sent", state,
-                fetch=lambda home: [("r", 1, "t")], account_owner="owner")
-        self.assertEqual(out, [])
-        self.assertEqual(touched, [])
-        self.assertEqual(state, {})
-
 
 class FacadeReexportSeamsGoThroughPackage(unittest.TestCase):
     """Facade re-exports from other submodules (`clean_reply_text` /
@@ -230,28 +170,6 @@ class FacadeReexportSeamsGoThroughPackage(unittest.TestCase):
     questions.py); these patch-observing tests also fail against a frozen
     module-top `from watchdog import <name>`."""
 
-    def test_orphan_ping_text_uses_patched_clean_reply_text(self):
-        with mock.patch.object(wd, "clean_reply_text",
-                               return_value="SENTINEL-CLEAN"):
-            out = wd._orphan_ping_text({"content": "raw"}, "untracked-ref")
-        self.assertIn("SENTINEL-CLEAN", out)
-
-    def test_orphan_answer_reason_uses_patched_snowflake_ts(self):
-        msg = {"id": "1", "author": {"id": "owner"}, "content": "hi",
-               "message_reference": {"message_id": "zzz"}}
-        with mock.patch.object(wd, "_snowflake_ts", return_value=1000.0), \
-             mock.patch.object(wd, "clean_reply_text", return_value="hi"):
-            # recent (now-sts small) + ref in posted_ids (#652 ownership)
-            # -> proceeds to the untracked-ref verdict
-            r = wd._orphan_answer_reason(msg, {"owner"}, {}, {}, {"ch"},
-                                         "ch", 1001.0, {"zzz"})
-        self.assertEqual(r, "untracked-ref")
-        with mock.patch.object(wd, "_snowflake_ts", return_value=1.0), \
-             mock.patch.object(wd, "clean_reply_text", return_value="hi"):
-            # a stale patched snowflake -> the age gate returns None
-            r2 = wd._orphan_answer_reason(msg, {"owner"}, {}, {}, {"ch"},
-                                          "ch", 10 ** 9, {"zzz"})
-        self.assertIsNone(r2)
 
     def test_transcript_for_session_calls_patched_encode_project_dir(self):
         d = tempfile.mkdtemp()
@@ -281,22 +199,6 @@ class ConstantSeamsGoThroughPackage(unittest.TestCase):
         self.addCleanup(os.unlink, p)
         return p
 
-    def test_orphan_answer_reason_tracks_patched_window_constant(self):
-        msg = {"id": "1", "author": {"id": "o"}, "content": "hi",
-               "message_reference": {"message_id": "z"}}
-        with mock.patch.object(wd, "_snowflake_ts", return_value=1000.0), \
-             mock.patch.object(wd, "clean_reply_text", return_value="hi"), \
-             mock.patch.object(wd, "ORPHAN_ANSWER_WINDOW_S", 5):
-            # now-sts = 10 > 5 -> None
-            r = wd._orphan_answer_reason(msg, {"o"}, {}, {}, {"ch"}, "ch",
-                                         1010.0, {"z"})
-        self.assertIsNone(r)
-        with mock.patch.object(wd, "_snowflake_ts", return_value=1000.0), \
-             mock.patch.object(wd, "clean_reply_text", return_value="hi"), \
-             mock.patch.object(wd, "ORPHAN_ANSWER_WINDOW_S", 100000):
-            r2 = wd._orphan_answer_reason(msg, {"o"}, {}, {}, {"ch"}, "ch",
-                                          1010.0, {"z"})
-        self.assertEqual(r2, "untracked-ref")
 
     def test_last_human_prompt_skips_patched_machine_exact(self):
         p = self._write_transcript([

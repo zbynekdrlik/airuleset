@@ -47,7 +47,7 @@ _SV_PATCHER = None
 
 
 def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None,
-                          logs=None, user_authored=False, nudge=None, state=None):
+                          logs=None, nudge=None, state=None):
     run(["tmux", "send-keys", "-t", pid, "-l", "--", text])
     run(["tmux", "send-keys", "-t", pid, "Enter"])
     return True
@@ -169,7 +169,6 @@ class Job1CredentialDeadStale(unittest.TestCase):
 
         logs = wd.run_once(now=now, dry_run=False, run=fake_run, send_fn=fake_send,
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"),
                            grace=300, interval=300, max_nudges=3,
                            cred_mtime_fn=lambda: cred_mtime)
         return logs, keys, pings, state_path
@@ -207,11 +206,6 @@ class Job1CredentialDeadStale(unittest.TestCase):
               if str(p[1].get("dedup_key", "")).startswith("credential-dead:")]
         self.assertEqual(cd, [], "no owner ping before AUTH_STALE_OWNER_S: %r" % pings)
 
-    def test_credential_dead_key_is_not_suppressed(self):
-        # the whole point: unlike oauthblock: (#676), credential-dead: PINGS.
-        import notify
-        self.assertIsNone(notify._suppressed_alert_class("credential-dead:x:123"),
-                          "credential-dead: must NOT be an owner-suppressed class")
 
     def test_stale_writes_auth_badge_cache(self):
         # #1261: the badge waits for AUTH_STALE_OWNER_S like the ping (a routine
@@ -270,7 +264,6 @@ class Job1CredentialFresh(unittest.TestCase):
         logs = wd.run_once(now=now, dry_run=False, run=fake_run,
                            send_fn=lambda *a, **k: None,
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"),
                            grace=300, interval=300, max_nudges=3,
                            cred_mtime_fn=lambda: cred_mtime)
         return logs, keys, state_path
@@ -479,7 +472,6 @@ class Job1CredentialDeadReviewFixes(unittest.TestCase):
 
         logs = wd.run_once(now=now, dry_run=dry_run, run=fake_run, send_fn=fake_send,
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"),
                            grace=300, interval=300, max_nudges=3,
                            cred_mtime_fn=lambda: cred_mtime)
         return logs, keys, pings, state_path
@@ -591,7 +583,6 @@ class Job1CredentialDeadReviewFixes(unittest.TestCase):
             os.utime(tpath, (t - 90, t - 90))
             return wd.run_once(now=t, dry_run=False, run=fake_run, send_fn=lambda *a, **k: None,
                                projects_dir=proj, state_path=state_path,
-                               pending_prefix=str(Path(tmp.name) / "pending-"),
                                grace=300, interval=300, max_nudges=3,
                                cred_mtime_fn=lambda: t - 30)  # cred always fresh vs the ~t-90 first-401
 

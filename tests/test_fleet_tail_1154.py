@@ -7,15 +7,13 @@ exactly what a full read filtered to `ts >= since` returns, in file order.
 (claudy reads it as history).
 
 Each caller passes the window it actually uses — asserted per caller below:
-job 19 (`burn_alert_job`) is bounded relative to the NEWEST row, job 16
-(`fleet_burn_job`) to the current weekly window; job 35 (conformance heartbeat)
+job 16 (`fleet_burn_job`) is bounded to the current weekly window; job 35 (conformance heartbeat)
 genuinely consumes the full history and keeps `since=None`.
 
 Synthetic files in temp dirs only — never the real fleet.jsonl, no network.
 """
 import datetime
 import json
-import os
 import sys
 import unittest
 import unittest.mock as m
@@ -248,108 +246,6 @@ def _spy_load_fleet():
         calls.append({"path": path, "since": since})
         return real(path, since=since)
     return calls, spy
-
-
-class BurnAlertJobWindow(unittest.TestCase):
-    """Job 19 reads rows[-1], the last `rel_window` priors (message) and the
-    last `rel_window` priors sharing the newest row's `scope` (REL median +
-    weekly step) -- COUNT-based and relative to the newest row (the existing
-    tests evaluate a months-old newest row with a wall-clock `now`). So its
-    bound is the ts of the oldest row those counts reach, found by a tail
-    scan: exact, no time margin, a collection gap changes nothing."""
-
-    def _file(self, d, rows):
-        p = Path(d) / "fleet.jsonl"
-        _write_lines(p, [json.dumps(r) for r in rows])
-        return p
-
-    def _hourly(self, n=200, spike_at=None):
-        return [_row(i, usd=(500.0 if i == spike_at else 10.0),
-                     weekly_pct=min(99, i // 4)) for i in range(n)]
-
-    def _job(self, p, **kw):
-        sent, state = [], {}
-        wd.burn_alert_job(0.0, state, lambda msg, **k: sent.append(msg) or "sent",
-                          fleet_path=p, **kw)
-        return sent, state
-
-    def test_since_is_the_oldest_row_the_counts_reach(self):
-        with TemporaryDirectory() as d:
-            rows = self._hourly()
-            p = self._file(d, rows)
-            want = burn._parse_ts(rows[-7]["ts"])      # newest + 6 priors
-            self.assertEqual(burn.burn_alert_since(p, 6), want)
-            calls, spy = _spy_load_fleet()
-            with m.patch.object(burn, "load_fleet", spy):
-                self._job(p, rel_window=6, abs_usd=1e9)
-            self.assertEqual([c["since"] for c in calls], [want])
-            self.assertEqual(len(burn.load_fleet(p, since=want)), 7)
-
-    def test_env_rel_window_is_resolved_before_the_bounded_read(self):
-        with TemporaryDirectory() as d:
-            rows = self._hourly()
-            p = self._file(d, rows)
-            calls, spy = _spy_load_fleet()
-            with m.patch.dict(os.environ, {"AIRULESET_BURN_ALERT_REL_WINDOW": "10"}), \
-                    m.patch.object(burn, "load_fleet", spy):
-                self._job(p, abs_usd=1e9)
-            self.assertEqual(calls[0]["since"], burn._parse_ts(rows[-11]["ts"]))
-
-    def test_non_positive_rel_window_or_too_few_rows_means_full_read(self):
-        with TemporaryDirectory() as d:
-            p = self._file(d, self._hourly(n=5))
-            self.assertIsNone(burn.burn_alert_since(p, 0))
-            self.assertIsNone(burn.burn_alert_since(p, -3))
-            self.assertIsNone(burn.burn_alert_since(p, 6))      # only 4 priors
-            self.assertIsNone(burn.burn_alert_since(Path(d) / "missing.jsonl", 6))
-
-    def test_bounded_run_decides_exactly_like_the_full_history(self):
-        with TemporaryDirectory() as d:
-            rows = self._hourly(spike_at=199)
-            p = self._file(d, rows)
-            full = burn.hourly_burn_alert(rows, abs_usd=1e9, rel_window=6)
-            self.assertIsNotNone(full)
-            sent, state = self._job(p, abs_usd=1e9, rel_window=6)
-            self.assertEqual(sent, [full["message"]])
-            self.assertEqual(state["burn_alert_hour"], full["hour_bucket"])
-
-    def test_a_long_collection_gap_changes_nothing(self):
-        # review F2: 20 quiet hours, a 72 h outage, then a $500 hour whose
-        # weekly usage stepped 12 -> 21 %. The full read fires REL + step.
-        rows = [_row(i, usd=10.0, weekly_pct=12) for i in range(20)]
-        rows.append(_row(20 + 72, usd=500.0, weekly_pct=21))
-        with TemporaryDirectory() as d:
-            p = self._file(d, rows)
-            full = burn.hourly_burn_alert(rows, abs_usd=1e9, rel_window=6)
-            self.assertEqual(len(full["reasons"]), 2, full)
-            sent, _ = self._job(p, abs_usd=1e9, rel_window=6)
-            self.assertEqual(sent, [full["message"]])
-
-    def test_interleaved_scopes_decide_exactly_like_the_full_history(self):
-        rows = [_row(i, usd=10.0, weekly_pct=i // 3,
-                     scope=("agents" if i % 4 == 0 else "main")) for i in range(60)]
-        rows.append(_row(60, usd=90.0, weekly_pct=25, scope="agents"))
-        with TemporaryDirectory() as d:
-            p = self._file(d, rows)
-            full = burn.hourly_burn_alert(rows, abs_usd=1e9, rel_window=6)
-            self.assertIsNotNone(full)
-            sent, _ = self._job(p, abs_usd=1e9, rel_window=6)
-            self.assertEqual(sent, [full["message"]])
-            # 6 same-scope priors sit 24 rows back, past the 6 any-scope ones
-            self.assertEqual(burn.burn_alert_since(p, 6), burn._parse_ts(rows[36]["ts"]))
-
-    def test_trailing_junk_line_no_longer_hides_the_newest_row(self):
-        # Documented change (review F7): a full read took a trailing no-ts
-        # dict as rows[-1] (hb None -> the hour was silently skipped); the
-        # bounded read evaluates the real newest row.
-        rows = self._hourly(n=30, spike_at=29)
-        with TemporaryDirectory() as d:
-            p = Path(d) / "fleet.jsonl"
-            _write_lines(p, [json.dumps(r) for r in rows] + [json.dumps({"note": "x"})])
-            sent, state = self._job(p, abs_usd=1e9, rel_window=6)
-            self.assertEqual(len(sent), 1)
-            self.assertEqual(state["burn_alert_hour"],
-                             burn.hour_bucket_of_ts(rows[-1]["ts"]))
 
 
 def _cache(resets_at, pct=50):

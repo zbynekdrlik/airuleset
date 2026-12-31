@@ -12,15 +12,14 @@ on origin with no reclaimer: the Step-4 delete only ever fires on a successful
 integration of THAT branch. Per-ref harm is low (a custom ref outside
 ``refs/heads/*``, invisible to ``git branch -r`` and the GitHub branch UI, not in
 the default fetch refspec, no CI) but it is unbounded and — unlike every other
-leaked resource in this repo (stale worktrees → ``sweep_stale_worktrees``,
-unreported merges → watchdog job 25) — had no backstop.
+leaked resource in this repo (stale worktrees → ``sweep_stale_worktrees``) — had no backstop.
 
 This is the ORIGIN-REF counterpart of ``cli_worktree_sweep.py``'s LOCAL
 worktree+branch sweep (#345/#348): the same fleet-wide, per-repo, age+safety
 discipline, for a REMOTE custom-ref namespace. It is a watchdog ``run_once``
 job (the FREEZE that forced #345 into a plain install-time CLI function is
 LIFTED — project ``CLAUDE.md``, 2026-08-15), reusing the per-repo network infra
-``run_once`` already carries for ``stuck_main_sweep`` (job 28): ``repo_roots``,
+``run_once`` carries: ``repo_roots``,
 the injected best-effort ``git_fetch``, ``_sweep_due`` cadence gating and
 ``_repo_sweep_batch`` round-robin repo batching.
 
@@ -80,8 +79,7 @@ _WIP_BASE_REMOTE_REFS = ("refs/remotes/origin/dev",
 
 def _repo_label(root):
     """Cheap, network-free journal label for ``root`` (its basename) — never the
-    ``_repo_label`` in ``repo_health.py`` (that one shells ``git`` for the
-    ``owner/name`` remote, which a network-free test must not trigger)."""
+    ``owner/name`` remote, which would take a ``git`` call."""
     return os.path.basename(str(root).rstrip("/")) or str(root)
 
 
@@ -288,7 +286,7 @@ def sweep_orphaned_wip_refs(now, state, repo_roots=None, git_run=None,
 
     Cadence-gated (``_sweep_due`` on its OWN state key ``wip_ref_last_sweep``,
     generous default interval) and repo-batched (``_repo_sweep_batch`` on its own
-    cursor), mirroring ``stuck_main_sweep``'s kill-safe shape (#172): the cadence
+    cursor), in a kill-safe shape (#172): the cadence
     marker AND the batch cursor are persisted BEFORE any network op leaves this
     process, so a systemd ``TimeoutStartSec`` kill mid-sweep can never re-attempt
     the identical expensive sweep forever, and coverage still rotates through
@@ -298,7 +296,7 @@ def sweep_orphaned_wip_refs(now, state, repo_roots=None, git_run=None,
     never raised out). Returns log lines — a decision line PER ref (#486), so the
     journal shows exactly why each ref was kept or deleted. ``dry_run`` mutates
     no persistent state and pushes no delete (peeks the batch on a throwaway
-    state copy, exactly like ``stuck_main_sweep``)."""
+    state copy)."""
     git_run = git_run or _wip_git
     persist = persist or (lambda: None)
     if interval is None:

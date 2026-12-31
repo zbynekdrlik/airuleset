@@ -48,7 +48,7 @@ def seed_repo_cache(home, root, name):
 # verification / chunk-typing / undo-on-swallow is covered end to end in
 # test_send_verified.py; the swallowed-submit (False) job handling in
 # test_send_verified_adoption.py.
-def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None, logs=None, user_authored=False, nudge=None, state=None):
+def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None, logs=None, nudge=None, state=None):
     run(["tmux", "send-keys", "-t", pid, "-l", "--", text])
     run(["tmux", "send-keys", "-t", pid, "Enter"])
     return True
@@ -187,15 +187,6 @@ class TestBounceBackstop(unittest.TestCase):
         self._go(state, [1705, 1434], panes=[])
         self.assertEqual(len(self.pings), 1)
 
-    def test_no_pane_ping_carries_the_stream_qualified_project_label(self):
-        # #369: the no-pane Discord fallback must route via `send_fn`'s new
-        # `project=` kwarg, so it lands in the project's own thread instead
-        # of the owner's plain pile -- stream-qualified the SAME way a
-        # run-card / idle ping for the SAME repo checkout on THIS box would.
-        state = {}
-        with m.patch("getpass.getuser", return_value="david2"):
-            self._go(state, [1705], panes=[])
-        self.assertEqual(self.pings[0][1].get("project"), "demo-david2")
 
     def test_worktree_root_covered_by_main_checkout_pane(self):
         # 2026-07-23 false ping: David's claude ran in the MAIN checkout while

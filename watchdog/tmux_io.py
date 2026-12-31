@@ -70,8 +70,8 @@ SEND_TYPE_SETTLE_S = 1
 
 # --------------------------------------------------------------------------- #
 # #994 -- the global nudge KILL SWITCH. ONE predicate consulted at the TOP of
-# each of the five keystroke helpers below (`send_verified`, `send_continue`,
-# `send_subagent_nudge`, `submit_own_goal_verified`, `submit_own_draft_verified`)
+# each of the keystroke helpers below (`send_verified`, `send_continue`,
+# `send_subagent_nudge`, `submit_own_goal_verified`)
 # -- the ONLY places machine-composed text is typed into a Claude pane, so this
 # is the single chokepoint and there is NO per-job check anywhere else. When the
 # owner turns nudges OFF, the machine stops overriding the priority the owner
@@ -80,9 +80,7 @@ SEND_TYPE_SETTLE_S = 1
 # kill-switch `_owner_disabled` (#400): existence of the marker is the whole
 # signal (fail-safe OFF -- a corrupt/partial marker still suppresses, never a
 # silent re-enable), and `AIRULESET_TEST_IGNORE_DISABLE` is honored so a real
-# box's OFF flag never fails the suite / the pre-push gate. The ONLY bypass is
-# the owner's OWN Discord reply (the `user_authored` kwarg, set solely by
-# `discord_replies`): the owner speaking is never a machine nudge.
+# box's OFF flag never fails the suite / the pre-push gate.
 # --------------------------------------------------------------------------- #
 NUDGES_OFF_MARKER = "nudges-off"          # #994 legacy global marker (see below)
 NUDGES_KINDS_STATE = "nudges-kinds.json"  # #1023 per-kind staging state file
@@ -105,8 +103,8 @@ MACHINE_NUDGE_KINDS = frozenset({
     # goal auto-arm / dying-subagent stuck-check / job 4's working-stall
     # stuck-check (B9 fix: a liveness question, not a revival — gk + stream)
     "goal-sweep", "subagent-stuck", "working-stall",
-    # idle-pane backstops + report-owed card (jobs 8/11 + cards)
-    "bounce", "gk-request", "card",
+    # idle-pane backstops (jobs 8/11)
+    "bounce", "gk-request",
     # #1109 — a RELEASE-BLOCKING infra hand-off into the gk-infra window, staged
     # like every priority kind; since 26.10.2026 bound by the daily cap like them
     # (it joins the queue-arrival batch, nudge_gate.PRIORITY_CAP_EXEMPT_KINDS no
@@ -291,7 +289,7 @@ def _suppress_nudge(kind, text, logs):
 # literal-type form via `_type_literal`, and the `-H` hex form). The #994 kill
 # switch -- and every future owner keystroke switch (a per-role mode #998, a
 # `watchdog-disable-<kind>`) -- is evaluated ONCE here, via
-# `_keystroke_suppressed(kind, user_authored)`, and the `nudges OFF: suppressed`
+# `_keystroke_suppressed(kind)`, and the `nudges OFF: suppressed`
 # journal line is written here and nowhere else. This retires the pre-#1002
 # patchwork of 9 gate sites (each new owner switch needed N edits): a helper now
 # fires its FIRST gated keystroke through `keys`, reads the return, and bails on
@@ -309,10 +307,9 @@ GATED_KINDS = frozenset({"continue", "send", "goal", "draft", "stash", "type"})
 RECOVERY_KINDS = frozenset({"janitor", "undo", "user-draft", "wedge", "open-session"})
 
 
-def _keystroke_suppressed(kind, user_authored, nudge=None):
+def _keystroke_suppressed(kind, nudge=None):
     """True iff a keystroke of `kind` must be WITHHELD now -- the SINGLE gate
-    (#1002). The owner's OWN reply (`user_authored`, granted solely by
-    `discord_replies`) always passes. A RECOVERY_KINDS keystroke (not a machine
+    (#1002). A RECOVERY_KINDS keystroke (not a machine
     nudge) always passes. Only a GATED (machine-nudge delivery) keystroke is
     withheld, and only when `nudges_enabled(nudge)` is False: a PRIORITY nudge the
     owner has NOT staged on (#1023 per-kind staging) — a RECOVERY nudge identity
@@ -321,12 +318,12 @@ def _keystroke_suppressed(kind, user_authored, nudge=None):
     contract test catches) FAILS SAFE to SUPPRESS (`nudges_enabled(None)` is
     False, BLOCKER-2) — never any-kind-on. Goes through `watchdog.nudges_enabled()`
     (the package facade) so the monkeypatch seam stays effective."""
-    if user_authored or kind not in GATED_KINDS:
+    if kind not in GATED_KINDS:
         return False
     return not watchdog.nudges_enabled(nudge)
 
 
-def keys(pane_id, *keystrokes, kind, nudge=None, user_authored=False, run=None,
+def keys(pane_id, *keystrokes, kind, nudge=None, run=None,
          logs=None, journal_text=None):
     """Send `keystrokes` to `pane_id` via `tmux send-keys` -- the ONE place in
     `watchdog/` that builds a send-keys argv (#1002). `keystrokes` are passed
@@ -341,19 +338,18 @@ def keys(pane_id, *keystrokes, kind, nudge=None, user_authored=False, run=None,
     always-on RECOVERY kind in RECOVERY_NUDGE_KINDS) the per-kind switch keys on
     -- every GATED machine-nudge delivery threads it from its call site (the
     contract test enforces this).
-    `user_authored` (the owner's OWN Discord reply, forwarded from
-    `discord_replies`) BYPASSES the gate. `journal_text` overrides the
+    `journal_text` overrides the
     suppression-journal snippet (a literal-type caller passes its full text so
     the journal reads the payload, not `-l -- ...`); default derives a snippet
     from the non-flag keystrokes. #1257: a pane under the owner-stop latch gets
-    NO keystroke of any kind (recovery and cap-exempt included); only the owner's own reply passes, and
-    what opens a session that a crash or a restart ended (`owner_stop.withhold`, ONE journal line/pane/sweep).
+    NO keystroke of any kind (recovery and cap-exempt included); only what opens a session
+    that a crash or a restart ended passes (`owner_stop.withhold`, ONE journal line/pane/sweep).
     #1636: a session Claude Code itself stopped gets no text from a machine (`thrash.withhold`)."""
     from watchdog import owner_stop, thrash
-    if not user_authored and (kind != "open-session" and owner_stop.withhold(pane_id, logs)
-                              or thrash.withhold(pane_id, kind, logs)):
+    if (kind != "open-session" and owner_stop.withhold(pane_id, logs)
+            or thrash.withhold(pane_id, kind, logs)):
         return False
-    if watchdog._keystroke_suppressed(kind, user_authored, nudge):
+    if watchdog._keystroke_suppressed(kind, nudge):
         snippet = (journal_text if journal_text is not None
                    else " ".join(str(k) for k in keystrokes
                                  if not str(k).startswith("-")))
@@ -789,12 +785,54 @@ def capture_pane(pane_id, run=None, lines=40):
     return run(["tmux", "capture-pane", "-p", "-t", pane_id, "-S", "-%d" % lines])
 
 
+def _reconcile_candidate_panes(run):
+    """[(pane_id, cwd, cmd)] for every tmux pane whose foreground command is
+    claude/node/bun — the reference implementation's exact filter (some CC
+    installs surface the wrapper's process name, e.g. 'node', as
+    pane_current_command, not 'claude'). Deliberately its OWN enumeration,
+    NOT `list_claude_panes` (which also resolves sudo-hosted stream panes
+    and is relied on by every OTHER keystroke-sending job in this file) —
+    widening THAT filter to node/bun would make an unrelated node/bun pane
+    look like a live Claude session to every job, not just this one.
+
+    Deduped by pane_id (same discipline as `list_claude_panes`): a GROUPED
+    tmux session shares its underlying pane with every session name it is
+    linked under, so `tmux list-panes -a` lists the SAME pane_id once per
+    session name — confirmed live on dev1 (marek's grouped sessions each
+    re-list every shared window). Without the dedup, a single live pane
+    would be visited twice per sweep (harmless — the consuming job's own
+    per-session dedup sees the first visit's claim — but wasteful and noisy
+    in the logs). Job 20 (goal re-arm) is the only consumer since #132
+    removed jobs 12/18/23.
+
+    #1055 P2: the raw `tmux list-panes -a` read is delegated to
+    `tmux_io._pane_inventory_raw`, which memoizes it per sweep in the 4-field
+    superset format so THIS reader and `list_claude_panes` share ONE query.
+    This reader consumes only the first three fields (pane_id / command / path);
+    the 4th (pane_pid) that `list_claude_panes` needs is ignored here."""
+    from watchdog.tmux_io import _pane_inventory_raw
+    out = _pane_inventory_raw(run)
+    seen = set()
+    res = []
+    for line in (out or "").splitlines():
+        parts = line.split("\t")
+        if len(parts) < 3:
+            continue
+        pid, cmd, cwd = parts[0], parts[1], parts[2]
+        if not pid or pid in seen:
+            continue
+        if cmd not in ("claude", "node", "bun"):
+            continue
+        seen.add(pid)
+        res.append((pid, cwd, cmd))
+    return res
+
+
 def pane_owner(pane_id, run=None):
     """Lowercase tmux owner (zbynek / marek) of a SPECIFIC pane, so a ping about
     that pane @mentions the right person — the watchdog runs headless (systemd
     --user) with NO tmux context of its own, so it must resolve the owner from the
-    waiting/stalled pane, not from itself. Matches notify.resolve_owner's
-    normalization ('marek-12' → 'marek').
+    waiting/stalled pane, not from itself. Normalizes the name ('marek-12' → 'marek').
 
     #1055 P2: memoized per pane within a sweep -- the owner of a pane cannot
     change mid-sweep, so the main loop and the goal riders share ONE
@@ -1143,7 +1181,7 @@ def _await_typed_landed(pane_id, text, run, sleep_fn, want=True):
 
 
 def send_verified(pane_id, text, run=None, tpath=None, sleep_fn=None, logs=None,
-                  out=None, user_authored=False, nudge=None, state=None,
+                  out=None, nudge=None, state=None,
                   skip_confirm=False, now=None):
     """Type `text` + Enter into a BARE input box and VERIFY the submit landed
     via the TRANSCRIPT (#486/#490): after the send, the session jsonl at `tpath`
@@ -1184,9 +1222,8 @@ def send_verified(pane_id, text, run=None, tpath=None, sleep_fn=None, logs=None,
 
     `tpath` is REQUIRED (the transcript is the whole proof). Bare-box ONLY: a
     DRAFT goes through `deliver_with_stash`; a draft that races into the box is
-    rescued and the send aborted. `user_authored` (#994): True ONLY for the
-    owner's own Discord reply; it bypasses the nudge kill switch, which is
-    enforced at the `keys` primitive (#1002)."""
+    rescued and the send aborted. The nudge kill switch is enforced
+    at the `keys` primitive (#1002)."""
     from watchdog import send_outcome as _so
     run = run or watchdog._default_run
     sleep_fn = sleep_fn or time.sleep
@@ -1195,7 +1232,7 @@ def send_verified(pane_id, text, run=None, tpath=None, sleep_fn=None, logs=None,
         if isinstance(logs, list):
             logs.append(reason)
 
-    if _so.withheld(state, pane_id, tpath, user_authored, now, _log, out):
+    if _so.withheld(state, pane_id, tpath, now, _log, out):
         return _so.OUT_NOT_TYPED
     # A FRESH capture right before typing (the sibling helpers' own race guard).
     cap = watchdog.capture_pane(pane_id, run, lines=40)
@@ -1209,8 +1246,8 @@ def send_verified(pane_id, text, run=None, tpath=None, sleep_fn=None, logs=None,
     _so.note_bare(state, pane_id)
     # #1092 (c) / B9 (owner 26.10.2026) -- the PER-PANE daily typing budget,
     # consulted BEFORE any keystroke for a budgeted kind (`nudge_gate.pane_budgeted`:
-    # not a RECOVERY revival, not the owner's watch-trigger schedule, not the
-    # owner's own reply) when `state` is threaded: ONE typing attempt per pane per
+    # not a RECOVERY revival, not the owner's watch-trigger schedule)
+    # when `state` is threaded: ONE typing attempt per pane per
     # day across ALL kinds. After the bare check (a busy abort never burns it),
     # before the strip-Escape. The goal RE-ARM family checks it in `deliver_goal`.
     # #1092 F1: stamp on the CALLER's sweep `now` (one clock with the end-of-sweep
@@ -1218,8 +1255,8 @@ def send_verified(pane_id, text, run=None, tpath=None, sleep_fn=None, logs=None,
     from watchdog import nudge_gate as _ng
     _pane_now = now if now is not None else time.time()
     _gated_nudge = (state is not None and nudge is not None
-                    and nudge not in RECOVERY_NUDGE_KINDS and not user_authored)
-    _budgeted = state is not None and _ng.pane_budgeted(nudge, user_authored)
+                    and nudge not in RECOVERY_NUDGE_KINDS)
+    _budgeted = state is not None and _ng.pane_budgeted(nudge)
     if _budgeted and not _ng.pane_budget_ok(state, pane_id, _pane_now):
         quiet = not _ng.first_pane_hold(state, pane_id, nudge, _pane_now)
         if not quiet:      # once per (pane, kind) day episode (B9 fix)
@@ -1229,17 +1266,16 @@ def send_verified(pane_id, text, run=None, tpath=None, sleep_fn=None, logs=None,
         return _so.OUT_NOT_TYPED
     # #1157 slice 3 -- a MACHINE nudge goes to a file; ONE pointer row is typed.
     # Decided before the first keystroke: a failed write sends none at all.
-    ptr = _so.machine_pointer(pane_id, run, text, nudge, user_authored, _log)
+    ptr = _so.machine_pointer(pane_id, run, text, nudge, _log)
     if ptr is None:
         return _so.OUT_NOT_TYPED                # file not written: nothing typed
     text, one_row = ptr
     # #1002 -- the strip-deselect Escape carries the delivery's "send" kind, so
-    # the ONE `keys` primitive gates it: at OFF a machine caller fires ZERO
-    # keystrokes (keys suppresses + returns False, this helper bails), while the
-    # owner's OWN reply (`user_authored`) bypasses and still deselects + delivers.
+    # the ONE `keys` primitive gates it: at OFF this fires ZERO
+    # keystrokes (keys suppresses + returns False, this helper bails).
     if watchdog._strip_selected(cap):
         if not watchdog.keys(pane_id, "Escape", kind="send", nudge=nudge,
-                             user_authored=user_authored, run=run, logs=logs):
+                             run=run, logs=logs):
             return _so.OUT_NOT_TYPED
     # Re-verify bare AFTER the strip-Escape and immediately before the type
     # keystroke — a draft racing into that gap would otherwise be typed over
@@ -1281,7 +1317,7 @@ def send_verified(pane_id, text, run=None, tpath=None, sleep_fn=None, logs=None,
     tv = {}
     typed_ok = watchdog._type_literal_verified(
         pane_id, run, text, sleep_fn, kind="send", nudge=nudge,
-        user_authored=user_authored, logs=logs, state=state, out=tv,
+        logs=logs, state=state, out=tv,
         verify_chunks=not one_row)              # #1157: a scrolled box is proven
     if typed_ok and one_row and not _so.single_row_verified(pane_id, run, text,
                                                             sleep_fn):
@@ -1307,7 +1343,7 @@ def send_verified(pane_id, text, run=None, tpath=None, sleep_fn=None, logs=None,
         return _so.after_verify_failure(pane_id, run, text, sleep_fn, _log, logs,
                                         state, _pane_now)
     watchdog.keys(pane_id, "Enter", kind="send", nudge=nudge,
-                  user_authored=user_authored, run=run, logs=logs)
+                  run=run, logs=logs)
     # #1023 timeout-race — `skip_confirm` (budget too low for the ~10s
     # transcript confirm-wait) short-circuits BOTH the confirm poll AND the
     # corrective Escape+Enter (which itself confirm-waits): the Enter already
@@ -1323,9 +1359,9 @@ def send_verified(pane_id, text, run=None, tpath=None, sleep_fn=None, logs=None,
         # A swallowed Enter (#36 class) — ONE corrective Escape+Enter (reached
         # only when ON: a suppressed type bailed above).
         watchdog.keys(pane_id, "Escape", kind="send", nudge=nudge,
-                      user_authored=user_authored, run=run, logs=logs)
+                      run=run, logs=logs)
         watchdog.keys(pane_id, "Enter", kind="send", nudge=nudge,
-                      user_authored=user_authored, run=run, logs=logs)
+                      run=run, logs=logs)
         if _await_submit_confirmed(tpath, baseline, text, sleep_fn):
             return _so.OUT_SUBMITTED
         if watchdog._typed_landed(text, watchdog._input_line_text(
@@ -1386,213 +1422,11 @@ def send_verified(pane_id, text, run=None, tpath=None, sleep_fn=None, logs=None,
     return _so.OUT_UNCONFIRMED
 
 
-def submit_own_draft_verified(pane_id, draft, run=None, tpath=None,
-                              sleep_fn=None, logs=None, caller_proven_own=False,
-                              out=None, user_authored=False, nudge=None):
-    """#501 — SUBMIT an EXISTING recognized-own nudge draft already sitting in
-    the input box, transcript-verified — WITHOUT typing anything. The missing
-    "submit an already-composed OWN draft" member of the delivery family
-    (`send_verified` TYPES then submits; `deliver_with_stash` parks a FOREIGN
-    draft and types around it): a pane holding OUR OWN previously-swallowed
-    nudge (a pre-#490 blind Enter stranded it) must be FINISHED by submitting
-    the draft in place, never stashed-around and retyped — that retype aborts
-    forever against the persistent swallow that stranded it (the live cam-box
-    zbynek-4:0.0 incident: `stash-abort 1/5 -> backoff -> give-up`, the nudge
-    never delivered).
-
-    HARD foreign-draft gate (never weakened — HARD CONSTRAINT a): `draft` MUST
-    start with one of the UNAMBIGUOUS machine-diagnostic nudge prefixes
-    (`_own_nudge_submit_prefix`: `lane-check: `/`bounce-backstop: `/`gk-request
-    backstop: `, texts a human PROVABLY never types). The human-typeable
-    `/goal `/`/compact` prefixes are refused here (content is not proof of
-    ownership for them — the #372 janitor recovers those only WITH provenance).
-    Any unrecognized/foreign draft is refused with ZERO keystrokes: NEVER a
-    blind Enter on a user's parked draft.
-
-    `caller_proven_own` (#806): a CALLER-PROVEN own PLAIN-TEXT draft. When True,
-    the caller has ALREADY established ownership against this exact expected
-    `draft` (job 7's `_box_holds_our_own_text` over a recorded `dreply_typed`
-    reply — a head+tail check for a WRAPPED box that DEGRADES to a tail/suffix
-    match on a NON-wrapped one), and THIS primitive COMPLETES the proof by
-    re-verifying the box HEAD row is a leading substring of `draft` on its OWN
-    fresh capture — together a STRONGER proof than the unambiguous-nudge prefix,
-    the caller-proven shape `submit_own_goal_verified` (#566) uses (head-only
-    here, the plain-text reply being transcript-confirmable). So the prefix gate
-    is SATISFIED by that combined proof: recognition + the transcript token key
-    on the box HEAD row being a leading substring of `draft` (wrap-safe) rather
-    than on a registered machine prefix. Default False -> byte-identical
-    prefix-gated behavior for every existing caller. The
-    two modes never mix: a caller-proven `draft` is PLAIN TEXT (transcript-
-    confirmable), never a slash command (`submit_own_goal_verified` owns the
-    pane-confirmed `/goal ` path — content proof there is a composite the
-    transcript can never match).
-
-    Recognition + verification read the box HEAD row (`_input_box_head_text`),
-    NEVER the tail (`_input_line_text`): every real own nudge is 289-720 chars
-    and WRAPS, so its prefix sits on the head and is absent from the tail (#501
-    -- reading the tail made this path dead against exactly the wrapped drafts
-    the incident is about).
-
-    Transcript-proof (HARD CONSTRAINT b): after the Enter, the session jsonl at
-    `tpath` must gain a NEW top-level `user` turn carrying the HEAD-ROW TEXT
-    (the draft's own leading substring -- wrap-safe AND far more specific than
-    the bare prefix, so a foreign turn merely containing `lane-check: ` cannot
-    false-confirm) within the bounded window (`_await_submit_confirmed`). A
-    swallowed Enter (#36) earns ONE corrective Escape+Enter (never a second
-    Escape #35), re-verified. Never booked delivered on a pane render alone.
-
-    No keystroke ever RE-TYPES or BACKSPACES the draft: the box already holds
-    our own text, and we neither typed it nor can prove its exact length (a
-    wrapped multi-row draft makes a byte-exact undo unprovable), so on a
-    genuinely-stuck submit we leave it EXACTLY as it is — a legit pending own
-    nudge — and return False; the caller's give-up ping escalates (#193: never
-    destroy an unproven buffer).
-
-    `out` (#594/#806, optional): the SAME `delivered_unconfirmed` channel
-    `send_verified` carries, so the own_stuck lane matches the fresh lane. When a
-    dict is passed, a box that went BARE after the Enter (submit not confirmed
-    inside the window but the box CLEARED — CC accepted/queued it, the transcript
-    merely raced, the normal case for an actively-cycling armed `/goal` loop) sets
-    `out["delivered_unconfirmed"] = True`. A caller reads `ok OR
-    out.get("delivered_unconfirmed")` as delivered so it NEVER re-types the reply
-    next sweep (a genuine swallow leaves the draft in place and sets NOTHING, so
-    it is still retried). Default None -> byte-identical for every existing caller.
-
-    Returns True ONLY on a transcript-CONFIRMED submit; False = not delivered,
-    retryable next sweep (the caller leaves its own budget unconsumed). A
-    falsy/unreadable `tpath` refuses (the transcript is the whole proof).
-
-    `user_authored` (#994): True ONLY for the owner's OWN Discord reply (set
-    solely by `discord_replies`). It BYPASSES the nudge kill switch so an OFF
-    box still submits the owner's own answer draft; every machine caller leaves
-    it False and is suppressed when OFF -- enforced at the ONE `keys` primitive
-    (#1002): the FIRST keystroke of the submit (the strip-deselect Escape, else
-    the submit Enter) carries kind="draft", so at OFF it is suppressed +
-    journalled once and this helper bails, replacing the deleted helper-top gate."""
-    run = run or watchdog._default_run
-    sleep_fn = sleep_fn or time.sleep
-
-    def _log(reason):
-        if isinstance(logs, list):
-            logs.append(reason)
-
-    if caller_proven_own:
-        # #806 — the CALLER proved head+tail ownership of this exact PLAIN-TEXT
-        # `draft`; the box HEAD row (a leading substring of `draft`, wrap-safe)
-        # is the fresh-race recognizer, mirroring `submit_own_goal_verified`'s
-        # `text.startswith(head)`. `startswith` is robust to the tail-whitespace
-        # strip that would break an `endswith` (#720/#763).
-        def _still_own(h):
-            return bool(h) and draft.startswith(h)
-    else:
-        prefix = watchdog._own_nudge_submit_prefix(draft)
-        if not prefix:
-            _log("submit-own abort: draft is not an unambiguous own nudge")
-            return False
-
-        def _still_own(h):
-            return bool(h) and h.startswith(prefix)
-    if not tpath:
-        _log("submit-own abort: no transcript path")
-        return False
-    # A FRESH capture right before the Enter (the sibling helpers' own race
-    # guard): the box must STILL hold the same OWN draft. Recognition reads the
-    # box HEAD row (`_input_box_head_text`), NOT `_input_line_text` (the TAIL):
-    # every real own nudge is 289-720 chars and WRAPS at a live pane width, so
-    # its prefix sits on the head row and is NEVER on the tail (#501 -- keying
-    # on the tail made this whole path DEAD against exactly the wrapped drafts
-    # the incident is about). A draft that raced OUT (bare / submitted) or a
-    # FOREIGN draft that raced IN must NEVER be Entered.
-    cap = watchdog.capture_pane(pane_id, run, lines=40)
-    head = watchdog._input_box_head_text(cap)
-    if not _still_own(head):
-        _log("submit-own abort: box no longer holds the recognized own draft")
-        return False
-    if "esc to interrupt" in (cap or ""):
-        _log("submit-own abort: live turn")
-        return False
-    # A SELECTED agent-strip row (#36) steals the Enter — ONE Escape returns
-    # focus to the input box (the draft survives ONE Escape; two would delete
-    # it, #35), then re-confirm the draft is still there before submitting.
-    # #1002 -- the Escape carries kind="draft": at OFF `keys` suppresses it (the
-    # deleted helper-top gate) and this helper bails keystroke-free.
-    if watchdog._strip_selected(cap):
-        if not watchdog.keys(pane_id, "Escape", kind="draft", nudge=nudge,
-                             user_authored=user_authored, run=run, logs=logs):
-            return False
-        cap = watchdog.capture_pane(pane_id, run, lines=40)
-        head = watchdog._input_box_head_text(cap)
-        if not _still_own(head):
-            _log("submit-own abort: own draft gone after strip Escape")
-            return False
-    try:
-        baseline = os.path.getsize(tpath)
-    except OSError:
-        _log("submit-own abort: transcript unreadable pre-send")
-        return False
-    # The head row IS the draft's leading substring (the first ~pane-width
-    # chars), so it appears verbatim in the transcript's `user` turn AND is far
-    # more specific than the bare 12-char prefix — a wrap-safe, low-false-
-    # confirm verification token (a foreign turn would have to carry this whole
-    # ~170-char line, not just `lane-check: `). Its only failure mode is a
-    # benign non-confirm -> retry, never a false positive nor a destroyed draft.
-    token = head
-    # #1002 -- the submit Enter carries kind="draft": for a machine caller at
-    # OFF (not strip-selected, so this is the FIRST keystroke) `keys` suppresses
-    # it, journals once, returns False, and this helper bails -- the deleted
-    # helper-top gate, now enforced at the primitive. The owner's own reply
-    # (`user_authored`) bypasses.
-    if not watchdog.keys(pane_id, "Enter", kind="draft", nudge=nudge,
-                         user_authored=user_authored, run=run, logs=logs):
-        return False
-    if _await_submit_confirmed(tpath, baseline, token, sleep_fn):
-        _log("submit-own delivered")
-        return True
-    # Unconfirmed. Only send a corrective Escape+Enter when our OWN draft is
-    # PROVABLY still in the box (a swallowed Enter, #36) — never a second
-    # Escape (#35), never an Escape into a box that already went bare (a turn
-    # may have started, #233). Reached only when ON (a suppressed submit bailed).
-    still = watchdog._input_box_head_text(watchdog.capture_pane(pane_id, run, lines=40))
-    if _still_own(still):
-        watchdog.keys(pane_id, "Escape", kind="draft", nudge=nudge,
-                      user_authored=user_authored, run=run, logs=logs)
-        watchdog.keys(pane_id, "Enter", kind="draft", nudge=nudge,
-                      user_authored=user_authored, run=run, logs=logs)
-        if _await_submit_confirmed(tpath, baseline, token, sleep_fn):
-            _log("submit-own delivered (after corrective Escape+Enter)")
-            return True
-    # Genuinely unconfirmed. Leave the box EXACTLY as-is — never backspace our
-    # own draft (we did not type it, cannot prove its length, and it is a legit
-    # pending own nudge). Read the box ONCE and log honestly (#134/#360), never
-    # claim a state we did not read; the caller's give-up escalation fires.
-    final = watchdog._input_box_head_text(watchdog.capture_pane(pane_id, run, lines=40))
-    if final is None:
-        _log("submit-own unconfirmed: box unreadable, submit not proven")
-    elif _still_own(final):
-        _log("submit-own unconfirmed: own draft still in box, left in place "
-             "(retryable)")
-    elif final == "":
-        _log("submit-own unconfirmed: box bare, submit not proven")
-        # #594/#806: the Enter CLEARED the box (CC accepted/queued the submit) —
-        # a DELIVERY whose transcript confirm merely raced (a cycling armed /goal
-        # loop, exactly the population job-7 replies target). NOT a swallow (that
-        # path leaves the draft in place above). Surface it so the own_stuck
-        # caller reads it as delivered and never RE-TYPES the reply next sweep
-        # (the double-delivery the fresh lane already avoids via send_verified).
-        if isinstance(out, dict):
-            out["delivered_unconfirmed"] = True
-    else:
-        _log("submit-own unconfirmed: box changed, left in place (retryable)")
-    return False
-
-
 def submit_own_goal_verified(pane_id, text, run=None, sleep_fn=None, logs=None,
                              nudge="goal-sweep", out=None):
     """#566 -- SUBMIT an EXISTING, COMPLETE, own `/goal <...>` payload already
     sitting swallowed-unsubmitted in the input box, PANE-verified, WITHOUT
-    re-typing or backspacing it. The `/goal`-specific sibling of
-    `submit_own_draft_verified` (#501): that primitive REFUSES the human-typeable
-    `/goal ` prefix because CONTENT is not proof of ownership for it -- here the
+    re-typing or backspacing it. CONTENT is no proof of ownership for a `/goal ` line, which a human types too -- the
     CALLER (the #566 goal recovery in `deliver_goal`) has ALREADY proven
     ownership (the #372 janitor watch/park provenance + the recent-human gate)
     AND passes the EXACT expected payload, so ownership is proven by an EXACT

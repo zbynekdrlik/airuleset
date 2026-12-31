@@ -60,10 +60,10 @@ def _resolve_slug(cwd):
 # own start (`--hook-start`): it must END by hook start + 4 s, the last second of
 # the hook's 5 s left for python's exit and the block line (the hook runs this
 # check LAST, so no other check waits behind the read). Stop hooks run in
-# parallel and notify-discord-pending.sh reads the question gate's block marker
+# parallel and question_footer.py reads the question gate's block marker
 # after its 3 s settle; the hook holds a pending marker while it decides and the
-# notifier waits on it, so a block landing after the settle still keeps the
-# rejected draft off the phone (a 2.5 s cut alone failed open on a loaded box).
+# other one waits on it, so a block landing after the settle still keeps the
+# rejected draft out of the footer (a 2.5 s cut alone failed open on a loaded box).
 # --------------------------------------------------------------------------- #
 ENFORCE = True
 _BAD = ("missing", "fail-row", "stale")

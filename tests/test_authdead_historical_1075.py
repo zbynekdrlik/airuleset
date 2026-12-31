@@ -47,7 +47,7 @@ _SV_PATCHER = None
 
 
 def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None,
-                          logs=None, user_authored=False, nudge=None, state=None):
+                          logs=None, nudge=None, state=None):
     # A phantom continue would land here — record it so the RED assertion catches
     # a continue typed into a freshly-started process.
     run(["tmux", "send-keys", "-t", pid, "-l", "--", text])
@@ -178,7 +178,6 @@ class Job1HistoricalGuard(unittest.TestCase):
 
         logs = wd.run_once(now=now, dry_run=dry_run, run=fake_run, send_fn=fake_send,
                            projects_dir=proj, state_path=state_path,
-                           pending_prefix=str(Path(tmp.name) / "pending-"),
                            grace=300, interval=300, max_nudges=3,
                            cred_mtime_fn=lambda: cred_mtime,
                            proc_start_fn=lambda pid, run=None: proc_start)

@@ -315,92 +315,6 @@ class DeliverWithStashSwallowedSubmit(unittest.TestCase):
                         logs)
 
 
-class DeliverDiscordRepliesStashIntegration(unittest.TestCase):
-    """job 7's busy branch tries the stash-around delivery for a pane that is
-    idle-with-a-FOREIGN-draft (not genuinely busy) before falling back to the
-    pending/ticket-fallback path."""
-
-    OWNER = "773451844110385193"
-
-    def setUp(self):
-        import notify
-        from tempfile import TemporaryDirectory
-        self.tmp = TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.qpath = str(Path(self.tmp.name) / "q.json")
-        self.env = {"DISCORD_BOT_TOKEN": "tok", "DISCORD_MENTION_ZBYNEK": self.OWNER}
-        for tgt, val in [("_questions_path", lambda: self.qpath),
-                         ("_read_env", lambda: dict(self.env))]:
-            import unittest.mock as m
-            p = m.patch.object(notify, tgt, val)
-            p.start()
-            self.addCleanup(p.stop)
-        import unittest.mock as m
-        r = m.patch.object(wd, "_react_ok", return_value=True)
-        r.start()
-        self.addCleanup(r.stop)
-        notify.record_question("888001", "777001", "sid-abc", "/repo/x",
-                               now=time.time(), path=self.qpath,
-                               question="Ticket #99 - foreign draft test")
-        self.notify = notify
-
-    def _reply(self):
-        return {"id": "repS", "author": {"id": self.OWNER},
-                "message_reference": {"message_id": "888001"}, "content": "1"}
-
-    def test_foreign_draft_pane_gets_delivered_via_stash(self):
-        # compose_reply_prompt's rendered text is unknown ahead of time (it
-        # embeds the question + timestamp) — script the typed-boundary capture
-        # generically by echoing back whatever gets typed.
-        state = {}
-        seen = {}
-
-        def run(argv, timeout=8):
-            j = " ".join(argv)
-            if "pane_in_mode" in j:
-                return "0"
-            if "-l" in argv:
-                # #670: ACCUMULATE the chunks (`_type_literal` sends a >=200-char
-                # payload in 120-char bursts), so the rendered box holds the WHOLE
-                # typed text -- a real pane always does, and the head-inclusive
-                # #670 verify reads the HEAD row (a genuine prefix of the text),
-                # not just the last chunk this fake used to keep.
-                seen["typed"] = seen.get("typed", "") + argv[-1]
-                return ""
-            if "capture-pane" in j:
-                if seen.get("submitted"):
-                    return BARE_AFTER_SUBMIT
-                if "typed" in seen:
-                    return "● typing\n❯ " + seen["typed"] + "\n  ctx ░░\n"
-                return STASHED_BARE
-            if argv[-1] == "Enter":
-                seen["submitted"] = True
-                return ""
-            return ""
-        wd.deliver_discord_replies(
-            time.time(), run, state, {"sid-abc": ("%1", DRAFT_IDLE)}, dry_run=False,
-            discord_fetch=lambda ch, t: [self._reply()])
-        self.assertIn("repS", state.get("dreply_done", []))
-        self.assertNotIn("888001", self.notify.load_questions(self.qpath))
-
-    def test_dry_run_never_attempts_stash(self):
-        state = {}
-        run = _Recorder([])
-        wd.deliver_discord_replies(
-            time.time(), run, state, {"sid-abc": ("%1", DRAFT_IDLE)}, dry_run=True,
-            discord_fetch=lambda ch, t: [self._reply()])
-        self.assertEqual(run.sent, [])
-
-    def test_genuinely_busy_pane_still_falls_through_to_pending(self):
-        state = {}
-        run = _Recorder([])
-        logs = wd.deliver_discord_replies(
-            time.time(), run, state, {"sid-abc": ("%1", BUSY)}, dry_run=False,
-            discord_fetch=lambda ch, t: [self._reply()])
-        self.assertTrue(any("busy" in ln for ln in logs), logs)
-        self.assertNotIn("repS", state.get("dreply_done", []))
-
-
 # --------------------------------------------------------------------------- #
 # job 10 (prompt_wedge_check) rework — machine-tail recognition, waiting-gate,
 # per-pane cooldown, and a location-carrying ping text.
@@ -429,42 +343,6 @@ class _FakeSend:
     def __call__(self, body, **kw):
         self.calls.append((body, kw))
         return "sent"
-
-
-class MachineTailRecognition(unittest.TestCase):
-    """Text job 7 itself typed (recorded in state['dreply_typed']) sitting
-    stuck in the box is recognized as MACHINE — auto-submitted (Escape then
-    Enter, never a bare Enter), never pinged."""
-
-    def _run_recorder(self):
-        calls = []
-
-        def run(argv, timeout=8):
-            calls.append(argv)
-            return "0" if "pane_in_mode" in " ".join(argv) else ""
-        run.calls = calls
-        return run
-
-    def test_recognized_machine_text_submits_and_never_pings(self):
-        full_text = "Odpoveď z Discordu: bola ti položená otázka — tu je odpoveď."
-        # Seed through the REAL writer rather than hand-building the record —
-        # #193 added a `head` half and a hand-built fixture silently drifts.
-        state = {}
-        wd._record_dreply_typed(state, "%2", full_text, time.time())
-        captured = "✳ hotovo\n❯\xa0" + full_text + "\n  ctx ██░░  caveman\n"
-        send = _FakeSend()
-        run = self._run_recorder()
-        now = time.time()
-        _sweep(state, captured, send, now, run=run)
-        logs = _sweep(state, captured, send, now + 70, run=run)
-        tails = [a[-1] for a in run.calls]
-        self.assertIn("Escape", tails, run.calls)
-        self.assertIn("Enter", tails, run.calls)
-        self.assertLess(tails.index("Escape"), tails.index("Enter"), run.calls)
-        # #1022 -- a dreply (owner's OWN reply) is user-authored, so its wedge
-        # submit journals "wedge: user draft → submit" (was "machine-nudge").
-        self.assertTrue(any("wedge: user draft → submit" in ln for ln in logs), logs)
-        self.assertFalse(send.calls, "recognized machine text must never ping")
 
 
 class WaitingGate(unittest.TestCase):

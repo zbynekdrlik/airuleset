@@ -20,7 +20,7 @@ ONE `nudge:` batch. Two bounds carry it:
   keystroke by every delivery primitive that types into an active pane
   (`send_verified`, the stash route `deliver_with_stash`, the goal re-arm in
   `deliver_goal`, the goal-guard direct send) and pre-checked by riders that would
-  otherwise read a hold as a failed delivery (report-owed, dying-subagent).
+  otherwise read a hold as a failed delivery (dying-subagent).
   `pane_budgeted` says which kinds it binds. A pane, not a session: a restarted
   claude in the same pane gets no fresh slot. Every machine delivery threads
   `state`, so no budgeted path skips it.
@@ -31,9 +31,8 @@ wake-parked, goal-disarm) skip both bounds and never count — a
 revival of a dead session is not a prompt interruption; a re-arm spends the
 day only for a budgeted WORK origin (`deliver_goal`'s `_rearm_budgeted`).
 A liveness question is NOT a revival: job 4's stuck-check is the capped
-`working-stall` kind. An OWNER-authored delivery (`user_authored`, granted only
-in `discord_replies`: the owner's reply, ❓-flag prompt, card reopen) passes
-both bounds. The owner's DECLARED schedule (`watch-trigger`, Job 52) is the one
+`working-stall` kind.
+The owner's DECLARED schedule (`watch-trigger`, Job 52) is the one
 `PRIORITY_CAP_EXEMPT_KINDS` member: it keeps its own hourly floor (its slots ARE
 the owner's schedule), never blocks or counts toward the day. The #1257
 owner-stop latch (`watchdog/owner_stop.py`) sits ABOVE all of this: a latched
@@ -154,14 +153,12 @@ def _category_floor(category):
     return _min_interval()
 
 
-def pane_budgeted(nudge, user_authored=False):
+def pane_budgeted(nudge):
     """True iff a keystroke delivery of `nudge` is bound by the per-pane daily
     budget: a machine nudge identity that is neither a RECOVERY revival nor the
-    owner's declared watch-trigger schedule, and not the owner's own Discord reply
-    (`user_authored`). None (an un-threaded delivery) is not budgeted here — the
+    owner's declared watch-trigger schedule. None (an un-threaded delivery) is not budgeted here — the
     #1023 kill switch already withholds it."""
-    return (nudge is not None and not user_authored
-            and nudge not in RECOVERY_NUDGE_KINDS
+    return (nudge is not None and nudge not in RECOVERY_NUDGE_KINDS
             and nudge not in PRIORITY_CAP_EXEMPT_KINDS)
 
 
@@ -448,10 +445,10 @@ def end_hold_log(state, now, before, dry_run):
         state.pop(HOLD_LOG_KEY, None)
 
 
-def pre_send_hold(state, pid, kind, now, budget=True, owner=False):
+def pre_send_hold(state, pid, kind, now, budget=True):
     """`(why, journal)` when a machine delivery of `kind` into `pid` must not
-    type now — the #1257 owner-stop latch, a stop of Claude Code itself (#1636, not for the
-    `owner`'s own words), else (`budget`) the pane's spent day — or None; `journal` is True once
+    type now — the #1257 owner-stop latch, a stop of Claude Code itself (#1636),
+    else (`budget`) the pane's spent day — or None; `journal` is True once
     per (pane, kind) episode. A caller that would book a withheld send as a swallow or a nudge
     asks THIS first, so a hold is never counted, escalated or pinged."""
     from watchdog import owner_stop, thrash    # lazy: this module stays an import leaf
@@ -459,7 +456,7 @@ def pre_send_hold(state, pid, kind, now, budget=True, owner=False):
     if latch:
         return ("owner-stop latch: %s" % latch.get("fact"),
                 first_hold(state, pid, "%s@latch" % kind, latch.get("ts"), now))
-    if pid and not owner and (stop := thrash.first_pane_stop(state, pid, kind, now)):
+    if pid and (stop := thrash.first_pane_stop(state, pid, kind, now)):
         return stop
     if budget and pid and not pane_budget_ok(state, pid, now):
         return (pane_budget_hold_reason(state, pid, now),

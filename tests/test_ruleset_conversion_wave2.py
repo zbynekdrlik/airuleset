@@ -76,64 +76,6 @@ class TestWave2SkillConversions(TestCase):
         self.assertIn("receive-files-via-upload-url", t)
 
 
-class TestMilestoneNotificationsPartialSplit(TestCase):
-    """milestone-notifications.md keeps the BEHAVIORAL core inline (the
-    decision policy + everything test-locked elsewhere) and moves the pure
-    MECHANISM narration (API-error watchdog, per-owner thread + mirror
-    routing, the per-ticket card's field-by-field composition) to a new
-    `notification-mechanics` skill — the actionable exception itself stays
-    summarized inline."""
-
-    MOD = "modules/core/milestone-notifications.md"
-    SKILL = "skills/notification-mechanics/SKILL.md"
-
-    def test_skill_exists_and_managed(self):
-        self.assertTrue((ROOT / self.SKILL).exists())
-        self.assertIn("notification-mechanics", airuleset.SKILL_NAMES)
-        head = read(self.SKILL)[:700]
-        self.assertIn("user-invocable: false", head)
-
-    def test_mechanism_sections_present_in_skill(self):
-        s = read(self.SKILL)
-        for anchor in [
-            "`SUPPRESSED_ALERT_PREFIXES`",
-            "`notify.DISCORD_READERS`",
-            "`DISCORD_NOTIFICATION_CHANNEL_<OWNER>_Q`",
-            "`DISCORD_MIRROR_<OWNER>=<other>`",
-            "header `🎫 #N` (no technical title)",
-            "deduplicated on repo name and issue number",
-        ]:
-            self.assertIn(anchor, s, f"missing anchor {anchor!r}")
-
-
-    def test_module_shrank_by_moving_pure_mechanism_sections(self):
-        # A real, meaningful reduction (original was 2082 words) — not a
-        # rewrite of the kept content, just the pure-mechanism sections gone.
-        # #546 raised the cap 1700 -> 1750: the api-error/limit/burn alert
-        # class was RETIRED, and that is a genuine always-on POLICY inversion
-        # this always-on module must carry (a concise note; the mechanism
-        # detail stays in the notification-mechanics skill).
-        # #710 raised the cap 1750 -> 1800 for the SAME reason: the owner
-        # directive to owner-scope question DELIVERY (zbynek/marek OFF, david
-        # ON) is a genuine always-on POLICY every session must know — carried
-        # here as a concise note, the mechanism detail in the
-        # notification-mechanics skill — still ~14% below the 2082-word
-        # original, so the "shrank meaningfully" intent holds.
-        # #850 raised the cap 1800 -> 1830 for the SAME reason: a repo-health
-        # FINDING (Job 27 net-drift) never pinging the owner is the SAME
-        # always-on POLICY family the api-error/limit/burn retirement above
-        # already carries — one concise sentence, mechanism detail in
-        # notification-mechanics — still ~12% below the 2082-word original.
-        # #740 raised the cap 1830 -> 1850 for the SAME reason: the recidíva
-        # ask-once rule (a `❓ ASKED` question is emitted ONCE, never re-emitted
-        # on a later turn; a non-bare re-emission is now hook exit 2) is a
-        # genuine always-on POLICY every session must know — carried here as a
-        # concise clause on the existing re-poke sentence, mechanism detail in
-        # notification-mechanics — still ~11% below the 2082-word original.
-        t = read(self.MOD)
-        self.assertLess(len(t.split()), 1850)
-
-
 class TestDeliberatelyKeptInlineCandidates(TestCase):
     """Documents (and locks) the candidates from the #37 table that were
     evaluated and deliberately NOT converted, because on-demand loading

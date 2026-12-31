@@ -50,8 +50,7 @@ def _typed_from_argv(calls):
 class TestKeysArgv(unittest.TestCase):
     def _send(self, text):
         rec = _Rec()
-        ok = wd.keys(PID, "-l", "--", text, kind="goal", nudge="goal-arm",
-                     user_authored=True, run=rec)
+        ok = wd.keys(PID, "-l", "--", text, kind="goal", nudge="goal-arm", run=rec)
         self.assertTrue(ok)
         return rec.calls
 
@@ -70,8 +69,7 @@ class TestKeysArgv(unittest.TestCase):
         text = ("x" * (stash.GOAL_TYPE_CHUNK_SIZE - 1) + ";") * 3
         rec = _Rec()
         self.assertTrue(stash._type_literal(PID, rec, text, sleep_fn=lambda s: None,
-                                            kind="goal", nudge="goal-arm",
-                                            user_authored=True))
+                                            kind="goal", nudge="goal-arm"))
         self.assertEqual(_typed_from_argv(rec.calls), text)
 
 
@@ -99,7 +97,7 @@ class TestRealTmux(unittest.TestCase):
         text = "abc h;" + "|x\\;" + "|;;"
         for part in ("abc h;", "|x\\;", "|;;"):
             self.assertTrue(wd.keys(PID, "-l", "--", part, kind="goal", nudge="goal-arm",
-                                    user_authored=True, run=self._runner))
+                                    run=self._runner))
         time.sleep(0.3)
         shown = self._tmux("capture-pane", "-p", "-t", "t").stdout.splitlines()[0]
         self.assertEqual(shown.rstrip(), text)

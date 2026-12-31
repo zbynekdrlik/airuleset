@@ -60,9 +60,7 @@ def _parse_gh_ts(s):
 
 def _normalize_gkreq(fetched):
     """`(tickets, handoffs)` from a job-11 fetch result, accepting BOTH the
-    #399 dict shape and the legacy bare-list contract (the same
-    normalize-the-widened-callback shape `_normalize_closed` already
-    established for job 24/25's `closed_fetch`):
+    #399 dict shape and the legacy bare-list contract:
 
       dict  → (its "tickets" list, its "handoffs" dict) — either half
               absent/mis-shaped degrades to the safe value for THAT half
@@ -136,11 +134,9 @@ def _stale_handoff_alarm(name, root, handoffs, g, now, send_fn, dry_run,
     persist()                          # dedup memory BEFORE the ping
     # Dedup key fresh per DECISION INSTANT, never per content — this
     # function's own schedule/material-change logic is the sole authority
-    # on whether a send is due (the sibling's notify-TTL lesson), and the
-    # repo's own project thread gets the ping (stream-qualified label).
-    from notify import stream_qualified
+    # on whether a send is due (the sibling's notify-TTL lesson).
     result = send_fn(body, dedup_key="gkstale:%s:%d" % (name, int(now)),
-                     dry_run=dry_run, project=stream_qualified(name))
+                     dry_run=dry_run)
     logs.append("gkstale-ping %s %s (send=%r)" % (name, tick_str, result))
     return logs
 

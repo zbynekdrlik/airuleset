@@ -1,132 +1,17 @@
-"""Question-lifecycle JOB family + owner-answer/foreign-session helpers
-(issue #433 item G, step 7).
+"""The questions of sessions and who answered them: the prune job (`prune_answered_questions`),
+the readers of a transcript's last human prompt and last real turn, and the two helpers for a
+session of another unix user in a window of ours (`_foreign_user`, `_foreign_session_info`).
 
-Extracted VERBATIM from ``watchdog/__init__.py``: the prune job
-(``prune_answered_questions``, still LIVE) plus TWO permanent no-op
-tombstones — ``reping_owner_decision_tickets`` (``#707`` retired the daily
-owner-decision digest) and ``reping_stale_questions`` (``#795`` retired the
-daily question re-ask: a ❓ is asked ONCE, the footer ``U N`` holds it until
-the owner invokes step-by-step processing himself, #606 — the watchdog never
-automatically re-asks again) — the ``#449`` never-silent owner-answer floor
-(``_orphan_answer_reason`` / ``_orphan_ping_text``), the FOREIGN-user hosted-map
-helpers (``_foreign_user`` / ``_foreign_session_info`` / ``_foreign_questions`` /
-``_foreign_drop_question``), and the transcript-timestamp readers those jobs use
-(``_last_human_prompt_ts`` / ``_last_real_turn_ts`` / ``_transcript_for_session``).
-This is the question-lifecycle family, distinct from job 7's live DELIVERY flow
-(``deliver_discord_replies`` and the card/flag cluster), which stays in
-``__init__`` / steps 8-9.
-
-Direction: BACK-REFERENCE (``import watchdog`` + call-time ``watchdog.<name>``).
-Every reference to a name that was a top-level ``watchdog`` name before the split
--- co-moved step-7 helpers (``_last_human_prompt_ts``,
-``_transcript_for_session``), an
-``__init__``-resident constant (``ORPHAN_ANSWER_WINDOW_S``,
-``OWNER_DECISION_LABELS``, ``AUTOPILOT_SKIP_EXCL``, ``_MACHINE_PROMPT_EXACT``,
-``_MACHINE_PROMPT_PREFIXES``, ``_COMPACT_CONTINUATION_PREFIX``, ``_REAL_TURN_TYPES``),
-an ``__init__``-resident function (``_box_authority``), or a facade re-export from
-another submodule (``clean_reply_text`` / ``_snowflake_ts`` <- discord_api;
-``encode_project_dir`` / ``project_label`` <- transcripts; ``_cache_repo_roots`` /
-``_gh_env`` <- cross_stream) -- is written call-time ``watchdog.<name>`` so every
-existing ``monkeypatch.setattr(watchdog, ...)`` / ``patch.object(wd, ...)`` seam
-stays live (design C3/C5, the #1 hazard). The one def-time default
-(``prune_answered_questions``'s ``projects_dir=PROJECTS_DIR``) is a module-top
-``from watchdog import PROJECTS_DIR`` -- ``PROJECTS_DIR`` is bound in ``__init__``
-above the facade re-import position, so this is cycle-free, and the default was
-never affected by package-attr patching (tests inject via the param). All ``notify``
-imports are function-local and move verbatim; no name disappears from the package
-namespace (C2 re-export in ``__init__``).
+Names of the package are reached as `watchdog.<name>` at call time, so a test that patches
+them on the package is seen here too.
 """
 import json
-import os
 import re
 from pathlib import Path
 
 import watchdog
 from question_attribution import is_notice
 from watchdog import PROJECTS_DIR
-
-
-def _orphan_answer_reason(msg, allowed_ids, qmap, cardmap, question_channels,
-                          channel, now, posted_ids=None):
-    """Classify `msg` as an owner ANSWER ATTEMPT to OUR OWN ❓ card that can
-    no longer be routed (#449) — returns "untracked-ref", else None. Pure and
-    deliberately NARROW.
-
-    #652 SCOPES this to a reply to a card THIS box actually posted, reversing
-    #449's two over-broad firings that spammed a SHARED `-q` thread (david1,
-    david2, codex-bridge, … all post to and fetch ONE thread, each running
-    its own job 7):
-
-    - a PLAIN non-reply message no longer fires at all — in a shared thread
-      the owner and the stream deliberately converse, and "my si tam chceme
-      aj pisat" must never trigger a bot warning (the old "not-a-reply"
-      verdict is retired);
-    - an explicit reply fires "untracked-ref" ONLY when its referenced id is
-      in `posted_ids` — the bounded per-box memory of ❓ card ids THIS box
-      posted (deliver_discord_replies' state["dq_posted"]). A SIBLING box's
-      card is "untracked by me" but was NEVER ours, so we stay silent; only
-      the box(es) that posted a card can react to a reply to it — fleet-wide
-      at-most-ONCE by construction for the ordinary single-owner card, and
-      at-most-TWICE for the historical HOSTED-user shape (a hosted card id is
-      folded into both the host's and the hosted user's own dq_posted; no live
-      hosted stream today, and still far better than the pre-#652 N-box spam).
-      The genuine #449 case (our own card dropped past grace, late answer) is
-      preserved up to _refresh_posted_memory's retention window — see it for
-      the exact bound and the accepted >window residual.
-
-    Gates kept from #449: scoped to QUESTION channels only (the per-owner
-    `-q` threads, #296); owner-authored, usable text, recent
-    (ORPHAN_ANSWER_WINDOW_S via the message's own snowflake — an unparsable
-    id reads as too old, skip). A reply to another HUMAN's message stays
-    quiet, though a reply whose ref is in `posted_ids` is by definition our
-    own bot card, so that guard is only a defensive backstop now."""
-    if channel not in question_channels or not isinstance(msg, dict):
-        return None
-    mid = str(msg.get("id") or "").strip()
-    author_id = str((msg.get("author") or {}).get("id") or "").strip()
-    if not mid or author_id not in allowed_ids:
-        return None
-    if not watchdog.clean_reply_text(msg.get("content")):
-        return None
-    sts = watchdog._snowflake_ts(mid)
-    if not sts or now - sts > watchdog.ORPHAN_ANSWER_WINDOW_S:
-        return None
-    ref = str((msg.get("message_reference") or {}).get("message_id") or "").strip()
-    if not ref:
-        return None                    # #652: a non-reply never fires
-    if ref in qmap or ref in cardmap:
-        return None                    # tracked — the normal flows own it
-    # #652: fire ONLY for a reply to a card THIS box posted. A sibling box's
-    # card in the shared thread was never in our posted memory — stay silent.
-    if ref not in (posted_ids or ()):
-        return None
-    rm = msg.get("referenced_message")
-    if isinstance(rm, dict):
-        rauthor = rm.get("author")
-        # Only a GENUINELY human-shaped author (a real id, bot falsy) reads
-        # as chatter (#449-review F5: an author-less/degenerate dict must
-        # fail toward the orphan ping, per the never-silent mandate — the
-        # opposite of what a bare `(rm.get("author") or {}).get("bot")`
-        # falsy-check gives).
-        if (isinstance(rauthor, dict) and rauthor.get("id")
-                and not rauthor.get("bot")):
-            return None                # human-to-human chatter, not an answer
-    return "untracked-ref"
-
-
-def _orphan_ping_text(msg, reason):
-    """The Slovak owner ping for an unroutable answer attempt to OUR OWN ❓
-    card (#449) — the user must never learn about a lost answer only from
-    silence. `reason` is retained for call compatibility but no longer
-    branches: post-#652 `_orphan_answer_reason` returns only "untracked-ref"
-    (the "not-a-reply" verdict was retired), so a single message renders for
-    any reason."""
-    frag = watchdog.clean_reply_text((msg or {}).get("content"))[:120] or "(bez textu)"
-    return ("⚠️ Tvoja Discord odpoveď («%s») sa už nedá priradiť — pôvodná "
-            "otázka medzitým prestala byť sledovaná (zodpovedaná v termináli "
-            "alebo nahradená novšou). Ak stále platí, odpovedz prosím na "
-            "NAJNOVŠIU ❓ otázku v tomto vlákne, alebo ju napíš priamo do "
-            "terminálu." % frag)
 
 
 def _foreign_user(cwd):
@@ -173,51 +58,13 @@ def _foreign_session_info(user, cwd):
         return None            # fail-safe: no passwordless sudo / no transcript
 
 
-def _foreign_questions(user):
-    """The FOREIGN user's outstanding-❓ map (`sudo -n` read), {} on any
-    failure — a hosted stream records its questions under ITS home, invisible
-    to this box's notify.load_questions."""
-    import subprocess
-    try:
-        p = subprocess.run(
-            ["sudo", "-n", "-u", user, "cat",
-             os.path.join("/home", user, ".claude", "discord-questions.json")],
-            capture_output=True, text=True, timeout=10)
-        if p.returncode != 0 or not (p.stdout or "").strip():
-            return {}
-        d = json.loads(p.stdout)
-        return d if isinstance(d, dict) else {}
-    except Exception:
-        return {}              # fail-safe: an unreadable foreign map = none
-
-
-def _foreign_drop_question(user, qid):
-    """Drop a delivered question from the FOREIGN user's map (`sudo -n`) so
-    their own watchdog never re-handles / double-fallbacks the same reply."""
-    import subprocess
-    script = ("import json,os\n"
-              "p=os.path.expanduser('~/.claude/discord-questions.json')\n"
-              "d=json.load(open(p))\n"
-              "d.pop(%r,None)\n"
-              "tmp=p+'.tmp'\n"
-              "json.dump(d,open(tmp,'w'))\n"
-              "os.replace(tmp,p)\n" % str(qid))
-    try:
-        p = subprocess.run(["sudo", "-n", "-u", user, "python3", "-c", script],
-                           capture_output=True, text=True, timeout=10)
-        return p.returncode == 0
-    except Exception:
-        return False
-
-
 def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=(), typed=False):
     """Epoch of the newest prompt the USER wrote in the transcript tail, or None.
     Machine-typed prompts, tool results, meta entries and a /compact summary
     don't count (`_is_genuine_human_prompt`).
 
     `extra_human_prefixes`: entries of `_MACHINE_PROMPT_PREFIXES` that this call
-    counts as human. A relayed Discord answer matters to a caller that asks "is
-    the user engaged right now" (`_compact_recent_human_activity`), not to one
+    counts as human, for a caller that asks "is the user engaged right now", not one
     that asks "was this typed here" (the default).
 
     `typed` (#1511): the moment the prompt was TYPED: the `enqueue` row of one
@@ -247,7 +94,7 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=(), 
             c = e["message"]["content"]
             if isinstance(c, list):
                 c = " ".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
-            if c.startswith(INTERRUPT_PREFIX):          # Esc answers nothing
+            if c.startswith((INTERRUPT_PREFIX, "<bash-")):      # Esc and `! command` answer nothing
                 continue
             queued = None if e.get("promptSource") == "typed" else enqueued.pop(c.strip(), None)
             if queued is None and e.get("promptSource") == "queued":
@@ -264,9 +111,7 @@ def _last_human_prompt_ts(tpath, tail_bytes=2_000_000, extra_human_prefixes=(), 
 
 # #522 -- a Discord-relayed answer IS a genuine user answer (the human answered,
 # just via the phone), so for the "did the user actually answer" question it
-# counts as human -- mirrors `compact._COMPACT_DISCORD_ANSWER_PREFIXES` /
-# `_compact_recent_human_activity`'s own `extra_human_prefixes` choice. This is
-# the OPPOSITE of `_goal_autoarm_recent_human_activity`'s stricter "typed
+# counts as human -- the OPPOSITE of `_goal_autoarm_recent_human_activity`'s stricter "typed
 # DIRECTLY at the terminal" question (which deliberately excludes them).
 from machine_prompts import DISCORD_ANSWER_PREFIXES as _DISCORD_ANSWER_PREFIXES, INTERRUPT_PREFIX  # noqa: E402,E501 (#1379)
 
@@ -285,8 +130,7 @@ def _is_genuine_human_prompt(entry, extra_human_prefixes=_DISCORD_ANSWER_PREFIXE
 
     `extra_human_prefixes` names entries in `_MACHINE_PROMPT_PREFIXES` to treat
     as HUMAN for THIS call -- default the two Discord-answer prefixes (a phone
-    answer breaks a repoke streak just as a typed one does), exactly the choice
-    `_compact_recent_human_activity` makes."""
+    answer breaks a repoke streak just as a typed one does)."""
     if not isinstance(entry, dict) or entry.get("isMeta"):
         return False
     att = entry.get("attachment") if entry.get("type") == "attachment" else None
@@ -408,163 +252,23 @@ def _transcript_for_session(projects_dir, sid, cwd):
 
 
 def prune_answered_questions(now, projects_dir=PROJECTS_DIR, dry_run=False):
-    """MOVE question-map entries whose asking session received a HUMAN prompt
-    typed AFTER the ❓ was recorded (#1511) out of the MAIN map — the question was PRESUMED
-    answered at the terminal, so the entry would otherwise linger and
-    inflate the statusline 'otazky' badge (user complaint 2026-07-22: 14
-    stale questions shown in a project with zero). #368: the map no longer
-    has an AGE-based TTL to fall back on either — an entry only ever leaves
-    the map here (answered in-session, or superseded by a newer ask of the
-    same session+channel — #407), on a routed Discord reply (job 7), or the
-    hard cap — so this is the ONLY terminal-answer detection there is.
-
-    #449 (david live incident 2026-08-13): the "any later human prompt =
-    answered at the terminal" inference is FALSE for a user who types OTHER
-    things at the terminal while answering the actual question on the
-    phone. A hard delete here destroyed the only key job 7 can fetch/match/
-    route a Discord reply through, so the phone answer was lost with zero
-    trace. Entries therefore now move to the GRACE store
-    (notify.grace_question — discord-questions-grace.json, 24h window)
-    instead of being deleted: the badge still drops IMMEDIATELY (the main
-    map is what statusbar + reping read), but job 7 keeps merging grace
-    entries for reply matching, so a phone answer inside the window still
-    routes normally. Grace EXPIRY is enforced by job 7 at load time — NOT
-    here, so the store's only consumer owns its lifecycle."""
+    """Take a question out of the map once a person typed in the session that asked it, after it
+    was asked (#1511): that is the only sign of an answer. A notice of an unattended tool has no
+    conversation; who wrote it takes it back."""
     from cli_switch import typed_at
-    from notify import ask_generation, grace_question, load_questions
+    from notify import drop_question, load_questions
     logs = []
-    try:
-        qmap = load_questions()
-    except Exception:
-        return logs
-    # #407: collapse SUPERSEDED duplicates FIRST — per (session, channel)
-    # only the NEWEST-ASK entry is the session's current question. A
-    # reworded ❓ past the 15-min edit window used to fall through to a
-    # fresh POST + record with the OLD entry left tracked forever (no age
-    # TTL since #368), so reping_stale_questions re-pinged BOTH daily — an
-    # immortal ghost. record_question now supersedes at write time
-    # (birth-site, notify/__init__.py); THIS pass reaps the pairs that
-    # already exist on the fleet, and it runs BEFORE reping in run_once,
-    # so a ghost dies without one further ping. Ordered by ASK GENERATION
-    # (notify.ask_generation — `asked` preserved across daily re-tracks,
-    # legacy fallback = record ts), never bare record time: a stale
-    # sibling's re-post carries a fresh ts, and comparing record times
-    # would keep the re-posted OLD ask over the session's LIVE newer
-    # question (#407 review MAJOR-1). Channel-scoped exactly like the
-    # writer: a DISCORD_MIRROR pair (same session, different channels) is
-    # one generation's siblings, never collapsed. No transcript needed —
-    # this is a map-shape fact, so it works for sessions the
-    # answered-in-session loop below cannot even resolve. Deletion keyed
-    # on an ARTIFACT (a duplicate group in the map), never a new
-    # suppression that could go silent.
-    def _gen_order(gid):
-        grec = qmap.get(gid) or {}
-        gts = grec.get("ts")
-        if isinstance(gts, bool) or not isinstance(gts, (int, float)):
-            gts = 0            # legacy/bool ts reads as oldest, never raises
-        # Discord snowflakes are time-ordered — on a full tie the larger
-        # id IS the later posting (deterministic, never dict order).
-        return (ask_generation(grec), gts,
-                int(gid) if str(gid).isdigit() else 0)
-
-    groups = {}
-    for qid, rec in qmap.items():
-        if not isinstance(rec, dict):
-            continue
-        gsid = str(rec.get("session") or "")
-        gchan = str(rec.get("channel") or "")
-        if not gsid or not gchan:
-            continue
-        groups.setdefault((gsid, gchan), []).append(qid)
-    for qids in groups.values():
-        if len(qids) < 2:
-            continue
-        qids.sort(key=_gen_order)
-        for qid in qids[:-1]:
-            gcwd = str((qmap.get(qid) or {}).get("cwd") or "")
-            if not dry_run:
-                grace_question(qid)     # #449: routable for 24h, never lost
-            qmap.pop(qid, None)   # the loop below must not re-process it
-            logs.append("question superseded by a newer ask — pruned %s [%s]"
-                        " (grace)" % (str(qid)[-6:], watchdog.project_label(gcwd)))
-    for qid, rec in list(qmap.items()):
+    for key, rec in load_questions().items():
         if not isinstance(rec, dict) or is_notice(rec):
-            continue                          # a notice has no conversation; who wrote it takes it back
-        sid = str(rec.get("session") or "")
-        cwd = str(rec.get("cwd") or "")
-        qts = rec.get("ts") or 0
+            continue
+        sid, cwd = str(rec.get("session") or ""), str(rec.get("cwd") or "")
         if not sid or not cwd:
             continue
         tpath = watchdog._transcript_for_session(projects_dir, sid, cwd)
-        hts = watchdog._last_human_prompt_ts(tpath, typed=True) if tpath else 0
-        hts = max(hts or 0, typed_at(Path(projects_dir).parent.parent, sid, cwd, claude=tpath is None))
-        if hts and hts > qts:
+        typed = watchdog._last_human_prompt_ts(tpath, typed=True) if tpath else 0
+        typed = max(typed or 0, typed_at(Path(projects_dir).parent.parent, sid, cwd, claude=tpath is None))
+        if typed and typed > (rec.get("ts") or 0):
             if not dry_run:
-                grace_question(qid)     # #449: routable for 24h, never lost
-            logs.append("question answered in-session — pruned %s [%s]"
-                        " (grace)" % (str(qid)[-6:], watchdog.project_label(cwd)))
+                drop_question(key, only=rec)      # not what the session asked since
+            logs.append("question answered in-session — pruned %s [%s]" % (key[-6:], watchdog.project_label(cwd)))
     return logs
-
-
-def reping_stale_questions(*_args, **_kwargs):
-    """PERMANENT NO-OP -- the daily question re-ask (#368) is RETIRED (#795,
-    owner ruling 2026-09-01, verbatim: "aha mame aj reask ale ani ten uz nie
-    je potrebny dokial plati U v peticke tak ja nepotrebujem aby sa nieco
-    dokolecka pytalo, sam si vyvolam spracovanie U"). Do not resurrect.
-
-    This used to repost every question-map entry older than
-    `QUESTION_REPING_S` (24h) FRESH AND WHOLE, once a day, so an unanswered
-    ❓ was never silently dropped by the map's old age-based TTL. That
-    entire premise is gone: a question is asked ONCE, the moment it arises
-    (the ❓ marker + a `needs-answer`/`needs-decision` label + this map's own
-    entry) — the footer `U N` badge holds it VISIBLE for as long as it stays
-    open, and the owner invokes its processing himself via the "U N?"
-    step-by-step flow (#606), never via a repeated phone ping. Follows the
-    #707 retirement of the sibling `reping_owner_decision_tickets` digest
-    EXACTLY: the name stays importable for any stale caller, the body does
-    NOTHING -- no map read, no send_fn call, no state mutation, any call
-    shape accepted.
-
-    The question map ITSELF is untouched by this retirement -- it still
-    feeds the footer `U N` count and the #606 step-by-step delivery; only
-    the automatic RE-asking is gone. `prune_answered_questions` above (the
-    terminal-answer prune + the #407 ghost-pair collapse) stays fully live,
-    since it prunes/collapses the map for reasons that have nothing to do
-    with re-asking."""
-    return []
-
-
-def reping_owner_decision_tickets(*_args, **_kwargs):
-    """PERMANENT NO-OP -- the daily owner-decision digest (#461) is RETIRED
-    (#707, owner ruling 2026-08-26). Do not resurrect.
-
-    The digest addressed a BOX-WIDE, per-project ticket roundup to
-    ``account_owner`` -- the first-owner-seen pane-scan COIN FLIP
-    (``watchdog/__init__.py``'s own comment: ">1 -> account_owner is a coin
-    flip, not an answer") -- with none of the ``owners_seen`` ambiguity guard
-    its siblings carry (``reping_stale_questions`` /
-    ``deliver_pending_done``). On dev2, which hosts THREE owners' tmux
-    sessions, the flip picked David and delivered montalu client-ticket
-    content into his Discord thread (2026-08-26) -- a cross-subject
-    information leak. #489 had gated only reduced-authority BOXES; a
-    full-authority box hosting multi-owner sessions stayed open. The owner
-    ordered the WHOLE message class abolished ("CHcem aby si tento druh
-    sprav zrusil"), not a routing fix -- consistent with #693/#704: the
-    footer `U N` badge and the per-ticket ❓ pings are the critical paths
-    and STAY; the digest was always a "daily nicety" by its own comment.
-
-    Retirement shape = the #400 ``notify-compact-request.sh`` pattern: the
-    name stays importable for any stale caller, the body does NOTHING -- no
-    gh fetch, no state read/write, no send_fn call, any call shape accepted.
-    Belt-and-braces: ``notify.SUPPRESSED_ALERT_PREFIXES`` additionally
-    denylists the ``owner-decision-digest`` dedup_key class at the send()
-    chokepoint, so even STALE code on a not-yet-redeployed box can never
-    ping (machine channel keeps the decision: journal + the `suppressed`
-    delivery-log line). The ``_fetch_owner_decision_tickets`` /
-    ``_owner_decision_digest_block`` helpers, the
-    ``airuleset._watchdog_owner_decision_fetch`` wiring and run_once's
-    ``owner_decision_fetch`` param + registry entry were REMOVED outright
-    (dead code, mvp-philosophy). ``OWNER_DECISION_LABELS`` OUTLIVES the
-    digest -- job 32's mechanical U-label clear (``watchdog/u_labels.py``)
-    and the footer `U N` decision-subset invariant still consume it."""
-    return []

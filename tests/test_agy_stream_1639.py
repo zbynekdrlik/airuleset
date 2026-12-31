@@ -47,7 +47,7 @@ class Project(unittest.TestCase):
         p = subprocess.run([sys.executable, "-I", str(ROOT / "agy/hook_adapter.py"), event], input=json.dumps(given), text=True,
                            capture_output=True, timeout=120,
                            env={**os.environ, "HOME": str(self.home), "AIRULESET_AGY_STATE": str(self.home / "s"), "TMUX_PANE": "",
-                                "DISCORD_NOTIFY_DRYRUN": "1", "ND_DRYRUN_FILE": str(self.home / "sent"), "AIRULESET_NOTIFY_OWNER": "david"})
+                                "AIRULESET_QUESTION_SETTLE_S": "0"})
         self.assertEqual(p.returncode, 0, p.stderr)
         return json.loads(p.stdout)
 
@@ -362,11 +362,11 @@ class Watch(unittest.TestCase):
         return datetime.fromtimestamp(self.now - ago, timezone.utc).isoformat().replace("+00:00", "Z")
 
     def asked(self, sid="agy-1", ago=3600):
-        notify.record_question("1", "7", sid, str(self.work), now=self.now - ago, path=self.map, question="Doplniť šarže?")
+        notify.record_question(sid, str(self.work), "Doplniť šarže?", now=self.now - ago, path=self.map)
 
     def open(self):
         watchdog.prune_answered_questions(self.now, projects_dir=str(self.projects))
-        return "1" in notify.load_questions(self.map)
+        return any(v["session"] != "gone" for v in notify.load_questions(self.map).values())
 
     def typed(self, words, ago=60, sid="agy-1", at=None):
         loop.keep(self.state / ("prompt-%s.jsonl" % sid), {"words": words, "at": self.iso(ago) if at is None else at})
@@ -402,7 +402,7 @@ class Watch(unittest.TestCase):
     def test_an_odd_time_of_a_question_stops_nothing(self):
         self.asked()
         doc = json.loads(Path(self.map).read_text())
-        doc = {"0": {**doc["1"], "ts": "včera", "session": "gone"}, **doc}
+        doc = {"0": {**doc["suppressed:agy-1"], "ts": "včera", "session": "gone"}, **doc}
         Path(self.map).write_text(json.dumps(doc))
         self.typed("doplň ich")
         self.assertFalse(self.open())
@@ -432,27 +432,6 @@ class Watch(unittest.TestCase):
         self.claude("iná práca", ago=30, sid="c-3")
         self.assertTrue(self.open())
 
-    def test_finished_work_is_told_only_when_agy_stands(self):
-        for here, sent in (({"busy": True, "idle": True}, 0), ({"busy": False, "idle": False}, 0), ({"busy": False, "idle": True}, 1), (None, 1)):
-            prefix, said = str(self.home / "pend-"), []
-            Path(prefix + "agy-1").write_text("✅ hotovo, nasadené")
-            os.utime(prefix + "agy-1", (self.now - 500, self.now - 500))
-            f = self.state / "here-agy-1.jsonl"
-            f.unlink(missing_ok=True)
-            if here:
-                loop.keep(f, {**here, "event": "PreInvocation", "at": self.now - 400, "conversation": "agy-1"})
-            watchdog.deliver_pending_done(self.now, lambda text, **kw: said.append(text) or "sent", str(self.projects), account_owner="david",
-                                          pending_prefix=prefix, bg_check=lambda cwd: False)
-            self.assertEqual((len(said), os.path.exists(prefix + "agy-1")), (sent, False), here)
-
-    def test_a_turn_that_has_just_ended_keeps_its_word(self):
-        """The mark is written during the checks, before agy is noted as idle."""
-        prefix = str(self.home / "pend-")
-        Path(prefix + "agy-1").write_text("✅ hotovo")
-        loop.keep(self.state / "here-agy-1.jsonl", {"busy": True, "idle": True, "event": "PreInvocation", "at": self.now, "conversation": "agy-1"})
-        watchdog.deliver_pending_done(self.now, lambda *a, **kw: self.fail("too early"), str(self.projects), pending_prefix=prefix, bg_check=lambda cwd: False)
-        self.assertTrue(os.path.exists(prefix + "agy-1"))
-
 
 class Question(Project):
     def test_a_loop_at_rest_is_told_to_the_one_that_a_command_woke(self):
@@ -471,7 +450,8 @@ class Question(Project):
             {"source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "skontroluj import", "created_at": "2026-12-31T10:00:00Z"},
             {"source": "MODEL", "type": "PLANNER_RESPONSE", "content": ask})))
         self.assertEqual(self.call("Stop", transcriptPath=str(t), terminationReason="NO_TOOL_CALL", fullyIdle=True), {"decision": "stop"})
-        self.assertIn("Doplniť dve chýbajúce šarže", (self.home / "sent").read_text())
+        (entry,) = json.loads((self.home / ".claude" / "discord-questions.json").read_text()).values()
+        self.assertIn("Doplniť dve chýbajúce šarže", entry["block"])
 
 
 if __name__ == "__main__":

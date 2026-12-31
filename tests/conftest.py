@@ -15,7 +15,7 @@ dev-time workflow per this repo's own `.claude/rules/airuleset-internals.md`)
 bypasses that env-var injection entirely. Measured on the real suite
 (adversarial review, #271): 9 test files whose fixtures transitively reach
 these two primitives via `run_once`/`bounce_backstop`/`gk_request_backstop`/
-`deliver_discord_replies`/etc. produce 43 real writes into the developer's
+etc. produce 43 real writes into the developer's
 ACTUAL `~/.claude/draft-rescue/` when run this way, with filenames and
 content indistinguishable from a genuinely rescued draft for the full
 14-day TTL. This autouse fixture closes that gap for every `pytest` run
@@ -118,16 +118,21 @@ def _redirect_tempdir_per_run():
 
 
 @pytest.fixture(autouse=True)
-def _readers_of_discord(monkeypatch):
-    """#1646: nobody gets our messages in Discord; the tests of the delivery write to these three.
-    What production does is in tests/test_discord_readers_1646.py, which takes this away."""
-    monkeypatch.setenv("AIRULESET_TEST_DISCORD_READERS", "david,marek,shared")
-
-
-@pytest.fixture(autouse=True)
 def _isolate_sweep_mark(monkeypatch):
     """#1523: a test that runs `cmd_watchdog` must not take the mark of this account's real sweep."""
     monkeypatch.setattr("watchdog.sweep_journal.MARK_NAME", "airuleset-watchdog-job-test-%d" % os.getpid())
+
+
+@pytest.fixture(autouse=True)
+def _isolate_question_map(monkeypatch):
+    """#1648: a sweep test with an open dialog records it. In a direct run that map would be the
+    real one, the owner's `U`. A test with a home or a path of its own keeps it."""
+    import notify
+    real, path = notify._questions_path, notify._questions_path()
+    with TemporaryDirectory() as d:
+        monkeypatch.setattr(notify, "_questions_path",
+                            lambda: os.path.join(d, "questions.json") if real() == path else real())
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -188,7 +193,7 @@ def _disable_quals_snapshot():
 @pytest.fixture(autouse=True)
 def _isolate_session_status_dir():
     """#486 G1: the session heartbeat producer (`watchdog/session_status.py`),
-    invoked by the notify-discord-pending / notify-compact-subagent-boundary /
+    invoked by the question-to-footer / notify-compact-subagent-boundary /
     session-start-fetch hooks, writes `~/.claude/session-status/<sid>.json` via
     `AIRULESET_SESSION_STATUS_DIR` (falling back to the real `~/.claude`). A
     `pytest`-direct run that exercises any of those hooks would otherwise
@@ -201,30 +206,6 @@ def _isolate_session_status_dir():
         target = Path(d) / "session-status"
         with mock.patch.dict(os.environ,
                              {"AIRULESET_SESSION_STATUS_DIR": str(target)}):
-            yield target
-
-
-@pytest.fixture(autouse=True)
-def _isolate_content_dedup_store():
-    """#687: `notify.content_dedup_claim` (the ✅ cross-session dedup) writes its
-    claim markers to a SHARED sticky store — by default `tempfile.gettempdir()/
-    airuleset-notify-content-dedup` (deliberately NOT under $HOME, since it must
-    coalesce across separate unix accounts). Its KEY is deliberately SHARED for
-    an identical payload, so a per-run dir does NOT isolate it: two tests that
-    drive the ✅ send-hook with the SAME owner+project+text within the window
-    would coalesce cross-test (the exact failure in test_notify_delivery_log's
-    ✅ tests). Point it at a fresh PER-TEST dir so every test's ✅ path is a
-    clean slate; a test that needs a specific store still wins with its own
-    innermost `store_dir=`/`AIRULESET_CONTENT_DEDUP_DIR`. `mock.patch.dict` (a
-    real os.environ entry) so a SUBPROCESS the test spawns (the shell send-hook
-    → `notify --content-dedup-claim`) inherits it. The push-gate `unittest
-    discover` (which never reads this conftest) gets a per-run floor in
-    `cmd_push`; colliding TestCase files ALSO set it per-test in their own setUp
-    (dual-runner, the #385 pattern)."""
-    with TemporaryDirectory() as d:
-        target = Path(d) / "content-dedup"
-        with mock.patch.dict(os.environ,
-                             {"AIRULESET_CONTENT_DEDUP_DIR": str(target)}):
             yield target
 
 

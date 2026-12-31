@@ -172,6 +172,10 @@
           "restreamer"
         ],
         [
+          "dasio",
+          "songplayer"
+        ],
+        [
           "presenter",
           "songplayer"
         ],
@@ -815,6 +819,7 @@
         "iemmixer|songplayer": "songplayer outages and restarts seen in iemmixer's measurements, and when songplayer deploys; a Dante question still goes to dstack",
         "dasio|dcontroller": "dcontroller: Dante control UI/API; dasio asks for Dante views and actions it needs (subscriptions, multicast flows), dcontroller decides and builds",
         "mediabox|restreamer": "the E2E YouTube leg: mediabox measures the stream end to end; restreamer owns its av-gate session and the egress to YouTube",
+        "dasio|songplayer": "SongPlayer as a Windows sound output: how dasio makes one, and the audio priority (MMCSS) of its threads on songs-snv",
         "presenter|songplayer": "SongPlayer playback and the Presenter screens at SNV: what plays and what is shown, and the cues between them",
         "airuleset|presenter": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
         "dasio|presenter": "Dante audio sources for presenter's listen/translation: which dasio device and channels carry the preacher mics at SNV and PP (presenter#1004); dasio owns its devices, presenter owns its capture",

@@ -480,9 +480,7 @@ def _ticket_is_stream_labeled(labels):
 # decision/acceptance keep their #507/#526/#539 routing byte-exact, and `action`
 # only decides routing/tag when it is the SOLE user-waiting label. It is cleared
 # by the SUPERVISOR with evidence that the physical step was done (parallel to
-# `ops-wait`), NOT by the Discord-answer auto-clear (watchdog job 32 keys on
-# OWNER_DECISION_LABELS, which deliberately EXCLUDES it — an action is not a
-# decision to re-ask as a daily "please answer").
+# `ops-wait`).
 USER_WAITING_LABELS = ("needs-answer", "needs-decision", "needs-acceptance",
                        "needs-owner-action")
 
@@ -2763,8 +2761,7 @@ def _last_origin_owner(numbers, cwd=None):
     ticket and truncate away the very origin/hand-off label this function
     exists to find). `owner`/`name` resolve via gh's own `-F owner=
     '{owner}' -F name='{repo}'` placeholder expansion from `cwd`'s git
-    remote (the SAME shape `_watchdog_closed_fetch` already uses) -- no
-    separate `gh repo view` call needed.
+    remote -- no separate `gh repo view` call needed.
 
     Returns `{number: user}` for every candidate with at least one
     origin-shaped event found; a candidate with none is simply absent

@@ -4,12 +4,13 @@ Owner decision 8.11.2026 (camera-box#1495, answer "1"): only production-
 stopping outages reach the owner's phone, at most one message per 10 minutes
 per check while the outage lasts; diagnostic alarms stay in the log.
 
-Since #1646 only two names ring (tests/test_discord_readers_1646.py). A
+Since #1646 only two names ring (tests/test_two_pages_1646.py). A
 `page:<check>[:<anything>]` dedup key of theirs passes the owner policy, and
 `notify.send()` rewrites it to `page:<check>:<epoch // 600>`, so the cap holds
 whatever bucket the caller sends. A malformed `page:` key stays suppressed.
 """
 
+import os
 import sys
 import time
 import unittest
@@ -21,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import notify                                             # noqa: E402
-from test_owner_policy_1137 import _Home                  # noqa: E402
+from test_two_pages_1646 import _Home                    # noqa: E402
 
 # A 600 s bucket boundary near the real clock: `_prune_dedup` ages markers by
 # their real mtime against `time.time()`, so a far-off fake clock prunes them.
@@ -32,10 +33,13 @@ class PagePolicy(_Home):
 
     def setUp(self):
         super().setUp()
-        # any name rings here; which one does from which account is in test_discord_readers_1646.py
+        # any name rings here; which one does from which account is in test_two_pages_1646.py
         p = m.patch.object(notify, "_page_rings", lambda key: bool(notify._PAGE_KEY.match(str(key or ""))))
         p.start()
         self.addCleanup(p.stop)
+
+    def log(self):
+        return (self.home / ".claude" / "notify-delivery.log").read_text()
 
     def send_at(self, t, key, owner="zbynek"):
         with m.patch.object(notify.time, "time", return_value=t):
@@ -112,26 +116,23 @@ class PagePolicy(_Home):
                         dry_run=True)
         self.assertTrue(Path(notify._dedup_path(key)).exists())
 
-    def test_suppressed_or_sent_marker_is_never_released(self):
-        for status in ("suppressed", "sent"):
-            with self.subTest(status=status):
-                key = self._seed(status)
-                self.assertEqual(self.send_at(T0 + 5, "page:prod-shop"), "dedup")
-                notify._dedup_release(key)
-        self.assertEqual(self.posts, [])
-
     def test_release_spares_a_claim_taken_after_the_check(self):
         key = self._seed("error")
         real = notify.marker_delivered
 
         def racing(k):
             seen = real(k)                 # reads "error" ...
-            notify._dedup_release(k)       # ... then another sender re-claims
+            os.remove(notify._dedup_path(k))   # ... then another sender claims it anew
             notify._dedup_claim(k)
             return seen
         with m.patch.object(notify, "marker_delivered", racing):
             notify._release_failed_page(key)
         self.assertTrue(Path(notify._dedup_path(key)).exists())
+
+    def test_a_suppressed_marker_is_never_released(self):
+        self._seed("suppressed")
+        self.assertEqual(self.send_at(T0 + 5, "page:prod-shop"), "dedup")
+        self.assertEqual(self.posts, [])
 
 
 if __name__ == "__main__":

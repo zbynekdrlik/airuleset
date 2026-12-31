@@ -605,7 +605,7 @@ class TestLimitDialogRunOnceIntegration(unittest.TestCase):
         sent = []
 
         def _typing_send_verified(p, text, run=None, tpath=None, sleep_fn=None,
-                                  logs=None, user_authored=False, nudge=None,
+                                  logs=None, nudge=None,
                                   state=None, **kw):
             run(["tmux", "send-keys", "-t", p, "-l", "--", text])
             run(["tmux", "send-keys", "-t", p, "Enter"])

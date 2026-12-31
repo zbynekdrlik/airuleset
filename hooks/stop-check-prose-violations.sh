@@ -1103,8 +1103,7 @@ fi
 # bracket classes (`[ľl]`, `[sš]`, `[áa]`, `[íi]`, `[úu]`) with `\b` anchors
 # immediately adjacent — both are locale-dependent under a bare C/POSIX
 # locale (no LANG/LC_ALL set), the exact gotcha stop-check-question-
-# quality.sh and notify-discord-pending.sh already document twice in this
-# repo. Reproduced live: under LC_ALL=C every diacritic verb spelling MISSES
+# quality.sh documents too. Reproduced live: under LC_ALL=C every diacritic verb spelling MISSES
 # (schvaľuješ/schváliš/odsúhlasíš/potvrdíš/odobríš all fail to match) and
 # rewriting the classes as plain alternation does NOT fix it either — `\b`
 # next to a multibyte character is itself locale-dependent, in both the

@@ -42,15 +42,13 @@ def _registry_labels():
 
 # The 24 standalone entries in CANONICAL_SWEEP order (the step-15 contract, i.e.
 # everything the sweep runs AFTER the pane loop's `list_claude_panes` entry).
-# Jobs 3/5/7 + their #368 extension come first, then jobs 8->30 in
+# Jobs 3 and the question map come first, then jobs 8->30 in
 # literal call order. (The #461 owner-decision digest entry was RETIRED by
 # #707, and the #368 daily question re-ask entry was RETIRED by #795 — both
 # whole message classes are abolished, their producers are no-op tombstones
 # and the wiring is gone.)
 EXPECTED_STANDALONE = [
     "check_usage",                      # (3)
-    "deliver_pending_done",             # (5)
-    "deliver_discord_replies",          # (7)
     "prune_answered_questions", "dialog_note",   # (7, terminal-answer prune); (2) #1629 an answered dialog
     "bounce_backstop",                  # (8)
     "gk_request_backstop",              # (11)
@@ -59,21 +57,14 @@ EXPECTED_STANDALONE = [
                                         #        stays REGISTERED so it journals the
                                         #        removed line each sweep (addressable)
     "fleet_burn_job",                   # (16)
-    "burn_alert_job",                   # (19)
     "goal_sweep",                       # (9)
     "goal_dark_watch",                  # (20)
     "goal_question_repoke_watch",       # (33) — #522 stuck-❓ disarm
     "goal_lane_sweep", "goal_lost_note",   # (20); #1522: the footer's `goal lost`
-    "long_turn_watch",                  # (21)
-    "delivery_stall_watch",             # (24)
-    "card_reconcile",                   # (25)
-    "net_drift_alarm",                  # (27)
-    "stuck_main_sweep",                 # (28)
     "cleanup_stale_exec_markers",       # (22)
     "vault_purge_job",                  # (29)
     "wip_ref_sweep",                    # (30) — #504 orphaned wip-ref reclaimer
     "gk_selfservice_bounce",            # (31) — #516 gk self-service auto-bounce
-    "reconcile_u_labels",               # (32) — #515 mechanical U-label lifecycle
     "conformance_check",                # (34) — #535 per-box conformance check
     "conformance_heartbeat_check",      # (35) — #543 central dead-box detector
     "gk_orphan_marker_sweep",           # (36) — #551 orphaned gk hand-off marker
@@ -115,14 +106,8 @@ LIVE_STANDALONE_JOB_LABELS = {
     # journal the removed line each sweep (job 14 stays addressable); a REMOVED-
     # but-registered slot deliberately has no entry in this LIVE-jobs map.
     16: ["fleet_burn_job"],
-    19: ["burn_alert_job"],
     20: ["goal_dark_watch", "goal_lane_sweep", "goal_lost_note"],
-    21: ["long_turn_watch"],
     22: ["cleanup_stale_exec_markers"],
-    24: ["delivery_stall_watch"],
-    25: ["card_reconcile"],
-    27: ["net_drift_alarm"],
-    28: ["stuck_main_sweep"],
     29: ["vault_purge_job"],
 }
 PANE_LOOP_JOBS_8_TO_29 = {10}   # documented non-standalone job in that range

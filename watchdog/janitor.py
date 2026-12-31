@@ -200,15 +200,15 @@ def _mark_template_clear(state, pid, now):
 # --------------------------------------------------------------------------- #
 # #1022 — the wedge machine-draft record. The keystroke primitive (`_type_literal`)
 # already knows what it typed, so it RECORDS every machine nudge (a `nudge=`
-# identity in `MACHINE_NUDGE_KINDS`, not `user_authored`) per-pane in
+# identity in `MACHINE_NUDGE_KINDS`) per-pane in
 # `state["nudge_typed"]`. Job 10 (the wedge) CONSULTS that record: a wedged draft
 # matching a recorded machine nudge is janitor-CLEARED, never submitted (a submit
 # would be a nudge through the back door under the #994/#1023 kill switch, even
-# while OFF, since `kind="wedge"` is RECOVERY). A draft with NO record (the
-# owner's own Discord reply, a stash-slot owner draft) is user-authored and still
+# while OFF, since `kind="wedge"` is RECOVERY). A draft with NO record (a
+# stash-slot owner draft) is user-authored and still
 # submitted. The record is dropped on a confirmed submit (`_janitor_clear_watch`,
 # above) and on a janitor clear (`_clear_machine_nudge`), and TTL-pruned on write
-# — a sibling of the per-pane provenance records (`dreply_typed`/`janitor_watch`/
+# — a sibling of the per-pane provenance records (`janitor_watch`/
 # `stash_parks`), same already-persisted watchdog `state`, no new file.
 # --------------------------------------------------------------------------- #
 def _record_machine_nudge(state, pid, text, nudge, now):
@@ -217,8 +217,7 @@ def _record_machine_nudge(state, pid, text, nudge, now):
     GATED PRIORITY nudge identity (`MACHINE_NUDGE_KINDS`) is recorded — the set
     the #994/#1023 kill switch actually governs, so a stranded one wedged and
     submitted by the wedge would be the back-door nudge the switch forbids. A
-    keystroke with no identity, the owner's own reply (the caller passes
-    `user_authored`), and the always-on RECOVERY revivals (`resume`/`compact`)
+    keystroke with no identity and the always-on RECOVERY revivals (`resume`/`compact`)
     are all NOT recorded: recovery nudges are never suppressed and carry their
     OWN retry/veto cadence (jobs 1/6, compact's cooldown), so the wedge must not
     interfere with them. Stores head+tail (the #193-proven robust match shape,
@@ -240,8 +239,8 @@ def _record_machine_nudge(state, pid, text, nudge, now):
 def _wedged_machine_nudge(state, pid, head_txt, txt, now):
     """#1022 READ side. The nudge KIND if the wedged box for `pid` (its HEAD row
     `head_txt`, its tail-or-head `txt`) matches a recorded machine nudge within
-    `_NUDGE_TYPED_TTL_S`, else `None`. BOTH ends must agree — the exact
-    head+tail contract `_is_dreply_machine_text` uses (#193): a wrapped box's
+    `_NUDGE_TYPED_TTL_S`, else `None`. BOTH ends must agree — a
+    head+tail contract (#193): a wrapped box's
     boundary row can be a single char, so a tail-only test would misread a
     genuine USER draft as ours and clear it. Type-checked like
     `_janitor_watch_seen` so a corrupt entry never reads as a match; a
@@ -268,7 +267,7 @@ def _wedged_machine_nudge(state, pid, head_txt, txt, now):
     # never let the wedge CLEAR a RECOVERY draft (resume/compact). #1137: the
     # two lane kinds retired since still read as ours, so a draft stranded at
     # upgrade is cleared, never taken for the owner's.
-    if kind not in watchdog.MACHINE_NUDGE_KINDS | {"lane-reconcile", "lane-occupancy"}:
+    if kind not in watchdog.MACHINE_NUDGE_KINDS | {"lane-reconcile", "lane-occupancy", "card"}:
         return None
     return kind
 

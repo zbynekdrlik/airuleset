@@ -527,8 +527,12 @@ def track(root, number, words):
     if not owner_question(open_labels(number, root) or ()):
         raise ValueError("#%d is not an open ticket that waits for the owner (needs-answer, needs-decision, ...): "
                          "the question would drop out of U unanswered" % number)
-    asked[hits[0]]["tracked"] = number
-    if not notify._save_questions(asked):
+
+    def change(now):
+        if now.get(hits[0]) != asked[hits[0]]:       # answered or replaced meanwhile
+            return False
+        now[hits[0]]["tracked"] = number
+    if not notify.change_questions(change):
         raise ValueError("the question map could not be written")
     print("stream-wait: the question counts with #%d now" % number)
     return 0

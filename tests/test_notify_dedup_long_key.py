@@ -11,7 +11,7 @@ the key NEVER ACTUALLY DEDUPES for that call: every send with an
 over-length key claims fresh, silently defeating dedup.
 
 The fix bounds the sanitised key's length in `_dedup_path` — the ONE choke
-point `_dedup_claim`/`_dedup_mark_status`/`marker_delivered`/`_dedup_release`
+point `_dedup_claim`/`_dedup_mark_status`/`marker_delivered`
 all resolve through — by hashing the RAW key whenever the sanitised form
 would exceed a safe threshold, well under the real NAME_MAX.
 """
@@ -123,43 +123,6 @@ class TestDedupPathStaysWithinAFilesystemSafeLength(_HomeIsolated):
         self.assertTrue(
             name_over.startswith("long-"),
             "a key ONE byte over the limit must already be hashed")
-
-
-class TestSendEndToEndWithALongDedupKey(_HomeIsolated):
-    """The real consumer-facing behaviour: `notify.send()` itself must
-    dedupe a second identical call carrying a long `dedup_key` — not just
-    the private `_dedup_claim` helper in isolation."""
-
-    def setUp(self):
-        super().setUp()
-        orig = notify._post_discord
-        notify._post_discord = lambda *a, **k: True
-        self.addCleanup(lambda: setattr(notify, "_post_discord", orig))
-        # #1137: an empty owner resolves the account, then the shared channel's
-        # reader (zbynek) — this ownerless-delivery test pins both empty.
-        pin = unittest.mock.patch.dict(os.environ, {"AIRULESET_NOTIFY_OWNER": "",
-                                                    "AIRULESET_TEST_DISCORD_READERS": "david,marek,shared"})
-        pin.start()
-        self.addCleanup(pin.stop)
-
-    def test_send_dedupes_the_second_call_with_a_long_key(self):
-        env = {"DISCORD_BOT_TOKEN": "t", "DISCORD_NOTIFICATION_CHANNEL_ID": "c"}
-        key = _long_key(prefix="gkreq:someRepoName:")
-        st1 = notify.send("body", env=env, owner="", dedup_key=key)
-        st2 = notify.send("body", env=env, owner="", dedup_key=key)
-        self.assertEqual(st1, "sent")
-        self.assertEqual(
-            st2, "dedup",
-            "a SECOND send() with the identical long dedup_key must be "
-            "recognised as a duplicate — if it reads 'sent' again, the "
-            "long key never actually claimed and every retry re-posts")
-
-    def test_marker_delivered_reads_true_for_a_long_key_after_a_real_send(self):
-        env = {"DISCORD_BOT_TOKEN": "t", "DISCORD_NOTIFICATION_CHANNEL_ID": "c"}
-        key = _long_key(prefix="gkreq:anotherRepo:")
-        st = notify.send("body", env=env, owner="", dedup_key=key)
-        self.assertEqual(st, "sent")
-        self.assertTrue(notify.marker_delivered(key))
 
 
 if __name__ == "__main__":

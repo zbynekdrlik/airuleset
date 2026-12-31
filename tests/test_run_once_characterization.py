@@ -112,17 +112,9 @@ CANONICAL_SWEEP = [
     # pane loop entry (always; must be first)
     JobSpec("list_claude_panes", "wd", "list_claude_panes", None, None, "empty", None),
 
-    # jobs 3 / 5 / 7 + the #368 extension (post-loop, pre-job-8)
     JobSpec("check_usage", "wd", "check_usage", "usage_fetch", _stub_fetch, "none", ""),
-    JobSpec("deliver_pending_done", "wd", "deliver_pending_done", None, None, "list", ""),
-    JobSpec("deliver_discord_replies", "wd", "deliver_discord_replies",
-            "discord_fetch", _stub_fetch, "list", "discord-reply error"),
     JobSpec("prune_answered_questions", "wd", "prune_answered_questions", None, None, "list", "question-prune error"),
     JobSpec("dialog_note", "wd.dialog_note", "prune", None, None, "list", "dialog-note error"),   # #1629
-    # (#461's reping_owner_decision_tickets JobSpec was RETIRED by #707, and
-    # #368's reping_stale_questions JobSpec was RETIRED by #795 — both
-    # digest/re-ask jobs, their gate params and registry entries no longer
-    # exist.)
 
     # jobs 8 → 30 (standalone registry)
     JobSpec("bounce_backstop", "wd", "bounce_backstop",
@@ -138,8 +130,6 @@ CANONICAL_SWEEP = [
             None, None, "list", "compact-request error"),
     JobSpec("fleet_burn_job", "wd", "fleet_burn_job",
             "fleet_fetch", _stub_fetch, "list", "fleet-burn error"),
-    JobSpec("burn_alert_job", "wd", "burn_alert_job",
-            "burn_alert_enabled", True, "list", "burn-alert error"),
     JobSpec("goal_sweep", "wd.goal", "goal_sweep",
             "goal_jobs_enabled", True, "list", "goal-sweep error"),
     JobSpec("goal_dark_watch", "wd.goal", "goal_dark_watch",
@@ -148,16 +138,6 @@ CANONICAL_SWEEP = [
             "goal_jobs_enabled", True, "list", "goal-question-repoke-watch error"),  # (33) #522
     JobSpec("goal_lane_sweep", "wd.goal", "goal_lane_sweep",
             "goal_jobs_enabled", True, "list", "goal-lane-sweep error"),
-    JobSpec("long_turn_watch", "wd", "long_turn_watch",
-            "long_turn_enabled", True, "list", "long-turn error"),
-    JobSpec("delivery_stall_watch", "wd", "delivery_stall_watch",
-            "delivery_probe", _stub_fetch, "list", "delivery-stall error"),
-    JobSpec("card_reconcile", "wd", "card_reconcile",
-            "card_probe", _stub_fetch, "list", "card-reconcile error"),
-    JobSpec("net_drift_alarm", "wd", "net_drift_alarm",
-            "issue_counts_fetch", _stub_fetch, "list", "net-drift error"),
-    JobSpec("stuck_main_sweep", "wd", "stuck_main_sweep",
-            "repo_roots", _stub_roots, "list", "stuck-main error"),
     JobSpec("cleanup_stale_exec_markers", "wd", "cleanup_stale_exec_markers",
             None, None, "list", "exec-marker-cleanup error"),
     JobSpec("vault_purge_job", "wd", "vault_purge_job",
@@ -167,9 +147,6 @@ CANONICAL_SWEEP = [
     JobSpec("gk_selfservice_bounce", "wd", "gk_selfservice_bounce",
             "gk_selfservice_fetch", _stub_fetch, "list",
             "gk-selfservice-bounce error"),
-    JobSpec("reconcile_u_labels", "wd", "reconcile_u_labels",
-            "u_reconcile_clear", _stub_fetch, "list",
-            "u-label-reconcile error"),
     JobSpec("conformance_check", "wd", "run_conformance_check",
             "conformance_root", _stub_roots, "list",
             "conformance-check error"),

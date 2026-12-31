@@ -69,6 +69,7 @@ MOVED_FUNCTIONS = [
     "seed_goal_marker",
     "persisted_goal_mark",          # #1089 -- shared goal-mark reader (lane-fill gate)
     "pane_goal_armed",
+    "_human_age_desc",              # #1648 -- moved here with the log lines that use it
     "_tmux_client_recent_input",    # #731 -- signal 3 (attached tmux client input)
 ]
 MOVED_CONSTANTS = ["GOAL_MARK_TAIL_BYTES", "GOAL_MARK_SEED_CAP_BYTES",

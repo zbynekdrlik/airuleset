@@ -5,10 +5,9 @@ Counter (design (a)): the watchdog fires ~130 gh/git/tmux/ps subprocesses per
 60s sweep (measured on gk after the P1 transcript-read fix). This module counts
 the calls that flow through the watchdog's SHARED RUNNERS so a regression is
 visible in the journal (`subprocess: N calls, Ws, top: label:n, ...`) next to
-P1's `transcript reads:` line, and so the (e) registry budget can HOLD a job that
-would push a sweep over its subprocess budget. `record_subprocess` is reached
+P1's `transcript reads:` line. `record_subprocess` is reached
 from `_default_run` (tmux), `_gh_out` (gh), `run_counted` (the collapsed/raw
-fetches), `_default_git_run` (cards git) and `default_ps_fetch` (ps) — the
+fetches) and `default_ps_fetch` (ps) — the
 dominant per-sweep families the P2 memos + collapses target.
 
 NOT A TOTAL (adversarial-review F2, honesty-bar): some sweep-path children run
@@ -19,9 +18,6 @@ every sweep), a few pane-loop probes, and `cli_gh_rate`'s own un-metered
 instrumented families, not an exhaustive process count (measured 25 of 28 on the
 controller). A memo HIT never records (it issues no child), so the counter still
 reflects the saving the (b) memos and (c)/(d) collapses buy on those families.
-Consequence for (e): the budget reads this (partial) count, so its cap triggers
-conservatively (LATE, never spuriously) — the fail-safe direction; a held job
-also still carries its own wall-clock `min_budget`.
 
 Sweep memo (design (b)): identical subprocess calls within ONE sweep -- the same
 `tmux list-panes -a`, the same per-pane `capture-pane`/`display-message`, one
@@ -35,7 +31,7 @@ fresh read -- the behaviour-lock tests pin that.
 
 Both are module globals reset per sweep, the same pattern P1's
 `_TRANSCRIPT_TAIL_CACHE` uses. stdlib only; this module imports nothing from the
-package, so it is import-safe from tmux_io / airuleset / reaper / cards.
+package, so it is import-safe from tmux_io / airuleset / reaper.
 """
 
 import os

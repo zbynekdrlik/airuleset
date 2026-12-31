@@ -38,9 +38,7 @@ These lock the fix (RED against the pre-#662 tree):
 
 import json
 import os
-import shutil
 import sys
-import tempfile
 import unittest
 import unittest.mock as m
 from pathlib import Path
@@ -66,7 +64,7 @@ _SV_PATCHER = None
 
 
 def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None,
-                          logs=None, out=None, user_authored=False, nudge=None, state=None,
+                          logs=None, out=None, nudge=None, state=None,
                           skip_confirm=False):
     # `skip_confirm=` mirrors the #1023 timeout-race kwarg the queue-arrival
     # rider threads through; the stub always submits, so it is accepted and ignored.
@@ -103,42 +101,6 @@ def _write_jsonl(path, entries):
 NO_BANNER_IDLE_PANE = "● Hotovo.\n❯ \n  ctx ███░  caveman:lite\n"
 
 
-# --------------------------------------------------------------------------- #
-# SILENCE A reproduction + the two new un-suppressed namespaces
-# --------------------------------------------------------------------------- #
-class SuppressionContrast(unittest.TestCase):
-    def test_apierr_giveup_is_suppressed_the_swallow(self):
-        # The montalu6 root cause: the give-up ping's key is swept into #546.
-        self.assertIsNotNone(
-            notify._suppressed_alert_class("apierr-giveup:key:hash:123"),
-            "apierr-giveup must be suppressed (the swallow this ticket fixes)")
-
-    def test_oauthblock_is_suppressed_676(self):
-        # #676 (owner ruling 2026-08-24) REVERSED #662's "never swallowed" —
-        # a 401 OAuth-revoke is normal subscription-switching, not an incident,
-        # so the oauthblock class is now #546-owner-suppressed. See
-        # test_oauth_suppression_676.py for the full lock.
-        self.assertIsNotNone(
-            notify._suppressed_alert_class("oauthblock:key:hash:123"),
-            "oauthblock is now owner-suppressed (#676) — must NOT ping")
-
-    def test_stuckalert_is_suppressed_688(self):
-        # #688 (owner ruling 2026-08-25) OVERTURNED #662/#676's "stuckalert stays
-        # un-suppressed" — the structural frozen-goal alarm is spam too.
-        self.assertEqual(
-            notify._suppressed_alert_class("stuckalert:sid:123"),
-            "structural-stuck (#688)",
-            "#688: stuckalert is now owner-suppressed (machine-channel only)")
-
-    def test_new_namespaces_have_no_prefix_collision(self):
-        # boundary-matched: each resolves to its OWN class, never accidentally to
-        # api-error/usage/…; #688 added stuckalert to the suppressed set.
-        self.assertEqual(
-            notify._suppressed_alert_class("oauthblock:x:y:1"), "oauth-revoke (#676)")
-        self.assertEqual(
-            notify._suppressed_alert_class("stuckalert:s:2"), "structural-stuck (#688)")
-
-
 class NeedsInteractiveLoginPredicate(unittest.TestCase):
     """#662 widening: the escalation valve fires for the WHOLE persistent
     interactive-/login class, not just the token-revoke sub-class."""
@@ -156,49 +118,6 @@ class NeedsInteractiveLoginPredicate(unittest.TestCase):
         self.assertFalse(wd._needs_interactive_login("pracujem na tickete…"))
         self.assertFalse(wd._needs_interactive_login(""))
         self.assertFalse(wd._needs_interactive_login(None))
-
-
-class SuppressionThroughSend(unittest.TestCase):
-    """The valves reach the real send path when configured (not swallowed)."""
-
-    def setUp(self):
-        self.home = Path(tempfile.mkdtemp(prefix="airuleset-662-"))
-        self.addCleanup(shutil.rmtree, self.home, True)
-        (self.home / ".claude").mkdir(parents=True, exist_ok=True)
-        self._orig_home = os.environ.get("HOME")
-        os.environ["HOME"] = str(self.home)
-        self.addCleanup(self._restore_home)
-        self._orig_post = notify._post_discord
-        self.posts = []
-        notify._post_discord = lambda *a, **k: self.posts.append((a, k)) or "999"
-        self.addCleanup(lambda: setattr(notify, "_post_discord", self._orig_post))
-        d = self.home / ".claude" / "channels" / "discord"
-        d.mkdir(parents=True, exist_ok=True)
-        (d / ".env").write_text(
-            "DISCORD_BOT_TOKEN=xxtokenxx\nDISCORD_NOTIFICATION_CHANNEL_ID=123456789\n")
-
-    def _restore_home(self):
-        if self._orig_home is None:
-            os.environ.pop("HOME", None)
-        else:
-            os.environ["HOME"] = self._orig_home
-
-    def test_apierr_giveup_posts_nothing(self):
-        r = notify.send("body", dedup_key="apierr-giveup:k:h:1")
-        self.assertEqual(r, "suppressed")
-        self.assertEqual(self.posts, [])
-
-    def test_oauthblock_suppressed_676(self):
-        # #676: the oauthblock class is now owner-suppressed — POSTs nothing.
-        r = notify.send("body", dedup_key="oauthblock:k:h:1")
-        self.assertEqual(r, "suppressed")
-        self.assertEqual(self.posts, [])
-
-    def test_stuckalert_suppressed_688(self):
-        # #688: the structural-stuck alarm is now owner-suppressed — POSTs nothing.
-        r = notify.send("body", dedup_key="stuckalert:s:1")
-        self.assertEqual(r, "suppressed")
-        self.assertEqual(self.posts, [])
 
 
 class ComposeHelpers(unittest.TestCase):
@@ -275,7 +194,6 @@ class Job1OAuthEscapeValve(unittest.TestCase):
         for off in offsets:
             wd.run_once(now=base + off, dry_run=False, run=fake_run,
                         send_fn=spy_send, projects_dir=proj, state_path=state_path,
-                        pending_prefix=str(Path(tmp.name) / "pending-"),
                         grace=300, interval=300, max_nudges=3,
                         cred_mtime_fn=lambda: stale_cred)
         return sends

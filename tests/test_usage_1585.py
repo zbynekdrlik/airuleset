@@ -495,7 +495,7 @@ class Job(unittest.TestCase):
                     mock.patch.object(user_unit, "launch", lambda *a, **k: units.append(a) or (True, "started")):
                 for at in (NOW, NOW + 600):
                     watchdog.run_once(now=at, run=lambda *_a, **_k: "", send_fn=lambda *_a, **_k: None, projects_dir=Path(d) / "p", state_path=Path(d) / "s.json",
-                                      pending_prefix=d + "/pending-", burn_snapshot_path=Path(d) / "snap.jsonl", usage_review_enabled=enabled)
+                                      burn_snapshot_path=Path(d) / "snap.jsonl", usage_review_enabled=enabled)
             self.assertEqual([(x[0], x[2][-1]) for x in units], [("airuleset-usage-review", "--ticket")] * wanted)
 
 

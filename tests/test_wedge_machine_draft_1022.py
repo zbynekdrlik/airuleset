@@ -8,7 +8,7 @@ via ``keys(kind="wedge")`` - a RECOVERY keystroke that runs even under the #994/
 #1023 kill switch. Submitting it is a nudge through the back door: exactly what
 the switch forbids. The #1002/#1023 keystroke primitive already knows what it
 typed; the fix RECORDS every machine nudge the primitive types (``_type_literal``
-with a machine ``nudge=`` identity, not ``user_authored``) into
+with a machine ``nudge=`` identity) into
 ``state["nudge_typed"]`` and has the wedge CONSULT that record: a wedged draft
 matching a recorded machine nudge is janitor-CLEARED (``_janitor_clear_box``),
 never Entered - regardless of the switch state. A draft with NO machine record
@@ -147,23 +147,25 @@ class TestMachineDraftJanitorCleared(unittest.TestCase):
         self.assertTrue(any("janitor-clear" in ln for ln in logs),
                         "a recorded generic nudge must be janitor-cleared: %r" % logs)
 
-    def test_retired_lane_reconcile_draft_is_still_ours(self):
-        # #1137 review A4: `lane-reconcile` left MACHINE_NUDGE_KINDS, but a box
-        # upgraded with that draft still stranded must clear it as our own
-        # text, never treat it as the owner's draft.
-        text = "lane-reconcile: 1 worktree lane returned during a compaction"
-        pane = ("✳ hotovo - suhrn turnu\n"
-                "──── ultracode ─\n"
-                "❯\xa0" + text + "\n"
-                "────\n"
-                "  ctx ██░░  caveman\n")
-        state = {}
-        now = time.time()
-        _seed(state, PID, text, "lane-reconcile", now)
-        run = _mkrun()
-        logs = _sweep2(state, pane, run, now)
-        self.assertEqual(_enters(run), [], run.calls)
-        self.assertTrue(any("janitor-clear" in ln for ln in logs), logs)
+    def test_the_draft_of_a_retired_kind_is_still_ours(self):
+        # A kind left MACHINE_NUDGE_KINDS, but a box upgraded with its draft still
+        # stranded clears it as our own text: it is neither the owner's draft nor
+        # submitted (`card`, #1648: its `nudge:` prefix would be).
+        for kind, text in (("lane-reconcile", "lane-reconcile: 1 worktree lane returned during a compaction"),
+                           ("card", "nudge: [card] #7 is closed and has no report — celý text: /tmp/x")):
+            with self.subTest(kind=kind):
+                pane = ("✳ hotovo - suhrn turnu\n"
+                        "──── ultracode ─\n"
+                        "❯\xa0" + text + "\n"
+                        "────\n"
+                        "  ctx ██░░  caveman\n")
+                state = {}
+                now = time.time()
+                _seed(state, PID, text, kind, now)
+                run = _mkrun()
+                logs = _sweep2(state, pane, run, now)
+                self.assertEqual(_enters(run), [], run.calls)
+                self.assertTrue(any("janitor-clear" in ln for ln in logs), logs)
 
     def test_machine_draft_cleared_even_when_nudges_on(self):
         state = {}
@@ -212,19 +214,6 @@ class TestMachineDraftJanitorCleared(unittest.TestCase):
         self.assertIn(PID, state.get("nudge_typed", {}),
                       "the record must be refreshed on each match, never expire while wedged")
 
-    def test_user_authored_draft_still_submitted(self):
-        state = {}
-        now = time.time()
-        wd._record_dreply_typed(state, PID, USER_TEXT, now)
-        run = _mkrun()
-        logs = _sweep2(state, USER_PANE, run, now)
-        self.assertEqual(len(_enters(run)), 1,
-                         "the owner's own reply must still be submitted: %r" % run.calls)
-        self.assertFalse(any("janitor-clear" in ln for ln in logs),
-                         "an owner-authored draft must NOT be cleared: %r" % logs)
-        self.assertTrue(any("wedge: user draft → submit" in ln for ln in logs),
-                        "the user-draft submit decision must journal its phrase: %r" % logs)
-
 
 class TestRecordLifecycle(unittest.TestCase):
     def test_type_literal_writes_the_record_for_a_machine_nudge(self):
@@ -239,13 +228,6 @@ class TestRecordLifecycle(unittest.TestCase):
         self.assertTrue(NUDGE_TEXT.endswith(rec.get("tail")))
         self.assertTrue(NUDGE_TEXT.startswith(rec.get("head")))
 
-    def test_type_literal_does_not_record_owner_authored_text(self):
-        state = {}
-        run = _mkrun()
-        wd._type_literal(PID, run, USER_TEXT, kind="send", nudge="queue-arrival",
-                         user_authored=True, state=state)
-        self.assertNotIn(PID, state.get("nudge_typed", {}),
-                         "owner-authored text is never a machine-nudge record")
 
     def test_type_literal_does_not_record_without_a_nudge_identity(self):
         state = {}
@@ -303,18 +285,6 @@ class TestRecordLifecycle(unittest.TestCase):
         self.assertEqual(rec.get("kind"), "queue-arrival")
         self.assertTrue(long_text.endswith(rec.get("tail")))
         self.assertTrue(long_text.startswith(rec.get("head")))
-
-    def test_two_phase_does_not_record_owner_authored(self):
-        long_text = "nudge: " + ("lane refill priorita backlog polozka cislo " * 40)
-        state = {}
-        run = _mkrun()
-        with m.patch.object(_stash, "_settle_type_verify",
-                            lambda *a, **k: _stash._TV_LANDED):
-            wd._type_two_phase_head_checkpoint(
-                PID, run, long_text, None, kind="send", nudge="queue-arrival",
-                user_authored=True, state=state)
-        self.assertNotIn(PID, state.get("nudge_typed", {}),
-                         "owner-authored two-phase text is never recorded")
 
 
 if __name__ == "__main__":

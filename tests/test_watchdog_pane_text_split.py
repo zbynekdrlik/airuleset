@@ -1,15 +1,15 @@
 """#433 item G step 3 — `watchdog/pane_text.py` split.
 
-The six pure captured-text scanners of the input box + footer region
+The pure captured-text scanners of the input box + footer region
 (`_input_line_text`, `_classify_boundary`, `_above_input_box`,
-`_above_box_scan`, `_pane_has_queued_compact`, `_trailing_bottom_chrome`) were
+`_above_box_scan`, `_trailing_bottom_chrome`) were
 moved VERBATIM out of `watchdog/__init__.py` into `watchdog.pane_text`, then
 re-exported IN PLACE by a positional facade import at the earliest removed
 block's position. Unlike `transcripts.py`/`pane_classify.py` (leaves), this is
 a BACK-REFERENCE module: the bodies call `__init__`-resident primitives
 (`_find_input_box`, `_input_box_rows_raw`, `_find_input_box_from`,
-`_is_bottom_chrome`, `_is_separator_line`) + the constant `_QUEUED_COMPACT_RX`,
-plus two intra-module co-moved cross-calls, ALL written as call-time
+`_is_bottom_chrome`, `_is_separator_line`),
+plus one intra-module cross-call, ALL written as call-time
 `watchdog.<name>` (module top: `import watchdog`).
 
 These tests lock the invariants that keep every existing `watchdog.<name>` seam
@@ -43,7 +43,7 @@ sys.path.insert(0, str(REPO))
 import watchdog  # noqa: E402
 import watchdog.pane_text as pane_text  # noqa: E402
 
-# The six functions moved into pane_text.py, in definition order. Kept
+# The functions moved into pane_text.py, in definition order. Kept
 # explicit — a hand-maintained checklist the reviewer diffs against the facade
 # import block in `__init__.py`.
 MOVED_NAMES = [
@@ -51,7 +51,6 @@ MOVED_NAMES = [
     "_classify_boundary",
     "_above_input_box",
     "_above_box_scan",
-    "_pane_has_queued_compact",
     "_trailing_bottom_chrome",
 ]
 
@@ -123,9 +122,6 @@ class BackReferencesResolveAtCallTime(unittest.TestCase):
         self.assertEqual(queued, ["❯ queued cmd"])
         self.assertIsNone(spinner)
 
-    def test_pane_has_queued_compact_chains_scan_and_queued_compact_rx(self):
-        self.assertTrue(watchdog._pane_has_queued_compact("❯ /compact\n❯ "))
-        self.assertFalse(watchdog._pane_has_queued_compact("❯ not a compact\n❯ "))
 
     def test_trailing_bottom_chrome_reaches_is_bottom_chrome(self):
         # a non-chrome tail line breaks the walk immediately -> empty run
@@ -133,24 +129,13 @@ class BackReferencesResolveAtCallTime(unittest.TestCase):
 
 
 class CoMovedCrossCallsGoThroughPackageSeam(unittest.TestCase):
-    """The two INTRA-module co-moved cross-calls (`_above_box_scan` ->
-    `_above_input_box`, `_pane_has_queued_compact` -> `_above_box_scan`) are
+    """The INTRA-module cross-call (`_above_box_scan` -> `_above_input_box`) is
     written `watchdog.<name>`, NOT bare — so a `patch.object(watchdog, ...)`
     seam still reaches the caller after the move (C3). A bare name would
     resolve to the module-local co-moved function and pass every FUNCTIONAL
     test above while SILENTLY bypassing the patch (the design's #1 hazard) —
     only a patch-observing test has teeth here; these are those tests."""
 
-    def test_pane_has_queued_compact_calls_above_box_scan_via_watchdog(self):
-        # Patch the package seam; the caller must observe it. With a bare
-        # intra-module call it would use the real (unpatched) scan and return
-        # False for this non-compact input.
-        with mock.patch.object(watchdog, "_above_box_scan",
-                               return_value=(["❯ /compact"], None)):
-            self.assertTrue(watchdog._pane_has_queued_compact("no compact here at all"))
-        with mock.patch.object(watchdog, "_above_box_scan",
-                               return_value=([], None)):
-            self.assertFalse(watchdog._pane_has_queued_compact("❯ /compact\n❯ "))
 
     def test_above_box_scan_calls_above_input_box_via_watchdog(self):
         # Patch the package seam; the caller must observe it. A bare

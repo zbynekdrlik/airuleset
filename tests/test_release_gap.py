@@ -3,11 +3,7 @@
 The gatekeeper's own `/goal` loop merges sub-dev work into the integration
 branch (`develop`) but has NO trigger to ever START the release train
 (develop -> staging -> main + deploy), so merged work sits unreleased for days
-(the owner's recurring complaint). Jobs 24/28 (`delivery_stall_watch` /
-`stuck_main_sweep`) are DETECTION-ONLY (a Discord ping, never a keystroke),
-measure the CHECKED-OUT branch (a detached HEAD on the gk box, not develop),
-go silent past `DELIVERY_STALL_MAX_S`, and never check "a release is in
-flight" — so they structurally cannot serve this.
+(the owner's recurring complaint).
 
 This rider on `goal_lane_sweep`'s armed-pane loop (the mirror of #547/#578)
 detects "integration branch is ahead of prod AND no release is in flight" on a

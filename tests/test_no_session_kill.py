@@ -345,7 +345,6 @@ class TestPzServerIncidentReplay(unittest.TestCase):
                 now=1785000000.0, dry_run=False, run=fake_tmux,
                 send_fn=lambda *a, **k: None,
                 projects_dir=proj, state_path=Path(tmp) / "state.json",
-                pending_prefix=str(Path(tmp) / "pending-"),
                 sleep_fn=lambda s: None, **extra)
 
         self.assertEqual(
@@ -510,8 +509,7 @@ class TestRemovedJobStateIsCleanedUp(unittest.TestCase):
             wd.run_once(now=1785000000.0, dry_run=False,
                         run=lambda argv, timeout=8: "",
                         send_fn=lambda *a, **k: None,
-                        projects_dir=proj, state_path=state_path,
-                        pending_prefix=str(Path(tmp) / "pending-"))
+                        projects_dir=proj, state_path=state_path)
             after = json.loads(state_path.read_text(encoding="utf-8"))
 
         for k in self.ORPHANS:

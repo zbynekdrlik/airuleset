@@ -15,7 +15,7 @@ limit with no work done. Only a human `/clear` or a smaller baseline fixes it.
 So a held session gets no machine text: `tmux_io.keys` withholds every key that types or submits (`withhold`), and
 what books its sends asks first (`pane_stop`: job 1, `send_verified`, the stash route, `pane_ready`, `pre_send_hold`,
 the goal line), so a held send is never a failed one. Job 1b never resumes a
-thrashing worker. The owner's own Discord reply still goes through. ONE notice
+thrashing worker. ONE notice
 per episode goes to the machine channel (`thrash:` is suppressed at send, the
 #704 "session stojí never pings" rule); the stopped pane shows CC's own banner.
 

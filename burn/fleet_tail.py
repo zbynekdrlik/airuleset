@@ -16,16 +16,6 @@ same as a full read would.
 Each caller's window is derived here, next to the reader. That keeps each
 caller a one-line change and makes the windows unit-testable:
 
-- `burn_alert_since` — job 19 (`hourly_burn_alert`) reads `rows[-1]`, the last
-  `rel_window` priors (for the message) and the last `rel_window` priors that
-  share the newest row's `scope` (for the REL median and the weekly step).
-  These are COUNTS relative to the newest row, not a wall-clock window, and a
-  months-old newest row is still evaluated. A tail scan returns the ts of the
-  oldest row those counts reach. The result is exact, with no time margin, so
-  a collection gap changes nothing. It returns None (full read) when
-  `rel_window <= 0` ("every prior" there) or when the file holds too few rows.
-  Documented change: a trailing line with no `ts` used to become `rows[-1]`,
-  which silently skipped the hour. Now the real newest row is evaluated.
 - `weekly_window_start` — job 16 (`fleet_budget_alert`). It reaches
   `fleet_sustainability`, which (ROZHODNUTE, #1154) measures the pace INSIDE the current weekly window only
   (`in_weekly_window`: `ts >= resets_at - 7d`, and a row carrying its own
@@ -123,26 +113,6 @@ def read_rows_since(path, since, block_size=BLOCK_SIZE):
     bound = since.timestamp()
     got = _scan(path, lambda _row, t: t < bound, block_size) or []
     return [row for row, t in reversed(got) if t >= bound]
-
-
-def burn_alert_since(path, rel_window):
-    """Job 19's exact bound (see module doc), or None for a full read."""
-    if isinstance(rel_window, bool) or not isinstance(rel_window, int) or rel_window <= 0:
-        return None
-    seen = {"n": -1, "same": 0, "scope": None}
-
-    def enough(row, _t):
-        seen["n"] += 1
-        if seen["n"] == 0:
-            seen["scope"] = row.get("scope")
-            return False
-        seen["same"] += row.get("scope") == seen["scope"]
-        return seen["n"] >= rel_window and seen["same"] >= rel_window
-
-    got = _scan(path, enough)
-    if not got or seen["n"] < rel_window or seen["same"] < rel_window:
-        return None
-    return datetime.datetime.fromtimestamp(got[-1][1], datetime.timezone.utc)
 
 
 def shared_weekly_window(cache):

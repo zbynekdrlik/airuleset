@@ -155,9 +155,8 @@ class EveryWayIn(unittest.TestCase):
         self.assertEqual(self.sent, [])
         self.assertIn("refused", self.logs[0])
 
-    def test_the_owner_and_what_only_tidies_up_go_in(self):
+    def test_what_only_tidies_up_goes_in(self):
         self.pane("%5", refused())
-        self.assertTrue(self.key("%5", "continue", user_authored=True))
         for kind in ("janitor", "undo", "open-session"):
             self.assertTrue(self.key("%5", kind), kind)
 
@@ -224,15 +223,15 @@ class EveryWayIn(unittest.TestCase):
         self.assertIn(word, goal._QDISARM_TRANSIENT_SKIPS)
         self.assertEqual(self.sent, [])
 
-    def test_a_nudge_left_in_the_box_is_not_sent_the_owners_reply_is(self):
-        for box, goes in (("nudge: [resume] read the file", False), ("pokračuj inak", True)):
+    def test_a_nudge_left_in_the_box_is_not_sent(self):
+        for box in ("nudge: [resume] read the file",):
             self.pane("%5", refused())
             self.sent.clear()
             state, cap = {}, "● Hotovo.\n" + "─" * 40 + "\n❯ " + box + "\n" + "─" * 40 + "\n  ⏵⏵ bypass permissions on\n"
-            with mock.patch.object(watchdog, "_is_dreply_machine_text", return_value=goes), mock.patch.object(watchdog, "pane_in_mode", return_value=False):
+            with mock.patch.object(watchdog, "pane_in_mode", return_value=False):
                 for i in range(4):
                     wedge.prompt_wedge_check(time.time() + 60 * i, state, "%5", cap, time.time() - 900, None, "app", lambda *a, **k: None, run=self.run_, cwd=self.CWD)
-            self.assertEqual(bool(self.sent), goes, box)
+            self.assertEqual(self.sent, [], box)
 
     def test_a_held_nudge_is_no_failed_one(self):
         """A wave of new tickets stays due: held, not swallowed."""
@@ -242,10 +241,9 @@ class EveryWayIn(unittest.TestCase):
             watchdog.send_verified("%5", "nudge", self.run_, "x.jsonl", sleep_fn=lambda s: None, nudge="queue-arrival", state=state, out=out, logs=self.logs)
         self.assertTrue(out["pane_budget_held"])
         self.assertEqual(len(self.logs), 1, "one line for one refusal")
-        why, first = nudge_gate.pre_send_hold(state, "%5", "card", time.time())
+        why, first = nudge_gate.pre_send_hold(state, "%5", "goal-guard", time.time())
         self.assertIn("refused", why)
         self.assertTrue(first)
-        self.assertIsNone(nudge_gate.pre_send_hold(state, "%5", "card", time.time(), owner=True))
 
 
 class AfterALimit(thrash_tests.JobOneNeverContinuesAThrash):

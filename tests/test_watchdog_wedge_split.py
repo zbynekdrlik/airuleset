@@ -337,20 +337,6 @@ class BackReferenceSeamsGoThroughThePackage(unittest.TestCase):
         self.assertEqual(len(s.calls), 1, "backlog-open must fall through to the ping")
         self.assertTrue(any("backlog" in ln for ln in logs), logs)
 
-    def test_is_dreply_machine_text_backref_is_observed(self):
-        now = time.time()
-        run, s, st = _run_recorder(), FakeSend(), {}
-        with mock.patch.object(watchdog, "_is_dreply_machine_text", return_value=True) as m:
-            watchdog.prompt_wedge_check(now, st, "%1", DRAFT_PANE, now, "z", "odoo", s, run=run)
-            logs = watchdog.prompt_wedge_check(now + 70, st, "%1", DRAFT_PANE, now,
-                                               "z", "odoo", s, run=run)
-        m.assert_called()
-        self.assertFalse(s.calls, "dreply-machine text submits, never pings")
-        # #1022 -- the owner's OWN reply (dreply) is user-authored: its wedge
-        # submit journals "wedge: user draft → submit" (was "machine-nudge
-        # submit" pre-#1022); the seam is still proven observed by m.assert_called
-        # + the submit (no ping).
-        self.assertTrue(any("wedge: user draft → submit" in ln for ln in logs), logs)
 
     # --- paste-end escalation constants ----------------------------------- #
     def test_submit_unstick_and_giveup_constant_seams_are_live(self):

@@ -51,7 +51,7 @@ AGENT_DEATH = ('Agent "Implement #41" failed: Agent terminated early due to an '
 _SV_PATCHER = None
 
 
-def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None, logs=None, user_authored=False, nudge=None, state=None):
+def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None, logs=None, nudge=None, state=None):
     run(["tmux", "send-keys", "-t", pid, "-l", "--", text])
     run(["tmux", "send-keys", "-t", pid, "Enter"])
     return True
@@ -202,7 +202,6 @@ class Job1OAuthRevokedResume(unittest.TestCase):
         # continue this test asserts. A hermetic fake; never the real ~/.claude.
         wd.run_once(now=now, dry_run=False, run=fake_run, send_fn=lambda *a, **k: None,
                     projects_dir=proj, state_path=state_path,
-                    pending_prefix=str(Path(tmp.name) / "pending-"),
                     grace=300, interval=300, max_nudges=3,
                     cred_mtime_fn=lambda: now - 1)
         return keys

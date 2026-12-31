@@ -12,11 +12,8 @@ ROOT CAUSE (traced in the code): the footer `U N` is derived PURELY from labels 
 the question map (`cli_quals._partition_workable` over `USER_WAITING_LABELS`,
 rendered from the tickets-status cache `user_waiting` field by
 `statusbar._user_waiting_sfx`). Label/map REMOVAL after a question is
-answered/obsoleted is (a) session prose discipline, which sub-devs demonstrably
-forget, plus (b) the ONE narrow mechanical clear, job 32 `reconcile_u_labels`,
-which by its #515 design acts ONLY on questions captured at job 7's Discord-answer
-point — a terminal-answered or simply-obsoleted question is out of its scope by
-design (a broad watchdog sweep is a false-CLEAR risk it deliberately rejects).
+answered/obsoleted is session prose discipline, which sub-devs demonstrably
+forget.
 NOTHING periodically forces a session to re-audit its own U members: the job-20
 partition-audit nudge (`ops_wait_recheck`) audits I→W/U and W→I, but its U clause
 covers only the mislabelled-I direction — stale-U REMOVAL had no trigger at all.

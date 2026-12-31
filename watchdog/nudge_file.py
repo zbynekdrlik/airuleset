@@ -54,7 +54,7 @@ _TS_FMT = "%y%m%d%H%M%S"          # UTC, 12 digits: keeps the path short
 NAME_RX = re.compile(r"^([a-z0-9][a-z0-9-]*)-(\d{12})-([0-9a-f]{4})\.md$")
 _POINTER_RX = re.compile(r"^nudge: (?:\[([a-z0-9-]+)\] )?(?:(.+?) )?"
                          r"— celý text: (\S+)$")
-# A leading machine tag of the nudge text (`stuck-check: `, `report-owed: `,
+# A leading machine tag of the nudge text (`stuck-check: `,
 # `bounce-backstop [odoo-erp]: `): the bracket kind already says it.
 _TAG_RX = re.compile(r"^[a-z][a-z-]*(?: [a-z-]+)?(?: \[[^\]]*\])?: ")
 _BATCH_HEAD_RX = re.compile(r"^nudge:\s*(?:\[[a-z0-9-]+\]\s*)*")

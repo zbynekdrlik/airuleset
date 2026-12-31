@@ -218,8 +218,7 @@ def _rows_end_with(rows, typed):
     return True
 
 
-def type_rest_verified(pid, run, text, sleep_fn, kind, user_authored, nudge,
-                       logs):
+def type_rest_verified(pid, run, text, sleep_fn, kind, nudge, logs):
     """#1157 — type `text` past the head checkpoint chunk by chunk and verify
     each chunk as it lands: the visible rows must END with everything typed so
     far (`_rows_end_with`). A chunk is smaller than any readable box, so every
@@ -234,7 +233,7 @@ def type_rest_verified(pid, run, text, sleep_fn, kind, user_authored, nudge,
                    _st.GOAL_TYPE_CHUNK_SIZE):
         end = i + _st.GOAL_TYPE_CHUNK_SIZE
         if not _st._type_literal(pid, run, text[i:end], sleep_fn, kind=kind,
-                                 user_authored=user_authored, logs=logs,
+                                 logs=logs,
                                  nudge=nudge):
             return _st._TV_LANDED
         sleep_fn(_st.GOAL_TYPE_CHUNK_DELAY_S)
@@ -268,9 +267,9 @@ def pane_width(pid, run):
     return width if width > 0 else None
 
 
-def machine_pointer(pid, run, text, nudge, user_authored, log_fn):
+def machine_pointer(pid, run, text, nudge, log_fn):
     """#1157 slice 3 — the text `send_verified` actually types. A MACHINE nudge
-    (a `nudge=` identity, not the owner's own reply, not a slash command, not a
+    (a `nudge=` identity, not a slash command, not a
     `POINTER_EXEMPT_KINDS` kind) is written in full to a 0600 file first
     (`nudge_file.write`) and replaced by ONE pointer line sized to the pane's
     real width. A RECOVERY revival whose text already is ONE short row (the
@@ -284,9 +283,9 @@ def machine_pointer(pid, run, text, nudge, user_authored, log_fn):
     removes), logged; a RECOVERY kind types `continue` instead, so a full
     disk never leaves a dead session unrevived. A kind the kill switch
     withholds writes no file."""
-    if (user_authored or not nudge or nudge in POINTER_EXEMPT_KINDS
+    if (not nudge or nudge in POINTER_EXEMPT_KINDS
             or (text or "").lstrip().startswith("/")
-            or watchdog._keystroke_suppressed("send", user_authored, nudge)):
+            or watchdog._keystroke_suppressed("send", nudge)):
         return text, False
     width = pane_width(pid, run)
     budget = nudge_file.row_budget(width)
@@ -314,25 +313,24 @@ def machine_pointer(pid, run, text, nudge, user_authored, log_fn):
     return line, one_row
 
 
-def withheld(state, pane_id, tpath, user_authored, now, log, out):
+def withheld(state, pane_id, tpath, now, log, out):
     """True when `send_verified` types nothing at all: no transcript to prove it by, a session Claude Code itself
-    stopped (#1260, #1636) or one the owner stopped (#1257). The owner's own words pass both stops. A stop is
+    stopped (#1260, #1636) or one the owner stopped (#1257). A stop is
     journalled once per episode, and `out` says that the send was held: it is no swallow."""
     from watchdog import nudge_gate, owner_stop, thrash
     now = now if now is not None else time.time()
-    if not user_authored:
-        stop = thrash.first_pane_stop(state, pane_id, "send", now, tpath)
-        if stop:
-            if stop[1]:
-                log("send-verified abort: session stopped by Claude Code (%s), not typed" % stop[0])
-            if isinstance(out, dict):
-                out.update(pane_budget_held=True, hold_quiet=True)
-            return True
-        latch = owner_stop.pane_latch(pane_id) if tpath else None
-        if latch:
-            if nudge_gate.first_hold(state, pane_id, "owner-stop", latch.get("ts"), now):
-                log("send-verified abort: owner-stop latch (#1257), not typed")
-            return True
+    stop = thrash.first_pane_stop(state, pane_id, "send", now, tpath)
+    if stop:
+        if stop[1]:
+            log("send-verified abort: session stopped by Claude Code (%s), not typed" % stop[0])
+        if isinstance(out, dict):
+            out.update(pane_budget_held=True, hold_quiet=True)
+        return True
+    latch = owner_stop.pane_latch(pane_id) if tpath else None
+    if latch:
+        if nudge_gate.first_hold(state, pane_id, "owner-stop", latch.get("ts"), now):
+            log("send-verified abort: owner-stop latch (#1257), not typed")
+        return True
     if not tpath:
         log("send-verified abort: no transcript path")
     return not tpath
@@ -352,7 +350,7 @@ def stash_pointer(pid, run, text, nudge, logs):
     if thrash.pane_held(pid, run):
         _log("stash abort: thrash-held or refused session (#1260, #1636)")
         return None
-    ptr = machine_pointer(pid, run, text, nudge, False, _log)
+    ptr = machine_pointer(pid, run, text, nudge, _log)
     return None if ptr is None else ptr[0]
 
 
@@ -533,8 +531,7 @@ def _clear_proven_own(pid, run, proven_ns, sleep_fn):
 def presend_reclaim(pid, run, cap, sleep_fn, state, now, log_fn):
     """#1157 slice 2 — `send_verified`'s pre-send gate found the box not bare.
     Clear it ONLY when state is threaded (the not-own mark and the records live
-    there; a stateless caller, the owner's own Discord reply among them, never
-    clears), the pane is idle (no running / waiting turn), the box is readable,
+    there; a stateless caller never clears), the pane is idle (no running / waiting turn), the box is readable,
     the stash slot is free, the agent strip is not selected, and the box
     provably holds only our own stale text (`_presend_own`). A fresh capture
     right before the first key must show the same box. A RECORD-proven box

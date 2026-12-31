@@ -187,8 +187,8 @@ class TestCalmVsFullSweep(unittest.TestCase):
 
 
     def test_calm_skips_heavy_jobs_runs_recovery(self):
-        # card_reconcile (heavy, not calm_ok) must be HELD skip:calm; a recovery
-        # job (deliver_pending_done, calm_ok) must still run.
+        # gk_orphan_marker_sweep (heavy, not calm_ok) must be HELD skip:calm; a recovery
+        # job (dialog_note, calm_ok) must still run.
         _run(1000.0, self.state_path)                 # bootstrap -> full
         heavy = []
         recovery = []
@@ -201,46 +201,13 @@ class TestCalmVsFullSweep(unittest.TestCase):
             recovery.append(1)
             return []
 
-        with mock.patch.object(wd, "card_reconcile", _cr), \
-             mock.patch.object(wd, "deliver_pending_done", _dpd):
-            logs = _run(1060.0, self.state_path, card_probe=lambda *a, **k: None)
+        with mock.patch.object(wd, "gk_orphan_marker_sweep", _cr), \
+             mock.patch.object(wd.dialog_note, "prune", _dpd):
+            logs = _run(1060.0, self.state_path, gkorphan_fetch=lambda *a, **k: None)
         self.assertTrue(any(ln.startswith("sweep: calm") for ln in logs), logs)
-        self.assertEqual(heavy, [], "card_reconcile must be skipped on a calm sweep")
-        self.assertEqual(recovery, [1], "deliver_pending_done must run on a calm sweep")
+        self.assertEqual(heavy, [], "gk_orphan_marker_sweep must be skipped on a calm sweep")
+        self.assertEqual(recovery, [1], "dialog_note must run on a calm sweep")
 
-    def test_discord_replies_runs_on_every_calm_sweep_and_self_limits(self):
-        # #1055 P3 review-B finding 1: deliver_discord_replies is calm_ok and runs
-        # on EVERY calm sweep when discord_fetch is wired (it routes ❓ answers,
-        # #298 completion-card replies, and #449 remembered channels — not just
-        # the ❓ map), relying on its OWN early-return to self-limit. run_once must
-        # NOT re-gate it on the ❓ map (that dropped card-replies on idle boxes).
-        _run(1000.0, self.state_path)
-        ran = []
-
-        def _ddr(*a, **k):
-            ran.append(1)
-            return []
-
-        # NO ❓ map given, but discord_fetch wired -> it STILL runs on the calm
-        # sweep (its own guard decides whether to actually poll the network).
-        with mock.patch.object(wd, "deliver_discord_replies", _ddr):
-            logs = _run(1060.0, self.state_path, discord_fetch=lambda *a, **k: [])
-        self.assertTrue(any(ln.startswith("sweep: calm") for ln in logs), logs)
-        self.assertEqual(ran, [1],
-                         "deliver_discord_replies must run on a calm sweep whenever "
-                         "discord_fetch is wired (it self-limits internally)")
-
-        # without discord_fetch its own gate keeps it off (calm or full).
-        ran2 = []
-
-        def _ddr2(*a, **k):
-            ran2.append(1)
-            return []
-
-        with mock.patch.object(wd, "deliver_discord_replies", _ddr2):
-            logs = _run(1120.0, self.state_path)
-        self.assertTrue(any(ln.startswith("sweep: calm") for ln in logs), logs)
-        self.assertEqual(ran2, [], "deliver_discord_replies is gated off without discord_fetch")
 
     def test_calm_sweep_runs_far_fewer_jobs_and_under_five_runner_calls(self):
         # (f) two teeth: (1) a calm sweep runs STRICTLY FEWER registry jobs than a
@@ -282,7 +249,7 @@ def _assistant_api_error(text):
 
 
 def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None,
-                          logs=None, user_authored=False, nudge=None, state=None):
+                          logs=None, nudge=None, state=None):
     run(["tmux", "send-keys", "-t", pid, "-l", "--", text])
     run(["tmux", "send-keys", "-t", pid, "Enter"])
     return True
@@ -343,7 +310,6 @@ class TestResumeStillFiresOnCalmSweep(unittest.TestCase):
             logs = list(wd.run_once(
                 now=now, dry_run=False, run=fake_run, send_fn=lambda *a, **k: None,
                 projects_dir=proj, state_path=state_path,
-                pending_prefix=str(Path(d) / "pending-"),
                 grace=300, interval=300, max_nudges=3))
 
         self.assertTrue(any(ln.startswith("sweep: calm") for ln in logs),
@@ -378,14 +344,12 @@ def _calm_ok_labels():
 class TestCalmOkRegistrySet(unittest.TestCase):
     # The ≤60s recovery class (P3 root-cause) minus the pane-loop resume:
     # RECOVERY_NUDGE_KINDS producers among registry jobs (compact_sweep->compact,
-    # parked_wake_job->wake-parked) + the two file-driven deliveries + the two
+    # parked_wake_job->wake-parked) + the two
     # local hygiene/notice jobs + goal_sweep (#1610: after /autopilot the window is
     # silent and waits for exactly this; one file) + dialog_note (#1629, the owner's `U`; one file).
     EXPECTED = {
         "compact_sweep",
         "parked_wake_job", "start_again", "agy_window",
-        "deliver_pending_done",
-        "deliver_discord_replies",
         "cleanup_stale_exec_markers",
         "_owner_kill_switch_notice",
         "goal_sweep", "dialog_note",
@@ -398,8 +362,8 @@ class TestCalmOkRegistrySet(unittest.TestCase):
 
     def test_heavy_jobs_are_not_calm_ok(self):
         got = set(_calm_ok_labels())
-        for lbl in ("card_reconcile", "goal_lane_sweep", "goal_dark_watch", "goal_question_repoke_watch",
-                    "delivery_stall_watch", "resource_guard_verify"):
+        for lbl in ("gk_orphan_marker_sweep", "goal_lane_sweep", "goal_dark_watch", "goal_question_repoke_watch",
+                    "resource_guard_verify"):
             self.assertNotIn(lbl, got, "%s must NOT be calm_ok" % lbl)
 
 

@@ -9,7 +9,7 @@ airuleset manages Claude Code rules, skills, hooks and settings for every projec
 - **File-Drop** (`filedrop/`, `:8788`) — `airuleset.py share` / `upload`: files to and from the owner as links.
 - **Statusline** (`statusbar.py`) — the footer; its words are defined in `statusline-vocabulary.md`.
 - **api-watchdog** (`watchdog/`) — a systemd user timer on every box, every 60 s. The docstring of `run_once()` in `watchdog/__init__.py` lists what each job does. `python3 airuleset.py watchdog --once [--dry-run --verbose]`.
-- **Discord notify** (`notify/`, `hooks/notify-discord*.sh`) — the only path for device pings.
+- **Pages and questions** (`notify/`, `question_footer.py`): two pages ring on the owner's phone (`notify.PAGE_OF`), a question goes into the footer `U`; nothing else is sent.
 - **Transcript retention** — old transcripts are compressed, never deleted. The install step only reports (30 days); the disk guard (watchdog job 40) compresses those older than 7 days when a disk is over 80 % full.
 
 Details of each area are in `.claude/rules/internals-<area>.md`, which load when you read a file of that area. `.claude/rules/airuleset-internals.md` is the router, `.claude/rules-reference/internals-archive.md` the archive (grep it).

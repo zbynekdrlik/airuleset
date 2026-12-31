@@ -42,10 +42,10 @@ class Journal(unittest.TestCase):
 
     def test_the_job_a_kill_hit_is_named_by_the_next_sweep(self):
         """systemd ends a sweep after two minutes; "Failed with result 'timeout'" names nobody (#1041)."""
-        self.killed("job start: a at 0s", "job start: net_drift_alarm at 3s")
+        self.killed("job start: a at 0s", "job start: wip_ref_sweep at 3s")
         self.assertEqual(self.lines, [])
         self.sweep("sweep: calm")
-        self.assertEqual(self.lines, ["previous sweep ended inside job net_drift_alarm (started at 3s)", "sweep: calm"])
+        self.assertEqual(self.lines, ["previous sweep ended inside job wip_ref_sweep (started at 3s)", "sweep: calm"])
         self.lines.clear()
         self.assertEqual(self.sweep("sweep: calm"), ["sweep: calm"])
 

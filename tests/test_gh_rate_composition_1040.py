@@ -66,17 +66,17 @@ class TestGhRateComposition(unittest.TestCase):
 
         def _net(*a, **k):
             net_calls.append(1)
-            return ["net-drift::ran"]
+            return ["gk-orphan::ran"]
 
-        with mock.patch.object(wd, "net_drift_alarm", _net):
-            logs = _run(holder, issue_counts_fetch=lambda *a, **k: {},
+        with mock.patch.object(wd, "gk_orphan_marker_sweep", _net):
+            logs = _run(holder, gkorphan_fetch=lambda *a, **k: {},
                         gh_rate_fetch=_low_graphql)
 
         self.assertEqual(net_calls, [],
                          "a gh-poller must NOT run when the GitHub budget is <20%\n"
                          + "\n".join(logs))
         self.assertTrue(
-            any(ln.startswith("net_drift_alarm -> hold:budget")
+            any(ln.startswith("gk_orphan_marker_sweep -> hold:budget")
                 and "gh-rate" in ln for ln in logs),
             "the skip must journal a gh-rate hold:budget line\n" + "\n".join(logs))
 
@@ -86,10 +86,10 @@ class TestGhRateComposition(unittest.TestCase):
 
         def _net(*a, **k):
             net_calls.append(1)
-            return ["net-drift::ran"]
+            return ["gk-orphan::ran"]
 
-        with mock.patch.object(wd, "net_drift_alarm", _net):
-            logs = _run(holder, issue_counts_fetch=lambda *a, **k: {},
+        with mock.patch.object(wd, "gk_orphan_marker_sweep", _net):
+            logs = _run(holder, gkorphan_fetch=lambda *a, **k: {},
                         gh_rate_fetch=_healthy)
 
         self.assertEqual(net_calls, [1],
@@ -102,10 +102,10 @@ class TestGhRateComposition(unittest.TestCase):
 
         def _net(*a, **k):
             net_calls.append(1)
-            return ["net-drift::ran"]
+            return ["gk-orphan::ran"]
 
-        with mock.patch.object(wd, "net_drift_alarm", _net):
-            logs = _run(holder, issue_counts_fetch=lambda *a, **k: {})
+        with mock.patch.object(wd, "gk_orphan_marker_sweep", _net):
+            logs = _run(holder, gkorphan_fetch=lambda *a, **k: {})
 
         self.assertEqual(net_calls, [1],
                          "with no gh_rate_fetch wired the composition is inert\n"
@@ -132,17 +132,17 @@ class TestGhRateComposition(unittest.TestCase):
                          + "\n".join(logs))
 
     def test_no_gh_job_never_held_when_budget_low(self):
-        # #1040 review-2 MAJOR-1: a job that makes NO gh call (stuck_main_sweep,
+        # #1040 review-2 MAJOR-1: a job that makes NO gh call (wip_ref_sweep,
         # pure local git) is not gh_poll_hold-marked and must keep running under
         # a low budget — holding it would stall detection for zero benefit.
         holder = {"elapsed": 0}
         calls = []
 
-        def _stuck(*a, **k):
+        def _wip(*a, **k):
             calls.append(1)
-            return ["stuck::ran"]
+            return ["wip::ran"]
 
-        with mock.patch.object(wd, "stuck_main_sweep", _stuck):
+        with mock.patch.object(wd, "sweep_orphaned_wip_refs", _wip):
             logs = _run(holder, repo_roots=lambda: [], git_fetch=lambda *a, **k: True,
                         gh_rate_fetch=_low_graphql)
 
@@ -156,13 +156,13 @@ class TestGhRateComposition(unittest.TestCase):
 
         def _net(*a, **k):
             net_calls.append(1)
-            return ["net-drift::ran"]
+            return ["gk-orphan::ran"]
 
         def _boom():
             raise RuntimeError("gh down")
 
-        with mock.patch.object(wd, "net_drift_alarm", _net):
-            logs = _run(holder, issue_counts_fetch=lambda *a, **k: {},
+        with mock.patch.object(wd, "gk_orphan_marker_sweep", _net):
+            logs = _run(holder, gkorphan_fetch=lambda *a, **k: {},
                         gh_rate_fetch=_boom)
 
         self.assertEqual(net_calls, [1],
@@ -208,7 +208,7 @@ class TestGraphqlObjectFlowsThroughReadStatus(unittest.TestCase):
 
         def _net(*a, **k):
             net_calls.append(1)
-            return ["net-drift::ran"]
+            return ["gk-orphan::ran"]
 
         with TemporaryDirectory() as gd:
             orig_sp = cli_gh_rate.status_path
@@ -218,8 +218,8 @@ class TestGraphqlObjectFlowsThroughReadStatus(unittest.TestCase):
             try:
                 fetch = lambda: cli_gh_rate.read_status(   # noqa: E731
                     now=1000.0, run=_PairRun(), real_gh="/usr/bin/gh", force=True)
-                with mock.patch.object(wd, "net_drift_alarm", _net):
-                    logs = _run(holder, issue_counts_fetch=lambda *a, **k: {},
+                with mock.patch.object(wd, "gk_orphan_marker_sweep", _net):
+                    logs = _run(holder, gkorphan_fetch=lambda *a, **k: {},
                                 gh_rate_fetch=fetch)
             finally:
                 cli_gh_rate.status_path = orig_sp
@@ -229,7 +229,7 @@ class TestGraphqlObjectFlowsThroughReadStatus(unittest.TestCase):
                          "the GraphQL object's 0 % must hold the poller through "
                          "read_status\n" + "\n".join(logs))
         self.assertTrue(
-            any(ln.startswith("net_drift_alarm -> hold:budget")
+            any(ln.startswith("gk_orphan_marker_sweep -> hold:budget")
                 and "gh-rate" in ln for ln in logs),
             "the hold must journal a gh-rate backoff line\n" + "\n".join(logs))
 

@@ -62,7 +62,7 @@ class TestJobStartAttribution(unittest.TestCase):
         starts = [ln for ln in logs if ln.startswith("job start:")]
         # the always-on jobs alone already produce several job-start lines
         self.assertTrue(
-            any("job start: deliver_pending_done" in ln for ln in starts),
+            any("job start: prune_answered_questions" in ln for ln in starts),
             "run_once must journal a `job start:` line before each registered "
             "job so a mid-job systemd kill names the culprit\n" + "\n".join(logs))
         self.assertTrue(
@@ -75,9 +75,9 @@ class TestJobStartAttribution(unittest.TestCase):
 
     def test_blocker_job_start_precedes_the_next_budget_aware_hold(self):
         # bounce_backstop (job 8, early) "blocks": it advances the sweep clock so
-        # every later budget-aware job sees too little budget. net_drift_alarm
+        # every later budget-aware job sees too little budget. gk_orphan_marker_sweep
         # (job 27, late, budget-aware) must then HOLD, and bounce's job-start
-        # line must precede net_drift's hold line.
+        # line must precede gk_orphan's hold line.
         holder = {"elapsed": 0}
         net_calls = []
 
@@ -87,21 +87,21 @@ class TestJobStartAttribution(unittest.TestCase):
 
         def _net(*a, **k):
             net_calls.append(1)
-            return ["net-drift::ran"]
+            return ["gk-orphan::ran"]
 
         with mock.patch.object(wd, "bounce_backstop", _bounce), \
-                mock.patch.object(wd, "net_drift_alarm", _net):
+                mock.patch.object(wd, "gk_orphan_marker_sweep", _net):
             logs = _run(holder, bounce_fetch=lambda *a, **k: [],
-                        issue_counts_fetch=lambda *a, **k: {})
+                        gkorphan_fetch=lambda *a, **k: {})
 
         self.assertEqual(net_calls, [],
-                         "net_drift_alarm must NOT run with 5s budget left\n"
+                         "gk_orphan_marker_sweep must NOT run with 5s budget left\n"
                          + "\n".join(logs))
         hold = [i for i, ln in enumerate(logs)
-                if ln.startswith("net_drift_alarm -> hold:budget")]
+                if ln.startswith("gk_orphan_marker_sweep -> hold:budget")]
         start = [i for i, ln in enumerate(logs)
                  if ln.startswith("job start: bounce_backstop")]
-        self.assertTrue(hold, "net_drift_alarm must hold:budget\n" + "\n".join(logs))
+        self.assertTrue(hold, "gk_orphan_marker_sweep must hold:budget\n" + "\n".join(logs))
         self.assertTrue(start, "bounce_backstop must get a job-start line")
         self.assertLess(start[0], hold[0],
                         "the blocker's job-start line must precede the later "
@@ -115,17 +115,17 @@ class TestRegistryBudgetGuard(unittest.TestCase):
 
         def _net(*a, **k):
             net_calls.append(1)
-            return ["net-drift::ran"]
+            return ["gk-orphan::ran"]
 
-        with mock.patch.object(wd, "net_drift_alarm", _net):
-            logs = _run(holder, issue_counts_fetch=lambda *a, **k: {})
+        with mock.patch.object(wd, "gk_orphan_marker_sweep", _net):
+            logs = _run(holder, gkorphan_fetch=lambda *a, **k: {})
 
         self.assertEqual(net_calls, [],
                          "a budget-aware job must not spawn its subprocess/fetch "
                          "with 5s of sweep budget left\n" + "\n".join(logs))
         self.assertTrue(
-            any(ln.startswith("net_drift_alarm -> hold:budget") for ln in logs),
-            "the skip must journal `net_drift_alarm -> hold:budget`\n"
+            any(ln.startswith("gk_orphan_marker_sweep -> hold:budget") for ln in logs),
+            "the skip must journal `gk_orphan_marker_sweep -> hold:budget`\n"
             + "\n".join(logs))
 
     def test_ample_budget_still_runs_the_network_job(self):
@@ -134,15 +134,15 @@ class TestRegistryBudgetGuard(unittest.TestCase):
 
         def _net(*a, **k):
             net_calls.append(1)
-            return ["net-drift::ran"]
+            return ["gk-orphan::ran"]
 
-        with mock.patch.object(wd, "net_drift_alarm", _net):
-            logs = _run(holder, issue_counts_fetch=lambda *a, **k: {})
+        with mock.patch.object(wd, "gk_orphan_marker_sweep", _net):
+            logs = _run(holder, gkorphan_fetch=lambda *a, **k: {})
 
         self.assertEqual(len(net_calls), 1,
                          "an ample budget must NOT skip the job\n" + "\n".join(logs))
         self.assertFalse(
-            any(ln.startswith("net_drift_alarm -> hold:budget") for ln in logs),
+            any(ln.startswith("gk_orphan_marker_sweep -> hold:budget") for ln in logs),
             logs)
 
     def test_disk_guard_and_reapers_also_budget_guarded(self):

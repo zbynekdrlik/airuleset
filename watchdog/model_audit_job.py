@@ -94,7 +94,7 @@ def model_float_audit_job(now, state, panes, projects_dir, read_model,
     flagged for an earlier pane in this SAME sweep (e.g. two panes resolving
     to the same main transcript) is checked at most once."""
     if due_fn is None:
-        from .repo_health import _sweep_due
+        from .repos import _sweep_due
         due_fn = _sweep_due
     if not due_fn(state, "model_audit_last_ts", now, interval):
         return []

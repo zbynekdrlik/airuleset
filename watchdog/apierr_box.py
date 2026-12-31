@@ -95,12 +95,11 @@ LINEBREAK_LOCK = "linebreak_clear"     # pid -> ts of the episode's clear attemp
 LINEBREAK_LOCK_TTL_S = 1800
 
 
-def _clear_line_breaks(pid, run, sleep_fn, user_authored=False):
+def _clear_line_breaks(pid, run, sleep_fn):
     """Backspace a box that holds only line breaks down to bare: one key per
     pass, re-read right before every key, stopped the moment a character
     appears (the owner started typing), the pane turns busy / unreadable or the
-    `keys` primitive refuses (owner-stop latch; `user_authored` = the owner's
-    own reply passes it). Returns `(status, keys_sent)`."""
+    `keys` primitive refuses (owner-stop latch). Returns `(status, keys_sent)`."""
     from watchdog import send_outcome as _so
     sent = 0
     for _ in range(watchdog.JANITOR_CLEAR_MAX_ITER):
@@ -116,36 +115,32 @@ def _clear_line_breaks(pid, run, sleep_fn, user_authored=False):
             return "busy", sent                 # a turn / agents: transient
         if watchdog.STASH_MARKER in (cap or "") or watchdog._strip_selected(cap):
             return "slot-or-strip", sent        # stays until a key: a real hold
-        if not watchdog.keys(pid, "BSpace", kind="janitor", run=run,
-                             user_authored=user_authored):
+        if not watchdog.keys(pid, "BSpace", kind="janitor", run=run):
             return "refused", sent
         sent += 1
         sleep_fn(watchdog.JANITOR_CLEAR_SETTLE_S)
     return "not-converged", sent
 
 
-def clear_line_breaks_once(pid, run, sleep_fn, state, now, user_authored=False):
-    """The ONE line-break-only clear. Callers: the recovery resume paths
-    (`reclaim`: job 1, credential-dead, job 6) and an OWNER action delivered by
-    the stash route (`user_authored` with state: the owner's Discord reply to
-    the asking session, a ❓ flag reply and a card reopen via `card_flags`) —
+def clear_line_breaks_once(pid, run, sleep_fn, state, now):
+    """The ONE line-break-only clear, of the recovery resume paths
+    (`reclaim`: job 1, credential-dead, job 6);
     every machine delivery holds on such
     a box (`send_outcome.LINE_BREAKS_HELD`): it is not our text, and a kind the
     owner switched off must type nothing. At most one attempt per pane per
     episode (its own lock, `LINEBREAK_LOCK`, so it never blocks the #1113
     template/own-text clears); the lock is released when the box reads bare (a
     success ends the episode) or when no key went in at all (busy, refused: not
-    an attempt). The stash route has no sweep clock and stamps wall time; the
-    TTL (30 min) dwarfs the difference. Returns the status."""
+    an attempt). Returns the status."""
     locks = state.setdefault(LINEBREAK_LOCK, {})
     for k in [k for k, v in locks.items() if not isinstance(v, (int, float))
               or now - v >= LINEBREAK_LOCK_TTL_S]:
         locks.pop(k, None)                  # pruned: an old or recycled pane id
-    ts = locks.get(pid)                     # a stamp a moment ahead (the stash
-    if isinstance(ts, (int, float)) and now - ts < LINEBREAK_LOCK_TTL_S:   # route's
-        return "already tried this episode"                    # wall clock) locks
+    ts = locks.get(pid)
+    if isinstance(ts, (int, float)) and now - ts < LINEBREAK_LOCK_TTL_S:
+        return "already tried this episode"
     locks[pid] = now
-    status, sent = _clear_line_breaks(pid, run, sleep_fn or time.sleep, user_authored)
+    status, sent = _clear_line_breaks(pid, run, sleep_fn or time.sleep)
     if status == "bare" or not sent:
         locks.pop(pid, None)
     return status

@@ -87,7 +87,7 @@ class JobOneNeverContinuesAThrash(TestCase):
         self.addCleanup(setattr, self.w.usage, "_USAGE_CACHE_PATH", orig_cache)
 
         def _typing_send_verified(pid, text, run=None, tpath=None, sleep_fn=None,
-                                  logs=None, user_authored=False, nudge=None, state=None):
+                                  logs=None, nudge=None, state=None):
             run(["tmux", "send-keys", "-t", pid, "-l", "--", text])
             run(["tmux", "send-keys", "-t", pid, "Enter"])
             return True

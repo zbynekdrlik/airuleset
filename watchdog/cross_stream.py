@@ -383,7 +383,7 @@ def _cache_repo_roots(home=None, max_age_s=None):
 
 
 def _try_stash_nudge(pid, captured, text, run, dry_run, logs=None, nudge=None,
-                     state=None, user_authored=False):
+                     state=None):
     """Shared bounce/gk-request helper (issue #35): attempt a stash-around
     delivery of `text` for a pane that already passed the live-work / armed
     -loop / already-nudged guards but isn't bare-idle — i.e. it holds a
@@ -401,11 +401,10 @@ def _try_stash_nudge(pid, captured, text, run, dry_run, logs=None, nudge=None,
     make `--dry-run` accuse a repo whose real sweep would have succeeded."""
     if dry_run:
         return False
-    if not user_authored:      # the owner's own action types as it is (B9 fix)
-        text = _send_outcome.stash_pointer(pid, run, text, nudge, logs)  # #1157 s3
+    text = _send_outcome.stash_pointer(pid, run, text, nudge, logs)  # #1157 s3
     return text is not None and watchdog.deliver_with_stash(
         pid, text, run, captured=captured, logs=logs, nudge=nudge,
-        state=state, user_authored=user_authored)  # #1022: record for the wedge
+        state=state)  # #1022: record for the wedge
 
 
 def _send_bare_nudge_verified(state, pid, root, text, run, now, projects_dir,
@@ -493,10 +492,9 @@ def _handle_unverified_nudge(store, name, tick_str, kind, send_fn, persist,
                 % (kind, name, tick_str, verb, nfail, _VERIFY_FAIL_GIVEUP))
     pinged = (store.get("vpinged") or {}).get(name)
     if nfail >= _VERIFY_FAIL_GIVEUP and not pinged and not dry_run:
-        from notify import stream_qualified
         result = send_fn(
             giveup_body, dedup_key="%s-verify-fail:%s:%d" % (kind, name, int(now)),
-            dry_run=dry_run, project=stream_qualified(name))
+            dry_run=dry_run)
         logs.append("%s-verify-giveup %s (send=%r)" % (kind, name, result))
         if result != "error":            # delivered (or unconfigured) → once per episode
             store.setdefault("vpinged", {})[name] = True
@@ -845,7 +843,6 @@ def bounce_backstop(now, run, state, send_fn, home=None, dry_run=False,
             # SAME repo checkout on this box would carry, so the phone can
             # tell which project (and which stream box) this bounce-backlog
             # ping is about.
-            from notify import stream_qualified
             # #360 — the dedup key must be fresh per DECISION INSTANT, not per
             # content. The old `bounce:%s:%s % (name, tick_str)` embedded only
             # the ticket-set text, so notify's OWN independent 14-day marker TTL
@@ -860,7 +857,7 @@ def bounce_backstop(now, run, state, send_fn, home=None, dry_run=False,
             # gk_request_backstop already uses (#353, see its identical fix +
             # rationale above at the `gkreq:%s:%d` send).
             result = send_fn(body, dedup_key="bounce:%s:%d" % (name, int(now)),
-                             dry_run=dry_run, project=stream_qualified(name))
+                             dry_run=dry_run)
             logs.append("bounce-ping %s %s (send=%r)" % (name, tick_str, result))
     return logs
 
@@ -1285,12 +1282,8 @@ def gk_request_backstop(now, run, state, send_fn, home=None, dry_run=False,
             # notify's own dedup fail OPEN — out of this lane's scope to
             # fix in notify.py itself, but this function no longer builds
             # a key that can trigger it).
-            # #369: routes to the repo's own project thread — mirrors the
-            # SAME stream-qualified label a run-card / idle ping for the
-            # SAME repo checkout on this box would carry.
-            from notify import stream_qualified
             result = send_fn(body, dedup_key="gkreq:%s:%d" % (name, int(now)),
-                             dry_run=dry_run, project=stream_qualified(name))
+                             dry_run=dry_run)
             logs.append("gkreq-ping %s %s (send=%r)" % (name, tick_str, result))
     return logs
 
@@ -2271,7 +2264,7 @@ def _gk_comment_handoff_pass(root, name, now, dry_run, handoff_fetch,
                     % {"name": name, "num": num, "root": root,
                        "label": target_label},
                     dedup_key="gkhandoff:%s:%d" % (key, int(now)),
-                    dry_run=dry_run, project=name)
+                    dry_run=dry_run)
             logs.append("gk-handoff-reconcile %s (evidence posted; label add "
                         "failed — pinged, not re-posted)" % key)
         else:  # "comment-failed" — nothing posted, so retry is safe.
@@ -2421,7 +2414,7 @@ def gk_orphan_marker_sweep(now, run, state, send_fn, home=None, dry_run=False,
                 send_fn(_GKORPHAN_PING_TEMPLATE
                         % {"name": name, "num": num, "root": root},
                         dedup_key="gkorphan:%s:%d" % (key, int(now)),
-                        dry_run=dry_run, project=name)
+                        dry_run=dry_run)
                 logs.append("gk-orphan-reconcile %s (evidence posted; label add "
                             "failed — pinged, not re-posted)" % key)
             else:  # "comment-failed" — nothing posted, so retry is safe.
@@ -2829,7 +2822,7 @@ def bounce_flip_revert(now, run, state, send_fn, home=None, dry_run=False,
                         % {"name": name, "num": num, "gk_id": gk_id,
                            "ids": ",".join(missing) if missing else "-"},
                         dedup_key="bounceflip:%s:%d" % (key, int(now)),
-                        dry_run=dry_run, project=name)
+                        dry_run=dry_run)
                 logs.append("bounce-flip-revert %s (note posted; label edit "
                             "failed — pinged, not re-posted)" % key)
             else:  # "comment-failed" — nothing posted, so retry is safe.

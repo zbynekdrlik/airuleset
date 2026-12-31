@@ -191,7 +191,7 @@ class TestTheWholeSweep(unittest.TestCase):
                 mock.patch("cli_controller_tunnel.is_controller_account", return_value=True), mock.patch.object(feed, "write", lambda *a: wrote.append(a[:2])):
             state = Path(d) / "state.json"
             watchdog.run_once(now=1798405200, run=lambda *_a, **_k: "", send_fn=lambda *_a, **_k: None, projects_dir=Path(d) / "p", state_path=state,
-                              pending_prefix=d + "/pending-", burn_snapshot_path=Path(d) / "snap.jsonl", **kw)
+                              burn_snapshot_path=Path(d) / "snap.jsonl", **kw)
             return wrote, json.loads(state.read_text()).get(feed.STATE_KEY) if state.exists() else None
 
     def test_it_reads_writes_and_remembers(self):

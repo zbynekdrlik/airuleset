@@ -7,8 +7,7 @@ evaluator accepted. This gate blocks that turn and forces ASK-AND-CONTINUE
 
 It looks only when the last non-blank line is a `❓ NEEDS YOU:` marker and a
 /goal loop is armed for this pane (`◎ /goal` in the pane's bottom rows, where
-the footer renders it -- the signal `notify-discord-pending.sh goal_armed` and
-the watchdog read; `ND_FAKE_PANE_CAPTURE` is the shared test seam). Then:
+the footer renders it -- the signal the watchdog reads too; `ND_FAKE_PANE_CAPTURE` is the shared test seam). Then:
 
 - an autopilot goal since #1522 (`question_holds`, read from the transcript the
   Stop payload names) is not met by a question, so with nothing running the

@@ -107,8 +107,6 @@ class TestCmdWatchdogCoordinatorWiring(unittest.TestCase):
         captured = self._drive("controller", shared_dir_exists=True)
         self.assertIsNotNone(captured.get("fleet_fetch"),
                              "controller box-class must wire fleet_fetch (#971)")
-        self.assertTrue(captured.get("burn_alert_enabled"),
-                        "controller box-class must enable burn_alert (#971)")
         self.assertTrue(captured.get("conformance_hb_enabled"),
                         "controller box-class must enable conformance_hb (#971)")
         self.assertIsNotNone(
@@ -119,8 +117,6 @@ class TestCmdWatchdogCoordinatorWiring(unittest.TestCase):
         captured = self._drive("workstation", shared_dir_exists=True)
         self.assertIsNone(captured.get("fleet_fetch"),
                           "non-controller box-class must NOT wire fleet_fetch (#971)")
-        self.assertFalse(captured.get("burn_alert_enabled"),
-                         "non-controller box-class must NOT enable burn_alert (#971)")
         self.assertFalse(captured.get("conformance_hb_enabled"),
                          "non-controller box-class must NOT enable conformance_hb (#971)")
         self.assertIsNone(
