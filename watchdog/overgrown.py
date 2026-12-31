@@ -259,8 +259,8 @@ def _ask(sid, rec, tpath, size, entry, state, projects_dir, now, run, sleep_fn):
     """A window that never rests by itself is asked for a rest, between two turns. The journal lines."""
     import watchdog
     record = _json(Path(projects_dir).parent / "sessions" / (rec["process"].split(":")[0] + ".json"))
-    if (now < entry.setdefault("ask_at", max(now + ASK_S, entry.get("ts", 0) + LATCH_S))
-            or record.get("status") not in ("idle", "shell") or _pane(rec["pane"], rec["cwd"], run)):
+    if (now < entry["ask_at"] or record.get("status") not in ("idle", "shell")
+            or _pane(rec["pane"], rec["cwd"], run)):
         return []
     entry["ask_at"] = now + ASK_AGAIN_S
     if _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run):
@@ -371,6 +371,7 @@ def run_job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
         def check(entry):
             return _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run)
         try:
+            entry.setdefault("ask_at", max(now + ASK_S, entry.get("ts", 0) + LATCH_S))
             why = check(entry)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
             why = "it cannot be read: %r" % (e,)      # counts as work, and the others go on
