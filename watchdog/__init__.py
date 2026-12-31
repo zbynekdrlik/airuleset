@@ -46,15 +46,6 @@
       real fix is still the agent's OWN in-session liveness poll (modules/quality/
       verify-launched-work-liveness.md); job 4 is the model-independent backstop for
       when a session fails to follow it.
-  (5) DELIVER A PENDING ✅ (the unreliable-idle_prompt backstop): notify-discord-
-      pending.sh records a `✅ DONE` to /tmp/claude-discord-pending-<sid>; notify-
-      discord.sh delivers it on `idle_prompt` — but CC emits idle_prompt UNRELIABLY
-      over tmux/SSH, so on dev2 a finished turn's ✅ ping silently never arrives (the
-      pending just sits in /tmp — the reported symptom). The watchdog delivers it
-      once the session has been idle >= PENDING_DONE_GRACE, but ONLY while its
-      CURRENT last marker is STILL ✅ — a session that re-fired (a background task
-      re-invoked it → now ⏳) has its stale ✅ cleared WITHOUT pinging, so the device
-      is never told "done" for work that kept going. PING ONLY; claim-then-send.
   (6) 5-HOUR SESSION-LIMIT AUTO-RESUME: the session hit Claude Code's 5-hour
       session limit ("You've hit your session limit · resets <time>"), shown in the
       PANE (not reliably a transcript api-error), detected only in the last 10
@@ -776,98 +767,14 @@ from watchdog.tmux_io import (  # noqa: E402
 )
 
 
-# --------------------------------------------------------------------------- #
-# Job 7 — Discord REPLY → the Claude session that asked the ❓.
-#
-# When a ❓ ping is delivered, notify.record_question() maps the ping's Discord
-# message id → the asking session. The user answers by REPLYING to that ping in
-# Discord; this job reads recent messages in the notification thread(s), matches
-# a reply's referenced message id against the local question map, and types the
-# answer into that exact session's tmux pane. SECURITY: a reply is actioned ONLY
-# when (a) its author id is a KNOWN OWNER of this machine (notify.known_owner_ids
-# — the DISCORD_MENTION_* set), (b) it explicitly REPLIES to a ❓ ping THIS
-# machine sent (in the local map), and (c) the target pane is IDLE at a free `❯`
-# (pane_at_idle_prompt — never inject into a running turn, the #233 invariant).
-# --------------------------------------------------------------------------- #
-
-from watchdog.discord_replies import (  # noqa: E402
-    DISCORD_REPLY_MAX_CHARS as DISCORD_REPLY_MAX_CHARS,
-    _DREPLY_DONE_CAP as _DREPLY_DONE_CAP,
-    _DQ_POSTED_CAP as _DQ_POSTED_CAP,
-    _MENTION_TOKEN_RX as _MENTION_TOKEN_RX,
-    _CONTROL_CHAR_RX as _CONTROL_CHAR_RX,
-    DREPLY_TICKET_FALLBACK_S as DREPLY_TICKET_FALLBACK_S,
-    DREPLY_NOPANE_FALLBACK_S as DREPLY_NOPANE_FALLBACK_S,
-    _TICKET_NUM_RX as _TICKET_NUM_RX,
-    DREPLY_CHANNEL_MEMORY_S as DREPLY_CHANNEL_MEMORY_S,
-    _merge_grace_questions as _merge_grace_questions,
-    _refresh_channel_memory as _refresh_channel_memory,
-    _refresh_posted_memory as _refresh_posted_memory,
-    _orphan_floor as _orphan_floor,
-    _ticket_fallback_text as _ticket_fallback_text,
-    _gh_comment as _gh_comment,
-    compose_reply_prompt as compose_reply_prompt,
-    _record_dreply_typed as _record_dreply_typed,
-    _is_dreply_machine_text as _is_dreply_machine_text,
-    _box_holds_our_own_text as _box_holds_our_own_text,
-    deliver_discord_replies as deliver_discord_replies,
-)
-
-
-from watchdog.discord_api import (  # noqa: E402
-    clean_reply_text as clean_reply_text,
-    parse_discord_reply as parse_discord_reply,
-    _snowflake_ts as _snowflake_ts,
-    _discord_get as _discord_get,
-    fetch_channel_messages as fetch_channel_messages,
-    _react_ok as _react_ok,
-    parse_discord_card_reply as parse_discord_card_reply,
-    fetch_reaction_users as fetch_reaction_users,
-    _reacted_by_owner as _reacted_by_owner,
-)
-
-
-# A box with NO pane for the asking session may not be the pane's HOST — a
-# hosted stream's session (montalu claude inside newlevel's tmux) is delivered
-# by the HOST watchdog's keystrokes. The no-pane fallback therefore waits
-# longer, so the host wins the race and a double gh comment cannot happen; for
-# a genuinely dead session it still fires (later), never silently.
-# --- #449: the NEVER-SILENT floor for owner answer attempts ---------------- #
-# How long job 7 keeps fetching a QUESTION channel after its last live/grace
-# entry vanished (state["dreply_channels"], {channel: {"ts", "q"}}). This is
-# what lets the orphan floor below see a reply that lands AFTER the grace
-# window (or against an empty map — the david 2026-08-13 incident state):
-# without a tracked entry the channel set used to be empty and job 7 returned
-# before fetching anything at all, so the loss left zero journal lines.
-# Only messages younger than this (by their own snowflake timestamp) can
-# trigger the orphan ping — the 25-message fetch window routinely contains
-# ancient history (feature rollout, a long-idle thread), and pinging about a
-# weeks-old message the user has long moved past is pure noise.
-ORPHAN_ANSWER_WINDOW_S = 48 * 3600
-_DISCORD_EPOCH_MS = 1420070400000
-
-
 from watchdog.questions import (  # noqa: E402
-    _orphan_answer_reason as _orphan_answer_reason,
-    _orphan_ping_text as _orphan_ping_text,
     _foreign_user as _foreign_user,
     _foreign_session_info as _foreign_session_info,
-    _foreign_questions as _foreign_questions,
-    _foreign_drop_question as _foreign_drop_question,
     _last_human_prompt_ts as _last_human_prompt_ts,
     _is_genuine_human_prompt as _is_genuine_human_prompt,   # #522
     _last_real_turn_ts as _last_real_turn_ts,
     _transcript_for_session as _transcript_for_session,
     prune_answered_questions as prune_answered_questions,
-    # reping_stale_questions is a PERMANENT NO-OP tombstone (#795 — the daily
-    # question re-ask is retired; a ❓ is asked once, the footer `U N` holds
-    # it, the owner invokes processing himself, #606). Kept re-exported for
-    # stale callers.
-    reping_stale_questions as reping_stale_questions,
-    # reping_owner_decision_tickets is a PERMANENT NO-OP tombstone (#707 —
-    # the daily owner-decision digest is retired; its _fetch/_digest_block
-    # helpers were deleted outright). Kept re-exported for stale callers.
-    reping_owner_decision_tickets as reping_owner_decision_tickets,
 )
 
 
@@ -1076,50 +983,6 @@ _DREPLY_TYPED_TTL_S = 48 * 3600
 # than this is stale and must never license clearing a coincidentally-similar
 # later draft.
 _NUDGE_TYPED_TTL_S = 6 * 3600
-
-
-# --------------------------------------------------------------------------- #
-# #297/#298 -- extending job 7's poll pass with two more Discord signals a
-# session can react to: a REPLY on a completion CARD (#298 -- reopen the
-# ticket with the remark) and a ❓/❔ REACTION on any TRACKED bot message
-# (#297 -- ask the sending stream about it). Both reuse the SAME
-# `fetch(ch, token)` poll loop and the SAME `known_owner_ids` security
-# boundary the ❓-reply flow already established; neither is a new job (the
-# FREEZE only permits extending job 7's existing mechanism).
-# --------------------------------------------------------------------------- #
-
-from watchdog.card_flags import (  # noqa: E402
-    BOUNCE_REMARK_LABEL as BOUNCE_REMARK_LABEL,
-    _repo_live_pane as _repo_live_pane,
-    _nudge_repo_pane as _nudge_repo_pane,
-    _card_remark_comment_body as _card_remark_comment_body,
-    compose_card_reopen_nudge as compose_card_reopen_nudge,
-    _gh_call as _gh_call,
-    _card_reopen_flow as _card_reopen_flow,
-    _flagged_emoji as _flagged_emoji,
-    _flag_target as _flag_target,
-    _flag_delivery_target as _flag_delivery_target,
-    _deliver_flag_prompt_to_exact_session as _deliver_flag_prompt_to_exact_session,
-    _FLAG_EMOJI as _FLAG_EMOJI,
-    _FLAG_PROMPT_TEMPLATE as _FLAG_PROMPT_TEMPLATE,
-    compose_flag_prompt as compose_flag_prompt,
-)
-
-
-# #515 -- the mechanical U-label lifecycle (job 32 `reconcile_u_labels` + the
-# job-7 `_delivered` capture `capture_answered_ticket`). u_labels.py has ONE
-# top-level `import watchdog` and reaches every resident name as
-# `watchdog.<name>` at CALL time (the cluster-C idiom), so this re-export can
-# land anywhere in the sequence with no load-time dependency on another leaf.
-from watchdog.u_labels import (  # noqa: E402
-    reconcile_u_labels as reconcile_u_labels,
-    capture_answered_ticket as capture_answered_ticket,
-    _clear_owner_question_labels as _clear_owner_question_labels,
-    _u_reconcile_decide as _u_reconcile_decide,
-    U_RECONCILE_STATE_KEY as U_RECONCILE_STATE_KEY,
-    U_RECONCILE_TTL_S as U_RECONCILE_TTL_S,
-)
-
 
 # --- #298: reply on a completion CARD -> reopen the ticket ----------------
 
@@ -1726,27 +1589,11 @@ _GOAL_CLEARED_ERROR_PREFIX = "Goal cleared after an unrecoverable error"
 _GOAL_CLEARED_ERROR_PROBE = _GOAL_CLEARED_ERROR_PREFIX.encode()
 
 
-# #433 item G step 14 -- the job-5 pending done-ping backstop (deliver_pending_done
-# + its transcript/mtime helpers) and the job-22 stale-exec-marker hygiene that used
-# to live here now live in `watchdog/sweep_jobs.py`, re-exported in place with the
-# same positional-facade convention as the other split blocks, so every
-# `watchdog.<name>` seam (run_once jobs 5/22, hooks, tests) resolves unchanged. The
-# `PENDING_*` constants moved with them (def-time defaults of BOTH deliver_pending_done
-# and run_once's own signature) and are re-exported HERE, above run_once's def, so
-# run_once's def-time defaults still resolve; `MAIN_EXEC_MARKER_MAX_AGE_S` /
-# `_EXEC_MARKER_PREFIXES` moved too (grep-proven unpatched) and are re-exported.
 from watchdog.sweep_jobs import (  # noqa: E402
     _transcript_for_sid as _transcript_for_sid,
-    _cwd_from_transcript as _cwd_from_transcript,
-    _bg_monitor_in_cwd as _bg_monitor_in_cwd,
-    deliver_pending_done as deliver_pending_done,
     _safe_mtime as _safe_mtime,
-    _safe_unlink as _safe_unlink,
     _session_id_is_live as _session_id_is_live,
     cleanup_stale_exec_markers as cleanup_stale_exec_markers,
-    PENDING_DONE_GRACE as PENDING_DONE_GRACE,
-    PENDING_DONE_MAX_STALE as PENDING_DONE_MAX_STALE,
-    PENDING_PREFIX as PENDING_PREFIX,
     MAIN_EXEC_MARKER_MAX_AGE_S as MAIN_EXEC_MARKER_MAX_AGE_S,
     _EXEC_MARKER_PREFIXES as _EXEC_MARKER_PREFIXES,
 )
@@ -2514,16 +2361,7 @@ def sweep_urgent(state, pane_stamps, stored_stamps, *, compact_pending=False):
       * transcript ACTIVITY — a current pane stamp ``[mtime_ns, size]`` that is
         NEW or DIFFERS from the stored one = a session wrote / appeared.
 
-    NOTE (see the ticket's Anchors-confirmed comment for the full reconciliation):
-    the ✅-pending glob and an unanswered ❓ are DELIBERATELY NOT urgency signals
-    here. The (f) lock tests require the ✅-pending file to be DELIVERED ON A CALM
-    sweep (``deliver_pending_done``, which deletes it on delivery) and the ❓ to
-    KEEP ``deliver_discord_replies`` RUNNING ON A CALM sweep — so a box idling on
-    a finished ✅ or a waiting ❓ stays calm (the CPU-saving whole point; a ❓ can
-    wait hours). Both are handled by their ``calm_ok`` recovery jobs, which run on
-    the calm sweep. The semantic asymmetry vs a pending /compact (which DOES force
-    full) is real: a /compact means an ACTIVE session at a boundary, while a
-    ✅-pending / waiting-❓ means a FINISHED or IDLE session.
+    A waiting ❓ is no urgency signal: a box where nothing moves but a question stays calm.
 
     ``state`` should be the state as loaded at the TOP of the sweep (a
     pre-pane-loop snapshot), so a FRESH stall detected THIS sweep is handled by
@@ -2558,8 +2396,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              stall_textcall=STALL_TEXTCALL_SECONDS,
              working_interval=WORKING_RETRY_INTERVAL_SECONDS,
              max_working_nudges=MAX_WORKING_NUDGES,
-             done_grace=PENDING_DONE_GRACE, pending_prefix=PENDING_PREFIX,
-             discord_fetch=None, bounce_fetch=None, gkreq_fetch=None,
+             bounce_fetch=None, gkreq_fetch=None,
              sleep_fn=None, burn_snapshot_path=None,
              fleet_fetch=None, fleet_hosts=None,
              fleet_path=None, shared_fleet_path=None,
@@ -2571,9 +2408,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              vault_purge=None, vault_backstop=None, log_fn=None, reopen_fetch=None,
              time_fn=None, sweep_budget_s=None, backlog_fetch=None,
              ops_wait_fetch=None,
-             progress_dir=None,
              gk_selfservice_fetch=None,
-             u_reconcile_clear=None, conformance_root=None,
+             conformance_root=None,
              conformance_is_target=None, conformance_hb_enabled=False,
              gkorphan_fetch=None, gkorphan_handoff_fetch=None,
              release_state_fetch=None, queue_fetch=None, queue_classify=None,
@@ -2673,41 +2509,12 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
       (4a) a session whose last turn emitted a tool call as TEXT (`<invoke name=...>`
           that never ran → turn ended → idle) → NUDGE immediately after a short grace
           (`stall_textcall`), no 30-min wait, regardless of marker;
-      (5) a session that ended `✅ DONE` and went idle ≥ `done_grace` → DELIVER the
-          pending ✅ device ping the unreliable idle_prompt event failed to send
-          (only while the session is STILL ✅ — a re-fired one is cleared silently);
       (6) a session showing the 5-HOUR SESSION-LIMIT banner in its pane → PING ONCE
           with the reset time, then RETRY an auto-resume AFTER the reset clock
           passes — bounded, submitting a stable user draft instead of typing over
           it (never before the reset — `continue` pre-reset just re-hits the limit);
-      (7) (only when `discord_fetch` is given) a session's ❓ ping was ANSWERED by
-          the owner REPLYING in Discord → type the answer into that exact session's
-          idle pane (deliver_discord_replies), react ✅ on success. The SAME poll
-          pass also carries two more owner-driven signals (#297/#298 — extensions
-          of this job, never new ones, per the supervision-machinery FREEZE): a
-          ❓/❔ REACTION on a bot message this job already TRACKS (an outstanding
-          question, or a completion card via the new `discord-cards.json` map
-          `notify.record_card_message` writes at send time) nudges the exact
-          asking session — or, when it is no longer live, the nearest live pane
-          whose repo matches (`_repo_live_pane`) — to ask the user a structured
-          question quoting the flagged message; and a REPLY on a completion card
-          reopens the card's `repo`#`issue` (idempotent), comments the remark
-          verbatim, applies `prio:bounce` (creating the label only if genuinely
-          absent, never `--force`), and best-effort nudges a live idle pane of
-          that repo. Both dedup on their own bounded state lists
-          (`dreact_done`/`dcard_done`, mirroring `dreply_done`) and never guess a
-          delivery target — an untracked flagged message, or one with no live
-          session/repo pane anywhere, is silently skipped and retried next sweep.
-          A THIRD extension, `prune_answered_questions` (#368/#449), collapses
-          the map (terminal-answer prune + #407 ghost-pair collapse) —
-          always-on, no `discord_fetch` needed. The daily RE-ASK that used to
-          follow it (#368, `reping_stale_questions` reposting an unanswered
-          ❓ FRESH AND WHOLE once a day) is RETIRED (#795): a question is
-          asked ONCE, the footer `U N` badge holds it visible for as long as
-          it stays open, and the owner invokes its processing himself via
-          the "U N?" step-by-step flow (#606) — the watchdog never
-          automatically re-asks a question again;
-
+      (7) a question a person answered in its session leaves the map the footer's `U` counts
+          (`prune_answered_questions`); nobody asks it again by itself (#795);
       (8) (only when `bounce_fetch` is given) BOUNCE BACKSTOP — open `prio:bounce`
           (gatekeeper-returned) tickets for a repo this box touches → nudge the
           repo's IDLE claude pane (busy pane = the label alone queues them; never
@@ -3098,19 +2905,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           prose classifier); a code-review hand-off (`stream:`/ready-for-review)
           is never touched; every candidate's verdict is logged (#486). See
           `gk_selfservice_bounce` in `watchdog/cross_stream.py`.
-      (32) (only when `u_reconcile_clear` is given) MECHANICAL U-LABEL
-          LIFECYCLE (#515) — a `needs-answer`/`needs-decision` label whose
-          question the owner ALREADY ANSWERED on Discord is cleared
-          mechanically, instead of relying on the asking session's prose
-          discipline to remove it (the phantom-`U` incidents miva1/dev1). Job 7
-          `_delivered` captures the (session, cwd, #N) of each routed answer
-          into `state`; this job clears the ticket's owner-question label once
-          the asking session has demonstrably moved PAST the `❓` (tail != `❓`,
-          no fresh re-ask in the map). Clears ONLY needs-answer/needs-decision
-          (never needs-acceptance, the #526 W lane); acts only on questions
-          THIS box asked+answered (local capture = ownership proof), so it runs
-          on EVERY box; every candidate's verdict is logged (#486). See
-          `reconcile_u_labels` in `watchdog/u_labels.py`.
       (33) (only when goal jobs are enabled) QUESTION-REPOKE DISARM (#522) —
           a `/goal` loop STUCK re-poking an unanswered `❓ NEEDS YOU` (the native
           evaluator ignoring stop-condition (A)) is DISARMED. Reads the
@@ -4318,13 +4112,8 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
                     if not w["pinged"]:
                         w["pinged"] = True
                         logs.append("waiting %s [%s]" % (project, key))
-                        # kind="questions" (#1137): the ❓ relay rides the question route and
-                        # the owner policy; a suppressed relay folds into the footer U (#716).
-                        w["noted"] = send_fn(wbody, owner=owner, dedup_key="waiting:%s:%s" % (key, w["first_seen"]),
-                                             dry_run=dry_run, kind="questions") == "suppressed"
-                    if w.get("noted") and not dry_run:         # on every look: a lost note comes back (#1629)
-                        from notify import record_suppressed_question
-                        record_suppressed_question(key, cwd, wbody)
+                    if not dry_run:         # on every look: a lost note comes back (#1629)
+                        dialog_note.record(key, cwd, wbody)
                 w["confirmed"] = True          # seen this poll → a LATER poll may ping
                 continue                       # waiting on the user → not a working-stall
 
@@ -4594,9 +4383,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
     # to both sides — montalu ran this way until the 2026-07-24 subdev
     # migration gave it its own tmux, #33/#34; no live pane matches this shape
     # today, kept generic for the next shared-tmux stream). Bind each to its
-    # foreign session id so job 7 delivers replies into it and job 10 catches
-    # wedged prompts.
-    hosted_users = {}                   # session id -> foreign unix user
+    # foreign session id so job 10 catches wedged prompts.
     for pid, cwd, fu in hosted_panes:
         try:
             info = _foreign_session_info(fu, cwd)
@@ -4607,7 +4394,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
                 continue
             captured = capture_pane(pid, run)
             panes_by_sid[sid] = (pid, captured)
-            hosted_users[sid] = fu
             owner = stream_redirect(pane_owner(pid, run))  # #212: STREAM_NOTIFY_OWNER-aware
             if owner:
                 owner_by_sid.setdefault(sid, owner)
@@ -4845,35 +4631,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
         return [line] if line else []
     _add("check_usage", lambda: usage_fetch is not None, _job_check_usage, None,
          min_budget=_BUDGET_MIN_HTTP_PROBE_S)
-
-    # --- (5) DELIVER PENDING ✅ — backstop for the unreliable idle_prompt event.
-    # Best-effort: a bad pending file must never break the tmux jobs.
-    _add("deliver_pending_done", lambda: True,
-         lambda: deliver_pending_done(now, send_fn, projects_dir,
-                                      owner_by_sid=owner_by_sid, account_owner=account_owner,
-                                      dry_run=dry_run, done_grace=done_grace,
-                                      pending_prefix=pending_prefix,
-                                      owner_by_cwd=owner_by_cwd, owners_seen=owners_seen),
-         None, calm_ok=True)   # #1055 P3: delivers a ✅-pending file on a calm sweep
-
-    # --- (7) ROUTE DISCORD REPLIES → the asking session, a ❓/❔ REACTION on a
-    # tracked bot message (#297), and a REPLY on a completion card (#298) —
-    # only when a fetcher is wired. Best-effort: a Discord/network hiccup must
-    # never break the tmux jobs. `cwd_by_sid` (#297/#298): resolves "the
-    # nearest live session of repo X" for the flag-fallback / post-reopen
-    # nudge — already built above for job 24's own repo read.
-    _add("deliver_discord_replies", lambda: discord_fetch is not None,
-         lambda: deliver_discord_replies(now, run, state, panes_by_sid,
-                                         dry_run=dry_run, discord_fetch=discord_fetch,
-                                         hosted_users=hosted_users,
-                                         cwd_by_sid=cwd_by_sid,
-                                         projects_dir=projects_dir,
-                                         persist=lambda: save_state(state_path, state),
-                                         sleep_fn=sleep_fn),
-         "discord-reply error", calm_ok=True)   # #1055 P3: reply-routing recovery;
-    # runs every calm sweep and self-limits (local reads, early-return before any
-    # network fetch when nothing is pending — #298 cards + #449 channel-memory
-    # included, not just the ❓ map; review-B finding 1).
 
     # Terminal-answered ❓ cleanup — a question answered by a HUMAN prompt in
     # the asking session leaves the map NOW, not on some later timer (it
@@ -5345,18 +5102,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              persist=lambda: save_state(state_path, state)),
          "gk-selfservice-bounce error", min_budget=_BUDGET_MIN_GH_FETCH_S)
 
-    # Job 32 (#515) — mechanical U-label lifecycle: clear a needs-answer /
-    # needs-decision label whose question the owner already ANSWERED on Discord
-    # (job-7 `_delivered` captured it into `state`), once the asking session
-    # moved past the `❓`. Gated on `u_reconcile_clear` being wired (network-free
-    # tests for every other job, exactly like jobs 8/11/31). Best-effort.
-    _add("reconcile_u_labels", lambda: u_reconcile_clear is not None,
-         lambda: reconcile_u_labels(
-             now, state, dry_run=dry_run, projects_dir=projects_dir,
-             clear_fn=u_reconcile_clear,
-             persist=lambda: save_state(state_path, state)),
-         "u-label-reconcile error", min_budget=_BUDGET_MIN_GH_FETCH_S)
-
     # Job 34 (#535) — PER-BOX CONFORMANCE CHECK. Appended LAST (keeps the
     # kill-switch NOTICE pinned between job 11 and job 13). Gated on
     # `conformance_root` being wired (cmd_watchdog passes REPO_DIR; network-free
@@ -5693,17 +5438,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
                         % ("cadence" if _elapsed_since_full >= 0 else "clock-skew"))
     # #1084: the "compact-pending ignored" decision line is gone with the request read
     # above — a pending /compact never influences the sweep cadence (machine compacts removed).
-    # #1055 P3 (b) — deliver_discord_replies is `calm_ok=True` and runs on EVERY
-    # calm sweep (it is the reply-routing recovery path — a ❓ answer, a
-    # completion-card reply #298, or a remembered #449 channel must be picked up
-    # within ≤60s). It SELF-LIMITS: its own early-return (watchdog/discord_replies
-    # .py) does two LOCAL JSON reads (questions map + cards map) and a state peek,
-    # and returns BEFORE any Discord network fetch when qmap AND cardmap AND
-    # dreply_pointer AND dreply_channels are all empty — so a truly idle calm
-    # sweep issues NO external poll. An earlier P3 draft gated this on the ❓ map
-    # alone; that dropped card-replies + the #449 channel-memory on idle boxes
-    # (review-B finding 1), so the gate is removed and the function's own guard is
-    # the single source of truth (no drift).
     _calm_skipped = 0
 
     # #1040 — ONE shared gh-rate reading per sweep drives the poller HOLD +

@@ -142,8 +142,8 @@ class IntoTheFooter(_Hook):
         self.assertIn("reason=marker-not-on-last-line", self.log())
 
     def test_the_heartbeat_is_written_on_every_turn(self):
-        self.stop("⏳ WORKING: beh")
-        self.assertTrue((self.home / ".claude" / "session-status" / (self.sid + ".json")).exists())
+        self.stop("⏳ WORKING: beh", AIRULESET_SESSION_STATUS_DIR=str(self.home / "status"))
+        self.assertEqual([p.name for p in (self.home / "status").iterdir()], [self.sid + ".json"])
 
 
 class TheGatesDecideFirst(_Hook):

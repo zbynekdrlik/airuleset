@@ -1,22 +1,13 @@
 """#1300 — an unattended tool's owner notice reaches the footer `U`.
 
-`airuleset.py notify --body <text> --owner-notice <slug> [--cwd <project>]`
-sends as before; when the owner policy (`notify.DISCORD_READERS`, #1646)
-SUPPRESSES the send (zbynek gets two kinds of page on Discord and reads the footer
-`U`), the notice is recorded through the map's single writer
-`notify.record_question(..., suppressed=True)` — the #716 Discord-less entry,
-session `notice:<project id>:<slug>`, `channel=""`, scoped to the project's
-git root. `question_attribution` reads a `notice:` entry as TICKETLESS (a `#N`
-in it is context) and `question-block` never returns one.
-That entry is counted by the footer `U N` fold (`statusbar.ticketless_question_pings`)
-and listed by `core-quals --waiting`; every other map consumer already ignores
-it (job 7 drops channel "", the prune of answered questions passes a notice over,
-`update_question` skips a suppressed entry).
+`airuleset.py notify --body <text> --owner-notice <slug> [--cwd <project>]` puts the text into the
+question map (`notify.record_question`) as session `notice:<project id>:<slug>` of the project's git
+root. The footer counts it in `U` and `core-quals --waiting` lists it; `question_attribution` reads
+it as TICKETLESS (a `#N` in it is context), `question-block` never returns it, and the prune of
+answered questions passes it over. Nothing goes to Discord, except a text that is a page too.
 
-The same slug again overwrites the item (one U line per condition, newest
-text); `notify --clear-owner-notice <slug> [--cwd]` drops it once the condition
-is gone. A send that IS delivered (an owner not on the policy) and a dry run
-record nothing.
+The same slug again overwrites it (one line per condition, newest text); `notify
+--clear-owner-notice <slug> [--cwd]` drops it once the condition is gone. A dry run records nothing.
 
 The cwd must resolve to a project (a git root that is neither `/` nor the
 home dir): the U fold scopes entries by either-direction cwd containment, so a
@@ -97,8 +88,7 @@ def _log(status, slug, root, reason=""):
 
 def record(slug, root, body, path=None):
     from notify import record_question
-    return bool(record_question("", "", session(slug, root), root,
-                                path=path, question=body, suppressed=True))
+    return bool(record_question(session(slug, root), root, body, path=path))
 
 
 def clear(slug, root, path=None):
