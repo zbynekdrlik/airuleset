@@ -791,15 +791,22 @@ def _newest_window(folder):
                  if not (shown_entrypoint(p) or (0, ""))[1].startswith("sdk")), None)
 
 
+def owed_goal(path):
+    """The goal kept beside a shrunk conversation until its file has a goal row again, or "": the next
+    start gives it back and shrinks nothing. Without a goal row the whole file is read."""
+    from watchdog.goal_scan import seed_goal_marker
+    if not os.path.exists(path + GOAL_NOTE):
+        return ""
+    goal = Path(path + GOAL_NOTE).read_text()
+    return "" if goal and seed_goal_marker(path, cap_bytes=sys.maxsize)[1] is not None else goal
+
+
 def _resume_args(path, home, cwd):
     """The arguments that resume a rewritten conversation, one per line: ``--resume <id>``
-    and ``-- /goal …`` with the goal kept beside it. The note goes only when the file has a
-    goal row again, had no goal, or the owner stopped the session since: whoever was to
-    get these arguments may be gone."""
-    from watchdog.goal_scan import seed_goal_marker
-    with open(path + GOAL_NOTE) as fh:
-        goal = fh.read()
-    if goal and (seed_goal_marker(path, cap_bytes=sys.maxsize)[1] is not None or _stopped(home, cwd, path)):
+    and ``-- /goal …`` with the goal kept beside it. The note goes only when no goal is owed
+    or the owner stopped the session since: whoever was to get these arguments may be gone."""
+    goal = owed_goal(path)
+    if goal and _stopped(home, cwd, path):
         goal = ""
     if not goal:
         os.unlink(path + GOAL_NOTE)

@@ -155,9 +155,10 @@ def _in_folder(claude, cwd):
 
 def _opens(tpath):
     """`claude` in this folder opens this conversation: the newest that is a window's
-    (`cli_session_shrink._newest_window`, which also puts a cut-off shrink right)."""
+    (`cli_session_shrink._newest_window`, which also puts a cut-off shrink right). The note
+    beside its own file stays from its last shrink: `_not_smaller` looks into it."""
     from cli_session_shrink import GOAL_NOTE, shown_entrypoint
-    if any(tpath.parent.glob("*" + GOAL_NOTE)):
+    if any(note.name != tpath.name + GOAL_NOTE for note in tpath.parent.glob("*" + GOAL_NOTE)):
         return False
     files = sorted((p for p in tpath.parent.glob("*.jsonl") if p.is_file()), key=lambda p: p.stat().st_mtime, reverse=True)
     return next((p for p in files if not (shown_entrypoint(str(p)) or (0, ""))[1].startswith("sdk")), None) == tpath
@@ -174,7 +175,7 @@ def _not_smaller(claude, sid, tpath, size):
         css.fit(str(tpath))
     except css.Refused as e:
         return str(e).split(": ", 1)[-1][:120]
-    return ""
+    return "its goal from the last shrink is not back yet" if css.owed_goal(str(tpath)) else ""
 
 
 def _pane(pane, cwd, run):
@@ -230,10 +231,10 @@ def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
     if goal._recovery_recent_human(sid, rec["cwd"], str(tpath), now, pid=rec["pane"], run=run):
         return "a person uses it"
     seen, stuck = entry.get("unfit") or [0, ""]
-    if seen != size:                     # a file that never names its folder is read to its start
+    if seen != size:                     # reads up to the whole file, once until it changes
         stuck = _not_smaller(claude, sid, tpath, size)
-    if stuck:
         entry["unfit"] = [size, stuck]
+    if stuck:
         return "a new start would not make it smaller: " + stuck
     return _pane(rec["pane"], rec["cwd"], run)
 
@@ -284,7 +285,8 @@ def _hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, again):
     todo[sid] = dict(rec, why="size", since=now)
     before = dict(entry)
     entry.update(ts=now, size=size, process=rec["process"], cwd=rec["cwd"])
-    entry.pop("after", None)
+    for old in ("after", "unfit"):
+        entry.pop(old, None)
     pid, start = rec["process"].split(":")
     why = "" if save() else "the state cannot be saved"
     why = why or again() or ("" if _rests(tpath.parents[2], sid, int(pid), now) else "it works")
@@ -345,7 +347,8 @@ def run_job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
                 entry["said"][why] = now
                 lines.append("overgrown %s %s: %s" % (rec["cwd"], _mb(size), why))
             continue
-        lines.append(_hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, lambda: check({})))
+        looked = {"unfit": entry["unfit"]}
+        lines.append(_hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, lambda: check(looked)))
         break                            # one a sweep
     if not dry_run and (book or KEY in state):
         state[KEY] = book
