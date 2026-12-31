@@ -6,7 +6,7 @@ unauthenticated connections above 10, so a project's own deploy landing in
 that window failed with ``kex_exchange_identification: Connection reset``.
 
 The root leg now writes ``/etc/ssh/sshd_config.d/50-airuleset-maxstartups.conf``
-(``MaxStartups 60:30:200``), gates it with ``sshd -t`` (a refused config is
+(both limits), gates it with ``sshd -t`` (a refused config is
 removed and the leg fails loudly), reloads sshd ONLY when the file changed,
 and reads the effective value back from ``sshd -T``.
 
@@ -15,6 +15,7 @@ The step is executed in bash with PATH stubs for ``sshd`` and ``systemctl``
 drop-in's value when the file is there, else the default — so a removed or
 shadowed file really fails the read-back.
 """
+import collections
 import os
 import subprocess
 import tempfile
@@ -28,11 +29,22 @@ FOREIGN_MONTALU = "Match User montalu*\n    DenyUsers *\n"
 
 
 class TestRender(unittest.TestCase):
-    def test_content_sets_maxstartups_60_30_200(self):
+    def test_content_sets_both_limits(self):
         body = ms.render_sshd_maxstartups_conf()
         lines = [ln for ln in body.splitlines() if ln and not ln.startswith("#")]
-        self.assertEqual(lines, ["MaxStartups 60:30:200",
-                                 "PerSourceMaxStartups 30"])
+        self.assertEqual(lines, ["MaxStartups " + ms.SSHD_MAXSTARTUPS,
+                                 "PerSourceMaxStartups " + ms.SSHD_PER_SOURCE_MAXSTARTUPS])
+
+    def test_two_web_terminals_and_a_push_fit_into_one_source(self):
+        """#1641: a page of the web terminal opens all its tabs at once, one login each. Two pages
+        open at the same time took dev1's 30 places, and claudy, on the same controller, was refused."""
+        from cli_account_bootstrap import SERVICE_ACCOUNTS
+        tabs = max(collections.Counter(s["host"] for s in SERVICE_ACCOUNTS.values()).values()) + 1
+        per_source = int(ms.SSHD_PER_SOURCE_MAXSTARTUPS)
+        start, _rate, full = map(int, ms.SSHD_MAXSTARTUPS.split(":"))
+        self.assertGreaterEqual(per_source, 2 * tabs + 16)
+        self.assertGreater(start, per_source, "one source alone must not make sshd drop everybody's logins")
+        self.assertGreaterEqual(full - per_source, 100, "a stranger's burst leaves room for the others")
 
     def test_first_line_is_the_managed_marker(self):
         first = ms.render_sshd_maxstartups_conf().splitlines()[0]
@@ -59,7 +71,7 @@ class TestApplyScriptWiring(unittest.TestCase):
 
     def test_step_is_in_the_apply_script(self):
         self.assertIn(ms.SSHD_MAXSTARTUPS_PATH, self.s)
-        self.assertIn("MaxStartups 60:30:200", self.s)
+        self.assertIn("MaxStartups " + ms.SSHD_MAXSTARTUPS, self.s)
 
     def test_config_test_comes_before_the_reload(self):
         self.assertLess(self.s.index("sshd -t"),
@@ -242,7 +254,7 @@ class TestStepExecution(unittest.TestCase):
 
     def test_missing_per_source_cap_fails_the_readback(self):
         # A public box (gk, subdev) must not let ONE source hold every one
-        # of the 200 pre-auth slots: the effective per-source cap is 30.
+        # of the pre-auth slots: the read-back wants our cap per source.
         out, err, calls = self.run_step(ps_shadow="none")
         self.assertIn("fail=1", out)
         self.assertIn("PerSourceMaxStartups", err)
