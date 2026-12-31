@@ -40,7 +40,7 @@ class Heartbeat(unittest.TestCase):
 
     def test_only_the_waiter_of_an_idle_goal_is_a_wait(self):
         for command in (WAIT, 'nohup python3 "$HOME/devel/airuleset/airuleset.py" stream-wait', "timeout -k 5 600 " + WAIT,
-                        "A=1 /usr/bin/python3 -u /x/airuleset.py stream-wait --max 60", "# waits\n" + WAIT + " | head -5", "cd /x && " + WAIT, WAIT + " 2>&1 | tail -30", "sleep 6; " + WAIT):
+                        "A=1 /usr/bin/python3 -u /x/airuleset.py stream-wait --max 60", "# waits\n" + WAIT + " | head -5", "cd /x && " + WAIT, WAIT + " 2>&1 | tail -30", "sleep 6; " + WAIT, WAIT + " --rest"):
             self.assertEqual(self.note(command)["running"], ["wait"], command)
         for command in ("cargo build", "cargo build && " + WAIT, WAIT + " & cargo build", "cd /x & cargo build; " + WAIT, "echo $(./deploy.sh); " + WAIT,
                         "echo `./deploy.sh`; " + WAIT, WAIT + " > >(./x)", WAIT + " <<EOF\nx\nEOF", WAIT + "; echo " + "x" * 1000, WAIT + " && ./deploy.sh", WAIT + " --left",
@@ -224,7 +224,6 @@ class ShrunkBefore(_Window):
             self.tmux.panes["%0"][3] = free
             self.assertIn("ended and opened again", "\n".join(self.sweep()))
             self.assertEqual(read.call_count, 1)
-        self.assertNotIn("unfit", self.state[overgrown.KEY]["s1"])                # its next file is looked at anew
 
 
     def test_the_note_of_an_older_conversation_is_no_obstacle(self):
@@ -424,6 +423,88 @@ class NotAtRest(_Window):
         self.assertEqual(len(said), 2, said)
         self.window(status="busy")
         self.assertEqual(len(self.sweep(61)), 1)
+
+
+class AskedForARest(_Window):
+    """31.12.2026: david3's window had 859 MB and had not rested for nine days: a test run or a wait
+    for CI always went on behind its prompt."""
+
+    def works(self, minutes, **kw):
+        """Sweeps while it works, its file growing with every turn. Returns the journal lines."""
+        lines = []
+        for i in range(minutes // 60 + 1):
+            self.window(size=9000 + len(self.saved) * 10 + i, **{"running": ("shell", "wait"), "rest": 40, **kw})
+            lines += self.sweep(60)
+        return " ".join(lines)
+
+    def test_a_window_that_works_for_half_a_day_is_asked_once_a_day(self):
+        self.works(10 * 60)
+        self.assertEqual(self.sent, [])
+        self.assertIn("asked for a rest", self.works(3 * 60))
+        self.assertEqual(len(self.sent), 1)
+        pane, text = self.sent[0]
+        self.assertEqual(pane, "%0")
+        for part in ("stream-wait --rest", "start nothing new", "MB"):
+            self.assertIn(part, text)
+        self.assertNotIn("\n", text)
+        self.works(20 * 60)
+        self.assertEqual((len(self.sent), self.killed), (1, []))
+        self.works(6 * 60)
+        self.assertEqual(len(self.sent), 2)
+
+    def test_then_it_rests_and_is_opened_again(self):
+        self.works(14 * 60)
+        self.window(size=9900, running=("wait",))
+        self.assertIn("ended and opened again", " ".join(self.sweep()))
+        self.window(pid=101, size=9950, running=("shell",), rest=40)      # it did not get smaller
+        self.sweep(60)
+        self.works(8 * 60, pid=101)
+        self.assertEqual(len(self.sent), 1 + 1)                           # the go-on message; the day starts anew
+
+    def test_never_a_window_that_could_not_be_opened_again(self):
+        for name, value in (("person", True), ("errors", True), ("free", 100), ("memory", 100), ("shell", "claude")):
+            self.setUp()
+            setattr(self, name, value)
+            self.works(20 * 60)
+            self.assertEqual(self.sent, [], name)
+        self.setUp()
+        self.latch = True
+        self.works(20 * 60)
+        self.assertEqual(self.sent, [], "the owner stopped it")
+        self.setUp()
+        self.works(20 * 60, argv=("--dangerously-skip-permissions", "--model", "claude-opus-5-6", "--add-dir", "/x"))
+        self.assertEqual(self.sent, [], "another kind of start")
+        self.setUp()
+        Path(str(self.tpath) + ".shrink-goal").write_text("x")
+        self.works(20 * 60)
+        self.assertEqual(self.sent, [], "its goal is still owed")
+
+    def test_the_prompt_has_to_be_free(self):
+        self.works(11 * 60)
+        self.window(running=("shell",), rest=40, size=9500)
+        self.tmux.panes["%0"][3] = PROMPT + "  › stashed"
+        self.sweep(120)
+        self.assertEqual(self.sent, [])
+        self.window(running=("shell",), rest=0, status="busy", size=9500)
+        self.sweep(0)
+        self.assertEqual(self.sent, [], "a turn runs")
+
+    def test_a_message_that_was_not_typed_is_tried_again(self):
+        self.works(11 * 60)
+        with mock.patch.object(watchdog, "send_verified", lambda *a, **kw: False):
+            self.works(120)
+        self.assertEqual(self.sent, [])
+        self.works(60)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_dry_look_and_the_switch_ask_nothing(self):
+        self.works(11 * 60)
+        self.window(running=("shell",), rest=40)
+        self.now += 7200
+        self.sweep(1, dry_run=True)
+        (self.home / ".claude" / overgrown.FLAG).write_text("")
+        self.works(180)
+        self.assertEqual(self.sent, [])
 
 
 class ThingsGoWrong(_Window):

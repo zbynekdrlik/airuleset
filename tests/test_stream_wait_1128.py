@@ -373,6 +373,19 @@ class TestUnionOpenIssuesFieldsParameter(unittest.TestCase):
 
 
 class TestCli(unittest.TestCase):
+    def test_rest_waits_without_asking_anything_and_ends_by_itself(self):
+        """#1434: a window that is asked for a rest waits for its restart also while work is open."""
+        args, slept, out = unittest.mock.Mock(rest=True, left=False, track=None), [], io.StringIO()
+        with unittest.mock.patch.object(sw, "_repo_root", side_effect=AssertionError("asks git")), redirect_stdout(out), \
+                unittest.mock.patch.object(sw.time, "sleep", slept.append):
+            self.assertEqual(sw.run(args), 0)
+        self.assertEqual(slept, [sw.REST_MAX_S])
+        self.assertTrue(10 * 60 <= sw.REST_MAX_S <= 30 * 60)
+        self.assertIn("go on with your work", out.getvalue())
+        p = subprocess.run([sys.executable, str(Path(sw.__file__).with_name("airuleset.py")), "stream-wait", "--help"],
+                           capture_output=True, text=True, check=True)
+        self.assertIn("--rest", p.stdout)
+
     def test_registered_subcommand(self):
         self.assertIn("stream-wait", airuleset.SUBCOMMANDS)
 
