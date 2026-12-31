@@ -285,13 +285,13 @@ def _ask(sid, rec, tpath, size, entry, state, projects_dir, now, run, sleep_fn, 
     entry["ask_at"] = now + ASK_AGAIN_S
     if _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run):
         return lines
-    entry["ask_at"] = now + LATCH_S
+    entry.update(ask_at=now + LATCH_S, asked=now)
     if (not save() or not free()
             or idle_pane.outcome_kind(deliver(rec["pane"], str(tpath), ASK % (size // 10**6))) == "not-typed"):
         entry["ask_at"] = now + ASK_AGAIN_S
+        del entry["asked"]
         return lines
     mark(state, sid, KIND, now)
-    entry["asked"] = now
     return lines + ["overgrown %s %s: asked for a rest" % (rec["cwd"], _mb(size))]
 
 
@@ -338,7 +338,7 @@ def _hand_over(sid, rec, size, entry, state, tpath, now, sleep_fn, save, again):
     """`start_again` has the session, and the disk knows it, before the process is told to end."""
     mem = state[start_again.KEY]
     todo = mem["todo"]
-    todo[sid] = dict(rec, why="size", since=now, asked="asked" in entry)
+    todo[sid] = dict(rec, why="size", since=now, asked=now - entry.get("asked", 0) < LATCH_S)
     before = dict(entry)
     entry.update(ts=now, size=size, process=rec["process"], cwd=rec["cwd"])
     for old in ("after", "ask_at", "asked"):
@@ -384,7 +384,8 @@ def run_job(state, projects_dir, now, run, sleep_fn, save, dry_run=False):
         tpath = start_again._transcript(sid, rec, projects_dir)
         size = tpath.stat().st_size if tpath.exists() else 0
         if size < MIN_BYTES or sid in todo:
-            book.get(sid, {}).pop("ask_at", None)
+            for old in ("ask_at", "asked"):
+                book.get(sid, {}).pop(old, None)
             continue
         entry = book.setdefault(sid, {})
         if not dry_run:

@@ -497,6 +497,7 @@ def shrink(path, home=None, **kw):
         used_up = os.path.exists(path + GOAL_NOTE) and not owed_goal(path)
         res = _shrink(path, home=home, **kw)
         if used_up and res["action"] != "skip":      # the rewrite dropped the row that says so
+            _keep_a_window(path, (0, "cli"))
             os.unlink(path + GOAL_NOTE)
         return res
 
@@ -804,9 +805,8 @@ def owed_goal(path):
 
 
 def _resume_args(path, home, cwd):
-    """The arguments that resume a rewritten conversation, one per line: ``--resume <id>``
-    and ``-- /goal …`` with the goal kept beside it. The note goes only when no goal is owed
-    or the owner stopped the session since: whoever was to get these arguments may be gone."""
+    """The arguments that resume a rewritten conversation, one per line: ``--resume <id>``, ``-- /goal …``. The
+    note goes only when no goal is owed or the owner stopped the session: who was to get them may be gone."""
     goal = "" if _stopped(home, cwd, path) else owed_goal(path)
     if not goal:
         os.unlink(path + GOAL_NOTE)
