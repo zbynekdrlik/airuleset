@@ -497,7 +497,7 @@ def prune_answered_questions(now, projects_dir=PROJECTS_DIR, dry_run=False):
         tpath = watchdog._transcript_for_session(projects_dir, sid, cwd)
         hts = watchdog._last_human_prompt_ts(tpath, typed=True) if tpath else 0
         hts = max(hts or 0, typed_at(Path(projects_dir).parent.parent, sid, cwd, claude=tpath is None))
-        if hts > qts:
+        if hts and hts > qts:
             if not dry_run:
                 grace_question(qid)     # #449: routable for 24h, never lost
             logs.append("question answered in-session — pruned %s [%s]"

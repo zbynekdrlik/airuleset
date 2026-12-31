@@ -22,6 +22,7 @@ QUICK_S = 120                 # `stream-wait` refuses within seconds; one that r
 SECONDS = 50                  # one of the four questions at a Stop; cli_agy.LOOP_SECONDS holds them all
 _TYPED = re.compile(r"\s*/(autopilot|goal)(?![\w-])[\s\"'(]*([\w-]*)")
 _STOP = {"stop", "stopni", "off", "end", "clear", "cancel", "koniec", "vypni", "zastav", "skonci", "skonči", "prestan", "prestaň", "pauza"}
+_CHANGES = re.compile(r"\bgit\b.*\b(commit|push|merge)\b|\bgh\s+(issue|pr)\s+(create|comment|edit|close|merge|review)\b|\bgk-request\b")
 _FAILED = {"failure", "timed_out", "startup_failure", "action_required"}
 START = """The owner started the backlog loop. In agy it already runs: airuleset checks after every turn what \
 is left and lets you go on. So of the skill `autopilot` do Step 1, leave out Step 2 (no `/goal` line, no \
@@ -124,11 +125,13 @@ def last_call(rows):
                 and any(b["type"] == "tool_use" for b in r["message"]["content"])), default="")
 
 
-def only_waited(rows, since):
-    """The commands after the tool call `since` were nothing but `stream-wait`."""
-    ran = [b["input"].get("command") or "" for r in rows if r["type"] == "assistant" and str(r.get("timestamp") or "") > since
-           for b in r["message"]["content"] if b["type"] == "tool_use" and b["name"] in ("Bash", "Edit", "Write")]
-    return bool(ran) and all("stream-wait" in c for c in ran)
+def since(rows, call):
+    """(was something changed after the tool call `call`, was a `stream-wait` started)."""
+    used = [b for r in rows if r["type"] == "assistant" and str(r.get("timestamp") or "") > call
+            for b in r["message"]["content"] if b["type"] == "tool_use"]
+    ran = [str(b["input"].get("command") or "") for b in used if b["name"] == "Bash"]
+    return (any(b["name"] in ("Edit", "Write") or b["name"].startswith("mcp__") for b in used) or any(_CHANGES.search(c) for c in ran),
+            any("stream-wait" in c for c in ran))
 
 
 def at_stop(path, agy, rows, ask=_ask, now=None):
@@ -136,11 +139,13 @@ def at_stop(path, agy, rows, ask=_ask, now=None):
     if not path.exists() or kept(path).get("rests"):
         return None
     state, call, now = kept(path), last_call(rows), now or time.time()
-    waited = now - state.pop("waited", now)
-    if waited >= QUICK_S:              # it has waited or worked, that is no circle
-        state.update(idle=0, same=0, quick=0)
+    waited, (changed, waits) = now - state.pop("waited", now), since(rows, state.get("call") or "")
+    if waited >= QUICK_S:              # hours of waiting between two equal answers are no circle
+        state.update(idle=0, same=0)
+    if waited >= QUICK_S or changed:
+        state["quick"] = 0
     if not agy.get("fullyIdle", True):         # agy goes on by itself when the command has ended
-        quick = state.get("quick", 0) + 1 if waited < QUICK_S and only_waited(rows, state.get("call") or "") else 0
+        quick = state.get("quick", 0) + 1 if waits and not changed and waited < QUICK_S else 0
         keep(path, {**state, "call": call, "waited": now, "quick": quick, "rests": quick > QUICK})
         return None
     state.update(idle=0 if call != state.get("call") else state.get("idle", 0) + 1, call=call)

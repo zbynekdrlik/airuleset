@@ -119,8 +119,8 @@ def project_checks(project, event, target):
         if not path.is_file():
             continue
         try:
-            groups = (json.loads(path.read_text(encoding="utf-8")).get("hooks") or {}).get(event) or []
-        except (OSError, ValueError, AttributeError) as e:
+            groups = list((json.loads(path.read_text(encoding="utf-8")).get("hooks") or {}).get(event) or [])
+        except (OSError, ValueError, AttributeError, TypeError) as e:
             groups, odd = [], [type(e).__name__]
         for group in groups:
             try:

@@ -198,8 +198,8 @@ def agy_works(projects_dir, sid):
 
 
 def typed_at(home, sid, cwd, claude):
-    """When a person last typed in agy's conversation `sid` or in the one used last in this folder, with `claude`
-    also in the newest conversation of Claude Code here; 0 for never. `watchdog/questions.py` takes it as the answer
+    """When a person last typed in agy's conversation `sid`, or in the one used last in this folder when `sid` is
+    none of agy, with `claude` also in the newest conversation of Claude Code here; 0 for never. `watchdog/questions.py` takes it as the answer
     to a question that one of the two programs asked: agy keeps no transcript among Claude Code's, and a window can
     change its program between question and answer."""
     from cli_claude_scripts import encode_project_dir
@@ -207,11 +207,12 @@ def typed_at(home, sid, cwd, claude):
     state, best = home / STATE, 0
     if not state.is_dir():
         return 0
-    for one in {sid, read(last_file(home, cwd)).get("conversation")} - {None, ""}:
-        path = state / ("prompt-%s.jsonl" % re.sub(r"[^\w-]", "_", one))
-        said = read(path)              # agy/hook_adapter.py: `new_prompt`
-        if _is_genuine_human_prompt({"type": "user", "message": {"content": said.get("words")}}):
-            best = max(best, when({"timestamp": said.get("at")}) or path.stat().st_mtime)
+    files = [state / ("prompt-%s.jsonl" % re.sub(r"[^\w-]", "_", str(one)))         # agy/hook_adapter.py: `new_prompt`
+             for one in (sid, read(last_file(home, cwd)).get("conversation"))]
+    path = files[0] if files[0].exists() else files[1]
+    words = read(path).get("words")
+    if _is_genuine_human_prompt({"type": "user", "message": {"content": words}}) and not re.match(r"\s*/[a-z][\w-]*(\s|$)", str(words)):
+        best = when({"timestamp": read(path).get("at")}) or path.stat().st_mtime
     if claude:
         newest = max((home / ".claude/projects" / encode_project_dir(cwd)).glob("*.jsonl"), key=os.path.getmtime, default=None)
         best = max([best, *(when(row) for row in rows_of(newest) if owner_said(row))]) if newest else best

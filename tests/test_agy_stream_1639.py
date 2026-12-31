@@ -173,9 +173,10 @@ class Guards(Project):
         for late, want in ((True, 0), (False, 2)):
             got = hook_adapter.run("hangs.sh", 1, given, str(self.dir), "sleep 20", late)
             self.assertIn("hangs.sh did not finish in 1 s", got[want])
-        for event, strict in (("PostToolUse", (False, True)), ("Stop", (False, False))):         # nothing to hold back any more
-            self.hook("x.sh", "exit 0\n", event=event, onFailure="block")
-            self.assertEqual(tuple(cli_agy.project_checks(self.dir, event, "")[0][0][2:]), strict, event)
+        for event, more, strict in (("PostToolUse", {}, (False, False)), ("PostToolUse", {"onFailure": "block"}, (True, True)),
+                                    ("Stop", {"onFailure": "block"}, (False, False))):         # after the call only its author's word counts
+            self.hook("x.sh", "exit 0\n", event=event, **more)
+            self.assertEqual(tuple(cli_agy.project_checks(self.dir, event, "")[0][-1][2:]), strict, (event, more))
         hooks = json.loads(cli_agy.plugin_files("p", [])["hooks.json"])["airuleset"]
         for event, groups in hooks.items():
             for step in groups[0].get("hooks", groups):
