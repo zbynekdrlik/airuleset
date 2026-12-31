@@ -107,7 +107,7 @@ class Guards(Project):
         (self.dir / ".claude/settings.local.json").write_text('{"hooks": ')
         self.assertEqual(self.command("ls"), {"decision": "allow"})
         self.assertIn("settings.local.json", self.notes())
-        for odd in ('[]', '{"hooks": []}', '{"hooks": {"PreToolUse": [1, {"hooks": "x"}, {"matcher": "(", "hooks": []}]}}', '{"hooks": null}',
+        for odd in ('[]', '{"hooks": []}', '{"hooks": {"PreToolUse": [1, {"hooks": "x"}, {"matcher": "(", "hooks": []}]}}', '{"hooks": null}', '{"hooks": {"PreToolUse": 5}}',
                     *('{"hooks": {"PreToolUse": [{"hooks": [{"type": "command", %s}]}]}}' % h for h in (
                         '"command": null', '"command": ""', '"command": 5', '"command": "exit 0", "timeout": 1e999', '"command": "exit 0", "timeout": "x"'))):
             (self.dir / ".claude/settings.local.json").write_text(odd)
@@ -173,6 +173,9 @@ class Guards(Project):
         for late, want in ((True, 0), (False, 2)):
             got = hook_adapter.run("hangs.sh", 1, given, str(self.dir), "sleep 20", late)
             self.assertIn("hangs.sh did not finish in 1 s", got[want])
+        for event, strict in (("PostToolUse", (False, True)), ("Stop", (False, False))):         # nothing to hold back any more
+            self.hook("x.sh", "exit 0\n", event=event, onFailure="block")
+            self.assertEqual(tuple(cli_agy.project_checks(self.dir, event, "")[0][0][2:]), strict, event)
         hooks = json.loads(cli_agy.plugin_files("p", [])["hooks.json"])["airuleset"]
         for event, groups in hooks.items():
             for step in groups[0].get("hooks", groups):
@@ -246,7 +249,7 @@ class Loop(unittest.TestCase):
         self.assertIsNone(self.left("I=0 U=0 W=0", "full")[1])
 
     def stops(self, *turns, count="I=1 U=0 W=0"):
-        """Each turn: (seconds since the last one, does a command still run, its commands)."""
+        """Each turn: (seconds since the last one, does a command still run, its commands or (tool, input))."""
         path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "loop.jsonl"
         loop.typed(path, "/autopilot")
         now, out, self.path = 1_000_000.0, [], path
@@ -256,6 +259,7 @@ class Loop(unittest.TestCase):
         for gap, runs, *commands in turns:
             now += gap
             rows = [{"type": "assistant", "timestamp": "%d" % now, "message": {"content": [
+                {"type": "tool_use", "name": c[0], "input": c[1]} if isinstance(c, tuple) else
                 {"type": "tool_use", "name": "Bash", "input": {"command": c}} for c in commands]}}]
             out.append(loop.at_stop(path, {"fullyIdle": not runs, "cwd": "/p"}, rows, ask, now))
         return out
@@ -265,15 +269,23 @@ class Loop(unittest.TestCase):
 
     def test_waits_that_end_at_once_let_the_loop_rest(self):
         """`stream-wait` refuses in seconds while a ticket can move; each end wakes agy again, which costs quota."""
-        self.stops(*[(20, True, "python3 airuleset.py stream-wait")] * loop.QUICK)
+        wait = "python3 airuleset.py stream-wait"
+        self.stops(*[(20, True, wait)] * loop.QUICK)
         self.assertFalse(self.rests())
-        self.assertEqual(set(self.stops(*[(20, True, "python3 airuleset.py stream-wait")] * (loop.QUICK + 1), (20, False, "ls"))), {None})
-        self.assertTrue(self.rests())
+        for spin in ((20, True, wait), (20, True, "gh issue list", wait), (20, True, "python3 airuleset.py slice-quals --list", ("Read", {}), wait)):
+            self.assertEqual(set(self.stops(*[spin] * (loop.QUICK + 1), (20, False, "ls"))), {None})
+            self.assertTrue(self.rests(), spin)
         loop.typed(self.path, "pokračuj")
         self.assertFalse(self.rests() or loop.kept(self.path)["quick"])
-        for other in ((20, True, "python3 airuleset.py stream-wait", "make test"), (loop.QUICK_S, True, "python3 airuleset.py stream-wait")):
-            self.stops(*[other] * 30)
-            self.assertFalse(self.rests(), other)
+
+    def test_a_loop_that_works_does_not_fall_asleep(self):
+        wait = "python3 airuleset.py stream-wait"
+        for turns in ([(loop.QUICK_S, True, wait)], [(20, True, "make test")], [(3600, False, "git commit -m x"), (15, True, wait), (15, True, "ls")],
+                      [(90, True, "git commit -qm x", wait)], [(20, True, "git push && " + wait)], [(20, True, "gh issue comment 5 --body-file x", wait)],
+                      [(20, True, ("Edit", {}), wait)], [(20, True, ("Write", {}), wait)], [(20, True, ("mcp__fleet__Call", {}), wait)],
+                      [(900, False, ("Edit", {})), (15, True, wait)]):
+            self.stops(*turns * 30)
+            self.assertFalse(self.rests(), turns)
 
     def test_a_quiet_stream_waits_for_days(self):
         """An hour of waiting between two equal answers is no circle."""
@@ -363,6 +375,7 @@ class Watch(unittest.TestCase):
         folder.mkdir(exist_ok=True)
         with open(folder / (sid + ".jsonl"), "a") as f:
             f.write(json.dumps({"type": "user", "timestamp": self.iso(ago), "promptSource": "typed", "message": {"content": words}}) + "\n")
+        os.utime(f.name, (self.now - ago, self.now - ago))
 
     def test_words_in_agy_answer_the_question(self):
         self.asked()
@@ -371,9 +384,25 @@ class Watch(unittest.TestCase):
         self.assertTrue(self.open())
         for machine in (loop.GO_ON, loop.REOPENED, cli_switch.first_message("claude", "agy", True, "x"), cli_switch.first_message("claude", "agy", False, "x"),
                         "agy crashed and this session was started again. Go on with your work.",
-                        "The computer was restarted and this session was started again. Go on with your work."):
+                        "The computer was restarted and this session was started again. Go on with your work.",
+                        "/autopilot", "/autopilot stop", "/config"):
             self.typed(machine)
             self.assertTrue(self.open(), machine)
+        self.typed("doplň ich")
+        self.assertFalse(self.open())
+
+    def test_words_in_a_second_conversation_of_agy_answer_nothing(self):
+        self.asked()
+        self.typed("skôr", ago=7200)
+        loop.keep(cli_switch.last_file(self.home, self.work), {"conversation": "agy-9"})
+        self.typed("iná práca", sid="agy-9")
+        self.assertTrue(self.open())
+
+    def test_an_odd_time_of_a_question_stops_nothing(self):
+        self.asked()
+        doc = json.loads(Path(self.map).read_text())
+        doc = {"0": {**doc["1"], "ts": "včera", "session": "gone"}, **doc}
+        Path(self.map).write_text(json.dumps(doc))
         self.typed("doplň ich")
         self.assertFalse(self.open())
 
