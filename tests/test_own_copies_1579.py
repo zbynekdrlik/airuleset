@@ -74,8 +74,9 @@ class TheRules(unittest.TestCase):
         module = (REPO / "modules" / "quality" / "architecture-first.md").read_text()
         for text in (self.RULE, module):
             self.assertRegex(text, r"[Aa]n existing project keeps its (own )?stack, but takes")
+        self.assertIn("`~/.claude/rules/stack-parts.md`", module)   # the stacks and their parts, #1651
         for name in ("wstack", "astack", "vstack", "dstack", "nstack"):
-            self.assertIn("`%s`" % name, module)
+            self.assertIn("`%s`" % name, self.RULE)
 
     def test_every_part_the_audit_looks_for_has_its_stack_in_the_rule(self):
         for _what, owner in shared.PARTS.values():

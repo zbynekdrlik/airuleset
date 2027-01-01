@@ -617,6 +617,8 @@ class TestFallbackExceptionLogging(_Base):
         bad_root = Path(tempfile.mkdtemp(prefix="airuleset-designhook-nolib-"))
         self.addCleanup(shutil.rmtree, bad_root, True)
         shutil.copy(ROOT / "design_gate.py", bad_root / "design_gate.py")
+        for leaf in ("cli_stack_parts.py", "cli_stack_scope.py"):   # what gates.stackparts reads (#1651)
+            shutil.copy(ROOT / leaf, bad_root / leaf)
         # #1020: design_gate.py is now a shim that imports the gates.design
         # package, so the OUTER import needs gates/ present here -- otherwise
         # this test would conflate a missing gates package with the missing

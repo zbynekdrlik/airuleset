@@ -200,12 +200,15 @@ class TestHouseStackRule(unittest.TestCase):
         """#1568 (owner 25.12.2026): the same parts were written again in every project."""
         import json
         part = self.raw.split("#### Shared parts", 1)[1].split("####", 1)[0]
-        rows = [r for r in part.splitlines() if r.startswith("- **")]
-        self.assertGreaterEqual(len(rows), 6)
+        named = set(re.findall(r"`([a-z]+stack)`", part))
         known = {p["name"] for p in json.loads((REPO / "projects-registry.json").read_text(encoding="utf-8"))}
-        for row in rows:
-            self.assertTrue(set(re.findall(r"`([a-z0-9-]+)`", row)) & known, row)
-        self.assertIn("Architektúra:", part)
+        self.assertEqual(len(named), 5)
+        self.assertLessEqual(named, known)
+        # the parts themselves are in the made list (#1651)
+        listed = (REPO / "rules" / "stack-parts.md").read_text(encoding="utf-8")
+        self.assertEqual(set(re.findall(r"(?m)^\*\*(\w+)\*\* v", listed)), named)
+        self.assertIn("`~/.claude/rules/stack-parts.md`", part)
+        self.assertIn("`Stack parts:`", part)
 
     def test_every_row_says_when_it_applies(self):
         rows = [ln for ln in self.raw.splitlines() if ln.startswith("| ")]

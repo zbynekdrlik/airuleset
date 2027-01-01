@@ -65,7 +65,7 @@ class TestAmbientDesignFirstClause(TestCase):
 
 
     def test_clause_names_the_durable_record(self):
-        self.assertIn("gh issue comment", read(MODULE))
+        self.assertIn("write the design on the ticket (`airuleset.py design-record`", read(MODULE))
 
     def test_module_stays_a_lean_stub(self):
         """Restoring all 152 lines would just be e9d1022's opposite mistake."""
