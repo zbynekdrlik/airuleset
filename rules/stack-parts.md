@@ -21,17 +21,18 @@ The question that puts a design before the owner says the same in plain Slovak, 
 
 `Linux` or `Windows` beside a part: it, or a piece of it, runs only there. In brackets: who uses it, to read how.
 
-**wstack** v0.28.0: around a page; the page needs Leptos 0.8
+**wstack** v0.30.1: around a page; the page needs Leptos 0.8
 - `wstack-https`: A page over HTTPS under its public name, with a certificate that renews itself [dcontroller, devbridge, …]
+- `wstack-install`: Installs an application on Windows, brings it back when it is gone, updates it, and goes … [smixer, wall-bridge, …]
 - `wstack-listen`: Listening to a sound of a program in a browser: Opus packets, the page's player, and when … [fohmixer, iemmixer, …]
 - `wstack-login`: Logging in to a page with a PIN: who may try, whose PIN it is, and who is in [fohmixer, iemmixer, …]
 - `wstack-look`: How a page of ours looks, and its faders, settings, keys and levels [content-creator, fohmixer, …]
 - `wstack-page`: Serves the page that Trunk built and the program carries, so that no browser keeps an old … [fohmixer, iemmixer, …]
-- `wstack-state`: The door to an application's state: whole at first, then every change, and commands on … [streamer, vswitcher]
+- `wstack-state`: The door to an application's state: whole at first, then every change, and commands on … [streamer, vswitcher, …]
 - `wstack-tray`: The icon beside the clock: how an application is, and the way to its page [dsync, fohmixer, …]
 - `wstack-view` (Linux): A picture on the graphics card, live in a page: encoded there, sent to who watches … [shading, streamer, …]
 
-**astack** v0.15.0: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
+**astack** v0.16.0: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
 - `astack-align`: How much later one input hears the same sound than another, found while they run [smixer]
 - `astack-core`: The trait of a processor, ramps, peak meters and the guard against broken samples, for … [iemmixer, smixer, …]
 - `astack-delay`: A delay line that goes by media time [smixer]
@@ -44,11 +45,12 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `astack-rider`: Holds the loudness of a programme as an engineer does who knows what is happening [smixer]
 - `astack-spectrum`: How strong a sound is by frequency, for a picture [smixer]
 
-**vstack** v2.15.0: picture: switching, capture, encoding, display
+**vstack** v2.16.1: picture: switching, capture, encoding, display
 - `burn-geom`: The test-burn geometry shared with the OBS/DistroAV C++: the node-burn slot table, the … [streamer, vswitcher]
 - `av-capture` (Linux): The cambox V4L2 capture side: the capture device and its controls, the frame types the … [streamer, vswitcher]
 - `card-compute`: Compute work on the graphics card: opening it, memory, passes, lanes of work [streamer, vswitcher]
 - `card-encode` (Linux): H.264 and H.265 written on the graphics card from card-share's pictures [intercom, shading, …]
+- `film-source`: Films in Resolume's DXV3 and photos as sources of pictures: textures that a graphics card … [wall-bridge, wall-songs]
 - `qpsk-marker`: The QPSK audio-marker protocol of the A/V-sync marker and its demod kernel: pure std, no …
 - `av-ndi` (Linux): The cambox NDI side: the NDI sender and receiver over a library loaded at run time … [streamer, vswitcher]
 - `ndi-output`: The outputs of a program over NDI: their place in the network, black, the sound beside … [streamer, vswitcher]
@@ -68,7 +70,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `rig-service`: dcontroller's rig-service contract v2: the machine a service runs on and its on/off … [autofocus, streamer, …]
 - `vcapture` (program, Linux): Simple USB video capture to NDI streaming appliance
 
-**dstack** v1.7.2: Dante; a program embeds `dlink`. The PTP clock is `dsync`'s, asked for through `dstack`
+**dstack** v1.7.3: Dante; a program embeds `dlink`. The PTP clock is `dsync`'s, asked for through `dstack`
 - `dlink`: The Dante device an application embeds (OBS, SongPlayer, the intercom): its latency in … [dasio, dcontroller, …]
 - `dlisten` (program): Plays Dante audio on a local output (a PC's speakers, a monitor's audio): a dlink RX …
 - `dsend` (program): Sends a PC's sound into Dante: a Windows output's loopback capture (WASAPI) as two TX …
