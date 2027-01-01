@@ -21,22 +21,22 @@ The question that puts a design before the owner says the same in plain Slovak, 
 
 `Linux` or `Windows` beside a part: it, or a piece of it, runs only there. In brackets: who uses it, to read how.
 
-**wstack** v0.33.0: around a page; the page needs Leptos 0.8
+**wstack** v0.38.0: around a page; the page needs Leptos 0.8
 - `wstack-https`: A page over HTTPS under its public name … [dcontroller, devbridge, …]
-- `wstack-install`: Installs an application on Windows, brings … [smixer, wall-bridge, …]
+- `wstack-install`: Installs an application on Windows, brings … [master-mixer, smixer, …]
 - `wstack-keep`: Keeps an application's state in a file … [content-creator, dcontroller, …]
 - `wstack-listen`: Listening to a sound of a program in a … [fohmixer, iemmixer, …]
-- `wstack-log`: The log of a program: a file for each day … [master-mixer, smixer, …]
+- `wstack-log`: The log of a program: a file for each day … [fohmixer, master-mixer, …]
 - `wstack-login`: Logging in to a page with a PIN: who may … [fohmixer, iemmixer, …]
 - `wstack-look`: How a page of ours looks, and its faders … [content-creator, fohmixer, …]
-- `wstack-mixer`: What a surface and a mixer say to each … [master-mixer, smixer]
+- `wstack-mixer`: What a surface and a mixer say to each … [fohmixer, master-mixer, …]
 - `wstack-page`: Serves the page that Trunk built and the … [fohmixer, iemmixer, …]
-- `wstack-push`: Notifications to a phone or a browser whose … [content-creator]
-- `wstack-state`: The door to an application's state: whole at … [master-mixer, smixer, …]
+- `wstack-push`: Notifications to a phone or a browser whose … [content-creator, iemmixer]
+- `wstack-state`: The door to an application's state: whole at … [fohmixer, master-mixer, …]
 - `wstack-tray`: The icon beside the clock: how an … [dsync, fohmixer, …]
 - `wstack-view` (Linux): A picture on the graphics card, live in a … [shading, streamer, …]
 
-**astack** v0.20.0: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
+**astack** v0.22.1: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
 - `astack-align`: How much later one input hears the same … [smixer]
 - `astack-core`: The trait of a processor, ramps, peak meters … [iemmixer, master-mixer, …]
 - `astack-delay`: A delay line that goes by media time [master-mixer, smixer]
@@ -87,7 +87,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `rig-service`: dcontroller's rig-service contract v2: the … [autofocus, streamer, …]
 - `vcapture` (program, Linux): Simple USB video capture to NDI streaming …
 
-**dstack** v1.7.4: Dante; a program embeds `dlink`. The PTP clock is `dsync`'s, asked for through `dstack`
+**dstack** v1.9.1: Dante; a program embeds `dlink`. The PTP clock is `dsync`'s, asked for through `dstack`
 - `dlink`: The Dante device an application embeds (OBS … [dasio, dcontroller, …]
 - `dlisten` (program): Plays Dante audio on a local output (a PC's …
 - `dsend` (program): Sends a PC's sound into Dante: a Windows …
@@ -99,7 +99,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `dstack-resample`: Sample-rate conversion for our apps: equal … [dasio, dcontroller, …]
 - `dtray` (program): The PC's tray icon for its dstack devices …
 
-**nstack** v0.7.4: network video (NDI), from Rust on Linux with `av-ndi` of `vstack`. Private, airuleset gives the access
+**nstack** v0.7.5: network video (NDI), from Rust on Linux with `av-ndi` of `vstack`. Private, airuleset gives the access
 - `nstack`: a library file of its release, which a …
 
 **Shared from another repository, not in a stack** (one more user of such a part is the reason to move it):
