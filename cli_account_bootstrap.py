@@ -315,7 +315,7 @@ SERVICE_ACCOUNTS = {
         "host": "dev1",
         "sudo": False,
         "repo": "zbynekdrlik/vstack",   # public: obs and camera-box pin its tags keyless
-        "github_app": True, "repo_secrets": [], "rtprio": 10,   # its NDI test sender; next: #131, the card
+        "github_app": True, "secrets": ["rig-lease-token"], "repo_secrets": [], "rtprio": 10,   # its NDI test sender; next: #131, the card
         "release_reads": ["zbynekdrlik/nstack"],   # #1546: installs the private libnstack.so
         "devices": ["renderD128"], "system_packages": ["vulkan-validationlayers"],
         # #1440: CI's toolchain + its coverage gate (cargo llvm-cov nextest) run locally
