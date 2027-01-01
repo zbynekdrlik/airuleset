@@ -538,7 +538,7 @@ class TestReadUsageCache(unittest.TestCase):
 
 class TestRecoveryDeliverySitePinned(unittest.TestCase):
     def test_deliver_dismiss_is_pinned_as_a_recovery_site(self):
-        from test_goal_disarm_recovery_1063 import RECOVERY_DELIVERY_SITES
+        from test_recovery_delivery_kinds_1063 import RECOVERY_DELIVERY_SITES
         self.assertIn("watchdog/limit_dialog.py", RECOVERY_DELIVERY_SITES)
         self.assertIn("deliver_dismiss",
                       RECOVERY_DELIVERY_SITES["watchdog/limit_dialog.py"])

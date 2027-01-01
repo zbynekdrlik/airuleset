@@ -335,8 +335,12 @@ PREVIOUS_LINES = "goal_lines_previous.json"
 def previous_goal_lines():
     """The `/goal` lines the release before this one shipped, by "authority/role".
     One typed at deploy time may still stand in an input box, and the janitor
-    must know it as ours. Replace the file whenever a clause changes."""
+    must know it as ours. The file exists only while a change of a clause travels
+    to the accounts: the release that changes one writes main's lines into it
+    (a test asks for them), a later one deletes it."""
     path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), PREVIOUS_LINES)
+    if not _os.path.exists(path):
+        return {}
     with open(path, encoding="utf-8") as fh:
         return _json.load(fh)
 

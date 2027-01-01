@@ -646,8 +646,6 @@ from watchdog.transcripts import (  # noqa: E402
     _transcript_resume_boundary_at as _transcript_resume_boundary_at,  # #645
     RESUME_GAP_BEFORE_S as RESUME_GAP_BEFORE_S,                     # #645
     RESUME_BURST_AFTER_S as RESUME_BURST_AFTER_S,                   # #645
-    question_repoke_run as question_repoke_run,           # #522
-    question_repoke_streak as question_repoke_streak,     # #522
     supervisor_responded_to_nudge as supervisor_responded_to_nudge,
     subagent_active as subagent_active,
     _count_live_subagents as _count_live_subagents,
@@ -2122,8 +2120,7 @@ from watchdog.resource_guard import (  # noqa: E402
 # DELIBERATELY EXCLUDED: (a) recovery keeps running (#851) — the `/goal`-loop
 # machinery (`goal_sweep`/`goal_dark_watch`/`goal_lane_sweep`) is RECOVERY (the
 # owner's arm / lane-liveness), and its rare un-suppressed owner sub-pings (goalarm-attempt-
-# cap / acctblock) require an armed `/goal` pane a frozen box never has;
-# `goal_question_repoke_watch` sends NOTHING (a `/goal clear` keystroke only).
+# cap / acctblock) require an armed `/goal` pane a frozen box never has.
 # (b) NOT a human-channel nudge on a reduced-stream box: release-gap / u-freshness
 # (transcript-verified KEYSTROKE nudges via `send_verified`), `gk_request_backstop`/`gk_selfservice_bounce`/
 # `gk_orphan_marker_sweep`/`resource_guard_verify` (supervisor-root-gated or
@@ -2224,7 +2221,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              bounceflip_fetch=None, cred_mtime_fn=None, proc_start_fn=None,
              erp_heartbeat_enabled=False, watch_triggers_enabled=False, checkout_freshness_enabled=False,
              triage_notice_enabled=False, close_released_enabled=False, ai_credit_enabled=False, discord_feed_enabled=False, overgrown_enabled=False):
-    """Scan every `claude` pane once. 62 numbered jobs per poll — 43 LIVE and 19
+    """Scan every `claude` pane once. 62 numbered jobs per poll — 42 LIVE and 20
     RETIRED (5, 19, 21, 24, 25, 27, 28 and 32 in #1648; 57 in #1434; 54 in #1527; 12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
     #1137; 49 in #1306; 14 in #1084 — the slot stays registered as a
     journal-only tombstone), whose numbers are kept addressable so historical log lines
@@ -2561,21 +2558,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
           is never touched; every candidate's verdict is logged (#486). See
           `gk_selfservice_bounce` in `watchdog/cross_stream.py`.
       (32) REMOVED (#1648): it cleared a question's label after an answer from Discord;
-      (33) (only when goal jobs are enabled) QUESTION-REPOKE DISARM (#522) —
-          a `/goal` loop STUCK re-poking an unanswered `❓ NEEDS YOU` (the native
-          evaluator ignoring stop-condition (A)) is DISARMED. Reads the
-          AUTHORITATIVE transcript for GOAL_QUESTION_REPOKE_MIN (5) consecutive
-          byte-identical re-pokes with NO genuine human answer between them, then
-          — only on an ARMED pane, recent-human-gated and 24h/2 capped — types
-          `/goal clear` (the symmetric inverse of the arm keystroke, via the same
-          verified-delivery primitives). The disarm rides the `goal-disarm`
-          RECOVERY nudge (#1063) — a damage-control action exempt from the #1023
-          per-kind kill switch / floor / total cap, so it fires even when every
-          machine nudge is staged OFF (before #1063 it rode the machine kind
-          `goal-sweep` and was silently disabled fleet-wide). A landed disarm
-          writes a `goal_disarmed_q` veto that job 20's `goal_dark_watch` honours
-          (it neither accumulates nor reports that loop) until a genuine human answer lands after
-          it. See `goal_question_repoke_watch` in `watchdog/goal.py`.
+      (33) REMOVED (#1522): it cleared a goal that repeated one unanswered question;
       (34) (only when `conformance_root` is given) PER-BOX CONFORMANCE CHECK
           (#535) — a DAILY self-check that this box's airuleset config/repo has
           not drifted from the fleet, across four PURE deciders (True conformant /
@@ -4477,25 +4460,6 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
             sweep_deadline=tail_deadline)
     _add("goal_dark_watch", lambda: goal_jobs_enabled and not _goal_jobs_disabled,
          _job_goal_dark_watch, "goal-dark-watch error")
-
-    # #522 -- disarm a `/goal` loop STUCK re-poking an unanswered `❓ NEEDS YOU`
-    # (the native evaluator ignoring stop-condition (A)). Reads the AUTHORITATIVE
-    # transcript for N consecutive byte-identical re-pokes and types `/goal clear`
-    # (recent-human-gated + 24h/2 capped, the LANE-nudge keystroke discipline),
-    # writing a `goal_disarmed_q` veto that `goal_dark_watch` (registered ABOVE,
-    # so the veto it reads is already this sweep's) honours: it never reports
-    # the loop it cleared as lost. Shares `state` + `tail_deadline` budget with the
-    # other goal jobs; never types when goal jobs are disabled.
-    def _job_goal_question_repoke_watch():
-        from watchdog import goal as _goal_mod
-        return _goal_mod.goal_question_repoke_watch(
-            now, run=run, state=state, send_fn=send_fn,
-            dry_run=dry_run, projects_dir=projects_dir,
-            sleep_fn=sleep_fn, time_fn=time_fn,
-            sweep_deadline=tail_deadline)
-    _add("goal_question_repoke_watch",
-         lambda: goal_jobs_enabled and not _goal_jobs_disabled,
-         _job_goal_question_repoke_watch, "goal-question-repoke-watch error")
 
     def _job_goal_lane_sweep():
         from watchdog import goal as _goal_mod

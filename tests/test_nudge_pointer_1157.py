@@ -41,7 +41,7 @@ NOW = 1_790_000_000
 # Every kind `send_verified` delivers as a MACHINE nudge: the stageable
 # PRIORITY set plus the RECOVERY revivals whose text is not a slash command.
 POINTER_KINDS = sorted((tmux_io.MACHINE_NUDGE_KINDS | tmux_io.RECOVERY_NUDGE_KINDS)
-                       - {"goal-arm", "goal-disarm", "compact"})
+                       - {"goal-arm", "compact"})
 
 
 def _nf():
@@ -194,8 +194,7 @@ class ExemptTextsAreTypedUnchanged(_Base):
         text = "/goal " + "all issues closed AND CI green AND PR clean " * 12
         self._assert_unchanged(text.strip(), nudge="goal-arm")
 
-    def test_goal_disarm_and_compact_are_unchanged(self):
-        self._assert_unchanged("/goal clear", nudge="goal-disarm")
+    def test_compact_is_unchanged(self):
         self._assert_unchanged("/compact", nudge="compact")
 
     def test_a_slash_command_under_a_machine_kind_is_unchanged(self):

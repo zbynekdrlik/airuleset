@@ -182,7 +182,8 @@ class BoxReadersRecogniseOurCollapsedText(unittest.TestCase):
     def test_box_kind_is_ours_for_own_text_and_other_for_a_foreign_draft(self):
         cap, text = fixture("own_full_176x50")
         self.assertEqual(goal._goal_box_kind(cap, text), "ours")
-        self.assertEqual(goal._goal_box_kind(cap, TEXT), "ours")   # any shipped variant
+        with unittest.mock.patch.object(stash, "_GOAL_TEMPLATE_VARIANTS", [text]):   # any shipped variant
+            self.assertEqual(goal._goal_box_kind(cap, TEXT), "ours")
         fcap, _ = fixture("foreign_176x50")
         self.assertEqual(goal._goal_box_kind(fcap, text), "other")
 

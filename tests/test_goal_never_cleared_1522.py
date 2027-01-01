@@ -76,9 +76,6 @@ class TheLinesOfTheReleaseBefore(unittest.TestCase):
             with mock.patch.object(gr, "PREVIOUS_LINES", p):
                 self.assertIn("/goal the line of before", gr.all_goal_line_variants())
 
-    def test_nothing_travels_now(self):
-        self.assertFalse((ROOT / "goal_lines_previous.json").exists())
-
 
 if __name__ == "__main__":
     unittest.main()

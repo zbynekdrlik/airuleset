@@ -362,7 +362,7 @@ class TestCalmOkRegistrySet(unittest.TestCase):
 
     def test_heavy_jobs_are_not_calm_ok(self):
         got = set(_calm_ok_labels())
-        for lbl in ("gk_orphan_marker_sweep", "goal_lane_sweep", "goal_dark_watch", "goal_question_repoke_watch",
+        for lbl in ("gk_orphan_marker_sweep", "goal_lane_sweep", "goal_dark_watch",
                     "resource_guard_verify"):
             self.assertNotIn(lbl, got, "%s must NOT be calm_ok" % lbl)
 

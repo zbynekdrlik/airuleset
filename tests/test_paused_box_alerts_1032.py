@@ -162,7 +162,6 @@ class TestPausedSuppressedSet(unittest.TestCase):
     def test_set_excludes_recovery_and_non_human_channel_jobs(self):
         s = watchdog.PAUSED_SUPPRESSED_JOBS
         for label in ("goal_sweep", "goal_dark_watch", "goal_lane_sweep",
-                      "goal_question_repoke_watch",  # sends nothing (keystroke only)
                       "gk_request_backstop", "gk_selfservice_bounce",
                       "gk_orphan_marker_sweep", "resource_guard_verify",
                       "disk_guard", "deliver_pending_done"):

@@ -211,34 +211,18 @@ class ArmConfirmPollIterates(unittest.TestCase):
         self.assertFalse(goal._await_goal_armed(PID, tmux, lambda s: None))
 
 
-class ClearPathViaDeliverGoalClear(unittest.TestCase):
-    # #720-review 🟡1 — teeth for the CLEAR path's two #720 fix lines.
-    def setUp(self):
+class ATextThatArmsNothing(unittest.TestCase):
+    """Goal-guard types a text that is no `/goal`: the cleared box is its proof, and an arm
+    confirm would call it failed."""
+
+    def test_it_is_sent_without_an_arm_confirm(self):
         _isolate_goal_state(self)
-
-    def test_disarm_returns_sent_without_an_arm_confirm(self):
-        # A `/goal clear` DISARMS (footer goes dark). `_deliver_goal_clear` passes
-        # verify_armed=False, so the #720 arm-confirm is SKIPPED — else a
-        # successful disarm (fake strips ◎ on the clear submit) would read as
-        # skip:verify-failed. Teeth for the verify_armed=False call-site wiring.
         p = _tpath(self)
-        tmux = DeliverGoalFakeTmux([(PID, "s", "1", "1")], GOAL_ARMED_CAP,
-                                   model_type=True, transcript_path=p)
-        word = goal._deliver_goal_clear(PID, "/goal clear", tmux, GOAL_ARMED_CAP,
-                                        {}, 1_000_000, lambda s: None, [])
-        self.assertEqual(word, "sent")
-        self.assertIn("/goal clear", _submitted_turns(p))
-
-    def test_disarm_defers_on_a_waiting_pane_without_keystroke(self):
-        # Teeth for the _deliver_goal_clear busy-Waiting gate: never type
-        # `/goal clear` into a "Waiting for N background agents" pane.
-        tmux = DeliverGoalFakeTmux([(PID, "s", "1", "1")], GOAL_WAITING_CAP,
-                                   model_type=True)
-        word = goal._deliver_goal_clear(PID, "/goal clear", tmux,
-                                        GOAL_WAITING_CAP, {}, 1_000_000,
-                                        lambda s: None, [])
-        self.assertEqual(word, "skip:busy")
-        self.assertEqual(tmux.sent, [])
+        tmux = DeliverGoalFakeTmux([(PID, "s", "1", "1")], GOAL_IDLE_CAP, model_type=True, transcript_path=p)
+        self.assertTrue(goal._send_goal_verified(PID, "goal-guard: look at the queue", tmux, captured=GOAL_IDLE_CAP,
+                                                 sleep_fn=lambda s: None, logs=[], verify_armed=False,
+                                                 nudge="goal-guard"))
+        self.assertIn("goal-guard: look at the queue", _submitted_turns(p))
 
 
 class StashArmRouteConfirmsArmed(unittest.TestCase):

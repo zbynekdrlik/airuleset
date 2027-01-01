@@ -252,7 +252,7 @@ _GOAL_RETIRED_STATE_KEYS = ("goal_dark_rearm_attempts", "goal_fulfilled_rearm",
                             "goal_auth_rearm_attempts",
                             "goal_answer_rearm_attempts", "goal_fulfilled_proof",
                             "goal_stream_migrate", "goal_stream_answered_memo",
-                            "auth_rearm_hold")
+                            "auth_rearm_hold", "goal_disarmed_q", "goal_qdisarm_attempts")
 
 
 def _not_owner_origin(origin):
@@ -680,16 +680,7 @@ _GOAL_KEYSTROKE_SKIPS = frozenset(("skip:verify-failed", "skip:stash-abort"))
 # past an unanswered ❓ regardless of whether it's armed -- so arming
 # during ❓/⏳ is harmless.
 #
-# #522 UPDATE (the premise "never unsafe" was too strong): the native `/goal`
-# evaluator is an LLM and can IGNORE condition (A), re-poking an unanswered
-# `❓ NEEDS YOU` turn-after-turn (the 17+ re-poke incident) -- so an armed loop
-# at a ❓ IS a real failure mode, not "never unsafe". It is now BACKSTOPPED, not
-# re-gated at arm time: `goal_question_repoke_watch` reads the AUTHORITATIVE
-# transcript for N consecutive byte-identical re-pokes and DISARMS the loop
-# (`/goal clear`), and `goal_dark_watch` honours the resulting `goal_disarmed_q`
-# veto. Arming during ❓/⏳ stays allowed (this removed gate was still the right
-# call); the newly-recognized unsafe case is caught after the fact, never by
-# refusing to arm.
+# A goal of today's text holds over an open question, so nothing clears it either (#1522).
 
 
 def _safe_age(now, ts):
@@ -769,8 +760,7 @@ def _send_goal_verified(pid, text, run, captured=None, sleep_fn=None, logs=None,
     And when `verify_armed` (the ARM path), the box clearing after Enter is NOT
     enough -- `pane_goal_armed` is CONFIRMED before returning True, so a submit
     read as a plain prompt (box clears, goal never arms) returns False instead
-    of a silent "sent". The `/goal clear` DISARM caller passes verify_armed=False
-    (a successful disarm leaves pane_goal_armed False -- not a failure).
+    of a silent "sent". Goal-guard, whose text arms nothing, passes verify_armed=False.
     Returns True only when the box is provably empty again after the submit
     (and, on the arm path, the goal is confirmed armed).
 
@@ -835,7 +825,7 @@ def _send_goal_verified(pid, text, run, captured=None, sleep_fn=None, logs=None,
                                             sleep_fn=sleep_fn)
             return False
     if not verify_armed:
-        return True                        # `/goal clear` disarm -- box-cleared IS the signal (#522)
+        return True                        # nothing to arm: the cleared box IS the signal
     # #720 -- box-cleared does NOT prove the goal ARMED (a submit CC read as a
     # plain prompt also clears it -- the incident's "sent"-but-dark tail).
     if _await_goal_armed(pid, run, sleep_fn, tpath, mark_off):   # #1265 structured first
@@ -2001,77 +1991,6 @@ GOAL_DARK_CONFIRM_STATE_TTL_S = 24 * 3600   # reap a confirm window untouched th
 # never reaped before it is re-visited.
 GOAL_MARK_ORPHAN_TTL_S = 24 * 3600
 
-# #522 -- backstop for a `/goal` loop STUCK re-poking an unanswered `❓ NEEDS YOU`
-# (the native evaluator ignoring stop-condition (A) -- the 17+ re-poke incident,
-# with the only historical mechanical guard `_goal_blocked_on_unanswered_question`
-# deleted in #403). Unlike #524's death-CONFIRMATION run (which sweep-accumulates
-# because the render footer flickers), the STREAK here is read from the
-# AUTHORITATIVE transcript (`question_repoke_run`) -- N byte-identical consecutive
-# re-pokes with no genuine human answer between them is a sound confirmation in a
-# SINGLE read. The disarm keystroke (`/goal clear`, the symmetric inverse of the
-# arm keystroke, via the SAME `_send_goal_verified`/`deliver_with_stash`
-# primitives) is still recent-human-gated and 24h-capped exactly like #524's
-# re-arm. A successful disarm writes a `goal_disarmed_q` veto that `goal_dark_watch`
-# HONOURS (never report a goal we just deliberately cleared) until the transcript
-# shows a genuine human answer AFTER the disarm.
-GOAL_QUESTION_REPOKE_MIN = 5            # consecutive ❓ NEEDS YOU re-pokes to disarm
-GOAL_QDISARM_MAX_PER_DAY = 2           # attempt cap: max /goal-clear auto-types per sid / 24h
-GOAL_QDISARM_STATE_TTL_S = 24 * 3600   # reap a disarm veto / attempts entry untouched this long
-GOAL_CLEAR_TEXT = "/goal clear"        # CC writes a `Goal cleared:` marker for this
-# #1063 — the `/goal clear` disarm is a RECOVERY nudge (a damage-control action
-# that must fire even when every machine-nudge kind is staged OFF). Before #1063
-# it rode `_send_goal_verified`'s DEFAULT machine kind `goal-sweep`, which the
-# #1023 per-kind staging has OFF on every box, so the #522 backstop was silently
-# disabled fleet-wide. As a member of `RECOVERY_NUDGE_KINDS` this identity is
-# exempt from the kill switch, the per-kind floor and the total cap; the backstop
-# keeps its OWN bounds (a proven 5-streak, recent-human, the 24h/2 attempt cap).
-GOAL_DISARM_NUDGE = "goal-disarm"
-
-
-def _qdisarm_attempt_ok(attempts, now):
-    """#522 per-sid attempt cap: at most
-    GOAL_QDISARM_MAX_PER_DAY `/goal clear` auto-types per session per rolling 24 h,
-    so a swallowed disarm can never become a keystorm. `attempts` is the prior
-    list of type timestamps (a JSON list; non-number entries dropped). Returns
-    `(ok, pruned)` -- `ok` False once the cap is hit; `pruned` is the list with
-    entries older than 24 h removed. Counts ATTEMPTS that reached the type step
-    (sent OR swallowed), not just landed ones -- the #524 fail-safe (fewer real
-    disarms than the cap allows) that keeps a persistently-wedged box bounded."""
-    day = 24 * 3600
-    pruned = [t for t in (attempts or [])
-              if isinstance(t, (int, float)) and 0 <= (now - t) <= day]
-    return (len(pruned) < GOAL_QDISARM_MAX_PER_DAY), pruned
-
-
-def _qdisarm_veto(qveto, sid, tpath, now, human_ts_fn, loc):
-    """#522 re-entry veto, called from `goal_dark_watch`'s per-sid path. `qveto`
-    is the shared `state["goal_disarmed_q"]` dict. Returns `(vetoed, logline)`:
-      * vetoed=True  -- a disarm veto is ACTIVE for `sid` and NO genuine human
-                        answer has landed since it (`disarmed_ts`); dark_watch must
-                        NOT accumulate a death run / report for this sid.
-      * vetoed=False -- either no veto, or a genuine human answer landed AFTER the
-                        disarm -> the veto is POPPED here (re-entry) and the
-                        standard dark-watch resumes.
-    Pure except the one `qveto.pop` on re-entry; never raises (a read failure
-    from `human_ts_fn` returns None -> veto stays active, the safe direction)."""
-    vrec = qveto.get(sid)
-    if not isinstance(vrec, dict):
-        return False, None
-    d_ts = vrec.get("disarmed_ts")
-    try:
-        hts = human_ts_fn(tpath)
-    except Exception:
-        hts = None
-    if hts is not None and isinstance(d_ts, (int, float)) and hts > d_ts:
-        qveto.pop(sid, None)
-        return False, ("dark-watch %s sid=%s -> #522 disarm veto CLEARED "
-                       "(human answered after disarm) -- standard dark-watch resumes"
-                       % (loc, sid))
-    return True, ("dark-watch %s sid=%s -> #522 disarm veto ACTIVE (goal was "
-                  "cleared on a stuck ❓; nothing reported until the user answers)"
-                  % (loc, sid))
-
-
 def _prune_goal_mark_orphans(off_state, visited_sids, now,
                              ttl_s=GOAL_MARK_ORPHAN_TTL_S):
     """#519 -- age/live-gated orphan prune for `state["goal_mark"]` (dark_watch's
@@ -2107,7 +2026,6 @@ def _prune_goal_mark_orphans(off_state, visited_sids, now,
         off_state.pop(sid, None)
 
 
-from gates.loopquestion import question_holds  # noqa: E402  #1522
 from watchdog import goal_lost  # noqa: E402  #1522
 from watchdog.goal_mark_refresh import refresh_goal_mark as _refresh_goal_mark, lane_goal_mark as _lane_goal_mark  # noqa: E402  #1435
 
@@ -2399,7 +2317,7 @@ def _report_dark_goal(send_fn, sid, cwd, pid, run, mark_ts, dry_run):
 
 def goal_dark_watch(now, run=None, state=None, send_fn=None, dry_run=False,
                     projects_dir=None, sleep_fn=None, time_fn=None,
-                    sweep_deadline=None, rearm_fn=None, human_ts_fn=None):
+                    sweep_deadline=None, rearm_fn=None):
     """#403 STEP 0 confirmed #172's own sweep_deadline/tail_deadline
     budget-sharing mechanism must survive this collapse -- unlike
     `goal_sweep` (bounded by the tiny pending-arm-request count),
@@ -2454,11 +2372,6 @@ def goal_dark_watch(now, run=None, state=None, send_fn=None, dry_run=False,
     # #1113 retired the record, so the same stamp now dedups the observation so a
     # template deploy no longer floods the journal every ~30 min sweep).
     stale_tmpl_state = state.setdefault("goal_stale_rearm_tmpl", {})
-    # #522 -- the disarm-on-question veto (written by goal_question_repoke_watch,
-    # READ + re-entry-popped here). Reaped by that job; setdefault only so a pop
-    # below always targets the real state dict even on the first sweep.
-    qveto = state.setdefault("goal_disarmed_q", {})
-    human_ts_fn = human_ts_fn or watchdog._last_human_prompt_ts
     for _csid in [k for k, v in list(confirm_state.items())
                   if not (isinstance(v, dict)
                           and isinstance(v.get("last"), (int, float))
@@ -2543,14 +2456,6 @@ def goal_dark_watch(now, run=None, state=None, send_fn=None, dry_run=False,
         mark = off_state[sid]["mark"]
         if _dark_watch_window_skip(logs, sid, cwd, loc, seen_state, pinged_state, confirm_state):
             continue   # #1163 steer=watch: a dark goal is that window's normal state
-
-        # #522 -- honour the disarm-on-question veto (see `_qdisarm_veto`): never
-        # accumulate / report a loop just deliberately cleared for a stuck ❓.
-        vetoed, vlog = _qdisarm_veto(qveto, sid, tpath, now, human_ts_fn, loc)
-        if vlog:
-            logs.append(vlog)
-        if vetoed:
-            continue
 
         # #737 C -- a session PARKED on a ❓ question is ALIVE-waiting, never a
         # lost goal: reset the episode bookkeeping and move on.
@@ -2710,259 +2615,6 @@ def goal_dark_watch(now, run=None, state=None, send_fn=None, dry_run=False,
         for _latch in (lost_state, pinged_state, seen_state):
             for _gsid in [k for k in list(_latch) if k not in off_state]:
                 _latch.pop(_gsid, None)
-    return logs
-
-
-# --------------------------------------------------------------------------- #
-# #522 QUESTION-REPOKE DISARM -- the backstop for a `/goal` loop STUCK re-poking
-# an unanswered `❓ NEEDS YOU` (the native evaluator ignoring stop-condition (A)).
-# Watchdog-INITIATED keystroke, mirroring the LANE nudge's own architecture
-# (recent-human gate + 24h cap + explicit decision log), NOT dark_watch's
-# keystroke-free record-a-request shape -- the disarm is a bounded, self-limiting
-# `/goal clear` typed directly via the shared verified-delivery primitives.
-# --------------------------------------------------------------------------- #
-
-_QDISARM_TRANSIENT_SKIPS = frozenset(
-    ("skip:busy", "skip:no-input-line", "skip:draft", "skip:stopped"))
-
-
-def _deliver_goal_clear(pid, text, run, captured, state, now, sleep_fn, logs,
-                        sid=None):
-    """#522 -- deliver the `/goal clear` disarm keystroke to a BARE input box via
-    a verified typed send (`_send_goal_verified`, the 'symmetric inverse' of the
-    arm keystroke), with the shared janitor (#372) provenance mark so a stuck send
-    is recoverable (`/goal ` is already an own-prefix; the 11-char payload never
-    wraps, so a swallowed send is backed off by `_undo_and_release_slot`).
-
-    A FOREIGN DRAFT is DEFERRED, never stash-parked: a genuinely stuck away-user
-    loop waits at a BARE box, so a draft means the user is actively composing an
-    answer RIGHT NOW (the streak's `_is_genuine_human_prompt` only breaks on a
-    LANDED turn, not mid-composition) -- disarming then is both pointless (they
-    are about to resolve the ❓) and a keystroke into an active pane, which this
-    codebase forbids. Unlike `deliver_goal`'s arm (which DOES park a draft), the
-    disarm defers and retries once the box is bare.
-
-    Returns 'sent' | 'skip:busy' | 'skip:no-input-line' | 'skip:draft' |
-    'skip:verify-failed'. The three transient skips (busy / no-input-line / draft)
-    mean NO keystroke was attempted (retry next sweep, free -- see
-    `_QDISARM_TRANSIENT_SKIPS`). 'sent' and a GENUINE 'skip:verify-failed' (a
-    keystroke typed but not verified) EACH consume an attempt-cap slot -- the
-    #524 fail-safe the caller (`goal_question_repoke_watch`) records, so a
-    persistently unverifiable pane stops after GOAL_QDISARM_MAX_PER_DAY (#1063
-    addendum; #921 had narrowed the record to sent-only). A 'skip:verify-failed'
-    returned only because the #1002 kill switch SUPPRESSED the keystroke typed
-    NOTHING, so the caller does NOT count that toward the cap -- it keeps
-    flagging the suppression instead (defensive: goal-disarm is a RECOVERY kind,
-    never staged off)."""
-    if _thrash.pane_stop(pid):
-        return "skip:stopped"
-    kind, draft = watchdog._classify_boundary(captured)
-    if kind == "no-input-line":
-        return "skip:no-input-line"
-    # #720/#714 -- the disarm keystroke path shares the arm path's busy-Waiting
-    # gap: never submit `/goal clear` into a "Waiting for N background agents"
-    # pane (the submit is swallowed). Defer, retry next sweep.
-    # #1023: idle-pane only — a busy Waiting pane always defers (aged override gone)
-    if kind == "busy":
-        return "skip:busy"
-    if _ops_wait_recheck._pane_busy_waiting(captured):
-        return "skip:busy"
-    if draft:
-        return "skip:draft"          # user is composing -- never disturb, retry next sweep
-    watchdog._janitor_mark_watch(state, pid, now)
-    # verify_armed=False -- a `/goal clear` DISARMS, so the #720 arm-confirm must
-    # NOT run (a successful disarm leaves pane_goal_armed False, not a failure).
-    # nudge=GOAL_DISARM_NUDGE (#1063) -- a RECOVERY kind, so the #1002 kill switch
-    # never suppresses the disarm even when every machine nudge is staged OFF. The
-    # pre-#1063 DEFAULT `goal-sweep` (a MACHINE kind) silently disabled the #522
-    # backstop fleet-wide.
-    ok = _send_goal_verified(pid, text, run, captured=captured,
-                             sleep_fn=sleep_fn, logs=logs, verify_armed=False,
-                             nudge=GOAL_DISARM_NUDGE)
-    if ok:
-        watchdog._janitor_clear_watch(state, pid)
-        return "sent"
-    return "skip:verify-failed"
-
-
-def _reap_qdisarm_state(qveto, attempts, now, ttl_s=GOAL_QDISARM_STATE_TTL_S):
-    """#522/#486-G5 -- age-gated reaper for BOTH per-sid dicts this job writes, so
-    a session that vanished cannot leak an entry forever. `qveto` entries carry a
-    `disarmed_ts`; reap one untouched beyond `ttl_s` (a stale veto is moot -- the
-    goal is long cleared -- and a wrongly-reaped one just means dark-watch
-    is no longer vetoed, which after 24h is correct). `attempts`
-    entries are rolling-window lists; reap one whose newest ts is older than 24h
-    OR is empty/malformed (a REAPER, never a per-episode pop, so a live capped sid
-    -- which refreshes its newest ts -- is never reaped). Never raises."""
-    day = 24 * 3600
-    for sid in [k for k, v in list(qveto.items())
-                if not (isinstance(v, dict)
-                        and isinstance(v.get("disarmed_ts"), (int, float))
-                        and 0 <= (now - v["disarmed_ts"]) <= ttl_s)]:
-        qveto.pop(sid, None)
-    for sid in [k for k, v in list(attempts.items())
-                if not (isinstance(v, list)
-                        and any(isinstance(t, (int, float))
-                                and 0 <= (now - t) <= day for t in v))]:
-        attempts.pop(sid, None)
-
-
-def goal_question_repoke_watch(now, run=None, state=None, send_fn=None,
-                               dry_run=False, projects_dir=None, sleep_fn=None,
-                               time_fn=None, sweep_deadline=None, human_fn=None,
-                               human_ts_fn=None, repoke_fn=None):
-    """#522 -- disarm a `/goal` loop STUCK re-poking an unanswered `❓ NEEDS YOU`.
-
-    Per live candidate pane (`_reconcile_candidate_panes`, budget-shared exactly
-    like `goal_dark_watch`): resolve the transcript, and
-
-      1. HONOUR / re-enter an existing disarm veto (`state["goal_disarmed_q"]`):
-         if a genuine human answer landed after the disarm the veto is cleared
-         (re-entry, log); otherwise this sid is already disarmed -> skip (log).
-      2. Only an ARMED pane (`pane_goal_armed is True`) is a candidate -- a
-         non-armed / obscured pane, and a served (non-`/goal`) session that merely
-         ended one turn on `❓ NEEDS YOU`, are skipped (the latter also never
-         reaches the N-consecutive-repoke threshold anyway).
-      3. Read the STREAK via `repoke_fn` (`question_repoke_streak`): N consecutive
-         byte-identical re-pokes with no human answer between. Below N -> log the
-         accumulation (never silent), no action.
-      4. At/above N: gate the keystroke on recent-human (never type into a pane a
-         human just touched) and a 24h/2 attempt cap, then deliver `/goal clear`
-         via `_deliver_goal_clear`. A landed disarm writes the veto (1).
-
-    `human_fn`/`human_ts_fn`/`repoke_fn` are injected for tests; the defaults are
-    the real `_is_genuine_human_prompt` / `_last_human_prompt_ts` /
-    `question_repoke_streak`. Returns the decision-log lines."""
-    logs = []
-    if watchdog._owner_disabled("goal"):
-        logs.append("goal jobs DISABLED by owner flag "
-                    "~/.claude/watchdog-disable-goal (rm to re-enable)")
-        return logs
-    run = run or watchdog._default_run
-    projects_dir = projects_dir or watchdog.PROJECTS_DIR
-    time_fn = time_fn or time.monotonic
-    sleep_fn = sleep_fn or time.sleep
-    state = state if state is not None else {}
-    human_fn = human_fn or watchdog._is_genuine_human_prompt
-    human_ts_fn = human_ts_fn or watchdog._last_human_prompt_ts
-    repoke_fn = repoke_fn or watchdog.question_repoke_streak
-    qveto = state.setdefault("goal_disarmed_q", {})
-    attempts = state.setdefault("goal_qdisarm_attempts", {})
-    _reap_qdisarm_state(qveto, attempts, now)
-
-    for pid, cwd, _cmd in watchdog._reconcile_candidate_panes(run):
-        if sweep_deadline is not None and time_fn() >= sweep_deadline:
-            logs.append("qrepoke-budget-exceeded — deferring remaining panes "
-                        "to next sweep")
-            break
-        if watchdog.pane_in_mode(pid, run):
-            continue
-        tinfo = watchdog.find_active_transcript(projects_dir, cwd)
-        if not tinfo:
-            continue
-        tpath, _tmtime = tinfo
-        sid = tpath.stem
-        loc = watchdog._pane_location(pid, run) or pid
-
-        # (1) an existing veto short-circuits detection (already disarmed / re-entry).
-        #     `_qdisarm_veto` always returns a logline for a dict vrec (ACTIVE or
-        #     CLEARED); relabel its "dark-watch" prefix to this job's "qrepoke".
-        if isinstance(qveto.get(sid), dict):
-            _vetoed, vlog = _qdisarm_veto(qveto, sid, tpath, now, human_ts_fn, loc)
-            logs.append(vlog.replace("dark-watch", "qrepoke", 1))
-            continue
-
-        captured = watchdog.capture_pane(pid, run, lines=40)
-        # (2) only an armed goal loop is disarmable -- a served session that asked
-        # once (streak 1) or a cleared/obscured footer is not our target.
-        if watchdog.pane_goal_armed(captured) is not True:
-            continue
-
-        # (3) authoritative transcript streak.
-        streak, _qline = repoke_fn(tpath, human_fn)
-        if streak < GOAL_QUESTION_REPOKE_MIN:
-            if streak > 0:
-                logs.append("qrepoke %s sid=%s -> %d/%d re-pokes, accumulating "
-                            "(no action)" % (loc, sid, streak,
-                                             GOAL_QUESTION_REPOKE_MIN))
-            continue
-
-        # #1522: a goal of today's text holds over an open question, so clearing it
-        # would end the loop the owner wants kept. Only an older goal is cleared; the
-        # whole job can go once none is armed any more.
-        marks = state.setdefault("goal_mark", {})
-        if not isinstance(marks.get(sid), dict):      # no earlier job of this sweep read it
-            _refresh_goal_mark(marks, sid, tpath, _tmtime, loc)
-        if question_holds(((marks.get(sid) or {}).get("mark") or {}).get("payload")):
-            logs.append("qrepoke %s sid=%s -> %d re-pokes, the goal holds over an open "
-                        "question (#1522), not cleared" % (loc, sid, streak))
-            continue
-
-        # (4) CONFIRMED stuck -- gate the keystroke (#731: + the client-input signal).
-        recent, reason = watchdog._goal_autoarm_recent_human_activity(
-            sid, tpath, now, pane_target=pid, run=run)
-        if recent:
-            logs.append("qrepoke %s sid=%s -> CONFIRMED stuck (%d re-pokes) but "
-                        "recent human (%s) -- skip" % (loc, sid, streak, reason))
-            continue
-        # The rolling 24h cap is computed from `pruned` (the age-pruned window);
-        # it is only WRITTEN BACK on a real slot-consume below, so a transient
-        # skip (busy / draft) never leaves a spurious empty/stale entry (the
-        # top-of-sweep reaper drops fully-aged ones).
-        ok_cap, pruned = _qdisarm_attempt_ok(attempts.get(sid), now)
-        if not ok_cap:
-            logs.append("qrepoke %s sid=%s -> disarm attempt cap reached "
-                        "(%d/24h)" % (loc, sid, GOAL_QDISARM_MAX_PER_DAY))
-            continue
-        # #741 WRITER-SIDE LATCH: a pending /compact for this session HOLDS the
-        # `/goal clear` disarm keystroke -- keep the pane pristine so job 14 can
-        # deliver the boundary /compact; the stuck-❓ disarm resumes once the
-        # compact clears (or ages out at the ❓ not-a-boundary, then this re-fires).
-        if _compact.pending_compact_hold(sid, now):   # #848 bounded
-            logs.append("qrepoke %s sid=%s -> hold:compact-pending "
-                        "(pending /compact; disarm deferred)" % (loc, sid))
-            continue
-        if dry_run:
-            logs.append("qrepoke %s sid=%s -> CONFIRMED stuck (%d re-pokes) -- "
-                        "would disarm (dry-run)" % (loc, sid, streak))
-            continue
-        word = _deliver_goal_clear(pid, GOAL_CLEAR_TEXT, run, captured, state,
-                                   now, sleep_fn, logs, sid=sid)
-        if word in _QDISARM_TRANSIENT_SKIPS:
-            logs.append("qrepoke %s sid=%s -> disarm deferred (%s), retry next "
-                        "sweep" % (loc, sid, word))
-            continue
-        if word == "sent":
-            # A landed disarm records an attempt-cap slot AND writes the re-entry
-            # veto (the goal is actually cleared).
-            attempts[sid] = pruned + [now]
-            qveto[sid] = {"disarmed_ts": now, "streak": streak}
-            logs.append("qrepoke %s sid=%s -> DISARMED: /goal clear typed "
-                        "(%d re-pokes, attempt=%d/%d)"
-                        % (loc, sid, streak, len(attempts[sid]),
-                           GOAL_QDISARM_MAX_PER_DAY))
-        elif not watchdog.nudges_enabled(GOAL_DISARM_NUDGE):
-            # #1063 journal honesty: a disarm SUPPRESSED by the kill switch typed
-            # NOTHING (keys() bailed before the send), so it is NOT an attempt and
-            # consumes NO cap slot -- keep flagging the suppression every sweep so
-            # a future re-staging is never silent, and read as the kill switch,
-            # not the misleading generic `skip:verify-failed`. Defensive:
-            # goal-disarm is a RECOVERY kind (always-on), so this is dead in
-            # production -- it only fires if a future edit re-stages the disarm
-            # off (the exact regression the static guard forbids).
-            logs.append("qrepoke %s sid=%s -> disarm suppressed: nudges OFF for "
-                        "kind %s" % (loc, sid, GOAL_DISARM_NUDGE))
-        else:
-            # #1063 addendum: a GENUINE `skip:verify-failed` DID attempt a
-            # keystroke that never landed -- consume an attempt-cap slot (the
-            # #524 fail-safe the `_deliver_goal_clear` / `_qdisarm_attempt_ok`
-            # docstrings describe, that #921 had narrowed to sent-only). NO veto:
-            # the goal was not cleared. After GOAL_QDISARM_MAX_PER_DAY such
-            # failures the cap gate above stops the ~60 s re-type storm on an
-            # unverifiable pane.
-            attempts[sid] = pruned + [now]
-            logs.append("qrepoke %s sid=%s -> disarm delivery FAILED (%s)"
-                        % (loc, sid, word))
     return logs
 
 
@@ -3185,7 +2837,7 @@ def _prune_goal_lane_orphans(recs, visited_sids, now,
     nudge counter/cooldown). An entry with a FUTURE `lts` (clock skew) is kept
     (`< ttl_s`, the safe direction, matching #519). A reaper (run once per
     sweep), never a per-episode pop; never raises. Mirrors
-    `_prune_goal_mark_orphans` / the #524 `_reap_qdisarm_state`."""
+    `_prune_goal_mark_orphans`."""
     if not isinstance(recs, dict):
         return
     for sid in [k for k, v in list(recs.items())

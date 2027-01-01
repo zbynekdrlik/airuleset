@@ -8,10 +8,7 @@ SET from STRUCTURED facts, never pane prose (`classify`, `_exits`):
                 cwd's newest session ended (CC 2.1.306 writes NO `/exit` record,
                 probed 26.10.2026; a `/exit`/`/quit` record still counts);
   goal-none     the owner's `/goal clear` / `/goal` answered `No goal set`;
-  goal-cleared  a `Goal cleared:` that is not the watchdog's own #522 disarm
-                (`state["goal_disarmed_q"]`, MACHINE_CLEAR_WINDOW_S, read live);
-                a clear `refresh` once matched is kept in the session's record
-                (`mclears`) and stays machine after the veto is reaped;
+  goal-cleared  a `Goal cleared:` of the owner's (no program of ours clears one, #1522);
   interrupt     `[Request interrupted by user…]`;
   pause         a genuine owner prompt that is EXACTLY one `STOP_PHRASES` entry
                 once lowercased, de-accented, stripped of punctuation and of
@@ -40,8 +37,8 @@ hold instead (dying-subagent, job 4 working-stall).
 `refresh` (top of every sweep, before any keystroke job) maps every
 claude/node/bun pane to its transcripts (a node/bun pane hosting no claude is
 mapped but never shares a cwd; an unmapped pane answers from its cwd: fail
-CLOSED), persists `state[STATE_KEY]` (per session `fact`/`ts` + matched
-`mclears` — written ONLY by the pane that owns the session; per pane
+CLOSED), persists `state[STATE_KEY]` (per session `fact`/`ts` — written
+ONLY by the pane that owns the session; per pane
 `pane:<pid>` what a pane derives from another session; 7-day TTL), seeds the memo and
 journals ONE line per episode. A leaf."""
 import os
@@ -52,8 +49,6 @@ STATE_KEY = "owner_stop_latch"
 TAIL_BYTES = 8 * 1024 * 1024   # api-request-* records add ~2 MiB a minute
 TAIL_ENTRIES = 400              # user and system entries, the only kinds classified
 RECORD_TTL_S = 7 * 24 * 3600
-MACHINE_CLEAR_WINDOW_S = 600
-MAX_MCLEARS = 20        # matched #522 disarm clears kept per session record
 STOP_PHRASES = frozenset((   # de-accented: "skonči" reads "skonci"
     "stop", "stop here", "stop now", "pause", "halt", "pauza", "pauzni",
     "pauzni sa", "zastav", "zastav sa", "stoj", "skonci", "koniec",
@@ -116,10 +111,9 @@ def _is_stop_phrase(text):
     return " ".join(t.split()) in STOP_PHRASES
 
 
-def classify(entry, machine_clears=(), known=()):
-    """("stop", fact) | ("clear", why) | ("machine", ts) | ("neutral", why) |
-    None for ONE transcript entry. `machine_clears` are live #522 disarm times; `known` are
-    the exact times of clears an earlier `refresh` matched to one."""
+def classify(entry):
+    """("stop", fact) | ("clear", why) | ("neutral", why) | None for ONE
+    transcript entry."""
     if not isinstance(entry, dict) or entry.get("type") not in ("user", "system"):
         return None
     text = _text(entry).strip()
@@ -143,11 +137,6 @@ def classify(entry, machine_clears=(), known=()):
         if mark and mark.get("state") == "set":
             return ("clear", "goal-set")
         if mark and mark.get("clear_kind") == "user":
-            ts = _ts(entry)
-            if ts is not None and (ts in known or any(
-                    isinstance(c, (int, float)) and 0 <= ts - c <= MACHINE_CLEAR_WINDOW_S
-                    for c in machine_clears)):
-                return ("machine", ts)           # the watchdog's own #522 disarm
             return ("stop", "goal-cleared")
         return None
     from watchdog import questions
@@ -158,29 +147,26 @@ def classify(entry, machine_clears=(), known=()):
     return ("neutral", "stop-word") if STOP_WORD_RX.search(text) else ("clear", "prompt")
 
 
-def scan(entries, rec=None, machine_clears=()):
-    """(latch, saw, found): replay `entries` (oldest → newest) on top of the
+def scan(entries, rec=None):
+    """(latch, saw): replay `entries` (oldest → newest) on top of the
     persisted `rec`; an entry at or before `rec["ts"]` is already accounted
     for. `latch` is {"fact", "ts"} or None; `saw` is True when a fact, an owner
-    act or a persisted latch was seen; `found` lists the clears matched to the
-    watchdog's own disarm (`rec["mclears"]` keeps them machine for good)."""
+    act or a persisted latch was seen."""
     rec = rec if isinstance(rec, dict) else {}
     latch = dict(rec) if rec.get("fact") else None
     floor = latch.get("ts") if latch else None
-    known = set(c for c in rec.get("mclears") or () if isinstance(c, (int, float)))
-    saw, found = latch is not None, []
+    saw = latch is not None
     for e in entries or ():
         ts = _ts(e) if isinstance(e, dict) else None
         if isinstance(floor, (int, float)) and (ts is None or ts <= floor):
             continue
-        c = classify(e, machine_clears, known)
-        if c is None or c[0] == "machine":
-            found += [c[1]] if c else []
+        c = classify(e)
+        if c is None:
             continue
         saw = True              # an owner act, a neutral prompt included
         if c[0] != "neutral":   # ... which neither sets nor clears
             latch = {"fact": c[1], "ts": ts or 0} if c[0] == "stop" else None
-    return latch, saw, found
+    return latch, saw
 
 
 def _tail(path):
@@ -197,38 +183,21 @@ def _whole(path, entries):
         return False
 
 
-def _machine_clears(state, sid):
-    """The watchdog's own #522 disarm time for `sid`, read LIVE from
-    `state["goal_disarmed_q"]` on every evaluation: `qrepoke` may write the veto
-    after `refresh` in the same sweep."""
-    dq = state.get("goal_disarmed_q") if isinstance(state, dict) else None
-    m = dq.get(sid) if isinstance(dq, dict) and sid else None
-    return [m["disarmed_ts"]] if isinstance(m, dict) and isinstance(
-        m.get("disarmed_ts"), (int, float)) else []
-
-
-def _evaluate(ctx):
-    """(latch, found) for one pane context {tpath, prev, rec, prev_rec, state}:
-    `found` = the session's clears matched to the watchdog's own disarm."""
+def _latch_of(ctx):
+    """The latch for one pane context {tpath, prev, rec, prev_rec, alts}, or None."""
     tpath = ctx.get("tpath")
     if not tpath:
-        return None, []
-    state, prev = ctx.get("state"), ctx.get("prev")
-    entries = _tail(tpath)
-    latch, saw, found = scan(entries, ctx.get("rec"), _machine_clears(state, tpath.stem))
+        return None
+    prev, entries = ctx.get("prev"), _tail(tpath)
+    latch, saw = scan(entries, ctx.get("rec"))
     if not saw and prev and _whole(tpath, entries):
-        inherited = scan(_tail(prev), ctx.get("prev_rec"),
-                         _machine_clears(state, prev.stem))[0]
+        inherited = scan(_tail(prev), ctx.get("prev_rec"))[0]
         latch = dict(inherited, inherited=True) if inherited else None
     for alt, rec in ([] if latch else ctx.get("alts") or ()):
-        other = scan(_tail(alt), rec, _machine_clears(state, alt.stem))[0]
+        other = scan(_tail(alt), rec)[0]
         if other:      # an unresolved pane of a shared cwd fails CLOSED
-            return dict(other, via=alt.stem), found
-    return latch, found
-
-
-def _latch_of(ctx):
-    return _evaluate(ctx)[0]
+            return dict(other, via=alt.stem)
+    return latch
 
 
 def _sessions(projects_dir, cwd):
@@ -284,7 +253,7 @@ def _context(projects_dir, cwd, state, recs=None):
         recs = state.get(STATE_KEY) if isinstance(state, dict) else None
     recs = recs if isinstance(recs, dict) else {}
     sid = tpath.stem if tpath else None
-    return {"cwd": cwd, "tpath": tpath, "prev": prev, "sid": sid, "state": state,
+    return {"cwd": cwd, "tpath": tpath, "prev": prev, "sid": sid,
             "rec": recs.get(sid), "prev_rec": recs.get(prev.stem) if prev else None}
 
 
@@ -313,7 +282,7 @@ def sid_latch(projects_dir, cwd, sid, state=None):
         recs = recs if isinstance(recs, dict) else {}
         prev = files[idx + 1] if idx + 1 < len(files) else None
         return _latch_of({"cwd": cwd, "tpath": files[idx], "sid": str(sid),
-                          "prev": prev, "state": state, "rec": recs.get(str(sid)),
+                          "prev": prev, "rec": recs.get(str(sid)),
                           "prev_rec": recs.get(prev.stem) if prev else None})
     except Exception:          # noqa: BLE001 -- unreadable = no proof of a stop
         return None
@@ -484,9 +453,8 @@ def _note_pane(recs, pid, cwd, held, now, dry_run, seen, owns=False):
     return logs
 
 
-def _note_session(recs, sid, cwd, own, found, now, dry_run, quiet=False):
-    """A session's record: persist its fact (`own`) and the clears matched to
-    the watchdog's own disarm (`found`); journal SET / cleared once per
+def _note_session(recs, sid, cwd, own, now, dry_run, quiet=False):
+    """A session's record: persist its fact (`own`); journal SET / cleared once per
     episode. `quiet` = no pane owns the session this sweep: the unresolved
     pane's hold line carries the episode and the record is marked `q`. A
     pane that later owns a `q` record journals its SET then; a `q` record's
@@ -494,7 +462,6 @@ def _note_session(recs, sid, cwd, own, found, now, dry_run, quiet=False):
     clear even when quiet."""
     old = recs.get(sid) if isinstance(recs.get(sid), dict) else {}
     where = "%s sid=%s" % (os.path.basename(str(cwd)) or cwd, sid)
-    mcl = sorted(set(old.get("mclears") or ()) | set(found))[-MAX_MCLEARS:]
     by_pane = bool(old.get("q"))
     logs = []
     if own and not quiet and (by_pane or (old.get("fact"), old.get("ts"))
@@ -507,15 +474,10 @@ def _note_session(recs, sid, cwd, own, found, now, dry_run, quiet=False):
         logs.append("owner-stop latch %s -> cleared (%s)" % (
             where, "its transcript no longer holds a stop" if quiet
             else "the owner typed a new prompt"))
-    if not dry_run:
-        new = dict({"seen": now}, **({"mclears": mcl} if mcl else {}))
-        if own:
-            new.update(fact=own["fact"], ts=own.get("ts") or 0,
-                       **({"q": 1} if quiet else {}))
-        if own or mcl:
-            recs[sid] = new
-        else:
-            recs.pop(sid, None)
+    if not dry_run and own:
+        recs[sid] = dict(seen=now, fact=own["fact"], ts=own.get("ts") or 0, **({"q": 1} if quiet else {}))
+    elif not dry_run:
+        recs.pop(sid, None)
     return logs
 
 
@@ -567,7 +529,7 @@ def refresh(state, panes, projects_dir, now, dry_run=False, run=None):
                 ctx["own"] = False        # a dev server: maps, never owns
             elif ctx["sid"] and shared.get(cwd, 0) > 1:
                 _own_session(ctx, pid, shared[cwd], run, recs, projects_dir)
-            latch, found = _evaluate(ctx) if ctx["sid"] else (None, [])
+            latch = _latch_of(ctx) if ctx["sid"] else None
         except Exception as e:     # noqa: BLE001 -- one bad pane never stops the sweep
             logs.append("owner-stop latch %s -> unreadable (%r), not latched" % (pid, e))
             continue
@@ -585,17 +547,15 @@ def refresh(state, panes, projects_dir, now, dry_run=False, run=None):
                            owns=bool(mine and latch and not derived))
         if mine:                            # only a pane's OWN session is persisted
             seen.add(sid)
-            logs += _note_session(recs, sid, cwd, None if derived else latch, found,
-                                  now, dry_run)
+            logs += _note_session(recs, sid, cwd, None if derived else latch, now, dry_run)
             ctx["rec"] = recs.get(sid)
         else:   # what its OWN transcript says is still that session's fact
             unclaimed.setdefault(sid, (cwd, None if latch and (
-                latch.get("via") or latch.get("inherited")) else latch, found, ctx))
-    for sid, (cwd, fact, found, ctx) in unclaimed.items():
+                latch.get("via") or latch.get("inherited")) else latch, ctx))
+    for sid, (cwd, fact, ctx) in unclaimed.items():
         if sid not in seen:              # no pane owns it this sweep
             seen.add(sid)
-            logs += _note_session(recs, sid, cwd, fact, found, now, dry_run,
-                                  quiet=True)
+            logs += _note_session(recs, sid, cwd, fact, now, dry_run, quiet=True)
             ctx["rec"] = recs.get(sid)
     if not dry_run:
         for sid in [k for k, v in recs.items() if k not in seen and (
