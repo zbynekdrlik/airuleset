@@ -72,6 +72,11 @@ class TestTheLine(unittest.TestCase):
                      "Stack parts:\ntaken: wstack-page", "Stack parts: the page\ncomes from wstack", "`Stack parts:` av_ndi",
                      "### Stack parts\n\n| part | from |\n|---|---|\n| page | wstack |", "5. Stack parts: z wstacku"):
             self.assertEqual(self.ok(good), (True, "ok"), good)
+        # grouped by stack: a label inside the list does not end it
+        for good in ("Stack parts:\n- from wstack: wstack-page\n- at home: the scenes", "Stack parts:\n- **From wstack:** the page",
+                     "Stack parts:\n- wstack-page: taken", "Stack parts:\n- The page and login: wstack",
+                     "Stack parts:\n  The page and login: wstack", "## Stack parts\n\nTaken: wstack-page. At home: the scenes"):
+            self.assertEqual(self.ok(good), (True, "ok"), good)
         for bad in ("Stack parts:", "Stack parts: none, only this mixer has mic trims", "Stack parts: n/a",
                     "Stack parts: none\n\nThe rest speaks of vstack.", "Stack parts: none\n\n- Tests: on the vstack harness",
                     "Stack parts: none\nArchitektúra: drawn by vstack"):
@@ -261,7 +266,7 @@ class TestTheOwnerSeesIt(unittest.TestCase):
     def test_the_line_has_to_name_a_stack(self):
         self.assertTrue(self.blocked(QUESTION.replace("je hotový.\n", "je hotový.\n\nSpoločné časti: -\n")))
         for given in ("**Spoločné časti:**\n\n- stránka z wstacku", "### Spoločné časti\n- stránka z wstacku",
-                      "Spoločné časti:\n- stránka z wstacku"):
+                      "Spoločné časti:\n- stránka z wstacku", "Spoločné časti:\n- z wstack: stránka a ikona\n- doma: scény"):
             self.assertEqual(self.blocked(QUESTION.replace("je hotový.\n", "je hotový.\n\n" + given + "\n")), "", given)
 
     def test_a_design_named_only_in_the_introduction(self):
@@ -269,6 +274,7 @@ class TestTheOwnerSeesIt(unittest.TestCase):
 
     def test_other_uses_of_the_word(self):
         for q in ("Navrhujem reštartovať službu mixéra dnes, súhlasíš?", "Môžem poslať technikovi tento návrh odpovede?",
+                  "Mám poslať technikovi text návrhu odpovede?",
                   "Stačí zostaviť program pre architektúru x86?"):
             self.assertEqual(self.blocked("**Otázka — projekt x (y):** Ide o stenu.\n\n• Áno\n• Nie\n\n❓ ASKED: " + q), "", q)
 

@@ -43,7 +43,7 @@ def _locked(name, repo):
 LOCKS = {"streamer": {"Cargo.lock": _locked("wstack-page", "wstack") + _locked("dsync-client", "dsync")
                       + '[[package]]\nname = "serde"\nversion = "1.0.0"\nsource = "registry+https://x"\n',
                       "crates/intake/Cargo.lock": _locked("rtmp", "restreamer"), "vendor/x/Cargo.lock": _locked("no", "wstack")},
-         "wall-bridge": {"Cargo.lock": _locked("gpu-card", "wall-songs") + _locked("wb-draw", "wall-bridge")}}
+         "wall-bridge": {"Cargo.lock": _locked("gpu-card", "wall-songs") + _locked("ippper", "ippper.rs") + _locked("x", "y.git") + _locked("wb-draw", "wall-bridge")}}
 ROWS = [{"name": "streamer", "stack": "house", "work_branch": "dev"},
         {"name": "wall-bridge", "stack": "house", "work_branch": "dev"},
         {"name": "gone", "stack": "house"}, {"name": "odoo-erp", "stack": "odoo"}, {"name": "wstack", "stack": "house"}]
@@ -113,7 +113,8 @@ class TestTheList(unittest.TestCase):
 
     def test_the_users_of_a_part_and_what_goes_between_applications(self):
         self.assertIn("- `wstack-page`: Serves the page that Trunk built [streamer]\n", self.text)
-        self.assertIn("- restreamer: `rtmp` [streamer]\n- wall-songs: `gpu-card` [wall-bridge]\n", self.text)
+        self.assertIn("- ippper.rs: `ippper` [wall-bridge]\n- restreamer: `rtmp` [streamer]\n"
+                      "- wall-songs: `gpu-card` [wall-bridge]\n- y: `x` [wall-bridge]\n", self.text)
         self.assertNotIn("dsync-client", self.text)
         self.assertNotIn("wb-draw", self.text)
 
