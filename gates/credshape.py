@@ -12,10 +12,11 @@ more ways of writing `name … value`, because hiding a harmless text costs one
 more look and a value in a record stays there.
 
 Out of reach of the mask: a value without a name and a known format (`curl -u
-a:b`, a cookie), one of only letters or only digits, shorter than 8 characters
-or with a space.
+a:b`, a cookie, a column of a table), one of only letters or only digits, shorter than 8 characters
+or with a space, and, unless it is a password, 7 to 12 hex digits (a fingerprint).
 """
 import re
+from bisect import bisect_right
 from typing import NamedTuple
 
 MARK = "<<REDACTED>>"
@@ -27,14 +28,14 @@ _EDGE = r"(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))"
 SECRET_PREFIX_PAT = re.compile(
     r"gh[oprsu]_[A-Za-z0-9]{20,}"
     r"|github_pat_[A-Za-z0-9_]{20,}"
-    r"|glpat-[A-Za-z0-9_-]{20,}"
+    r"|gl(?:pat|rt|dt|cbt)-[A-Za-z0-9_-]{20,}"
     r"|sk-ant-[a-z]{2,6}\d{2}-[A-Za-z0-9_-]{20,}"
-    r"|sk-proj-[A-Za-z0-9_-]{20,}"
+    r"|sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}"
     r"|sk-or-v\d-[A-Za-z0-9]{32,}"                          # OpenRouter
     r"|sk-[A-Za-z0-9]{20,}"
     r"|[rs]k_live_[A-Za-z0-9]{20,}"
     r"|" + _EDGE + r"pk_\d{5,}_[A-Z0-9]{24,}"               # ClickUp
-    r"|AKIA[0-9A-Z]{16}"
+    r"|A[KS]IA[0-9A-Z]{16}"
     r"|AIza[0-9A-Za-z_-]{35}"
     r"|" + _EDGE + r"GOCSPX-[A-Za-z0-9_-]{20,}"
     r"|" + _EDGE + r"ya29\.[A-Za-z0-9_-]{30,}"
@@ -42,6 +43,8 @@ SECRET_PREFIX_PAT = re.compile(
     r"|" + _EDGE + r"hf_[A-Za-z0-9]{30,}"
     r"|AGE-SECRET-KEY-1[A-Z0-9]{40,}"
     r"|npm_[A-Za-z0-9]{36}"
+    r"|" + _EDGE + r"(?:whsec_[A-Za-z0-9+/]{24,}|SG\.[\w-]{16,}\.[\w-]{16,}|dckr_pat_[\w-]{20,}|pypi-[\w-]{50,}"
+    r"|hvs\.[\w-]{20,}|gsk_[A-Za-z0-9]{40,}|xai-[A-Za-z0-9]{40,}|shp(?:at|ca|pa|ss)_[a-f0-9]{32})"
     r"|xox[baprs]-[A-Za-z0-9-]{10,}"
     r"|discord(?:app)?\.com/api/webhooks/\d{5,}/[A-Za-z0-9_-]{20,}"
     r"|hooks\.slack\.com/services/T\w+/B\w+/[A-Za-z0-9]{20,}"
@@ -49,7 +52,7 @@ SECRET_PREFIX_PAT = re.compile(
     r"|(?<![\w:])\d{8,10}:[A-Za-z0-9_-]{35}(?![\w-])"       # a Telegram bot
     r"|-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"
 )
-JWT_PAT = re.compile(r"eyJ[A-Za-z0-9_-]{10,2000}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")
+JWT_PAT = re.compile(r"eyJ[A-Za-z0-9_-]{10,9000}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")
 # A Discord bot token: base64 user id . 6 chars . 27+ chars. Both outer parts
 # carry a digit, so a dotted CamelCase identifier is not one.
 DISCORD_PAT = re.compile(
@@ -89,7 +92,7 @@ _DIGIT_RE = re.compile(r"\d")
 _LETTER_RE = re.compile(r"[A-Za-z]")
 PLACEHOLDER_RE = re.compile(
     r"^\$|^<|^\{\{|^YOUR_|EXAMPLE|CHANGEME|PLACEHOLDER|^TODO$|^FIXME$|^REDACTED$"
-    r"|^[^*]{0,12}\*{3,}[^*]{0,4}$",                        # masked by the tool itself
+    r"|^[^*]{0,12}\*{8,}[^*]{0,4}$",                        # masked by the tool itself
     re.I,
 )
 
@@ -158,41 +161,63 @@ def scan_line(text):
 
 # --- a name and its value, as the mask asks ----------------------------------
 
-# A name that says it: `DB_PASS`, `aws_secret_access_key`, `secretKey`,
-# `AZURE_PAT`. `key`, `auth` and `credentials` alone say less (`weak`).
-_WORD = (r"(?:(?P<word>pass(?:word|wd|phrase|code)?|pwd|secret|token|psk|pat"
-         r"|(?:api|access|private|pre[_-]?shared|shared|auth|client|sign(?:ing)?|encrypt(?:ion)?"
-         r"|secret|account|master|service|admin|license|webhook|app)[_-]?key)"
-         r"|(?P<weak>key|auth|credentials?))(?:[_-]?(?:base|value|\d{1,3}))?(?![A-Za-z0-9_])")
+# A name that says it: `DB_PASS`, `aws_secret_access_key`, `secretKey`, `AZURE_PAT`,
+# `API_TOKEN_PROD`. `key`, `auth` and `credentials` alone say less (`weak`).
+_WORD = (r"(?:(?P<word>(?:api|access|private|pre[_-]?shared|shared|auth|client|sign(?:ing)?|encrypt(?:ion)?"
+         r"|secret|account|master|service|admin|license|webhook|app)[ _-]?key"
+         r"|pass(?:word|wd|phrase|code|wort)?|pwd|pswd|pw|heslo|secret|token|psk|pat)"
+         r"|(?P<weak>key|auth|credentials?))(?P<more>\d{1,3}|(?:[_-]{1,2}[A-Za-z0-9]{1,30}){1,4}"
+         r"|(?-i:(?:[A-Z][a-z0-9]{1,20}){1,3})|s|)(?![A-Za-z0-9_])")
+_PASS_RE = re.compile("(?i)pass|pw|pswd|heslo")
+# A name that goes on so is of something else: `TOKEN_FILE`, `secretName`.
+_OTHER_THINGS = frozenset(
+    "file files path dir name names url uri id ids ttl type len length count size limit max min exp expires expiry "
+    "expiration at age hash field label prefix suffix policy version ref env var re regex pattern pat format hint reset "
+    "required valid status error budget usage used cache provider store manager arn fingerprint source class input "
+    "with no column param header placeholder command cmd script check scope kind user owner is in by for from to".split())
 # What stands between: `=`, `: `, ` => `, `:-`, `["NAME"] = `, `NAME: str = `,
 # `('NAME', 'value')`, `NAME 'value'`, `<name>value<`; behind a flag a space.
-_BETWEEN = (r"""(?P<mid>(?P<close>(?:["'\])}][ \t]{0,8}){0,3})[ \t]{0,40}(?:"""
-            r"""(?P<sep>:[ \t]*[&?\w.<>\[\]|]{1,40}[ \t]+=[ \t]+|=>|:=|=|:-|:(?!:))[ \t]{0,40}"""
+_BETWEEN = (r"""(?P<mid>(?P<close>(?:["'\])}*][ \t]{0,8}){0,4})[ \t]{0,40}(?:"""
+            r"""(?P<sep>[!?]?:[ \t]*[&?\w.<>\[\]|']{1,40}(?:[ \t]str)?(?:[ \t]+=[ \t]+|=(?=["'`]))|=>|:=|:-"""
+            r"""|(?:[=!]==?|\|\||\?\?|or|string[ \t]+=)(?=[ \t]*["'`])|(?:is|je):?(?=[ \t])|=|:(?!:))(?:\*\*)?[ \t]{0,40}"""
             r"""|(?P<comma>,[ \t]*|)(?=["'`])|(?P<xml>>))|[ \t]{1,40}(?P<flag>)(?![-=:"'`|<\[(]))""")
-_VALUE = (r"""(?:(?:[A-Za-z_][\w.:]{0,40}\([ \t]*)?[bBrRfFuUL@$]{0,2}"""
-          r"""(?:"(?P<dq>[^"\n]{8,2000})|'(?P<sq>[^'\n]{8,2000})|`(?P<bq>[^`\n]{8,2000}))"""
-          r"""|(?P<bare>(?:(?!</\w)[^\s'"`]){8,400}))""")
-NAME_VALUE_PAT = re.compile("(?i)" + _WORD + _BETWEEN + _VALUE)
-AUTH_PAT = re.compile(r"""(?i)\bauthorization["']{0,2}[ \t]*[:=,][ \t]*["'`]?(?:([a-z]{3,12})[ \t]+)?"""
+_BARE = r"""(?:(?!</\w)[^\s'"`])"""                        # `</event>` closes the line of a Monitor
+NAME_VALUE_PAT = re.compile("(?i)" + _WORD + _BETWEEN + r"""(?:(?:[A-Za-z_][\w.:]{0,40}\([ \t]*|[\[{(][ \t]*)?[bBrRfFuUL@$]{0,2}"""
+                            r"""(?P<quote>["'`])|(?P<bare>""" + _BARE + "{8,240}))")
+AUTH_PAT = re.compile(r"""(?i)\bauthorization["']{0,2}[ \t]*[:=,][ \t]*["'`]?(?:([a-z][a-z0-9-]{2,20})[ \t]+)?"""
                       r"""([^\s"'`]{8,})""")
-# `NAME   value` as a table prints it: `reg query`, `Get-ChildItem env:`, setx.
-TABLE_PAT = re.compile(r"(?m)(?:^|[\"'])[ \t]*(?:setx[ \t]+)?(?:[A-Z0-9]+_)+(?:PASS(?:WORD|WD)?|TOKEN|SECRET|KEY|PAT)"
-                       r"[ \t]+(?:REG_\w+[ \t]+)?([^\s'\"`]{8,400})[ \t]*(?=$|[\"'])")
-# `name: API_TOKEN` and, in the next field or line, `value: …`.
-PAIR_PAT = re.compile(r"""(?i)\bname["']?[ \t]*[:=][ \t]*["']?[ \t]*[\w.-]{0,60}?""" + _WORD
-                      + r"""["']?[\s,]{1,60}["']?[ \t]*value["']?[ \t]*[:=][ \t]*["']?[ \t]*"""
-                      r"""(?P<val>[^\s"'`,}]{8,400})""")
-LOGIN_PAT = re.compile(r"(?i)\blogin[ \t]+[\w.@+-]{1,100}[ \t]+password[ \t]+([^\s\"'`(][^\s\"'`]{3,})")
+LOGIN_PAT = re.compile(r"(?i)\blogin(?:[ \t]+[\w.@+-]{1,100}[ \t]+password[ \t]+([^\s\"'`(][^\s\"'`]{3,})"
+                       r"|\s{1,40}[\w.@+-]{1,100}\s{1,40}password[ \t]+(?=\S*\d)(?=\S*[A-Za-z])([^\s\"'`(]{8,}))")
 SSHPASS_BARE_PAT = re.compile(r"sshpass[ \t]+-p[ \t]*([^\s'\"`$]\S{3,})")
+STATEMENT_PAT = re.compile(r"""(?i)(?:\bIDENTIFIED[ \t]+BY|ConvertTo-SecureString)[ \t]+(?:-String[ \t]+)?["']([^"'\s]{8,})""")
 
+# A name and its value as two cells or two fields: `name`, `val`, `q` a quote before it.
+_NAME = r"(?P<name>[\w.-]{0,60}?" + _WORD + ")"
+_VAL = r"""(?P<q>["'`]?)(?P<val>""" + _BARE + "{8,400})"
+_IS = r"""["']?[ \t]*[:=][ \t]*"""
+_ROWS = [re.compile("(?im)" + pat) for pat in (
+    # `reg query`, `Get-ChildItem env:`, setx; psql, markdown; a flag and the next item of a list
+    r"""(?:^|["'])[ \t]*(?:setx[ \t]+)?""" + _NAME + r"(?P<gap>[ \t]+(?:REG_\w+[ \t]+)?)" + _VAL + r"""[ \t]*(?=$|["'])""",
+    r"""(?:^|[|"'])[ \t]*[`*]{0,3}""" + _NAME + r"[`*]{0,3}[ \t]*\|[ \t]*" + _VAL.replace(r"\s'", r"\s|'") + r"""[`*]{0,3}[ \t]*(?=$|[|"'])""",
+    r"""(?:^|["'])[ \t]*(?:-[ \t]+)?["']?--?""" + _NAME + r"""["']?,?[ \t]*\\?\n[ \t]*(?:-[ \t]+)?""" + _VAL + r"""["']?,?[ \t]*(?=$|["'])""",
+    r"""(?:^|["'])[ \t]*(?:-[ \t]+)?["']?""" + _NAME + r"""["']?:[ \t]*[|>]?[-+]?[ \t]*\n[ \t]+""" + _VAL + r"""["']?[ \t]*(?=$|["'])""",
+    r"""/v[ \t]+["']?""" + _NAME + r"""["']?[ \t]+(?:/t[ \t]+REG_\w+[ \t]+)?/d[ \t]+""" + _VAL,
+    # `{"key": "DB_PASSWORD", "sensitive": true, "value": "…"}`, yaml, xml, and the other way round
+    r"\b(?:name|key|variable|field)" + _IS + r"""["']?[ \t]*""" + _NAME + r"""["']?[\s,]{1,60}"""
+    r"""(?:["']?\w{1,30}""" + _IS + r"""[^\s,{}]{1,60}[\s,]{1,60}){0,3}["']?(?:value|text|string)""" + _IS + _VAL,
+    r"\b(?:value|text|string)" + _IS + _VAL + r"""["'`]?[\s,]{1,60}["']?(?:name|key|variable)""" + _IS + r"""["']?""" + _NAME,
+    r"<key>" + _NAME + r"</key>\s{0,60}<string>" + _VAL,
+)]
+
+_WORD_LAST_RE = re.compile("(?i)" + _WORD + "$")
 _NAME_BEFORE_RE = re.compile(r"[\w.-]*$")
-_BARE_RE = re.compile(r"(?:(?!</\w)[^\s'\"`])*")       # `</event>` closes the line of a Monitor
+_BARE_RE = re.compile(_BARE + "*")
 _CUT_RE = re.compile(r"[,;&(){}\[\]]")
 # A cursor, a marker of a tokenizer, a public half: no secret, whatever follows.
 _HARMLESS_NAME_RE = re.compile(
     r"(?i)(?:next|prev(?:ious)?|page|cursor|continuation|sync|start|end|pad|eos|bos|unk|cls|sep|mask)[_-]?token$"
-    r"|(?:public|pub|primary|foreign|sort|cache|partition|object|restore|row|host|dedup|idempotency)[_-]?key(?:[_-]?token)?$"
-    r"|(?:by|com|over|sur|tres)pass$")
+    r"|(?:public[ _-]?|(?:pub|primary|foreign|sort|cache|partition|object|restore|row|host|dedup|idempotency)[_-]?)key"
+    r"(?:[_-]?token)?$|(?:by|com|over|sur|tres)pass$")
 _TEMPLATE_RE = re.compile(r"\$[{(]|\{\{|\{\w*\}|%[(s]|<[a-z_ -]+>")
 _ENV_NAME_RE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
 _DATE_RE = re.compile(r"\d{4}-\d\d-\d\d(?:[T ]|$)")
@@ -205,8 +230,10 @@ _ATTRIBUTE_RE = re.compile(r"[A-Za-z_$][\w$]*(?:(?:\.|::|->|\?\.)[A-Za-z_$][\w$]
 _WORDS_RE = re.compile(r"(?:[A-Za-z]+\d{0,4}|v?\d+)(?:[-_./:@+]+(?:[A-Za-z]+\d{0,4}|v?\d+)){2,}")
 _TWO_WORDS_RE = re.compile(r"[A-Za-z]+\d{0,4}[-_./:@+#][A-Za-z]+\d{0,4}")
 _IDENTIFIER_RE = re.compile(r"[A-Za-z_$][A-Za-z_$]*\d{0,3}[A-Za-z_$]*")
+_TURN_RE = re.compile(r"(?<=[a-z])[A-Z0-9]|(?<=[A-Z])[a-z0-9]|(?<=[0-9])[A-Za-z]")
 _PATH_RE = re.compile(r"(?:~|\.{1,2})?/(?:$|home|etc|var|run|tmp|opt|usr|srv|dev|mnt|root|proc|sys|data|app|api|v\d)"
-                      r"|~/|\.{1,2}/|[A-Za-z]:\\|[a-z][a-z0-9+.-]*://|ssh-(?:rsa|ed25519|dss)")
+                      r"|~/|\.{1,2}/|[A-Za-z]:\\|[a-z][a-z0-9+.-]*://|ssh-(?:rsa|ed25519|dss)|id_(?:rsa|ed25519|ecdsa)"
+                      r"|[\w./-]{1,200}\.(?:key|pem|crt|cer|pub|txt|json|ya?ml|env|asc|p12|pfx)$")
 
 
 def _is_value(val, word, caps=False, bare=False, loose=False):
@@ -221,7 +248,7 @@ def _is_value(val, word, caps=False, bare=False, loose=False):
             or _PATH_RE.match(val) or (val[0] == "/" and _WORDS_RE.fullmatch(val[1:]))
             or (bare and (_METHOD_RE.match(val) or (loose or not caps) and _CALL_RE.match(val)))):
         return False
-    if word and word.lower().startswith(("pass", "pwd")):
+    if word and _PASS_RE.match(word):
         return not (loose and _ATTRIBUTE_RE.fullmatch(val))
     if _FINGERPRINT_RE.fullmatch(val) or _CODE_RE.search(val) or (
             loose and re.match(r"[a-z]\w*=\w", val)):
@@ -229,51 +256,86 @@ def _is_value(val, word, caps=False, bare=False, loose=False):
     if word is None and (_WORDS_RE.fullmatch(val) or val.count("-") > 2 or not caps and (     # a UUID, a cache key
             len(val) < 20 or _HASH_RE.search(val) or not re.fullmatch(r"[\w+/=.-]+", val))):
         return False
-    return not (bare and not caps and (
-        all(_IDENTIFIER_RE.fullmatch(part) for part in re.split(r"\.|::|->", val))
-        or loose and any(p.fullmatch(val) for p in (_ATTRIBUTE_RE, _WORDS_RE, _TWO_WORDS_RE))))
+    if caps or not bare or not (
+            all(_IDENTIFIER_RE.fullmatch(part) for part in re.split(r"\.|::|->", val))
+            or loose and any(p.fullmatch(val) for p in (_ATTRIBUTE_RE, _WORDS_RE, _TWO_WORDS_RE))):
+        return True
+    return len(_TURN_RE.findall(val)) > 0.42 * len(val)                       # random signs turn more often
 
 
-def _named(line):
-    """(start, end) of each value that stands behind a name in one line."""
+def _says(m, before):
+    """(does this name speak of a credential, its word: None for one that says less)."""
+    word, more, stem = m.group("word"), m.group("more"), m.group("word") or m.group("weak")
+    if _HARMLESS_NAME_RE.search(before + stem):
+        return False, None
+    if (not word or word.lower() in ("pass", "pat", "psk", "pwd", "pw")) and before[-1:].isalpha() and not (
+            before[-1:].islower() and stem[0].isupper()) and not (_NAME_BEFORE_RE.search(before).group(0) + stem).isupper():
+        return False, None                               # `bypass`, `monkey`, but `dbPass`
+    if re.fullmatch(r"(?i)(?:[_-]?(?:base|value|\d{1,3}))?", more):
+        return True, word
+    parts = {part.lower() for part in re.findall(r"[A-Z]?[a-z]+|[A-Z]+", more)}
+    if not word or parts & _OTHER_THINGS or re.search("(?i)secret|token|key|pass|pwd", more):
+        return False, None                               # the last word of a name counts: `password_reset_token`
+    return True, word if _PASS_RE.match(word) else None
+
+
+def _reads(name):
+    """`_says` for a whole name: `AuthToken` speaks of a token."""
+    pos = 0
+    while m := _WORD_LAST_RE.search(name, pos):
+        says = _says(m, name[:m.start()])
+        if says[0] or not m.group("more"):
+            return says
+        pos = m.start("more")
+    return False, None
+
+
+def _named(view, base, line):
+    """(start, end) in the view of each value that stands behind a name in one line."""
     pos = 0
     while m := NAME_VALUE_PAT.search(line, pos):
-        pos = m.start("mid")
+        word, mid = m.group("word"), m.start("mid")
+        pos = m.start("more") if m.group("more") else mid
         before = _NAME_BEFORE_RE.search(line, max(0, m.start() - 80), m.start()).group(0)
-        word, name = m.group("word"), before + line[m.start():pos]
-        whole = (word or "").lower() in ("", "pass", "pat", "psk", "pwd")     # `bypass`, `monkey`, but `dbPass`
-        inside = before[-1:].isalpha() and not name.isupper() and not (
-            before[-1:].islower() and line[m.start()].isupper())
-        if ((whole and inside) or _HARMLESS_NAME_RE.search(name)
-                or m.group("flag") is not None and not before.startswith("-")
-                or name == "PASS" and line[pos:pos + 2] == ": "                 # the result of a test
+        name = before + line[m.start():mid]
+        known, word = _says(m, line[max(0, m.start() - 80):m.start()])
+        if (not known or m.group("flag") is not None and not before.startswith("-")
+                or name == "PASS" and line[mid:mid + 2] == ": "                 # the result of a test
                 or m.group("comma") and not re.search("[\"']", m.group("close"))
                 # `"$password" 2>x`, `'[id="password"]').fill("x")`: the quote ends the text with the name
                 or m.group("comma") == "" and line[m.end("comma") - 1] not in " \t"):
             continue
-        kind = next(k for k in ("dq", "sq", "bq", "bare") if m.group(k) is not None)
-        start, end = m.span(kind)
-        bare = kind == "bare"
-        if bare:
-            end = _bare_end(line, start, end, "&#" if line[:m.start() - len(before)][-1:] in ("?", "&") and name
-                            else "<" if m.group("xml") else "")
-            if m.group("flag") is not None and re.match(r"\w+=", line[start:end]):
-                continue
-        val = line[start:end]
-        start += len(val) - len(val.lstrip())
-        end -= len(val) - len(val.rstrip())
-        if kind == "bq":                                 # mostly prose: the key `…`, after its pass `…`
-            if whole and m.group("comma") == "":
-                continue
-            bare = True
-        sep = m.group("sep") or ""
+        quote, sep = m.group("quote"), m.group("sep") or ""
+        if m.group("comma") == "" and len(word or "") < 5 and (quote == "`" or not before):     # after its pass `…`
+            continue
+        bare = quote in (None, "`")
         loose = bare and m.group("flag") is None and (
-            sep[:1] == ":" or m.start("sep") > 0 and line[m.start("sep") - 1] in " \t" or kind == "bq")
-        if _is_value(line[start:end], word, name.isupper(), bare, loose):
-            if bare and end == m.end(kind):
-                end = _BARE_RE.match(line, end).end()
-            yield start, end
-            pos = end
+            sep[:1] == ":" or m.start("sep") > 0 and line[m.start("sep") - 1] in " \t" or quote == "`")
+        in_url = line[:m.start() - len(before)][-1:] in ("?", "&") and bool(name)
+        if quote:
+            start = m.end("quote")
+            ends = [end - base for end in view.closings(base + start, quote, base + len(line))]
+        else:
+            start, end = m.span("bare")
+            if name.isupper() and sep == "=" and line[:m.start() - len(before)][-1:] in ("", " ", "\t", "'", '"'):
+                end = start + len(line[start:end].rstrip(")]},;"))              # `DB_PASSWORD=a(b,c` in a shell
+            else:
+                end = _bare_end(line, start, end, "&#" if in_url else "<" if m.group("xml") else "")
+            if m.group("flag") is not None and re.match(r"\w+=[^=\s]", line[start:end]):      # `--secret id=x`
+                continue
+            ends = (end,)
+        for end in ends:
+            first = start + len(line[start:end]) - len(line[start:end].lstrip())
+            last = first + len(line[first:end].rstrip())
+            val = line[first:last]
+            if m.group("comma") == "" and m.group("flag") is None and _WORDS_RE.fullmatch(val):
+                continue                                                        # secret "app-tls-2024" not found
+            if _is_value(val, word, name.isupper(), bare and not in_url and m.group("flag") is None, loose):
+                if not quote and last == m.end("bare"):
+                    last = _BARE_RE.match(line, last).end()
+                yield base + first, base + last
+                pos = last
+                break
 
 
 def _bare_end(line, start, end, stops):
@@ -285,28 +347,36 @@ def _bare_end(line, start, end, stops):
         cut = _CUT_RE.search(line, start, end)
         if cut and cut.start() - start >= 8 and cut.group(0) in ",;&)]}":
             end = cut.start()
-    return start + len(line[start:end].rstrip(")]},;"))
+    return start + len(line[start:end].rstrip(")]},;:"))
 
 
 def _unnamed_forms(view):
     """The few forms a name does not stand right in front of its value."""
-    for m in AUTH_PAT.finditer(view):
+    text = view.text
+    for m in AUTH_PAT.finditer(text):
         if not is_placeholder(m.group(2)) and not _TEMPLATE_RE.search(m.group(2)) and (
                 token_like(m.group(2)) or (m.group(1) or "").lower() == "basic"):
             yield m.span(2)
-    for m in BEARER_PAT.finditer(view):
+    for m in BEARER_PAT.finditer(text):
         if token_like(m.group(2)):
             yield m.span(2)
-    for m in TABLE_PAT.finditer(view):
-        if _is_value(m.group(1), "token", bare=True, loose=True):
-            yield m.span(1)
-    for m in PAIR_PAT.finditer(view):
-        if _is_value(m.group("val"), m.group("word")):
-            yield m.span("val")
-    for pat in (LOGIN_PAT, SSHPASS_BARE_PAT, SSHPASS_PAT):
-        for m in pat.finditer(view):
-            if not is_placeholder(m.group(m.lastindex)):
+    for pat in (LOGIN_PAT, SSHPASS_BARE_PAT, SSHPASS_PAT, STATEMENT_PAT):
+        for m in pat.finditer(text):
+            if not is_placeholder(m.group(m.lastindex)) and not _TEMPLATE_RE.search(m.group(m.lastindex)):
                 yield m.span(m.lastindex)
+    for pat in _ROWS:
+        for m in pat.finditer(text):
+            name, gap = m.group("name"), m.groupdict().get("gap")
+            known, word = _reads(name)
+            if gap and "REG_" not in gap.upper():
+                caps = name.isupper() and "_" in name
+                known = known and (caps or len(gap) > 2 or "\t" in gap)
+                word = word if "\t" in gap or word and _PASS_RE.match(word) else "token" if caps else None
+            start, end = m.span("val")
+            if known and name != "PASS" and _is_value(m.group("val"), word, bool(gap is None and name.isupper()), True, gap is not None):
+                if m.group("q"):
+                    end = max(end, view.closings(start, m.group("q"), len(text))[0])
+                yield start, end
 
 
 # --- a private key -----------------------------------------------------------
@@ -339,7 +409,8 @@ def _key_bodies(view):
     for m in _BANNER_RE.finditer(view):
         if m.group(1) == "BEGIN":
             start = end = None
-            for pos, line in _lines(view, m.end(), min(len(view), m.end() + MAX_KEY_CHARS)):
+            stop = view.find("-----", m.end(), m.end() + MAX_KEY_CHARS)       # never past the next banner
+            for pos, line in _lines(view, m.end(), stop if stop > 0 else min(len(view), m.end() + MAX_KEY_CHARS)):
                 run = _KEY_RUN_RE.search(line)
                 if run:
                     start = pos + run.start() if start is None else start
@@ -353,7 +424,7 @@ def _key_bodies(view):
                 done = end
                 yield start, end
         elif m.start() > done:
-            low = max(done, m.start() - MAX_KEY_CHARS)
+            low = max(done, view.rfind("-----", max(0, m.start() - MAX_KEY_CHARS), m.start()), m.start() - MAX_KEY_CHARS)
             first = last = None
             for pos, line in _lines_back(view, m.start(), low):
                 run = _KEY_RUN_RE.search(line)
@@ -371,31 +442,62 @@ def _key_bodies(view):
 # --- masking -----------------------------------------------------------------
 
 # A cheap look before the patterns: without one of these none can match.
-_HINTS = ("pass", "pwd", "psk", "secret", "token", "key", "auth", "credential", "bearer", "://",
-          "ghp_", "gho_", "ghs_", "ghr_", "ghu_", "glpat-", "sk-", "k_live_", "pk_", "akia", "aiza", "gocspx-",
-          "ya29.", "hf_", "npm_", "xox", "webhooks/", "hooks.slack", "cfat_", "cfut_", "cfk_", ".eyj")
+_HINTS = ("pass", "pw", "psk", "secret", "token", "key", "auth", "credential", "bearer", "://", "identified", "securestring", "heslo", "pswd",
+          "ghp_", "gho_", "ghs_", "ghr_", "ghu_", "glpat-", "glrt-", "gldt-", "glcbt-", "sk-", "k_live_", "pk_", "akia",
+          "asia", "aiza", "gocspx-", "ya29.", "hf_", "npm_", "xox", "webhooks/", "hooks.slack", "cfat_", "cfut_", "cfk_",
+          ".eyj", "whsec_", "sg.", "dckr_pat_", "pypi-", "hvs.", "gsk_", "xai-", "shpat_", "shpca_", "shppa_", "shpss_")
 _HINT_RE = re.compile(r"\d{8}:[\w-]{35}|:(?: {1,8}/){2}|(?<![A-Za-z])[Pp][Aa][Tt](?![A-Za-z])|[MN][\w-]{23,25}\.[\w-]{6}\.")
-# An escape in the JSON of a remote tool, any number of times over.
-_ESCAPE_RE = re.compile(r"(?<!\\)\\+(u00(?:2[267]|3[cdeCDE])|[\"'nrt/])")
-_COLOUR_RE = re.compile(r"(?:\x1b|\\+(?:u001[bB]|x1[bB]|033|e))\[[0-9;]{0,12}m")
+# A code of a colour, or an escape in the JSON of a remote tool, any number of times over.
+_ESCAPE_RE = re.compile(r"(?:\x1b|(?<!\\)\\+(?:u001[bB]|x1[bB]|033|e))\[[0-9;]{0,12}[mK]"
+                        r"|(?<!\\)\\+(u00[2-7][0-9a-fA-F]|[\"'nrt/])")
 _REST_RE = re.compile(r"[A-Za-z0-9_-]{0,200}")
+MAX_VALUE = 20_000
 
 
-def _plain_view(text):
-    """`text` as it reads once its JSON escapes are undone, the same length, so a
-    place found here is the same place there: `\\"` is a quote, `\\n` ends a line.
-    The codes of colours become spaces."""
-    def undo(m):
-        pad = " " * (len(m.group(0)) - 1)
-        esc = m.group(1)
-        if esc[0] == "u":
-            esc = chr(int(esc[1:], 16))
-        return esc + pad if esc in "\"'" else pad + {"n": "\n", "r": " ", "t": " "}.get(esc, esc)
-    if "[" in text:
-        text = _COLOUR_RE.sub(lambda m: " " * len(m.group(0)), text)
-    if "\\" in text:
-        text = _ESCAPE_RE.sub(undo, text)
-    return text.replace("\r", " ")
+class _View:
+    """A text as it reads once its escapes are undone and its colours are gone:
+    `\"` is a quote, `\n` ends a line. `span` carries a place back to the source."""
+
+    def __init__(self, text):
+        self.level, self._width = {}, {}                 # of an escaped quote, of an escaped sign
+        self._from, self._gone = [0], [0]                # from this place on so many signs are missing
+        if "\\" in text or "\x1b" in text:
+            out, last, size = [], 0, 0
+            for m in _ESCAPE_RE.finditer(text):
+                out.append(text[last:m.start()])
+                size += m.start() - last
+                last, esc = m.end(), m.group(1)
+                if esc:
+                    sign = chr(int(esc[1:], 16)) if esc[0] == "u" else {"n": "\n", "r": " ", "t": " "}.get(esc, esc)
+                    n = m.start(1) - m.start()
+                    if sign in "\"'":                    # once more inside a text: 0, 1, 3, 7 … backslashes
+                        self.level[size] = n.bit_length() if esc[0] == "u" else (n ^ (n + 1)).bit_length() - 1
+                    self._width[size] = last - m.start()
+                    out.append(sign)
+                    size += 1
+                self._from.append(size)
+                self._gone.append(last - size)
+            text = "".join(out) + text[last:]
+        self.text = text.replace("\r", " ")
+
+    def _place(self, i):
+        return i + self._gone[bisect_right(self._from, i) - 1]
+
+    def span(self, start, end):
+        return self._place(start), self._place(end - 1) + self._width.get(end - 1, 1)
+
+    def closings(self, start, quote, stop):
+        """Where the text may end whose opening quote stands before `start`, the likely
+        place first: a quote escaped more often than that one belongs to the text,
+        unless it is followed by what follows the end of a text."""
+        own, pos, stop = self.level.get(start - 1, 0), start, min(stop, start + MAX_VALUE)
+        near = self.text.find(quote, start, stop)
+        if near < 0:                                     # cut off: to the end of the line
+            return (stop,)
+        while (pos := self.text.find(quote, pos, stop)) >= 0 and self.level.get(pos, 0) > own:
+            pos += 1
+        far = pos if pos >= 0 else stop
+        return (near, far) if self.text[near + 1:near + 2] in ("", *" \n\t,:;)]}") else (far, near)
 
 
 def _hinted(text):
@@ -405,12 +507,12 @@ def _hinted(text):
 
 def hide(text, mark=MARK):
     """(`text` with each credential replaced by `mark`, how many)."""
-    view = _plain_view(text)
-    if not _hinted(view):
+    view = _View(text)
+    if not _hinted(view.text):
         return text, 0
-    spans = list(_key_bodies(view)) + list(_unnamed_forms(view))
+    spans = list(_key_bodies(view.text)) + list(_unnamed_forms(view))
     pos = 0
-    for line in view.split("\n"):
+    for line in view.text.split("\n"):
         if _hinted(line):
             for hit in _known(line):
                 if line.startswith("-----BEGIN", hit.start) or (      # a `task-…`, `disk-…`
@@ -418,12 +520,12 @@ def hide(text, mark=MARK):
                     continue
                 end = hit.end if hit.what == "password in a URL" else _REST_RE.match(line, hit.end).end()
                 spans.append((pos + hit.start, pos + end))
-            spans += [(pos + a, pos + b) for a, b in _named(line)]
+            spans += _named(view, pos, line)
         pos += len(line) + 1
     if not spans:
         return text, 0
     merged = []
-    for start, end in sorted(spans):
+    for start, end in sorted(view.span(*s) for s in spans):
         if merged and start <= merged[-1][1]:
             merged[-1][1] = max(merged[-1][1], end)
         else:
@@ -437,7 +539,15 @@ def hide(text, mark=MARK):
 
 def hide_field(name, text):
     """`hide` for a text whose NAME is the field of an object, not in the text."""
-    m = re.search("(?i)" + _WORD + "$", name)
-    if m and not _HARMLESS_NAME_RE.search(name) and _is_value(text, m.group("word"), name.isupper()):
+    known, word = _reads(name)
+    if known and _is_value(text, word, name.isupper()):
         return MARK, 1
     return hide(text)
+
+
+def field_names(obj):
+    """What each field of an object is about: in `{"key": "DB_PASSWORD", "value":
+    "…"}` the name of the value is the text of the other field."""
+    low = {str(k).lower(): v for k, v in obj.items()}
+    label = next((low[k] for k in ("name", "key", "variable") if isinstance(low.get(k), str)), "")
+    return {k: label if label and str(k).lower() in ("value", "text", "string") else str(k) for k in obj}

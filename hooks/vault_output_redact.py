@@ -141,18 +141,19 @@ def scrub(obj, values, redact):
     return obj
 
 
-def by_shape(obj, hide, name=""):
+def by_shape(obj, credshape, name=""):
     """(`obj` with every credential its SHAPE gives away masked, how many)."""
     if isinstance(obj, str):
         # A picture of a remote tool is one long word of base64: no text.
         if len(obj) > 4096 and not _TEXT_RE.search(obj.rstrip("=")):
             return obj, 0
-        return hide(name, obj)
+        return credshape.hide_field(name, obj)
     if isinstance(obj, dict):
-        pairs = {k: by_shape(v, hide, str(k)) for k, v in obj.items()}
+        names = credshape.field_names(obj)
+        pairs = {k: by_shape(v, credshape, names[k]) for k, v in obj.items()}
         return {k: v[0] for k, v in pairs.items()}, sum(v[1] for v in pairs.values())
     if isinstance(obj, list):
-        items = [by_shape(v, hide, name) for v in obj]
+        items = [by_shape(v, credshape, name) for v in obj]
         return [v[0] for v in items], sum(v[1] for v in items)
     return obj, 0
 
@@ -216,7 +217,7 @@ def masked_by_shape(payload, response):
         return response, ""
     from gates import audit, credshape
 
-    masked, hits = by_shape(response, credshape.hide_field)
+    masked, hits = by_shape(response, credshape)
     reason = shown_on_purpose(payload)
     if hits and reason:
         audit.append_line("output-shown.log", "%s  project=%s  %s" % (
