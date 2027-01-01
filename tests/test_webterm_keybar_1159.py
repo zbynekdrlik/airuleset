@@ -448,6 +448,10 @@ class _QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def do_POST(self):                 # the page's counts of use (#1659)
+        self.send_response(204)
+        self.end_headers()
+
 
 class TestKeybarBrowser1159(unittest.TestCase):
 

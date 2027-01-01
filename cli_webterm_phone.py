@@ -1,281 +1,206 @@
-"""airuleset webterm: the phone text view (#1287, approved mockup v1).
+"""airuleset webterm: the page a phone gets (#1287, #1659; mockup `webterm-phone-v2`).
 
-Every tab draws the fixed 176x51 grid, about 2 CSS px per column on a phone, so
-the owner had to pinch-zoom, and the zoom pushed the tabs and the key bar off
-the screen. History lives in tmux, out of reach of a finger or a selection.
+The tabs, the key bar and a terminal of 176 columns are of no use under a thumb. On a
+touch-only device the page is the conversation of one project instead:
 
-On a touch-only device this view covers the terminal area with the pane as plain
-wrapped text: `/phone-read` returns `capture-pane -J` with history (read only,
-tmux size untouched, the PC view unchanged). Scroll, selection and copy are the
-browser's. The box below sends through the tab's own xterm, so no write path is
-added: `term.paste` for the text, the typed path of the key bar for Enter. The
-`Terminál` button in the key bar shows the real grid for menus.
+* the head: the project (opens the list, those that wait for the owner first) and the
+  next one that waits;
+* the conversation in the terminal's letters (`cli_webterm_phone_draw`): the messages
+  of the session's transcript (`/phone-history`). Claude's screen (`/phone-read`) gives
+  the state line; it is drawn itself only when it is no prompt: a dialog, a shell;
+* the options of an open question, or of a dialog, as buttons;
+* one row: the menu (Stop while Claude works), a box that grows, and one button, the
+  microphone, which sends when there is text. The dictation writes into the box.
 
-Text is set through `textContent`, never markup: the pane is untrusted output.
+The whole terminal is in the menu; its key bar is the old one, for a dialog's arrows.
+Everything goes in through the tab's own xterm, so no write path is added: `term.paste`
+for a text, the typed path of the key bar for a key. Nothing typed for one project can
+reach another: each keeps its own unsent text.
 
-Round 2 (owner rejected the look, 16.11.2026): the capture keeps its SGR escapes
-(`-e`) and `phoneAnsiLines`/`phoneRender` draw them as spans in the xterm palette;
-transcript messages use the same font with `●`, a small markdown subset and the
-`›` prompt bar (`phoneMsg`); the mode is remembered per device, default terminal.
+Text is set through `textContent`, never markup: pane and transcript are untrusted.
 
-PURE CONSTANT LEAF, the `cli_webterm_keybar` contract: no imports, no defs. The
-template carries `@@PHONE_CSS@@` and `@@PHONE_HTML@@` (after the key bar script,
-whose `KEYBAR_MEDIA` and `keybarSend` it reads). Live only with `CFG.phone_read`.
+PURE CONSTANT LEAF, the `cli_webterm_keybar` contract: no imports, no defs. Rendered
+behind the key bar's script and `cli_webterm_phone_draw`. Live only with `CFG.phone_read`.
 """
 
-PHONE_CSS = """/* #1287: the phone text view, over the terminal area. Off until the script
-   adds .on (touch-only device on a gateway with /phone-read). */
-#phone { display: none; }
-#phone.on { display: flex; flex-direction: column; position: absolute; inset: 0;
-  z-index: 1; background: #0C0C0C; }
-#phonelog { flex: 1 1 auto; min-height: 0; margin: 0; padding: 8px 10px; overflow-y: auto;
-  font: 13.5px/1.42 "Cascadia Mono", Consolas, "DejaVu Sans Mono", Menlo, monospace;
+PHONE_CSS = """/* #1659: the phone's page. Off until the script finds a touch-only device on a
+   gateway with /phone-read (body.wt-phone); body.wt-term shows the whole terminal. */
+#phone, #phonehead, #phonelist { display: none; }
+body.wt-phone { position: relative; touch-action: pan-x pan-y; }
+body.wt-phone #tabbar, body.wt-phone:not(.wt-term) #keybar { display: none; }
+body.wt-phone button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+body.wt-phone #phonehead { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; height: 48px;
+  padding: 0 6px 0 4px; border-bottom: 1px solid #2b2b2b; font: 15px/1.4 system-ui, sans-serif; }
+#phonehead button { border: 0; background: none; color: #F2F2F2; font: inherit; }
+#phoneproj { display: flex; align-items: center; gap: 8px; min-width: 0; height: 48px; padding: 0 10px; }
+#phoneproj span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 600; }
+#phoneproj i { flex: 0 0 auto; width: 0; height: 0; margin-top: 5px; border: 5px solid transparent; border-top-color: #8a8a8a; }
+#phonehead #phonenext { flex: 0 0 auto; margin-left: auto; height: 36px; padding: 0 12px; border: 1px solid #5c2a30;
+  border-radius: 18px; color: #ff8f99; font-size: 14px; white-space: nowrap; }
+#phonenext:empty { display: none; }
+body.wt-phone:not(.wt-term) #phone { display: flex; flex-direction: column; position: absolute; inset: 0;
+  z-index: 1; background: #0C0C0C; color: #CCCCCC; font: 15px/1.4 system-ui, sans-serif; }
+#phonelog { flex: 1 1 0; min-height: 0; margin: 0; padding: 12px 12px 6px; overflow-y: auto;
+  font: 14px/1.45 "Cascadia Mono", Consolas, "DejaVu Sans Mono", Menlo, monospace;
   color: #CCCCCC; background: #0C0C0C; white-space: pre-wrap; overflow-wrap: anywhere;
-  -webkit-overflow-scrolling: touch; user-select: text; -webkit-user-select: text; }
-/* Round 2: history in the screen's own font, size and palette, as one terminal.
-   `●` before Claude's text, the `›` prompt bar for the owner's (colours as Claude
-   Code draws them: white bullet, 256-colour 153 code, 246 dim, 237 bar). */
-#phonelog .m { position: relative; margin: 0 0 1.42em; padding-left: 2ch; }
-#phonelog .m .mk { position: absolute; left: 0; top: 0; }
-#phonelog .m.a .mk { color: #FFFFFF; }
-#phonelog .m.u { background: #3A3A3A; color: #F2F2F2; }
-#phonelog .mc { color: #AFD7FF; }
-#phonelog .mcode { color: #949494; }
-#phonescreen { margin: 0; padding: 0; border: 0; font: inherit;
-  white-space: pre-wrap; overflow-wrap: anywhere; }
-#phonestate { display: none; flex: 0 0 auto; padding: 4px 10px; color: #E74856; font-size: 13px; }
-#phonestate.on { display: block; }
-#phonedown { display: none; position: absolute; right: 12px; bottom: 64px; height: 40px;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch; user-select: text; -webkit-user-select: text; }
+#phonedownat { position: relative; flex: 0 0 0; }
+#phonedown { display: none; position: absolute; right: 12px; bottom: 8px; height: 40px;
   padding: 0 14px; border: 1px solid #3f3f3f; border-radius: 20px; background: #333333;
   color: #F2F2F2; font-size: 14px; }
 #phonedown.on { display: block; }
-#phonebar { display: flex; flex: 0 0 auto; gap: 6px; padding: 6px; border-top: 1px solid #2b2b2b; }
-#phonebox { flex: 1 1 auto; min-width: 0; height: 44px; padding: 10px; resize: none;
-  border: 1px solid #3f3f3f; border-radius: 8px; background: #1b1b1b; color: #F2F2F2;
-  font: 16px/1.3 system-ui, sans-serif; }
-#phonebar button { flex: 0 0 auto; height: 44px; padding: 0 10px; border: 1px solid #3f3f3f;
-  border-radius: 8px; background: #1b1b1b; color: #F2F2F2; font-size: 15px; }
-#phonebar #phonesend { border-color: #3B78FF; background: #3B78FF; color: #fff; }
-body.wt-phone { touch-action: pan-x pan-y; }
+#phoneans { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; max-height: 45%; overflow-y: auto; padding: 6px 8px 2px; }
+#phoneans:empty { display: none; }
+#phoneans div { padding: 2px 4px; color: #F2F2F2; }
+#phoneans button { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px;
+  border: 1px solid #3f3f3f; border-radius: 10px; background: #1b1b1b; color: #F2F2F2; font: inherit; text-align: left; }
+#phoneans button span { color: #8a8a8a; }
+#phonestate { flex: 0 0 auto; padding: 4px 14px; color: #E74856; font-size: 13px; }
+#phonestate:empty { display: none; }
+#phonestat { flex: 0 0 auto; display: flex; gap: 14px; min-height: 26px; padding: 3px 14px 5px; color: #8a8a8a;
+  font-size: 12.5px; overflow: hidden; white-space: nowrap; }
+#phonestat span { white-space: pre; }
+#phonestat button { padding: 0; border: 0; background: none; color: #d7a65f; font: inherit; }
+#phonestat :empty { display: none; }
+#phonestat em { overflow: hidden; text-overflow: ellipsis; font-style: normal; color: #CCCCCC; }
+#phonebar, #phonefind { flex: 0 0 auto; display: flex; align-items: flex-end; gap: 6px;
+  padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); }
+#phoneboxw { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-end; border: 1px solid #3f3f3f;
+  border-radius: 22px; background: #1b1b1b; }
+#phonebox { flex: 1 1 auto; min-width: 0; height: 46px; max-height: 190px; padding: 12px 14px 10px; border: 0; outline: 0;
+  resize: none; background: none; color: #F2F2F2; font: 16px/1.4 system-ui, sans-serif; }
+#phonebox::placeholder, #phoneq::placeholder { color: #6e6e6e; }
+#phonelev { display: none; flex: 0 0 4px; height: 24px; margin: 0 0 11px 12px; border-radius: 2px; background: #2b2b2b; overflow: hidden; }
+#phonelev i { display: block; width: 100%; height: 100%; background: #E74856; transform: scaleY(0); transform-origin: bottom; }
+#phonebar.rec #phoneboxw { border-color: #E74856; }
+#phonebar.rec #phonelev { display: block; }
+.pb { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; padding: 0;
+  border: 1px solid #3f3f3f; border-radius: 24px; background: #1b1b1b; color: #F2F2F2; }
+.pb svg { display: none; width: 22px; height: 22px; fill: currentColor; }
+.pb[data-is="mic"] .mic, .pb[data-is="go"] .go, .pb[data-is="more"] .more, .pb[data-is="stop"] .stop,
+.pb[data-is="x"] .x { display: block; }
+.pb[data-is="go"] { border-color: #3B78FF; background: #3B78FF; color: #fff; }
+#phonemore { width: 36px; border-color: transparent; background: none; color: #8a8a8a; }
+#phonemore[data-is="stop"], #phonemore[data-is="x"] { color: #E74856; }
+#phonemenu { position: absolute; left: 8px; bottom: 66px; z-index: 1; display: none; flex-direction: column; min-width: 210px;
+  border: 1px solid #3f3f3f; border-radius: 14px; background: #202020; overflow: hidden; }
+#phonemenu.on { display: flex; }
+#phonemenu > * { display: flex; align-items: center; height: 48px; padding: 0 16px; border: 0; border-top: 1px solid #2c2c2c;
+  background: none; color: #F2F2F2; font: 16px system-ui, sans-serif; text-decoration: none; }
+#phonemenu > :first-child { border-top: 0; }
+body.wt-phone.wt-list #phonelist { display: flex; flex-direction: column; position: absolute; inset: 0; z-index: 5;
+  background: #0C0C0C; font: 17px/1.3 system-ui, sans-serif; }
+#phonerows { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 0; overscroll-behavior: contain; }
+#phonerows h3 { margin: 14px 16px 4px; color: #8a8a8a; font-size: 13px; font-weight: 500; }
+#phonerows button { display: flex; align-items: center; width: 100%; min-height: 50px; padding: 0 16px; border: 0;
+  background: none; color: #F2F2F2; font: inherit; text-align: left; }
+#phonerows em { margin-left: auto; color: #ff8f99; font-size: 14px; font-style: normal; }
+#phonefind { border-top: 1px solid #2b2b2b; }
+#phoneq { flex: 1 1 auto; min-width: 0; height: 46px; padding: 0 16px; border: 1px solid #3f3f3f; border-radius: 23px;
+  outline: 0; background: #1b1b1b; color: #F2F2F2; font: 16px system-ui, sans-serif; }
 """
 
 # Raw string: the `\s`/`\n` escapes below must reach the browser as JS escapes.
-PHONE_HTML = r"""<div id="phone">
-<div id="phonelog" tabindex="0"><div id="phonehist"></div><pre id="phonescreen"></pre></div>
-<div id="phonestate">Text tohto tabu sa nedá načítať. Tlačidlo Terminál otvorí plný terminál.</div>
-<button id="phonedown" type="button">&#8595; nadol</button>
+PHONE_HTML = r"""<div id="phonehead"><button id="phoneproj" type="button"><span></span><i></i></button><button id="phonenext" type="button"></button></div>
+<div id="phone">
+<div id="phonelog" tabindex="0"><div id="phonehist"></div><div id="phonesaid"></div><pre id="phonescreen"></pre></div>
+<div id="phonedownat"><button id="phonedown" type="button" aria-label="Nadol">&#8595;</button></div>
+<div id="phoneans"></div>
+<div id="phonestate"></div>
+<div id="phonestat"><button type="button"></button><span></span><em></em></div>
 <div id="phonebar">
-<textarea id="phonebox" rows="1" placeholder="Napíš alebo vlož text…" aria-label="Text pre terminál"></textarea>
-<button id="phonepaste" type="button">Vložiť</button>
-<button id="phonesend" type="button">Poslať</button>
+<button id="phonemore" class="pb" type="button" data-is="more"><svg class="more" viewBox="0 0 24 24"><path d="M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg><svg class="stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><svg class="x" viewBox="0 0 24 24"><path d="M18.3 7.1 16.9 5.7 12 10.6 7.1 5.7 5.7 7.1l4.9 4.9-4.9 4.9 1.4 1.4 4.9-4.9 4.9 4.9 1.4-1.4-4.9-4.9z"/></svg></button>
+<div id="phoneboxw"><div id="phonelev"><i></i></div><textarea id="phonebox" rows="1" placeholder="Napíš…" aria-label="Správa"></textarea></div>
+<button id="phoneact" class="pb" type="button" data-is="go"><svg class="mic" viewBox="0 0 24 24"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4zm7-4a1 1 0 0 0-2 0 5 5 0 0 1-10 0 1 1 0 0 0-2 0 7 7 0 0 0 6 6.9V20H8.5a1 1 0 0 0 0 2h7a1 1 0 0 0 0-2H13v-2.1A7 7 0 0 0 19 11z"/></svg><svg class="go" viewBox="0 0 24 24"><path d="M12 4l7 7-1.6 1.6-4.4-4.4V20h-2V8.2l-4.4 4.4L5 11z"/></svg></button>
 </div>
+<div id="phonemenu"><button type="button" data-m="stop">Zastaviť</button><button type="button" data-m="paste">Vložiť skopírované</button><button type="button" data-m="terminal">Celý terminál</button></div>
 </div>
+<div id="phonelist"><div id="phonerows"></div>
+<div id="phonefind"><input id="phoneq" type="text" placeholder="Hľadať projekt" aria-label="Hľadať projekt" autocomplete="off" autocapitalize="none" spellcheck="false"><button id="phonelistx" class="pb" type="button" data-is="x" aria-label="Zavrieť"><svg class="x" viewBox="0 0 24 24"><path d="M18.3 7.1 16.9 5.7 12 10.6 7.1 5.7 5.7 7.1l4.9 4.9-4.9 4.9 1.4 1.4 4.9-4.9 4.9 4.9 1.4-1.4-4.9-4.9z"/></svg></button></div></div>
 <script>
-// #1287: see cli_webterm_phone.py.
+// #1287, #1659: see cli_webterm_phone.py.
 const PHONE_POLL_MS = 1500;
 const PHONE_HISTORY_MS = 5000;      // the gateway reads a transcript at most this often
-const PHONE_GRID_NEAR_FULL = CFG.term_cols - 6;    // a line this long continues below
-const PHONE_MODE_KEY = 'wt-phone-mode';            // per device: 'text' | 'terminal'
-// ---- A: `capture-pane -e` -> DOM. Escape-only: the text never becomes markup,
-// colours come from the palette or from clamped numbers, never from the pane.
-// A line is a list of runs {t, s}: s = null (plain) or a copy of the SGR state.
-// tmux carries the state across lines, so the whole capture is one stream.
-const PHONE_ANSI_KEYS = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
-  'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta',
-  'brightCyan', 'brightWhite'];
-const PHONE_PLAIN = { b: false, d: false, i: false, u: false, v: false, fg: null, bg: null };
-// CSI (SGR when it ends in m), OSC (to BEL / ST / the end), any other ESC sequence
-// (intermediates + one final byte, e.g. `ESC ( B`). An unfinished one at the end is
-// dropped; an unfinished OSC stops at the line end, never eats the screen below it.
-const PHONE_ESC_RE = /\x1b\[([0-?]*)([ -\/]*)([@-~]|$)|\x1b\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|\x1b[ -\/]*[0-~]?/g;
-const PHONE_C0_RE = /[\x00-\x08\x0b-\x1f\x7f]/g;
-function phoneRgb(r, g, b) { return 'rgb(' + r + ',' + g + ',' + b + ')'; }
-function phoneByte(x) { const n = /^\d{1,3}$/.test(x || '') ? +x : -1; return n <= 255 ? n : -1; }
-function phoneColor256(n) {
-  if (!Number.isInteger(n) || n < 0 || n > 255) return null;
-  if (n < 16) return CAMPBELL_THEME[PHONE_ANSI_KEYS[n]];
-  if (n < 232) {
-    const v = [0, 95, 135, 175, 215, 255], k = n - 16;
-    return phoneRgb(v[Math.floor(k / 36)], v[Math.floor(k / 6) % 6], v[k % 6]);
-  }
-  const g = 8 + (n - 232) * 10;
-  return phoneRgb(g, g, g);
-}
-function phoneTrue(c) { return c.some((x) => x < 0) ? null : phoneRgb(c[0], c[1], c[2]); }
-// 38/48 at p[i]: [colour or null, params used]. `38;5;n`, `38;2;r;g;b`, colon forms.
-function phoneExtColor(p, i) {
-  const sub = p[i].split(':');
-  if (sub.length > 1) {
-    if (sub[1] === '5') return [phoneColor256(phoneByte(sub[2])), 1];
-    if (sub[1] === '2') return [phoneTrue((sub.length >= 6 ? sub.slice(3, 6) : sub.slice(2, 5)).map(phoneByte)), 1];
-    return [null, 1];
-  }
-  if (p[i + 1] === '5') return [phoneColor256(phoneByte(p[i + 2])), 3];
-  if (p[i + 1] === '2') return [phoneTrue([p[i + 2], p[i + 3], p[i + 4]].map(phoneByte)), 5];
-  return [null, p.length - i];
-}
-function phoneSgr(st, params) {
-  const p = params.split(';');
-  for (let i = 0; i < p.length;) {
-    const head = p[i].split(':')[0], c = head === '' ? 0 : +head;
-    let used = 1;
-    if (c === 0) Object.assign(st, PHONE_PLAIN);
-    else if (c === 1) st.b = true;
-    else if (c === 2) st.d = true;
-    else if (c === 3) st.i = true;
-    else if (c === 4) st.u = p[i] !== '4:0';
-    else if (c === 7) st.v = true;
-    else if (c === 22) { st.b = false; st.d = false; }
-    else if (c === 23) st.i = false;
-    else if (c === 24) st.u = false;
-    else if (c === 27) st.v = false;
-    else if (c >= 30 && c <= 37) st.fg = phoneColor256(c - 30);
-    else if (c >= 90 && c <= 97) st.fg = phoneColor256(c - 82);
-    else if (c >= 40 && c <= 47) st.bg = phoneColor256(c - 40);
-    else if (c >= 100 && c <= 107) st.bg = phoneColor256(c - 92);
-    else if (c === 39) st.fg = null;
-    else if (c === 49) st.bg = null;
-    else if (c === 38 || c === 48 || c === 58) {   // 58: underline colour, read and dropped
-      const r = phoneExtColor(p, i);
-      used = r[1];
-      if (c === 38) st.fg = r[0]; else if (c === 48) st.bg = r[0];
-    }
-    i += used;
-  }
-}
-function phoneAnsiLines(raw) {
-  const st = Object.assign({}, PHONE_PLAIN), lines = [[]];
-  const plain = () => !(st.b || st.d || st.i || st.u || st.v || st.fg || st.bg);
-  const text = (t) => {
-    t.replace(PHONE_C0_RE, '').split('\n').forEach((part, k) => {
-      if (k) lines.push([]);
-      if (part) lines[lines.length - 1].push({ t: part, s: plain() ? null : Object.assign({}, st) });
-    });
-  };
-  let at = 0, m;
-  PHONE_ESC_RE.lastIndex = 0;
-  while ((m = PHONE_ESC_RE.exec(raw)) !== null) {
-    text(raw.slice(at, m.index));
-    if (m[3] === 'm' && !m[2] && /^[\d;:]*$/.test(m[1])) phoneSgr(st, m[1]);
-    at = PHONE_ESC_RE.lastIndex;
-    if (m[0] === '') PHONE_ESC_RE.lastIndex++;
-  }
-  text(raw.slice(at));
-  return lines;
-}
-function phoneLineText(l) { return l.map((r) => r.t).join(''); }
-// trimEnd/trimStart, never a whitespace-to-end regex: quadratic on a long space run.
-function phoneTrimEnd(l) {
-  while (l.length) {
-    const r = l[l.length - 1], t = r.t.trimEnd();
-    if (t) { r.t = t; return; }
-    l.pop();
-  }
-}
-function phoneTrimStart(l) {
-  while (l.length) {
-    const t = l[0].t.trimStart();
-    if (t) { l[0].t = t; return; }
-    l.shift();
-  }
-}
-// The pane is drawn for 176 columns. Rejoin what Claude broke at that width, and
-// cut full-width rules, which would wrap into several rows. Works on the runs'
-// visible text, so an escape is never split or counted.
-function phoneTidy(lines) {
-  const out = [];
-  let open = false;
-  lines.forEach((line) => {
-    phoneTrimEnd(line);
-    const vis = phoneLineText(line);
-    const rule = /^[\s─━═╌-]{24,}$/.test(vis);
-    let cur = line;
-    if (rule) {
-      const first = line.find((r) => r.t.trim());
-      cur = [{ t: vis.trim().slice(0, 24), s: first ? first.s : null }];
-    }
-    if (open && !rule && vis.trim()) {
-      phoneTrimStart(cur);
-      out[out.length - 1].push({ t: ' ', s: null }, ...cur);
-    } else out.push(cur);
-    open = phoneLineText(cur).length >= PHONE_GRID_NEAR_FULL;
+const PHONE_SAID_MS = 12000;        // by then a message that Claude took stands in the transcript
+const PHONE_TOLD_MS = 6000;
+const PHONE_DONE_MS = 600000;       // an answered project is offered again only when its count was surely read anew
+// ---- C: what Claude's screen says ----
+// Claude's prompt stands between two rules and its footer under them. Without that frame
+// (a dialog, a list, a shell) the screen is its own content and is shown whole.
+function phoneScreen(lines) {
+  const text = lines.map(phoneLineText), rule = (k) => /^\s*[─━]{24}/.test(text[k] || '');
+  const out = { framed: false, top: lines.length, busy: false, took: '', counts: [], draft: '', choices: [] };
+  let at = text.length - 1;
+  while (at > 0 && !(/^[❯›]/.test(text[at]) && rule(at - 1))) at--;
+  let end = at + 1;
+  while (end < text.length && !rule(end)) end++;
+  if (at < 1 || end >= text.length) { out.choices = phoneChoices(text); return out; }
+  out.framed = true;
+  out.top = at - 1;
+  // what somebody left unsent in the prompt; Claude's own suggestion is dim
+  out.draft = lines.slice(at, end).map((l) => l.filter((r) => !(r.s && r.s.d)).map((r) => r.t).join('')).join(' ')
+    .replace(/^[❯›]/, '').replace(/[\s\u00a0]+/g, ' ').trim();
+  const foot = text.slice(end + 1).join('\n');
+  ['I', 'U', 'W'].forEach((k) => {
+    const m = new RegExp('(?:^|[\\s·])' + k + ' (\\d+)').exec(foot);
+    if (m) out.counts.push(k + ' ' + m[1]);
   });
-  while (out.length && !phoneLineText(out[out.length - 1]).trim()) out.pop();
+  out.busy = /\besc to interrupt\b/.test(foot);
+  for (let k = at - 2; out.busy && k >= 0 && k > at - 14; k--) {
+    const m = /^[^\s\w●⎿❯›] \S.*…(?: \((\d[\dhms ]*))?/.exec(text[k]);
+    if (m) { out.took = phoneTook(m[1] || ''); break; }
+  }
   return out;
 }
-function phoneStyled(s, t) {
-  const sp = document.createElement('span');
-  sp.textContent = t;
-  let fg = s.fg, bg = s.bg;
-  if (s.v) { const f = fg || CAMPBELL_THEME.foreground; fg = bg || CAMPBELL_THEME.background; bg = f; }
-  if (fg) sp.style.color = fg;
-  if (bg) sp.style.backgroundColor = bg;
-  if (s.b) sp.style.fontWeight = 'bold';
-  if (s.d) sp.style.opacity = '0.6';
-  if (s.i) sp.style.fontStyle = 'italic';
-  if (s.u) sp.style.textDecoration = 'underline';
-  return sp;
+function phoneTook(t) {              // "48m 3s" -> "48 min"
+  const h = /(\d+)h/.exec(t), m = /(\d+)m/.exec(t), s = /(\d+)s/.exec(t);
+  return h ? h[1] + ' h' + (m ? ' ' + m[1] + ' min' : '') : m ? m[1] + ' min' : s ? s[1] + ' s' : '';
 }
-function phoneRender(lines, parent) {
-  const frag = document.createDocumentFragment();
-  lines.forEach((l, k) => {
-    if (k) frag.appendChild(document.createTextNode('\n'));
-    l.forEach((r) => frag.appendChild(r.s ? phoneStyled(r.s, r.t) : document.createTextNode(r.t)));
+function phoneChoices(text) {        // the numbered lines of a dialog; its cursor tells it from a list
+  let out = [], cursor = false;
+  text.forEach((t) => {
+    const m = /^\s*([❯›]?)\s*(\d)\. (\S.*)$/.exec(t);
+    if (!m) return;
+    if (m[2] === '1') { out = []; cursor = false; }
+    if (+m[2] !== out.length + 1) return;
+    out.push({ n: m[2], t: m[3].trim(), best: false });
+    cursor = cursor || !!m[1];
   });
-  parent.textContent = '';
-  parent.appendChild(frag);
+  return cursor && out.length > 1 ? out : [];
 }
-// ---- B: a transcript message drawn like Claude's terminal does it ----
-function phoneEl(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-function phoneInline(text, parent) {     // **bold** and `code`; odd parts are the matches
-  text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/).forEach((part, k) => {
-    if (!part) return;
-    if (k % 2 === 0) parent.appendChild(document.createTextNode(part));
-    else if (part[0] === '*') parent.appendChild(phoneEl('b', '', part.slice(2, -2)));
-    else parent.appendChild(phoneEl('span', 'mc', part.slice(1, -1)));
-  });
-}
-function phoneMd(text, parent) {
-  let code = null;
-  text.split('\n').forEach((line) => {
-    if (/^\s*```/.test(line)) {
-      if (code) code = null;
-      else { code = phoneEl('div', 'mcode', ''); parent.appendChild(code); }
-      return;
+// The open question: the newest message with a ❓ line that the owner has not answered
+// yet, with the list of options over that line. A newer question without options takes the buttons away, because
+// a bare number would answer that one.
+function phoneAsk(msgs) {
+  const mark = /^[\s>*]*❓[\s*]*(?:NEEDS YOU|ASKED)?[\s*:]*/;
+  let ask = null;
+  for (let k = msgs.length - 1; k >= 0 && msgs[k].r !== 'u'; k--) {
+    const lines = msgs[k].t.split('\n');
+    let q = lines.length - 1;
+    while (q >= 0 && !mark.test(lines[q])) q--;
+    if (q < 0) continue;
+    const said = lines[q].replace(mark, '').replace(/\*\*|`/g, '').trim();
+    if (ask !== null && said !== ask) return null;
+    ask = said;
+    const list = [];
+    for (let l = q - 1, other = 0; l >= 0 && (list.length || other < 3); l--) {
+      const m = /^\s*(?:[•*-]|\d+[.)])\s+(.*)$/.exec(lines[l]);
+      if (m) list.unshift(m[1]);
+      else if (/^\S/.test(lines[l])) { if (list.length) break; other++; }   // a line of its own ends the list
     }
-    if (code) { code.textContent += (code.textContent ? '\n' : '') + line; return; }
-    const row = phoneEl('div', 'ml');
-    const head = /^#{1,6}\s+(.*)$/.exec(line), item = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
-    if (head) { const b = phoneEl('b'); phoneInline(head[1], b); row.appendChild(b); }
-    else if (item) {
-      const indent = item[1].length + item[2].length + 1;
-      row.style.paddingLeft = indent + 'ch';
-      row.style.textIndent = '-' + (item[2].length + 1) + 'ch';
-      row.appendChild(document.createTextNode(item[2] + ' '));
-      phoneInline(item[3], row);
-    } else phoneInline(line || ' ', row);
-    parent.appendChild(row);
-  });
+    if (list.length > 1 && list.length < 10) return { ask: ask, list: list.map((t, i) => phoneOption(t, i + 1)), far: k < msgs.length - 1 };
+  }
+  return null;
 }
-function phoneMsg(m) {
-  const user = m.r === 'u', div = phoneEl('div', 'm ' + (user ? 'u' : 'a'));
-  div.appendChild(phoneEl('span', 'mk', user ? '› ' : '● '));
-  if (user) div.appendChild(document.createTextNode(m.t));
-  else phoneMd(m.t, div);
-  return div;
+function phoneOption(line, n) {      // "**1 — Áno (odporúčam)** — čo sa stane" -> 1, "Áno"
+  const best = /\(odporúčam[^)]*\)/i.test(line);
+  let t = line.replace(/\*\*|`|\s*\(odporúčam[^)]*\)/gi, '').trim();
+  const own = /^(\d)\s*[.):=–—-]+\s*/.exec(t);
+  if (own) t = t.slice(own[0].length);
+  t = t.split(/\s[—–]\s|[.:;]\s/)[0].trim();
+  return { n: own ? own[1] : String(n), t: t, best: best };
 }
-// ---- C: the owner's choice, per device; storage may throw (private mode) ----
-function phoneModeLoad() {
-  try { return window.localStorage.getItem(PHONE_MODE_KEY) === 'text'; } catch (e) { return false; }
-}
-function phoneModeSave(on) {
-  try { window.localStorage.setItem(PHONE_MODE_KEY, on ? 'text' : 'terminal'); } catch (e) { /* not kept */ }
-}
+function phoneMany(n, one, few, many) { return n === 1 ? one : n < 5 ? few : many; }
 function phoneAtEnd(log) { return log.scrollHeight - log.scrollTop - log.clientHeight < 40; }
 // ttyd drops what is typed into a closed socket. The page marks the tab only seconds later,
 // so its notice counts too (#1627: also for a spoken prompt).
@@ -291,113 +216,356 @@ function phoneSelecting() {           // a redraw would drop the owner's selecti
   const s = window.getSelection && window.getSelection();
   return !!(s && !s.isCollapsed);
 }
+// #1659: how often each control is used, by name only, so the next look at this page
+// stands on numbers. Sent in a bundle; what does not arrive is kept for the next one.
+let wtUsed = {};
+function wtUse(name) { wtUsed[name] = (wtUsed[name] || 0) + 1; }
+function wtUseSend() {
+  const sent = wtUsed;
+  if (!CFG.phone_read || !Object.keys(sent).length) return;
+  wtUsed = {};
+  fetch('/phone-use', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(sent) }).then((r) => { if (!r.ok) throw new Error(r.status); })
+    .catch(() => { Object.keys(sent).forEach((k) => { wtUsed[k] = (wtUsed[k] || 0) + sent[k]; }); });
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) wtUseSend(); });
+setInterval(wtUseSend, 60000);
+// ---- D: the page ----
 (function () {
-  const el = document.getElementById('phone');
-  if (!CFG.phone_read || !el) return;
+  if (!CFG.phone_read || !document.getElementById('phone')) return;
   if (!(window.matchMedia && window.matchMedia(KEYBAR_MEDIA).matches)) return;
-  const log = document.getElementById('phonelog');
-  const state = document.getElementById('phonestate');
-  const down = document.getElementById('phonedown');
-  const box = document.getElementById('phonebox');
-  const hist = document.getElementById('phonehist');
-  const screen = document.getElementById('phonescreen');
-  let shownIdx = -1, shownText = null, seq = 0, following = true, histNext = 0, histAt = 0, gen = 0;
+  const $ = (id) => document.getElementById(id);
+  const log = $('phonelog'), hist = $('phonehist'), said = $('phonesaid'), screen = $('phonescreen');
+  const down = $('phonedown'), answers = $('phoneans'), state = $('phonestate'), stat = $('phonestat');
+  const bar = $('phonebar'), box = $('phonebox'), act = $('phoneact'), more = $('phonemore'), menu = $('phonemenu');
+  const list = $('phonerows'), find = $('phoneq'), lev = document.querySelector('#phonelev i');
+  // One project's page: what was read, the unsent text, what was sent and is not in the
+  // transcript yet, and the question that was answered.
+  const views = {}, done = {};
+  let v = null, following = true, told = 0;
 
-  function newTab(idx) {                       // never another tab's text under this box
-    seq++;
-    shownIdx = idx; shownText = null; following = true;
-    gen++; hist.textContent = ''; screen.textContent = ''; histNext = 0; histAt = 0;
-    state.classList.remove('on');
-    if (window.getSelection) window.getSelection().removeAllRanges();
+  function view(i) {
+    return views[i] || (views[i] = { i: i, hist: phoneEl('div'), msgs: [], next: 0, histAt: 0, reading: false,
+      raw: null, lines: [], see: phoneScreen([]), failed: false, drawn: null, draft: '', said: [], saidAt: 0, answered: null });
   }
-  // Claude runs fullscreen, so its pane holds one screen: older messages come
-  // from the session transcript, appended in order, never re-rendered.
-  async function refreshHistory(s) {
-    const mine = gen;
-    if (Date.now() - histAt < PHONE_HISTORY_MS) return;
-    histAt = Date.now();
+  function terminal() {
+    const f = made[current];
+    return f && f.contentWindow && f.contentWindow.term;
+  }
+  function tell(line) {                        // a notice; the next one or the time takes it away
+    clearTimeout(told);
+    told = line ? setTimeout(() => tell(''), PHONE_TOLD_MS) : 0;
+    state.textContent = line || (v && v.failed ? 'Text tohto okna sa nedá načítať.' : '');
+  }
+  function grow() {
+    box.style.height = '';
+    if (box.scrollHeight > box.clientHeight) box.style.height = Math.min(box.scrollHeight, 190) + 'px';
+  }
+
+  // ---- drawing ----
+  function drawRow() {
+    const rec = bar.classList.contains('rec');
+    const go = rec || !!box.value.trim() || !window.wtVoice;
+    act.dataset.is = go ? 'go' : 'mic';
+    act.setAttribute('aria-label', go ? 'Poslať' : 'Nadiktovať');
+    more.dataset.is = rec ? 'x' : v.see.busy ? 'stop' : 'more';
+    more.setAttribute('aria-label', rec ? 'Zrušiť' : v.see.busy ? 'Zastaviť' : 'Viac');
+  }
+  function drawState() {                       // its elements stay: a new one would swallow a press
+    const see = v.see, [work, counts, draft] = stat.children;
+    work.textContent = see.busy ? 'pracuje' + (see.took ? ' ' + see.took : '') + ' ›' : '';
+    counts.textContent = see.busy ? '' : see.counts.join('   ');
+    draft.textContent = see.draft ? '› ' + see.draft : '';
+  }
+  function drawAnswers() {
+    const ask = v.see.choices.length ? { ask: '', list: v.see.choices, key: true } : v.see.framed ? phoneAsk(v.msgs) : null;
+    const key = ask ? JSON.stringify([ask.ask, ask.list, ask.far, v.i]) : '';
+    const show = key && key !== v.answered;
+    if (answers.dataset.key === (show ? key : '')) return;
+    answers.dataset.key = show ? key : '';
+    answers.textContent = '';
+    if (!show) return;
+    if (ask.far && ask.ask) answers.appendChild(phoneEl('div', '', ask.ask));
+    ask.list.forEach((o) => {
+      const b = phoneEl('button'), t = phoneEl('div', '', o.t);
+      b.type = 'button';
+      if (o.best) { t.appendChild(document.createTextNode(' ')); t.appendChild(phoneEl('span', '', 'odporúčam')); }
+      b.append(phoneEl('b', '', o.n), t);
+      b.addEventListener('click', () => {
+        if (!ask.key && /^iné(?:\s|$)/i.test(o.t)) { box.focus(); return; }
+        wtUse(ask.key ? 'choice' : 'option');
+        if (!(ask.key ? press(o.n) : say(o.n))) return;
+        v.answered = key;
+        drawAnswers();
+      });
+      answers.appendChild(b);
+    });
+  }
+  function draw() {
+    if (!v) return;
+    const see = v.see;
+    if (v.said.length && see.framed && !see.busy && Date.now() - v.saidAt > PHONE_SAID_MS) { v.said = []; drawSaid(); }
+    // the whole screen without a frame; over the frame only where no transcript is read
+    const upTo = !see.framed ? v.lines.length : v.msgs.length ? 0 : see.top;
+    const key = upTo ? upTo + v.raw : '';
+    if (v.drawn !== key && !phoneSelecting()) {
+      phoneRender(phoneTidy(v.lines.slice(0, upTo).map((l) => l.map((r) => ({ t: r.t, s: r.s })))), screen);
+      v.drawn = key;
+    }
+    drawAnswers();
+    drawState();
+    drawRow();
+    if (!told) tell('');
+    if (following) phoneToEnd(log);
+    down.classList.toggle('on', !phoneAtEnd(log));
+  }
+  function drawSaid() {
+    said.textContent = '';
+    v.said.forEach((t) => said.appendChild(phoneMsg({ r: 'u', t: t })));
+  }
+
+  // ---- reading ----
+  // Claude runs fullscreen, so its pane holds one screen: the conversation comes from the
+  // session's transcript, appended in order, never drawn again.
+  async function readHistory(p, s) {
+    if (Date.now() - p.histAt < PHONE_HISTORY_MS) return;
+    p.histAt = Date.now();
     let d = { ok: false };
     try {
-      const r = await fetch('/phone-history?id=' + encodeURIComponent(s.id) + '&since=' + histNext,
+      const r = await fetch('/phone-history?id=' + encodeURIComponent(s.id) + '&since=' + p.next,
                             { cache: 'no-store', signal: AbortSignal.timeout(20000) });
       if (r.ok) d = await r.json();
     } catch (e) { /* the next history tick retries */ }
-    if (mine !== gen || !d.ok) return;
-    if (d.first > histNext) { hist.textContent = ''; histNext = d.first; }
-    d.msgs.forEach((m) => hist.appendChild(phoneMsg(m)));
-    histNext += d.msgs.length;
-    if (d.msgs.length && following) phoneToEnd(log);
+    if (!d.ok) return;
+    if (d.first > p.next) { p.hist.textContent = ''; p.msgs = []; p.next = d.first; }
+    d.msgs.forEach((m) => {
+      p.hist.appendChild(phoneMsg(m));
+      p.msgs.push(m);
+      if (m.r === 'u') { p.said.shift(); p.answered = null; }
+    });
+    p.next += d.msgs.length;
+    if (p === v && d.msgs.length) { drawSaid(); draw(); }
   }
   async function refresh() {
-    const idx = current, s = CFG.sessions[idx];
+    const i = current, s = CFG.sessions[i];
     if (!s || !window.wtPhoneOn || document.hidden) return;
-    if (idx !== shownIdx) newTab(idx);
-    const mine = ++seq;
-    refreshHistory(s);
+    if (!v || v.i !== i) open(i);
+    const p = v;
+    readHistory(p, s);
+    if (p.reading) return;                     // a slow read is waited for, never overtaken
+    p.reading = true;
     let d = { ok: false };
     try {
       const r = await fetch('/phone-read?id=' + encodeURIComponent(s.id),
                             { cache: 'no-store', signal: AbortSignal.timeout(20000) });
       if (r.ok) d = await r.json();
-    } catch (e) { /* offline or timed out: shown below, the next tick retries */ }
-    if (mine !== seq) return;                  // a newer read or a tab change won
-    state.classList.toggle('on', !d.ok);
-    if (!d.ok || phoneSelecting()) return;
-    if (d.text === shownText) return;
-    phoneRender(phoneTidy(phoneAnsiLines(d.text)), screen);
-    shownText = d.text;
-    if (following) phoneToEnd(log);
-    down.classList.toggle('on', !phoneAtEnd(log));
+    } catch (e) { /* offline or timed out: told below, the next tick retries */ }
+    p.reading = false;
+    p.failed = !d.ok;
+    if (d.ok && d.text !== p.raw) {
+      p.raw = d.text;
+      p.lines = phoneAnsiLines(d.text);
+      p.see = phoneScreen(p.lines);
+    }
+    if (p === v) draw();
   }
-  function setOn(on, atLoad) {
-    window.wtPhoneOn = on;
-    el.classList.toggle('on', on);
-    toggle.textContent = on ? 'Terminál' : 'Text';
-    if (on) { shownIdx = -1; following = true; refresh(); } else if (!atLoad) focusTerminal(made[current], current);
+
+  // ---- one project ----
+  function open(i) {                           // never another project's text over this box
+    if (v) v.draft = box.value;
+    v = view(i);
+    v.drawn = null;
+    following = true;
+    hist.replaceChildren(v.hist);
+    screen.textContent = '';
+    box.value = v.draft;
+    menu.classList.remove('on');
+    if (window.getSelection) window.getSelection().removeAllRanges();
+    drawSaid();
+    grow();
+    tell('');
+    head();
+    draw();
+  }
+  function go(i) {
+    document.body.classList.remove('wt-list');
+    find.blur();
+    activate(i);
+  }
+  function press(key) {                        // one key, as typed; false: the window is not connected
+    const f = made[current], term = terminal();
+    if (!term || wtDead(f, current)) {
+      tell('Okno nie je pripojené, text ostáva tu.');
+      reviveTerminal(f, current);
+      return false;
+    }
+    keybarSend(term, key);
+    setTimeout(refresh, 300);
+    return true;
+  }
+  function say(text) {
+    const f = made[current], term = terminal();
+    if (v.see.choices.length) { tell('Najprv vyber jednu z možností.'); return false; }   // Enter would pick one
+    if (!term || wtDead(f, current)) return press('');
+    term.paste(text);
+    press('\r');
+    v.said.push(text);
+    v.saidAt = Date.now();
+    v.histAt = 0;
+    done[v.i] = Date.now();
+    following = true;
+    drawSaid();
+    head();
+    draw();
+    return true;
   }
   function send() {
-    const f = made[current];
-    const term = f && f.contentWindow && f.contentWindow.term;
-    if (!box.value.trim()) return;
-    if (!term || wtDead(f, current)) {             // the text stays until the tab is live
-      state.classList.add('on');
-      reviveTerminal(f, current);
-      return;
-    }
-    term.paste(box.value);
-    keybarSend(term, '\r');
+    if (!box.value.trim() || !say(box.value)) return;
     box.value = '';
-    following = true;
-    histAt = 0;
-    setTimeout(refresh, 300);
+    grow();
+    drawRow();
   }
+
+  // ---- which projects wait ----
+  const name = (i) => tabName(CFG.sessions[i]);
+  const byName = (a, b) => name(a).localeCompare(name(b), 'sk', { numeric: true, sensitivity: 'base' });
+  function waits(i) {
+    const n = (window.wtU || {})[CFG.sessions[i].id];
+    return n > 0 && !(Date.now() - done[i] < PHONE_DONE_MS) ? n : 0;
+  }
+  function head() {
+    const others = CFG.sessions.map((s, i) => i).filter((i) => i !== current && waits(i));
+    const n = others.length, next = $('phonenext');
+    $('phoneproj').firstChild.textContent = CFG.sessions[current] ? name(current) : '';
+    next.textContent = n ? n + phoneMany(n, ' ďalší čaká ›', ' ďalšie čakajú ›', ' ďalších čaká ›') : '';
+    if (document.body.classList.contains('wt-list')) rows();
+  }
+  function nextWaiting() {                     // round by name, so a repeated press visits them all
+    const all = CFG.sessions.map((s, i) => i).filter((i) => i === current || waits(i)).sort(byName);
+    return all[(all.indexOf(current) + 1) % all.length];
+  }
+  function rows() {
+    const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const want = plain(find.value.trim());
+    const all = CFG.sessions.map((s, i) => i).filter((i) => plain(name(i)).includes(want)).sort(byName);
+    const key = JSON.stringify(all.map((i) => [i, waits(i)]));
+    if (list.dataset.key === key) return;
+    list.dataset.key = key;
+    list.textContent = '';
+    const group = (title, ids) => {
+      if (ids.length) list.appendChild(phoneEl('h3', '', title));
+      ids.forEach((i) => {
+        const b = phoneEl('button', '', name(i)), n = waits(i);
+        b.type = 'button';
+        if (n) b.appendChild(phoneEl('em', '', n + phoneMany(n, ' otázka', ' otázky', ' otázok')));
+        b.addEventListener('click', () => { wtUse('open'); go(i); });
+        list.appendChild(b);
+      });
+    };
+    group('Čakajú na teba', all.filter(waits));
+    group('Ostatné', all.filter((i) => !waits(i)));
+  }
+
+  function setOn(on) {                         // false: the whole terminal with its keys
+    window.wtPhoneOn = on;
+    document.body.classList.toggle('wt-term', !on);
+    menu.classList.remove('on');
+    if (on) { following = true; refresh(); draw(); } else focusTerminal(made[current], current);
+  }
+
+  // The dictation writes into the box while the conversation is shown (cli_webterm_voice.py).
+  let before = '';
+  window.wtPhoneVoice = {
+    begin() { before = box.value; tell(''); bar.classList.add('rec'); drawRow(); },
+    words(t) {
+      box.value = before + (before && t && !/\s$/.test(before) ? ' ' : '') + t;
+      grow();
+      box.scrollTop = box.scrollHeight;
+    },
+    level(x) { lev.style.transform = 'scaleY(' + x + ')'; },
+    end(why) { bar.classList.remove('rec'); drawRow(); if (why) tell(why); },
+    send: send,
+  };
+  window.wtPhoneTab = () => { head(); if (window.wtPhoneOn) refresh(); };     // another project was opened
+  window.wtPhoneHead = head;                                                  // the counts were read anew
+
   // Terminal text is not page text: a pinch would only bring the old problem back.
   const meta = document.querySelector('meta[name="viewport"]');
   if (meta) meta.content += ', maximum-scale=1, user-scalable=no';
   document.body.classList.add('wt-phone');
-  document.getElementById('frames').appendChild(el);
-  const bar = document.getElementById('keybar');
-  const toggle = document.createElement('button');
-  toggle.type = 'button';
-  toggle.id = 'phonetoggle';
-  bar.insertBefore(toggle, bar.firstChild);
-  toggle.addEventListener('click', () => { setOn(!window.wtPhoneOn); phoneModeSave(window.wtPhoneOn); });
-  // Only a scroll moves `following`: the keyboard shrinks the log without one.
+  document.getElementById('frames').before($('phonehead'));
+  document.getElementById('frames').appendChild($('phone'));
+  const back = phoneEl('button', '', '‹ Text'), costs = $('costs');
+  back.type = 'button';
+  back.id = 'phoneback';
+  $('keybar').prepend(back);
+  if (costs) {                                 // #1658: its link stands in the hidden bar
+    const a = phoneEl('a', '', 'Náklady');
+    a.href = costs.href;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.dataset.m = 'costs';
+    menu.appendChild(a);
+  }
+
+  // A press must not take the focus (and the phone's keyboard) from the box.
+  [bar, menu, answers].forEach((el) => el.addEventListener('mousedown', (e) => {
+    if (e.target.closest('button')) e.preventDefault();
+  }));
+  back.addEventListener('click', () => { wtUse('text'); setOn(true); });
+  $('phoneproj').addEventListener('click', () => {
+    wtUse('list');
+    find.value = '';
+    document.body.classList.add('wt-list');
+    rows();
+    list.scrollTop = 0;
+  });
+  stat.firstChild.addEventListener('click', () => { wtUse('working'); setOn(false); });
+  $('phonelistx').addEventListener('click', () => { find.blur(); document.body.classList.remove('wt-list'); });
+  find.addEventListener('input', rows);
+  $('phonenext').addEventListener('click', () => { wtUse('next'); go(nextWaiting()); });
+  act.addEventListener('click', () => {
+    const voice = window.wtVoice;
+    if (voice && voice.on()) { wtUse('voice-send'); voice.finish('send'); }
+    else if (box.value.trim()) { wtUse('send'); send(); }
+    else if (voice) voice.start();
+  });
+  more.addEventListener('click', () => {
+    if (more.dataset.is === 'x') { wtUse('voice-drop'); window.wtVoice.drop(); }
+    else if (more.dataset.is === 'stop') { wtUse('stop'); press('\x1b'); }
+    else menu.classList.toggle('on');
+  });
+  menu.addEventListener('click', async (e) => {
+    const what = e.target.closest('[data-m]');
+    if (!what) return;
+    wtUse(what.dataset.m);
+    menu.classList.remove('on');
+    if (what.dataset.m === 'stop') press('\x1b');
+    else if (what.dataset.m === 'terminal') setOn(false);
+    else if (what.dataset.m === 'paste') {
+      try { box.value += await navigator.clipboard.readText(); } catch (err) { box.focus(); }
+      grow();
+      drawRow();
+    }
+  });
+  box.addEventListener('input', () => { grow(); drawRow(); });
+  box.addEventListener('pointerdown', () => {  // a touch of the words ends the dictation, to correct them
+    if (window.wtVoice && window.wtVoice.on()) window.wtVoice.finish('put');
+  });
+  log.addEventListener('pointerdown', () => menu.classList.remove('on'));
+  // Only the owner's scroll moves `following`. The keyboard shrinks the log, and a scroll
+  // event of the moment before must not be taken for theirs.
+  let tall = 0;
   log.addEventListener('scroll', () => {
+    if (log.clientHeight !== tall) return;
     following = phoneAtEnd(log);
     down.classList.toggle('on', !following);
   });
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', () => { if (following) phoneToEnd(log); });
-  }
+  new ResizeObserver(() => { tall = log.clientHeight; if (following) phoneToEnd(log); }).observe(log);
   down.addEventListener('click', () => { following = true; phoneToEnd(log); });
-  document.getElementById('phonesend').addEventListener('click', send);
-  document.getElementById('phonepaste').addEventListener('click', async () => {
-    try { box.value += await navigator.clipboard.readText(); } catch (e) { box.focus(); }
-  });
-  document.getElementById('tabbar').addEventListener('click', () => setTimeout(refresh, 0));
   document.addEventListener('visibilitychange', refresh);
   setInterval(refresh, PHONE_POLL_MS);
-  setOn(phoneModeLoad(), true);         // the terminal unless this device chose Text
+  setOn(true);
+  addEventListener('load', () => { if (v) drawRow(); });       // the dictation's script stands behind this one
 })();
 </script>"""

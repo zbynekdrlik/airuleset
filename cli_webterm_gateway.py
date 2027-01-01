@@ -80,6 +80,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
+import cli_webterm_phone_use as phone_use
 from cli_webterm_capture import PhoneReader
 from cli_webterm_voice_key import VoiceKeys
 
@@ -778,6 +779,9 @@ class Gateway:
         if path == "/u-status":
             await self._route_u_status(writer, headers)
             return
+        if path == "/phone-use":
+            await self._route_phone_use(reader, writer, method, headers)
+            return
         if path == "/tab-layout":
             await self._route_tab_layout(reader, writer, method, headers)
             return
@@ -888,10 +892,50 @@ class Gateway:
             "200 OK", body, extra_headers=["Cache-Control: no-store"],
             content_type="application/json; charset=utf-8"))
 
+    async def _json_post(self, reader, writer, method, headers, cap):
+        """The body of a same-origin JSON POST of at most `cap` bytes, or None when the
+        refusal was sent: a foreign page can send it neither as a form nor directly."""
+        refusal = None
+        ctype = (header_get(headers, "content-type") or "").split(";", 1)[0]
+        try:
+            length = int(header_get(headers, "content-length") or "0")
+        except ValueError:
+            length = -1
+        if method != "POST":
+            refusal = ("405 Method Not Allowed", "no")
+        elif not origin_allowed(headers, self.origins):
+            refusal = ("403 Forbidden", "cross-origin")
+        elif ctype.strip().lower() != "application/json":
+            refusal = ("415 Unsupported Media Type", "json only")
+        elif length > cap:
+            refusal = ("413 Payload Too Large", "too large")
+        if refusal:
+            await self._send(writer, http_response(*refusal))
+            return None
+        return await self._read_body(reader, headers, cap)
+
+    async def _route_phone_use(self, reader, writer, method, headers):
+        # #1659: names of controls and how often, nothing else.
+        if await self._refused(writer, headers):
+            return
+        posted = await self._json_post(reader, writer, method, headers, phone_use.MAX_PHONE_USE_BODY)
+        if posted is None:
+            return
+        counts = phone_use.parse(posted)
+        if counts is None:
+            await self._send(writer, http_response("400 Bad Request", "bad counts"))
+            return
+        try:
+            phone_use.add(self.dash_dir, counts)
+        except OSError as e:
+            sys.stderr.write("webterm-gateway: phone use write failed: %r\n" % e)
+            await self._send(writer, http_response("500 Internal Server Error", "write failed"))
+            return
+        await self._send(writer, http_response("204 No Content", b"", content_type="text/plain"))
+
     async def _route_tab_layout(self, reader, writer, method, headers):
         # #1269: GET serves the stored layout (an absent or corrupt file reads as
-        # empty), POST replaces it. Auth-gated like `/`; a POST is also same-origin
-        # JSON only, so a foreign page can send it neither as a form nor directly.
+        # empty), POST replaces it. Auth-gated like `/`.
         if await self._refused(writer, headers):
             return
         path = self.dash_dir / TAB_LAYOUT_FILE
@@ -901,25 +945,10 @@ class Gateway:
                 "200 OK", body, extra_headers=["Cache-Control: no-store"],
                 content_type="application/json; charset=utf-8"))
             return
-        if method != "POST":
-            await self._send(writer, http_response("405 Method Not Allowed", "no"))
+        posted = await self._json_post(reader, writer, method, headers, MAX_TAB_LAYOUT_BODY)
+        if posted is None:
             return
-        if not origin_allowed(headers, self.origins):
-            await self._send(writer, http_response("403 Forbidden", "cross-origin"))
-            return
-        ctype = (header_get(headers, "content-type") or "").split(";", 1)[0]
-        if ctype.strip().lower() != "application/json":
-            await self._send(writer, http_response("415 Unsupported Media Type", "json only"))
-            return
-        try:
-            length = int(header_get(headers, "content-length") or "0")
-        except ValueError:
-            length = -1
-        if length > MAX_TAB_LAYOUT_BODY:
-            await self._send(writer, http_response("413 Payload Too Large", "too large"))
-            return
-        layout = parse_tab_layout(
-            await self._read_body(reader, headers, MAX_TAB_LAYOUT_BODY))
+        layout = parse_tab_layout(posted)
         if layout is None:
             await self._send(writer, http_response("400 Bad Request", "bad layout"))
             return

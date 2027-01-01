@@ -15,14 +15,21 @@ import time
 WEBTERM_CAPTURE_VERB = "wt-capture"     # the one word a forced key may ask for
 WEBTERM_CAPTURE_LINES = 3000            # history the phone view can scroll
 WEBTERM_HISTORY_VERB = "wt-history"    # + " <byte offset>": the pane's session transcript
-WEBTERM_HISTORY_FIRST_BYTES = 2000000   # a first read takes this much of the transcript tail
+WEBTERM_HISTORY_FIRST_BYTES = 30000000  # a first read goes through this much of the transcript tail
+# Nine tenths of a transcript are tool results, requests and attachments. They are left
+# out at the source, so a first read reaches back hours, not two messages (#1659). `.`
+# stands for a quote: this text lives inside a forced command. Lines only; `message_of`
+# decides what a message is.
+_MESSAGES_SH = ('LC_ALL=C grep -a -v -e ".tool_use_id.:" -e ".type.:.attachment." -e "^..type.:.api-" | '
+                'LC_ALL=C grep -a -e ".type.:.text." -e ".role.:.user.,.content.:[^[]"')
 # The read branch of the forced attach body (cli_webterm._ATTACH_BODY), run after
 # `$T` is resolved and before the mouse option, the attach and the create fallback.
 # Only these exact shapes; the offset must be digits. No session: no output, rc 1.
 # `-e` keeps the SGR escapes: the page draws the pane's colours (#1287 round 2).
 # Claude runs fullscreen (alternate screen), so its pane has no tmux history; the
 # history is the newest transcript in the pane's project dir (Claude's own key:
-# every non-alphanumeric char of the cwd becomes `-`). First line: name size start.
+# every non-alphanumeric char of the cwd becomes `-`). First line: name size start. The
+# size is read at a line's end: a line being written is waited for, never cut.
 WEBTERM_READ_SH = (
     'case "${SSH_ORIGINAL_COMMAND:-}" in '
     + WEBTERM_CAPTURE_VERB + ') [ -n "$T" ] || exit 1; '
@@ -31,11 +38,12 @@ WEBTERM_READ_SH = (
     'case "$o" in ""|*[!0-9]*) exit 2;; esac; [ -n "$T" ] || exit 1; '
     'd=$(tmux display -p -t "=$T:" "#{pane_current_path}" | sed "s/[^A-Za-z0-9]/-/g"); '
     'f=$(ls -t "$HOME/.claude/projects/$d"/*.jsonl 2>/dev/null | head -n 1); '
-    '[ -n "$f" ] || exit 1; s=$(wc -c < "$f"); '
+    '[ -n "$f" ] || exit 1; n=0; while s=$(wc -c < "$f"); [ -n "$(tail -c +$s "$f" | head -c 1)" ]; do '
+    'n=$((n + 1)); [ $n -lt 10 ] || exit 1; sleep 0.1; done; '
     'if [ "$o" -eq 0 ] || [ "$o" -gt "$s" ] || [ $((s - o)) -gt ' + str(WEBTERM_HISTORY_FIRST_BYTES)
     + ' ]; then o=$((s > ' + str(WEBTERM_HISTORY_FIRST_BYTES)
     + ' ? s - ' + str(WEBTERM_HISTORY_FIRST_BYTES) + ' : 0)); fi; '
-    'echo "${f##*/} $s $o"; tail -c +$((o + 1)) "$f" | head -c $((s - o)); exit 0;; '
+    'echo "${f##*/} $s $o"; tail -c +$((o + 1)) "$f" | head -c $((s - o)) | ' + _MESSAGES_SH + '; exit 0;; '
     'esac; '
 )
 PHONE_READ_TTL_S = 1.2
@@ -235,7 +243,7 @@ class History:
     def __init__(self):
         self.lock = asyncio.Lock()
         self.read_at = float("-inf")
-        self.name, self.offset, self.rest = None, 0, b""
+        self.name, self.offset = None, 0
         self.first, self.msgs, self.ok = 0, [], False
 
     def feed(self, raw):
@@ -248,14 +256,9 @@ class History:
             return False
         if name != self.name or start != self.offset:   # a new session or a fresh read
             self.first += len(self.msgs)
-            self.name, self.msgs, self.rest = name, [], b""
-            if start > 0:                   # a tail starts inside a line
-                data = data.partition(b"\n")[2]
-        data = self.rest + data
-        lines = data.split(b"\n")
-        self.rest = lines.pop()
-        for line in lines:
-            try:
+            self.name, self.msgs = name, []
+        for line in data.split(b"\n"):
+            try:                            # a tail starts inside a line: that piece is no JSON
                 msg = message_of(json.loads(line))
             except ValueError:
                 continue

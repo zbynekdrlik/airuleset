@@ -5,7 +5,8 @@ terminal: at the right end of the rule over Claude's prompt, on a phone at the r
 key bar, under the thumb (#1659). The page streams the microphone to Soniox and shows the words as they
 come. "Vložiť" (or `Ctrl+Space` again) puts them into the open window's prompt,
 unsent, so they can be corrected; "Odoslať" (or Enter) also presses Enter; "Zrušiť"
-(or Esc) drops them. In the phone's text view they go into its box.
+(or Esc) drops them. On the phone's page there is no strip: its one button starts and
+sends, and the words grow in its box (`wtPhoneVoice`, #1659).
 
 The key comes from `POST /voice-key` (`cli_webterm_voice_key`): one stream, one minute
 to open it. It travels in the WebSocket protocols list, the only place a browser has
@@ -131,12 +132,14 @@ const VOICE_WHY = {
   place();
 
   // One dictation: {sure, maybe, queue, ws, open, stream, ctx, ending, how, to, line, timer, limit}.
+  // `box` is the phone's page when it was started there: no strip, the words stand in its box.
   // `how` is set by the press that ends it. `to` is the window the words belong to from then
   // on, or from the moment they had to wait: Enter and Esc of the others stay their own.
   // Everything late (a permission, a key, an answer) checks that it is still `run`.
   let run = null;
 
   function draw() {
+    if (run.box) { run.box.words(text(run)); return; }
     words.textContent = run.sure;
     if (run.maybe) {
       const soft = document.createElement('span');
@@ -148,17 +151,19 @@ const VOICE_WHY = {
   }
   function name(i) { return CFG.sessions[i] ? CFG.sessions[i].alias : ''; }
   function label(r) {                          // first the window the next words go to
+    if (r.box) return;
     const waits = r.ended && !r.how && text(r) && r.to !== current;
     to.textContent = waits ? name(current) + ' · text z okna ' + name(r.to)
       : name(r.to === undefined ? current : r.to) + ' · ' + r.line;
   }
   function tell(r, line) { r.line = line; label(r); }
+  function level(r, x) { if (r.box) r.box.level(x); else meter.style.transform = 'scaleY(' + x + ')'; }
   function micOff(r) {
     clearTimeout(r.limit);
     if (r.stream) r.stream.getTracks().forEach((t) => t.stop());
     if (r.ctx && r.ctx.state !== 'closed') r.ctx.close();
     r.stream = r.ctx = null;
-    meter.style.transform = 'scaleY(0)';
+    level(r, 0);
     mic.classList.remove('on');
   }
   function wsOff(r) {
@@ -167,15 +172,19 @@ const VOICE_WHY = {
     r.open = false;
     if (ws) { ws.onopen = ws.onclose = ws.onmessage = ws.onerror = null; ws.close(); }
   }
-  function close(r) {
+  function close(r, why) {
     clearTimeout(r.timer);
     micOff(r);
     wsOff(r);
-    if (run === r) { run = null; strip.classList.remove('on'); }
+    if (run !== r) return;
+    run = null;
+    strip.classList.remove('on');
+    if (r.box) r.box.end(why);
   }
   // The words stay on the page and wait for a new press; a notice without words goes away.
   function hold(r, why) {
     if (run !== r) return;
+    if (r.box) { close(r, VOICE_WHY[why] || VOICE_WHY.stream); return; }      // the words are in the box already
     clearTimeout(r.timer);
     micOff(r);
     wsOff(r);
@@ -192,18 +201,11 @@ const VOICE_WHY = {
     const said = text(r), send = r.how === 'send', i = r.to;
     if (!said) { hold(r, r.heard ? 'silence' : 'stream'); return; }
     if (r.how === 'keep') { hold(r, 'long'); return; }
+    if (r.box) { close(r); if (send) r.box.send(); return; }
     const f = made[i], term = f && f.contentWindow && f.contentWindow.term;
-    const phone = window.wtPhoneOn && i === current;
-    if ((send || !phone) && (!term || wtDead(f, i))) {
+    if (!term || wtDead(f, i)) {
       hold(r, 'offline');
       reviveTerminal(f, i);
-      return;
-    }
-    if (phone) {
-      const box = document.getElementById('phonebox');
-      box.value += (box.value && !/\s$/.test(box.value) ? ' ' : '') + said;
-      close(r);
-      if (send) document.getElementById('phonesend').click();
       return;
     }
     term.paste(said + (send ? '' : ' '));
@@ -244,7 +246,7 @@ const VOICE_WHY = {
     if (run !== r || r.ended) return;
     let peak = 0;
     for (let i = 0; i < pcm.length; i += 8) peak = Math.max(peak, Math.abs(pcm[i]));
-    meter.style.transform = 'scaleY(' + Math.min(1, Math.sqrt(peak / 32767) * 1.2).toFixed(2) + ')';
+    level(r, Math.min(1, Math.sqrt(peak / 32767) * 1.2).toFixed(2));
     if (r.open) r.ws.send(pcm.buffer); else r.queue.push(pcm.buffer);
   }
   function answer(r, msg) {
@@ -329,9 +331,10 @@ const VOICE_WHY = {
     } catch (e) { if (!over(r)) hold(r, VOICE_WHY[e.name] ? e.name : 'mic'); }    // a closed run throws too
   }
   function start() {
-    const r = run = { sure: '', maybe: '', queue: [], ws: null, open: false, how: null, at: Date.now() };
-    strip.classList.add('on');
-    draw();
+    const r = run = { sure: '', maybe: '', queue: [], ws: null, open: false, how: null, at: Date.now(),
+      box: window.wtPhoneOn ? window.wtPhoneVoice : null };
+    wtUse(touch && touch.matches ? 'mic' : 'pc-mic');
+    if (r.box) r.box.begin(); else { strip.classList.add('on'); draw(); }
     tell(r, 'zapínam mikrofón…');
     limit(r, VOICE_MAX_MS);
     listen(r);
@@ -339,11 +342,15 @@ const VOICE_WHY = {
   }
   function drop() {
     if (!run) return;
+    if (run.box) run.box.words('');
     close(run);
     if (!window.wtPhoneOn) focusTerminal(made[current], current);
   }
   function toggle() { if (run) finish('put'); else start(); }
-  window.wtVoiceTab = () => { if (run) label(run); };        // another window was opened
+  window.wtVoiceTab = () => {                  // another window was opened; the phone's words stay with their own
+    if (run && run.box) close(run); else if (run) label(run);
+  };
+  window.wtVoice = { on: () => !!run, start: start, finish: finish, drop: drop };      // the phone's buttons
 
   // Called first by the page's key handler, in the page and inside every terminal.
   window.wtVoiceKey = (e) => {

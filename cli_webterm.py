@@ -62,6 +62,7 @@ from cli_webterm_dash_template import DASHBOARD_TEMPLATE as _DASHBOARD_TEMPLATE
 from cli_webterm_keybar import KEYBAR_CSS, KEYBAR_HTML
 from cli_webterm_capture import WEBTERM_READ_SH, capture_main
 from cli_webterm_phone import PHONE_CSS, PHONE_HTML
+from cli_webterm_phone_draw import PHONE_DRAW_CSS, PHONE_DRAW_HTML
 from cli_webterm_voice import VOICE_CSS, VOICE_HTML
 from cli_webterm_tabmenu import TABMENU_CSS, TABMENU_JS
 
@@ -1189,8 +1190,8 @@ def render_dashboard_html(inventory, ttyd_base=None, term_grid=None, human=None,
              "@@THEME_JSON@@": _json_for_script(CAMPBELL_THEME),
              "@@KEYBAR_CSS@@": KEYBAR_CSS, "@@KEYBAR_HTML@@": KEYBAR_HTML,  # #1159
              "@@TABMENU_CSS@@": TABMENU_CSS, "@@TABMENU_JS@@": TABMENU_JS,  # #1269
-             "@@PHONE_CSS@@": PHONE_CSS + (VOICE_CSS if voice else ""),     # #1287, #1627
-             "@@PHONE_HTML@@": PHONE_HTML + ("\n" + VOICE_HTML if voice else "")}
+             "@@PHONE_CSS@@": PHONE_CSS + PHONE_DRAW_CSS + (VOICE_CSS if voice else ""),     # #1287, #1627
+             "@@PHONE_HTML@@": PHONE_DRAW_HTML + "\n" + PHONE_HTML + ("\n" + VOICE_HTML if voice else "")}
     # SINGLE PASS over the TEMPLATE — inserted content (an inventory label in a
     # button, the config JSON, the theme object) is never re-scanned, so a label
     # that happens to equal a `@@…@@` sentinel can't splice a later substitution

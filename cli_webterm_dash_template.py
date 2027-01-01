@@ -218,6 +218,7 @@ function activate(idx) {
   current = idx;
   noteTabUse(s.id); syncTabMenu();           // #1512, #1269: menu order, item label/active + rows
   if (window.wtVoiceTab) window.wtVoiceTab();        // #1627
+  if (window.wtPhoneTab) window.wtPhoneTab();        // #1659, after the dictation let the old box go
   // #1164: xterm stays paused until shown, so the fit waits for that (fitShown).
   made[idx].__wtFitDirty = true;             // #1164: every activation re-fits, once SHOWN
   applyFixedGrid(made[idx]);                 // #613 REOPEN-2: fit the now-VISIBLE tab
@@ -272,7 +273,7 @@ function focusTerminal(f, idx) {
   if (!f || window.wtPhoneOn) return;       // #1287: the phone text view owns the keyboard
   let tries = 0;
   const tryFocus = () => {
-    if (idx !== current) return;            // superseded by a newer switch -> stop
+    if (idx !== current || window.wtPhoneOn) return;     // superseded by a newer switch -> stop
     try {
       const w = f.contentWindow;
       if (w && w.term && typeof w.term.focus === 'function') { w.term.focus(); return; }
@@ -868,7 +869,8 @@ function applyUStatus(map) {
 function pollUStatus() {
   fetch('/u-status', { credentials: 'same-origin', cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
-    .then((d) => { if (d && d.u) { applyUStatus(d.u); syncTabMenu(); } })   // #1269: hidden U -> #tabmore
+    .then((d) => { if (!d || !d.u) return; window.wtU = d.u; applyUStatus(d.u); syncTabMenu();   // #1269: hidden U -> #tabmore
+      if (window.wtPhoneHead) window.wtPhoneHead(); })                            // #1659: the phone's list
     .catch(() => {});                     // absent/failed -> leave the dots as-is
 }
 if (CFG.u_status) {     // #677 owner; #703 lane (per-tenant scoped gateway map)

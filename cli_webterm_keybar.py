@@ -102,6 +102,7 @@ function keybarSend(term, data) {     // as TYPED input (onData -> ttyd), never 
   if (cs && typeof cs.triggerDataEvent === 'function') cs.triggerDataEvent(data, true);
 }
 function keybarPress(k) {            // the ACTIVE tab only; hidden tabs never receive
+  if (typeof wtUse === 'function') wtUse('key-' + k);      // #1659
   const f = made[current];
   try {
     const term = f && f.contentWindow && f.contentWindow.term;
