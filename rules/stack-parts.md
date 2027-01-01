@@ -21,73 +21,83 @@ The question that puts a design before the owner says the same in plain Slovak, 
 
 `Linux` or `Windows` beside a part: it, or a piece of it, runs only there. In brackets: who uses it, to read how.
 
-**wstack** v0.30.1: around a page; the page needs Leptos 0.8
-- `wstack-https`: A page over HTTPS under its public name, with a certificate that renews itself [dcontroller, devbridge, …]
-- `wstack-install`: Installs an application on Windows, brings it back when it is gone, updates it, and goes … [smixer, wall-bridge, …]
-- `wstack-listen`: Listening to a sound of a program in a browser: Opus packets, the page's player, and when … [fohmixer, iemmixer, …]
-- `wstack-login`: Logging in to a page with a PIN: who may try, whose PIN it is, and who is in [fohmixer, iemmixer, …]
-- `wstack-look`: How a page of ours looks, and its faders, settings, keys and levels [content-creator, fohmixer, …]
-- `wstack-page`: Serves the page that Trunk built and the program carries, so that no browser keeps an old … [fohmixer, iemmixer, …]
-- `wstack-state`: The door to an application's state: whole at first, then every change, and commands on … [streamer, vswitcher, …]
-- `wstack-tray`: The icon beside the clock: how an application is, and the way to its page [dsync, fohmixer, …]
-- `wstack-view` (Linux): A picture on the graphics card, live in a page: encoded there, sent to who watches … [shading, streamer, …]
+**wstack** v0.31.0: around a page; the page needs Leptos 0.8
+- `wstack-https`: A page over HTTPS under its public name, with a certificate … [dcontroller, devbridge, …]
+- `wstack-install`: Installs an application on Windows, brings it back when it … [smixer, wall-bridge, …]
+- `wstack-listen`: Listening to a sound of a program in a browser: Opus … [fohmixer, iemmixer, …]
+- `wstack-login`: Logging in to a page with a PIN: who may try, whose PIN it … [fohmixer, iemmixer, …]
+- `wstack-look`: How a page of ours looks, and its faders, settings, keys … [content-creator, fohmixer, …]
+- `wstack-page`: Serves the page that Trunk built and the program carries … [fohmixer, iemmixer, …]
+- `wstack-state`: The door to an application's state: whole at first, then … [streamer, vswitcher, …]
+- `wstack-tray`: The icon beside the clock: how an application is, and the … [dsync, fohmixer, …]
+- `wstack-view` (Linux): A picture on the graphics card, live in a page: encoded … [shading, streamer, …]
 
-**astack** v0.16.0: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
-- `astack-align`: How much later one input hears the same sound than another, found while they run [smixer]
-- `astack-core`: The trait of a processor, ramps, peak meters and the guard against broken samples, for … [iemmixer, smixer, …]
-- `astack-delay`: A delay line that goes by media time [smixer]
-- `astack-dynamics`: A compressor, a gate and two limiters [smixer]
-- `astack-eq`: An equaliser that sounds as REAPER's ReaEQ, and its response curve [iemmixer, smixer]
+**astack** v0.18.0: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
+- `astack-align`: How much later one input hears the same sound than another … [smixer]
+- `astack-core`: The trait of a processor, ramps, peak meters and the guard … [iemmixer, master-mixer, …]
+- `astack-delay`: A delay line that goes by media time [master-mixer, smixer]
+- `astack-dynamics`: A compressor, a gate and two limiters [master-mixer, smixer]
+- `astack-eq`: An equaliser that sounds as REAPER's ReaEQ, and its … [iemmixer, smixer]
 - `astack-hearing`: Tells speech, singing and music apart while they are heard
-- `astack-leveller`: Brings the passages of a programme to one loudness, and knows what comes
-- `astack-loudness`: How loud a sound is right now (ITU-R BS.1770, EBU Tech 3341), and the voice in it [smixer, streamer]
-- `astack-pan`: Pan laws: constant power, and REAPER's as measured [iemmixer, smixer]
-- `astack-rider`: Holds the loudness of a programme as an engineer does who knows what is happening [smixer]
+- `astack-host`: Loads audio plug-ins with their saved settings, each chain … [master-mixer, smixer]
+- `astack-leveller`: Brings the passages of a programme to one loudness, and …
+- `astack-loudness`: How loud a sound is right now (ITU-R BS.1770, EBU Tech … [smixer, streamer]
+- `astack-pan`: Pan laws: constant power, and REAPER's as measured [iemmixer, master-mixer, …]
+- `astack-probe` (program): Tests on a computer with the real plug-ins whether …
+- `astack-rider`: Holds the loudness of a programme as an engineer does who … [smixer]
 - `astack-spectrum`: How strong a sound is by frequency, for a picture [smixer]
+- `astack-testplug` (Windows): A VST3 plug-in for the tests of astack-host: a gain and a … [master-mixer, smixer]
+- `astack-window` (Windows): Shows the window of a plug-in to somebody who sits … [master-mixer, smixer]
 
-**vstack** v2.16.1: picture: switching, capture, encoding, display
-- `burn-geom`: The test-burn geometry shared with the OBS/DistroAV C++: the node-burn slot table, the … [streamer, vswitcher]
-- `av-capture` (Linux): The cambox V4L2 capture side: the capture device and its controls, the frame types the … [streamer, vswitcher]
-- `card-compute`: Compute work on the graphics card: opening it, memory, passes, lanes of work [streamer, vswitcher]
-- `card-encode` (Linux): H.264 and H.265 written on the graphics card from card-share's pictures [intercom, shading, …]
-- `film-source`: Films in Resolume's DXV3 and photos as sources of pictures: textures that a graphics card … [wall-bridge, wall-songs]
-- `qpsk-marker`: The QPSK audio-marker protocol of the A/V-sync marker and its demod kernel: pure std, no …
-- `av-ndi` (Linux): The cambox NDI side: the NDI sender and receiver over a library loaded at run time … [streamer, vswitcher]
-- `ndi-output`: The outputs of a program over NDI: their place in the network, black, the sound beside … [streamer, vswitcher]
-- `preview-layout` (Linux): Layout 3 of vcapture's cameraman preview: the camera with autofocus's faces over four …
-- `recording-file` (Linux): The file of a recording: Matroska with H.264 or H.265 and AAC or PCM, and the thread of … [streamer, vswitcher]
-- `card-share` (Linux): Pictures in graphics card memory for other programs on the same box: one writer, several … [intercom, shading, …]
-- `spout-out` (Windows): Hands pictures to other programs on the same Windows computer over Spout, for example to … [wall-songs]
-- `frame-tap` (Linux): The camera's newest frames for another process on the same box: luma in a sealed memfd … [autofocus]
-- `web-source`: Web pages as sources: which tab of a browser is loaded, shown and heard, and what is done … [streamer, vswitcher]
-- `web-chromium` (Linux): Chromium without a window that draws and plays the pages of `web-source`, in the process … [streamer, vswitcher]
-- `vdisplay` (program): The vstack program display: one NDI source's picture on a local HDMI output (KMS) and its …
-- `camera-box-jxs` (Linux): the JPEG XS link (wire format, reassembly, sender, receiver, automatic bpp + pace + … [streamer, vswitcher]
-- `grid-source`: One source of pictures on the genlock grid: a thread that receives it, opens the receiver … [streamer, vswitcher]
-- `rig-computer`: How busy and how hot the processor and the graphics card of a computer are [streamer, vswitcher]
-- `rig-core` (Linux): The rig primitives camera-box and the JPEG XS link share: the per-second genlock grid … [streamer, vswitcher]
-- `rig-memory`: Keeps the memory of a program in the memory of the computer, whatever other programs take [streamer, vswitcher]
-- `rig-service`: dcontroller's rig-service contract v2: the machine a service runs on and its on/off … [autofocus, streamer, …]
+**vstack** v2.18.0: picture: switching, capture, encoding, display
+- `burn-geom`: The test-burn geometry shared with the OBS/DistroAV C++ … [streamer, vswitcher]
+- `av-capture` (Linux): The cambox V4L2 capture side: the capture device and its … [streamer, vswitcher]
+- `card-compute`: Compute work on the graphics card: opening it, memory … [streamer, vswitcher]
+- `card-encode` (Linux): H.264 and H.265 written on the graphics card from … [intercom, shading, …]
+- `film-source`: Films in Resolume's DXV3 and photos as sources of pictures … [wall-bridge, wall-songs]
+- `gpu-card`: Opens a graphics card through wgpu, and brings the pictures … [wall-bridge, wall-songs]
+- `layers`: Puts several pictures on the graphics card together into … [wall-bridge]
+- `lettering`: Letters for a program that draws them itself: fonts, their … [wall-bridge, wall-songs]
+- `qpsk-marker`: The QPSK audio-marker protocol of the A/V-sync marker and …
+- `av-ndi` (Linux): The cambox NDI side: the NDI sender and receiver over a … [streamer, vswitcher]
+- `ndi-output`: The outputs of a program over NDI: their place in the … [streamer, vswitcher]
+- `preview-layout` (Linux): Layout 3 of vcapture's cameraman preview: the camera with …
+- `recording-file` (Linux): The file of a recording: Matroska with H.264 or H.265 and … [streamer, vswitcher]
+- `card-share` (Linux): Pictures in graphics card memory for other programs on the … [intercom, shading, …]
+- `spout-out` (Windows): Hands pictures to other programs on the same Windows … [wall-bridge, wall-songs]
+- `spout-in` (Windows): Takes the pictures that other programs on the same Windows … [wall-bridge]
+- `spout-names` (Windows): What Spout tells every program about its senders: the list … [wall-bridge, wall-songs]
+- `ndi-stream`: Pictures out over NDI from a program on Windows or Linux … [wall-bridge, wall-songs]
+- `ndi-stand-in`: A library in the place of NDI, for the tests of ndi-stream
+- `frame-tap` (Linux): The camera's newest frames for another process on the same … [autofocus]
+- `web-source`: Web pages as sources: which tab of a browser is loaded … [streamer, vswitcher]
+- `web-chromium` (Linux): Chromium without a window that draws and plays the pages of … [streamer, vswitcher]
+- `vdisplay` (program): The vstack program display: one NDI source's picture on a …
+- `camera-box-jxs` (Linux): the JPEG XS link (wire format, reassembly, sender … [streamer, vswitcher]
+- `grid-source`: One source of pictures on the genlock grid: a thread that … [streamer, vswitcher]
+- `rig-computer`: How busy and how hot the processor and the graphics card of … [streamer, vswitcher]
+- `rig-core` (Linux): The rig primitives camera-box and the JPEG XS link share … [streamer, vswitcher]
+- `rig-memory`: Keeps the memory of a program in the memory of the … [streamer, vswitcher]
+- `rig-service`: dcontroller's rig-service contract v2: the machine a … [autofocus, streamer, …]
 - `vcapture` (program, Linux): Simple USB video capture to NDI streaming appliance
 
-**dstack** v1.7.3: Dante; a program embeds `dlink`. The PTP clock is `dsync`'s, asked for through `dstack`
-- `dlink`: The Dante device an application embeds (OBS, SongPlayer, the intercom): its latency in … [dasio, dcontroller, …]
-- `dlisten` (program): Plays Dante audio on a local output (a PC's speakers, a monitor's audio): a dlink RX …
-- `dsend` (program): Sends a PC's sound into Dante: a Windows output's loopback capture (WASAPI) as two TX …
-- `dstack` (Windows): The one Dante stack for our applications: discovery, ARC, CMC, flows, media TX/RX, the … [dasio, dcontroller, …]
-- `dstack-asio` (Windows): The ASIO host for our apps: a local ASIO driver opened as a host, its buffer switch … [dasio]
-- `dstack-audio-io`: The callback contract (Process, Block, StreamStats) and the stream histograms, shared by … [dasio, dcontroller, …]
-- `dstack-endpoint` (Windows): A PC's audio endpoint bridged to a dlink device: dlink's bridge (FIFO, ASRC player … [dasio, smixer]
-- `dstack-far`: The far sender's transport: a PC without a wired Dante leg sends its audio over routed IP … [dcontroller]
-- `dstack-resample`: Sample-rate conversion for our apps: equal rates, a fixed ratio on one clock, and (phase … [dasio, dcontroller, …]
-- `dtray` (program): The PC's tray icon for its dstack devices (dlink apps, dasio, dstack-dev, dlisten) …
+**dstack** v1.7.4: Dante; a program embeds `dlink`. The PTP clock is `dsync`'s, asked for through `dstack`
+- `dlink`: The Dante device an application embeds (OBS, SongPlayer … [dasio, dcontroller, …]
+- `dlisten` (program): Plays Dante audio on a local output (a PC's speakers, a …
+- `dsend` (program): Sends a PC's sound into Dante: a Windows output's loopback …
+- `dstack` (Windows): The one Dante stack for our applications: discovery, ARC … [dasio, dcontroller, …]
+- `dstack-asio` (Windows): The ASIO host for our apps: a local ASIO driver opened as a … [dasio]
+- `dstack-audio-io`: The callback contract (Process, Block, StreamStats) and the … [dasio, dcontroller, …]
+- `dstack-endpoint` (Windows): A PC's audio endpoint bridged to a dlink device: dlink's … [dasio, smixer]
+- `dstack-far`: The far sender's transport: a PC without a wired Dante leg … [dcontroller]
+- `dstack-resample`: Sample-rate conversion for our apps: equal rates, a fixed … [dasio, dcontroller, …]
+- `dtray` (program): The PC's tray icon for its dstack devices (dlink apps …
 
 **nstack** v0.7.4: network video (NDI), from Rust on Linux with `av-ndi` of `vstack`. Private, airuleset gives the access
-- `nstack`: a library file of its release, which a program opens at run time
+- `nstack`: a library file of its release, which a program opens at run …
 
 **Shared from another repository, not in a stack** (one more user of such a part is the reason to move it):
 - fohmixer: `fohmixer-proto` [smixer]
 - iemmixer: `iem-engine-proto` [smixer]
 - ippper.rs: `ippper` [devbridge]
 - restreamer: `rs-core`, `rs-inpoint`, `rs-rtmp-push`, `rtmp` [streamer]
-- wall-songs: `gpu-card`, `lettering` [wall-bridge]
