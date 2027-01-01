@@ -416,7 +416,7 @@ class TestCofireHeadroom(unittest.TestCase):
     headroom, measured by the injector's OWN arithmetic
     (sum(wrapped chunks) + raw(next body) <= MAX_TOTAL)."""
 
-    MAX_TOTAL = 14000  # hooks/inject-situational-rule.sh
+    MAX_TOTAL = 9800  # hooks/inject-situational-rule.sh
 
     @staticmethod
     def _strip_frontmatter(t):
@@ -453,7 +453,7 @@ class TestCofireHeadroom(unittest.TestCase):
 class TestRecipeRelocation(unittest.TestCase):
     """#1098 fix-forward 2: the ``## project.task`` recipe moved OUT of the
     injected ``read-with-attachments.md`` into ``client-board-attachments.md``,
-    so the #745 three-way co-fire fits under MAX_TOTAL=14000 again; the injected
+    so the #745 three-way co-fire fits under MAX_TOTAL again; the injected
     file keeps only a pointer. #1102: that file now also carries rule 15 and has
     its OWN situational-trigger row (a project.task attachment read)."""
 
@@ -475,13 +475,10 @@ class TestRecipeRelocation(unittest.TestCase):
 
     def test_read_attachments_body_lean(self):
         # The injected attachments-read body must be small enough that the #745
-        # three-way co-fire (comprehensive-logging 7024 + read-attachments +
-        # read-reactions 3187, each wrapped) all inject under MAX_TOTAL=14000.
-        # This row's wrapper overhead is a fixed 310, so headroom = 14000 - 7310
-        # (comp wrapped) - (310 + body) - 3187; body <= 3093 is the exact bound
-        # that guarantees headroom >= 100 (a coarse secondary guard —
-        # TestThreeWayHeadroom.test_three_way_headroom_ge_100 is the authoritative
-        # invariant). #1098 ff2 ROZHODNUTÉ 2026-09-21: the pre-#1098 baseline 3152
+        # three-way co-fire (comprehensive-logging + read-attachments +
+        # read-reactions, each wrapped) all inject under MAX_TOTAL (a coarse
+        # secondary guard — TestThreeWayHeadroom.test_three_way_headroom_ge_100 is
+        # the authoritative invariant). #1098 ff2 ROZHODNUTÉ 2026-09-21: the pre-#1098 baseline 3152
         # had only ~41 chars of room, so both the project.task recipe AND the
         # incident rationale relocate out.
         body = self._strip_frontmatter(
@@ -529,7 +526,7 @@ class TestThreeWayHeadroom(unittest.TestCase):
     functional test (test_three_way_cofire_all_inject) is the GREEN proof; this
     is the arithmetic guard that keeps the budget from silently re-tightening."""
 
-    MAX_TOTAL = 14000  # hooks/inject-situational-rule.sh
+    MAX_TOTAL = 9800  # hooks/inject-situational-rule.sh
     COMP = ROOT / "skills" / "comprehensive-logging" / "SKILL.md"
     READ_REACTIONS = ROOT / "skills" / "odoo-client-messaging" / "read-reactions.md"
 

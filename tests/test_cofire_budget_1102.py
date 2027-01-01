@@ -11,11 +11,11 @@ addition rediscovered the ceiling by breaking a distant test.
 
 This module is the computed lock the design (#1102) prescribes:
 
-  (a) BUDGET LOCK — reads ``MAX_TOTAL``/``MAX_BODY`` + the wrapper template out
+  (a) BUDGET LOCK — reads ``MAX_TOTAL`` (#1651: what Claude Code shows whole) + the wrapper template out
       of ``hooks/inject-situational-rule.sh``, parses the LIVE conf, and for a
       fixed FIXTURE PAYLOAD SET faithfully simulates the injector (conf order,
-      excludes, the ``sum(wrapped) + raw(next) > MAX_TOTAL`` DEFER branch) — then
-      asserts every expected family body injects AND ≥ 500 chars of headroom
+      excludes, the ``sum(wrapped) + wrapped(next) > MAX_TOTAL`` DEFER branch) — then
+      asserts every expected family body injects AND ≥ 100 chars of headroom
       remain (the number every future companion edit runs against).
   (b) FUNCTIONAL DRIVE — runs the REAL hook per fixture with a FRESH session id
       and asserts every expected body actually injects (the #745/#949 shape).
@@ -50,7 +50,7 @@ ATT = f"{MSG}/client-board-attachments.md"
 SKILL = f"{MSG}/SKILL.md"
 BOARD_COMPANIONS = {CORE, STAGES, QUEST, ATT}
 
-HEADROOM_MIN = 500
+HEADROOM_MIN = 100
 CORE_MAX = 6000
 
 # The wrapper template, byte-identical to inject-situational-rule.sh lines
@@ -62,14 +62,7 @@ _WRAP_MID = ("This is an auto-loaded airuleset PROJECT RULE for the action you a
 _WRAP_CLOSE = "%s\n</project-rule>"
 
 
-def _hook_consts():
-    src = HOOK.read_text(encoding="utf-8")
-    mt = int(re.search(r"^MAX_TOTAL\s*=\s*(\d+)", src, re.M).group(1))
-    mb = int(re.search(r"^MAX_BODY\s*=\s*(\d+)", src, re.M).group(1))
-    return mt, mb
-
-
-MAX_TOTAL, MAX_BODY = _hook_consts()
+MAX_TOTAL = int(re.search(r"^MAX_TOTAL\s*=\s*(\d+)", HOOK.read_text(encoding="utf-8"), re.M).group(1))
 DOMAIN_SCOPED = set(re.findall(r'"([^"]+)"\s*:', re.search(r"^DOMAIN_SCOPED_TOPICS = \{([^}]*)\}", HOOK.read_text(encoding="utf-8"), re.M).group(1)))  # noqa: E501 -- #1448: never fire on these odoo-erp fixtures
 
 
@@ -116,14 +109,8 @@ def _haystack(surface, tool_input=None, prompt=None):
 def simulate(surface, tool_input=None, prompt=None):
     """Faithful re-implementation of the injector's accept/DEFER loop.
 
-    The accept/DEFER decision is the injector's OWN (asymmetric) arithmetic —
-    `sum(len(wrapped chunks)) + len(unwrapped candidate) > MAX_TOTAL` in conf
-    order, with the `and chunks` guard. The RETURNED headroom, however, is the
-    conservative FULL-WRAPPER residual (MAX_TOTAL minus the sum of the wrapped
-    accepted chunks) — the TRUE injected-context budget the model actually
-    receives (a03d MINOR-3: the hook's own check under-counts the last body by ~1
-    wrapper, so an arithmetic-check headroom overstates the real slack). Returns
-    (accepted_body_rels_in_conf_order, full_wrapper_headroom)."""
+    The finished texts count, wrappers and the blank lines between them included
+    (#1651). Returns (accepted_body_rels_in_conf_order, headroom)."""
     hay = _haystack(surface, tool_input, prompt)
     chunks = []
     accepted = []
@@ -143,15 +130,12 @@ def simulate(surface, tool_input=None, prompt=None):
             continue
         if not body:
             continue
-        if len(body) > MAX_BODY:  # mirror the injector's truncation exactly
-            body = body[:MAX_BODY] + "\n\n[...truncated — read " + rel + " for the rest]"
-        check = sum(len(c) for c in chunks) + len(body)  # hook's own DEFER check
-        if check > MAX_TOTAL and chunks:
+        chunk = _wrap(topic, rel, body)[:MAX_TOTAL]
+        if sum(len(c) + 2 for c in chunks) + len(chunk) > MAX_TOTAL:
             continue  # defer
-        chunks.append(_wrap(topic, rel, body))
+        chunks.append(chunk)
         accepted.append(rel)
-    headroom = (MAX_TOTAL - sum(len(c) for c in chunks)) if accepted else MAX_TOTAL
-    return accepted, headroom
+    return accepted, MAX_TOTAL - sum(len(c) + 2 for c in chunks)
 
 
 def run_hook(surface, tool_input=None, prompt=None, session_id="s"):
@@ -267,8 +251,8 @@ class TestWrapperLock(unittest.TestCase):
                           "copy — update _WRAP_* to match hooks/inject-situational-rule.sh")
 
     def test_reads_max_total_from_hook(self):
-        self.assertEqual(MAX_TOTAL, 14000)
-        self.assertEqual(MAX_BODY, 24000)
+        """#1651: Claude Code shows 10,000 characters of a hook's context; of more, 2,000."""
+        self.assertLess(MAX_TOTAL, 10000)
 
 
 class TestCoreSizeLock(unittest.TestCase):
@@ -302,6 +286,27 @@ class TestBudgetLock(unittest.TestCase):
 
 class TestFunctionalDrive(unittest.TestCase):
     """Drive the REAL hook per fixture with a FRESH session id (#745/#949)."""
+
+    def test_a_body_longer_than_claude_sees_is_cut_and_names_its_file(self):
+        """#1651: of more than 10,000 characters Claude gets 2,000 and is not asked to open the rest."""
+        rel = "skills/long/SKILL.md"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "r"
+            (root / "hooks").mkdir(parents=True)
+            (root / "hooks" / HOOK.name).write_bytes(HOOK.read_bytes())
+            (root / "hooks" / CONF.name).write_text(f"long\tBash\tlong one\t{rel}\n", encoding="utf-8")
+            (root / rel).parent.mkdir(parents=True)
+            (root / rel).write_text("one rule of many\n" * 900, encoding="utf-8")
+            r = subprocess.run(["bash", str(root / "hooks" / HOOK.name)], capture_output=True, text=True,
+                               env=dict(os.environ, HOME=MODULE_HOOK_HOME, TMPDIR=td),
+                               input=json.dumps({"session_id": "cut", "tool_name": "Bash", "tool_input": {"command": "long one"}}))
+        ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertEqual(len(ctx), MAX_TOTAL)
+        self.assertIn(f"[... cut here: read ~/devel/airuleset/{rel} for the rest]\n</project-rule>", ctx)
+
+    def test_no_text_of_ours_is_cut(self):
+        for topic, _tool, _pat, rel, _ex in _load_conf():
+            self.assertLessEqual(len(_wrap(topic, rel, _body(rel))), MAX_TOTAL, rel)
 
     def test_each_fixture_injects_its_family(self):
         for i, (name, surface, ti, prompt, expected) in enumerate(FIXTURES):

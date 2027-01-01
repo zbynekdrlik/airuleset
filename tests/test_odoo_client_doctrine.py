@@ -117,11 +117,9 @@ FACTS = [
      ("before you reply or file the GitHub ticket", "origin thread", "source of truth, not Discuss",
       "no interim workaround", "gates/questionscope.py", "`Prod-transfer-status:` is `pending`",
       "needs-owner-action", "client's words", "`OUT #N`", "`FAIL` row", "gates/spec_question.py",
-      "`Part of #E`", "airuleset.py decisions", "which are not")),
-    ("handover-compose.md", "### Štartovací Introduction v produkte",
-     ("docs/<tenant>/navody-<oblasť>.html", "ir.attachment", "CSP", "Fully Kiosk", "OTP",
-      "navody_url: NONE — #<ticket>", "needs-acceptance", "live section of the guide",
-      "Návody: pripravujeme, #<ticket>", "gates/navody.py", "# airuleset:intro-link-ok")),
+      "`Part of #E`", "airuleset.py decisions", "which are not", "needs-acceptance",
+      "Introduction / Začíname", "links to the live section", "Návody: pripravujeme, #<ticket>",
+      "gates/navody.py", "startup-guide.md")),
     ("handover-compose.md", "## Acceptance and closing",
      ("your judgment", "in the same cycle", "Acceptance-cited: vlákno", "Acceptance-defer: siblings",
       "`issuecomment-<id>`", "one factual reminder", "Acceptance-reminder: msg <id>",
@@ -129,6 +127,13 @@ FACTS = [
       "No other template name", "the last message there", "Discuss-closed: msg <id>",
       "does not post into client threads", "schedule_close_hide_guarded(channel_id, hours=None)",
       "disarm it explicitly", "active=False", "block-discuss-archive.sh")),
+
+    # #1651: out of handover-compose.md, which has to fit into what Claude sees of a hook's text
+    ("startup-guide.md", "# Štartovací Introduction v produkte",
+     ("docs/<tenant>/navody-<oblasť>.html", "ir.attachment", "CSP", "Fully Kiosk", "OTP",
+      "navody_url: NONE — #<ticket>", "gates/navody.py", "# airuleset:intro-link-ok")),
+    ("posting-checks.md", "# Checks of a post to a client",
+     ("airuleset:discuss-close-ok", "airuleset:discuss-archive-ok")),
 ]
 
 
@@ -186,7 +191,7 @@ class TestParityWithTheGates(unittest.TestCase):
 
     def test_the_text_names_every_marker_of_the_thread_gate(self):
         gate = (ROOT / "hooks" / "block-discuss-thread-name.sh").read_text(encoding="utf-8")
-        text = (DIR / "handover-compose.md").read_text(encoding="utf-8")
+        text = "".join((DIR / f).read_text(encoding="utf-8") for f in ("handover-compose.md", "posting-checks.md"))
         for marker in sorted(set(re.findall(r"airuleset:(?:discuss-[a-z]+-ok|owner-approved|artifact-verified)", gate))):
             with self.subTest(marker=marker):
                 self.assertIn(marker, text)

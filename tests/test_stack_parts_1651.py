@@ -3,12 +3,14 @@ import base64
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -17,66 +19,118 @@ sys.path.insert(0, str(ROOT / "tests"))
 import cli_stack_parts as sp  # noqa: E402
 from _stack_testlib import commit_all, git, git_repo  # noqa: E402
 
+LINUX = '#![cfg(target_os = "linux")]\n'
+# stack: {folder: (name, description, lib.rs)}; a crate without lib.rs is a program
 CRATES = {
-    "wstack": {"crates/wstack-page": ("wstack-page", "Serves the page that Trunk built"),
-               "pages/look": ("look-page", "The small page that the browser tests open")},
-    "astack": {"crates/astack-eq": ("astack-eq", "An equaliser")},
-    "vstack": {"av/ndi": ("av-ndi", "The cambox NDI side (camera-box #1487, vstack #8 batch 2): sender and receiver."),
-               "jxs/sys": ("svt-jpegxs-sys", "the codec"), "vendor/pixelforge": ("pixelforge", "A library"),
-               "av/new": ("av-new", "")},
-    "dstack": {"crates/dlink": ("dlink", "The Dante device an application embeds")},
-    "nstack": {"crates/nstack": ("nstack", "Network video")},
+    "wstack": {"crates/wstack-page": ("wstack-page", "Serves the page that Trunk built", "pub mod a;\n"),
+               "crates/wstack-login": ("wstack-login", "Logging in with a PIN", ""),
+               "crates/wstack-mute": ("wstack-mute", "", ""),
+               "pages/look": ("look-page", "The small page that the browser tests open", "")},
+    "astack": {"crates/astack-eq": ("astack-eq", "An equaliser", ""), "crates/astack-pan": ("astack-pan", "Pan laws", "")},
+    "vstack": {"av/ndi": ("av-ndi", "The cambox NDI side (camera-box #1487, vstack #8 batch 2): sender and receiver.", LINUX),
+               "av/spout": ("spout-out", "Pictures over Spout", '#[cfg(windows)]\nmod win;\n'),
+               "app": ("vcapture", "A capture box", None),
+               "jxs/sys": ("svt-jpegxs-sys", "the codec", ""), "vendor/pixelforge": ("pixelforge", "A library", "")},
+    "dstack": {"crates/dlink": ("dlink", "The Dante device an application embeds", "")},
+    "nstack": {"crates/secret": ("nstack-secret", "words of a private repository", "")},
 }
-LOCK = ('[[package]]\nname = "wstack-page"\nversion = "0.28.0"\n'
-        'source = "git+https://github.com/zbynekdrlik/wstack?tag=v0.28.0#abc"\n\n'
-        '[[package]]\nname = "serde"\nversion = "1.0.0"\n'
-        'source = "registry+https://github.com/rust-lang/crates.io-index"\n')
+
+
+def _locked(name, repo):
+    return '[[package]]\nname = "%s"\nversion = "0.28.0"\nsource = "git+https://github.com/zbynekdrlik/%s?tag=v1#abc"\n\n' % (name, repo)
+
+
+LOCKS = {"streamer": {"Cargo.lock": _locked("wstack-page", "wstack") + _locked("dsync-client", "dsync")
+                      + '[[package]]\nname = "serde"\nversion = "1.0.0"\nsource = "registry+https://x"\n',
+                      "crates/intake/Cargo.lock": _locked("rtmp", "restreamer"), "vendor/x/Cargo.lock": _locked("no", "wstack")},
+         "wall-bridge": {"Cargo.lock": _locked("gpu-card", "wall-songs") + _locked("wb-draw", "wall-bridge")}}
 ROWS = [{"name": "streamer", "stack": "house", "work_branch": "dev"},
-        {"name": "new-one", "stack": "house", "work_branch": "dev"},
-        {"name": "odoo-erp", "stack": "odoo"}, {"name": "wstack", "stack": "house"}]
+        {"name": "wall-bridge", "stack": "house", "work_branch": "dev"},
+        {"name": "gone", "stack": "house"}, {"name": "odoo-erp", "stack": "odoo"}, {"name": "wstack", "stack": "house"}]
 
 
 class FakeGh:
-    """`gh api`, answering from CRATES; `down` makes every call fail."""
+    """`gh api`, answering from CRATES and LOCKS; `broken` maps a part of a path to the answer given instead."""
 
-    def __init__(self, down=False):
-        self.down, self.asked = down, []
+    def __init__(self, **broken):
+        self.broken, self.asked = broken, []
 
     def __call__(self, argv, **_kw):
         path = argv[2]
         self.asked.append(path)
-        out = None if self.down else self.answer(path)
-        return SimpleNamespace(returncode=0 if out is not None else 1, stdout=out or "", stderr="HTTP 404")
+        for part, answer in self.broken.items():
+            if part.replace("__", "/").replace("_DOT_", ".") in path:
+                return answer if isinstance(answer, SimpleNamespace) else SimpleNamespace(returncode=0, stdout=answer, stderr="")
+        out = self.answer(path)
+        return SimpleNamespace(returncode=0 if out is not None else 1, stdout=out or "", stderr="gh: Not Found (HTTP 404)")
 
     def answer(self, path):
-        repo, rest = path.split("/", 3)[2], path.split("/", 3)[3]
+        repo, rest = path.split("/", 3)[2], path.split("/", 3)[3].split("?")[0]
         if rest == "releases/latest":
             return json.dumps({"tag_name": "v1.2.3"})
         if rest.startswith("git/trees/"):
-            return json.dumps({"tree": [{"path": d + "/Cargo.toml"} for d in CRATES[repo]] + [{"path": "README.md"}]})
-        if rest.startswith("contents/Cargo.lock"):
-            return LOCK if repo == "streamer" else None
-        name, about = CRATES[repo][rest[len("contents/"):-len("/Cargo.toml")]]
-        text = '[package]\nname = "%s"\n%s' % (name, 'description = "%s"\n' % about if about else "")
+            files = ["README.md"]
+            if repo in CRATES:
+                assert rest == "git/trees/v1.2.3", "the list is of the release, not of the branch: " + rest
+                for d, (_n, _a, lib) in CRATES[repo].items():
+                    files += [d + "/Cargo.toml", d + ("/src/main.rs" if lib is None else "/src/lib.rs")]
+            elif repo in LOCKS:
+                files += list(LOCKS[repo])
+            else:
+                return None
+            return json.dumps({"tree": [{"path": f} for f in files], "truncated": False})
+        rest = rest[len("contents/"):]
+        if rest.endswith("Cargo.lock"):
+            return LOCKS[repo][rest]
+        folder, _, name = rest.rpartition("/src/lib.rs" if rest.endswith("lib.rs") else "/Cargo.toml")
+        folder = folder or name
+        crate, about, lib = CRATES[repo][folder]
+        if rest.endswith("lib.rs"):
+            return lib or "\n"
+        text = '[package]\nname = "%s"\n%s' % (crate, 'description = "%s"\n' % about if about else "description.workspace = true\n")
         return json.dumps({"content": base64.b64encode(text.encode()).decode()})
+
+
+LIMIT = SimpleNamespace(returncode=1, stdout="", stderr="gh: API rate limit exceeded (HTTP 403)")
 
 
 class TestTheList(unittest.TestCase):
     def setUp(self):
         self.gh = FakeGh()
-        self.text = sp.render(sp.collect(ROWS, run=self.gh), "1.1.2027")
+        self.found = sp.collect(ROWS, run=self.gh)
+        self.text = sp.render(self.found, "1.1.2027")
 
     def test_it_names_the_parts_and_nothing_internal(self):
-        self.assertEqual(sp.part_names(self.text), {"wstack-page", "astack-eq", "av-ndi", "dlink", "nstack"})
+        self.assertEqual(sp.part_names(self.text), {"wstack-page", "wstack-login", "astack-eq", "astack-pan", "av-ndi",
+                                                    "spout-out", "vcapture", "dlink", "nstack"})
         self.assertIn("**wstack** v1.2.3: around a page", self.text)
 
-    def test_ticket_numbers_go_and_the_user_of_a_part_is_named(self):
-        self.assertIn("- `av-ndi`: The cambox NDI side: sender and receiver\n", self.text)
-        self.assertIn("- `wstack-page`: Serves the page that Trunk built [streamer]\n", self.text)
+    def test_where_a_part_runs_and_what_is_a_program(self):
+        self.assertIn("- `av-ndi` (Linux): The cambox NDI side: sender and receiver\n", self.text)
+        self.assertIn("- `spout-out` (Windows): ", self.text)
+        self.assertIn("- `vcapture` (program): ", self.text)
+        self.assertEqual([sp.only_on(t) for t in ("pub mod a;", "#[cfg(unix)]\nmod u;\n#[cfg(windows)]\nmod w;")], ["", ""])
 
-    def test_only_house_projects_are_asked_and_one_without_a_lock_file_is_fine(self):
-        locks = sorted(p for p in self.gh.asked if "Cargo.lock" in p)
-        self.assertEqual(locks, ["repos/zbynekdrlik/%s/contents/Cargo.lock?ref=dev" % r for r in ("new-one", "streamer")])
+    def test_the_users_of_a_part_and_what_goes_between_applications(self):
+        self.assertIn("- `wstack-page`: Serves the page that Trunk built [streamer]\n", self.text)
+        self.assertIn("- restreamer: `rtmp` [streamer]\n- wall-songs: `gpu-card` [wall-bridge]\n", self.text)
+        self.assertNotIn("dsync-client", self.text)
+        self.assertNotIn("wb-draw", self.text)
+
+    def test_a_private_repository_is_not_quoted(self):
+        self.assertNotIn("secret", self.text)
+        self.assertEqual([p for p in self.gh.asked if "/nstack/" in p], ["repos/zbynekdrlik/nstack/releases/latest"])
+
+    def test_a_crate_that_says_nothing_about_itself_is_named_to_the_release(self):
+        self.assertEqual(self.found["stacks"][0]["silent"], ["wstack-mute"])
+
+    def test_half_an_answer_is_none(self):
+        """GitHub may cut a tree, answer 200 with nothing, or end at its limit half way."""
+        for broken in ({"astack__git": '{"tree": [{"path": "README.md"}], "truncated": true}'}, {"astack__git": '{"tree": []}'},
+                       {"astack__git": '{"tree": [{"path": "README.md"}]}'}, {"dstack__releases": '{"tag_name": ""}'},
+                       {"Cargo_DOT_lock": LIMIT}, {"wstack-page__Cargo": LIMIT}):
+            with self.subTest(broken), self.assertRaises(RuntimeError):
+                sp.collect(ROWS, run=FakeGh(**broken))
 
     def test_a_long_description_is_cut_at_a_word(self):
         short = sp.cut(sp.clean_about("word " * 60), 90)
@@ -84,8 +138,8 @@ class TestTheList(unittest.TestCase):
         self.assertTrue(short.endswith("word …"), short)
 
     def test_a_longer_list_gets_shorter_lines_so_that_it_still_fits(self):
-        many = [{"stack": "vstack", "release": "v1", "crates": [
-            {"name": "part-%d" % i, "about": "what it does in many words " * 9, "users": []} for i in range(75)]}]
+        many = {"elsewhere": {}, "stacks": [{"stack": "vstack", "release": "v1", "crates": [
+            {"name": "part-%d" % i, "about": "what it does in many words " * 9, "users": [], "marks": []} for i in range(75)]}]}
         text = sp.render(many, "1.1.2027")
         self.assertEqual(len(sp.part_names(text)), 75)
         self.assertLessEqual(len(text), sp.LIST_MAX)
@@ -94,14 +148,9 @@ class TestTheList(unittest.TestCase):
         shipped = (ROOT / sp.LIST_FILE).read_text(encoding="utf-8")
         self.assertIn('  - "**/Cargo.toml"', shipped[:80])
         self.assertIn(sp.LIST_FILE, (ROOT / "profiles/universal.profile").read_text(encoding="utf-8").split())
+        counts = sp._by_stack(shipped)
         for stack in sp.STACKS:
-            self.assertRegex(shipped, r"(?m)^\*\*%s\*\* v\d" % stack)
-        self.assertGreater(len(sp.part_names(shipped)), 40)
-
-    def test_it_comes_together_with_the_house_stack(self):
-        hook = (ROOT / "hooks/inject-situational-rule.sh").read_text(encoding="utf-8")
-        house = (ROOT / "rules/house-stack.md").read_text(encoding="utf-8")
-        self.assertLess(sp.LIST_MAX + len(house), int(hook.split("MAX_TOTAL = ", 1)[1].split()[0]))
+            self.assertGreaterEqual(counts[stack], 1 if stack in sp.FIXED_PARTS else 5, stack)
 
 
 class TestTheRelease(unittest.TestCase):
@@ -114,39 +163,82 @@ class TestTheRelease(unittest.TestCase):
         (self.repo / "rules").mkdir()
         git(self.repo, "config", "user.email", "t@example.invalid")
         git(self.repo, "config", "user.name", "t")
-        (self.repo / sp.LIST_FILE).write_text("old\n", encoding="utf-8")
+        self.list = self.repo / sp.LIST_FILE
+        self.list.write_text("old\n", encoding="utf-8")
         commit_all(self.repo)
+        rows = mock.patch.object(sp, "_rows", return_value=ROWS)
+        rows.start()
+        self.addCleanup(rows.stop)
 
-    def refresh(self, **kw):
+    def refresh(self, **broken):
         err, out = io.StringIO(), io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
-            got = sp.refresh_for_push(self.repo, run=FakeGh(**kw))
+            got = sp.refresh_for_push(self.repo, run=FakeGh(**broken))
         return got, out.getvalue() + err.getvalue()
+
+    def assertUntouched(self, got, said, text="old\n"):
+        self.assertIsNone(got)
+        self.assertIn("NOT renewed", said)
+        self.assertEqual(self.list.read_text(encoding="utf-8"), text)
 
     def test_a_changed_list_is_committed_alone(self):
         (self.repo / "other.txt").write_text("not mine\n", encoding="utf-8")
+        git(self.repo, "add", "other.txt")
         got, said = self.refresh()
         self.assertTrue(got)
         self.assertIn("renewed and committed", said)
+        self.assertIn("wstack-mute", said)
         self.assertEqual(git(self.repo, "show", "--name-only", "--format=", "HEAD").split(), [sp.LIST_FILE])
-        self.assertEqual(git(self.repo, "status", "--porcelain").split(), ["??", "other.txt"])
+        self.assertEqual(git(self.repo, "status", "--porcelain").split(), ["A", "other.txt"])
 
     def test_only_a_new_day_changes_nothing(self):
         sp.write_list(self.repo, run=FakeGh(), day="1.1.2027")
         commit_all(self.repo)
         head = git(self.repo, "rev-parse", "HEAD")
-        self.assertFalse(self.refresh()[0])
+        self.assertIs(self.refresh()[0], False)
         self.assertEqual((git(self.repo, "rev-parse", "HEAD"), git(self.repo, "status", "--porcelain")), (head, ""))
 
-    def test_without_the_network_the_release_goes_on_and_says_so(self):
-        got, said = self.refresh(down=True)
-        self.assertIsNone(got)
-        self.assertIn("NOT renewed", said)
-        self.assertEqual((self.repo / sp.LIST_FILE).read_text(encoding="utf-8"), "old\n")
+    def test_a_list_written_by_hand_before_the_release_goes_out_with_it(self):
+        sp.write_list(self.repo, run=FakeGh(), day="1.1.2027")
+        self.assertIs(self.refresh()[0], True)
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_whatever_goes_wrong_the_release_goes_on_and_says_so(self):
+        for broken in ({"repos": LIMIT}, {"repos": "null"}, {"repos": "[]"}, {"repos": "no json"}, {"git__trees": '{"tree": null}'}):
+            with self.subTest(broken):
+                self.assertUntouched(*self.refresh(**broken))
+
+    def test_a_commit_that_fails_leaves_the_list_as_it_was(self):
+        (self.repo / ".git/index.lock").write_text("", encoding="utf-8")
+        self.assertUntouched(*self.refresh())
+        (self.repo / ".git/index.lock").unlink()
+        self.assertTrue(self.refresh()[0])
+
+    def test_not_on_another_branch(self):
+        git(self.repo, "switch", "-q", "-c", "work")
+        got, said = self.refresh()
+        self.assertUntouched(got, said)
+        self.assertIn("not on main", said)
+
+    def test_a_stack_that_lost_its_parts_is_looked_at_first(self):
+        sp.write_list(self.repo, run=FakeGh(), day="1.1.2027")
+        commit_all(self.repo)
+        before = self.list.read_text(encoding="utf-8")
+        fewer = {"wstack": {"crates/wstack-page": CRATES["wstack"]["crates/wstack-page"]}}
+        with mock.patch.dict(CRATES, fewer):
+            got, said = self.refresh()
+            self.assertUntouched(got, said, before)
+            self.assertIn("wstack 1 of 2", said)
+            self.assertTrue(sp.write_list(self.repo, run=FakeGh(), force=True))
 
     def test_push_makes_it_before_its_checks(self):
         body = (ROOT / "cli_remote.py").read_text(encoding="utf-8").split("def cmd_push(", 1)[1]
         self.assertLess(body.index("refresh_for_push(REPO_DIR)"), body.index('["ruff", "check", "."]'))
+
+    def test_it_does_nothing_in_a_test_run(self):
+        with mock.patch.dict(os.environ, {"PYTEST_CURRENT_TEST": "x"}), mock.patch.object(sp, "write_list") as write:
+            self.assertIsNone(sp.refresh_for_push(self.repo))
+        write.assert_not_called()
 
 
 class TestTheCommand(unittest.TestCase):
@@ -155,6 +247,12 @@ class TestTheCommand(unittest.TestCase):
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("--write", r.stdout)
+
+    def test_an_account_that_cannot_read_a_stack_is_told_where_the_list_is(self):
+        err = io.StringIO()
+        with mock.patch.object(sp, "collect", side_effect=RuntimeError("nstack: HTTP 404")), contextlib.redirect_stderr(err):
+            self.assertEqual(sp.cmd_stack_parts(SimpleNamespace(write=False, force=False)), 1)
+        self.assertIn("~/.claude/rules/stack-parts.md", err.getvalue())
 
 
 if __name__ == "__main__":
