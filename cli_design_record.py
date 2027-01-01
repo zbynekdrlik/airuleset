@@ -58,6 +58,10 @@ def design_record_help_template():
         "\n"
         "  Shared-benefit: <who beyond the requester this helps, or an\n"
         "      explicit single-client disposition>\n"
+        "      (a project on the house stack writes this line instead, by\n"
+        "       rules/stack-parts.md:)\n"
+        "  Stack parts: taken: <names>; new in <stack>: <what, who else\n"
+        "      needs it>; at home: <what, and that no stack has it>\n"
         "\n"
         "  Design-by: main <model>   (appended AUTOMATICALLY from the session's\n"
         "      own transcript — do NOT hand-type it; a worktree stamps worker)\n")
@@ -113,12 +117,13 @@ def compose_body(raw_body, cwd, projects_dir=None, home=None):
     return "%s\n\n%s\n" % (body, stamp)
 
 
-def validate_body(raw_body, ticket_body=None):
+def validate_body(raw_body, ticket_body=None, house=False):
     """(ok, reasons) -- does `raw_body` carry a gate-valid design? Applies the
     SAME acceptance post-record-design-comment.sh uses for the "design" kind:
     the design shape (root cause + approach + rejected alternative), a `Triage:`
     line, an `Architektúra:` section (only when non-trivial, #428), and a
-    `Shared-benefit:` line (#877, unconditional). Returns every failing reason
+    `Shared-benefit:` line (#877, unconditional; in a `house` project
+    `Stack parts:` takes its place, #1651). Returns every failing reason
     so the caller surfaces them all at once, never a multi-round discovery.
 
     #1106 -- when `ticket_body` is given AND it carries a `Spec:` ref, the design
@@ -126,7 +131,7 @@ def validate_body(raw_body, ticket_body=None):
     `Spec-deviation:` + a `needs-decision` question). `ticket_body` None (not
     fetched) or a no-spec ticket -> the spec check is skipped (fail-open), so
     every pre-#1106 caller is byte-identical."""
-    from gates import design as dg
+    from gates import design as dg, stackparts
     reasons = []
     ok_design, r_design = dg.classify_design_comment(raw_body)
     if not ok_design:
@@ -139,9 +144,9 @@ def validate_body(raw_body, ticket_body=None):
         arch_ok, r_arch = dg.classify_architecture_section(raw_body)
         if not arch_ok:
             reasons.append("architecture: " + r_arch)
-    sb_ok, r_sb = dg.classify_shared_benefit(raw_body)
+    sb_ok, r_sb = stackparts.classify(raw_body, house, is_trivial)
     if not sb_ok:
-        reasons.append("shared-benefit: " + r_sb)
+        reasons.append("shared parts: " + r_sb)
     if ticket_body is not None:
         import gates.spec as gspec
         ok_spec, r_spec = gspec.classify_spec_design(raw_body, ticket_body)
@@ -199,7 +204,7 @@ def _repo_key(repo, cwd):
 
 
 def post_and_record(issue, repo, raw_body, cwd, runner=None, projects_dir=None,
-                    home=None, ticket_body=None):
+                    home=None, ticket_body=None, house=False):
     """Validate -> compose (stamp) -> post -> write marker.
 
     Returns (True, comment_url, stamp_line) on success, or (False, reason, None)
@@ -209,7 +214,7 @@ def post_and_record(issue, repo, raw_body, cwd, runner=None, projects_dir=None,
     speculatively), the same #135 lesson post-record-design-comment.sh encodes.
     `ticket_body` (#1106) threads the fetched ticket body into `validate_body`
     for the spec check (None -> skipped, fail-open)."""
-    ok, reasons = validate_body(raw_body, ticket_body=ticket_body)
+    ok, reasons = validate_body(raw_body, ticket_body=ticket_body, house=house)
     if not ok:
         return False, "invalid design: " + "; ".join(reasons), None
     # #1061 fix-forward / #1064: never post a `Design-by: <role> unknown` stamp
@@ -279,7 +284,9 @@ def cmd_design_record(args):
     # Spec-ref when the ticket carries a `Spec:` line. Fail-open: a read error
     # (quota / no slug) returns None and the spec check is skipped.
     ticket_body = _fetch_ticket_body(issue, repo, cwd)
-    ok, reasons = validate_body(raw, ticket_body=ticket_body)
+    from gates import stackparts
+    house = stackparts.house_project(cwd, repo)
+    ok, reasons = validate_body(raw, ticket_body=ticket_body, house=house)
     if not ok:
         print("design-record BLOCK: the design comment would not pass the gate:")
         for r in reasons:
@@ -309,7 +316,7 @@ def cmd_design_record(args):
         print("[dry-run] would post to #%s with stamp: %s" % (issue, stamp))
         return 0
     ok2, url_or_reason, stamp = post_and_record(issue, repo, raw, cwd,
-                                                ticket_body=ticket_body)
+                                                ticket_body=ticket_body, house=house)
     if not ok2:
         print("design-record FAILED: %s" % url_or_reason)
         return 1

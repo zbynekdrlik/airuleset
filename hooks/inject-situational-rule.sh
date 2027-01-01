@@ -18,8 +18,8 @@ set -euo pipefail
 #     injected before the tool runs. Bound to an ACTION. (This hook.)
 #
 # The table lives in hooks/situational-triggers.conf. Injection is
-# once-per-session per topic, so a body is paid for at most once, and only in
-# a session that actually performs the matching action.
+# once per topic between two compactions (SessionStart `compact` forgets what was
+# given), and only in a session that actually performs the matching action.
 #
 # This hook NEVER blocks: it only ever adds context, and any failure is silent.
 
@@ -116,6 +116,15 @@ def nudge_file_text(prompt):
         return ""
 
 
+# #1651: a compaction drops the injected texts from the context, and the sessions of
+# the projects live for weeks. So what was given before it may be given again.
+if event == "SessionStart":
+    import shutil
+    if payload.get("source") == "compact":
+        shutil.rmtree(os.path.join(os.environ.get("TMPDIR", "/tmp"), "airuleset-situational-"
+                                   + re.sub(r"[^A-Za-z0-9_.-]", "_", session)[:64]), ignore_errors=True)
+    sys.exit(0)
+
 if event == "UserPromptSubmit" or (not tool and payload.get("prompt")):
     surface = "UserPromptSubmit"
     haystack = str(payload.get("prompt") or "")
@@ -157,7 +166,7 @@ MAX_BODY = 24000
 # One tool call must never dump a pile of bodies into the context. Anything
 # over the budget is DEFERRED, not consumed — its marker stays unset so its
 # own action can still load it later.
-MAX_TOTAL = 14000
+MAX_TOTAL = 18000   # #1651: a design gets the house stack and the list of its parts together
 
 # #631 -- Bash topics whose PATTERN is matched against the RAW command
 # (quotes + heredoc bodies intact), NOT the strip_carried_text()-stripped
@@ -182,10 +191,13 @@ RAW_BASH_MATCH_TOPICS = {"cloudflare-api-tokens", "odoo-client-board-stages",
 # The checkout is the written file's (Write/Edit), else the session cwd; a file
 # outside any repo (the scratchpad body of a `gh -F` comment) resolves through
 # the session cwd (round 3 B).
-REGISTRY_SCOPED_TOPICS = {"house-stack"}
+REGISTRY_SCOPED_TOPICS = {"house-stack", "stack-parts"}
 # #1448: these topics reach only a checkout whose registry row has this domain
 # (an unresolvable or unregistered checkout gets nothing).
 DOMAIN_SCOPED_TOPICS = {"av-rig-services": "av-rig", "shared-box-tuning": "av-rig"}
+# These are marked per agent: a lane that opens its ticket must not use up what its
+# parent has not seen (#1651 for the list of the stacks' parts).
+PER_AGENT_TOPICS = set(DOMAIN_SCOPED_TOPICS) | {"stack-parts"}
 # #1490: on these (topic, surface) pairs the FIRST match per session REFUSES the
 # call with the rule as the reason. A peer request leaves in the same call the
 # context arrives with, so context alone can never change it; the marker is set,
@@ -290,7 +302,7 @@ for line in open(conf_path, encoding="utf-8"):
     except re.error:
         continue
 
-    marker = os.path.join(marker_dir + ("-a-" + agent if agent and topic in DOMAIN_SCOPED_TOPICS
+    marker = os.path.join(marker_dir + ("-a-" + agent if agent and topic in PER_AGENT_TOPICS
                                         else ""), topic)
     if os.path.exists(marker):
         continue

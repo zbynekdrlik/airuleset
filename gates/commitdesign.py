@@ -19,6 +19,7 @@ from gates import audit
 from gates import design as dg
 from gates import commitmsg
 from gates import ghread
+from gates import stackparts
 
 _AUDIT_LOG = "no-design-skips.log"
 
@@ -49,7 +50,7 @@ _BLOCK_TEMPLATE = """
 {stale}{reject}
 Write the design on the ticket before the commit: root cause, chosen approach, rejected alternative, the line
 `Triage: trivial` or `Triage: non-trivial`, an `Architektúra:` section (structure + framework, or why none fits)
-and a `Shared-benefit:` line. One honest paragraph is enough for a trivial fix, a non-trivial one has 2-3 numbered
+and a `Shared-benefit:` line (on the house stack `Stack parts:`, rules/stack-parts.md). One honest paragraph is enough for a trivial fix, a non-trivial one has 2-3 numbered
 approaches with their trade-offs.
 
   python3 ~/devel/airuleset/airuleset.py design-record --repo <owner/name> --issue <N> --body-file <file>      (--help prints the template)
@@ -178,6 +179,11 @@ def main():
     if slug:
         still = []
         for n in missing:
+            # #1651 -- refused on this box for its shared parts when it was
+            # posted: the looser live read must not let it through after all
+            if stackparts.LINE in (dg.read_reject_reason(repo_key, n, kind="design") or ""):
+                still.append(n)
+                continue
             bodies, err = ghread.read_comment_bodies(n, slug, cwd=work_cwd)
             if err:
                 unavailable.append((n, err))

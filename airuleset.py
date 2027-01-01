@@ -7577,6 +7577,7 @@ from cli_question_block import (  # noqa: E402, F401
 from cli_session_shrink import cmd_session_shrink, register_parser as _register_session_shrink_parser  # noqa: E402, F401  #1395
 from cli_fetch import cmd_fetch, register_parser as _register_fetch_parser  # noqa: E402, F401  #1299
 from cli_rules_split import cmd_rules_split, register_parser as _register_rules_split_parser  # noqa: E402, F401  #1505
+from cli_stack_parts import cmd_stack_parts, register_parser as _register_stack_parts_parser  # noqa: E402, F401  #1651
 
 
 def _register_leaf_parsers(sub):
@@ -7585,7 +7586,8 @@ def _register_leaf_parsers(sub):
                      _register_accounts_parser, _register_project_gh_token_parser,
                      _register_question_block_parser, _register_publish_app_parser,
                      _register_session_shrink_parser, _register_decisions_parser, _register_measure_parser,
-                     _register_close_released_parser, _register_fetch_parser, _register_rules_split_parser):
+                     _register_close_released_parser, _register_fetch_parser, _register_rules_split_parser,
+                     _register_stack_parts_parser):
         register(sub)
 
 # --- #857: context-baseline CLI leaf ---
@@ -8983,6 +8985,7 @@ SUBCOMMANDS = {
     "publish-app": cmd_publish_app,  # #1370
     "session-shrink": cmd_session_shrink, "decisions": cmd_decisions,  # #1395 #1396
     "rules-split": cmd_rules_split,  # #1505
+    "stack-parts": cmd_stack_parts,  # #1651
 }
 # Backwards-compatible alias used by main() before SUBCOMMANDS existed.
 commands = SUBCOMMANDS

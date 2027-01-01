@@ -24,17 +24,7 @@ A headless Linux service uses the Workspace, Service and Web UI rows. A referenc
 
 #### Shared parts
 
-Every project used to write these for itself, and a fault mended in one stayed in the others. This holds for a file in an existing crate as for a new app. Look here first and name the row in the design's `Architektúra:` section. A need or a bug goes to the project named, or through airuleset when you have no link to it.
-
-- **Dante** (discovery, flows, sending and receiving, health): `dstack`, by a git tag. An application embeds its crate `dlink`.
-- **Sample-rate conversion:** `dstack-resample` in `dstack`.
-- **PTP clock:** `dsync`, asked for through `dstack`, which decides it.
-- **Network video (NDI):** `nstack`, a library file of its release that the program opens at run time; from Rust with `av-ndi` of `vstack`. It is private, airuleset gives the access.
-- **Video** (switching, capture, encoding, display): `vstack`, by a git tag.
-- **Around a page:** `wstack`, by a git tag. HTTPS under the public name, login, listening in the browser, tray icon, look and controls (these need Leptos 0.8 in the application). One part has its server half and its browser half together.
-- **Sound:** `astack`, by a git tag. Equaliser, dynamics, loudness, hosting plug-ins and showing their windows, our own replacements of them, running a trained network in the sound thread. It knows nothing of pages. Training a network is a project of its own (`dfb`), which hands over the finished model.
-
-`wstack` and `astack` began on 25.12.2026 and fill up part by part. When a part you need has no tag there yet, ask airuleset before you write one: it exists in another project already, or yours becomes the first. The stack's own session moves a part in, with its tests. The move is done when each application has deleted its own copy.
+What is written already for all of us (`wstack`, `astack`, `vstack`, `dstack`, `nstack`), part by part, and what to do with a new one: `~/.claude/rules/stack-parts.md`. It holds for a file in an existing crate as for a new app, and every design answers it in the line `Stack parts:`. Training a network is no stack's work: it is a project of its own (`dfb`), which hands over the finished model.
 
 #### Exceptions
 

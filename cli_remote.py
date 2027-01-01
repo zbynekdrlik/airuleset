@@ -1653,6 +1653,10 @@ def cmd_push(args):
     # changed), this runs from inside the process itself, so a whole-repo
     # check is the only way to guarantee it; keep it fast by keeping the repo
     # clean (see the ruff cleanup commit for #7 — this is cheap post-cleanup).
+    # #1651: what the stacks have, made anew; a change is committed and goes out with this release
+    import cli_stack_parts
+    cli_stack_parts.refresh_for_push(REPO_DIR)
+
     print("Running ruff check (fail-closed before push)...")
     try:
         ruff_result = subprocess.run(

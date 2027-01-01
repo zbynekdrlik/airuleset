@@ -28,6 +28,11 @@
             "type": "command",
             "command": "bash ~/devel/airuleset/hooks/session-start-mcp-fleet.sh",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash ~/devel/airuleset/hooks/inject-situational-rule.sh",
+            "timeout": 5
           }
         ]
       },
