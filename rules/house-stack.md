@@ -12,15 +12,15 @@ An existing project keeps its own stack, but takes the shared parts below too, e
 
 | Layer | Applies when | Technology | Reference | Last reviewed |
 |---|---|---|---|---|
-| Workspace | every app | Rust Cargo workspace, crates `crates/<prefix>-*` | wall-bridge `wb-*` | 21.11.2026 |
+| Workspace | every app | Rust Cargo workspace, crates `crates/<prefix>-*` | wall-songs `ws-*` | 21.11.2026 |
 | Service | an app that runs as a service or serves a UI / API (not a CLI or library) | axum + tokio; `GET /api/status` (JSON incl. version); WebSocket for live state | songplayer `sp-server` (`/api/v1/status` with the version, WebSocket); fohmixer `fohmixer-hub` (`/api/version`, WebSocket) | 21.11.2026: crates.io axum 0.8.9, tokio 1.54 |
 | Web UI | an app with a UI | Leptos (latest 0.8.x) CSR → WASM (`wasm32-unknown-unknown`), built by Trunk, served by the axum service; PWA; version visible on the dashboard; where the user arranges controls or panels, a customizable UI (ARRANGE: reorder + hide/show, saved server-side) | fohmixer `crates/fohmixer-ui` (ARRANGE: `crates/fohmixer-ui/src/behave/arrange_drag.rs` + `behave/arrange_edit.rs`) | 21.11.2026: crates.io leptos 0.8.23, trunk 0.22.2 (fohmixer-ui, sp-ui still 0.7) |
 | Tray | a desktop app (Windows or Linux) | `wstack-tray` (from `wstack`, by a git tag) in a `<prefix>-tray` crate; an app that is built with Tauri 2 uses its tray (no window needed) | intercom `tray` (`wstack-tray`); fohmixer `crates/fohmixer-tray` (Tauri 2 tray, no window) | 26.12.2026: wstack v0.8.0 |
-| Graphics engine | a Windows app that renders video | `windows` crate Direct3D 11; NDI between PCs, Spout inside one PC; frames paced on vblank | songplayer `sp-gpu` (D3D11 compositor + Spout senders), wall-bridge `wb-spout` / `wb-scanout` | 21.11.2026: crates.io windows 0.62.2 (sp-gpu, wall-bridge 0.58) |
-| Windows build | a Windows app | release artefacts come from the CI Windows runner; the local check is the dev1 cross-build `cargo build --release --target x86_64-pc-windows-gnu` (target + mingw are system-wide; never install a toolchain in the account) | wall-bridge | 21.11.2026 |
-| Install | a Windows desktop app with a UI or video | installer registers scheduled tasks (service, tray at the desktop user's logon, watchdog/update); logs in `C:\ProgramData\<App>\logs` | wall-bridge `installer/` | 21.11.2026 |
+| Graphics engine | a Windows app that renders video | `windows` crate Direct3D 11; NDI between PCs, Spout inside one PC; frames paced on vblank | songplayer `sp-gpu` (D3D11 compositor + Spout senders), wall-songs `gpu-card` (on its way into `vstack`) | 21.11.2026: crates.io windows 0.62.2 |
+| Windows build | a Windows app | release artefacts come from the CI Windows runner; the local check is the dev1 cross-build `cargo build --release --target x86_64-pc-windows-gnu` (target + mingw are system-wide; never install a toolchain in the account) | wall-songs | 21.11.2026 |
+| Install | a Windows desktop app with a UI or video | installer registers scheduled tasks (service, tray at the desktop user's logon, watchdog/update); logs in `C:\ProgramData\<App>\logs` | wall-songs `installer/` (on its way into `wstack` as a part) | 21.11.2026 |
 
-A headless Linux service uses the Workspace, Service and Web UI rows. A reference shows the shape; take versions from the "Last reviewed" cell, because the reference projects may be older. Not a reference: wall-bridge's dashboard (a static `index.html` without WebSocket).
+A headless Linux service uses the Workspace, Service and Web UI rows. A reference shows the shape; take versions from the "Last reviewed" cell, because the reference projects may be older.
 
 #### Shared parts
 
