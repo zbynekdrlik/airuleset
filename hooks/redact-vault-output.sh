@@ -21,8 +21,7 @@ set -euo pipefail
 # known; a deliberately transformed value is not recognised).
 #
 # #1665: a value this machine does NOT know (a key in a script of another
-# machine, read over ssh) is masked by its shape, in the output of Bash and of
-# every MCP tool.
+# machine, read over ssh) is masked by its shape, in the output of every command.
 #
 # Cost: a tool call that prints no foreign text costs one grep when the store
 # holds no value and there is no plain key file; Bash and MCP calls start python
@@ -68,11 +67,11 @@ if ! has_values "${HOME:-}/.claude/secrets" && ! has_values "${AIRULESET_SECRETS
 fi
 
 # #1665: no value is known here, so only the SHAPE of one can give it away, in
-# the output of Bash, of an MCP tool, or of one of them saved to a file.
+# the output of a command or in one that was saved to a file.
 foreign_text() {
     local n
     n="$(printf '%s' "$PAYLOAD" | LC_ALL=C grep -cE \
-        '"tool_name": ?"(Bash"|mcp__)|"file_path": ?"[^"]*(/tool-results/|/tasks/[^"/]*\.output)' || true)"
+        '"tool_name": ?"(Bash"|Monitor"|mcp__)|"(file_)?path": ?"[^"]*(/tool-results|/tasks)["/]' || true)"
     [ "${n:-0}" != 0 ]
 }
 

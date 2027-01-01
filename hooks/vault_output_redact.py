@@ -35,18 +35,21 @@ as feedback. It never prints a value: stdout carries only redacted text, and
 stderr carries only exception class names and counts.
 
 #1665: a value from ANOTHER machine is in no store of this one, so the output of
-Bash and of every `mcp__` tool gets a second pass by SHAPE (`gates.credshape`):
-a known format, or a value behind a name that says password, secret, token or
-key. So does an output that Claude Code saved to a file, read back. Read, Grep and
-Edit of other files are left out, because Edit needs the exact text. A command
-that ends with the comment `# airuleset:show-ok <reason>` shows a harmless text
-again; that never uncovers a value of the first pass. The output of a FAILED
-call does not come here (Claude Code lets no hook change it); the mod
-`mods/mask-failed` sends it through this file. The file that keeps the whole of a
-long output is rewritten too (`mask_saved`).
+Bash, of Monitor and of the remote tools that run commands on a machine
+(`gates.mcpaccess.MACHINE_RE`) gets a second pass by SHAPE (`gates.credshape`): a
+known format, or a value behind a name that says password, secret, token or key.
+So does a saved output read back. Other MCP tools are left out, because they hand
+out tokens the next call needs; Read, Grep and Edit of other files, because Edit
+needs the exact text. A command that ends with the comment
+`# airuleset:show-ok <reason>` shows a harmless text again; that never uncovers a
+value of the first pass. Claude Code keeps the whole of a long output in a file:
+a process of its own masks that file (`--saved`), so it takes no time from the
+hook. What no settings hook may change, the output of a failed call and the lines
+of a Monitor, the mod `mods/mask-failed` sends through this file.
 
-Honest limits: what the shape cannot tell is listed in `gates/credshape.py`; the
-lines a Monitor or a background notice delivers pass no hook;
+Honest limits: what the shape cannot tell is listed in `gates/credshape.py`; a
+saved output over MAX_SAVED and the output file of a background task stay raw on
+the disk;
 OpenTelemetry/analytics capture the original output before any hook runs (the docs' own warning); a key file in a SUBDIR of the plain root,
 behind a symlink, or under another name elsewhere is not known (the READ guard
 block-vault-store-read.sh is the first line there); a multi-line value is
@@ -60,8 +63,8 @@ same residual `secret exec` has.
 import json
 import os
 import re
-import shlex
 import stat
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -75,11 +78,11 @@ sys.path.insert(0, str(REPO))
 # since slice 2 of #1153 — `secret exec --file` filters with the SAME code.
 from cli_vault_keyfile import (MARKER, needles_for,  # noqa: E402
                                plain_root_items, scrub_bytes)
-from gates import audit, credshape  # noqa: E402
 
 _TEXT_RE = re.compile(r"[^A-Za-z0-9+/_-]")
-_SAVED_RE = re.compile(r"/tool-results/[^/]+$|/claude-\d+/.*/tasks/[^/]+\.output$")
-MAX_SAVED = 2_000_000                  # bytes, three seconds at worst; a bigger file stays as it was
+_SAVED_RE = re.compile(r"/tool-results(?:/[^/]*)?$|/claude-\d+/.*/tasks(?:/[^/]*)?$")
+_SAVED_TO_RE = re.compile(r"saved to:? (/\S+/tool-results/[\w.-]*\w)")
+MAX_SAVED = 16_000_000                 # bytes; about a minute at low priority
 _SHOW_RE = re.compile(r"(?:^|\s)#[ \t]*airuleset:show-ok[ \t]+(\S[^\n]*)\Z")
 
 
@@ -138,28 +141,35 @@ def scrub(obj, values, redact):
     return obj
 
 
-def by_shape(obj, name=""):
+def by_shape(obj, hide, name=""):
     """(`obj` with every credential its SHAPE gives away masked, how many)."""
     if isinstance(obj, str):
         # A picture of a remote tool is one long word of base64: no text.
         if len(obj) > 4096 and not _TEXT_RE.search(obj.rstrip("=")):
             return obj, 0
-        return credshape.hide_field(name, obj)
+        return hide(name, obj)
     if isinstance(obj, dict):
-        pairs = {k: by_shape(v, str(k)) for k, v in obj.items()}
+        pairs = {k: by_shape(v, hide, str(k)) for k, v in obj.items()}
         return {k: v[0] for k, v in pairs.items()}, sum(v[1] for v in pairs.values())
     if isinstance(obj, list):
-        items = [by_shape(v, name) for v in obj]
+        items = [by_shape(v, hide, name) for v in obj]
         return [v[0] for v in items], sum(v[1] for v in items)
     return obj, 0
 
 
+def runs_commands(tool):
+    if tool.startswith("mcp__"):
+        from gates.mcpaccess import MACHINE_RE
+        return bool(MACHINE_RE.match(tool[5:].split("__")[0]))
+    return tool in ("Bash", "Monitor")
+
+
 def prints_foreign_text(payload):
-    """Is this the output of a command or of a remote tool, or one saved to a file?"""
+    """Is this the output of a command, or one that was saved to a file?"""
     tool, given = str(payload.get("tool_name") or ""), payload.get("tool_input")
-    path = given.get("file_path") if isinstance(given, dict) else ""
-    return tool == "Bash" or tool.startswith("mcp__") or (
-        tool == "Read" and bool(_SAVED_RE.search(str(path))))
+    given = given if isinstance(given, dict) else {}
+    return runs_commands(tool) or tool in ("Read", "Grep") and bool(
+        _SAVED_RE.search(str(given.get("file_path") or given.get("path") or "")))
 
 
 def command_of(payload):
@@ -171,59 +181,95 @@ def command_of(payload):
     return ""
 
 
+def outside_quotes(text):
+    """Would a `#` right behind `text` begin a comment? No inside a quote; with a
+    heredoc in the command the answer is no as well, whatever its body holds."""
+    quote, skip = "", False
+    for i, c in enumerate(text):
+        if skip:
+            skip = c != "\n" if quote == "#" else False
+            quote = "" if quote == "#" and not skip else quote
+        elif c == "\\" and quote != "'":
+            skip = True
+        elif quote:
+            quote = "" if c == quote else quote
+        elif c in "'\"`":
+            quote = c
+        elif c == "#" and (not i or text[i - 1].isspace() or text[i - 1] in ";&|("):
+            quote, skip = "#", True
+        elif text.startswith("<<", i):
+            return False
+    return not quote and not skip
+
+
 def shown_on_purpose(payload):
     """The reason in `# airuleset:show-ok <reason>` at the end of the command. The
     words inside quotes, a heredoc or an earlier comment are no such wish."""
     command = command_of(payload).rstrip()
     m = _SHOW_RE.search(command)
-    if not m:
-        return ""
-    try:
-        shlex.split(command[:m.start()], comments=True)
-    except ValueError:                 # a quote is still open: the words are text
-        return ""
-    return m.group(1)
+    return m.group(1) if m and outside_quotes(command[:m.start(1)].rpartition("#")[0]) else ""
 
 
 def masked_by_shape(payload, response):
     """(the response, the sentence for Claude) after the pass by shape."""
     if not prints_foreign_text(payload):
         return response, ""
-    masked, hits = by_shape(response)
+    from gates import audit, credshape
+
+    masked, hits = by_shape(response, credshape.hide_field)
     reason = shown_on_purpose(payload)
     if hits and reason:
-        audit.append_line("secret-scan-bypasses.log", "%s  project=%s  output: %s" % (
+        audit.append_line("output-shown.log", "%s  project=%s  %s" % (
             audit.iso_now(), audit.project_of(payload.get("cwd")), credshape.hide(reason)[0]))
     if not hits or reason:
         return response, ""
     return masked, (
         "%d text(s) that look like a credential (#1665) were replaced with %s. The source still "
-        "holds the original, so never write that mark into a file.%s" % (
-            hits, credshape.MARK,
-            " If one is harmless and you need to see it, run the reading command alone once more with "
-            "`# airuleset:show-ok <reason>` as its last words." if command_of(payload) else ""))
+        "holds the original, so never write that mark into a file. If one is harmless and you need "
+        "to see it, run the reading command alone once more with `# airuleset:show-ok <reason>` as "
+        "its last words." % (hits, credshape.MARK))
 
 
-def mask_saved(payload, values, redact):
-    """Claude Code keeps the whole of a long output in a file beside the record
-    of the session and hands on its start: what is masked here is masked there."""
-    response = payload["tool_response"]
-    path = response.get("persistedOutputPath") if isinstance(response, dict) else None
-    if not isinstance(path, str) or not _SAVED_RE.search(path):
-        return
-    with open(path, "rb") as fh:
+def saved_path(payload, response):
+    """The file with the whole of a long output, when this answer names one that
+    lies where Claude Code puts them."""
+    tool, path = str(payload.get("tool_name") or ""), None
+    if tool == "Bash":
+        path = response.get("persistedOutputPath") if isinstance(response, dict) else None
+    elif runs_commands(tool):
+        path = next((m.group(1) for s in strings(response) if (m := _SAVED_TO_RE.search(s[:4000]))), None)
+    if not isinstance(path, str) or "\0" in path or not _SAVED_RE.search(path):
+        return None
+    home = os.path.realpath(os.path.join(os.path.expanduser("~"), ".claude", "projects"))
+    return path if os.path.realpath(path).startswith(home + os.sep) else None
+
+
+def mask_saved(path, shape):
+    """Write the saved output at `path` anew without its credentials."""
+    from cli_vault import _secret_redact
+    from gates import credshape
+
+    os.nice(10)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as fh:
         info = os.fstat(fh.fileno())
-        if info.st_uid != os.getuid() or info.st_size > MAX_SAVED:
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > MAX_SAVED:
             return
         raw = fh.read()
-    text = scrub_bytes(raw, values, redact) if values[0] else raw
-    if prints_foreign_text(payload) and not shown_on_purpose(payload):
+    values = needles_for(store_items() + plain_root_items())
+    text = scrub_bytes(raw, values, _secret_redact) if values[0] else raw
+    if shape:
         text = credshape.hide(text.decode("utf-8", "surrogateescape"))[0].encode("utf-8", "surrogateescape")
-    if text != raw:
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+    if text == raw:
+        return
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+    try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(text)
         os.replace(tmp, path)
+    except OSError:
+        os.unlink(tmp)
+        raise
 
 
 def main():
@@ -268,10 +314,12 @@ def main():
         sentence = ""
     if sentence:
         said.append(sentence)
-    try:
-        mask_saved(payload, values, _secret_redact)
-    except OSError as e:
-        print("redact-vault-output: %s — the saved output stays as it was" % e.__class__.__name__, file=sys.stderr)
+    saved = saved_path(payload, payload["tool_response"])
+    if saved:
+        shape = prints_foreign_text(payload) and not shown_on_purpose(payload)
+        subprocess.Popen([sys.executable, "-P", os.path.abspath(__file__), "--saved", saved, "shape" * shape],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
     if not said:
         return 0
     said.append(
@@ -288,6 +336,8 @@ def main():
 
 if __name__ == "__main__":
     try:
+        if sys.argv[1:2] == ["--saved"]:
+            sys.exit(mask_saved(sys.argv[2], bool(sys.argv[3])))
         sys.exit(main())
     except Exception as exc:  # noqa: BLE001 — fail open, loudly, value-free
         print("redact-vault-output: %s — output NOT checked"

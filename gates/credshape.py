@@ -171,7 +171,7 @@ _BETWEEN = (r"""(?P<mid>(?P<close>(?:["'\])}][ \t]{0,8}){0,3})[ \t]{0,40}(?:"""
             r"""|(?P<comma>,[ \t]*|)(?=["'`])|(?P<xml>>))|[ \t]{1,40}(?P<flag>)(?![-=:"'`|<\[(]))""")
 _VALUE = (r"""(?:(?:[A-Za-z_][\w.:]{0,40}\([ \t]*)?[bBrRfFuUL@$]{0,2}"""
           r"""(?:"(?P<dq>[^"\n]{8,2000})|'(?P<sq>[^'\n]{8,2000})|`(?P<bq>[^`\n]{8,2000}))"""
-          r"""|(?P<bare>[^\s'"`]{8,400}))""")
+          r"""|(?P<bare>(?:(?!</\w)[^\s'"`]){8,400}))""")
 NAME_VALUE_PAT = re.compile("(?i)" + _WORD + _BETWEEN + _VALUE)
 AUTH_PAT = re.compile(r"""(?i)\bauthorization["']{0,2}[ \t]*[:=,][ \t]*["'`]?(?:([a-z]{3,12})[ \t]+)?"""
                       r"""([^\s"'`]{8,})""")
@@ -186,7 +186,7 @@ LOGIN_PAT = re.compile(r"(?i)\blogin[ \t]+[\w.@+-]{1,100}[ \t]+password[ \t]+([^
 SSHPASS_BARE_PAT = re.compile(r"sshpass[ \t]+-p[ \t]*([^\s'\"`$]\S{3,})")
 
 _NAME_BEFORE_RE = re.compile(r"[\w.-]*$")
-_BARE_RE = re.compile(r"[^\s'\"`]*")
+_BARE_RE = re.compile(r"(?:(?!</\w)[^\s'\"`])*")       # `</event>` closes the line of a Monitor
 _CUT_RE = re.compile(r"[,;&(){}\[\]]")
 # A cursor, a marker of a tokenizer, a public half: no secret, whatever follows.
 _HARMLESS_NAME_RE = re.compile(

@@ -1,5 +1,5 @@
 {
   "name": "mask-failed",
   "version": "1.0.0",
-  "description": "Masks credentials in the output of a failed command, which no settings hook may change"
+  "description": "Masks credentials where no settings hook may: in the output of a failed command and in the lines of a Monitor"
 }
