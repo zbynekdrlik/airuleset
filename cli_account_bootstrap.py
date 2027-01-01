@@ -219,9 +219,8 @@ SERVICE_ACCOUNTS = {
         },
     },
     "dasio": {
-        "host": "dev1",
-        "sudo": False,
-        "repo": "zbynekdrlik/dasio",
+        "host": "dev1", **policy.WINCI_SUDO["dasio"],   # #1662
+        "repo": "zbynekdrlik/dasio", "extra_repos": ["zbynekdrlik/sgstack"],   # a private stack it works on (#1660)
         "github_app": True, "repo_secrets": [],
         "tools": ["rust-toolchain:1.98.1", "pipx:netaudio"],
         "project_dir": "devel/dasio",
@@ -315,7 +314,7 @@ SERVICE_ACCOUNTS = {
         "host": "dev1",
         "sudo": False,
         "repo": "zbynekdrlik/vstack",   # public: obs and camera-box pin its tags keyless
-        "github_app": True, "repo_secrets": [], "rtprio": 10,   # its NDI test sender; next: #131, the card
+        "github_app": True, "secrets": ["rig-lease-token"], "repo_secrets": [], "rtprio": 10,   # its NDI test sender; next: #131, the card
         "release_reads": ["zbynekdrlik/nstack"],   # #1546: installs the private libnstack.so
         "devices": ["renderD128"], "system_packages": ["vulkan-validationlayers"],
         # #1440: CI's toolchain + its coverage gate (cargo llvm-cov nextest) run locally
@@ -441,7 +440,7 @@ SERVICE_ACCOUNTS = {
     # New private repos, baseline tools, owner tab only: #1458 blinderkitten, #1482 tally (camera tally
     # lights; arduino-cli only in GitHub CI). #1411 rig was retired 21.12.2026 (the rig went to dcontroller).
     **{a: {"host": "dev1", "sudo": False, **policy.WINCI_SUDO.get(a, {}), "repo": "zbynekdrlik/" + a,
-           "github_app": True, "repo_secrets": [], "secrets": {"smixer": ["fohmixer-happening-token", "rig-lease-token"], "master-mixer": ["rig-lease-token"], "streamer": ["rig-lease-token", "streamer_cf_service_token.json"], "autofocus": ["fohmixer-happening-token"],
+           "github_app": True, "repo_secrets": [], "secrets": {"smixer": ["fohmixer-happening-token", "rig-lease-token", "cloudflare-smixersnv-acme"], "master-mixer": ["rig-lease-token"], "streamer": ["rig-lease-token", "streamer_cf_service_token.json"], "autofocus": ["fohmixer-happening-token"],
                        "content-creator": ["presenter-transcripts-key"]}.get(a, []),   # #1595, #1614, #1615, #1624, #1643 (its tests behind the login, until 31.12.2027)
            "tools": ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if a in ("vswitcher", "smixer", "wstack", "streamer", "master-mixer") else [],   # #1532
            "release_reads": ["zbynekdrlik/nstack"] if a in ("vswitcher", "streamer") else [],   # #1555, #1622

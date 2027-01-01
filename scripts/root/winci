@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""<account>-winci: a clean Windows for one account's tests, thrown away after use (#1550, #1644).
+"""<account>-winci: a clean Windows for one account's tests, thrown away after use (#1550, #1644, #1662).
 
 Installed root:root 0755 once per row of USERS, as /usr/local/sbin/<account>-winci; the name
 it is called by picks the row. The account runs it through one sudoers line and passes one
@@ -41,6 +41,7 @@ import xml.etree.ElementTree as ET
 USERS = {
     "fleet-backup-winci": ("fleet-backup-win", 1, "2h", True),
     "nstack-winci": ("nstack-win", 2, "30min", False),
+    "dasio-winci": ("dasio-win", 3, "90min", False),       # one of its checks is an hour without a break (#1662)
 }
 TOOL = os.path.basename(sys.argv[0])
 if TOOL not in USERS:
