@@ -417,6 +417,7 @@ const { chromium: cr } = require(pwPath);
   {
     const [p] = await page(ph, plan);
     const c = out.cases.phone = {};
+    await p.tap('#phonemore'); await p.tap('#phonemenu [data-m="terminal"]');
     await p.tap('#mic'); await hear(p, 'pus');
     c.layout = await p.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
       return { docW: document.documentElement.scrollWidth, vw: innerWidth, stripBottom: r('#voice').bottom, barTop: r('#keybar').top,
@@ -425,18 +426,56 @@ const { chromium: cr } = require(pwPath);
     c.scrolled = await p.evaluate(() => { const m = document.getElementById('mic').getBoundingClientRect(); return [document.elementFromPoint(m.x + 20, m.y + 20).closest('#mic') !== null, Math.round(m.right)]; });
     await p.tap('#voiceput'); await closed(p);
     c.terminal = await got(p);
-    await p.tap('#phonetoggle');
-    await p.tap('#mic'); await hear(p, 'pus'); await p.tap('#voiceput'); await closed(p);
-    await p.tap('#mic'); await hear(p, 'pus'); await p.tap('#voiceput'); await closed(p);
-    c.box = await p.inputValue('#phonebox');
-    await p.tap('#mic'); await hear(p, 'pus'); await p.tap('#voicesend'); await closed(p);
-    c.sent = await got(p);
-    c.boxAfter = await p.inputValue('#phonebox');
+    await p.tap('#phoneback');
+    // #1659: the conversation has one button; the words grow in its box, there is no strip
+    const box = () => p.inputValue('#phonebox'), rec = (on) => p.waitForFunction((on) => document.getElementById('phonebar').classList.contains('rec') === on, on);
+    const speak = async () => { await p.tap('#phoneact'); await p.waitForFunction(() => document.getElementById('phonebox').value.includes('pus')); };
+    const labels = () => p.evaluate(() => ['phonemore', 'phoneact'].map((i) => document.getElementById(i).getAttribute('aria-label')));
+    c.idle = await labels();
+    await speak();
+    c.speaking = [await labels(), await open(p), await p.evaluate(() => document.getElementById('mic').classList.contains('on'))];
+    await p.tap('#phonemore'); await rec(false);
+    c.dropped = [await box(), await labels()];
+    await speak(); await p.tap('#phonebox'); await rec(false);
+    c.touched = [await box(), await labels(), (await got(p)).sent.length];
+    await p.tap('#phoneact');
+    c.corrected = [(await got(p)).pastes.slice(1), await box()];
+    await speak(); await p.tap('#phoneact'); await rec(false);
+    c.sent = [(await got(p)).pastes.slice(2), (await got(p)).sent, await box()];
+    await speak(); await p.evaluate(() => activate(1)); await rec(false);
+    c.switched = [await box(), (await got(p, 1)).pastes.length];
+    await p.evaluate(() => activate(0));
+    c.returned = (await box()).includes('pus');
+    await p.fill('#phonebox', '');
+    const m = (await got(p)).pastes.length;                // sent, and at once to another project: it goes first, and to its own
+    await speak(); await p.tap('#phoneact'); await p.tap('#phoneproj'); await p.tap('#phonerows button:nth-of-type(2)');
+    await p.waitForFunction(() => current === 1);
+    c.sentAndGone = [(await got(p)).pastes.slice(m), (await got(p, 1)).pastes.length, await box()];
+    await p.evaluate(() => activate(0));
+    c.nothingLeft = await box();
+    await speak(); await p.evaluate(() => { const b = document.getElementById('phonebox'); b.value = 'NAJPRV ' + b.value; b.dispatchEvent(new Event('input')); });
+    await rec(false); await p.waitForTimeout(1500);        // the last words of the service come now
+    c.typed = (await box()).startsWith('NAJPRV ');
+    await p.fill('#phonebox', '');
+    const press = (...ids) => p.evaluate((ids) => ids.forEach((q) => document.querySelector(q).click()), ids);
+    const other = '#phonerows button:nth-of-type(2)';
+    await p.tap('#phoneproj'); await p.tap('#phonelistx');
+    await speak(); await press('#phoneact', other, '#phonemore'); await rec(false);    // sent, next, and the cross after all
+    await p.fill('#phonebox', ''); await speak(); await p.tap('#phoneact'); await rec(false); await p.waitForTimeout(300);
+    c.noJump = await p.evaluate(() => current);
+    await p.fill('#phonebox', '');
     const n = (await got(p)).pastes.length;                // the line is down, the page has not marked it yet
-    await p.tap('#mic'); await hear(p, 'pus'); await parked(p, 0); await p.tap('#voicesend'); await has(p, 'nie je pripojené');
-    c.down = { pasted: (await got(p)).pastes.length - n, words: await words(p), box: await p.inputValue('#phonebox') };
-    await p.tap('#voiceput'); await closed(p); c.downBox = await p.inputValue('#phonebox');
-    await p.tap('#phonesend'); c.phoneSend = { pasted: (await got(p)).pastes.length - n, box: await p.inputValue('#phonebox') };
+    await speak(); await parked(p, 0); await p.tap('#phoneact'); await rec(false);
+    c.down = [await box(), (await got(p)).pastes.length - n, await p.evaluate(() => document.getElementById('phonestate').textContent)];
+    await p.fill('#phonebox', '');
+    await speak(); await parked(p, 0); await press('#phoneact', other); await rec(false); await p.waitForTimeout(300);
+    c.refused = [await p.evaluate(() => current), await box()];    // not sent: it stays in sight
+    await p.fill('#phonebox', '');
+    await p.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', 'NotAllowedError'); }; });
+    await p.tap('#phoneact');
+    await p.waitForFunction(() => document.getElementById('phonestate').textContent.includes('nemá povolený'));
+    await rec(false);
+    await p.close();
   }
   await b.close();
   process.stdout.write(JSON.stringify(out));
@@ -619,11 +658,18 @@ class TestBrowser(unittest.TestCase):
         self.assertLessEqual(lay["stripBottom"], lay["barTop"] + 1)
         self.assertGreaterEqual(lay["button"], 44)
         self.assertEqual(c["terminal"]["pastes"], [SAID + " "])
-        self.assertEqual(c["box"], SAID + " " + SAID)
-        self.assertEqual((c["sent"]["pastes"][-1], c["sent"]["sent"], c["boxAfter"]),
-                         (" ".join([SAID] * 3), ["\r"], ""))
-        self.assertEqual((c["down"], c["downBox"]), ({"pasted": 0, "words": SAID, "box": ""}, SAID))
-        self.assertEqual(c["phoneSend"], {"pasted": 0, "box": SAID})       # the box's own button too
+        self.assertEqual(c["idle"], ["Viac", "Nadiktovať"])
+        self.assertEqual(c["speaking"], [["Zrušiť", "Poslať"], False, True])
+        self.assertEqual(c["dropped"], ["", c["idle"]])
+        self.assertEqual(c["touched"], [SAID, ["Viac", "Poslať"], 0])      # a touch of the words: stop and correct them
+        self.assertEqual(c["corrected"], [[SAID], ""])
+        self.assertEqual(c["sent"], [[SAID], ["\r", "\r"], ""])
+        self.assertEqual((c["switched"], c["returned"]), (["", 0], True))  # the words stay with their project
+        self.assertEqual((c["sentAndGone"], c["nothingLeft"]), ([[SAID], 0, ""], ""))
+        self.assertTrue(c["typed"])                                       # what is typed is never written over
+        self.assertEqual(c["down"][:2], [SAID, 0])
+        self.assertIn("nie je pripojené", c["down"][2])
+        self.assertEqual((c["refused"], c["noJump"]), ([0, SAID], 0))
 
     def test_the_console_is_clean(self):
         # the browser itself reports the refused keys of two cases and the blocked worker

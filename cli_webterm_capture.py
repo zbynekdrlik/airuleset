@@ -7,6 +7,8 @@ one spawn per tab at most every TTL, so two phones or a fast poll cost one ssh.
 import asyncio
 import json
 import os
+import re
+import secrets
 import sys
 import urllib.parse
 from pathlib import Path
@@ -15,14 +17,24 @@ import time
 WEBTERM_CAPTURE_VERB = "wt-capture"     # the one word a forced key may ask for
 WEBTERM_CAPTURE_LINES = 3000            # history the phone view can scroll
 WEBTERM_HISTORY_VERB = "wt-history"    # + " <byte offset>": the pane's session transcript
-WEBTERM_HISTORY_FIRST_BYTES = 2000000   # a first read takes this much of the transcript tail
+WEBTERM_HISTORY_FIRST_BYTES = 30000000  # a first read goes through this much of the transcript tail
+# Nine tenths of a transcript are tool results, requests and attachments. They are left
+# out at the source, so a first read reaches back hours, not two messages (#1659). Lines
+# only; `message_of` decides what a message is. This text lives inside a forced command,
+# so a quote is written as `[!-#]`, the range of `!`, the quote and `#`.
+_MESSAGES_SH = (
+    'LC_ALL=C grep -a -v -e "Qtool_use_idQ:" -e "QtypeQ:QinstructionsQ" -e "^{QtypeQ:Qapi-" | '
+    'LC_ALL=C grep -a -e "QtypeQ:QtextQ" -e "QroleQ:QuserQ,QcontentQ:Q" -e "QcommandModeQ:QpromptQ"'
+).replace("Q", "[!-#]")
 # The read branch of the forced attach body (cli_webterm._ATTACH_BODY), run after
 # `$T` is resolved and before the mouse option, the attach and the create fallback.
 # Only these exact shapes; the offset must be digits. No session: no output, rc 1.
 # `-e` keeps the SGR escapes: the page draws the pane's colours (#1287 round 2).
 # Claude runs fullscreen (alternate screen), so its pane has no tmux history; the
 # history is the newest transcript in the pane's project dir (Claude's own key:
-# every non-alphanumeric char of the cwd becomes `-`). First line: name size start.
+# every non-alphanumeric char of the cwd becomes `-`). First line: name size start. The
+# size is read at a line's end: a line being written is waited for, never cut; one that
+# nobody finished (its writer died) is left for the day it ends.
 WEBTERM_READ_SH = (
     'case "${SSH_ORIGINAL_COMMAND:-}" in '
     + WEBTERM_CAPTURE_VERB + ') [ -n "$T" ] || exit 1; '
@@ -31,11 +43,12 @@ WEBTERM_READ_SH = (
     'case "$o" in ""|*[!0-9]*) exit 2;; esac; [ -n "$T" ] || exit 1; '
     'd=$(tmux display -p -t "=$T:" "#{pane_current_path}" | sed "s/[^A-Za-z0-9]/-/g"); '
     'f=$(ls -t "$HOME/.claude/projects/$d"/*.jsonl 2>/dev/null | head -n 1); '
-    '[ -n "$f" ] || exit 1; s=$(wc -c < "$f"); '
+    '[ -n "$f" ] || exit 1; n=0; while s=$(wc -c < "$f"); [ -n "$(tail -c +$s "$f" | head -c 1)" ]; do '
+    'n=$((n + 1)); if [ $n -gt 5 ]; then s=$((s - $(tail -n 1 "$f" | wc -c))); break; fi; sleep 0.1; done; '
     'if [ "$o" -eq 0 ] || [ "$o" -gt "$s" ] || [ $((s - o)) -gt ' + str(WEBTERM_HISTORY_FIRST_BYTES)
     + ' ]; then o=$((s > ' + str(WEBTERM_HISTORY_FIRST_BYTES)
     + ' ? s - ' + str(WEBTERM_HISTORY_FIRST_BYTES) + ' : 0)); fi; '
-    'echo "${f##*/} $s $o"; tail -c +$((o + 1)) "$f" | head -c $((s - o)); exit 0;; '
+    'echo "${f##*/} $s $o"; tail -c +$((o + 1)) "$f" | head -c $((s - o)) | ' + _MESSAGES_SH + '; exit 0;; '
     'esac; '
 )
 PHONE_READ_TTL_S = 1.2
@@ -118,10 +131,11 @@ class PhoneReader:
         return json.dumps(out)
 
     async def history_body(self, target):
-        """`{"ok", "first", "msgs"}`: the tab's messages from index `since` on.
-        `first` is the oldest index kept; a page holding less starts over."""
+        """`{"ok", "of", "from", "msgs"}`: the tab's messages from index `from` on. `of`
+        names the conversation the indexes count in; a page that holds another one (a new
+        session, a gateway started anew) or an older index gets everything and starts over."""
         query = urllib.parse.parse_qs(target.partition("?")[2])
-        ids, since = query.get("id") or [], (query.get("since") or ["0"])[0]
+        ids, since, of = query.get("id") or [], (query.get("since") or ["0"])[0], query.get("of")
         sid = ids[0] if len(ids) == 1 else ""
         if not (self.id_re.fullmatch(sid) and since.isdigit()):
             return json.dumps({"ok": False})
@@ -140,8 +154,12 @@ class PhoneReader:
                     sys.stderr.write("webterm-gateway: phone history %s failed: %r\n" % (sid, e))
                     raw = None
                 hist.ok = raw is not None and hist.feed(raw)
-        start = max(int(since), hist.first)
-        return json.dumps({"ok": hist.ok, "first": hist.first,
+                if raw is not None and hist.ok is None:     # a new session: from its start, at once
+                    hist.read_at = float("-inf")
+        if hist.ok is None:
+            return await self.history_body(target)
+        start = max(int(since), hist.first) if of == [hist.of] else hist.first
+        return json.dumps({"ok": hist.ok, "of": hist.of, "from": start,
                            "msgs": hist.msgs[start - hist.first:]})
 
     def _spawn_slot(self):
@@ -203,28 +221,40 @@ def tail_whole_lines(out, cap):
     return tail[nl + 1:] if nl >= 0 else tail
 
 
+_PASTED_RE = re.compile(r"</?pasted_content\b[^<>]*>")
+
+
 def message_of(entry):
     """`{"r": "u"|"a", "t": text}` for what the owner typed or Claude wrote, else
-    None. Tool calls, results, thinking, channel and task notices are left out."""
-    m = entry.get("message") if isinstance(entry, dict) else None
-    if not isinstance(m, dict) or entry.get("isSidechain") or entry.get("isMeta"):
+    None. Tool calls, results, thinking, summaries, channel and task notices are left out."""
+    if not isinstance(entry, dict) or any(entry.get(k) for k in ("isSidechain", "isMeta", "isCompactSummary")):
+        return None
+    kind, m = entry.get("type"), entry.get("message")
+    if kind == "attachment":                # typed while Claude worked: kept only like this
+        entry = entry.get("attachment")
+        if not isinstance(entry, dict) or entry.get("commandMode") != "prompt" or entry.get("isMeta"):
+            return None
+        kind, m = "user", {"content": entry.get("prompt")}
+    if not isinstance(m, dict):
         return None
     content = m.get("content")
     blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
     if not isinstance(blocks, list):
         return None
-    text = "\n\n".join(b.get("text") or "" for b in blocks
-                        if isinstance(b, dict) and b.get("type") == "text").strip()
+    text = "\n\n".join(b.get("text") or "" for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+    if kind == "user":
+        text = _PASTED_RE.sub("", text)     # a longer paste is wrapped; the page sends everything as one
+    text = text.strip()
     if not text:
         return None
-    if entry.get("type") == "user":
+    if kind == "user":
         origin = entry.get("origin")
         if (origin.get("kind") if isinstance(origin, dict) else origin) not in (None, "human"):
             return None
         if text.startswith("<"):            # command and reminder wrappers
             return None
         return {"r": "u", "t": text[:PHONE_HISTORY_TEXT_MAX]}
-    if entry.get("type") == "assistant":
+    if kind == "assistant":
         return {"r": "a", "t": text[:PHONE_HISTORY_TEXT_MAX]}
     return None
 
@@ -235,27 +265,25 @@ class History:
     def __init__(self):
         self.lock = asyncio.Lock()
         self.read_at = float("-inf")
-        self.name, self.offset, self.rest = None, 0, b""
+        self.name, self.offset, self.of = None, 0, ""
         self.first, self.msgs, self.ok = 0, [], False
 
     def feed(self, raw):
-        """Take one `name size start` header plus bytes; False on a bad header."""
+        """Take one `name size start` header plus bytes; False on a bad header, None when it
+        is a new session read from the old one's offset: `offset` is 0 then, read again."""
         head, _, data = raw.partition(b"\n")
         try:
             name, size, start = head.decode("utf-8").split(" ")
             size, start = int(size), int(start)
         except ValueError:
             return False
+        if name != self.name and start and start == self.offset:
+            self.name, self.offset = None, 0
+            return None
         if name != self.name or start != self.offset:   # a new session or a fresh read
-            self.first += len(self.msgs)
-            self.name, self.msgs, self.rest = name, [], b""
-            if start > 0:                   # a tail starts inside a line
-                data = data.partition(b"\n")[2]
-        data = self.rest + data
-        lines = data.split(b"\n")
-        self.rest = lines.pop()
-        for line in lines:
-            try:
+            self.name, self.first, self.msgs, self.of = name, 0, [], secrets.token_hex(6)
+        for line in data.split(b"\n"):
+            try:                            # a tail starts inside a line: that piece is no JSON
                 msg = message_of(json.loads(line))
             except ValueError:
                 continue

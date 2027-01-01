@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import cli_webterm as w  # noqa: E402
 import cli_webterm_capture as cap  # noqa: E402
-import cli_webterm_phone as phone  # noqa: E402
+import cli_webterm_phone_draw as phone  # noqa: E402
 import test_webterm_keybar_1159 as kb  # noqa: E402
 import test_webterm_phone_1287 as base  # noqa: E402
 
@@ -45,10 +45,10 @@ class TestCaptureKeepsColour(unittest.TestCase):
 
     def test_page_never_builds_markup_from_text(self):
         for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser"):
-            self.assertNotIn(bad, phone.PHONE_HTML)
+            self.assertNotIn(bad, phone.PHONE_DRAW_HTML)
 
     def test_the_leaf_stays_a_constant_leaf(self):
-        src = (ROOT / "cli_webterm_phone.py").read_text(encoding="utf-8")
+        src = (ROOT / "cli_webterm_phone_draw.py").read_text(encoding="utf-8")
         self.assertNotRegex(src, r"(?m)^(import|from|def|class) ")
 
 
@@ -99,10 +99,6 @@ const { chromium: cr } = require(pwPath);
   const p = await ph.newPage(); watch(p);
   await p.goto(BASE + '/', { waitUntil: 'load' });
   await p.waitForTimeout(400);
-  const mode = () => p.evaluate(() => ({ display: getComputedStyle(document.getElementById('phone')).display,
-    label: document.getElementById('phonetoggle').textContent, stored: localStorage.getItem('wt-phone-mode'),
-    reads: performance.getEntriesByType('resource').filter(e => e.name.includes('phone-read')).length }));
-  out.fresh = await mode();
   // ---- the converter, on detached nodes ----
   out.cases = await p.evaluate((cases) => {
     const desc = (pre) => [...pre.childNodes].map(n => n.nodeType === 3 ? [n.textContent, '', '', '', '', '', ''] :
@@ -125,36 +121,15 @@ const { chromium: cr } = require(pwPath);
       lines: [...d.querySelectorAll('.ml')].map(e => e.textContent), els: [...d.querySelectorAll('*')].map(e => e.tagName.toLowerCase()) }; }, JSON.parse(MD));
   out.user = await p.evaluate((m) => { const d = phoneMsg(m);
     return { cls: d.className, text: d.textContent, mark: d.querySelector('.mk').textContent, italics: d.querySelectorAll('i').length }; }, JSON.parse(USER));
-  // ---- the persisted toggle ----
-  await p.tap('#phonetoggle');
   await p.waitForFunction(() => document.getElementById('phonescreen').textContent.includes('tab0'));
   await p.waitForFunction(() => document.querySelectorAll('#phonehist .m').length >= 2);
-  out.tapped = await mode();
   out.look = await p.evaluate(() => { const cs = (s) => getComputedStyle(document.querySelector(s));
     const m = cs('#phonehist .m.a'), sc = cs('#phonescreen'), u = cs('#phonehist .m.u');
     return { histFont: m.fontFamily, screenFont: sc.fontFamily, histSize: m.fontSize, screenSize: sc.fontSize,
       seam: sc.borderTopStyle, userBg: u.backgroundColor, logBg: cs('#phonelog').backgroundColor,
       screenSpans: [...document.querySelectorAll('#phonescreen span')].map(s => [s.textContent, s.style.color]),
       screenEsc: document.getElementById('phonescreen').textContent.includes('\x1b') }; });
-  await p.reload({ waitUntil: 'load' });
-  await p.waitForTimeout(400);
-  out.reloadText = await mode();
-  await p.tap('#phonetoggle');
-  out.offAgain = await mode();
-  await p.reload({ waitUntil: 'load' });
-  await p.waitForTimeout(400);
-  out.reloadTerminal = await mode();
   await ph.close();
-  // ---- storage that throws (private mode, blocked site data) ----
-  const blk = await b.newContext(opts);
-  await blk.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } }); });
-  const q = await blk.newPage(); watch(q);
-  await q.goto(BASE + '/', { waitUntil: 'load' });
-  await q.waitForTimeout(400);
-  out.blocked = await q.evaluate(() => getComputedStyle(document.getElementById('phone')).display);
-  await q.tap('#phonetoggle');
-  out.blockedTap = await q.evaluate(() => getComputedStyle(document.getElementById('phone')).display);
-  await blk.close();
   await b.close();
   process.stdout.write(JSON.stringify(out));
 })().catch(e => { console.error('DRIVER-ERR', e && e.stack || e); process.exit(1); });
@@ -265,7 +240,7 @@ class TestPhoneLook(unittest.TestCase):
         # /\s+$/ is quadratic on a long space run in node and older engines (10 s
         # for 100k spaces); current Chromium happens to run it fast, hence the lock.
         for slow in (r"/\s+$/", r"/^\s+/"):
-            self.assertNotIn(slow, phone.PHONE_HTML)
+            self.assertNotIn(slow, phone.PHONE_DRAW_HTML)
         self.assertLess(self.out["spacesMs"], 1500)
 
     def test_out_of_range_colours_are_ignored(self):
@@ -325,26 +300,6 @@ class TestPhoneLook(unittest.TestCase):
         self.assertIn(["●", "rgb(135, 215, 135)"], look["screenSpans"])
         self.assertIn(["<b>raw</b>", _rgb(T["red"])], look["screenSpans"])
         self.assertFalse(look["screenEsc"])
-
-    # ---- C: the toggle ----
-    def test_a_fresh_device_opens_the_terminal(self):
-        fresh = self.out["fresh"]
-        self.assertEqual(fresh["display"], "none")
-        self.assertEqual(fresh["label"], "Text")
-        self.assertIsNone(fresh["stored"])
-        self.assertEqual(fresh["reads"], 0)
-
-    def test_the_choice_survives_a_reload(self):
-        self.assertEqual(self.out["tapped"]["display"], "flex")
-        self.assertEqual(self.out["tapped"]["stored"], "text")
-        self.assertEqual(self.out["reloadText"]["display"], "flex")
-        self.assertEqual(self.out["reloadText"]["label"], "Terminál")
-        self.assertEqual(self.out["offAgain"]["stored"], "terminal")
-        self.assertEqual(self.out["reloadTerminal"]["display"], "none")
-
-    def test_blocked_storage_still_works(self):
-        self.assertEqual(self.out["blocked"], "none")
-        self.assertEqual(self.out["blockedTap"], "flex")
 
     def test_console_is_clean(self):
         self.assertEqual([c for c in self.out["console"] if "GL Driver" not in c and "GPU stall" not in c], [])

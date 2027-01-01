@@ -117,8 +117,8 @@ class TestTabLayoutRoute(unittest.TestCase):
         return h.request(head + b"\r\n")
 
     def _post(self, h, body, origin=True, ctype=b"application/json", cookie=True,
-              length=None):
-        head = b"POST /tab-layout HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n" % h.port
+              length=None, path=b"/tab-layout"):
+        head = b"POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n" % (path, h.port)
         if cookie:
             head += b"Cookie: webterm_session=%s\r\n" % h.tok.encode()
         if origin is True:

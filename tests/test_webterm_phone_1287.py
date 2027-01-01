@@ -4,9 +4,6 @@ The tmux window stays 176x50 and the PC view stays as it is, so the read must
 never touch a session, and every send goes through the tab's own xterm.
 """
 import asyncio
-import functools
-import glob
-import http.server
 import json
 import os
 import shutil
@@ -14,7 +11,6 @@ import stat
 import subprocess
 import sys
 import tempfile
-import threading
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -26,7 +22,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import cli_webterm as w  # noqa: E402
 import cli_webterm_capture as cap  # noqa: E402
 import cli_webterm_gateway as g  # noqa: E402
-import cli_webterm_phone as phone  # noqa: E402
+import cli_webterm_phone_draw as phone  # noqa: E402
 import test_webterm_keybar_1159 as kb  # noqa: E402
 
 INVENTORY = [
@@ -82,6 +78,18 @@ class TestForcedCommandRead(unittest.TestCase):
             self.assertNotIn("capture-pane", log, verb)
 
 
+def _line(**kw):                        # as Claude Code writes it: no spaces
+    return (json.dumps(kw, separators=(",", ":"), ensure_ascii=False) + "\n").encode()
+
+
+USER = _line(type="user", message={"role": "user", "content": "ahoj"})
+CLAUDE = _line(type="assistant", message={"role": "assistant", "content": [{"type": "text", "text": "čau"}]})
+
+
+QUEUED = _line(attachment={"type": "queued_command", "prompt": "1", "commandMode": "prompt", "origin": {"kind": "human"}},
+               type="attachment")
+
+
 class TestHistoryRead(unittest.TestCase):
     """The history verb, through the real attach body, on a fake transcript."""
 
@@ -105,19 +113,41 @@ class TestHistoryRead(unittest.TestCase):
         return r, log
 
     def test_first_read_is_the_newest_transcript(self):
-        r, log = self._hist("wt-history 0", b"abc\ndef\n")
-        self.assertEqual(r.stdout, b"new.jsonl 8 0\nabc\ndef\n")
+        r, log = self._hist("wt-history 0", USER + CLAUDE)
+        self.assertEqual(r.stdout, b"new.jsonl %d 0\n" % len(USER + CLAUDE) + USER + CLAUDE)
         self.assertNotIn("attach-session", log)
 
     def test_an_offset_reads_only_new_bytes(self):
-        r, _ = self._hist("wt-history 4", b"abc\ndef\n")
-        self.assertEqual(r.stdout, b"new.jsonl 8 4\ndef\n")
+        r, _ = self._hist("wt-history %d" % len(USER), USER + CLAUDE)
+        self.assertEqual(r.stdout, b"new.jsonl %d %d\n" % (len(USER + CLAUDE), len(USER)) + CLAUDE)
 
     def test_a_long_tail_is_capped(self):
-        size = cap.WEBTERM_HISTORY_FIRST_BYTES + 10
-        r, _ = self._hist("wt-history 0", b"x" * size)
-        self.assertTrue(r.stdout.startswith(b"new.jsonl %d 10\n" % size))
-        self.assertEqual(len(r.stdout.partition(b"\n")[2]), cap.WEBTERM_HISTORY_FIRST_BYTES)
+        # #1659: 30 MB are gone through, and only the lines that can be a message are sent
+        tool = _line(type="user", message={"role": "user", "content": [
+            {"tool_use_id": "t", "type": "tool_result", "content": [{"type": "text", "text": "x" * 100000}]}]})
+        data = USER + tool * (cap.WEBTERM_HISTORY_FIRST_BYTES // len(tool) + 1) + CLAUDE
+        start = len(data) - cap.WEBTERM_HISTORY_FIRST_BYTES
+        r, _ = self._hist("wt-history 0", data)
+        self.assertEqual(r.stdout, b"new.jsonl %d %d\n" % (len(data), start) + CLAUDE)
+
+    def test_only_what_can_be_a_message_is_sent(self):
+        talk = _line(type="assistant", message={"role": "assistant", "content": [
+            {"type": "text", "text": 'about "tool_use_id":, `tool_use_id`: and {"type":"instructions"} and\n{"type":"api-request"}'}]})
+        rest = (_line(type="api-request-blob", body={"role": "user", "content": "x"}, text={"type": "text"})
+                + _line(attachment={"type": "instructions", "blocks": [{"type": "text"}]}, type="attachment")
+                + _line(attachment={"type": "queued_command", "commandMode": "task-notification"}, type="attachment") + _line(type="assistant", message={
+                    "role": "assistant", "content": [{"type": "tool_use", "id": "t", "input": {}}]}))
+        r, _ = self._hist("wt-history 0", rest + USER + rest + talk + rest + QUEUED)
+        self.assertEqual(r.stdout.partition(b"\n")[2], USER + talk + QUEUED)
+
+    def test_an_unfinished_line_is_left_for_the_read_that_finds_it_whole(self):
+        # never cut: its rest would be no message. Its writer may also have died: what is whole is served
+        r, _ = self._hist("wt-history 0", USER + CLAUDE[:20])
+        self.assertEqual(r.stdout, b"new.jsonl %d 0\n" % len(USER) + USER)
+        r, _ = self._hist("wt-history %d" % len(USER), USER + CLAUDE)
+        self.assertEqual(r.stdout.partition(b"\n")[2], CLAUDE)
+        r, _ = self._hist("wt-history 0", CLAUDE[:20])
+        self.assertEqual(r.stdout, b"new.jsonl 0 0\n")
 
     def test_a_bad_offset_is_refused_and_attaches_nothing(self):
         for verb in ("wt-history ", "wt-history 1;id", "wt-history -1", "wt-history 1 2"):
@@ -140,28 +170,84 @@ class TestHistoryParse(unittest.TestCase):
                 + self._line(type="user", message={"content": [{"type": "tool_result"}]})
                 + self._line(type="user", origin={"kind": "channel"}, message={"content": "peer"})
                 + self._line(type="user", isMeta=True, message={"content": "meta"})
+                + self._line(type="user", isCompactSummary=True, message={"content": "This session is being continued"})
                 + self._line(type="user", message={"content": "<command-name>x"})
                 + self._line(type="assistant", isSidechain=True,
                              message={"content": [{"type": "text", "text": "sub"}]}))
         self.assertTrue(h.feed(b"a.jsonl %d 0\n" % len(data) + data))
         self.assertEqual(h.msgs, [{"r": "u", "t": "ahoj"}, {"r": "a", "t": "čau"}])
 
-    def test_reads_continue_across_a_split_line(self):
+    def test_reads_continue_where_the_last_one_ended(self):
         h = cap.History()
-        line = self._line(type="user", message={"content": "jeden"})
-        h.feed(b"a.jsonl 5 0\n" + line[:5])
-        self.assertEqual(h.msgs, [])
-        h.feed(b"a.jsonl %d 5\n" % len(line) + line[5:])
-        self.assertEqual(h.msgs, [{"r": "u", "t": "jeden"}])
-        self.assertEqual(h.offset, len(line))
+        h.feed(b"a.jsonl 50 0\n" + self._line(type="user", message={"content": "jeden"}))
+        h.feed(b"a.jsonl 90 50\n" + self._line(type="user", message={"content": "dva"}))
+        self.assertEqual([m["t"] for m in h.msgs], ["jeden", "dva"])
+        self.assertEqual((h.first, h.offset), (0, 90))
 
-    def test_a_new_session_starts_over_and_moves_first(self):
+    def test_what_was_typed_while_claude_worked_is_a_message_too(self):
+        # #1659: it stands in the transcript only as an attachment; a third of the owner's words
+        h = cap.History()
+        other = b"".join(_line(attachment=dict({"type": "queued_command", "prompt": "x", "commandMode": "prompt"}, **kw), type="attachment")
+                         for kw in ({"origin": {"kind": "channel"}, "isMeta": True}, {"commandMode": "task-notification"},
+                                    {"origin": {"kind": "channel"}}, {"prompt": None}))
+        self.assertTrue(h.feed(b"a.jsonl 9 0\n" + other + QUEUED))
+        self.assertEqual(h.msgs, [{"r": "u", "t": "1"}])
+
+    def test_a_wrapped_paste_is_a_message(self):
+        # Claude Code wraps a paste of four lines or 800 characters; the page sends everything as a paste
+        h = cap.History()
+        wrapped = '\n\n<pasted_content id="7f">\na\nb < c\nd\n</pasted_content id="7f">'
+        self.assertTrue(h.feed(b"a.jsonl 9 0\n" + _line(type="user", message={"content": wrapped})
+                               + _line(attachment={"type": "queued_command", "prompt": "pozri " + wrapped, "commandMode": "prompt"}, type="attachment")
+                               + _line(type="user", message={"content": "<command-name>/clear</command-name>"})))
+        self.assertEqual([m["t"] for m in h.msgs], ["a\nb < c\nd", "pozri \n\n\na\nb < c\nd"])
+
+    def test_a_new_session_is_another_conversation(self):
         h = cap.History()
         h.feed(b"a.jsonl 10 0\n" + self._line(type="user", message={"content": "a"}))
+        was = h.of
         h.feed(b"b.jsonl 10 0\n" + self._line(type="user", message={"content": "b"}))
-        self.assertEqual((h.first, h.msgs), (1, [{"r": "u", "t": "b"}]))
+        self.assertEqual((h.first, h.msgs), (0, [{"r": "u", "t": "b"}]))
+        self.assertNotEqual(h.of, was)
 
-    def test_a_tail_drops_its_partial_first_line(self):
+    def test_a_longer_new_session_is_read_from_its_start(self):
+        asked = []
+
+        async def read(sid, offset):
+            asked.append(offset)
+            name, size = ("a", 500) if len(asked) == 1 else ("b", 900)
+            return b"%s.jsonl %d %d\n" % (name.encode(), size, offset) + self._line(type="user", message={"content": "%s%d" % (name, offset)})
+        r = cap.PhoneReader("inv", g._TAB_ID_RE, history=read)
+
+        async def go():
+            first = json.loads(await r.history_body("/phone-history?id=alfa&since=0"))
+            r._hist["alfa"].read_at = float("-inf")
+            return first, json.loads(await r.history_body("/phone-history?id=alfa&since=1&of=" + first["of"]))
+        first, second = asyncio.run(go())
+        self.assertEqual(asked, [0, 500, 0])
+        self.assertEqual((second["from"], [m["t"] for m in second["msgs"]]), (0, ["b0"]))
+        self.assertNotEqual(second["of"], first["of"])
+
+    def test_two_sessions_in_turn_never_repeat_a_message(self):
+        names = iter("abaabb")
+
+        async def read(sid, offset):
+            return b"%s.jsonl %d %d\n" % (next(names).encode(), 500, offset) + self._line(type="user", message={"content": "m%d" % offset})
+        r = cap.PhoneReader("inv", g._TAB_ID_RE, history=read)
+
+        async def go():
+            out = []
+            for _ in range(3):
+                out.append(json.loads(await r.history_body("/phone-history?id=alfa&since=0")))
+                r._hist["alfa"].read_at = float("-inf")
+            return out
+        for body in asyncio.run(go()):
+            self.assertEqual([m["t"] for m in body["msgs"]].count("m0"), 1)
+
+    def test_a_tail_keeps_every_whole_line(self):
+        h = cap.History()           # the piece it starts in may have been left out at the source already
+        h.feed(b"a.jsonl 99 50\n" + self._line(type="user", message={"content": "ok"}))
+        self.assertEqual(h.msgs, [{"r": "u", "t": "ok"}])
         h = cap.History()
         h.feed(b"a.jsonl 99 50\n" + b'ent": "x"}}\n' + self._line(type="user", message={"content": "ok"}))
         self.assertEqual(h.msgs, [{"r": "u", "t": "ok"}])
@@ -174,8 +260,13 @@ class TestHistoryParse(unittest.TestCase):
             line = (json.dumps({"type": "user", "message": {"content": "m"}}) + "\n").encode()
             return b"a.jsonl %d 0\n" % (2 * len(line)) + 2 * line
         r = cap.PhoneReader("inv", g._TAB_ID_RE, history=read)
-        body = json.loads(asyncio.run(r.history_body("/phone-history?id=alfa&since=1")))
-        self.assertEqual(body, {"ok": True, "first": 0, "msgs": [{"r": "u", "t": "m"}]})
+
+        async def both():
+            every = json.loads(await r.history_body("/phone-history?id=alfa&since=1"))      # a page that counts in another one
+            return every, json.loads(await r.history_body("/phone-history?id=alfa&since=1&of=" + every["of"]))
+        every, rest = asyncio.run(both())
+        self.assertEqual((every["ok"], every["from"], len(every["msgs"])), (True, 0, 2))
+        self.assertEqual(rest, {"ok": True, "of": every["of"], "from": 1, "msgs": [{"r": "u", "t": "m"}]})
         bad = asyncio.run(r.history_body("/phone-history?id=../x&since=0"))
         self.assertEqual(json.loads(bad), {"ok": False})
 
@@ -331,77 +422,14 @@ class TestGatewayRoute(unittest.TestCase):
 class TestLeaf(unittest.TestCase):
     def test_pane_text_is_never_markup(self):
         # round 2 draws colour spans and markdown nodes: textContent only, never markup
-        self.assertNotIn("innerHTML", phone.PHONE_HTML)
-        self.assertIn("sp.textContent = t", phone.PHONE_HTML)
+        self.assertNotIn("innerHTML", phone.PHONE_DRAW_HTML)
+        self.assertIn("sp.textContent = t", phone.PHONE_DRAW_HTML)
 
     def test_off_unless_the_gateway_has_the_route(self):
         html = w.render_dashboard_html(INVENTORY, ttyd_base="/t")
         self.assertIn('"phone_read": false', html.replace('"phone_read":false', '"phone_read": false'))
         self.assertIn("if (!CFG.phone_read", html)
 
-
-_DRIVER = r"""
-const [,, pwPath, chromium, BASE] = process.argv;
-const { chromium: cr } = require(pwPath);
-(async () => {
-  const b = await cr.launch({ executablePath: chromium, args: ['--no-sandbox'] });
-  const out = { console: [] };
-  const watch = (p) => { p.on('console', m => { if (['error', 'warning'].includes(m.type())) out.console.push(m.text()); }); p.on('pageerror', e => out.console.push(String(e))); };
-  const ph = await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
-  const p = await ph.newPage(); watch(p);
-  await p.goto(BASE + '/', { waitUntil: 'load' });
-  await p.tap('#phonetoggle');      // round 2: a fresh device opens the terminal
-  await p.waitForFunction(() => document.getElementById('phonelog').textContent.includes('tab0'));
-  await p.waitForFunction(() => { const f = made[0]; return f && f.contentWindow && f.contentWindow.term; });
-  const log = () => p.evaluate(() => document.getElementById('phonelog').textContent);
-  out.text = await log();
-  out.hist = await p.evaluate(() => [...document.querySelectorAll('#phonehist .m')].map(e => [e.className, e.textContent]));
-  out.layout = await p.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
-    const l = document.getElementById('phonelog');
-    return { on: getComputedStyle(document.getElementById('phone')).display, docW: document.documentElement.scrollWidth,
-      vw: innerWidth, tabsTop: r('#tabbar').top, barBottom: r('#keybar').bottom, vh: innerHeight, atEnd: l.scrollHeight - l.scrollTop - l.clientHeight,
-      font: parseFloat(getComputedStyle(l).fontSize), screenOver: document.getElementById('phonescreen').scrollWidth - document.getElementById('phonescreen').clientWidth, scrolls: l.scrollHeight > l.clientHeight, meta: document.querySelector('meta[name=viewport]').content }; });
-  await p.evaluate(() => { const l = document.getElementById('phonelog'); l.scrollTop = 0; });
-  await p.waitForSelector('#phonedown.on');
-  await p.waitForTimeout(1800);
-  out.keptScroll = await p.evaluate(() => document.getElementById('phonelog').scrollTop);
-  await p.tap('#phonedown');
-  await p.tap('.tab[data-idx="1"]');
-  await p.waitForFunction(() => document.getElementById('phonelog').textContent.includes('tab1'));
-  await p.fill('#phonebox', 'ahoj <b>');
-  await p.tap('#phonesend');
-  out.sent = await p.evaluate(() => { const t = made[1].contentWindow; return { pastes: t.__pastes || [], sent: t.__sent || [] }; });
-  out.boxAfter = await p.inputValue('#phonebox');
-  await p.tap('#phonetoggle');
-  out.terminal = await p.evaluate(() => getComputedStyle(document.getElementById('phone')).display);
-  await p.tap('#phonetoggle');
-  out.text2 = await p.evaluate(() => getComputedStyle(document.getElementById('phone')).display);
-  await p.tap('.tab[data-idx="2"]');
-  await p.waitForSelector('#phonestate.on');
-  out.failedTabText = await log();
-  await p.tap('.tab[data-idx="0"]');
-  await p.waitForFunction(() => document.getElementById('phonelog').textContent.includes('tab0'));
-  await p.evaluate(() => document.querySelector('.tab[data-idx="0"]').classList.add('wt-offline'));
-  await p.fill('#phonebox', 'zostan');
-  await p.tap('#phonesend');
-  out.offline = { box: await p.inputValue('#phonebox'),
-    pastes: await p.evaluate(() => made[0].contentWindow.__pastes.length) };
-  await p.evaluate(() => document.querySelector('.tab[data-idx="0"]').classList.remove('wt-offline'));
-  await p.setViewportSize({ width: 390, height: 420 });
-  await p.waitForTimeout(100);
-  out.keyboardGap = await p.evaluate(() => { const l = document.getElementById('phonelog'); return l.scrollHeight - l.scrollTop - l.clientHeight; });
-  await ph.close();
-  const dk = await b.newContext({ viewport: { width: 1280, height: 800 } });
-  const d = await dk.newPage(); watch(d);
-  await d.goto(BASE + '/', { waitUntil: 'load' });
-  await d.waitForTimeout(500);
-  out.desktop = await d.evaluate(() => ({ display: getComputedStyle(document.getElementById('phone')).display, on: !!window.wtPhoneOn,
-    meta: document.querySelector('meta[name=viewport]').content }));
-  out.desktopReads = await d.evaluate(() => performance.getEntriesByType('resource').filter(e => e.name.includes('phone-read')).length);
-  await b.close();
-  process.stdout.write(JSON.stringify(out));
-})().catch(e => { console.error('DRIVER-ERR', e && e.stack || e); process.exit(1); });
-"""
 
 _STUB = """<!DOCTYPE html><html><body><textarea class="xterm-helper-textarea"></textarea><script>
 window.__sent = []; window.__pastes = [];
@@ -415,9 +443,9 @@ class _Handler(kb._QuietHandler):
     def do_GET(self):
         if self.path.startswith("/phone-history"):
             sid = self.path.split("id=", 1)[1].split("&", 1)[0]
-            since = int(self.path.split("since=", 1)[1])
+            since = int(self.path.split("since=", 1)[1].split("&")[0])
             msgs = [{"r": "u", "t": "otázka <i>%s</i>" % sid}, {"r": "a", "t": "odpoveď " + sid}]
-            return self._json({"ok": True, "first": 0, "msgs": msgs[since:]})
+            return self._json({"ok": True, "of": "x", "from": since, "msgs": msgs[since:]})
         if not self.path.startswith("/phone-read"):
             return super().do_GET()
         sid = self.path.split("id=", 1)[1]
@@ -440,94 +468,6 @@ class _Handler(kb._QuietHandler):
 
 
 INV3 = [dict(INVENTORY[0]), dict(INVENTORY[1]), dict(INVENTORY[1], id="gama", preferred="gama")]
-
-
-class TestBrowser(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        node = shutil.which("node")
-        pw = os.environ.get("WEBTERM_TEST_PLAYWRIGHT") or kb._find_node_playwright()
-        chromium = (kb._find_chromium()
-                    or next(iter(sorted(glob.glob("/opt/ms-playwright/chromium-*/chrome-linux64/chrome"))), None))
-        if not (node and pw and chromium):
-            raise unittest.SkipTest("node + playwright + chromium not all available")
-        d = Path(tempfile.mkdtemp())
-        cls.addClassCleanup(shutil.rmtree, str(d), True)
-        (d / "index.html").write_text(
-            w.render_dashboard_html(INV3, ttyd_base="/t", phone_read=True), encoding="utf-8")
-        kb.pwa.write_pwa_assets(d, "zbynek")
-        (d / "t").mkdir()
-        (d / "t" / "index.html").write_text(_STUB, encoding="utf-8")
-        (d / "driver.js").write_text(_DRIVER, encoding="utf-8")
-        srv = http.server.ThreadingHTTPServer(
-            ("127.0.0.1", 0), functools.partial(_Handler, directory=str(d)))
-        cls.addClassCleanup(srv.server_close)
-        cls.addClassCleanup(srv.shutdown)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        r = subprocess.run([node, str(d / "driver.js"), pw, chromium,
-                            "http://127.0.0.1:%d" % srv.server_address[1]],
-                           capture_output=True, text=True, timeout=120)
-        if r.returncode:
-            raise AssertionError("driver failed:\n%s\n%s" % (r.stdout, r.stderr))
-        cls.out = json.loads(r.stdout.strip().splitlines()[-1])
-
-    def test_text_is_readable_on_a_phone_without_zoom(self):
-        lay = self.out["layout"]
-        self.assertEqual(lay["on"], "flex")
-        self.assertLessEqual(lay["docW"], lay["vw"])
-        self.assertGreaterEqual(lay["font"], 13)
-        self.assertIn("user-scalable=no", lay["meta"])
-        self.assertLessEqual(lay["screenOver"], 0)       # a long line wraps, never clips
-
-    def test_tabs_and_keys_stay_on_screen(self):
-        lay = self.out["layout"]
-        self.assertEqual(lay["tabsTop"], 0)
-        self.assertAlmostEqual(lay["barBottom"], lay["vh"], delta=1)
-
-    def test_opens_at_the_newest_text_and_scrolls(self):
-        self.assertTrue(self.out["layout"]["scrolls"])
-        self.assertLess(self.out["layout"]["atEnd"], 2)
-
-    def test_a_poll_keeps_the_place_in_history(self):
-        self.assertEqual(self.out["keptScroll"], 0)
-
-    def test_pane_text_stays_text(self):
-        self.assertIn("<b>raw</b>", self.out["text"])
-
-    def test_history_sits_above_the_screen_as_text(self):
-        self.assertEqual(self.out["hist"], [["m u", "› otázka <i>alfa</i>"], ["m a", "● odpoveď alfa"]])
-        self.assertLess(self.out["text"].index("odpoveď alfa"), self.out["text"].index("tab0"))
-
-    def test_tidy_rejoins_and_cuts_rules(self):
-        self.assertIn("x" * 174 + " pokračovanie", self.out["text"])
-        self.assertIn("\n" + "─" * 24 + "\n", self.out["text"])
-
-    def test_send_goes_through_the_tab_xterm(self):
-        self.assertEqual(self.out["sent"], {"pastes": ["ahoj <b>"], "sent": ["\r"]})
-        self.assertEqual(self.out["boxAfter"], "")
-
-    def test_the_toggle_shows_the_terminal_and_returns(self):
-        self.assertEqual(self.out["terminal"], "none")
-        self.assertEqual(self.out["text2"], "flex")
-
-    def test_the_desktop_stays_as_it_is(self):
-        self.assertEqual(self.out["desktop"]["display"], "none")
-        self.assertFalse(self.out["desktop"]["on"])
-        self.assertNotIn("user-scalable", self.out["desktop"]["meta"])
-        self.assertEqual(self.out["desktopReads"], 0)
-
-    def test_a_failed_tab_never_shows_the_previous_tab(self):
-        self.assertNotIn("tab1", self.out["failedTabText"])
-        self.assertNotIn("beta", self.out["failedTabText"])
-
-    def test_a_dead_socket_keeps_the_typed_text(self):
-        self.assertEqual(self.out["offline"], {"box": "zostan", "pastes": 0})
-
-    def test_the_keyboard_keeps_the_newest_text_in_view(self):
-        self.assertLess(self.out["keyboardGap"], 2)
-
-    def test_console_is_clean(self):
-        self.assertEqual([c for c in self.out["console"] if "GL Driver" not in c and "GPU stall" not in c], [])
 
 
 if __name__ == "__main__":

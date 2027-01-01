@@ -341,12 +341,10 @@ _MAREK_OWN_GROUP_IDS = ("dev1", "dev2")
 def _marek_entry(owner_entry):
     """The owner's tab as Marek's: HIS dedicated key on every ssh entry (never
     the owner key, never None -- None takes the sshpass branch), no U
-    collection (the owner's david/miva tenants are not Marek's, #703; the push
-    collect key is the owner's), the pin and the session otherwise unchanged."""
+    collection (the owner's david/miva tenants are not Marek's, #703), the pin and the session otherwise unchanged."""
     e = copy.deepcopy(owner_entry)   # never share host_keys/start_dir_chain
     e["kind"] = "stream"
     e.pop("u_tenant", None)
-    e.pop("collect_identity", None)
     if not e.get("local"):
         e["identity"] = WEBTERM_MAREK_IDENTITY
         if e.get("host") == _subdev_target_host("zbynek"):
@@ -666,7 +664,6 @@ def zbynek_inventory():
             "identity": WEBTERM_ZBYNEK_IDENTITY,
             "preferred": "david1",
             "u_tenant": True,
-            "collect_identity": ZBYNEK_COLLECT_IDENTITY,
         },
         {
             "id": "david2-subdev",
@@ -678,7 +675,6 @@ def zbynek_inventory():
             "identity": WEBTERM_ZBYNEK_IDENTITY,
             "preferred": "david2",
             "u_tenant": True,
-            "collect_identity": ZBYNEK_COLLECT_IDENTITY,
         },
         {
             "id": "david3-subdev",
@@ -690,7 +686,6 @@ def zbynek_inventory():
             "identity": WEBTERM_ZBYNEK_IDENTITY,
             "preferred": "david3",
             "u_tenant": True,
-            "collect_identity": ZBYNEK_COLLECT_IDENTITY,
         },
         {
             "id": "david4-subdev",
@@ -702,7 +697,6 @@ def zbynek_inventory():
             "identity": WEBTERM_ZBYNEK_IDENTITY,
             "preferred": "david4",
             "u_tenant": True,
-            "collect_identity": ZBYNEK_COLLECT_IDENTITY,
         },
         # david5-david8 (#1341, owner 16.11.2026): the same shape as david4.
         *({
@@ -715,7 +709,6 @@ def zbynek_inventory():
             "identity": WEBTERM_ZBYNEK_IDENTITY,
             "preferred": u,
             "u_tenant": True,
-            "collect_identity": ZBYNEK_COLLECT_IDENTITY,
         } for u in DAVID_STREAMS_5_8),
         {
             "id": "miva1-subdev",
@@ -727,7 +720,6 @@ def zbynek_inventory():
             "identity": WEBTERM_ZBYNEK_IDENTITY,
             "preferred": "miva1",
             "u_tenant": True,
-            "collect_identity": ZBYNEK_COLLECT_IDENTITY,
         },
         {
             "id": "spinbike-vps",
