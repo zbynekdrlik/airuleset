@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="sk"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Webterm na telefóne, návrh 2</title>
+<style>
+:root { color-scheme: dark; --bg: #0C0C0C; --line: #2b2b2b; --card: #1b1b1b; --edge: #3f3f3f; --txt: #CCCCCC; --hi: #F2F2F2; --dim: #8a8a8a; --blue: #3B78FF; --red: #E74856; --green: #13A10E; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: #050505; color: var(--txt); font: 15px/1.45 system-ui, sans-serif; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.shots { display: flex; flex-wrap: wrap; gap: 36px 28px; justify-content: center; padding: 32px 20px 20px; }
+.shot h2, .desk h2 { font-size: 15px; font-weight: 600; color: var(--hi); margin: 0 0 10px; }
+.ph { position: relative; width: 390px; height: 760px; background: var(--bg); border: 1px solid var(--edge); border-radius: 22px; overflow: hidden; display: flex; flex-direction: column; }
+/* head: which project, and the next one that waits */
+.head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 6px 0 4px; border-bottom: 1px solid var(--line); }
+.proj { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 10px; font-size: 17px; font-weight: 600; color: var(--hi); }
+.proj i { width: 0; height: 0; border: 5px solid transparent; border-top-color: var(--dim); margin-top: 5px; }
+.next { margin-left: auto; height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid #5c2a30; color: #ff8f99; font-size: 14px; white-space: nowrap; }
+/* conversation, in the terminal's letters */
+.log { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 12px 12px 6px; font: 14px/1.45 "Cascadia Mono", Consolas, "DejaVu Sans Mono", Menlo, monospace; overflow-wrap: anywhere; overscroll-behavior: contain; }
+.log p { margin: 0 0 1em; padding-left: 2ch; text-indent: -2ch; white-space: pre-wrap; }
+.log p.me { background: #3A3A3A; color: var(--hi); padding: 4px 8px 4px 3ch; }
+.log p::before { content: "● "; color: #fff; }
+.log p.me::before { content: "› "; }
+.log b { color: #fff; }
+.log a { color: #7fb0ff; text-decoration: underline; text-underline-offset: 3px; }
+.stat { flex: 0 0 auto; display: flex; gap: 14px; padding: 3px 14px 5px; font-size: 12.5px; color: var(--dim); }
+.stat .run { color: #d7a65f; }
+/* answers */
+.ans { flex: 0 0 auto; display: none; flex-direction: column; gap: 6px; padding: 6px 8px 2px; }
+.ans.on { display: flex; }
+.ans button { align-items: center; min-height: 44px; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 10px; background: var(--card); text-align: left; color: var(--hi); display: flex; gap: 10px; }
+.ans button span { color: var(--dim); }
+/* the one row at the bottom */
+.row { flex: 0 0 auto; display: flex; align-items: flex-end; gap: 6px; padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); }
+.boxw { flex: 1 1 auto; min-width: 0; border: 1px solid var(--edge); border-radius: 22px; background: var(--card); display: flex; align-items: flex-end; }
+.boxw textarea { flex: 1 1 auto; min-width: 0; height: 46px; max-height: 190px; padding: 12px 14px 10px; border: 0; outline: 0; resize: none; background: none; color: var(--hi); font: 16px/1.4 system-ui, sans-serif; }
+.boxw textarea::placeholder { color: #6e6e6e; }
+.round { flex: 0 0 auto; width: 48px; height: 48px; border-radius: 24px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--edge); background: var(--card); color: var(--hi); }
+.round svg { width: 22px; height: 22px; fill: currentColor; }
+.round.go { background: var(--blue); border-color: var(--blue); color: #fff; }
+.more { border-color: transparent; background: none; width: 36px; color: var(--dim); }
+.stop { color: var(--red); }
+.rec .boxw { border-color: var(--red); }
+.lev { display: none; align-self: center; width: 4px; height: 18px; margin-left: 12px; border-radius: 2px; background: var(--red); animation: lev .7s ease-in-out infinite alternate; }
+.rec .lev { display: block; }
+@keyframes lev { to { height: 8px; } }
+/* sheets */
+.sheet { position: absolute; inset: 0; background: var(--bg); display: none; flex-direction: column; z-index: 2; }
+.sheet.on { display: flex; }
+.list { flex: 1 1 auto; overflow-y: auto; padding: 4px 0; overscroll-behavior: contain; }
+.list h3 { margin: 14px 16px 4px; font-size: 13px; font-weight: 500; color: var(--dim); }
+.list button { display: flex; align-items: center; width: 100%; min-height: 50px; padding: 0 16px; text-align: left; font-size: 17px; color: var(--hi); }
+.list button em { margin-left: auto; font-style: normal; font-size: 14px; color: var(--dim); }
+.list .w em { color: #ff8f99; }
+.find { flex: 0 0 auto; display: flex; gap: 6px; padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.find input { flex: 1 1 auto; min-width: 0; height: 46px; padding: 0 16px; border: 1px solid var(--edge); border-radius: 23px; background: var(--card); color: var(--hi); font: 16px system-ui, sans-serif; outline: 0; }
+.menu { position: absolute; left: 8px; bottom: 66px; display: none; flex-direction: column; min-width: 200px; border: 1px solid var(--edge); border-radius: 14px; background: #202020; overflow: hidden; z-index: 1; }
+.menu.on { display: flex; }
+.menu button { height: 48px; padding: 0 16px; text-align: left; font-size: 16px; color: var(--hi); border-top: 1px solid #2c2c2c; }
+.menu button:first-child { border-top: 0; }
+/* the PC */
+.desk { max-width: 1000px; margin: 20px auto 60px; padding: 0 20px; }
+.scr { border: 1px solid var(--edge); border-radius: 8px; background: var(--bg); overflow: hidden; font: 13px/1.5 "Cascadia Mono", Consolas, "DejaVu Sans Mono", Menlo, monospace; }
+.tabs { display: flex; gap: 4px; padding: 6px 8px 0; border-bottom: 1px solid var(--line); }
+.tabs span { padding: 5px 14px; border: 1px solid var(--line); border-bottom: 0; border-radius: 7px 7px 0 0; color: var(--dim); }
+.tabs span:first-child { background: #262626; color: var(--hi); border-bottom: 2px solid var(--blue); }
+.tty { position: relative; padding: 14px 14px 10px; }
+.tty hr { border: 0; border-top: 1px solid #555; margin: 8px 0; }
+.tty .pr { display: flex; align-items: center; min-height: 24px; padding-right: 46px; }
+.tty .ft { color: var(--dim); }
+.tty .round { position: absolute; right: 14px; bottom: 41px; width: 30px; height: 30px; border-radius: 15px; border-color: transparent; background: none; }
+.tty .round svg { width: 18px; height: 18px; }
+/* on a phone the first one is the whole page */
+@media (max-width: 600px) {
+  .shots { padding: 0; display: block; }
+  .shot h2, .shot:not(:first-child), .desk { display: none; }
+  .ph { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+}
+</style></head><body>
+<div class="shots" id="shots"></div>
+<div class="desk"><h2>Na počítači: mikrofón pri riadku, kde píšeš</h2>
+<div class="scr"><div class="tabs"><span>ukážka</span><span>sklad</span><span>web</span></div>
+<div class="tty"><div>● Export do tabuľky je hotový a beží na skúšobnej adrese.</div><br><div>&nbsp;&nbsp;1. len tlačidlo (odporúčam)</div><div>&nbsp;&nbsp;2. každé ráno e-mailom</div><hr>
+<div class="pr">›&nbsp;</div><hr><div class="ft">&nbsp;&nbsp;ukážka&nbsp;&nbsp;I 4&nbsp;&nbsp;U 1&nbsp;&nbsp;W 0</div>
+<button class="round" aria-label="Nadiktovať" id="deskmic"></button></div></div></div>
+<script>
+const I = {
+  mic: '<svg viewBox="0 0 24 24"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4zm7-4a1 1 0 0 0-2 0 5 5 0 0 1-10 0 1 1 0 0 0-2 0 7 7 0 0 0 6 6.9V20H8.5a1 1 0 0 0 0 2h7a1 1 0 0 0 0-2H13v-2.1A7 7 0 0 0 19 11z"/></svg>',
+  go: '<svg viewBox="0 0 24 24"><path d="M12 4l7 7-1.6 1.6L13.2 8.400V20h-2.400V8.400L6.600 12.600 5 11z"/></svg>',
+  more: '<svg viewBox="0 0 24 24"><path d="M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>',
+  stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M18.300 7.100 16.900 5.700 12 10.600 7.100 5.700 5.700 7.100 10.600 12l-4.900 4.900 1.400 1.400L12 13.400l4.900 4.900 1.400-1.400L13.400 12z"/></svg>',
+};
+document.getElementById('deskmic').innerHTML = I.mic;
+const WAIT = [['ukážka', 1], ['sklad', 2], ['web', 1], ['kamery', 1], ['spevník', 1]];
+const REST = ['archív', 'cesta', 'dochádzka', 'faktúry', 'grafika', 'hudba', 'kalendár', 'knižnica', 'mapa', 'médiá', 'objednávky', 'pokladňa', 'preklad', 'rozvoz', 'svetlá', 'titulky', 'zálohy', 'zvuk'];
+const SAY = 'Pridaj do exportu aj stĺpec s menom zákazníka a pošli mi odkaz, keď to bude hotové.';
+const TALK = {
+  'ukážka': { log: [['me', 'Pridaj aj export do tabuľky.'], ['', 'Export do tabuľky je <b>hotový</b> a beží na skúšobnej adrese. Súbor má hlavičku, dátumy v slovenskom tvare a čísla ako čísla, takže sa dajú hneď sčítať.'],
+    ['', 'Adresa: <a href="#">https://ukazka.example.com/prehlad/export</a>'],
+    ['', '<b>Otázka — projekt ukážka (prehľad objednávok):</b> Export sa dá spustiť ručne tlačidlom alebo sa môže posielať sám každé ráno e-mailom.\n\n❓ Stačí tlačidlo, alebo to posielať aj e-mailom?']],
+    ans: ['len tlačidlo <span>odporúčam</span>', 'každé ráno e-mailom'] },
+  'sklad': { log: [['', 'Zásoby sedia, rozdiel bol v dvoch položkách.'], ['', '<b>Otázka — projekt sklad (stav zásob):</b> Mám rozdiel opraviť v minulom mesiaci alebo v tomto?\n\n❓ Do ktorého mesiaca patrí oprava?']], ans: ['tento mesiac <span>odporúčam</span>', 'minulý mesiac'] },
+};
+function el(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; }
+function phone(title, start) {
+  const wrap = el('<div class="shot"><h2>' + title + '</h2></div>');
+  const p = el('<div class="ph"><div class="head"><button class="proj"><span></span><i></i></button><button class="next"></button></div>'
+    + '<div class="log"></div><div class="ans"></div><div class="stat"></div>'
+    + '<div class="row"><button class="round more" aria-label="Viac">' + I.more + '</button><div class="boxw"><div class="lev"></div><textarea rows="1" placeholder="Napíš…"></textarea></div><button class="round act"></button></div>'
+    + '<div class="menu"><button data-m="stop">Zastaviť</button><button data-m="paste">Vložiť skopírované</button><button data-m="term">Celý terminál</button></div>'
+    + '<div class="sheet"><div class="list"></div><div class="find"><input placeholder="Hľadať projekt"><button class="round" aria-label="Zavrieť">' + I.x + '</button></div></div></div>');
+  wrap.appendChild(p);
+  const q = (s) => p.querySelector(s);
+  const box = q('textarea'), act = q('.act'), more = q('.more'), row = q('.row'), menu = q('.menu'), sheet = q('.sheet'), list = q('.list'), find = q('.find input'), log = q('.log');
+  let waiting = WAIT.map((w) => w.slice()), cur = 'ukážka', rec = null, busy = false, timer = null;
+  function grow() { box.style.height = '46px'; box.style.height = Math.min(box.scrollHeight, 190) + 'px'; }
+  function draw() {
+    q('.proj span').textContent = cur;
+    const others = waiting.filter((w) => w[0] !== cur);
+    q('.next').textContent = others.length === 1 ? '1 ďalší čaká ›' : others.length < 5 ? others.length + ' ďalšie čakajú ›' : others.length + ' ďalších čaká ›';
+    q('.next').style.display = others.length ? '' : 'none';
+    const text = !!box.value.trim();
+    act.innerHTML = text || rec ? I.go : I.mic; act.classList.toggle('go', text || !!rec);
+    act.setAttribute('aria-label', text || rec ? 'Poslať' : 'Nadiktovať');
+    more.innerHTML = rec ? I.x : busy ? I.stop : I.more; more.classList.toggle('stop', busy && !rec);
+    row.classList.toggle('rec', !!rec);
+    q('.stat').innerHTML = busy ? '<span class="run">pracuje 12 s</span>' : '<span>I 4</span><span>U ' + ((waiting.find((w) => w[0] === cur) || [0, 0])[1]) + '</span><span>W 0</span>';
+    grow();
+  }
+  function open(name) {
+    cur = name; busy = false; clearTimeout(timer);
+    const t = TALK[name] || { log: [['', 'Hotovo, nič tu na teba nečaká.']], ans: [] };
+    const has = waiting.some((w) => w[0] === name) || !TALK[name];
+    log.innerHTML = t.log.map((m) => '<p class="' + m[0] + '">' + m[1] + '</p>').join('');
+    const a = q('.ans'); a.innerHTML = ''; a.classList.toggle('on', !!(t.ans.length && has));
+    t.ans.forEach((x, i) => { const b = el('<button><b>' + (i + 1) + '</b><div>' + x + '</div></button>'); b.onclick = () => send(String(i + 1)); a.appendChild(b); });
+    log.scrollTop = log.scrollHeight; draw();
+  }
+  function send(text) {
+    if (!text.trim()) return;
+    log.insertAdjacentHTML('beforeend', '<p class="me"></p>'); log.lastChild.textContent = text;
+    q('.ans').classList.remove('on'); box.value = ''; busy = true;
+    waiting = waiting.filter((w) => w[0] !== cur); draw(); log.scrollTop = log.scrollHeight;
+    timer = setTimeout(() => { busy = false; log.insertAdjacentHTML('beforeend', '<p>Rozumiem, hotovo.</p>'); draw(); log.scrollTop = log.scrollHeight; }, 5000);
+  }
+  function stopRec() { clearInterval(rec); rec = null; }
+  function dictate(frozen) {
+    const words = SAY.split(' '); let n = 0;
+    if (frozen) { rec = setInterval(() => {}, 1e6); box.value = words.slice(0, 11).join(' '); draw(); return; }
+    rec = setInterval(() => { if (n < words.length) { box.value = words.slice(0, ++n).join(' '); grow(); } }, 170); draw();
+  }
+  function rows(f) {
+    const ok = (n) => n.toLowerCase().includes(f.toLowerCase());
+    const w = waiting.filter((x) => ok(x[0])), r = REST.filter(ok);
+    list.innerHTML = '';
+    const add = (n, c, k) => { const b = el('<button class="' + k + '">' + n + (c ? '<em>' + c + '</em>' : '') + '</button>'); b.onclick = () => { sheet.classList.remove('on'); open(n); }; list.appendChild(b); };
+    if (w.length) { list.appendChild(el('<h3>Čakajú na teba</h3>')); w.forEach((x) => add(x[0], x[1] === 1 ? '1 otázka' : x[1] + ' otázky', 'w')); }
+    if (r.length) { list.appendChild(el('<h3>Ostatné</h3>')); r.forEach((x) => add(x, '', '')); }
+  }
+  act.onclick = () => { if (rec || box.value.trim()) { stopRec(); send(box.value); } else dictate(); };
+  more.onclick = () => { if (rec) { stopRec(); box.value = ''; draw(); } else if (busy) { clearTimeout(timer); busy = false; log.insertAdjacentHTML('beforeend', '<p>Zastavené.</p>'); draw(); } else menu.classList.toggle('on'); };
+  menu.onclick = () => menu.classList.remove('on');
+  box.oninput = draw;
+  log.onclick = () => menu.classList.remove('on');
+  log.addEventListener('click', (e) => { if (e.target.closest('a')) e.preventDefault(); });
+  q('.proj').onclick = () => { find.value = ''; rows(''); sheet.classList.add('on'); };
+  q('.find button').onclick = () => sheet.classList.remove('on');
+  find.oninput = () => rows(find.value);
+  q('.next').onclick = () => { const o = waiting.filter((w) => w[0] !== cur); if (o.length) open(o[0][0]); };
+  document.getElementById('shots').appendChild(wrap);
+  open('ukážka');
+  if (start === 'rec') { q('.ans').classList.remove('on'); dictate(true); }
+  if (start === 'list') q('.proj').click();
+}
+phone('Čítanie a odpoveď', '');
+phone('Diktovanie', 'rec');
+phone('Prepnutie projektu', 'list');
+</script></body></html>
