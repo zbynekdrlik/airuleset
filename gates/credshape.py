@@ -223,7 +223,7 @@ _NEXT_FIELD_RE = re.compile(r"[,;&][A-Za-z_][\w.-]{0,40}[=:]")
 _HARMLESS_NAME_RE = re.compile(
     r"(?i)(?:next|prev(?:ious)?|page|cursor|continuation|sync|start|end|pad|eos|bos|unk|cls|sep|mask)[_-]?token$"
     r"|(?:public[ _-]?|(?:pub|primary|foreign|sort|cache|partition|object|restore|row|host|dedup|idempotency)[_-]?)key"
-    r"(?:[_-]?token)?$|(?:by|com|over|under|sur|tres|high|low|band|all|multi|single|render)pass$")
+    r"(?:[_-]?token)?$|(?:by|com|over|under|sur|tres|pk|high|low|band|all|multi|single|render)pass$")
 _TEMPLATE_RE = re.compile(r"\$[{(]|\{\{|\{\w*\}|%[(s]|<[a-z_ -]+>")
 _ENV_NAME_RE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+")
 _DATE_RE = re.compile(r"\d{4}-\d\d-\d\d(?:[T ]|$)")
