@@ -21,16 +21,17 @@ The question that puts a design before the owner says the same in plain Slovak, 
 
 `Linux` or `Windows` beside a part: it, or a piece of it, runs only there. In brackets: who uses it, to read how.
 
-**wstack** v0.32.0: around a page; the page needs Leptos 0.8
+**wstack** v0.33.0: around a page; the page needs Leptos 0.8
 - `wstack-https`: A page over HTTPS under its public name … [dcontroller, devbridge, …]
 - `wstack-install`: Installs an application on Windows, brings … [smixer, wall-bridge, …]
-- `wstack-keep`: Keeps an application's state in a file … [dcontroller, master-mixer, …]
+- `wstack-keep`: Keeps an application's state in a file … [content-creator, dcontroller, …]
 - `wstack-listen`: Listening to a sound of a program in a … [fohmixer, iemmixer, …]
 - `wstack-log`: The log of a program: a file for each day … [master-mixer, smixer, …]
 - `wstack-login`: Logging in to a page with a PIN: who may … [fohmixer, iemmixer, …]
 - `wstack-look`: How a page of ours looks, and its faders … [content-creator, fohmixer, …]
 - `wstack-mixer`: What a surface and a mixer say to each … [master-mixer, smixer]
 - `wstack-page`: Serves the page that Trunk built and the … [fohmixer, iemmixer, …]
+- `wstack-push`: Notifications to a phone or a browser whose … [content-creator]
 - `wstack-state`: The door to an application's state: whole at … [master-mixer, smixer, …]
 - `wstack-tray`: The icon beside the clock: how an … [dsync, fohmixer, …]
 - `wstack-view` (Linux): A picture on the graphics card, live in a … [shading, streamer, …]
