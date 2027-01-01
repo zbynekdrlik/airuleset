@@ -219,7 +219,7 @@ SERVICE_ACCOUNTS = {
         },
     },
     "dasio": {
-        "host": "dev1", **policy.WINCI_SUDO["dasio"],   # #1662
+        "host": "dev1", "devices": ["kvm"], **policy.WINCI_SUDO["dasio"],   # its own small Linux, in real time (#1664); #1662
         "repo": "zbynekdrlik/dasio", "extra_repos": ["zbynekdrlik/sgstack"],   # a private stack it works on (#1660)
         "github_app": True, "repo_secrets": [],
         "tools": ["rust-toolchain:1.98.1", "pipx:netaudio"],
