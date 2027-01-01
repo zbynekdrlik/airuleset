@@ -138,6 +138,7 @@ const { IDLE, BUSY, DRAFT, ASK, DIALOG, TYPE, LISTS } = JSON.parse(DATA);
     const p = await open(); await pass(p, 6000); const c = out.lost = {};
     await p.fill('#phonebox', 'ahoj'); await p.tap('#phoneact'); c.sent = await look(p);
     await p.fill('#phonebox', 'ďalšie'); await pass(p, 24000); c.lost = await look(p);
+    state.alfa.screen = DIALOG.replace('%s', 'Ktorý model?'); await pass(p, 3000); c.overDialog = (await look(p)).said; state.alfa.screen = IDLE; await pass(p, 1500);
     await p.tap('#phonesaid .m'); c.back = await look(p);
     await p.fill('#phonebox', '/clear'); await p.tap('#phoneact'); await pass(p, 24000); c.command = await look(p);
     state.alfa.talk.push(A(ask('ktorú'))); await pass(p, 7500);
@@ -149,7 +150,8 @@ const { IDLE, BUSY, DRAFT, ASK, DIALOG, TYPE, LISTS } = JSON.parse(DATA);
   {                                       // it waits behind Claude's work: short turns, a phone that slept, own words
     state = { alfa: { screen: BUSY, talk: [A(ask('čo'))] } };
     const p = await open(); await pass(p, 6000); const c = out.waits = {};
-    await p.fill('#phonebox', 'nie, počkaj'); await p.tap('#phoneact'); c.own = await look(p); await pass(p, 30000);
+    await p.fill('#phonebox', 'nie, počkaj'); await p.tap('#phoneact'); c.own = await look(p); await pass(p, 15000);
+    state.alfa.screen = DIALOG.replace('%s', 'Smiem?'); await pass(p, 15000); c.dialog = (await look(p)).said; state.alfa.screen = BUSY; await pass(p, 1500); c.worksOn = await look(p);
     state.alfa.screen = IDLE; await pass(p, 3000); c.rests = await look(p);
     state.alfa.talk.push(U('nie, počkaj')); await pass(p, 7500); c.taken = await look(p);
     await p.fill('#phonebox', 'druhá'); await p.tap('#phoneact'); state.alfa.screen = BUSY; state.alfa.slowScreen = gate();
@@ -258,6 +260,7 @@ class TestAnswers(unittest.TestCase):
         self.assertEqual((c["sent"]["said"], c["sent"]["box"]), (["ahoj"], ""))
         self.assertEqual((len(c["lost"]["said"]), c["lost"]["box"]), (1, "ďalšie"))    # what is being written stays
         self.assertIn("Neprišla", c["lost"]["said"][0])
+        self.assertEqual(c["overDialog"], c["lost"]["said"])
         self.assertEqual((c["back"]["said"], c["back"]["box"]), ([], "ahoj\nďalšie"))
         self.assertEqual((c["command"]["said"], c["command"]["box"]), ([], ""))        # a command leaves no message
         self.assertEqual((c["hidden"], c["option"]["buttons"], len(c["option"]["said"])), ([], self.YES_NO, 1))
@@ -266,7 +269,8 @@ class TestAnswers(unittest.TestCase):
 
     def test_a_message_that_waits_for_claude_is_not_lost(self):
         c = self.out["waits"]
-        for name in ("own", "rests"):
+        self.assertEqual(c["dialog"], ["nie, počkaj"])                                 # a dialog stands over the prompt
+        for name in ("own", "worksOn", "rests"):
             self.assertEqual((c[name]["buttons"], c[name]["said"]), ([], ["nie, počkaj"]), name)
         self.assertEqual((c["taken"]["said"], c["taken"]["buttons"]), ([], []))
         for name in ("woken", "works"):
