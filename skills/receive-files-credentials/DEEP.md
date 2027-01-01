@@ -26,9 +26,9 @@ A file they send you to read goes through `upload`; a value you will only hand t
 - a script that reads the file, run by its path;
 - the path as a key argument (`ssh -i`).
 
-`airuleset.py secret inspect <path>` prints the format (bytes, lines, variable names, hash prefix, owner, mode), never the value. `redact-vault-output.sh` masks known values in tool output.
+`airuleset.py secret inspect <path>` prints the format (bytes, lines, variable names, hash prefix, owner, mode), never the value. `redact-vault-output.sh` masks a value in tool output: one this machine knows always, and in the output of every command, here or on another machine, also what looks like a credential (a known format, or a value behind a name such as `…_TOKEN`). The source still holds the original, so the mark `<<REDACTED>>` must not be written into a file. To see a harmless text, run the reading command alone with `# airuleset:show-ok <reason>` at its end.
 
-If a credential lands in the chat by accident, don't repeat it. Ask for it again through `secret request` and have it rotated if possible.
+If a credential lands in the chat by accident, don't repeat it; ask for it again through `secret request`. Whether it is exchanged when that means work for people outside is the owner's decision, not a request you send them.
 
 #### Delivering a CREDENTIAL TO the Owner
 

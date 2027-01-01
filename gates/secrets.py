@@ -6,9 +6,10 @@ Two gates, unchanged from the bash original (issue #4, #1003):
   * Gate 2 -- block ``git add`` / ``git commit`` when the STAGED CONTENT (added
     diff lines) carries an inlined secret VALUE, even inside an allowed file.
 
-The classifier (``scan_line`` + helpers) is offline/pure and unit-tested here at
-the module level; the git-touching driver (``scan_staged_content``) is exercised
-end-to-end by the existing hook tests via the thin bash adapter. Bypass:
+The classifier (``scan_line``) lives in ``gates.credshape``, offline and pure,
+shared with the hook that masks command output (#1665); the git-touching driver
+(``scan_staged_content``) is exercised end-to-end by the existing hook tests via
+the thin bash adapter. Its message quotes the line up to the value. Bypass:
 ``# airuleset:secret-ok <reason>`` inline (quote-aware, via gates.shellcmd), logged
 through gates.audit. See block-sensitive-staging.sh's header for the full history.
 """
@@ -20,120 +21,10 @@ import sys
 
 from gates import allow, codeonly, command_of, emit_block, read_payload
 from gates import audit
+from gates.credshape import find_values, is_placeholder, scan_line  # noqa: F401 -- public names stay here
 from gates.shellcmd import strip_quoted
 
 MAX_FILE_BYTES = 2_000_000  # skip absurdly large files (binaries, dumps)
-
-# --- secret pattern matching -------------------------------------------------
-# Issue 1137 B1 (owner 26.10.2026): a generic 32+ char / 40+ hex blob is NOT a
-# secret (every sampled subdev block was a test class name, a receipt id, a
-# tag sha or a data URI). What blocks: a KNOWN credential format, or a value
-# assigned to a name that says password/passwd/passphrase/secret/token/api key.
-
-_NAMES = (r"password|passphrase|passwd|secret|token|api[_-]?key"
-          r"|(?:access|private|auth|client|signing)[_-]?key")
-# `name = "value"`, `name: 'value'` and the JSON `"name": "value"` shape.
-KV_PAT = re.compile(
-    r"""(?i)(""" + _NAMES + r"""|(?<![A-Za-z])pat)["']?"""
-    r"""[ \t]*[=:][ \t]*(['"])[^'"$<{\n]{8,}\2"""
-)
-# Shell / .env assignment: `ODOO_API_KEY=<value>`, `export TOKEN=<value>`.
-BARE_ASSIGN_PAT = re.compile(
-    r"""(?i)(?<![\w.-])[\w.-]*?(""" + _NAMES + r""")=([^\s'"`$<{}()\[\],;]{8,})""")
-# A bare `key` / `auth` / `credentials` name holding a token-shaped value.
-TOKEN_KEY_PAT = re.compile(
-    r"""(?i)(?<![A-Za-z])(key|auth|bearer|credentials?)["']?[ \t]*[=:][ \t]*"""
-    r"""["']([A-Za-z0-9_+/=-]{20,})["']""")
-BEARER_PAT = re.compile(r"(?i)\bbearer[ \t]+([A-Za-z0-9._~+/=-]{20,})")
-SSHPASS_PAT = re.compile(r"""sshpass\s+-p\s+(['"])([^'"\n]{4,})\1""")
-# Known credential FORMATS. Checked first, so a real token blocks on any line.
-SECRET_PREFIX_PAT = re.compile(
-    r"gh[oprsu]_[A-Za-z0-9]{20,}"
-    r"|github_pat_[A-Za-z0-9_]{20,}"
-    r"|glpat-[A-Za-z0-9_-]{20,}"
-    r"|sk-ant-api\d{2}-[A-Za-z0-9_-]{20,}"
-    r"|sk-proj-[A-Za-z0-9]{20,}"
-    r"|sk-[A-Za-z0-9]{20,}"
-    r"|[rs]k_live_[A-Za-z0-9]{20,}"
-    r"|AKIA[0-9A-Z]{16}"
-    r"|AIza[0-9A-Za-z_-]{35}"
-    r"|npm_[A-Za-z0-9]{36}"
-    r"|xox[baprs]-[A-Za-z0-9-]{10,}"
-    r"|discord(?:app)?\.com/api/webhooks/\d{5,}/[A-Za-z0-9_-]{20,}"
-    r"|hooks\.slack\.com/services/T\w+/B\w+/[A-Za-z0-9]{20,}"
-    r"|(?<![A-Za-z0-9])cfat_[A-Za-z0-9_-]{40,}"
-    r"|(?<![\w:])\d{8,10}:[A-Za-z0-9_-]{35}(?![\w-])"     # a Telegram bot
-    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
-    r"|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
-)
-# A Discord bot token: base64 user id . 6 chars . 27+ chars. Both outer parts
-# carry a digit, so a dotted CamelCase identifier is not one.
-DISCORD_PAT = re.compile(
-    r"(?<![\w.-])([MN][A-Za-z0-9_-]{23,25})\.[A-Za-z0-9_-]{6}\.([A-Za-z0-9_-]{27,})")
-# Review A6 (formats the retired entropy rule used to catch): a URL/DSN
-# password, an unquoted YAML value, an env NAME ending in KEY/PASS/…/SECRET
-# (`MONKEY=` is not one), and an API-key / Authorization header value.
-URL_CRED_PAT = re.compile(r"(?i)\b[a-z][a-z0-9+.-]{1,20}://[^\s:/@'\"]+:([^\s/@'\"]{8,})@")
-YAML_PAT = re.compile(r"(?i)(?<![\w.-])(password|passwd|passphrase|secret|token|api[_-]?key)"
-                      r"[ \t]*:[ \t]+([^\s'\"#,{}\[\]]{8,})[ \t]*(?:#.*)?$")
-ENV_PAT = re.compile(r"(?<![\w$.-])((?:[A-Z0-9]+_)*(?:KEY|PASS|PASSWD|PASSWORD|TOKEN|SECRET))"
-                     r"=[\"']?([^\s'\"`$<{}()\[\],;]{8,})")
-HEADER_PAT = re.compile(r"(?i)\b(x-api-key|authorization)[\"']?[ \t]*:[ \t]*[\"']?"
-                        r"(?:(?:bearer|basic|token)[ \t]+)?([A-Za-z0-9._~+/=-]{16,})")
-_DIGIT_RE = re.compile(r"\d")
-_LETTER_RE = re.compile(r"[A-Za-z]")
-
-
-PLACEHOLDER_RE = re.compile(
-    r"^\$|^<|^\{\{|^YOUR_|EXAMPLE|CHANGEME|PLACEHOLDER|^TODO$|^FIXME$|^REDACTED$",
-    re.I,
-)
-
-
-def is_placeholder(val):
-    v = (val or "").strip()
-    if not v:
-        return True
-    if PLACEHOLDER_RE.search(v):
-        return True
-    if re.fullmatch(r"(.)\1{3,}", v):  # xxxxxxxx / aaaaaaaa filler
-        return True
-    return False
-
-
-def _token_like(val):
-    return bool(_DIGIT_RE.search(val) and _LETTER_RE.search(val)
-                and not is_placeholder(val))
-
-
-def scan_line(text):
-    """Return a short violation description for one line, or None."""
-    m = SECRET_PREFIX_PAT.search(text)
-    if m and not is_placeholder(m.group(0)):
-        return "high-confidence secret token prefix"
-    for m in DISCORD_PAT.finditer(text):
-        if _DIGIT_RE.search(m.group(1)) and _DIGIT_RE.search(m.group(2)):
-            return "high-confidence secret token prefix"
-    m = SSHPASS_PAT.search(text)
-    if m and not is_placeholder(m.group(2)):
-        return "sshpass literal password"
-    m = KV_PAT.search(text)
-    if m:
-        val_m = re.search(r"""(['"])([^'"$<{\n]{8,})\1\s*$""", m.group(0))
-        val = val_m.group(2) if val_m else ""
-        if not is_placeholder(val):
-            return "literal " + m.group(1).lower() + " value"
-    for pat in (BARE_ASSIGN_PAT, TOKEN_KEY_PAT, BEARER_PAT, YAML_PAT, ENV_PAT,
-                HEADER_PAT):
-        for m in pat.finditer(text):
-            val = m.group(m.lastindex)
-            if _token_like(val) and not val.startswith(("/", "~", ".", "ssh-")):
-                return "literal %s value" % m.group(1).lower()
-    for m in URL_CRED_PAT.finditer(text):
-        if not is_placeholder(m.group(1)) and m.group(1).lower() != "password":
-            return "password in a URL"
-    return None
-
 
 # Lockfile integrity hashes ("integrity": "sha512-...") are NOT secrets (#19).
 LOCKFILES = {
@@ -221,7 +112,8 @@ def scan_staged_content(cmd, is_add, is_commit):
         for line in lines:
             v = scan_line(line)
             if v:
-                violations.append((path, v, line.strip()[:100]))
+                start = min(hit.start for hit in find_values(line))
+                violations.append((path, v, line[:start].strip()[-100:] + "***"))
                 return  # one hit per file is enough to block
 
     try:

@@ -1,0 +1,149 @@
+export SNAPSHOT_SECRET='@V@'
+admin_passwd = @V@
+db_password = @S@
+aws_secret_access_key = @V@
+PrivateKey = @[@V@=@]
+PresharedKey = @[@V@=@]
+password = @S@
+cloudflared tunnel run --token @V@
+mysqldump --password @S@ db
+x --api-key @V@
+x --token=@V@ --site snv
++ sshpass -p @S@ ssh box
+sshpass -p '@S@' ssh box
+DB_PASS: @S@
+SECRET_KEY: @V@
+AWS_SECRET_ACCESS_KEY: @V@
+N8N_ENCRYPTION_KEY: @V@
+{user: app, password: @S@}
+token: @V@ for site snv
+Password: @S@ (change it)
+db_pass=@S@
+"pass": "@S@"
+$env:SNAP_PASS = '@S@'
+DB_PASSWORD=@[Xk9$@S@@]
+DB_PASSWORD='@[Xk$9@S@@]'
+password: @[Ab1#@S@@]
+WEBHOOK_SECRET=@[/@V@@]
+DB_PASSWORD=@[@V@$@S@@]
+DB_PASSWORD=@[@V@,@S@@]
+define('DB_PASSWORD', '@S@');
+'password' => '@S@',
+os.environ["API_TOKEN"] = "@V@"
+API_TOKEN: str = "@V@"
+const API_TOKEN: &str = "@V@";
+token: Some("@V@")
+${TOKEN:-@V@}
+SECRET_KEY_BASE=@V@
+"secretKey": "@V@"
+AZURE_PAT=@V@
+Pwd=@S@;
+wpa2-pre-shared-key=@S@
+https://x.lan/a?key=@V@&b=1
+https://x.lan/?api_key=@V@&next=https://www.example.com/
+redis://:@S@@host:6379
+postgres://app:@S@@db.lan/app
+https:\/\/app:@S@@db.lan
+- name: API_TOKEN@N@  value: @V@
+{"name":"API_TOKEN","value":"@V@"}
+setx API_TOKEN @V@
+    API_TOKEN    REG_SZ    @V@
+API_TOKEN                      @V@
+[Environment]::SetEnvironmentVariable("API_TOKEN","@V@")
+Authorization: ApiKey @V@
+Authorization: Bearer @V@
+> authorization: Basic @B@
+> X-Snapshot-Secret: @V@
+machine x login app password @S@
+ALTER USER app WITH PASSWORD '@S@';
+<password>@S@</password>
+'auth': '@V@'
+"key": "@V@"
+API_TOKEN\u003d@V@
+\u0022token\u0022: \u0022@V@\u0022
+A_TOKEN=@V@ B_TOKEN=@V@
+Environment="API_TOKEN=@V@"
+site = snv@N@pat = '@V@'
+token="@V@
+API_TOKEN=@E@@V@@E@
+SECRET_KEY = '@[x(3^@V@&*(@]'
+password: @[@S@^(a@]
+PASS=@S@
+setx "API_TOKEN" "@V@"
+cloudflared tunnel run --token @[@V@a=@]
+x --private-key @[@V@==@]
+ database.secret | @U@
+database.secret|@U@
+password | @S@
+ 7 | api_token | @V@ | 2026
+| DB_PASSWORD | `@S@` |
+- **Password:** `@S@`
+**API token**: @V@
+{"key":"DB_PASSWORD","value":"@S@"}
+{"name":"db_password","sensitive":true,"value":"@S@"}
+{"name":"API_TOKEN","type":"plain_text","text":"@V@"}
+"key": "DB_PASSWORD",@N@  "value": "@S@",
+{"value":"@V@","name":"ApiToken"}
+<add key="Password" value="@S@" />
+<key>AuthToken</key>@N@<string>@V@</string>
+machine h@N@  login u@N@  password @S@
+DB_PASSWORD_PROD=@S@
+DISCORD_TOKEN_MAIN=@V@
+api_key_prod: "@V@"
+"apiKeyProd":"@V@"
+API_KEYS=@V@
+tokens: ["@V@"]
+DefaultPassword    REG_SZ    @S@
+reg add HKLM /v ApiKey /t REG_SZ /d @V@ /f
+ApiToken                       @V@
+$p = ConvertTo-SecureString "@S@" -AsPlainText
+CREATE USER u IDENTIFIED BY '@S@';
+if token == "@V@":
+const token = process.env.API_TOKEN || '@V@';
+t = os.environ.get("API_TOKEN") or "@V@"
+const TOKEN: &'static str = "@V@";
+const apiToken string = "@V@"
+<Foo token={"@V@"} />
+"--token",@N@ "@V@",
+- --token@N@- @V@
+password:@N@  @S@
+@E@@K@DB_PASSWORD@E@@K@=@S@
+API_TOKEN@@=@[q7Zk@E@@V@@]
+the token is @V@
+heslo: @S@
+secret_key = @H@
+DB_PASSWORD=@[a1(x,@S@@]
+token@@=@[aB3dEfGh@@Jk7LmNpQ@]
+--token @[aB3dEfGh@@Jk7LmNpQ@]
+https://x.lan/?token@@=@[aB3dEfGh@@Jk7LmNpQ@]
+Authorization: HMAC-SHA256 @B@
+token@@: @[psk2-@V@@]
+AWS_PSK=@V@
+set db_pass '@S@'
+dbpass@@=@S@
+adminpass@@=@S@
+userpwd@@=@S@
+mysqlpw@@=@S@
+rootpass: @S@
+pswd@@=@S@
+db_password@T@@S@
+@T@API_TOKEN@T@@V@@R@
+API_TOKEN@@=@V@@R@@N@next line
+│ DB_PASSWORD │ @S@ │
+┃ api_token ┃ @V@ ┃ 2026 ┃
+{"Name":"/prod/db_password","Type":"SecureString","Value":"@S@"}
+{"name":"Smtp:Password","value":"@S@"}
+{"value":"@S@","name":"/prod/db_password"}
+password@@=@S@,user=admin2,host=db1.lan,port=5432
+DSN: user=app2;password@@=@S@;host=db1.lan
+connect(token@@=@V@, retries=3)
+connect(token@@=@V@)
+GET https://x.lan/a?token@@=@V@&page=2 200
+GET https://x.lan/a?token@@=@V@#part2
+<apiKey>@V@</apiKey><name>app2</name>
+git clone https://bot:@S@@@@x.lan/a/b2.git dir3
+credentials: "@V@"
+curl -H "Bearer @V@" https://x.lan/a2
+f(token@@=@V@),g(x2)
+<token>@V@<br/>x2</token>
+DB_PASSWORD@@=@[@S@,(b2c@]

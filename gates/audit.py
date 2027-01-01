@@ -90,7 +90,7 @@ def append_line(log_name, line):
 # writers were read to fix the exact filenames + line shapes.
 # --------------------------------------------------------------------------- #
 CLI_BYPASS_LOGS = (
-    ("secret-scan-bypasses.log", ()),
+    ("secret-scan-bypasses.log", ()), ("output-shown.log", ()),  # (#1665)
     # no-test-skips.log ALSO carries the #1003 AUTO-exemption `docs-only fix
     # commit — exempt from RED-order gate` (gates/pushtest.py) -- an automatic
     # gate exemption, NOT a human bypass; skip it.

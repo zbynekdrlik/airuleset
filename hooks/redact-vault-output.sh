@@ -20,9 +20,12 @@ set -euo pipefail
 # (telemetry still sees the original; a key file outside the two roots is not
 # known; a deliberately transformed value is not recognised).
 #
-# Cost: when the store holds no value and there is no plain key file, this
-# exits after builtin globs, without starting python. A box that keeps key
-# files under ~/.secrets pays one python start per tool call: ~60 ms median
+# #1665: a value this machine does NOT know (a key in a script of another
+# machine, read over ssh) is masked by its shape, in the output of every command.
+#
+# Cost: a tool call that prints no foreign text costs one grep when the store
+# holds no value and there is no plain key file; Bash and MCP calls start python
+# once (~80 ms) whatever the box holds. A box that keeps key files there pays one python start per tool call: ~60 ms median
 # with 20 files and a 20 KB output, 2 ms with none (measured on the slice-2
 # lane); the redactor reads at most MAX_PLAIN_FILES files. #1170 adds the
 # public-identity filter (a value inside the account name, a host name or the
@@ -57,11 +60,20 @@ has_plain_keys() {
 # The default store, plus the test-only relocation (filedrop/vault.py honours
 # it only under the system temp dir; checking BOTH here means a rejected
 # override can never hide the real store from this precheck).
+KNOWN=1
 if ! has_values "${HOME:-}/.claude/secrets" && ! has_values "${AIRULESET_SECRETS_DIR:-}" \
         && ! has_plain_keys; then
-    cat >/dev/null 2>&1 || true
-    exit 0
+    KNOWN=0
 fi
+
+# #1665: no value is known here, so only the SHAPE of one can give it away, in
+# the output of a command or in one that was saved to a file.
+foreign_text() {
+    local n
+    n="$(printf '%s' "$PAYLOAD" | LC_ALL=C grep -cE \
+        '"tool_name": ?"(Bash"|Monitor"|mcp__)|"(file_)?path": ?"[^"]*(/tool-results|/tasks)["/]' || true)"
+    [ "${n:-0}" != 0 ]
+}
 
 HOOK_SRC="${BASH_SOURCE[0]}"
 case "$HOOK_SRC" in
@@ -73,4 +85,9 @@ if [ ! -r "$REDACTOR" ]; then
     cat >/dev/null 2>&1 || true
     exit 1
 fi
-exec python3 "$REDACTOR"
+if [ "$KNOWN" = 1 ]; then
+    exec python3 "$REDACTOR"
+fi
+PAYLOAD="$(cat)"
+foreign_text || exit 0
+printf '%s' "$PAYLOAD" | python3 "$REDACTOR"
