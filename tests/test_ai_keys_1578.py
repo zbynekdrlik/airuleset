@@ -327,10 +327,10 @@ class TheTicket(unittest.TestCase):
 
     def test_new_then_changed_then_closed(self):
         gh = FakeGh()
-        ai.ticket(gh, "T", "body", "L")
-        self.assertEqual(gh.did("create"), [["issue", "create", "-R", disk_guard_exhausted.REPO, "--title", "T", "--body", "body", "--label", "L"]])
+        ai.ticket(gh, "T", "body")
+        self.assertEqual(gh.did("create"), [["issue", "create", "-R", disk_guard_exhausted.REPO, "--title", "T", "--body", "body"]])
         gh = FakeGh(["T"])
-        ai.ticket(gh, "T", "new body", "L")
+        ai.ticket(gh, "T", "new body")
         self.assertEqual((gh.did("create"), gh.did("edit")), ([], [["issue", "edit", "7", "-R", disk_guard_exhausted.REPO, "--body", "new body"]]))
         ai.ticket(gh, "T", None)
         self.assertEqual(gh.did("close")[0][2], "7")
@@ -532,7 +532,8 @@ class DailyJob(unittest.TestCase):
     def test_little_credit_becomes_one_ticket_the_owner_sees(self):
         self.run_job(left=1.0, week=7.0)
         (argv,) = self.gh.did("create")
-        self.assertEqual(argv[-1], "needs-owner-action")
+        self.assertNotIn("--label", argv)                       # a review comes before the owner is asked (#1658)
+        self.assertIn("A review comes before any question to the owner", argv[-1])
         self.assertRegex(" ".join(argv), r"lasts about 1 day\.")
         start = self.router.asked[-1][1]["time_range"]["start"]
         self.assertEqual((self.T - dt.datetime.fromisoformat(start.replace("Z", "+00:00")).timestamp()) // self.DAY, 7)

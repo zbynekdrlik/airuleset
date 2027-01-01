@@ -240,51 +240,139 @@ class Mint(Tmp):
 
 
 class Page(Tmp):
-    ROUTER = [{"api_key_id": "presenter-snv", "model": "google/gemini-3.8-flash-20260902", "total_usage": 1.3559, "request_count": 161},
-              {"api_key_id": "songplayer", "model": "google/gemini-4-hydrogen", "total_usage": 0.004, "request_count": 2}]
-    SONIOX = [("Zbor SNV", "presenter snv study-audio", "tts-rt", 8000, 11.58), ("Vlastne", "meeting-analysis david3", "stt-async", 2, 0.5),
-              ("Vlastne", "airuleset-webterm", "stt-rt", 6, 0.01), ("My First Project", "no tag", "stt-rt", 200, 1.5), ("Vlastne", "<b>x</b>", "stt-rt", 1, 0.02)]
+    """This month and the last one, by project and by what the calls were for."""
+    NOW = dt.datetime(2027, 1, 2, 11, 30, tzinfo=dt.timezone.utc)
+    ROUTER = {"2027-01": [("2027-01-01T00:00:00.000Z", "odoo-ai-slovnormal", "delivery_note", 0.6913, 22), ("2027-01-02", "presenter-snv", "deploy_check", 0.004, 1),
+                          ("2027-01-02", "presenter-pp", None, 0.3, 3), ("2027-01-01", "songplayer", "<b>x</b>", 0.02, 1)],
+              "2026-12": [("2026-12-28", "restreamer", None, 0.62, 317), ("2026-12-26", "presenter-dev", "ai_trial", 0.75, 60), ("2026-12-03", None, None, 0.1, 1)]}
+    SONIOX = {"2027-01": [("2027-01-01T18:00:00Z", "presenter snv listening", "stt-rt-v6", "0.1"), ("2027-01-02T08:00:00Z", "airuleset-webterm", "stt-rt-v6", "0.01")],
+              "2026-12": [("2026-12-10T09:00:00Z", "", "tts-rt-v2", "11.58"), ("2026-12-14T09:00:00Z", None, "stt-async-v6", "0.5"), ("2026-12-15T09:00:00Z", "meeting-analysis david3", "stt-async-v6", "0.25")]}
+    BUDGETS = {"presenter": 9, "odoo": 0.5, "songplayer": 2}
 
-    def test_rows_without_a_name_and_the_same_row_twice(self):
-        router = [{"api_key_id": None, "model": None, "total_usage": 1.0, "request_count": 1}, *({**self.ROUTER[0], "model": "google/gemini-3.8-flash-2026%s" % d} for d in ("0902", "1101"))]
-        rows = costs.by_program(router, [("My First Project", "presenter snv x", "tts-rt", 1, 0.5), ("Zbor SNV", "presenter snv x", "tts-rt", 2, 0.25)])
-        self.assertEqual([(p, [(what, n) for what, n, _usd in parts]) for p, _n, _usd, parts in rows],
-                         [("presenter-snv", [("OpenRouter · gemini-3.8-flash", 322), ("Soniox · čítanie nahlas · x", 3)]), ("bez mena", [("OpenRouter · ?", 1)])])
-        self.assertIn("bez mena", costs.render(router, [], {}, NOW))
+    def setUp(self):
+        super().setUp()
+        for name in ("BUDGETS", "REVIEW", "KNOWN", "TOLD"):
+            self.enterContext(mock.patch.object(costs, name, self.dir / name))
+        self.enterContext(mock.patch.object(ai, "soniox_get", self.log))
+        self.asked = []
 
-    def html(self):
-        return costs.render(self.ROUTER, self.SONIOX, {"OpenRouter": 5.9, "Soniox": 4.3186}, NOW)
+    def router(self, path, body=None, method=None):
+        if path == "/credits":
+            return {"data": {"total_credits": 40.0, "total_usage": 34.89}}
+        self.asked.append(body)
+        if body["granularity"] == "month":
+            rows = [{"date__month": "2026-12-01", "total_usage": 12.58, "request_count": 9}, {"date__month": "2027-01-01", "total_usage": 1.0, "request_count": 9}]
+        else:
+            self.assertEqual(body["dimensions"], ["api_key_id", "external_user"])
+            rows = [{"created_at__day": d, "api_key_id": k, "external_user": u, "total_usage": c, "request_count": n} for d, k, u, c, n in self.ROUTER[body["time_range"]["start"][:7]]]
+        return {"data": {"data": rows, "metadata": {"truncated": False}}}
 
-    def test_a_program_is_one_sum_over_both_services(self):
-        self.assertEqual([(p, n, round(usd, 4)) for p, n, usd, _parts in costs.by_program(self.ROUTER, self.SONIOX)], [
-            ("presenter-snv", 8161, 12.9359), ("bez mena", 200, 1.5), ("david3", 2, 0.5), ("<b>x</b>", 1, 0.02), ("airuleset", 6, 0.01), ("songplayer", 2, 0.004)])
+    def log(self, key, path, **query):
+        if not key.startswith("snx_p0_"):
+            return {"usage_logs": [], "next_page_cursor": None}
+        return {"usage_logs": [{"start_time": at, "client_reference_id": tag, "model": m, "cost_usd": c} for at, tag, m, c in self.SONIOX[query["start_time"][:7]]], "next_page_cursor": None}
+
+    def org(self, path, body=None, method=None):
+        answer = FakeOrg(left="4.01")(path, body, method)
+        if path.startswith("/usage/summary?start_time=2026-08"):
+            answer["total"].update(days=["2026-11-30", "2026-12-10", "2026-12-14"], cost_usd=["3.9", "11.58", "0.75"])
+        return answer
+
+    def both(self):
+        return [costs.rows(start, end, self.router, self.org) for start, end in ((costs.month_of(self.NOW), self.NOW), (costs.month_of(self.NOW, 1), costs.month_of(self.NOW)))]
+
+    def html(self, review=None, budgets=None, **kw):
+        return costs.render(*self.both(), costs.months(self.NOW, self.router, self.org), self.BUDGETS if budgets is None else budgets, review or {}, {"OpenRouter": 5.114, "Soniox": 4.01}, self.NOW, **kw)
+
+    def test_the_months_are_whole_and_as_the_services_count(self):
+        self.both()
+        self.assertEqual([b["time_range"] for b in self.asked], [{"start": "2027-01-01T00:00:00Z", "end": "2027-01-02T11:30:00Z"}, {"start": "2026-12-01T00:00:00Z", "end": "2027-01-01T00:00:00Z"}])
+        self.assertEqual([costs.month_of(dt.datetime(2027, 3, 31, tzinfo=dt.timezone.utc), n).strftime("%Y-%m") for n in (0, 1, 2, 3, 15)], ["2027-03", "2027-02", "2027-01", "2026-12", "2025-12"])
+
+    def test_a_project_is_one_sum_over_both_services_and_all_its_keys(self):
+        table = [(p, round(a, 4), round(b, 4), [w for w, _a, _b in parts]) for p, a, b, parts in costs.by_project(*self.both())]
+        self.assertEqual(table, [
+            ("presenter", 0.404, 12.33, ["účel neoznačený · PP", "živý prepis · SNV", "čítanie nahlas", "skúšky pri vývoji · vývoj"]),
+            ("odoo", 0.6913, 0.25, ["dodacie listy z fotky · slovnormal", "prepis porád"]),
+            ("restreamer", 0, 0.62, ["účel neoznačený"]), ("prepisy nahrávok", 0, 0.5, ["nevedno čie"]),
+            ("zmazaný kľúč", 0, 0.1, ["účel neoznačený"]), ("songplayer", 0.02, 0, ["<b>x</b>"]), ("airuleset", 0.01, 0, ["diktovanie"])])
+
+    def test_what_a_review_found_out_takes_the_place_of_a_line_without_a_purpose(self):
+        known = {"2026-12": {"presenter": {"čítanie nahlas": [["evanjeliá", 11.0], ["skúšky", 0.5]], "nič také": [["x", 1]]}, "restreamer": {"účel neoznačený": [["skúšky", 9]]}, "nikto": {"x": [["y", 1]]}}}
+        parts = {p: (round(b, 2), [(w, round(x, 2)) for w, _a, x in some]) for p, _a, b, some in costs.by_project(*self.both(), ({}, known["2026-12"]))}
+        self.assertEqual(parts["presenter"], (12.33, [("účel neoznačený · PP", 0), ("živý prepis · SNV", 0), ("evanjeliá", 11.0), ("skúšky pri vývoji · vývoj", 0.75), ("skúšky", 0.5), ("čítanie nahlas", 0.08)]))
+        self.assertEqual(parts["restreamer"], (0.62, [("skúšky", 0.62)]))          # never more than was spent
+        self.assertEqual(len(parts), 7)
+        self.assertIn("evanjeliá</td><td></td><td></td><td>11,00", self.html(known=known))
+
+    def test_a_deleted_project_of_soniox_stays_in_the_sum(self):
+        got = costs.rows(costs.month_of(self.NOW), self.NOW, self.router, FakeOrg(deleted=["My First Project"]))
+        self.assertIn(costs.Row(None, "presenter", "čítanie nahlas", 8459, 12.2), got)
 
     def test_what_the_owner_reads(self):
-        html = self.html()
-        for text in ("12,94", "Soniox", "čítanie nahlas", "study-audio", "gemini-3.8-flash", "prepis porád", "diktovanie", "&lt; 0,01", "5,90", "4,32", "30. 12. 2026 13:00", "Zbor SNV"):
+        html = self.html(review={"when": "1. 1. 2027", "span": "posledných 30 dní", "total": 28.7, "items": [{"what": "Evanjeliá <nahlas>", "usd": 11.6, "why": "dvakrát", "then": "strop"}]})
+        for text in ("stav 2. 1. 2027 12:30", "1,13 USD <small>január, rozpočet 11,50 USD", "OpenRouter <b>5,11 USD</b>, Soniox <b>4,01 USD</b>", "Posledný rozbor, 1. 1. 2027", "Evanjeliá &lt;nahlas&gt;",
+                     "11,60 USD", "dvakrát", "strop", "<th>január</th><th>rozpočet</th><th>december</th>", "živý prepis · SNV", '<span class="red">0,69</span>', "december 2026", "24,91", "&lt;b&gt;x&lt;/b&gt;"):
             self.assertIn(text, html)
-        self.assertIn("&lt;b&gt;x&lt;/b&gt;", html)
         self.assertNotIn("<b>x</b>", html)
-        self.assertNotIn("20260902", html)
-        self.assertNotIn("http", html.replace('http-equiv', ''))        # it asks nobody for anything
+        self.assertNotIn("http", html.replace("http-equiv", ""))         # it asks nobody for anything
+        self.assertNotIn("gemini", html)
+        self.assertIn('<div class="">', html)
+        self.assertIn('<div class="over">', self.html(budgets={"presenter": 1}))
+        self.assertNotIn("Posledný rozbor", self.html())
+        self.assertIn("width:100%", self.html(budgets={}))
+        self.assertIn("rozpočet 9 USD", self.html(budgets={"presenter": 9}))
 
-    def test_the_command_writes_the_page_whole(self):
-        page = self.dir / "dash/naklady.html"
+    def test_what_stands_out(self):
+        now, before = self.both()
+        found = costs.cases(now, now + before, self.BUDGETS, self.NOW)
+        self.assertEqual([(k, title) for k, title, _b in found], [("2027-01 odoo", "AI costs: odoo spent 0.69 USD this month, over its budget of 0.50")])
+        self.assertIn("- 0.69 USD, 22 calls: dodacie listy z fotky · slovnormal", found[0][2])
+        then = dt.datetime(2026, 12, 11, 11, 0, tzinfo=dt.timezone.utc)
+        found = costs.cases(before, before, {"presenter": 99, "odoo": 9}, then)
+        self.assertEqual([(k, title) for k, title, _b in found], [
+            ("2026-12-10 presenter", "AI costs: presenter spent 11.58 USD on 2026-12-10"), ("2026-12 restreamer", "AI costs: restreamer spent 0.62 USD this month, and has no budget")])
+
+    def test_a_case_gets_one_ticket(self):
+        gh, case = FakeGh(), ("2026-12-10 presenter", "T", "B")
+        costs.tell([case], gh)
+        costs.tell([case], gh)
+        self.assertEqual(gh.calls, [["issue", "create", "-R", "zbynekdrlik/airuleset", "--title", "T", "--body", "B"]])
+        with self.assertRaises(RuntimeError):
+            costs.tell([("k", "T", "B")], FakeGh(broken="create"))
+        costs.tell([("k", "T", "B")], gh)                     # it was not told, so it is tried again
+        self.assertEqual(len(gh.did("create")), 2)
+
+    def test_the_command_writes_the_page_whole_and_then_tells(self):
+        page, gh = self.dir / "dash/naklady.html", FakeGh()
         page.parent.mkdir()
-        router = FakeRouter([{"api_key_id": "presenter-snv", "model": "google/x", "total_usage": 1.0, "request_count": 3}], left=5.9)
-        with mock.patch.object(costs, "PAGE", page), mock.patch.object(ai, "router", router), mock.patch.object(ai, "soniox_org", FakeOrg()), \
-                mock.patch.object(ai, "soniox_get", lambda key, path, **q: {"usage_logs": [], "next_page_cursor": None}), contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(costs.main(), 0)
-            self.assertIn("presenter-snv", page.read_text())
+        costs.BUDGETS.write_text(json.dumps(self.BUDGETS))
+
+        class Clock(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return Page.NOW
+        with mock.patch.object(costs, "PAGE", page), mock.patch.object(ai, "router", self.router), mock.patch.object(ai, "soniox_org", self.org), \
+                mock.patch.object(costs.dt, "datetime", Clock), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(costs.main([], gh), 0)
+            self.assertIn("rozpočet 11,50 USD", page.read_text())
+            self.assertEqual(len(gh.did("create")), 1)
+            self.assertEqual(costs.main(["text"], gh), 0)
+            self.assertRegex(out.getvalue(), r"presenter +0\.40 +12\.33\n  účel neoznačený · PP +0\.30")
             page.write_text("before")
-            router.truncated = True
-            with self.assertRaises(RuntimeError):
-                costs.main()
+            with mock.patch.object(costs, "months", side_effect=RuntimeError("truncated")), self.assertRaises(RuntimeError):
+                costs.main([], gh)
         self.assertEqual((page.read_text(), [p.name for p in page.parent.iterdir()]), ("before", ["naklady.html"]))
 
     def test_it_lies_where_the_owners_web_terminal_looks_for_it(self):
         import cli_webterm_zbynek
         self.assertEqual(costs.PAGE, cli_webterm_zbynek.WEBTERM_ZBYNEK_DASH_DIR / gateway.COSTS_FILE)
+
+    def test_only_his_web_terminal_has_the_link(self):
+        import cli_webterm
+        pages = [cli_webterm.render_dashboard_html(cli_webterm.webterm_inventory(), ttyd_base="/t", human=human) for human in ("zbynek", "marek", None)]
+        self.assertEqual(['<a id="costs" href="/naklady" target="_blank"' in p for p in pages], [True, False, False])
+        self.assertNotIn("@@", "".join(pages))
 
 
 class Route(Tmp):
@@ -337,7 +425,8 @@ class Job(Tmp):
         self.run_job(state, FakeOrg(left="1.5"))
         (argv,) = self.gh.did("create")
         self.assertIn(job.SONIOX_TITLE, argv)
-        self.assertEqual(argv[-1], "needs-owner-action")
+        self.assertNotIn("--label", argv)                       # a review comes before the owner is asked (#1658)
+        self.assertIn("A review comes before any question to the owner", argv[-1])
         self.assertIn("the Soniox credit is down to 1.50 USD", " ".join(argv).replace("The Soniox", "the Soniox"))
         self.assertIn("https://console.soniox.com", " ".join(argv))
         self.assertEqual(state[job.STATE_KEY]["soniox"], self.T + self.DAY)

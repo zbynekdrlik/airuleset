@@ -188,24 +188,34 @@ def credit(ask):
     return d["total_credits"], d["total_credits"] - d["total_usage"]
 
 
-def spend(ask, by, days, now):
-    """Rows of spend and requests grouped by ``by`` over ``days`` whole days up to ``now``."""
-    start = (now - dt.timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
-    body = {"metrics": ["total_usage", "request_count"], "dimensions": [d for d in by if d != "date"],
+def _midnight(days, now):
+    return (now - dt.timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def spend(ask, by, days, now, start=None):
+    """Rows of spend and requests grouped by ``by`` over ``days`` whole days up to ``now``, or from ``start``. ``date`` in
+    ``by`` is a day and ``month`` a month, in the row as ``date``; ``external_user`` is what the call was for (the
+    request's field ``user``), and OpenRouter tells it for 31 days at once."""
+    body = {"metrics": ["total_usage", "request_count"], "dimensions": [d for d in by if d not in ("date", "month")],
             "order_by": {"field": "total_usage", "direction": "desc"}, "limit": 5000,
-            "time_range": {"start": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "end": now.strftime("%Y-%m-%dT%H:%M:%SZ")}}
-    if "date" in by:
-        body["granularity"] = "day"
+            "time_range": {"start": (start or _midnight(days, now)).strftime("%Y-%m-%dT%H:%M:%SZ"), "end": now.strftime("%Y-%m-%dT%H:%M:%SZ")}}
+    for word, step in (("date", "day"), ("month", "month")):
+        if word in by:
+            body["granularity"] = step
     data = ask("/analytics/query", body)["data"]
     if data["metadata"].get("truncated"):
         raise RuntimeError("OpenRouter's answer is truncated, the sum would be too small: ask for fewer days")
-    return [dict(r, total_usage=float(r["total_usage"] or 0), request_count=int(r["request_count"] or 0)) for r in data["data"]]
+    return [dict(r, total_usage=float(r["total_usage"] or 0), request_count=int(r["request_count"] or 0),
+                 date=next((v for k, v in r.items() if k.endswith(("__day", "__month"))), None)) for r in data["data"]]
+
+
+def _span(start, now):
+    return {"start_time": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "end_time": now.strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
 def _window(days, now):
     """The last whole ``days`` up to now, from midnight UTC, as OpenRouter's spend."""
-    start = (now - dt.timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
-    return {"start_time": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "end_time": now.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    return _span(_midnight(days, now), now)
 
 
 def soniox_credit(ask, now):
@@ -255,31 +265,45 @@ def _kind(model):
     return re.sub(r"-v\d+$", "", model)
 
 
-def soniox(get, days, now):
-    """(tag, kind, requests, USD) of the last ``days`` (30 at most), the dearest first."""
-    query = dict(_window(days, now), limit=1000)
-    sums = {}
+def soniox_log(get, start, now):
+    """Every request between the two, 31 days at most and 91 back."""
+    query = dict(_span(start, now), limit=1000)
     while True:
         page = get("/usage-logs", **query)
-        for call in page["usage_logs"]:
-            row = sums.setdefault(((call["client_reference_id"] or "").strip() or "no tag", _kind(call["model"])), [0, 0.0])
-            row[0] += 1
-            row[1] += float(call["cost_usd"] or 0)
+        yield from page["usage_logs"]
         if page.get("next_page_cursor") and page["next_page_cursor"] == query.get("cursor"):
             raise RuntimeError("Soniox gives the same page of its log again, the sum would be too small")
         if not page.get("next_page_cursor"):
-            return sorted(((tag, kind, n, usd) for (tag, kind), (n, usd) in sums.items()), key=lambda r: -r[3])
+            return
         query["cursor"] = page["next_page_cursor"]
+
+
+def _tag(call):
+    return (call["client_reference_id"] or "").strip() or "no tag"
+
+
+def soniox(get, days, now):
+    """(tag, kind, requests, USD) of the last ``days`` (30 at most), the dearest first."""
+    sums = {}
+    for call in soniox_log(get, _midnight(days, now), now):
+        row = sums.setdefault((_tag(call), _kind(call["model"])), [0, 0.0])
+        row[0] += 1
+        row[1] += float(call["cost_usd"] or 0)
+    return sorted(((tag, kind, n, usd) for (tag, kind), (n, usd) in sums.items()), key=lambda r: -r[3])
+
+
+def soniox_gone(ask, start, now, known):
+    """(project, kind, requests, USD) of deleted projects: their log is gone, what it cost is not."""
+    return [(p["name"], _kind(m["model"]), m["total_num_requests"], float(m["total_cost_usd"]))
+            for p in ask("/usage/summary?" + urllib.parse.urlencode(_span(start, now)))["projects"]
+            if p["id"] not in known for m in p["models"] if m["total_num_requests"]]
 
 
 def soniox_all(ask, days, now):
     """(project, tag, kind, requests, USD) of all projects, the dearest first."""
     projects = readers(ask)
     rows = [(name, *row) for _id, name, key in projects for row in soniox(functools.partial(soniox_get, key), days, now)]
-    # the log of a deleted project is gone, what it cost is not
-    rows += [(p["name"], "no tag", _kind(m["model"]), m["total_num_requests"], float(m["total_cost_usd"]))
-             for p in ask("/usage/summary?" + urllib.parse.urlencode(_window(days, now)))["projects"]
-             if p["id"] not in [i for i, _n, _k in projects] for m in p["models"] if m["total_num_requests"]]
+    rows += [(name, "no tag", kind, n, usd) for name, kind, n, usd in soniox_gone(ask, _midnight(days, now), now, [i for i, _n, _k in projects])]
     return sorted(rows, key=lambda r: -r[4])
 
 
@@ -390,7 +414,7 @@ def misplaced(found, known):
     return out
 
 
-def ticket(gh, title, body, label=None):
+def ticket(gh, title, body):
     """Keep the one open airuleset ticket ``title`` true: ``body`` is how it is now, None = nothing is wrong any more."""
     from watchdog import disk_guard_exhausted as tickets
     number, listed = tickets._open_ticket(gh, title)
@@ -401,7 +425,7 @@ def ticket(gh, title, body, label=None):
     elif number:
         did, argv = "close", [str(number), "-R", tickets.REPO, "--comment", "The last look found nothing wrong any more."]
     elif body:
-        did, argv = "create", ["-R", tickets.REPO, "--title", title, "--body", body] + (["--label", label] if label else [])
+        did, argv = "create", ["-R", tickets.REPO, "--title", title, "--body", body]
     else:
         return "nothing to file"
     rc, out = gh(["issue", did] + argv)
@@ -460,7 +484,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd")
     sp = sub.add_parser("spend")
     sp.add_argument("--days", type=int, default=30)
-    sp.add_argument("--by", default="api_key_id,model", help="date is a day")
+    sp.add_argument("--by", default="api_key_id,model", help="date is a day, external_user what the call was for")
     mt = sub.add_parser("mint")
     mt.add_argument("name")
     mt.add_argument("--workspace")
@@ -489,7 +513,7 @@ def main(argv=None):
         by = a.by.split(",")
         rows = spend(router, by, a.days, dt.datetime.now(dt.timezone.utc))
         for r in rows:
-            print("%9.4f %6d  %s" % (r["total_usage"], r["request_count"], "  ".join(str(r.get("date__day" if d == "date" else d)) for d in by)))
+            print("%9.4f %6d  %s" % (r["total_usage"], r["request_count"], "  ".join(str(r.get("date" if d == "month" else d)) for d in by)))
         print("%9.4f %6d  together" % (sum(r["total_usage"] for r in rows), sum(r["request_count"] for r in rows)))
     else:
         print(overview(router) + "\n")

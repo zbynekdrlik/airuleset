@@ -1181,7 +1181,9 @@ def render_dashboard_html(inventory, ttyd_base=None, term_grid=None, human=None,
            "term_cols": term_cols, "term_rows": term_rows,
            "phone_read": bool(phone_read), "voice": bool(voice),      # #1287, #1627
            "u_status": human == WEBTERM_LOGIN_USER or bool(lane_u_status)}
+    costs = '<a id="costs" href="/naklady" target="_blank" rel="noopener" title="Náklady AI"><span>náklady</span><i>€</i></a>\n'
     subst = {"@@BUTTONS@@": buttons, "@@CFG_JSON@@": _json_for_script(cfg),
+             "@@COSTS@@": costs if human == WEBTERM_LOGIN_USER else "",     # #1658
              # #643: the Campbell palette as an xterm.js theme object literal.
              "@@THEME_JSON@@": _json_for_script(CAMPBELL_THEME),
              "@@KEYBAR_CSS@@": KEYBAR_CSS, "@@KEYBAR_HTML@@": KEYBAR_HTML,  # #1159
@@ -1192,7 +1194,7 @@ def render_dashboard_html(inventory, ttyd_base=None, term_grid=None, human=None,
     # button, the config JSON, the theme object) is never re-scanned, so a label
     # that happens to equal a `@@…@@` sentinel can't splice a later substitution
     # into itself.
-    return re.sub(r"@@(?:BUTTONS|CFG_JSON|THEME_JSON|KEYBAR_CSS|KEYBAR_HTML|TABMENU_CSS|TABMENU_JS|PHONE_CSS|PHONE_HTML)@@",
+    return re.sub(r"@@(?:BUTTONS|CFG_JSON|COSTS|THEME_JSON|KEYBAR_CSS|KEYBAR_HTML|TABMENU_CSS|TABMENU_JS|PHONE_CSS|PHONE_HTML)@@",
                   lambda mo: subst[mo.group(0)], _DASHBOARD_TEMPLATE)
 
 
