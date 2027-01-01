@@ -162,9 +162,9 @@ class Lines(unittest.TestCase):
                        "-----BEGIN PRIVATE " + "KEY----- ", "-----END PRIVATE " + "KEY----- ", "\\\"", "| token | ",
                        "token_a_b_c_d_e_", "value: a1b2c3d4, "):
             with self.subTest(filler[:12]):
-                start = time.monotonic()
+                start = time.process_time()        # not the clock: other work on the machine
                 shown = credshape.hide(filler * (200_000 // len(filler)) + "\n" + line)[0]
-                self.assertLess(time.monotonic() - start, 4)
+                self.assertLess(time.process_time() - start, 4)
                 self.assertNotIn(VALUE, shown)
 
 
