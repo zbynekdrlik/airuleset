@@ -252,17 +252,17 @@ class Mint(unittest.TestCase):
 
     def test_a_file_is_written_once_and_only_its_owner_can_read_it(self):
         with tempfile.TemporaryDirectory() as d:
-            def ssh(argv, input, text, check):
+            def ssh(argv, input, text, check):           # the values have a space: no random folder name holds one
                 self.assertEqual(argv[-2], "newlevel@100.82.64.27")
                 self.assertNotIn(input.strip(), " ".join(argv))
                 return subprocess.run(["bash", "-c", argv[-1]], input=input, text=text, check=check, env={"HOME": d, "PATH": os.environ["PATH"]}, stderr=subprocess.DEVNULL)
             deliver = ai.to_file("newlevel@100.82.64.27:~/a b", run=ssh)
-            deliver("k1")
-            self.assertEqual((Path(d) / "a b").read_text(), "k1\n")
+            deliver("ONE KEY")
+            self.assertEqual((Path(d) / "a b").read_text(), "ONE KEY\n")
             self.assertEqual(stat.S_IMODE((Path(d) / "a b").stat().st_mode), 0o600)
             with self.assertRaises(subprocess.CalledProcessError):
-                deliver("k2")
-            self.assertEqual((Path(d) / "a b").read_text(), "k1\n")
+                deliver("TWO KEY")
+            self.assertEqual((Path(d) / "a b").read_text(), "ONE KEY\n")
 
     def made(self, *target):
         """The command itself; the target that got the key and the list of places afterwards."""
