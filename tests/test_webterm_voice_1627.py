@@ -457,9 +457,19 @@ const { chromium: cr } = require(pwPath);
     await rec(false); await p.waitForTimeout(1500);        // the last words of the service come now
     c.typed = (await box()).startsWith('NAJPRV ');
     await p.fill('#phonebox', '');
+    const press = (...ids) => p.evaluate((ids) => ids.forEach((q) => document.querySelector(q).click()), ids);
+    const other = '#phonerows button:nth-of-type(2)';
+    await p.tap('#phoneproj'); await p.tap('#phonelistx');
+    await speak(); await press('#phoneact', other, '#phonemore'); await rec(false);    // sent, next, and the cross after all
+    await p.fill('#phonebox', ''); await speak(); await p.tap('#phoneact'); await rec(false); await p.waitForTimeout(300);
+    c.noJump = await p.evaluate(() => current);
+    await p.fill('#phonebox', '');
     const n = (await got(p)).pastes.length;                // the line is down, the page has not marked it yet
     await speak(); await parked(p, 0); await p.tap('#phoneact'); await rec(false);
     c.down = [await box(), (await got(p)).pastes.length - n, await p.evaluate(() => document.getElementById('phonestate').textContent)];
+    await p.fill('#phonebox', '');
+    await speak(); await parked(p, 0); await press('#phoneact', other); await rec(false); await p.waitForTimeout(300);
+    c.refused = [await p.evaluate(() => current), await box()];    // not sent: it stays in sight
     await p.fill('#phonebox', '');
     await p.evaluate(() => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', 'NotAllowedError'); }; });
     await p.tap('#phoneact');
@@ -659,6 +669,7 @@ class TestBrowser(unittest.TestCase):
         self.assertTrue(c["typed"])                                       # what is typed is never written over
         self.assertEqual(c["down"][:2], [SAID, 0])
         self.assertIn("nie je pripojené", c["down"][2])
+        self.assertEqual((c["refused"], c["noJump"]), ([0, SAID], 0))
 
     def test_the_console_is_clean(self):
         # the browser itself reports the refused keys of two cases and the blocked worker

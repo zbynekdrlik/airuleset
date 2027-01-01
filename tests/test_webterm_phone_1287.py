@@ -193,6 +193,15 @@ class TestHistoryParse(unittest.TestCase):
         self.assertTrue(h.feed(b"a.jsonl 9 0\n" + other + QUEUED))
         self.assertEqual(h.msgs, [{"r": "u", "t": "1"}])
 
+    def test_a_wrapped_paste_is_a_message(self):
+        # Claude Code wraps a paste of four lines or 800 characters; the page sends everything as a paste
+        h = cap.History()
+        wrapped = '\n\n<pasted_content id="7f">\na\nb < c\nd\n</pasted_content id="7f">'
+        self.assertTrue(h.feed(b"a.jsonl 9 0\n" + _line(type="user", message={"content": wrapped})
+                               + _line(attachment={"type": "queued_command", "prompt": "pozri " + wrapped, "commandMode": "prompt"}, type="attachment")
+                               + _line(type="user", message={"content": "<command-name>/clear</command-name>"})))
+        self.assertEqual([m["t"] for m in h.msgs], ["a\nb < c\nd", "pozri \n\n\na\nb < c\nd"])
+
     def test_a_new_session_is_another_conversation(self):
         h = cap.History()
         h.feed(b"a.jsonl 10 0\n" + self._line(type="user", message={"content": "a"}))
@@ -218,6 +227,22 @@ class TestHistoryParse(unittest.TestCase):
         self.assertEqual(asked, [0, 500, 0])
         self.assertEqual((second["from"], [m["t"] for m in second["msgs"]]), (0, ["b0"]))
         self.assertNotEqual(second["of"], first["of"])
+
+    def test_two_sessions_in_turn_never_repeat_a_message(self):
+        names = iter("abaabb")
+
+        async def read(sid, offset):
+            return b"%s.jsonl %d %d\n" % (next(names).encode(), 500, offset) + self._line(type="user", message={"content": "m%d" % offset})
+        r = cap.PhoneReader("inv", g._TAB_ID_RE, history=read)
+
+        async def go():
+            out = []
+            for _ in range(3):
+                out.append(json.loads(await r.history_body("/phone-history?id=alfa&since=0")))
+                r._hist["alfa"].read_at = float("-inf")
+            return out
+        for body in asyncio.run(go()):
+            self.assertEqual([m["t"] for m in body["msgs"]].count("m0"), 1)
 
     def test_a_tail_keeps_every_whole_line(self):
         h = cap.History()           # the piece it starts in may have been left out at the source already

@@ -107,6 +107,10 @@ const { IDLE, BUSY, DRAFT, ASK, DIALOG, TYPE, LISTS } = JSON.parse(DATA);
     const hide = (on) => p.evaluate((on) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => on }); document.dispatchEvent(new Event('visibilitychange')); }, on);
     await hide(true); state.alfa.slowScreen = gate(); await hide(false); await real(50); c.woken = (await look(p)).buttons;
     state.alfa.slowScreen.free(); await real(50); await pass(p, 1500); c.awake = (await look(p)).buttons;
+    const stop = () => p.evaluate(() => document.getElementById('phonemore').dataset.is);
+    state.alfa.screen = BUSY; await pass(p, 1500); c.stop = [await stop()];       // Esc would close the dialog of another one
+    await go(p, 1); await pass(p, 1500); state.alfa.slowScreen = gate(); await go(p, 0); c.stop.push(await stop());
+    state.alfa.slowScreen.free();
     await p.close();
   }
   {                                       // the same dialog twice, and one that wants a text
@@ -133,12 +137,26 @@ const { IDLE, BUSY, DRAFT, ASK, DIALOG, TYPE, LISTS } = JSON.parse(DATA);
     state = { alfa: { screen: IDLE, talk: [A('hotovo')] } };
     const p = await open(); await pass(p, 6000); const c = out.lost = {};
     await p.fill('#phonebox', 'ahoj'); await p.tap('#phoneact'); c.sent = await look(p);
-    await p.fill('#phonebox', 'ďalšie'); await pass(p, 24000); c.back = (await look(p)).box;
+    await p.fill('#phonebox', 'ďalšie'); await pass(p, 24000); c.lost = await look(p);
+    await p.tap('#phonesaid .m'); c.back = await look(p);
     await p.fill('#phonebox', '/clear'); await p.tap('#phoneact'); await pass(p, 24000); c.command = await look(p);
-    await p.fill('#phonebox', 'urob to'); await p.tap('#phoneact');
-    state.alfa.screen = BUSY; await pass(p, 4500); state.alfa.screen = IDLE; await pass(p, 24000); c.worked = await look(p);
     state.alfa.talk.push(A(ask('ktorú'))); await pass(p, 7500);
     await p.tap('#phoneans button'); c.hidden = (await look(p)).buttons; await pass(p, 24000); c.option = await look(p);
+    state.alfa.talk.push(U('1')); await pass(p, 7500); c.late = await look(p);   // it was only slow
+    await p.fill('#phonebox', 'ls'); state.alfa.screen = '$ x'; await pass(p, 1500); await p.tap('#phoneact'); await pass(p, 24000); c.shell = (await look(p)).said;
+    await p.close();
+  }
+  {                                       // it waits behind Claude's work: short turns, a phone that slept, own words
+    state = { alfa: { screen: BUSY, talk: [A(ask('čo'))] } };
+    const p = await open(); await pass(p, 6000); const c = out.waits = {};
+    await p.fill('#phonebox', 'nie, počkaj'); await p.tap('#phoneact'); c.own = await look(p); await pass(p, 30000);
+    state.alfa.screen = IDLE; await pass(p, 3000); c.rests = await look(p);
+    state.alfa.talk.push(U('nie, počkaj')); await pass(p, 7500); c.taken = await look(p);
+    await p.fill('#phonebox', 'druhá'); await p.tap('#phoneact'); state.alfa.screen = BUSY; state.alfa.slowScreen = gate();
+    await p.clock.runFor(30000); await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await pass(p, 3000); c.woken = await look(p);
+    state.alfa.slowScreen.free(); await real(50); await pass(p, 30000); c.works = await look(p);
+    state.alfa.screen = null; await go(p, 1); await go(p, 0); await pass(p, 1500);
+    await p.fill('#phonebox', 'text'); await p.tap('#phoneact'); c.unreadable = (await look(p)).state;
     await p.close();
   }
   {                                       // another conversation, one that cannot be read, an unsent text on the PC, a reload
@@ -221,6 +239,7 @@ class TestAnswers(unittest.TestCase):
         self.assertEqual(c["read"], ["1 Delete all", "2 No"])
         self.assertEqual((c["unreadTalk"], c["readTalk"]), ([], self.YES_NO))
         self.assertEqual((c["woken"], c["awake"]), ([], self.YES_NO))
+        self.assertEqual(c["stop"], ["stop", "more"])
 
     def test_the_same_dialog_again_can_be_answered_again(self):
         c = self.out["twice"]
@@ -237,10 +256,22 @@ class TestAnswers(unittest.TestCase):
     def test_a_message_that_did_not_arrive_comes_back(self):
         c = self.out["lost"]
         self.assertEqual((c["sent"]["said"], c["sent"]["box"]), (["ahoj"], ""))
-        self.assertEqual(c["back"], "ahoj\nďalšie")
+        self.assertEqual((len(c["lost"]["said"]), c["lost"]["box"]), (1, "ďalšie"))    # what is being written stays
+        self.assertIn("Neprišla", c["lost"]["said"][0])
+        self.assertEqual((c["back"]["said"], c["back"]["box"]), ([], "ahoj\nďalšie"))
         self.assertEqual((c["command"]["said"], c["command"]["box"]), ([], ""))        # a command leaves no message
-        self.assertEqual((c["worked"]["said"], c["worked"]["box"]), ([], ""))          # Claude worked on it
-        self.assertEqual((c["hidden"], c["option"]["buttons"], c["option"]["box"]), ([], self.YES_NO, ""))
+        self.assertEqual((c["hidden"], c["option"]["buttons"], len(c["option"]["said"])), ([], self.YES_NO, 1))
+        self.assertEqual((c["late"]["buttons"], c["late"]["said"]), ([], []))
+        self.assertEqual(c["shell"], [])
+
+    def test_a_message_that_waits_for_claude_is_not_lost(self):
+        c = self.out["waits"]
+        for name in ("own", "rests"):
+            self.assertEqual((c[name]["buttons"], c[name]["said"]), ([], ["nie, počkaj"]), name)
+        self.assertEqual((c["taken"]["said"], c["taken"]["buttons"]), ([], []))
+        for name in ("woken", "works"):
+            self.assertEqual(c[name]["said"], ["druhá"], name)
+        self.assertIn("nedá načítať", c["unreadable"])
 
     def test_another_conversation_replaces_the_old_one(self):
         c = self.out["other"]["cleared"]
