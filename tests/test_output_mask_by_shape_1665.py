@@ -19,7 +19,7 @@ import time
 import unittest
 from pathlib import Path
 
-from gates import credshape, secrets
+from gates import audit, credshape, secrets
 
 REPO = Path(__file__).resolve().parent.parent
 HOOK = REPO / "hooks" / "redact-vault-output.sh"
@@ -131,17 +131,17 @@ class Hook(unittest.TestCase):
     def tearDown(self):
         self._td.cleanup()
 
-    def run_hook(self, response, tool="Bash", given=None, keys=None, rc=0):
+    def run_hook(self, response, tool="Bash", given=None, keys=None, rc=0, **more):
         for name, value in (keys or {}).items():
             folder = self.home / ("." + "secrets")
             folder.mkdir(mode=0o700, exist_ok=True)
             (folder / name).write_text(value)
         payload = json.dumps({"hook_event_name": "PostToolUse", "permission_mode": "bypassPermissions",
                               "tool_name": tool, "tool_input": {"command": "x"} if given is None else given,
-                              "tool_response": response})
+                              "tool_response": response, **more})
         env = {"PATH": os.environ["PATH"], "HOME": str(self.home)}
         r = subprocess.run(["/bin/bash", str(HOOK)], input=payload, capture_output=True,
-                           text=True, env=env)
+                           text=True, env=env, timeout=30)
         self.assertEqual(r.returncode, rc, r.stderr)
         self.assertNotIn(VALUE, r.stderr)
         return json.loads(r.stdout)["hookSpecificOutput"] if r.stdout.strip() else None
@@ -162,18 +162,25 @@ class Hook(unittest.TestCase):
         got = self.run_hook({"stdout": "", "stderr": text % ("TOKEN", VALUE, "TOKEN", VALUE[::-1])})
         self.assertEqual(got["updatedToolOutput"]["stderr"], text % ("TOKEN", MARK, "TOKEN", MARK))
 
-    def test_every_remote_tool_and_a_field_named_like_a_secret(self):
-        got = self.run_hook({"content": [{"type": "text", "text": self.TEXT}],
-                             "structuredContent": {"api_token": VALUE, "site": "snv", "nextPageToken": VALUE}},
-                            tool="mcp__other__read", given={"id": 7})
-        self.assertEqual(got["updatedToolOutput"], {
-            "content": [{"type": "text", "text": "%s=%s\n" % (NAME, MARK)}],
-            "structuredContent": {"api_token": MARK, "site": "snv", "nextPageToken": VALUE}})
-        self.assertNotIn("show-ok", got["additionalContext"])      # it has no command to run again
+    def test_a_tool_of_a_machine_and_a_field_named_like_a_secret(self):
+        answer = {"content": [{"type": "text", "text": self.TEXT}],
+                  "structuredContent": {"api_token": VALUE, "site": "snv", "nextPageToken": VALUE, "token": [VALUE]}}
+        for tool in ("mcp__fleet__Call", "mcp__win-songs-snv__FileRead"):
+            got = self.run_hook(answer, tool=tool, given={"id": 7})
+            self.assertEqual(got["updatedToolOutput"], {
+                "content": [{"type": "text", "text": "%s=%s\n" % (NAME, MARK)}],
+                "structuredContent": {"api_token": MARK, "site": "snv", "nextPageToken": VALUE, "token": [MARK]}})
+
+    def test_a_tool_that_hands_out_a_token_for_the_next_call_stays(self):
+        """`preview_write` answers the token `execute_approved_write` asks for."""
+        answer = {"approval": {"token": HEX40}, "upload_url": "https://up.example/x?token=" + VALUE}
+        for keys in (None, {"other": "another-value-%d" % 20261231}):
+            for tool in ("mcp__claude_ai_Odoo__preview_write", "mcp__fleetwood__x"):
+                self.assertIsNone(self.run_hook(answer, tool=tool, given={}, keys=keys))
 
     def test_a_picture_is_left_alone(self):
         picture = ("AKIA" + "ABCDEFGH23456789" + "abcd") * 400
-        self.assertIsNone(self.run_hook([{"type": "image", "data": picture}], tool="mcp__x__screenshot"))
+        self.assertIsNone(self.run_hook([{"type": "image", "data": picture}], tool="mcp__fleet__Screenshot"))
 
     def test_a_file_read_for_editing_stays_a_saved_output_does_not(self):
         answer = {"type": "text", "file": {"content": self.TEXT}}
@@ -182,41 +189,119 @@ class Hook(unittest.TestCase):
                 for path in ("/home/app/devel/x/tasks/main.yml", "/home/app/job.env"):
                     self.assertIsNone(self.run_hook(answer, tool=tool, given={"file_path": path}, keys=keys))
             for path in ("/home/app/.claude/projects/x/s/tool-results/b1.txt", "/tmp/claude-1000/x/s/tasks/b1.output"):
-                got = self.run_hook(answer, tool="Read", given={"file_path": path}, keys=keys)
-                self.assertEqual(got["updatedToolOutput"]["file"]["content"], "%s=%s\n" % (NAME, MARK))
+                for tool, given in (("Read", {"file_path": path}), ("Grep", {"path": path, "pattern": "x"}),
+                                    ("Grep", {"path": os.path.dirname(path), "pattern": "x"})):
+                    got = self.run_hook(answer, tool=tool, given=given, keys=keys)
+                    self.assertEqual(got["updatedToolOutput"]["file"]["content"], "%s=%s\n" % (NAME, MARK))
+
+    def saved(self, text, folder=".claude/projects/x/s/tool-results"):
+        path = self.home / folder / "b1.txt"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def becomes(self, path, text):
+        """The file is masked by a process of its own, a moment after the answer."""
+        end = time.monotonic() + 20
+        while path.read_text() != text and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual(path.read_text()[-200:], text[-200:])
+        self.assertEqual(path.read_text(), text)
+
+    def stays(self, path, text):
+        time.sleep(1)
+        self.assertEqual(path.read_text(), text)
+
+    LONG = "line\n" * 9000 + TEXT
 
     def test_the_saved_whole_of_a_long_output_is_masked_too(self):
-        folder = self.home / ".claude" / "projects" / "x" / "s" / "tool-results"
-        folder.mkdir(parents=True)
-        saved, text = folder / "b1.txt", "line\n" * 9000 + self.TEXT
-        for command, keys, left in (("cat x", None, MARK), ("cat x" + SHOW, None, VALUE), ("cat x" + SHOW, {"job": VALUE}, None)):
-            saved.write_text(text)
-            got = self.run_hook({"stdout": text[:300], "stderr": "", "persistedOutputPath": str(saved)},
-                                given={"command": command}, keys=keys)
-            self.assertIsNone(got)             # nothing to hide in the part it shows
-            if left:
-                self.assertEqual(saved.read_text(), text.replace(VALUE, left))
-            self.assertEqual(VALUE in saved.read_text(), left == VALUE)
-        other = self.home / "notes.txt"        # a path of the output itself is no saved output
-        other.write_text(text)
-        self.run_hook({"stdout": "", "persistedOutputPath": str(other)})
-        self.assertEqual(other.read_text(), text)
+        masked = self.LONG.replace(VALUE, MARK)
+        path = self.saved(self.LONG)
+        self.assertIsNone(self.run_hook({"stdout": self.LONG[:300], "persistedOutputPath": str(path)}))
+        self.becomes(path, masked)
+        path = self.saved(self.LONG)
+        self.run_hook({"content": [{"type": "text", "text": "Error: too long. Output has been saved to %s.\n" % path}]},
+                      tool="mcp__fleet__Call", given={"machine": "m"})
+        self.becomes(path, masked)
+        self.assertEqual([p.name for p in path.parent.iterdir()], ["b1.txt"])
+
+    def test_the_marker_shows_the_saved_output_as_well(self):
+        path = self.saved(self.LONG + "\n" + SHORT)
+        answer = {"stdout": "x", "persistedOutputPath": str(path)}
+        self.run_hook(answer, given={"command": "cat x" + SHOW})
+        self.stays(path, self.LONG + "\n" + SHORT)
+        self.run_hook(answer, given={"command": "cat x" + SHOW}, keys={"job": SHORT})
+        end = time.monotonic() + 20
+        while SHORT in path.read_text() and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertNotIn(SHORT, path.read_text())
+        self.assertIn(VALUE, path.read_text())
+
+    def test_only_a_file_of_claude_code_itself_is_written_anew(self):
+        for folder, tool in (("notes", "Bash"), ("devel/x/tool-results", "Bash"),
+                             (".claude/projects/x/s/tool-results", "mcp__other__read")):
+            with self.subTest(folder, tool=tool):
+                path = self.saved(self.LONG, folder)
+                self.run_hook({"stdout": "saved to %s" % path, "persistedOutputPath": str(path)}, tool=tool)
+                self.stays(path, self.LONG)
+        target = self.saved(self.LONG, "devel/y")
+        link = self.home / ".claude/projects/x/s/tool-results/b2.txt"
+        link.symlink_to(target)
+        self.run_hook({"stdout": "", "persistedOutputPath": str(link)})
+        self.stays(target, self.LONG)
+        self.assertTrue(link.is_symlink())
+
+    def test_a_strange_saved_path_costs_no_mask(self):
+        """Nothing about the saved file may hold up or lose the answer itself."""
+        folder = self.saved("x").parent
+        os.mkfifo(folder / "pipe")
+        for path in (str(folder / "pipe"), str(folder) + "/a\0b", str(folder / "gone.txt"), 7, None, str(folder)):
+            with self.subTest(path):
+                got = self.run_hook({"stdout": self.TEXT, "persistedOutputPath": path})
+                self.assertEqual(got["updatedToolOutput"]["stdout"], "%s=%s\n" % (NAME, MARK))
+
+    def test_a_full_disk_leaves_the_file_and_no_rest(self):
+        path = self.saved("\udcff".encode("utf-8", "surrogateescape").decode("latin-1") + self.LONG)
+        before = path.read_bytes()
+        code = ("import resource, sys; resource.setrlimit(resource.RLIMIT_FSIZE, (1000, 1000)); "
+                "import signal; signal.signal(signal.SIGXFSZ, signal.SIG_IGN); "
+                "sys.path.insert(0, %r); import vault_output_redact as v; v.mask_saved(%r, True)")
+        r = subprocess.run(["python3", "-c", code % (str(HOOK.parent), str(path))], capture_output=True, text=True,
+                           env={"PATH": os.environ["PATH"], "HOME": str(self.home)})
+        self.assertIn("OSError", r.stderr)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual([p.name for p in path.parent.iterdir()], ["b1.txt"])
+
+    def test_bytes_that_are_no_text_survive_in_the_saved_file(self):
+        path = self.saved("")
+        raw = b"\xff\xfe plain\n" + self.TEXT.encode()
+        path.write_bytes(raw)
+        self.run_hook({"stdout": "", "persistedOutputPath": str(path)})
+        end = time.monotonic() + 20
+        while path.read_bytes() == raw and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual(path.read_bytes(), raw.replace(VALUE.encode(), MARK.encode()))
 
     def test_the_marker_at_the_end_shows_a_harmless_text(self):
         for given in ({"command": "cat fixture.env" + SHOW},
                       {"command": "cat 'a b'  # it's a fixture\ncat c" + SHOW},
+                      {"command": "sed s#a#b# x | grep '#' \\# ${#y}" + SHOW},
                       {"machine": "m", "tool": "Shell", "arguments": {"command": "cat x" + SHOW}}):
             tool = "mcp__fleet__Call" if "machine" in given else "Bash"
             self.assertEqual(self.shown(self.TEXT, tool=tool, given=given), self.TEXT)
         self.shown(self.TEXT, given={"command": "cat x%s of %s" % (SHOW, self.TEXT.strip())})
-        log = (self.home / "devel" / "airuleset" / "audits" / "secret-scan-bypasses.log").read_text()
-        self.assertEqual(log.count("output: made-up value of a test"), 4)
+        self.assertIsNone(self.run_hook({"stdout": "nothing to hide"}, given={"command": "cat x" + SHOW}))
+        log = (self.home / "devel" / "airuleset" / "audits" / "output-shown.log").read_text()
+        self.assertEqual(log.count("made-up value of a test"), 5)
+        self.assertIn(("output-shown.log", ()), audit.CLI_BYPASS_LOGS)
         self.assertNotIn(VALUE, log)
 
     def test_words_of_the_marker_elsewhere_do_not(self):
         for command in ("echo '%s'" % SHOW, "cat x%s\ncat y" % SHOW, "cat > d <<X\n%s\nX\nssh box cat start.sh" % SHOW,
                         "cat a#airuleset:show-ok b", "grep \\# airuleset:show-ok docs", "cat x  # airuleset:show-ok",
                         "echo \"don't\"; echo '# airuleset:show-ok x'; cat x",
+                        "sed -i s#a#b# f; grep -rn '%s' docs" % SHOW, "echo ${#x}; ssh box 'cat s.sh%s'" % SHOW,
+                        "cat <<X\nit's\n" + SHOW, "cat x  # a 'quote\n'%s" % SHOW,
                         "cat x  # airuleset:secret-ok the marker of the staging gate"):
             with self.subTest(command):
                 self.assertNotIn(VALUE, self.shown(self.TEXT, given={"command": command}))
@@ -225,10 +310,9 @@ class Hook(unittest.TestCase):
         self.assertNotIn(VALUE, self.shown(self.TEXT, keys={"job": VALUE}, given={"command": "cat x" + SHOW}))
 
     def test_an_error_in_this_pass_keeps_the_work_of_the_first(self):
-        broken = {"command": "cat x" + SHOW}
-        got = self.run_hook({"stdout": VALUE + "\n" + "B_" + self.TEXT.replace(VALUE, VALUE[::-1])},
-                            tool="Bash", given=[broken], keys={"job": VALUE})
-        self.assertNotIn(VALUE, json.dumps(got["updatedToolOutput"]))
+        text = VALUE + "\nB_" + self.TEXT.replace(VALUE, VALUE[::-1])
+        got = self.run_hook({"stdout": text}, given={"command": "cat x" + SHOW}, keys={"job": VALUE}, cwd=5)
+        self.assertEqual(got["updatedToolOutput"]["stdout"], text.replace(VALUE, MARK))
 
     def test_the_message_says_what_to_do(self):
         got = self.run_hook({"stdout": self.TEXT, "stderr": ""})
@@ -246,57 +330,95 @@ class Hook(unittest.TestCase):
             payload = json.dumps({"tool_name": tool, "tool_input": given, "tool_response": {"stdout": self.TEXT}})
             return subprocess.run(["/bin/bash", str(copy / HOOK.name)], input=payload, text=True, capture_output=True,
                                   env={"PATH": os.environ["PATH"], "HOME": str(self.home)}).returncode
-        self.assertEqual([rc("Read", file_path="/home/app/x.py"), rc("Edit"), rc("Bash"), rc("mcp__x__y")],
+        self.assertEqual([rc("Read", file_path="/home/app/x.py"), rc("Edit"), rc("Bash"), rc("mcp__fleet__y")],
                          [0, 0, 1, 1])
 
 
 HARNESS = """
 import { spawnSync } from 'node:child_process'
 const { register } = await import(process.argv[1])
-const { e, ran, broken } = JSON.parse(process.argv[2])
-let calls = 0, hook
-register((event, h) => { hook = h })
-const $ = { process: { run: async (argv, { stdin }) => {
-  calls += 1
-  if (broken) throw new Error('timeout')
+const { call, row, broken } = JSON.parse(process.argv[2])
+const hooks = {}, logs = [], runs = []
+register((event, ...rest) => { hooks[event] = rest })
+const $ = { ui: { log: text => logs.push(text) }, process: { run: async (argv, { stdin, timeoutMs }) => {
+  runs.push(timeoutMs)
+  if (broken === 'throw') throw new Error('timeout')
   const r = spawnSync(argv[0], argv.slice(1), { input: stdin, encoding: 'utf-8' })
-  return { exitCode: r.status, stdout: r.stdout }
+  return { exitCode: broken ? 1 : r.status, stdout: r.stdout }
 } } }
-console.log(JSON.stringify({ got: await hook($, e, async () => ran), calls }))
+await hooks['tool.call'].at(-1)($, call, async e => { if (e !== call) throw new Error('the call was changed') })
+const [{ door }, hook] = hooks['session.append']
+const kept = door.includes(row.door) ? await hook($, row, async e => e) : row
+console.log(JSON.stringify({ content: kept.message.content, logs, runs }))
 """
 
 
-class AFailedCall(unittest.TestCase):
-    """No settings hook may change the output of a failed call; `mods/mask-failed` does."""
+class WhereNoSettingsHookReaches(unittest.TestCase):
+    """The output of a failed call and the lines of a Monitor: `mods/mask-failed`."""
 
-    def run_mod(self, ran, broken=False, **e):
+    def run_mod(self, content, door="tool-result", origin=None, broken=None, **call):
+        call = {"tool": "Bash", "tool_use_id": "t1", "command": "x", **call}
+        row = {"door": door, "origin": origin or {"kind": "tool", "tool": call["tool"]},
+               "message": {"type": "user", "content": content}}
         with tempfile.TemporaryDirectory() as td:
             tree = Path(td) / "devel" / "airuleset"      # not the repo itself: the log of the marker goes there
             tree.mkdir(parents=True)
             (tree / "hooks").symlink_to(REPO / "hooks")
             r = subprocess.run(
                 ["node", "--input-type=module", "-e", HARNESS, (REPO / "mods/mask-failed/hooks/register.js").as_uri(),
-                 json.dumps({"e": {"tool": "Bash", "tool_use_id": "t1", **e}, "ran": ran, "broken": broken})],
-                capture_output=True, text=True, timeout=60, check=True, env={"PATH": os.environ["PATH"], "HOME": td})
-        return json.loads(r.stdout)
+                 json.dumps({"call": call, "row": row, "broken": broken})],
+                capture_output=True, text=True, timeout=60, env={"PATH": os.environ["PATH"], "HOME": td})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertTrue(all(ms == 10000 for ms in got["runs"]), got["runs"])
+        return got
 
     TEXT = "Exit code 3\n%s=%s" % (NAME, VALUE)
+    HIDDEN = TEXT.replace(VALUE, MARK)
 
-    def test_its_output_is_masked(self):
-        ran = {"ref": 1, "isError": True, "text": self.TEXT, "result": self.TEXT}
-        for e in ({"command": "ssh box cat x"}, {"tool": "mcp__fleet__Call", "arguments": {"command": "type x"}}):
-            got = self.run_mod(ran, **e)["got"]
-            self.assertEqual(list(got), ["deny"])
-            self.assertTrue(got["deny"].startswith("Exit code 3\n%s=%s\n\n" % (NAME, MARK)), got)
-            self.assertNotIn(VALUE, got["deny"])
+    def failed(self, content):
+        return [{"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": content}]
 
-    def test_every_other_call_passes_as_it_is(self):
-        failed = {"ref": 1, "isError": True, "text": "Exit code 1\nno such file", "result": "x"}
-        wished = {"ref": 1, "isError": True, "text": self.TEXT, "result": "x"}
-        for ran, calls, e in (({"ref": 1, "text": self.TEXT, "result": "x"}, 0, {"command": "x"}),
-                              ({"deny": self.TEXT}, 0, {"command": "x"}), (failed, 1, {"command": "x"}),
-                              (wished, 1, {"command": "x" + SHOW}), (wished, 1, {"broken": True, "command": "x"})):
-            self.assertEqual(self.run_mod(ran, **e), {"got": ran, "calls": calls})
+    def test_a_failed_call(self):
+        for call in ({"command": "ssh box cat x"}, {"tool": "mcp__fleet__Call", "arguments": {"command": "type x"}}):
+            got = self.run_mod(self.failed(self.TEXT), **call)["content"][0]
+            self.assertEqual((got["tool_use_id"], got["is_error"]), ("t1", True))
+            self.assertTrue(got["content"].startswith(self.HIDDEN + "\n\n"), got)
+            self.assertIn("airuleset:show-ok", got["content"])
+        picture = {"type": "image", "source": {"data": "x"}}
+        got = self.run_mod(self.failed([{"type": "text", "text": self.TEXT}, picture]))["content"][0]["content"]
+        self.assertEqual(got[:2], [{"type": "text", "text": self.HIDDEN}, picture])
+        self.assertIn("airuleset:show-ok", got[2]["text"])
+
+    def test_the_lines_of_a_monitor_and_the_queue_they_wait_in(self):
+        text = "<task-notification>\n<event>%s</event>" % self.TEXT
+        row = [{"type": "text", "text": text}]
+        for door in ("delivery", "prompt"):                # within a turn, and when nothing runs
+            got = self.run_mod(row, door=door, origin={"kind": "task-notification"})["content"][0]["text"]
+            self.assertTrue(got.startswith(text.replace(VALUE, MARK) + "\n\n"), got)
+        self.assertEqual(self.run_mod(row, door="queue", origin={"kind": "engine"})["content"],
+                         [{"type": "text", "text": text.replace(VALUE, MARK)}])
+
+    def test_every_other_row_passes_as_it_is(self):
+        typed = [{"type": "text", "text": self.TEXT}]
+        for content, runs, more in (
+                ([{**self.failed(self.TEXT)[0], "is_error": False}], 0, {}),
+                (self.failed("Exit code 1\nno such file"), 1, {}),
+                (self.failed(self.TEXT), 1, {"command": "x" + SHOW}), (self.failed([]), 0, {}),
+                (typed, 0, {"door": "delivery", "origin": {"kind": "composer"}}),
+                (typed, 0, {"door": "delivery", "origin": {"kind": "channel", "server": "peer"}}),
+                (typed, 0, {"door": "queue", "origin": {"kind": "engine"}}),
+                (typed, 0, {"door": "prompt", "origin": {"kind": "composer"}})):
+            with self.subTest(more, runs=runs):
+                got = self.run_mod(content, **more)
+                self.assertEqual((got["content"], len(got["runs"]), got["logs"]), (content, runs, []))
+
+    def test_a_check_that_could_not_run_is_said(self):
+        for broken in ("throw", "exit"):
+            got = self.run_mod(self.failed(self.TEXT), broken=broken)
+            self.assertEqual(got["content"], self.failed(self.TEXT))
+            self.assertIn("was not checked for credentials", got["logs"][0])
+            self.assertNotIn(VALUE, got["logs"][0])
 
     def test_it_is_installed(self):
         import cli_mods
