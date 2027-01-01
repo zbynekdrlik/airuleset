@@ -67,6 +67,18 @@ class ExactStopPhrase(unittest.TestCase):
                                      + [_u(text, T0 + 60)]), text)
 
 
+class ARecordAgesOut(base._Pane):
+    def test_a_stop_nobody_looked_at_for_a_week_is_forgotten(self):
+        self._append(*OWNER_WORK, _sys(GOAL_CLEARED, T0 + 60))
+        state = {}
+        _os().refresh(state, [(self.PID, self.CWD)], self.proj, NOW)
+        self.assertEqual(state[_os().STATE_KEY][self.SID]["fact"], "goal-cleared")
+        _os().refresh(state, [], self.proj, NOW + _os().RECORD_TTL_S - 1)
+        self.assertIn(self.SID, state[_os().STATE_KEY])
+        _os().refresh(state, [], self.proj, NOW + _os().RECORD_TTL_S + 1)
+        self.assertNotIn(_os().STATE_KEY, state)
+
+
 class RefreshSeedsTheMemo(base._Pane):
     """Review finding 9: `refresh` already evaluated every mapped pane; the
     first `pane_latch` of the sweep must not re-read the transcript tail."""
@@ -588,9 +600,8 @@ class LatchedLaneKeepsItsBookkeeping(unittest.TestCase):
 class AnUnclaimedSessionKeepsItsOwnFacts(_CwdSessions):
     """Review 4, finding 1: after the round-3 fix an UNRESOLVED pane persisted
     nothing, so a fact read from its newest session's OWN transcript (not a
-    sibling's, not inherited) — a stop, or a clear matched to the watchdog's
-    own disarm — was lost once it left the 1 MB / 400-entry tail or once the
-    disarm veto was reaped. Such facts belong to that session whichever pane
+    sibling's, not inherited) was lost once it left the 1 MB / 400-entry tail.
+    Such facts belong to that session whichever pane
     read them: they are persisted when no pane owns the session this sweep."""
 
     def _sweep(self, state, at):

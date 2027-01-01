@@ -143,24 +143,6 @@ class ArmConfirmedBeforeSent(unittest.TestCase):
         self.assertTrue(ok)
 
 
-class ClearIsNotArmConfirmed(unittest.TestCase):
-    def test_goal_clear_disarm_returns_true_without_an_arm_check(self):
-        # `_send_goal_verified` is ALSO the `/goal clear` disarm path
-        # (`_deliver_goal_clear`, verify_armed=False). A clear DISARMS, so the
-        # #720 arm-confirm must be SKIPPED for it — else a successful disarm
-        # (pane_goal_armed -> False afterwards) would be mis-read as a failure.
-        p = _tpath(self)
-        tmux = DeliverGoalFakeTmux(
-            [(PID, "sess", "1234", "1234")], GOAL_IDLE_CAP, model_type=True,
-            transcript_path=p)
-        ok = goal._send_goal_verified(PID, "/goal clear", tmux,
-                                      captured=GOAL_IDLE_CAP,
-                                      sleep_fn=lambda *_a: None, logs=[],
-                                      verify_armed=False)
-        self.assertTrue(ok)
-        self.assertIn("/goal clear", _submitted_turns(p))
-
-
 class BusyWaitingPaneDefers(unittest.TestCase):
     SID = "sess-720-busy"
     CWD = "/home/newlevel/devel/goal720"

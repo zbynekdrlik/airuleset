@@ -9,6 +9,7 @@ watchdog's state may say otherwise.
 import ast
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -26,12 +27,17 @@ from watchdog import goal, nudge_gate  # noqa: E402
 
 
 class NobodyTypesIt(unittest.TestCase):
-    def test_no_string_of_the_watchdog_is_the_command(self):
+    def test_no_string_of_ours_is_the_command(self):
+        """Every way Claude Code takes to end a goal; a sentence that only names one is no keystroke."""
+        rx = re.compile(r"(?i)^\s*(?:/goal\s*)?(?:clear|stop|off|reset|none|cancel)\s*$")
         found = []
-        for f in sorted((ROOT / "watchdog").rglob("*.py")):
+        for f in sorted([*(ROOT / "watchdog").rglob("*.py"), *ROOT.glob("*.py"), *(ROOT / "notify").rglob("*.py")]):
             for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
-                if isinstance(node, ast.Constant) and isinstance(node.value, str) \
-                        and node.value.strip().lower() == "/goal clear":
+                # "/goal clear", "/goal " + "clear", "/goal %s" % "clear", f"/goal {'clear'}"
+                parts = [n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)] \
+                    if isinstance(node, (ast.BinOp, ast.JoinedStr)) else [node.value] \
+                    if isinstance(node, ast.Constant) and isinstance(node.value, str) else []
+                if any(p.strip().startswith("/goal") for p in parts) and any(rx.match(p) for p in parts):
                     found.append("%s:%d" % (f.name, node.lineno))
         self.assertEqual(found, [])
 
@@ -40,12 +46,15 @@ class NobodyTypesIt(unittest.TestCase):
         self.assertNotIn("goal-disarm", nudge_gate.RECOVERY_NUDGE_KINDS)
         self.assertEqual(wd.RECOVERY_NUDGE_KINDS, nudge_gate.RECOVERY_NUDGE_KINDS)
 
-    def test_its_state_is_dropped_at_the_next_pass(self):
-        state = {"goal_disarmed_q": {"s": {"disarmed_ts": 1.0}}, "goal_qdisarm_attempts": {"s": [1.0]}}
-        with tempfile.TemporaryDirectory() as td:
-            goal.goal_dark_watch(100000.0, run=lambda argv, timeout=8: "", state=state, projects_dir=Path(td),
-                                 send_fn=lambda msg, **k: None, sleep_fn=lambda s: None)
-        self.assertEqual([k for k in state if "disarm" in k], [])
+    def test_its_state_is_dropped_at_the_next_pass_also_where_the_owner_switched_goals_off(self):
+        """The lane sweep is the one goal job that runs there too (#1435)."""
+        for off in (False, True):
+            state = {"goal_disarmed_q": {"s": {"disarmed_ts": 1.0}}, "goal_qdisarm_attempts": {"s": [1.0]}, "x": 1}
+            with tempfile.TemporaryDirectory() as td, mock.patch.object(wd, "_owner_disabled", return_value=off):
+                goal.goal_lane_sweep(100000.0, run=lambda argv, timeout=8: "", state=state, projects_dir=Path(td),
+                                     backlog_fetch=lambda cwd: 0)
+            self.assertEqual([k for k in state if "disarm" in k], [], off)
+            self.assertEqual(state["x"], 1)
 
 
 class EveryClearIsTheOwners(base._Pane):

@@ -2222,7 +2222,7 @@ def run_once(now=None, dry_run=False, run=None, send_fn=None, box_paused=False,
              erp_heartbeat_enabled=False, watch_triggers_enabled=False, checkout_freshness_enabled=False,
              triage_notice_enabled=False, close_released_enabled=False, ai_credit_enabled=False, discord_feed_enabled=False, overgrown_enabled=False):
     """Scan every `claude` pane once. 62 numbered jobs per poll — 42 LIVE and 20
-    RETIRED (5, 19, 21, 24, 25, 27, 28 and 32 in #1648; 57 in #1434; 54 in #1527; 12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
+    RETIRED (5, 19, 21, 24, 25, 27, 28 and 32 in #1648; 33 in #1522; 57 in #1434; 54 in #1527; 12, 18, 23 removed in #132; 15, 17 in #102; 26 in #402; 46 in
     #1137; 49 in #1306; 14 in #1084 — the slot stays registered as a
     journal-only tombstone), whose numbers are kept addressable so historical log lines
     and code comments still resolve.
