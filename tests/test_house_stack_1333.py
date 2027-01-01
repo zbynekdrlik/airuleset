@@ -103,7 +103,7 @@ class TestHouseStackRule(unittest.TestCase):
                        "WebSocket); fohmixer `fohmixer-hub` (`/api/version`, WebSocket)",
                        "intercom `tray` (`wstack-tray`); fohmixer `crates/fohmixer-tray` "
                        "(Tauri 2 tray, no window)",
-                       "songplayer `sp-gpu`", "`wb-spout`", "`wb-scanout`",
+                       "songplayer `sp-gpu`", "wall-songs `gpu-card`", "wall-songs `installer/`",
                        "Spout senders"):
             self.assertIn(needle, self.text, needle)
         self.assertNotIn("iemmixer", self.text)
@@ -127,7 +127,6 @@ class TestHouseStackRule(unittest.TestCase):
             "`behave/arrange_edit.rs`)",
             "take versions from the \"Last reviewed\" cell, because the reference projects "
             "may be older",
-            "Not a reference: wall-bridge's dashboard",
             "release artefacts come from the CI Windows runner; the local check is the dev1 "
             "cross-build",
             "`wstack-tray` (from `wstack`, by a git tag) in a `<prefix>-tray` crate; an app that is built with Tauri 2 uses its tray (no window needed)",
