@@ -2346,9 +2346,6 @@ def goal_dark_watch(now, run=None, state=None, send_fn=None, dry_run=False,
     give-up."""
     logs = []
     state = state if state is not None else {}
-    if not dry_run:   # #1324 -- drop the retired re-arm machinery's state stores
-        for _key in _GOAL_RETIRED_STATE_KEYS:   # (before the kill switch, like
-            state.pop(_key, None)               # goal_sweep's request purge)
     if watchdog._owner_disabled("goal"):
         logs.append("goal jobs DISABLED by owner flag "
                     "~/.claude/watchdog-disable-goal (rm to re-enable)")
@@ -3051,6 +3048,8 @@ def goal_lane_sweep(now, run=None, dry_run=False, projects_dir=None,
     projects_dir = projects_dir or watchdog.PROJECTS_DIR
     time_fn = time_fn or time.monotonic
     state = state if state is not None else {}
+    for _key in () if dry_run else _GOAL_RETIRED_STATE_KEYS:   # here: the one goal job the owner's flag leaves on (#1435)
+        state.pop(_key, None)
     # #1023 timeout-race — the SWEEP-RELATIVE remaining wall-clock, for the
     # queue-arrival rider's fetch/confirm budget guards (skip a fetch/confirm that
     # would run the sweep into the unit's `TimeoutStartSec=2min` kill). None when
