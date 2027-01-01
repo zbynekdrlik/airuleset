@@ -97,6 +97,12 @@ body { display: flex; flex-direction: column; background: #0C0C0C; color: #CCCCC
    pracovnu plochu nie tvoje blbe vysvetlivky"): the copy/paste footer hint strip
    is removed entirely so the terminal reclaims the height. The select/copy/paste
    FUNCTIONALITY (attachClipboard) stays; only the visible strip is gone. */
+/* #1658: the owner's page of the AI costs, on his lane only */
+#costs { flex: 0 0 auto; display: flex; align-items: center; padding: 0 10px; color: #9a9a9a;
+  text-decoration: none; }
+#costs:hover { color: #F2F2F2; }
+#costs i { display: none; font-style: normal; font-size: 15px; }
+@media (max-width: 700px) { #costs i { display: inline; } #costs span { display: none; } }
 @@KEYBAR_CSS@@
 @@PHONE_CSS@@</style>
 </head>
@@ -107,7 +113,7 @@ body { display: flex; flex-direction: column; background: #0C0C0C; color: #CCCCC
 </div>
 <button id="tabmore" type="button"><span class="mico">&#9662;</span><span class="al"></span></button>
 <div id="tabmenu" hidden></div>
-</div>
+@@COSTS@@</div>
 <div id="frames"></div>
 <script>
 const CFG = @@CFG_JSON@@;

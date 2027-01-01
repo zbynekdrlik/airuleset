@@ -61,6 +61,7 @@ rules/house-stack.md
 rules/stack-parts.md
 rules/rust-strictness.md
 rules/dante-naming.md
+rules/paid-ai.md
 modules/quality/version-on-dashboard.md
 modules/quality/comprehensive-logging.md
 modules/quality/autonomous-batch-issue-development.md

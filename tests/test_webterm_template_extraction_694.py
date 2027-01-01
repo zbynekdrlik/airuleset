@@ -37,7 +37,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 _SENTINELS = {"@@BUTTONS@@", "@@CFG_JSON@@", "@@THEME_JSON@@", "@@KEYBAR_CSS@@", "@@KEYBAR_HTML@@",  # KEYBAR: #1159
               "@@TABMENU_CSS@@", "@@TABMENU_JS@@",  # TABMENU: #1269
-              "@@PHONE_CSS@@", "@@PHONE_HTML@@"}  # PHONE: #1287
+              "@@PHONE_CSS@@", "@@PHONE_HTML@@", "@@COSTS@@"}  # PHONE: #1287, COSTS: #1658
 
 
 def _inv():
