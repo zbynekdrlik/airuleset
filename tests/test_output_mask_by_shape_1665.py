@@ -13,6 +13,7 @@ lines is for that gate too; it is taken out.
 """
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -29,6 +30,7 @@ VALUE = "q7Zk" + "M4t9Xw2bLr8" * 2
 SHORT = "Xk9mQ2" + "vLp8zR"
 HEX40 = "4f0c9ab1d27e" * 3 + "4f0c"
 UUID = "-".join(("2f1a" + "5c77", "9b1e", "4c55", "a1d3", "7c9e" + "0f2b4d61"))
+BASIC = "dXNlcjpwYXNz" + "d29yZA=="
 NAME = "SNAPSHOT_" + "SECRET"
 SHOW = "  # airuleset:show-ok made-up value of a test"
 
@@ -36,8 +38,8 @@ SHOW = "  # airuleset:show-ok made-up value of a test"
 def cases(name):
     for line in (CASES / name).read_text(encoding="utf-8").splitlines():
         for sign, text in (("@V@", VALUE), ("@S@", SHORT), ("@H@", HEX40), ("@N@", "\n"), ("@E@", "\x1b[32m"),
-                           ("@K@", "\x1b[K"), ("@U@", UUID),
-                           ("@B@", "dXNlcjpwYXNz" + "d29yZA=="), ("@@", "")):
+                           ("@K@", "\x1b[K"), ("@U@", UUID), ("@T@", "\t"), ("@R@", "\r"),
+                           ("@B@", BASIC), ("@@", "")):
             line = line.replace(sign, text)
         yield line
 
@@ -52,16 +54,16 @@ class Lines(unittest.TestCase):
     """The recognition itself, plain and inside the JSON of a remote tool."""
 
     def test_hidden(self):
-        for line in cases("hidden.txt"):
+        """The value goes, all of it, and nothing beside it. `@[ … @]` in a case is the whole value."""
+        for case in cases("hidden.txt"):
+            line = case.replace("@[", "").replace("@]", "")
+            want = re.sub(r"(?s)@\[.*?@\]", MARK, case)
+            for value in (VALUE, SHORT, UUID, HEX40, BASIC):
+                want = want.replace(value, MARK)
             for depth in (0, 1, 2):
                 with self.subTest(line, depth=depth):
-                    shown, hits = credshape.hide(in_json(line, depth))
-                    self.assertGreater(hits, 0)
-                    for piece in (VALUE[:9], VALUE[-9:], SHORT[:6], SHORT[-6:], "dXNlcj", UUID[:8], UUID[-8:],
-                                  HEX40[:9], "aB3dEfGh", "k7LmNpQ"):
-                        self.assertNotIn(piece, shown)
-                    for _ in range(depth):
-                        shown = json.loads(shown)["stdout"]
+                    self.assertNotEqual(line, want)
+                    self.assertEqual(credshape.hide(in_json(line, depth))[0], in_json(want, depth))
 
     def test_shown(self):
         for line in cases("shown.txt"):
@@ -76,7 +78,7 @@ class Lines(unittest.TestCase):
         def php(text):
             return json.dumps(text).replace("/", "\\/")
         for value in ("Ab1cd&Ef2gh9", "Xk9<mQ2vLp8", "aB3+x9Q/zz81kL0mPpQ7rT2vW4yA=", 'Ab1"cdEf2gh9Kq', "Ab1cdEf2g'h9\\Kq",
-                      'x"9' + SHORT, "Ab1cdEf2gh9K'"):
+                      'x"9' + SHORT, "Ab1cdEf2gh9K'", "Ab1cdEf2gh9K&", "Ab1cdEf2gh9K/"):
             for dump in (json.dumps, go, php):
                 for text in ({"Password": value}, {"client_secret": value}, {"Env": ["DB_PASSWORD='%s'" % value]}):
                     shown = dump(text)
@@ -106,6 +108,22 @@ class Lines(unittest.TestCase):
         self.assertEqual(credshape.field_names({"type": "text", "text": "x"}), {"type": "type", "text": "text"})
         self.assertEqual(credshape.hide_field("text", VALUE), (VALUE, 0))
 
+    def test_a_long_line_of_names_costs_what_its_length_costs(self):
+        """A copy of the line for each name in it made 4 MB take 30 s, and the hook has 10."""
+        took = []
+        for n in (16_000, 64_000):
+            start = time.process_time()
+            shown, hits = credshape.hide('{"token": "abc", "n": "\U0001f600"}, ' * n + "token=" + VALUE)
+            took.append(time.process_time() - start)
+            self.assertEqual((shown[-len(MARK):], hits), (MARK, 1))
+        self.assertLess(took[1], 6 * took[0])            # four times as long
+
+    def test_a_long_private_key(self):
+        body = "\n".join(("aB3d5F7h" * 8)[i % 7:] + "x" * (i % 7) for i in range(50))
+        banner = "-----%s RSA PRIVATE " + "KEY-----"
+        text = "a\n%s\n%s\n%s\nb" % (banner % "BEGIN", "%s", banner % "END")
+        self.assertEqual(credshape.hide(text % body), (text % MARK, 1))
+
     def test_known_formats_need_no_name(self):
         x = "aB3d5F7h"
         for made in (
@@ -115,6 +133,8 @@ class Lines(unittest.TestCase):
                 "pk_" + "12345678_" + "A1B2C3D4" * 4, "AKIA" + "ABCDEFGH23456789", "GOCSPX-" + x * 4,
                 "AIza" + (x * 5)[:35], "npm_" + (x * 5)[:36], "xoxb-" + x * 3, "cfat_" + x * 6, "cfut_" + x * 6,
                 "tskey-" + "auth-" + x * 3, "hf_" + x * 4, "ASIA" + "ABCDEFGH23456789", "sk-svcacct-" + x * 4,
+                "glpat-" + x * 3 + ".01.0y" + "1ab2cd3", "ghr_" + x * 5, "ghu_" + x * 5, "gldt-" + x * 3, "glcbt-" + x * 3,
+                "shpca_" + "0a1b2c3d" * 4, "shppa_" + "0a1b2c3d" * 4, "shpss_" + "0a1b2c3d" * 4,
                 "glrt-" + x * 3, "whsec_" + x * 4, "SG" + "." + x * 3 + "." + x * 4, "dckr_pat_" + x * 3, "pypi-" + x * 7,
                 "hvs" + "." + x * 3, "gsk_" + x * 6, "xai-" + x * 6, "shpat_" + "0a1b2c3d" * 4, "ya29" + "." + x * 4,
                 "AGE-SECRET-" + "KEY-1" + "A2B3C4D5" * 7, "eyJ" + x * 400 + ".eyJ" + x * 2 + "." + x * 4,
@@ -484,6 +504,12 @@ class TheStagingGate(unittest.TestCase):
         jwt = "eyJ" + x * 2 + ".eyJ" + x * 2 + "." + x * 4
         for made in ("d=Bearer%20" + jwt, "token_" + jwt, "\\u0027sk-" + x * 4, "\x1b[32mAKIA" + "ABCDEFGH23456789"):
             self.assertIsNotNone(secrets.scan_line(made), made)
+
+    def test_a_comment_behind_a_path_is_read_too(self):
+        for name, path, said in (("admin_password", "./conf/pw1", "default password"), ("db-token", "~/.cfg/t1", "old token"),
+                                 ("smtp_secret", "/run/app/s1", "was secret")):
+            self.assertIsNotNone(secrets.scan_line("%s: %s  # %s: %s" % (name, path, said, SHORT)))
+            self.assertIsNone(secrets.scan_line("%s: %s  # %s" % (name, path, said)))
 
     def test_stars(self):
         self.assertIsNone(secrets.scan_line('{"%s": "ghs_1%s"}' % ("token", "*" * 12)))

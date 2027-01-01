@@ -2,8 +2,8 @@ export SNAPSHOT_SECRET='@V@'
 admin_passwd = @V@
 db_password = @S@
 aws_secret_access_key = @V@
-PrivateKey = @V@=
-PresharedKey = @V@=
+PrivateKey = @[@V@=@]
+PresharedKey = @[@V@=@]
 password = @S@
 cloudflared tunnel run --token @V@
 mysqldump --password @S@ db
@@ -21,12 +21,12 @@ Password: @S@ (change it)
 db_pass=@S@
 "pass": "@S@"
 $env:SNAP_PASS = '@S@'
-DB_PASSWORD=Xk9$@S@
-DB_PASSWORD='Xk$9@S@'
-password: Ab1#@S@
-WEBHOOK_SECRET=/@V@
-DB_PASSWORD=@V@$@S@
-DB_PASSWORD=@V@,@S@
+DB_PASSWORD=@[Xk9$@S@@]
+DB_PASSWORD='@[Xk$9@S@@]'
+password: @[Ab1#@S@@]
+WEBHOOK_SECRET=@[/@V@@]
+DB_PASSWORD=@[@V@$@S@@]
+DB_PASSWORD=@[@V@,@S@@]
 define('DB_PASSWORD', '@S@');
 'password' => '@S@',
 os.environ["API_TOKEN"] = "@V@"
@@ -66,12 +66,12 @@ Environment="API_TOKEN=@V@"
 site = snv@N@pat = '@V@'
 token="@V@
 API_TOKEN=@E@@V@@E@
-SECRET_KEY = 'x(3^@V@&*('
-password: @S@^(a
+SECRET_KEY = '@[x(3^@V@&*(@]'
+password: @[@S@^(a@]
 PASS=@S@
 setx "API_TOKEN" "@V@"
-cloudflared tunnel run --token @V@a=
-x --private-key @V@==
+cloudflared tunnel run --token @[@V@a=@]
+x --private-key @[@V@==@]
  database.secret | @U@
 database.secret|@U@
 password | @S@
@@ -108,15 +108,42 @@ const apiToken string = "@V@"
 - --token@N@- @V@
 password:@N@  @S@
 @E@@K@DB_PASSWORD@E@@K@=@S@
-API_TOKEN@@=q7Zk@E@@V@
+API_TOKEN@@=@[q7Zk@E@@V@@]
 the token is @V@
 heslo: @S@
 secret_key = @H@
-DB_PASSWORD=a1(x,@S@
-token@@=aB3dEfGh@@Jk7LmNpQ
---token aB3dEfGh@@Jk7LmNpQ
-https://x.lan/?token@@=aB3dEfGh@@Jk7LmNpQ
+DB_PASSWORD=@[a1(x,@S@@]
+token@@=@[aB3dEfGh@@Jk7LmNpQ@]
+--token @[aB3dEfGh@@Jk7LmNpQ@]
+https://x.lan/?token@@=@[aB3dEfGh@@Jk7LmNpQ@]
 Authorization: HMAC-SHA256 @B@
-token@@: psk2-@V@
+token@@: @[psk2-@V@@]
 AWS_PSK=@V@
 set db_pass '@S@'
+dbpass@@=@S@
+adminpass@@=@S@
+userpwd@@=@S@
+mysqlpw@@=@S@
+rootpass: @S@
+pswd@@=@S@
+db_password@T@@S@
+@T@API_TOKEN@T@@V@@R@
+API_TOKEN@@=@V@@R@@N@next line
+│ DB_PASSWORD │ @S@ │
+┃ api_token ┃ @V@ ┃ 2026 ┃
+{"Name":"/prod/db_password","Type":"SecureString","Value":"@S@"}
+{"name":"Smtp:Password","value":"@S@"}
+{"value":"@S@","name":"/prod/db_password"}
+password@@=@S@,user=admin2,host=db1.lan,port=5432
+DSN: user=app2;password@@=@S@;host=db1.lan
+connect(token@@=@V@, retries=3)
+connect(token@@=@V@)
+GET https://x.lan/a?token@@=@V@&page=2 200
+GET https://x.lan/a?token@@=@V@#part2
+<apiKey>@V@</apiKey><name>app2</name>
+git clone https://bot:@S@@@@x.lan/a/b2.git dir3
+credentials: "@V@"
+curl -H "Bearer @V@" https://x.lan/a2
+f(token@@=@V@),g(x2)
+<token>@V@<br/>x2</token>
+DB_PASSWORD@@=@[@S@,(b2c@]

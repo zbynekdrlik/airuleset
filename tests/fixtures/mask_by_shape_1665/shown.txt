@@ -92,3 +92,9 @@ password@@: {{ vault_pass2 }}
 peer "%s" 10.0.0.2 10.0.0.4 pw "nlw9=10.77.9.26"
 | no write path | PASS | `odoo/addons_x2/tests/test_a1.py` |
 extra_args=--pass-with-no-tests tests/e2e/orders-list-2
+password@@=********,user=admin2,host=db1.lan,port=5432
+{type:"x",token:null,count:5,page:2,limit:20}
+token@@=valid,expires=3600s,user=app2
+ffmpeg -af highpass=f=200hz,lowpass=f=3000hz
+Ed25519PrivateKey | Ed25519PublicKey
+│ api_token │ count24b │
