@@ -70,11 +70,13 @@ jobs:
           # zstd: the #1534 tests pack and unpack a real download
           # tmux: tests that switch or restart a program do it in a private server of their own;
           # without it they fail (#1631) or were skipped unseen
-          apt-get install -y -qq jq acl rsync zstd tmux procps
+          # nodejs: the tests of mods/ run a mod's hooks as Claude Code does (#1665)
+          apt-get install -y -qq --no-install-recommends jq acl rsync zstd tmux procps nodejs
           jq --version
           # #1266 peer-channel root-script tests run setfacl/getfacl.
           setfacl --version
           tmux -V
+          node --version
 
       - name: Install Python test tooling
         run: pip install --no-input pytest==8.3.2 pytest-xdist==3.8.0 ruff==0.16.2 pyyaml==6.0.2
