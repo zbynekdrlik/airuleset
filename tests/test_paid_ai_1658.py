@@ -31,7 +31,8 @@ class Rule(unittest.TestCase):
         call = 'let url = "https://openrouter.ai/api/v1/chat/completions";'
         self.assertTrue(self.told("Write", file_path="/p/src/ai/client.rs", content=call))
         self.assertTrue(self.told("Edit", file_path="/p/src/say.py", old_string="x", new_string='"https://tts-rt.soniox.com/tts"'))
-        self.assertTrue(self.told("Bash", command="curl -s https://api.soniox.com/v1/transcriptions"))
+        self.assertTrue(self.told("Bash", command='curl -s "https://openrouter.ai/api/v1/chat/completions" -d @body.json'))
+        self.assertTrue(self.told("Bash", command="python3 - <<'EOF'\nurlopen('https://api.soniox.com/v1/transcriptions')\nEOF"))
 
     def test_others_do_not(self):
         self.assertFalse(self.told("Write", file_path="/p/tests/client_test.rs", content='"https://openrouter.ai/api/v1/chat/completions"'))

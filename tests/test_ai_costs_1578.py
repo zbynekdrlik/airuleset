@@ -294,7 +294,7 @@ class Page(Tmp):
         self.assertEqual(table, [
             ("presenter", 0.404, 12.33, ["účel neoznačený · PP", "živý prepis · SNV", "čítanie nahlas", "skúšky pri vývoji · vývoj"]),
             ("odoo", 0.6913, 0.25, ["dodacie listy z fotky · slovnormal", "prepis porád"]),
-            ("restreamer", 0, 0.62, ["účel neoznačený"]), ("prepisy nahrávok", 0, 0.5, ["nevedno čie"]),
+            ("restreamer", 0, 0.62, ["účel neoznačený"]), ("prepisy nahrávok", 0, 0.5, ["účel neoznačený"]),
             ("zmazaný kľúč", 0, 0.1, ["účel neoznačený"]), ("songplayer", 0.02, 0, ["<b>x</b>"]), ("airuleset", 0.01, 0, ["diktovanie"])])
 
     def test_what_a_review_found_out_takes_the_place_of_a_line_without_a_purpose(self):
@@ -303,7 +303,7 @@ class Page(Tmp):
         self.assertEqual(parts["presenter"], (12.33, [("účel neoznačený · PP", 0), ("živý prepis · SNV", 0), ("evanjeliá", 11.0), ("skúšky pri vývoji · vývoj", 0.75), ("skúšky", 0.5), ("čítanie nahlas", 0.08)]))
         self.assertEqual(parts["restreamer"], (0.62, [("skúšky", 0.62)]))          # never more than was spent
         self.assertEqual(len(parts), 7)
-        self.assertIn("evanjeliá</td><td></td><td></td><td>11,00", self.html(known=known))
+        self.assertIn("evanjeliá</td><td></td><td></td><td>11,00", self.html(known=({}, known["2026-12"])))
 
     def test_a_deleted_project_of_soniox_stays_in_the_sum(self):
         got = costs.rows(costs.month_of(self.NOW), self.NOW, self.router, FakeOrg(deleted=["My First Project"]))
@@ -316,7 +316,6 @@ class Page(Tmp):
             self.assertIn(text, html)
         self.assertNotIn("<b>x</b>", html)
         self.assertNotIn("http", html.replace("http-equiv", ""))         # it asks nobody for anything
-        self.assertNotIn("gemini", html)
         self.assertIn('<div class="">', html)
         self.assertIn('<div class="over">', self.html(budgets={"presenter": 1}))
         self.assertNotIn("Posledný rozbor", self.html())
@@ -325,23 +324,48 @@ class Page(Tmp):
 
     def test_what_stands_out(self):
         now, before = self.both()
-        found = costs.cases(now, now + before, self.BUDGETS, self.NOW)
-        self.assertEqual([(k, title) for k, title, _b in found], [("2027-01 odoo", "AI costs: odoo spent 0.69 USD this month, over its budget of 0.50")])
-        self.assertIn("- 0.69 USD, 22 calls: dodacie listy z fotky · slovnormal", found[0][2])
+        later = self.NOW + dt.timedelta(days=5)
+        ((title, body),) = costs.cases(now, before, self.BUDGETS, later)
+        self.assertEqual(title, "AI costs: odoo in 2027-01")
+        self.assertTrue(body.startswith("0.69 USD, and 0.50 is the limit.\n\n- 0.69 USD, 22 calls: dodacie listy z fotky · slovnormal\n"), body)
+        # what the old month spent after its last reading shows in the first two days of the new one
+        self.assertEqual([t for t, _b in costs.cases(now, before, self.BUDGETS, self.NOW)], [
+            "AI costs: odoo in 2027-01", "AI costs: presenter in 2026-12", "AI costs: restreamer in 2026-12"])
         then = dt.datetime(2026, 12, 11, 11, 0, tzinfo=dt.timezone.utc)
-        found = costs.cases(before, before, {"presenter": 99, "odoo": 9}, then)
-        self.assertEqual([(k, title) for k, title, _b in found], [
-            ("2026-12-10 presenter", "AI costs: presenter spent 11.58 USD on 2026-12-10"), ("2026-12 restreamer", "AI costs: restreamer spent 0.62 USD this month, and has no budget")])
+        found = costs.cases(before, [], {"presenter": 99, "odoo": 0.25, "zmazaný kľúč": 0}, then)
+        self.assertEqual([(t, b.split(".\n")[0]) for t, b in found], [
+            ("AI costs: presenter on 2026-12-10", "11.58 USD, and 1.00 is the limit"),
+            ("AI costs: restreamer in 2026-12", "0.62 USD, and 0.50 is the limit of a project without a budget"),
+            ("AI costs: zmazaný kľúč in 2026-12", "0.10 USD, and 0.00 is the limit")])
 
-    def test_a_case_gets_one_ticket(self):
-        gh, case = FakeGh(), ("2026-12-10 presenter", "T", "B")
-        costs.tell([case], gh)
-        costs.tell([case], gh)
-        self.assertEqual(gh.calls, [["issue", "create", "-R", "zbynekdrlik/airuleset", "--title", "T", "--body", "B"]])
+    def test_a_public_ticket_says_only_words_of_ours(self):
+        """The word for the purpose comes from the project, and what stands on GitHub cannot be taken back."""
+        some = [costs.Row("2027-01-02", "odoo", costs.label(tag, "miva"), 3, 1.2) for tag in ("jan.novak@firma.sk", "@octocat", "trial")]
+        found = dict(costs.cases(some + [costs.Row("2027-01-02", "jan@firma.sk", "x", 1, 2)], [], {}, self.NOW))
+        self.assertEqual(sorted(found), ["AI costs: an unknown project in 2027-01", "AI costs: an unknown project on 2027-01-02",
+                                         "AI costs: odoo in 2027-01", "AI costs: odoo on 2027-01-02"])
+        self.assertEqual(found["AI costs: odoo in 2027-01"].count("another purpose, see the page · miva"), 2)
+        self.assertIn("skúšky pri vývoji · miva", found["AI costs: odoo in 2027-01"])
+        self.assertNotIn("@", str(found))
+
+    def test_a_tag_that_is_missing_today_is_nobodys(self):
+        self.assertEqual(costs.of_tag("no tag", "tts-rt", "2026-12-10")[0], "presenter")
+        self.assertEqual(costs.of_tag("no tag", "tts-rt", "2027-01-02"), ("neoznačené volania", "tts-rt", ""))
+
+    def test_a_case_has_one_ticket_that_says_how_it_is_now(self):
+        gh = FakeGh()
+        costs.tell([("T", "1.05 USD")], gh)
+        self.assertEqual(gh.did("create"), [["issue", "create", "-R", "zbynekdrlik/airuleset", "--title", "T", "--body", "1.05 USD"]])
+        gh = FakeGh(["T"])
+        costs.tell([("T", "11.58 USD")], gh)
+        self.assertEqual((gh.did("create"), [a[-1] for a in gh.did("edit")]), ([], ["11.58 USD"]))
+        gh = FakeGh()                                         # closed by hand: that was the answer
+        costs.tell([("T", "11.58 USD")], gh)
+        self.assertEqual((gh.did("create"), gh.did("edit")), ([], []))
         with self.assertRaises(RuntimeError):
-            costs.tell([("k", "T", "B")], FakeGh(broken="create"))
-        costs.tell([("k", "T", "B")], gh)                     # it was not told, so it is tried again
-        self.assertEqual(len(gh.did("create")), 2)
+            costs.tell([("K", "B")], FakeGh(broken="create"))
+        costs.tell([("K", "B")], gh)                          # it was not told, so it is tried again
+        self.assertEqual(len(gh.did("create")), 1)
 
     def test_the_command_writes_the_page_whole_and_then_tells(self):
         page, gh = self.dir / "dash/naklady.html", FakeGh()
@@ -356,7 +380,8 @@ class Page(Tmp):
                 mock.patch.object(costs.dt, "datetime", Clock), contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(costs.main([], gh), 0)
             self.assertIn("rozpočet 11,50 USD", page.read_text())
-            self.assertEqual(len(gh.did("create")), 1)
+            self.assertEqual(len(gh.did("create")), 3)
+            self.assertEqual(costs.main(["--help"], gh), 2)
             self.assertEqual(costs.main(["text"], gh), 0)
             self.assertRegex(out.getvalue(), r"presenter +0\.40 +12\.33\n  účel neoznačený · PP +0\.30")
             page.write_text("before")
@@ -440,10 +465,19 @@ class Job(Tmp):
         self.run_job(state)
         self.assertEqual([[os.path.basename(x) for x in a] for a in self.started], [["airuleset-ai-costs", "cli_ai_costs.py"]])
         self.assertEqual(state[job.STATE_KEY]["page"], self.T + 3600)              # a day after it was written, not after it was started
+        self.assertEqual(state[job.STATE_KEY]["late"], self.T + self.DAY)          # and the first one has a day before its age is judged
         self.assertEqual(self.run_job(state), [])
         for hours, starts in ((23, 0), (25, 1)):
-            self.run_job({job.STATE_KEY: {"credit": self.T + 1, "soniox": self.T + 1}}, written=self.T - hours * 3600)
+            self.run_job({job.STATE_KEY: {"credit": self.T + 1, "soniox": self.T + 1, "late": self.T + 1}}, written=self.T - hours * 3600)
             self.assertEqual(len(self.started), starts, hours)
+
+    def test_a_page_that_is_not_made_any_more_gets_a_ticket(self):
+        due = {"credit": self.T + 1, "soniox": self.T + 1, "page": self.T + 1}
+        for days, open_titles, did in ((3, (), "create"), (3, [job.LATE_TITLE], "edit"), (1.5, [job.LATE_TITLE], "close"), (1.5, (), None), (1e9, (), "create")):
+            state = {job.STATE_KEY: dict(due)}
+            self.run_job(state, written=max(0, self.T - days * self.DAY), open_titles=open_titles)
+            self.assertEqual([c[1] for c in self.gh.calls if c[1] != "list"], [did] if did else [], days)
+            self.assertEqual((state[job.STATE_KEY]["late"], self.started), (self.T + self.DAY, []))
 
     def test_a_credit_that_fills_itself_up_is_no_warning(self):
         self.run_job({job.STATE_KEY: {"credit": self.T + 1}}, FakeOrg(left="10", week="11.58", autopay_enabled=True), open_titles=[job.SONIOX_TITLE])

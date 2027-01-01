@@ -7,7 +7,8 @@ for the owner: he pays only after a review of what the money went on (#1658, his
 1.1.2027), and nothing tops itself up. The ticket follows the daily reading and closes after a
 top-up. Soniox has the same and a ticket of its own. The
 owner's page of all costs (``cli_ai_costs.py``, daily) and the weekly search (``cli_ai_keys.py
-where --ticket``) take minutes, so each runs as its own transient unit. One step a sweep.
+where --ticket``) take minutes, so each runs as its own transient unit; once a day a look at the
+page's age notices a unit that fails every time. One step a sweep.
 """
 import datetime as dt
 import os
@@ -20,6 +21,7 @@ import cli_ai_keys
 STATE_KEY = "ai_credit"
 TITLE = "The OpenRouter credit runs out"
 SONIOX_TITLE = "The Soniox credit runs out"
+LATE_TITLE = "The page of the AI costs is not made any more"
 DAY_S = 86400
 SEARCH_S = 7 * DAY_S     # after the last search that reached its ticket; one that did not is tried again a day later
 RETRY_S = 3600           # after a failed step
@@ -60,6 +62,15 @@ def _tell(service, title, place, left, week, gh, dry_run, refilled=False):
     return line + cli_ai_keys.ticket(gh, title, body)
 
 
+def _late(now, made_at, gh, dry_run):
+    days = (now - made_at) / DAY_S
+    if dry_run:
+        return "ai-credit: the page of the costs is %.1f days old" % days
+    body = None if days <= 2 else ("%s. `cli_ai_costs.py` fails or is killed, and with it the tickets for a project that spends too much. The reason is in "
+                                   "`journalctl --user -u airuleset-ai-costs`." % ("It is %d days old" % days if made_at else "It was never made"))
+    return "ai-credit: page of the costs: " + cli_ai_keys.ticket(gh, LATE_TITLE, body)
+
+
 def _age_of(name):
     try:
         return os.path.getmtime(os.path.expanduser(name))
@@ -79,19 +90,23 @@ def run_job(now, state, persist=lambda: None, ask=None, gh=None, launch=None, pr
         soniox = _there(cli_ai_keys.SONIOX_ORG_FILE)
     due = dict(state.get(STATE_KEY) or {})
     # what a unit of its own does counts from its result: that it was started says nothing
-    made = {"page": (_age_of(cli_ai_costs.PAGE) if written is None else written) + DAY_S, "places": (_age_of(cli_ai_keys.FOUND) if searched is None else searched) + SEARCH_S}
-    here = {"credit": present, "soniox": soniox, "page": present and soniox, "places": present}
+    written = _age_of(cli_ai_costs.PAGE) if written is None else written
+    made = {"page": written + DAY_S, "places": (_age_of(cli_ai_keys.FOUND) if searched is None else searched) + SEARCH_S}
+    here = {"credit": present, "soniox": soniox, "page": present and soniox, "late": present and soniox, "places": present}
     step = next((s for s, there in here.items() if there and now >= max(due.get(s, 0), made.get(s, 0))), None)
     if not step:
         return []
     if not dry_run:             # saved before the step: a sweep that is killed in it does not repeat it every minute
         state[STATE_KEY] = due
         due[step] = now + RETRY_S
+        if step == "page":
+            due.setdefault("late", now + DAY_S)
         persist()
-    if step in ("credit", "soniox"):
+    if step in ("credit", "soniox", "late"):
         from watchdog import disk_guard_exhausted
-        gh = gh or disk_guard_exhausted.default_gh
-        said, done = _credit(now, ask or cli_ai_keys.router, gh, dry_run) if step == "credit" else _soniox(now, org or cli_ai_keys.soniox_org, gh, dry_run), True
+        gh, done = gh or disk_guard_exhausted.default_gh, True
+        said = (_credit(now, ask or cli_ai_keys.router, gh, dry_run) if step == "credit" else
+                _soniox(now, org or cli_ai_keys.soniox_org, gh, dry_run) if step == "soniox" else _late(now, written, gh, dry_run))
     else:
         what, *argv = {"page": ("the owner's page of the costs", "airuleset-ai-costs", str(REPO / "cli_ai_costs.py")),
                        "places": ("search for misplaced keys", "airuleset-ai-keys-where", str(REPO / "cli_ai_keys.py"), "where", "--ticket")}[step]

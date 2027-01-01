@@ -27,7 +27,7 @@ PAGE = Path.home() / ".claude/webterm-zbynek-dash/naklady.html"        # cli_web
 BUDGETS = Path.home() / ".claude/ai-budgets.json"
 REVIEW = Path.home() / ".claude/ai-costs-review.json"
 KNOWN = Path.home() / ".claude/ai-costs-known.json"
-TOLD = Path.home() / ".claude/ai-costs-told.json"        # the cases that have had their ticket
+TOLD = Path.home() / ".claude/ai-costs-told.json"        # the titles of the cases that have had their ticket
 DAY_LIMIT = 1.0          # USD of one project in one day: more is a case
 NO_BUDGET = 0.5          # USD a month a project may cost before somebody gives it a budget
 MONTHS = ("január", "február", "marec", "apríl", "máj", "jún", "júl", "august", "september", "október", "november", "december")
@@ -40,7 +40,10 @@ PURPOSES = {
     "bible_place_captions": "popisy obrázkov", "bible_era_scene": "mapy a obdobia", "song_translation": "preklady piesní",
     "song_metadata": "názvy a autori piesní", "lyrics_cleanup": "čistenie textov", "delivery_note": "dodacie listy z fotky",
     "title_check": "kontrola názvov vysielaní", "passage_draft": "návrhy k piesňam", "song_dynamics": "návrhy k piesňam"}
-# What Soniox counted before 30.12.2026 carries no tag: only presenter read aloud and transcribed live with the key of that time.
+NO_PURPOSE, DICTATION, MEETINGS = "účel neoznačený", "diktovanie", "prepis porád"
+OURS = {*PURPOSES.values(), NO_PURPOSE, DICTATION, MEETINGS}         # words of this file: what else a project sends is not for a public ticket
+# What Soniox counted before TAGGED carries no tag: only presenter read aloud and transcribed live with the key of that time.
+TAGGED = "2026-12-30"
 OLD = {"tts-rt": ("presenter", "čítanie nahlas", ""), "stt-rt": ("presenter", "živý prepis", "")}
 Row = collections.namedtuple("Row", "day project purpose calls usd")          # day: "2027-01-01", or None for a deleted project
 STYLE = """:root{color-scheme:dark}body{margin:0;background:#16181c;color:#d6d9de;font:15px/1.5 system-ui,sans-serif}
@@ -71,21 +74,21 @@ def of_key(name, purpose):
     return (first, purpose, PLACES[last]) if last in PLACES else (name or "zmazaný kľúč", purpose, "")
 
 
-def of_tag(tag, kind):
-    """(project, purpose, place) of a Soniox request."""
+def of_tag(tag, kind, day=None):
+    """(project, purpose, place) of a Soniox request; ``day`` None is a project deleted since, all of them older than TAGGED."""
     words = tag.split()
     if tag == "no tag":
-        return OLD.get(kind, ("prepisy nahrávok", "nevedno čie", ""))
+        return OLD.get(kind, ("prepisy nahrávok", "", "")) if (day or "") < TAGGED else ("neoznačené volania", kind, "")
     if tag == "airuleset-webterm":
-        return "airuleset", "diktovanie", ""
+        return "airuleset", DICTATION, ""
     if words[0] == "meeting-analysis" and len(words) > 1:
-        return re.sub(r"^david\d+$", "odoo", words[1]), "prepis porád", ""
+        return re.sub(r"^david\d+$", "odoo", words[1]), MEETINGS, ""
     place = words[1] in PLACES if len(words) > 1 else False
     return words[0], " ".join(words[2 if place else 1:]), PLACES[words[1]] if place else ""
 
 
 def label(purpose, place):
-    return " · ".join(x for x in (PURPOSES.get(purpose, purpose) or "účel neoznačený", place) if x)
+    return " · ".join(x for x in (PURPOSES.get(purpose, purpose) or NO_PURPOSE, place) if x)
 
 
 def rows(start, end, router, org):
@@ -102,7 +105,7 @@ def rows(start, end, router, org):
     readers = ai.readers(org)
     for _id, _name, key in readers:
         for call in ai.soniox_log(functools.partial(ai.soniox_get, key), start, end):
-            add(call["start_time"][:10], of_tag(ai._tag(call), ai._kind(call["model"])), 1, float(call["cost_usd"] or 0))
+            add(call["start_time"][:10], of_tag(ai._tag(call), ai._kind(call["model"]), call["start_time"][:10]), 1, float(call["cost_usd"] or 0))
     for _name, kind, calls, cost in ai.soniox_gone(org, start, end, [i for i, _n, _k in readers]):
         add(None, of_tag("no tag", kind), calls, cost)
     return [Row(*key, *value) for key, value in sums.items()]
@@ -144,49 +147,54 @@ def by_project(now_rows, before_rows, known=({}, {})):
     return sorted((r for r in table if max(r[1], r[2]) >= 0.005), key=lambda r: -max(r[1], r[2]))
 
 
-def cases(now_rows, recent_rows, budgets, now):
-    """[(key, title, body)] of what stands out: much money in one day, or more in the month than its budget."""
-    found, days, month = [], {}, {}
-    since = (now - dt.timedelta(days=2)).strftime("%Y-%m-%d")
-    for r in recent_rows:
-        if r.day and r.day >= since:
-            days.setdefault((r.day, r.project), []).append(r)
-    for r in now_rows:
-        month.setdefault(r.project, []).append(r)
+def _public(row):
+    """What the calls of a row were for, in words of this file only: the ticket is public, and the word comes from the project."""
+    what, _, place = row.purpose.partition(" · ")
+    return " · ".join(x for x in (what if what in OURS else "another purpose, see the page", place if re.fullmatch(r"[\w-]*", place) else "") if x)
 
-    def case(key, title, some):
-        cost = sum(r.usd for r in some)
-        lines = "\n".join("- %.2f USD, %d calls: %s" % (r.usd, r.calls, r.purpose) for r in sorted(some, key=lambda r: -r.usd)[:12])
-        found.append((key, "AI costs: " + title % cost, lines + "\n\nFor airuleset (#1658): find out why, whether it was needed and whether it can be cheaper, and "
-                      "settle it with the project. Say the price of a big job before it runs. This ticket is made once per case and closed by hand."))
-    for (day, project), some in sorted(days.items()):
-        if sum(r.usd for r in some) > DAY_LIMIT:
-            case("%s %s" % (day, project), "%s spent %%.2f USD on %s" % (project, day), some)
-    for project, some in sorted(month.items()):
-        if sum(r.usd for r in some) > budgets.get(project, NO_BUDGET):
-            limit = "over its budget of %.2f" % budgets[project] if project in budgets else "and has no budget"
-            case("%s %s" % (now.strftime("%Y-%m"), project), "%s spent %%.2f USD this month, %s" % (project, limit), some)
+
+def cases(now_rows, before_rows, budgets, now):
+    """[(title, body)] of what stands out: much money in one day, or more in a month than its budget. The month before counts two days longer."""
+    groups, recent = {}, (now - dt.timedelta(days=2)).strftime("%Y-%m-%d")
+    for first, some in ((month_of(now), now_rows), (month_of(now, 1), before_rows)):
+        for r in some:
+            if r.day and r.day >= recent:
+                groups.setdefault((r.project, "on " + r.day), []).append(r)
+            if first == month_of(now) or now.day <= 2:
+                groups.setdefault((r.project, "in " + first.strftime("%Y-%m")), []).append(r)
+    found = []
+    for (project, when), some in sorted(groups.items()):
+        cost, limit = sum(r.usd for r in some), DAY_LIMIT if when.startswith("on ") else budgets.get(project, NO_BUDGET)
+        if cost > limit:
+            name = project if re.fullmatch(r"[a-z0-9-]+|prepisy nahrávok|neoznačené volania|zmazaný kľúč", project) else "an unknown project"
+            lines = "\n".join("- %.2f USD, %d calls: %s" % (r.usd, r.calls, _public(r)) for r in sorted(some, key=lambda r: -r.usd)[:12])
+            found.append(("AI costs: %s %s" % (name, when), "%.2f USD, and %.2f is the limit%s.\n\n%s\n\nFor airuleset (#1658): find out why, whether it was needed and whether "
+                          "it can be cheaper, and settle it with the project. The sum follows the daily reading; the ticket is closed by hand and does not come back." % (
+                              cost, limit, "" if when.startswith("on ") or project in budgets else " of a project without a budget", lines)))
     return found
 
 
 def tell(found, gh):
-    """One ticket per case, once."""
+    """One ticket per case: as long as it is open it says how it is now; one that was closed is not opened again."""
+    from watchdog import disk_guard_exhausted as tickets
     told = json.loads(TOLD.read_text()) if TOLD.exists() else []
-    for key, title, body in found:
-        if key in told:
+    for title, body in found:
+        if title in told and not tickets._open_ticket(gh, title)[0]:
             continue
-        rc, out = gh(["issue", "create", "-R", "zbynekdrlik/airuleset", "--title", title, "--body", body])
-        if rc != 0:
-            raise RuntimeError("gh issue create failed: %s" % out[-200:])
-        told.append(key)
-        ai._write(str(TOLD), told)
+        ai.ticket(gh, title, body)
+        if title not in told:
+            told.append(title)
+            ai._write(str(TOLD), told)
 
 
-def render(now_rows, before_rows, sums, budgets, review, left, now, known=None):
+def known_of(known, now):
+    return [known.get(month_of(now, back).strftime("%Y-%m"), {}) for back in (0, 1)]
+
+
+def render(now_rows, before_rows, sums, budgets, review, left, now, known=({}, {})):
     e = html.escape
     when, this, before = now.astimezone(ZoneInfo("Europe/Bratislava")), month_of(now), month_of(now, 1)
     spent, budget = sum(r.usd for r in now_rows), sum(budgets.values())
-    known = [(known or {}).get(first.strftime("%Y-%m"), {}) for first in (this, before)]
 
     def name(first):
         return MONTHS[first.month - 1]
@@ -199,8 +207,8 @@ def render(now_rows, before_rows, sums, budgets, review, left, now, known=None):
 
     def project(title, now_usd, before_usd, parts):
         mine = budgets.get(title)
-        paid = '<span class="red">%s</span>' % usd(now_usd) if now_usd > (mine or NO_BUDGET) else e(usd(now_usd))
-        yield line("sum", e(title), paid, budget_usd(mine) if mine else "–", e(usd(before_usd)))
+        paid = '<span class="red">%s</span>' % usd(now_usd) if now_usd > budgets.get(title, NO_BUDGET) else e(usd(now_usd))
+        yield line("sum", e(title), paid, "–" if mine is None else budget_usd(mine), e(usd(before_usd)))
         for what, a, b in parts:
             yield line("part", e(what), e(usd(a)) if a else "", "", e(usd(b)) if b else "")
     items = "".join('<div class="item"><b><span>%s</span><span>%s USD</span></b><p>%s</p><p>%s</p></div>' % (
@@ -223,9 +231,9 @@ def render(now_rows, before_rows, sums, budgets, review, left, now, known=None):
        table(("mesiac", "OpenRouter", "Soniox", "spolu"), [line("sum", "%s %d" % (name(first), first.year), e(usd(a)), e(usd(b)), e(usd(a + b))) for first, a, b in sums]))
 
 
-def text(now_rows, before_rows):
+def text(now_rows, before_rows, known=({}, {})):
     lines = ["%-34s %9s %9s" % ("USD", "month", "before")]
-    for project, now_usd, before_usd, parts in by_project(now_rows, before_rows):
+    for project, now_usd, before_usd, parts in by_project(now_rows, before_rows, known):
         lines.append("%-34s %9.2f %9.2f" % (project, now_usd, before_usd))
         lines += ["  %-32s %9.2f %9.2f" % p for p in parts]
     return "\n".join(lines)
@@ -236,22 +244,27 @@ def _private(path):
 
 
 def main(argv=None, gh=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv not in ([], ["text"]):
+        print(__doc__)
+        return 2
     now = dt.datetime.now(dt.timezone.utc)
+    known = known_of(_private(KNOWN), now)
     now_rows = rows(month_of(now), now, ai.router, ai.soniox_org)
     before_rows = rows(month_of(now, 1), month_of(now), ai.router, ai.soniox_org)
-    if (sys.argv[1:] if argv is None else argv) == ["text"]:
-        print(text(now_rows, before_rows))
+    if argv:
+        print(text(now_rows, before_rows, known))
         return 0
     budgets = _private(BUDGETS)
     left = {"OpenRouter": ai.credit(ai.router)[1], "Soniox": ai.soniox_credit(ai.soniox_org, now)[0]}
-    page = render(now_rows, before_rows, months(now, ai.router, ai.soniox_org), budgets, _private(REVIEW), left, now, _private(KNOWN))
+    page = render(now_rows, before_rows, months(now, ai.router, ai.soniox_org), budgets, _private(REVIEW), left, now, known)
     tmp = PAGE.with_suffix(".new")
     tmp.write_text(page, encoding="utf-8")
     tmp.replace(PAGE)
     print("%s written, %d projects" % (PAGE, len({r.project for r in now_rows + before_rows})))
     if gh is None:
         from watchdog.disk_guard_exhausted import default_gh as gh
-    tell(cases(now_rows, now_rows + before_rows, budgets, now), gh)
+    tell(cases(now_rows, before_rows, budgets, now), gh)
     return 0
 
 

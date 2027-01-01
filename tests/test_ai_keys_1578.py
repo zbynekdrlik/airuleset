@@ -529,7 +529,7 @@ class DailyJob(unittest.TestCase):
         return job.run_job(self.T, self.state, ask=self.router, gh=self.gh, launch=lambda *a: self.started.append(a) or (starts, "why"),
                            persist=lambda: self.saved.append(dict(self.state[job.STATE_KEY])), **kw)
 
-    def test_little_credit_becomes_one_ticket_the_owner_sees(self):
+    def test_little_credit_becomes_one_ticket(self):
         self.run_job(left=1.0, week=7.0)
         (argv,) = self.gh.did("create")
         self.assertNotIn("--label", argv)                       # a review comes before the owner is asked (#1658)
