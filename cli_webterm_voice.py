@@ -1,7 +1,7 @@
 """airuleset webterm: a spoken prompt (#1627, owner 29.12.2026).
 
 A microphone button at the prompt (also `Ctrl+Space`) opens a strip under the
-terminal: over the right end of Claude's prompt line, on a phone at the right end of the
+terminal: at the right end of the rule over Claude's prompt, on a phone at the right end of the
 key bar, under the thumb (#1659). The page streams the microphone to Soniox and shows the words as they
 come. "Vložiť" (or `Ctrl+Space` again) puts them into the open window's prompt,
 unsent, so they can be corrected; "Odoslať" (or Enter) also presses Enter; "Zrušiť"
@@ -23,12 +23,12 @@ behind the phone script (which has `keybarSend`), only for a lane with a voice k
 
 VOICE_CSS = """/* #1627: the spoken prompt. The strip lies over the terminal's last rows, so the
    fixed grid is never refitted while somebody speaks. */
-#mic { position: absolute; right: 14px; z-index: 2; display: flex; align-items: center;
+#mic { position: absolute; right: 14px; bottom: var(--at); z-index: 4; display: flex; align-items: center;
   justify-content: center; width: 30px; height: 28px; padding: 0; border: 1px solid #2b2b2b;
   border-radius: 6px; background: #1b1b1b; color: #9a9a9a; cursor: pointer; }
 #mic:hover { background: #262626; color: #F2F2F2; }
 #mic.on { color: #E74856; border-color: #E74856; }
-#keybar #mic { position: sticky; right: 0; margin-left: auto; width: 52px; height: 44px;
+#keybar #mic { position: sticky; right: 0; bottom: auto; margin-left: auto; width: 52px; height: 44px;
   color: #F2F2F2; box-shadow: -6px 0 0 #0C0C0C, 6px 0 0 #0C0C0C; }
 #keybar #mic.on { color: #E74856; border-color: #E74856; }
 #mic svg { width: 16px; height: 16px; fill: currentColor; }
@@ -37,6 +37,7 @@ VOICE_CSS = """/* #1627: the spoken prompt. The strip lies over the terminal's l
 #voice.on { display: flex; position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
   align-items: flex-end; gap: 10px; padding: 10px 12px; background: #1b1b1b;
   border-top: 1px solid #3f3f3f; color: #F2F2F2; font: 15px/1.4 system-ui, sans-serif; }
+#mic + #voice.on { padding-right: 56px; }          /* the button stays on top: the same press ends it */
 #voicemeter { flex: 0 0 6px; height: 34px; border-radius: 3px; background: #2b2b2b;
   overflow: hidden; display: flex; align-items: flex-end; }
 #voicemeter i { display: block; width: 100%; height: 100%; background: #E74856;
@@ -99,7 +100,7 @@ const VOICE_WORKLET = `class VoicePcm extends AudioWorkletProcessor {
   }
 }
 registerProcessor('voice-pcm', VoicePcm);`;
-const VOICE_PROMPT_ROW = 4.5;       // the middle of Claude's prompt line, in rows from the bottom: its two footer lines, a rule and tmux's line are under it
+const VOICE_PROMPT_ROWS = 5;        // up to the top of Claude's prompt line: two footer lines, a rule and tmux's line are under it
 const VOICE_WHY = {
   NotAllowedError: 'Prehliadač nemá povolený mikrofón pre túto stránku.',
   NotFoundError: 'Nenašiel som žiadny mikrofón.',
@@ -117,18 +118,17 @@ const VOICE_WHY = {
   const strip = document.getElementById('voice');
   const words = document.getElementById('voicewords'), to = document.getElementById('voiceto');
   const meter = document.querySelector('#voicemeter i');
-  frames.appendChild(strip);
   const mic = document.createElement('button');
   mic.id = 'mic';
   mic.type = 'button';
   mic.title = 'Nadiktovať (Ctrl+medzerník)';
   mic.setAttribute('aria-label', 'Nadiktovať');
   mic.innerHTML = '<svg viewBox="0 0 16 16"><path d="M8 10.5a2.5 2.5 0 0 0 2.5-2.5V3.5a2.5 2.5 0 0 0-5 0V8A2.5 2.5 0 0 0 8 10.5zM12.5 8a.7.7 0 0 0-1.4 0 3.1 3.1 0 0 1-6.2 0 .7.7 0 0 0-1.4 0 4.5 4.5 0 0 0 3.8 4.4v1.4H5.6a.6.6 0 0 0 0 1.2h4.8a.6.6 0 0 0 0-1.2H8.7v-1.4A4.5 4.5 0 0 0 12.5 8z"/></svg>';
-  if (keys && window.matchMedia && window.matchMedia(KEYBAR_MEDIA).matches) keys.appendChild(mic);
-  else {
-    mic.style.bottom = 'calc(' + 100 * VOICE_PROMPT_ROW / CFG.term_rows + '% - 14px)';
-    frames.appendChild(mic);
-  }
+  mic.style.setProperty('--at', 100 * VOICE_PROMPT_ROWS / CFG.term_rows + '%');
+  const touch = keys && window.matchMedia && window.matchMedia(KEYBAR_MEDIA);
+  function place() { (touch && touch.matches ? keys : frames).appendChild(mic); frames.appendChild(strip); }
+  if (touch) touch.addEventListener('change', place);           // a mouse at a tablet takes the key bar away
+  place();
 
   // One dictation: {sure, maybe, queue, ws, open, stream, ctx, ending, how, to, line, timer, limit}.
   // `how` is set by the press that ends it. `to` is the window the words belong to from then

@@ -256,15 +256,17 @@ def main(argv=None, gh=None):
         print(text(now_rows, before_rows, known))
         return 0
     budgets = _private(BUDGETS)
-    left = {"OpenRouter": ai.credit(ai.router)[1], "Soniox": ai.soniox_credit(ai.soniox_org, now)[0]}
-    page = render(now_rows, before_rows, months(now, ai.router, ai.soniox_org), budgets, _private(REVIEW), left, now, known)
-    tmp = PAGE.with_suffix(".new")
-    tmp.write_text(page, encoding="utf-8")
-    tmp.replace(PAGE)
-    print("%s written, %d projects" % (PAGE, len({r.project for r in now_rows + before_rows})))
-    if gh is None:
-        from watchdog.disk_guard_exhausted import default_gh as gh
-    tell(cases(now_rows, before_rows, budgets, now), gh)
+    try:
+        left = {"OpenRouter": ai.credit(ai.router)[1], "Soniox": ai.soniox_credit(ai.soniox_org, now)[0]}
+        page = render(now_rows, before_rows, months(now, ai.router, ai.soniox_org), budgets, _private(REVIEW), left, now, known)
+        tmp = PAGE.with_suffix(".new")
+        tmp.write_text(page, encoding="utf-8")
+        tmp.replace(PAGE)
+        print("%s written, %d projects" % (PAGE, len({r.project for r in now_rows + before_rows})))
+    finally:                    # a slip in the review must not keep a project that spends too much from its ticket
+        if gh is None:
+            from watchdog.disk_guard_exhausted import default_gh as gh
+        tell(cases(now_rows, before_rows, budgets, now), gh)
     return 0
 
 

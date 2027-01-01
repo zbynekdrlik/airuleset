@@ -201,13 +201,26 @@ const { chromium: cr } = require(pwPath);
   const closed = (p) => p.waitForFunction(() => !document.getElementById('voice').classList.contains('on'));
   const desk = await b.newContext({ viewport: { width: 1280, height: 800 }, permissions: ['microphone'], serviceWorkers: 'block' });
   const plan = { sure: ['Oprav ', 'webterm'], maybe: ' a <b>pus', last: ' a pushni to.' };
+  const low = await b.newContext({ viewport: { width: 1024, height: 600 }, permissions: ['microphone'], serviceWorkers: 'block' });
+  let small;
+  {
+    const [p] = await page(low, { ...plan, maybe: ' a pus' + ' ešte kúsok textu'.repeat(20) });
+    const m = await p.locator('#mic').boundingBox(), at = [m.x + m.width / 2, m.y + m.height - 4];
+    await p.mouse.click(...at);
+    await hear(p, 'pus');
+    small = { over: await p.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest('#mic'), at) };
+    await p.mouse.click(...at);
+    await closed(p);
+    Object.assign(small, { on: await p.evaluate(() => document.getElementById('mic').classList.contains('on')), got: (await got(p)).pastes.length });
+  }
+  await low.close();
   {
     const [p, seen] = await page(desk, plan);
     const mic = await p.evaluate(() => { const m = document.getElementById('mic').getBoundingClientRect(), f = document.getElementById('frames').getBoundingClientRect();
-      return { right: m.right, w: innerWidth, fromBottom: f.bottom - (m.top + m.bottom) / 2, slot: f.height }; });
+      return { right: m.right, w: innerWidth, fromBottom: f.bottom - m.bottom, slot: f.height }; });
     await p.click('#mic');
     await hear(p, 'pus');
-    const c = out.cases.put = { mic, while: await words(p), markup: await p.evaluate(() => document.querySelectorAll('#voicewords b').length),
+    const c = out.cases.put = { mic: { ...mic, small }, while: await words(p), markup: await p.evaluate(() => document.querySelectorAll('#voicewords b').length),
       line: await line(p), live: await live(p), nothingYet: await got(p),
       grid: await p.evaluate(() => document.getElementById('frames').getBoundingClientRect().height) };
     await p.waitForFunction(() => new DOMMatrix(getComputedStyle(document.querySelector('#voicemeter i')).transform).d > 0.05);
@@ -497,8 +510,8 @@ class TestBrowser(unittest.TestCase):
     def test_the_microphone_stands_at_the_prompt_line(self):
         at = self.c["put"]["mic"]
         self.assertGreater(at["right"], at["w"] - 60)
-        rows = at["fromBottom"] / (at["slot"] / 51)
-        self.assertTrue(3.5 < rows < 5.5, rows)                 # Claude's prompt is the fifth row from the bottom
+        self.assertAlmostEqual(at["fromBottom"] / (at["slot"] / 51), 5, delta=0.1)       # Claude's prompt is the fifth row: nothing of it is covered
+        self.assertEqual(at["small"], {"over": True, "on": False, "got": 1})        # the same place ends it, also in a small window
 
     def test_what_the_service_is_sent(self):
         s = self.c["put"]["seen"]

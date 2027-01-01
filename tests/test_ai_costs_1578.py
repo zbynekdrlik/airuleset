@@ -385,8 +385,10 @@ class Page(Tmp):
             self.assertEqual(costs.main(["text"], gh), 0)
             self.assertRegex(out.getvalue(), r"presenter +0\.40 +12\.33\n  účel neoznačený · PP +0\.30")
             page.write_text("before")
+            costs.TOLD.unlink()
             with mock.patch.object(costs, "months", side_effect=RuntimeError("truncated")), self.assertRaises(RuntimeError):
                 costs.main([], gh)
+            self.assertEqual(len(gh.did("create")), 6)                      # the warnings do not hang on the page
         self.assertEqual((page.read_text(), [p.name for p in page.parent.iterdir()]), ("before", ["naklady.html"]))
 
     def test_it_lies_where_the_owners_web_terminal_looks_for_it(self):
@@ -396,7 +398,7 @@ class Page(Tmp):
     def test_only_his_web_terminal_has_the_link(self):
         import cli_webterm
         pages = [cli_webterm.render_dashboard_html(cli_webterm.webterm_inventory(), ttyd_base="/t", human=human) for human in ("zbynek", "marek", None)]
-        self.assertEqual(['<a id="costs" href="/naklady" target="_blank"' in p for p in pages], [True, False, False])
+        self.assertEqual(['<a id="costs" href="/naklady" target="_blank"' in p and 'onmousedown="event.preventDefault()"' in p for p in pages], [True, False, False])
         self.assertNotIn("@@", "".join(pages))
 
 

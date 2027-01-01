@@ -1181,7 +1181,7 @@ def render_dashboard_html(inventory, ttyd_base=None, term_grid=None, human=None,
            "term_cols": term_cols, "term_rows": term_rows,
            "phone_read": bool(phone_read), "voice": bool(voice),      # #1287, #1627
            "u_status": human == WEBTERM_LOGIN_USER or bool(lane_u_status)}
-    costs = '<a id="costs" href="/naklady" target="_blank" rel="noopener" title="Náklady AI"><span>náklady</span><i>€</i></a>\n'
+    costs = '<a id="costs" href="/naklady" target="_blank" rel="noopener" title="Náklady AI" onmousedown="event.preventDefault()"><span>náklady</span><i>€</i></a>\n'
     subst = {"@@BUTTONS@@": buttons, "@@CFG_JSON@@": _json_for_script(cfg),
              "@@COSTS@@": costs if human == WEBTERM_LOGIN_USER else "",     # #1658
              # #643: the Campbell palette as an xterm.js theme object literal.
