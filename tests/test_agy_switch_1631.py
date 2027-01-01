@@ -423,7 +423,8 @@ if [ -e "$HOME/question" ]; then
   IFS= read -r -n 1 key; echo "key: $key" >> "$HOME/log"; clear
 fi
 printf '%s\n❯ %s\n%s\n' ──────────────────────────────── "$(cat "$HOME/draft" 2> /dev/null)" ────────────────────────────────
-while :; do IFS= read -r -t 0.1 line && echo "in: $line" >> "$HOME/log"; done
+part=""      # `read` keeps what it has read of a line when its time is up
+while :; do if IFS= read -r -t 0.1 line; then echo "in: $part$line" >> "$HOME/log"; part=""; else part="$part$line"; fi; done
 """
 FAKE_AGY = r"""#!/bin/bash
 [ "$1" != login ] || exit "$(cat "$HOME/signed")"
