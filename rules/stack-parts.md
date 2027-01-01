@@ -83,9 +83,9 @@ The question that puts a design before the owner says the same in plain Slovak, 
 **nstack** v0.7.4: network video (NDI), from Rust on Linux with `av-ndi` of `vstack`. Private, airuleset gives the access
 - `nstack`: a library file of its release, which a program opens at run time
 
-**Shared from inside an application, not yet in a stack** (a new user of one is the reason to move it):
+**Shared from another repository, not in a stack** (one more user of such a part is the reason to move it):
 - fohmixer: `fohmixer-proto` [smixer]
 - iemmixer: `iem-engine-proto` [smixer]
-- ippper: `ippper` [devbridge]
+- ippper.rs: `ippper` [devbridge]
 - restreamer: `rs-core`, `rs-inpoint`, `rs-rtmp-push`, `rtmp` [streamer]
 - wall-songs: `gpu-card`, `lettering` [wall-bridge]

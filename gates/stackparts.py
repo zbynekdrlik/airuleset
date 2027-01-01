@@ -33,13 +33,14 @@ REFUSED = "design-parts"
 _LABEL = r"^[\s>*#`\d.)-]*%s[*`]*\s*(?::[*`]*(?P<val>.*)|$)"
 _LINE_RX = re.compile(_LABEL % r"Stack[ _-]?parts", re.I)
 _OWNER_RX = re.compile(_LABEL % r"Spolo(?:č|c)n(?:é|e) (?:č|c)asti", re.I)
-# another labelled line ends the value; `taken:` and the other two words of the form do not
+# another labelled line ends the value; `taken:` and the other two words of the form do not,
+# nor does a label inside the list (`- from wstack: …`) or an indented line
 _OTHER_LABEL = re.compile(r"^\W*(?!taken\b|new\b|at home\b)[^\W\d][\w /-]{2,30}\**:", re.I)
-_LIST_ITEM = re.compile(r"^\s*(?:[-*•|]|\d+[.)])")
+_INSIDE = re.compile(r"^(?:\s|[-•|]|\*(?!\*)|\d+[.)])")
 _STACK_RX = re.compile(r"\b(?:%s|dsync)" % "|".join(STACKS), re.I)
 _WORD = re.compile(r"[\w-]+")
 # a design put before the owner: the question speaks of one, or the head says it is ready
-_DESIGN = r"(?:\bn[áa]vrh(?!uj|n)\w*(?! (?:odpoved|spr[áa]v|text|mail|e-mail|list|zmluv|faktúr))|\bdizajn|\bdesign)"
+_DESIGN = r"(?:\bn[áa]vrh(?!uj|n|ol|ova)\w*\b(?! (?:odpoved|spr[áa]v|text|mail|e-mail|list|zmluv|faktúr))|\bdizajn|\bdesign)"
 _ASKED_RX = re.compile(_DESIGN, re.I)
 _READY_RX = re.compile(r"^\W*Ot[áa]zka\b.{0,500}?" + _DESIGN + r"[^.?!]{0,120}?\b(?:hotov|pripraven|na schválenie)", re.I)
 
@@ -75,7 +76,7 @@ def house_project(cwd, slug=None, registry=REGISTRY):
 
 def _value(text, label_rx):
     """What a labelled line says: the rest of it and the lines under it up to a blank one or
-    another label; the list after one blank line when the label stands alone. None without it."""
+    another label; one blank line is skipped when the label stands alone. None without it."""
     lines = (text or "").splitlines()
     for i, line in enumerate(lines):
         m = label_rx.match(line)
@@ -83,10 +84,10 @@ def _value(text, label_rx):
             continue
         out = [(m.group("val") or "").strip()]
         rest = lines[i + 1:]
-        if not out[0] and rest and not rest[0].strip() and len(rest) > 1 and _LIST_ITEM.match(rest[1]):
+        if not out[0] and rest and not rest[0].strip():
             rest = rest[1:]
         for nxt in rest:
-            if not nxt.strip() or _OTHER_LABEL.match(nxt) or "❓" in nxt:
+            if not nxt.strip() or "❓" in nxt or (_OTHER_LABEL.match(nxt) and not _INSIDE.match(nxt)):
                 break
             out.append(nxt)
         return "\n".join(out).strip(" *`\n")

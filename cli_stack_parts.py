@@ -41,7 +41,7 @@ NOT_LISTED = ("dsync",)   # reached only through dstack (owner, #1280)
 _INTERNAL_DIR = re.compile(r"(?:^|/)(?:vendor|third_party|fuzz|pages|proof|tests?|e2e|examples|target)(?:/|$)")
 _INTERNAL_NAME = re.compile(r"-(?:ffi|sys|c|fuzz|config|ui)$")
 _TICKET_NOTE = re.compile(r"\s*\([^()]*#\d+[^()]*\)|^(?:Issue|issue) \d+[^:]*:\s*")
-_LOCK_SOURCE = re.compile(r'name = "([\w-]+)"\nversion = "[^"]*"\nsource = "git\+https://github\.com/%s/([\w-]+)' % OWNER)
+_LOCK_SOURCE = re.compile(r'name = "([\w-]+)"\nversion = "[^"]*"\nsource = "git\+https://github\.com/%s/([\w.-]+?)(?:\.git)?[?#"]' % OWNER)
 _PART = re.compile(r"(?m)^- `([\w-]+)`(?: \([^)]*\))?:")
 # the injector gives the list and rules/house-stack.md in one go: a longer list gets shorter lines
 LIST_MAX = 9000
@@ -210,7 +210,7 @@ def _render(found, day, width):
             lines.append("- `%s`%s: %s%s" % (c["name"], marks, cut(c["about"], width), _who(c["users"])))
         lines.append("")
     if found["elsewhere"]:
-        lines.append("**Shared from inside an application, not yet in a stack** (a new user of one is the reason to move it):")
+        lines.append("**Shared from another repository, not in a stack** (one more user of such a part is the reason to move it):")
         for source, crates in found["elsewhere"].items():
             users = sorted({u for us in crates.values() for u in us})
             lines.append("- %s: %s%s" % (source, ", ".join("`%s`" % c for c in crates), _who(users)))
