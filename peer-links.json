@@ -770,6 +770,50 @@
         [
           "blinderkitten",
           "dcontroller"
+        ],
+        [
+          "airuleset",
+          "master-mixer"
+        ],
+        [
+          "master-mixer",
+          "smixer"
+        ],
+        [
+          "fohmixer",
+          "master-mixer"
+        ],
+        [
+          "dasio",
+          "master-mixer"
+        ],
+        [
+          "dstack",
+          "master-mixer"
+        ],
+        [
+          "astack",
+          "master-mixer"
+        ],
+        [
+          "master-mixer",
+          "wstack"
+        ],
+        [
+          "dcontroller",
+          "master-mixer"
+        ],
+        [
+          "dfb",
+          "master-mixer"
+        ],
+        [
+          "iemmixer",
+          "master-mixer"
+        ],
+        [
+          "nstack",
+          "wall-bridge"
         ]
       ],
       "topics": {
@@ -964,7 +1008,18 @@
         "remoteos-mcp|streamer": "MCP access of streamer to linux-stream-snv and linux-stream-pp: grants, administrator rights, a tool or a copy that fails (airuleset#1622, #1640)",
         "remoteos-mcp|smixer": "MCP access of smixer to the computers it runs on: grants, a tool or a copy that fails (airuleset#1620, #1640)",
         "autofocus|dcontroller": "autofocus on the rig: its hours, its part of the rig test, SNV and Poprad alike (dcontroller#451, airuleset#1640)",
-        "blinderkitten|dcontroller": "the lights on the rig: their hours, their part of the rig test, SNV and Poprad alike (dcontroller#451, airuleset#1640)"
+        "blinderkitten|dcontroller": "the lights on the rig: their hours, their part of the rig test, SNV and Poprad alike (dcontroller#451, airuleset#1640)",
+        "airuleset|master-mixer": "airuleset infra: accounts, permissions, peer links, tooling. Ask or report here; airuleset decides and a ticket alone wakes no session",
+        "master-mixer|smixer": "the two own mixers: shared engine, plug-in host and page; what goes into astack or wstack, and what master-mixer learns from the change on mbc (#1652)",
+        "fohmixer|master-mixer": "the surface at the front of house: what fohmixer knows of the master Ableton, and how it drives master-mixer in its place (#1652)",
+        "dasio|master-mixer": "the Dante sound card of the hall's computer: channels, buffer, two programs on it during a trial (#1652)",
+        "dstack|master-mixer": "Dante in master-mixer itself: what dstack gives, its releases, names and patching stay with dcontroller (#1652)",
+        "astack|master-mixer": "shared parts for sound: what astack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "master-mixer|wstack": "shared parts around a web page: what wstack takes over, what the project needs from it, releases, and the copy the project then deletes (owner 25.12.2026, airuleset#1568)",
+        "dcontroller|master-mixer": "the lock of the master Ableton, the names of master-mixer's sources and channels in the rig's vocabulary, and the rig bookings before a test on win-ableton-foh (#1652)",
+        "dfb|master-mixer": "dfb's filter on the preacher's microphone: today a plug-in in the master Ableton, then in master-mixer; blocks, load, releases (#1652)",
+        "iemmixer|master-mixer": "the own engine that hosts plug-ins in the same hall: what both need, and what goes into astack (#1652)",
+        "nstack|wall-bridge": "the own library for network video on Windows: what wall-bridge needs from it for the wall's picture from songs-snv, and its releases (owner 1.1.2027, wall-bridge#69)"
       }
     },
     "subdev": {

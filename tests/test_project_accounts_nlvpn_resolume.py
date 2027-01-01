@@ -13,7 +13,8 @@ itself: wstack what is around a page, server and browser half together, astack w
 
 #1600 (owner 27.12.2026): content-creator makes short clips from the Sunday recordings.
 
-#1622 (owner 28.12.2026): streamer replaces OBS on the stream computers, as vswitcher does on the strih."""
+#1622 (owner 28.12.2026): streamer replaces OBS on the stream computers, as vswitcher does on the strih.
+#1652 (owner 1.1.2027): master-mixer replaces the master Ableton in the hall, as smixer did on mbc."""
 import json
 import unittest
 from pathlib import Path
@@ -36,6 +37,7 @@ ACCOUNTS = {
     "wstack": ("dev1", "100.104.8.125", "devel/wstack", 8889),
     "content-creator": ("dev1", "100.104.8.125", "devel/content-creator", 8930),
     "streamer": ("dev1", "100.104.8.125", "devel/streamer", 8932),
+    "master-mixer": ("dev1", "100.104.8.125", "devel/master-mixer", 8933),
 }
 
 
@@ -56,9 +58,9 @@ class TestTheAccounts(unittest.TestCase):
                 # nlvpn keeps its keys in `state/` of the checkout; resolume reaches its
                 # machines through the gateway alone
                 self.assertEqual((spec["repo_secrets"], spec["secrets"]),
-                                 ([], {"smixer": ["fohmixer-happening-token", "rig-lease-token"], "streamer": ["rig-lease-token", "streamer_cf_service_token.json"], "content-creator": ["presenter-transcripts-key"]}.get(acct, [])))   # #1595, #1615, #1643
+                                 ([], {"smixer": ["fohmixer-happening-token", "rig-lease-token"], "master-mixer": ["rig-lease-token"], "streamer": ["rig-lease-token", "streamer_cf_service_token.json"], "content-creator": ["presenter-transcripts-key"]}.get(acct, [])))   # #1595, #1615, #1643
                 # smixer has a web page and wstack makes parts of pages, so they need the browsers of their tests
-                self.assertEqual(spec["tools"], ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if acct in ("smixer", "wstack", "streamer") else [])
+                self.assertEqual(spec["tools"], ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if acct in ("smixer", "wstack", "streamer", "master-mixer") else [])
                 self.assertNotIn("meta skuid", bootstrap.render_root_bootstrap(acct))   # #1232
 
     def test_a_live_target_with_full_authority(self):

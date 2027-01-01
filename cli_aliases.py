@@ -25,7 +25,7 @@ import re
 _OWNER_ALIAS_USERS = frozenset({"newlevel", "airuleset"})
 # Project accounts whose 8-char cut reads badly or clashes: "mikrotik" is the
 # SNV project (#1310, #1401), "companio" (#1363), "wall-son" (#1390), "pz-serve" (#1348), "sn-patri" (#1432).
-_NAMED_ALIASES = {"content-creator": "content", "mikrotik-pz": "mt-pz", "mikrotik-nlm": "mt-nlm",
+_NAMED_ALIASES = {"content-creator": "content", "master-mixer": "master", "mikrotik-pz": "mt-pz", "mikrotik-nlm": "mt-nlm",
                   "companion-updater": "comp", "wall-songs": "wsongs",
                   "pz-server": "pz-srv", "sn-patrik": "sn-pat", "dcontroller": "mcontrol"}      # the last: its new name (#1623)
 
