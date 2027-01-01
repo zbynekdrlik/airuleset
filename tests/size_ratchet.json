@@ -280,7 +280,7 @@
     "gates/pushtarget.py": 210,
     "gates/pushtest.py": 222,
     "gates/questionscope.py": 444,
-    "gates/secrets.py": 388,
+    "gates/secrets.py": 279,
     "gates/selfservice.py": 657,
     "gates/shellcmd.py": 108,
     "gates/spec.py": 747,

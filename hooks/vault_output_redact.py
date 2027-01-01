@@ -34,7 +34,16 @@ the tool, so it has nothing to block, and exit 2 would feed stderr to Claude
 as feedback. It never prints a value: stdout carries only redacted text, and
 stderr carries only exception class names and counts.
 
-Honest limits: OpenTelemetry/analytics capture the original output before any
+#1665: a value from ANOTHER machine is in no store of this one, so the output of
+Bash and of the `mcp__` tools gets a second pass by SHAPE (`gates.credshape`,
+the patterns of the staging gate): a known format, or a value behind a name that
+says secret, token, password or key. Read, Grep and Edit are left out: Edit needs
+the exact text, and their files lie on this machine, where the first pass knows
+the keys. The marker `# airuleset:secret-ok <reason>` in the command shows a
+harmless text again; it never uncovers a value of the first pass.
+
+Honest limits: a bare value without a name and without a known format is not
+recognised by its shape; OpenTelemetry/analytics capture the original output before any
 hook runs (the docs' own warning); a key file in a SUBDIR of the plain root,
 behind a symlink, or under another name elsewhere is not known (the READ guard
 block-vault-store-read.sh is the first line there); a multi-line value is
@@ -47,6 +56,7 @@ same residual `secret exec` has.
 
 import json
 import os
+import re
 import stat
 import sys
 from pathlib import Path
@@ -60,6 +70,9 @@ sys.path.insert(0, str(REPO))
 # since slice 2 of #1153 — `secret exec --file` filters with the SAME code.
 from cli_vault_keyfile import (MARKER, needles_for,  # noqa: E402
                                plain_root_items, scrub_bytes)
+from gates import credshape  # noqa: E402
+
+_TEXT_RE = re.compile(r"[^A-Za-z0-9+/_-]")
 
 
 def store_items():
@@ -117,6 +130,35 @@ def scrub(obj, values, redact):
     return obj
 
 
+def by_shape(obj):
+    """(`obj` with every credential its SHAPE gives away masked, how many)."""
+    if isinstance(obj, str):
+        # A picture of a remote tool is one long word of base64: no text.
+        if len(obj) > 4096 and not _TEXT_RE.search(obj.rstrip("=")):
+            return obj, 0
+        return credshape.hide(obj)
+    if isinstance(obj, dict):
+        pairs = {k: by_shape(v) for k, v in obj.items()}
+        return {k: v[0] for k, v in pairs.items()}, sum(v[1] for v in pairs.values())
+    if isinstance(obj, list):
+        items = [by_shape(v) for v in obj]
+        return [v[0] for v in items], sum(v[1] for v in items)
+    return obj, 0
+
+
+def shown_on_purpose(payload):
+    """The `# airuleset:secret-ok <reason>` marker of the staging gate, in the
+    command that printed this output: a made-up value of a test may be seen."""
+    from gates import audit, secrets
+
+    command = (payload.get("tool_input") or {}).get("command")
+    reason = secrets.bypass_reason(command) if isinstance(command, str) else ""
+    if reason:
+        audit.append_line("secret-scan-bypasses.log", "%s  project=%s  output: %s" % (
+            audit.iso_now(), audit.project_of(payload.get("cwd")), reason))
+    return bool(reason)
+
+
 def main():
     from cli_vault import _secret_redact
 
@@ -128,36 +170,47 @@ def main():
         return 1
     if not isinstance(payload, dict) or "tool_response" not in payload:
         return 0
+    response, said = payload["tool_response"], []
     # #1170: needles_for drops (and notes by name) a value that is part of
     # the box's public identity — the account word, a host, the public zone.
     values = needles_for(store_items() + plain_root_items())
-    if not values[0]:
+    if values[0]:
+        # Cheap pre-filter: every string of the response joined once, so the
+        # common no-hit case costs one redaction pass instead of one per string.
+        # NOT a json.dumps — that re-escapes the strings, and a value whose own
+        # JSON rendering sits inside a string would then be escaped TWICE and
+        # missed. Joined by NEWLINE so the line-anchored needles see each string
+        # as its own row; a match spanning a joint is re-checked per string below.
+        joined = b"\n".join(s.encode("utf-8", "surrogatepass") for s in strings(response))
+        if scrub_bytes(joined, values, _secret_redact) != joined:
+            redacted = scrub(response, values, _secret_redact)
+            hits = json.dumps(redacted).count(MARKER.decode()) - json.dumps(
+                response).count(MARKER.decode())
+            if redacted != response:
+                said.append(
+                    "redact-vault-output (#1153): %d occurrence(s) of a credential value "
+                    "(the store or a plain key file) were replaced with %s in this tool's "
+                    "output before it reached you." % (hits, MARKER.decode()))
+            response = redacted
+    tool = str(payload.get("tool_name") or "")
+    if tool == "Bash" or tool.startswith("mcp__"):
+        masked, hits = by_shape(response)
+        if hits and not shown_on_purpose(payload):
+            response = masked
+            said.append(
+                "%d text(s) that look like a credential (#1665) were replaced with %s. If "
+                "one is harmless and you need to see it, run the command again with "
+                "`# airuleset:secret-ok <reason>` at its end." % (hits, credshape.MARK))
+    if not said:
         return 0
-    response = payload["tool_response"]
-    # Cheap pre-filter: every string of the response joined once, so the
-    # common no-hit case costs one redaction pass instead of one per string.
-    # NOT a json.dumps — that re-escapes the strings, and a value whose own
-    # JSON rendering sits inside a string would then be escaped TWICE and
-    # missed. Joined by NEWLINE so the line-anchored needles see each string
-    # as its own row; a match spanning a joint is re-checked per string below.
-    joined = b"\n".join(s.encode("utf-8", "surrogatepass") for s in strings(response))
-    if scrub_bytes(joined, values, _secret_redact) == joined:
-        return 0
-    redacted = scrub(response, values, _secret_redact)
-    if redacted == response:
-        return 0
-    hits = json.dumps(redacted).count(MARKER.decode()) - json.dumps(response).count(
-        MARKER.decode())
+    said.append(
+        "Do not try to recover a real value; use `airuleset.py secret exec <NAME> -- <cmd>` "
+        "(a stored value) or `secret exec --file <path> --env KEY -- <cmd>` (a plain key "
+        "file), and let a script on the other machine read its own value there.")
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PostToolUse",
-        "updatedToolOutput": redacted,
-        "additionalContext": (
-            "redact-vault-output (#1153): %d occurrence(s) of a credential value "
-            "(the store or a plain key file) were replaced with %s in this tool's "
-            "output before it reached you. Do not try to recover the value; use "
-            "`airuleset.py secret exec <NAME> -- <cmd>` (a stored value) or "
-            "`secret exec --file <path> --env KEY -- <cmd>` (a plain key file)."
-            % (hits, MARKER.decode())),
+        "updatedToolOutput": response,
+        "additionalContext": " ".join(said),
     }}))
     return 0
 

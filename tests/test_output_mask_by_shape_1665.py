@@ -17,7 +17,7 @@ import time
 import unittest
 from pathlib import Path
 
-from gates import secrets, secretshape
+from gates import secrets, credshape
 
 REPO = Path(__file__).resolve().parent.parent
 HOOK = REPO / "hooks" / "redact-vault-output.sh"
@@ -143,6 +143,7 @@ class StaysReadable(Hook):
     def test_hashes_paths_names_and_prose(self):
         self.same("commit %s\nsha256 %s\n" % (HEX40, HEX40 + HEX40[:24]))
         self.same("%s=$OTHER_NAME\n%s=/home/app/keys/job-1\n" % (NAME, NAME))
+        self.same('{"token": "/run/app/job-7/token"}\n')
         self.same("the token count is 48213 and the secret of it is patience\n")
         self.same('"%s": "Zadajte heslo 2 razy, prosím"\n' % "password")
 
@@ -203,14 +204,14 @@ class Cost(Hook):
 class OneListOfPatterns(unittest.TestCase):
     def test_the_hit_has_its_place(self):
         line = "a %s=%s b" % (NAME, VALUE)
-        hits = list(secretshape.find_values(line))
+        hits = list(credshape.find_values(line))
         self.assertTrue(hits)
         self.assertTrue(all(line[h.start:h.end] == VALUE for h in hits), hits)
 
     def test_the_staging_gate_reads_the_same(self):
         for line in ("%s=%s" % (NAME, VALUE), "x = 1", "pk_" + "12345678_" + "A1B2C3D4" * 4):
             self.assertEqual(secrets.scan_line(line) is not None,
-                             any(True for _ in secretshape.find_values(line)), line)
+                             any(True for _ in credshape.find_values(line)), line)
 
     def test_a_value_masked_with_stars_is_no_value(self):
         self.assertIsNone(secrets.scan_line("  - Token: gho_" + "*" * 36))
