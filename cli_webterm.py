@@ -1045,8 +1045,9 @@ def cmd_webterm_u_collect(argv):
     try:                                    # #677 review 🔵: the whole collect is
         entries = (without_unreachable(profiles.u_tenant_entries(lane_profile))
                    if lane_profile
-                   else _owner_u_entries())  # guarded, so "always 0" holds even
-        u = collect_fleet_u(entries)         # for a malformed entry.
+                   else _owner_u_entries())  # guarded, so "always 0" holds even for a malformed entry
+        # #1659: a tab's own key may only attach a terminal; the one key that can read.
+        u = collect_fleet_u([dict(e, collect_identity=profiles.ZBYNEK_COLLECT_IDENTITY) for e in entries])
     except Exception as e:
         sys.stderr.write("webterm-u-collect: collection failed: %r\n" % e)
         u = {}
