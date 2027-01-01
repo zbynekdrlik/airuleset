@@ -263,7 +263,7 @@ class TestRegistryAndRule(unittest.TestCase):
            "autofocus",   # #1495: camera autofocus (owner 18.12.2026)
            "dfb",   # #1496: live PA feedback removal (owner 18.12.2026)
            "resolume",   # #1187: the Arena PCs of the church
-           "nstack",   # #1542: the own library for network video (owner 23.12.2026)
+           "nstack", "sgstack",   # #1542: the own library for network video (owner 23.12.2026)
            "smixer",   # #1548: the stream mixer in place of Ableton on mbc (owner 24.12.2026)
            "astack",   # #1568: shared parts for sound, plug-ins are tried on the rig's computers
            "master-mixer",   # #1652: replaces the master Ableton in the hall (owner 1.1.2027)

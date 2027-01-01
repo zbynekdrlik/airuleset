@@ -221,7 +221,7 @@ SERVICE_ACCOUNTS = {
     "dasio": {
         "host": "dev1",
         "sudo": False,
-        "repo": "zbynekdrlik/dasio",
+        "repo": "zbynekdrlik/dasio", "extra_repos": ["zbynekdrlik/sgstack"],   # a private stack it works on (#1660)
         "github_app": True, "repo_secrets": [],
         "tools": ["rust-toolchain:1.98.1", "pipx:netaudio"],
         "project_dir": "devel/dasio",
