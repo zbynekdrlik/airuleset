@@ -203,9 +203,11 @@ const { chromium: cr } = require(pwPath);
   const plan = { sure: ['Oprav ', 'webterm'], maybe: ' a <b>pus', last: ' a pushni to.' };
   {
     const [p, seen] = await page(desk, plan);
+    const mic = await p.evaluate(() => { const m = document.getElementById('mic').getBoundingClientRect(), f = document.getElementById('frames').getBoundingClientRect();
+      return { right: m.right, w: innerWidth, fromBottom: f.bottom - (m.top + m.bottom) / 2, slot: f.height }; });
     await p.click('#mic');
     await hear(p, 'pus');
-    const c = out.cases.put = { while: await words(p), markup: await p.evaluate(() => document.querySelectorAll('#voicewords b').length),
+    const c = out.cases.put = { mic, while: await words(p), markup: await p.evaluate(() => document.querySelectorAll('#voicewords b').length),
       line: await line(p), live: await live(p), nothingYet: await got(p),
       grid: await p.evaluate(() => document.getElementById('frames').getBoundingClientRect().height) };
     await p.waitForFunction(() => new DOMMatrix(getComputedStyle(document.querySelector('#voicemeter i')).transform).d > 0.05);
@@ -405,7 +407,9 @@ const { chromium: cr } = require(pwPath);
     await p.tap('#mic'); await hear(p, 'pus');
     c.layout = await p.evaluate(() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
       return { docW: document.documentElement.scrollWidth, vw: innerWidth, stripBottom: r('#voice').bottom, barTop: r('#keybar').top,
-        button: r('#voicesend').height, mic: r('#mic').right }; });
+        button: r('#voicesend').height, mic: r('#mic').right, micTop: r('#mic').top, micH: r('#mic').height, barBottom: r('#keybar').bottom }; });
+    await p.evaluate(() => { document.getElementById('keybar').scrollLeft = 9999; });
+    c.scrolled = await p.evaluate(() => { const m = document.getElementById('mic').getBoundingClientRect(); return [document.elementFromPoint(m.x + 20, m.y + 20).closest('#mic') !== null, Math.round(m.right)]; });
     await p.tap('#voiceput'); await closed(p);
     c.terminal = await got(p);
     await p.tap('#phonetoggle');
@@ -489,6 +493,12 @@ class TestBrowser(unittest.TestCase):
         self.assertEqual(c["got"], {"pastes": [SAID + " "], "sent": []})
         self.assertFalse(c["live2"])                    # the microphone is off again
         self.assertEqual(c["grid"], c["gridBefore"])    # the terminal is not refitted
+
+    def test_the_microphone_stands_at_the_prompt_line(self):
+        at = self.c["put"]["mic"]
+        self.assertGreater(at["right"], at["w"] - 60)
+        rows = at["fromBottom"] / (at["slot"] / 51)
+        self.assertTrue(3.5 < rows < 5.5, rows)                 # Claude's prompt is the fifth row from the bottom
 
     def test_what_the_service_is_sent(self):
         s = self.c["put"]["seen"]
@@ -589,6 +599,10 @@ class TestBrowser(unittest.TestCase):
         lay = c["layout"]
         self.assertLessEqual(lay["docW"], lay["vw"])
         self.assertLessEqual(lay["mic"], lay["vw"])
+        self.assertGreaterEqual(lay["micTop"], lay["barTop"])              # under the thumb, in the key bar, also when that is scrolled (#1659)
+        self.assertEqual(lay["micH"], 44)
+        self.assertLessEqual(c["scrolled"][1], lay["vw"])
+        self.assertTrue(c["scrolled"][0])
         self.assertLessEqual(lay["stripBottom"], lay["barTop"] + 1)
         self.assertGreaterEqual(lay["button"], 44)
         self.assertEqual(c["terminal"]["pastes"], [SAID + " "])
