@@ -3,6 +3,7 @@
 Five projects: `alfa` asks a question, `beta` works, `delta` stands in a dialog, `gama`
 cannot be read, `echo` is a shell whose read takes longer than the page's tick.
 """
+import asyncio
 import functools
 import glob
 import http.server
@@ -26,6 +27,7 @@ import cli_webterm_phone as phone  # noqa: E402
 import cli_webterm_phone_use as use  # noqa: E402
 import test_webterm_keybar_1159 as kb  # noqa: E402
 import test_webterm_phone_1287 as base  # noqa: E402
+import test_webterm_tab_layout_1269 as layout  # noqa: E402
 
 INV = [dict(base.INVENTORY[0])] + [dict(base.INVENTORY[1], id=i, label=i, preferred=i)
                                    for i in ("beta", "gama", "delta", "echo")]
@@ -396,6 +398,27 @@ class TestUse(unittest.TestCase):
             self.assertEqual(os.listdir(d), [use.PHONE_USE_FILE])
             (Path(d) / use.PHONE_USE_FILE).write_text("broken")
             self.assertEqual(use.read(d), {})
+
+
+class TestUseRoute(unittest.TestCase):
+    """`POST /phone-use` on a real gateway, with the harness of the layout's route."""
+    _harness, _teardown, _post = (getattr(layout.TestTabLayoutRoute, n) for n in ("_harness", "_teardown", "_post"))
+
+    def test_only_the_page_itself_adds_to_the_counts(self):
+        async def go():
+            h = await self._harness()
+            try:
+                good = b'{"send": 2}'
+                for want, body, kw in ((b"204", good, {}), (b"204", good, {}), (b"400", b'{"<b>": 1}', {}),
+                                       (b"403", good, {"origin": b"https://evil.example"}), (b"403", good, {"origin": None}),
+                                       (b"415", good, {"ctype": b"text/plain"}), (b"413", b"{}", {"length": use.MAX_PHONE_USE_BODY + 1})):
+                    self.assertIn(want, (await self._post(h, body, path=b"/phone-use", **kw)).split(b"\r\n")[0], (body, kw))
+                self.assertNotIn(b"204", await self._post(h, good, path=b"/phone-use", cookie=False))
+                self.assertEqual(list(use.read(h.tmp).values()), [{"send": 4}])
+                self.assertEqual((Path(h.tmp) / use.PHONE_USE_FILE).stat().st_mode & 0o777, 0o600)
+            finally:
+                await self._teardown(h)
+        asyncio.run(go())
 
 
 class TestLeaf(unittest.TestCase):
