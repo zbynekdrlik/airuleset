@@ -259,16 +259,17 @@ def write_list(repo_dir=REPO_DIR, run=None, day=None, force=False):
 def refresh_for_push(repo_dir=REPO_DIR, run=None):
     """`push` ships the list as the stacks are now: made anew and committed on main.
     Whatever goes wrong, the release goes on with the list it has, and says so."""
-    if os.environ.get("PYTEST_CURRENT_TEST") and run is None:
+    # some tests of `push` clear the environment, so the variable alone does not tell
+    if run is None and ("unittest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST")):
         return None
 
     def git(*argv):
         return subprocess.run(["git", "-C", str(repo_dir)] + list(argv), check=True, capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=60).stdout
 
-    committed = None
+    path = Path(repo_dir) / LIST_FILE
+    before = path.read_bytes() if path.exists() else None
     try:
-        committed = git("show", "HEAD:" + LIST_FILE)
         if git("symbolic-ref", "--short", "HEAD").strip() != "main":
             raise RuntimeError("the checkout is not on main")
         write_list(repo_dir, run=run)
@@ -277,8 +278,8 @@ def refresh_for_push(repo_dir=REPO_DIR, run=None):
             git("commit", "-q", "-m", "chore: the list of the stacks' parts, made anew (ref issue 1651) [no-test: data]",
                 "--", LIST_FILE)
     except Exception as e:  # airuleset:script-ok a release never stops over this list, it says so
-        if committed is not None:
-            (Path(repo_dir) / LIST_FILE).write_text(committed, encoding="utf-8")
+        if before is not None and path.read_bytes() != before:
+            path.write_bytes(before)
         print("  Stack parts: NOT renewed (%s); the release carries the list it has."
               % (str(getattr(e, "stderr", "") or e).strip()[:300] or type(e).__name__), file=sys.stderr)
         return None

@@ -215,6 +215,12 @@ class TestTheRelease(unittest.TestCase):
         (self.repo / ".git/index.lock").unlink()
         self.assertTrue(self.refresh()[0])
 
+    def test_a_git_that_answers_nothing_does_not_empty_the_list(self):
+        """The first release of 1.28.0: a test of `push` with a mocked `subprocess.run` emptied the real file."""
+        nothing = SimpleNamespace(returncode=0, stdout="", stderr="")
+        with mock.patch.object(sp.subprocess, "run", return_value=nothing):
+            self.assertUntouched(*self.refresh())
+
     def test_not_on_another_branch(self):
         git(self.repo, "switch", "-q", "-c", "work")
         got, said = self.refresh()
@@ -237,7 +243,8 @@ class TestTheRelease(unittest.TestCase):
         self.assertLess(body.index("refresh_for_push(REPO_DIR)"), body.index('["ruff", "check", "."]'))
 
     def test_it_does_nothing_in_a_test_run(self):
-        with mock.patch.dict(os.environ, {"PYTEST_CURRENT_TEST": "x"}), mock.patch.object(sp, "write_list") as write:
+        with mock.patch.dict(os.environ), mock.patch.object(sp, "write_list") as write:
+            os.environ.pop("PYTEST_CURRENT_TEST", None)
             self.assertIsNone(sp.refresh_for_push(self.repo))
         write.assert_not_called()
 
