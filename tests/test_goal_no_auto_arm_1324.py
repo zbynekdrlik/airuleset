@@ -262,12 +262,6 @@ class DarkWatchJournals(unittest.TestCase):
         lines += self._watch(proj, 100120, state, sends)
         self.assertEqual(sum("goal-lost:auth-clear" in ln for ln in lines), 1, lines)
 
-    def test_retired_stores_dropped_even_with_the_kill_switch(self):
-        state = {"goal_auth_rearm_attempts": {"s": [1]}, "auth_rearm_hold": {"s": 1}}
-        with m.patch.object(wd, "_owner_disabled", return_value=True):
-            goal.goal_dark_watch(1000, run=lambda *a, **k: "", state=state)
-        self.assertEqual(state, {})
-
 
 class OwnerOnlyAllowlist(unittest.TestCase):
     def setUp(self):

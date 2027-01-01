@@ -268,15 +268,6 @@ class LatchFacts(unittest.TestCase):
                      "Stop hook feedback: stop"):
             self.assertIsNone(_latch(OWNER_WORK + [_u(text, T0 + 10)]), text)
 
-    def test_watchdogs_own_disarm_is_no_owner_stop(self):
-        entries = OWNER_WORK + FACTS["goal-cleared"]
-        self.assertIsNone(_latch(entries, machine_clears=(T0 + 5,)))
-        # once matched, the clear stays machine after its veto is reaped: the
-        # match lives in the session's latch record (`mclears`)
-        self.assertIsNone(_latch(entries, rec={"mclears": [T0 + 11]}))
-        # a veto of ANOTHER episode never makes the owner's own clear machine
-        self.assertIsNotNone(_latch(entries, machine_clears=(T0 - DAY,)))
-
 
 class LatchClears(unittest.TestCase):
     def test_a_new_owner_prompt_clears(self):
@@ -327,7 +318,7 @@ class LatchBlocksEveryKind(_Latched):
         run = lambda argv, timeout=8: calls.append(argv) or ""  # noqa: E731
         kinds = [("send", "release-gap"), ("send", "resume"),
                  ("continue", "resume"), ("goal", "goal-arm"),
-                 ("goal", "goal-disarm"), ("send", "watch-trigger"),
+                 ("send", "watch-trigger"),
                  ("janitor", None), ("undo", None),
                  ("wedge", None), ("user-draft", None)]
         for kind, nudge in kinds:

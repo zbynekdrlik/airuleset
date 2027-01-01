@@ -130,7 +130,7 @@ def _is_genuine_human_prompt(entry, extra_human_prefixes=_DISCORD_ANSWER_PREFIXE
 
     `extra_human_prefixes` names entries in `_MACHINE_PROMPT_PREFIXES` to treat
     as HUMAN for THIS call -- default the two Discord-answer prefixes (a phone
-    answer breaks a repoke streak just as a typed one does)."""
+    answer is an answer just as a typed one is)."""
     if not isinstance(entry, dict) or entry.get("isMeta"):
         return False
     att = entry.get("attachment") if entry.get("type") == "attachment" else None

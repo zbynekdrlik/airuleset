@@ -67,53 +67,13 @@ class ExactStopPhrase(unittest.TestCase):
                                      + [_u(text, T0 + 60)]), text)
 
 
-class MachineClearSameSweep(base._Pane):
-    """Review finding 3: the watchdog's own #522 disarm (`qrepoke` writes the
-    `goal_disarmed_q` veto, then types `/goal clear`) can land AFTER `refresh`
-    in the same sweep; the veto must be read live, not from refresh's copy."""
-
-    def test_a_veto_written_after_refresh_still_reads_machine(self):
-        self._append(*OWNER_WORK, _sys(GOAL_SET, T0 + 5))
+class ARecordAgesOut(base._Pane):
+    def test_a_stop_nobody_looked_at_for_a_week_is_forgotten(self):
+        self._append(*OWNER_WORK, _sys(GOAL_CLEARED, T0 + 60))
         state = {}
         _os().refresh(state, [(self.PID, self.CWD)], self.proj, NOW)
-        self.assertIsNone(_os().pane_latch(self.PID))
-        clear_ts = time.time() - 30
-        state["goal_disarmed_q"] = {self.SID: {"disarmed_ts": clear_ts - 3}}
-        self._append(_sys(GOAL_CLEARED, clear_ts))
-        later = time.time() - 20
-        os.utime(self.tpath, (later, later))
-        self.assertIsNone(_os().pane_latch(self.PID))
-
-
-class MachineClearPersists(base._Pane):
-    """Review finding 2: once `refresh` matched a `Goal cleared:` to the
-    watchdog's own #522 disarm, that clear stays machine for the life of the
-    session's latch record (7-day TTL), after `goal_disarmed_q` is reaped."""
-
-    def test_the_own_disarm_stays_machine_after_its_veto_is_reaped(self):
-        clear_ts = T0 + 3600
-        self._append(*OWNER_WORK, _sys(GOAL_SET, T0 + 5),
-                     _sys(GOAL_CLEARED, clear_ts),
-                     _u("<task-notification>done</task-notification>",
-                        clear_ts + 100))
-        state = {"goal_disarmed_q": {self.SID: {"disarmed_ts": clear_ts - 10}}}
-        _os().refresh(state, [(self.PID, self.CWD)], self.proj, NOW)
-        self.assertIsNone(_os().pane_latch(self.PID))
-        self.assertEqual(state[_os().STATE_KEY][self.SID]["mclears"], [clear_ts])
-        state.pop("goal_disarmed_q")       # `_reap_qdisarm_state`, 24 h later
-        logs = _os().refresh(state, [(self.PID, self.CWD)], self.proj, NOW + DAY)
-        self.assertIsNone(_os().pane_latch(self.PID), logs)
-        self.assertFalse(any("SET" in ln for ln in logs), logs)
-        sent = []
-        self.assertTrue(base.wd.keys(
-            self.PID, "Enter", kind="continue", nudge="resume",
-            run=lambda argv, timeout=8: sent.append(argv) or ""))
-        self.assertEqual(len(sent), 1)
-
-    def test_the_record_ages_out_with_the_ttl(self):
-        self._append(*OWNER_WORK, _sys(GOAL_CLEARED, T0 + 60))
-        state = {"goal_disarmed_q": {self.SID: {"disarmed_ts": T0 + 55}}}
-        _os().refresh(state, [(self.PID, self.CWD)], self.proj, NOW)
+        self.assertEqual(state[_os().STATE_KEY][self.SID]["fact"], "goal-cleared")
+        _os().refresh(state, [], self.proj, NOW + _os().RECORD_TTL_S - 1)
         self.assertIn(self.SID, state[_os().STATE_KEY])
         _os().refresh(state, [], self.proj, NOW + _os().RECORD_TTL_S + 1)
         self.assertNotIn(_os().STATE_KEY, state)
@@ -640,9 +600,8 @@ class LatchedLaneKeepsItsBookkeeping(unittest.TestCase):
 class AnUnclaimedSessionKeepsItsOwnFacts(_CwdSessions):
     """Review 4, finding 1: after the round-3 fix an UNRESOLVED pane persisted
     nothing, so a fact read from its newest session's OWN transcript (not a
-    sibling's, not inherited) — a stop, or a clear matched to the watchdog's
-    own disarm — was lost once it left the 1 MB / 400-entry tail or once the
-    disarm veto was reaped. Such facts belong to that session whichever pane
+    sibling's, not inherited) was lost once it left the 1 MB / 400-entry tail.
+    Such facts belong to that session whichever pane
     read them: they are persisted when no pane owns the session this sweep."""
 
     def _sweep(self, state, at):
@@ -663,20 +622,6 @@ class AnUnclaimedSessionKeepsItsOwnFacts(_CwdSessions):
                                   for i in range(450)], NOW - 10)
         self._sweep(state, NOW + 60)
         self.assertEqual((_os().pane_latch("%B") or {}).get("fact"), "pause")
-
-    def test_a_matched_disarm_stays_machine(self):
-        self._session("SA", [_u("sprav ticket 5", NOW - 900),
-                             base._a("robím", NOW - 800)], NOW - 800)
-        clear_ts = NOW - 100
-        self._session("SB", [_u("sprav ticket 6", NOW - 600),
-                             _sys(GOAL_SET, NOW - 590),
-                             _sys(GOAL_CLEARED, clear_ts)], NOW - 90)
-        state = {"goal_disarmed_q": {"SB": {"disarmed_ts": clear_ts - 5}}}
-        self._sweep(state, NOW)
-        self.assertIsNone(_os().pane_latch("%B"))
-        state.pop("goal_disarmed_q")
-        self._sweep(state, NOW + DAY)
-        self.assertIsNone(_os().pane_latch("%B"))
 
 
 class AnNpmClaudeResolvesItsOwnSession(AnNpmClaudeIsAClaude):

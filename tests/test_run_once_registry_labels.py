@@ -59,7 +59,6 @@ EXPECTED_STANDALONE = [
     "fleet_burn_job",                   # (16)
     "goal_sweep",                       # (9)
     "goal_dark_watch",                  # (20)
-    "goal_question_repoke_watch",       # (33) — #522 stuck-❓ disarm
     "goal_lane_sweep", "goal_lost_note",   # (20); #1522: the footer's `goal lost`
     "cleanup_stale_exec_markers",       # (22)
     "vault_purge_job",                  # (29)

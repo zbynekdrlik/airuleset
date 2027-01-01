@@ -97,8 +97,11 @@ class TestJanitorKnowsDeployedGoals(unittest.TestCase):
             self.assertIn(goal_registry.render_goal_line(*spec), variants)
 
     def test_a_previous_release_box_is_own_leftover(self):
-        old = goal_registry.previous_goal_lines()["full/-"]
-        cut = old.index("focus allows;") + len("focus allows;")
+        old = "/goal STOP CONDITIONS — " + " ".join("clause %d of the release before." % n for n in range(99))
+        previous = Path(self.enterContext(TemporaryDirectory())) / "previous.json"
+        previous.write_text(json.dumps({"full/-": old}), encoding="utf-8")
+        self.enterContext(m.patch.object(goal_registry, "PREVIOUS_LINES", str(previous)))
+        cut = old.index("clause 60") + len("clause 60")
         rows, i = [], 0
         while i < cut:
             rows.append(("" if not rows else "  ") + old[i:i + 174])

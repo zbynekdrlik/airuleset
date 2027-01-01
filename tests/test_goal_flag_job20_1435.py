@@ -40,7 +40,7 @@ class TestJob20RunsUnderTheFlag(unittest.TestCase):
 
     def test_the_other_goal_jobs_stay_behind_the_flag(self):
         src = inspect.getsource(wd.run_once)
-        for job in ("goal_sweep", "goal_dark_watch", "goal_question_repoke_watch"):
+        for job in ("goal_sweep", "goal_dark_watch"):
             i = src.index('_add("%s"' % job)
             self.assertIn("_goal_jobs_disabled", src[i:i + 200], job)
 

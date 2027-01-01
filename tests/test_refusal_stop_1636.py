@@ -217,12 +217,6 @@ class EveryWayIn(unittest.TestCase):
         self.assertNotIn(word, goal._GOAL_KEYSTROKE_SKIPS)
         self.assertNotIn(word, goal._GOAL_TERMINAL_WORDS)
 
-    def test_clearing_a_goal_waits_too_and_is_no_try(self):
-        self.pane("%5", refused())
-        word = goal._deliver_goal_clear("%5", "/goal clear", self.run_, goal_tests.GOAL_IDLE_CAP, {}, time.time(), lambda s: None, self.logs)
-        self.assertIn(word, goal._QDISARM_TRANSIENT_SKIPS)
-        self.assertEqual(self.sent, [])
-
     def test_a_nudge_left_in_the_box_is_not_sent(self):
         for box in ("nudge: [resume] read the file",):
             self.pane("%5", refused())

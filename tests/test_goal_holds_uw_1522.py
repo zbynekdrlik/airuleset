@@ -19,9 +19,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import goal_registry as gr  # noqa: E402
 from _goal_arm_helpers import _write_goal_marker  # noqa: E402
 from gates import loopquestion  # noqa: E402
-import test_goal_question_repoke as repoke  # noqa: E402
 from watchdog import goal as wgoal  # noqa: E402
-from watchdog.goal_mark_refresh import refresh_goal_mark  # noqa: E402
 
 WAITER = "`python3 ~/devel/airuleset/airuleset.py stream-wait`"
 LEFT = "`python3 ~/devel/airuleset/airuleset.py stream-wait --left`"
@@ -53,26 +51,6 @@ class EveryVariant(unittest.TestCase):
 
     def test_every_variant_still_arms(self):
         self.assertEqual(gr.variant_check(), [])
-
-
-class Watchdog(repoke._Base):
-    CWD = "/home/newlevel/devel/holds"
-
-    def test_a_goal_that_holds_over_a_question_is_never_cleared(self):
-        """Clearing it would end the autopilot the owner wants to hold until U is 0."""
-        for payload, cleared in ((gr.render("full"), False),
-                                 (gr.previous_goal_lines()["full/-"], True)):
-            proj, sid = self._dir(), "sess-holds"
-            tpath = _write_goal_marker(proj, self.CWD, sid, "Goal set: " + payload[6:])
-            with open(tpath, "a", encoding="utf-8") as f:
-                f.writelines(json.dumps(e) + "\n" for e in repoke._repoke_entries(9))
-            for seen in (False, True):      # an earlier job of the sweep may have read the goal already
-                state = {}
-                if seen:                    # the record as production writes it (review)
-                    refresh_goal_mark(state.setdefault("goal_mark", {}), sid, tpath, 0, "x")
-                tmux = self._armed_tmux(tpath)
-                logs = self._run_watch(proj, tmux, state)
-                self.assertEqual("/goal clear" in tmux.typed_texts(), cleared, (seen, logs))
 
 
 class QuestionGate(unittest.TestCase):
@@ -138,15 +116,11 @@ class Recognition(unittest.TestCase):
     """A loop armed before this change is still ours, and so is its text left in a box."""
 
     def test_the_previous_release_is_stale_not_foreign(self):
-        previous = json.loads((ROOT / "goal_lines_previous.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(previous), len(gr.variant_specs()))
-        listed = gr.all_goal_line_variants()
-        for key, old in previous.items():
-            authority, role = key.split("/")
-            now = gr.render_goal_line(authority, None if role == "-" else role)
+        for key, now in variants():
+            old = now.replace("only when", "the moment", 1)
+            self.assertNotEqual(old, now, key)
             self.assertEqual(wgoal._classify_armed_condition(old, now), "stale", key)
             self.assertEqual(wgoal._classify_armed_condition(now, now), "current", key)
-            self.assertIn(old, listed, key)
 
     def test_a_goal_typed_by_hand_stays_foreign(self):
         self.assertEqual(wgoal._classify_armed_condition(

@@ -253,8 +253,8 @@ def type_rest_verified(pid, run, text, sleep_fn, kind, nudge, logs):
 
 # #1157 slice 3 — the kinds whose text is a SLASH COMMAND and stays typed in
 # full: the `/goal` arm (the evaluator reads only the transcript, so the
-# condition must be typed whole), the `/goal clear` disarm and `/compact`.
-POINTER_EXEMPT_KINDS = frozenset({"goal-arm", "goal-disarm", "compact"})
+# condition must be typed whole) and `/compact`.
+POINTER_EXEMPT_KINDS = frozenset({"goal-arm", "compact"})
 
 
 def pane_width(pid, run):

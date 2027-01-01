@@ -397,10 +397,13 @@ class TestGoalDarkWatch(unittest.TestCase):
         self.assertEqual(idle.sent, [], "zero keystrokes")
 
     def test_retired_rearm_state_stores_are_dropped(self):
-        # #1324 -- the retired re-arm machinery's state stores leave the state.
+        # #1324 -- the retired re-arm machinery's state stores leave the state; a dry run keeps them.
         proj, tmux = self._dark("sess-live")
         state = {key: {"x": [1]} for key in goal._GOAL_RETIRED_STATE_KEYS}
-        self._sweep(tmux, proj, state, [], 1_000_000)
+        for dry in (True, False):
+            self.assertEqual(set(goal._GOAL_RETIRED_STATE_KEYS) <= set(state), True)
+            goal.goal_lane_sweep(1_000_000, run=tmux, state=state, projects_dir=proj, dry_run=dry,
+                                 backlog_fetch=lambda cwd: 0)
         for key in goal._GOAL_RETIRED_STATE_KEYS:
             self.assertNotIn(key, state, key)
 
