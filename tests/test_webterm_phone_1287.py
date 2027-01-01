@@ -86,6 +86,10 @@ USER = _line(type="user", message={"role": "user", "content": "ahoj"})
 CLAUDE = _line(type="assistant", message={"role": "assistant", "content": [{"type": "text", "text": "čau"}]})
 
 
+QUEUED = _line(attachment={"type": "queued_command", "prompt": "1", "commandMode": "prompt", "origin": {"kind": "human"}},
+               type="attachment")
+
+
 class TestHistoryRead(unittest.TestCase):
     """The history verb, through the real attach body, on a fake transcript."""
 
@@ -128,17 +132,22 @@ class TestHistoryRead(unittest.TestCase):
 
     def test_only_what_can_be_a_message_is_sent(self):
         talk = _line(type="assistant", message={"role": "assistant", "content": [
-            {"type": "text", "text": 'about "tool_use_id": and {"type":"attachment"} and\n{"type":"api-request"}'}]})
+            {"type": "text", "text": 'about "tool_use_id":, `tool_use_id`: and {"type":"instructions"} and\n{"type":"api-request"}'}]})
         rest = (_line(type="api-request-blob", body={"role": "user", "content": "x"}, text={"type": "text"})
-                + _line(type="attachment", attachment={"type": "text"}) + _line(type="assistant", message={
+                + _line(attachment={"type": "instructions", "blocks": [{"type": "text"}]}, type="attachment")
+                + _line(attachment={"type": "queued_command", "commandMode": "task-notification"}, type="attachment") + _line(type="assistant", message={
                     "role": "assistant", "content": [{"type": "tool_use", "id": "t", "input": {}}]}))
-        r, _ = self._hist("wt-history 0", rest + USER + rest + talk + rest)
-        self.assertEqual(r.stdout.partition(b"\n")[2], USER + talk)
+        r, _ = self._hist("wt-history 0", rest + USER + rest + talk + rest + QUEUED)
+        self.assertEqual(r.stdout.partition(b"\n")[2], USER + talk + QUEUED)
 
-    def test_a_line_that_is_being_written_is_waited_for(self):
-        # never cut: its rest would be no message, and the message would be lost
+    def test_an_unfinished_line_is_left_for_the_read_that_finds_it_whole(self):
+        # never cut: its rest would be no message. Its writer may also have died: what is whole is served
         r, _ = self._hist("wt-history 0", USER + CLAUDE[:20])
-        self.assertEqual((r.returncode, r.stdout), (1, b""))
+        self.assertEqual(r.stdout, b"new.jsonl %d 0\n" % len(USER) + USER)
+        r, _ = self._hist("wt-history %d" % len(USER), USER + CLAUDE)
+        self.assertEqual(r.stdout.partition(b"\n")[2], CLAUDE)
+        r, _ = self._hist("wt-history 0", CLAUDE[:20])
+        self.assertEqual(r.stdout, b"new.jsonl 0 0\n")
 
     def test_a_bad_offset_is_refused_and_attaches_nothing(self):
         for verb in ("wt-history ", "wt-history 1;id", "wt-history -1", "wt-history 1 2"):
@@ -175,11 +184,40 @@ class TestHistoryParse(unittest.TestCase):
         self.assertEqual([m["t"] for m in h.msgs], ["jeden", "dva"])
         self.assertEqual((h.first, h.offset), (0, 90))
 
-    def test_a_new_session_starts_over_and_moves_first(self):
+    def test_what_was_typed_while_claude_worked_is_a_message_too(self):
+        # #1659: it stands in the transcript only as an attachment; a third of the owner's words
+        h = cap.History()
+        other = b"".join(_line(attachment=dict({"type": "queued_command", "prompt": "x", "commandMode": "prompt"}, **kw), type="attachment")
+                         for kw in ({"origin": {"kind": "channel"}, "isMeta": True}, {"commandMode": "task-notification"},
+                                    {"origin": {"kind": "channel"}}, {"prompt": None}))
+        self.assertTrue(h.feed(b"a.jsonl 9 0\n" + other + QUEUED))
+        self.assertEqual(h.msgs, [{"r": "u", "t": "1"}])
+
+    def test_a_new_session_is_another_conversation(self):
         h = cap.History()
         h.feed(b"a.jsonl 10 0\n" + self._line(type="user", message={"content": "a"}))
+        was = h.of
         h.feed(b"b.jsonl 10 0\n" + self._line(type="user", message={"content": "b"}))
-        self.assertEqual((h.first, h.msgs), (1, [{"r": "u", "t": "b"}]))
+        self.assertEqual((h.first, h.msgs), (0, [{"r": "u", "t": "b"}]))
+        self.assertNotEqual(h.of, was)
+
+    def test_a_longer_new_session_is_read_from_its_start(self):
+        asked = []
+
+        async def read(sid, offset):
+            asked.append(offset)
+            name, size = ("a", 500) if len(asked) == 1 else ("b", 900)
+            return b"%s.jsonl %d %d\n" % (name.encode(), size, offset) + self._line(type="user", message={"content": "%s%d" % (name, offset)})
+        r = cap.PhoneReader("inv", g._TAB_ID_RE, history=read)
+
+        async def go():
+            first = json.loads(await r.history_body("/phone-history?id=alfa&since=0"))
+            r._hist["alfa"].read_at = float("-inf")
+            return first, json.loads(await r.history_body("/phone-history?id=alfa&since=1&of=" + first["of"]))
+        first, second = asyncio.run(go())
+        self.assertEqual(asked, [0, 500, 0])
+        self.assertEqual((second["from"], [m["t"] for m in second["msgs"]]), (0, ["b0"]))
+        self.assertNotEqual(second["of"], first["of"])
 
     def test_a_tail_keeps_every_whole_line(self):
         h = cap.History()           # the piece it starts in may have been left out at the source already
@@ -197,8 +235,13 @@ class TestHistoryParse(unittest.TestCase):
             line = (json.dumps({"type": "user", "message": {"content": "m"}}) + "\n").encode()
             return b"a.jsonl %d 0\n" % (2 * len(line)) + 2 * line
         r = cap.PhoneReader("inv", g._TAB_ID_RE, history=read)
-        body = json.loads(asyncio.run(r.history_body("/phone-history?id=alfa&since=1")))
-        self.assertEqual(body, {"ok": True, "first": 0, "msgs": [{"r": "u", "t": "m"}]})
+
+        async def both():
+            every = json.loads(await r.history_body("/phone-history?id=alfa&since=1"))      # a page that counts in another one
+            return every, json.loads(await r.history_body("/phone-history?id=alfa&since=1&of=" + every["of"]))
+        every, rest = asyncio.run(both())
+        self.assertEqual((every["ok"], every["from"], len(every["msgs"])), (True, 0, 2))
+        self.assertEqual(rest, {"ok": True, "of": every["of"], "from": 1, "msgs": [{"r": "u", "t": "m"}]})
         bad = asyncio.run(r.history_body("/phone-history?id=../x&since=0"))
         self.assertEqual(json.loads(bad), {"ok": False})
 
@@ -375,9 +418,9 @@ class _Handler(kb._QuietHandler):
     def do_GET(self):
         if self.path.startswith("/phone-history"):
             sid = self.path.split("id=", 1)[1].split("&", 1)[0]
-            since = int(self.path.split("since=", 1)[1])
+            since = int(self.path.split("since=", 1)[1].split("&")[0])
             msgs = [{"r": "u", "t": "otázka <i>%s</i>" % sid}, {"r": "a", "t": "odpoveď " + sid}]
-            return self._json({"ok": True, "first": 0, "msgs": msgs[since:]})
+            return self._json({"ok": True, "of": "x", "from": since, "msgs": msgs[since:]})
         if not self.path.startswith("/phone-read"):
             return super().do_GET()
         sid = self.path.split("id=", 1)[1]

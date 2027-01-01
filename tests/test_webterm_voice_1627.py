@@ -447,6 +447,16 @@ const { chromium: cr } = require(pwPath);
     await p.evaluate(() => activate(0));
     c.returned = (await box()).includes('pus');
     await p.fill('#phonebox', '');
+    const m = (await got(p)).pastes.length;                // sent, and at once to another project: it goes first, and to its own
+    await speak(); await p.tap('#phoneact'); await p.tap('#phoneproj'); await p.tap('#phonerows button:nth-of-type(2)');
+    await p.waitForFunction(() => current === 1);
+    c.sentAndGone = [(await got(p)).pastes.slice(m), (await got(p, 1)).pastes.length, await box()];
+    await p.evaluate(() => activate(0));
+    c.nothingLeft = await box();
+    await speak(); await p.evaluate(() => { const b = document.getElementById('phonebox'); b.value = 'NAJPRV ' + b.value; b.dispatchEvent(new Event('input')); });
+    await rec(false); await p.waitForTimeout(1500);        // the last words of the service come now
+    c.typed = (await box()).startsWith('NAJPRV ');
+    await p.fill('#phonebox', '');
     const n = (await got(p)).pastes.length;                // the line is down, the page has not marked it yet
     await speak(); await parked(p, 0); await p.tap('#phoneact'); await rec(false);
     c.down = [await box(), (await got(p)).pastes.length - n, await p.evaluate(() => document.getElementById('phonestate').textContent)];
@@ -645,6 +655,8 @@ class TestBrowser(unittest.TestCase):
         self.assertEqual(c["corrected"], [[SAID], ""])
         self.assertEqual(c["sent"], [[SAID], ["\r", "\r"], ""])
         self.assertEqual((c["switched"], c["returned"]), (["", 0], True))  # the words stay with their project
+        self.assertEqual((c["sentAndGone"], c["nothingLeft"]), ([[SAID], 0, ""], ""))
+        self.assertTrue(c["typed"])                                       # what is typed is never written over
         self.assertEqual(c["down"][:2], [SAID, 0])
         self.assertIn("nie je pripojené", c["down"][2])
 

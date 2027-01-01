@@ -35,6 +35,7 @@ TYPE = "  Otázka\n    1. Jedna\n  ❯ 2. Type something.\n\n  Enter to select"
 # The lists over a question: {name: [text, [what is sent + what it says]]}
 LISTS = {
     "nested": ["1. Áno (odporúčam)\n   – trvá to hodinu\n   - a stojí 2 €\n2. Nie\n\n❓ ASKED: ktoré?", ["1Áno", "2Nie"]],
+    "steps over it": ["1. vyčisti chladič\n2. zapoj kábel\n\n• Áno (odporúčam)\n• Nie\n   1. lebo\n\n❓ ASKED: urobíš to?", ["1Áno", "2Nie"]],
     "digit in a text": ["• hneď (odporúčam)\n• zajtra\n• 2–3 hodiny počkať\n\n❓ ASKED: kedy?", ["1hneď", "2zajtra", "32–3 hodiny počkať"]],
     "letters": ["• **A — zmazať** všetko (odporúčam)\n• **B — nechať**\n\n❓ ASKED: čo?", ["Azmazať všetko", "Bnechať"]],
     "facts": ["- databáza má 3 GB\n- nikto ju nečíta\n\n❓ ASKED: môžem zmazať starú databázu?", []],
@@ -137,7 +138,7 @@ const { IDLE, BUSY, DRAFT, ASK, DIALOG, TYPE, LISTS } = JSON.parse(DATA);
     await p.fill('#phonebox', 'urob to'); await p.tap('#phoneact');
     state.alfa.screen = BUSY; await pass(p, 4500); state.alfa.screen = IDLE; await pass(p, 24000); c.worked = await look(p);
     state.alfa.talk.push(A(ask('ktorú'))); await pass(p, 7500);
-    await p.tap('#phoneans button'); c.hidden = (await look(p)).buttons; await pass(p, 15000); c.option = await look(p);
+    await p.tap('#phoneans button'); c.hidden = (await look(p)).buttons; await pass(p, 24000); c.option = await look(p);
     await p.close();
   }
   {                                       // another conversation, one that cannot be read, an unsent text on the PC, a reload

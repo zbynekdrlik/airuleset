@@ -185,7 +185,8 @@ function phoneEl(tag, cls, text) {
 }
 function phoneText(text, parent) {       // an address becomes a link, the sentence's own mark after it does not
   text.split(/(https?:\/\/[^\s<>"'`*|]+)/).forEach((part, k) => {
-    const end = k % 2 ? /[).,;:!?\]]*$/.exec(part).index : 0;
+    let end = k % 2 ? part.length : 0;
+    while (end && (/[.,;:!?\]]/.test(part[end - 1]) || (part[end - 1] === ')' && !part.includes('(')))) end--;
     if (end) {
       const a = phoneEl('a', '', part.slice(0, end));
       a.href = part.slice(0, end);

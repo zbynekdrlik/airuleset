@@ -151,7 +151,7 @@ const VOICE_WHY = {
   }
   function name(i) { return CFG.sessions[i] ? CFG.sessions[i].alias : ''; }
   function label(r) {                          // first the window the next words go to
-    if (r.box) return;
+    if (r.box) { r.box.line(r.line); return; }
     const waits = r.ended && !r.how && text(r) && r.to !== current;
     to.textContent = waits ? name(current) + ' · text z okna ' + name(r.to)
       : name(r.to === undefined ? current : r.to) + ' · ' + r.line;
@@ -350,7 +350,10 @@ const VOICE_WHY = {
   window.wtVoiceTab = () => {                  // another window was opened; the phone's words stay with their own
     if (run && run.box) close(run); else if (run) label(run);
   };
-  window.wtVoice = { on: () => !!run, start: start, finish: finish, drop: drop };      // the phone's buttons
+  window.wtVoice = {                           // the phone's buttons; `leave`: the words stay in the box as they are
+    on: () => !!(run && run.box), sending: () => !!(run && run.box && run.how === 'send'),
+    start: start, finish: finish, drop: drop, leave: () => { if (run && run.box) close(run); },
+  };
 
   // Called first by the page's key handler, in the page and inside every terminal.
   window.wtVoiceKey = (e) => {

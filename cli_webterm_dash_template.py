@@ -869,7 +869,7 @@ function applyUStatus(map) {
 function pollUStatus() {
   fetch('/u-status', { credentials: 'same-origin', cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
-    .then((d) => { if (!d || !d.u) return; window.wtU = d.u; applyUStatus(d.u); syncTabMenu();   // #1269: hidden U -> #tabmore
+    .then((d) => { if (!d || !d.u) return; window.wtU = d; applyUStatus(d.u); syncTabMenu();   // #1269: hidden U -> #tabmore
       if (window.wtPhoneHead) window.wtPhoneHead(); })                            // #1659: the phone's list
     .catch(() => {});                     // absent/failed -> leave the dots as-is
 }

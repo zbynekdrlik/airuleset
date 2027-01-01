@@ -200,8 +200,8 @@ class _Handler(base._Handler):
     def do_GET(self):
         sid = self.path.split("id=", 1)[-1].split("&", 1)[0]
         if self.path.startswith("/phone-history"):
-            since = int(self.path.split("since=", 1)[1])
-            return self._json({"ok": sid in TALK, "first": 0, "msgs": TALK.get(sid, [])[since:]})
+            since = int(self.path.split("since=", 1)[1].split("&")[0])
+            return self._json({"ok": sid in TALK, "of": "x", "from": since, "msgs": TALK.get(sid, [])[since:]})
         if self.path.startswith("/phone-read"):
             if sid == "echo":
                 time.sleep(2)
@@ -264,8 +264,8 @@ class TestPhonePage(unittest.TestCase):
 
     def test_a_dialog_has_choices_and_a_list_has_none(self):
         self.assertFalse(self.out["cases"]["dialog"]["framed"])
-        self.assertEqual([c["n"] + c["t"] for c in self.out["cases"]["dialog"]["choices"]],
-                         ["1Yes", "2Yes, and don't ask again", "3No"])
+        self.assertEqual([(c["n"] + c["t"], c["on"]) for c in self.out["cases"]["dialog"]["choices"]],
+                         [("1Yes", True), ("2Yes, and don't ask again", False), ("3No", False)])
         self.assertEqual(self._see("list", "framed", "choices"), [False, []])
 
     def test_the_open_question(self):
