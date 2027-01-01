@@ -30,7 +30,7 @@ end() {
   done
 }
 
-for machine in fleet-backup-win nstack-win; do
+for machine in fleet-backup-win nstack-win dasio-win; do
   end "$machine" &
 done
 wait

@@ -38,12 +38,11 @@ class TestTukeAccount(unittest.TestCase):
     def test_pulse_for_the_recorder_sinks(self):
         self.assertIn("pulseaudio", self.spec["system_packages"])
 
-    def test_kvm_is_granted_to_tuke_only(self):
-        # owner 10.11.: the OS lab VM runs under tuke; a disk/memory node stays refused
-        self.assertEqual(self.spec["devices"], ["kvm"])
-        for acct, spec in bootstrap.SERVICE_ACCOUNTS.items():
-            if acct != "tuke":
-                self.assertNotIn("kvm", spec.get("devices", []), acct)
+    def test_kvm_is_granted_by_name(self):
+        # owner 10.11.: the OS lab VM runs under tuke; dasio's small Linux, in real time (#1664).
+        # A disk/memory node stays refused
+        have = [acct for acct, spec in bootstrap.SERVICE_ACCOUNTS.items() if "kvm" in spec.get("devices", [])]
+        self.assertEqual(sorted(have), ["dasio", "tuke"])
         for bad in (["sda"], ["mem"], ["kvm", "sda"]):
             self.assertNotEqual(policy.validate_host_grants({"devices": bad}), [], bad)
         script = hardening.render_host_grants_step("tuke", self.spec)
