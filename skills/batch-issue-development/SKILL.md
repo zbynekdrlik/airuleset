@@ -13,7 +13,7 @@ Write the body to a file and post it with `python3 ~/devel/airuleset/airuleset.p
 - `Triage: trivial | non-trivial`.
 - The root cause found in the code, the approach chosen, the alternative rejected and why. For a trivial fix one honest paragraph is enough.
 - Non-trivial (a new service, CLI, daemon or other long-lived component, several valid approaches, an unclear cause): numbered approaches with a trade-off comparison, and an `Architektúra:` section with the structure and the framework used, or why none fits, from source you read.
-- `Shared-benefit:` who else this helps, or that it is for one client only. On the house stack `Stack parts:` takes its place: what is taken from which stack, what new goes into one, what stays at home (`rules/stack-parts.md`).
+- `Shared-benefit:` who else this helps, or that it is for one client only. On the house stack `Stack parts:` takes its place: what is taken from which stack, what new goes into one, what stays at home because no other project has or needs it (`~/.claude/rules/stack-parts.md`).
 
 A real fork that only the owner can decide goes out as a `❓` question; continue with what does not depend on it.
 

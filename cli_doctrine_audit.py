@@ -246,7 +246,7 @@ ALLOWLIST = [
     },
     {
         "id": "startup-introduction",
-        "fleet_source": "skills/odoo-client-messaging/handover-compose.md",
+        "fleet_source": "skills/odoo-client-messaging/startup-guide.md",
         "heading": "Štartovací Introduction v produkte",
         "fleet_since": "0.1.315",  # the #1042 startup-introduction standard
         # DISTINCTIVE, client-scoped, multi-word phrases DERIVED from the real

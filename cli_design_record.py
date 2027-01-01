@@ -59,9 +59,9 @@ def design_record_help_template():
         "  Shared-benefit: <who beyond the requester this helps, or an\n"
         "      explicit single-client disposition>\n"
         "      (a project on the house stack writes this line instead, by\n"
-        "       rules/stack-parts.md:)\n"
-        "  Stack parts: taken: <names>; new in <stack>: <what, who else\n"
-        "      needs it>; at home: <what, and that no stack has it>\n"
+        "       ~/.claude/rules/stack-parts.md:)\n"
+        "  Stack parts: taken: <names>; new in <stack>: <what, and who else\n"
+        "      has or needs it>; at home: <what no other project has or needs>\n"
         "\n"
         "  Design-by: main <model>   (appended AUTOMATICALLY from the session's\n"
         "      own transcript — do NOT hand-type it; a worktree stamps worker)\n")

@@ -171,24 +171,22 @@ def main():
     # classifiers, so no new gate logic.
     try:
         import cli_design_record as _cdr
-        _is_full_design = lambda b: _cdr.validate_body(b)[0]  # noqa: E731
+        # #1651 -- a design refused on this box for its shared parts has to say them by now;
+        # one written before the line existed was never refused and keeps counting
+        _is_full_design = lambda b, n: _cdr.validate_body(  # noqa: E731
+            b, house=bool(dg.read_reject_reason(repo_key, n, kind=stackparts.REFUSED)))[0]
     except Exception:
-        _is_full_design = lambda b: dg.classify_design_comment(b)[0]  # noqa: E731
+        _is_full_design = lambda b, n: dg.classify_design_comment(b)[0]  # noqa: E731
     slug = ghread.resolve_slug(work_cwd)
     unavailable = []
     if slug:
         still = []
         for n in missing:
-            # #1651 -- refused on this box for its shared parts when it was
-            # posted: the looser live read must not let it through after all
-            if stackparts.LINE in (dg.read_reject_reason(repo_key, n, kind="design") or ""):
-                still.append(n)
-                continue
             bodies, err = ghread.read_comment_bodies(n, slug, cwd=work_cwd)
             if err:
                 unavailable.append((n, err))
                 continue
-            if bodies and any(_is_full_design(b) for b in bodies):
+            if bodies and any(_is_full_design(b, n) for b in bodies):
                 dg.write_marker(repo_key, n, "-", "live-ghread", kind="design")
                 continue
             still.append(n)
@@ -204,7 +202,8 @@ def main():
     # #414 -- surface WHAT the last posted comment was missing.
     reject_notes = []
     for n in missing:
-        reason = dg.read_reject_reason(repo_key, n, kind="design")
+        reason = (dg.read_reject_reason(repo_key, n, kind=stackparts.REFUSED)
+                  or dg.read_reject_reason(repo_key, n, kind="design"))
         if reason:
             reject_notes.append("\n  #%d: %s" % (n, reason))
 

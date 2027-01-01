@@ -24,7 +24,7 @@ A headless Linux service uses the Workspace, Service and Web UI rows. A referenc
 
 #### Shared parts
 
-What is written already for all of us (`wstack`, `astack`, `vstack`, `dstack`, `nstack`), part by part, and what to do with a new one: `~/.claude/rules/stack-parts.md`. It holds for a file in an existing crate as for a new app, and every design answers it in the line `Stack parts:`. Training a network is no stack's work: it is a project of its own (`dfb`), which hands over the finished model.
+What is written already for all of us (`wstack`, `astack`, `vstack`, `dstack`, `nstack`), part by part, and what to do with a new one: `~/.claude/rules/stack-parts.md`. It holds for a file in an existing crate as for a new app, and every design of a house project answers it in the line `Stack parts:`. Training a network is no stack's work: it is a project of its own (`dfb`), which hands over the finished model.
 
 #### Exceptions
 

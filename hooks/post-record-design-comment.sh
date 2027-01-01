@@ -507,8 +507,8 @@ try:
                 # #877 -- Shared-benefit: unconditional (no trivial
                 # exemption -- the incident WAS a trivial ticket); #1651 -- a
                 # house-stack project says `Stack parts:` in its place.
-                sb_ok, sb_reason = stackparts.classify(
-                    body, stackparts.house_project(work_cwd, explicit_repo), is_trivial)
+                house = stackparts.house_project(work_cwd, explicit_repo)
+                sb_ok, sb_reason = stackparts.classify(body, house, is_trivial)
                 if not re.search(r"(?im)^\W*(?:triage|architekt[uú]ra|shared-benefit|stack parts)\W*:", body):
                     continue
                 if not (arch_ok and triage_ok and sb_ok):
@@ -517,6 +517,8 @@ try:
                               (sb_ok, sb_reason))
                              if not ok2]
                     dg.write_reject_reason(repo_key, issue, "; ".join(parts), kind=kind)
+                    if house and not sb_ok:
+                        dg.write_reject_reason(repo_key, issue, sb_reason, kind=stackparts.REFUSED)
                     # #414-review MINOR-2 -- this text IS design-shaped
                     # (classify_design_comment already said so); it only
                     # failed the ADDED Architektúra:/Triage: requirement.

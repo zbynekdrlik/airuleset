@@ -21,7 +21,7 @@ The owner reads the question on a phone or in the terminal, hours later, with no
 
 - Blank lines between the parts keep it readable. The ping carries everything from the `**Otázka` line to the `❓` line, so the whole question has to be inside the block; text above it does not reach the owner.
 - Everything before the first option counts as the introduction: at most 600 characters. Keep the whole block under about 1500, because a longer one is cut in the middle. Measurements, code and architecture belong on the ticket.
-- A question about a design of a project on the house stack has one more line under the introduction, `Spoločné časti: <čo sa berie z ktorého stacku; čo nové pôjde do ktorého; čo ostáva doma a prečo>`, in words the owner knows (`stránka a ikona z wstack, NDI z vstack`), not names of crates. They asked to see it every time.
+- A question about a design of a project on the house stack has one more line under the introduction, `Spoločné časti: <čo sa berie z ktorého stacku; čo nové pôjde do ktorého; čo ostáva doma a prečo>`, in words the owner knows with the stacks by name (`stránka a ikona z wstack`), not names of crates. They asked to see it every time.
 - Options are always bullets. An open question offers candidates and `• iné — napíš vlastnú odpoveď`.
 - The decision line makes sense on its own and has at least 25 characters: "schváliš nasadenie verzie X na PROD?", not "voľba 1/2/3?".
 - The delivery numbers the options. A reply `1` means your first bullet.

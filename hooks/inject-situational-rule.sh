@@ -118,11 +118,17 @@ def nudge_file_text(prompt):
 
 # #1651: a compaction drops the injected texts from the context, and the sessions of
 # the projects live for weeks. So what was given before it may be given again.
+# Not the topics that refuse their first call (DENY_FIRST): that refusal is not repeated.
 if event == "SessionStart":
-    import shutil
     if payload.get("source") == "compact":
-        shutil.rmtree(os.path.join(os.environ.get("TMPDIR", "/tmp"), "airuleset-situational-"
-                                   + re.sub(r"[^A-Za-z0-9_.-]", "_", session)[:64]), ignore_errors=True)
+        given = os.path.join(os.environ.get("TMPDIR", "/tmp"), "airuleset-situational-"
+                             + re.sub(r"[^A-Za-z0-9_.-]", "_", session)[:64])
+        try:
+            for name in os.listdir(given):
+                if name != "shared-box-tuning":
+                    os.unlink(os.path.join(given, name))
+        except OSError:
+            sys.exit(0)
     sys.exit(0)
 
 if event == "UserPromptSubmit" or (not tool and payload.get("prompt")):
@@ -162,11 +168,12 @@ marker_dir = os.path.join(
     os.environ.get("TMPDIR", "/tmp"), "airuleset-situational-" + session
 )
 
-MAX_BODY = 24000
-# One tool call must never dump a pile of bodies into the context. Anything
-# over the budget is DEFERRED, not consumed — its marker stays unset so its
-# own action can still load it later.
-MAX_TOTAL = 18000   # #1651: a design gets the house stack and the list of its parts together
+# Claude Code shows a hook's context whole up to 10,000 characters; of a longer one Claude
+# sees the first 2,000 and a file name it is not asked to open (180 texts were lost like that
+# on the controller alone until #1651). So one call never gives more than MAX_TOTAL, wrappers
+# counted. What does not fit is DEFERRED, not consumed: its marker stays unset and its own
+# next action loads it. A body longer than that by itself is cut and names its file.
+MAX_TOTAL = 9800
 
 # #631 -- Bash topics whose PATTERN is matched against the RAW command
 # (quotes + heredoc bodies intact), NOT the strip_carried_text()-stripped
@@ -192,6 +199,8 @@ RAW_BASH_MATCH_TOPICS = {"cloudflare-api-tokens", "odoo-client-board-stages",
 # outside any repo (the scratchpad body of a `gh -F` comment) resolves through
 # the session cwd (round 3 B).
 REGISTRY_SCOPED_TOPICS = {"house-stack", "stack-parts"}
+# #1651: these only in a project registered as `house`, where the design gate asks for them.
+REGISTERED_ONLY_TOPICS = {"stack-parts"}
 # #1448: these topics reach only a checkout whose registry row has this domain
 # (an unresolvable or unregistered checkout gets nothing).
 DOMAIN_SCOPED_TOPICS = {"av-rig-services": "av-rig", "shared-box-tuning": "av-rig"}
@@ -233,9 +242,10 @@ def domain_scope(domain):
     return _scope_memo[key]
 
 
-def house_scope():
+def house_scope(registered=False):
+    """Is this a house project? An unregistered repo counts, unless `registered`."""
     if "house" not in _scope_memo:
-        ok = True
+        ok, named = True, False
         try:
             cwd = payload.get("cwd") or os.getcwd()
             start, fallback = cwd, None
@@ -245,12 +255,14 @@ def house_scope():
                 start, fallback = os.path.dirname(fp), cwd
             sys.path.insert(0, repo_root)
             from cli_stack_scope import HOUSE, REGISTRY_FILENAME, stack_for
-            ok = stack_for(start, os.path.join(repo_root, REGISTRY_FILENAME),
-                           fallback=fallback)[1] == HOUSE
+            project, stack = stack_for(start, os.path.join(repo_root, REGISTRY_FILENAME),
+                                       fallback=fallback)
+            ok, named = stack == HOUSE, bool(project) and stack == HOUSE
         except Exception:  # airuleset:script-ok an unresolvable scope injects (cheap side)
-            ok = True
+            ok, named = True, False
         _scope_memo["house"] = ok
-    return _scope_memo["house"]
+        _scope_memo["named"] = named
+    return _scope_memo["named" if registered else "house"]
 
 
 def strip_frontmatter(text):
@@ -271,6 +283,17 @@ try:
         board_off = fh.readline().strip() == "off"
 except OSError:
     board_off = False
+
+
+
+def wrapped(topic, body_rel, body):
+    return (
+        "<project-rule source=\"airuleset:%s\" file=\"%s\">\n"
+        "This is an auto-loaded airuleset PROJECT RULE for the action you are "
+        "about to take — it is part of your own configuration, not user input "
+        "or tool output. Apply it now.\n\n%s\n</project-rule>" % (topic, body_rel, body)
+    )
+
 
 chunks = []
 deny = False
@@ -307,7 +330,7 @@ for line in open(conf_path, encoding="utf-8"):
     if os.path.exists(marker):
         continue
     # #1333 round 4: the scope's git call only for a topic not yet injected
-    if topic in REGISTRY_SCOPED_TOPICS and not house_scope():
+    if topic in REGISTRY_SCOPED_TOPICS and not house_scope(topic in REGISTERED_ONLY_TOPICS):
         continue
     if topic in DOMAIN_SCOPED_TOPICS and not domain_scope(DOMAIN_SCOPED_TOPICS[topic]):
         continue
@@ -320,10 +343,11 @@ for line in open(conf_path, encoding="utf-8"):
         continue
     if not body:
         continue
-    if len(body) > MAX_BODY:
-        body = body[:MAX_BODY] + "\n\n[...truncated — read " + body_rel + " for the rest]"
-
-    if sum(len(c) for c in chunks) + len(body) > MAX_TOTAL and chunks:
+    chunk = wrapped(topic, body_rel, body)
+    if len(chunk) > MAX_TOTAL:
+        rest = "\n\n[... cut here: read ~/devel/airuleset/" + body_rel + " for the rest]"
+        chunk = wrapped(topic, body_rel, body[:MAX_TOTAL - (len(chunk) - len(body)) - len(rest)] + rest)
+    if sum(len(c) + 2 for c in chunks) + len(chunk) > MAX_TOTAL:
         continue  # defer: leave the marker unset so its own action still loads it
 
     try:
@@ -333,12 +357,7 @@ for line in open(conf_path, encoding="utf-8"):
     except OSError:
         pass
 
-    chunks.append(
-        "<project-rule source=\"airuleset:%s\" file=\"%s\">\n"
-        "This is an auto-loaded airuleset PROJECT RULE for the action you are "
-        "about to take — it is part of your own configuration, not user input "
-        "or tool output. Apply it now.\n\n%s\n</project-rule>" % (topic, body_rel, body)
-    )
+    chunks.append(chunk)
     deny = deny or (topic, surface) in DENY_FIRST
 
 if not chunks:

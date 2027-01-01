@@ -595,7 +595,7 @@ _trace_check_1250() {
 # #1651 — a question that puts a DESIGN before the owner says what it takes from the
 # shared stacks (`Spoločné časti:`, gates/stackparts.py); only in a house-stack project.
 # For a present user too: wall-bridge's design of 1.1.2027 was asked in a live chat.
-if [ "$RETRIES" -lt "$MAX_RETRIES" ] && LC_ALL=C.UTF-8 grep -qiE '❓.*(n(á|a)vrh|dizajn|design|architekt|(š|Š)pecifik)' <<<"$MSG"; then
+if [ "$RETRIES" -lt "$MAX_RETRIES" ] && [[ "$MSG" == *❓* ]] && LC_ALL=C.UTF-8 grep -qiE 'n(á|Á|a)vrh|dizajn|design' <<<"$MSG"; then
     _SP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)"
     _SP_CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
     _SP_RC=0
