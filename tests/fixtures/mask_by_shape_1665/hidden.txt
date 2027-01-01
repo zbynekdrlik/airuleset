@@ -9,8 +9,8 @@ cloudflared tunnel run --token @V@
 mysqldump --password @S@ db
 x --api-key @V@
 x --token=@V@ --site snv
-+ sshpass -p @S@ ssh box
-sshpass -p '@S@' ssh box
++ sshpass@@ -p @S@ ssh box
+sshpass@@ -p '@S@' ssh box
 DB_PASS: @S@
 SECRET_KEY: @V@
 AWS_SECRET_ACCESS_KEY: @V@
