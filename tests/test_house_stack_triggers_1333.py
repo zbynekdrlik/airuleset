@@ -146,15 +146,13 @@ class TestDesignAndScaffoldTriggers(_Inject):
         self.assertIn(STACK_MARK, first)
         self.assertNotIn(STACK_MARK, again)
 
-    def test_cargo_manifest_cofits_with_investigate_existing_first(self):
-        ctx = self._write(self.unreg / "Cargo.toml", "[workspace]\n")
-        self.assertIn(STACK_MARK, ctx)
-        self.assertIn(INVESTIGATE_MARK, ctx)
-
-    def test_index_html_cofits_with_version_on_dashboard(self):
-        ctx = self._write(self.unreg / "index.html", "<html></html>")
-        self.assertIn(STACK_MARK, ctx)
-        self.assertIn(DASHBOARD_MARK, ctx)
+    def test_the_other_rule_of_a_file_comes_with_the_next_write(self):
+        """#1651: one call gives what Claude sees whole, so the technology comes first and the rest after it."""
+        for name, mark in (("Cargo.toml", INVESTIGATE_MARK), ("index.html", DASHBOARD_MARK)):
+            with self.subTest(name=name):
+                seen = [self._write(self.unreg / name, "x", session="hst-next-" + name[:5]) for _ in range(2)]
+                self.assertIn(STACK_MARK, seen[0])
+                self.assertIn(mark, seen[1])
 
     def test_house_stack_is_a_raw_match_topic(self):
         src = INJECTOR.read_text(encoding="utf-8")
@@ -179,7 +177,9 @@ class TestRegistryScope(_Inject):
 
     def test_a_house_project_and_an_unregistered_repo_get_it(self):
         foh = _fake_repo(self.tmp / "fohmixer", "https://github.com/zbynekdrlik/fohmixer")
-        self.assertIn(STACK_MARK, self._write(foh / "crates" / "x" / "Cargo.toml", cwd=foh))
+        # a rig project gets the rig's rule first (#1651: one call, what Claude sees whole)
+        seen = [self._write(foh / "crates" / "x" / "Cargo.toml", cwd=foh, session="hst-foh") for _ in range(2)]
+        self.assertIn(STACK_MARK, seen[1])
         new = _fake_repo(self.tmp / "nova", "git@github.com:zbynekdrlik/nova.git")
         self.assertIn(STACK_MARK, self._write(new / "package.json", cwd=REPO))
 
@@ -277,30 +277,6 @@ class TestPatternShape(unittest.TestCase):
         re.search(write[2], hay)
         re.search(write[4], hay)
         self.assertLess(time.perf_counter() - t0, 0.1)
-
-    def test_cargo_manifest_budget_margin_against_max_total(self):
-        # round 5 (item 5): the injector's own DEFER arithmetic on a Cargo.toml
-        # Write (house-stack wrapped, then investigate-existing-first raw)
-        src = INJECTOR.read_text(encoding="utf-8")
-        max_total = int(re.search(r"^MAX_TOTAL\s*=\s*(\d+)", src, re.M).group(1))
-
-        def body(rel):
-            text = (REPO / rel).read_text(encoding="utf-8")
-            if text.startswith("---"):
-                nl = text.find("\n", text.find("\n---", 3) + 1)
-                text = text[nl + 1:].lstrip("\n")
-            return text.strip()
-        wrapped = ('<project-rule source="airuleset:house-stack" file="rules/house-stack.md">\n'
-                   "This is an auto-loaded airuleset PROJECT RULE for the action you are "
-                   "about to take — it is part of your own configuration, not user input "
-                   "or tool output. Apply it now.\n\n" + body("rules/house-stack.md")
-                   + "\n</project-rule>")
-        self.assertIn(wrapped.split("\n\n", 1)[0].split("\n")[1][:40], src)
-        margin = (max_total - len(wrapped)
-                  - len(body("skills/investigate-existing-first/SKILL.md")))
-        self.assertGreaterEqual(
-            margin, 0, "house-stack + investigate-existing-first exceed MAX_TOTAL %d by "
-            "%d chars: shorten rules/house-stack.md" % (max_total, -margin))
 
     def test_skip_dirs_are_the_gate_s(self):
         import cli_stack_scope

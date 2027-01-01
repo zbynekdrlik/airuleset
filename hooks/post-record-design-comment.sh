@@ -290,6 +290,7 @@ def _control_flow_text(text, repo_root):
 
 try:
     import design_gate as dg
+    from gates import stackparts
     import notify
 except Exception as exc:
     _log_exception("import", exc)
@@ -504,9 +505,11 @@ try:
                 else:
                     arch_ok, arch_reason = dg.classify_architecture_section(body)
                 # #877 -- Shared-benefit: unconditional (no trivial
-                # exemption -- the incident WAS a trivial ticket).
-                sb_ok, sb_reason = dg.classify_shared_benefit(body)
-                if not re.search(r"(?im)^\W*(?:triage|architekt[uú]ra|shared-benefit)\W*:", body):
+                # exemption -- the incident WAS a trivial ticket); #1651 -- a
+                # house-stack project says `Stack parts:` in its place.
+                house = stackparts.house_project(work_cwd, explicit_repo)
+                sb_ok, sb_reason = stackparts.classify(body, house, is_trivial)
+                if not re.search(r"(?im)^\W*(?:triage|architekt[uú]ra|shared-benefit|stack parts)\W*:", body):
                     continue
                 if not (arch_ok and triage_ok and sb_ok):
                     parts = [r for ok2, r in
@@ -514,6 +517,8 @@ try:
                               (sb_ok, sb_reason))
                              if not ok2]
                     dg.write_reject_reason(repo_key, issue, "; ".join(parts), kind=kind)
+                    if house and not sb_ok:
+                        dg.write_reject_reason(repo_key, issue, sb_reason, kind=stackparts.REFUSED)
                     # #414-review MINOR-2 -- this text IS design-shaped
                     # (classify_design_comment already said so); it only
                     # failed the ADDED Architektúra:/Triage: requirement.

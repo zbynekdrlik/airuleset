@@ -19,6 +19,7 @@ from gates import audit
 from gates import design as dg
 from gates import commitmsg
 from gates import ghread
+from gates import stackparts
 
 _AUDIT_LOG = "no-design-skips.log"
 
@@ -49,7 +50,7 @@ _BLOCK_TEMPLATE = """
 {stale}{reject}
 Write the design on the ticket before the commit: root cause, chosen approach, rejected alternative, the line
 `Triage: trivial` or `Triage: non-trivial`, an `Architektúra:` section (structure + framework, or why none fits)
-and a `Shared-benefit:` line. One honest paragraph is enough for a trivial fix, a non-trivial one has 2-3 numbered
+and a `Shared-benefit:` line (on the house stack `Stack parts:`, rules/stack-parts.md). One honest paragraph is enough for a trivial fix, a non-trivial one has 2-3 numbered
 approaches with their trade-offs.
 
   python3 ~/devel/airuleset/airuleset.py design-record --repo <owner/name> --issue <N> --body-file <file>      (--help prints the template)
@@ -170,9 +171,12 @@ def main():
     # classifiers, so no new gate logic.
     try:
         import cli_design_record as _cdr
-        _is_full_design = lambda b: _cdr.validate_body(b)[0]  # noqa: E731
+        # #1651 -- a design refused on this box for its shared parts has to say them by now;
+        # one written before the line existed was never refused and keeps counting
+        _is_full_design = lambda b, n: _cdr.validate_body(  # noqa: E731
+            b, house=bool(dg.read_reject_reason(repo_key, n, kind=stackparts.REFUSED)))[0]
     except Exception:
-        _is_full_design = lambda b: dg.classify_design_comment(b)[0]  # noqa: E731
+        _is_full_design = lambda b, n: dg.classify_design_comment(b)[0]  # noqa: E731
     slug = ghread.resolve_slug(work_cwd)
     unavailable = []
     if slug:
@@ -182,7 +186,7 @@ def main():
             if err:
                 unavailable.append((n, err))
                 continue
-            if bodies and any(_is_full_design(b) for b in bodies):
+            if bodies and any(_is_full_design(b, n) for b in bodies):
                 dg.write_marker(repo_key, n, "-", "live-ghread", kind="design")
                 continue
             still.append(n)
@@ -198,7 +202,8 @@ def main():
     # #414 -- surface WHAT the last posted comment was missing.
     reject_notes = []
     for n in missing:
-        reason = dg.read_reject_reason(repo_key, n, kind="design")
+        reason = (dg.read_reject_reason(repo_key, n, kind=stackparts.REFUSED)
+                  or dg.read_reject_reason(repo_key, n, kind="design"))
         if reason:
             reject_notes.append("\n  #%d: %s" % (n, reason))
 

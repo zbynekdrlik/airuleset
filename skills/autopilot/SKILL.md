@@ -146,7 +146,7 @@ Keby sa do dvoch minút nič nestalo, vlož ho z tejto správy ručne.
    python3 ~/devel/airuleset/airuleset.py design-record --repo <owner/name> --issue <N> --body-file <design.md>
    ```
 
-   The body carries the root cause, chosen approach, rejected alternative, `Triage:`, `Architektúra:` and `Shared-benefit:` (`design-record --help` prints the template). The command stamps `Design-by: main <model>` from your transcript and writes the marker that `block-commit-without-design.sh` requires before any commit for the ticket. A design fork you cannot settle goes to the user as a question.
+   The body carries the root cause, chosen approach, rejected alternative, `Triage:`, `Architektúra:` and `Shared-benefit:`, on the house stack `Stack parts:` (`design-record --help` prints the template). The command stamps `Design-by: main <model>` from your transcript and writes the marker that `block-commit-without-design.sh` requires before any commit for the ticket. A design fork you cannot settle goes to the user as a question.
 
 2. **Do the unit yourself or dispatch it.** For a dispatch use `subagent_type: autopilot-worker` with `run_in_background: true`, so the main session stays free and a returning worker wakes the loop. Leave the model out; it inherits yours. Use `isolation: "worktree"` whenever anything else may write in the checkout, because a shared checkout takes one writer at a time, and always on airuleset, where a guard blocks a worker without it. The prompt contains:
    - `Work issue #<N> in <repo>.` or `Work issues #A #B #C in <repo> as ONE bundled PR (Closes all).`

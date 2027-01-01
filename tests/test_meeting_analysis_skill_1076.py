@@ -10,11 +10,6 @@ the SKILL.md changes:
     line `MECHANICAL-ONLY:` (so the delegation gate passes);
   - the phase-4/5 write steps stamp deliverables `Analysed-by: main <model>` via
     `cli_authorship.authorship_value(cwd)`.
-
-Plus the #576 injected-body cap: meeting-analysis is situational-injected
-(UserPromptSubmit row), so its frontmatter-stripped body must stay under the
-injector's MAX_BODY or its tail (anti-patterns, phase 6) is silently truncated.
-Measured by DRIVING the real hook's own strip_frontmatter + MAX_BODY.
 """
 import re
 import unittest
@@ -22,7 +17,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SKILL = REPO / "skills" / "meeting-analysis" / "SKILL.md"
-INJECT = REPO / "hooks" / "inject-situational-rule.sh"
 
 
 def _text():
@@ -79,30 +73,6 @@ class TestAnalysedByStamp(unittest.TestCase):
         t = _text()
         for name in ("screen_inventory.md", "NOTES.md", "MAPPING.md"):
             self.assertIn(name, t, "%s must be named as a stamped deliverable" % name)
-
-
-class TestInjectedBodyUnderCap(unittest.TestCase):
-    """#576: measure what inject-situational-rule.sh actually injects -- the
-    frontmatter-stripped body against MAX_BODY -- by driving the hook's OWN
-    strip_frontmatter + MAX_BODY, never a hand-typed re-implementation."""
-
-    def _hook_strip_and_cap(self):
-        src = INJECT.read_text(encoding="utf-8")
-        m = re.search(r"^def strip_frontmatter\(text\):\n(?:[ \t].*\n|\n)+", src, re.M)
-        assert m, "inject hook no longer defines strip_frontmatter"
-        ns = {}
-        exec(m.group(0), ns)  # noqa: S102 -- the hook's own function, not user input
-        cap = int(re.search(r"^MAX_BODY\s*=\s*(\d+)", src, re.M).group(1))
-        return ns["strip_frontmatter"], cap
-
-    def test_body_under_max_body(self):
-        strip, cap = self._hook_strip_and_cap()
-        body = strip(_text()).strip()
-        self.assertLessEqual(
-            len(body), cap,
-            "meeting-analysis injected body %d exceeds MAX_BODY %d -- its tail "
-            "(anti-patterns / phase 6) would be silently truncated; condense "
-            "verbose prose (never raise MAX_BODY)." % (len(body), cap))
 
 
 if __name__ == "__main__":

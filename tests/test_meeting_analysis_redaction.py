@@ -63,31 +63,31 @@ def _hook_strip_frontmatter():
 class InjectionDeliversTheWholeSkill(unittest.TestCase):
     """`skills/meeting-analysis/SKILL.md` is injected by a
     `hooks/situational-triggers.conf` UserPromptSubmit row, and
-    `inject-situational-rule.sh` TRUNCATES any injected body over `MAX_BODY`
+    `inject-situational-rule.sh` cuts any injected text over `MAX_TOTAL`
     chars — which would silently drop the tail (Phase 5 critic /
     anti-patterns / Phase 6) from the nudge. The #576 additions grow the
     skill, so lock that the injected body still fits under the REAL cap.
 
-    Both `MAX_BODY` and the frontmatter-stripping are read from the actual
+    Both `MAX_TOTAL` and the frontmatter-stripping are read from the actual
     hook (never hand-typed), so this measures precisely what the injector
     delivers. If it fails, CONDENSE the skill's prose to fit — do NOT raise
-    MAX_BODY here."""
+    MAX_TOTAL here: Claude Code shows no more (#1651)."""
 
-    def test_injected_body_fits_under_inject_max_body(self):
+    def test_the_injected_text_is_not_cut(self):
         m = re.search(
-            r"^MAX_BODY\s*=\s*(\d+)", INJECT_HOOK.read_text(encoding="utf-8"), re.M
+            r"^MAX_TOTAL\s*=\s*(\d+)", INJECT_HOOK.read_text(encoding="utf-8"), re.M
         )
         self.assertIsNotNone(
-            m, "MAX_BODY no longer defined in inject-situational-rule.sh"
+            m, "MAX_TOTAL no longer defined in inject-situational-rule.sh"
         )
-        max_body = int(m.group(1))
+        max_body = int(m.group(1)) - 350  # the wrapper around it
         # exactly the injector's own measurement: strip_frontmatter(...).strip()
         injected_body = _hook_strip_frontmatter()(_body()).strip()
         n = len(injected_body)
         self.assertLessEqual(
             n,
             max_body,
-            "meeting-analysis injected body is %d chars > MAX_BODY %d: the injector "
+            "meeting-analysis injected body is %d chars > %d: the injector "
             "would cut its last phases." % (n, max_body),
         )
 

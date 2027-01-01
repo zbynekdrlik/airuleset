@@ -142,20 +142,6 @@ class TestSituationalTriggerBindings(unittest.TestCase):
         self.assertIn("claude-code-workflows", t)
 
 
-# --- A2: co-fire budget functional test ---
-
-class TestStatuslineCoFireBudget(unittest.TestCase):
-    """Both deep bodies fit under MAX_BODY individually."""
-
-    def test_deep1_under_max_body(self):
-        t = _read("skills/statusline-vocabulary-deep/DEEP-1.md")
-        self.assertLess(len(t), 24000, f"DEEP-1 is {len(t)} chars, exceeds MAX_BODY=24000")
-
-    def test_deep2_under_max_body(self):
-        t = _read("skills/statusline-vocabulary-deep/DEEP-2.md")
-        self.assertLess(len(t), 24000, f"DEEP-2 is {len(t)} chars, exceeds MAX_BODY=24000")
-
-
 # --- A3: skill description ratchet ---
 
 class TestSkillDescriptionRatchet(unittest.TestCase):

@@ -592,6 +592,23 @@ _trace_check_1250() {
     return 0
 }
 
+# #1651 — a question that puts a DESIGN before the owner says what it takes from the
+# shared stacks (`Spoločné časti:`, gates/stackparts.py); only in a house-stack project.
+# For a present user too: wall-bridge's design of 1.1.2027 was asked in a live chat.
+if [ "$RETRIES" -lt "$MAX_RETRIES" ] && [[ "$MSG" == *❓* ]] && LC_ALL=C.UTF-8 grep -qiE 'n(á|Á|a)vrh|dizajn|design' <<<"$MSG"; then
+    _SP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)"
+    _SP_CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
+    _SP_RC=0
+    _SP_REASON=$(PYTHONPATH="${_SP_ROOT}${PYTHONPATH:+:$PYTHONPATH}" \
+        python3 -P -m gates.stackparts --cwd "$_SP_CWD" <<<"$MSG" 2>/dev/null) || _SP_RC=$?
+    if [ "$_SP_RC" = 2 ] && [ -n "$_SP_REASON" ]; then
+        _SP_REASON=$(jq -n --arg reason "$_SP_REASON" '{decision: "block", reason: $reason}')
+        echo "$((RETRIES+1))" > "$RETRY_FILE"
+        printf '%s\n' "$_SP_REASON"
+        exit 0
+    fi
+fi
+
 # PRESENT USER → no shape enforcement. The template exists for the AWAY
 # user's phone ping (zero context, cold read). When the user typed a REAL
 # prompt within the last 10 min they are AT the terminal, mid-conversation —
@@ -660,6 +677,7 @@ if [ -z "$VIOLATION" ]; then
     # tolerates `**Prílohy:` / `- Prílohy:` without an awk byte-class trap.
     BRIEF=$(awk '
         /^[[:space:]]*[*-]*[[:space:]]*Pr(í|i)lohy[^:]*:/ { next }
+        /^[[:space:]]*[*-]*[[:space:]]*Spolo(č|c)n(é|e) (č|c)asti[^:]*:/ { next }
         /^[[:space:]]*((•|-)[[:space:]]|[0-9]+[.)][[:space:]])/ { exit }
         /^[[:space:]]*[*_>~-]*[[:space:]]*❓/ { exit }
         { print }' <<<"$BLOCK")

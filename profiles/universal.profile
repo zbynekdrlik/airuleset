@@ -58,6 +58,7 @@ rules/database-migrations.md
 rules/guide-agent-eval.md
 rules/linux-box-swap.md
 rules/house-stack.md
+rules/stack-parts.md
 rules/rust-strictness.md
 rules/dante-naming.md
 modules/quality/version-on-dashboard.md

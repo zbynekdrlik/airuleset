@@ -90,15 +90,6 @@ def hook_max_total():
     return int(m.group(1))
 
 
-def hook_max_body():
-    """Read MAX_BODY out of the injector — the per-BODY truncation cap (#576).
-    A single injected body longer than this is silently TRUNCATED (its tail —
-    here the register + reflection rules at the bottom — dropped)."""
-    m = re.search(r"MAX_BODY\s*=\s*(\d+)", read(HOOK))
-    assert m, "MAX_BODY not found in inject-situational-rule.sh"
-    return int(m.group(1))
-
-
 class TestSkillStaysLeanAndPoints(TestCase):
     """SKILL.md keeps the posting RECIPE + a pointer to the companion; it must
     NOT restate the composition rules (that would re-bloat the code-time body
@@ -382,32 +373,19 @@ class TestCompanionUnderInjectorBodyCap(TestCase):
     """#628 review NIT: the companion injects on the odoo-discuss-handover
     trigger and is NOT co-fit-budgeted (that guard is only SKILL.md +
     comprehensive-logging), but it IS subject to the injector's per-BODY
-    truncation cap (MAX_BODY, #576) — a body over the cap is silently truncated,
-    dropping its TAIL (the register + reflection rules sit at the bottom). This
-    locks the companion under MAX_BODY so future doctrine growth can never
-    silently truncate the delivered rules. Measures what the injector measures
+    limit of one call (MAX_TOTAL with the wrapper, #1651): a longer body is cut
+    at its TAIL (the acceptance and closing rules sit at the bottom). This locks
+    the companion under it. Measures what the injector measures
     (the frontmatter-stripped body; handover-compose.md has no frontmatter, so
     it is the whole file)."""
 
-    def test_companion_stays_under_injector_max_body(self):
+    def test_companion_is_not_cut(self):
         body = strip_frontmatter(read(COMPOSE)).strip()
-        cap = hook_max_body()
-        self.assertLess(
-            len(body), cap,
-            "handover-compose.md injected body (%d) >= MAX_BODY (%d) — the injector "
-            "would TRUNCATE it, dropping the register/reflection rules at the tail. "
-            "Condense existing prose; never raise MAX_BODY (fleet-wide blast radius)."
-            % (len(body), cap))
-        # #755: the family-acceptance bullet grew this file toward the cap. Keep a
-        # real cushion so the very next small edit cannot silently truncate the
-        # tail. NOTE the injector measures Python str LENGTH (chars, not bytes) —
-        # `len(body)` on a `str` read encoding="utf-8", and this file is
-        # diacritic-heavy, so chars < bytes. Do NOT "fix" this to bytes.
-        self.assertLessEqual(
-            len(body), cap - 300,
-            "handover-compose.md injected body within 300 chars of MAX_BODY "
-            "(%d/%d chars) — condense existing verbose prose before adding more; "
-            "never raise MAX_BODY." % (len(body), cap))
+        room = hook_max_total() - 300 - len(body)  # 300: the wrapper around it
+        self.assertGreaterEqual(
+            room, 50,
+            "handover-compose.md is %d chars long, %d over what Claude sees of an injected text: condense it, or "
+            "move a part into a file of its own; never raise MAX_TOTAL" % (len(body), 50 - room))
 
 
 if __name__ == "__main__":

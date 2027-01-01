@@ -12,8 +12,8 @@ three surfaces, all EXTENDING existing machinery (no new module, no new hook):
    Návody / Introduction / Začíname page (bypass `# airuleset:intro-link-ok`;
    fail-OPEN when the shape cannot be classified). RED both ways.
 2. DOCTRINE — the standard lives as a new section „Štartovací Introduction v
-   produkte" in `skills/odoo-client-messaging/handover-compose.md` (the companion
-   every handover already loads), under the injector MAX_BODY cap.
+   produkte" in `skills/odoo-client-messaging/startup-guide.md`; the companion every
+   handover loads (`handover-compose.md`) asks for the link and points there (#1651).
 3. AUDIT — `cli_doctrine_audit.py` ALLOWLIST gains an entry so a per-stream
    restatement of this standard is retired to a fleet pointer.
 
@@ -303,7 +303,7 @@ class DoctrineAuditRetiresRestatement(TestCase):
             m = _by_name(da.scan_home(str(home)))["startup-intro.md"]
             self.assertEqual(m.confidence, da.HIGH)
             self.assertEqual(m.action, da.ACTION_REWRITE)
-            self.assertIn("handover-compose", m.fleet_source)
+            self.assertIn("startup-guide", m.fleet_source)
             self.assertEqual(m.heading, HEADING)
             self.assertGreaterEqual(m.anchors_hit, da.MIN_ANCHORS_HIGH)
 

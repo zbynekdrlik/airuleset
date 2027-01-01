@@ -88,10 +88,10 @@ class AccCitedDisposition891(TestCase):
 
 
 # NOTE: the handover-compose injection-body-cap lock (this #755 bullet grew the
-# file toward MAX_BODY) lives in the SIBLING test
+# file toward the injector's limit) lives in the SIBLING test
 # `test_handover_proposal_rules.py::TestCompanionUnderInjectorBodyCap` (#628),
-# which already reads MAX_BODY from the real hook — the #755 change only added a
-# 300-char cushion there. Kept single to honour the repo's dedup discipline
+# which reads MAX_TOTAL from the real hook; the #755 change only added a
+# cushion there. Kept single to honour the repo's dedup discipline
 # (adversarial-review NIT); do not re-add a duplicate here.
 
 
