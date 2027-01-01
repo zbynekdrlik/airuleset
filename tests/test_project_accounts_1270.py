@@ -22,7 +22,7 @@ class TestDeclaration(unittest.TestCase):
             self.assertEqual(bootstrap.validate_account(acct, spec), [], acct)
             self.assertEqual(spec["host"], "dev1")
             # dstack: the owner's nmcli grant of 10.11.2026 (test_account_rtprio_1281)
-            self.assertIs(spec["sudo"], acct == "dstack")
+            self.assertEqual(spec["sudo"], {"dstack": True, "dasio": "commands"}.get(acct, False))      # dasio: its throwaway Windows, #1662
             self.assertEqual(spec["repo"], "zbynekdrlik/" + acct)
             self.assertIs(spec["github_app"], True)
             self.assertEqual(spec["repo_secrets"] if acct != "iemmixer" else [], [])

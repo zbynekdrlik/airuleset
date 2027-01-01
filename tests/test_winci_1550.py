@@ -616,7 +616,7 @@ class NstackWinCi(unittest.TestCase):
 
     def test_the_names_follow_from_the_name_of_the_tool(self):
         head = SCRIPT.read_text(encoding="utf-8").split("class Refused")[0]
-        for account, machine in (("nstack", "nstack-win"), ("fleet-backup", "fleet-backup-win")):
+        for account, machine in (("nstack", "nstack-win"), ("fleet-backup", "fleet-backup-win"), ("dasio", "dasio-win")):
             code = "import sys; sys.argv = ['/usr/local/sbin/%s-winci']\n%s\nprint(ACCOUNT, COPY, OWN, TMPFILES, TIMER)" % (account, head)
             r = subprocess.run(["/usr/bin/python3", "-I", "-"], input=code, capture_output=True, text=True, timeout=30)
             self.assertEqual(r.stdout.split(), [account, machine, "/root/%s-winci" % account, "/etc/tmpfiles.d/%s-winci.conf" % account, account + "-winci-stop"], r.stderr)
@@ -628,7 +628,7 @@ class NstackWinCi(unittest.TestCase):
 
 class DevbridgeWins(unittest.TestCase):
     """`scripts/root/winci-hook`: libvirt runs it before devbridge's machine starts."""
-    COPIES = ("fleet-backup-win", "nstack-win")
+    COPIES = ("fleet-backup-win", "nstack-win", "dasio-win")
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix="winci-hook-")
@@ -705,7 +705,7 @@ class DevbridgeWins(unittest.TestCase):
 
 class Declaration(unittest.TestCase):
     def test_the_account_may_run_this_one_tool(self):
-        for account in ("fleet-backup", "nstack"):
+        for account in ("fleet-backup", "nstack", "dasio"):
             spec = bootstrap.account_spec(account)
             self.assertEqual((spec["sudo"], spec["sudo_commands"]), ("commands", ["/usr/local/sbin/%s-winci ARGS" % account]))
             self.assertEqual(bootstrap.validate_account(account, spec), [])

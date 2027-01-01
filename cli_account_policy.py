@@ -149,9 +149,9 @@ BAZOS_USB_SUDO = {
 # root-owned tool (source scripts/root/winci, installed once per account), three words.
 WINCI_SUDO = {account: {
     "sudo": "commands",
-    "sudo_reason": "a clean Windows for its tests: start, stop, status (#1550, #1644)",
+    "sudo_reason": "a clean Windows for its tests: start, stop, status (#1550, #1644, #1662)",
     "sudo_commands": ["/usr/local/sbin/%s-winci ARGS" % account],
-} for account in ("fleet-backup", "nstack")}
+} for account in ("fleet-backup", "nstack", "dasio")}
 
 # #1401 (design 27.11.2026): mikrotik-nlm's dev1 root needs (tcpdump, its
 # NetworkManager profiles, an address on enp39s0, netinstall) go through one
