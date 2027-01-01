@@ -716,5 +716,18 @@
     "account": "streamer",
     "stack": "house",
     "domain": "av-rig"
+  },
+  {
+    "name": "master-mixer",
+    "host": "dev1",
+    "path": "/home/master-mixer/devel/master-mixer",
+    "branch_model": "2-branch",
+    "default_branch": "main",
+    "work_branch": "dev",
+    "overrides": [],
+    "onboarded": "2027-01-01",
+    "account": "master-mixer",
+    "stack": "house",
+    "domain": "av-rig"
   }
 ]

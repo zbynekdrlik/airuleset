@@ -441,13 +441,13 @@ SERVICE_ACCOUNTS = {
     # New private repos, baseline tools, owner tab only: #1458 blinderkitten, #1482 tally (camera tally
     # lights; arduino-cli only in GitHub CI). #1411 rig was retired 21.12.2026 (the rig went to dcontroller).
     **{a: {"host": "dev1", "sudo": False, **policy.WINCI_SUDO.get(a, {}), "repo": "zbynekdrlik/" + a,
-           "github_app": True, "repo_secrets": [], "secrets": {"smixer": ["fohmixer-happening-token", "rig-lease-token"], "streamer": ["rig-lease-token", "streamer_cf_service_token.json"], "autofocus": ["fohmixer-happening-token"],
+           "github_app": True, "repo_secrets": [], "secrets": {"smixer": ["fohmixer-happening-token", "rig-lease-token"], "master-mixer": ["rig-lease-token"], "streamer": ["rig-lease-token", "streamer_cf_service_token.json"], "autofocus": ["fohmixer-happening-token"],
                        "content-creator": ["presenter-transcripts-key"]}.get(a, []),   # #1595, #1614, #1615, #1624, #1643 (its tests behind the login, until 31.12.2027)
-           "tools": ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if a in ("vswitcher", "smixer", "wstack", "streamer") else [],   # #1532
+           "tools": ["playwright:1.66.1/chromium", "playwright:1.66.1/webkit"] if a in ("vswitcher", "smixer", "wstack", "streamer", "master-mixer") else [],   # #1532
            "release_reads": ["zbynekdrlik/nstack"] if a in ("vswitcher", "streamer") else [],   # #1555, #1622
            "project_dir": "devel/" + a, "tmux_session": a,
            "webterm_sessions": {"zbynek": {"preferred": a, "start_dir_chain": ["devel/" + a]}}}
-       for a in ("blinderkitten", "tally", "autofocus", "dfb", "vswitcher", "nlvpn", "resolume", "nstack", "smixer", "astack", "wstack", "content-creator", "streamer")},   # #1622 (owner 28.12.), #1600 (owner 27.12.), #1568 (owner 25.12.), #1542, #1548 (owner 24.12.), #1495, #1496 (owner 18.12.), #1508 (owner 22.12.), #1187 (nlvpn: keys in its `state/`)
+       for a in ("blinderkitten", "tally", "autofocus", "dfb", "vswitcher", "nlvpn", "resolume", "nstack", "smixer", "astack", "wstack", "content-creator", "streamer", "master-mixer")},   # #1652 (owner 1.1.2027), #1622 (owner 28.12.), #1600 (owner 27.12.), #1568 (owner 25.12.), #1542, #1548 (owner 24.12.), #1495, #1496 (owner 18.12.), #1508 (owner 22.12.), #1187 (nlvpn: keys in its `state/`)
     # #1488 (owner 16.12.): eft5000, fiscal terminal (GitLab code) out of `newlevel`; issues-only App token.
     "eft5000": {"host": "dev1", "sudo": False, "repo_less": True, "github_app": True, "secrets": ["gitlab_token", "clickup_api_token", "gitlab_api_token", "gitlab_com_token", "gh_gist_token"],
                 "project_dir": "devel/varos/eft5000", "tmux_session": "eft5000",
