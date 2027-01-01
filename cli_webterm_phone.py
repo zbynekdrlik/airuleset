@@ -122,6 +122,7 @@ PHONE_HTML = r"""<div id="phonehead"><button id="phoneproj" type="button"><span>
 const PHONE_POLL_MS = 1500;
 const PHONE_HISTORY_MS = 5000;      // the gateway reads a transcript at most this often
 const PHONE_SAID_MS = 12000;        // by then a message that Claude took stands in the transcript
+const PHONE_READ_MS = 6000;         // a read of it may be this old: the gateway keeps one for five seconds
 const PHONE_CHOSE_MS = 4000;        // a dialog that still stands then did not take the key, or is the next one
 const PHONE_TOLD_MS = 6000;
 const PHONE_DONE_MS = 180000;       // an answer reaches the count of questions within this
@@ -251,13 +252,14 @@ setInterval(wtUseSend, 60000);
   const list = $('phonerows'), find = $('phoneq'), lev = document.querySelector('#phonelev i');
   // One project's page. `since` numbers the openings of the page (also a phone that woke):
   // what was read before the last one is shown, but nothing is answered by it. `saw` holds
-  // what was read since then. `said` is sent and not in the transcript yet.
+  // what was read since then, `restAt` since when Claude is seen at rest. `said` is sent and
+  // not in the transcript yet.
   const views = {}, done = {};
   let v = null, following = true, told = 0, then = null;
   function view(i) {
     return views[i] || (views[i] = { i: i, id: CFG.sessions[i].id, hist: phoneEl('div'), msgs: [], of: '', next: 0,
       since: 0, asked: {}, saw: {}, talkAt: 0, raw: null, lines: [], see: phoneScreen([]), drawn: null,
-      readAt: 0, said: [], answered: '', chose: null });
+      readAt: 0, restAt: 0, said: [], chose: null });
   }
   const drafts = tabStore('wtPhoneDrafts') || {};              // also over a page the phone threw away
   function keep(id, text) {
@@ -283,8 +285,9 @@ setInterval(wtUseSend, 60000);
     const go = rec || !!box.value.trim() || !window.wtVoice;
     act.dataset.is = go ? 'go' : 'mic';
     act.setAttribute('aria-label', go ? 'Poslať' : 'Nadiktovať');
-    more.dataset.is = rec ? 'x' : v.see.busy ? 'stop' : 'more';
-    more.setAttribute('aria-label', rec ? 'Zrušiť' : v.see.busy ? 'Zastaviť' : 'Viac');
+    const stop = v.see.busy && v.saw.screen;   // read since it was opened: Esc would close a dialog
+    more.dataset.is = rec ? 'x' : stop ? 'stop' : 'more';
+    more.setAttribute('aria-label', rec ? 'Zrušiť' : stop ? 'Zastaviť' : 'Viac');
   }
   function drawState() {                       // its elements stay: a new one would swallow a press
     const see = v.see, [work, counts, draft] = stat.children;
@@ -298,10 +301,8 @@ setInterval(wtUseSend, 60000);
     let ask = null;
     if (!v.saw.screen) ask = null;
     else if (choices.length) ask = v.chose ? null : { ask: '', list: choices, key: true };
-    else if (v.see.framed && v.saw.talk) ask = phoneAsk(v.msgs);
-    const same = ask ? JSON.stringify([v.i, ask.ask, ask.list]) : '';
-    if (same && same === v.answered) ask = null;
-    const key = ask ? same + ask.far : '';
+    else if (v.see.framed && v.saw.talk && v.said.every((m) => m.lost)) ask = phoneAsk(v.msgs);
+    const key = ask ? JSON.stringify([v.i, ask]) : '';
     if (answers.dataset.key === key) return;
     answers.dataset.key = key;
     answers.textContent = '';
@@ -318,7 +319,7 @@ setInterval(wtUseSend, 60000);
         if (ask.key) {
           if (press(o.n)) v.chose = { key: JSON.stringify(choices), at: Date.now() };
         } else if (v.see.draft) tell('V okne je rozpísaný iný text, odpoveď by sa k nemu prilepila.');
-        else if (say(o.n, same)) v.answered = same;
+        else say(o.n);
         drawAnswers();
       });
       answers.appendChild(b);
@@ -342,26 +343,35 @@ setInterval(wtUseSend, 60000);
     if (following) phoneToEnd(log);
     down.classList.toggle('on', !phoneAtEnd(log));
   }
-  // What was sent and is not in the transcript although Claude rests and the transcript was
-  // read late enough: a command leaves no message, and Claude that rested and then worked
-  // took it. Anything else did not arrive and goes back into the box.
+  // What was sent waits under the conversation until the transcript has it. Claude rests
+  // and a read that began well after that does not have it: it did not arrive, and a touch
+  // puts it back into the box. A command leaves no message, a shell has no transcript.
   function settle() {
-    if (v.see.busy || v.see.choices.length || !v.said.length) return;
-    const late = v.said.filter((m) => v.readAt - m.at > PHONE_SAID_MS);
-    if (!late.length) return;
-    v.said = v.said.filter((m) => !late.includes(m));
+    if (!v.saw.screen || !v.said.length) return;
+    const now = Date.now(), before = JSON.stringify(v.said);
+    const late = (m) => v.restAt > 0 && v.readAt > v.restAt + PHONE_READ_MS && v.readAt > m.at + PHONE_SAID_MS;
+    v.said = v.said.filter((m) => !(v.see.framed ? late(m) && /^[/!#]/.test(m.t) : now - m.at > PHONE_SAID_MS));
+    v.said.forEach((m) => { m.lost = m.lost || (v.see.framed && late(m)); });
+    if (JSON.stringify(v.said) === before) return;
+    if (v.said.some((m) => m.lost)) delete done[v.i];
     drawSaid();
-    const lost = late.filter((m) => v.see.framed && !m.taken && !/^[/!#]/.test(m.t));
-    if (!lost.length) return;
-    v.answered = '';
-    delete done[v.i];
-    const text = lost.filter((m) => !m.option).map((m) => m.t).join('\n');
-    if (text) write(text + (box.value ? '\n' + box.value : ''));
-    tell(text ? 'Správa neprišla, text je späť v riadku.' : 'Odpoveď neprišla, pošli ju znova.');
   }
   function drawSaid() {
     said.textContent = '';
-    v.said.forEach((m) => said.appendChild(phoneMsg({ r: 'u', t: m.t })));
+    v.said.forEach((m) => {
+      const e = said.appendChild(phoneMsg({ r: 'u', t: m.t }));
+      if (!m.lost) return;
+      e.classList.add('lost');
+      e.setAttribute('role', 'button');
+      e.appendChild(phoneEl('span', '', 'Neprišla. Ťukni a vráti sa do riadku.'));
+      e.addEventListener('click', () => {
+        if (window.wtVoice) window.wtVoice.leave();
+        v.said = v.said.filter((x) => x !== m);
+        write(box.value ? m.t + '\n' + box.value : m.t);
+        drawSaid();
+        draw();
+      });
+    });
   }
 
   // ---- reading ----
@@ -402,7 +412,6 @@ setInterval(wtUseSend, 60000);
         p.hist.appendChild(phoneMsg(m));
         p.msgs.push(m);
         if (m.r !== 'u') return;
-        p.answered = '';
         const t = flat(m.t);                                   // Claude joins what waited for it
         p.said = p.said.filter((x) => !t.includes(flat(x.t).slice(0, 500)));
       });
@@ -418,7 +427,7 @@ setInterval(wtUseSend, 60000);
       p.lines = phoneAnsiLines(d.text);
       p.see = phoneScreen(p.lines);
     }
-    if (p.see.busy) p.said.forEach((m) => { m.taken = m.taken || m.rest; });
+    p.restAt = p.see.framed && !p.see.busy && !p.see.choices.length ? p.restAt || Date.now() : 0;
     if (p === v) draw();
   }
   function refresh() {
@@ -428,7 +437,7 @@ setInterval(wtUseSend, 60000);
     readScreen(v);
   }
   let openings = 0;
-  function anew(p) { p.since = ++openings; p.saw = {}; }
+  function anew(p) { p.since = ++openings; p.saw = {}; p.restAt = 0; }
 
   // ---- one project ----
   function open(i) {                           // never another project's text over this box
@@ -466,9 +475,10 @@ setInterval(wtUseSend, 60000);
     setTimeout(refresh, 300);
     return true;
   }
-  function say(text, option) {
+  function say(text) {
     const on = v.see.choices.find((c) => c.on);
     // Enter would pick an option of a dialog, unless the cursor stands on the one for a text
+    if (v.saw.screen === false) { tell('Text okna sa nedá načítať, napíš to v celom okne.'); return false; }
     if (!v.saw.screen) { tell('Okno sa ešte načítava, skús to o chvíľu.'); return false; }
     if (v.see.choices.length && !(on && /^Type something/i.test(on.t))) { tell('Najprv vyber jednu z možností.'); return false; }
     const term = live();
@@ -477,7 +487,7 @@ setInterval(wtUseSend, 60000);
     keybarSend(term, '\r');
     setTimeout(refresh, 300);
     if (on) return true;                       // the dialog's own answer is no message
-    v.said.push({ t: text, at: Date.now(), option: !!option, rest: !v.see.busy, taken: false });
+    v.said.push({ t: text, at: Date.now(), lost: false });
     v.talkAt = 0;                              // read the transcript at once
     done[v.i] = { at: Date.now(), n: (done[v.i] ? done[v.i].n : 0) + 1 };
     following = true;
@@ -486,7 +496,11 @@ setInterval(wtUseSend, 60000);
     draw();
     return true;
   }
-  function send() { if (box.value.trim() && say(box.value)) write(''); }
+  function send() {                            // false: nothing was sent
+    const ok = !!box.value.trim() && say(box.value);
+    if (ok) write('');
+    return ok;
+  }
 
   // ---- which projects wait ----
   const name = (i) => tabName(CFG.sessions[i]);
@@ -540,7 +554,7 @@ setInterval(wtUseSend, 60000);
   // The dictation writes into the box while the conversation is shown (cli_webterm_voice.py).
   let before = '';
   window.wtPhoneVoice = {
-    begin() { before = box.value; tell(''); bar.classList.add('rec'); drawRow(); },
+    begin() { then = null; before = box.value; tell(''); bar.classList.add('rec'); drawRow(); },
     line(t) { box.placeholder = t; },
     words(t) {
       write(before + (before && t && !/\s$/.test(before) ? ' ' : '') + t);
@@ -554,10 +568,9 @@ setInterval(wtUseSend, 60000);
       if (why) { then = null; tell(why); }
     },
     send() {
-      send();
       const i = then;
       then = null;
-      if (i !== null) activate(i);
+      if (send() && i !== null) activate(i);   // what was not sent stays in sight
     },
   };
   window.wtPhoneTab = () => { head(); refresh(); };            // another project was opened

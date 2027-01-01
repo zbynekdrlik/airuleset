@@ -7,6 +7,7 @@ one spawn per tab at most every TTL, so two phones or a fast poll cost one ssh.
 import asyncio
 import json
 import os
+import re
 import secrets
 import sys
 import urllib.parse
@@ -220,6 +221,9 @@ def tail_whole_lines(out, cap):
     return tail[nl + 1:] if nl >= 0 else tail
 
 
+_PASTED_RE = re.compile(r"</?pasted_content\b[^<>]*>")
+
+
 def message_of(entry):
     """`{"r": "u"|"a", "t": text}` for what the owner typed or Claude wrote, else
     None. Tool calls, results, thinking, summaries, channel and task notices are left out."""
@@ -237,8 +241,10 @@ def message_of(entry):
     blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
     if not isinstance(blocks, list):
         return None
-    text = "\n\n".join(b.get("text") or "" for b in blocks
-                        if isinstance(b, dict) and b.get("type") == "text").strip()
+    text = "\n\n".join(b.get("text") or "" for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+    if kind == "user":
+        text = _PASTED_RE.sub("", text)     # a longer paste is wrapped; the page sends everything as one
+    text = text.strip()
     if not text:
         return None
     if kind == "user":
@@ -272,7 +278,7 @@ class History:
         except ValueError:
             return False
         if name != self.name and start and start == self.offset:
-            self.offset = 0
+            self.name, self.offset = None, 0
             return None
         if name != self.name or start != self.offset:   # a new session or a fresh read
             self.name, self.first, self.msgs, self.of = name, 0, [], secrets.token_hex(6)

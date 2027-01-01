@@ -16,6 +16,8 @@ PHONE_DRAW_CSS = """#phonelog .m { position: relative; margin: 0 0 1.42em; paddi
 #phonelog .m .mk { position: absolute; left: 0; top: 0; }
 #phonelog .m.a .mk { color: #FFFFFF; }
 #phonelog .m.u { background: #3A3A3A; color: #F2F2F2; }
+#phonesaid .lost { cursor: pointer; }
+#phonesaid .lost span:last-child { display: block; color: #E74856; }
 #phonelog .mc { color: #AFD7FF; }
 #phonelog .mcode { color: #949494; }
 #phonelog a { color: #7fb0ff; text-decoration: underline; text-underline-offset: 3px; }
