@@ -243,7 +243,8 @@ class TestTheRelease(unittest.TestCase):
         self.assertLess(body.index("refresh_for_push(REPO_DIR)"), body.index('["ruff", "check", "."]'))
 
     def test_it_does_nothing_in_a_test_run(self):
-        with mock.patch.dict(os.environ, {"PYTEST_CURRENT_TEST": "x"}), mock.patch.object(sp, "write_list") as write:
+        with mock.patch.dict(os.environ), mock.patch.object(sp, "write_list") as write:
+            os.environ.pop("PYTEST_CURRENT_TEST", None)
             self.assertIsNone(sp.refresh_for_push(self.repo))
         write.assert_not_called()
 
