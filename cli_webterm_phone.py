@@ -345,13 +345,13 @@ setInterval(wtUseSend, 60000);
   }
   // What was sent waits under the conversation until the transcript has it. Claude rests
   // and a read that began well after that does not have it: it did not arrive, and a touch
-  // puts it back into the box. A command leaves no message, a shell has no transcript.
+  // puts it back into the box. A command leaves no message; what went into a shell has no transcript.
   function settle() {
     if (!v.saw.screen || !v.said.length) return;
     const now = Date.now(), before = JSON.stringify(v.said);
     const late = (m) => v.restAt > 0 && v.readAt > v.restAt + PHONE_READ_MS && v.readAt > m.at + PHONE_SAID_MS;
-    v.said = v.said.filter((m) => !(v.see.framed ? late(m) && /^[/!#]/.test(m.t) : now - m.at > PHONE_SAID_MS));
-    v.said.forEach((m) => { m.lost = m.lost || (v.see.framed && late(m)); });
+    v.said = v.said.filter((m) => !(m.shell ? now - m.at > PHONE_SAID_MS : v.see.framed && late(m) && /^[/!#]/.test(m.t)));
+    v.said.forEach((m) => { m.lost = m.lost || (!m.shell && v.see.framed && late(m)); });
     if (JSON.stringify(v.said) === before) return;
     if (v.said.some((m) => m.lost)) delete done[v.i];
     drawSaid();
@@ -487,7 +487,7 @@ setInterval(wtUseSend, 60000);
     keybarSend(term, '\r');
     setTimeout(refresh, 300);
     if (on) return true;                       // the dialog's own answer is no message
-    v.said.push({ t: text, at: Date.now(), lost: false });
+    v.said.push({ t: text, at: Date.now(), lost: false, shell: !v.see.framed });
     v.talkAt = 0;                              // read the transcript at once
     done[v.i] = { at: Date.now(), n: (done[v.i] ? done[v.i].n : 0) + 1 };
     following = true;
