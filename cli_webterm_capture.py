@@ -213,9 +213,9 @@ def tail_whole_lines(out, cap):
 
 def message_of(entry):
     """`{"r": "u"|"a", "t": text}` for what the owner typed or Claude wrote, else
-    None. Tool calls, results, thinking, channel and task notices are left out."""
+    None. Tool calls, results, thinking, summaries, channel and task notices are left out."""
     m = entry.get("message") if isinstance(entry, dict) else None
-    if not isinstance(m, dict) or entry.get("isSidechain") or entry.get("isMeta"):
+    if not isinstance(m, dict) or any(entry.get(k) for k in ("isSidechain", "isMeta", "isCompactSummary")):
         return None
     content = m.get("content")
     blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content

@@ -161,6 +161,7 @@ class TestHistoryParse(unittest.TestCase):
                 + self._line(type="user", message={"content": [{"type": "tool_result"}]})
                 + self._line(type="user", origin={"kind": "channel"}, message={"content": "peer"})
                 + self._line(type="user", isMeta=True, message={"content": "meta"})
+                + self._line(type="user", isCompactSummary=True, message={"content": "This session is being continued"})
                 + self._line(type="user", message={"content": "<command-name>x"})
                 + self._line(type="assistant", isSidechain=True,
                              message={"content": [{"type": "text", "text": "sub"}]}))
