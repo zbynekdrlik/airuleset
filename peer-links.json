@@ -818,6 +818,10 @@
         [
           "dcontroller",
           "wall-bridge"
+        ],
+        [
+          "companion-updater",
+          "wall-bridge"
         ]
       ],
       "topics": {
@@ -1024,7 +1028,8 @@
         "dfb|master-mixer": "dfb's filter on the preacher's microphone: today a plug-in in the master Ableton, then in master-mixer; blocks, load, releases (#1652)",
         "iemmixer|master-mixer": "the own engine that hosts plug-ins in the same hall: what both need, and what goes into astack (#1652)",
         "nstack|wall-bridge": "the own library for network video on Windows: what wall-bridge needs from it for the wall's picture from songs-snv, and its releases (owner 1.1.2027, wall-bridge#69)",
-        "dcontroller|wall-bridge": "the LED wall's own program on songs-snv: the rig's hours for its installation and trials, and its place in the map (contract v2, port 8930) (owner 1.1.2027, wall-bridge#69)"
+        "dcontroller|wall-bridge": "the LED wall's own program on songs-snv: the rig's hours for its installation and trials, and its place in the map (contract v2, port 8930) (owner 1.1.2027, wall-bridge#69)",
+        "companion-updater|wall-bridge": "the Companion module for wall-bridge: the Stream Deck's keys that start the scenes of the LED wall, and their lights (companion-updater#135, wall-bridge#69)"
       }
     },
     "subdev": {
