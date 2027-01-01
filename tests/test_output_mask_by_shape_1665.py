@@ -28,6 +28,7 @@ MARK = "<<REDACTED>>"
 VALUE = "q7Zk" + "M4t9Xw2bLr8" * 2
 SHORT = "Xk9mQ2" + "vLp8zR"
 HEX40 = "4f0c9ab1d27e" * 3 + "4f0c"
+UUID = "-".join(("2f1a" + "5c77", "9b1e", "4c55", "a1d3", "7c9e" + "0f2b4d61"))
 NAME = "SNAPSHOT_" + "SECRET"
 SHOW = "  # airuleset:show-ok made-up value of a test"
 
@@ -35,6 +36,7 @@ SHOW = "  # airuleset:show-ok made-up value of a test"
 def cases(name):
     for line in (CASES / name).read_text(encoding="utf-8").splitlines():
         for sign, text in (("@V@", VALUE), ("@S@", SHORT), ("@H@", HEX40), ("@N@", "\n"), ("@E@", "\x1b[32m"),
+                           ("@K@", "\x1b[K"), ("@U@", UUID),
                            ("@B@", "dXNlcjpwYXNz" + "d29yZA=="), ("@@", "")):
             line = line.replace(sign, text)
         yield line
@@ -55,7 +57,8 @@ class Lines(unittest.TestCase):
                 with self.subTest(line, depth=depth):
                     shown, hits = credshape.hide(in_json(line, depth))
                     self.assertGreater(hits, 0)
-                    for piece in (VALUE[:9], VALUE[-9:], SHORT[:6], SHORT[-6:], "dXNlcj"):
+                    for piece in (VALUE[:9], VALUE[-9:], SHORT[:6], SHORT[-6:], "dXNlcj", UUID[:8], UUID[-8:],
+                                  HEX40[:9], "aB3dEfGh", "k7LmNpQ"):
                         self.assertNotIn(piece, shown)
                     for _ in range(depth):
                         shown = json.loads(shown)["stdout"]
@@ -65,6 +68,44 @@ class Lines(unittest.TestCase):
             with self.subTest(line):
                 self.assertEqual(credshape.hide(line), (line, 0))
 
+    def test_a_value_with_signs_that_json_escapes(self):
+        """Go writes `&` as `\\u0026`, PHP a slash as `\\/`; a quote in a password is one of its signs."""
+        def go(text):
+            return json.dumps(text).replace("&", "\\u0026").replace("<", "\\u003c")
+
+        def php(text):
+            return json.dumps(text).replace("/", "\\/")
+        for value in ("Ab1cd&Ef2gh9", "Xk9<mQ2vLp8", "aB3+x9Q/zz81kL0mPpQ7rT2vW4yA=", 'Ab1"cdEf2gh9Kq', "Ab1cdEf2g'h9\\Kq",
+                      'x"9' + SHORT, "Ab1cdEf2gh9K'"):
+            for dump in (json.dumps, go, php):
+                for text in ({"Password": value}, {"client_secret": value}, {"Env": ["DB_PASSWORD='%s'" % value]}):
+                    shown = dump(text)
+                    for depth in range(3):
+                        with self.subTest(value, dump=dump.__name__, field=list(text), depth=depth):
+                            got = credshape.hide(shown)[0]
+                            for _ in range(depth):
+                                got = json.loads(got)["out"]
+                            got = json.loads(got)
+                            if "'" not in value or "Env" not in text:          # a shell ends the text there
+                                self.assertEqual(got, json.loads(json.dumps(text).replace(json.dumps(value)[1:-1], MARK)))
+                        shown = json.dumps({"out": shown})
+
+    def test_a_long_value_is_hidden_to_its_end(self):
+        for text in ("TLS_KEY=%s y", "--token %s y", '"tls.key": "%s", "x": 1', "TLS_KEY='%s' y", 'TLS_KEY="%s'):
+            self.assertEqual(credshape.hide(text % ("aB3d5F7h" * 545))[0], text % MARK)
+
+    def test_a_quote_of_another_level_swallows_no_neighbour(self):
+        text = '"access_token": "%s\\", \\"expires\\": 7, \\"scope\\": \\"all\\"}'
+        self.assertEqual(credshape.hide(text % VALUE), (text % MARK, 1))
+
+    def test_an_object_with_a_field_for_the_name(self):
+        for obj in ({"name": "DB_PASSWORD", "value": SHORT}, {"Key": "apiToken", "Value": VALUE, "On": True}):
+            names = credshape.field_names(obj)
+            self.assertEqual([credshape.hide_field(names[k], v)[0] for k, v in obj.items() if isinstance(v, str)],
+                             [obj.get("name", obj.get("Key")), MARK])
+        self.assertEqual(credshape.field_names({"type": "text", "text": "x"}), {"type": "type", "text": "text"})
+        self.assertEqual(credshape.hide_field("text", VALUE), (VALUE, 0))
+
     def test_known_formats_need_no_name(self):
         x = "aB3d5F7h"
         for made in (
@@ -73,7 +114,10 @@ class Lines(unittest.TestCase):
                 "sk-or-" + "v1-" + "0a1b2c3d" * 8, "sk-" + x * 5, "sk_live_" + x * 4,
                 "pk_" + "12345678_" + "A1B2C3D4" * 4, "AKIA" + "ABCDEFGH23456789", "GOCSPX-" + x * 4,
                 "AIza" + (x * 5)[:35], "npm_" + (x * 5)[:36], "xoxb-" + x * 3, "cfat_" + x * 6, "cfut_" + x * 6,
-                "tskey-" + "auth-" + x * 3, "hf_" + x * 4,
+                "tskey-" + "auth-" + x * 3, "hf_" + x * 4, "ASIA" + "ABCDEFGH23456789", "sk-svcacct-" + x * 4,
+                "glrt-" + x * 3, "whsec_" + x * 4, "SG" + "." + x * 3 + "." + x * 4, "dckr_pat_" + x * 3, "pypi-" + x * 7,
+                "hvs" + "." + x * 3, "gsk_" + x * 6, "xai-" + x * 6, "shpat_" + "0a1b2c3d" * 4, "ya29" + "." + x * 4,
+                "AGE-SECRET-" + "KEY-1" + "A2B3C4D5" * 7, "eyJ" + x * 400 + ".eyJ" + x * 2 + "." + x * 4,
                 "123456789" + ":" + (x * 5)[:35], "eyJ" + x * 2 + ".eyJ" + x * 2 + "." + x * 4,
                 "M" + x * 3 + "." + "aB3d5F" + "." + x * 4):
             for before in ("found ", "one line\n", "\x1b[32m"):
@@ -114,7 +158,9 @@ class Lines(unittest.TestCase):
         """One long line of each piece that makes some pattern start again and again."""
         line = "%s=%s " % (NAME, VALUE)
         for filler in ("eyJhbGciOi", "a_", '"key": "', "x.y-z", "token=a.b2,", "token='", "AKIA" + "ABCDEFGH23456789_",
-                       "token=a1(", "\\", "pass" + " " * 30, "name: token ", "-----BEGIN PRIVATE " + "KEY-----\n"):
+                       "token=a1(", "\\", "pass" + " " * 30, "name: token ", "-----BEGIN PRIVATE " + "KEY-----\n",
+                       "-----BEGIN PRIVATE " + "KEY----- ", "-----END PRIVATE " + "KEY----- ", "\\\"", "| token | ",
+                       "token_a_b_c_d_e_", "value: a1b2c3d4, "):
             with self.subTest(filler[:12]):
                 start = time.monotonic()
                 shown = credshape.hide(filler * (200_000 // len(filler)) + "\n" + line)[0]
@@ -164,12 +210,14 @@ class Hook(unittest.TestCase):
 
     def test_a_tool_of_a_machine_and_a_field_named_like_a_secret(self):
         answer = {"content": [{"type": "text", "text": self.TEXT}],
-                  "structuredContent": {"api_token": VALUE, "site": "snv", "nextPageToken": VALUE, "token": [VALUE]}}
+                  "structuredContent": {"api_token": VALUE, "site": "snv", "nextPageToken": VALUE, "token": [VALUE],
+                                        "env": [{"name": "DB_PASSWORD", "value": SHORT}, {"name": "MODE", "value": VALUE}]}}
         for tool in ("mcp__fleet__Call", "mcp__win-songs-snv__FileRead"):
             got = self.run_hook(answer, tool=tool, given={"id": 7})
             self.assertEqual(got["updatedToolOutput"], {
                 "content": [{"type": "text", "text": "%s=%s\n" % (NAME, MARK)}],
-                "structuredContent": {"api_token": MARK, "site": "snv", "nextPageToken": VALUE, "token": [MARK]}})
+                "structuredContent": {"api_token": MARK, "site": "snv", "nextPageToken": VALUE, "token": [MARK],
+                                      "env": [{"name": "DB_PASSWORD", "value": MARK}, {"name": "MODE", "value": VALUE}]}})
 
     def test_a_tool_that_hands_out_a_token_for_the_next_call_stays(self):
         """`preview_write` answers the token `execute_approved_write` asks for."""
@@ -263,7 +311,7 @@ class Hook(unittest.TestCase):
     def test_a_full_disk_leaves_the_file_and_no_rest(self):
         path = self.saved("\udcff".encode("utf-8", "surrogateescape").decode("latin-1") + self.LONG)
         before = path.read_bytes()
-        code = ("import resource, sys; resource.setrlimit(resource.RLIMIT_FSIZE, (1000, 1000)); "
+        code = ("import resource, sys; sys.dont_write_bytecode = True; resource.setrlimit(resource.RLIMIT_FSIZE, (1000, 1000)); "
                 "import signal; signal.signal(signal.SIGXFSZ, signal.SIG_IGN); "
                 "sys.path.insert(0, %r); import vault_output_redact as v; v.mask_saved(%r, True)")
         r = subprocess.run(["python3", "-c", code % (str(HOOK.parent), str(path))], capture_output=True, text=True,
@@ -439,7 +487,8 @@ class TheStagingGate(unittest.TestCase):
 
     def test_stars(self):
         self.assertIsNone(secrets.scan_line('{"%s": "ghs_1%s"}' % ("token", "*" * 12)))
-        self.assertIsNotNone(secrets.scan_line("%s = 'real***pass1Q'" % "password"))
+        for real in ("real***pass1Q", "Summer26" + "***", "Ab1cdEf2" + "***x9"):
+            self.assertIsNotNone(secrets.scan_line("%s = '%s'" % ("password", real)))
 
     def test_does_not_quote_the_value(self):
         """It printed the first 100 characters of the line: the value itself."""

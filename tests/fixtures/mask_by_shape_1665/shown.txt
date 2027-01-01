@@ -72,3 +72,23 @@ the `dcontroller` token): `dev1-dev2`
 env["GH_TOKEN"] = o.token(1)
 API_TOKEN=secrets.token_hex(16)
 curl --user app --password "$password" 2>/dev/null)
+public key: @V@=
+SSH_KEY@@=id_ed25519
+PRIVATE_KEY@@=certs/server1.key
+secret "app-tls-2024" not found
+echo "$API_TOKEN" | sha256sum
+cat token | sha256sum
+TOKEN_TTL@@=3600seconds
+password_hash@@: abc1def2ghi3
+DB_PASSWORD_FILE=/run/keys/db1
+secret_name@@: "my-app-tls-2"
+PATH=/opt/a1b2c3d4:/usr/bin
+"passport": "AB1234567"
+--token-file token2.bin
+project-gh-token: eft5000@dev1: airuleset issues token delivered
+token@@: eft5000@dev1:
+password@@: {{ vault_pass2 }}
+| token | count24b |
+peer "%s" 10.0.0.2 10.0.0.4 pw "nlw9=10.77.9.26"
+| no write path | PASS | `odoo/addons_x2/tests/test_a1.py` |
+extra_args=--pass-with-no-tests tests/e2e/orders-list-2

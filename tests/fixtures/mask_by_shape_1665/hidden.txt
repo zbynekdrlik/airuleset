@@ -70,3 +70,53 @@ SECRET_KEY = 'x(3^@V@&*('
 password: @S@^(a
 PASS=@S@
 setx "API_TOKEN" "@V@"
+cloudflared tunnel run --token @V@a=
+x --private-key @V@==
+ database.secret | @U@
+database.secret|@U@
+password | @S@
+ 7 | api_token | @V@ | 2026
+| DB_PASSWORD | `@S@` |
+- **Password:** `@S@`
+**API token**: @V@
+{"key":"DB_PASSWORD","value":"@S@"}
+{"name":"db_password","sensitive":true,"value":"@S@"}
+{"name":"API_TOKEN","type":"plain_text","text":"@V@"}
+"key": "DB_PASSWORD",@N@  "value": "@S@",
+{"value":"@V@","name":"ApiToken"}
+<add key="Password" value="@S@" />
+<key>AuthToken</key>@N@<string>@V@</string>
+machine h@N@  login u@N@  password @S@
+DB_PASSWORD_PROD=@S@
+DISCORD_TOKEN_MAIN=@V@
+api_key_prod: "@V@"
+"apiKeyProd":"@V@"
+API_KEYS=@V@
+tokens: ["@V@"]
+DefaultPassword    REG_SZ    @S@
+reg add HKLM /v ApiKey /t REG_SZ /d @V@ /f
+ApiToken                       @V@
+$p = ConvertTo-SecureString "@S@" -AsPlainText
+CREATE USER u IDENTIFIED BY '@S@';
+if token == "@V@":
+const token = process.env.API_TOKEN || '@V@';
+t = os.environ.get("API_TOKEN") or "@V@"
+const TOKEN: &'static str = "@V@";
+const apiToken string = "@V@"
+<Foo token={"@V@"} />
+"--token",@N@ "@V@",
+- --token@N@- @V@
+password:@N@  @S@
+@E@@K@DB_PASSWORD@E@@K@=@S@
+API_TOKEN@@=q7Zk@E@@V@
+the token is @V@
+heslo: @S@
+secret_key = @H@
+DB_PASSWORD=a1(x,@S@
+token@@=aB3dEfGh@@Jk7LmNpQ
+--token aB3dEfGh@@Jk7LmNpQ
+https://x.lan/?token@@=aB3dEfGh@@Jk7LmNpQ
+Authorization: HMAC-SHA256 @B@
+token@@: psk2-@V@
+AWS_PSK=@V@
+set db_pass '@S@'
