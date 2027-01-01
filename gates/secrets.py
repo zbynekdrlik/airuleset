@@ -9,7 +9,7 @@ Two gates, unchanged from the bash original (issue #4, #1003):
 The classifier (``scan_line``) lives in ``gates.credshape``, offline and pure,
 shared with the hook that masks command output (#1665); the git-touching driver
 (``scan_staged_content``) is exercised end-to-end by the existing hook tests via
-the thin bash adapter. Its message quotes the line with the value masked. Bypass:
+the thin bash adapter. Its message quotes the line up to the value. Bypass:
 ``# airuleset:secret-ok <reason>`` inline (quote-aware, via gates.shellcmd), logged
 through gates.audit. See block-sensitive-staging.sh's header for the full history.
 """
@@ -21,7 +21,7 @@ import sys
 
 from gates import allow, codeonly, command_of, emit_block, read_payload
 from gates import audit
-from gates.credshape import hide, is_placeholder, scan_line  # noqa: F401 -- the public names stay here
+from gates.credshape import find_values, is_placeholder, scan_line  # noqa: F401 -- public names stay here
 from gates.shellcmd import strip_quoted
 
 MAX_FILE_BYTES = 2_000_000  # skip absurdly large files (binaries, dumps)
@@ -112,7 +112,8 @@ def scan_staged_content(cmd, is_add, is_commit):
         for line in lines:
             v = scan_line(line)
             if v:
-                violations.append((path, v, hide(line, every=True, mark="***")[0].strip()[:100]))
+                start = min(hit.start for hit in find_values(line))
+                violations.append((path, v, line[:start].strip()[-100:] + "***"))
                 return  # one hit per file is enough to block
 
     try:

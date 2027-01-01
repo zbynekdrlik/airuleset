@@ -22,11 +22,11 @@ set -euo pipefail
 #
 # #1665: a value this machine does NOT know (a key in a script of another
 # machine, read over ssh) is masked by its shape, in the output of Bash and of
-# the remote machine tools only.
+# every MCP tool.
 #
-# Cost: when the store holds no value and there is no plain key file, a payload
-# without a hint of a credential costs two greps and no python. A box that keeps key
-# files under ~/.secrets pays one python start per tool call: ~60 ms median
+# Cost: a tool call that prints no foreign text costs one grep when the store
+# holds no value and there is no plain key file; Bash and MCP calls start python
+# once (~80 ms) whatever the box holds. A box that keeps key files there pays one python start per tool call: ~60 ms median
 # with 20 files and a 20 KB output, 2 ms with none (measured on the slice-2
 # lane); the redactor reads at most MAX_PLAIN_FILES files. #1170 adds the
 # public-identity filter (a value inside the account name, a host name or the
@@ -68,19 +68,11 @@ if ! has_values "${HOME:-}/.claude/secrets" && ! has_values "${AIRULESET_SECRETS
 fi
 
 # #1665: no value is known here, so only the SHAPE of one can give it away, in
-# the output of Bash or of a remote tool. Python starts only for such a tool
-# and a payload with a word or a format the patterns of gates/credshape.py
-# need; this list may be wider than theirs, never narrower (locked by
-# tests/test_output_mask_by_shape_1665.py). `grep -c` reads to the end, so no
-# broken pipe ends the script early.
-HINT='pass|secret|token|key|[^a-z]pat[^a-z]|auth|bearer|credential|://[^ /@]*:|gh[oprsu]_|glpat-'
-HINT+='|sk-|k_live_|pk_[0-9]|AKIA|AIza|npm_|xox[baprs]-|webhooks/|hooks\.slack|cfat_'
-HINT+='|[0-9]{8}:[a-z0-9_-]{35}|eyJ|[MN][a-z0-9_-]{23,25}\.[a-z0-9_-]{6}\.'
-hinted() {
+# the output of Bash, of an MCP tool, or of one of them saved to a file.
+foreign_text() {
     local n
-    n="$(printf '%s' "$PAYLOAD" | LC_ALL=C grep -cE '"tool_name": ?"(Bash"|mcp__)' || true)"
-    [ "${n:-0}" != 0 ] || return 1
-    n="$(printf '%s' "$PAYLOAD" | LC_ALL=C grep -ciE "$HINT" || true)"
+    n="$(printf '%s' "$PAYLOAD" | LC_ALL=C grep -cE \
+        '"tool_name": ?"(Bash"|mcp__)|"file_path": ?"[^"]*(/tool-results/|/tasks/[^"/]*\.output)' || true)"
     [ "${n:-0}" != 0 ]
 }
 
@@ -98,5 +90,5 @@ if [ "$KNOWN" = 1 ]; then
     exec python3 "$REDACTOR"
 fi
 PAYLOAD="$(cat)"
-hinted || exit 0
+foreign_text || exit 0
 printf '%s' "$PAYLOAD" | python3 "$REDACTOR"

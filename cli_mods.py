@@ -10,13 +10,15 @@ install only links them there.
 - `goal-line` (#1522): a `/goal` line of ours in the wording that ended with an
   open question, sent again out of the prompt history, sets the line of today.
   It asks `cli_mods.py goal-line` for it, which answers for the project the session is in.
+- `mask-failed` (#1665): the output of a FAILED call goes through the hook
+  `redact-vault-output.sh`, which Claude Code lets change only the others.
 """
 import json
 import os
 import sys
 from pathlib import Path
 
-MODS = ("agent-model", "goal-line")
+MODS = ("agent-model", "goal-line", "mask-failed")
 KEY = "subagentStatusLine"
 OLD_SHIM = "airuleset-subagent-statusline.sh"
 
