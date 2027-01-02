@@ -549,12 +549,12 @@ class AskedForARest(_Window):
             self.assertEqual(len(seen), 1, kind)
 
     def test_a_window_with_scheduled_tasks_or_an_unknown_background_is_not_asked(self):
-        for kw in ({"crons": 2}, {"crons": None}, {"running": None}, {"crons": 1, "due": 600}, {"crons": 1, "due": 2 * 3600}):
+        for kw in ({"crons": 2}, {"crons": None}, {"running": None}, {"crons": 1, "due": 600}, {"crons": 1, "due": 3 * 3600}):           # the sweep comes an hour later
             self.setUp()
             self.works(20 * 60, **kw)
             self.assertEqual(self.sent, [], kw)
         self.setUp()
-        self.works(20 * 60, crons=1, due=86400)                # two hours ahead it would rest in vain: due too soon by then (review)
+        self.works(20 * 60, crons=1, due=86400)                # two hours ahead it would rest in vain (review)
         self.assertEqual(len(self.sent), 1)
 
     def test_a_window_that_waits_for_its_helpers_is_not_asked(self):
