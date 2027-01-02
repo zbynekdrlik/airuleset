@@ -248,6 +248,9 @@ class Page(Tmp):
     SONIOX = {"2027-01": [("2027-01-01T18:00:00Z", "presenter snv listening", "stt-rt-v6", "0.1"), ("2027-01-02T08:00:00Z", "airuleset-webterm", "stt-rt-v6", "0.01")],
               "2026-12": [("2026-12-10T09:00:00Z", "", "tts-rt-v2", "11.58"), ("2026-12-14T09:00:00Z", None, "stt-async-v6", "0.5"), ("2026-12-15T09:00:00Z", "meeting-analysis david3", "stt-async-v6", "0.25")]}
     BUDGETS = {"presenter": 9, "odoo": 0.5, "songplayer": 2}
+    KEYS = [{"name": n, "limit": limit, "limit_remaining": left, "limit_reset": "monthly", "disabled": off} for n, limit, left, off in (
+        ("presenter-snv", 3, 0.6, False), ("odoo-ai-miva", 1, 0, False), ("songplayer", 2, 0.41, False), ("old", 1, 0, True), ("no-limit", None, None, False),
+        ("jan@firma.sk", 1, 0.1, False))]
 
     def setUp(self):
         super().setUp()
@@ -259,6 +262,8 @@ class Page(Tmp):
     def router(self, path, body=None, method=None):
         if path == "/credits":
             return {"data": {"total_credits": 40.0, "total_usage": 34.89}}
+        if body is None:
+            return FakeRouter(keys=self.KEYS)(path)
         self.asked.append(body)
         if body["granularity"] == "month":
             rows = [{"date__month": "2026-12-01", "total_usage": 12.58, "request_count": 9}, {"date__month": "2027-01-01", "total_usage": 1.0, "request_count": 9}]
@@ -338,6 +343,15 @@ class Page(Tmp):
             ("AI costs: restreamer in 2026-12", "0.62 USD, and 0.50 is the limit of a project without a budget"),
             ("AI costs: zmazaný kľúč in 2026-12", "0.10 USD, and 0.00 is the limit")])
 
+    def test_a_key_close_to_its_limit_is_told_before_its_project_stands(self):
+        """The limits are the budgets since 2.1.2027: nobody gets above a budget any more, the calls are refused first."""
+        found = costs.near(self.KEYS, self.NOW)
+        self.assertEqual([(t, b.split(".\n")[0]) for t, b in found], [
+            ("AI costs: the key presenter-snv in 2027-01", "2.40 of 3.00 USD a month are used"),
+            ("AI costs: the key odoo-ai-miva in 2027-01", "1.00 of 1.00 USD a month are used, and OpenRouter refuses its calls until the first of the next month"),
+            ("AI costs: the key with an unknown name in 2027-01", "0.90 of 1.00 USD a month are used")])
+        self.assertNotIn("@", str(found))
+
     def test_a_public_ticket_says_only_words_of_ours(self):
         """The word for the purpose comes from the project, and what stands on GitHub cannot be taken back."""
         some = [costs.Row("2027-01-02", "odoo", costs.label(tag, "miva"), 3, 1.2) for tag in ("jan.novak@firma.sk", "@octocat", "trial")]
@@ -380,7 +394,7 @@ class Page(Tmp):
                 mock.patch.object(costs.dt, "datetime", Clock), contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(costs.main([], gh), 0)
             self.assertIn("rozpočet 11,50 USD", page.read_text())
-            self.assertEqual(len(gh.did("create")), 3)
+            self.assertEqual(len(gh.did("create")), 6)                      # three projects, three keys
             self.assertEqual(costs.main(["--help"], gh), 2)
             self.assertEqual(costs.main(["text"], gh), 0)
             self.assertRegex(out.getvalue(), r"presenter +0\.40 +12\.33\n  účel neoznačený · PP +0\.30")
@@ -388,7 +402,7 @@ class Page(Tmp):
             costs.TOLD.unlink()
             with mock.patch.object(costs, "months", side_effect=RuntimeError("truncated")), self.assertRaises(RuntimeError):
                 costs.main([], gh)
-            self.assertEqual(len(gh.did("create")), 6)                      # the warnings do not hang on the page
+            self.assertEqual(len(gh.did("create")), 12)                     # the warnings do not hang on the page
         self.assertEqual((page.read_text(), [p.name for p in page.parent.iterdir()]), ("before", ["naklady.html"]))
 
     def test_it_lies_where_the_owners_web_terminal_looks_for_it(self):
