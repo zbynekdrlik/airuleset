@@ -96,6 +96,7 @@ class TestLoadability(base._Box):
     def test_a_rewrite_that_lost_a_reminder_is_refused_and_restored(self):
         """Nobody would notice: the rows that made it are gone from the file (review of 2.1.2027)."""
         for mode in ("gc", "carry1"):
+            self.setUp()
             p, original = self._held(2, 86400)
             with self.assertRaises(ss.Refused) as cm:
                 self.shrink(p, mode=mode)
@@ -109,6 +110,7 @@ class TestLoadability(base._Box):
     def test_reminders_that_may_be_over_by_now_are_not_counted(self):
         """A passed one-shot and the wake-up of a `/loop` are not brought back; an old record has no time."""
         for crons, ahead in ((2, 3600), (2, -60), (2, None), (0, None), (None, None)):
+            self.setUp()
             p, _ = self._held(crons, ahead)
             self.assertEqual(self.shrink(p)["action"], "shrunk", (crons, ahead))
 
