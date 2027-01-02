@@ -665,7 +665,7 @@ def load_probe(path, cwd, claude_bin="claude", env=None, timeout=PROBE_TIMEOUT_S
     if r.returncode != 0:
         return "the rewrite is unloadable: the load probe failed (exit %s): %s" % (
             r.returncode, (stderr or stdout).strip()[-300:])
-    if res.get("is_error") or str(res.get("result")).strip() != "LOADED":
+    if res.get("is_error") or str(res.get("result")).split()[:1] != ["LOADED"]:   # a line of the person's own rules may follow
         return "the rewrite is unloadable: the load probe did not answer LOADED: %s" % stdout.strip()[-300:]
     return ""
 

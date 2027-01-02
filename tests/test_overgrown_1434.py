@@ -303,13 +303,13 @@ class NotAtRest(_Window):
     def test_a_reminder_for_later_holds_no_window(self):
         """Claude Code brings it back with the conversation. Not one that was due meanwhile, and not a `/loop` that
         sets its own pace, at most an hour ahead (streamer rested for an hour in vain, 2.1.2027)."""
-        for due in (None, -60, 600, 3600, 69 * 60):
+        for due in (None, -60, 600, 3600, 71 * 60):
             self.setUp()
             self.window(crons=3, due=due)
             self.stays("background")
         self.setUp()
-        self.window(crons=3, due=71 * 60)
-        self.sweep(1)
+        self.window(crons=3, due=72 * 60)          # the sweep comes a minute later
+        self.sweep()
         self.assertEqual(self.killed, [(100, signal.SIGTERM)])
 
     def test_a_helper_that_was_started_without_a_turn(self):
