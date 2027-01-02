@@ -114,7 +114,7 @@
     "cli_playwright_mcp.py": 976,
     "cli_playwright_registry.py": 49,
     "cli_post_release.py": 306,
-    "cli_privileges.py": 1089,
+    "cli_privileges.py": 1099,
     "cli_prod_transfer.py": 95,
     "cli_project_ci_sync.py": 557,
     "cli_project_gh_shim.py": 108,

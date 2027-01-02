@@ -333,6 +333,16 @@ PRIVILEGES: List[Privilege] = [
         must_move=False, used_by=("smixer@dev1 (same path, its own account)",),
     ),
     Privilege(
+        name="cloudflare-wbridgesnv-acme", kind=KIND_API_TOKEN,
+        local_path="~/.secrets/cloudflare-wbridgesnv-acme",
+        reach="Cloudflare newlevel.media account token `wbridgesnv-acme · claude`: DNS Write + Zone Read on that "
+              "zone only, for wall-bridge's certificate of wbridgesnv.newlevel.media (issue 1654). The controller "
+              "keeps the recovery copy.",
+        rotation="Re-mint from the account-tokens token with the same two permissions, then replace the file on "
+                 "wall-bridge@dev1.",
+        must_move=False, used_by=("wall-bridge@dev1 (same path, its own account)",),
+    ),
+    Privilege(
         name="cloudflared-songs-snv", kind=KIND_STORE,
         local_path="~/.secrets/cloudflared-songs-snv",
         reach="Credentials of the Cloudflare tunnel `songs-snv` of the songs PC in SNV: they run that one tunnel "
