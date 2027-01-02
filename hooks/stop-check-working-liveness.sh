@@ -119,21 +119,11 @@ fi
 
 echo "$((RETRIES+1))" > "$RETRY_FILE"
 
-REASON="Your turn ends on the ⏳ WORKING marker, but the harness's OWN \
-live-task list (background_tasks) is EMPTY -- nothing the harness is \
-tracking is running, so nothing will ever wake this session. This is the \
-exact lie #120 was filed over: a pane that goes idle forever after a \
-WORKING claim, or a process that is alive on the box but was launched \
-inside a Bash tool call this session already abandoned -- nothing is \
-awaiting its result. Fix it one of two ways: (1) if work genuinely needs to \
-continue, launch it so the harness can track it -- Bash with \
-run_in_background:true, Monitor, or an async Agent dispatch -- THEN end on \
-⏳ WORKING; the harness will wake you when it completes. (2) if nothing is \
-actually running right now, end honestly instead: finish the work inline, \
-or use ✅ DONE if it is genuinely finished, or ❓ NEEDS YOU if you are \
-blocked on the user (in an armed /goal instead run python3 \
-~/devel/airuleset/airuleset.py stream-wait in the background). Never end on ⏳ WORKING without a launch the harness \
-can see. See message-status-marker.md and verify-launched-work-liveness.md."
+# The owner reads this in the window too, so it stays short (#1672).
+REASON="The turn ends with ⏳ WORKING, but nothing runs in the background, so \
+nothing will wake this session. Start what has to run with run_in_background \
+(in an armed /goal: python3 ~/devel/airuleset/airuleset.py stream-wait), or \
+end with ✅ DONE, or with ❓ NEEDS YOU outside a goal."
 
 jq -n --arg r "$REASON" '{"decision":"block","reason":$r}'
 exit 0

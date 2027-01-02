@@ -38,10 +38,12 @@ SAME_WRITE_S = 2                    # a comment and the `updatedAt` it causes
 LONG_CALL_S = 90                    # what a longer call did, and when, is not plain
 PAGE = 100
 MAX_CHANGED = 20                    # a read for each: more than this is no idle box
-_CALL_WORDS = (b"gh issue", b"design-record", b"issues/comments/")
+_CALL_WORDS = (b"gh issue", b"design-record", b"gh api")
 _COMMENT_ID_RE = re.compile(r"#issuecomment-(\d+)")
 _PATCHED_RE = re.compile(r"issues/comments/(\d+)")
-_POSTS_RE = re.compile(r"\bgh\s+issue\s+comment\b|\bdesign-record\b")
+_API = r"(?=(?:[^;&|\n]|\\\n){0,800}?%s)"     # within one command, over a line that goes on
+_POSTS_RE = re.compile(r"\bgh\s+issue\s+comment\b|\bdesign-record\b|\bgh\s+api\b" + _API % r"\bissues/[^/\s]+/comments\b"
+                       + _API % r"\s(?:(?:-[fF]|--(?:raw-)?field)[ =]?body=|--input\b)")
 _WRITE_RE = re.compile(r"\bgh\s+issue\s+(?:edit|close|reopen)\b")
 _ELSEWHERE_RE = re.compile(r"^\s*\(|`|\bGH_REPO\b|\b(?:pushd|popd)\b")   # what follows may run in another place
 _REDIRECT_RE = re.compile(r"\s(?:\d?>&\d|(?:\d|&)?>>?\s*[^\s;&|<>()'\"]+)")

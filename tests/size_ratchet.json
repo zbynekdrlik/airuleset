@@ -104,7 +104,7 @@
     "cli_onboard_stack.py": 604,
     "cli_onboard_tray.py": 268,
     "cli_onboard_visibility.py": 104,
-    "cli_own_writes.py": 283,
+    "cli_own_writes.py": 285,
     "cli_owner_keys.py": 233,
     "cli_owner_notice.py": 167,
     "cli_owner_vps.py": 168,
