@@ -1,10 +1,11 @@
-"""airuleset webterm: the page a phone gets (#1287, #1659; mockup `webterm-phone-v2`).
+"""airuleset webterm: the page a phone gets (#1287, #1659; mockup `webterm-phone-v2`, without its button for the next question).
 
 The tabs, the key bar and a terminal of 176 columns are of no use under a thumb. On a
-touch-only device the page is the conversation of one project instead:
+phone or a tablet (`wtTouch()` of the key bar, never a notebook: #1670) the page is the
+conversation of one project instead:
 
-* the head: the project (opens the list, those that wait for the owner first) and the
-  next one that waits;
+* the head: the project. It opens the list, those that wait for the owner first and with
+  the red mark of the tabs; its arrow is red while another one waits;
 * the conversation in the terminal's letters (`cli_webterm_phone_draw`): the messages
   of the session's transcript (`/phone-history`). Claude's screen (`/phone-read`) gives
   the state line; it is drawn itself only when it is no prompt: a dialog, a shell;
@@ -12,7 +13,8 @@ touch-only device the page is the conversation of one project instead:
 * one row: the menu (Stop while Claude works), a box that grows, and one button, the
   microphone, which sends when there is text. The dictation writes into the box.
 
-The whole terminal is in the menu; its key bar is the old one, for a dialog's arrows.
+The whole terminal is in the menu: the page of a computer, with its tabs and the menu of
+the hidden ones, and the key bar under it. `‹ Text` leads back.
 Everything goes in through the tab's own xterm, so no write path is added: `term.paste`
 for a text, the typed path of the key bar for a key. Nothing typed for one project can
 reach another: each keeps its own unsent text.
@@ -23,21 +25,19 @@ PURE CONSTANT LEAF, the `cli_webterm_keybar` contract: no imports, no defs. Rend
 behind the key bar's script and `cli_webterm_phone_draw`. Live only with `CFG.phone_read`.
 """
 
-PHONE_CSS = """/* #1659: the phone's page. Off until the script finds a touch-only device on a
+PHONE_CSS = """/* #1659: the phone's page. Off until the script finds a phone or a tablet on a
    gateway with /phone-read (body.wt-phone); body.wt-term shows the whole terminal. */
 #phone, #phonehead, #phonelist { display: none; }
 body.wt-phone { position: relative; touch-action: pan-x pan-y; }
-body.wt-phone #tabbar, body.wt-phone:not(.wt-term) #keybar { display: none; }
+body.wt-phone:not(.wt-term) #tabbar, body.wt-phone:not(.wt-term) #keybar { display: none; }
 body.wt-phone button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-body.wt-phone #phonehead { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; height: 48px;
+body.wt-phone:not(.wt-term) #phonehead { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; height: 48px;
   padding: 0 6px 0 4px; border-bottom: 1px solid #2b2b2b; font: 15px/1.4 system-ui, sans-serif; }
 #phonehead button { border: 0; background: none; color: #F2F2F2; font: inherit; }
 #phoneproj { display: flex; align-items: center; gap: 8px; min-width: 0; height: 48px; padding: 0 10px; }
 #phoneproj span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 600; }
 #phoneproj i { flex: 0 0 auto; width: 0; height: 0; margin-top: 5px; border: 5px solid transparent; border-top-color: #8a8a8a; }
-#phonehead #phonenext { flex: 0 0 auto; margin-left: auto; height: 36px; padding: 0 12px; border: 1px solid #5c2a30;
-  border-radius: 18px; color: #ff8f99; font-size: 14px; white-space: nowrap; }
-#phonenext:empty { display: none; }
+#phoneproj.has-u i { border-top-color: #E74856; }
 body.wt-phone:not(.wt-term) #phone { display: flex; flex-direction: column; position: absolute; inset: 0;
   z-index: 1; background: #0C0C0C; color: #CCCCCC; font: 15px/1.4 system-ui, sans-serif; }
 #phonelog { flex: 1 1 0; min-height: 0; margin: 0; padding: 12px 12px 6px; overflow-y: auto;
@@ -94,14 +94,14 @@ body.wt-phone.wt-list #phonelist { display: flex; flex-direction: column; positi
 #phonerows h3 { margin: 14px 16px 4px; color: #8a8a8a; font-size: 13px; font-weight: 500; }
 #phonerows button { display: flex; align-items: center; width: 100%; min-height: 50px; padding: 0 16px; border: 0;
   background: none; color: #F2F2F2; font: inherit; text-align: left; }
-#phonerows em { margin-left: auto; color: #ff8f99; font-size: 14px; font-style: normal; }
+#phonerows .has-u::after { content: ""; width: 10px; height: 10px; margin-left: auto; border-radius: 5px; background: #E74856; }
 #phonefind { border-top: 1px solid #2b2b2b; }
 #phoneq { flex: 1 1 auto; min-width: 0; height: 46px; padding: 0 16px; border: 1px solid #3f3f3f; border-radius: 23px;
   outline: 0; background: #1b1b1b; color: #F2F2F2; font: 16px system-ui, sans-serif; }
 """
 
 # Raw string: the `\s`/`\n` escapes below must reach the browser as JS escapes.
-PHONE_HTML = r"""<div id="phonehead"><button id="phoneproj" type="button"><span></span><i></i></button><button id="phonenext" type="button"></button></div>
+PHONE_HTML = r"""<div id="phonehead"><button id="phoneproj" type="button"><span></span><i></i></button></div>
 <div id="phone">
 <div id="phonelog" tabindex="0"><div id="phonehist"></div><div id="phonesaid"></div><pre id="phonescreen"></pre></div>
 <div id="phonedownat"><button id="phonedown" type="button" aria-label="Nadol">&#8595;</button></div>
@@ -211,7 +211,6 @@ function phoneOptions(lines) {       // [{n: what is sent, t: what it says, best
   return list.map((o, i) => ({ n: named ? own[i][1] : String(i + 1), best: o.best,
     t: (named ? o.t.slice(own[i][0].length) : o.t).split(/\s[—–]\s|[.:;]\s/)[0].replace(/[\s.:;,]+$/, '') }));
 }
-function phoneMany(n, one, few, many) { return n === 1 ? one : n < 5 ? few : many; }
 function phoneAtEnd(log) { return log.scrollHeight - log.scrollTop - log.clientHeight < 40; }
 // ttyd drops what is typed into a closed socket. The page marks the tab only seconds later,
 // so its notice counts too (#1627: also for a spoken prompt).
@@ -244,7 +243,7 @@ setInterval(wtUseSend, 60000);
 // ---- D: the page ----
 (function () {
   if (!CFG.phone_read || !document.getElementById('phone')) return;
-  if (!(window.matchMedia && window.matchMedia(KEYBAR_MEDIA).matches)) return;
+  if (!wtTouch()) return;
   const $ = (id) => document.getElementById(id);
   const log = $('phonelog'), hist = $('phonehist'), said = $('phonesaid'), screen = $('phonescreen');
   const down = $('phonedown'), answers = $('phoneans'), state = $('phonestate'), stat = $('phonestat');
@@ -506,35 +505,28 @@ setInterval(wtUseSend, 60000);
   const name = (i) => tabName(CFG.sessions[i]);
   const byName = (a, b) => name(a).localeCompare(name(b), 'sk', { numeric: true, sensitivity: 'base' });
   function waits(i) {                          // the count is minutes old: what was answered since is taken off
-    const u = window.wtU || {}, n = (u.u || {})[CFG.sessions[i].id] || 0;
-    if (done[i] && u.ts * 1000 > done[i].at + PHONE_DONE_MS) delete done[i];
+    const u = window.wtU || {}, id = CFG.sessions[i].id, n = (u.u || {})[id] || 0;
+    if (done[i] && ((u.at || {})[id] || 0) * 1000 > done[i].at + PHONE_DONE_MS) delete done[i];
     return Math.max(0, n - (done[i] ? done[i].n : 0));
   }
   function head() {
-    const others = CFG.sessions.map((s, i) => i).filter((i) => i !== current && waits(i));
-    const n = others.length, next = $('phonenext');
+    $('phoneproj').classList.toggle('has-u', CFG.sessions.some((s, i) => i !== current && waits(i)));
     $('phoneproj').firstChild.textContent = CFG.sessions[current] ? name(current) : '';
-    next.textContent = n ? n + phoneMany(n, ' ďalší čaká ›', ' ďalšie čakajú ›', ' ďalších čaká ›') : '';
     if (document.body.classList.contains('wt-list')) rows();
-  }
-  function nextWaiting() {                     // round by name, so a repeated press visits them all
-    const all = CFG.sessions.map((s, i) => i).filter((i) => i === current || waits(i)).sort(byName);
-    return all[(all.indexOf(current) + 1) % all.length];
   }
   function rows() {
     const plain = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const want = plain(find.value.trim());
     const all = CFG.sessions.map((s, i) => i).filter((i) => plain(name(i)).includes(want)).sort(byName);
-    const key = JSON.stringify(all.map((i) => [i, waits(i)]));
+    const key = JSON.stringify(all.map((i) => [i, !!waits(i)]));
     if (list.dataset.key === key) return;
     list.dataset.key = key;
     list.textContent = '';
     const group = (title, ids) => {
       if (ids.length) list.appendChild(phoneEl('h3', '', title));
       ids.forEach((i) => {
-        const b = phoneEl('button', '', name(i)), n = waits(i);
+        const b = phoneEl('button', waits(i) ? 'has-u' : '', name(i));
         b.type = 'button';
-        if (n) b.appendChild(phoneEl('em', '', n + phoneMany(n, ' otázka', ' otázky', ' otázok')));
         b.addEventListener('click', () => { wtUse('open'); go(i); });
         list.appendChild(b);
       });
@@ -543,12 +535,15 @@ setInterval(wtUseSend, 60000);
     group('Ostatné', all.filter((i) => !waits(i)));
   }
 
-  function setOn(on) {                         // false: the whole terminal with its keys
+  function setOn(on) {                         // false: the whole terminal with its tabs and keys
     window.wtPhoneOn = on;
     if (!on && window.wtVoice) window.wtVoice.leave();
     document.body.classList.toggle('wt-term', !on);
     menu.classList.remove('on');
-    if (on) { following = true; if (v) anew(v); refresh(); draw(); } else focusTerminal(made[current], current);
+    if (on) { following = true; if (v) anew(v); refresh(); draw(); } else {
+      focusTerminal(made[current], current);
+      document.querySelector('.tab.active')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });   // it could not while the tabs were hidden
+    }
   }
 
   // The dictation writes into the box while the conversation is shown (cli_webterm_voice.py).
@@ -610,7 +605,6 @@ setInterval(wtUseSend, 60000);
   stat.firstChild.addEventListener('click', () => { wtUse('working'); setOn(false); });
   $('phonelistx').addEventListener('click', () => { find.blur(); document.body.classList.remove('wt-list'); });
   find.addEventListener('input', rows);
-  $('phonenext').addEventListener('click', () => { wtUse('next'); go(nextWaiting()); });
   act.addEventListener('click', () => {
     const voice = window.wtVoice;
     if (voice && voice.sending()) return;

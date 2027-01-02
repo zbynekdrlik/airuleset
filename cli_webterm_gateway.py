@@ -119,9 +119,9 @@ READ_TIMEOUT_S = 20
 # #677: the aggregate per-box U map for the tab dots. Served (auth-gated) at
 # /u-status; when it is older than U_STATUS_STALE_S the gateway fire-and-forgets a
 # DETACHED collector (the statusbar._spawn_refresh pattern), rate-limited to at
-# most one spawn per U_STATUS_SPAWN_GUARD_S so a burst of polls kicks only one.
-U_STATUS_STALE_S = 90
-U_STATUS_SPAWN_GUARD_S = 60
+# most one spawn per U_STATUS_SPAWN_GUARD_S: one for each question of the page (60 s).
+U_STATUS_STALE_S = 45
+U_STATUS_SPAWN_GUARD_S = 40
 
 
 def _default_u_status_path():

@@ -525,7 +525,7 @@ WEBTERM_ZBYNEK_IDENTITY = "~/.secrets/webterm_zbynek_ed25519"
 
 # #870 F4a D8 (Y4 review fix): the push key used by the U-dot collector
 # (_ssh_read_prefix's collect_identity). The forced-command webterm key
-# (WEBTERM_ZBYNEK_IDENTITY) can only exec tmux — it kills _U_READER_SNIPPET.
+# (WEBTERM_ZBYNEK_IDENTITY) can only exec tmux.
 ZBYNEK_COLLECT_IDENTITY = "~/.secrets/airuleset_push_ed25519"
 
 # Owner's own tabs — the hosts are DUPLICATED from cli_fleet / cli_webterm for

@@ -25,6 +25,7 @@ import burn
 import question_attribution
 
 TICKETS_TTL_S = 120                # refresh the open-issues count at most this often
+REST_TTL_S = 3600                  # the same for a window at rest, while a question waits (#1670)
 SPAWN_GUARD_S = 30                  # min seconds between background refresh spawns
 STALE_CACHE_MAX_AGE_S = 7 * 86400   # #689: sweep a cache entry unrefreshed this long
 CTX_GREEN_MAX = 150_000             # context-cost segment colour thresholds
@@ -434,7 +435,7 @@ def _drift_marker(cache):
     return "▲" if drift else ""
 
 
-def tickets_segment(cwd, now=None, home=None, spawn=True):
+def tickets_segment(cwd, now=None, home=None, spawn=True, rest=False):
     """The GitHub-tickets statusline segment for the session at `cwd`
     (label shortened 'Issues' -> 'I', #223): 'I N' where N is the LIVE
     obligation-ticket count for THIS box — `core-quals`'s own obligation set
@@ -484,12 +485,16 @@ def tickets_segment(cwd, now=None, home=None, spawn=True):
 
     Reads caches only; a stale/missing tickets cache triggers a detached
     background refresh (unless spawn=False) and renders the stale value
-    meanwhile — the statusline never waits on `gh`."""
+    meanwhile — the statusline never waits on `gh`. `rest`: nobody works in this
+    window (#1522), so GitHub is read only every REST_TTL_S, and only while a question
+    waits, which somebody else may have answered, or after a reading that failed (#1670)."""
     if not cwd:
         return ""
     now = time.time() if now is None else now
     cache = _load(cache_dir(home) / (cwd_key(cwd) + ".json"))
-    if spawn and (cache is None or now - (cache.get("ts") or 0) > TICKETS_TTL_S):
+    if rest:
+        spawn = spawn and bool(cache and (cache.get("user_waiting") or cache.get("stale_since")))
+    if spawn and (cache is None or now - (cache.get("ts") or 0) > (REST_TTL_S if rest else TICKETS_TTL_S)):
         _spawn_refresh(cwd, home)
 
     # #512: the standalone `Q` ❓ badge folded into `U N`, read LIVE here (as the

@@ -2,9 +2,10 @@
 
 A phone keyboard has no Ctrl chord, no arrows and no Esc, so on a phone the
 owner could not send `Ctrl+B w/s` (tmux window/session switch) or `Up` (prompt
-history). This bar supplies those keys. It is shown ONLY on a coarse pointer
-with no hover anywhere (phones, tablets; #1164: `KEYBAR_MEDIA`); on a desktop
-or a touchscreen laptop it stays `display: none`, inert.
+history). This bar supplies those keys. It is shown ONLY on a phone or a tablet
+without a mouse: `wtTouch()`, the one answer for the bar, the swipe, the keyboard fit,
+the microphone's place and the phone's page (`cli_webterm_phone`). On a desktop or a
+notebook it stays `display: none`, inert.
 
 Each button feeds its exact byte sequence into the ACTIVE tab's xterm through
 the same-origin `window.term` bridge (#613/#643/#671), exactly as if typed:
@@ -32,22 +33,20 @@ so Claude Code's fullscreen view scrolls as under the PC wheel. The tmux
 copy-mode `scroll` key was removed: a fullscreen Claude pane has no tmux history.
 """
 
-# #1164: the ONE touch-only gate (CSS + keybarFitViewport). A coarse primary
-# pointer alone is not enough: the owner's desktop Chrome (a touchscreen laptop)
-# matched the old gate, i.e. it reported a coarse, non-hovering primary pointer,
-# so no available pointer may hover either. NOT `(any-hover: none)`: Chromium matches
+# #1164: no available pointer can hover. Only half of the answer (#1670): a notebook with
+# a touch screen can say exactly the same, so the script also asks for the device's own
+# system, `wtHandheld()`. NOT `(any-hover: none)`: Chromium matches
 # that as soon as ANY pointer (the touchscreen) cannot hover (measured). Level-4
 # `not` (Chrome 104+, Safari 16.4+); an older browser just never shows the bar.
 KEYBAR_MEDIA = "(pointer: coarse) and (hover: none) and (not (any-hover: hover))"
 
-KEYBAR_CSS = """/* #1159: the touch-only key bar. Hidden (inert) unless NO pointer can
-   hover and the primary one is coarse, i.e. a phone or tablet (#1164: never a
-   touchscreen laptop with a mouse); the desktop layout is unchanged. One
-   bottom row, horizontally scrollable, 44px touch targets, no hint text (the
-   #671 ruling). */
+KEYBAR_CSS = """/* #1159: the touch-only key bar. Hidden (inert) unless the device is a phone or
+   a tablet (body.wt-hand, #1670) and no pointer can hover; the desktop layout is
+   unchanged. One bottom row, horizontally scrollable, 44px touch targets, no hint
+   text (the #671 ruling). */
 #keybar { display: none; }
 @media """ + KEYBAR_MEDIA + """ {
-  #keybar { display: flex; flex: 0 0 auto; gap: 4px; padding: 4px 6px;
+  body.wt-hand #keybar { display: flex; flex: 0 0 auto; gap: 4px; padding: 4px 6px;
     overflow-x: auto; overflow-y: hidden; white-space: nowrap;
     background: #0C0C0C; border-top: 1px solid #2b2b2b; }
   #keybar button { flex: 0 0 auto; min-width: 44px; height: 44px; padding: 0 10px;
@@ -76,6 +75,19 @@ KEYBAR_HTML = r"""<div id="keybar">
 </div>
 <script>
 const KEYBAR_MEDIA = '""" + KEYBAR_MEDIA + r"""';
+// #1670: a phone or a tablet is known by its system. What the browser says about pointers
+// does not tell it from a notebook with a touch screen, and there the page must stay whole.
+// An iPad says it is a Macintosh, but no Mac has a touch screen. A phone asked for the
+// desktop page says plain Linux, and so does a big Android tablet by itself: with a touch
+// screen that may be either, and the pointers decide (wtTouch).
+function wtHandheld(nav) {
+  nav = nav || navigator;
+  const ua = nav.userAgent || '';
+  return /Android|iPhone|iPad|iPod/.test(ua) || /Macintosh|X11; Linux/.test(ua) && nav.maxTouchPoints > 0;
+}
+function wtTouch() {                  // a mouse at a tablet makes it a computer
+  return wtHandheld() && !!(window.matchMedia && window.matchMedia(KEYBAR_MEDIA).matches);
+}
 // #1159: the touch key bar (see cli_webterm_keybar.py). Fixed byte sequences;
 // the tmux group is the prefix Ctrl+B (0x02) + the command key.
 const KEYBAR_KEYS = {
@@ -119,9 +131,8 @@ function keybarPress(k) {            // the ACTIVE tab only; hidden tabs never r
 function keybarFitViewport() {
   const vv = window.visualViewport;
   if (!vv) return;
-  const touch = !!(window.matchMedia && window.matchMedia(KEYBAR_MEDIA).matches);
   const h = Math.round(vv.height);
-  const keyboard = touch && Math.abs(vv.scale - 1) < 0.01 && h < window.innerHeight - 1;
+  const keyboard = wtTouch() && Math.abs(vv.scale - 1) < 0.01 && h < window.innerHeight - 1;
   document.body.style.height = keyboard ? h + 'px' : '';
 }
 // #1287 round 3: a one-finger vertical swipe over a terminal scrolls like the PC
@@ -151,7 +162,7 @@ function keybarWheel(win, x, y, up) {
 function keybarAttachSwipe(win) {    // idempotent: once per terminal, touch-only
   const term = win && win.term, el = term && term.element;
   if (!el || !el.addEventListener || term.__wtSwipe) return;
-  if (!(window.matchMedia && window.matchMedia(KEYBAR_MEDIA).matches)) return;
+  if (!wtTouch()) return;
   term.__wtSwipe = true;
   let s = null;
   el.addEventListener('touchstart', (e) => {
@@ -187,6 +198,7 @@ function keybarAttachSwipe(win) {    // idempotent: once per terminal, touch-onl
 (function () {
   const bar = document.getElementById('keybar');
   if (!bar) return;
+  document.body.classList.toggle('wt-hand', wtHandheld());
   // A tap must not move focus onto the button: that would blur the terminal
   // and drop the phone keyboard for a moment.
   bar.addEventListener('mousedown', (e) => e.preventDefault());

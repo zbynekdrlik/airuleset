@@ -55,6 +55,7 @@ import cli_aliases  # #592: the shared fleet target-alias derivation (stdlib-onl
 import cli_fleet  # #1341: pending/paused accounts (a zero-import data leaf)
 import cli_ssh_password  # #1236: the sshpass password FILE (stdlib-only)
 import cli_webterm_profiles as profiles  # #612: doména -> session set + auth realm
+import cli_webterm_waits  # #1670: what waits behind a tab (also fed to the box over ssh)
 from cli_tmux_revive import TMUX_REVIVE_SH  # #1256: revive before create
 # #694/#1159: dashboard template + touch key bar = sibling pure-constant leaves;
 # the `@@…@@` single-pass substitution contract stays in render_dashboard_html.
@@ -821,13 +822,10 @@ def _tab_sessions(inventory, preserve_order=False):
 
 
 # --------------------------------------------------------------------------- #
-# #677: per-box U (a question/approval waiting on the OWNER) -> tab red dots.
-# Ground truth is each box's tickets-status cache (`user_waiting`, the #512/#526 U
-# bucket). The dev1 gateway aggregates it via a low-frequency ssh PULL of the
-# boxes' caches (ZERO gh -- the box already paid the gh cost writing them), writes
-# ~/.claude/webterm-u-status.json, serves it at /u-status, and the dashboard polls
-# it to render/remove a small corner dot per tab. #584 posture (loopback ttyd,
-# same-origin auth-gated gateway) unchanged; no new port; a minutes-fresh hint.
+# #677: a question that waits for the OWNER -> the red mark of its tab. One detached
+# collector, started by the gateway, asks every tab's box over ssh (cli_webterm_waits: the
+# `U` of the footers in the tab's session, no GitHub) and writes
+# ~/.claude/webterm-u-status.json, which the gateway serves at /u-status.
 # --------------------------------------------------------------------------- #
 
 WEBTERM_U_STATUS_PATH = CLAUDE_DIR / "webterm-u-status.json"
@@ -845,74 +843,9 @@ def webterm_lane_u_status_path(profile):
     copies together."""
     return CLAUDE_DIR / ("webterm-%s-u-status.json" % profile)
 
-# #686: how fresh a tickets-status cache must be to contribute to a box's U. A
-# cache is only ever refreshed by the OWNER of its cwd (the statusline shim on
-# render, TTL 120s; plus the watchdog's 60s-cadence re-warm of an ACTIVE cwd,
-# airuleset.py `_watchdog_backlog_fetch` -> `_spawn_refresh`), so a DEAD session's
-# cache (a removed worktree, or an exited session in a real repo dir) FREEZES its
-# `user_waiting` forever and would inflate the box U indefinitely (footer U0 /
-# /u-status 8 -- the red dot never clears). 30 min = 15x the 120s TTL: an enormous
-# margin over any live-session refresh cadence (even a live-but-idle WAITING
-# session, the case that legitimately has U>0, whose render hiccups for minutes
-# keeps its dot), yet ~20x below the smallest observed dead entry (>=10h). Slightly
-# more generous than the sibling `_BACKLOG_STATUS_CACHE_MAX_AGE_S` (15 min, the
-# same cache) because a false-negative here loses a navigation dot, not just a
-# fallback to a live count. Fail-safe direction (cli_webterm.py `_read_box_u`): a
-# stale / undatable entry is DROPPED (dot lost, self-heals on next refresh), never
-# summed as a false positive.
-_U_FRESH_MAX_AGE_S = 30 * 60
-
-# The inline python reader the collector runs over ssh on each REMOTE box -- a
-# self-contained mirror of `_box_u_count` (NO dependency on the remote airuleset
-# version, so it works across a deploy window). A FIXED string (no client input),
-# passed shell-quoted, so it carries no injection surface. Kept equal to
-# `_box_u_count` by tests/test_webterm_u_status.TestUReaderSnippet -- including the
-# #686 freshness filter (the max-age constant is baked in below).
-_U_READER_SNIPPET = (
-    "import glob,json,os,time\n"
-    "M=%d;N=time.time()\n"
-    "def _u(p):\n"
-    " try:\n"
-    "  d=json.load(open(p));t=d.get('ts')\n"
-    "  if not isinstance(t,(int,float)) or not (0<=N-t<=M):return 0\n"
-    "  u=d.get('user_waiting');return u if isinstance(u,int) and u>0 else 0\n"
-    " except Exception:return 0\n"
-    "print(sum(_u(p) for p in glob.glob(os.path.expanduser('~/.claude/tickets-status/*.json'))))"
-) % _U_FRESH_MAX_AGE_S
-
-
-def _box_u_count(home=None, now=None):
-    """Sum `user_waiting` (the statusline U bucket: needs-answer / needs-decision
-    / needs-acceptance / needs-owner-action) across THIS box's tickets-status
-    caches. Pure -- no gh, no network. A missing / None / non-int field counts 0;
-    a bad cache file is skipped, never fatal. `home` overrides ~ (tests); `now`
-    overrides the clock (tests).
-
-    #686: only a FRESH cache contributes -- an entry whose `ts` is absent /
-    non-numeric / older than `_U_FRESH_MAX_AGE_S` (or implausibly future-dated) is
-    skipped, so a DEAD session's frozen `user_waiting` (a removed worktree, or an
-    exited session in a real repo dir) can never inflate the box U. Fail-safe
-    direction: undatable / stale -> dropped, never a false positive. The
-    `0 <= now - ts` lower bound rejects a future-dated ts for doctrine parity with
-    the sibling `airuleset._watchdog_backlog_fetch` (#459) -- a same-box read never
-    sees a future ts, so this only guards clock skew / a synced cache."""
-    base = Path(home) if home else Path.home()
-    now = time.time() if now is None else now
-    total = 0
-    for p in (base / ".claude" / "tickets-status").glob("*.json"):
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue                        # unreadable/broken cache -> skip, never fatal
-        if not isinstance(d, dict):
-            continue
-        ts = d.get("ts")
-        if not isinstance(ts, (int, float)) or not (0 <= now - ts <= _U_FRESH_MAX_AGE_S):
-            continue                        # #686: stale / undatable / future -> drop
-        u = d.get("user_waiting")
-        if isinstance(u, int) and u > 0:
-            total += u
-    return total
+# A box that could not be read keeps its last number this long (#1670), so one slow answer
+# does not put the mark out.
+U_KEEP_S = 900
 
 
 def _ssh_read_prefix(entry):
@@ -934,8 +867,7 @@ def _ssh_read_prefix(entry):
                         "-o", "UserKnownHostsFile=/dev/null"]
     common = hostkey_opts + ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
     # #870 F4a D8: prefer collect_identity (the push key, able to run python)
-    # over identity (which may be a forced-command webterm key that can only
-    # exec tmux — _U_READER_SNIPPET would be killed by the forced command).
+    # over identity (a forced-command webterm key only attaches a terminal).
     identity = entry.get("collect_identity") or entry.get("identity")
     if identity:
         return ["ssh", "-i", os.path.expanduser(identity)] + common
@@ -956,31 +888,19 @@ def _ssh_read_prefix(entry):
 
 
 def _read_box_u(entry, run, timeout_s):
-    """The U for one inventory entry, or None on ANY failure (unknown != 0, so a
-    transiently-unreachable box loses its dot rather than showing a false zero).
-    dev1 (local) reads its own caches directly; a remote box runs the inline
-    reader over ssh (the remote command is ONE shell-quoted argument, so the
-    remote shell passes the fixed snippet to python intact)."""
-    if entry.get("local"):
-        try:
-            return _box_u_count()
-        except Exception:
-            return None
-    target = "%s@%s" % (entry.get("user"), entry.get("host"))
-    remote_cmd = "python3 -c " + shlex.quote(_U_READER_SNIPPET)
+    """The questions that wait behind one tab, or None on any failure: unknown is not zero."""
+    ask = {"name": entry.get("preferred") or "", "humans": list(HUMAN_SESSION_NAMES)}
     try:
-        # #703: the prefix build is INSIDE the guard — host_key_check_opts
-        # RAISES on a present-but-empty `host_keys` pin (fail-closed, #669), and
-        # that must omit ONE box (no dot), never kill the whole map.
-        argv = _ssh_read_prefix(entry) + [target, remote_cmd]
-        r = run(argv, capture_output=True, text=True, timeout=timeout_s)
-    except Exception:                       # timeout / OSError / sshpass absent
-        return None
-    if getattr(r, "returncode", 1) != 0:
-        return None
-    try:
-        return int((r.stdout or "").strip())
-    except (ValueError, TypeError):
+        if entry.get("local"):
+            return cli_webterm_waits.waiting(**ask)
+        # #703: the prefix is built INSIDE the guard: a broken `host_keys` pin raises
+        # (#669) and may cost one tab its mark, never all of them.
+        argv = _ssh_read_prefix(entry) + ["%s@%s" % (entry.get("user"), entry.get("host")),
+                                          "python3 - " + shlex.quote(json.dumps(ask))]
+        r = run(argv, input=Path(cli_webterm_waits.__file__).read_text(encoding="utf-8"),
+                capture_output=True, text=True, timeout=timeout_s)
+        return int(r.stdout.strip()) if r.returncode == 0 else None
+    except Exception:                       # a timeout, no ssh, an answer that is no number
         return None
 
 
@@ -1012,6 +932,17 @@ def _owner_u_entries():
     return entries_for_tab_list(inv, _dashboard_tab_list(WEBTERM_LOGIN_USER) or [])
 
 
+def _last_u(path, now):
+    """{tab: (number, when it was read)} of the last collection, without what is too old."""
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        u, at = d["u"], d["at"]
+        return {i: (u[i], at[i]) for i in u if isinstance(u[i], int) and isinstance(at.get(i), int)
+                and 0 <= now - at[i] <= U_KEEP_S}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}                           # none yet, or of an older version
+
+
 def cmd_webterm_u_collect(argv):
     """Collect per-box U and write the aggregate atomically. Two modes:
 
@@ -1027,12 +958,11 @@ def cmd_webterm_u_collect(argv):
     anywhere — the profile is embedded in the output FILENAME, so an
     unvalidated value would be a path traversal.
 
-    Both modes share the SAME #686 freshness-filtered readers
-    (`collect_fleet_u` -> `_read_box_u`/`_box_u_count`), so a dead session's
-    frozen cache never inflates either map, and a box that can't be read is
-    simply omitted (no dot — fail-safe). Returns 0 always (a collection
-    failure must not crash the spawn)."""
-    lane_profile = None
+    A tab whose box did not answer keeps its last number for U_KEEP_S (`at` has the
+    time of each tab's last answer, `missed` names those without one now, `ts` is when
+    the reading began: the next one is due by that, however long this one took). Returns 0 always (a collection failure must not
+    crash the spawn)."""
+    lane_profile, now = None, int(time.time())
     if argv:
         if argv[0] == "--lane" and len(argv) == 2:
             lane_profile = argv[1]
@@ -1043,6 +973,7 @@ def cmd_webterm_u_collect(argv):
             sys.stderr.write("webterm-u-collect: invalid --lane %r "
                              "(fail-closed, #703)\n" % lane_profile)
             return 0
+    entries, u = [], {}
     try:                                    # #677 review 🔵: the whole collect is
         entries = (without_unreachable(profiles.u_tenant_entries(lane_profile))
                    if lane_profile
@@ -1051,14 +982,18 @@ def cmd_webterm_u_collect(argv):
         u = collect_fleet_u([dict(e, collect_identity=profiles.ZBYNEK_COLLECT_IDENTITY) for e in entries])
     except Exception as e:
         sys.stderr.write("webterm-u-collect: collection failed: %r\n" % e)
-        u = {}
     out_path = (webterm_lane_u_status_path(lane_profile) if lane_profile
                 else WEBTERM_U_STATUS_PATH)
-    payload = {"u": u, "ts": int(time.time())}
+    at = dict.fromkeys(u, now)
+    missed = [e["id"] for e in entries if e["id"] not in u]
+    for i, (n, when) in _last_u(out_path, now).items():
+        if i not in u and any(e["id"] == i for e in entries):
+            u[i], at[i] = n, when
+    payload = {"u": u, "at": at, "ts": now, "missed": missed}
     try:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         # #677 review 🔵: a PER-PROCESS unique tmp (a slow fleet read can outlast the
-        # 60 s in-memory spawn guard, so two collectors can overlap) -> no torn write.
+        # gateway's spawn guard, so two collectors can overlap) -> no torn write.
         tmp = out_path.with_name(out_path.name + ".%d.tmp" % os.getpid())
         tmp.write_text(json.dumps(payload), encoding="utf-8")
         os.replace(str(tmp), str(out_path))

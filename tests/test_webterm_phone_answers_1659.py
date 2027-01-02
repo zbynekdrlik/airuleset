@@ -50,21 +50,23 @@ const { IDLE, BUSY, DRAFT, ASK, DIALOG, TYPE, LISTS } = JSON.parse(DATA);
 (async () => {
   const b = await cr.launch({ executablePath: chromium, args: ['--no-sandbox'] });
   const out = { console: [] };
-  const ctx = await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
+  const ctx = await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 16)', serviceWorkers: 'block' });
   let state = {};
   const ask = (q) => ASK.replace('%s', q);
+  let held = 0;
   const open = async () => {
     const p = await ctx.newPage();
     p.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/blocked by Playwright/.test(m.text())) out.console.push(m.text()); });
     p.on('pageerror', e => out.console.push(String(e)));
     await p.clock.install({ time: new Date('2027-01-02T10:00:00Z') });
+    await p.addInitScript(() => { const f = window.fetch; window.asks = 0; window.fetch = (...a) => { asks++; return f(...a).finally(() => { asks--; }); }; });
     await p.route(/\/phone-(read|history)/, async (route) => {
       const u = new URL(route.request().url()), s = state[u.searchParams.get('id')] || {}, talk = u.pathname === '/phone-history';
       const body = talk ? (s.noTalk ? { ok: false } : (() => { const all = s.talk || [], of = s.of || 'one';
         const from = u.searchParams.get('of') === of ? +u.searchParams.get('since') : 0; return { ok: true, of: of, from: from, msgs: all.slice(from) }; })())
         : (s.screen ? { ok: true, text: s.screen } : { ok: false });
       const wait = talk ? s.slowTalk : s.slowScreen;
-      if (wait) await wait;
+      if (wait) { held++; await wait; held--; }
       await route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) }).catch(() => {});
     });
     await p.goto(BASE + '/', { waitUntil: 'load' });
@@ -72,7 +74,9 @@ const { IDLE, BUSY, DRAFT, ASK, DIALOG, TYPE, LISTS } = JSON.parse(DATA);
     return p;
   };
   const real = (ms) => new Promise((r) => setTimeout(r, ms));
-  const pass = async (p, ms) => { for (let t = 0; t < ms; t += 1500) { await p.clock.runFor(1500); await real(25); } };
+  // each tick waits for its answers, however busy the machine is; those a test holds back are not waited for
+  const pass = async (p, ms) => { for (let t = 0; t < ms; t += 1500) { await p.clock.runFor(1500);
+    for (let k = 0; k < 200; k++) { await real(25); if (await p.evaluate(() => asks) <= held) break; } } };
   const look = (p) => p.evaluate(() => ({ buttons: [...document.querySelectorAll('#phoneans button')].map((e) => e.innerText.replace(/\s+/g, ' ')),
     said: [...document.querySelectorAll('#phonesaid .m')].map((e) => e.lastChild.textContent), talk: [...document.querySelectorAll('#phonehist .m')].map((e) => e.textContent),
     box: document.getElementById('phonebox').value, state: document.getElementById('phonestate').textContent }));

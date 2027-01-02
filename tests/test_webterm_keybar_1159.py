@@ -253,6 +253,7 @@ for (const [touch, vv, ih] of [
     [true, { height: 400, scale: 2 }, 800],     // pinch-zoom, not a keyboard -> untouched
     [false, { height: 400, scale: 1 }, 800],    // desktop -> untouched
     [true, null, 800]]) {                       // no visualViewport -> untouched
+  ctx.navigator = { userAgent: 'Linux; Android 16' };
   ctx.window = { visualViewport: vv, innerHeight: ih, matchMedia: (q) => ({ matches: touch && q === '(pointer: coarse) and (hover: none) and (not (any-hover: hover))' }) };
   ctx.document.body = { style: { height: 'stale' } };
   ctx.keybarFitViewport();
@@ -358,7 +359,8 @@ const KEYS = JSON.parse(KEYS_JSON);
       coarse: matchMedia('(pointer: coarse)').matches, hoverNone: matchMedia('(hover: none)').matches };
   });
   // ---- phone ----
-  const phone = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const phone = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2,
+    userAgent: 'Mozilla/5.0 (Linux; Android 16; SM-S938B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36' });
   const p = await phone.newPage(); watch(p, 'phone');
   await p.goto(BASE + '/', { waitUntil: 'load' });
   await ready(p);
