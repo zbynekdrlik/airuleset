@@ -64,6 +64,16 @@ class Heartbeat(unittest.TestCase):
         self.assertEqual(session_status.build_heartbeat({"background_tasks": ["?"], "session_crons": []}, "stop")["running"], ["?"])
         self.assertNotIn("running", session_status.build_heartbeat({"background_tasks": []}, "session_start"))
 
+    def test_when_the_next_reminder_is_due_is_kept_without_its_text(self):
+        """Read on 2.1.2027 from a Stop of Claude Code 2.1.358."""
+        once = {"id": "c94eb4db", "schedule": "7 10 8 2 *", "recurring": False, "prompt": "SECRETWORD", "next_fire_at": 1802077620000}
+        daily = {"id": "8aa5a84b", "schedule": "13 4 * * *", "recurring": True, "prompt": "SECRETWORD", "next_fire_at": 1798861380000}
+        for crons, want in (([], (0, None)), ([once], (1, 1802077620)), ([once, daily], (2, 1798861380)),
+                            ([once, {"id": "x"}], (2, None)), (["?"], (1, None)), (None, (None, None))):
+            got = self.note(session_crons=crons)
+            self.assertEqual((got["crons"], got["cron_next"]), want)
+            self.assertNotIn("SECRETWORD", json.dumps(got))
+
 
 class _Window(_Box):
     """One overgrown window at rest: its goal has nothing to do, one `stream-wait` runs."""
@@ -87,7 +97,7 @@ class _Window(_Box):
         self.shell, self.shell_in = "bash", None
         self.window()
 
-    def window(self, sid="s1", pid=100, size=9000, recorded=None, status="shell", rest=600, running=("wait",), crons=0, model="claude-opus-5-6",
+    def window(self, sid="s1", pid=100, size=9000, recorded=None, status="shell", rest=600, running=("wait",), crons=0, due=None, model="claude-opus-5-6",
                argv=("--dangerously-skip-permissions", "--model", "claude-opus-5-6[1m]", "-c"), **kw):
         self.session(sid, pid, status=status, statusUpdatedAt=int((self.now - rest) * 1000), **kw)
         self.tpath = self.projects / watchdog.encode_project_dir(kw.get("cwd") or self.app) / (sid + ".jsonl")
@@ -100,7 +110,8 @@ class _Window(_Box):
         d.mkdir(exist_ok=True)
         self.beat = d / (sid + ".json")
         self.beat.write_text(json.dumps({"sid": sid, "kind": "main", "last_turn": "stop",
-                                         "running": None if running is None else list(running), "crons": crons}))
+                                         "running": None if running is None else list(running), "crons": crons,
+                                         "cron_next": due and self.now + due}))
         os.utime(self.beat, (self.now - rest, self.now - rest))
         self.argv[pid] = list(argv)
         self.pane_of[pid] = "%" + kw.get("tmux", "app:@0.%0").rsplit("%", 1)[1]
@@ -284,10 +295,22 @@ class NotAtRest(_Window):
             self.stays("works")
 
     def test_something_runs_in_the_background(self):
-        for kw in ({"running": ("wait", "shell")}, {"running": ("subagent",)}, {"crons": 1}, {"running": None}):
+        for kw in ({"running": ("wait", "shell")}, {"running": ("subagent",)}, {"running": None}):
             self.setUp()
             self.window(**kw)
             self.stays("background")
+
+    def test_a_reminder_for_later_holds_no_window(self):
+        """Claude Code brings it back with the conversation. Not one that was due meanwhile, and not a `/loop` that
+        sets its own pace, at most an hour ahead (streamer rested for an hour in vain, 2.1.2027)."""
+        for crons, due in ((3, None), (None, None), (3, -60), (3, 600), (3, 3600), (3, 71 * 60)):
+            self.setUp()
+            self.window(crons=crons, due=due)
+            self.stays("reminder")
+        self.setUp()
+        self.window(crons=3, due=72 * 60)          # the sweep comes a minute later
+        self.sweep()
+        self.assertEqual(self.killed, [(100, signal.SIGTERM)])
 
     def test_a_helper_that_was_started_without_a_turn(self):
         """No Stop follows it, so the last record does not know it. What it wrote before that is over."""
@@ -526,10 +549,13 @@ class AskedForARest(_Window):
             self.assertEqual(len(seen), 1, kind)
 
     def test_a_window_with_scheduled_tasks_or_an_unknown_background_is_not_asked(self):
-        for kw in ({"crons": 2}, {"crons": None}, {"running": None}):
+        for kw in ({"crons": 2}, {"crons": None}, {"running": None}, {"crons": 1, "due": 600}, {"crons": 1, "due": 3 * 3600}):           # the sweep comes an hour later
             self.setUp()
             self.works(20 * 60, **kw)
             self.assertEqual(self.sent, [], kw)
+        self.setUp()
+        self.works(20 * 60, crons=1, due=86400)                # two hours ahead it would rest in vain (review)
+        self.assertEqual(len(self.sent), 1)
 
     def test_a_window_that_waits_for_its_helpers_is_not_asked(self):
         """Enter is swallowed there (#714, review)."""

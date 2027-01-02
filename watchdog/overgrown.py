@@ -9,8 +9,8 @@ goal comes back with the launcher, and a window that waited for something is tol
 At rest is read from Claude Code's own records, never guessed from the screen: the session record
 has said `idle` or `shell` for REST_S, the last turn ended with a Stop, and nothing ran in the
 background then but `airuleset.py stream-wait`, the one waiter of a goal that has nothing to do
-(`session_status`: `running`, `crons`). No person used the window lately, the prompt is empty, and
-the owner did not stop it. Whatever cannot be read counts as work.
+(`session_status`: `running`). No reminder is due soon, no person used the window lately, the prompt
+is empty, and the owner did not stop it. Whatever cannot be read counts as work.
 
 The order matters: `start_again` knows the session, and the state is saved, before the process gets
 its SIGTERM. A process that is still there a minute later is killed. One window a sweep, a window
@@ -136,14 +136,20 @@ def _beat(claude, sid, now):
     return session_status.read_status(sid=sid, base_dir=claude / "session-status", now=now, on_warn=lambda _m: None)
 
 
+def _reminder(data, now):
+    """Could a restart lose a reminder of the window?"""
+    from watchdog import session_status
+    return data.get("crons") != 0 and not session_status.reminders_ahead(data, now)
+
+
 def _background(claude, sid, tpath, when, now):
     """Is anything but the waiter at work behind the prompt? The record knows what ran when the last
     turn ended; a helper started without a turn (`/fork`) has written after it."""
     from watchdog.transcripts import subagent_active
     beat = _beat(claude, sid, now)
     data = beat.data or {}
-    running, crons = data.get("running"), data.get("crons")
-    if data.get("kind") != "main" or data.get("last_turn") != "stop" or not isinstance(running, list) or crons != 0:
+    running = data.get("running")
+    if data.get("kind") != "main" or data.get("last_turn") != "stop" or not isinstance(running, list):
         return True
     return (any(kind != "wait" for kind in running) or when is None or when > now - beat.age_s + 2
             or subagent_active(tpath, now, beat.age_s - 2))
@@ -236,6 +242,8 @@ def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
         return "it was opened again less than a day ago"
     if _background(claude, sid, tpath, _last_turn(tpath)[0], now):
         return BEHIND
+    if _reminder(_beat(claude, sid, now).data or {}, now):
+        return "a reminder of it is due soon, or when is not known"
     return _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run)
 
 
@@ -264,14 +272,14 @@ def _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run):
 
 def _ask(sid, rec, tpath, size, entry, state, projects_dir, now, run, sleep_fn, save):
     """A window that never rests by itself is asked for a rest, between two turns and through the gates
-    of every message to an idle window. One with scheduled tasks is not: whether they survive the
-    restart is not known. The disk knows of the ask before it is typed. The journal lines."""
+    of every message to an idle window. One whose reminder is due soon an hour from now is not: it
+    would rest in vain. The disk knows of the ask before it is typed. The journal lines."""
     import watchdog
     from watchdog import idle_pane
     claude, lines = Path(projects_dir).parent, []
     data = _beat(claude, sid, now).data or {}
     if (now < entry["ask_at"] or not watchdog.nudges_enabled(KIND) or not isinstance(data.get("running"), list)
-            or data.get("crons") != 0):
+            or _reminder(data, now + 3600)):
         return lines
     gates, deliver, mark = idle_pane.production_deps(now, state, KIND, run=run, sleep_fn=sleep_fn, budget_left=None, journal=lines)
     gates["find_transcript"] = lambda *_: str(tpath)

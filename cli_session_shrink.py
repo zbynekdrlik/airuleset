@@ -541,7 +541,7 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
             raise Refused("%s: %s; backup kept at %s" % (path, problem, _mark_failed(res["backup"])))
         _give_up(path, res["backup"], st, problem, ran, home, proc_dir)
     try:
-        problem = _problem(path, cwd, st, before_types, before_bounds, claude_bin, env,
+        problem = _problem(path, home, cwd, st, before_types, before_bounds, claude_bin, env,
                            min(PROBE_TIMEOUT_S, max(60, deadline - time.monotonic())))
         after = os.path.getsize(path)
     except _ChangedDuringProbe:
@@ -558,11 +558,28 @@ def _shrink(path, home=None, claude_bin="claude", env=None, euid=None,
     return res
 
 
-def _problem(path, cwd, st, before_types, before_bounds, claude_bin, env, timeout):
+def reminders_gone(path, home):
+    """#1434: the reminders (`CronCreate`) the window held at its last Stop must stand in the rewrite, where the
+    compactor puts them in a row of their own: what made them is no longer in the file. "" or what is missing."""
+    from watchdog import session_status
+    folder = Path(home or os.path.expanduser("~")) / ".claude" / "session-status"
+    data = session_status.read_status(sid=session_id(path), base_dir=folder, on_warn=lambda _m: None).data or {}
+    if not data.get("crons") or not session_status.reminders_ahead(data, time.time()):
+        return ""
+    kept = 0
+    with open(path, "rb") as fh:
+        for raw in fh:
+            if b'"session_cron_carry"' in raw:
+                row = json.loads(raw).get("attachment") or {}
+                kept = len(row["tasks"]) if row.get("type") == "session_cron_carry" else kept
+    return "" if kept >= data["crons"] else "only %d of its %d reminders are left" % (kept, data["crons"])
+
+
+def _problem(path, home, cwd, st, before_types, before_bounds, claude_bin, env, timeout):
     """What is wrong with the rewrite, or ""."""
     with waiting():
         after_types, after_bounds = census(path)
-        unread = unloadable(path)
+        unread = unloadable(path) or reminders_gone(path, home)
     after = os.path.getsize(path)
     lost = sorted((before_types - RECLAIMABLE_META) - after_types)
     if not (after_bounds - before_bounds):
@@ -665,7 +682,7 @@ def load_probe(path, cwd, claude_bin="claude", env=None, timeout=PROBE_TIMEOUT_S
     if r.returncode != 0:
         return "the rewrite is unloadable: the load probe failed (exit %s): %s" % (
             r.returncode, (stderr or stdout).strip()[-300:])
-    if res.get("is_error") or str(res.get("result")).strip() != "LOADED":
+    if res.get("is_error") or str(res.get("result")).split()[:1] != ["LOADED"]:   # a line of the person's own rules may follow
         return "the rewrite is unloadable: the load probe did not answer LOADED: %s" % stdout.strip()[-300:]
     return ""
 
