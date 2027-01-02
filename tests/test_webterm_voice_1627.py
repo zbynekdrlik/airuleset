@@ -413,7 +413,7 @@ const { chromium: cr } = require(pwPath);
     await p.click('#voicedrop'); await closed(p);
     await p.close();
   }
-  const ph = await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, permissions: ['microphone'], serviceWorkers: 'block' });
+  const ph = await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 16)', permissions: ['microphone'], serviceWorkers: 'block' });
   {
     const [p] = await page(ph, plan);
     const c = out.cases.phone = {};

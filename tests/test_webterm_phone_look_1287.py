@@ -94,7 +94,7 @@ const { chromium: cr } = require(pwPath);
   const b = await cr.launch({ executablePath: chromium, args: ['--no-sandbox'] });
   const out = { console: [] };
   const watch = (p) => { p.on('console', m => { if (['error', 'warning'].includes(m.type())) out.console.push(m.text()); }); p.on('pageerror', e => out.console.push(String(e))); };
-  const opts = { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true };
+  const opts = { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 16)' };
   const ph = await b.newContext(opts);
   const p = await ph.newPage(); watch(p);
   await p.goto(BASE + '/', { waitUntil: 'load' });

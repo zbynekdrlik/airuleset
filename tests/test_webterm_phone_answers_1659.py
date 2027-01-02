@@ -50,7 +50,7 @@ const { IDLE, BUSY, DRAFT, ASK, DIALOG, TYPE, LISTS } = JSON.parse(DATA);
 (async () => {
   const b = await cr.launch({ executablePath: chromium, args: ['--no-sandbox'] });
   const out = { console: [] };
-  const ctx = await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
+  const ctx = await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 16)', serviceWorkers: 'block' });
   let state = {};
   const ask = (q) => ASK.replace('%s', q);
   const open = async () => {
