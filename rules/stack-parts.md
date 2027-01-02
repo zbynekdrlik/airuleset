@@ -36,7 +36,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `wstack-tray`: The icon beside the clock: how an … [dsync, fohmixer, …]
 - `wstack-view` (Linux): A picture on the graphics card, live in a … [shading, streamer, …]
 
-**astack** v0.25.0: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
+**astack** v0.25.1: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
 - `astack-align`: How much later one input hears the same … [smixer]
 - `astack-core`: The trait of a processor, ramps, peak meters … [iemmixer, master-mixer, …]
 - `astack-delay`: A delay line that goes by media time [master-mixer, smixer]
@@ -54,7 +54,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `astack-testplug` (Windows): A VST3 plug-in for the tests of astack-host … [master-mixer, smixer]
 - `astack-window` (Windows): Shows the window of a plug-in to somebody … [master-mixer, smixer]
 
-**vstack** v2.25.0: picture: switching, capture, encoding, display
+**vstack** v2.29.0: picture: switching, capture, encoding, display
 - `burn-geom`: The test-burn geometry shared with the … [streamer, vswitcher]
 - `av-capture` (Linux): The cambox V4L2 capture side: the capture … [streamer, vswitcher]
 - `card-compute`: Compute work on the graphics card: opening … [streamer, vswitcher]
@@ -88,7 +88,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `rig-service`: dcontroller's rig-service contract v2: the … [autofocus, streamer, …]
 - `vcapture` (program, Linux): Simple USB video capture to NDI streaming …
 
-**dstack** v1.9.3: Dante; a program embeds `dlink`. The PTP clock is `dsync`'s, asked for through `dstack`
+**dstack** v1.11.0: Dante; a program embeds `dlink`. The PTP clock is `dsync`'s, asked for through `dstack`
 - `dlink`: The Dante device an application embeds (OBS … [dasio, dcontroller, …]
 - `dlisten` (program): Plays Dante audio on a local output (a PC's …
 - `dsend` (program): Sends a PC's sound into Dante: a Windows …
@@ -100,7 +100,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `dstack-resample`: Sample-rate conversion for our apps: equal … [dasio, dcontroller, …]
 - `dtray` (program): The PC's tray icon for its dstack devices …
 
-**nstack** v0.7.5: network video (NDI), from Rust on Linux with `av-ndi` of `vstack`. Private, airuleset gives the access
+**nstack** v0.7.6: network video (NDI), from Rust on Linux with `av-ndi` of `vstack`. Private, airuleset gives the access
 - `nstack`: a library file of its release, which a …
 
 **Shared from another repository, not in a stack** (one more user of such a part is the reason to move it):
