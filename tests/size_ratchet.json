@@ -350,7 +350,7 @@
     "tests/test_agy_stream_1639.py": 458,
     "tests/test_agy_switch_1631.py": 840,
     "tests/test_agy_window_1631.py": 441,
-    "tests/test_ai_costs_1578.py": 547,
+    "tests/test_ai_costs_1578.py": 564,
     "tests/test_ai_keys_1578.py": 624,
     "tests/test_airuleset.py": 12496,
     "tests/test_airuleset_relay_888.py": 39,

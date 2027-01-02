@@ -250,7 +250,7 @@ class Page(Tmp):
     BUDGETS = {"presenter": 9, "odoo": 0.5, "songplayer": 2}
     KEYS = [{"name": n, "limit": limit, "limit_remaining": left, "limit_reset": "monthly", "disabled": off} for n, limit, left, off in (
         ("presenter-snv", 3, 0.5, False), ("odoo-ai-miva", 1, 0, False), ("songplayer", 2, 0.41, False), ("old", 1, 0, True), ("no-limit", None, None, False),
-        ("jan@firma.sk", 1, 0.1, False))]
+        ("not-told", 1, None, False), ("jan@firma.sk", 1, -0.1, False))]
 
     def setUp(self):
         super().setUp()
@@ -347,10 +347,27 @@ class Page(Tmp):
         """The limits are the budgets since 2.1.2027: nobody gets above a budget any more, the calls are refused first."""
         found = costs.near(self.KEYS, self.NOW)
         self.assertEqual([(t, b.split(".\n")[0]) for t, b in found], [
-            ("AI costs: the key presenter-snv in 2027-01", "2.50 of 3.00 USD a month are used"),
-            ("AI costs: the key odoo-ai-miva in 2027-01", "1.00 of 1.00 USD a month are used, and OpenRouter refuses its calls until the first of the next month"),
-            ("AI costs: the key with an unknown name in 2027-01", "0.90 of 1.00 USD a month are used")])
+            ("AI costs: the key presenter-snv is close to its limit of 3.00 in 2027-01", "2.50 of 3.00 USD are used (monthly)"),
+            ("AI costs: the key odoo-ai-miva has used up its limit of 1.00 in 2027-01", "1.00 of 1.00 USD are used (monthly), and OpenRouter refuses its calls until the limit starts anew"),
+            ("AI costs: the key with an unknown name has used up its limit of 1.00 in 2027-01", "1.10 of 1.00 USD are used (monthly), and OpenRouter refuses its calls until the limit starts anew")])
         self.assertNotIn("@", str(found))
+
+    def test_the_keys_and_the_page_do_not_silence_each_other(self):
+        page, gh = self.dir / "naklady.html", FakeGh()
+        with mock.patch.object(costs, "PAGE", page), mock.patch.object(ai, "router", self.router), mock.patch.object(ai, "soniox_org", side_effect=RuntimeError("Soniox: 401")), \
+                self.assertRaisesRegex(RuntimeError, "Soniox"):
+            costs.main([], gh)
+        self.assertEqual(len([a for a in gh.did("create") if "the key" in str(a)]), 3)
+        with mock.patch.object(costs, "PAGE", page), mock.patch.object(ai, "router", self.router), mock.patch.object(ai, "soniox_org", self.org), \
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(RuntimeError):
+            costs.TOLD.unlink()
+            costs.main([], FakeGh(broken="create"))
+        self.assertTrue(page.exists())
+        page.unlink()                   # a page that is there is not made again before tomorrow, so a failed reading of the keys leaves none
+        with mock.patch.object(costs, "PAGE", page), mock.patch.object(ai, "router", self.router), mock.patch.object(ai, "soniox_org", self.org), \
+                mock.patch.object(ai, "keys", side_effect=RuntimeError("/keys: 500")), self.assertRaisesRegex(RuntimeError, "500"):
+            costs.main([], gh)
+        self.assertFalse(page.exists())
 
     def test_a_public_ticket_says_only_words_of_ours(self):
         """The word for the purpose comes from the project, and what stands on GitHub cannot be taken back."""
