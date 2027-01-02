@@ -5,7 +5,7 @@ paths:
 
 ### Stack parts: what is written already
 
-Made from the sources on 1.1.2027 by `airuleset.py stack-parts`; don't edit it.
+Made from the sources on 2.1.2027 by `airuleset.py stack-parts`; don't edit it.
 
 A part that two projects need is written once, in its stack, and each project pins a release of it by a git tag (take the newest, releases come often). So look here before you write one:
 
@@ -21,7 +21,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 
 `Linux` or `Windows` beside a part: it, or a piece of it, runs only there. In brackets: who uses it, to read how.
 
-**wstack** v0.38.0: around a page; the page needs Leptos 0.8
+**wstack** v0.40.0: around a page; the page needs Leptos 0.8
 - `wstack-https`: A page over HTTPS under its public name … [dcontroller, devbridge, …]
 - `wstack-install`: Installs an application on Windows, brings … [master-mixer, smixer, …]
 - `wstack-keep`: Keeps an application's state in a file … [content-creator, dcontroller, …]
@@ -36,11 +36,11 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `wstack-tray`: The icon beside the clock: how an … [dsync, fohmixer, …]
 - `wstack-view` (Linux): A picture on the graphics card, live in a … [shading, streamer, …]
 
-**astack** v0.22.1: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
+**astack** v0.24.0: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
 - `astack-align`: How much later one input hears the same … [smixer]
 - `astack-core`: The trait of a processor, ramps, peak meters … [iemmixer, master-mixer, …]
 - `astack-delay`: A delay line that goes by media time [master-mixer, smixer]
-- `astack-dynamics`: A compressor, a gate and two limiters [master-mixer, smixer]
+- `astack-dynamics`: Three compressors, a gate and two limiters [master-mixer, smixer]
 - `astack-eq`: An equaliser that sounds as REAPER's ReaEQ … [iemmixer, smixer]
 - `astack-graph`: The graph of a mixer: strips with trim … [master-mixer]
 - `astack-hearing`: Tells speech, singing and music apart while …
@@ -54,7 +54,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `astack-testplug` (Windows): A VST3 plug-in for the tests of astack-host … [master-mixer, smixer]
 - `astack-window` (Windows): Shows the window of a plug-in to somebody … [master-mixer, smixer]
 
-**vstack** v2.20.0: picture: switching, capture, encoding, display
+**vstack** v2.22.0: picture: switching, capture, encoding, display
 - `burn-geom`: The test-burn geometry shared with the … [streamer, vswitcher]
 - `av-capture` (Linux): The cambox V4L2 capture side: the capture … [streamer, vswitcher]
 - `card-compute`: Compute work on the graphics card: opening … [streamer, vswitcher]
@@ -74,6 +74,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `spout-in` (Windows): Takes the pictures that other programs on … [wall-bridge]
 - `spout-names` (Windows): What Spout tells every program about its … [wall-bridge, wall-songs]
 - `ndi-stream`: Pictures out over NDI from a program on … [wall-bridge, wall-songs]
+- `ndi-in`: Pictures in over NDI, for a program on …
 - `ndi-stand-in`: A library in the place of NDI, for the tests …
 - `frame-tap` (Linux): The camera's newest frames for another … [autofocus]
 - `web-source`: Web pages as sources: which tab of a browser … [streamer, vswitcher]
@@ -87,7 +88,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `rig-service`: dcontroller's rig-service contract v2: the … [autofocus, streamer, …]
 - `vcapture` (program, Linux): Simple USB video capture to NDI streaming …
 
-**dstack** v1.9.1: Dante; a program embeds `dlink`. The PTP clock is `dsync`'s, asked for through `dstack`
+**dstack** v1.9.2: Dante; a program embeds `dlink`. The PTP clock is `dsync`'s, asked for through `dstack`
 - `dlink`: The Dante device an application embeds (OBS … [dasio, dcontroller, …]
 - `dlisten` (program): Plays Dante audio on a local output (a PC's …
 - `dsend` (program): Sends a PC's sound into Dante: a Windows …
