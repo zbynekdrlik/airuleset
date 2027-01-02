@@ -21,7 +21,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 
 `Linux` or `Windows` beside a part: it, or a piece of it, runs only there. In brackets: who uses it, to read how.
 
-**wstack** v0.40.0: around a page; the page needs Leptos 0.8
+**wstack** v0.41.0: around a page; the page needs Leptos 0.8
 - `wstack-https`: A page over HTTPS under its public name … [dcontroller, devbridge, …]
 - `wstack-install`: Installs an application on Windows, brings … [master-mixer, smixer, …]
 - `wstack-keep`: Keeps an application's state in a file … [content-creator, dcontroller, …]
@@ -36,7 +36,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `wstack-tray`: The icon beside the clock: how an … [dsync, fohmixer, …]
 - `wstack-view` (Linux): A picture on the graphics card, live in a … [shading, streamer, …]
 
-**astack** v0.26.0: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
+**astack** v0.27.0: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
 - `astack-align`: How much later one input hears the same … [smixer]
 - `astack-beside`: Runs a device in a thread of its own beside …
 - `astack-core`: The trait of a processor, ramps, peak meters … [iemmixer, master-mixer, …]
