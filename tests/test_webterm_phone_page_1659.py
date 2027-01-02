@@ -47,6 +47,20 @@ ASK = ("**Otázka — projekt alfa (ukážka):** Export je na https://alfa.examp
        "❓ ASKED: stačí tlačidlo?\n\n⏳ WORKING: beží skúška")
 DIALOG = ("● Bash(rm x)\n\n  Do you want to proceed?\n  ❯ 1. Yes\n    2. Yes, and don't ask again\n    3. No\n\n"
           "  Esc to cancel")
+# What a device says of itself, its touch points and its screen; is it held in a hand?
+DEVICES = [
+    ("Linux; Android 16; SM-S938B", 5, 412, 915, True),
+    ("Linux; Android 15; SM-X910", 10, 1848, 2960, True),
+    ("iPhone; CPU iPhone OS 26_2 like Mac OS X", 5, 402, 874, True),
+    ("Macintosh; Intel Mac OS X 10_15_7", 5, 1032, 1376, True),          # an iPad
+    ("X11; Linux x86_64", 5, 412, 915, True),                             # a phone asked for the desktop page
+    ("Macintosh; Intel Mac OS X 10_15_7", 0, 1512, 982, False),
+    ("Windows NT 10.0; Win64; x64", 10, 1536, 864, False),
+    ("Windows NT 10.0; Win64; x64", 10, 800, 500, False),
+    ("X11; CrOS x86_64 14541.0.0", 10, 1366, 768, False),
+    ("X11; Linux x86_64", 10, 1920, 1080, False),
+    ("X11; Linux x86_64", 0, 500, 400, False),
+]
 SCREENS = {
     "alfa": _screen("● stará obrazovka", prompt="❯\u00a0\x1b[2mTry \"fix lint\"\x1b[0m"),
     "beta": _screen("● krok\n\n✢ Leavening… (48m 3s · ↓ 8.7k tokens)", prompt="❯\u00a0rozpísané", busy=True),
@@ -76,13 +90,13 @@ CASES = {
 }
 
 _DRIVER = r"""
-const [,, pwPath, chromium, BASE, CASES] = process.argv;
+const [,, pwPath, chromium, BASE, CASES, DEVICES] = process.argv;
 const { chromium: cr } = require(pwPath);
 (async () => {
   const b = await cr.launch({ executablePath: chromium, args: ['--no-sandbox'] });
   const out = { console: [], cases: {} };
   const watch = (p) => { p.on('console', m => { if (['error', 'warning'].includes(m.type())) out.console.push(m.text()); }); p.on('pageerror', e => out.console.push(String(e))); };
-  const ph = await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true });
+  const ph = await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 16)' });
   const p = await ph.newPage(); watch(p);
   const text = (s) => p.evaluate((s) => document.querySelector(s).innerText, s);
   const shown = (s) => p.evaluate((s) => getComputedStyle(document.querySelector(s)).display !== 'none', s);
@@ -91,11 +105,12 @@ const { chromium: cr } = require(pwPath);
   await p.goto(BASE + '/', { waitUntil: 'load' });
   await p.waitForFunction(() => made.length !== 0 && CFG.sessions.every((s, i) => made[i] && made[i].contentWindow && made[i].contentWindow.term));
   await p.waitForSelector('#phoneans button');
-  await has('#phonenext', '2');
+  await p.waitForSelector('#phoneproj.has-u');       // another project waits too
+  const openProject = async (q) => { await p.tap('#phoneproj'); await p.fill('#phoneq', q); await p.tap('#phonerows button'); };
   for (const [k, [what, arg]] of Object.entries(JSON.parse(CASES))) out.cases[k] = await p.evaluate(([what, arg]) =>
     what === 'ask' ? phoneAsk(arg) : phoneScreen(phoneAnsiLines(arg)), [what, arg]);
 
-  out.first = { name: await text('#phoneproj'), next: await text('#phonenext'), stat: await text('#phonestat'),
+  out.first = { name: await text('#phoneproj'), next: await p.locator('#phonenext').count(), stat: await text('#phonestat'),
     options: await p.evaluate(() => [...document.querySelectorAll('#phoneans button')].map((e) => e.innerText.replace(/\s+/g, ' '))),
     tabs: await shown('#tabbar'), keys: await shown('#keybar'), screen: await text('#phonescreen'), msgs: await p.locator('#phonehist .m').count(),
     last: await p.evaluate(() => document.querySelector('#phonehist .m:last-child').textContent),
@@ -116,10 +131,10 @@ const { chromium: cr } = require(pwPath);
   await p.fill('#phonebox', 'a\nb\nc\nd');
   out.grown = await p.evaluate(() => document.getElementById('phonebox').clientHeight);
   await p.fill('#phonebox', 'nedopísané');
-  await p.tap('#phonenext');                          // by name: beta, then delta
+  await openProject('bet');
   await has('#phonehist', 'robím na tom');
   await has('#phonestat', 'pracuje');
-  out.beta = { name: await text('#phoneproj'), next: await text('#phonenext'), stat: await text('#phonestat'), box: await p.inputValue('#phonebox'),
+  out.beta = { name: await text('#phoneproj'), stat: await text('#phonestat'), box: await p.inputValue('#phonebox'),
     more: await p.getAttribute('#phonemore', 'aria-label'), options: await p.locator('#phoneans button').count() };
   await p.tap('#phonemore');
   out.beta.stopped = await got(1);
@@ -127,7 +142,7 @@ const { chromium: cr } = require(pwPath);
   out.terminal = { phone: await shown('#phone'), keys: await shown('#keybar'), tabs: await shown('#tabbar'), head: await shown('#phonehead') };
   await p.tap('#phoneback');
   out.terminal.back = await shown('#phone');
-  await p.tap('#phonenext');
+  await openProject('delt');
   await has('#phonescreen', 'Do you want');
   await p.waitForSelector('#phoneans button');
   await p.fill('#phonebox', 'text do dialógu');
@@ -137,7 +152,7 @@ const { chromium: cr } = require(pwPath);
   await p.tap('#phoneans button:nth-child(3)');
   out.dialog.sent = await got(3);
 
-  await p.tap('#phonenext');                          // round again: the first one
+  await openProject('alf');
   await has('#phonehist', 'krok 39');
   out.again = { name: await text('#phoneproj'), box: await p.inputValue('#phonebox') };
   await p.fill('#phonebox', '');
@@ -156,7 +171,8 @@ const { chromium: cr } = require(pwPath);
   await p.evaluate(() => document.querySelector('.tab[data-idx="0"]').classList.remove('wt-offline'));
 
   await p.tap('#phoneproj');
-  out.list = await p.evaluate(() => [...document.querySelectorAll('#phonerows > *')].map((e) => e.innerText.replace(/\s+/g, ' ')));
+  out.list = await p.evaluate(() => [...document.querySelectorAll('#phonerows > *')].map((e) => e.innerText.trim() + (e.matches('.has-u') ? ' *' : '')));
+  out.mark = await p.evaluate(() => { const s = getComputedStyle(document.querySelector('#phonerows .has-u'), '::after'); return [s.backgroundColor, s.width]; });
   await p.fill('#phoneq', 'GÁM');
   out.found = await p.evaluate(() => [...document.querySelectorAll('#phonerows button')].map((e) => e.textContent));
   await p.tap('#phonerows button');
@@ -181,14 +197,26 @@ const { chromium: cr } = require(pwPath);
   await p.waitForTimeout(300);
   await ph.close();
 
-  const dk = await b.newContext({ viewport: { width: 1280, height: 800 } });
-  const d = await dk.newPage(); watch(d);
-  await d.goto(BASE + '/', { waitUntil: 'load' });
-  await d.waitForTimeout(500);
-  out.desktop = await d.evaluate(() => ({ off: ['#phone', '#phonehead', '#phonelist', '#keybar'].map((s) => getComputedStyle(document.querySelector(s)).display),
-    tabs: getComputedStyle(document.getElementById('tabbar')).display, on: !!window.wtPhoneOn, meta: document.querySelector('meta[name=viewport]').content,
-    reads: performance.getEntriesByType('resource').filter(e => e.name.includes('/phone-')).length }));
+  const computer = async (b, opts) => {
+    const d = await (await b.newContext(opts)).newPage(); watch(d);
+    await d.goto(BASE + '/', { waitUntil: 'load' });
+    await d.waitForSelector('.tab.has-u');
+    return d.evaluate((devices) => ({
+      off: ['#phone', '#phonehead', '#phonelist', '#keybar'].map((s) => getComputedStyle(document.querySelector(s)).display),
+      tabs: [...document.querySelectorAll('#tabbar .tab, #tabmore')].filter((e) => e.getBoundingClientRect().width > 0).length,
+      red: [...document.querySelectorAll('.tab.has-u')].map((e) => CFG.sessions[+e.dataset.idx].id),
+      on: !!window.wtPhoneOn, meta: document.querySelector('meta[name=viewport]').content,
+      reads: performance.getEntriesByType('resource').filter(e => e.name.includes('/phone-')).length,
+      touch: matchMedia(KEYBAR_MEDIA).matches, hand: devices.map((d) => wtHandheld(...d)) }), JSON.parse(DEVICES));
+  };
+  out.desktop = await computer(b, { viewport: { width: 1280, height: 800 } });
   await b.close();
+  // the owner's notebook: its Chrome knows of no pointer but the finger on the screen
+  const nb = await cr.launch({ executablePath: chromium, args: ['--no-sandbox', '--touch-events=enabled',
+    '--blink-settings=primaryPointerType=2,primaryHoverType=1,availablePointerTypes=2,availableHoverTypes=1'] });
+  out.notebook = await computer(nb, { viewport: { width: 1536, height: 730 },
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36' });
+  await nb.close();
   process.stdout.write(JSON.stringify(out));
 })().catch(e => { console.error('DRIVER-ERR', e && e.stack || e); process.exit(1); });
 """
@@ -241,7 +269,9 @@ class TestPhonePage(unittest.TestCase):
         cls.addClassCleanup(srv.shutdown)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         r = subprocess.run([node, str(d / "driver.js"), pw, chromium,
-                            "http://127.0.0.1:%d" % srv.server_address[1], json.dumps(CASES)],
+                            "http://127.0.0.1:%d" % srv.server_address[1], json.dumps(CASES),
+                            json.dumps([[{"userAgent": "Mozilla/5.0 (%s)" % ua, "maxTouchPoints": n}, {"width": wide, "height": high}]
+                                        for ua, n, wide, high, _ in DEVICES])],
                            capture_output=True, text=True, timeout=150)
         if r.returncode:
             raise AssertionError("driver failed:\n%s\n%s" % (r.stdout, r.stderr))
@@ -287,7 +317,7 @@ class TestPhonePage(unittest.TestCase):
     # ---- the page ----
     def test_it_opens_with_the_conversation(self):
         f = self.out["first"]
-        self.assertEqual((f["name"].strip(), f["next"]), ("alfa", "2 ďalšie čakajú ›"))
+        self.assertEqual((f["name"].strip(), f["next"]), ("alfa", 0))        # no button that jumps to others
         self.assertEqual((f["tabs"], f["keys"], f["screen"]), (False, False, ""))
         self.assertEqual(f["msgs"], len(TALK["alfa"]))
         self.assertIn("<b>x</b>", f["last"])
@@ -325,7 +355,7 @@ class TestPhonePage(unittest.TestCase):
         self.assertEqual((self.out["again"]["name"].strip(), self.out["again"]["box"]), ("alfa", "nedopísané"))
 
     def test_the_whole_terminal_and_back(self):
-        self.assertEqual(self.out["terminal"], {"phone": False, "keys": True, "tabs": False, "head": True, "back": True})
+        self.assertEqual(self.out["terminal"], {"phone": False, "keys": True, "tabs": True, "head": False, "back": True})
         self.assertTrue(self.out["menuTerminal"])
 
     def test_a_dialog_takes_a_choice_and_never_a_text(self):
@@ -349,7 +379,8 @@ class TestPhonePage(unittest.TestCase):
 
     def test_the_list_has_those_that_wait_first(self):
         # alfa was just answered: its count is minutes old, so it does not wait any more
-        self.assertEqual(self.out["list"], ["Čakajú na teba", "beta 2 otázky", "delta 5 otázok", "Ostatné", "alfa", "echo", "gama"])
+        self.assertEqual(self.out["list"], ["Čakajú na teba", "beta *", "delta *", "Ostatné", "alfa", "echo", "gama"])
+        self.assertEqual(self.out["mark"], ["rgb(231, 72, 86)", "10px"])          # the red of the tabs
         self.assertEqual(self.out["found"], ["gama"])
 
     def test_a_project_that_cannot_be_read_shows_nothing_of_another(self):
@@ -366,15 +397,23 @@ class TestPhonePage(unittest.TestCase):
 
     def test_the_use_is_counted_by_name_only(self):
         used = _Handler.used
-        self.assertEqual({k: used.get(k) for k in ("next", "stop", "working", "choice", "option", "list", "open", "terminal", "key-up", "text")},
-                         {"next": 3, "stop": 1, "working": 1, "choice": 1, "option": 1, "list": 3, "open": 3,
+        self.assertEqual({k: used.get(k) for k in ("stop", "working", "choice", "option", "list", "open", "terminal", "key-up", "text")},
+                         {"stop": 1, "working": 1, "choice": 1, "option": 1, "list": 6, "open": 6,
                           "terminal": 1, "key-up": 1, "text": 2})
 
-    def test_the_desktop_stays_as_it_is(self):
-        d = self.out["desktop"]
-        self.assertEqual(d["off"], ["none"] * 4)
-        self.assertEqual((d["tabs"], d["on"], d["reads"]), ("flex", False, 0))
-        self.assertNotIn("user-scalable", d["meta"])
+    def test_a_computer_has_the_terminal_and_all_its_tabs(self):
+        # #1670 (the owner, 2.1.2027): also a notebook whose browser knows only the finger
+        self.assertTrue(self.out["notebook"]["touch"])
+        for name in ("desktop", "notebook"):
+            d = self.out[name]
+            self.assertEqual(d["off"], ["none"] * 4, name)
+            self.assertEqual((d["tabs"], d["on"], d["reads"]), (len(INV) + 1, False, 0), name)
+            self.assertEqual(d["red"], ["alfa", "beta", "delta"], name)
+            self.assertNotIn("user-scalable", d["meta"], name)
+
+    def test_a_phone_is_known_by_its_system(self):
+        for d, got in zip(DEVICES, self.out["desktop"]["hand"]):
+            self.assertEqual(got, d[4], d)
 
     def test_console_is_clean(self):
         self.assertEqual([c for c in self.out["console"] if "GL Driver" not in c and "GPU stall" not in c], [])
@@ -390,8 +429,8 @@ class TestUse(unittest.TestCase):
     def test_the_days_add_up_and_old_ones_go(self):
         with tempfile.TemporaryDirectory() as d:
             use.add(d, {"send": 2}, day="2027-01-02")
-            use.add(d, {"send": 1, "next": 4}, day="2027-01-02")
-            self.assertEqual(use.read(d), {"2027-01-02": {"send": 3, "next": 4}})
+            use.add(d, {"send": 1, "list": 4}, day="2027-01-02")
+            self.assertEqual(use.read(d), {"2027-01-02": {"send": 3, "list": 4}})
             for i in range(use.KEEP_DAYS + 5):
                 use.add(d, {"send": 1}, day="2028-%03d" % i)
             self.assertEqual(len(use.read(d)), use.KEEP_DAYS)

@@ -85,7 +85,8 @@ class TestTouchOnlyGate1164(unittest.TestCase):
     def test_keyboard_fit_uses_the_same_gate(self):
         html = _render()
         fn = _extract_js_function(html, "keybarFitViewport")
-        self.assertIn("matchMedia(KEYBAR_MEDIA)", fn)
+        self.assertIn("wtTouch()", fn)                 # #1670: and the device is a phone or a tablet
+        self.assertIn("matchMedia(KEYBAR_MEDIA)", _extract_js_function(html, "wtTouch"))
         self.assertIn("const KEYBAR_MEDIA = '%s';" % TOUCH_ONLY, html)
 
 
@@ -284,12 +285,13 @@ const NOISE = [/\[ttyd\] maybe unknown option: arg=/, /GL Driver Message/, /GPU 
     await b.close();
   };
   await run('desktop', { viewport: { width: 1920, height: 1080 } });
-  await run('phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
-  await run('tablet', { viewport: { width: 1280, height: 800 }, hasTouch: true, isMobile: true });
+  const userAgent = 'Mozilla/5.0 (Linux; Android 16; SM-S938B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
+  await run('phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent, deviceScaleFactor: 2 });
+  await run('tablet', { viewport: { width: 1280, height: 800 }, hasTouch: true, isMobile: true, userAgent });
   // a landscape phone is too short for the grid: the #798 over-fit path gives the
   // iframe an explicit box, so its own 'resize' never fires on a slot change and
   // only the parent #frames observer can re-fit it when the bar's height goes away
-  await run('phoneland', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, [], async (p, r) => {
+  await run('phoneland', { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, userAgent }, [], async (p, r) => {
     await sleep(2500);      // past scheduleFill's last timed pass (2000 ms), which would re-fit on its own
     await p.evaluate(() => { document.getElementById('keybar').style.display = 'none'; });
     r.barGone = await settle(p);

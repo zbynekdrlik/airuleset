@@ -28,6 +28,7 @@ def _collect(argv):
         return mock.Mock(returncode=0, stdout="3\n")
     with tempfile.TemporaryDirectory() as d, \
             mock.patch.object(w.subprocess, "run", run), \
+            mock.patch.object(w.cli_webterm_waits, "waiting", return_value=3), \
             mock.patch.object(w, "WEBTERM_U_STATUS_PATH", Path(d) / "u.json"), \
             mock.patch.object(w, "webterm_lane_u_status_path", lambda _: Path(d) / "u.json"), \
             mock.patch("cli_remote.host_key_check_opts", return_value=[]):

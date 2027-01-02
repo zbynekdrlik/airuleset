@@ -72,7 +72,7 @@ class TestSwipeStructure1287(unittest.TestCase):
 
     def test_touch_only_and_wheel_only(self):
         fn = self.js[self.js.index("function keybarAttachSwipe("):]
-        self.assertIn("matchMedia(KEYBAR_MEDIA)", fn)
+        self.assertIn("wtTouch()", fn)
         self.assertIn("passive: false", fn)
         wheel = self.js[self.js.index("function keybarWheel("):]
         wheel = wheel[:wheel.index("\n}\n")]
@@ -104,7 +104,7 @@ function mkWin(rows, screenH, hit) {
 }
 let now = 1000;
 const ctx = { console, Date: { now: () => now }, Math, document: { getElementById: () => null },
-  made: {}, current: 0, focusTerminal() {} };
+  made: {}, current: 0, focusTerminal() {}, navigator: { userAgent: 'Linux; Android 16' } };
 ctx.window = { matchMedia: (q) => ({ matches: ctx.touch && q === '(pointer: coarse) and (hover: none) and (not (any-hover: hover))' }) };
 vm.createContext(ctx);
 vm.runInContext(src, ctx);
@@ -296,7 +296,7 @@ const UP = /\x1b\[<64;\d+;\d+M/g, DOWN = /\x1b\[<65;\d+;\d+M/g;
     return { b, p, g };
   };
   // ---- phone: swipes through CDP touch input ----
-  const ph = await open('phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const ph = await open('phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 16)', deviceScaleFactor: 2 });
   const cdp = await ph.p.context().newCDPSession(ph.p);
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y })) });
   const swipe = async (x0, y0, x1, y1, steps, hold) => {

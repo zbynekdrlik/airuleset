@@ -223,7 +223,7 @@ class TestScopedCollector703(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp, \
                 m.patch.object(w, "CLAUDE_DIR", Path(tmp)), \
-                m.patch.object(w, "_box_u_count", return_value=0), \
+                m.patch.object(w.cli_webterm_waits, "waiting", return_value=0), \
                 m.patch.object(w.subprocess, "run", fake_run):
             rc = w.cmd_webterm_u_collect(["--lane", "david"])
         self.assertEqual(rc, 0)
