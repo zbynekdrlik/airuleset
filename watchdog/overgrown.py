@@ -250,7 +250,7 @@ def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
 def _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run):
     """"" when the window could be ended and opened again, but for its work. Else the reason."""
     import watchdog
-    from watchdog import goal, owner_stop, thrash
+    from watchdog import goal, owner_stop, thrash, usage
     claude, pid, used = Path(projects_dir).parent, int(rec["process"].split(":")[0]), _last_turn(tpath)[1]
     if _in_folder(claude, rec["cwd"]) != 1 or not _opens(tpath):
         return "`claude` in its folder could open another conversation"
@@ -260,6 +260,8 @@ def _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run):
         return "the owner stopped it"
     if thrash.held(str(tpath)) or watchdog.transcript_last_error(str(tpath)):
         return "it stands at an error"
+    if usage.used_up(_json(claude / "airuleset-usage-cache.json"), now):
+        return "its account has no limit left to shrink it with"
     if _free(tpath.parent) < size + ROOM or _memory(pid) < size + ROOM:
         return "no room to shrink it"
     if goal._recovery_recent_human(sid, rec["cwd"], str(tpath), now, pid=rec["pane"], run=run):

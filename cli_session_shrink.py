@@ -882,7 +882,7 @@ def _start(folder, cwd, home, claude_bin, env):
     if goal == "":                      # active, but its text cannot be read: it could not be given back
         _note(notes, tried, path)
         return ""
-    before, beside, args, why = _stamp(path), set(_siblings(path, ".shrink-")), "", ""
+    before, beside, args, why, limit = _stamp(path), set(_siblings(path, ".shrink-")), "", "", False
     try:
         with open(path + GOAL_NOTE, "w") as fh:
             fh.write(goal or "")
@@ -890,6 +890,7 @@ def _start(folder, cwd, home, claude_bin, env):
                       min_bytes=floor, drop_goal=True, timeout=START_TIMEOUT_S)
         _say("airuleset: hotovo, %d → %d MB" % (res["before"] // MIB, res["after"] // MIB))
     except (OSError, Refused, KeyboardInterrupt) as exc:
+        limit = isinstance(exc, Limited)                            # it ends by itself: no try to count
         why = str(exc).split(": ", 1)[-1].split("; ")[0][:200]      # what follows is about the backup
         if not why or "stopped by hand" in why or "KeyboardInterrupt" in why:
             why = "Ctrl-C"
@@ -901,7 +902,8 @@ def _start(folder, cwd, home, claude_bin, env):
         args = _resume_args(path, home, cwd)
         if why:
             _say("airuleset: zmenšenie sa nedokončilo, rozhovor sa otvára (%s)" % why)
-    _note(notes, tried, path)
+    if not limit:
+        _note(notes, tried, path)
     return args
 
 
