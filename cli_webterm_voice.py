@@ -126,9 +126,9 @@ const VOICE_WHY = {
   mic.setAttribute('aria-label', 'Nadiktovať');
   mic.innerHTML = '<svg viewBox="0 0 16 16"><path d="M8 10.5a2.5 2.5 0 0 0 2.5-2.5V3.5a2.5 2.5 0 0 0-5 0V8A2.5 2.5 0 0 0 8 10.5zM12.5 8a.7.7 0 0 0-1.4 0 3.1 3.1 0 0 1-6.2 0 .7.7 0 0 0-1.4 0 4.5 4.5 0 0 0 3.8 4.4v1.4H5.6a.6.6 0 0 0 0 1.2h4.8a.6.6 0 0 0 0-1.2H8.7v-1.4A4.5 4.5 0 0 0 12.5 8z"/></svg>';
   mic.style.setProperty('--at', 100 * VOICE_PROMPT_ROWS / CFG.term_rows + '%');
-  const touch = keys && window.matchMedia && window.matchMedia(KEYBAR_MEDIA);
-  function place() { (touch && touch.matches ? keys : frames).appendChild(mic); frames.appendChild(strip); }
-  if (touch) touch.addEventListener('change', place);           // a mouse at a tablet takes the key bar away
+  const byTouch = () => !!keys && wtTouch();
+  function place() { (byTouch() ? keys : frames).appendChild(mic); frames.appendChild(strip); }
+  if (keys) window.matchMedia(KEYBAR_MEDIA).addEventListener('change', place);           // a mouse at a tablet takes the key bar away
   place();
 
   // One dictation: {sure, maybe, queue, ws, open, stream, ctx, ending, how, to, line, timer, limit}.
@@ -333,7 +333,7 @@ const VOICE_WHY = {
   function start() {
     const r = run = { sure: '', maybe: '', queue: [], ws: null, open: false, how: null, at: Date.now(),
       box: window.wtPhoneOn ? window.wtPhoneVoice : null };
-    wtUse(touch && touch.matches ? 'mic' : 'pc-mic');
+    wtUse(byTouch() ? 'mic' : 'pc-mic');
     if (r.box) r.box.begin(); else { strip.classList.add('on'); draw(); }
     tell(r, 'zapínam mikrofón…');
     limit(r, VOICE_MAX_MS);

@@ -853,12 +853,10 @@ if ('serviceWorker' in navigator) {
 }
 // #677 + #691 rework: the per-tab U indicator. Poll the gateway's /u-status
 // (the aggregated per-box U map) and toggle a tab's .has-u iff its target box
-// currently has U > 0 -- a navigation hint that a question/approval is waiting
-// on the owner there. .has-u recolours the tab's left ▸ arrow red (see
-// .tab.has-u .ico; the #677 corner dot was retired in #691). Read LIVE (never a
-// build-time value); a fetch failure leaves the current arrow colours untouched
-// (graceful). The gateway fire-and-forgets a fresh collect on a stale read, so a
-// short burst after load catches it, then a steady minutes cadence.
+// currently has U > 0: a question or an approval waits for the owner there. .has-u
+// recolours the tab's left ▸ arrow red (see .tab.has-u .ico). A fetch failure leaves
+// the colours as they are. The gateway answers with the numbers it has and starts a new
+// reading when they are old, so the same answer again is asked for once more (#1670).
 function applyUStatus(map) {
   document.querySelectorAll('.tab').forEach((t) => {
     const s = CFG.sessions[+t.dataset.idx];
@@ -866,17 +864,21 @@ function applyUStatus(map) {
     t.classList.toggle('has-u', typeof u === 'number' && u > 0);
   });
 }
-function pollUStatus() {
+const U_POLL_MS = 60000, U_AGAIN_MS = 15000;
+function pollUStatus(again) {
   fetch('/u-status', { credentials: 'same-origin', cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
-    .then((d) => { if (!d || !d.u) return; window.wtU = d; applyUStatus(d.u); syncTabMenu();   // #1269: hidden U -> #tabmore
+    .then((d) => { if (!d || !d.u) return;
+      if (again !== 'again' && (!window.wtU || window.wtU.ts === d.ts)) setTimeout(pollUStatus, U_AGAIN_MS, 'again');
+      window.wtU = d; applyUStatus(d.u); syncTabMenu();   // #1269: hidden U -> #tabmore
       if (window.wtPhoneHead) window.wtPhoneHead(); })                            // #1659: the phone's list
     .catch(() => {});                     // absent/failed -> leave the dots as-is
 }
 if (CFG.u_status) {     // #677 owner; #703 lane (per-tenant scoped gateway map)
-  pollUStatus();
-  [4000, 12000, 30000].forEach((ms) => setTimeout(pollUStatus, ms));   // burst after a fresh collect
-  setInterval(pollUStatus, 120000);                                     // then minutes-fresh
+  const look = () => { if (!document.hidden) pollUStatus(); };
+  look();
+  setInterval(look, U_POLL_MS);
+  document.addEventListener('visibilitychange', look);                  // looked at again: at once
 }
 // #933: network resilience — connection monitor + input buffer + offline indicator.
 // Tolerates brief WS drops (grace period), auto-reconnects with exponential backoff,
