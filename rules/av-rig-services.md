@@ -10,6 +10,7 @@ Read the contract before you add or change a service (status, settings, machine,
 
 - Before an install, a restart or a test on the rig, read `stop` in dcontroller's plan of events (see the contract). While it is true, nothing is developed or installed there without dcontroller's go. That go is enough, without a yes from the owner. dcontroller announces changes, the stop 12 hours ahead and its end.
 - Once a venue is on, finish what waited for it before the event, so the event tests it.
+- A step is put off by hours, never by days (owner). What waited for a Sunday service moves at once after it, from 13:00, on all computers side by side.
 - Hours come from dcontroller alone: tell its session which part you need, from when, how long, and the ticket. Up to 15 minutes need only the lease. `bookings` in http://dev1.lan:8890/rig-lease.json shows who is next. Nobody takes a computer for days: a long trial runs without a lease and leaves within five minutes when asked.
 - PP follows SNV: what works at SNV goes to PP without a question, same version, settings and tuning of the PCs. A change is finished when it is at both venues, and the report says what changed at PP. Ask only about what is not proven at SNV or a step by hand at PP. A difference the owner decided stays (PP's network devices read-only, no paid AI keys).
 - A new setting or state goes into the contract; a UI on the box is for diagnostics.
