@@ -176,17 +176,18 @@ def cases(now_rows, before_rows, budgets, now):
 
 
 def near(keys, now):
-    """[(title, body)] of the keys that have used most of their limit, so before their application stands without an answer."""
+    """[(title, body)] of the keys that have used most of their limit, so before their application stands without an answer, and of those that are used up."""
     found = []
     for k in keys:
         limit, left = k["limit"], k.get("limit_remaining")
         if k["disabled"] or not limit or left is None or limit - left < NEAR_LIMIT * limit:
             continue
         name = k["name"] if re.fullmatch(r"[a-z0-9-]+", k["name"]) else "with an unknown name"
-        found.append(("AI costs: the key %s in %s" % (name, now.strftime("%Y-%m")), "%.2f of %.2f USD a month are used%s.\n\nFor airuleset (#1658): find out what "
-                      "the money went on (`python3 cli_ai_costs.py text`) and settle it with the project. The limit is the owner's budget: only he raises it, with "
-                      "the reason in hand, and he is told when an application stands because of it. The ticket is closed by hand and does not come back this month." % (
-                          limit - left, limit, "" if left > 0 else ", and OpenRouter refuses its calls until the first of the next month")))
+        found.append(("AI costs: the key %s %s its limit of %.2f in %s" % (name, "is close to" if left > 0 else "has used up", limit, now.strftime("%Y-%m")),
+                      "%.2f of %.2f USD are used (%s)%s.\n\nFor airuleset (#1658): find out what the money went on (`python3 cli_ai_costs.py text`) and settle it "
+                      "with the project. The limit is the owner's budget: only he raises it, with the reason in hand, and airuleset tells him when an application "
+                      "stands because of it. The ticket is closed by hand; the same one does not come back this month." % (
+                          limit - left, limit, k["limit_reset"] or "for good", "" if left > 0 else ", and OpenRouter refuses its calls until the limit starts anew")))
     return found
 
 
@@ -259,31 +260,40 @@ def _private(path):
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
+def _both(now):
+    return rows(month_of(now), now, ai.router, ai.soniox_org), rows(month_of(now, 1), month_of(now), ai.router, ai.soniox_org)
+
+
+def _make_page(now, gh):
+    now_rows, before_rows = _both(now)
+    budgets = _private(BUDGETS)
+    try:
+        left = {"OpenRouter": ai.credit(ai.router)[1], "Soniox": ai.soniox_credit(ai.soniox_org, now)[0]}
+        page = render(now_rows, before_rows, months(now, ai.router, ai.soniox_org), budgets, _private(REVIEW), left, now, known_of(_private(KNOWN), now))
+        tmp = PAGE.with_suffix(".new")
+        tmp.write_text(page, encoding="utf-8")
+        tmp.replace(PAGE)
+        print("%s written, %d projects" % (PAGE, len({r.project for r in now_rows + before_rows})))
+    finally:                    # a slip in the review must not keep a project that spends too much from its ticket
+        tell(cases(now_rows, before_rows, budgets, now), gh)
+
+
 def main(argv=None, gh=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv not in ([], ["text"]):
         print(__doc__)
         return 2
     now = dt.datetime.now(dt.timezone.utc)
-    known = known_of(_private(KNOWN), now)
-    now_rows = rows(month_of(now), now, ai.router, ai.soniox_org)
-    before_rows = rows(month_of(now, 1), month_of(now), ai.router, ai.soniox_org)
     if argv:
-        print(text(now_rows, before_rows, known))
+        print(text(*_both(now), known_of(_private(KNOWN), now)))
         return 0
-    budgets = _private(BUDGETS)
+    if gh is None:
+        from watchdog.disk_guard_exhausted import default_gh as gh
+    keys = ai.keys(ai.router)   # before the page: the watchdog tries again in an hour only while the page is old
     try:
-        left = {"OpenRouter": ai.credit(ai.router)[1], "Soniox": ai.soniox_credit(ai.soniox_org, now)[0]}
-        page = render(now_rows, before_rows, months(now, ai.router, ai.soniox_org), budgets, _private(REVIEW), left, now, known)
-        tmp = PAGE.with_suffix(".new")
-        tmp.write_text(page, encoding="utf-8")
-        tmp.replace(PAGE)
-        print("%s written, %d projects" % (PAGE, len({r.project for r in now_rows + before_rows})))
-    finally:                    # a slip in the review must not keep a project that spends too much from its ticket
-        if gh is None:
-            from watchdog.disk_guard_exhausted import default_gh as gh
-        tell(cases(now_rows, before_rows, budgets, now), gh)
-        tell(near(ai.keys(ai.router), now), gh)
+        tell(near(keys, now), gh)
+    finally:                    # neither waits for the other: the keys need nothing of Soniox
+        _make_page(now, gh)
     return 0
 
 
