@@ -82,6 +82,11 @@ class TestLoadability(base._Box):
     def test_a_noise_line_before_the_json_result_still_passes(self):
         p = self.write(base._session(self.cwd))
         self.assertEqual(self.shrink(p, mode="noisy")["action"], "shrunk")
+
+    def test_a_status_line_of_the_persons_own_rules_may_follow(self):
+        """The probe reads them too: a good rewrite was thrown away and blocked the next try (trial, 2.1.2027)."""
+        p = self.write(base._session(self.cwd))
+        self.assertEqual(self.shrink(p, mode="marked")["action"], "shrunk")
         self.assertEqual(sorted(n for n in os.listdir(self.proj) if n.endswith(".jsonl")),
                          [os.path.basename(p)])
 
