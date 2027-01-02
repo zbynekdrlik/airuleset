@@ -143,7 +143,12 @@ class TestBlocksTheFalseWorkingClaim(HookBase):
         self.assertIn("run_in_background", out.stdout)
         self.assertIn("✅ DONE", out.stdout)
         self.assertIn("❓ NEEDS YOU", out.stdout)
-        self.assertLess(len(json.loads(out.stdout)["reason"]), 330)     # #1672: the owner reads it in the window
+        reason = json.loads(out.stdout)["reason"]
+        self.assertLess(len(reason), 360)           # #1672: the owner reads it in the window
+        self.assertIn("nohup", reason)              # alive on the box, and yet nothing wakes
+        self.assertIn("Work on", reason)
+        self.assertLess(reason.index("run_in_background"), reason.index("stream-wait"))
+        self.assertIn("If only an answer is missing", reason)
 
 
 class TestAllowsTheGenuineLiveWaiter(HookBase):

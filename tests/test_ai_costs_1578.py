@@ -239,6 +239,12 @@ class Mint(Tmp):
                 ai.main(wrong)
 
 
+class Clock(dt.datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return Page.NOW
+
+
 class Page(Tmp):
     """This month and the last one, by project and by what the calls were for."""
     NOW = dt.datetime(2027, 1, 2, 11, 30, tzinfo=dt.timezone.utc)
@@ -353,21 +359,28 @@ class Page(Tmp):
         self.assertNotIn("@", str(found))
 
     def test_the_keys_and_the_page_do_not_silence_each_other(self):
+        """What failed is tried again in an hour: the watchdog goes by the page's age, a day."""
         page, gh = self.dir / "naklady.html", FakeGh()
-        with mock.patch.object(costs, "PAGE", page), mock.patch.object(ai, "router", self.router), mock.patch.object(ai, "soniox_org", side_effect=RuntimeError("Soniox: 401")), \
-                self.assertRaisesRegex(RuntimeError, "Soniox"):
-            costs.main([], gh)
+
+        def run(gh, org=self.org, **keys):
+            with mock.patch.object(costs, "PAGE", page), mock.patch.object(ai, "router", self.router), mock.patch.object(ai, "soniox_org", org), \
+                    mock.patch.object(ai, "keys", **(keys or {"wraps": ai.keys})), mock.patch.object(costs.dt, "datetime", Clock), \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(RuntimeError) as err:
+                costs.main([], gh)
+            return str(err.exception), page.exists() and round((self.NOW.timestamp() - page.stat().st_mtime) / 3600)
+
+        def broken(*_a, **_k):
+            raise RuntimeError("Soniox: 401")
+        self.assertEqual(run(gh, broken), ("Soniox: 401", False))
         self.assertEqual(len([a for a in gh.did("create") if "the key" in str(a)]), 3)
-        with mock.patch.object(costs, "PAGE", page), mock.patch.object(ai, "router", self.router), mock.patch.object(ai, "soniox_org", self.org), \
-                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(RuntimeError):
-            costs.TOLD.unlink()
-            costs.main([], FakeGh(broken="create"))
-        self.assertTrue(page.exists())
-        page.unlink()                   # a page that is there is not made again before tomorrow, so a failed reading of the keys leaves none
-        with mock.patch.object(costs, "PAGE", page), mock.patch.object(ai, "router", self.router), mock.patch.object(ai, "soniox_org", self.org), \
-                mock.patch.object(ai, "keys", side_effect=RuntimeError("/keys: 500")), self.assertRaisesRegex(RuntimeError, "500"):
-            costs.main([], gh)
-        self.assertFalse(page.exists())
+        costs.TOLD.unlink()
+        self.assertEqual(run(FakeGh(broken="create"))[1], 23)
+        page.unlink()
+        gh = FakeGh()
+        self.assertEqual(run(gh, side_effect=RuntimeError("/keys: 500")), ("/keys: 500", 23))
+        self.assertEqual(len([a for a in gh.did("create") if "the key" not in str(a)]), 3)      # the projects
+        os.utime(page, (self.NOW.timestamp() - 50 * 3600,) * 2)
+        self.assertEqual(run(gh, broken)[1], 50)            # an old page stays old, its age has a ticket of its own
 
     def test_a_public_ticket_says_only_words_of_ours(self):
         """The word for the purpose comes from the project, and what stands on GitHub cannot be taken back."""
@@ -403,10 +416,6 @@ class Page(Tmp):
         page.parent.mkdir()
         costs.BUDGETS.write_text(json.dumps(self.BUDGETS))
 
-        class Clock(dt.datetime):
-            @classmethod
-            def now(cls, tz=None):
-                return Page.NOW
         with mock.patch.object(costs, "PAGE", page), mock.patch.object(ai, "router", self.router), mock.patch.object(ai, "soniox_org", self.org), \
                 mock.patch.object(costs.dt, "datetime", Clock), contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(costs.main([], gh), 0)
