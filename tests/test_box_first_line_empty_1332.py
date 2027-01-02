@@ -57,6 +57,13 @@ class ReaderSeesTheBox(TestCase):
         self.assertTrue(watchdog._has_free_prompt(PTR_BOX, bare_only=False))
         self.assertEqual(watchdog._box_norm_from_capture(PTR_BOX), PTR)
 
+    def test_a_box_whose_rest_is_out_of_sight_is_not_read(self):
+        """Measured 2.1.2027, CC 2.1.358: 33 empty lines, 40 lines of text below them, the cursor at the top."""
+        cap = (ABOVE + SEP + "\n❯\xa0\n" + "\n" * 18 + "─── ↓ 53 more " + "─" * 106 + "\n" + FOOT + "\n")
+        self.assertFalse(watchdog.pane_at_idle_prompt(cap))
+        self.assertIsNone(watchdog._input_line_text(cap))
+        self.assertEqual(watchdog._classify_boundary(cap), ("busy", None))
+
     def test_bare_and_queued_boxes_are_unchanged(self):
         for cap in (BARE, QUEUED):
             self.assertEqual(watchdog._classify_boundary(cap), ("input", ""), cap)
