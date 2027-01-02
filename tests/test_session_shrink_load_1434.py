@@ -19,6 +19,7 @@ import gzip
 import json
 import os
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -41,6 +42,11 @@ if mode in ("nouuid", "incomplete"):
         rows.insert(0, {"type": "data-flow-incomplete", "sessionId": "x", "codes": [1]})
     with open(path, "w") as fh:
         fh.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in rows)
+if mode.startswith("carry"):        # the row as Claude Code 2.1.358 writes it, read on 2.1.2027
+    with open(path, "a") as fh:
+        for n in (3, int(mode[5:])):
+            fh.write(json.dumps({"parentUuid": "b-new", "type": "attachment", "uuid": "c%d" % n, "attachment": {
+                "type": "session_cron_carry", "tasks": [{"id": str(i), "cron": "7 10 8 2 *"} for i in range(n)]}}) + "\n")
 '''
 
 
@@ -78,6 +84,33 @@ class TestLoadability(base._Box):
 
     def test_an_answer_that_only_contains_loaded_is_refused(self):
         self._broken("notloaded")
+
+    def _held(self, crons, ahead):
+        d = os.path.join(self.home, ".claude", "session-status")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, base.SID + ".json"), "w") as fh:
+            json.dump({"last_turn": "stop", "crons": crons, "cron_next": ahead and time.time() + ahead}, fh)
+        p = self.write(base._session(self.cwd))
+        return p, open(p, "rb").read()
+
+    def test_a_rewrite_that_lost_a_reminder_is_refused_and_restored(self):
+        """Nobody would notice: the rows that made it are gone from the file (review of 2.1.2027)."""
+        for mode in ("gc", "carry1"):
+            p, original = self._held(2, 86400)
+            with self.assertRaises(ss.Refused) as cm:
+                self.shrink(p, mode=mode)
+            self.assertIn("reminders", str(cm.exception))
+            self.assertEqual(open(p, "rb").read(), original)
+
+    def test_a_rewrite_with_its_reminders_stays(self):
+        p, _ = self._held(2, 86400)
+        self.assertEqual(self.shrink(p, mode="carry2")["action"], "shrunk")
+
+    def test_reminders_that_may_be_over_by_now_are_not_counted(self):
+        """A passed one-shot and the wake-up of a `/loop` are not brought back; an old record has no time."""
+        for crons, ahead in ((2, 3600), (2, -60), (2, None), (0, None), (None, None)):
+            p, _ = self._held(crons, ahead)
+            self.assertEqual(self.shrink(p)["action"], "shrunk", (crons, ahead))
 
     def test_another_word_that_begins_with_it_is_refused(self):
         self._broken("longer")
