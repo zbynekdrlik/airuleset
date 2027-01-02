@@ -205,6 +205,19 @@ class AtTheStart(base._Box):
         with mock.patch.object(ss, "REGROWN_BYTES", 10):
             self.assertIn(base.SID, self.start()[0])
 
+    def test_a_used_up_limit_is_no_try(self):
+        """It ends by itself, and the file need not grow until then (david4, 2.1.2027)."""
+        p = self.write(base._session(self.cwd))
+        before = Path(p).read_bytes()
+        code = Path(self.bin).read_text()
+        where = 'if mode == "fail":\n'
+        self.assertIn(where, code)
+        Path(self.bin).write_text(code.replace(where, where + "    print(\"Error during compaction: You've hit your weekly limit · resets 10am (Europe/Prague)\"); sys.exit(1)\n"))
+        goal, said = self.start(mode="fail")
+        self.assertEqual((goal, Path(p).read_bytes(), self.backups()), ("", before, []))
+        self.assertIn("weekly limit", said)
+        self.assertIn(base.SID, self.start()[0])
+
     def test_a_file_that_stays_big_is_not_shrunk_at_every_start(self):
         self.write(base._session(self.cwd))
         self.assertIn(base.SID, self.start()[0])

@@ -449,6 +449,25 @@ class NotAtRest(_Window):
         self.window(size=9001)
         self.assertIn("ended and opened again", "\n".join(self.sweep()))
 
+    def test_an_account_without_a_limit_left(self):
+        """2.1.2027: david4's window was ended and came back as big, its week was used up."""
+        cache = self.home / ".claude" / "airuleset-usage-cache.json"
+
+        def week(percent, resets=3600, model=None):
+            at = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(self.now + resets))
+            cache.write_text(json.dumps({"ts": self.now, "windows": [{"percent": 3, "model": None, "resets_at": at},
+                                                                    {"percent": percent, "model": model, "resets_at": at}]}))
+        week(100)
+        self.stays("no limit left")
+        for kw in ({"percent": 99}, {"percent": 100, "resets": -5}, {"percent": 100, "model": "Fable"}):
+            self.setUp()
+            cache = self.home / ".claude" / "airuleset-usage-cache.json"
+            week(**kw)
+            self.assertIn("ended and opened again", "\n".join(self.sweep()), kw)
+        self.setUp()
+        (self.home / ".claude" / "airuleset-usage-cache.json").write_text('{"windows": [{"percent": 100, "resets_at": "?"}, 1]}')
+        self.assertIn("ended and opened again", "\n".join(self.sweep()))
+
     def test_no_room(self):
         self.free = 100
         self.stays("room")
