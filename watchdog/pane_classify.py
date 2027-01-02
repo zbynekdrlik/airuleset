@@ -266,8 +266,9 @@ def _input_box_rows_raw(captured):
     2. GLYPH-BASED FALLBACK, for a borderless capture: peel the VARIABLE
        trailing chrome (`_is_bottom_chrome`) and take the first non-chrome
        row up from the bottom (or the border of a box whose rest is out of
-       sight: no box). It returns ONE row and deliberately never more. Nothing bounds the box there, so walking further up is exactly
-       the #233 scar — during a running turn the boundary row IS the spinner
+       sight: no box). It returns ONE row and deliberately never more: nothing
+       bounds the box there, and walking further up is exactly the #233 scar
+       — during a running turn the boundary row IS the spinner
        and the transcript above it can contain a lone `❯`, so an upward
        window would call a BUSY pane idle and INTERRUPT it. Continuation rows
        arrive stripped of the indentation that would identify them, and CC's
