@@ -261,7 +261,8 @@ _DRIVER = r"""
 const [,, PW, CH, BASE, LOG] = process.argv;
 const fs = require('fs');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const NOISE = [/\[ttyd\] maybe unknown option: arg=/, /GL Driver Message/, /GPU stall/];
+const NOISE = [/\[ttyd\] maybe unknown option: arg=/, /GL Driver Message/, /GPU stall/,
+  /task queue exceeded allotted deadline/];      // xterm.js itself, on a busy machine
 const logLen = () => { try { return fs.statSync(LOG).size; } catch (e) { return 0; } };
 const since = (n) => { try { return fs.readFileSync(LOG).subarray(n).toString('latin1'); } catch (e) { return ''; } };
 const count = (s, re) => (s.match(re) || []).length;
