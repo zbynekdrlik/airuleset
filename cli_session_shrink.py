@@ -274,8 +274,8 @@ def goal_active(path):
 
 
 def is_limit(text):
-    from watchdog.decide import is_usage_cap
-    return is_usage_cap(text)
+    from watchdog.decide import is_account_dispatch_block
+    return is_account_dispatch_block(text)
 
 
 def fit(path, euid=None):
@@ -679,11 +679,11 @@ def load_probe(path, cwd, claude_bin="claude", env=None, timeout=PROBE_TIMEOUT_S
     now = os.stat(path)
     if (now.st_size, now.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
         raise _ChangedDuringProbe()
+    told = str(res.get("result") or stderr or stdout).strip()[-300:]
     if r.returncode != 0:
-        return "the rewrite is unloadable: the load probe failed (exit %s): %s" % (
-            r.returncode, (stderr or stdout).strip()[-300:])
+        return "the rewrite is unloadable: the load probe failed (exit %s): %s" % (r.returncode, told)
     if res.get("is_error") or str(res.get("result")).split()[:1] != ["LOADED"]:   # a line of the person's own rules may follow
-        return "the rewrite is unloadable: the load probe did not answer LOADED: %s" % stdout.strip()[-300:]
+        return "the rewrite is unloadable: the load probe did not answer LOADED: %s" % told
     return ""
 
 
@@ -859,6 +859,7 @@ def start(cwd=None, home=None, claude_bin="claude", env=None):
 
 
 def _start(folder, cwd, home, claude_bin, env):
+    from watchdog.usage import used_up
     notes = os.path.join(home, ".claude", "airuleset-session-shrink.json")   # {session: size after its last try}
     path = _newest_window(folder)
     if not path:
@@ -874,6 +875,8 @@ def _start(folder, cwd, home, claude_bin, env):
     floor = max(START_MIN_BYTES, tried.get(session_id(path), -REGROWN_BYTES) + REGROWN_BYTES)
     if size < floor or _stopped(home, cwd, path):
         return ""
+    if used_up(os.path.join(home, ".claude"), time.time()):
+        raise Limited("%s: the limit of this account is used up" % path)
     check(path, home=home, min_idle_min=0, drop_goal=True)
     _say("airuleset: súbor tohto rozhovoru má %d MB, zmenšujem ho. Trvá to asi %d min, rozhovor aj "
          "cieľ ostávajú. Ctrl-C = otvoriť hneď, bez zmenšenia." % (size // MIB, 1 + size // (700 * MIB)))

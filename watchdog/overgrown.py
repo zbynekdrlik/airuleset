@@ -260,7 +260,7 @@ def _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run):
         return "the owner stopped it"
     if thrash.held(str(tpath)) or watchdog.transcript_last_error(str(tpath)):
         return "it stands at an error"
-    if usage.used_up(_json(claude / "airuleset-usage-cache.json"), now):
+    if usage.used_up(claude, now):
         return "its account has no limit left to shrink it with"
     if _free(tpath.parent) < size + ROOM or _memory(pid) < size + ROOM:
         return "no room to shrink it"
