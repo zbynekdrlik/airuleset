@@ -54,7 +54,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `astack-testplug` (Windows): A VST3 plug-in for the tests of astack-host … [master-mixer, smixer]
 - `astack-window` (Windows): Shows the window of a plug-in to somebody … [master-mixer, smixer]
 
-**vstack** v2.23.0: picture: switching, capture, encoding, display
+**vstack** v2.25.0: picture: switching, capture, encoding, display
 - `burn-geom`: The test-burn geometry shared with the … [streamer, vswitcher]
 - `av-capture` (Linux): The cambox V4L2 capture side: the capture … [streamer, vswitcher]
 - `card-compute`: Compute work on the graphics card: opening … [streamer, vswitcher]
