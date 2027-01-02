@@ -152,7 +152,7 @@ def _background(claude, sid, tpath, when, now):
     beat = _beat(claude, sid, now)
     data = beat.data or {}
     running = data.get("running")
-    if data.get("kind") != "main" or data.get("last_turn") != "stop" or not isinstance(running, list) or _reminder(data, now):
+    if data.get("kind") != "main" or data.get("last_turn") != "stop" or not isinstance(running, list):
         return True
     return (any(kind != "wait" for kind in running) or when is None or when > now - beat.age_s + 2
             or subagent_active(tpath, now, beat.age_s - 2))
@@ -245,6 +245,8 @@ def _why_not(sid, rec, tpath, size, entry, state, projects_dir, now, run):
         return "it was opened again less than a day ago"
     if _background(claude, sid, tpath, _last_turn(tpath)[0], now):
         return BEHIND
+    if _reminder(_beat(claude, sid, now).data or {}, now):
+        return "a reminder of it is due soon, or when is not known"
     return _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run)
 
 
@@ -273,13 +275,14 @@ def _no_start(sid, rec, tpath, size, entry, state, projects_dir, now, run):
 
 def _ask(sid, rec, tpath, size, entry, state, projects_dir, now, run, sleep_fn, save):
     """A window that never rests by itself is asked for a rest, between two turns and through the gates
-    of every message to an idle window. One with a reminder due soon is not. The disk knows of the ask before it is typed. The journal lines."""
+    of every message to an idle window. One whose reminder is due soon an hour from now is not: it
+    would rest in vain. The disk knows of the ask before it is typed. The journal lines."""
     import watchdog
     from watchdog import idle_pane
     claude, lines = Path(projects_dir).parent, []
     data = _beat(claude, sid, now).data or {}
     if (now < entry["ask_at"] or not watchdog.nudges_enabled(KIND) or not isinstance(data.get("running"), list)
-            or _reminder(data, now)):
+            or _reminder(data, now + 3600)):
         return lines
     gates, deliver, mark = idle_pane.production_deps(now, state, KIND, run=run, sleep_fn=sleep_fn, budget_left=None, journal=lines)
     gates["find_transcript"] = lambda *_: str(tpath)

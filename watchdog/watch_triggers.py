@@ -14,8 +14,8 @@ versioned data:
 
 and this job delivers each due slot into THAT window's own pane. It replaces
 the session crons (CronCreate) the window used before: those are session
-scoped, expire after 7 days, vanish on a restart, and a missed slot was
-invisible (the 25.9. 19:17 run).
+scoped, a recurring one expires, and a slot missed while the window was closed
+was invisible (the 25.9. 19:17 run).
 
 MECHANISM
   * CRON — a minimal stdlib 5-field matcher (`parse_cron` / `cron_matches`):
