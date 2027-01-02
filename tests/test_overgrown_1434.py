@@ -295,7 +295,7 @@ class NotAtRest(_Window):
             self.stays("works")
 
     def test_something_runs_in_the_background(self):
-        for kw in ({"running": ("wait", "shell")}, {"running": ("subagent",)}, {"crons": 1}, {"running": None}):
+        for kw in ({"running": ("wait", "shell")}, {"running": ("subagent",)}, {"running": None}):
             self.setUp()
             self.window(**kw)
             self.stays("background")
@@ -303,10 +303,10 @@ class NotAtRest(_Window):
     def test_a_reminder_for_later_holds_no_window(self):
         """Claude Code brings it back with the conversation. Not one that was due meanwhile, and not a `/loop` that
         sets its own pace, at most an hour ahead (streamer rested for an hour in vain, 2.1.2027)."""
-        for due in (None, -60, 600, 3600, 71 * 60):
+        for crons, due in ((3, None), (None, None), (3, -60), (3, 600), (3, 3600), (3, 71 * 60)):
             self.setUp()
-            self.window(crons=3, due=due)
-            self.stays("background")
+            self.window(crons=crons, due=due)
+            self.stays("reminder")
         self.setUp()
         self.window(crons=3, due=72 * 60)          # the sweep comes a minute later
         self.sweep()
@@ -549,12 +549,12 @@ class AskedForARest(_Window):
             self.assertEqual(len(seen), 1, kind)
 
     def test_a_window_with_scheduled_tasks_or_an_unknown_background_is_not_asked(self):
-        for kw in ({"crons": 2}, {"crons": None}, {"running": None}, {"crons": 1, "due": 600}):
+        for kw in ({"crons": 2}, {"crons": None}, {"running": None}, {"crons": 1, "due": 600}, {"crons": 1, "due": 2 * 3600}):
             self.setUp()
             self.works(20 * 60, **kw)
             self.assertEqual(self.sent, [], kw)
         self.setUp()
-        self.works(20 * 60, crons=1, due=86400)
+        self.works(20 * 60, crons=1, due=86400)                # two hours ahead it would rest in vain: due too soon by then (review)
         self.assertEqual(len(self.sent), 1)
 
     def test_a_window_that_waits_for_its_helpers_is_not_asked(self):

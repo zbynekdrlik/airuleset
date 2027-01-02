@@ -79,16 +79,19 @@ class TestLoadability(base._Box):
     def test_an_answer_that_only_contains_loaded_is_refused(self):
         self._broken("notloaded")
 
+    def test_another_word_that_begins_with_it_is_refused(self):
+        self._broken("longer")
+
     def test_a_noise_line_before_the_json_result_still_passes(self):
         p = self.write(base._session(self.cwd))
         self.assertEqual(self.shrink(p, mode="noisy")["action"], "shrunk")
+        self.assertEqual(sorted(n for n in os.listdir(self.proj) if n.endswith(".jsonl")),
+                         [os.path.basename(p)])
 
     def test_a_status_line_of_the_persons_own_rules_may_follow(self):
         """The probe reads them too: a good rewrite was thrown away and blocked the next try (trial, 2.1.2027)."""
         p = self.write(base._session(self.cwd))
         self.assertEqual(self.shrink(p, mode="marked")["action"], "shrunk")
-        self.assertEqual(sorted(n for n in os.listdir(self.proj) if n.endswith(".jsonl")),
-                         [os.path.basename(p)])
 
     def test_a_session_changed_during_the_probe_is_never_restored(self):
         p = self.write(base._session(self.cwd))
