@@ -36,8 +36,9 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `wstack-tray`: The icon beside the clock: how an … [dsync, fohmixer, …]
 - `wstack-view` (Linux): A picture on the graphics card, live in a … [shading, streamer, …]
 
-**astack** v0.25.1: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
+**astack** v0.26.0: sound, in the sound thread: also hosting plug-ins and showing their windows, our own in place of bought ones, and running a trained network. It knows nothing of pages
 - `astack-align`: How much later one input hears the same … [smixer]
+- `astack-beside`: Runs a device in a thread of its own beside …
 - `astack-core`: The trait of a processor, ramps, peak meters … [iemmixer, master-mixer, …]
 - `astack-delay`: A delay line that goes by media time [master-mixer, smixer]
 - `astack-dynamics`: Three compressors, a gate and three limiters [master-mixer, smixer]
@@ -54,7 +55,7 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `astack-testplug` (Windows): A VST3 plug-in for the tests of astack-host … [master-mixer, smixer]
 - `astack-window` (Windows): Shows the window of a plug-in to somebody … [master-mixer, smixer]
 
-**vstack** v2.29.0: picture: switching, capture, encoding, display
+**vstack** v2.30.0: picture: switching, capture, encoding, display
 - `burn-geom`: The test-burn geometry shared with the … [streamer, vswitcher]
 - `av-capture` (Linux): The cambox V4L2 capture side: the capture … [streamer, vswitcher]
 - `card-compute`: Compute work on the graphics card: opening … [streamer, vswitcher]
@@ -85,10 +86,10 @@ The question that puts a design before the owner says the same in plain Slovak, 
 - `rig-computer`: How busy and how hot the processor and the … [streamer, vswitcher]
 - `rig-core` (Linux): The rig primitives camera-box and the JPEG … [streamer, vswitcher]
 - `rig-memory`: Keeps the memory of a program in the memory … [streamer, vswitcher]
-- `rig-service`: dcontroller's rig-service contract v2: the … [autofocus, streamer, …]
+- `rig-service`: dcontroller's rig-service contract v2: the … [autofocus, master-mixer, …]
 - `vcapture` (program, Linux): Simple USB video capture to NDI streaming …
 
-**dstack** v1.11.0: Dante; a program embeds `dlink`. The PTP clock is `dsync`'s, asked for through `dstack`
+**dstack** v1.11.1: Dante; a program embeds `dlink`. The PTP clock is `dsync`'s, asked for through `dstack`
 - `dlink`: The Dante device an application embeds (OBS … [dasio, dcontroller, …]
 - `dlisten` (program): Plays Dante audio on a local output (a PC's …
 - `dsend` (program): Sends a PC's sound into Dante: a Windows …
