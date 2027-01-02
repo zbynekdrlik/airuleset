@@ -143,6 +143,7 @@ class TestBlocksTheFalseWorkingClaim(HookBase):
         self.assertIn("run_in_background", out.stdout)
         self.assertIn("✅ DONE", out.stdout)
         self.assertIn("❓ NEEDS YOU", out.stdout)
+        self.assertLess(len(json.loads(out.stdout)["reason"]), 330)     # #1672: the owner reads it in the window
 
 
 class TestAllowsTheGenuineLiveWaiter(HookBase):

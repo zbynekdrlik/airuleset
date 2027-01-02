@@ -121,6 +121,18 @@ class TestComments(Base):
         self.transcript(call("python3 airuleset.py design-record --issue 7 --body-file d.md", "posted " + url(501)))
         self.assertTrue(self.own(at("08:05:01")))
 
+    def test_a_comment_posted_with_gh_api(self):
+        """#1672: streamer's own plan ended its waiter, and the owner got the check's page of English."""
+        self.comments = {7: [comment(501)]}
+        path = "repos/%s/issues/7/comments" % SLUG
+        for command in ("S=/tmp/x; cd /r\ngh api %s -F body=@$S/plan.md --jq .html_url\ncat > mk.py <<'EOF'\nx\nEOF" % path, "gh api -X POST %s -f body='hi'" % path,
+                        "gh api \\\n  %s \\\n  --field body=@b.md" % path, "gh api --method POST %s --input b.json" % path, "gh api -F body=@b.md \"repos/$R/issues/$n/comments\""):
+            self.transcript(call(command, url(501)))
+            self.assertTrue(self.own(at("08:05:01")), command)
+        for command in ("gh api %s --jq .[-1].html_url" % path, "gh api '%s?per_page=9' --jq '.[]|.html_url+.body'; curl -f body=x" % path):
+            self.transcript(call(command, url(501)))
+            self.assertFalse(self.own(at("08:05:01")), command)
+
     def test_a_foreign_comment_wakes_alone_and_beside_an_own_one(self):
         self.comments = {7: [comment(777)]}
         self.transcript(call("gh issue comment 8 --body hi", url(501, 8)))
