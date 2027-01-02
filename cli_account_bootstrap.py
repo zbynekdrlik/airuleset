@@ -191,7 +191,7 @@ SERVICE_ACCOUNTS = {
         "host": "dev1",
         "sudo": False,
         "repo": "zbynekdrlik/wall-bridge", "release_reads": ["zbynekdrlik/nstack"],   # public: no paid Actions minutes; #1565: ndi_watch.py
-        "github_app": True, "repo_secrets": [],   # accounts verify: declared none
+        "github_app": True, "repo_secrets": [], "secrets": ["cloudflare-wbridgesnv-acme"],   # #1654: its certificate
         "tools": ["rust-target:x86_64-pc-windows-gnu"],
         "project_dir": "devel/wall-bridge",
         "tmux_session": "wall-bridge",

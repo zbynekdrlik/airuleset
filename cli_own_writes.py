@@ -9,8 +9,8 @@ The session's transcript does say it. Every Bash call stands there with its star
 its end and its output. A change is the session's own when all of this holds:
 
 - every comment made or edited since the last look was written while a call of this
-  session ran that posted it (its id is in the output), patched it, or closed the
-  ticket with that text;
+  session ran that posted it (its id is in the output, and the call posted as
+  many as are taken for its own), patched it, or closed the ticket with that text;
 - the ticket stands now as the last look and this session's `gh issue edit`, `close`
   and `reopen` for it since then, played one after the other, leave it: the same
   labels, open or closed;
@@ -38,10 +38,12 @@ SAME_WRITE_S = 2                    # a comment and the `updatedAt` it causes
 LONG_CALL_S = 90                    # what a longer call did, and when, is not plain
 PAGE = 100
 MAX_CHANGED = 20                    # a read for each: more than this is no idle box
-_CALL_WORDS = (b"gh issue", b"design-record", b"issues/comments/")
+_CALL_WORDS = (b"gh issue", b"design-record", b"gh api", b"issues/comments/")
 _COMMENT_ID_RE = re.compile(r"#issuecomment-(\d+)")
 _PATCHED_RE = re.compile(r"issues/comments/(\d+)")
-_POSTS_RE = re.compile(r"\bgh\s+issue\s+comment\b|\bdesign-record\b")
+_API = r"(?=(?:[^;&|\n()]|\\\n){0,800}?%s)"     # within one command, over a line that goes on
+_POSTS_RE = re.compile(r"\bgh\s+issue\s+comment\b|\bdesign-record\b|\bgh\s+api\b" + _API % r"\bissues/[^/\s]+/comments\b"
+                       + _API % r"\s(?:(?:-[fF]|--(?:raw-)?field)[ =]*['\"]?body=|--input\b)")
 _WRITE_RE = re.compile(r"\bgh\s+issue\s+(?:edit|close|reopen)\b")
 _ELSEWHERE_RE = re.compile(r"^\s*\(|`|\bGH_REPO\b|\b(?:pushd|popd)\b")   # what follows may run in another place
 _REDIRECT_RE = re.compile(r"\s(?:\d?>&\d|(?:\d|&)?>>?\s*[^\s;&|<>()'\"]+)")
@@ -205,9 +207,15 @@ class Session:
 
         def during(call, at):
             return call.start - CLOCK_SKEW_S <= at <= call.end + CLOCK_SKEW_S
+        room = {}                   # how many of the comments a call can have written: it may have read others
         for cid, edited, text in comments:
-            if not (any(cid == own and during(call, edited) for own, call in self.posts)
-                    or any(w.text and w.text.strip() == (text or "").strip() and during(call, edited) for w, call in writes)):
+            if any(w.text and w.text.strip() == (text or "").strip() and during(call, edited) for w, call in writes):
+                continue
+            call = next((call for own, call in self.posts if cid == own and during(call, edited)), None)
+            if call is None:
+                return False
+            room[call] = room.get(call, len(_POSTS_RE.findall(call.command)) + call.command.count("PATCH")) - 1
+            if room[call] < 0:
                 return False
         labels, closed = set(old[1]), False
         for w, _call in writes:

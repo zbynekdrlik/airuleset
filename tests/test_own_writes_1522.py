@@ -121,6 +121,21 @@ class TestComments(Base):
         self.transcript(call("python3 airuleset.py design-record --issue 7 --body-file d.md", "posted " + url(501)))
         self.assertTrue(self.own(at("08:05:01")))
 
+    def test_a_comment_posted_with_gh_api(self):
+        """#1672: streamer's own plan ended its waiter, and the owner got the check's page of English."""
+        self.comments = {7: [comment(501)]}
+        path = "repos/%s/issues/7/comments" % SLUG
+        for command in ("S=/tmp/x; cd /r\ngh api %s -F body=@$S/plan.md --jq .html_url\ncat > mk.py <<'EOF'\nx\nEOF" % path, "gh api -X POST %s -f body='hi'" % path,
+                        "gh api \\\n  %s \\\n  --field body=@b.md" % path, "gh api --method POST %s --input b.json" % path, "gh api -F body=@b.md \"repos/$R/issues/$n/comments\"",
+                        "gh api %s -f \"body=$B\"" % path, "gh api %s --raw-field 'body=hi'" % path, "gh api %s -f body=\"$(cat b.md)\"" % path):
+            self.transcript(call(command, url(501)))
+            self.assertTrue(self.own(at("08:05:01")), command)
+        for command in ("gh api %s --jq .[-1].html_url" % path, "gh api '%s?per_page=9' --jq '.[]|.html_url+.body'; curl -f body=x" % path,
+                        "python3 send.py --url \"$(gh api %s --jq .[-1].html_url)\" --input m.json" % path,
+                        "gh api repos/%s/issues/8 -X PATCH -f body=\"$(gh api %s --jq .[-1].html_url)\" -f title=x" % (SLUG, path)):
+            self.transcript(call(command, url(501)))
+            self.assertFalse(self.own(at("08:05:01")), command)
+
     def test_a_foreign_comment_wakes_alone_and_beside_an_own_one(self):
         self.comments = {7: [comment(777)]}
         self.transcript(call("gh issue comment 8 --body hi", url(501, 8)))
@@ -150,9 +165,20 @@ class TestComments(Base):
         self.transcript(call(self.POST + "; ./wait-ci; gh issue view 7 --json comments", url(501) + url(777), end="08:15:00"))
         self.assertFalse(self.own(at("08:10:00")))
 
+    def test_an_answer_read_back_in_the_call_that_posted_wakes(self):
+        self.comments = {7: [comment(501, "08:05:01"), comment(777, "08:05:40")]}
+        for post in ("gh api repos/%s/issues/7/comments -F body=@q.md" % SLUG, self.POST):
+            self.transcript(call(post + "; sleep 60; gh api repos/%s/issues/7/comments --jq .[].html_url" % SLUG, url(501) + url(777), end="08:06:03"))
+            self.assertFalse(self.own(at("08:05:40")), post)
+        # two posted, two written
+        self.transcript(call(self.POST + "; sleep 30; " + self.POST, url(501) + url(777), end="08:05:45"))
+        self.assertTrue(self.own(at("08:05:40")))
+
     def test_an_own_edit_of_a_comment(self):
         self.comments = {7: [comment(400)]}
         self.transcript(call("gh api -X PATCH repos/%s/issues/comments/400 -F body=@b.md --silent" % SLUG))
+        self.assertTrue(self.own(at("08:05:01")))
+        self.transcript(call("curl -X PATCH https://api.github.com/repos/%s/issues/comments/400 -d @b.json" % SLUG))
         self.assertTrue(self.own(at("08:05:01")))
         self.transcript(call("gh api repos/%s/issues/comments/400" % SLUG))
         self.assertFalse(self.own(at("08:05:01")))

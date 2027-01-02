@@ -72,9 +72,9 @@ class TestDeclaration(unittest.TestCase):
             self.assertEqual(spec["repo_secrets"], [], acct)
             self.assertNotIn("code_only", spec, acct)
 
-    def test_wall_bridge_cross_builds_for_windows_and_holds_no_secret(self):
+    def test_wall_bridge_cross_builds_for_windows_and_holds_only_its_certificate_token(self):
         spec = bootstrap.account_spec("wall-bridge")
-        self.assertEqual(list(spec["secrets"]), [])
+        self.assertEqual(list(spec["secrets"]), ["cloudflare-wbridgesnv-acme"])   # #1654
         self.assertEqual(spec["tools"], ["rust-target:x86_64-pc-windows-gnu"])
 
     def test_songplayer_secrets_and_pins(self):
