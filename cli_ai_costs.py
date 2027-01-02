@@ -29,6 +29,7 @@ REVIEW = Path.home() / ".claude/ai-costs-review.json"
 KNOWN = Path.home() / ".claude/ai-costs-known.json"
 TOLD = Path.home() / ".claude/ai-costs-told.json"        # the titles of the cases that have had their ticket
 DAY_LIMIT = 1.0          # USD of one project in one day: more is a case
+NEAR_LIMIT = 0.8         # the part of a key's limit that is a case: the limits are the budgets, so its calls are refused before a project is above one
 NO_BUDGET = 0.5          # USD a month a project may cost before somebody gives it a budget
 MONTHS = ("január", "február", "marec", "apríl", "máj", "jún", "júl", "august", "september", "október", "november", "december")
 PLACES = {"snv": "SNV", "pp": "PP", "dev": "vývoj"}
@@ -174,6 +175,21 @@ def cases(now_rows, before_rows, budgets, now):
     return found
 
 
+def near(keys, now):
+    """[(title, body)] of the keys that have used most of their limit, so before their application stands without an answer."""
+    found = []
+    for k in keys:
+        limit, left = k["limit"], k.get("limit_remaining")
+        if k["disabled"] or not limit or left is None or limit - left < NEAR_LIMIT * limit:
+            continue
+        name = k["name"] if re.fullmatch(r"[a-z0-9-]+", k["name"]) else "with an unknown name"
+        found.append(("AI costs: the key %s in %s" % (name, now.strftime("%Y-%m")), "%.2f of %.2f USD a month are used%s.\n\nFor airuleset (#1658): find out what "
+                      "the money went on (`python3 cli_ai_costs.py text`) and settle it with the project. The limit is the owner's budget: only he raises it, with "
+                      "the reason in hand, and he is told when an application stands because of it. The ticket is closed by hand and does not come back this month." % (
+                          limit - left, limit, "" if left > 0 else ", and OpenRouter refuses its calls until the first of the next month")))
+    return found
+
+
 def tell(found, gh):
     """One ticket per case: as long as it is open it says how it is now; one that was closed is not opened again."""
     from watchdog import disk_guard_exhausted as tickets
@@ -267,6 +283,7 @@ def main(argv=None, gh=None):
         if gh is None:
             from watchdog.disk_guard_exhausted import default_gh as gh
         tell(cases(now_rows, before_rows, budgets, now), gh)
+        tell(near(ai.keys(ai.router), now), gh)
     return 0
 
 

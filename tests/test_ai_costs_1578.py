@@ -249,7 +249,7 @@ class Page(Tmp):
               "2026-12": [("2026-12-10T09:00:00Z", "", "tts-rt-v2", "11.58"), ("2026-12-14T09:00:00Z", None, "stt-async-v6", "0.5"), ("2026-12-15T09:00:00Z", "meeting-analysis david3", "stt-async-v6", "0.25")]}
     BUDGETS = {"presenter": 9, "odoo": 0.5, "songplayer": 2}
     KEYS = [{"name": n, "limit": limit, "limit_remaining": left, "limit_reset": "monthly", "disabled": off} for n, limit, left, off in (
-        ("presenter-snv", 3, 0.6, False), ("odoo-ai-miva", 1, 0, False), ("songplayer", 2, 0.41, False), ("old", 1, 0, True), ("no-limit", None, None, False),
+        ("presenter-snv", 3, 0.5, False), ("odoo-ai-miva", 1, 0, False), ("songplayer", 2, 0.41, False), ("old", 1, 0, True), ("no-limit", None, None, False),
         ("jan@firma.sk", 1, 0.1, False))]
 
     def setUp(self):
@@ -347,7 +347,7 @@ class Page(Tmp):
         """The limits are the budgets since 2.1.2027: nobody gets above a budget any more, the calls are refused first."""
         found = costs.near(self.KEYS, self.NOW)
         self.assertEqual([(t, b.split(".\n")[0]) for t, b in found], [
-            ("AI costs: the key presenter-snv in 2027-01", "2.40 of 3.00 USD a month are used"),
+            ("AI costs: the key presenter-snv in 2027-01", "2.50 of 3.00 USD a month are used"),
             ("AI costs: the key odoo-ai-miva in 2027-01", "1.00 of 1.00 USD a month are used, and OpenRouter refuses its calls until the first of the next month"),
             ("AI costs: the key with an unknown name in 2027-01", "0.90 of 1.00 USD a month are used")])
         self.assertNotIn("@", str(found))
