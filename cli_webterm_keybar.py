@@ -78,14 +78,12 @@ const KEYBAR_MEDIA = '""" + KEYBAR_MEDIA + r"""';
 // #1670: a phone or a tablet is known by its system. What the browser says about pointers
 // does not tell it from a notebook with a touch screen, and there the page must stay whole.
 // An iPad says it is a Macintosh, but no Mac has a touch screen. A phone asked for the
-// desktop page says plain Linux: its small screen gives it away.
-function wtHandheld(nav, scr) {
+// desktop page says plain Linux, and so does a big Android tablet by itself: with a touch
+// screen that may be either, and the pointers decide (wtTouch).
+function wtHandheld(nav) {
   nav = nav || navigator;
-  scr = scr || window.screen;
   const ua = nav.userAgent || '';
-  if (/Android|iPhone|iPad|iPod/.test(ua)) return true;
-  if (/Macintosh/.test(ua)) return nav.maxTouchPoints > 1;
-  return /X11; Linux/.test(ua) && nav.maxTouchPoints > 1 && Math.min(scr.width, scr.height) < 600;
+  return /Android|iPhone|iPad|iPod/.test(ua) || /Macintosh|X11; Linux/.test(ua) && nav.maxTouchPoints > 0;
 }
 function wtTouch() {                  // a mouse at a tablet makes it a computer
   return wtHandheld() && !!(window.matchMedia && window.matchMedia(KEYBAR_MEDIA).matches);

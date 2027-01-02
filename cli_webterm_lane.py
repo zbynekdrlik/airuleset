@@ -322,7 +322,7 @@ def write_artifacts(spec):
     # gateway serves the PER-TENANT scoped map (--u-lane in the unit rendered
     # below), so enabling the poll here leaks nothing cross-tenant. A box shows its
     # dot only where the scoped reader can run: a `local` entry always, an ssh entry
-    # where its key runs the fixed reader snippet -- NOT under a forced-command key
+    # where its key may run the reader -- NOT under a forced-command key
     # (the #661 shape for owner-account targets), which blocks the BatchMode reader:
     # that box is omitted, dot off (never a stale nonzero).
     render_kwargs["lane_u_status"] = True

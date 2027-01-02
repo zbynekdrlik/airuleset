@@ -889,7 +889,7 @@ def _ssh_read_prefix(entry):
 
 def _read_box_u(entry, run, timeout_s):
     """The questions that wait behind one tab, or None on any failure: unknown is not zero."""
-    ask = {"name": entry.get("preferred") or "", "window_dir": entry.get("window_dir"), "humans": list(HUMAN_SESSION_NAMES)}
+    ask = {"name": entry.get("preferred") or "", "humans": list(HUMAN_SESSION_NAMES)}
     try:
         if entry.get("local"):
             return cli_webterm_waits.waiting(**ask)
@@ -959,9 +959,10 @@ def cmd_webterm_u_collect(argv):
     unvalidated value would be a path traversal.
 
     A tab whose box did not answer keeps its last number for U_KEEP_S (`at` has the
-    time of each tab's last answer). Returns 0 always (a collection failure must not
+    time of each tab's last answer, `missed` names those without one now, `ts` is when
+    the reading began: the next one is due by that, however long this one took). Returns 0 always (a collection failure must not
     crash the spawn)."""
-    lane_profile = None
+    lane_profile, now = None, int(time.time())
     if argv:
         if argv[0] == "--lane" and len(argv) == 2:
             lane_profile = argv[1]
@@ -983,16 +984,16 @@ def cmd_webterm_u_collect(argv):
         sys.stderr.write("webterm-u-collect: collection failed: %r\n" % e)
     out_path = (webterm_lane_u_status_path(lane_profile) if lane_profile
                 else WEBTERM_U_STATUS_PATH)
-    now = int(time.time())
     at = dict.fromkeys(u, now)
+    missed = [e["id"] for e in entries if e["id"] not in u]
     for i, (n, when) in _last_u(out_path, now).items():
         if i not in u and any(e["id"] == i for e in entries):
             u[i], at[i] = n, when
-    payload = {"u": u, "at": at, "ts": now}
+    payload = {"u": u, "at": at, "ts": now, "missed": missed}
     try:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         # #677 review 🔵: a PER-PROCESS unique tmp (a slow fleet read can outlast the
-        # 60 s in-memory spawn guard, so two collectors can overlap) -> no torn write.
+        # gateway's spawn guard, so two collectors can overlap) -> no torn write.
         tmp = out_path.with_name(out_path.name + ".%d.tmp" % os.getpid())
         tmp.write_text(json.dumps(payload), encoding="utf-8")
         os.replace(str(tmp), str(out_path))

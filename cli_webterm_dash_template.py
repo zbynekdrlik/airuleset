@@ -856,7 +856,7 @@ if ('serviceWorker' in navigator) {
 // currently has U > 0: a question or an approval waits for the owner there. .has-u
 // recolours the tab's left ▸ arrow red (see .tab.has-u .ico). A fetch failure leaves
 // the colours as they are. The gateway answers with the numbers it has and starts a new
-// reading when they are old, so the same answer again is asked for once more (#1670).
+// reading when they are old, so after the same answer it is asked again (#1670).
 function applyUStatus(map) {
   document.querySelectorAll('.tab').forEach((t) => {
     const s = CFG.sessions[+t.dataset.idx];
@@ -865,17 +865,19 @@ function applyUStatus(map) {
   });
 }
 const U_POLL_MS = 60000, U_AGAIN_MS = 15000;
-function pollUStatus(again) {
+function pollUStatus(tries) {
+  if (document.hidden) return;
   fetch('/u-status', { credentials: 'same-origin', cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => { if (!d || !d.u) return;
-      if (again !== 'again' && (!window.wtU || window.wtU.ts === d.ts)) setTimeout(pollUStatus, U_AGAIN_MS, 'again');
+      const same = !window.wtU || window.wtU.ts === d.ts;
+      if (same && tries < 3) setTimeout(pollUStatus, U_AGAIN_MS, tries + 1);
       window.wtU = d; applyUStatus(d.u); syncTabMenu();   // #1269: hidden U -> #tabmore
       if (window.wtPhoneHead) window.wtPhoneHead(); })                            // #1659: the phone's list
     .catch(() => {});                     // absent/failed -> leave the dots as-is
 }
 if (CFG.u_status) {     // #677 owner; #703 lane (per-tenant scoped gateway map)
-  const look = () => { if (!document.hidden) pollUStatus(); };
+  const look = () => pollUStatus(0);
   look();
   setInterval(look, U_POLL_MS);
   document.addEventListener('visibilitychange', look);                  // looked at again: at once

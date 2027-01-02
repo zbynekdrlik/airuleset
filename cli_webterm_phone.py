@@ -1,4 +1,4 @@
-"""airuleset webterm: the page a phone gets (#1287, #1659; mockup `webterm-phone-v2`).
+"""airuleset webterm: the page a phone gets (#1287, #1659; mockup `webterm-phone-v2`, without its button for the next question).
 
 The tabs, the key bar and a terminal of 176 columns are of no use under a thumb. On a
 phone or a tablet (`wtTouch()` of the key bar, never a notebook: #1670) the page is the
@@ -505,8 +505,8 @@ setInterval(wtUseSend, 60000);
   const name = (i) => tabName(CFG.sessions[i]);
   const byName = (a, b) => name(a).localeCompare(name(b), 'sk', { numeric: true, sensitivity: 'base' });
   function waits(i) {                          // the count is minutes old: what was answered since is taken off
-    const u = window.wtU || {}, n = (u.u || {})[CFG.sessions[i].id] || 0;
-    if (done[i] && u.ts * 1000 > done[i].at + PHONE_DONE_MS) delete done[i];
+    const u = window.wtU || {}, id = CFG.sessions[i].id, n = (u.u || {})[id] || 0;
+    if (done[i] && ((u.at || {})[id] || 0) * 1000 > done[i].at + PHONE_DONE_MS) delete done[i];
     return Math.max(0, n - (done[i] ? done[i].n : 0));
   }
   function head() {
@@ -540,7 +540,10 @@ setInterval(wtUseSend, 60000);
     if (!on && window.wtVoice) window.wtVoice.leave();
     document.body.classList.toggle('wt-term', !on);
     menu.classList.remove('on');
-    if (on) { following = true; if (v) anew(v); refresh(); draw(); } else focusTerminal(made[current], current);
+    if (on) { following = true; if (v) anew(v); refresh(); draw(); } else {
+      focusTerminal(made[current], current);
+      document.querySelector('.tab.active')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });   // it could not while the tabs were hidden
+    }
   }
 
   // The dictation writes into the box while the conversation is shown (cli_webterm_voice.py).
