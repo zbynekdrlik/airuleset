@@ -242,7 +242,7 @@ class TestAWindowAtRest(Home):
         if numbers:
             self.numbers(a, **numbers)
         with mock.patch.object(statusbar, "_spawn_refresh") as spawn:
-            statusbar.tickets_segment(a, home=self.home, rest=rest)
+            statusbar.tickets_segment(a, now=NOW, home=self.home, rest=rest)
         return spawn.called
 
     def test_once_an_hour_while_something_waits(self):
