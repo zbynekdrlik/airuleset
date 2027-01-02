@@ -859,7 +859,6 @@ def start(cwd=None, home=None, claude_bin="claude", env=None):
 
 
 def _start(folder, cwd, home, claude_bin, env):
-    from watchdog.usage import used_up
     notes = os.path.join(home, ".claude", "airuleset-session-shrink.json")   # {session: size after its last try}
     path = _newest_window(folder)
     if not path:
@@ -875,6 +874,7 @@ def _start(folder, cwd, home, claude_bin, env):
     floor = max(START_MIN_BYTES, tried.get(session_id(path), -REGROWN_BYTES) + REGROWN_BYTES)
     if size < floor or _stopped(home, cwd, path):
         return ""
+    from watchdog.usage import used_up          # not at every start: the package takes its time
     if used_up(os.path.join(home, ".claude"), time.time()):
         raise Limited("%s: the limit of this account is used up" % path)
     check(path, home=home, min_idle_min=0, drop_goal=True)
