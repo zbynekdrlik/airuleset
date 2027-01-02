@@ -120,10 +120,11 @@ fi
 echo "$((RETRIES+1))" > "$RETRY_FILE"
 
 # The owner reads this in the window too, so it stays short (#1672).
-REASON="The turn ends with ⏳ WORKING, but nothing runs in the background, so \
-nothing will wake this session. Start what has to run with run_in_background \
-(in an armed /goal: python3 ~/devel/airuleset/airuleset.py stream-wait), or \
-end with ✅ DONE, or with ❓ NEEDS YOU outside a goal."
+REASON="The turn ends with ⏳ WORKING, but Claude Code tracks no background \
+task (& and nohup do not count), so nothing will wake this session. Work on, \
+start what has to run with run_in_background, or end with ✅ DONE. If only an \
+answer is missing: ❓ NEEDS YOU, in an armed /goal python3 \
+~/devel/airuleset/airuleset.py stream-wait in the background."
 
 jq -n --arg r "$REASON" '{"decision":"block","reason":$r}'
 exit 0

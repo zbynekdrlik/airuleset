@@ -15,6 +15,7 @@ import datetime as dt
 import functools
 import html
 import json
+import os
 import re
 import sys
 import urllib.parse
@@ -289,11 +290,19 @@ def main(argv=None, gh=None):
         return 0
     if gh is None:
         from watchdog.disk_guard_exhausted import default_gh as gh
-    keys = ai.keys(ai.router)   # before the page: the watchdog tries again in an hour only while the page is old
-    try:
-        tell(near(keys, now), gh)
-    finally:                    # neither waits for the other: the keys need nothing of Soniox
-        _make_page(now, gh)
+    failed = []
+    for step in (lambda: tell(near(ai.keys(ai.router), now), gh), lambda: _make_page(now, gh)):
+        try:                    # neither waits for the other: the keys need nothing of Soniox
+            step()
+        except Exception as exc:  # noqa: BLE001 -- raised below
+            failed.append(exc)
+    if failed and PAGE.exists():    # the watchdog goes by the page's age, a day: what failed is due again in an hour
+        due = min(PAGE.stat().st_mtime, now.timestamp() - 23 * 3600)
+        os.utime(PAGE, (due, due))
+    for exc in failed[1:]:
+        print("also failed: %s" % exc, file=sys.stderr)
+    if failed:
+        raise failed[0]
     return 0
 
 
