@@ -57,9 +57,9 @@ FACTS = {
     "quality/architecture-first.md": ["Architektúra:", "architecture-rework", "house-stack.md"],
     "quality/security-basics.md": [".gitignore", "One unix account per project", "newlevel"],
     "quality/no-destructive-remote-actions.md": [
-        "reboot", "rm -rf", "DROP", "TRUNCATE", "once per action", "is not one", "sweep-claude-scratch", "block-destructive-remote.sh"],
+        "reboot", "rm -rf", "DROP", "TRUNCATE", "once per action", "is not one", "Your own test recordings", "sweep-claude-scratch", "block-destructive-remote.sh"],
     "quality/approval-scope.md": [
-        "in production too", "live event", "autopilot-skip", "needs-owner-action", "<!-- airuleset:merge=manual -->", "Only the owner adds or removes it"],
+        "in production too", "live event", "by hours, never by days", "autopilot-skip", "needs-owner-action", "<!-- airuleset:merge=manual -->", "Only the owner adds or removes it"],
     "quality/database-migrations.md": ["incremental migration"],
     "quality/autonomous-batch-issue-development.md": ["Before the first code commit", "gh issue comment <N>"],
     "quality/regression-test-first.md": ["[red]", "[green]", "[no-test: <reason>]"],
