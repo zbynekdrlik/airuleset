@@ -48,9 +48,6 @@ KILL_S = 55                  # the next sweep
 LOST_S = start_again.GIVE_UP_S + 300
 ROOM = 10**9                 # beside the size of the file, on the disk and in memory
 MIN_BUDGET_S = 30
-# Claude Code brings a reminder back with its conversation, also after a compaction and a shrink, but not one that was
-# due while the window was closed, nor a `/loop` that sets its own pace, at most an hour ahead (tried on 2.1.358).
-REMINDER_S = 70 * 60
 SCAN_BYTES = (2**20, 2**25)   # from the end of the file
 OPTIONS = {"--dangerously-skip-permissions", "-c", "--continue", "-r", "--resume", "--model",
            "--allowedTools", "--channels", "--"}      # what the launcher starts a window with
@@ -141,8 +138,8 @@ def _beat(claude, sid, now):
 
 def _reminder(data, now):
     """Could a restart lose a reminder of the window?"""
-    due = data.get("cron_next")
-    return data.get("crons") != 0 and not (isinstance(due, (int, float)) and due - now > REMINDER_S)
+    from watchdog import session_status
+    return data.get("crons") != 0 and not session_status.reminders_ahead(data, now)
 
 
 def _background(claude, sid, tpath, when, now):

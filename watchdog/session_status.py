@@ -188,6 +188,11 @@ def running_tasks(payload):
     return out
 
 
+# Claude Code brings a reminder back with its conversation, also after a compaction and a shrink, but not one that was
+# due while the window was closed, nor a `/loop` that sets its own pace, at most an hour ahead (tried on 2.1.358).
+REMINDER_S = 70 * 60
+
+
 def reminders(payload):
     """#1434: how many reminders (`CronCreate`) the session holds and when the next one is due, in
     epoch seconds. Never their text. None = the payload does not say."""
@@ -197,6 +202,12 @@ def reminders(payload):
     due = [c.get("next_fire_at") if isinstance(c, dict) else None for c in crons]
     known = due and all(isinstance(d, (int, float)) for d in due)
     return {"crons": len(crons), "cron_next": min(due) / 1000 if known else None}
+
+
+def reminders_ahead(data, now):
+    """Is every reminder of the heartbeat far enough ahead to outlive a restart? No when it does not say."""
+    due = data.get("cron_next")
+    return isinstance(due, (int, float)) and due - now > REMINDER_S
 
 
 def build_heartbeat(payload, event, goal_armed=None, now=None):
