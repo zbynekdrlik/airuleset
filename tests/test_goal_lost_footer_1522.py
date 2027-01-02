@@ -278,6 +278,15 @@ class GoalLostThroughTheRealParts(unittest.TestCase):
         self.assertFalse(spawned.exists())
         self._script({**payload, "transcript_path": str(self.home / "nothing-typed-yet.jsonl")})
         self.assertFalse(spawned.exists())      # a new window has no transcript yet, for hours
+        (statusbar.cache_dir(self.home)).mkdir(parents=True, exist_ok=True)
+        numbers = statusbar.cache_dir(self.home) / (statusbar.cwd_key(str(self.home)) + ".json")
+        numbers.write_text(json.dumps({"open": 1, "user_waiting": 1, "ts": int(self.now) - 3000}))
+        self._script(payload)
+        self.assertFalse(spawned.exists())
+        numbers.write_text(json.dumps({"open": 1, "user_waiting": 1, "ts": int(self.now) - 4000}))
+        self._script(payload)
+        self.assertTrue(spawned.exists())       # #1670: a question that waits is looked at every hour
+        spawned.unlink()
         os.utime(self.transcript)
         self._script(payload)
         self.assertTrue(spawned.exists())

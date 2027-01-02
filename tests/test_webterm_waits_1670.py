@@ -21,8 +21,6 @@ import cli_webterm as w  # noqa: E402
 import cli_webterm_profiles as p  # noqa: E402
 import cli_webterm_waits as waits  # noqa: E402
 import statusbar  # noqa: E402
-import watchdog  # noqa: E402
-from watchdog import footer_rest  # noqa: E402
 
 NOW = time.time()
 
@@ -49,6 +47,16 @@ class Home(unittest.TestCase):
     def asked(self, cwd, text="stačí tlačidlo?"):
         (Path(self.home) / ".claude" / "discord-questions.json").write_text(json.dumps(
             {"1": {"cwd": cwd, "question": text, "block": text, "ts": NOW}}), encoding="utf-8")
+
+    def talk(self, started_in, now_in):
+        folder = Path(self.home) / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", started_in)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "old.jsonl").write_text('{"cwd": "/nowhere"}\n')
+        os.utime(folder / "old.jsonl", (1, 1))
+        f = folder / "s.jsonl"
+        f.write_text("".join(json.dumps(d) + "\n" for d in (
+            {"type": "user", "cwd": started_in}, {"type": "user", "cwd": now_in, "text": '"cwd":"/x"'}, {"type": "summary"})))
+        return f
 
     def footer(self, cwd):
         m = re.search(r"U (\d+)", re.sub(r"\x1b\[[\d;]*m", "", statusbar.tickets_segment(cwd, home=self.home, spawn=False)))
@@ -91,13 +99,35 @@ class TestTheMarkIsTheFooter(Home):
         self.assertEqual(self.tab([("alfa", "", 1, "claude", a)]), 0)
         self.assertEqual(self.tab([("alfa", "", 1, "claude", a), ("alfa", "", 999999999, "bash", old)]), 0)   # Claude ended
 
-    def test_the_newest_numbers_of_the_same_checkout_count(self):
-        a = self.project("alfa")
+    def test_a_session_that_moved_has_the_numbers_of_the_folder_it_is_in(self):
+        a, inner = self.project("alfa"), self.project("alfa/odoo")
         self.numbers(a, 2, age=9000)
-        self.numbers(a + "/sub", 0, age=60, root=a)        # the session moved into a folder below
-        self.assertEqual(self.tab([("alfa", "", 1, "claude", a)]), 0)
-        self.numbers(a + "/sub", 5, age=99000, root=a)
-        self.assertEqual(self.tab([("alfa", "", 1, "claude", a)]), 2)
+        self.talk(a, a)
+        self.assertEqual((self.tab([("alfa", "", 1, "claude", a)]), self.footer(a)), (2, 2))
+        for now, u, root in ((a + "/sub", 0, a), (a + "/sub", 5, a), (inner, 3, inner), (a + "/new", None, a)):
+            if u is not None:
+                self.numbers(now, u, age=99000, root=root)
+            self.talk(a, now)
+            self.assertEqual((self.tab([("alfa", "", 1, "claude", a)]), self.footer(now)), (u or 0, u or 0), now)
+
+    def test_a_conversation_that_cannot_be_read_leaves_the_folder_of_the_program(self):
+        a = self.project("alfa")
+        self.numbers(a, 2)
+        f = self.talk(a, a)
+        for text in ("", "{\n", '[1]\n{"type":"x"}\n', "\u017e" * 300000):
+            f.write_text(text, encoding="utf-8")
+            self.assertEqual(self.tab([("alfa", "", 1, "claude", a)]), 2)
+        self.talk(a, a + "/sub")                           # of an earlier Claude: agy lives there now
+        self.assertEqual(self.tab([("alfa", "", 1, "agy", a)]), 2)
+
+    def test_a_line_longer_than_the_end_that_is_read(self):
+        a, b = self.project("alfa"), self.project("beta")
+        self.numbers(a, 0)
+        self.numbers(b, 1)
+        f = self.talk(a, b)
+        with open(f, "a") as h:
+            h.write(json.dumps({"type": "user", "text": "x" * 100000}) + "\n")
+        self.assertEqual(self.tab([("alfa", "", 1, "claude", a)]), 1)
 
     def test_two_windows_of_one_project_count_once_and_two_projects_both(self):
         a, b = self.project("alfa"), self.project("beta")
@@ -105,6 +135,9 @@ class TestTheMarkIsTheFooter(Home):
         self.numbers(b, 1)
         self.assertEqual(self.tab([("alfa", "", 1, "claude", a), ("alfa", "", 2, "claude", a + "/.claude/worktrees/x"),
                                    ("alfa", "", 3, "claude", b)]), 3)
+        self.numbers(a + "/sub", 1, root=a)
+        self.talk(a + "/sub", a + "/sub")
+        self.assertEqual(self.tab([("alfa", "", 1, "claude", a), ("alfa", "", 2, "claude", a + "/sub")]), 2)
 
 
 class TestWhichWindows(Home):
@@ -123,11 +156,6 @@ class TestWhichWindows(Home):
         self.assertEqual(self.tab([("other", "", 1, "claude", self.a)]), 1)
         self.assertEqual(self.tab([("marek", "", 1, "claude", self.a)], humans=("marek", "zbynek")), 0)
 
-    def test_the_tab_of_one_project_in_a_shared_account(self):
-        panes = [("zbynek", "", 1, "claude", self.a), ("zbynek", "", 2, "claude", self.b)]
-        self.assertEqual(self.tab(panes, "dominika", window_dir="devel/beta"), 4)
-        self.assertEqual(self.tab(panes, "dominika", window_dir="devel/bet"), 0)
-
     def test_a_claude_behind_a_shell_is_found(self):
         child = subprocess.Popen(["bash", "-c", "exec -a claude sleep 30"], cwd=self.b)
         self.addCleanup(child.wait)
@@ -136,6 +164,8 @@ class TestWhichWindows(Home):
         while time.time() < end and not Path("/proc/%d/cmdline" % child.pid).read_bytes().startswith(b"claude"):
             time.sleep(0.02)
         self.assertEqual(self.tab([("alfa", "", os.getpid(), "bash", "/")]), 4)
+        with mock.patch.object(waits.os, "readlink", side_effect=PermissionError):
+            self.assertEqual(self.tab([("alfa", "", os.getpid(), "sudo", self.a)]), 0)     # another account's Claude
 
     def test_no_tmux_is_no_window_and_a_line_out_of_shape_is_passed(self):
         self.assertEqual(waits.waiting("alfa", home=self.home, run=lambda argv: ""), 0)
@@ -174,10 +204,23 @@ class TestOneBadAnswer(unittest.TestCase):
             w.cmd_webterm_u_collect([])
         return json.loads((Path(d) / "u.json").read_text())
 
+    def test_a_slow_reading_does_not_put_off_the_next_one(self):
+        def slow(entries):
+            time.sleep(1.2)
+            return {"a": 1}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(w, "WEBTERM_U_STATUS_PATH", Path(d) / "u.json"), \
+                mock.patch.object(w, "_owner_u_entries", return_value=[{"id": "a"}]), mock.patch.object(w, "collect_fleet_u", side_effect=slow):
+            began = int(time.time())
+            w.cmd_webterm_u_collect([])
+            got = json.loads((Path(d) / "u.json").read_text())
+        self.assertLessEqual(got["ts"], began + 1)
+        self.assertLess(got["ts"], time.time() - 1)
+
     def test_it_keeps_the_last_number_then_drops_it(self):
         with tempfile.TemporaryDirectory() as d:
             self.collect(d, {"a": 2, "b": 1, "gone": 9})
-            self.assertEqual(self.collect(d, {"b": 0})["u"], {"a": 2, "b": 0})
+            kept = self.collect(d, {"b": 0})
+            self.assertEqual((kept["u"], kept["missed"]), ({"a": 2, "b": 0}, ["a"]))
             f = Path(d) / "u.json"
             old = json.loads(f.read_text())
             old["at"]["a"] -= w.U_KEEP_S + 5
@@ -192,104 +235,29 @@ class TestOneBadAnswer(unittest.TestCase):
 
 
 class TestAWindowAtRest(Home):
-    """The footer stops reading GitHub when it is not drawn: its last number is read once more."""
+    """The footer is drawn every minute, and asks GitHub for a window at rest every hour only."""
 
-    def setUp(self):
-        super().setUp()
-        self.a = self.project("alfa")
-        self.talk = Path(self.home) / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", self.a)
-        self.talk.mkdir(parents=True)
-        self.state, self.started = {}, []
+    def asks(self, rest=True, **numbers):
+        a = self.project("alfa")
+        if numbers:
+            self.numbers(a, **numbers)
+        with mock.patch.object(statusbar, "_spawn_refresh") as spawn:
+            statusbar.tickets_segment(a, home=self.home, rest=rest)
+        return spawn.called
 
-    def said(self, age):
-        f = self.talk / "s.jsonl"
-        f.write_text("{}\n")
-        os.utime(f, (NOW - age, NOW - age))
+    def test_once_an_hour_while_something_waits(self):
+        self.assertFalse(self.asks())                      # a new window in which nobody typed yet
+        self.assertFalse(self.asks(u=2, age=3500))
+        self.assertTrue(self.asks(u=2, age=3700))
+        self.assertFalse(self.asks(u=0, age=99000))
 
-    def sweep(self, later=0, ok=True, **kw):
-        def start(cwd):
-            self.started.append(cwd)
-            return ok, "started"
-        footer_rest.run_job(NOW + later, self.state, [("%1", self.a)], self.talk.parent, home=self.home, start=start, **kw)
-        got, self.started = self.started, []
-        return got
+    def test_what_could_not_be_read_is_read_again(self):
+        self.assertTrue(self.asks(u=0, age=3700, stale_since=NOW - 9000))
 
-    def test_once_after_the_last_word(self):
-        self.numbers(self.a, 0, age=100)
-        self.said(10)
-        self.assertEqual(self.sweep(), [])                     # it works: its footer reads by itself
-        self.assertEqual(self.sweep(later=60), [self.a])
-        self.assertEqual(self.sweep(later=120), [])            # the answer is on its way
-        self.numbers(self.a, 0, age=-62)
-        self.assertEqual(self.sweep(later=3 * 3600), [])
-
-    def test_numbers_read_while_the_last_word_was_written_are_read_again(self):
-        self.said(100)
-        self.numbers(self.a, 0, age=95)
-        self.assertEqual(self.sweep(), [self.a])
-
-    def test_what_waits_is_looked_at_every_hour(self):
-        self.said(9000)
-        self.numbers(self.a, 2, age=3000)
-        self.assertEqual(self.sweep(), [])
-        self.assertEqual(self.sweep(later=700), [self.a])
-        self.assertEqual(self.sweep(later=760), [])
-
-    def test_a_reading_that_fails_is_tried_every_ten_minutes_only(self):
-        self.said(100)
-        self.numbers(self.a, 0, age=500)
-        self.assertEqual([len(self.sweep(later=t, ok=False)) for t in (0, 60, 300, 601, 700)], [1, 0, 0, 1, 0])
-
-    def test_two_windows_of_a_project_ask_once_and_what_is_not_read_is_left(self):
-        self.said(100)
-        self.assertEqual(self.sweep(), [])                     # no numbers were ever read here: no project of GitHub
-        self.numbers(self.a, 0, age=500)
-        footer_rest.run_job(NOW, self.state, [("%1", self.a), ("%2", self.a)], self.talk.parent, home=self.home,
-                            start=lambda c: (self.started.append(c), (True, ""))[1])
-        self.assertEqual(self.started, [self.a])
-        footer_rest.run_job(NOW, {}, [("%1", "/nowhere")], self.talk.parent, home=self.home, start=self.fail)
-
-    def test_a_dry_run_starts_nothing_and_says_what_it_would_do(self):
-        self.said(100)
-        self.numbers(self.a, 0, age=500)
-        lines = footer_rest.run_job(NOW, self.state, [("%1", self.a)], self.talk.parent, home=self.home, start=self.fail, dry_run=True)
-        self.assertEqual(len(lines), 1)
-        self.assertIn(self.a, lines[0])
-        self.assertEqual(self.state, {})
-
-    def test_a_gone_project_leaves_the_state(self):
-        self.said(100)
-        self.numbers(self.a, 0, age=500)
-        self.sweep()
-        self.assertTrue(self.state[footer_rest.KEY])
-        footer_rest.run_job(NOW, self.state, [], self.talk.parent, home=self.home, start=self.fail)
-        self.assertFalse(self.state[footer_rest.KEY])
-
-    def test_the_watchdogs_sweep_does_it(self):
-        self.numbers(self.a, 0, age=400)
-        self.said(100)
-
-        def tmux(argv, *_a, **_kw):
-            return "%%1\tclaude\t%s\n" % self.a if "list-panes" in argv else ""
-
-        with mock.patch("watchdog.user_unit.launch", return_value=(True, "started")) as launch, \
-                mock.patch("watchdog.disk_guard_escalation.running_under_pytest", return_value=False):
-            logs = [x for _ in range(2) for x in watchdog.run_once(
-                now=NOW, run=tmux, send_fn=lambda *_a, **_k: None, projects_dir=self.talk.parent,
-                state_path=Path(self.home) / "state.json", burn_snapshot_path=Path(self.home) / "snap.jsonl")]
-        self.assertEqual([x for x in logs if x.startswith("footer-rest")], ["footer-rest: %s: read again" % self.a])
-        self.assertEqual([c[0][1] for c in launch.call_args_list if c[0][0].startswith("airuleset-footer-")], [self.a])
-
-    def test_it_is_started_outside_the_watchdogs_own_unit(self):
-        with mock.patch("watchdog.user_unit.launch", return_value=(True, "started")) as launch, \
-                mock.patch("watchdog.disk_guard_escalation.running_under_pytest", return_value=False):
-            self.assertEqual(footer_rest.start("/x/y"), (True, "started"))
-        unit, folder, argv = launch.call_args[0][:3]
-        self.assertTrue(unit.startswith("airuleset-footer-"))
-        self.assertEqual((folder, argv[2:]), ("/x/y", ["tickets-status", "--refresh", "--cwd", "/x/y"]))
-        with mock.patch("watchdog.user_unit.launch", side_effect=self.fail), \
-                mock.patch("watchdog.disk_guard_escalation.running_under_pytest", return_value=True):
-            self.assertFalse(footer_rest.start("/x/y")[0])     # never from a test
+    def test_a_window_at_work_as_before(self):
+        self.assertTrue(self.asks(rest=False))
+        self.assertTrue(self.asks(rest=False, u=0, age=130))
+        self.assertFalse(self.asks(rest=False, u=2, age=100))
 
 
 class TestWho(unittest.TestCase):

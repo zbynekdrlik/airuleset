@@ -9,6 +9,7 @@ import glob
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -23,6 +24,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import cli_webterm as w  # noqa: E402
+import cli_webterm_dash_template as template  # noqa: E402
+import cli_webterm_gateway as gateway  # noqa: E402
 import cli_webterm_phone as phone  # noqa: E402
 import cli_webterm_phone_use as use  # noqa: E402
 import test_webterm_keybar_1159 as kb  # noqa: E402
@@ -47,19 +50,16 @@ ASK = ("**Otázka — projekt alfa (ukážka):** Export je na https://alfa.examp
        "❓ ASKED: stačí tlačidlo?\n\n⏳ WORKING: beží skúška")
 DIALOG = ("● Bash(rm x)\n\n  Do you want to proceed?\n  ❯ 1. Yes\n    2. Yes, and don't ask again\n    3. No\n\n"
           "  Esc to cancel")
-# What a device says of itself, its touch points and its screen; is it held in a hand?
+# What a device says of itself and its touch points; can it be one that is held in a hand?
 DEVICES = [
-    ("Linux; Android 16; SM-S938B", 5, 412, 915, True),
-    ("Linux; Android 15; SM-X910", 10, 1848, 2960, True),
-    ("iPhone; CPU iPhone OS 26_2 like Mac OS X", 5, 402, 874, True),
-    ("Macintosh; Intel Mac OS X 10_15_7", 5, 1032, 1376, True),          # an iPad
-    ("X11; Linux x86_64", 5, 412, 915, True),                             # a phone asked for the desktop page
-    ("Macintosh; Intel Mac OS X 10_15_7", 0, 1512, 982, False),
-    ("Windows NT 10.0; Win64; x64", 10, 1536, 864, False),
-    ("Windows NT 10.0; Win64; x64", 10, 800, 500, False),
-    ("X11; CrOS x86_64 14541.0.0", 10, 1366, 768, False),
-    ("X11; Linux x86_64", 10, 1920, 1080, False),
-    ("X11; Linux x86_64", 0, 500, 400, False),
+    ("Linux; Android 16; SM-S938B", 5, True),
+    ("iPhone; CPU iPhone OS 26_2 like Mac OS X", 5, True),
+    ("Macintosh; Intel Mac OS X 10_15_7", 5, True),          # an iPad
+    ("X11; Linux x86_64", 5, True),                           # asked for the desktop page; a big tablet does by itself
+    ("Macintosh; Intel Mac OS X 10_15_7", 0, False),
+    ("Windows NT 10.0; Win64; x64", 10, False),
+    ("X11; CrOS x86_64 14541.0.0", 10, False),
+    ("X11; Linux x86_64", 0, False),
 ]
 SCREENS = {
     "alfa": _screen("● stará obrazovka", prompt="❯\u00a0\x1b[2mTry \"fix lint\"\x1b[0m"),
@@ -184,7 +184,11 @@ const { chromium: cr } = require(pwPath);
   await has('#phonescreen', 'subor.txt');              // its read takes two ticks
   await p.tap('#phonemore');
   out.menu = await p.evaluate(() => [...document.querySelectorAll('#phonemenu > *')].map((e) => e.textContent));
+  await p.addStyleTag({ content: '.tab { min-width: 220px; }' });      // as with sixty of them
   await p.tap('#phonemenu [data-m="terminal"]');
+  await p.waitForTimeout(100);
+  out.inSight = await p.evaluate(() => { const t = document.querySelector('.tab.active'), r = t.getBoundingClientRect(), s = t.parentElement.getBoundingClientRect();
+    return [CFG.sessions[+t.dataset.idx].id, r.left >= s.left && r.left < s.right - 100]; });
   out.menuTerminal = await shown('#keybar');
   await p.tap('#keybar button[data-k="up"]');
   await p.tap('#phoneback');
@@ -215,18 +219,22 @@ const { chromium: cr } = require(pwPath);
   await cl.clock.install();
   await cl.addInitScript(() => { const real = window.fetch; window.T = { asked: [], ts: 1, step: 'load' };
     window.fetch = (url, o) => { if (url !== '/u-status') return real(url, o);
-      T.asked.push(T.step); return Promise.resolve(new Response(JSON.stringify({ u: {}, ts: T.ts }))); }; });
+      T.asked.push(T.step); return Promise.resolve(new Response(JSON.stringify({ u: { beta: T.ts > 1 ? 1 : 0 }, ts: T.ts }))); }; });
   await cl.goto(BASE + '/', { waitUntil: 'load' });
   const later = async (step, ms, ts) => {
     await cl.evaluate(([step, ts]) => { T.step = step; if (ts) T.ts = ts; }, [step, ts]);
     await cl.clock.runFor(ms); await cl.evaluate(() => 0); };
   const hide = (on) => cl.evaluate((on) => { Object.defineProperty(document, 'hidden', { value: on, configurable: true });
     document.dispatchEvent(new Event('visibilitychange')); }, on);
+  const red = () => cl.evaluate(() => [...document.querySelectorAll('.tab.has-u')].map((e) => CFG.sessions[+e.dataset.idx].id));
   await later('at once', 100);
   await later('15 s', 15000);
-  await later('a minute', 46000, 2);
-  await later('it was new', 20000);
-  await later('the same', 60000);
+  await later('a slow reading', 15000);
+  out.red = [await red()];
+  await later('it is there', 15000, 2);
+  out.red.push(await red());
+  await later('a minute', 14000);
+  await later('the same', 62000);
   await hide(true);
   await later('hidden', 180000);
   await later('seen again', 1);
@@ -234,6 +242,12 @@ const { chromium: cr } = require(pwPath);
   out.asked = await cl.evaluate(() => T.asked);
   await cl.close();
   out.desktop = await computer(b, { viewport: { width: 1280, height: 800 } });
+  // a big Android tablet asks for the desktop page by itself
+  const big = await (await b.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' })).newPage(); watch(big);
+  await big.goto(BASE + '/', { waitUntil: 'load' });
+  await big.waitForSelector('#phoneans button');
+  out.tablet = await big.evaluate(() => [wtTouch(), !!window.wtPhoneOn]);
+  await big.close();
   await b.close();
   // the owner's notebook: its Chrome knows of no pointer but the finger on the screen
   const nb = await cr.launch({ executablePath: chromium, args: ['--no-sandbox', '--touch-events=enabled',
@@ -294,8 +308,8 @@ class TestPhonePage(unittest.TestCase):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         r = subprocess.run([node, str(d / "driver.js"), pw, chromium,
                             "http://127.0.0.1:%d" % srv.server_address[1], json.dumps(CASES),
-                            json.dumps([[{"userAgent": "Mozilla/5.0 (%s)" % ua, "maxTouchPoints": n}, {"width": wide, "height": high}]
-                                        for ua, n, wide, high, _ in DEVICES])],
+                            json.dumps([[{"userAgent": "Mozilla/5.0 (%s)" % ua, "maxTouchPoints": n}]
+                                        for ua, n, _ in DEVICES])],
                            capture_output=True, text=True, timeout=150)
         if r.returncode:
             raise AssertionError("driver failed:\n%s\n%s" % (r.stdout, r.stderr))
@@ -381,6 +395,7 @@ class TestPhonePage(unittest.TestCase):
     def test_the_whole_terminal_and_back(self):
         self.assertEqual(self.out["terminal"], {"phone": False, "keys": True, "tabs": True, "head": False, "back": True})
         self.assertTrue(self.out["menuTerminal"])
+        self.assertEqual(self.out["inSight"], ["echo", True])
 
     def test_a_dialog_takes_a_choice_and_never_a_text(self):
         d = self.out["dialog"]
@@ -436,11 +451,17 @@ class TestPhonePage(unittest.TestCase):
             self.assertNotIn("user-scalable", d["meta"], name)
 
     def test_a_new_question_shows_within_about_a_minute(self):
-        self.assertEqual(self.out["asked"], ["load", "15 s", "a minute", "the same", "the same", "seen again"])
+        self.assertEqual(self.out["asked"], ["load", "15 s", "a slow reading", "it is there"] + ["the same"] * 5 + ["seen again"])
+        self.assertEqual(self.out["red"], [[], ["beta"]])
+        # every question of the page finds numbers old enough to start a new reading
+        poll = int(re.search(r"U_POLL_MS = (\d+)", Path(template.__file__).read_text(encoding="utf-8")).group(1)) / 1000
+        self.assertLess(gateway.U_STATUS_STALE_S, poll - 10)
+        self.assertLessEqual(gateway.U_STATUS_SPAWN_GUARD_S, gateway.U_STATUS_STALE_S)
 
     def test_a_phone_is_known_by_its_system(self):
         for d, got in zip(DEVICES, self.out["desktop"]["hand"]):
-            self.assertEqual(got, d[4], d)
+            self.assertEqual(got, d[2], d)
+        self.assertEqual(self.out["tablet"], [True, True])
 
     def test_console_is_clean(self):
         self.assertEqual([c for c in self.out["console"] if "GL Driver" not in c and "GPU stall" not in c], [])
