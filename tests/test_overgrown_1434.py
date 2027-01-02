@@ -464,9 +464,10 @@ class NotAtRest(_Window):
             cache = self.home / ".claude" / "airuleset-usage-cache.json"
             week(**kw)
             self.assertIn("ended and opened again", "\n".join(self.sweep()), kw)
-        self.setUp()
-        (self.home / ".claude" / "airuleset-usage-cache.json").write_text('{"windows": [{"percent": 100, "resets_at": "?"}, 1]}')
-        self.assertIn("ended and opened again", "\n".join(self.sweep()))
+        for odd in ('{"windows": [{"percent": 100, "resets_at": "?"}, 1]}', '{"windows": 5}', "[]", "?"):
+            self.setUp()
+            (self.home / ".claude" / "airuleset-usage-cache.json").write_text(odd)
+            self.assertIn("ended and opened again", "\n".join(self.sweep()), odd)
 
     def test_no_room(self):
         self.free = 100
