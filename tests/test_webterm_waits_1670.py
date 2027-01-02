@@ -21,6 +21,7 @@ import cli_webterm as w  # noqa: E402
 import cli_webterm_profiles as p  # noqa: E402
 import cli_webterm_waits as waits  # noqa: E402
 import statusbar  # noqa: E402
+import watchdog  # noqa: E402
 from watchdog import footer_rest  # noqa: E402
 
 NOW = time.time()
@@ -264,6 +265,21 @@ class TestAWindowAtRest(Home):
         footer_rest.run_job(NOW, self.state, [], self.talk.parent, home=self.home, start=self.fail)
         self.assertFalse(self.state[footer_rest.KEY])
 
+    def test_the_watchdogs_sweep_does_it(self):
+        self.numbers(self.a, 0, age=400)
+        self.said(100)
+
+        def tmux(argv, *_a, **_kw):
+            return "%%1\tclaude\t%s\n" % self.a if "list-panes" in argv else ""
+
+        with mock.patch("watchdog.user_unit.launch", return_value=(True, "started")) as launch, \
+                mock.patch("watchdog.disk_guard_escalation.running_under_pytest", return_value=False):
+            logs = [x for _ in range(2) for x in watchdog.run_once(
+                now=NOW, run=tmux, send_fn=lambda *_a, **_k: None, projects_dir=self.talk.parent,
+                state_path=Path(self.home) / "state.json", burn_snapshot_path=Path(self.home) / "snap.jsonl")]
+        self.assertEqual([x for x in logs if x.startswith("footer-rest")], ["footer-rest: %s: read again" % self.a])
+        self.assertEqual([c[0][1] for c in launch.call_args_list if c[0][0].startswith("airuleset-footer-")], [self.a])
+
     def test_it_is_started_outside_the_watchdogs_own_unit(self):
         with mock.patch("watchdog.user_unit.launch", return_value=(True, "started")) as launch, \
                 mock.patch("watchdog.disk_guard_escalation.running_under_pytest", return_value=False):
@@ -271,7 +287,9 @@ class TestAWindowAtRest(Home):
         unit, folder, argv = launch.call_args[0][:3]
         self.assertTrue(unit.startswith("airuleset-footer-"))
         self.assertEqual((folder, argv[2:]), ("/x/y", ["tickets-status", "--refresh", "--cwd", "/x/y"]))
-        self.assertFalse(footer_rest.start("/x/y")[0])         # never from a test
+        with mock.patch("watchdog.user_unit.launch", side_effect=self.fail), \
+                mock.patch("watchdog.disk_guard_escalation.running_under_pytest", return_value=True):
+            self.assertFalse(footer_rest.start("/x/y")[0])     # never from a test
 
 
 class TestWho(unittest.TestCase):

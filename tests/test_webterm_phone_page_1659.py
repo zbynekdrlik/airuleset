@@ -209,6 +209,30 @@ const { chromium: cr } = require(pwPath);
       reads: performance.getEntriesByType('resource').filter(e => e.name.includes('/phone-')).length,
       touch: matchMedia(KEYBAR_MEDIA).matches, hand: devices.map((d) => wtHandheld(...d)) }), JSON.parse(DEVICES));
   };
+  // how often the numbers are asked for: each answer's `ts` names its reading. The page's
+  // service worker would pass a route by, so the page's own fetch answers.
+  const cl = await (await b.newContext()).newPage(); watch(cl);
+  await cl.clock.install();
+  await cl.addInitScript(() => { const real = window.fetch; window.T = { asked: [], ts: 1, step: 'load' };
+    window.fetch = (url, o) => { if (url !== '/u-status') return real(url, o);
+      T.asked.push(T.step); return Promise.resolve(new Response(JSON.stringify({ u: {}, ts: T.ts }))); }; });
+  await cl.goto(BASE + '/', { waitUntil: 'load' });
+  const later = async (step, ms, ts) => {
+    await cl.evaluate(([step, ts]) => { T.step = step; if (ts) T.ts = ts; }, [step, ts]);
+    await cl.clock.runFor(ms); await cl.evaluate(() => 0); };
+  const hide = (on) => cl.evaluate((on) => { Object.defineProperty(document, 'hidden', { value: on, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange')); }, on);
+  await later('at once', 100);
+  await later('15 s', 15000);
+  await later('a minute', 46000, 2);
+  await later('it was new', 20000);
+  await later('the same', 60000);
+  await hide(true);
+  await later('hidden', 180000);
+  await later('seen again', 1);
+  await hide(false);
+  out.asked = await cl.evaluate(() => T.asked);
+  await cl.close();
   out.desktop = await computer(b, { viewport: { width: 1280, height: 800 } });
   await b.close();
   // the owner's notebook: its Chrome knows of no pointer but the finger on the screen
@@ -410,6 +434,9 @@ class TestPhonePage(unittest.TestCase):
             self.assertEqual((d["tabs"], d["on"], d["reads"]), (len(INV) + 1, False, 0), name)
             self.assertEqual(d["red"], ["alfa", "beta", "delta"], name)
             self.assertNotIn("user-scalable", d["meta"], name)
+
+    def test_a_new_question_shows_within_about_a_minute(self):
+        self.assertEqual(self.out["asked"], ["load", "15 s", "a minute", "the same", "the same", "seen again"])
 
     def test_a_phone_is_known_by_its_system(self):
         for d, got in zip(DEVICES, self.out["desktop"]["hand"]):
