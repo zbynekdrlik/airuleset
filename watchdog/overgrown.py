@@ -9,8 +9,8 @@ goal comes back with the launcher, and a window that waited for something is tol
 At rest is read from Claude Code's own records, never guessed from the screen: the session record
 has said `idle` or `shell` for REST_S, the last turn ended with a Stop, and nothing ran in the
 background then but `airuleset.py stream-wait`, the one waiter of a goal that has nothing to do
-(`session_status`: `running`). No reminder is due soon, no person used the window lately, the prompt
-is empty, and the owner did not stop it. Whatever cannot be read counts as work.
+(`session_status`: `running`). No reminder is due soon, no person used the window lately, no word
+stands at the prompt, and the owner did not stop it. Whatever cannot be read counts as work.
 
 The order matters: `start_again` knows the session, and the state is saved, before the process gets
 its SIGTERM. A process that is still there a minute later is killed. One window a sweep, a window
@@ -206,12 +206,12 @@ def _not_smaller(claude, sid, rec, tpath, size, entry):
 
 
 def _pane(pane, cwd, run):
-    """The prompt is free, and under Claude stands a shell in the folder of the conversation:
-    a session that moved into a worktree would come back elsewhere. "" or the reason."""
+    """No word stands at the prompt (line breaks alone go with the process), and under Claude a shell in
+    the folder of the conversation: a session in a worktree would come back elsewhere. "" or the reason."""
     import watchdog
     screen = watchdog.capture_pane(pane, run)
-    if (watchdog.pane_in_mode(pane, run) or not watchdog.pane_at_idle_prompt(screen)
-            or watchdog.STASH_MARKER in screen):
+    text = watchdog._input_line_text(screen)                # None: no box that can be read
+    if watchdog.pane_in_mode(pane, run) or text is None or text.strip() or watchdog.STASH_MARKER in screen:
         return "its prompt is not free"
     top = (run(["tmux", "display-message", "-p", "-t", pane, "#{pane_pid}"]) or "").strip()
     if _command(top) not in SHELLS or _folder(top) != cwd:

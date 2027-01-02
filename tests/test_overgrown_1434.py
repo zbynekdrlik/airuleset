@@ -18,7 +18,7 @@ import cli_fleet  # noqa: E402
 import watchdog  # noqa: E402
 import test_session_shrink_goal_1434 as goals  # noqa: E402
 from test_start_again_1536 import NOW, SHELL, Tmux, _Box  # noqa: E402
-from watchdog import goal, overgrown, send_outcome, session_status  # noqa: E402
+from watchdog import goal, overgrown, pane_classify, send_outcome, session_status  # noqa: E402
 from watchdog import start_again as sr  # noqa: E402
 
 PROMPT = "● hotovo\n────\n❯ \n────\n"
@@ -341,11 +341,27 @@ class NotAtRest(_Window):
         for screen in ("❯ rozpisany text", "Do you want to proceed?\n 1. Yes"):
             self.setUp()
             self.tmux.panes["%0"][3] = screen.replace("❯", "") if "Do" in screen else screen
-            with mock.patch.object(watchdog, "pane_at_idle_prompt", lambda cap: False):
-                self.stays("prompt")
+            self.stays("prompt")
         self.setUp()
         self.tmux.scrolled = True
         self.stays("prompt")
+
+    def test_what_stands_in_the_input_box(self):
+        """Line breaks alone are no words of a person, and the new start takes the box away with them.
+        What is out of sight, or a word under an empty first line, holds the window."""
+        rule, chrome = "─" * 20, "  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+        def shows(top, box, bottom):
+            self.setUp()
+            self.tmux.panes["%0"][3] = "\n".join(["● hotovo", top, box, bottom, chrome])
+            return mock.patch.object(watchdog, "pane_at_idle_prompt", pane_classify.pane_at_idle_prompt)
+        for box, top, bottom in (("❯ \n  \n  rozpisany text", rule, rule), ("❯ \n  \n  ", rule, rule[:3] + " ↓ 3 more " + rule),
+                                 ("  \n  ", rule[:3] + " ↑ 3 more " + rule, rule), ("❯ 1. Yes\n  2. No", rule, rule)):
+            with shows(top, box, bottom), self.subTest(box=box, top=top, bottom=bottom):
+                self.stays("prompt")
+        for rows in (1, 2, 3):
+            with shows(rule, "❯ " + "\n  " * (rows - 1), rule), self.subTest(rows=rows):
+                self.sweep()
+                self.assertEqual(self.killed, [(100, signal.SIGTERM)])
 
     def test_the_owner_stopped_it(self):
         self.latch = "stopped"
