@@ -206,12 +206,12 @@ def _not_smaller(claude, sid, rec, tpath, size, entry):
 
 
 def _pane(pane, cwd, run):
-    """The prompt is free, and under Claude stands a shell in the folder of the conversation:
-    a session that moved into a worktree would come back elsewhere. "" or the reason."""
+    """No word stands at the prompt (line breaks alone go with the process), and under Claude a shell in
+    the folder of the conversation: a session in a worktree would come back elsewhere. "" or the reason."""
     import watchdog
     screen = watchdog.capture_pane(pane, run)
-    if (watchdog.pane_in_mode(pane, run) or not watchdog.pane_at_idle_prompt(screen)
-            or watchdog.STASH_MARKER in screen):
+    text = watchdog._input_line_text(screen)                # None: no box, a dialog, a turn
+    if watchdog.pane_in_mode(pane, run) or text is None or text.strip() or watchdog.STASH_MARKER in screen:
         return "its prompt is not free"
     top = (run(["tmux", "display-message", "-p", "-t", pane, "#{pane_pid}"]) or "").strip()
     if _command(top) not in SHELLS or _folder(top) != cwd:

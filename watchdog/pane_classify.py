@@ -129,6 +129,7 @@ def _is_bottom_chrome(s):
 # below is strict: every non-space char must be one of these, so a line of
 # prose is never mistaken for the box's own edge.
 _SEP_CHARS = set("─—━═╌╍┄┅┈┉╭╮╰╯┌┐└┘│┃")
+_REST_BELOW_RX = re.compile(r"─{2,}\s*↓\s*\d+\s+more\b")   # the bottom border of a box too tall to show
 
 
 def _is_separator_line(s):
@@ -264,8 +265,8 @@ def _input_box_rows_raw(captured):
        real capture resolves through.
     2. GLYPH-BASED FALLBACK, for a borderless capture: peel the VARIABLE
        trailing chrome (`_is_bottom_chrome`) and take the first non-chrome
-       row up from the bottom. It returns ONE row and deliberately never
-       more. Nothing bounds the box there, so walking further up is exactly
+       row up from the bottom (or the border of a box whose rest is out of
+       sight: no box). It returns ONE row and deliberately never more. Nothing bounds the box there, so walking further up is exactly
        the #233 scar — during a running turn the boundary row IS the spinner
        and the transcript above it can contain a lone `❯`, so an upward
        window would call a BUSY pane idle and INTERRUPT it. Continuation rows
@@ -336,12 +337,10 @@ def _input_box_rows_raw(captured):
                     return content
 
     i, n = len(lines), 0
-    while i > 0 and _is_bottom_chrome(lines[i - 1]) and n < 40:
+    while i > 0 and _is_bottom_chrome(lines[i - 1]) and not _REST_BELOW_RX.match(lines[i - 1]) and n < 40:
         i -= 1
         n += 1
-    if i <= 0:
-        return []
-    return [lines[i - 1]]
+    return [lines[i - 1]] if i > 0 else []
 
 
 def _box_is_wrapped(captured):
