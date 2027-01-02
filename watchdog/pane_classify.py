@@ -129,7 +129,7 @@ def _is_bottom_chrome(s):
 # below is strict: every non-space char must be one of these, so a line of
 # prose is never mistaken for the box's own edge.
 _SEP_CHARS = set("─—━═╌╍┄┅┈┉╭╮╰╯┌┐└┘│┃")
-_REST_BELOW_RX = re.compile(r"─{2,}\s*↓\s*\d+\s+more\b")   # the bottom border of a box too tall to show
+_OUT_OF_SIGHT_RX = re.compile(r"─{2,}\s*[↑↓]\s*\d+\s+more\b")   # a border of a box too tall to show
 
 
 def _is_separator_line(s):
@@ -298,12 +298,12 @@ def _input_box_rows_raw(captured):
         # 1. A candidate pair is trusted ONLY when nothing below the bottom
         #    edge could be the REAL box or a REAL running turn: a non-chrome
         #    row starting with the prompt glyph (a genuine draft/bare prompt
-        #    below the candidate) or carrying "esc to interrupt" (a live
-        #    foreground turn) means the pair is QUOTED transcript content, not
-        #    the pane's own box — reject it and let the glyph fallback find
-        #    the real state. A real box has only chrome below it; requiring
-        #    full chrome below would re-open the unknown-chrome hole (#46,
-        #    the `⧉` row incident), so only these two decisive shapes reject.
+        #    below the candidate), carrying "esc to interrupt" (a live
+        #    foreground turn) or the border of a box too tall to show means the
+        #    pair is QUOTED transcript content, not the pane's own box — reject
+        #    it and let the glyph fallback find the real state. Requiring full
+        #    chrome below would re-open the unknown-chrome hole (#46, the `⧉`
+        #    row incident), so only these three decisive shapes reject.
         # 2. The box's HEAD is the nearest row above the bottom edge carrying
         #    the prompt glyph, found by walking up PAST non-glyph content
         #    rows (a wrapped draft's own lines — including a pasted table row
@@ -317,7 +317,7 @@ def _input_box_rows_raw(captured):
         # other separator consumer, and its strictness is what stops a line
         # of prose being read as the box's own edge.
         below_disqualifies = any(
-            not _is_bottom_chrome(ln)
+            _OUT_OF_SIGHT_RX.match(ln) or not _is_bottom_chrome(ln)
             and (ln.startswith("❯") or "esc to interrupt" in ln)
             for ln in lines[idx_b + 1:])
         if not below_disqualifies:
@@ -338,7 +338,7 @@ def _input_box_rows_raw(captured):
                     return content
 
     i, n = len(lines), 0
-    while i > 0 and _is_bottom_chrome(lines[i - 1]) and not _REST_BELOW_RX.match(lines[i - 1]) and n < 40:
+    while i > 0 and _is_bottom_chrome(lines[i - 1]) and not _OUT_OF_SIGHT_RX.match(lines[i - 1]) and n < 40:
         i -= 1
         n += 1
     return [lines[i - 1]] if i > 0 else []

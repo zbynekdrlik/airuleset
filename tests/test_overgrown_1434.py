@@ -341,8 +341,7 @@ class NotAtRest(_Window):
         for screen in ("❯ rozpisany text", "Do you want to proceed?\n 1. Yes"):
             self.setUp()
             self.tmux.panes["%0"][3] = screen.replace("❯", "") if "Do" in screen else screen
-            with mock.patch.object(watchdog, "pane_at_idle_prompt", lambda cap: False):
-                self.stays("prompt")
+            self.stays("prompt")
         self.setUp()
         self.tmux.scrolled = True
         self.stays("prompt")
