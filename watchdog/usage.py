@@ -231,6 +231,25 @@ def write_usage_cache(usage, now, path=None):
         pass
 
 
+def used_up(claude, now):
+    """True while a window shared by all models stands at 100 % in the cache of this `~/.claude`:
+    until its reset a shrink has nothing to run on (#1434). What cannot be read is not used up."""
+    from datetime import datetime
+    try:
+        with open(os.path.join(claude, os.path.basename(_USAGE_CACHE_PATH))) as f:
+            windows = list(json.load(f)["windows"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    for w in windows:
+        try:
+            until = datetime.fromisoformat(w["resets_at"].replace("Z", "+00:00")).timestamp()
+            if w["percent"] >= 100 and not w["model"] and until > now:
+                return True
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+    return False
+
+
 def _human_reset(iso):
     if not iso:
         return "?"

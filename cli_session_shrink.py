@@ -274,8 +274,8 @@ def goal_active(path):
 
 
 def is_limit(text):
-    from watchdog.decide import is_usage_cap
-    return is_usage_cap(text)
+    from watchdog.decide import is_account_dispatch_block
+    return is_account_dispatch_block(text)
 
 
 def fit(path, euid=None):
@@ -679,11 +679,11 @@ def load_probe(path, cwd, claude_bin="claude", env=None, timeout=PROBE_TIMEOUT_S
     now = os.stat(path)
     if (now.st_size, now.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
         raise _ChangedDuringProbe()
+    told = str(res.get("result") or stderr or stdout).strip()[-300:]
     if r.returncode != 0:
-        return "the rewrite is unloadable: the load probe failed (exit %s): %s" % (
-            r.returncode, (stderr or stdout).strip()[-300:])
+        return "the rewrite is unloadable: the load probe failed (exit %s): %s" % (r.returncode, told)
     if res.get("is_error") or str(res.get("result")).split()[:1] != ["LOADED"]:   # a line of the person's own rules may follow
-        return "the rewrite is unloadable: the load probe did not answer LOADED: %s" % stdout.strip()[-300:]
+        return "the rewrite is unloadable: the load probe did not answer LOADED: %s" % told
     return ""
 
 
@@ -874,6 +874,9 @@ def _start(folder, cwd, home, claude_bin, env):
     floor = max(START_MIN_BYTES, tried.get(session_id(path), -REGROWN_BYTES) + REGROWN_BYTES)
     if size < floor or _stopped(home, cwd, path):
         return ""
+    from watchdog.usage import used_up          # not at every start: the package takes its time
+    if used_up(os.path.join(home, ".claude"), time.time()):
+        raise Limited("%s: the limit of this account is used up" % path)
     check(path, home=home, min_idle_min=0, drop_goal=True)
     _say("airuleset: súbor tohto rozhovoru má %d MB, zmenšujem ho. Trvá to asi %d min, rozhovor aj "
          "cieľ ostávajú. Ctrl-C = otvoriť hneď, bez zmenšenia." % (size // MIB, 1 + size // (700 * MIB)))
@@ -882,7 +885,7 @@ def _start(folder, cwd, home, claude_bin, env):
     if goal == "":                      # active, but its text cannot be read: it could not be given back
         _note(notes, tried, path)
         return ""
-    before, beside, args, why = _stamp(path), set(_siblings(path, ".shrink-")), "", ""
+    before, beside, args, why, limit = _stamp(path), set(_siblings(path, ".shrink-")), "", "", False
     try:
         with open(path + GOAL_NOTE, "w") as fh:
             fh.write(goal or "")
@@ -890,6 +893,7 @@ def _start(folder, cwd, home, claude_bin, env):
                       min_bytes=floor, drop_goal=True, timeout=START_TIMEOUT_S)
         _say("airuleset: hotovo, %d → %d MB" % (res["before"] // MIB, res["after"] // MIB))
     except (OSError, Refused, KeyboardInterrupt) as exc:
+        limit = isinstance(exc, Limited)                            # it ends by itself: no try to count
         why = str(exc).split(": ", 1)[-1].split("; ")[0][:200]      # what follows is about the backup
         if not why or "stopped by hand" in why or "KeyboardInterrupt" in why:
             why = "Ctrl-C"
@@ -901,7 +905,8 @@ def _start(folder, cwd, home, claude_bin, env):
         args = _resume_args(path, home, cwd)
         if why:
             _say("airuleset: zmenšenie sa nedokončilo, rozhovor sa otvára (%s)" % why)
-    _note(notes, tried, path)
+    if not limit:
+        _note(notes, tried, path)
     return args
 
 

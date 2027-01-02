@@ -205,6 +205,32 @@ class AtTheStart(base._Box):
         with mock.patch.object(ss, "REGROWN_BYTES", 10):
             self.assertIn(base.SID, self.start()[0])
 
+    def test_a_used_up_limit_is_no_try(self):
+        """It ends by itself, and the file need not grow until then (david4, 2.1.2027)."""
+        hit = "You've hit your weekly limit · resets 10am (Europe/Prague)"
+        probe = json.dumps({"type": "result", "is_error": True, "result": hit, "usage": {"x": "y" * 400}})     # much follows the text
+        for in_probe, answer in ((False, "Error during compaction: " + hit), (False, "You've hit your monthly spend limit"), (True, probe)):
+            self.setUp()
+            p = self.write(base._session(self.cwd))
+            before, code = Path(p).read_bytes(), Path(self.bin).read_text()
+            where = 'if "--fork-session" in sys.argv:'
+            self.assertIn(where, code)
+            Path(self.bin).write_text(code.replace(where, 'if ("--fork-session" in sys.argv) == %r: print(%r); sys.exit(1)\n%s' % (in_probe, answer, where), 1))
+            goal, said = self.start()
+            self.assertEqual((goal, Path(p).read_bytes(), self.backups()), ("", before, []), answer)
+            self.assertIn("limit", said)
+            Path(self.bin).write_text(code)
+            self.assertIn(base.SID, self.start()[0], answer)
+
+    def test_a_limit_known_to_be_used_up_costs_nothing(self):
+        self.write(base._session(self.cwd))
+        cache = Path(self.home, ".claude", "airuleset-usage-cache.json")
+        for year, goal in (("2999", ""), ("2001", base.SID)):
+            cache.write_text(json.dumps({"windows": [{"percent": 100, "model": None, "resets_at": year + "-01-02T09:00:00+00:00"}]}))
+            got, said = self.start()
+            self.assertIn(goal, got)
+            self.assertEqual((os.path.exists(self.log), "limit" in said), (bool(goal), not goal))
+
     def test_a_file_that_stays_big_is_not_shrunk_at_every_start(self):
         self.write(base._session(self.cwd))
         self.assertIn(base.SID, self.start()[0])
