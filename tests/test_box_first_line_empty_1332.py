@@ -59,10 +59,14 @@ class ReaderSeesTheBox(TestCase):
 
     def test_a_box_whose_rest_is_out_of_sight_is_not_read(self):
         """Measured 2.1.2027, CC 2.1.358: 33 empty lines, 40 lines of text below them, the cursor at the top."""
-        cap = (ABOVE + SEP + "\n❯\xa0\n" + "\n" * 18 + "─── ↓ 53 more " + "─" * 106 + "\n" + FOOT + "\n")
-        self.assertFalse(watchdog.pane_at_idle_prompt(cap))
-        self.assertIsNone(watchdog._input_line_text(cap))
-        self.assertEqual(watchdog._classify_boundary(cap), ("busy", None))
+        up, down = "─── ↑ 20 more " + "─" * 106 + "\n", "─── ↓ 53 more " + "─" * 106 + "\n" + FOOT + "\n"
+        quoted = "  " + SEP + "\n  ❯\xa0\n%s  " + SEP + "\n\n✻ Brewed for 0s\n\n"          # a box shown in the conversation
+        for cap in (SEP + "\n❯\xa0\n" + "\n" * 18 + down, SEP + "\n❯\xa0\n\n  " + "─" * 20 + "\n  slova\n" + down,
+                    quoted % "" + up + "  slova\n" + down, quoted % "\n" + up + "  slova\n" + down, "❯ x\n\n" + up + "\n\n" + SEP + "\n" + FOOT + "\n"):
+            with self.subTest(cap=cap):
+                self.assertFalse(watchdog.pane_at_idle_prompt(ABOVE + cap))
+                self.assertIsNone(watchdog._input_line_text(ABOVE + cap))
+                self.assertEqual(watchdog._classify_boundary(ABOVE + cap), ("busy", None))
 
     def test_bare_and_queued_boxes_are_unchanged(self):
         for cap in (BARE, QUEUED):
